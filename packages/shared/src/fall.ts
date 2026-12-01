@@ -1,3 +1,5 @@
+import { isChute, stepChute } from './chute';
+import type { InputCommand } from './input';
 import { unset } from './shape';
 import { MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
@@ -60,10 +62,12 @@ export interface Landing {
 }
 
 /** One tick of falling: across at the speed they left with, down by gravity, landing on whatever is below. Returns the landing on the tick it happens. */
-export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt: number): Landing | null {
+export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt: number, input?: Pick<InputCommand, 'moveX' | 'moveZ' | 'yaw' | 'buttons'>): Landing | null {
+  // Under canopy (chute.ts) the descent follows the canopy's own speed, and the stick steers the drift.
+  const chute = isChute(p);
   const before = p.move ?? 0;
   const tick = before + 1;
-  const down = fallDistance(tick) - fallDistance(before);
+  const down = chute ? stepChute(p, input ?? { moveX: 0, moveZ: 0, yaw: p.yaw, buttons: 0 }, dt) : fallDistance(tick) - fallDistance(before);
   const moved = physics.moveAirborne(pid, p.vx * dt, p.vz * dt, p.y);
   p.vx = (moved.x - p.x) / dt;
   p.vz = (moved.z - p.z) / dt;
@@ -94,14 +98,15 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
   let landing: Landing | null = null;
   if (drop !== null || p.y - down <= floor) {
     const y = Math.fround(Math.max(floor, drop !== null ? p.y - drop : floor));
-    landing = { drop: fallDistance(before) + (p.y - y), floor: y <= floor };
+    // A canopy lands soft from any height.
+    landing = { drop: chute ? 0 : fallDistance(before) + (p.y - y), floor: y <= floor };
     p.y = y;
     unset(p, 'mode');
     unset(p, 'move');
     unset(p, 'side');
   } else {
     p.y = Math.fround(p.y - down);
-    p.move = Math.min(tick, MAX_TICK);
+    if (!chute) p.move = Math.min(tick, MAX_TICK);
   }
   physics.placeCharacter(pid, p.x, p.y, p.z);
   return landing;

@@ -429,6 +429,7 @@ export class EstateHousesView {
     if (this.assets) {
       const models = await Promise.all(
         estate.house.furniture.map(async (f) => {
+          if (f.view) return null;
           const id = modelOf(f.kind);
           if (!id || !this.assets!.has(id)) return null;
           const model = await this.assets!.instantiate(id).catch(() => null);
@@ -454,6 +455,7 @@ export class EstateHousesView {
       const mat = new THREE.MeshStandardNodeMaterial({ color: 0x8a6a4a, roughness: 0.7 });
       disposables.push(mat);
       for (const f of estate.house.furniture) {
+        if (f.view) continue;
         const { hx, hz } = furnitureExtent(f);
         const g = new THREE.BoxGeometry(hx * 2, f.h, hz * 2);
         disposables.push(g);

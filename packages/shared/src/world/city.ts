@@ -1,4 +1,5 @@
 import { LUCERO_CARS } from './club-lucero';
+import { CAFE } from './lantern-cafe';
 import { boatSpec, JET_SKI, VehicleModel } from '../boat';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
@@ -21,7 +22,7 @@ import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH
  * The Lantern Bridge (x -10..10, z -370..-280) carries avenue 0 on north from Harbor Key's north shore to Lantern
  * Point (x -70..67, z -499..-370), laid out as in the old game's lantern-point.js: a loop of avenues at x -49 and 49
  * and streets at z -484, -437 and -388 round the centre avenue. Its four blocks hold Palazzo Mare (limestone villa,
- * north-east), Casa Luma (a two-level glass, travertine and bronze house over an infinity pool, south-west), the Lantern Yacht Club
+ * north-east), Casa Luma (a two-level glass, travertine and bronze house over an infinity pool, south-west), Caffè Lanterna
  * (south-east) and a walled garden (north-west), with the yacht club's service garage on the east quay. East Quay
  * is the island's east shore: a ramp out to the guest marina's spine and three finger piers, and south of them the
  * fixed jetty with its wider head: timber decks on piles (`piled`), walkable, with the water running under them.
@@ -101,6 +102,17 @@ export const RENTAL_BERTHS: Mooring[] = [
 ];
 /** Casa Luma's boat at its dock head (CASA_DOCK). */
 export const CASA_BERTH: Mooring = { x: -88 - BERTH_GAP - boatSpec({ model: VehicleModel.Paloma }).halfWidth, z: -402, yaw: Math.PI, model: VehicleModel.Paloma };
+/**
+ * Palazzo Mare's three boats at its private dock (MARE_DOCK), each port side to the timber, BERTH_GAP off it: the
+ * cruiser along the T-head's north face (bow west), a speedboat down the walk's west face (bow south) and a jet ski
+ * down its east face (bow north). Ids BOAT_ID_BASE + 11 on.
+ */
+const MARE_WALK_Z = (MARE_DOCK.north + LANTERN_NORTH.north) / 2;
+export const MARE_BERTHS: Mooring[] = [
+  { x: (MARE_DOCK.headWest + MARE_DOCK.headEast) / 2, z: MARE_DOCK.headNorth - BERTH_GAP - boatSpec({ model: VehicleModel.Paloma }).halfWidth, yaw: Math.PI / 2, model: VehicleModel.Paloma },
+  { x: MARE_DOCK.west - BERTH_GAP - boatSpec({ model: VehicleModel.Speedboat }).halfWidth, z: MARE_WALK_Z, yaw: Math.PI, model: VehicleModel.Speedboat },
+  { x: MARE_DOCK.east + BERTH_GAP + JET_SKI.halfWidth, z: MARE_WALK_Z, yaw: 0, model: VehicleModel.JetSki },
+];
 /** A hire: the fee is kept, the deposit comes back when the hirer brings the boat in to its berth. */
 export const RENTAL_FEE = 50;
 export const RENTAL_DEPOSIT = 150;
@@ -175,7 +187,8 @@ export const LANTERN_BUILDINGS: Footprint[] = [
   // Casa Luma: the contemporary villa on the south-west corner (estates/casa-luma.ts): its ground floor and the upper
   // level that overhangs the motor court and cantilevers over the pool.
   { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -43.5, z: -402, w: 37, d: 36, h: 8, open: true },
-  { id: 'lantern-yacht-club', kind: 'storefront', name: 'Lantern Yacht Club', x: 25, z: -413, w: 24, d: 10, h: 6 },
+  // Caffè Lanterna, the walk-in espresso and gelato café on the east block (world/lantern-cafe.ts has the whole building).
+  CAFE,
   { id: 'lantern-service', kind: 'garage', name: 'Lantern Yacht Club Service', x: 61.5, z: -410, w: 8, d: 10, h: 6 },
 ];
 
@@ -207,6 +220,8 @@ export const CITY: BlockLayout = {
     ...RENTAL_BERTHS,
     // Casa Luma's cruiser at its private dock, port side to the head's west face, bow south: id BOAT_ID_BASE + 10.
     CASA_BERTH,
+    // Palazzo Mare's boats at its private dock (MARE_BERTHS): ids BOAT_ID_BASE + 11 on.
+    ...MARE_BERTHS,
   ],
   lamps: curbLamps(ROADS, BUILDINGS),
 };

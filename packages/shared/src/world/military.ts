@@ -47,6 +47,8 @@ export const RUNWAY_X = (RUNWAY.west + RUNWAY.east) / 2;
 export const RUNWAY_DISPLACED = 15;
 /** The landing thresholds (z): where the wheels may first touch, at each end. */
 export const THRESHOLDS = { north: RUNWAY.north + RUNWAY_DISPLACED, south: RUNWAY.south - RUNWAY_DISPLACED } as const;
+/** Where the runway's ready jet stands (its middle): tail just inside the south end, the whole runway ahead of it. */
+export const RUNWAY_LINEUP_Z = RUNWAY.south - 9.5;
 /** The apron in front of the hangars, joined to the runway along its west edge. */
 export const APRON = { west: -220, east: -208, north: -316, south: -240 } as const;
 /** Concrete under the helipads and the control tower, south of the base road. */
@@ -57,12 +59,15 @@ export const MOTOR_POOL = { west: -205, east: -189, north: -176, south: -136 } a
 export const HELIPADS: readonly { x: number; z: number }[] = [{ x: -214, z: -184 }, { x: -214, z: -156 }];
 /**
  * The base's aircraft (aircraft.ts): the Apache and the Black Hawk on the two helipads, noses to the runway (west), and
- * the F-35B on the apron facing the runway, clear of the hangar doors.
+ * one F-35B on the apron facing the runway, clear of the hangar doors (set for a vertical take-off), and one lined up at
+ * the runway's south end for a rolling take-off.
  */
-export const BASE_AIRCRAFT: readonly { x: number; z: number; yaw: number; model: number }[] = [
+export const BASE_AIRCRAFT: readonly { x: number; z: number; yaw: number; model: number; runway?: boolean }[] = [
   { x: HELIPADS[0]!.x, z: HELIPADS[0]!.z, yaw: Math.PI / 2, model: VehicleModel.Apache },
   { x: HELIPADS[1]!.x, z: HELIPADS[1]!.z, yaw: Math.PI / 2, model: VehicleModel.BlackHawk },
   { x: -215, z: -268, yaw: Math.PI / 2, model: VehicleModel.F35B },
+  // A second F-35B at the south end of runway 36, nose north up the centre line with its nozzle aft: throttle up and go.
+  { x: RUNWAY_X, z: RUNWAY_LINEUP_Z, yaw: 0, model: VehicleModel.F35B, runway: true },
 ];
 
 /** The perimeter fence stands this far in from the shore. */

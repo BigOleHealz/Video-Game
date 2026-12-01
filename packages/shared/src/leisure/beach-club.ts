@@ -70,6 +70,8 @@ export interface Fixture {
   h: number;
   bottom?: number;
   fireBowl?: boolean;
+  /** A cabana's corner post: it stands and falls with its roof (the cabana fixture), which is the knockable prop. */
+  of?: 'cabana';
 }
 
 const within = (x: number, z: number, r: { x: number; z: number; w: number; d: number }): boolean => Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2;
@@ -89,7 +91,7 @@ export const CLUB_FIXTURES: readonly Fixture[] = [
   { kind: 'pergola', x: 45.95, z: -200.8, w: 4.9, d: 9, bottom: 3.0, h: 3.28 },
   // Cabanas along the bay: four posts, a canvas roof with drapes, a daybed.
   ...CABANA_ROWS.flatMap((z): Fixture[] => [
-    ...[57.65, 60.55].flatMap((x) => [-1.5, 1.5].map((dz): Fixture => ({ kind: 'post', x, z: z + dz, w: 0.13, d: 0.13, h: 2.6 }))),
+    ...[57.65, 60.55].flatMap((x) => [-1.5, 1.5].map((dz): Fixture => ({ kind: 'post', x, z: z + dz, w: 0.13, d: 0.13, h: 2.6, of: 'cabana' }))),
     { kind: 'cabana', x: 59.1, z, w: 3.3, d: 3.4, bottom: 2.55, h: 2.82 },
     { kind: 'daybed', x: 59.25, z, w: 2, d: 1.9, h: 0.45 },
   ]),
@@ -148,13 +150,20 @@ export const CLUB_POOL_FLOORS: readonly StaticBox[] = BANDS.map((b) => ({
   hz: (b.south - b.north) / 2,
 }));
 
-/** Loose furniture a car can knock about (shared/props.ts): the stools, sofas, daybeds and the bar-side table. The fire bowl's table stays put. */
-export const knockableFixture = (f: Fixture): boolean => (f.kind === 'stool' || f.kind === 'sofa' || f.kind === 'daybed' || f.kind === 'table') && !f.fireBowl;
+/**
+ * Everything at the club a vehicle can knock about (shared/props.ts): the stools, sofas, daybeds and tables, the
+ * planters, the DJ booth and its speakers, and the cabanas (roof and posts come down together). The fire bowl's table,
+ * the bar's counter and shelves, the pergola and the gateway stay put.
+ */
+export const knockableFixture = (f: Fixture): boolean =>
+  (f.kind === 'stool' || f.kind === 'sofa' || f.kind === 'daybed' || f.kind === 'table' || f.kind === 'planter' || f.kind === 'booth' || f.kind === 'speaker' || f.kind === 'cabana') && !f.fireBowl;
 export const CLUB_LOOSE: readonly Fixture[] = CLUB_FIXTURES.filter(knockableFixture);
 
 /** The deck's paving slabs round the pool: a step up from the sand that cars drive up onto (physics.ts carGround). */
 export function clubDeckSlabs(): StaticBox[] {
-  return clubStatics(true).slice(0, 4);
+  // The four slabs and the stage's step (index 8, after the pit walls): cars drive up onto the stage like the deck.
+  const all = clubStatics(true);
+  return [...all.slice(0, 4), all[8]!];
 }
 
 /**
@@ -181,15 +190,18 @@ export function clubStatics(all = false): StaticBox[] {
   const S = CLUB_STAGE;
   out.push(box(S.x - S.w / 2, S.x + S.w / 2, S.z - S.d / 2, S.z + S.d / 2, D.y, D.y + S.rise));
   for (const f of CLUB_FIXTURES) {
-    if (ROOFS.has(f.kind) || (!all && knockableFixture(f))) continue;
+    if (ROOFS.has(f.kind) || (!all && (knockableFixture(f) || f.of === 'cabana'))) continue;
     const base = fixtureBase(f);
     out.push({ x: f.x, y: base + f.h / 2, z: f.z, hx: f.w / 2, hy: f.h / 2, hz: f.d / 2 });
   }
   return out;
 }
 
-/** Everything solid at the club but the deck's slabs (clubDeckSlabs) and the loose furniture (knockable props). */
-export const CLUB_STATICS: readonly StaticBox[] = clubStatics().slice(4);
+/** Everything solid at the club but the deck's slabs and the stage (clubDeckSlabs) and the loose furniture (knockable props). */
+export const CLUB_STATICS: readonly StaticBox[] = (() => {
+  const all = clubStatics();
+  return [...all.slice(4, 8), ...all.slice(9)];
+})();
 export const CLUB_DECK_SLABS: readonly StaticBox[] = clubDeckSlabs();
 
 /**

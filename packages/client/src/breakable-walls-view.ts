@@ -10,7 +10,7 @@ const SETTLE = 0.5;
 const LATE = 4;
 /** Blocks a panel falls into, along the run and up it, and how big each is against its share of the panel. A hedge tears into smaller clumps. */
 const MASONRY = { along: 4, up: 3, size: 0.85, stub: 0.3 } as const;
-const HEDGE = { along: 4, up: 2, size: 0.55, stub: 0.6 } as const;
+const HEDGE = { along: 4, up: 2, size: 0.45, stub: 0.6 } as const;
 const breakup = (run: WallRun) => (run.surface === 'hedge' ? HEDGE : MASONRY);
 
 interface Block {
@@ -24,8 +24,13 @@ interface Block {
   panel: number;
 }
 
-/** What a run is drawn in: the owning view's materials, by surface name. */
-export type WallLook = (surface: string) => THREE.Material | undefined;
+/** What the owning view lends: its materials by surface name, and any runs it draws itself (a boxwood hedge). */
+export interface WallLook {
+  material(surface: string): THREE.Material | undefined;
+  /** This run is drawn by the owner, which is told when each of its panels (by its place along the run) falls or stands. */
+  draws?(run: WallRun): boolean;
+  setStanding?(run: WallRun, index: number, standing: boolean): void;
+}
 
 /**
  * Draws one owner's breakable walls (shared/breakable-walls.ts: an estate's street walls and hedges): the standing
@@ -38,6 +43,8 @@ export type WallLook = (surface: string) => THREE.Material | undefined;
 export class BreakableWallsView {
   readonly group = new THREE.Group();
   private readonly panels: WallPanel[];
+  /** Each panel's place along its run, for the owner's own drawing. */
+  private readonly indexInRun = new Map<number, number>();
   private standing: THREE.Mesh[] = [];
   private revision = -1;
   /** Broken panels already turned into blocks. */
@@ -59,6 +66,11 @@ export class BreakableWallsView {
   ) {
     this.group.name = `breakable-walls:${owner}`;
     this.panels = field.panels.filter((p) => field.runs[p.run]!.owner === owner);
+    const firsts = new Map<number, number>();
+    for (const p of this.panels) {
+      if (!firsts.has(p.run)) firsts.set(p.run, p.id);
+      this.indexInRun.set(p.id, p.id - firsts.get(p.run)!);
+    }
     for (const p of this.panels) {
       const mat = this.materialOf(field.runs[p.run]!);
       if (mat && !this.pools.has(mat) && opts.maxBlocks > 0) {
@@ -76,7 +88,11 @@ export class BreakableWallsView {
   }
 
   private materialOf(run: WallRun): THREE.Material | undefined {
-    return this.look(run.surface);
+    return this.look.material(run.surface);
+  }
+
+  private ownerDraws(run: WallRun): boolean {
+    return this.look.draws?.(run) ?? false;
   }
 
   /** Brings the drawing up to the field (a break, predicted or from the server, or a rebuild). `now` is the server tick. */
@@ -86,12 +102,15 @@ export class BreakableWallsView {
     this.rebuild();
     for (const p of this.panels) {
       const hit = this.field.broken.get(p.id);
+      const run = this.field.runs[p.run]!;
       if (hit && !this.thrown.has(p.id)) {
         this.thrown.add(p.id);
         this.throwBlocks(p, hit, now);
+        if (this.ownerDraws(run)) this.look.setStanding?.(run, this.indexInRun.get(p.id)!, false);
       } else if (!hit && this.thrown.has(p.id)) {
         this.thrown.delete(p.id);
         this.blocks = this.blocks.filter((b) => b.panel !== p.id);
+        if (this.ownerDraws(run)) this.look.setStanding?.(run, this.indexInRun.get(p.id)!, true);
       }
     }
     this.draw();
@@ -107,6 +126,7 @@ export class BreakableWallsView {
     const merge = new MergeBuilder();
     for (const p of this.panels) {
       const run = this.field.runs[p.run]!;
+      if (this.ownerDraws(run)) continue;
       if (!this.field.isStanding(p.id)) {
         this.stub(merge, p, run);
         continue;
@@ -114,7 +134,7 @@ export class BreakableWallsView {
       const mat = this.materialOf(run);
       if (mat) merge.add(mat, worldBox(p.x, p.y, p.z, p.hx, p.hy, p.hz));
       if (run.cap) {
-        const capMat = this.look(run.cap.surface);
+        const capMat = this.look.material(run.cap.surface);
         // The coping overhangs the run's ends a little, as one laid stone would.
         const from = p.from - (p.from === run.from ? 0.05 : 0);
         const to = p.to + (p.to === run.to ? 0.05 : 0);

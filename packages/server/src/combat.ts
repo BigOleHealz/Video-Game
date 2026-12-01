@@ -147,6 +147,17 @@ import {
   WATER_LEVEL,
   closestApproach,
   HELI_TARGET,
+  decoy,
+  flareLoad,
+  FLARE_TARGET,
+  FLARES_PER_SALVO,
+  flareSalvo,
+  heatSources,
+  MAX_SALVOS,
+  SALVO_INTERVAL_TICKS,
+  salvoDone,
+  type FlareSalvo,
+  airVelocity,
   homeDirection,
   isLocked,
   lockTargets,
@@ -207,6 +218,8 @@ export interface Arms {
   nextRocket?: number;
   nextRocketClock?: number;
   rocketsFired?: number;
+  /** Flying: the tick the next flare salvo may go. */
+  nextFlare?: number;
   /** Flying the F-35: what the missiles' seeker is on, and since when (homing.ts). */
   lock?: Lock | null;
   /** In a tank: the tick the main gun is loaded again, and the coax machine gun's next round. */
@@ -388,6 +401,11 @@ export class Combat {
   /** Rockets in the air, oldest first (rockets.ts). */
   private rockets: Rocket[] = [];
   private lockCache: { tick: number; targets: LockTarget[] } | null = null;
+  /** Flare salvos still burning (flares.ts), oldest first, and the id the next one takes. */
+  private salvos: FlareSalvo[] = [];
+  private nextSalvo = 1;
+  /** The burning flares as heat sources, worked out once a tick when a missile needs them. */
+  private heatCache: { tick: number; sources: LockTarget[] } | null = null;
   private nextRocket = 1;
 
   constructor(
@@ -446,6 +464,7 @@ export class Combat {
       this.seek(flying, input, tick, arms);
       this.aircraftGun(id, flying, input, tick, arms);
       this.aircraftRockets(id, flying, input, tick, arms);
+      this.dispenseFlares(flying, input, tick, arms);
       return;
     }
     arms.lock = null;
@@ -992,6 +1011,44 @@ export class Combat {
     this.putRocket({ id: 0, shooter: id, x: ray.ox, y: ray.oy, z: ray.oz, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, kind: launcher.kind, vehicle: v.id, ...homing }, ray.ox, ray.oz, tick);
   }
 
+  /** X: a salvo of flares out of the aircraft's dispensers, while it has any left (flares.ts). */
+  private dispenseFlares(v: VehicleState, input: InputCommand, tick: number, arms: Arms): void {
+    if (!(input.buttons & Buttons.Flare) || tick < (arms.nextFlare ?? 0)) return;
+    if (this.dropFlares(v, tick)) arms.nextFlare = tick + SALVO_INTERVAL_TICKS;
+  }
+
+  /** One salvo of flares out of an aircraft, if it has a salvo's worth left. Whether it went. */
+  dropFlares(v: VehicleState, tick: number): boolean {
+    if (v.health === 0 || v.wrecked || (v.flares ?? 0) < FLARES_PER_SALVO) return false;
+    v.flares = (v.flares ?? 0) - FLARES_PER_SALVO;
+    if (this.salvos.length >= MAX_SALVOS) this.salvos.shift();
+    this.salvos.push(flareSalvo(this.nextSalvo, v, airVelocity(v), tick));
+    this.nextSalvo = this.nextSalvo >= 0xffff ? 1 : this.nextSalvo + 1;
+    return true;
+  }
+
+  /** Flare salvos still burning, for the snapshot. */
+  flareList(): readonly FlareSalvo[] {
+    return this.salvos;
+  }
+
+  /** The burning flares a seeker can chase this tick (ids from FLARE_TARGET up). */
+  private heat(tick: number): readonly LockTarget[] {
+    if (this.heatCache?.tick !== tick) this.heatCache = { tick, sources: heatSources(this.salvos, tick) };
+    return this.heatCache.sources;
+  }
+
+  /** Burnt-out salvos go, and aircraft back on the ground get a fresh load of flares. */
+  private stepFlares(tick: number): void {
+    while (this.salvos.length && salvoDone(this.salvos[0]!, tick)) this.salvos.shift();
+    if (tick % 15 !== 0) return;
+    for (const v of this.sim.vehicles.values()) {
+      if (v.flares === undefined || v.wrecked || v.health === 0 || airborne(v)) continue;
+      const load = flareLoad(v);
+      if (v.flares < load) v.flares = load;
+    }
+  }
+
   /** The F-35's seeker, each input: holds a lock while the aim stays on it, or picks up what the aim is on. */
   private seek(v: VehicleState, input: InputCommand, tick: number, arms: Arms): void {
     if (aircraftLauncher(v)?.kind !== RocketKind.Missile || v.health === 0) {
@@ -1076,8 +1133,14 @@ export class Combat {
       const step = rocketSpeed(r) * TICK_DT;
       // Launched this tick: it starts at the tube.
       const from = tick - 1 < r.tick ? { x: r.x, y: r.y, z: r.z } : rocketAt(r, tick - 1);
+      // A homing missile's seeker can be pulled off its target by a flare it sees (flares.ts decoy).
+      if (r.target !== undefined && this.salvos.length) {
+        r.seen ??= new Set();
+        const flare = decoy({ id: r.id, x: from.x, y: from.y, z: from.z, dx: r.dx, dy: r.dy, dz: r.dz, seen: r.seen }, r.target, this.salvos, tick);
+        if (flare !== null) r.target = flare;
+      }
       // A homing missile turns after its target, and its launch moves up to here so the wire still places it.
-      const target = r.target !== undefined ? this.lockables(tick).find((t) => t.id === r.target) : undefined;
+      const target = r.target === undefined ? undefined : (r.target >= FLARE_TARGET ? this.heat(tick) : this.lockables(tick)).find((t) => t.id === r.target);
       if (target) {
         const d = homeDirection({ x: r.dx, y: r.dy, z: r.dz }, from, target, rocketSpeed(r), TICK_DT);
         r.born ??= r.tick;
@@ -1111,7 +1174,7 @@ export class Combat {
       const fused = !!near && near.distance < MISSILE_FUSE;
       if (fused) {
         reach = near!.t;
-        if (target!.id >= HELI_TARGET) air = { id: target!.id - HELI_TARGET, t: reach };
+        if (target!.id >= HELI_TARGET && target!.id < FLARE_TARGET) air = { id: target!.id - HELI_TARGET, t: reach };
       }
       const hit = air || person || wall || fused || reach < step - 1e-6;
       if (!hit && tick - (r.born ?? r.tick) < rocketLife(r)) continue;
@@ -1657,6 +1720,7 @@ export class Combat {
   /** Once per tick, after movement: reloads, regeneration, respawns, vehicles, and the rewind history. */
   step(tick: number): void {
     this.flyRockets(tick);
+    this.stepFlares(tick);
     this.burn(tick);
     this.runOver(tick);
     // Run-over cooldowns for people who have long gone (pedestrian ids keep coming).

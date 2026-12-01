@@ -4,8 +4,8 @@ import { Simulation } from '../sim';
 import { TICK_DT } from '../constants';
 import { CITY } from '../world/city';
 import { estateAction } from './geometry';
-import { houseAt, houseOf, houseStatics } from './houses';
-import { lawnAround, MARE_GALLERY, MARE_LEVELS, MARE_MAIN, MARE_PIECES, MARE_POOL, MARE_SAFE, MARE_STAIR } from './palazzo-mare';
+import { furnitureExtent, houseAt, houseOf, houseStatics } from './houses';
+import { lawnAround, MARE_GALLERY, MARE_LEVELS, MARE_MAIN, MARE_PIECES, MARE_POOL, MARE_SAFE, MARE_STAIR, PIANO } from './palazzo-mare';
 
 beforeAll(() => initPhysics());
 
@@ -58,6 +58,22 @@ describe('Palazzo Mare', () => {
     sim.dispose();
   });
 
+  it('opens the guest suite\'s door onto a furnished study (it was a shut leaf on an empty room)', () => {
+    const sim = new Simulation(CITY);
+    const sideX = 34.85 - MARE_STAIR.sideWidth / 2;
+    const landingZ = MARE_STAIR.foot - MARE_STAIR.steps * 0.3 - 1.2;
+    // Up the stairs, along the east gallery, through the hall door into the suite, through the study door.
+    const end = walk(sim, [30, -463], [[30, landingZ], [sideX, landingZ], [sideX, MARE_GALLERY.north + 0.6], [sideX, -461.6], [37.2, -461.6], [37, -465.4], [37, -467.6], [37.6, -470.4]]);
+    expect(end.y).toBeCloseTo(MARE_LEVELS.upper, 1);
+    expect(Math.hypot(end.x - 37.6, end.z + 470.4)).toBeLessThan(0.5);
+    const study = houseAt(end.x, end.z, end.y);
+    expect(study?.room.north).toBeCloseTo(MARE_MAIN.north + 0.2, 1);
+    // The door is a real doorway in the house's list, and the study holds furniture (a sofa, a fireplace's books).
+    expect(houseOf('palazzo').doors.some((d) => Math.abs(d.x - 37) < 0.1 && Math.abs(d.z + 466.5) < 0.1 && (d.bottom ?? 0) > 4)).toBe(true);
+    expect(houseOf('palazzo').furniture.some((f) => f.kind === 'sofa-chesterfield' && f.x > 35 && f.z < -466.6 && (f.y ?? 0) > 4)).toBe(true);
+    sim.dispose();
+  });
+
   it('lays no lawn over the house floors or the pool (the lawn sat over both, so rooms and pool read as grass)', () => {
     const over = (r: { x0: number; x1: number; z0: number; z1: number }, w: number, e: number, n: number, s: number) => r.x0 < e && r.x1 > w && r.z0 < s && r.z1 > n;
     const lawns = MARE_PIECES.filter((p) => p.mat === 'lawn').map((p) => ({ x0: p.x - p.w / 2, x1: p.x + p.w / 2, z0: p.z - p.d / 2, z1: p.z + p.d / 2 }));
@@ -81,6 +97,20 @@ describe('Palazzo Mare', () => {
     const solids = MARE_PIECES.filter((p) => p.solid);
     expect(houseStatics(houseOf('palazzo')).length).toBeGreaterThanOrEqual(solids.length);
     for (const p of solids) expect(p.w > 0 && p.d > 0 && p.top > p.bottom, JSON.stringify(p)).toBe(true);
+  });
+});
+
+describe('Palazzo Mare courtyard dressing', () => {
+  it('keeps a solid stand-in under every urn plinth and a terracotta pot under every parterre ball', async () => {
+    const { MARE_URNS, MARE_PARTERRE_POTS } = await import('./palazzo-mare');
+    expect(MARE_URNS.length).toBe(4);
+    for (const u of MARE_URNS) {
+      expect(MARE_PIECES.some((p) => p.solid && p.mat === 'none' && Math.abs(p.x - u.x) < 0.5 && Math.abs(p.z - u.z) < 0.5 && p.top === 0.75), JSON.stringify(u)).toBe(true);
+    }
+    expect(MARE_PARTERRE_POTS.length).toBe(12);
+    for (const pot of MARE_PARTERRE_POTS) {
+      expect(MARE_PIECES.some((p) => p.mat === 'terracotta' && Math.abs(p.x - pot.x) < 0.01 && Math.abs(p.z - pot.z) < 0.01), JSON.stringify(pot)).toBe(true);
+    }
   });
 });
 
@@ -111,5 +141,35 @@ describe('Palazzo Mare pool', () => {
     expect(sim.players.get(1)!.mode).toBeDefined();
     expect(end.y).toBeLessThan(MARE_POOL.surface - 0.5);
     sim.dispose();
+  });
+});
+
+describe('Palazzo Mare furniture', () => {
+  const mare = houseOf('palazzo');
+
+  it('has the grand piano at the size of a real one (it was once a 0.8 m toy: the model carried a 2.3 m ground plane that fed its fit)', () => {
+    const piano = mare.furniture.find((f) => f.kind === 'grand-piano')!;
+    expect(piano.x).toBe(PIANO.x);
+    expect(Math.min(piano.w, piano.d)).toBeGreaterThanOrEqual(1.4);
+    expect(Math.max(piano.w, piano.d)).toBeGreaterThanOrEqual(1.8);
+    expect(Math.max(piano.w, piano.d)).toBeLessThanOrEqual(2.7);
+    expect(piano.h).toBeGreaterThanOrEqual(0.95);
+    expect(piano.solid).toBe(true);
+  });
+
+  it('keeps solid ground-floor furniture off every doorway (the piano a full door swing clear)', () => {
+    for (const f of mare.furniture) {
+      const SWING = f.kind === 'grand-piano' ? 1.0 : 0.45;
+      if (!f.solid || f.y > 0.5 || f.outdoor) continue;
+      const { hx, hz } = furnitureExtent(f);
+      for (const d of mare.doors) {
+        if ((d.bottom ?? 0) > 0.5) continue;
+        const dx = d.alongX ? d.width / 2 : 0;
+        const dz = d.alongX ? 0 : d.width / 2;
+        const apartX = Math.abs(f.x - d.x) - hx - dx;
+        const apartZ = Math.abs(f.z - d.z) - hz - dz;
+        expect(apartX < SWING && apartZ < SWING, `${f.kind} at ${f.x}, ${f.z} blocks the door at ${d.x}, ${d.z}`).toBe(false);
+      }
+    }
   });
 });

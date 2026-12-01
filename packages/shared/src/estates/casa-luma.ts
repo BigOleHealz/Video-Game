@@ -1,6 +1,7 @@
 import type { StaticBox } from '../casino/geometry';
 import { WALL_STRENGTH, type WallRun } from '../breakable-walls';
 import type { Pit } from '../leisure/beach-club';
+import { casaUpstairs } from './casa-luma-upstairs';
 import type { House, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSurface } from './houses';
 
 /**
@@ -73,7 +74,9 @@ const CASA_HEDGE_HEIGHT = 2.1;
 export const CASA_WALLS: readonly WallRun[] = (() => {
   const L = CASA_LOT;
   const t = CASA_WALL_THICK;
-  const run = (alongX: boolean, line: number, from: number, to: number): WallRun => ({ owner: 'casa', alongX, line, from, to, thick: t, height: CASA_WALL_HEIGHT, surface: 'travertine', strength: WALL_STRENGTH.garden });
+  // A thin travertine coping a little proud of both faces.
+  const cap = { surface: 'travertine', height: 0.08, thick: t + 0.1 };
+  const run = (alongX: boolean, line: number, from: number, to: number): WallRun => ({ owner: 'casa', alongX, line, from, to, thick: t, height: CASA_WALL_HEIGHT, surface: 'travertine', cap, strength: WALL_STRENGTH.garden });
   const hedge = (alongX: boolean, line: number, from: number, to: number): WallRun => ({ owner: 'casa', alongX, line, from, to, thick: 1, height: CASA_HEDGE_HEIGHT, surface: 'hedge', strength: WALL_STRENGTH.hedge });
   return [
     run(true, L.north + t / 2, L.west, CASA_GATE.x - CASA_GATE.half - 0.5),
@@ -86,6 +89,9 @@ export const CASA_WALLS: readonly WallRun[] = (() => {
     hedge(false, L.east - t - 0.5, -397, -371),
   ];
 })();
+
+/** The island's bar stools, along x, 0.4 m south of its overhang. */
+export const KITCHEN_STOOLS: readonly number[] = [-58.2, -56.95, -55.7, -54.45];
 
 const QUARTER = Math.PI / 2;
 const DOOR = 2.7;
@@ -181,7 +187,8 @@ export function casaLuma(): House {
   // North: travertine, with a ribbon window over the kitchen counters.
   addRun(true, G.north, G.west, G.east, 0, 1.1, -1, 'travertine');
   addRun(true, G.north, G.west, G.east, 2.25, CASA_CEILING, -1, 'travertine');
-  wall(true, G.north, G.west, G.east, 1.1, 2.25, -1, [[G.west, -61.2, 'travertine'], [-51, G.east, 'travertine']]);
+  // A solid travertine panel in the ribbon, over the range, for the hood to stand against.
+  wall(true, G.north, G.west, G.east, 1.1, 2.25, -1, [[G.west, -61.2, 'travertine'], [-57.7, -55.3, 'travertine'], [-51, G.east, 'travertine']]);
   // South: glass the whole length, sliding onto the terrace from the dining room and the great room.
   wall(true, G.south, G.west, G.east, 0, CASA_CEILING, 1, [
     [-58.2, -55.2, 'door'],
@@ -201,17 +208,49 @@ export function casaLuma(): House {
   wall(false, -31, -405, G.south - 0.06, 0, CASA_CEILING, -1, [[-402.1, -400.5, 'door']], 'walnut');
   // The great room's fireplace: a backlit onyx wall standing proud of the travertine, the fire in a slot at its foot.
   add(boxPart('onyx', -47, -41, G.north + 0.18, G.north + 0.42, 0, CASA_CEILING, true, { alongX: true, side: 1 }));
-  add(boxPart('steel', -46, -42, G.north + 0.41, G.north + 0.44, 0.35, 0.75, false));
+  // A stone hearth ledge across the foot of the wall (the firebox and the TV above it are drawn by the view).
+  add(boxPart('travertine', -46.5, -41.5, G.north + 0.42, G.north + 0.98, 0, 0.4));
+  add(boxPart('marble', -46.55, -41.45, G.north + 0.42, G.north + 1.02, 0.4, 0.45));
+  // The lounge: a cream linen sofa on a walnut plinth facing the fire, two lounge chairs either side, a marble table.
+  const seat = (surface: 'linen', x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, solid = false) => add(boxPart(surface, x0, x1, z0, z1, y0, y1, solid));
+  add(boxPart('walnut', -46.0, -42.0, -406.15, -404.75, 0, 0.1));
+  add(boxPart('linen', -46.0, -42.0, -406.15, -404.75, 0.1, 0.46, true));
+  seat('linen', -46.0, -45.7, -406.15, -404.75, 0.46, 0.66); // arms
+  seat('linen', -42.3, -42.0, -406.15, -404.75, 0.46, 0.66);
+  seat('linen', -45.7, -42.3, -405.15, -404.75, 0.46, 0.92); // back
+  for (const x of [-45.7, -44.57, -43.43]) seat('linen', x + 0.01, x + 1.13, -406.13, -405.15, 0.46, 0.56); // seat cushions
+  for (const x of [-45.65, -44.55, -43.45]) seat('linen', x, x + 1.1, -405.45, -405.15, 0.56, 0.9); // back cushions
+  const chair = (x: number, z: number, faceEast: boolean) => {
+    const b0 = faceEast ? x - 0.45 : x + 0.2;
+    const b1 = faceEast ? x - 0.2 : x + 0.45;
+    add(boxPart('walnut', x - 0.45, x + 0.45, z - 0.45, z + 0.45, 0, 0.1));
+    add(boxPart('linen', x - 0.45, x + 0.45, z - 0.45, z + 0.45, 0.1, 0.42, true));
+    seat('linen', b0, b1, z - 0.45, z + 0.45, 0.42, 0.88);
+    seat('linen', faceEast ? x - 0.2 : x - 0.45, faceEast ? x + 0.45 : x + 0.2, z - 0.43, z + 0.43, 0.42, 0.52);
+  };
+  chair(-46.9, -408.7, true);
+  chair(-41.1, -408.7, false);
+  add(boxPart('walnut', -44.7, -43.3, -409.1, -408.1, 0, 0.3, true));
+  add(boxPart('marble', -45.0, -43.0, -409.25, -407.95, 0.3, 0.37, true));
   // Floors: travertine throughout, walnut in the study.
   add(boxPart('travertine', G.west + 0.18, G.east - 0.18, G.north + 0.18, -405, 0, 0.02, false));
   add(boxPart('travertine', G.west + 0.18, -31, -405, G.south - 0.06, 0, 0.02, false));
   add(boxPart('walnut', -31, G.east - 0.18, -405, G.south - 0.06, 0, 0.02, false));
-  // The kitchen: a counter run under the ribbon window, a marble island, a walnut wall of tall units round the corner.
+  // The kitchen (drawn with its range, sink, appliances and styling by client/src/casa-luma-kitchen.ts): a handle-less
+  // walnut counter run under the ribbon window with a marble top and upstand, a tall bank of integrated fridge and wine
+  // fridge round the corner, and a waterfall island whose marble top runs down both ends to the floor.
   add(boxPart('walnut', -61.6, -51.4, G.north + 0.18, G.north + 0.85, 0, 0.88));
   add(boxPart('marble', -61.65, -51.35, G.north + 0.18, G.north + 0.9, 0.88, 0.94));
+  add(boxPart('marble', -61.65, -51.35, G.north + 0.18, G.north + 0.25, 0.94, 1.1, false));
   add(boxPart('walnut', -51.4, -50.6, G.north + 0.18, -409.6, 0, 2.6));
-  add(boxPart('walnut', -58.6, -54.2, -409.9, -408.7, 0, 0.9));
-  add(boxPart('marble', -58.7, -54.1, -410.0, -408.6, 0.9, 0.96));
+  add(boxPart('walnut', -58.6, -54.2, -410.2, -408.7, 0, 0.9));
+  add(boxPart('marble', -59.0, -53.8, -410.4, -408.4, 0.9, 0.98));
+  add(boxPart('marble', -59.0, -58.6, -410.4, -408.4, 0, 0.9));
+  add(boxPart('marble', -54.2, -53.8, -410.4, -408.4, 0, 0.9));
+  // The kitchen's floor: warm walnut under the island, the travertine carrying on round the dining table.
+  add(boxPart('walnut', G.west + 0.18, -50.6, G.north + 0.18, -406.2, 0, 0.025, false));
+  // A teak ceiling panel over the kitchen, with its cove light.
+  add(boxPart('teak', G.west + 0.18, -50.6, G.north + 0.18, -406.2, CASA_CEILING - 0.07, CASA_CEILING, false));
   // The dining table: a marble slab on two walnut plinths.
   add(boxPart('walnut', -58.4, -57.6, -402.9, -401.9, 0, 0.72));
   add(boxPart('walnut', -55.4, -54.6, -402.9, -401.9, 0, 0.72));
@@ -238,6 +277,8 @@ export function casaLuma(): House {
   add(boxPart('teak', U.west + 0.05, U.east - 0.05, G.south + 0.4, U.south - 0.05, CASA_CEILING - 0.04, CASA_CEILING, false));
   // The stairwell's guard: glass round the open side up top.
   add(boxPart('pane', S.west, stairTop, S.south - 0.02, S.south + 0.02, CASA_UPPER_FLOOR, CASA_UPPER_FLOOR + 1.05, true, { alongX: true, side: 1 }));
+  // And along its north edge, where the lounge's floor meets the void (nothing there before: a step north was a fall).
+  add(boxPart('pane', S.west, stairTop, S.north - 0.02, S.north + 0.02, CASA_UPPER_FLOOR, CASA_UPPER_FLOOR + 1.05, true, { alongX: true, side: -1 }));
   // The terrace: glass balustrades round the ground floor's roof west of the upper level, on a travertine coping.
   const rail = CASA_UPPER_FLOOR + 1.1;
   add(boxPart('pane', G.west - 0.3, U.west, G.north - 0.32, G.north - 0.28, CASA_UPPER_FLOOR, rail, true, { alongX: true, side: -1 }));
@@ -261,7 +302,11 @@ export function casaLuma(): House {
   // The suite's walnut partition with a doorway, and the dressing room's.
   wall(true, -400, U.west + 0.15, U.east - 0.15, u0, u1, 1, [[-36.6, -34.8, 'door']], 'walnut');
   // Floors upstairs: walnut.
-  add(boxPart('walnut', U.west + 0.15, U.east - 0.15, U.north + 0.06, U.south - 0.06, u0, u0 + 0.02, false));
+  // The walnut stops at the stairwell's edge (a plate laid across it read, from the stair, as a solid ceiling).
+  const stairEnd = S.west + (S.risers - 1) * S.run;
+  add(boxPart('walnut', U.west + 0.15, U.east - 0.15, U.north + 0.06, S.north, u0, u0 + 0.02, false));
+  add(boxPart('walnut', U.west + 0.15, U.east - 0.15, S.south, U.south - 0.06, u0, u0 + 0.02, false));
+  add(boxPart('walnut', stairEnd, U.east - 0.15, S.north, S.south, u0, u0 + 0.02, false));
   // The roof: a thin floating plate proud of the walls all round.
   add(boxPart('roof', U.west - 0.6, U.east + 0.6, U.north - 0.6, U.south + 0.6, u1, CASA_ROOF));
 
@@ -302,17 +347,11 @@ export function casaLuma(): House {
     piece('casa/dining-chair', -53.2, -402.4, -QUARTER, 0.58, 0.6, 1.03),
     piece('estate/pendant-globe', -57.5, -402.4, 0, 0.43, 0.43, 0.95, ceil - 0.95, false),
     piece('estate/pendant-globe', -55.5, -402.4, 0, 0.43, 0.43, 0.95, ceil - 0.95, false),
-    // The kitchen island's stools.
-    ...[-57.8, -56.4, -55].map((x) => piece('estate/stool-metal', x, -408.15, 0, 0.45, 0.47, 0.75)),
-    piece('casa/vase', -53, G.north + 0.5, 0, 0.12, 0.12, 0.41, 0.94, false),
-    // The great room: a long sofa facing the onyx fire, lounge chairs either side, a low table; a reading corner by the glass.
-    piece('casa/sofa', -44, -406.2, Math.PI, 2.74, 0.92, 1.0),
-    piece('casa/coffee-table', -44, -408.4, 0, 1.2, 1.2, 0.37),
-    piece('estate/lounge-chair-mid-century', -47.2, -408.4, QUARTER, 1.01, 1.19, 1.0),
-    piece('estate/lounge-chair-mid-century', -40.8, -408.4, -QUARTER, 1.01, 1.19, 1.0),
-    piece('estate/armchair-modern', -48.6, -400.2, 0, 0.82, 0.99, 1.02),
-    piece('casa/side-table', -47.5, -399.8, 0, 0.38, 0.38, 0.76),
-    piece('casa/planter', -49.2, -410.6, QUARTER, 1.26, 0.46, 0.45),
+    // The kitchen island's stools (drawn by casa-luma-kitchen.ts: no model of their own) and a tall plant at the glass.
+    ...KITCHEN_STOOLS.map((x) => piece('casa/stool', x, -407.95, 0, 0.45, 0.45, 0.72)),
+    piece('estate/plant-potted', -61.2, -409.4, 0, 0.6, 0.6, 1.7),
+    // The great room: the lounge round the fire (parts above); a plant in each corner.
+    piece('estate/plant-potted', -49.4, -411.4, 0, 0.6, 0.6, 1.4),
     piece('estate/plant-potted', -39.2, -399.4, 0, 0.6, 0.6, 1.4),
     // The stair hall: a sculpture vase on a side table under the stair's top, a plant.
     piece('casa/side-table', -36.5, -400.2, 0, 0.38, 0.38, 0.76),
@@ -324,22 +363,6 @@ export function casaLuma(): House {
     // The study: lounge chairs by the glass, a leather ottoman; the desk is part of the room (parts above).
     piece('estate/armchair-modern', -29.8, -398.8, Math.PI, 0.82, 0.99, 1.02),
     piece('estate/ottoman-leather', -28.2, -398.8, 0, 0.88, 0.62, 0.45),
-    // Upstairs: the lounge over the court, the master suite at the cantilever's end.
-    piece('casa/sofa', -32, -417.6, 0, 2.74, 0.92, 1.0, u0),
-    piece('casa/coffee-table', -32, -415.4, 0, 1.2, 1.2, 0.37, u0),
-    piece('estate/armchair-modern', -35.6, -415.4, QUARTER, 0.82, 0.99, 1.02, u0),
-    // The bed's nightstands, each with a vase, and a sofa and plant facing the view at the glass end.
-    piece('casa/side-table', -34.65, -399.3, 0, 0.38, 0.38, 0.55, u0),
-    piece('casa/side-table', -29.35, -399.3, 0, 0.38, 0.38, 0.55, u0),
-    piece('casa/vase', -34.65, -399.3, 0, 0.12, 0.12, 0.38, u0 + 0.55, false),
-    piece('casa/sofa', -32, -389.6, 0, 2.74, 0.92, 1.0, u0),
-    piece('estate/plant-potted', -27.2, -385.4, 0, 0.6, 0.6, 1.4, u0),
-    piece('estate/plant-potted', -36.8, -385.4, 0, 0.6, 0.6, 1.4, u0),
-    piece('estate/lounge-chair-mid-century', -35, -386.4, Math.PI, 1.01, 1.19, 1.0, u0),
-    piece('estate/lounge-chair-mid-century', -29, -386.4, Math.PI, 1.01, 1.19, 1.0, u0),
-    piece('estate/plant-potted', -37.2, -419.2, 0, 0.6, 0.6, 1.4, u0),
-    // The roof terrace: planters along the balustrade.
-    ...[-60, -52, -44].map((x) => outdoors(piece('casa/planter', x, G.north + 0.55, 0, 1.26, 0.46, 0.45, u0))),
     // Outside: the fire pit in the lounge, planters by the entrance.
     outdoors(piece('casa/fire-pit', F.x, F.z, 0, 1.44, 1.44, 0.39)),
     outdoors(piece('estate/plant-potted', -23.9, -412.6, 0, 0.6, 0.6, 1.5)),
@@ -352,25 +375,25 @@ export function casaLuma(): House {
   add(boxPart('walnut', -30.8, -25.4, -404.92, -404.5, 0, 2.6));
   furniture.push(piece('estate/armchair-modern', -28.6, -404.0, 0, 0.82, 0.99, 1.02));
 
-  // The master bed (a low upholstered platform and a tall headboard on the walnut partition), drawn and collided as parts.
-  add(boxPart('walnut', -33.2, -30.8, -399.8, -397.4, u0, u0 + 0.32));
-  add(boxPart('linen', -33.1, -30.9, -399.75, -397.5, u0 + 0.32, u0 + 0.58));
-  add(boxPart('leather', -34.2, -29.8, -399.92, -399.75, u0, u0 + 1.4));
-  // Pillows against the headboard, a throw across the foot, and a leather bench at the end of the bed.
-  add(boxPart('linen', -32.95, -32.1, -399.7, -399.25, u0 + 0.58, u0 + 0.74, false));
-  add(boxPart('linen', -31.9, -31.05, -399.7, -399.25, u0 + 0.58, u0 + 0.74, false));
-  add(boxPart('leather', -33.12, -30.88, -398.3, -397.7, u0 + 0.58, u0 + 0.6, false));
-  add(boxPart('leather', -33, -31, -397, -396.5, u0, u0 + 0.45));
   // Built-in loungers on the terrace by the pool: teak frames with linen cushions.
   for (const x of [-60, -56.5, -53, -49.5]) {
     add(boxPart('teak', x - 0.38, x + 0.38, -396.2, -394.2, 0, 0.3));
     add(boxPart('linen', x - 0.36, x + 0.36, -396.15, -394.25, 0.3, 0.38, false));
   }
 
+  // The upper level and the roof terrace, furnished (casa-luma-upstairs.ts).
+  const upstairs = casaUpstairs(G, U, CASA_UPPER_FLOOR, CASA_UPPER_CEILING);
+  parts.push(...upstairs.parts);
+  furniture.push(...upstairs.furniture);
+
   const safe = { x: G.east - 0.18, z: -401.5, facing: -QUARTER, pad: { x: G.east - 1.15, z: -401.5 } };
   const rooms: HouseRoom[] = [
     // The ground floor (the study, the hall and the rest share one ceiling height).
-    { west: G.west, east: G.east, north: G.north, south: G.south, ceiling: CASA_CEILING },
+    {
+      west: G.west, east: G.east, north: G.north, south: G.south, ceiling: CASA_CEILING,
+      // The stairwell and the hall at its foot: the camera may rise through the void to the upper ceiling.
+      well: { west: S.west - 4, east: S.west + (S.risers - 1) * S.run + 0.6, north: G.north, south: S.south + 1.2, ceiling: CASA_UPPER_CEILING },
+    },
     // The upper level: the stairwell rises into its north half.
     { west: U.west, east: U.east, north: U.north, south: U.south, ceiling: CASA_UPPER_CEILING, floor: CASA_UPPER_FLOOR },
   ];
@@ -380,11 +403,12 @@ export function casaLuma(): House {
     parts,
     doors,
     furniture,
+    decor: upstairs.decor,
     rooms,
     safe,
     lights: [
       { x: -44, y: 3.4, z: -405.5 },
-      { x: -56, y: 3.4, z: -404 },
+      { x: -56.4, y: 2.7, z: -409.2 },
       { x: -28, y: 3.4, z: -401.5 },
       { x: -32, y: 6.9, z: -392 },
       { x: -32, y: 6.9, z: -414 },
