@@ -920,7 +920,7 @@ export class Effects {
     const pace = Math.min(1, Math.abs(e.speed) / 36);
     if (pace < 0.12) return;
     const key = -1_000_000 - e.id;
-    let acc = (this.wet.get(key) ?? 0) + (70 * pace * pace + 10 * pace) * (e.air ? 0.5 : 1) * this.detail * dt;
+    let acc = (this.wet.get(key) ?? 0) + (26 * pace * pace + 4 * pace) * (e.air ? 0.5 : 1) * this.detail * dt;
     const n = Math.floor(acc);
     acc -= n;
     this.wet.set(key, acc);
@@ -937,18 +937,19 @@ export class Effects {
         Object.assign(s, {
           x: e.x - fx * 1.45 + rx * spread * 0.2, y: e.y + 0.3, z: e.z - fz * 1.45 + rz * spread * 0.2,
           vx: fx * e.speed * 0.55 - fx * back + rx * spread, vy: 2.8 + this.r() * 3.6 * pace, vz: fz * e.speed * 0.55 - fz * back + rz * spread,
-          life: 0.5 + this.r() * 0.5, s0: 0.3, s1: 1 + this.r() * 0.8, alpha: 0.95, lift: -9.8, drag: 0.9, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+          life: 0.4 + this.r() * 0.35, s0: 0.2, s1: 0.6 + this.r() * 0.5, alpha: 0.8, lift: -9.8, drag: 0.9, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
         });
       } else {
         // The bow's fans: out to the side and back as she shoulders the water.
         Object.assign(s, {
-          x: e.x + fx * 1.1 + rx * side * 0.35, y: e.y + 0.2, z: e.z + fz * 1.1 + rz * side * 0.35,
-          vx: fx * e.speed * 0.6 + rx * side * (2 + this.r() * 3 * pace), vy: 1.2 + this.r() * 2 * pace, vz: fz * e.speed * 0.6 + rz * side * (2 + this.r() * 3 * pace),
-          life: 0.4 + this.r() * 0.35, s0: 0.2, s1: 0.7 + this.r() * 0.5, alpha: 0.9, lift: -9.8, drag: 1.4, spin: 0, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+          x: e.x + fx * 0.4 + rx * side * 0.45, y: e.y + 0.15, z: e.z + fz * 0.4 + rz * side * 0.45,
+          vx: fx * e.speed * 0.8 + rx * side * (2.5 + this.r() * 3 * pace), vy: 1 + this.r() * 1.6 * pace, vz: fz * e.speed * 0.8 + rz * side * (2.5 + this.r() * 3 * pace),
+          life: 0.3 + this.r() * 0.25, s0: 0.12, s1: 0.4 + this.r() * 0.3, alpha: 0.75, lift: -9.8, drag: 1.4, spin: 0, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
         });
       }
-      s.c0.set(0xf4f8fa);
-      s.c1.set(0xdce6ec);
+      // Sunlit white, brighter than the puff texture's shading alone, so it reads as spray and not grey smoke.
+      s.c0.setRGB(1.5, 1.55, 1.58);
+      s.c1.setRGB(1.25, 1.3, 1.35);
     }
   }
 

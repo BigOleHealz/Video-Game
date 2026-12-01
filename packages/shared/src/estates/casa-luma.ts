@@ -1,5 +1,6 @@
 import type { StaticBox } from '../casino/geometry';
 import type { Pit } from '../leisure/beach-club';
+import { casaUpstairs } from './casa-luma-upstairs';
 import type { House, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSurface } from './houses';
 
 /**
@@ -342,22 +343,6 @@ export function casaLuma(): House {
     // The study: lounge chairs by the glass, a leather ottoman; the desk is part of the room (parts above).
     piece('estate/armchair-modern', -29.8, -398.8, Math.PI, 0.82, 0.99, 1.02),
     piece('estate/ottoman-leather', -28.2, -398.8, 0, 0.88, 0.62, 0.45),
-    // Upstairs: the lounge over the court, the master suite at the cantilever's end.
-    piece('casa/sofa', -32, -417.6, 0, 2.74, 0.92, 1.0, u0),
-    piece('casa/coffee-table', -32, -415.4, 0, 1.2, 1.2, 0.37, u0),
-    piece('estate/armchair-modern', -35.6, -415.4, QUARTER, 0.82, 0.99, 1.02, u0),
-    // The bed's nightstands, each with a vase, and a sofa and plant facing the view at the glass end.
-    piece('casa/side-table', -34.65, -399.3, 0, 0.38, 0.38, 0.55, u0),
-    piece('casa/side-table', -29.35, -399.3, 0, 0.38, 0.38, 0.55, u0),
-    piece('casa/vase', -34.65, -399.3, 0, 0.12, 0.12, 0.38, u0 + 0.55, false),
-    piece('casa/sofa', -32, -389.6, 0, 2.74, 0.92, 1.0, u0),
-    piece('estate/plant-potted', -27.2, -385.4, 0, 0.6, 0.6, 1.4, u0),
-    piece('estate/plant-potted', -36.8, -385.4, 0, 0.6, 0.6, 1.4, u0),
-    piece('estate/lounge-chair-mid-century', -35, -386.4, Math.PI, 1.01, 1.19, 1.0, u0),
-    piece('estate/lounge-chair-mid-century', -29, -386.4, Math.PI, 1.01, 1.19, 1.0, u0),
-    piece('estate/plant-potted', -37.2, -419.2, 0, 0.6, 0.6, 1.4, u0),
-    // The roof terrace: planters along the balustrade.
-    ...[-60, -52, -44].map((x) => outdoors(piece('casa/planter', x, G.north + 0.55, 0, 1.26, 0.46, 0.45, u0))),
     // Outside: the fire pit in the lounge, planters by the entrance.
     outdoors(piece('casa/fire-pit', F.x, F.z, 0, 1.44, 1.44, 0.39)),
     outdoors(piece('estate/plant-potted', -23.9, -412.6, 0, 0.6, 0.6, 1.5)),
@@ -370,20 +355,16 @@ export function casaLuma(): House {
   add(boxPart('walnut', -30.8, -25.4, -404.92, -404.5, 0, 2.6));
   furniture.push(piece('estate/armchair-modern', -28.6, -404.0, 0, 0.82, 0.99, 1.02));
 
-  // The master bed (a low upholstered platform and a tall headboard on the walnut partition), drawn and collided as parts.
-  add(boxPart('walnut', -33.2, -30.8, -399.8, -397.4, u0, u0 + 0.32));
-  add(boxPart('linen', -33.1, -30.9, -399.75, -397.5, u0 + 0.32, u0 + 0.58));
-  add(boxPart('leather', -34.2, -29.8, -399.92, -399.75, u0, u0 + 1.4));
-  // Pillows against the headboard, a throw across the foot, and a leather bench at the end of the bed.
-  add(boxPart('linen', -32.95, -32.1, -399.7, -399.25, u0 + 0.58, u0 + 0.74, false));
-  add(boxPart('linen', -31.9, -31.05, -399.7, -399.25, u0 + 0.58, u0 + 0.74, false));
-  add(boxPart('leather', -33.12, -30.88, -398.3, -397.7, u0 + 0.58, u0 + 0.6, false));
-  add(boxPart('leather', -33, -31, -397, -396.5, u0, u0 + 0.45));
   // Built-in loungers on the terrace by the pool: teak frames with linen cushions.
   for (const x of [-60, -56.5, -53, -49.5]) {
     add(boxPart('teak', x - 0.38, x + 0.38, -396.2, -394.2, 0, 0.3));
     add(boxPart('linen', x - 0.36, x + 0.36, -396.15, -394.25, 0.3, 0.38, false));
   }
+
+  // The upper level and the roof terrace, furnished (casa-luma-upstairs.ts).
+  const upstairs = casaUpstairs(G, U, CASA_UPPER_FLOOR, CASA_UPPER_CEILING);
+  parts.push(...upstairs.parts);
+  furniture.push(...upstairs.furniture);
 
   const safe = { x: G.east - 0.18, z: -401.5, facing: -QUARTER, pad: { x: G.east - 1.15, z: -401.5 } };
   const rooms: HouseRoom[] = [
@@ -402,6 +383,7 @@ export function casaLuma(): House {
     parts,
     doors,
     furniture,
+    decor: upstairs.decor,
     rooms,
     safe,
     lights: [
