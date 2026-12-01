@@ -12,6 +12,8 @@ interface Airframe {
   gear: { cuts: BoxCut[] }[];
   /** Gear doors: hang open beside the bay on the ground, swing shut about their hinge (a line along z) once the legs are up. */
   doors: Door[];
+  /** Boxes of triangles left out of the model altogether. */
+  strip?: BoxCut[];
 }
 
 /**
@@ -36,6 +38,8 @@ const AIRFRAMES: Record<number, Airframe> = {
     ],
     gear: [],
     doors: [],
+    // The Longbow radar dome and the stalk that holds it, above the rotor hub (the hub itself tops out at y 3.8).
+    strip: [{ min: [-0.9, 3.78, -2.8], max: [0.9, 5.2, -0.9] }],
   },
   [VehicleModel.BlackHawk]: {
     asset: 'military/uh-60-black-hawk',
@@ -374,7 +378,7 @@ export class AircraftView {
         const flat = whole.index ? whole.toNonIndexed() : whole;
         if (flat !== whole) whole.dispose();
         const pos = flat.getAttribute('position');
-        const labels = labelTriangles(pos.array, frame.rotors.map((r) => r.cut), boxes);
+        const labels = labelTriangles(pos.array, frame.rotors.map((r) => r.cut), boxes, frame.strip ?? []);
         for (let part = 0; part < nParts; part++) {
           const geo = pick(flat, labels, part);
           if (!geo) continue;

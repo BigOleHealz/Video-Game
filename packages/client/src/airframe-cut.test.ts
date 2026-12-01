@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { gearPhase, labelTriangles } from './airframe-cut';
+import { gearPhase, labelTriangles, STRIPPED } from './airframe-cut';
 
 /** One triangle per corner list, flattened. */
 const tris = (...t: number[][][]): Float32Array => new Float32Array(t.flat(2));
+
+describe('stripping triangles out of an airframe', () => {
+  it('drops triangles wholly inside a strip box, before any rotor takes them, and keeps the rest', () => {
+    const pos = tris(
+      // 0: a radar dome above the hub: stripped.
+      [[0.1, 4.4, 0], [0.3, 4.4, 0.1], [0.2, 4.8, 0]],
+      // 1: the hub top, below the strip box: stays with the rotor.
+      [[0.1, 3.4, 0], [0.3, 3.5, 0.1], [0.2, 3.6, 0]],
+      // 2: a stalk triangle straddling the box floor: stays (only whole triangles go).
+      [[0.1, 3.7, 0], [0.1, 4.0, 0.1], [0.2, 3.9, 0]],
+    );
+    const labels = labelTriangles(pos, [{ hub: [0, 3.5, 0], axis: 'y', radius: 7, band: 0.4 }], [], [{ min: [-1, 3.8, -1], max: [1, 5, 1] }]);
+    expect([...labels]).toEqual([STRIPPED, 1, 0]);
+  });
+});
 
 describe('cutting an airframe into its moving parts', () => {
   it('takes a rotor disc, a tail rotor on one side of the fin, and a gear box, leaving the body', () => {

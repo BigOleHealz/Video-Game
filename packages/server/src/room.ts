@@ -324,6 +324,12 @@ export class Room {
       blast: (x, y, z) => this.combat.addBlast(x, y, z),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
       spill: (x, y, z, cash, tick) => this.economy.drop(x, y, z, cash, tick),
+      people: {
+        post: (id, x, z, yaw, look) => void this.peds.post(x, z, yaw, look, 0, id),
+        alive: (id) => this.peds.isAlive(id),
+        exists: (id) => this.peds.peds.has(id),
+        take: (id) => void this.peds.take(id),
+      },
     });
     this.showroom = new Showroom(this.sim);
     this.marina = new Marina(this.sim, {

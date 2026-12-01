@@ -129,6 +129,14 @@ export class TouchState {
     return { moveX: a.moveX, moveZ, buttons };
   }
 
+  /** Pinch zoom since the last call, as a distance multiplier (fingers spreading is below 1). Written by the on-screen controls. */
+  zoom = 1;
+  takeZoom(): number {
+    const z = this.zoom;
+    this.zoom = 1;
+    return z;
+  }
+
   takeLook(): { dx: number; dy: number } {
     const out = { dx: this.lookDx, dy: this.lookDy };
     this.lookDx = 0;
