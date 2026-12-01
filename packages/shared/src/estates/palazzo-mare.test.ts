@@ -58,6 +58,22 @@ describe('Palazzo Mare', () => {
     sim.dispose();
   });
 
+  it('opens the guest suite\'s door onto a furnished study (it was a shut leaf on an empty room)', () => {
+    const sim = new Simulation(CITY);
+    const sideX = 34.85 - MARE_STAIR.sideWidth / 2;
+    const landingZ = MARE_STAIR.foot - MARE_STAIR.steps * 0.3 - 1.2;
+    // Up the stairs, along the east gallery, through the hall door into the suite, through the study door.
+    const end = walk(sim, [30, -463], [[30, landingZ], [sideX, landingZ], [sideX, MARE_GALLERY.north + 0.6], [sideX, -461.6], [37.2, -461.6], [37, -465.4], [37, -467.6], [37.6, -470.4]]);
+    expect(end.y).toBeCloseTo(MARE_LEVELS.upper, 1);
+    expect(Math.hypot(end.x - 37.6, end.z + 470.4)).toBeLessThan(0.5);
+    const study = houseAt(end.x, end.z, end.y);
+    expect(study?.room.north).toBeCloseTo(MARE_MAIN.north + 0.2, 1);
+    // The door is a real doorway in the house's list, and the study holds furniture (a sofa, a fireplace's books).
+    expect(houseOf('palazzo').doors.some((d) => Math.abs(d.x - 37) < 0.1 && Math.abs(d.z + 466.5) < 0.1 && (d.bottom ?? 0) > 4)).toBe(true);
+    expect(houseOf('palazzo').furniture.some((f) => f.kind === 'sofa-chesterfield' && f.x > 35 && f.z < -466.6 && (f.y ?? 0) > 4)).toBe(true);
+    sim.dispose();
+  });
+
   it('lays no lawn over the house floors or the pool (the lawn sat over both, so rooms and pool read as grass)', () => {
     const over = (r: { x0: number; x1: number; z0: number; z1: number }, w: number, e: number, n: number, s: number) => r.x0 < e && r.x1 > w && r.z0 < s && r.z1 > n;
     const lawns = MARE_PIECES.filter((p) => p.mat === 'lawn').map((p) => ({ x0: p.x - p.w / 2, x1: p.x + p.w / 2, z0: p.z - p.d / 2, z1: p.z + p.d / 2 }));

@@ -56,6 +56,11 @@ export type MareMat =
   | 'linen'
   | 'terracotta'
   | 'stoneDark'
+  /** Wall silk in the upstairs rooms: champagne damask (the guest suite) and deep emerald (the study). */
+  | 'silkChampagne'
+  /** Honed cream marble for the upstairs floors (the polished white one reads cold and blue under the sky). */
+  | 'marbleCream'
+  | 'silkGreen'
   | 'none';
 
 /**
@@ -177,6 +182,8 @@ export const MARE_DOCK = { west: 27, east: 31, north: -511, headWest: 20, headEa
 
 const G = MARE_LEVELS;
 const QUARTER = Math.PI / 2;
+/** The guest suite's door into the study behind it (it was a shut leaf), at the suite's west end by the hall. */
+const STUDY_DOOR_X = 37;
 const WALL = 0.4;
 const PARTITION = 0.3;
 const ROOF_PITCH = 0.42;
@@ -415,7 +422,7 @@ function buildHouse(b: Builder): void {
   }
   // The east side: the dining room (south) and the kitchen (north), and upstairs a guest suite and a shut room.
   b.wall({ alongX: true, line: -466.5, side: 1, from: H.east + PARTITION / 2, to: inE, bottom: 0, top: G.groundCeiling, thick: PARTITION, mat: 'plaster', dress: false, openings: [{ at: 39.6, width: 1.6, sill: 0, head: 3.0, arch: true, door: 'swing' }] });
-  b.wall({ alongX: true, line: -466.5, side: 1, from: H.east + PARTITION / 2, to: inE, bottom: G.upper, top: G.upperCeiling, thick: PARTITION, mat: 'plaster', dress: false, openings: [{ at: 39.6, width: 1.2, sill: 0, head: 2.5, door: 'fixed' }] });
+  b.wall({ alongX: true, line: -466.5, side: 1, from: H.east + PARTITION / 2, to: inE, bottom: G.upper, top: G.upperCeiling, thick: PARTITION, mat: 'plaster', dress: false, openings: [{ at: STUDY_DOOR_X, width: 1.5, sill: 0, head: 2.75, door: 'swing' }] });
   // Marble floors, and the slabs between the storeys (the hall is open to its ceiling but for the gallery).
   b.box('marble', inW, inE, inN, inS, 0, 0.02, false);
   for (const [x0, x1] of [
@@ -423,7 +430,7 @@ function buildHouse(b: Builder): void {
     [H.east + PARTITION / 2, inE],
   ] as const) {
     b.box('plaster', x0, x1, inN, inS, G.groundCeiling, G.upper - 0.02, true);
-    b.box('marble', x0, x1, inN, inS, G.upper - 0.02, G.upper, false);
+    b.box('marbleCream', x0, x1, inN, inS, G.upper - 0.02, G.upper, false);
   }
   b.box('plaster', inW, inE, inN, inS, G.upperCeiling, G.upperCeiling + 0.3, true);
   // The gallery: a strip down each side wall over the stair's top flights' arrival, and a bridge over the front door.
@@ -895,12 +902,113 @@ function furnish(): HouseFurniture[] {
     piece('chandelier-brass', 22.4, -466.6, 0, 0.9, 0.95, 0.95, G.upperCeiling - 0.98, false),
     piece('plant-potted', 24.2, -472.0, 0, 0.6, 0.6, 1.2, U),
     piece('floor-lamp-brass', 17.8, -459.9, 0, 0.45, 0.45, 1.7, U),
-    piece('armchair-green', 37.0, -460.3, Math.PI, 0.67, 0.66, 1.06, U),
+    // The guest suite: a seating pair round a pedestal table by the south windows, a console and a sideboard, an
+    // ottoman at the bed's foot, lamps and palms.
+    piece('armchair-classic', 36.9, -460.9, QUARTER, 0.85, 0.77, 1.07, U),
+    piece('armchair-classic', 39.5, -460.9, -QUARTER, 0.85, 0.77, 1.07, U),
+    piece('table-round-pedestal', 38.2, -460.9, 0, 0.7, 0.7, 0.62, U),
+    piece('console-carved', 39.0, -459.6, Math.PI, 1.54, 0.59, 0.95, U),
+    piece('vase-blue-white', 38.6, -459.6, 0, 0.26, 0.26, 0.44, U + 0.95, false),
+    piece('bust-marble', 39.5, -459.6, 0, 0.27, 0.3, 0.51, U + 0.95, false),
+    piece('sideboard-modern', 35.58, -463.9, QUARTER, 2.2, 0.52, 0.68, U),
+    piece('vase-blue-white', 35.58, -463.3, 0, 0.26, 0.26, 0.44, U + 0.68, false),
+    piece('ottoman-leather', 41.9, -463.6, QUARTER, 0.62, 1.3, 0.42, U),
+    piece('floor-lamp-brass', 44.3, -466.0, 0, 0.45, 0.45, 1.7, U),
+    piece('floor-lamp-brass', 44.3, -460.5, 0, 0.45, 0.45, 1.7, U),
+    piece('plant-potted', 44.2, -459.7, 0, 0.6, 0.6, 1.2, U),
+    // The study: a chesterfield facing the fireplace over a carved table, two club chairs, a console under a painting,
+    // the books along the hall wall, lamps and palms.
+    piece('sofa-chesterfield', 40.4, -469.2, Math.PI, 1.81, 0.82, 0.71, U),
+    piece('coffee-table-carved', 40.4, -470.8, 0, 1.54, 0.97, 0.52, U),
+    piece('armchair-green', 38.1, -470.8, QUARTER, 0.67, 0.66, 1.06, U),
+    piece('armchair-green', 42.7, -470.8, -QUARTER, 0.67, 0.66, 1.06, U),
+    piece('console-carved', 41.4, -466.95, Math.PI, 1.54, 0.59, 0.95, U),
+    piece('bust-marble', 41.4, -466.95, 0, 0.27, 0.3, 0.51, U + 0.95, false),
+    piece('floor-lamp-brass', 36.5, -472.2, 0, 0.45, 0.45, 1.7, U),
+    piece('floor-lamp-brass', 44.3, -472.2, 0, 0.45, 0.45, 1.7, U),
+    piece('plant-potted', 44.2, -467.1, 0, 0.6, 0.6, 1.2, U),
+    piece('chandelier-brass', 40.4, -469.7, 0, 0.9, 0.95, 0.95, G.upperCeiling - 0.98, false),
     piece('chandelier-brass', 40.0, -462.9, 0, 0.9, 0.95, 0.95, G.upperCeiling - 0.98, false),
     piece('chandelier-brass', 30, -466.9, 0, 0.9, 0.95, 0.95, G.upperCeiling - 0.98, false),
   ];
 }
 
+
+interface WallGap {
+  a: number;
+  b: number;
+  /** A doorway reaches the floor, so the dado stops at it; a window leaves the dado running beneath. */
+  door?: boolean;
+}
+
+/**
+ * Dresses one inner face of an upstairs room: a walnut dado with a gilt chair rail round the foot, and framed silk
+ * fields (a gilt border round a panel of wall silk) in each bay between the openings. `nrm` points into the room.
+ */
+function dressWall(b: Builder, alongX: boolean, line: number, nrm: 1 | -1, from: number, to: number, gaps: WallGap[], silk: MareMat, y0: number, y1: number): void {
+  const at = (a: number, c: number, depth: number, thick: number, bottom: number, top: number, mat: MareMat): void => {
+    const [d0, d1] = nrm > 0 ? [line + depth, line + depth + thick] : [line - depth - thick, line - depth];
+    if (alongX) b.box(mat, a, c, d0, d1, bottom, top, false);
+    else b.box(mat, d0, d1, a, c, bottom, top, false);
+  };
+  const sorted = [...gaps].sort((p, q) => p.a - q.a);
+  // The dado: continuous but for doorways.
+  let cursor = from;
+  const dado = (a: number, c: number): void => {
+    if (c - a < 0.1) return;
+    at(a, c, 0, 0.05, y0 + 0.09, y0 + 0.72, 'walnut');
+    at(a, c, 0, 0.09, y0 + 0.72, y0 + 0.78, 'gold');
+    at(a, c, 0, 0.07, y0, y0 + 0.14, 'walnut');
+  };
+  for (const g of sorted) {
+    if (!g.door) continue;
+    dado(cursor, g.a);
+    cursor = g.b;
+  }
+  dado(cursor, to);
+  // The silk fields between the openings.
+  let edge = from;
+  const field = (a: number, c: number): void => {
+    const [lo, hi] = [a + 0.14, c - 0.14];
+    if (hi - lo < 0.7) return;
+    const [f0, f1] = [y0 + 0.95, y1 - 0.4];
+    at(lo, hi, 0, 0.03, f0, f1, silk);
+    const k = 0.05;
+    at(lo, hi, 0, 0.05, f0, f0 + k, 'gold');
+    at(lo, hi, 0, 0.05, f1 - k, f1, 'gold');
+    at(lo, lo + k, 0, 0.05, f0, f1, 'gold');
+    at(hi - k, hi, 0, 0.05, f0, f1, 'gold');
+  };
+  for (const g of sorted) {
+    field(edge, g.a);
+    edge = g.b;
+  }
+  field(edge, to);
+}
+
+/** Framed paintings, drawn by the view: a gilt frame round a canvas. `yaw` turns the canvas to face into the room. */
+export interface MarePainting {
+  x: number;
+  y: number;
+  z: number;
+  /** Which way the canvas faces (radians, 0 faces +Z). */
+  yaw: number;
+  w: number;
+  h: number;
+  art: 'sea' | 'dusk' | 'villa' | 'harbor';
+}
+
+const U_ = G.upper;
+/** The upstairs rooms' paintings (the view paints them: seascapes, a sunset over cypresses, a villa, a harbour). */
+export const MARE_PAINTINGS: readonly MarePainting[] = [
+  // Guest suite: over the sideboard, over the bed, beside the study door, over the console.
+  { x: 35.2 + 0.05, y: U_ + 2.2, z: -463.9, yaw: QUARTER, w: 1.5, h: 1.1, art: 'sea' },
+  { x: 44.8 - 0.05, y: U_ + 2.45, z: -463.6, yaw: -QUARTER, w: 1.8, h: 1.1, art: 'dusk' },
+  { x: 39.0, y: U_ + 2.3, z: -459.2 - 0.05, yaw: Math.PI, w: 1.2, h: 1.5, art: 'harbor' },
+  // The study: over its console and on the east wall.
+  { x: 41.4, y: U_ + 2.25, z: -466.65 - 0.06, yaw: Math.PI, w: 1.5, h: 1.2, art: 'villa' },
+  { x: 44.8 - 0.05, y: U_ + 2.25, z: -467.85, yaw: -QUARTER, w: 1.3, h: 1.0, art: 'sea' },
+];
 
 /** Built-in fittings: the dining table, the kitchen's cabinets and island, the fireplace, the library's shelves, beds. */
 function buildFittings(b: Builder): void {
@@ -966,6 +1074,34 @@ function buildFittings(b: Builder): void {
   rug(11.9, 15.3, -465.7, -462.9);
   rug(36.3, 44.5, -464.7, -461.1);
   rug(20.4, 24.5, -468.4, -464.8, U);
+
+  // --- The guest suite and the study behind it: silk walls with a walnut dado, rugs, a fireplace, books.
+  const inE_ = M.east - WALL / 2;
+  const hallE = MARE_HALL.east + PARTITION / 2;
+  const partN = -466.5 + PARTITION / 2; // the partition's south face (the suite's north wall)
+  const partS = -466.5 - PARTITION / 2; // its north face (the study's south wall)
+  const suiteS = M.south - WALL / 2;
+  const studyN = M.north + WALL / 2;
+  // Guest suite (champagne silk).
+  dressWall(b, false, hallE, 1, partN, suiteS, [{ a: -462.25, b: -460.95, door: true }], 'silkChampagne', U, G.upperCeiling);
+  dressWall(b, true, partN, -1, hallE, inE_, [{ a: STUDY_DOOR_X - 0.75, b: STUDY_DOOR_X + 0.75, door: true }], 'silkChampagne', U, G.upperCeiling);
+  dressWall(b, true, suiteS, 1, hallE, inE_, [{ a: 36.5, b: 37.9 }, { a: 40.1, b: 41.5 }], 'silkChampagne', U, G.upperCeiling);
+  dressWall(b, false, inE_, -1, partN, suiteS, [{ a: -466.5, b: -465.1 }, { a: -462.5, b: -461.1 }], 'silkChampagne', U, G.upperCeiling);
+  // Study (emerald silk).
+  dressWall(b, true, partS, 1, hallE, inE_, [{ a: STUDY_DOOR_X - 0.75, b: STUDY_DOOR_X + 0.75, door: true }], 'silkGreen', U, G.upperCeiling);
+  dressWall(b, true, studyN, -1, hallE, inE_, [{ a: 37.7, b: 39.1 }, { a: 39.45, b: 41.35 }, { a: 41.7, b: 43.1 }], 'silkGreen', U, G.upperCeiling);
+  dressWall(b, false, inE_, -1, studyN, partS, [{ a: -470.5, b: -469.1 }], 'silkGreen', U, G.upperCeiling);
+  // The guest suite's rug under the bed; the study's under its seating group.
+  rug(37.9, 43.9, -466.0, -461.3, U);
+  rug(37.3, 43.5, -472.1, -468.3, U);
+  // The study's fireplace on its north wall (travertine surround, mantel, gilt overmantel mirror), and its books.
+  const sn = M.north + WALL / 2;
+  b.box('travertine', 39.5, 41.3, sn, sn + 0.32, U, U + 1.45, true);
+  b.box('travertine', 39.35, 41.45, sn, sn + 0.5, U + 1.45, U + 1.58, true);
+  b.box('stoneDark', 39.95, 40.85, sn + 0.3, sn + 0.33, U + 0.12, U + 1.0, false);
+  b.box('gold', 39.6, 41.2, sn, sn + 0.06, U + 1.75, U + 3.3, false);
+  b.box('glass', 39.7, 41.1, sn + 0.06, sn + 0.07, U + 1.86, U + 3.2, false);
+  b.box('walnut', hallE, hallE + 0.42, -472.5, -467.1, U, U + 3.4, true, { books: true, alongX: false, side: 1 });
   // The hall's floor: white marble inside a black marble border, set with black cabochons on a 1.2 m grid.
   const H = MARE_HALL;
   const [hw0, hw1, hn, hs] = [H.west + PARTITION / 2 + 0.25, H.east - PARTITION / 2 - 0.25, MARE_STAIR.foot + 0.2, M.south - WALL / 2 - 0.25];
@@ -1054,6 +1190,8 @@ export function palazzoMare(): House {
       { x: 13.6, y: 3.8, z: -465.5 },
       { x: 40.4, y: 3.4, z: -463 },
       { x: 21, y: 7.3, z: -466 },
+      { x: 40, y: 7.7, z: -463 },
+      { x: 40.4, y: 7.7, z: -469.5 },
     ],
     bounds: { west: Lt.west, east: Lt.east, north: MARE_DOCK.headNorth, south: Lt.south, top: MARE_TOWER.cornice + 3 },
   };
