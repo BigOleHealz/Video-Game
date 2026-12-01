@@ -441,8 +441,17 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
     return a.evaluate(() => {
       const g = (window as unknown as { __game: Debug }).__game;
       const { before } = (window as unknown as { __hunt: { before: number[] } }).__hunt;
-      const fresh = g.peds.filter((q) => q.health <= 0 && q.look < 128 && !before.includes(q.id)).length;
-      return (g.wanted?.stars ?? 0) > 0 && fresh > 0;
+      const hunt = (window as unknown as { __hunt: { before: number[]; aimed: number[]; corpse?: { x: number; z: number; away: number } } }).__hunt;
+      const fresh = g.peds.filter((q) => q.health <= 0 && q.look < 128 && !before.includes(q.id));
+      // Note where the body fell now, in the same look: a round that flew on can kill someone near the edge of the
+      // 60 m A is sent people from, and A, still running, can carry them out of it before the next call.
+      const me = g.self;
+      if (fresh.length && me) {
+        const rank = (q: Ped) => (hunt.aimed.includes(q.id) ? 0 : 1e6) + Math.hypot(q.x - me.x, q.z - me.z);
+        const body = [...fresh].sort((m, n) => rank(m) - rank(n))[0]!;
+        hunt.corpse = { x: body.x, z: body.z, away: Math.round(Math.hypot(body.x - me.x, body.z - me.z)) };
+      }
+      return (g.wanted?.stars ?? 0) > 0 && fresh.length > 0;
     });
   }, { timeout: 45_000, intervals: [250] }).toBe(true).catch((e: Error) => {
     throw new Error(`${e.message}\nlast look: ${lastLook[0]}`);
@@ -454,15 +463,8 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   await game(a, (g) => g.press('Mouse0', false));
   // Where the pedestrian fell (the body stays 20 s). A round that misses the one A aimed at flies on and could kill
   // someone beyond the 60 m a client is sent bags from: then A walks back towards the body below.
-  const corpse = await game(a, (g) => {
-    const me = g.self!;
-    const { before, aimed } = (window as unknown as { __hunt: { before: number[]; aimed: number[] } }).__hunt;
-    const dead = (g as unknown as Debug).peds.filter((q) => q.health <= 0 && !before.includes(q.id));
-    // Someone A aimed at first, then the nearest.
-    const rank = (q: Ped) => (aimed.includes(q.id) ? 0 : 1e6) + Math.hypot(q.x - me.x, q.z - me.z);
-    dead.sort((m, n) => rank(m) - rank(n));
-    return dead[0] ? { x: dead[0].x, z: dead[0].z, away: Math.round(Math.hypot(dead[0].x - me.x, dead[0].z - me.z)) } : null;
-  });
+  // Someone A aimed at first, then the nearest, as seen when the kill was confirmed.
+  const corpse = await game(a, () => (window as unknown as { __hunt: { corpse?: { x: number; z: number; away: number } } }).__hunt.corpse ?? null);
   // An officer turns up, and the other player sees the same one.
   const officers = (page: Page) => game(page, (g) => (g as unknown as Debug).peds.filter((q) => q.look >= 128 && q.health > 0).map((q) => q.id));
   await expect.poll(async () => (await officers(a)).length, { timeout: 10_000 }).toBeGreaterThan(0).catch(async (e: Error) => {
