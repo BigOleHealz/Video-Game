@@ -253,7 +253,8 @@ export const PROP_KINDS: Readonly<Record<PropKind, PropKindSpec>> = {
     inertia: [9, 3, 9],
     contacts: [[0, -3.6, 0], [0, SIGNAL_POLE.height - 3.6, 0], [SIGNAL_POLE.arm, SIGNAL_POLE.armY - 3.6, 0]],
     tip: 1,
-    hinge: { minLean: 0.3, maxLean: 1.4, snap: 24 },
+    // It folds over its footing across its arm, so the arm comes down flat on the road rather than up in the air.
+    hinge: { minLean: 0.9, maxLean: 1.45, snap: Infinity, across: true },
     wallHit: 1.3,
   },
   // A palm: nothing short of the tank moves it. A car stops dead and takes the hit harder than on a wall; the tank

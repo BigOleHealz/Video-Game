@@ -417,6 +417,17 @@ describe('trees and signal poles', () => {
     expect(knockDamage(PropKind.Signal, 20)).toBeGreaterThan(3 * knockDamage(PropKind.LampPost, 20));
     expect(knockDamage(PropKind.Signal, 25)).toBeGreaterThan(60);
   });
+
+  it('a felled signal lies on the road with its arm flat, not reaching up into the air', () => {
+    const signal = knockableProps(CITY).find((p) => p.kind === PropKind.Signal)!;
+    for (const [vx, vz] of [[5, 0], [0, -5], [-3, 4], [4, 4]] as const) {
+      const lying = tumblePose(simulateKnock(signal, { at: 2, vx, vz }, ground), 99, pose());
+      expect(upY(lying)).toBeLessThan(0.45);
+      // The arm (local +x) in the world: its height barely changes along it.
+      const armUp = 2 * (lying.qx * lying.qy + lying.qw * lying.qz);
+      expect(Math.abs(armUp), `${vx},${vz}`).toBeLessThan(0.1);
+    }
+  });
 });
 
 describe('tumbles', () => {
