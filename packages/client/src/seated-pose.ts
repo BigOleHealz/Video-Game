@@ -275,8 +275,9 @@ export function slumpBody(model: THREE.Object3D, side = 1): void {
   const neck = get('Bip01_Neck');
   const head = get('Bip01_Head');
   if (!spine || !head) return;
-  const X = new THREE.Vector3(1, 0, 0);
-  const Z = new THREE.Vector3(0, 0, 1);
+  // The body's own axes in the world (turnBone turns about world axes, and the car may face anywhere).
+  const X = sideAxis(model);
+  const Z = new THREE.Vector3(0, 0, 1).applyQuaternion(model.getWorldQuaternion(new THREE.Quaternion())).normalize();
   model.updateMatrixWorld(true);
   // The trunk folds over the wheel; the thighs hang off the spine bone, so leanTrunk keeps the legs in the footwell.
   leanTrunk(model, -SLUMP_FORWARD, 0);
