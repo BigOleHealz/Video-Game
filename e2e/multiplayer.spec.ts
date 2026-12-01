@@ -413,7 +413,10 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   // while B loaded (dying clears the stars and stands the police down), leaving A 'clear' with no officers for B to see.
   const server = await startPedServer();
   // A server of its own: a page's first join to it can take longer than to the warm shared one.
-  await Promise.all([join(a, server, 90_000), join(b, server, 90_000)]);
+  // One after the other, on purpose: the first to join takes the first spawn slot, and this test aims A's shot from it. Joined
+  // together, B could take that slot and stand in A's line to the civilian (the shot never had a clear line).
+  await join(a, server, 90_000);
+  await join(b, server, 90_000);
   await expect.poll(() => game(b, (g) => (g as unknown as { pedsDrawn: number }).pedsDrawn), { timeout: 30_000 }).toBeGreaterThan(0);
   // Then B's page is frozen (no scripts, no frames; its socket stays open) while A hunts: even a small second client
   // rendering took enough of the runner that A's rounds missed for the whole 45 s (#260's first runs). B thaws once
