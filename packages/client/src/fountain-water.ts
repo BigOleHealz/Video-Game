@@ -61,7 +61,7 @@ export function graniteMaterial(o: { gold: F; solid: F; uplight: F; wall: F; nig
  * a Fresnel term, lets the granite and gold show through when you look straight down, and carries white `foam` where
  * water lands, with warm light rising through it after dark (`uplight`) and a cool glow along the walls (`wall`).
  */
-export function mirrorWaterMaterial(o: { slope: Node<'vec2'>; foam: F; uplight: F; wall: F; night: F }): THREE.MeshBasicNodeMaterial {
+export function mirrorWaterMaterial(o: { slope: Node<'vec2'>; foam: F; uplight: F; wall: F; night: F; deep?: readonly [number, number, number] }): THREE.MeshBasicNodeMaterial {
   const { slope, uplight, wall, night } = o;
   const n = normalize(vec3(slope.x.negate(), float(1), slope.y.negate()));
   const view = normalize(cameraPosition.sub(positionWorld));
@@ -73,7 +73,8 @@ export function mirrorWaterMaterial(o: { slope: Node<'vec2'>; foam: F; uplight: 
   const skyNight = mix(vec3(0.07, 0.08, 0.13), vec3(0.01, 0.015, 0.04), pow(up, 0.6));
   const sky = mix(skyDay, skyNight, night);
   const glint = smoothstep(0.985, 1.0, dot(refl, normalize(vec3(-0.35, 0.8, 0.3)))).mul(float(1).sub(night));
-  const deep = mix(vec3(0.01, 0.045, 0.05), vec3(0.03, 0.11, 0.1), uplight.mul(night).min(1));
+  const base = o.deep ?? ([0.01, 0.045, 0.05] as const);
+  const deep = mix(vec3(base[0], base[1], base[2]), vec3(base[0] * 3, base[1] * 2.4, base[2] * 2), uplight.mul(night).min(1));
   const foamK = clamp(o.foam, 0, 1);
   const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   mat.colorNode = mix(deep, sky, fresnel)
