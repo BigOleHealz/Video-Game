@@ -506,6 +506,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   );
   world.scene.add(marine.group);
   marine.drawDistance = profile.drawDistance;
+  // Wrecks come to rest on the same seabed the shelf and the diver's floor use.
+  marine.seabed = (x, z) => seabedY(layout.lands, x, z);
+  marine.bubbles = (x, y, z, n, width) => fx.bubbles(x, y, z, n, width);
   // Hulls and wakes ride the swell the water draws (it only lifts the surface on tiers with a grid).
   // Its clock is the renderer's node time, the same one the water shader animates on.
   if (bay && profile.water.grid > 0) {
@@ -1653,7 +1656,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       // Our own car is drawn where prediction puts it (set below), and its smoke starts there too.
       // A boat gets no wheel spray or tyre smoke: those drew white puffs up over its deck.
       const boat = isBoat(v);
-      fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin, boat } : { ...v, boat }, frameDt);
+      fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin, boat } : { ...v, y: boat && v.wrecked ? (v.y ?? WATER_LEVEL) - marine.sunk(v.id) : v.y, boat }, frameDt);
       if (boat) {
         boatPoses.push(v);
         continue;
