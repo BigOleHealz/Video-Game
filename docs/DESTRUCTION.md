@@ -1,0 +1,234 @@
+# Destructible buildings
+
+Status: **design only** (2026-12-01). Nothing here is built yet beyond what "What exists today" describes. Building starts once the current wave of building work (casino terrace, both Lantern Point mansions, the park, the military base) and the heavy weapons (rockets merged in #278, the tank next) have settled.
+
+The first half is for anyone. The engineering appendix at the end is for the threads that build it.
+
+## The short version
+
+- **Yes, but in stages, and low-rise first.** The game already has working destruction for one building (the Mangle Café): walls break into panels, unsupported pieces fall, debris tumbles, and you can walk on the rubble. Every player sees the same thing, including people who join late. The groundwork is real.
+- **It doesn't scale as it stands.** Turning it on for the whole city today would make every new room freeze the server for about a fifth of a second, blow the phone draw-call budget, and leave tall buildings as hollow shells with no floors to collapse. Those are fixable, and fixing them is the first phase.
+- **Recommended MVP:** the 18 low-rise buildings (shops, houses, garages, the fuel station, the market halls, the café) can be breached and fully collapsed by rockets, tank shells, explosions and cars rammed at speed. A building rebuilds itself about 10 minutes after the last damage, when nobody is watching. Tall buildings get facade breaches only. The casino, the mansions and the military base stay protected. Rough effort: **about 6 to 8 thread-days.**
+- **Tall buildings collapsing floor by floor** comes second, once floors exist in the model (about 5 to 7 thread-days more).
+- **Five decisions are yours** (end of the first half). The big ones: should bullets ever break walls, and may the skyline towers come all the way down?
+
+## What exists today
+
+The M1 slice built the full pipeline for one building, the café:
+
+- The café is split into about 90 pieces: wall panels about 2 m square and roof tiles. The split is a pure function of the building's footprint, so the server and every client agree on piece numbers without sending geometry.
+- Shooting a panel enough (about 14 carbine hits), a car hitting it fast, or an explosion within 3.2 m breaks it. Whatever is no longer connected to the ground through standing pieces falls too.
+- The server decides what broke and sends the piece numbers. A late joiner gets the whole list.
+- Each client throws the broken pieces as debris (up to 80 pieces on Low, 300 on Medium), seeded so everyone sees roughly the same tumble. The debris isn't synced and nothing collides with it.
+- Fallen pieces leave a low walkable rubble heap. The server's collision and the drawn heap use the same shape.
+- The real building art (kit pieces) is cut along the piece boundaries, so a breach shows brick and concrete cores, not grey boxes. Glass near falling pieces breaks.
+
+![The M1 café breach](../reference/destruction/cafe-breach.png)
+
+What stops it scaling:
+
+| Problem | Measured | Why it matters |
+| --- | --- | --- |
+| Every building made of loose panels, with no floors or columns | A 42 m tower is a hollow box of 828 panels | Nothing to pancake; the top falls the moment one ring of ground panels goes |
+| Building the support map compares every piece with every other | 220 ms per new room for the whole city (6,283 pieces) | The server is single-threaded, so every room freezes while a new room opens |
+| A whole tower collapses in one tick | 6.2 ms for the 42 m tower | The server's p99 tick budget is 8 ms in total |
+| Destructible buildings are drawn outside the per-cell merged meshes and LOD shells, and cut on the phone's main thread at load | One building today; it doesn't stream | The whole city this way blows Low's 300 draw-call budget and the load time |
+| Destruction never undoes | The list only grows | No way to rebuild a building |
+| Rubble is a 25 cm slab per piece | — | Fine for a breach; a collapsed shop should leave a real mound that blocks cars |
+
+## What breaks: the damage model
+
+### Four levels of damage
+
+1. **Scarred.** Scorch marks, bullet pocks and chips, broken glass. Client-only decals, except glass, which the server already tracks. Every building, including protected ones.
+2. **Breached.** Wall panels and roof tiles blown out, showing the interior and the structure behind. This is what the café does today. Walkable rubble at the foot of the wall.
+3. **Storey failure.** Enough of one floor's walls and columns are gone that the floors above it come down: a corner sags and drops, or a whole storey pancakes. The building above keeps its shape as a block until it lands. Needs floors in the model (phase 2).
+4. **Collapsed.** The building is a rubble mound with a dust cloud and a smoke column. The mound blocks cars and you can climb it.
+
+### What each building type allows
+
+| Buildings | Count | Scarred | Breached | Storey failure | Collapsed | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Café, shops, houses, garages, fuel station, market halls | 18 | Yes | Yes | Yes | Yes | The MVP set. Low and cheap; a collapse is a few hundred pieces |
+| Bank, Club Lucero, apartments | 4 | Yes | Yes | Phase 2 | Phase 2 | Interiors are pocket rooms elsewhere on the map (see "People inside") |
+| Office and hero towers (Maravela, 810 Brickell and the rest) | 10 | Yes | Yes | Phase 2, heavy weapons only | **Your call** | The skyline. My recommendation: upper floors can be lost, full collapse takes a sustained attack (aircraft bombs, many tank shells) |
+| Casino tower and wings | 3 | Yes | Phase 4 | No | No | Bespoke geometry that can't be cut along kit pieces. Also the most expensive art in the game |
+| Lantern Point mansions (Palazzo Mare, Casa Luma) | 2 (+2 wings) | Yes | Phase 4 | No | No | Walk-in interiors, safes, and being rebuilt right now |
+| Military base | 7 | Yes | Phase 4 | Phase 4 | Phase 4 | Bespoke; natural target for war mechanics, so first in line for phase 4 |
+
+### What does the damage
+
+| Source | Effect (recommended) |
+| --- | --- |
+| Pistol, rifle, shotgun, carbine | Scars and glass only. **Your call:** today 14 carbine hits break a café panel |
+| Melee (bat, sword) | Scars only |
+| Car or truck at speed | Breaches the panels it hits (works today). A heavy vehicle at speed can take out a ground-floor corner |
+| Grenade, exploding car | Breaches a radius of about 3 m (works today for exploding cars) |
+| Rocket (#278) | Breaches about 3.5 m. Two or three rockets into one ground-floor corner of a shop brings that corner down |
+| Tank shell | Breaches about 4.5 m and goes through the first wall into the room behind. A few shells collapse a shop |
+| Aircraft bomb (later) | Large radius, can fail a storey of a tower outright |
+
+Small buildings come down mostly from the ground floor up: knock out enough of the ground-floor walls on one side and what they held falls. That is what the support check already does, and it reads well.
+
+## How long damage lasts
+
+Rooms already lose all destruction when the server restarts or deploys (which happens most days), so nothing about destruction is saved to the database. Within a running room:
+
+- **Each building rebuilds on its own timer: 10 minutes after its last damage**, as long as no player is within about 150 m (so nobody watches it pop back). If someone stays near, it waits until they leave. The rubble mound goes with it.
+- **An empty room resets everything** when the last player leaves.
+- This keeps the city playable for a 10-player room over a long session without anyone having to "fix" anything, and it means a fight leaves a visible scar for a while.
+
+Alternatives I considered and don't recommend: never rebuilding until restart (the city ends up a wasteland after an evening of rockets), or visible repair crews and scaffolding (lovely, but a feature in its own right; it could come later).
+
+### Late joiners
+
+A player who joins sees exactly the current state: which buildings are damaged, which panels are gone, which floors have failed, which are rubble. They don't see the fall itself, only the result. That costs under 1 KB at join for the whole city.
+
+## People inside, on top and underneath
+
+- **On top or inside:** when the floor under you goes, you fall. A player standing on a roof that collapses falls with it and takes fall damage, which already exists.
+- **Underneath:** when a storey fails or a building collapses, the server sweeps the falling block down over about a second. Anyone in its path takes crush damage (lethal under a full collapse, heavy at the edge) and is knocked down, using the existing knockdown and ragdoll. Cars underneath are crushed and wrecked. Pedestrians and police caught in it die like players do.
+- **Pocket-room interiors:** the bank vault, Club Lucero, the tower lobbies and offices and the casino floor aren't physically inside their buildings; they're separate rooms south of the map. When their building is badly breached, everyone in that room hears it and the lights flicker. If the building collapses, everyone inside is thrown out at the street door, hurt, and the door is gone until the building rebuilds. A bank heist in progress fails if the bank comes down.
+- **Debris that flies** is client-only and harmless, as today. Only the server's falling blocks and blasts hurt anyone, so everyone agrees on who got hit.
+
+## Debris, dust and smoke
+
+- **Debris pieces:** the café's current approach, kept: the broken pieces tumble and settle, seeded so everyone sees nearly the same fall. Capped per quality tier (80 Low, 300 Medium, 600 High). A collapse spawns its pieces from the bottom of the falling block upward as it lands, so the cap goes where you can see it.
+- **The falling block** stays one piece (or a few) as it drops, like the old game's tower collapse. That reads better than 800 loose panels and costs far less.
+- **Dust:** a ground-hugging dust wave rolling out from the base on collapse (a ring of big soft billboards), and a puff at every breach. Dust hangs and drifts for 20 to 30 seconds and briefly cuts visibility, which is part of the drama.
+- **Smoke:** a collapsed building smoulders with a thin smoke column for a couple of minutes. Fire spreading between buildings is later work (the old game had a district fire grid).
+- **Sound:** a crack before a storey fails (a warning players can learn), a roar and rumble on collapse, and falling-debris clatter. Credited sources as usual.
+- **Rubble mound:** a shaped heap of the building's materials over and around its footprint, about a quarter to a third of the building's height for low-rise. It blocks cars and can be climbed on foot. Phase 3 makes traffic and pedestrians route around it.
+
+## What it costs
+
+### Server (0.5 CPU, 512 MB)
+
+Measured on the whole city with every non-bespoke building made destructible as it works today:
+
+- **Memory:** about 15 MB more per room. Two rooms per server means about 30 MB of the 512 MB. Acceptable.
+- **Opening a room:** 220 ms with today's support map. Phase 1 makes it per building and lazy: under 10 ms.
+- **A collapse:** 6.2 ms in one tick for the tallest tower. Phase 1 spreads a collapse over many ticks (it should take a second or two to fall anyway), keeping the per-tick cost under about 0.5 ms.
+- **Explosions:** finding the pieces near a blast takes 0.06 ms with a linear search over the city. Fine for rockets; a spatial grid makes it negligible.
+- **Steady state:** nothing. Destruction costs CPU only when something breaks. Rebuild timers are checked once a second.
+
+### Bandwidth
+
+- A collapse is sent as an event (building, which storey, a seed) plus the list of pieces that fell. Even the worst case today (828 pieces) is 1.7 KB once, and phase 1 sends most of a collapse as a single storey-failure event instead.
+- A late joiner gets the whole city's state in under 1 KB.
+
+### Phones
+
+This is the hard part, and the reason the first phase is mostly plumbing:
+
+- **Intact buildings must stay cheap.** They keep drawing from the merged per-cell meshes and far LOD shells. A building switches to its cut-into-pieces version only when it first takes damage, and the cutting runs off the main thread so it doesn't stutter the frame. It switches back when it rebuilds.
+- **A cap on damaged buildings drawn in full detail:** about 4 on Low and 12 on Medium. Further damaged buildings show a cheap version: the LOD shell with breaches as dark holes, or the rubble mound once collapsed.
+- **Draw calls:** a damaged building costs about as many draws as it has kit materials (about 6 to 10). With 4 on Low that's up to 40, inside the headroom we keep under 300 if nothing else spends it; it needs measuring with the draw-call report before it ships.
+- **Frame time through a collapse:** the plan's budget already includes "driving through a collapse" (p95 under 20 ms on Medium). The perf check gets a collapse scenario.
+
+## Phasing
+
+Effort is in thread-days: one focused Claude thread working on that alone. These are estimates, not measurements.
+
+| Phase | What you get | Effort |
+| --- | --- | --- |
+| **1. Scalable core and low-rise MVP** | The 18 low-rise buildings can be breached and collapsed by rockets, tanks, explosions and rammed cars. Dust, debris, crush damage, rubble mounds that block cars, rebuild after 10 minutes, late joiners see the state. Server fixes (lazy support map, spread-out collapses, rebuild), client switching between intact and damaged versions, phone caps, perf and e2e tests | 6 to 8 |
+| **2. Floors and tall buildings** | Floors and columns in the building model, storey failure (corner drop or pancake), breaches into real floors, tall buildings partly destructible, pocket-room occupants thrown out on collapse | 5 to 7 |
+| **3. Consequences** | Traffic and pedestrians route around rubble, police respond to demolition (heat), lingering smoke, fire spreading through damaged buildings | 3 to 5 |
+| **4. Bespoke buildings** | Breaches for the military base, then the casino wings and mansions, each with hand-placed breakable sections | 2 to 3 each |
+| **5. Aircraft and big ordnance** | Bombs, storey failure of towers from the air, full skyline collapse if you allow it | 3 to 4 |
+
+Phase 1 can start once the current building threads have merged; it touches the building kit, collision, the snapshot and the server tick, which is why it shouldn't run alongside them.
+
+## Decisions only you can make
+
+1. **Should guns break walls?** Today 14 carbine hits knock a panel out of the café. *My recommendation: no.* Guns scar and break glass; explosives and heavy vehicles do structural damage. It's more realistic, keeps gunfights from turning into accidental demolition, and saves the server work.
+2. **May the skyline towers come all the way down?** *My recommendation: upper floors can be lost and a tower can lose storeys, but a full collapse takes a sustained heavy attack (phase 5).* The towers are the city's identity from every viewpoint.
+3. **Rebuild timing.** *My recommendation: 10 minutes after the last damage, and only out of everyone's sight.* Shorter makes destruction feel pointless; longer makes busy rooms a wasteland.
+4. **Protected buildings at launch.** *My recommendation: the casino, both mansions and the military base take scars and glass damage only until phase 4.* They're bespoke, expensive art, and being rebuilt right now.
+5. **Does demolition draw the police?** *My recommendation: yes,* about as much as wrecking a car per building breached, and like a bank job for a collapse. Zombie rooms follow the same rule they already use (zombie kills never draw police; demolition still does).
+
+---
+
+## Engineering appendix
+
+### Current code
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| Fracture and support | `shared/destruction.ts` | `fracture()` gives wall panels (2 m, 0.3 m thick) and 3.5 m roof tiles per footprint; `Destruction` holds a `Uint8Array` alive flag per chunk, an append-only `order` log, and `destroy()` runs a flood fill from ground-touching chunks within the affected buildings. Neighbours are computed by an all-pairs `touching` test in the constructor (O(n^2), filtered by building afterwards) |
+| Simulation | `shared/sim.ts` `breakChunks` / `applyDestroyed`; vehicle `impact` hook | Every chunk is a Rapier cuboid collider (`physics.addChunk`); `removeChunk` swaps it for a convex-hull rubble slab, deduplicated by footprint |
+| Damage | `server/combat.ts` | Bullets accumulate `chunkDamage` to `CHUNK_HEALTH` 300; `blast()` breaks every chunk within `BLAST_CHUNK_RADIUS` 3.2 m; cars break chunks over `BREAK_SPEED` |
+| Wire | `shared/net/codec.ts` snapshot `chunks: uint16[]`, `MAX_CHUNKS_PER_SNAPSHOT` 1024; `room.takeChunks` streams each player from their own cursor into `order` | Join = replay of the log. No way to un-destroy |
+| Glass | `server/room.ts` `breakFallenGlass` | Panes near each fallen chunk break |
+| Client art | `client/kit/chunk-skin.ts`, `ChunkSkin` in `kit/kit-view.ts` | Kit shell assembled for destructible buildings only, triangles cut at chunk boundaries (non-indexed soup) and given to the nearest chunk, concrete caps on real cut faces, drawn with index compaction per refresh. Interior dressing never falls. Built once at load, on the main thread, not streamed |
+| Client debris | `client/destruction-view.ts` | Custom integrator (not Rapier), ground plane only, seeded by chunk id, pushed along a nearby car's velocity, `maxDebris` per tier in `quality.ts` |
+| Old game | `reference/claude-systems/tower-collapse-sim.js`, `tower-collapse-view.js` | Towers rebuilt from slabs, columns, panels and furniture at collapse time; a seeded fixed-step sim; topple versus crush from the server's `lean`; debris lands on a coarse height field. Worth porting the topple/crush logic and the height-field landing for phase 2 |
+
+### Measurements (2026-12-01, cloud container, Node, `CITY` with every non-bespoke, non-open footprint set `destructible`)
+
+| | Value |
+| --- | --- |
+| Chunks | 6,283 (all `CITY` footprints including the casino would be 10,843; the casino is bespoke and excluded) |
+| `new Destruction` | 221 ms |
+| `new Simulation` | 200 ms versus 99 ms for today's `CITY` |
+| Extra heap per room | about 15 MB |
+| `near()` | 60 µs per call (linear scan) |
+| Collapse of `hero-maravela` (42 m) by removing its ground row | 6.2 ms, 828 chunks fell |
+| Single panel break elsewhere | 0.9 ms (first call, includes JIT) |
+
+Chunk ids are `uint16`; the whole city fits with room to spare even after adding floors (phase 2 roughly doubles chunk counts for tall buildings).
+
+### Phase 1 design
+
+**Shared (`shared/destruction.ts`, split into a folder if it grows):**
+
+- `BuildingDestruction` per destructible footprint: its chunk range `[first, first + count)`, a neighbour table built lazily on first damage from a per-building spatial hash (adjacent cells only), and a `state` (`intact | damaged | collapsing | collapsed`). The whole-city `Destruction` becomes a thin index over these, with a uniform grid (8 m cells) for `near()`.
+- `destroy()` returns the directly broken chunks at once. Unsupported chunks don't fall in the same call: the building enters `collapsing` with a queue of support-lost chunks ordered bottom to top, and `step(tick)` releases them at a fixed rate (say 60 chunks per tick, 2 ticks per storey) so a collapse costs a bounded amount per tick. Deterministic, so client prediction of the first break is unchanged.
+- `restore(building)`: marks every chunk of a building alive, clears its state, bumps a per-building `version` (uint8). The log becomes per building: `{ building, version, alive bitset }`.
+- Rubble: replace per-chunk slabs with a per-building mound once the building passes a damage fraction (say 40 % of chunks): a few convex hulls (one per footprint quadrant) sized from the building's volume (bulking factor about 0.25 of gross volume over footprint plus 30 % spread). Breaches keep today's slabs. Shared so server collision, prediction and drawing agree.
+- Damage sources: a `DamageProfile` per weapon in `shared/combat.ts` (`structural radius`, `penetration` for tank shells). Bullets stop breaking chunks if decision 1 goes that way (`CHUNK_HEALTH` becomes a scar threshold only).
+- Kinds: a `destruction` field on `Footprint` (`'full' | 'breach' | 'protected'`), default from `kind`, so the layout decides and bespoke builders opt in later. Keep `destructible` as a deprecated alias until all layouts move.
+
+**Server:**
+
+- `Room` owns a `DestructionSystem` (rebuild timers, crush volumes, pocket-room eviction), added to the room's disposal path (online-ready rule 2).
+- Crush: while a building is `collapsing`, each released storey defines an AABB falling over N ticks; players, peds, police and vehicles inside take damage via `combat.hurt` / `damageVehicle` with the building's last attacker credited, and get knockdown. No new physics bodies.
+- Rebuild: once a second, for each `damaged`/`collapsed` building whose last damage is over `REBUILD_AFTER` (600 s default, a `Room` option) and with no player within `REBUILD_CLEAR` (150 m), call `restore` and emit a restore event. Nobody may be standing inside the footprint; if a vehicle is parked there, wait.
+- Heat: building breach and collapse go through `onCrime` like `wreck` (pending decision 5).
+- Glass: `breakFallenGlass` keeps working off released chunks. On restore, the room re-arms the building's panes (glass needs a `restore(building)` too).
+
+**Wire (`shared/net`, one schema change with a round-trip test, protocol bump, `full-ci` label):**
+
+- Snapshot `chunks` stays for direct breaks (uint16 ids, as today).
+- New event list `buildings`: `{ id: uint16, version: uint8, state: uint8, seed: uint16, storey?: uint8 }` for state changes (collapse start, storey failure, restore). Clients run the staged collapse themselves from the seed, so released chunks don't need sending one by one; the server still sends the authoritative alive bitset of a building when it finishes collapsing, to correct any drift.
+- Join: a baseline of every non-intact building as `{ id, version, state, bitset }` (bitset is `ceil(count/8)` bytes; the whole city is 786 bytes if everything were damaged). Replace the log replay and `chunksSent` cursor. Strings stay out of the snapshot (rule 6).
+
+**Client:**
+
+- Intact buildings stay in the per-cell merged kit meshes and LOD shells (`kit-view.ts`, cell streaming). On first damage, `promote(building)`: cut that building's kit shell into chunks in a worker (`chunk-skin.ts` is pure array maths, so it moves into a worker as is), then hide the building's triangles from the merged cell mesh with the same index-void approach `glass-view.ts` uses (`addVoid`), and add a per-building `ChunkSkin`. `demote` on restore. Promoted skins belong to their cell and are freed by the cell's `dispose()`.
+- `maxPromoted` per tier in `quality.ts` (Low 4, Medium 12, High 24), nearest first. Beyond the cap, or beyond `lodDistance`, a damaged building draws its LOD shell with a dark breach decal, and a collapsed one draws only the mound.
+- Debris: keep `DestructionView`'s integrator; add landing on the rubble mounds (a coarse height field per building, as the old game did). Spawn falling-block debris bottom up so the per-tier cap covers what's visible.
+- VFX: a dust-wave ring and breach puffs from the existing `fx.ts` particle path (billboards, a per-tier count), smoke column reuse from vehicle wrecks. Audio cues per state change.
+- Everything is owned by the world session and torn down with it (online-ready rule 8).
+
+**Tests:**
+
+- Vitest: per-building lazy neighbours equal today's all-pairs result on every layout; staged collapse releases the same final set as an instant collapse; per-tick release cap holds; restore round trip; rubble mound hull matches between server and client; crush damage inside versus outside the falling volume; rebuild waits while a player is near; codec round trip for the `buildings` list and join baseline; a regression test that opening a room with the whole city destructible takes under 20 ms of destruction setup.
+- Server perf (`perf/load.ts`): add a scenario that collapses the largest MVP building during the 16-bot run, and assert tick p99 under 8 ms.
+- Playwright: two clients, one fires rockets at a shop until it collapses; both see the same buildings state, the late joiner gets it, both can walk on the mound; a rebuild after a shortened `REBUILD_AFTER`.
+- Client perf: the draw-call report and Low frame time with 4 promoted buildings mid-collapse at the perf spawn.
+
+### Phase 2 notes (floors)
+
+- Extend `fracture()` with a storey grid from `storeys(h)` (already in the kit plan): floor slab tiles per storey (about 3.5 m), interior columns on a bay grid, and wall panels aligned to storey heights instead of `PANEL`. Support then runs through columns and walls into slabs, so losing the walls and columns of one storey leaves the slabs above unsupported.
+- Storey failure releases everything above as one rigid block on the client (topple when the lost bays are one-sided, crush otherwise: port `damageBias` and the topple/crush split from the old `tower-collapse-sim.js`), lands it as a whole, then breaks it into debris on impact.
+- Tower pocket rooms (`shared/towers`) map each room to a storey; when that storey is breached the room's windows show it, and when it fails the room evicts.
+- Expect chunk counts for towers to roughly double; recheck the uint16 budget and the join baseline (still a few KB).
+
+### Risks
+
+- **Collisions with parallel work:** phase 1 edits `shared/destruction.ts`, `sim.ts`, `physics.ts`, `net/codec.ts`, `server/room.ts`, `server/combat.ts`, `client/kit/*`, `destruction-view.ts`, `glass-view.ts` and `main.ts`. Run it as one thread with nothing else touching the kit or the codec.
+- **Rapier static collider churn:** each removed chunk modifies the static broadphase. Measured fine at 828 removals in one call; staged release spreads it further.
+- **Merged-mesh hiding:** if a cell's merged meshes aren't indexed per building, `promote` needs per-building index ranges recorded at merge time. Check before estimating phase 1 finally.
+- **Visual drift between clients** in debris (already accepted in `docs/PLAN.md`). Gameplay never depends on debris.
