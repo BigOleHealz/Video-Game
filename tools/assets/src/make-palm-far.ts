@@ -1,7 +1,7 @@
 /**
  * One-off: builds assets/models/marina-palm-far.glb, the street palm for distances past the near palms, from
  * assets/models/marina-palm.glb. The fronds are loose alpha-tested cards that the ordinary simplifier can't merge, so
- * each primitive keeps a fraction of its fronds whole, and the textures are halved. Seen from 60 m or more, so it only has to hold the palm's silhouette and colour.
+ * each primitive keeps a fraction of its fronds whole, and the textures are quartered. Seen from 60 m or more, so it only has to hold the palm's silhouette and colour.
  *
  *   tsx src/make-palm-far.ts [fraction=0.3]
  */
@@ -46,7 +46,7 @@ for (const mesh of doc.getRoot().listMeshes()) {
     indices.setArray(new Uint32Array(out));
   }
 }
-await doc.transform(prune(), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [512, 512] }));
+await doc.transform(prune(), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [256, 256] }));
 const tris = doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives()).reduce((n, p) => n + (p.getIndices()?.getCount() ?? 0) / 3, 0);
 const out = resolve(root, 'marina-palm-far.glb');
 writeFileSync(out, await io.writeBinary(doc));
