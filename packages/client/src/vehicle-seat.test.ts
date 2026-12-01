@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { VehicleModel } from '@game/shared';
-import { boatSeat, carSeat, gripPoint, seatAvatar, seatedScale, SeatKind, unseatAvatar } from './vehicle-seat';
-import { STYLES } from './car-styles';
+import { armorSeat, boatSeat, carSeat, gripPoint, seatAvatar, seatedScale, SeatKind, unseatAvatar } from './vehicle-seat';
+import { driverFit, STYLES } from './car-styles';
+import { loadGlb } from './test/glb';
 
 /** A Rocketbox-shaped body standing with its feet at y = 0, facing -Z: pelvis, spine to the head, arms and legs. */
 function body(): THREE.Group {
@@ -123,7 +124,7 @@ describe('players at the controls of a vehicle', () => {
 
   it('puts the pelvis on the seat of a turned and tipped car, and the hands on the wheel', () => {
     const avatar = body();
-    const seat = carSeat(STYLES[0]!.seat);
+    const seat = carSeat(driverFit(STYLES[0]!));
     const m = placed();
     seatAvatar(avatar, seat, m, 0);
     expect(world(avatar, 'Bip01_Pelvis').distanceTo(seat.hip.clone().applyMatrix4(m))).toBeLessThan(1e-4);
@@ -136,7 +137,7 @@ describe('players at the controls of a vehicle', () => {
   });
 
   it('turns the hands with the helm: a right turn drops the right hand and raises the left', () => {
-    const seat = carSeat(STYLES[0]!.seat);
+    const seat = carSeat(driverFit(STYLES[0]!));
     const r0 = gripPoint(seat, 1, 0, new THREE.Vector3());
     const l0 = gripPoint(seat, -1, 0, new THREE.Vector3());
     expect(r0.y).toBeCloseTo(l0.y, 6);
@@ -180,19 +181,68 @@ describe('players at the controls of a vehicle', () => {
   });
 
   it('shrinks a seated body under a low roof no further than 80%, and never on an open boat', () => {
-    const seat = carSeat(new THREE.Vector3(-0.37, 0.23, -0.22));
+    const seat = carSeat(driverFit(STYLES[0]!));
     expect(seatedScale(seat, 0.6, 2)).toBe(1);
-    expect(seatedScale(seat, 0.85, 1.075)).toBeCloseTo((1.075 - 0.04 - 0.23) / 0.85, 4);
+    expect(seatedScale(seat, 0.9, 1.075)).toBeCloseTo((1.075 - 0.04 - seat.hip.y) / 0.9, 4);
     expect(seatedScale(seat, 2, 1)).toBe(0.8);
     expect(seatedScale(boatSeat(VehicleModel.Speedboat), 2, Infinity)).toBe(1);
   });
 
   it('stands the body back up, full size and level, when it gets out', () => {
     const avatar = body();
-    seatAvatar(avatar, carSeat(STYLES[0]!.seat), placed(), 0.4, 1.0);
+    seatAvatar(avatar, carSeat(driverFit(STYLES[0]!)), placed(), 0.4, 1.0);
     unseatAvatar(avatar);
     expect(avatar.rotation.x).toBe(0);
     expect(avatar.rotation.z).toBe(0);
     expect(avatar.scale.x).toBe(1);
+  });
+
+  it('seats the Humvee driver on its left bucket seat, feet on the cab floor behind the firewall, hands on the wheel, head under the soft top', async () => {
+    const seat = armorSeat(VehicleModel.Humvee);
+    // Against the model itself: its vertices in the cab (as built: nose -Z, ground at 0).
+    const scene = (await loadGlb('models/military/humvee-m998.glb')).scene;
+    scene.updateMatrixWorld(true);
+    const pts: THREE.Vector3[] = [];
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const p = m.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld));
+    });
+    const where = (f: (p: THREE.Vector3) => boolean): THREE.Vector3[] => pts.filter(f);
+    // Over the driver's bucket seat (0.48 m wide, centred 0.77 m left): its cushion is the 1.2 m-high top, its back the 1.4 to 1.6 m verts.
+    const cushion = where((p) => p.x < -0.5 && p.x > -1.1 && p.z > -0.2 && p.z < -0.1 && p.y > 1.15 && p.y < 1.3);
+    expect(cushion.length).toBeGreaterThan(0);
+    const cushionTop = Math.max(...cushion.map((p) => p.y));
+    expect(seat.hip.x).toBeGreaterThan(-1.0);
+    expect(seat.hip.x).toBeLessThan(-0.55);
+    expect(seat.hip.y - cushionTop).toBeGreaterThan(0.02);
+    expect(seat.hip.y - cushionTop).toBeLessThan(0.12);
+    const back = where((p) => p.x < -0.55 && p.x > -1.0 && p.y > 1.5 && p.y < 1.65 && p.z > -0.1 && p.z < 0.1);
+    expect(back.length).toBeGreaterThan(0);
+    // The hip is a hand's width ahead of the seatback, not inside it (the old seat sat 0.5 m left, in the gap, and 0.2 m too far back).
+    expect(Math.max(...back.map((p) => p.z)) - seat.hip.z).toBeGreaterThan(0.08);
+    // The footwell floor is the cab floor.
+    const floor = where((p) => p.x < -0.5 && p.x > -1.1 && p.z > -0.6 && p.z < -0.3 && p.y > 0.85 && p.y < 1.05);
+    expect(floor.length).toBeGreaterThan(0);
+    expect(seat.footwell!.floor).toBeCloseTo(Math.max(...floor.map((p) => p.y)), 1);
+    // The wheel hub sits on the model's column: the ring's verts surround it.
+    const rim = where((p) => p.z > -0.8 && p.z < -0.68 && Math.abs(p.x - seat.grip.x) < 0.2 && Math.abs(p.y - seat.grip.y) < 0.2);
+    expect(rim.length).toBeGreaterThan(10);
+
+    // A body seated there.
+    const avatar = body();
+    const m = placed();
+    seatAvatar(avatar, seat, m, 0, armorSeat(VehicleModel.Humvee).roof);
+    const inCar = (name: string) => world(avatar, name).applyMatrix4(m.clone().invert());
+    expect(inCar('Bip01_Pelvis').distanceTo(seat.hip)).toBeLessThan(0.01);
+    for (const side of ['L', 'R'] as const) {
+      const foot = inCar(`Bip01_${side}_Foot`);
+      expect(foot.y).toBeGreaterThan(seat.footwell!.floor);
+      expect(foot.y).toBeLessThan(seat.footwell!.floor + 0.2);
+      expect(foot.z).toBeGreaterThan(seat.footwell!.pedals);
+      // Never up through the windscreen or the cowl: ahead of the firewall only low down.
+      expect(inCar(`Bip01_${side}_Calf`).y).toBeLessThan(seat.hip.y + 0.1);
+    }
   });
 });

@@ -127,6 +127,8 @@ The rocket motor's flight loop (`weapons/rocket-1`) is not a recording: it is sy
 | [Helicopter Loop](https://freesound.org/people/qubodup/sounds/187678/) | qubodup |
 | [Blue Angels 1](https://freesound.org/people/Stereo Surgeon/sounds/412541/) | Stereo Surgeon |
 | [Jet Plane Wind Noise Loop of a KC-135 Stratotanker 3](https://freesound.org/people/qubodup/sounds/162415/) | qubodup |
+| (now `jet-f35`) [F-35B Jet Vertical Landing](https://freesound.org/people/qubodup/sounds/162439/) | qubodup |
+| (now `military-rotor`) [MH-60S Sea Hawk Test Flight Rotor Loop](https://freesound.org/people/qubodup/sounds/162437/) | qubodup |
 | [210314 0042 outboard](https://freesound.org/people/titi2/sounds/564422/) | titi2 |
 | [Ambiance River Flow Medium Loop](https://freesound.org/people/Nox_Sound/sounds/479322/) | Nox_Sound |
 | [MISC Police Siren Various Stationary 001](https://freesound.org/people/conleec/sounds/159754/) | conleec |

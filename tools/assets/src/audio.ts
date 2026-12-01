@@ -60,6 +60,12 @@ export const SOUNDS: Record<string, SoundSource> = {
   fire: { files: ['ambience/fire'], gain: 3 },
   /** The police helicopter's main rotor, a seamless loop. */
   rotor: { files: ['vehicles/rotor'], gain: 1.4 },
+  /** The Apache's and the Black Hawk's rotor: an MH-60S Sea Hawk (the Black Hawk's navy twin) in flight, a seamless loop. */
+  'rotor-military': { files: ['vehicles/military-rotor'], gain: 1.5 },
+  /** The F-35B's engine: its own roar in the hover (a seamless loop), a turbine's whine, and a fighter's pass for the afterburner. */
+  'jet-f35': { files: ['vehicles/jet-f35'], gain: 1.6 },
+  'jet-whine': { files: ['vehicles/jet-whine'], gain: 1 },
+  'jet-roar': { files: ['vehicles/jet-roar'], gain: 1.3 },
   /** Herring gulls: everyday calls, and the shriek a flock gives when gunfire scatters it. */
   gull: { files: n('birds', 'gull', 3) },
   'gull-alarm': { files: ['birds/gull-alarm'], gain: 1.2 },

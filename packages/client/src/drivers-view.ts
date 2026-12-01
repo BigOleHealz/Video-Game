@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
 import type { AssetLibrary } from './assets';
 import type { CarPose } from './car-fleet';
-import { STYLES, styleFor } from './car-styles';
+import { driverFit, STYLES, styleFor } from './car-styles';
 import { POLICE_LOOK } from '@game/shared';
 import { PED_CAST, POLICE_CAST } from './pedestrians-view';
-import { fitToRoof, headRise, HEADROOM, leanBody, MAX_LEAN, seatBody } from './seated-pose';
+import { defaultFit, fitToRoof, headRise, HEADROOM, leanBody, MAX_LEAN, seatBody, type DriverFit } from './seated-pose';
 import { releaseClone } from './release';
 
 /**
@@ -32,8 +32,10 @@ export function boatCrew(boats: readonly { id: number; x: number; y: number; z: 
   return out;
 }
 
+const BOAT_CREW_FITS = BOAT_CREW_SEATS.map(defaultFit);
+
 /** The seat a `boatCrew` pose sits in: the helm for the boat's id, the forward seat for its negation. */
-export const boatCrewSeat = (crew: CarPose): THREE.Vector3 => BOAT_CREW_SEATS[crew.id < 0 ? 1 : 0]!;
+export const boatCrewSeat = (crew: CarPose): DriverFit => BOAT_CREW_FITS[crew.id < 0 ? 1 : 0]!;
 
 /** Metres of grace a seated driver gets before a nearer car takes their place. */
 const HOLD = 4;
@@ -43,7 +45,7 @@ interface Seated {
   look: number;
   loading: boolean;
   /** The car's driver's seat (its style's), in the car's frame. */
-  seat: THREE.Vector3;
+  seat: DriverFit;
   /** The posed body, once loaded (kept for reuse when the seat is freed). */
   body?: THREE.Object3D;
   /** The roof height the body is scaled to clear, m. */
@@ -80,17 +82,24 @@ export class DriversView {
     private carStyles = STYLES.length,
     /** The roof top of the car this pose is drawn in (its fleet's, which is only measured once its model loads). */
     private roofOf: (car: CarPose) => number = () => Infinity,
-    /** Where the body sits in the car's frame; by default the driver's seat of the car's traffic style. */
-    private seatOf?: (car: CarPose) => THREE.Vector3,
+    /**
+     * Where the body sits in the car's frame and what it reaches for; by default the driver's seat of the car's traffic
+     * style. Asked each frame: a car is drawn as another style until its own model loads, and its driver moves seats with it.
+     */
+    private seatOf?: (car: CarPose) => DriverFit,
   ) {
     this.group.name = 'drivers';
     this.castSize = Math.max(1, Math.min(PED_CAST.length, castSize));
   }
 
+  private fitOf(car: CarPose): DriverFit {
+    return this.seatOf?.(car) ?? driverFit(styleFor(car.id, !!car.police, this.carStyles));
+  }
+
   private create(id: number, look: number, car: CarPose): Seated {
     const root = new THREE.Group();
     root.matrixAutoUpdate = false;
-    const seatAt = this.seatOf?.(car) ?? styleFor(car.id, !!car.police, this.carStyles).seat;
+    const seatAt = this.fitOf(car);
     const seat: Seated = { root, look, loading: true, seat: seatAt };
     this.seated.set(id, seat);
     this.group.add(root);
@@ -108,9 +117,8 @@ export class DriversView {
         .instantiate(cast.model, this.lod)
         .then((model) => {
           if (this.seated.get(id) !== seat) return;
-          const hip = seatBody(model);
-          if (!hip) return;
-          model.userData.hip = hip.clone();
+          if (!seatBody(model)) return;
+          model.userData.rigged = true;
           // No shadow: the car body around the driver already casts one that covers it, so it would be a draw for nothing.
           seat.body = model;
           this.sit(seat, car);
@@ -120,7 +128,7 @@ export class DriversView {
         .finally(() => { seat.loading = false; });
     } else {
       const mesh = new THREE.Mesh(this.capsule, this.placeholderMaterial);
-      mesh.position.copy(seatAt).setY(seatAt.y - 0.1);
+      mesh.position.copy(seatAt.hip).setY(seatAt.hip.y - 0.1);
       seat.body = mesh;
       root.add(mesh);
       seat.loading = false;
@@ -128,24 +136,43 @@ export class DriversView {
     return seat;
   }
 
-  /** Puts the body's hip on the seat, scaled so its head clears the roof (re-done when the roof is measured after the car loads). */
+  /**
+   * Poses the body for this car's seat (legs to its footwell, hands to its wheel) and puts its hip on the seat, scaled
+   * so its head clears the roof. Re-done when the roof is measured after the car loads, and for a body reused from
+   * another car. The body is posed off the car, in its own frame.
+   */
   private sit(seat: Seated, car: CarPose): void {
     const body = seat.body;
-    const hip = body?.userData.hip as THREE.Vector3 | undefined;
-    if (!body || !hip) return;
-    const roof = this.roofOf(car);
-    // Under a low roof a tall driver slouches first (leaning back a tenth of a radian at a time), then shrinks if that isn't enough.
-    let lean = 0;
-    leanBody(body, 0);
-    let rise = headRise(body, hip);
-    while (seat.seat.y + rise + HEADROOM > roof && lean < MAX_LEAN - 1e-6) {
-      lean += 0.1;
-      leanBody(body, lean);
-      rise = headRise(body, hip);
+    // A dev capsule has no rig to pose.
+    if (!body?.userData.rigged) return;
+    const parent = body.parent;
+    parent?.remove(body);
+    body.position.set(0, 0, 0);
+    body.quaternion.identity();
+    body.scale.setScalar(1);
+    const fit = seat.seat;
+    const roof = fit.roof ?? this.roofOf(car);
+    let hip = seatBody(body, fit);
+    if (hip) {
+      // Under a low roof a tall driver slouches first (leaning back a tenth of a radian at a time), then shrinks if that isn't enough.
+      let lean = 0;
+      let rise = headRise(body, hip);
+      while (fit.hip.y + rise + HEADROOM > roof && lean < MAX_LEAN - 1e-6) {
+        lean += 0.1;
+        leanBody(body, lean);
+        rise = headRise(body, hip);
+      }
+      const scale = fitToRoof(fit.hip.y, rise, roof);
+      if (scale < 0.995) {
+        // Posed again at the size it will be drawn, so its hands still reach the wheel and its feet the floor.
+        hip = seatBody(body, fit, scale)!;
+        leanBody(body, lean);
+      }
+      body.userData.hip = hip.clone();
+      body.scale.setScalar(scale);
+      body.position.copy(fit.hip).addScaledVector(hip, -scale);
     }
-    const scale = fitToRoof(seat.seat.y, rise, roof);
-    body.scale.setScalar(scale);
-    body.position.copy(seat.seat).addScaledVector(hip, -scale);
+    parent?.add(body);
     seat.fitted = roof;
   }
 
@@ -190,7 +217,12 @@ export class DriversView {
     }
     for (const { c } of near) {
       const seat = this.seated.get(c.id) ?? this.create(c.id, c.occupant! - 1, c);
-      if (seat.body && Math.abs(this.roofOf(c) - (seat.fitted ?? NaN)) > 0.005) this.sit(seat, c);
+      const fit = this.fitOf(c);
+      if (fit !== seat.seat) {
+        seat.seat = fit;
+        delete seat.fitted;
+      }
+      if (seat.body && (seat.fitted === undefined || Math.abs((seat.seat.roof ?? this.roofOf(c)) - seat.fitted) > 0.005)) this.sit(seat, c);
       this.bodyMatrix(c, this.m);
       seat.root.matrix.copy(this.m);
       seat.root.matrixWorldNeedsUpdate = true;
