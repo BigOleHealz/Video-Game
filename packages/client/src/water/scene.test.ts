@@ -201,6 +201,11 @@ describe('what the reflection draws', () => {
       return m;
     };
     expect(reflects(new THREE.DirectionalLight())).toBe(true);
+    // A light kept off layer 0 (the bank's lamps, which light only its own materials) stays out of the reflection's
+    // light set, or every reflected shader would rebuild when the bank's interior loads.
+    const lamp = new THREE.PointLight();
+    lamp.layers.set(30);
+    expect(reflects(lamp)).toBe(false);
     expect(reflects(at(20))).toBe(true);
     expect(reflects(at(1.4))).toBe(false);
     // A low thing raised high (a lamp head on its post) still reflects.
