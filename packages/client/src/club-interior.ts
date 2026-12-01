@@ -546,6 +546,15 @@ function buildRoom(assets: AssetLibrary | null, opts: ClubInteriorOptions): Inte
   signMesh.position.set(LUCERO.x, C - 0.95, S - 0.06);
   signMesh.rotation.y = Math.PI;
   group.add(signMesh);
+  // Over the arch, facing the door: the club's name again, for whoever has just come in off the street.
+  const welcome = neonSign("GENTLEMEN'S CLUB", '#c08cff', 1024, 128);
+  m.own(welcome);
+  const welcomeMat = new THREE.MeshBasicNodeMaterial({ map: welcome, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  m.own(welcomeMat);
+  const welcomeMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.45), welcomeMat);
+  welcomeMesh.position.set(LUCERO.x, 3.35, PZ - LUCERO_PARTITION.t - 0.03);
+  welcomeMesh.rotation.y = Math.PI;
+  group.add(welcomeMesh);
   const vipSign = neonSign('VIP', '#b070ff', 512, 256);
   m.own(vipSign);
   const vipMat = new THREE.MeshBasicNodeMaterial({ map: vipSign, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
@@ -624,18 +633,24 @@ function buildRoom(assets: AssetLibrary | null, opts: ClubInteriorOptions): Inte
     for (const y of [st.top + 0.4, st.top + 1.1]) b.add(lacquer, metreCylinder(0.17, 0.17, 0.02, 16).rotateX(Math.PI / 2), x, y, S - 0.56);
   }
 
-  // Cocktail tables: black gloss tops on brass pedestals.
+  // Cocktail tables: black gloss tops on brass stems.
   for (const t of LUCERO_INTERIOR.props) {
     if (t.kind !== 'cocktail-table') continue;
     b.add(stage, metreCylinder(0.36, 0.36, 0.035, 28), t.x, t.y + 0.72, t.z);
     b.add(brass, metreCylinder(0.035, 0.035, 0.7, 10), t.x, t.y + 0.36, t.z);
-    b.add(brass, metreCylinder(0.22, 0.24, 0.025, 20), t.x, t.y + 0.0125, t.z);
+    // A matte foot: a brass one caught each point light as a bright dot on the floor.
+    b.add(matte, metreCylinder(0.22, 0.24, 0.025, 20), t.x, t.y + 0.0125, t.z);
   }
 
-  // --- Host stand -----------------------------------------------------------------------------------------------------
+  // --- Vestibule -----------------------------------------------------------------------------------------------------
+  // The host stand's pink lip and a brass lamp on it; amber downlights in the ceiling; violet uprights on the side walls.
   b.slab(pink, 1.0, 1.0, 1.03, 0.02, LUCERO.x + 3.1, N + 0.99);
+  b.add(brass, metreCylinder(0.012, 0.012, 0.32, 6), LUCERO.x + 3.4, 1.12 + 0.16, N + 1.3);
+  b.add(amber, new THREE.SphereGeometry(0.07, 12, 8), LUCERO.x + 3.4, 1.12 + 0.36, N + 1.3);
+  for (const x of [LUCERO.x - 3.5, LUCERO.x, LUCERO.x + 3.5]) b.add(amber, new THREE.CircleGeometry(0.12, 16).rotateX(Math.PI / 2), x, C - 0.021, N + 1.4);
+  for (const x of [W + 0.03, E - 0.03]) for (const z of [N + 0.6, PZ - LUCERO_PARTITION.t - 0.6]) b.slab(violet, 0.03, 0.2, C - 0.4, 0.04, x, z);
 
-  const geometries = [...b.build(group), ...bottles.build(group)];
+  const geometries = [...b.build(group), ...bottles.build(group), signMesh.geometry, welcomeMesh.geometry, vipMesh.geometry];
 
   // --- Light cones, mirror ball and the lights ------------------------------------------------------------------------
   const coneGeo: THREE.BufferGeometry[] = [];
