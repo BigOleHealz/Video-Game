@@ -60,7 +60,7 @@ export class Estates {
   use(id: number, tick: number): boolean {
     const p = this.sim.players.get(id);
     if (!p || p.vehicle !== 0 || isDead(p) || p.down) return false;
-    const action = estateAction(p.x, p.z);
+    const action = estateAction(p.x, p.z, p.y);
     if (!action) return false;
     const safe = this.safes[action.estate.index]!;
     if (safe.phase === 'empty') this.tell(id, 'empty');

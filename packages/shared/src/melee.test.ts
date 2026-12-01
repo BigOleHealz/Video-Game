@@ -42,7 +42,8 @@ describe('weapon switching', () => {
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Sidearm)).toBe(Weapon.Fists);
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Fists)).toBe(Weapon.Shotgun);
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Shotgun)).toBe(Weapon.Launcher);
-    expect(nextWeapon(STARTING_WEAPONS, Weapon.Launcher)).toBe(Weapon.Carbine);
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.Launcher)).toBe(Weapon.Flamethrower);
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.Flamethrower)).toBe(Weapon.Carbine);
     const all = STARTING_WEAPONS | weaponBit(Weapon.Bat);
     expect(nextWeapon(all, Weapon.Sidearm)).toBe(Weapon.Bat);
     expect(nextWeapon(all, Weapon.Bat)).toBe(Weapon.Fists);
@@ -57,8 +58,8 @@ describe('weapon switching', () => {
         expect(w.magazine).toBe(0);
       } else expect(w.magazine).toBeGreaterThan(0);
     }
-    // Five weapons fit in the snapshot's inventory byte.
-    expect(WEAPONS.length).toBeLessThanOrEqual(8);
+    // Every weapon fits in the snapshot's 16-bit inventory.
+    expect(WEAPONS.length).toBeLessThanOrEqual(16);
   });
 });
 

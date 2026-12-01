@@ -73,6 +73,9 @@ const GEAR_TIME = 1.6;
 const NOZZLE = { y: 2.05, z: 7.6, length: 5.5, radius: 0.55 };
 /** Rotor wash reaches the ground from up to this height over it (m). */
 const WASH_HEIGHT = 22;
+/** A wreck's colours at this share (burnt), and its rotor blades at this share of their length (snapped). */
+const CHAR_SHADE = 0.16;
+const ROTOR_STUB = 0.24;
 
 /** One aircraft as drawn this frame: the snapshot's pose (or the predicted one for our own). */
 export type AircraftPose = Pick<VehicleSnapshot, 'id' | 'model' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll' | 'steer' | 'shift' | 'siren' | 'wrecked' | 'health'> & { vy?: number | undefined };
@@ -114,7 +117,8 @@ export class AircraftView {
   private discMat = new THREE.MeshBasicMaterial({ color: 0x15171a, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
   private flameGeo = new THREE.ConeGeometry(1, 1, 16, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   private flameMat = new THREE.MeshBasicMaterial({ color: 0xffa24d, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
-  private charMat = new THREE.MeshStandardMaterial({ color: 0x1c1a18, roughness: 0.95, metalness: 0.1 });
+  /** Burnt copies of the models' materials, shared by every wreck of that model. */
+  private charred = new Map<THREE.Material, THREE.Material>();
   private e = new THREE.Euler(0, 0, 0, 'YXZ');
   private glass = new Map<THREE.Material, THREE.Material>();
 
@@ -192,11 +196,11 @@ export class AircraftView {
         const len = NOZZLE.length * (0.35 + thrust * 0.65);
         d.flame.scale.set(NOZZLE.radius, NOZZLE.radius, len);
       }
-      const charred = p.wrecked || p.health <= 0;
+      // A wreck: burnt black all over (its own detail still showing), the blades snapped off short at the hub.
+      const charred = !!p.wrecked;
       if (charred !== d.charred && d.built) {
         d.charred = charred;
-        const parts = this.built.get(model)?.parts[0];
-        d.body.forEach((m, i) => (m.material = charred ? this.charMat : parts?.[i] ? this.see(parts[i]!.material) : m.material));
+        this.char(d, charred);
       }
     }
   }
@@ -282,6 +286,40 @@ export class AircraftView {
     d.built = true;
   }
 
+  /**
+   * Burns an aircraft's look on (or puts it back): every mesh's material swapped for a blackened copy, and the rotor
+   * blades cut to stubs. The rotor discs and the jet's flame are left alone (they hide on their own once it's dead).
+   */
+  private char(d: Drawn, on: boolean): void {
+    d.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || mesh === d.flame || d.rotors.some((r) => r.disc === mesh)) return;
+      const base = (mesh.userData.base ??= mesh.material) as THREE.Material;
+      mesh.material = on ? this.burnt(base) : base;
+    });
+    for (const r of d.rotors) {
+      const stub = on ? ROTOR_STUB : 1;
+      // Shortened across the blades' plane, not along the shaft.
+      r.group.scale.set(r.axis === 'x' ? 1 : stub, r.axis === 'y' ? 1 : stub, r.axis === 'z' ? 1 : stub);
+    }
+  }
+
+  /** A material as burnt: its colour taken down to soot, matt, glass smoked over. One copy per material. */
+  private burnt(m: THREE.Material): THREE.Material {
+    let out = this.charred.get(m);
+    if (!out) {
+      const copy = m.clone() as THREE.MeshStandardMaterial;
+      if (copy.color) copy.color.multiplyScalar(/glass/i.test(m.name) ? 0.08 : CHAR_SHADE);
+      if ('roughness' in copy) copy.roughness = Math.max(copy.roughness, 0.92);
+      if ('metalness' in copy) copy.metalness = Math.min(copy.metalness, 0.25);
+      if (copy.emissive) copy.emissive.setScalar(0);
+      if (copy.transparent) copy.opacity = Math.max(copy.opacity, 0.85);
+      out = copy;
+      this.charred.set(m, out);
+    }
+    return out;
+  }
+
   /** Glass the pilot should show through: the Apache's canopy is painted opaque in its model, so it's drawn tinted see-through. */
   private see(m: THREE.Material): THREE.Material {
     if (!/glass/i.test(m.name) || m.transparent) return m;
@@ -351,7 +389,8 @@ export class AircraftView {
     this.discMat.dispose();
     this.flameGeo.dispose();
     this.flameMat.dispose();
-    this.charMat.dispose();
+    for (const m of this.charred.values()) m.dispose();
+    this.charred.clear();
     for (const g of this.glass.values()) g.dispose();
     this.glass.clear();
   }

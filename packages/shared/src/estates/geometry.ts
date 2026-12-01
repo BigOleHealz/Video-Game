@@ -31,16 +31,18 @@ function estate(index: number, id: EstateId, name: string, building: string, cra
 
 export const ESTATES: readonly Estate[] = [estate(0, 'palazzo', 'Palazzo Mare', 'estate-palazzo-mare', 28, 900), estate(1, 'casa', 'Casa Luma', 'estate-casa-luma', 20, 600)];
 
-/** The estate whose house (ground floor) contains (x, z), or null. */
-export function estateAt(x: number, z: number): Estate | null {
-  const at = houseAt(x, z);
+/** The estate whose house contains (x, z), or null; with feet height `y`, only on the storey at that height. */
+export function estateAt(x: number, z: number, y?: number): Estate | null {
+  const at = houseAt(x, z, y);
   return at ? ESTATES.find((e) => e.house === at.house)! : null;
 }
 
 export type EstateAction = { kind: 'safe'; estate: Estate };
 
 /** What Use does at (x, z): work the safe there. Null when nothing (the houses are walked into, not entered with Use). */
-export function estateAction(x: number, z: number): EstateAction | null {
+export function estateAction(x: number, z: number, y?: number): EstateAction | null {
+  // The safes are on the ground floor: someone on the storey above the pad isn't at it.
+  if (y !== undefined && y > 1) return null;
   const inside = estateAt(x, z);
   if (inside && Math.hypot(x - inside.safe.pad.x, z - inside.safe.pad.z) <= inside.safe.reach) return { kind: 'safe', estate: inside };
   return null;
