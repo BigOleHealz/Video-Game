@@ -41,6 +41,19 @@ import { FoliageView } from './foliage';
 const WAKE = 260;
 /** The furnishings' models download once the camera is this close to the house (m). */
 const DRESS = 90;
+/**
+ * The clipped boxwood (leaf cards, balls, roses) draws only this close to the lot (m); farther out each hedge is one
+ * green box. The full hedges are about 130k triangles of alpha-tested cards: drawn from the basketball court 146 m away
+ * they took the Low tier from 7.7 to 1.4 fps in software rendering, and at that range a card is under a pixel anyway.
+ */
+const HEDGE_DETAIL = { low: 70, medium: 120, high: 120 } as const;
+
+/** Distance (m) from the camera to a box's footprint on the ground; 0 inside it. */
+export const distanceToBounds = (b: { west: number; east: number; north: number; south: number }, x: number, z: number): number =>
+  Math.hypot(Math.max(b.west - x, 0, x - b.east), Math.max(b.north - z, 0, z - b.south));
+
+/** Whether the hedges draw as clipped boxwood at this distance from the lot (else as plain boxes). */
+export const hedgesInDetail = (tier: 'low' | 'medium' | 'high', distance: number): boolean => distance < HEDGE_DETAIL[tier];
 
 /** Palettes for the bookshelves (spines) and the bar's bottles. */
 const SPINES = [0x6b2f2a, 0x2f4a5c, 0xd9ceb5, 0x3d3a2e, 0x9a7a3c, 0x4f6b4a];
@@ -61,6 +74,8 @@ export class CasaLumaView {
   private dressed = false;
   private disposed = false;
   private readonly foliage: FoliageView;
+  /** The hedges as plain boxes, drawn instead of the foliage beyond HEDGE_DETAIL. */
+  private readonly farHedges = new THREE.Group();
 
   constructor(
     private readonly house: House,
@@ -111,6 +126,8 @@ export class CasaLumaView {
       fruit: m.plain(0xe0891f, { roughness: 0.5 }),
       warm: m.plain(0xd9a35c, { roughness: 0.6, emissive: 0xff9f40, emissiveIntensity: 1.1 }),
       soil: m.plain(0x3d2c1f, { roughness: 0.95 }),
+      // The far hedges' boxes: the boxwood's own green (foliage.ts body colour), so the swap at HEDGE_DETAIL doesn't flash.
+      farHedge: m.plain(0x5f7a4a, { roughness: 0.9 }),
       lawn: kit?.materials.get('grass') ?? m.plain(0x6c8f4a, { roughness: 0.95 }),
     };
     this.onyx = m.surface('onyx', 0xe0b070, { color: 0xffe2b8, roughness: 0.15, emissive: 0xffa850, emissiveIntensity: 0.35, backlit: true });
@@ -123,6 +140,7 @@ export class CasaLumaView {
     const basinWater = m.plain(0x203a40, { roughness: 0.02, metalness: 0.4 });
 
     const b = new MergeBuilder();
+    const far = new MergeBuilder();
     const slabBox = (mat: THREE.Material, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number) => b.slab(mat, Math.abs(x1 - x0), y0, y1, Math.abs(z1 - z0), (x0 + x1) / 2, (z0 + z1) / 2);
     const partBox = (mat: THREE.Material, p: HousePart) => b.slab(mat, p.w, p.bottom, p.top, p.d, p.x, p.z);
 
@@ -183,6 +201,7 @@ export class CasaLumaView {
           break;
         case 'hedge':
           this.plantHedge(foliage, b, M.soil, p, rand);
+          far.slab(M.farHedge, p.w, p.bottom, p.top, p.d, p.x, p.z);
           break;
         default:
           partBox(M.travertine, p);
@@ -320,6 +339,12 @@ export class CasaLumaView {
       if (!thin) casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? (g.index.array as Uint32Array) : [...Array(g.getAttribute('position').count).keys()] });
     }
     this.group.add(foliage.group);
+    this.farHedges.name = 'casa-luma-hedges-far';
+    this.geometries.push(...far.build(this.farHedges));
+    for (const mesh of this.farHedges.children) mesh.receiveShadow = true;
+    this.group.add(this.farHedges);
+    // Far until the first update says otherwise.
+    foliage.group.visible = false;
     this.addFire(WALL);
     if (kit) {
       const proxy = shadowProxy(casters, kit.shadowCasterMaterial);
@@ -553,12 +578,14 @@ export class CasaLumaView {
     }
   }
 
-  /** Each frame: starts the texture downloads once the camera comes near. */
+  /** Each frame: starts the texture downloads once the camera comes near, and swaps the hedges' detail by distance. */
   update(camera: { x: number; z: number }): void {
-    const b = this.house.bounds;
-    const d = Math.hypot(Math.max(b.west - camera.x, 0, camera.x - b.east), Math.max(b.north - camera.z, 0, camera.z - b.south));
+    const d = distanceToBounds(this.house.bounds, camera.x, camera.z);
     if (d < WAKE) this.mats.wake();
     if (d < DRESS) this.dress();
+    const near = hedgesInDetail(this.opts.tier, d);
+    this.foliage.group.visible = near;
+    this.farHedges.visible = !near;
   }
 
   /** Instances the furnishings' models (those flagged `view`): one draw per primitive however many copies. */
