@@ -127,6 +127,7 @@ import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
 import { GameAudio } from './audio/game-audio';
+import type { AircraftGunner } from './audio/aircraft-guns';
 import type { RocketSound } from './audio/rockets';
 import { rotorLoad } from './audio/rotors';
 import { Marine, waterlineFootprint } from './marine';
@@ -1287,7 +1288,19 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         if (at) audio.meleeHit(weapon, at, s.kind === 'vehicle');
         if (s.kind === 'person') flinch(s.target);
       }
-      audio.snapshot(snapshot, playerId);
+      // Pilots firing an aircraft's gun: their rounds sound like it (and drift with it), not like the carbine in their hands.
+      let gunners: Map<number, AircraftGunner> | undefined;
+      if (snapshot.shots.length) {
+        for (const shot of snapshot.shots) {
+          if (gunners?.has(shot.shooter)) continue;
+          const vid = snapshot.players.find((p) => p.id === shot.shooter)?.vehicle;
+          const craft = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
+          if (!craft || !isAircraft(craft) || !aircraftGun(craft)) continue;
+          const vel = airVelocity(craft);
+          (gunners ??= new Map()).set(shot.shooter, { gun: isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
+        }
+      }
+      audio.snapshot(gunners ? { ...snapshot, gunners } : snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
       selfSnap = self;
@@ -1933,6 +1946,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         spears.launch(playerId, spearFrom(playerId, [ray.ox, ray.oy, ray.oz]), [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
       }
       const myTank = me?.vehicle ? sim.vehicles.get(me.vehicle) : undefined;
+      const myAircraft = myTank && isAircraft(myTank) ? myTank : undefined;
       if (myTank && isTank(myTank) && !myTank.wrecked && selfSnap && selfSnap.health > 0) {
         // The tank's guns: Fire is the main gun, Aim the coax beside it. Both leave from the barrel as the server fires them.
         if ((cmd.buttons & Buttons.Fire) !== 0 && localTick >= cannonLoaded) {
@@ -1947,6 +1961,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           audio.localShot(Weapon.Carbine);
           tracers.add([m.x, m.y, m.z], [m.x + m.dx * t, m.y + m.dy * t, m.z + m.dz * t]);
         }
+      } else if (myAircraft && aircraftGun(myAircraft) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
+        // The pilot's gun: one round every few ticks, as the server fires them. The sound is ours at once.
+        nextLocalShot = localTick + aircraftGun(myAircraft)!.weapon.interval;
+        audio.localAircraftShot(isJet(myAircraft) ? 'cannon' : 'chain');
       } else if (hooping) {
         // Nothing: the ball's flight comes from the server.
       } else if (me?.ride) {
