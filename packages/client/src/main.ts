@@ -468,6 +468,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         shadows: profile.tier !== 'low',
         balusters: profile.tier !== 'low',
         textureSize: profile.tier === 'high' ? 1024 : 512,
+        lod: profile.tier === 'high' ? 0 : 1,
+        lean: profile.tier === 'low',
       })
     : null;
   if (palazzo) {
