@@ -1,7 +1,8 @@
-import { CLUB_DJ, CLUB_TEMPO, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
+import { CLUB_DJ, CLUB_TEMPO, ROCKET_SPEED, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
 import { Chain, type Bus } from './chain';
 import { ClubMusic } from './club-music';
 import { FireSounds } from './fires';
+import { RocketSounds, type RocketSound } from './rockets';
 import { RotorSounds, type RotorSound } from './rotors';
 import { EngineSounds, type CarSound } from './engines';
 import { StepTracker, type Walker } from './footsteps';
@@ -89,6 +90,8 @@ export interface AudioFrame {
   clock?: number;
   /** Police helicopters in the air. */
   helis?: readonly RotorSound[];
+  /** Rockets in flight, for the motor's roar. */
+  rockets?: readonly RocketSound[];
 }
 
 /** What the audio reads from a snapshot. */
@@ -98,7 +101,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -122,6 +125,7 @@ export class GameAudio {
   private engines: EngineSounds | null = null;
   private fires: FireSounds | null = null;
   private rotors: RotorSounds | null = null;
+  private rockets: RocketSounds | null = null;
   private sirens: SirenSounds | null = null;
   private horns: HornSounds | null = null;
   private radio: Radio | null = null;
@@ -203,6 +207,7 @@ export class GameAudio {
     this.engines = new EngineSounds(this.bus, this.bank);
     this.fires = new FireSounds(this.bus, this.bank);
     this.rotors = new RotorSounds(this.bus, this.bank);
+    this.rockets = new RocketSounds(this.bus, this.bank, ROCKET_SPEED);
     this.sirens = new SirenSounds(this.bus);
     // The club streams the same songs as the car radio, scheduled from the world clock; no durations means the house loop.
     const playlist = manifest.music.every((m) => m.duration && m.duration > 0) ? manifest.music.map((m) => ({ url: AUDIO_BASE + m.file, duration: m.duration! })) : [];
@@ -402,6 +407,11 @@ export class GameAudio {
     if (this.listener) this.play('launch', at, PROFILES.gun, { own, level: 1.1 });
   }
 
+  /** A tank's main gun: the explosion recording pitched down, a deep crack and boom heard across the base. */
+  cannon(at: { x: number; y: number; z: number }, own = false): void {
+    if (this.listener) this.play('explosion', at, PROFILES.blast, { own, level: 1.2, rate: 0.8 });
+  }
+
   /** Our own shot, the moment we fire it (the server's echo of it arrives a round trip later). */
   localShot(weapon: number): void {
     const l = this.listener;
@@ -561,6 +571,7 @@ export class GameAudio {
     this.engines?.update(frame.cars, frame.driving, frame.own, frame.listener, frame.dt);
     this.fires?.update(frame.cars, frame.listener);
     this.rotors?.update(frame.helis ?? [], frame.listener);
+    this.rockets?.update(frame.rockets ?? [], frame.listener);
     this.sirens?.update(frame.cars, frame.listener);
     this.horns?.update(frame.cars, frame.listener, this.ctx?.currentTime ?? 0);
     this.radio?.setOn(driving && this.station !== RADIO_OFF);
@@ -593,7 +604,7 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; rockets: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
@@ -601,6 +612,7 @@ export class GameAudio {
       engines: this.engines?.active ?? 0,
       fires: this.fires?.active ?? 0,
       rotors: this.rotors?.active ?? 0,
+      rockets: this.rockets?.active ?? 0,
       sirens: this.sirens?.active ?? 0,
       horns: this.horns?.active ?? 0,
       played: this.played,
@@ -626,6 +638,7 @@ export class GameAudio {
     this.engines?.dispose();
     this.fires?.dispose();
     this.rotors?.dispose();
+    this.rockets?.dispose();
     this.sirens?.dispose();
     this.horns?.dispose();
     this.radio?.dispose();

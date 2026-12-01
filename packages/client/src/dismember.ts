@@ -4,6 +4,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { createRng, HitZone } from '@game/shared';
 import type { QualityTier } from './quality';
 import type { Rig } from './ragdoll/rig';
+import { releaseClone } from './release';
 
 /**
  * Dismemberment, drawn. The server says which part a killing round (or sword cut) took off (ShotEvent.zone/sever),
@@ -426,7 +427,7 @@ class Limbs {
 
   private remove(l: Limb): void {
     l.holder.removeFromParent();
-    l.holder.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+    releaseClone(l.holder);
   }
 
   dispose(): void {

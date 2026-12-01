@@ -1,16 +1,25 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BAY_BOUNDS, BOAT_ID_BASE, Buttons, CITY, initPhysics, MAINLAND_LAND, MAX_HEALTH, MoveMode, onLand, onLandOrWall, startSwimming, SWIM_REST_Y, type PlayerState } from '@game/shared';
+import { BAY_BOUNDS, BOAT_ID_BASE, Buttons, CITY, initPhysics, MAINLAND_LAND, MAX_HEALTH, MoveMode, onLand, onLandOrWall, startSwimming, SWIM_REST_Y, type PlayerState, PropKind } from '@game/shared';
 import { Room } from './room';
 import { HOLD_RANGE, PATROL_ID_BASE, PATROL_ID_END } from './patrol-boats';
 import { CRUISER_ID_BASE, CRUISER_ID_END } from './pursuit';
 
 beforeAll(() => initPhysics());
 
+/** Takes the street's palms and signal poles (shared props.ts) out of a scene that isn't about them. */
+function clearPoles(room: Room): void {
+  for (const q of room.sim.props.props) if (q.kind === PropKind.Palm || q.kind === PropKind.Signal) room.sim.physics.setPropStanding(q.id, false);
+}
+
+
 const EAST = MAINLAND_LAND.east;
 
 /** A wanted swimmer `off` metres out from the east promenade, treading water. */
 function swimmer(off: number, heat = 1) {
   const room = new Room(CITY, { police: true, traffic: 0, peds: 0 });
+  // The boats' doing: with the street's palms and signal poles in, the first cruiser comes from further off and the
+  // swimmer's one star can lapse before anyone sees them, so no boat is still out when the test looks.
+  clearPoles(room);
   const p = room.addPlayer();
   room.sim.setPlayer(p.id, { x: EAST, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
   const me = room.sim.players.get(p.id)!;

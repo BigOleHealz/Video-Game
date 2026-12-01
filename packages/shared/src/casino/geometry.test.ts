@@ -10,6 +10,7 @@ import {
   CASINO_GARDEN,
   COURTYARD_HEDGES,
   GARDEN_STATICS,
+  GARDEN_STATUES,
   COURTYARD_POOLS,
   FORECOURT_STATICS,
   FOUNTAIN,
@@ -164,6 +165,16 @@ describe('casino gardens', () => {
     for (const dz of [-1, 1]) {
       const z = 44 + dz * (2.4 + 0.4 + 1.6);
       for (let x = -73; x <= -49; x += 0.5) for (const b of GARDEN_STATICS) expect(blocked(b, x, z), `${x},${z}`).toBe(false);
+    }
+  });
+
+  it("turns both garden statues to face the street, away from the casino", () => {
+    // The marble model looks down its own -z; three.js turns local (0, 0, -1) by yaw θ to (-sin θ, -cos θ).
+    for (const s of GARDEN_STATUES) {
+      const [fx, fz] = [-Math.sin(s.yaw), -Math.cos(s.yaw)];
+      expect(fx).toBeGreaterThan(0.99);
+      expect(Math.abs(fz)).toBeLessThan(0.05);
+      expect(s.x).toBeGreaterThan(CASINO_DOOR.x);
     }
   });
 });

@@ -26,6 +26,8 @@ export interface Footprint {
   open?: boolean;
   /** Drawn by a mesh of its own (not the kit): the kit's city and its far shell leave it out. Collision and the map still use the footprint. */
   bespoke?: boolean;
+  /** Its glass can't be shot or blown out (no breakable panes): the casino's gold curtain wall, until buildings get their own destruction. */
+  unbreakableGlass?: boolean;
 }
 
 export interface Road {
@@ -85,7 +87,8 @@ export interface BlockLayout {
   sidewalk: number;
   buildings: Footprint[];
   spawn: Pose;
-  vehicles: Pose[];
+  /** Parked land vehicles; `model` (VehicleModel) for a Humvee or a tank, else a car. */
+  vehicles: (Pose & { model?: number })[];
   /** Boats moored in the bay (water.ts). */
   boats?: Mooring[];
   /** Street lamps on the curbs; yaw points the arm over the road. Visual only until props get collision. */
