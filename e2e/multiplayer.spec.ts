@@ -42,6 +42,9 @@ test('two players in a room share one time of day from the room clock', async ({
   const slack = clockA!.length > 0 ? (24 / clockA!.length) * 2 : 1e-9;
   expect(Math.min(gap, 24 - gap)).toBeLessThan(slack);
   expect(hourA).toBeCloseTo(clockA!.length > 0 ? hourA : clockA!.start, 6);
+  // Leave the room empty: the next test counts exactly one remote, and open pages keep rendering in the background.
+  await a.context().close();
+  await b.context().close();
 });
 
 test('two players see each other move, with no snapback for the mover', async ({ browser }) => {
