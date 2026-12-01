@@ -195,7 +195,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     const w = state.weapon;
     // Aiming switches off with a weapon you can't aim down (a melee weapon). In a tank the button is the machine gun.
     if (!w.scope && !(state.driving && state.tank)) state.scope = false;
-    const scopeLabel = state.driving && state.tank ? 'MG' : 'SCOPE';
+    const scopeLabel = state.driving && state.tank ? 'MG' : 'AIM';
     if (scope.textContent !== scopeLabel) scope.textContent = scopeLabel;
     layer.classList.toggle('tc-gun', !w.melee);
     layer.classList.toggle('tc-scoped', w.scope);
