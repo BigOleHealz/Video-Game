@@ -390,6 +390,16 @@ export class GameAudio {
     this.play('bank-robbery', { x: at.x, y: 1.6, z: at.z }, PROFILES.voice, {});
   }
 
+  /**
+   * The vault dial under your hand: a faint tick for each number, a crisper click the closer it is to the next number of
+   * the combination (`strength` 0 to 1), and a heavy clunk as a tumbler falls into place.
+   */
+  dialTick(at: { x: number; y: number; z: number }, strength: number, found = false): void {
+    if (!this.listener) return;
+    if (found) this.play('metal-hit', at, PROFILES.melee, { own: true, level: 0.55, rate: 1.3 });
+    else this.play('metal-hit', at, PROFILES.melee, { own: true, level: 0.05 + 0.4 * strength, rate: 3.4 - strength * 0.8 });
+  }
+
   /** A gull calling from where it is: its everyday cry, or the alarm of a flock scattering. */
   /** A shark kill: the victim's scream, muffled by the water, with a gurgle of bubbles under it. */
   drownScream(at: { x: number; y: number; z: number }): void {

@@ -26,7 +26,10 @@ interface BankView {
   alarm: boolean;
   loot: number;
   carriers: { id: number; value: number }[];
-  you: { bag: number; bagging: number };
+  holdup: boolean;
+  keycard: number;
+  dial: number;
+  you: { bag: number; bagging: number; dialTarget: number };
 }
 interface GameDebug {
   playerId: number;
@@ -36,21 +39,27 @@ interface GameDebug {
   self: { x: number; z: number; vx?: number; vz?: number; vehicle?: number } | null;
   bank: BankView | null;
   bankPrompt: { action: string | null; item?: number } | null;
+  bankDial: { open: boolean; value: number };
+  aiming: boolean;
   heistBags: number;
   press(code: string, down: boolean): void;
   setYaw(yaw: number): void;
   bankAction(action: number, item?: number): void;
 }
 
-// Action codes are BankActionCode in shared/net/bank-codec.ts: Rob 1, Collect 2, Drill 3, Charge 4, Restart 5, Cut 6, Grab 7.
+// Action codes are BankActionCode in shared/net/bank-codec.ts: Rob 1, Collect 2, Drill 3, Charge 4, Restart 5, Cut 6, Grab 7,
+// Keycard 8, Dial 9.
 const CHARGE = 4;
+const CUT = 6;
 const GRAB = 7;
+const KEYCARD = 8;
+const DIAL = 9;
 
 const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 const bankAction = (page: Page, action: number, item = 0) => page.evaluate(([code, it]) => (window as unknown as { __game: GameDebug }).__game.bankAction(code!, it), [action, item]);
 
-async function join(page: Page): Promise<void> {
-  await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(SERVER)}`);
+async function join(page: Page, server = SERVER): Promise<void> {
+  await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(server)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
 }
 
@@ -74,7 +83,9 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
         async () => {
           const d = await page.evaluate(([tx, tz, near, slow]) => {
             const g = (window as unknown as { __game: GameDebug }).__game;
-            const s = g.self!;
+            const s = g.self;
+            // Between snapshots after a reconnect there is briefly no player: keep polling.
+            if (!s) return 999;
             const away = Math.hypot(s.x - tx!, s.z - tz!);
             const careful = !!slow && away < 4;
             if (careful) g.press('ShiftLeft', false);
@@ -217,4 +228,95 @@ test('a robber blows the vault, bags a cart and cashes it in at the garage while
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
+});
+
+test('the quiet job: cut the alarm, hold the bank up, take the manager\'s keycard and crack the vault dial with no alarm', async ({ browser }) => {
+  test.setTimeout(420_000);
+  // A world of its own, so the vault isn't still time-locked from the loud job.
+  const port = 8812;
+  const url = `http://127.0.0.1:${port}`;
+  const quietServer = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], {
+    env: { ...process.env, PORT: String(port), TRAFFIC: '0', PEDS: '0', POLICE: '0', SPAWN: '-15,-174.5,1.5708' },
+    stdio: 'ignore',
+  });
+  try {
+    await expect.poll(async () => (await fetch(`${url}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
+    const viewport = { width: 480, height: 270 };
+    const a = await (await browser.newContext({ viewport })).newPage();
+    const b = await (await browser.newContext({ viewport })).newPage();
+    const errors: string[] = [];
+    for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+    await join(a, url);
+    await join(b, url);
+
+    // Both start in the banking hall (the walk in is the loud job's test); B stays there. A goes through the security
+    // room door and cuts the alarm panel.
+    await walk(a, [[-18, -179.4]], 0.8);
+    await walk(a, [[-18.6, -179.3]], 0.5);
+    await walk(a, [[-18.6, -181.2]], 0.5);
+    await walk(a, [[-19.2, -183.2]], 0.6);
+    await prompted(a, 'cut');
+    await bankAction(a, CUT);
+    await expect.poll(() => game(b, (g) => g.bank?.holdup === false && g.bank?.alarm === false)).toBe(true);
+
+    // Gun up in the branch: a hold-up. Everyone gets down; the alarm stays quiet because the panel is cut.
+    await game(a, (g) => { g.aiming = true; });
+    for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.bank?.holdup)).toBe(true);
+    await game(a, (g) => { g.aiming = false; });
+    expect(await game(b, (g) => g.bank?.alarm)).toBe(false);
+
+    // Out of the security room, into the manager's glass office for the keycard.
+    await walk(a, [[-18.6, -181.2]], 0.5);
+    await walk(a, [[-18.6, -179]], 0.6);
+    await walk(a, [[-12.4, -179]], 0.6);
+    await walk(a, [[-12.4, -181.3]], 0.6);
+    await prompted(a, 'keycard');
+    await bankAction(a, KEYCARD);
+    const robber = await game(a, (g) => g.playerId);
+    for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.bank?.keycard)).toBe(robber);
+
+    // Round through the staff gate to the vault door, and crack the dial with the keys, as a player would.
+    await walk(a, [[-12.4, -179]], 0.6);
+    await walk(a, [[-18, -179.4]], 0.8);
+    await walk(a, [[-21.6, -179.45]], 0.5);
+    await walk(a, [[-24, -178.9]], 0.6);
+    await prompted(a, 'dial');
+    await a.keyboard.press('KeyE');
+    await expect.poll(() => game(a, (g) => g.bankDial.open)).toBe(true);
+    for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.bank?.vault)).toBe('dialing');
+    // The dial's own keys: a turn moves it, and E tries the number showing (a miss, most likely: two are allowed).
+    await a.keyboard.press('ArrowRight');
+    await a.keyboard.press('Shift+ArrowRight');
+    await expect.poll(() => game(a, (g) => g.bankDial.value)).toBe(6);
+    await a.keyboard.press('KeyE');
+    await a.waitForTimeout(2000);
+    // Then each number as the dial sends it, once the server has answered the last try.
+    for (let tries = 0; tries < 6 && (await game(a, (g) => g.bank?.vault)) === 'dialing'; tries++) {
+      const step = (await game(a, (g) => g.bank?.dial))!;
+      await bankAction(a, DIAL, await game(a, (g) => g.bank!.you.dialTarget));
+      await expect.poll(() => game(a, (g) => (g.bank?.vault === 'dialing' ? g.bank.dial : 99)), { timeout: 60_000 }).toBeGreaterThan(step);
+    }
+    for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.bank?.vault), { timeout: 60_000 }).toBe('open');
+    // The dial closes itself, nobody heard a thing, and the robber is unhurt (no charge).
+    await expect.poll(() => game(a, (g) => g.bankDial.open)).toBe(false);
+    expect(await game(b, (g) => g.bank?.alarm)).toBe(false);
+    expect(await game(a, (g) => g.health)).toBe(100);
+
+    // In through the round door to the west cart, and bag it.
+    await walk(a, [[-24, -180.9]], 0.5);
+    await walk(a, [[-25.95, -181.4]], 0.6);
+    await walk(a, [[-25.95, -182.4]], 0.5);
+    await prompted(a, 'grab');
+    const item = (await game(a, (g) => g.bankPrompt?.item))!;
+    await bankAction(a, GRAB, item);
+    await expect.poll(() => game(a, (g) => g.bank?.you.bag), { timeout: 20_000 }).toBe(200);
+    await expect.poll(() => game(b, (g) => g.bank?.carriers)).toEqual([{ id: robber, value: 200 }]);
+    expect(await game(b, (g) => g.bank?.alarm)).toBe(false);
+
+    expect(errors).toEqual([]);
+    await a.context().close();
+    await b.context().close();
+  } finally {
+    quietServer.kill('SIGTERM');
+  }
 });

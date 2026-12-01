@@ -4,8 +4,8 @@ import { HOSTAGE_STATES, TELLER_OUTCOMES, TELLER_PHASES, VAULT_METHODS, VAULT_PH
 export const BANK_ACTION_TYPE = 6;
 export const BANK_STATE_TYPE = 7;
 
-/** Client → server, one per prompt button. `item` is the loot id for Grab. The doors answer to the Use button. */
-export const BankActionCode = { Rob: 1, Collect: 2, Drill: 3, Charge: 4, Restart: 5, Cut: 6, Grab: 7 } as const;
+/** Client → server, one per prompt button. `item` is the loot id for Grab, and the number tried (or DIAL_START) for Dial. The doors answer to the Use button. */
+export const BankActionCode = { Rob: 1, Collect: 2, Drill: 3, Charge: 4, Restart: 5, Cut: 6, Grab: 7, Keycard: 8, Dial: 9 } as const;
 
 export interface BankActionMessage {
   type: typeof BANK_ACTION_TYPE;
@@ -27,10 +27,10 @@ export type BankMessage = BankActionMessage | BankStateMessage;
 
 /** Carriers on the wire. More than this many bags at once is out of reach anyway (four carry the whole vault). */
 export const MAX_BANK_CARRIERS = 16;
-/** revision, teller, teller deadline, claimant, outcome, vault, vault deadline, method, drilled, drill since, loot, flags, hostages, carrier count. */
-const HEAD = 4 + 1 + 4 + 2 + 1 + 1 + 4 + 1 + 2 + 4 + 2 + 1 + 1 + 1;
+/** revision, teller, teller deadline, claimant, outcome, vault, vault deadline, method, drilled, drill since, loot, flags, hostages, keycard, dial, carrier count. */
+const HEAD = 4 + 1 + 4 + 2 + 1 + 1 + 4 + 1 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1;
 const CARRIER = 2 + 2;
-const TAIL = 2 + 1;
+const TAIL = 2 + 1 + 1;
 
 export class BankCodecError extends Error {}
 
@@ -65,15 +65,18 @@ export function writeBank(m: BankMessage, view: DataView, start: number): void {
   view.setUint16(o, u16(m.drilled)); o += 2;
   view.setUint32(o, m.drillSince >>> 0); o += 4;
   view.setUint16(o, m.loot & 0xffff); o += 2;
-  view.setUint8(o++, (m.alarm ? 1 : 0) | (m.silent ? 2 : 0));
+  view.setUint8(o++, (m.alarm ? 1 : 0) | (m.silent ? 2 : 0) | (m.holdup ? 4 : 0));
   view.setUint8(o++, index(HOSTAGE_STATES, m.hostages));
+  view.setUint16(o, m.keycard); o += 2;
+  view.setUint8(o++, m.dial);
   view.setUint8(o++, carriers.length);
   for (const c of carriers) {
     view.setUint16(o, c.id); o += 2;
     view.setUint16(o, u16(c.value)); o += 2;
   }
   view.setUint16(o, u16(m.you.bag)); o += 2;
-  view.setInt8(o, m.you.bagging);
+  view.setInt8(o++, m.you.bagging);
+  view.setInt8(o, m.you.dialTarget);
 }
 
 /** `need(n)` throws if fewer than n bytes remain after the cursor. */
@@ -97,6 +100,8 @@ export function readBank(type: number, view: DataView, start: number, need: (byt
   const loot = view.getUint16(o); o += 2;
   const flags = view.getUint8(o++);
   const hostages = HOSTAGE_STATES[view.getUint8(o++)];
+  const keycard = view.getUint16(o); o += 2;
+  const dial = view.getUint8(o++);
   const count = view.getUint8(o++);
   if (!teller || !outcome || !vault || !method || !hostages || count > MAX_BANK_CARRIERS) throw new BankCodecError('bad bank state');
   if (o + count * CARRIER + TAIL > view.byteLength) throw new BankCodecError('message truncated');
@@ -107,9 +112,10 @@ export function readBank(type: number, view: DataView, start: number, need: (byt
     carriers.push({ id, value });
   }
   const bag = view.getUint16(o); o += 2;
-  const bagging = view.getInt8(o);
+  const bagging = view.getInt8(o++);
+  const dialTarget = view.getInt8(o);
   return {
     type: BANK_STATE_TYPE, revision, teller, tellerDeadline, claimant, outcome, vault, vaultDeadline, method, drilled, drillSince, loot,
-    alarm: (flags & 1) !== 0, silent: (flags & 2) !== 0, hostages, carriers, you: { bag, bagging },
+    alarm: (flags & 1) !== 0, silent: (flags & 2) !== 0, holdup: (flags & 4) !== 0, hostages, keycard, dial, carriers, you: { bag, bagging, dialTarget },
   };
 }
