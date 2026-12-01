@@ -45,6 +45,26 @@ export interface PalazzoKitchenMaterials {
 
 const sphere = (r: number) => new THREE.SphereGeometry(r, 10, 8);
 
+/** A merge builder that leaves out some materials: the Low tier drops the styling's finishes (seven draws). */
+class SkipBuilder extends MergeBuilder {
+  constructor(private readonly skip: ReadonlySet<THREE.Material>) {
+    super();
+  }
+
+  override add(material: THREE.Material, g: THREE.BufferGeometry, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, roll = 0): void {
+    if (this.skip.has(material)) g.dispose();
+    else super.add(material, g, x, y, z, yaw, pitch, roll);
+  }
+}
+
+/**
+ * The builder to draw the kitchen into: everything, or on a lean tier everything but the small styling (lemons, oil,
+ * copper, herb pots, the glass doors and jars, the light strips), which costs a draw per finish for very little.
+ */
+export function kitchenBuilder(M: PalazzoKitchenMaterials, lean: boolean): MergeBuilder {
+  return lean ? new SkipBuilder(new Set([M.lemon, M.bottle, M.copper, M.terracotta, M.hedge, M.glow, M.glass])) : new MergeBuilder();
+}
+
 /** A box from (x0, y0, z0) to (x1, y1, z1), with the merge builder's metre UVs. */
 type Box = (mat: THREE.Material, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number) => void;
 

@@ -4,7 +4,7 @@ import { houseAt, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, t
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, type Placement } from './interior-kit';
 import { addCourtyardStone, PalazzoCourtyardView } from './palazzo-courtyard';
-import { drawPalazzoKitchen, type PalazzoKitchenMaterials } from './palazzo-kitchen';
+import { drawPalazzoKitchen, kitchenBuilder, type PalazzoKitchenMaterials } from './palazzo-kitchen';
 import { shadowProxy, type CasterPart } from './shadow-casters';
 
 /**
@@ -841,8 +841,9 @@ export class PalazzoMareView {
     const it: Interior = { group, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, lights, slots, owned, instances: [] };
     this.showSafe(it);
     group.add(buildPaintings(MARE_PAINTINGS, owned));
-    // The kitchen's cabinetry, range, hood, floor and styling: one draw per finish, only while you're near.
-    const kitchen = new MergeBuilder();
+    // The kitchen's cabinetry, range, hood, floor and styling: one draw per finish (about 20; 13 on Low), only while
+    // you're near.
+    const kitchen = kitchenBuilder(this.palette.kitchen, this.opts.lean);
     drawPalazzoKitchen(kitchen, this.palette.kitchen);
     const kitchenGroup = new THREE.Group();
     kitchenGroup.name = 'palazzo-mare:kitchen';
