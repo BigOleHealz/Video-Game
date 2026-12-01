@@ -3,12 +3,14 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { poseLedgeHands, unposeLedgeHands } from './ledge-pose';
+import { poseDockLadder, poseLadder, unposeLadder } from './ladder-pose';
 import { BirdsView } from './birds-view';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
@@ -743,14 +745,20 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const withBoatPose = (poses: VehicleSnapshot[]): VehicleSnapshot[] => (Object.keys(debug.boatPose).length ? poses.map((b) => (debug.boatPose[b.id] ? { ...b, ...debug.boatPose[b.id] } : b)) : poses);
   /** The military aircraft drawn this frame (ours where prediction puts it). */
   const aircraftPoses: AircraftPose[] = [];
+  /** The docks' boarding ladders, and the one a person climbing out of the water is going up (they're drawn climbing it, not swimming). */
+  const ladders = dockLadders(layout.lands);
+  const onDockLadder = (p: { x: number; z: number; mode?: number }): DockLadder | null => (p.mode === MoveMode.Climb ? climbingLadder(p, ladders) : null);
+  /** On a ladder (the high-dive's, or a dock's out of the water): both hands on it, so no gun. */
+  const onLadder = (p: { x: number; z: number; mode?: number; side?: number }): boolean => (p.mode === MoveMode.Dive && (p.side ?? 0) === DivePhase.Climb) || !!onDockLadder(p);
   /** How far above its feet a person in the water is drawn: the swim clips put the waterline at the root. */
-  const swimLift = (p: { y: number; mode?: number }): number => {
+  const swimLift = (p: { x: number; z: number; y: number; mode?: number }): number => {
     if (!p.mode) return 0;
     if (p.mode === MoveMode.Swim) return SWIM_DRAFT;
+    if (onDockLadder(p)) return 0;
     // Over the seawall: from the water's height at the bottom of the move to none on the promenade.
     return SWIM_DRAFT * Math.max(0, Math.min(1, p.y / SWIM_REST_Y));
   };
-  const swimmingPose = (p: { y: number; mode?: number }): boolean => p.mode === MoveMode.Swim || (!!p.mode && p.y < SWIM_REST_Y * 0.5);
+  const swimmingPose = (p: { x: number; z: number; y: number; mode?: number }): boolean => p.mode === MoveMode.Swim || (!!p.mode && p.y < SWIM_REST_Y * 0.5 && !onDockLadder(p));
   // Light bars on police cruisers; the nearest also throws real light, except on Low.
   const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low', () => policeFleet.roof);
   world.scene.add(policeLights.group);
@@ -2921,7 +2929,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Carjack door pull: progress through the pull from the ticks left (ours from prediction, so it starts on time).
     // The walk round to the door is ordinary locomotion; the pull layer covers only the time at the door.
     // The high-dive's clips: fetched the first time we're near the tower or see anyone on it.
-    if (haveAssets && !diveAnimsRequested && self && (Math.hypot(self.x - DIVE_TOWER.x, self.z - DIVE_TOWER.z) < DIVE_CLIPS_RANGE || remotes.some((p) => p.mode === MoveMode.Dive))) {
+    // The climb in it is also how anyone goes up a dock's ladder out of the water, so it comes when we're in the water too.
+    if (haveAssets && !diveAnimsRequested && self && (Math.hypot(self.x - DIVE_TOWER.x, self.z - DIVE_TOWER.z) < DIVE_CLIPS_RANGE || inWater(self) || remotes.some((p) => p.mode === MoveMode.Dive || p.mode === MoveMode.Climb))) {
       diveAnimsRequested = true;
       void assets.clipSet(DIVE_CLIPS).then((set) => {
         if (!set) return;
@@ -3062,7 +3071,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Standing at the sill: held, to blend from once they sit.
       if (avatar && jackers.has(id) && jackers.get(id) === null) entryBlend.hold(avatar);
       const diver = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
-      loco.dive = diver ? divePose(diver) : null;
+      // The rendered height, so the climb clip and the hands on the rungs line up with the body as drawn.
+      loco.dive = diver ? divePose(diver, avatar?.position.y ?? diver.y) : null;
+      // Up a dock's ladder: the same climb clip, until the step in over the deck's edge.
+      const dockLadder = diver ? onDockLadder(diver) : null;
+      const ladderT = diver && dockLadder ? climbProgress(diver.move ?? 1, true) : 0;
+      if (diver && dockLadder && ladderT < LADDER_STEP_IN) loco.dive = { phase: DivePhase.Climb, seconds: 0, spring: 0, wet: false, height: avatar?.position.y ?? diver.y };
       loco.pullSeconds = JACK_EJECT * JACK_TICKS * TICK_DT;
       const jumper = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
       // A fall shows the jump's air loop (past its take-off), and its landing.
@@ -3074,11 +3088,17 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const seating = seatings.get(id);
       // At a wheel or the bars the driving take; riding along, sat with the hands free.
       loco.seated = seating && seating.seat.kind !== SeatKind.Stand ? (seating.seat.free ? 'sit' : 'drive') : null;
-      if (avatar) unposeLedgeHands(avatar);
+      if (avatar) {
+        unposeLedgeHands(avatar);
+        unposeLadder(avatar);
+      }
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
       else loco.update(frameDt, avatar.position, swimmers.has(id) && !seating, riderFrames.has(id) || !!seating);
       // Climbing a ledge: the hands go onto its top while it takes the weight.
       if (avatar?.visible && jumper?.ledge && loco.ledge && (modes.get(id) ?? 'anim') === 'anim') poseLedgeHands(avatar, jumper.ledge, loco.ledge.kind, jumper.yaw, loco.ledge.t);
+      // On the high-dive's ladder: hands and feet on the rungs.
+      if (avatar?.visible && !dockLadder && loco.ladderWeight > 0 && (modes.get(id) ?? 'anim') === 'anim') poseLadder(avatar, avatar.position.y, loco.ladderWeight);
+      if (avatar?.visible && dockLadder && (modes.get(id) ?? 'anim') === 'anim') poseDockLadder(avatar, dockLadder, ladderT);
       if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
       if (modes.has(id)) ragdolls.afterAnimation(`p${id}`);
       const rider = riderFrames.get(id);
@@ -3100,8 +3120,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const ball = holding(p.id);
       // Swimmers holster: no gun, and no arm IK fighting the stroke. A diver with their head under holds the speargun instead.
       if (avatar && locomotion.has(p.id) && swimmers.has(p.id) && holdsSpeargun(p) && (modes.get(p.id) ?? 'anim') === 'anim') weapons.speargun(p.id, avatar, null, frameDt);
-      // Climbing a ledge holsters too: both hands are on the wall.
-      else if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && !seatings.has(p.id) && !onLedge(p) && (modes.get(p.id) ?? 'anim') === 'anim') {
+      // Climbing a ledge or a ladder holsters too: both hands are on the wall or the rungs.
+      else if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && !seatings.has(p.id) && !onLedge(p) && !onLadder(p) && (modes.get(p.id) ?? 'anim') === 'anim') {
         if (ball === null) weapons.pose(p.id, avatar, p.weapon, p.aim ?? 0, p.reloading, frameDt, !!p.stance || (locomotion.get(p.id)?.low ?? 0) > 0.01, { on: !!p.sights, aimHeight: aimHeight(p), firstPerson: false });
         else if (ball >= 0) weapons.ball(p.id, avatar, ball);
         else weapons.remove(p.id);
@@ -3110,7 +3130,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     const myBall = holding(playerId);
     if (mine && locomotion.has(playerId) && swimmers.has(playerId) && predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.speargun(playerId, mine, input.pitch, frameDt);
-    else if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && !seatings.has(playerId) && !onLedge(predictor?.state ?? {}) && (modes.get(playerId) ?? 'anim') === 'anim') {
+    else if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && !seatings.has(playerId) && !onLedge(predictor?.state ?? {}) && !(predictor?.state && onLadder(predictor.state)) && (modes.get(playerId) ?? 'anim') === 'anim') {
       if (myBall === null) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt, !!predictor?.state?.stance || (locomotion.get(playerId)?.low ?? 0) > 0.01, { on: input.wantsSights, aimHeight: eyeHeight, firstPerson: true });
       else if (myBall >= 0) weapons.ball(playerId, mine, myBall);
       else weapons.remove(playerId);

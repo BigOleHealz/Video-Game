@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { ladderClipPhase } from './ladder-gait';
 
 /** Per-clip data baked by tools/assets: duration and how fast the stance foot moves over the ground. */
 export interface ClipInfo {
@@ -236,6 +237,8 @@ export interface DivePose {
   seconds: number;
   /** The spring's length before the drop, s. */
   spring: number;
+  /** Feet's height (m): on the ladder, the climb clip is locked to it so the hands and feet meet the rungs. */
+  height: number;
   /** In the water already (the swim clips take over). */
   wet: boolean;
 }
@@ -463,6 +466,10 @@ export class Locomotion {
   dive: DivePose | null = null;
   private diveClips: { climb: THREE.AnimationAction; spring: THREE.AnimationAction; drop: THREE.AnimationAction } | null = null;
   private diveWeight = { climb: 0, spring: 0, drop: 0 };
+  /** How much the ladder climb holds the body (0..1): the hands and feet go onto the rungs by this much. */
+  get ladderWeight(): number {
+    return this.diveClips ? this.diveWeight.climb : 0;
+  }
   /** Seconds since take-off while in the air, else null. Ignored without the jump clips. */
   jump: number | null = null;
   /** Climbing or vaulting a ledge: how far through the move (0..1) and its LedgeKind, else null. Ignored without the clips. */
@@ -985,8 +992,8 @@ export class Locomotion {
       const d = this.dive;
       if (d) {
         const climb = c.climb.getClip().duration;
-        // About one climb cycle per 0.8 m: the ladder takes 1.5 m/s.
-        if (d.phase === 0) c.climb.time = ((d.seconds * 1.5) / 0.8 * climb) % climb;
+        // One clip cycle per four rungs, locked to the climber's height (ladder-pose.ts puts the hands and feet on them).
+        if (d.phase === 0) c.climb.time = ladderClipPhase(d.height) * climb;
         if (d.phase === 3) {
           const spring = c.spring.getClip().duration;
           // The clip's crouch and push fill the spring; its own landing half never shows.
