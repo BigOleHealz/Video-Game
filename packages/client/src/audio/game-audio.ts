@@ -124,7 +124,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush-metal', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -154,6 +154,8 @@ export class GameAudio {
   private lockTone: LockTone | null = null;
   private rockets: RocketSounds | null = null;
   private flames: RocketSounds | null = null;
+  /** Our own player id, from the latest snapshot (our flames are heard without travel time). */
+  private selfId = -1;
   private gunBursts: GunBursts | null = null;
   private burning: RocketSounds | null = null;
   private sirens: SirenSounds | null = null;
@@ -241,7 +243,12 @@ export class GameAudio {
     this.jets = new JetSounds(this.bus, this.bank);
     this.lockTone = new LockTone(this.bus);
     this.rockets = new RocketSounds(this.bus, this.bank, ROCKET_LOOP(ROCKET_SPEED));
-    this.flames = new RocketSounds(this.bus, this.bank, { name: 'flamethrower', max: 2, range: 90, profile: PROFILES.flame, speed: 0 });
+    this.flames = new RocketSounds(this.bus, this.bank, {
+      name: 'flamethrower', max: 2, range: 90, profile: PROFILES.flame, speed: 0, attack: 0.45,
+      // The pilot catching as the trigger goes down, and the fuel sputtering out as it comes up: both at the nozzle.
+      onStart: (r) => this.play('flame-ignite', r, PROFILES.flame, { level: 1.1, own: r.id === this.selfId }),
+      onStop: (r) => this.play('flame-tail', r, PROFILES.flame, { level: 1, own: r.id === this.selfId }),
+    });
     this.burning = new RocketSounds(this.bus, this.bank, { name: 'fire', max: 3, range: 40, profile: PROFILES.fire, speed: 0 });
     this.gunBursts = new GunBursts(this.bus, this.bank);
     this.sirens = new SirenSounds(this.bus);
@@ -694,6 +701,7 @@ export class GameAudio {
 
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
+    this.selfId = selfId;
     const listener = this.listener;
     if (!listener || !this.running) return;
     let lastShooter = -1;
