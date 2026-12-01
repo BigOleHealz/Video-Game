@@ -280,8 +280,12 @@ export function carSeatHip(driver: readonly [number, number, number], seat: numb
  * aims at are where they are drawn. 1 when the head clears.
  */
 function seatedScale(c: CarCabin): number {
-  return Math.min(1, Math.max(0, (c.roof - HEAD_CLEARANCE - c.seat[1]) / SEATED_HEAD[1]));
+  // Never below the client's floor (fitToRoof's 0.8): a very low roof leaves the head near the headliner instead.
+  return Math.min(1, Math.max(SEATED_FLOOR, (c.roof - HEAD_CLEARANCE - c.seat[1]) / SEATED_HEAD[1]));
 }
+
+/** The smallest a seated body is drawn (client seated-pose.ts fitToRoof). */
+const SEATED_FLOOR = 0.8;
 
 /** The head's centre under the roof, at the lowest: its top (0.2 m over the centre) 4 cm under the headliner. */
 const HEAD_CLEARANCE = 0.24;
