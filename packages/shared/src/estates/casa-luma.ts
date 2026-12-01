@@ -176,7 +176,30 @@ export function casaLuma(): House {
   wall(false, -31, -405, G.south - 0.06, 0, CASA_CEILING, -1, [[-402.1, -400.5, 'door']], 'walnut');
   // The great room's fireplace: a backlit onyx wall standing proud of the travertine, the fire in a slot at its foot.
   add(boxPart('onyx', -47, -41, G.north + 0.18, G.north + 0.42, 0, CASA_CEILING, true, { alongX: true, side: 1 }));
-  add(boxPart('steel', -46, -42, G.north + 0.41, G.north + 0.44, 0.35, 0.75, false));
+  // A stone hearth ledge across the foot of the wall (the firebox and the TV above it are drawn by the view).
+  add(boxPart('travertine', -46.5, -41.5, G.north + 0.42, G.north + 0.98, 0, 0.4));
+  add(boxPart('marble', -46.55, -41.45, G.north + 0.42, G.north + 1.02, 0.4, 0.45));
+  // The lounge: a cream linen sofa on a walnut plinth facing the fire, two lounge chairs either side, a marble table.
+  const seat = (surface: 'linen', x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, solid = false) => add(boxPart(surface, x0, x1, z0, z1, y0, y1, solid));
+  add(boxPart('walnut', -46.0, -42.0, -406.15, -404.75, 0, 0.1));
+  add(boxPart('linen', -46.0, -42.0, -406.15, -404.75, 0.1, 0.46, true));
+  seat('linen', -46.0, -45.7, -406.15, -404.75, 0.46, 0.66); // arms
+  seat('linen', -42.3, -42.0, -406.15, -404.75, 0.46, 0.66);
+  seat('linen', -45.7, -42.3, -405.15, -404.75, 0.46, 0.92); // back
+  for (const x of [-45.7, -44.57, -43.43]) seat('linen', x + 0.01, x + 1.13, -406.13, -405.15, 0.46, 0.56); // seat cushions
+  for (const x of [-45.65, -44.55, -43.45]) seat('linen', x, x + 1.1, -405.45, -405.15, 0.56, 0.9); // back cushions
+  const chair = (x: number, z: number, faceEast: boolean) => {
+    const b0 = faceEast ? x - 0.45 : x + 0.2;
+    const b1 = faceEast ? x - 0.2 : x + 0.45;
+    add(boxPart('walnut', x - 0.45, x + 0.45, z - 0.45, z + 0.45, 0, 0.1));
+    add(boxPart('linen', x - 0.45, x + 0.45, z - 0.45, z + 0.45, 0.1, 0.42, true));
+    seat('linen', b0, b1, z - 0.45, z + 0.45, 0.42, 0.88);
+    seat('linen', faceEast ? x - 0.2 : x - 0.45, faceEast ? x + 0.45 : x + 0.2, z - 0.43, z + 0.43, 0.42, 0.52);
+  };
+  chair(-46.9, -408.7, true);
+  chair(-41.1, -408.7, false);
+  add(boxPart('walnut', -44.7, -43.3, -409.1, -408.1, 0, 0.3, true));
+  add(boxPart('marble', -45.0, -43.0, -409.25, -407.95, 0.3, 0.37, true));
   // Floors: travertine throughout, walnut in the study.
   add(boxPart('travertine', G.west + 0.18, G.east - 0.18, G.north + 0.18, -405, 0, 0.02, false));
   add(boxPart('travertine', G.west + 0.18, -31, -405, G.south - 0.06, 0, 0.02, false));
@@ -293,14 +316,8 @@ export function casaLuma(): House {
     // The kitchen island's stools.
     ...[-57.8, -56.4, -55].map((x) => piece('estate/stool-metal', x, -408.15, 0, 0.45, 0.47, 0.75)),
     piece('casa/vase', -53, G.north + 0.5, 0, 0.12, 0.12, 0.41, 0.94, false),
-    // The great room: a long sofa facing the onyx fire, lounge chairs either side, a low table; a reading corner by the glass.
-    piece('casa/sofa', -44, -406.2, Math.PI, 2.74, 0.92, 1.0),
-    piece('casa/coffee-table', -44, -408.4, 0, 1.2, 1.2, 0.37),
-    piece('estate/lounge-chair-mid-century', -47.2, -408.4, QUARTER, 1.01, 1.19, 1.0),
-    piece('estate/lounge-chair-mid-century', -40.8, -408.4, -QUARTER, 1.01, 1.19, 1.0),
-    piece('estate/armchair-modern', -48.6, -400.2, 0, 0.82, 0.99, 1.02),
-    piece('casa/side-table', -47.5, -399.8, 0, 0.38, 0.38, 0.76),
-    piece('casa/planter', -49.2, -410.6, QUARTER, 1.26, 0.46, 0.45),
+    // The great room: the lounge round the fire (parts above); a plant in each corner.
+    piece('estate/plant-potted', -49.4, -411.4, 0, 0.6, 0.6, 1.4),
     piece('estate/plant-potted', -39.2, -399.4, 0, 0.6, 0.6, 1.4),
     // The stair hall: a sculpture vase on a side table under the stair's top, a plant.
     piece('casa/side-table', -36.5, -400.2, 0, 0.38, 0.38, 0.76),
