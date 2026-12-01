@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_BUILDING_ID, BANK_DESK, VAULT_DOOR, BLACKJACK_DEALER, bankRoomAt, inBankRoom, TELLERS, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, onLedge, ledgeTicks, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, isAircraft, isHelicopter, isJet, aircraftSpec, aircraftGun, airborne, gearUp, hoverSet, nozzle, power, STALL_SPEED, airVelocity, aircraftLauncher, seekerFrame, lockTargets, type VehicleState, AIM_HEIGHT, flameOrigin } from '@game/shared';
+import { AIM_HEIGHT, aimHeight, aimRay, airborne, aircraftGun, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, hasBase, type HeliSnapshot, type Hostages, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TELLERS, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -18,6 +18,7 @@ import { heightAt } from './water/waves';
 import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
 import { BaseView } from './base-view';
 import { GlassView } from './glass-view';
+import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
 import { Skyline, skylineAnchor } from './skyline';
@@ -77,7 +78,7 @@ import { Gibs, KillDirector } from './shark-kill';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
-import { driverFit, stylesFor, styleIndexFor } from './car-styles';
+import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
@@ -713,6 +714,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     return driverFit(stylesFor(profile.carStyles)[fleets[f]?.loaded ? f : 0]!);
   });
   world.scene.add(drivers.group);
+  // Car windows: bullet holes and spider webs on the glass, blood behind someone shot at the wheel, pebbles when a pane goes.
+  /** The vehicles in the latest snapshot. */
+  let lastVehicles: readonly VehicleSnapshot[] = [];
+  const carGlass = new CarGlassView(profile.tier, (car, out) => fleet.bodyMatrix(car, out), (car) => cabinFor(styleFor(car.id, !!car.police, profile.carStyles)));
+  world.scene.add(carGlass.group);
   // The officers in police boats: two to a boat, carried with the hull marine.ts draws (a crew pose's id is its boat's, or its negation for the second officer).
   const boatCrewView = new DriversView(haveAssets ? assets : null, placeholderMaterial, 6, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (crew, out) => marine.matrixOf(Math.abs(crew.id), out), profile.carStyles, () => Infinity, boatCrewSeat);
   world.scene.add(boatCrewView.group);
@@ -1161,6 +1167,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       sim.applyDestroyed(snapshot.chunks);
       // The first few snapshots catch a joiner up on windows broken before they came: no shards or sound for those.
       if (snapshot.glass?.length) audio.glass(glassView.apply(snapshot.glass, snapshotCount > 5));
+      lastVehicles = snapshot.vehicles;
+      for (const s of carGlass.sync(snapshot.vehicles.filter((v) => !isBoat(v)), snapshot.shots, snapshotCount > 5)) audio.carGlass(s, s.shattered);
       // A shotgun's pellets in someone's torso from close by tear one bloody mess instead of a pattern of holes.
       const messes = new Map<string, { from: readonly number[]; to: number[]; n: number }>();
       if (wounds) {
@@ -1200,6 +1208,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
           // A killing round to a head or a limb: it comes off once the body goes down here.
           const part = shot.sever && shot.zone ? zonePart(shot.zone) : null;
           if (dismember && part) dismember.call(bodyKey(shot.target, snapshot), part, dir, part === 'head' ? 1 : 1.2);
+        } else if (gore && shot.seated) {
+          // A traffic driver shot through the glass: blood in the cabin, and a head gone with a killing headshot.
+          fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
+          if (shot.car !== undefined && shot.sever && shot.head) drivers.behead(shot.car);
         } else if (gore && !shot.target) {
           // The server traces only the living: a round through a body lying in the street is ours to find.
           const dead = ragdolls.traceDead(shot.from, shot.to);
@@ -1591,6 +1603,15 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
     get driversDrawn() { return drivers.drawn; },
+    /** For tests and screenshots: where the head of whoever sits at car `id`'s wheel is, as this client last heard of the car. */
+    seatHead(id: number): [number, number, number] | null {
+      const v = sim.vehicles.get(id) ?? lastVehicles.find((o) => o.id === id);
+      if (!v) return null;
+      const c = cabinFor(styleFor(id, !!v.police, profile.carStyles));
+      return fromCarFrame(v, ...cabinHead(c));
+    },
+    /** Car windows: marks on the glass and pebbles in the road. */
+    get carGlass() { return { marks: carGlass.markCount, pebbles: carGlass.livePebbles }; },
     get boatCrewDrawn() { return boatCrewView.drawn; },
     /** Police helicopters as drawn (interpolated), and how many have a model in the scene. */
     get helis() { return helis; },
@@ -1833,7 +1854,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // Fixed-rate input: each sample is one simulation step on both client and server.
     accumulator += frameDt;
     input.touch.driving = (predictor?.state?.vehicle ?? 0) !== 0;
-    const flyingIn = predictor?.vehicle && isAircraft(predictor.vehicle) ? predictor.vehicle : null;
+    // The pilot's controls (a passenger has none).
+    const flyingIn = predictor?.vehicle && isAircraft(predictor.vehicle) && !predictor.state?.seat ? predictor.vehicle : null;
     input.touch.flying = !!flyingIn;
     input.touch.jet = !!flyingIn && isJet(flyingIn);
     input.touch.gun = !!flyingIn && !!aircraftGun(flyingIn);
@@ -1968,7 +1990,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
 
     // Vehicles: the one we drive comes from prediction, the rest are interpolated.
-    const driving = predictor?.state?.vehicle ?? 0;
+    // At the wheel the vehicle is ours to predict; riding along in someone else's, it's drawn interpolated like theirs.
+    const inside = predictor?.state?.vehicle ?? 0;
+    const driving = predictor?.state?.seat ? 0 : inside;
+    const riding = predictor?.state?.seat ? inside : 0;
     const vehicles = buffer.sampleVehicles(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.vehicles = vehicles;
     carPoses.length = 0;
@@ -2012,7 +2037,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         armorPoses.push({ id: v.id, model: v.model ?? 0, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, speed: v.speed, spin: v.spin, wheel: wheelAngle(v), wrecked: v.wrecked, ...(v.turret !== undefined ? { turret: v.turret } : {}), ...(v.gun !== undefined ? { gun: v.gun } : {}) });
         continue;
       }
-      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, ...(v.crushed ? { crushed: true } : {}), driven: !!v.driver, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...debug.carPose[v.id] });
+      carPoses.push({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, wheel: wheelAngle(v), speed: v.speed, wrecked: v.wrecked, ...(v.crushed ? { crushed: true } : {}), driven: !!v.driver, occupant: v.driver ? 0 : (debug.occupants[v.id] ?? v.occupant), police: v.police, siren: v.siren, ...(v.dents ? { dents: v.dents } : {}), ...(v.flats ? { flats: v.flats } : {}), ...(v.vy !== undefined ? { vy: v.vy } : {}), ...(v.glass ? { glass: v.glass } : {}), ...(v.slumped ? { slumped: true } : {}), ...debug.carPose[v.id] });
     }
     for (const c of debug.extraCars) carPoses.push(c);
     for (const id of fxSeen) if (!seenCars.has(id)) {
@@ -2034,11 +2059,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       // Prediction steps at 30 Hz; blend between the last two steps so motion is smooth at any refresh rate.
       const visual = blendPose(previous, predictor.visual, accumulator / TICK_DT);
       const avatar = avatarFor(playerId);
-      avatar.visible = !driving || (canSit(playerId) && !flown.has(driving));
+      avatar.visible = !inside || (canSit(playerId) && !flown.has(inside));
       avatar.position.set(visual.x, self.y + swimLift(self), visual.z);
-      avatar.rotation.y = bodyTurn.yaw(playerId, visual.yaw, frameDt, !!driving);
+      avatar.rotation.y = bodyTurn.yaw(playerId, visual.yaw, frameDt, !!inside);
       // Down the sights the body (and the gun in its hands) turns exactly with the view, so the sights never drift off it.
-      if (adsCam > 0 && !driving) avatar.rotation.y = input.yaw;
+      if (adsCam > 0 && !inside) avatar.rotation.y = input.yaw;
       // Our own boat: where prediction puts it, its trim and heel from the predicted hull.
       const ownBoat = driving ? boatPoses.findIndex((b) => b.id === driving) : -1;
       const hull = predictor.vehicle;
@@ -2090,19 +2115,23 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       headLift += ((canSpearfish(self) && !driving ? 0 : SWIM_HEAD) - headLift) * Math.min(1, frameDt * 8);
       eyeHeight += (aimHeight(self) - eyeHeight) * Math.min(1, frameDt * 6);
       target.set(visual.x, drawnY + (driving ? vehicleEye(hull ?? {}) : inWater(self) ? swimLift(self) + headLift : eyeHeight), visual.z);
+      // Riding along: the camera follows the vehicle as it's drawn (interpolated, like everyone else's).
+      const carried = riding ? (carPoses.find((c) => c.id === riding) ?? boatPoses.find((b) => b.id === riding) ?? armorPoses.find((t) => t.id === riding) ?? aircraftPoses.find((a) => a.id === riding)) : undefined;
+      if (carried) target.set(carried.x, carried.y + vehicleEye("model" in carried ? carried : {}), carried.z);
       // Down or dead, the camera watches the body wherever it was thrown.
-      const body = !driving && ragdolls.mode(`p${playerId}`) === 'limp' ? ragdolls.pelvis(`p${playerId}`, pelvis) : null;
+      const body = !inside && ragdolls.mode(`p${playerId}`) === 'limp' ? ragdolls.pelvis(`p${playerId}`, pelvis) : null;
       if (body) target.set(body.x, body.y + 0.9, body.z);
       // On foot the camera orbits a point over the right shoulder, matching the server's aim ray.
-      else if (!driving) {
+      else if (!inside) {
         target.x += Math.cos(input.yaw) * SHOULDER_OFFSET;
         target.z -= Math.sin(input.yaw) * SHOULDER_OFFSET;
       }
       // In a car the camera turns with it and keeps wherever the player pointed it: no snapping back. In a tank the
       // view stays put in the world while the hull turns under it, so the turret holds its aim through a pivot.
-      // An aircraft's nose follows the camera instead, so the camera never turns with it either.
+      // An aircraft's nose follows the camera instead, so the camera never turns with it either. Riding along, it
+      // turns with the vehicle as it's drawn.
       const hullTurns = driving && ownAir < 0 && !(predictor.vehicle && isTank(predictor.vehicle));
-      input.yaw = chaseYaw.update(input.yaw, hullTurns ? visual.yaw : null, input.takeLooked(), frameDt);
+      input.yaw = chaseYaw.update(input.yaw, hullTurns ? visual.yaw : carried && !("model" in carried && isTank(carried)) ? carried.yaw : null, input.takeLooked(), frameDt);
     }
 
     // Skateboards and bicycles: under their riders (ours where prediction puts us), the rest where they stand. Riders
@@ -2166,8 +2195,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     wasSeated = seatedNow;
     // The map and a casino seat free the mouse on purpose: a key press after coming back to the window leaves it free.
     input.freeMouse = mapUi.isOpen || seatedNow;
-    const onBoat = !!driving && !!predictor?.vehicle && isBoat(predictor.vehicle);
-    const flying = !!driving && !!predictor?.vehicle && isAircraft(predictor.vehicle);
+    const onBoat = !!inside && !!predictor?.vehicle && isBoat(predictor.vehicle);
+    const flying = !!inside && !!predictor?.vehicle && isAircraft(predictor.vehicle);
     // Aiming down the sights (right-click toggles it on foot, the touch AIM button on a phone). The camera moves to the
     // eye (combat.SIGHT_EYE_*, where the server's shots then leave from, so the sights are exactly where the round goes)
     // and zooms to the gun's ADS field of view, over ADS_TIME as the gun comes up. Through a scope the body is hidden and
@@ -2175,7 +2204,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     // A gun with nothing to look through comes in tighter over the shoulder instead.
     const held = WEAPONS[selfSnap?.weapon ?? 0];
     const ads = held?.ads;
-    input.canSight = !!ads && !driving && !casino && !seatedNow && !(self && inWater(self)) && !self?.ride && (selfSnap?.health ?? 0) > 0 && !selfSnap?.down;
+    input.canSight = !!ads && !inside && !casino && !seatedNow && !(self && inWater(self)) && !self?.ride && (selfSnap?.health ?? 0) > 0 && !selfSnap?.down;
     const sightsUp = input.wantsSights && !selfSnap?.reloading;
     adsCam = Math.max(0, Math.min(1, adsCam + (sightsUp ? frameDt : -frameDt) / ADS_TIME));
     if (!ads) adsCam = 0;
@@ -2201,10 +2230,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const body = avatars.get(playerId);
     if (ads?.view === 'scope' && adsK > 0.6 && body) body.visible = false;
     // In a walk-in house (on foot) the camera comes in closer, stays under the ceiling and pulls in off the walls.
-    const indoors = !driving && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, predictor?.state?.y ?? 0) ?? bankIndoors(target.x, target.z) ?? clubIndoors(target.x, target.z)) : null;
-    const inArmor = !!driving && !!predictor?.vehicle && isArmor(predictor.vehicle);
+    const indoors = !inside && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, predictor?.state?.y ?? 0) ?? bankIndoors(target.x, target.z) ?? clubIndoors(target.x, target.z)) : null;
+    const inArmor = !!inside && !!predictor?.vehicle && isArmor(predictor.vehicle);
     const inTank = inArmor && isTank(predictor!.vehicle!);
-    const baseDistance = flying ? (isHelicopter(predictor!.vehicle!) ? 19 : 21) : onBoat ? 13 : inTank ? 11 : inArmor ? 8.5 : driving ? 7.5 : seatedNow ? 3.2 : casino || indoors ? 3.6 : 5;
+    const baseDistance = flying ? (isHelicopter(predictor!.vehicle!) ? 19 : 21) : onBoat ? 13 : inTank ? 11 : inArmor ? 8.5 : inside ? 7.5 : seatedNow ? 3.2 : casino || indoors ? 3.6 : 5;
     const distance = ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
@@ -2223,7 +2252,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const dy = orbit.y - target.y;
       const dz = orbit.z - target.z;
       const length = Math.hypot(dx, dy, dz);
-      const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length, flying ? driving : undefined) : null;
+      const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length, flying ? inside : undefined) : null;
       if (hit) {
         const t = Math.max(0.2, hit.t - 0.25) / length;
         camera.position.set(target.x + dx * t, target.y + dy * t, target.z + dz * t);
@@ -2437,14 +2466,14 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }).catch((e: unknown) => console.warn('stance clips failed to load', e));
     }
     // Who is at the controls of what, this frame: their seat in the vehicle as it's drawn, the helm, and the roof to clear.
-    const seatings = new Map<number, { boat: boolean; armor?: boolean; car?: CarPose; air?: boolean; vid: number; seat: Seat; steer: number; roof: number }>();
-    const seatIn = (id: number, vid: number): void => {
+    const seatings = new Map<number, { boat: boolean; armor?: boolean; car?: CarPose; air?: boolean; vid: number; seat: Seat; steer: number; roof: number; dead?: boolean }>();
+    const seatIn = (id: number, vid: number, dead = false, seatNo = 0): void => {
       const car = carPoses.find((c) => c.id === vid);
       const steer = (vid === driving ? sim.vehicles.get(vid)?.steer : undefined) ?? vehicles.find((v) => v.id === vid)?.steer ?? 0;
       const armor = armorPoses.find((a) => a.id === vid);
       if (armor) {
         // The Humvee's driver at the wheel; the tank's commander stands in the turret's hatch (no wheel to turn).
-        const seat = armorSeat(armor.model);
+        const seat = armorSeat(armor.model, seatNo);
         seatings.set(id, { boat: false, armor: true, vid, seat, steer: isTank(armor) ? 0 : steer, roof: seat.roof });
         return;
       }
@@ -2453,12 +2482,12 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         const f = styleIndexFor(car.id, car.police, profile.carStyles);
         const drawn = fleets[f]!.loaded ? f : 0;
         const style = stylesFor(profile.carStyles)[drawn]!;
-        seatings.set(id, { boat: false, car, vid, seat: carSeat(driverFit(style)), steer, roof: style.cabin.roof });
+        seatings.set(id, { boat: false, car, vid, seat: carSeat(driverFit(style), seatNo, cabinFor(style).rearRow), steer: dead ? 0 : steer, roof: style.cabin.roof, dead });
         return;
       }
       const boat = boatPoses.find((b) => b.id === vid);
       if (boat) {
-        seatings.set(id, { boat: true, vid, seat: boatSeat(boat.model, boat.police), steer, roof: Infinity });
+        seatings.set(id, { boat: true, vid, seat: boatSeat(boat.model, boat.police, seatNo), steer, roof: Infinity });
         return;
       }
       // A pilot, in the cockpit of an aircraft that shows one.
@@ -2466,8 +2495,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       const cockpit = plane ? pilotSeat(plane.model) : null;
       if (plane && cockpit) seatings.set(id, { boat: false, air: true, vid, seat: cockpit, steer: 0, roof: AIRCRAFT_ROOF[plane.model ?? -1] ?? Infinity });
     };
-    for (const p of remotes) if (p.vehicle && avatars.get(p.id)?.visible) seatIn(p.id, p.vehicle);
-    if (driving && avatars.get(playerId)?.visible) seatIn(playerId, driving);
+    // Someone killed at the wheel of a car stays in the seat, slumped over it, until the body is taken out.
+    for (const p of remotes) if (p.vehicle && avatars.get(p.id)?.visible) seatIn(p.id, p.vehicle, p.health <= 0, p.seat ?? 0);
+    if (inside && avatars.get(playerId)?.visible) seatIn(playerId, inside, !!selfSnap && selfSnap.health <= 0, predictor?.state?.seat ?? 0);
     // The seated clips: with the jump clips, or as soon as anyone takes the controls of a vehicle.
     if (haveAssets && !seatAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || !!predictor?.state?.vehicle || remotes.some((p) => p.vehicle !== 0))) {
       seatAnimsRequested = true;
@@ -2505,7 +2535,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       loco.stance = jumper ? stanceOf(jumper) : 0;
       loco.ledge = jumper && onLedge(jumper) ? { t: Math.min(1, (jumper.move ?? 0) / ledgeTicks(jumper)), kind: jumper.side ?? 0 } : null;
       const seating = seatings.get(id);
-      loco.seated = seating && seating.seat.kind !== SeatKind.Stand ? 'drive' : null;
+      // At a wheel or the bars the driving take; riding along, sat with the hands free.
+      loco.seated = seating && seating.seat.kind !== SeatKind.Stand ? (seating.seat.free ? 'sit' : 'drive') : null;
       if (avatar) unposeLedgeHands(avatar);
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
       else loco.update(frameDt, avatar.position, swimmers.has(id) && !seating, riderFrames.has(id) || !!seating);
@@ -2591,9 +2622,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (me && inWater(me)) beenInWater = true;
       mapUi.update({ x: self.x, z: self.z, yaw: input.yaw, driving: driving !== 0, speed: own?.speed ?? 0 }, frameDt);
       // The high-dive's climb and jump prompt wins, then the dock's hire prompt, which sits in the same spot.
-      const dive = me && !me.ride ? divePrompt(me, !driving, touchUi) : null;
+      const dive = me && !me.ride ? divePrompt(me, !inside, touchUi) : null;
       divePromptLine.show(dive);
-      jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !driving, touchUi, layout.lands, beenInWater) : null);
+      jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !inside, touchUi, layout.lands, beenInWater) : null);
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     // Snapshots carry no height for people on foot: stand them on the Beach Club's deck, a bridge's deck, a beach.
@@ -2623,7 +2654,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       dt: frameDt,
       clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
       listener: { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
-      walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: driving }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
+      walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: inside }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
       cars: vehicles.filter((v) => !isAircraft(v)).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, spin: v.spin, ...(v.crushed ? { crushed: true } : {}), ...(v.model !== undefined ? { model: v.model } : {}) })),
       aircraftFires: aircraftPoses.filter((a) => a.wrecked || a.health <= 0).map((a) => ({ id: a.id, x: a.x, y: a.y, z: a.z, yaw: a.yaw, speed: 0, lateral: 0, driver: 0, wrecked: !!a.wrecked, health: a.health })),
       driving,
@@ -2669,11 +2700,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     carLights.setNight(world.night);
     carLights.update(shownCars, camera);
     drivers.update(holdPeople ? [] : shownCars, camera);
+    carGlass.update(shownCars, frameDt);
     boatCrewView.update(holdPeople ? [] : boatCrew(boatPoses), camera);
     if (holdPeople) { drivers.dropSpares(); boatCrewView.dropSpares(); }
     if (hideTraffic) {
       for (const f of fleets) f.group.visible = false;
       drivers.group.visible = false;
+      carGlass.group.visible = false;
     }
     pedView.group.visible = !hideTraffic;
     // The aircraft first: their pilots are carried with them.
@@ -2684,7 +2717,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       if (!avatar) continue;
       const m = st.armor ? armorView.seatFrame(st.vid, seatMatrix) : st.car ? fleet.bodyMatrix(st.car, seatMatrix) : st.air ? aircraftView.matrixOf(st.vid, seatMatrix) : marine.matrixOf(st.vid, seatMatrix);
       if (!m) continue;
-      seatAvatar(avatar, st.seat, m, st.steer, st.roof);
+      seatAvatar(avatar, st.seat, m, st.steer, st.roof, st.dead);
       // The sidearm out of the window, over the hands on the wheel.
       if (id === playerId) {
         if (drivingBy()) weapons.driveBy(id, avatar, input.yaw, input.pitch, frameDt);
@@ -2706,7 +2739,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       // The searchlight finds a suspect on foot by their avatar, or in a car by the car.
       const body = avatars.get(id);
       if (body?.visible) return { x: body.position.x, y: body.position.y + 1, z: body.position.z };
-      const car = id === playerId ? driving : vehicles.find((v) => v.driver === id)?.id;
+      const car = id === playerId ? inside : (remotes.find((r) => r.id === id)?.vehicle || undefined);
       const pose = car ? carPoses.find((c) => c.id === car) : undefined;
       return pose ? { x: pose.x, y: pose.y + 1, z: pose.z } : null;
     }, camera);
@@ -2906,6 +2939,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     armorView.dispose();
     boatLights.dispose();
     drivers.dispose();
+    carGlass.dispose();
     boatCrewView.dispose();
     seaLife.dispose();
     reefFish.dispose();

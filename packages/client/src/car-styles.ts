@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { carClassIndex } from '@game/shared';
+import { CABINS, CAR_CLASSES, carClassIndex, POLICE_CABIN, type CarCabin } from '@game/shared';
 import type { DriverFit } from './seated-pose';
 
 /**
@@ -111,4 +111,11 @@ export function styleIndexFor(id: number, police = false, count = STYLES.length)
 /** The style a car is drawn in on a tier that carries `count` traffic styles. */
 export function styleFor(id: number, police: boolean, count: number): CarStyle {
   return stylesFor(count)[styleIndexFor(id, police, count)]!;
+}
+
+/** The glasshouse a style is drawn with (shared car-glass.ts): the server shoots through the same panes. */
+export function cabinFor(style: CarStyle): CarCabin {
+  if (style.id === POLICE_STYLE.id) return POLICE_CABIN;
+  const i = CAR_CLASSES.findIndex((c) => c.id === style.id);
+  return CABINS[i >= 0 ? i : 0]!;
 }

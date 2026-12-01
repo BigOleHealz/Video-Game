@@ -83,8 +83,10 @@ export interface PlayerSnapshot {
   vx: number;
   vz: number;
   yaw: number;
-  /** Vehicle being driven, 0 on foot. */
+  /** Vehicle they're in (driving, or riding along in `seat`), 0 on foot. */
   vehicle: number;
+  /** Riding along in this passenger seat (seats.ts, 1 up). Left out at the wheel and on foot. */
+  seat?: number;
   /** 0..100; 0 is dead. */
   health: number;
   /** Index into WEAPONS. */
@@ -147,6 +149,10 @@ export interface ShotEvent {
   zone?: HitZone;
   /** The round killed and took that part off (a limb flies, a head bursts). Left out otherwise. */
   sever?: boolean;
+  /** The car whose glass the round went in through (car-glass.ts): the pane cracks there. Left out otherwise. */
+  car?: number;
+  /** The round hit the person at that car's wheel (`target` is them if a player, 0 for a traffic driver). */
+  seated?: boolean;
 }
 
 export interface VehicleSnapshot {
@@ -191,6 +197,10 @@ export interface VehicleSnapshot {
   dents?: number[];
   /** Shot-out tyres (tyres.ts); left out with none. */
   flats?: number;
+  /** Cracked and broken windows, two bits a pane (car-glass.ts); left out while every pane is whole. */
+  glass?: number;
+  /** The traffic driver (`occupant`) is dead, slumped at the wheel. */
+  slumped?: boolean;
   /** A tank's turret (rad from the hull's heading) and gun elevation (rad); sent for tanks only (armor.ts). */
   turret?: number;
   gun?: number;
@@ -324,7 +334,14 @@ const DENT_BYTES = 5;
 const DENTED_BIT = 0x80;
 /** A car in the air: its vertical speed follows (after any dents). */
 const AIRBORNE_BIT = 0x40;
-const MODEL_MASK = 0x3f;
+const MODEL_MASK = 0x1f;
+/** Broken glass or a dead driver: two bytes follow (after the vertical speed): 12 bits of panes, then the slumped bit. */
+const GLASS_BIT = 0x20;
+const SLUMPED_BIT = 0x1000;
+const glazed = (v: { glass?: number; slumped?: boolean }): boolean => !!v.glass || !!v.slumped;
+/** A shot through a car's glass: the car's id follows. */
+const SHOT_CAR_BIT = 0x40;
+const SHOT_SEATED_BIT = 0x80;
 /** A tank's turret yaw and gun elevation, after its other fields. */
 const TURRET_BYTES = 4;
 const FLATS_SHIFT = 12;
@@ -463,7 +480,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + message.vehicles.filter(glazed).length * 2 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -540,7 +557,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, Math.max(0, Math.min(255, p.jackTicks ?? 0)));
       view.setInt8(o++, Math.max(-127, Math.min(127, Math.round((p.aim ?? 0) * AIM_SCALE))));
       // Stance in the low 2 bits, ticks getting down or up (at most 18) in the next 5, aiming down the sights in the top one.
-      view.setUint8(o++, ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(31, p.stanceTicks ?? 0)) << 2) | (p.sights ? 0x80 : 0));
+      // In a vehicle nobody crouches: the low 7 bits carry the passenger seat there instead.
+      view.setUint8(o++, (p.vehicle ? Math.max(0, Math.min(0x7f, p.seat ?? 0)) : ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(31, p.stanceTicks ?? 0)) << 2)) | (p.sights ? 0x80 : 0));
       if (p.driveBy !== undefined) {
         view.setUint16(o, quantYaw(p.driveBy)); o += 2;
       }
@@ -572,13 +590,16 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(v.health))));
       const dent = dented(v);
       view.setUint8(o++, (v.wrecked ? 1 : 0) | (v.police ? 2 : 0) | (v.siren ? 4 : 0) | (v.horn ? 8 : 0) | (Math.round(clamp01(v.wheelspin ?? 0) * 15) << 4));
-      view.setUint8(o++, ((v.model ?? 0) & MODEL_MASK) | (dent ? DENTED_BIT : 0) | (v.vy !== undefined ? AIRBORNE_BIT : 0));
+      view.setUint8(o++, ((v.model ?? 0) & MODEL_MASK) | (dent ? DENTED_BIT : 0) | (v.vy !== undefined ? AIRBORNE_BIT : 0) | (glazed(v) ? GLASS_BIT : 0));
       view.setUint8(o++, Math.max(0, Math.min(255, v.occupant)));
       // Fuel needs 10 bits (0..1000 tenths); bit 11 is a crushed car, and the top 4 carry the flat tyres.
       view.setUint16(o, fuelTenths(v) | (v.crushed ? CRUSHED_BIT : 0) | (((v.flats ?? 0) & ALL_WHEELS) << FLATS_SHIFT)); o += 2;
       if (dent) for (let z = 0; z < DENT_BYTES; z++) view.setUint8(o++, Math.max(0, Math.min(255, Math.round(v.dents![z] ?? 0))));
       if (v.vy !== undefined) {
         view.setFloat32(o, v.vy); o += 4;
+      }
+      if (glazed(v)) {
+        view.setUint16(o, ((v.glass ?? 0) & 0xfff) | (v.slumped ? SLUMPED_BIT : 0)); o += 2;
       }
       if (v.model === VehicleModel.Tank) {
         view.setUint16(o, quantYaw(v.turret ?? 0)); o += 2;
@@ -598,7 +619,10 @@ export function encode(message: Message): ArrayBuffer {
         view.setFloat32(o, v); o += 4;
       }
       view.setUint16(o, shot.target); o += 2;
-      view.setUint8(o++, (shot.head ? 1 : 0) | ((shot.zone ?? 0) << 1) | (shot.sever ? 0x20 : 0));
+      view.setUint8(o++, (shot.head ? 1 : 0) | ((shot.zone ?? 0) << 1) | (shot.sever ? 0x20 : 0) | (shot.car !== undefined ? SHOT_CAR_BIT : 0) | (shot.seated ? SHOT_SEATED_BIT : 0));
+      if (shot.car !== undefined) {
+        view.setUint16(o, shot.car); o += 2;
+      }
     }
     if (message.blasts.length > MAX_BLASTS_PER_SNAPSHOT) throw new ProtocolError('too many blasts in one snapshot');
     view.setUint8(o++, message.blasts.length);
@@ -803,8 +827,12 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const aim = view.getInt8(o++) / AIM_SCALE;
       if (aim) player.aim = aim;
       const stance = view.getUint8(o++);
-      if (stance & 3) player.stance = stance & 3;
-      if ((stance >> 2) & 31) player.stanceTicks = (stance >> 2) & 31;
+      if (vehicle) {
+        if (stance & 0x7f) player.seat = stance & 0x7f;
+      } else {
+        if (stance & 3) player.stance = stance & 3;
+        if ((stance >> 2) & 31) player.stanceTicks = (stance >> 2) & 31;
+      }
       if (stance & 0x80) player.sights = true;
       if (flags & 0x20) {
         need(DRIVE_BY_BYTES + (count - 1 - i) * PLAYER_BYTES);
@@ -865,13 +893,21 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         need(4 + (vehicleCount - 1 - i) * VEHICLE_BYTES);
         vy = view.getFloat32(o); o += 4;
       }
+      let glass = 0;
+      let slumped = false;
+      if (modelByte & GLASS_BIT) {
+        need(2 + (vehicleCount - 1 - i) * VEHICLE_BYTES);
+        const word = view.getUint16(o); o += 2;
+        glass = word & 0xfff;
+        slumped = (word & SLUMPED_BIT) !== 0;
+      }
       let aim: { turret: number; gun: number } | undefined;
       if (model === VehicleModel.Tank) {
         need(TURRET_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
         const turret = yawFrom(view.getUint16(o)); o += 2;
         aim = { turret, gun: view.getInt16(o) / 10000 }; o += 2;
       }
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(crushed ? { crushed } : {}), ...(aim ?? {}) });
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(crushed ? { crushed } : {}), ...(aim ?? {}), ...(glass ? { glass } : {}), ...(slumped ? { slumped } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;
@@ -898,6 +934,11 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const shot: ShotEvent = { shooter, from: [v[0]!, v[1]!, v[2]!], to: [v[3]!, v[4]!, v[5]!], target, head: (bits & 1) === 1 };
       if (zone) shot.zone = zone as HitZone;
       if (bits & 0x20) shot.sever = true;
+      if (bits & SHOT_SEATED_BIT) shot.seated = true;
+      if (bits & SHOT_CAR_BIT) {
+        need(2 + (shotCount - 1 - i) * SHOT_BYTES);
+        shot.car = view.getUint16(o); o += 2;
+      }
       shots.push(shot);
     }
     need(1);
