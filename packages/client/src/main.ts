@@ -36,6 +36,7 @@ import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
 import { CellStreamer } from './streaming';
+import { deferShaderBuilds } from './deferred-builds';
 import { FuelView } from './fuel-view';
 import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
@@ -313,6 +314,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   await renderer.init();
   // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
   const backgroundPipelines = compilePipelinesInBackground(renderer);
+  // And their node builds (the JavaScript half) run a few ms a frame once the world is up (deferred-builds.ts).
+  const shaderBuilds = deferShaderBuilds(renderer);
   loading.step('download');
   const assets = new AssetLibrary(renderer);
   const assetsReady = assets.init();
@@ -891,7 +894,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
   let bank: BankStateMessage | null = null;
   const bankView = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)
-    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize })
+    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, outdoor: world.outdoorLights })
     : null;
   if (bankView) {
     world.scene.add(bankView.group);
@@ -2041,6 +2044,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     extraCars: [] as CarPose[],
     /** Tests and screenshots: hold every drawbridge open in this client's drawing and physics (the server's schedule aside). */
     openBridges: false,
+    /** Shader builds moved off the frame that first drew them: still pending, and the last ones' materials and costs. */
+    get shaderBuilds() { return { pending: shaderBuilds.pending, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
     /** Frames the renderer has drawn (moves only while the loop reaches its draw). */
@@ -2088,6 +2093,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       })
     : undefined;
 
+  /** Shader builds go to the background (deferred-builds.ts) once the loading screen is done. */
+  let buildsDeferred = false;
   // The first frame starts compiling what's around the spawn (in the background on WebGPU); the Join goes out after it,
   // as before: on the WebGL fallback that frame compiles every shader at once and can hold a slow device for longer
   // than the server waits for a Join.
@@ -2122,6 +2129,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const now = performance.now();
     frameStats.push(now, now - last);
     if (debug.throwInFrame) throw new Error(debug.throwInFrame);
+    // Under the loading screen every shader in view builds at once, as fast as possible; once it's gone, a shader met
+    // mid-game builds in the background a few ms a frame (deferred-builds.ts). `?builds=sync` keeps every build in its
+    // frame (to compare); `?builds=now` defers from the first frame (to debug).
+    if (!buildsDeferred && params.get('builds') !== 'sync' && (loading.finished || params.get('builds') === 'now')) {
+      buildsDeferred = true;
+      shaderBuilds.enable(world.scene);
+    }
     // Allow catching up a few input samples after a slow frame, but not a long stall (tab in background).
     const frameDt = debug.fixedDt ?? Math.min(0.25, (now - last) / 1000);
     last = now;
@@ -2309,7 +2323,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         aircraftPoses.push(pose);
         continue;
       }
-      fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, lateral: predicted.lateral, wheelspin: predicted.wheelspin, surface: tyreSurface(layout, predicted.x, predicted.z), boat, own: true } : { ...v, surface: tyreSurface(layout, v.x, v.z), y: boat && v.wrecked ? (v.y ?? WATER_LEVEL) - marine.sunk(v.id) : v.y, boat }, frameDt);
+      fx.car(predicted ? { ...v, x: predicted.x, y: predicted.y, z: predicted.z, yaw: predicted.yaw, speed: predicted.speed, vy: predicted.vy, lateral: predicted.lateral, wheelspin: predicted.wheelspin, surface: tyreSurface(layout, predicted.x, predicted.z), boat, own: true } : { ...v, surface: tyreSurface(layout, v.x, v.z), y: boat && v.wrecked ? (v.y ?? WATER_LEVEL) - marine.sunk(v.id) : v.y, boat }, frameDt);
       if (boat) {
         boatPoses.push(v);
         continue;
@@ -3344,6 +3358,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     void assets.dispose();
     world.scene.traverse(disposeObject);
     world.dispose();
+    shaderBuilds.dispose();
     renderer.dispose();
   };
   const onPageHide = (event: PageTransitionEvent): void => {
