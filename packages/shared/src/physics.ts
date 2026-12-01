@@ -704,6 +704,19 @@ export class PhysicsWorld {
   }
 
   /**
+   * The first fixed surface along a unit ray, with its outward normal: ground, buildings, walls, props and rubble, but
+   * never characters, cars or railings (they move or are open, so nothing should be painted on them). Null if the ray
+   * misses; t 0 if it starts inside something. Blood uses it so a mark always lies on the real world.
+   */
+  surfaceRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): { t: number; nx: number; ny: number; nz: number } | null {
+    this.flush();
+    const hit = this.world.castRayAndGetNormal(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle));
+    if (!hit) return null;
+    if (hit.timeOfImpact < 1e-4) return { t: 0, nx: 0, ny: 0, nz: 0 };
+    return { t: hit.timeOfImpact, nx: hit.normal.x, ny: hit.normal.y, nz: hit.normal.z };
+  }
+
+  /**
    * Sets each bridge's leaf angle (rad, 0 closed), turning the leaves' slabs about their hinges so shots meet the
    * road where it's drawn. People and cars stand on the profile itself (slopeAt, carGround), which reads these angles.
    */

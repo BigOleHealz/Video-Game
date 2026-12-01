@@ -4,7 +4,11 @@ import { BLAST_RADIUS, CHEETAH, RUNOVER_SPEED } from '@game/shared';
 export type Impact =
   | { kind: 'blast'; x: number; y: number; z: number; strength: number }
   | { kind: 'car'; vx: number; vz: number; car?: number | undefined }
-  | { kind: 'shot'; dx: number; dy: number; dz: number; head: boolean; x: number; y: number; z: number }
+  | {
+      kind: 'shot'; dx: number; dy: number; dz: number; head: boolean; x: number; y: number; z: number;
+      /** Rounds from that shooter that hit them on that tick (a shotgun's pellets), and how far away it was fired from (m). */
+      pellets?: number; range?: number;
+    }
   | { kind: 'none' };
 
 export interface ShotRecord { tick: number; target: number; from: readonly [number, number, number]; to: readonly [number, number, number]; head: boolean }
@@ -68,7 +72,33 @@ export function chooseImpact(
     const dz = s.to[2] - s.from[2];
     const n = Math.hypot(dx, dy, dz) || 1;
     latest = s.tick;
-    best = { kind: 'shot', dx: dx / n, dy: dy / n, dz: dz / n, head: s.head, x: s.to[0], y: s.to[1], z: s.to[2] };
+    best = { kind: 'shot', dx: dx / n, dy: dy / n, dz: dz / n, head: s.head, x: s.to[0], y: s.to[1], z: s.to[2], pellets: 1, range: Math.hypot(dx, dz) };
+  }
+  if (best.kind === 'shot') {
+    // Every round of the same shot (a shotgun's pellets: one shooter, one tick) adds its push; any to the head counts.
+    const last = best;
+    const first = shots.find((s) => s.target === person.id && s.tick === latest)!;
+    const same = shots.filter((s) => s.target === person.id && s.tick === latest && Math.hypot(s.from[0] - first.from[0], s.from[2] - first.from[2]) < 0.1);
+    last.pellets = same.length;
+    last.head = same.some((s) => s.head);
   }
   return best;
+}
+
+/** Pellets in one shot that make it a shotgun blast (rifles and pistols put one round in per tick). */
+export const BLAST_PELLETS = 3;
+
+/**
+ * How hard a killing shot throws the body (m/s, added to its bodies' speed): `whole` along the shot on every body,
+ * `up` lifting it, `local` more on the part hit, and `spin` (rad/s) turning it over backwards. A rifle or pistol
+ * round tips them the way it went; a shotgun at close range throws them back a metre or two, less with distance;
+ * a head shot snaps the head back.
+ */
+export function shotPush(pellets: number, range: number, head: boolean): { whole: number; up: number; local: number; spin: number } {
+  if (pellets >= BLAST_PELLETS) {
+    const near = Math.max(0.2, Math.min(1, (14 - range) / 10));
+    const whole = Math.min(pellets, 9) * 0.25 * near;
+    return { whole, up: 0.35 * whole + 0.5 * near, local: head ? 6 : 3, spin: 3 * near };
+  }
+  return { whole: 0.6, up: 0.15, local: head ? 6.5 : 3.5, spin: head ? 1.2 : 0.7 };
 }
