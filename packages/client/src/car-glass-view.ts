@@ -145,7 +145,8 @@ function crackTexture(seed: number, web: boolean): THREE.Texture | null {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
-  const g = canvas.getContext('2d');
+  // A test's stand-in document can hand back a canvas with no 2D context.
+  const g = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
   if (!g) return null;
   const rng = createRng(seed);
   const r = () => rng.next();
@@ -213,7 +214,8 @@ function bloodTexture(seed: number): THREE.Texture | null {
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
-  const g = canvas.getContext('2d');
+  // A test's stand-in document can hand back a canvas with no 2D context.
+  const g = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
   if (!g) return null;
   const rng = createRng(seed);
   const r = () => rng.next();
