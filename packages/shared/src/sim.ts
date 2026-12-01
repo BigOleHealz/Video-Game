@@ -17,10 +17,10 @@ import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
-import { carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import { bailVelocity } from './bail';
 import { clearStance, stanceBusy, stepStance } from './stance';
-import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, type PropKind } from './props';
+import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, PropKind } from './props';
 import type { BlockLayout, Pose } from './world/block';
 
 /** Boats take ids from here (cars count up from 1, traffic from 100). */
@@ -126,7 +126,14 @@ export class Simulation {
     crash: (v, incoming, nx, nz, contact) => this.onCrash?.(v, incoming, nx, nz, contact),
     vehicle: (id) => this.vehicles.get(id),
     bump: (v, other, closing, nx, nz, contact) => this.onBump?.(v, other, closing, nx, nz, contact),
+    propWall: (id) => PROP_KINDS[this.props.props[id]?.kind ?? PropKind.Lounger].wallHit ?? 1,
   };
+
+  /**
+   * Whether a vehicle drives over trees, snapping them flat (PropKindSpec.crushSpeed) instead of stopping at them.
+   * The tank's CarSpec sets `snapsTrees`; a vehicle whose spec doesn't come from carSpec can be told here instead.
+   */
+  snapsTrees: (v: VehicleState) => boolean = (v) => carSpec(v).snapsTrees === true;
 
   /**
    * Each bridge's leaf cycle (bridge.ts), by index into physics.bridges: the server's controller moves it on, and
@@ -181,7 +188,10 @@ export class Simulation {
    */
   private knock: KnockHandler = (v, hit, vx, vz, incoming) => {
     const prop = this.props.props[hit.prop];
-    if (!prop || incoming < PROP_KINDS[prop.kind].minSpeed) return null;
+    if (!prop) return null;
+    const spec = PROP_KINDS[prop.kind];
+    const min = spec.crushSpeed !== undefined && this.snapsTrees(v) ? spec.crushSpeed : spec.minSpeed;
+    if (incoming < min) return null;
     const push = knockPush(prop.kind, vx, vz, hit.nx, hit.nz, incoming);
     const knock = { at: this.clock(), vx: push.vx, vz: push.vz };
     if (this.props.knock(prop.id, knock)) {

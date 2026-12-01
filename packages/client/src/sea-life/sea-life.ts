@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { MarinePhase, marineScale, Species, SPECIES, WATER_LEVEL, type MarineSnapshot } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { createManatee, disposeManatees, strokeManatee, type ManateeRig } from './manatee';
+import { releaseClone } from '../release';
 
 /**
  * Sea life as drawn: the great white shark and common dolphin models with their swim clips, and
@@ -109,7 +110,7 @@ export class SeaLife {
     holder.traverse((o) => { o.frustumCulled = false; });
     if (this.disposed) return;
     await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('sea life warm-up failed', e));
-    holder.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+    releaseClone(holder);
     holder.clear();
   }
 
@@ -157,7 +158,7 @@ export class SeaLife {
     void Promise.all([this.assets.instantiate(look.model, lod), this.animations(look.model, lod)])
       .then(([model, clips]) => {
         if (this.views.get(a.id) !== view) {
-          model.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+          releaseClone(model);
           return;
         }
         const k = length / look.length;
@@ -196,7 +197,7 @@ export class SeaLife {
     this.group.remove(view.root);
     view.mixer?.stopAllAction();
     view.mixer?.uncacheRoot(view.mixer.getRoot());
-    view.root.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+    releaseClone(view.root);
     this.views.delete(id);
   }
 

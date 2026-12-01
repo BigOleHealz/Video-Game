@@ -2,9 +2,10 @@ import type { StaticBox } from '../casino/geometry';
 
 /**
  * Lantern Point's estate grounds: lawns, paved drives, clipped hedges, gate piers, pools and topiary round
- * Palazzo Mare (the north-east block, x 8..41, z -476..-445), and the formal garden on the north-west block. (Casa
- * Luma's grounds, on the south-west corner, are part of its plan: estates/casa-luma.ts.) Everything solid here is
- * also a collider (GROUNDS_STATICS), so the server, the client's prediction and bullets all agree on it.
+ * Palazzo Mare (the north-east block, x 8..41, z -476..-445). (The north-west block is Lantern Park:
+ * world/lantern-park.ts; Casa Luma's grounds, on the south-west corner, are part of its plan: estates/casa-luma.ts.)
+ * Everything solid here is also a collider (GROUNDS_STATICS), so the server, the client's prediction and bullets all
+ * agree on it.
  *
  * Palazzo Mare is entered through a gate in the hedge on its street side, on the house's centre line: its 4 m drive
  * runs north from the south street to the front door (estates/houses.ts) at (25, -455). Rects are
@@ -54,15 +55,10 @@ export const ESTATE_GROUNDS: EstateGrounds = {
     // Palazzo Mare: the front garden facing the south street, and the strip behind the house.
     [8, -455, 41, -445],
     [8, -476, 41, -469],
-    // The formal garden on the north-west block.
-    [-41, -476, -8, -445],
   ],
   paths: [
     // Palazzo Mare's drive, from the gate to the house.
     [PALAZZO_GATE.x - 2, -455, PALAZZO_GATE.x + 2, -445],
-    // The north-west garden's cross paths, meeting at its middle.
-    [-26, -476, -23, -445],
-    [-41, -462, -8, -459],
   ],
   hedges: [
     // Palazzo Mare: the street side with the gate gap, and both sides of the block.
@@ -72,15 +68,6 @@ export const ESTATE_GROUNDS: EstateGrounds = {
     // The east side opens opposite the house's garden door (z -459) onto the avenue's sidewalk.
     hedgeNS(40.6, -475.6, -460.8),
     hedgeNS(40.6, -457.2, -445.8),
-    // The north-west garden: a low border round the block, open where the cross paths meet the sidewalks.
-    hedgeEW(-40.6, -26.2, -445.4, 0.9),
-    hedgeEW(-22.8, -8.4, -445.4, 0.9),
-    hedgeEW(-40.6, -26.2, -475.6, 0.9),
-    hedgeEW(-22.8, -8.4, -475.6, 0.9),
-    hedgeNS(-40.6, -475.2, -462.2, 0.9),
-    hedgeNS(-40.6, -458.8, -445.8, 0.9),
-    hedgeNS(-8.4, -475.2, -462.2, 0.9),
-    hedgeNS(-8.4, -458.8, -445.8, 0.9),
   ],
   piers: [
     { x: PALAZZO_GATE.x - PALAZZO_GATE.half - PIER_SIZE / 2, z: -445.4 },
@@ -94,8 +81,6 @@ export const ESTATE_GROUNDS: EstateGrounds = {
   topiary: [
     // Palazzo Mare: a pair either side of the drive at the house, and at the pools' outer corners.
     { x: 21.5, z: -454 }, { x: 28.5, z: -454 }, { x: 11, z: -447 }, { x: 39, z: -447 },
-    // The north-west garden: round the crossing.
-    { x: -28, z: -464 }, { x: -21, z: -464 }, { x: -28, z: -457 }, { x: -21, z: -457 },
   ],
 };
 

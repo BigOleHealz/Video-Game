@@ -1,6 +1,7 @@
 import { boatSpec, JET_SKI, VehicleModel } from '../boat';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { PALMA_QUAY, RESORT_BUILDINGS } from './resort';
+import { OVERLOOK } from './lantern-park';
 import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH, SIDEWALK } from './mainland';
 
 /**
@@ -18,7 +19,7 @@ import { MAINLAND, MAINLAND_BUILDINGS, MAINLAND_LAND, MAINLAND_ROADS, ROAD_WIDTH
  * The Lantern Bridge (x -10..10, z -370..-280) carries avenue 0 on north from Harbor Key's north shore to Lantern
  * Point (x -70..67, z -499..-370), laid out as in the old game's lantern-point.js: a loop of avenues at x -49 and 49
  * and streets at z -484, -437 and -388 round the centre avenue. Its four blocks hold Palazzo Mare (limestone villa,
- * north-east), Casa Luma (the gallery and its two wings round a court, south-west), the Lantern Yacht Club
+ * north-east), Casa Luma (a two-level glass, travertine and bronze house over an infinity pool, south-west), the Lantern Yacht Club
  * (south-east) and a walled garden (north-west), with the yacht club's service garage on the east quay. East Quay
  * is the island's east shore: a ramp out to the guest marina's spine and three finger piers, and south of them the
  * fixed jetty with its wider head: timber decks on piles (`piled`), walkable, with the water running under them.
@@ -173,7 +174,7 @@ const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP
 
 const ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
 const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS];
-const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, ...EAST_QUAY, ...CASA_DOCK, PALMA_QUAY];
+const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...CASA_DOCK, PALMA_QUAY];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */
 export const CITY: BlockLayout = {

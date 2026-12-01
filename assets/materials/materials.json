@@ -20,5 +20,6 @@
   "onyx": { "source": "ambientCG", "asset": "Onyx015", "tile": 2.0, "note": "Banded onyx, backlit behind the Fan Hall's bar." },
   "travertine": { "source": "ambientCG", "asset": "Travertine009", "tile": 1.2, "note": "Vein-cut pale travertine: Casa Luma's cladding, terraces and floors." },
   "teak": { "source": "ambientCG", "asset": "Wood049", "tile": 1.2, "note": "Warm oiled teak: Casa Luma's soffits, screens and deck furniture." },
-  "pool-tile": { "source": "ambientCG", "asset": "Tiles132A", "tile": 0.9, "note": "Glass mosaic for Casa Luma's infinity pool, darkened in use." }
+  "pool-tile": { "source": "ambientCG", "asset": "Tiles132A", "tile": 0.9, "note": "Glass mosaic for Casa Luma's infinity pool, darkened in use." },
+  "boxwood": { "source": "Sketchfab", "asset": "Low poly Bush (Buxus) by arekusandoru.kurobe, CC BY 4.0", "tile": 0.6, "note": "Boxwood leaves: a 512 px seamless crop of that model's baked leaf maps, used dark under the casino hedges' leaf cards. Not downloadable by import-materials; the maps are checked in." }
 }
