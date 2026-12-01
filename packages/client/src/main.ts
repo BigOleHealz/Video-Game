@@ -877,7 +877,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
   let bank: BankStateMessage | null = null;
   const bankView = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)
-    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize })
+    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, outdoor: world.outdoorLights })
     : null;
   if (bankView) {
     world.scene.add(bankView.group);
