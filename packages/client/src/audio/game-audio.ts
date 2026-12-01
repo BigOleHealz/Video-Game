@@ -98,7 +98,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-const SOUND_NAMES = ['carbine', 'carbine-far', 'sidearm', 'sidearm-far', 'rifle', 'rifle-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass'];
+const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -357,19 +357,27 @@ export class GameAudio {
     const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
     // The close recording fades into the far one with range.
     const far = distantBlend(d);
+    if (name === 'rpg') {
+      this.launch(from, own);
+      return;
+    }
     if (name === 'shotgun') {
       // No 12-gauge recording yet: the heavy rifle's report pitched down reads as a shotgun's deeper boom, and the
       // pump's clack-clack (a light metal knock, twice) follows it. A stand-in until a CC0 take is added.
-      if (far < 1) this.play('rifle', from, PROFILES.gun, { own, level: (1 - far) * 1.1, rate: 0.74 });
-      if (far > 0) this.play('rifle-far', from, PROFILES.gun, { own, level: far, rate: 0.8 });
+      if (far < 1) this.play('shotgun-boom', from, PROFILES.gun, { own, level: (1 - far) * 1.1, rate: 0.74 });
+      if (far > 0) this.play('shotgun-boom-far', from, PROFILES.gun, { own, level: far, rate: 0.8 });
       if (far < 0.7) {
         this.play('metal-hit', from, PROFILES.melee, { own, level: 0.18 * (1 - far), rate: 2.2, after: 0.42 });
         this.play('metal-hit', from, PROFILES.melee, { own, level: 0.2 * (1 - far), rate: 1.9, after: 0.6 });
       }
       return;
     }
-    if (far < 1) this.play(name, from, PROFILES.gun, { own, level: 1 - far });
-    if (far > 0) this.play(`${name}-far`, from, PROFILES.gun, { own, level: far });
+    // Each shot gets its own small level change on top of the take and pitch variation, so a run of shots never repeats exactly.
+    const jitter = 0.89 + 0.22 * unit(this.counter * 7 + 3);
+    // Your own gun uses the take recorded behind the shooter (with its close room reflections) when there is one.
+    const near = own && this.bank?.has(`${name}-own`) ? `${name}-own` : name;
+    if (far < 1) this.play(near, from, PROFILES.gun, { own, level: (1 - far) * jitter });
+    if (far > 0) this.play(`${name}-far`, from, PROFILES.gun, { own, level: far * jitter });
   }
 
   /** The robber's line at the teller counter, as the teller job starts. */
@@ -387,6 +395,11 @@ export class GameAudio {
 
   gull(at: { x: number; y: number; z: number }, alarm: boolean): void {
     if (this.listener) this.play(alarm ? 'gull-alarm' : 'gull', at, PROFILES.bird, { level: alarm ? 1 : 0.8 });
+  }
+
+  /** A rocket leaving the tube: the launch's whoosh and bang (ours at once, others' as their rocket appears). */
+  launch(at: { x: number; y: number; z: number }, own = false): void {
+    if (this.listener) this.play('launch', at, PROFILES.gun, { own, level: 1.1 });
   }
 
   /** Our own shot, the moment we fire it (the server's echo of it arrives a round trip later). */
