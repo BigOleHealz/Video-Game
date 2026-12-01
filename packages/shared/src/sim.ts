@@ -17,6 +17,8 @@ import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
+import { SHOWROOM_CARS, TURNTABLE, turnOnTable, turntableAt } from './casino/terrace';
+import { PALMA_QUAY } from './world/resort';
 import { isArmor, isTank } from './armor';
 import { stepTank } from './tank';
 import type { SlamHandler } from './tumble';
@@ -297,6 +299,13 @@ export class Simulation {
       this.spawns.set(id, { ...pose, model: boat.model ?? 0 });
       this.setVehicle(boat);
     });
+    // The casino terrace's turntable supercars, where the layout has the resort quay.
+    if (this.layout.lands.some((l) => l.name === PALMA_QUAY.name)) {
+      for (const c of SHOWROOM_CARS) {
+        this.spawns.set(c.id, { x: c.x, z: c.z, yaw: c.yaw });
+        this.setVehicle(createVehicle(c.id, c.x, c.z, c.yaw));
+      }
+    }
   }
 
   /** One more car parked at `pose`, after the layout's (it respawns there like theirs). Returns its id. */
@@ -506,10 +515,14 @@ export class Simulation {
     breathe(p, dt);
     // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
     const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL), low.speed);
-    const resolved = this.physics.moveCharacter(id, next.x - p.x, next.z - p.z);
-    // Velocity follows what actually happened, so walking into a wall doesn't build speed.
-    p.vx = (resolved.x - p.x) / dt;
-    p.vz = (resolved.z - p.z) / dt;
+    // Standing on a casino turntable: carried round with it (the walk is on top of the turn).
+    const table = Math.abs(p.y - TURNTABLE.height) < 0.05 ? turntableAt(p.x, p.z) : undefined;
+    const carried = table ? turnOnTable(table, p.x, p.z, dt) : undefined;
+    const resolved = this.physics.moveCharacter(id, next.x - p.x + (carried ? carried.x - p.x : 0), next.z - p.z + (carried ? carried.z - p.z : 0));
+    // Velocity follows what actually happened, so walking into a wall doesn't build speed. (Less the turntable's carry,
+    // which isn't their own speed and would otherwise feed back into the next step.)
+    p.vx = (resolved.x - p.x - (carried ? carried.x - p.x : 0)) / dt;
+    p.vz = (resolved.z - p.z - (carried ? carried.z - p.z : 0)) / dt;
     // Coming to rest: settle at once. Otherwise the controller's few millimetres of skin and ground snap read back as
     // speed and feed the next step, and an idle player creeps along for good (out of reach of a safe dial mid-crack).
     if (!input.moveX && !input.moveZ && Math.hypot(p.vx, p.vz) < REST_SPEED) p.vx = p.vz = 0;
@@ -558,8 +571,24 @@ export class Simulation {
       } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z).y !== v.y)) {
         if (isTank(v)) stepTank(v, IDLE, dt, this.physics, this.hooks);
         else stepVehicle(v, IDLE, dt, this.physics, this.hooks);
-      }
+      } else if (!v.wrecked) this.turnParked(v, dt);
     }
+  }
+
+  /**
+   * A car parked on a casino turntable turns with it. Only one standing near the middle: a car left across the rim
+   * would swing its tail through whatever is beside the table.
+   */
+  private turnParked(v: VehicleState, dt: number): void {
+    const t = turntableAt(v.x, v.z);
+    if (!t || Math.hypot(v.x - t.x, v.z - t.z) > t.radius * 0.4) return;
+    const at = turnOnTable(t, v.x, v.z, dt);
+    v.x = at.x;
+    v.z = at.z;
+    v.yaw += TURNTABLE.spin * dt;
+    if (v.yaw > Math.PI) v.yaw -= Math.PI * 2;
+    v.y = this.physics.carGround(v.x, v.z).y;
+    this.physics.placeBox(v.id, v.x, v.z, v.yaw);
   }
 
   /**
