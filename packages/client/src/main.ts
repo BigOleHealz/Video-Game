@@ -618,7 +618,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   marine.onSpray = (e, dt) => fx.jetSpray(e, dt);
   marine.onLanding = (e) => {
     fx.hullLanding(e);
-    audio.hullSplash(e, e.impact);
   };
   // Hulls and wakes ride the swell the water draws (it only lifts the surface on tiers with a grid).
   // Its clock is the renderer's node time, the same one the water shader animates on.

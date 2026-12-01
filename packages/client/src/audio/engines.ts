@@ -76,7 +76,7 @@ class Voice {
     this.supercar = supercar;
     this.boat = boat;
     this.chain = new Chain(bus, PROFILES.engine.echo);
-    const names = boat === 'jetski' ? ['jetski-run', 'boat-wash', 'jetski-idle', 'jetski-hard'] : boat ? [BOAT_RECORDING[boat], 'boat-wash'] : this.tank ? ['engine-tank'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
+    const names = boat === 'jetski' ? ['jetski-run', 'jetski-idle', 'jetski-hard'] : boat ? [BOAT_RECORDING[boat], 'boat-wash'] : this.tank ? ['engine-tank'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
     for (const name of names) this.loops.push(this.loop(bank.loop(name)));
     // Tracks don't squeal.
     if (boat || model === VehicleModel.Tank) return;
@@ -116,7 +116,7 @@ class Voice {
       const target = jetskiRev(c.speed / boatSpec(c).ahead, this.accel, c.driver !== 0, !!c.air);
       this.rev += (target - this.rev) * Math.min(1, dt * (target > this.rev ? 9 : 4));
       const e = jetskiEngine(this.rev);
-      const [run, wash, idle, hard] = this.loops;
+      const [run, idle, hard] = this.loops;
       run!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.05);
       hard!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.05);
       idle!.src.playbackRate.setTargetAtTime(e.idleRate * doppler, t, 0.08);
@@ -125,8 +125,6 @@ class Voice {
       run!.gain.gain.setTargetAtTime(e.run * level, t, 0.06);
       hard!.gain.gain.setTargetAtTime(e.hard * level, t, 0.06);
       idle!.gain.gain.setTargetAtTime(e.idle * level * 0.9, t, 0.08);
-      wash!.gain.gain.setTargetAtTime(c.air ? 0.05 : hullWash(c.speed, t, this.id) * 0.9, t, 0.03);
-      wash!.src.playbackRate.setTargetAtTime(0.85 + 0.3 * Math.min(1, Math.abs(c.speed) / 14), t, 0.1);
     } else if (this.boat) {
       const e = boatEngine(this.boat, c.speed / boatSpec(c).ahead, c.driver !== 0);
       const [engine, wash] = this.loops;
