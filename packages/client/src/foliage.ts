@@ -18,7 +18,15 @@ export interface FoliageOptions {
   /** 0 on High, 1 on Medium and Low (as the other casino views take it). */
   lod: number;
   assets: AssetLibrary | null;
+  /**
+   * Tightly clipped boxwood (a formal parterre): smaller, denser leaf cards lying close to the clipped form, a gentler
+   * bump and a lighter body, so the hedge reads as a crisp, fine-leaved surface rather than a loose shrub.
+   */
+  fine?: boolean;
 }
+
+/** What `fine` does to the cards: their size, how many a square metre, and how far they tilt off the surface. */
+const FINE = { scale: 0.6, density: 1.6, tilt: 0.3, bump: 0.5 } as const;
 
 /**
  * Leaf cards per square metre of hedge surface, by tier. Low has few, a bit larger (CARD_SCALE): at 26 a square metre,
@@ -154,13 +162,17 @@ export class FoliageView {
   private readonly density: number;
   private readonly cardScale: number;
   private readonly cell: number;
+  private readonly bump: number;
+  private readonly tilt: number;
   private disposed = false;
 
   constructor(name: string, private readonly o: FoliageOptions, seed = 1) {
     this.group.name = name;
     this.rng = mulberry32(seed);
-    this.density = !o.shadows ? DENSITY.low : o.lod === 0 ? DENSITY.high : DENSITY.medium;
-    this.cardScale = !o.shadows ? CARD_SCALE.low : o.lod === 0 ? CARD_SCALE.high : CARD_SCALE.medium;
+    this.density = (!o.shadows ? DENSITY.low : o.lod === 0 ? DENSITY.high : DENSITY.medium) * (o.fine ? FINE.density : 1);
+    this.cardScale = (!o.shadows ? CARD_SCALE.low : o.lod === 0 ? CARD_SCALE.high : CARD_SCALE.medium) * (o.fine ? FINE.scale : 1);
+    this.bump = o.fine ? FINE.bump : 1;
+    this.tilt = o.fine ? FINE.tilt : 0.7;
     this.cell = !o.shadows ? 0.4 : o.lod === 0 ? 0.2 : 0.28;
   }
 
@@ -171,8 +183,12 @@ export class FoliageView {
   hedge(x: number, z: number, hx: number, hz: number, y0: number, y1: number): void {
     const hy = (y1 - y0) / 2;
     const r = Math.min(0.2, hx * 0.9, hz * 0.9, hy * 0.9);
-    const geo = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2, Math.max(1, Math.round((hx * 2) / this.cell)), Math.max(1, Math.round((hy * 2) / this.cell)), Math.max(1, Math.round((hz * 2) / this.cell)));
-    this.shape(geo, (px, py, pz) => this.roundedBox(px, py, pz, hx, hy, hz, r), x, y0 + hy, z, 0.045);
+    // Fine (thin, low) hedges need a few rows across every face, or the rounded shoulders facet and the leaf maps smear
+    // where a face's top row takes the top's mapping.
+    const min = this.o.fine ? 4 : 1;
+    const seg = (size: number): number => Math.max(min, Math.round(size / this.cell));
+    const geo = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2, seg(hx * 2), seg(hy * 2), seg(hz * 2));
+    this.shape(geo, (px, py, pz) => this.roundedBox(px, py, pz, hx, hy, hz, r), x, y0 + hy, z, 0.045 * this.bump);
     // Leaf cards on the sides and top.
     const H = y1 - y0;
     const faces: { area: number; make: (u: number, v: number) => [number, number, number, number, number, number] }[] = [
@@ -186,6 +202,12 @@ export class FoliageView {
       const n = Math.round(f.area * this.density);
       for (let i = 0; i < n; i++) {
         const [px, py, pz, nx, ny, nz] = f.make(this.rng(), this.rng());
+        if (this.o.fine) {
+          // Clipped tight: the card sits on the rounded form itself, facing out of it, so the shoulders stay crisp.
+          const [sx, sy, sz, mx, my, mz] = this.roundedBox(px - x, py - (y0 + hy), pz - z, hx, hy, hz, r);
+          this.spot(x + sx, y0 + hy + sy, z + sz, mx || nx, my || ny, mz || nz, (py - y0) / H);
+          continue;
+        }
         // Near the top edge the surface rolls over: tilt toward up.
         const roll = ny === 1 ? 0 : THREE.MathUtils.smoothstep(py, y1 - 0.3, y1);
         this.spot(px, py, pz, nx * (1 - roll), ny + roll, nz * (1 - roll), (py - y0) / H);
@@ -196,7 +218,7 @@ export class FoliageView {
   /** A clipped boxwood ball (an ellipsoid with radii rx, ry, rz) centred on x, y, z. */
   ball(x: number, y: number, z: number, rx: number, ry = rx, rz = rx): void {
     const geo = new THREE.SphereGeometry(1, this.cell < 0.25 ? 36 : 24, this.cell < 0.25 ? 24 : 16);
-    this.shape(geo, (px, py, pz) => [px * rx, py * ry, pz * rz, px / rx, py / ry, pz / rz], x, y, z, 0.04);
+    this.shape(geo, (px, py, pz) => [px * rx, py * ry, pz * rz, px / rx, py / ry, pz / rz], x, y, z, 0.04 * this.bump);
     const area = 4 * Math.PI * Math.pow((Math.pow(rx * ry, 1.6) + Math.pow(rx * rz, 1.6) + Math.pow(ry * rz, 1.6)) / 3, 1 / 1.6);
     const n = Math.round(area * this.density);
     for (let i = 0; i < n; i++) {
@@ -381,7 +403,7 @@ export class FoliageView {
       body.map = map;
       body.normalMap = normal;
       body.normalScale.setScalar(1.2);
-      body.color.set(0x56704a);
+      body.color.set(this.o.fine ? 0x6a8656 : 0x56704a);
       body.needsUpdate = true;
     } catch (e) {
       console.warn('boxwood maps failed to load', e);
@@ -403,7 +425,7 @@ export class FoliageView {
     const q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     this.spots.forEach((sp, i) => {
       // Tilt the card a little off the surface so neighbours don't line up, then spin it about its own normal.
-      n.set(sp.nx + (this.rng() - 0.5) * 0.7, sp.ny + (this.rng() - 0.5) * 0.7, sp.nz + (this.rng() - 0.5) * 0.7).normalize();
+      n.set(sp.nx + (this.rng() - 0.5) * this.tilt, sp.ny + (this.rng() - 0.5) * this.tilt, sp.nz + (this.rng() - 0.5) * this.tilt).normalize();
       x.crossVectors(up, n);
       if (x.lengthSq() < 1e-4) x.set(1, 0, 0);
       x.normalize();
