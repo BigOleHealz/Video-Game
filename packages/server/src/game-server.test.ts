@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import { CloseCode, hasBase, modeOfRoomId, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
+import { BASE_SPAWN, CloseCode, hasBase, modeOfRoomId, onBase, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
 import { startGameServer, type GameServer } from './game-server';
 
 let server: GameServer | null = null;
@@ -208,20 +208,32 @@ describe('rooms', () => {
     z.ws.close();
   });
 
-  it('puts ?military players in a Base room on the city with the military island, and leaves the default room without it', async () => {
+  it('gives every room the military island, and starts ?military players at the base in a free-roam room', async () => {
     server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: 0, peds: 0 });
     const free = enter(server.url);
-    expect(await free.hello()).toMatchObject({ room: 'bay-1', mode: 'free' });
+    const freeHello = await free.hello();
+    expect(freeHello).toMatchObject({ room: 'bay-1', mode: 'free' });
+    expect(hasBase(server.room.sim.layout)).toBe(true);
+    expect(server.room.sim.physics.bridges.map((b) => b.name)).toEqual(['Causeway', 'Lantern Bridge', 'Military Bridge']);
+    // A plain join starts at the mainland spawn, far from the base.
+    expect(Math.hypot(server.room.state(freeHello.playerId)!.x - BASE_SPAWN.x, server.room.state(freeHello.playerId)!.z - BASE_SPAWN.z)).toBeGreaterThan(200);
+    // ?military joins the same room, but starts beside the motor pool.
     const m = enter(server.url, '', '', PROTOCOL_VERSION, 'military');
-    expect(await m.hello()).toMatchObject({ room: 'base-1', roomName: 'Base 1', mode: 'military' });
-    expect(modeOfRoomId('base-1')).toBe('military');
-    const base = server.rooms.slots.get('base-1')!.room;
-    expect(hasBase(base.sim.layout)).toBe(true);
-    expect(base.sim.physics.bridges.map((b) => b.name)).toEqual(['Causeway', 'Lantern Bridge', 'Military Bridge']);
-    expect(hasBase(server.room.sim.layout)).toBe(false);
-    expect(server.room.sim.physics.bridges).toHaveLength(2);
-    free.ws.close();
-    m.ws.close();
+    const hello = await m.hello();
+    expect(hello).toMatchObject({ room: 'bay-1', mode: 'free' });
+    const at = server.room.state(hello.playerId)!;
+    expect(Math.hypot(at.x - BASE_SPAWN.x, at.z - BASE_SPAWN.z)).toBeLessThan(12);
+    expect(onBase(at.x, at.z)).toBe(true);
+    expect(server.rooms.slots.has('base-1')).toBe(false);
+    // A saved rejoin to a base room from before lands in free roam.
+    expect(modeOfRoomId('base-1')).toBe('free');
+    const old = enter(server.url, 'base-1');
+    expect(await old.hello()).toMatchObject({ room: 'bay-1', mode: 'free' });
+    // Zombie rooms have the island too.
+    const z = enter(server.url, '', '', PROTOCOL_VERSION, 'zombies');
+    expect(await z.hello()).toMatchObject({ room: 'zombies-1' });
+    expect(hasBase(server.rooms.slots.get('zombies-1')!.room.sim.layout)).toBe(true);
+    for (const c of [free, m, old, z]) c.ws.close();
   });
 
   it('joins a named room, and says why when it is full, unknown, or the client is another version', async () => {
