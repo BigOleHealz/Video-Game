@@ -26,7 +26,7 @@ import {
   PATH_WIDTH,
   PERGOLA,
   PERGOLA_POSTS,
-  PLANTER,
+  OVERLOOK_PLANTER,
   PLAZA_RADIUS,
   SAILS,
   SCULPTURE,
@@ -460,8 +460,8 @@ export class LanternParkView {
       G.painted.push(at(paint(mbox(0.3, 0.26, 0.32, 0, 0, 0), 0x1f4d5a), B.x, 1.2, B.z, Math.PI / 2));
       for (const s of [-1, 1]) G.bronze.push(at(new THREE.CylinderGeometry(0.06, 0.07, 0.32, 12).rotateZ(Math.PI / 2), B.x - 0.24, 1.24, B.z + s * 0.08));
       for (const p of OVERLOOK_PLANTERS) {
-        G.marble.push(mbox(PLANTER.half * 2, PLANTER.height, PLANTER.half * 2, p.x, PLANTER.height / 2, p.z));
-        G.soil.push(flat(rectPts([p.x - PLANTER.half + 0.08, p.z - PLANTER.half + 0.08, p.x + PLANTER.half - 0.08, p.z + PLANTER.half - 0.08]), PLANTER.height + 0.005));
+        G.marble.push(mbox(OVERLOOK_PLANTER.half * 2, OVERLOOK_PLANTER.height, OVERLOOK_PLANTER.half * 2, p.x, OVERLOOK_PLANTER.height / 2, p.z));
+        G.soil.push(flat(rectPts([p.x - OVERLOOK_PLANTER.half + 0.08, p.z - OVERLOOK_PLANTER.half + 0.08, p.x + OVERLOOK_PLANTER.half - 0.08, p.z + OVERLOOK_PLANTER.half - 0.08]), OVERLOOK_PLANTER.height + 0.005));
       }
       // Two lamps on the terrace's shore corners.
       for (const z of [o.north + 0.5, o.south - 0.5]) {
@@ -709,7 +709,7 @@ export function parkPlanting(thin = false): [string, Placement[], number][] {
     monstera.push({ x: p.x + Math.cos(a) * 0.7, z: p.z + Math.sin(a) * 0.7, yaw: yaw(), scale: 0.9 + rng.next() * 0.3 });
   }
   // Sagos in the overlook's planters, and round the sculpture's plinth.
-  for (const p of OVERLOOK_PLANTERS) sago.push({ x: p.x, z: p.z, y: PLANTER.height, yaw: yaw(), scale: 1 });
+  for (const p of OVERLOOK_PLANTERS) sago.push({ x: p.x, z: p.z, y: OVERLOOK_PLANTER.height, yaw: yaw(), scale: 1 });
   for (const [dx, dz] of [[-1.6, -1.4], [-1.7, 1.3]] as const) bromeliad.push({ x: SCULPTURE.x + dx, z: SCULPTURE.z + dz, yaw: yaw(), scale: 1.1 });
   // Nothing planted inside the furniture (a post, a mast, a seat wall).
   const clear = (list: Placement[]): Placement[] => list.filter((p) => p.y || !PARK_STATICS.some((b) => Math.abs(p.x - b.x) < b.hx + 0.25 && Math.abs(p.z - b.z) < b.hz + 0.25));
@@ -722,9 +722,4 @@ export function parkPlanting(thin = false): [string, Placement[], number][] {
     ['props/park/sago', clear(sago), 1.6],
     ['props/park/monstera', clear(monstera), 1.0],
   ];
-}
-
-/** Lantern Park's palms, for the street palms' instanced draw. */
-export function parkPalmPoses(): { x: number; z: number; yaw: number; scale: number }[] {
-  return PARK_PALMS.map((p, i) => ({ x: p.x, z: p.z, yaw: (i * 2.39) % (Math.PI * 2), scale: p.scale }));
 }

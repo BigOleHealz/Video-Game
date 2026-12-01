@@ -146,8 +146,8 @@ export const PARK_PALMS: readonly { x: number; z: number; scale: number }[] = ((
     const a = Math.atan2(w.sz, w.sx);
     // One palm on the leading side of each walk's mouth (two per walk crowded the plaza).
     out.push({ x: C.x + Math.cos(a + 0.3) * 9.2, z: C.z + Math.sin(a + 0.3) * 9.2, scale: 1.2 + (i & 1) * 0.15 });
-    out.push({ x: C.x + w.sx * (HALF_X - 1.6), z: C.z + w.sz * (HALF_Z - 4.6), scale: 1.35 });
-    out.push({ x: C.x + w.sx * (HALF_X - 4.6), z: C.z + w.sz * (HALF_Z - 1.6), scale: 1.2 });
+    out.push({ x: C.x + w.sx * (HALF_X - 1.4), z: C.z + w.sz * (HALF_Z - 5.4), scale: 1.35 });
+    out.push({ x: C.x + w.sx * (HALF_X - 5.4), z: C.z + w.sz * (HALF_Z - 1.4), scale: 1.2 });
   });
   return out;
 })();
@@ -183,7 +183,7 @@ export const OVERLOOK_PLANTERS: readonly { x: number; z: number }[] = [
   { x: -71.4, z: -465.6 },
   { x: -71.4, z: -456.4 },
 ];
-export const PLANTER = { half: 0.6, height: 0.6 } as const;
+export const OVERLOOK_PLANTER = { half: 0.6, height: 0.6 } as const;
 
 const box = (x: number, z: number, hx: number, hz: number, height: number): StaticBox => ({ x, y: height / 2, z, hx, hy: height / 2, hz });
 const rectBox = ([w, n, e, s]: Rect, height: number): StaticBox => box((w + e) / 2, (n + s) / 2, (e - w) / 2, (s - n) / 2, height);
@@ -214,7 +214,7 @@ export const PARK_STATICS: readonly StaticBox[] = [
   box(COCONUT_CART.x, COCONUT_CART.z, COCONUT_CART.hx, COCONUT_CART.hz, COCONUT_CART.height),
   ...[...PARK_BENCHES, ...OVERLOOK_BENCHES].map(benchBox),
   box(BINOCULARS.x, BINOCULARS.z, BINOCULARS.radius, BINOCULARS.radius, BINOCULARS.height),
-  ...OVERLOOK_PLANTERS.map((p) => box(p.x, p.z, PLANTER.half, PLANTER.half, PLANTER.height)),
+  ...OVERLOOK_PLANTERS.map((p) => box(p.x, p.z, OVERLOOK_PLANTER.half, OVERLOOK_PLANTER.half, OVERLOOK_PLANTER.height)),
 ];
 
 /** Where people stop in the park: a walk edge (as node indices into the graph), metres along it, and which way they face. */
@@ -332,4 +332,9 @@ export function parkWalks(nodes: WalkNode[]): ParkSpot[] {
     break;
   }
   return spots;
+}
+
+/** Lantern Park's palms as stand poses (trees.ts adds them to the layout's palms where Lantern Point exists). */
+export function parkPalmPoses(): { x: number; z: number; yaw: number; scale: number }[] {
+  return PARK_PALMS.map((p, i) => ({ x: p.x, z: p.z, yaw: (i * 2.39) % (Math.PI * 2), scale: p.scale }));
 }

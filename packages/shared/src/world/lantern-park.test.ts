@@ -5,10 +5,14 @@ import { TICK_DT } from '../constants';
 import { SIDEWALK } from './mainland';
 import { CITY } from './city';
 import { buildSidewalks } from './sidewalks';
-import { OVERLOOK, OVERLOOK_APPROACH, PARK, PARK_STATICS, PARK_WALKS, PATH_WIDTH, PLAZA_RADIUS, PARK_CENTRE, RING_RADIUS, VENDOR, parkWalks, walkPoint } from './lantern-park';
+import { OVERLOOK, OVERLOOK_APPROACH, PARK, PARK_STATICS, PARK_WALKS, PATH_WIDTH, PLAZA_RADIUS, PARK_CENTRE, PARK_PALMS, RING_RADIUS, VENDOR, parkWalks, walkPoint } from './lantern-park';
 import type { StaticBox } from '../casino/geometry';
+import { PALM_TREE } from '../props';
 
 beforeAll(() => initPhysics());
+
+/** Everything solid in the park: its furniture and its palms' trunks (palms are props with colliders). */
+const SOLIDS: Pick<StaticBox, 'x' | 'z' | 'hx' | 'hz'>[] = [...PARK_STATICS, ...PARK_PALMS.map((p) => ({ x: p.x, z: p.z, hx: PALM_TREE.radius, hz: PALM_TREE.radius }))];
 
 /** Walks player 1 from (x, z) towards (tx, tz) for up to `seconds`, re-aiming each tick; returns where they stopped. */
 function walk(sim: Simulation, x: number, z: number, tx: number, tz: number, seconds: number): { x: number; z: number } {
@@ -25,7 +29,7 @@ function walk(sim: Simulation, x: number, z: number, tx: number, tz: number, sec
 }
 
 /** Distance from (x, z) to a box's footprint (0 inside). */
-const gap = (b: StaticBox, x: number, z: number): number => Math.hypot(Math.max(0, Math.abs(x - b.x) - b.hx), Math.max(0, Math.abs(z - b.z) - b.hz));
+const gap = (b: Pick<StaticBox, 'x' | 'z' | 'hx' | 'hz'>, x: number, z: number): number => Math.hypot(Math.max(0, Math.abs(x - b.x) - b.hx), Math.max(0, Math.abs(z - b.z) - b.hz));
 const inside = (r: readonly number[], b: StaticBox): boolean => b.x - b.hx >= r[0]! - 1e-6 && b.x + b.hx <= r[2]! + 1e-6 && b.z - b.hz >= r[1]! - 1e-6 && b.z + b.hz <= r[3]! + 1e-6;
 
 describe('Lantern Park', () => {
@@ -47,7 +51,7 @@ describe('Lantern Park', () => {
     for (const w of PARK_WALKS) {
       for (let t = 0; t <= 1; t += 0.05) {
         const p = walkPoint(w, t);
-        for (const b of PARK_STATICS) expect(gap(b, p.x, p.z), `walk ${w.sx},${w.sz} at ${t.toFixed(2)} meets ${JSON.stringify(b)}`).toBeGreaterThan(PATH_WIDTH / 2 - 0.4);
+        for (const b of SOLIDS) expect(gap(b, p.x, p.z), `walk ${w.sx},${w.sz} at ${t.toFixed(2)} meets ${JSON.stringify(b)}`).toBeGreaterThan(PATH_WIDTH / 2 - 0.4);
       }
     }
   });
@@ -78,7 +82,7 @@ describe('Lantern Park', () => {
         for (let k = 0; k <= 20; k++) {
           const x = a.x + ((b.x - a.x) * k) / 20;
           const z = a.z + ((b.z - a.z) * k) / 20;
-          for (const s of PARK_STATICS) expect(gap(s, x, z), `edge ${i}-${e.to} meets ${JSON.stringify(s)}`).toBeGreaterThan(0.25);
+          for (const s of SOLIDS) expect(gap(s, x, z), `edge ${i}-${e.to} meets ${JSON.stringify(s)}`).toBeGreaterThan(0.25);
         }
       }
     }
@@ -93,7 +97,7 @@ describe('Lantern Park', () => {
   });
 
   it('puts the vendor on open ground', () => {
-    for (const b of PARK_STATICS) expect(gap(b, VENDOR.x, VENDOR.z)).toBeGreaterThan(0.3);
+    for (const b of SOLIDS) expect(gap(b, VENDOR.x, VENDOR.z)).toBeGreaterThan(0.3);
   });
 
   it('lets a player walk in from a corner to the plaza, and stops them at the fountain', () => {

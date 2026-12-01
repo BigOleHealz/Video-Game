@@ -53,8 +53,14 @@ test('phone: the WEAPON button switches weapons and RELOAD shows for guns', asyn
 
   await expect(page.locator('.tc-switch')).toHaveText('CARBINE');
   await expect(page.locator('.tc-reload')).toBeVisible();
-  // No scope on the carbine.
-  await expect(page.locator('.tc-scope')).toBeHidden();
+  // AIM toggles aiming down the carbine's sights: the view zooms in, and a second tap lets go.
+  const fov = () => page.evaluate(() => (window as unknown as { __game: { fov: number } }).__game.fov);
+  await expect(page.locator('.tc-scope')).toHaveText('AIM');
+  await page.locator('.tc-scope').tap();
+  await expect(page.locator('.tc-scope')).toHaveClass(/\bon\b/);
+  await expect.poll(fov, { timeout: 10_000 }).toBeLessThan(50);
+  await page.locator('.tc-scope').tap();
+  await expect.poll(fov, { timeout: 10_000 }).toBeGreaterThan(59);
   const before = await weapon();
   await page.locator('.tc-switch').tap();
   await expect.poll(weapon, { timeout: 10_000 }).not.toBe(before);

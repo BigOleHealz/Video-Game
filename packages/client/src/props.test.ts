@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BEACH_STATICS, CITY, CLUB_DECK, COURT, HARBOR_BEACH, MAINLAND, SKATE_PARK, VOLLEY_COURT, type BlockLayout } from '@game/shared';
+import { beachPalmPoses, BEACH_STATICS, CITY, palmPoses, signalPoses, CLUB_DECK, COURT, HARBOR_BEACH, MAINLAND, SKATE_PARK, VOLLEY_COURT, type BlockLayout } from '@game/shared';
 import * as THREE from 'three/webgpu';
-import { beachPalmPoses, palmPoses, signalPoses, visiblePalms } from './props';
+import { visiblePalms } from './props';
 
 const inside = (l: BlockLayout, x: number, z: number) => l.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2);
 const onRoad = (l: BlockLayout, x: number, z: number) => l.roads.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) < r.width / 2);

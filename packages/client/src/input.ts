@@ -48,11 +48,29 @@ export class InputSampler {
   onPolice: (() => void) | null = null;
   /** 1-5: straight to that weapon (sent once). */
   private select: number | undefined;
-  /** Right mouse held: aiming down the scope (the game decides whether the weapon has one). */
+  /** Right mouse held. At the wheel it holds the sidearm out of the window (drive-by); on foot the body faces the aim. */
   aiming = false;
+  /**
+   * Aiming down the sights, toggled by a right-click on foot (the touch AIM button toggles its own). Only counts while
+   * the game says the weapon in hand can be aimed (canSight); losing that lets go of it.
+   */
+  sightsOn = false;
+  /** Set by the game each frame: on foot, alive and holding a gun you can aim down. */
+  private sightsAllowed = false;
+  get canSight(): boolean {
+    return this.sightsAllowed;
+  }
+  set canSight(on: boolean) {
+    this.sightsAllowed = on;
+    if (!on) this.sightsOn = this.touch.scope = false;
+  }
+  /** Aiming down the sights this frame. */
+  get wantsSights(): boolean {
+    return this.sightsAllowed && (this.sightsOn || this.touch.scope);
+  }
   /** Look speed multiplier: the game lowers it while zoomed through a scope so aim stays steady. */
   lookScale = 1;
-  /** Whether either the right mouse or the touch SCOPE button wants the scope. */
+  /** The right mouse held, or the touch AIM toggle on: at the wheel, the drive-by's aim. */
   get wantsScope(): boolean {
     return this.aiming || this.touch.scope;
   }
@@ -102,7 +120,8 @@ export class InputSampler {
       (k.has('ShiftLeft') ? Buttons.Sprint : 0) |
       (k.has('AltLeft') ? Buttons.Walk : 0) |
       (k.has('Mouse0') ? Buttons.Fire : 0) |
-      (this.wantsScope ? Buttons.Aim : 0) |
+      (this.wantsScope || this.wantsSights ? Buttons.Aim : 0) |
+      (this.wantsSights ? Buttons.Sights : 0) |
       (k.has('Space') ? Buttons.Handbrake : 0) |
       (k.has('KeyC') ? Buttons.Dive : 0) |
       (this.reloadPressed || this.touch.reloadPressed ? Buttons.Reload : 0) |
@@ -113,6 +132,8 @@ export class InputSampler {
       (this.jumpPressed || this.touch.jumpPressed ? Buttons.Jump : 0) |
       (this.crouchPressed || this.touch.crouchPressed ? Buttons.Crouch : 0) |
       (this.pronePressed || this.touch.pronePressed ? Buttons.Prone : 0);
+    // Down the sights you walk: no sprinting (a sprint would also stand you up out of a crouch).
+    if (buttons & Buttons.Sights) buttons &= ~Buttons.Sprint;
     // On foot only: at the wheel Aim brings the sidearm out of the window, so a click there must not hold it out.
     this.ready = this.touch.driving ? 0 : readyHold(this.ready, (buttons & Buttons.Fire) !== 0);
     if (this.ready > 0) buttons |= Buttons.Aim;
@@ -204,7 +225,7 @@ export class InputSampler {
     if (e.repeat) return;
     this.press(e.code, true);
   };
-  /** The right button aims a scope, so it never opens the browser's menu over the game. */
+  /** The right button aims, so it never opens the browser's menu over the game. */
   private onContextMenu = (e: Event): void => e.preventDefault();
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
@@ -216,6 +237,7 @@ export class InputSampler {
   private releaseAll(): void {
     this.keys.clear();
     this.aiming = false;
+    this.sightsOn = false;
   }
   private onBlur = (): void => {
     this.releaseAll();
@@ -260,7 +282,11 @@ export class InputSampler {
   /** The trigger only works with the pointer locked, so the click that locks it doesn't also fire. */
   private onMouseDown = (e: MouseEvent): void => {
     if (e.button === 0 && this.locked) this.keys.add('Mouse0');
-    if (e.button === 2 && this.locked) this.aiming = true;
+    if (e.button === 2 && this.locked) {
+      this.aiming = true;
+      // On foot a right-click toggles aiming down the sights; at the wheel holding it is the drive-by.
+      if (!this.touch.driving && this.sightsAllowed) this.sightsOn = !this.sightsOn;
+    }
   };
   private onMouseUp = (e: MouseEvent): void => {
     if (e.button === 0) this.keys.delete('Mouse0');
