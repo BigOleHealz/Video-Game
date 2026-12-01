@@ -6,12 +6,14 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // Like the casino test, the heist gets a world of its own: no traffic or pedestrians in the way, and police off,
 // so officers answering the alarm can't shoot the robber on the way to the drop-off (heat is covered by unit tests).
+// Players start on the avenue sidewalk outside Biscayne Mutual's Harbor Key branch (shared/bank/geometry.ts), facing
+// its bronze doors, with a getaway car parked at the kerb facing up avenue 0 towards the causeway.
 const PORT = 8789;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
 test.beforeAll(async () => {
-  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0' }, stdio: 'ignore' });
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', SPAWN: '-5,-172,1.5708', CAR_AT: '-4,-177.5,3.1416' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
@@ -31,9 +33,8 @@ interface GameDebug {
   snapshots: number;
   health: number;
   cash: number;
-  self: { x: number; z: number } | null;
+  self: { x: number; z: number; vx?: number; vz?: number; vehicle?: number } | null;
   bank: BankView | null;
-  bankRoom: boolean;
   bankPrompt: { action: string | null; item?: number } | null;
   heistBags: number;
   press(code: string, down: boolean): void;
@@ -89,9 +90,10 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
         { timeout: 90_000, intervals: [100] },
       )
       .toBeLessThan(within)
-      .catch((e: Error) => {
+      .catch(async (e: Error) => {
+        const at = await game(page, (g) => g.self).catch(() => null);
         throw new Error(`${e.message}
-heading for (${x}, ${z}); last distances: ${track.join(' ')}`);
+heading for (${x}, ${z}) from ${JSON.stringify(at)}; last distances: ${track.join(' ')}`);
       });
   };
   for (const [i, [x, z]] of points.entries()) {
@@ -120,14 +122,14 @@ async function prompted(page: Page, action: string): Promise<void> {
   });
 }
 
-const tapUse = async (page: Page): Promise<void> => {
-  await game(page, (g) => g.press('KeyE', true));
-  await page.waitForTimeout(120);
-  await game(page, (g) => g.press('KeyE', false));
+/** Inside the branch's walls (shared/bank/geometry.ts inBankRoom). */
+const inBank = async (page: Page): Promise<boolean> => {
+  const s = await game(page, (g) => g.self);
+  return !!s && s.x > -28 && s.x < -9 && s.z > -186 && s.z < -169;
 };
 
 test('a robber blows the vault, bags a cart and cashes it in at the garage while another player watches', async ({ browser }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(480_000);
   const viewport = { width: 480, height: 270 };
   const a = await (await browser.newContext({ viewport })).newPage();
   const b = await (await browser.newContext({ viewport })).newPage();
@@ -136,19 +138,26 @@ test('a robber blows the vault, bags a cart and cashes it in at the garage while
   await join(a);
   await join(b);
 
-  // Across avenue 0 on the street-27 sidewalk to the bank's door, and in.
+  // Through the bronze doors into the banking hall: A to the middle of the hall, B by the lounge.
   await Promise.all(
-    [a, b].map(async (page) => {
-      await walk(page, [[6.5, 33.6], [-19, 33.6]], 1.2, true);
-      await tapUse(page);
-      await expect.poll(() => game(page, (g) => g.bankRoom), { timeout: 20_000 }).toBe(true);
+    [
+      [a, [[-15, -174.5]]],
+      [b, [[-11.5, -174.5], [-12, -172]]],
+    ].map(async ([page, path]) => {
+      // Square on to the doors first, so nobody clips the wall beside them.
+      await walk(page as Page, [[-7.4, -174.5]], 0.6);
+      await walk(page as Page, path as [number, number][], 1);
+      await expect.poll(() => inBank(page as Page)).toBe(true);
     }),
   );
   // Both clients have the branch as the server has it.
   for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.bank?.vault)).toBe('sealed');
 
-  // A walks up to the vault door and plants a charge; B stays across the lobby.
-  await walk(a, [[-10.2, 146]], 0.6);
+  // A goes through the staff gate at the north end of the teller counter to the vault door and plants a charge.
+  // Waypoints get 1.5 m of slack, so the tight turns (the gate, the vault doorway) are walks of their own.
+  await walk(a, [[-18, -179.4]], 0.8);
+  await walk(a, [[-21.6, -179.45]], 0.5);
+  await walk(a, [[-24, -178.9]], 0.6);
   await prompted(a, 'drill');
   await bankAction(a, CHARGE);
   for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.bank?.vault)).toBe('fuse');
@@ -157,8 +166,10 @@ test('a robber blows the vault, bags a cart and cashes it in at the garage while
   for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.bank?.vault), { timeout: 20_000 }).toBe('open');
   expect(await game(a, (g) => g.health)).toBeLessThan(100);
 
-  // Through the door to the first cash cart, and bag it.
-  await walk(a, [[-7.2, 146], [-6.5, 141.5]], 0.5);
+  // Through the round door to the cash cart against the vault's west wall, and bag it.
+  await walk(a, [[-24, -180.9]], 0.5);
+  await walk(a, [[-25.95, -181.4]], 0.6);
+  await walk(a, [[-25.95, -182.4]], 0.5);
   await prompted(a, 'grab');
   const item = (await game(a, (g) => g.bankPrompt?.item))!;
   await bankAction(a, GRAB, item);
@@ -169,12 +180,36 @@ test('a robber blows the vault, bags a cart and cashes it in at the garage while
   expect((await game(b, (g) => g.bank!.loot)) & (1 << item)).not.toBe(0);
   await expect.poll(() => game(b, (g) => g.heistBags)).toBe(1);
 
-  // Out of the vault and the branch, then down avenue 0 to Bayfront Motor Works.
-  await walk(a, [[-7.2, 146], [-10.5, 146], [-19, 151]], 0.8);
-  await tapUse(a);
-  await expect.poll(() => game(a, (g) => g.bankRoom), { timeout: 20_000 }).toBe(false);
+  // Out of the vault, back through the staff gate and the front doors, then down avenue 0 over the causeway to Bayfront
+  // Motor Works on the mainland.
+  await walk(a, [[-24, -180.9]], 0.5);
+  await walk(a, [[-24, -178.6]], 0.6);
+  await walk(a, [[-21.6, -179.45]], 0.5);
+  await walk(a, [[-18, -179.4]], 0.8);
+  await walk(a, [[-15, -174.5], [-7.4, -174.5]], 1);
+  await expect.poll(() => inBank(a)).toBe(false);
   const before = await game(a, (g) => g.cash);
-  await walk(a, [[0, 33.6], [0, 63], [12, 63]], 1.5, true);
+  // Into the getaway car and straight up avenue 0 over the causeway to the mainland, brake, and walk the last stretch.
+  await walk(a, [[-5.6, -177.5]], 1.2);
+  await game(a, (g) => g.press('KeyE', true));
+  await a.waitForTimeout(150);
+  await game(a, (g) => g.press('KeyE', false));
+  await expect.poll(() => game(a, (g) => g.self?.vehicle ?? 0)).toBeGreaterThan(0);
+  await game(a, (g) => g.press('KeyW', true));
+  await expect.poll(() => game(a, (g) => g.self?.z ?? -999), { timeout: 120_000, intervals: [200] }).toBeGreaterThan(-5);
+  await game(a, (g) => g.press('KeyW', false));
+  await game(a, (g) => g.press('KeyS', true));
+  await expect.poll(() => game(a, (g) => Math.hypot(g.self?.vx ?? 9, g.self?.vz ?? 9)), { timeout: 30_000, intervals: [100] }).toBeLessThan(2);
+  await game(a, (g) => g.press('KeyS', false));
+  await game(a, (g) => g.press('Space', true));
+  await expect.poll(() => game(a, (g) => Math.hypot(g.self?.vx ?? 9, g.self?.vz ?? 9)), { timeout: 30_000, intervals: [200] }).toBeLessThan(0.3);
+  await game(a, (g) => g.press('Space', false));
+  await game(a, (g) => g.press('KeyE', true));
+  await a.waitForTimeout(150);
+  await game(a, (g) => g.press('KeyE', false));
+  await expect.poll(() => game(a, (g) => g.self?.vehicle ?? 0)).toBe(0);
+  const parked = (await game(a, (g) => g.self))!;
+  await walk(a, [[parked.x + 3, parked.z], [3, 63], [12, 63]], 1.5, true);
   await expect.poll(() => game(a, (g) => g.bank?.you.bag), { timeout: 20_000 }).toBe(0);
   await expect.poll(() => game(a, (g) => g.cash), { timeout: 20_000 }).toBe(before + 200);
   await expect.poll(() => game(b, (g) => g.bank?.carriers.length)).toBe(0);

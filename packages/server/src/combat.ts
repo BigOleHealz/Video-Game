@@ -82,6 +82,7 @@ import {
   type Target,
   aimHeight,
   stanceBusy,
+  onLedge,
   pelletRays,
   roundDamage,
   carCabin,
@@ -354,14 +355,14 @@ export class Combat {
     const slot = arms.driveBy ? DRIVE_BY_WEAPON : arms.weapon;
     const weapon = WEAPONS[slot]!;
     if (weapon.kind === 'melee') {
-      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || arms.swing || tick < arms.nextShot) return;
+      if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || onLedge(p) || arms.swing || tick < arms.nextShot) return;
       arms.nextShot = tick + weapon.interval;
       arms.swing = { at: tick + (weapon.windup ?? 0), lag: tick - this.viewTick(input, tick) };
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
       return;
     }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[slot]! < weapon.magazine) this.reload(arms, slot, tick);
-    if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || arms.reloadUntil || tick < arms.nextShot) return;
+    if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || onLedge(p) || arms.reloadUntil || tick < arms.nextShot) return;
     if (weapon.kind === 'launcher') {
       // Not from a car or in the water.
       if (seat || inWater(p)) return;

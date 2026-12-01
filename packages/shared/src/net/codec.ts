@@ -3,6 +3,7 @@ import { fuelTenths } from '../fuel';
 import { ALL_WHEELS } from '../tyres';
 import { LeafPhase, type BridgeState } from '../bridge';
 import type { InputCommand } from '../input';
+import type { Ledge } from '../ledge';
 import { HIT_ZONES, STARTING_WEAPONS, type HitZone } from '../combat';
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
 
@@ -127,6 +128,8 @@ export interface PlayerSnapshot {
   /** Crouching or prone (stance.ts), and ticks left getting down or up. Left out standing. */
   stance?: number;
   stanceTicks?: number;
+  /** Climbing or vaulting a ledge (ledge.ts): where the move ends. Sent only while mode is MoveMode.Ledge. */
+  ledge?: Ledge;
   /** At the wheel with the sidearm out of the window (drive-by.ts): the yaw they aim along. Left out otherwise. */
   driveBy?: number;
   /** Aiming down their gun's sights (Buttons.Sights): everyone draws the gun up at the eye. Left out when not. */
@@ -288,6 +291,9 @@ const SWIM_BYTES = 1 + 1 + 1 + 2;
 /** Riders only, after the swim fields: ride, bits, speed, vy, bars, trick ticks, takeoff. */
 /** A drive-by shooter's aim yaw (flag 0x20 of the weapon byte). */
 const DRIVE_BY_BYTES = 2;
+/** A ledge move's end (mode Ledge only): x, z, the top's height and the reach past the face, float32 each. */
+const LEDGE_BYTES = 4 * 4;
+const LEDGE_MODE = 7;
 const RIDE_BYTES = 1 + 1 + 2 + 2 + 1 + 1 + 2;
 const RIDING = 0x40;
 const SCUBA = 0x80;
@@ -374,6 +380,9 @@ export class ProtocolError extends Error {}
  * server's state exactly and the client's replay starts from the very same numbers: walking along a
  * wall, a few micrometres' difference could otherwise turn into a different slide.
  */
+/** A player whose snapshot carries a ledge move's end: mid-climb, with it known. */
+const hasLedge = (p: PlayerSnapshot): boolean => p.mode === LEDGE_MODE && p.ledge !== undefined;
+
 export function snapPlayerToWire(p: { x: number; y: number; z: number; vx: number; vz: number; yaw: number }): void {
   p.x = Math.fround(p.x);
   p.y = Math.fround(p.y);
@@ -459,7 +468,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + message.vehicles.filter(glazed).length * 2 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + message.vehicles.filter(glazed).length * 2 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -539,6 +548,12 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint8(o++, ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(31, p.stanceTicks ?? 0)) << 2) | (p.sights ? 0x80 : 0));
       if (p.driveBy !== undefined) {
         view.setUint16(o, quantYaw(p.driveBy)); o += 2;
+      }
+      if (hasLedge(p)) {
+        view.setFloat32(o, p.ledge!.x); o += 4;
+        view.setFloat32(o, p.ledge!.z); o += 4;
+        view.setFloat32(o, p.ledge!.top); o += 4;
+        view.setFloat32(o, p.ledge!.reach); o += 4;
       }
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
@@ -798,6 +813,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       if (flags & 0x20) {
         need(DRIVE_BY_BYTES + (count - 1 - i) * PLAYER_BYTES);
         player.driveBy = yawFrom(view.getUint16(o)); o += 2;
+      }
+      if (player.mode === LEDGE_MODE) {
+        need(LEDGE_BYTES + (count - 1 - i) * PLAYER_BYTES);
+        const x = view.getFloat32(o); o += 4;
+        const z = view.getFloat32(o); o += 4;
+        const top = view.getFloat32(o); o += 4;
+        const reach = view.getFloat32(o); o += 4;
+        player.ledge = { x, z, top, reach };
       }
       players.push(player);
     }
