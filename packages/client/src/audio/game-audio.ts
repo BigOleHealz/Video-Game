@@ -95,6 +95,8 @@ export interface AudioFrame {
   clock?: number;
   /** Police helicopters in the air. */
   helis?: readonly RotorSound[];
+  /** The listener is inside a building (a house, the bank, the club, the casino): gunfire gets a real indoor range's reverberant tail. */
+  indoors?: boolean;
   /** The F-35 pilot's seeker (0 searching, 1 acquiring, 2 locked), and whether a missile is coming at us: the cockpit's tones. */
   lock?: 0 | 1 | 2;
   incoming?: boolean;
@@ -116,7 +118,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-far', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-far', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'car-crush', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -155,6 +157,7 @@ export class GameAudio {
   private club: ClubMusic | null = null;
   private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private listener: Listener | null = null;
+  private indoors = false;
   private steps = new StepTracker();
   private muted = readMuted();
   private button = document.createElement('button');
@@ -410,6 +413,8 @@ export class GameAudio {
     const near = own && this.bank?.has(`${name}-own`) ? `${name}-own` : name;
     if (far < 1) this.play(near, from, PROFILES.gun, { own, level: (1 - far) * jitter });
     if (far > 0) this.play(`${name}-far`, from, PROFILES.gun, { own, level: far * jitter });
+    // Indoors the walls ring: a real indoor range's reverb tail, a few ms behind the crack, over the close take.
+    if (this.indoors && far < 0.8 && this.bank?.has(`${name}-room`)) this.play(`${name}-room`, from, PROFILES.gun, { own, level: (1 - far) * jitter * 0.7, after: 0.012 });
   }
 
   /** The robber's line at the teller counter, as the teller job starts. */
@@ -680,6 +685,7 @@ export class GameAudio {
   /** Once a frame. */
   update(frame: AudioFrame): void {
     this.listener = frame.listener;
+    this.indoors = !!frame.indoors;
     const driving = frame.driving !== 0;
     if (driving !== this.driving) {
       this.driving = driving;

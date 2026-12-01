@@ -16,13 +16,15 @@ export interface SoundSource {
 const n = (dir: string, name: string, count: number): string[] => Array.from({ length: count }, (_, i) => `${dir}/${name}-${i + 1}`);
 
 export const SOUNDS: Record<string, SoundSource> = {
-  /** Real firearm recordings (Free Firearms SFX Library, CC0): AR-15 carbine, 1911 sidearm, Tikka T3 rifle. `-far` is the recorded far-field take, `-own` the one recorded behind the shooter (what you hear from your own gun). */
-  carbine: { files: n('weapons', 'carbine', 5), gain: 1.4 },
+  /** Real firearm recordings. Carbine: M16/M4 live fire from US military training footage (qubodup, CC0). Sidearm: 9 mm on a range and a Beretta M9 (johanwestling, vabadus, CC0). Rifle: Tikka T3 (Free Firearms SFX Library, CC0). `-far` is the distant take, `-own` the close one with the shooter's own reflections, `-room` the reverberant tail of an indoor range, added when the listener is indoors. See CREDITS.md. */
+  carbine: { files: n('weapons', 'carbine', 8), gain: 1.4 },
   'carbine-far': { files: n('weapons', 'carbine-far', 4), gain: 1.2 },
-  'carbine-own': { files: n('weapons', 'carbine-own', 5), gain: 1.4 },
-  sidearm: { files: n('weapons', 'sidearm', 5), gain: 1.4 },
-  'sidearm-far': { files: n('weapons', 'sidearm-far', 4), gain: 1.2 },
-  'sidearm-own': { files: n('weapons', 'sidearm-own', 4), gain: 1.4 },
+  'carbine-own': { files: n('weapons', 'carbine-own', 8), gain: 1.4 },
+  'carbine-room': { files: n('weapons', 'carbine-room', 3), gain: 0.9 },
+  sidearm: { files: n('weapons', 'sidearm', 7), gain: 1.4 },
+  'sidearm-far': { files: n('weapons', 'sidearm-far', 4), gain: 1.3 },
+  'sidearm-own': { files: n('weapons', 'sidearm-own', 7), gain: 1.4 },
+  'sidearm-room': { files: n('weapons', 'sidearm-room', 3), gain: 0.9 },
   rifle: { files: n('weapons', 'rifle', 4), gain: 1.5 },
   'rifle-far': { files: n('weapons', 'rifle-far', 4), gain: 1.3 },
   'rifle-own': { files: n('weapons', 'rifle-own', 4), gain: 1.5 },
@@ -67,6 +69,10 @@ export const SOUNDS: Record<string, SoundSource> = {
   'jetski-hard': { files: ['vehicles/jetski-hard'], gain: 1.9 },
   /** The tank: a Leopard 2A4's diesel and its tracks rattling, a seamless loop (JoniHeinonen, CC BY 3.0; see CREDITS.md). */
   'engine-tank': { files: ['vehicles/tank-engine'], gain: 2.4 },
+  /** The tank's other layers, all real tracked armour (CC0, see CREDITS.md): an M1A1's gas turbine whine, track clatter, and the squeal of tracks under a turn. */
+  'tank-turbine': { files: ['vehicles/tank-turbine'], gain: 2.2 },
+  'tank-tracks': { files: ['vehicles/tank-tracks'], gain: 2.2 },
+  'tank-squeal': { files: ['vehicles/tank-squeal'], gain: 2.0 },
   /** A Chieftain tank crushing a car (nicStage, CC BY 4.0; see CREDITS.md). */
   'tank-crush': { files: ['vehicles/tank-crush'], gain: 1.5 },
   'boat-wash': { files: ['vehicles/wake'], gain: 1.4 },
