@@ -4,7 +4,7 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -281,6 +281,21 @@ describe('codec', () => {
     expect(decoded.players[1]!.aim).toBeUndefined();
     expect(decoded.players[2]!.aim).toBeCloseTo(-1.4, 1);
     expect(Math.abs(decoded.players[3]!.aim! - 0.3)).toBeLessThan(Math.PI / 180);
+  });
+
+  it("carries a wrecked boat's age in quarter seconds, and only a wrecked boat's", () => {
+    const base = { x: 45, y: -0.9, z: 30, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 0, occupant: 0, police: false, siren: false, fuel: 100 };
+    const vehicles = [
+      { ...base, id: 50, model: VehicleModel.Speedboat, wrecked: true, wreckAge: 12.6 },
+      { ...base, id: 51, model: VehicleModel.JetSki, wrecked: true, wreckAge: 400 },
+      { ...base, id: 52, model: VehicleModel.Paloma, wrecked: false, wreckAge: 3 },
+      { ...base, id: 7, wrecked: true, wreckAge: 3 },
+      { ...base, id: 53, model: VehicleModel.Rib, wrecked: true },
+    ];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles, chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles.map((v) => v.wreckAge)).toEqual([12.5, WRECK_AGE_MAX, undefined, undefined, 0]);
+    expect(decoded.vehicles[4]!.id).toBe(53);
   });
 
   it('round-trips swim state exactly, and a boat\'s model', () => {

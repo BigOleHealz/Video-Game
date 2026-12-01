@@ -101,6 +101,7 @@ import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { AircraftPanel, type AircraftKind } from './aircraft-controls';
 import { AircraftView, type AircraftBlast, type AircraftPose, type WreckPiece } from './aircraft-view';
+import type { BoatWreckPiece, DeckFire, Slick } from './marine';
 import { LockHud, type HudSeeker, type WarnLevel } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
 import { TankRide } from './tank-ride';
@@ -727,6 +728,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(reefLife.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
+  /** The boats as drawn: the snapshot's, with any screenshot override (debug.boatPose) on top. */
+  const withBoatPose = (poses: VehicleSnapshot[]): VehicleSnapshot[] => (Object.keys(debug.boatPose).length ? poses.map((b) => (debug.boatPose[b.id] ? { ...b, ...debug.boatPose[b.id] } : b)) : poses);
   /** The military aircraft drawn this frame (ours where prediction puts it). */
   const aircraftPoses: AircraftPose[] = [];
   /** How far above its feet a person in the water is drawn: the swim clips put the waterline at the root. */
@@ -834,6 +837,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   aircraftView.onPiece = (event, x, y, z, size) => {
     if (event === 'splash') fx.splash(x, z, Math.min(1.4, 0.4 + size * 0.1));
     else if (event === 'bounce' || event === 'land') fx.pieceImpact(x, y, z, size);
+  };
+  // A boat going up: a fireball low over the water and a plume of spray, on top of the server's blast. Its pieces
+  // (the cabin top, the mast, the engines) come down on the water or a dock; its deck, its slick and its pieces burn.
+  marine.onBreakup = (e) => fx.boatBlast(e, camera);
+  marine.onPiece = aircraftView.onPiece;
+  marine.ground = (x, y, z) => groundUnder(x, y, z, 0);
+  marine.water = (x, z) => !onLandOrWall(layout.lands, x, z);
+  const deckFires: DeckFire[] = [];
+  const slicks: Slick[] = [];
+  const boatPieces: BoatWreckPiece[] = [];
+  /** A boat wreck's fires this frame: along its deck, on the slick round it, and on its broken-off pieces. */
+  const burnBoats = (dt: number): void => {
+    for (const f of marine.deckFires(deckFires)) fx.deckFire(f, dt);
+    for (const sl of marine.slicks(slicks)) fx.slickFire(sl, dt);
+    for (const piece of marine.pieces(boatPieces)) fx.burningPiece(piece, dt);
   };
   /** The base's Humvees and tank (armor.ts): their own view, with the tank's turret, gun and tracks. */
   const armorView = new ArmorView(haveAssets ? assets : null, placeholderMaterial, profile.tier === 'high' ? 0 : 1, profile.tier !== 'low', carGroundTilt);
@@ -2052,6 +2070,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** For screenshots: draws these cars at these poses instead of where the server has them (replaying a recorded tumble frame by frame). */
     /** Poses forced onto aircraft by id, for screenshots (a recorded fall replayed frame by frame). */
     aircraftPose: {} as Record<number, Partial<VehicleSnapshot>>,
+    /** Overrides on a boat's pose as drawn (e.g. `{ wrecked: true, wreckAge: 0 }` blows it up locally), for screenshots. */
+    boatPose: {} as Record<number, Partial<VehicleSnapshot>>,
+    /** How many boat-wreck fires burn this frame (deck fires, slicks, pieces), for tests. */
+    boatFires: () => ({ deck: deckFires.length, slicks: slicks.length, pieces: boatPieces.length }),
+    /** Steps the boats (a wreck breaking up, its pieces flying, floating and burning) and the effects on by `seconds` in sixtieths. */
+    boatAdvance: (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        marine.update(withBoatPose(boatPoses), 1 / 60, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : { x: camera.position.x, z: camera.position.z });
+        burnBoats(1 / 60);
+        fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
+      }
+    },
     carPose: {} as Record<number, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; wrecked?: boolean; vy?: number }>,
     get roof() { return fleet.roof; },
     /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
@@ -3170,7 +3200,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Hulls are drawn round the viewer: the screenshot camera's target when it's set, like the streamed cells.
     tankRide.apply(armorPoses, carPoses, frameDt);
     armorView.update(armorPoses, frameDt);
-    marine.update(boatPoses, frameDt, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target);
+    marine.update(withBoatPose(boatPoses), frameDt * debug.fxSpeed, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target);
+    burnBoats(frameDt * debug.fxSpeed);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(shownCars, camera, now / 1000);
     carLights.setNight(world.night);
@@ -3287,7 +3318,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     bankView?.setNight(world.night);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
-    bay?.setHulls(boatPoses.filter((v) => !v.wrecked).map(waterlineFootprint), camera.position);
+    bay?.setHulls(withBoatPose(boatPoses).filter((v) => !v.wrecked || marine.afloatWreck(v.id)).map(waterlineFootprint), camera.position);
     causeway?.setNight(world.night);
     baseView?.setNight(world.night);
     // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.

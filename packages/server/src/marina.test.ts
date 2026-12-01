@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BOAT_ID_BASE, boatSpec, Buttons, CITY, FUEL_DOCK, FUEL_FULL, fuelOf, fuelSiteAt, initPhysics, MARE_BERTHS, MARINA_BERTHS, MAX_HEALTH, onLandOrWall, PUMP_RATE, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, VehicleModel, type Mooring } from '@game/shared';
+import { BOAT_ID_BASE, boatSpec, Buttons, CITY, FUEL_DOCK, FUEL_FULL, fuelOf, fuelSiteAt, initPhysics, MARE_BERTHS, MARINA_BERTHS, MAX_HEALTH, onLandOrWall, PUMP_RATE, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, VehicleModel, BOAT_WRECK_TICKS, TICK_DT, WRECK_RESPAWN_TICKS, type Mooring } from '@game/shared';
 import { Room } from './room';
 import { RETURN_SECONDS } from './marina';
 
@@ -245,5 +245,28 @@ describe('Palazzo Mare private dock', () => {
     for (let t = 0; t < (RETURN_SECONDS + 20) * 30; t++) room.step();
     const back = room.sim.vehicles.get(id)!;
     expect(Math.hypot(back.x - berth.x, back.z - berth.z)).toBeLessThan(0.5);
+  });
+});
+
+describe('boat wrecks', () => {
+  it("sends a wrecked boat's age, and keeps the wreck for BOAT_WRECK_TICKS before the boat is back at its berth", () => {
+    const room = new Room(CITY, { traffic: 0, peds: 0 });
+    room.step();
+    const id = CLUB + 2;
+    expect(room.combat.destroyVehicle(id, room.tick)).toBe(true);
+    const wreckedAt = room.tick;
+    for (let i = 0; i < 90; i++) room.step();
+    const snap = room.snapshotVehicles().find((v) => v.id === id)!;
+    expect(snap.wrecked).toBe(true);
+    expect(snap.wreckAge).toBeCloseTo((room.tick - wreckedAt) * TICK_DT, 5);
+    // A car's wreck would be gone after WRECK_RESPAWN_TICKS; a boat's is still going down then.
+    while (room.tick - wreckedAt < WRECK_RESPAWN_TICKS + 30) room.step();
+    expect(room.sim.vehicles.get(id)!.wrecked).toBe(true);
+    while (room.tick - wreckedAt < BOAT_WRECK_TICKS + 30) room.step();
+    const back = room.sim.vehicles.get(id)!;
+    expect(back.wrecked).toBe(false);
+    expect(room.snapshotVehicles().find((v) => v.id === id)!.wreckAge).toBeUndefined();
+    // Cars and whole boats carry no age.
+    expect(room.snapshotVehicles().some((v) => v.wreckAge !== undefined)).toBe(false);
   });
 });

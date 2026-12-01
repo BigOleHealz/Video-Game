@@ -872,6 +872,13 @@ export class Room {
       ...(v.slumped ? { slumped: true } : {}),
       ...(isTank(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
       ...(v.flares !== undefined ? { flares: v.flares } : {}),
+      ...(v.wrecked && isBoat(v) ? { wreckAge: this.wreckAge(v.id) } : {}),
     }));
+  }
+
+  /** Seconds since a wrecked boat went up, by the tick its wreck was logged (0 if it wasn't, a fresh wreck). */
+  private wreckAge(id: number): number {
+    const at = this.combat.wrecks.get(id);
+    return at === undefined ? 0 : Math.max(0, (this.tick - at) * TICK_DT);
   }
 }
