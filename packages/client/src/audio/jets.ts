@@ -18,6 +18,8 @@ export interface JetSound {
   nozzle: number;
   /** Someone is at the controls (the engine idles), or the throttle is open. False for a parked or wrecked jet. */
   running: boolean;
+  /** The listener is flying it: no doppler shift on their own engine. */
+  own?: boolean;
 }
 
 /** The recordings: the F-35B's own roar, a turbine's whine, and a fighter's afterburner pass for the burner's rumble. */
@@ -128,7 +130,7 @@ class Jet {
     const p = placement(listener, j, PROFILES.jet);
     this.chain.place(p, jetLevel(p.distance), 0.08);
     const mix = jetMix(j.throttle, j.nozzle, j.running);
-    const doppler = dopplerFactor(closingSpeed(listener, j));
+    const doppler = j.own ? 1 : dopplerFactor(closingSpeed(listener, j));
     this.roar.set(mix.roar * gains.roar, mix.roarRate * doppler, t);
     this.whine.set(mix.whine * gains.whine * 0.6, mix.whineRate * doppler, t);
     // The burner's rumble: the pass recording slowed down, a deep crackling roar under the engine.
