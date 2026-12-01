@@ -277,11 +277,15 @@ export const TRAFFIC_SHARES: readonly number[] = [1, 4, 3, 3, 2, 1];
 /** Police interceptors: strong enough to keep up, with traction control that never lets go. */
 export const POLICE_CAR: CarSpec = car('police', 1700, 17000, 220000, 42);
 /** The layout's own car is always the Cheetah. */
-const OWN_CAR = 1;
+/**
+ * The layout's own cars are supercars (the Cheetah class): id 1 at the spawn and ids 2 and 3 at Club Lucero's valet stand
+ * (CITY.vehicles). Every other car's class comes from a hash of its id.
+ */
+export const SUPERCAR_IDS = 3;
 
 /** Which of CAR_CLASSES a car is: stable for a car id, spread so neighbouring ids differ, weighted by TRAFFIC_SHARES. */
 export function carClassIndex(id: number): number {
-  if (id === OWN_CAR) return 0;
+  if (id >= 1 && id <= SUPERCAR_IDS) return 0;
   let total = 0;
   for (const share of TRAFFIC_SHARES) total += share;
   let h = Math.imul(id ^ 0x7f4a7c15, 0x2c1b3c6d);

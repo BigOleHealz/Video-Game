@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye } from '@game/shared';
+import { aimRay, pelletRays, driveByRay, DRIVE_BY_WEAPON, vehicleEye, wheelAngle, BANK_DESK, BANK_ROOM, BLACKJACK_DEALER, inBankRoom, TELLER, VAULT, VAULT_WALL_X, type BankStateMessage, type Hostages, Buttons, buildingsByCell, CASINO_BOUNDS, CASINO_ROOM, inCasinoRoom, type CasinoStateMessage, cellKey, SHOULDER_OFFSET, VEHICLE_HEALTH, WEAPONS, fuelOf, fuelSiteAt, Predictor, CITY, CITY_WITH_BASE, hasBase, Simulation, TICK_DT, initPhysics, quantizeInput, type HeliSnapshot, type MarineSnapshot, MarinePhase, Species, type PedSnapshot, LUCERO_DOOR, LUCERO_STAFF, type PlayerSnapshot, type VehicleSnapshot, BREATH, inWater, isBoat, MoveMode, onLandOrWall, seabedY, SWIM_DRAFT, SWIM_REST_Y, DIVE_TOWER, isJumping, isFalling, bailVelocity, aimHeight, stanceBusy, stanceOf, carTilt, CHEETAH, bridgesOf, bridgeSurface, roadTilt, GlassMap, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye } from '@game/shared';
 import { poolFloorAt, poolSurfaceAt, COURT, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -31,6 +31,7 @@ import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { jumpInPrompt } from './jump-prompt';
 import { CasinoForecourtView } from './casino-forecourt';
+import { ClubLuceroView } from './club-lucero';
 import { CasinoGardenView } from './casino-garden';
 import { CasinoTerraceView } from './casino-terrace';
 import { EstateGroundsView } from './estate-grounds';
@@ -176,6 +177,18 @@ function bankCast(hostages: Hostages): PedSnapshot[] {
   // They crouch where they stand when the alarm goes off (see isHostage), rather than jumping to a wall.
   const spots = [[-21.5, 145.2, 0], [-16.6, 146.4, 0.3], [-25.5, 150.6, Math.PI]];
   spots.forEach(([x, z, yaw], i) => cast.push({ id: BANK_CAST_ID - 1 - i, x: x!, y: 0, z: z!, yaw: yaw!, health: 100, running: false, down: false, look: [1, 6, 9][i]! }));
+  return cast;
+}
+
+/** Club Lucero's bouncer, valet and queue are drawn by the pedestrian view under these ids (client-only, never on the wire). */
+const CLUB_CAST_ID = -30;
+/** How close (m) the camera comes to the club's door before its people are drawn (and their bodies load). */
+const CLUB_CAST_RANGE = 55;
+
+function clubCast(withQueue: boolean): PedSnapshot[] {
+  const at = (id: number, p: { x: number; z: number; yaw: number }, look: number): PedSnapshot => ({ id, x: p.x, y: 0, z: p.z, yaw: p.yaw, health: 100, running: false, down: false, look });
+  const cast = [at(CLUB_CAST_ID, LUCERO_STAFF.bouncer, -1), at(CLUB_CAST_ID - 1, LUCERO_STAFF.valet, -2)];
+  if (withQueue) LUCERO_STAFF.queue.forEach((p, i) => cast.push(at(CLUB_CAST_ID - 2 - i, p, -3 - i)));
   return cast;
 }
 
@@ -363,6 +376,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
   disposers.push(() => forecourt.dispose());
+  const clubLucero = new ClubLuceroView(profile.tier !== 'low');
+  world.scene.add(clubLucero.group);
+  disposers.push(() => clubLucero.dispose());
   const garden = new CasinoGardenView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(garden.group);
   disposers.push(() => garden.dispose());
@@ -2303,7 +2319,9 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const hostagesDown = bank?.hostages === 'down';
     pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
-    pedView.update(holdPeople ? [] : bankRoom ? [...peds, ...bankCast(bank?.hostages ?? 'calm')] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
+    const nearClub = selfSpace === '' && Math.hypot(camera.position.x - LUCERO_DOOR.x, camera.position.z - LUCERO_DOOR.z) < CLUB_CAST_RANGE;
+    const extras = bankRoom ? bankCast(bank?.hostages ?? 'calm') : nearClub ? clubCast(profile.tier !== 'low') : [];
+    pedView.update(holdPeople ? [] : extras.length ? [...peds, ...extras] : peds, camera, frameDt, viewTick, (id) => hostagesDown && isHostage(id));
     // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
     // or replaying the server's shot.
     const handBall = (id: number): HandBall | null => {
@@ -2343,6 +2361,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
+    clubLucero.setNight(world.night);
     resortTower?.setNight(world.night);
     terrace.setNight(world.night);
     garden.setNight(world.night);
@@ -2368,6 +2387,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       }
     } else towerOutSince = 0;
     resortLights?.update(now / 1000);
+    clubLucero.update(now / 1000);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
     if (predictor?.state) casinoUi.frame(predictor.state.x, predictor.state.z, estimatedTick);

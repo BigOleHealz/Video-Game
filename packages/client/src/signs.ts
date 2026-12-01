@@ -27,8 +27,6 @@ export interface SignPose {
 
 /** Letter colour and night glow per landmark style: neon for the night spots, lit metal for the rest. */
 const LOOK: Partial<Record<Style, { paint: number; glow: number; size?: number }>> = {
-  // The club's blank front gets a bigger neon over its one door.
-  club: { paint: 0xff3fb4, glow: 5, size: 1.6 },
   casino: { paint: 0xffcf6a, glow: 4 },
   hotel: { paint: 0x7ff3e4, glow: 4 },
   glass: { paint: 0xf2f2ee, glow: 2.2 },
@@ -52,8 +50,8 @@ export function signPoses(layout: BlockLayout): SignPose[] {
   const out: SignPose[] = [];
   for (const b of layout.buildings) {
     // The resort (bespoke casino buildings) carries its own lettering; a generic blade on its gold glass looks cheap. The
-    // military base's buildings carry their own plates (base-view.ts), not shop signs.
-    if (!b.name || b.destructible || b.bespoke || b.kind === 'base') continue;
+    // military base's buildings carry their own plates (base-view.ts), not shop signs. Club Lucero has its own neon (club-lucero.ts).
+    if (!b.name || b.destructible || b.bespoke || b.kind === 'base' || b.kind === 'club') continue;
     const style = styleFor(b);
     const look = LOOK[style] ?? { paint: 0xf2f2ee, glow: 2 };
     const street = sides(b, layout).filter((s) => s.street);
