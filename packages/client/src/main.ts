@@ -2031,7 +2031,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         }
       });
       try {
-        await renderer.renderAsync(world.scene, camera);
+        // A shader met mid-game builds in the background and its mesh skips drawing (and isn't counted) until it's done
+        // (deferred-builds.ts): build everything this frame meets at once, so every loaded mesh is on the GPU when this
+        // returns. Counting while builds waited read a late first draw as a leak.
+        await shaderBuilds.hurry(() => renderer.renderAsync(world.scene, camera));
       } finally {
         for (const o of culled) o.frustumCulled = true;
       }
