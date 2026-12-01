@@ -96,7 +96,7 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, type DayClock } from '@game/shared';
+import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
@@ -328,7 +328,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // it for testing and screenshots, and ?cycle runs a fast local day (an hour every 10 s).
   let pinnedHour: number | null = params.has('time') ? Number(params.get('time')) : null;
   let dayClock: DayClock | null = null;
-  let hour = pinnedHour ?? 17.5;
+  let hour = pinnedHour ?? FROZEN_DAY_HOUR;
   world.setTimeOfDay(hour);
 
   const assets = new AssetLibrary(renderer);
