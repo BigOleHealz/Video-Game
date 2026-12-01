@@ -3,6 +3,7 @@ import { alongGrade, bridgeSurface, LEAF_OPEN } from './bridge';
 import { dentPull, dentSpeedScale } from './dents';
 import { axleGrip, FLAT_DRAG, FLAT_PULL, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
 import { carTilt, WATER_LEVEL } from './water';
+import { isShowroomCar } from './casino/terrace';
 import { HUMVEE, HUMVEE_SPEC, isHumvee, isTank, TANK, TANK_SPEC, type LandShape } from './armor';
 import { offWheels, stepTumble, tumbleResting, tumbling, type SlamHandler, type TumbleBody } from './tumble';
 
@@ -285,7 +286,8 @@ const OWN_CAR = 1;
 
 /** Which of CAR_CLASSES a car is: stable for a car id, spread so neighbouring ids differ, weighted by TRAFFIC_SHARES. */
 export function carClassIndex(id: number): number {
-  if (id === OWN_CAR) return 0;
+  // The player's own car and the casino's turntable cars are Cheetahs.
+  if (id === OWN_CAR || isShowroomCar(id)) return 0;
   let total = 0;
   for (const share of TRAFFIC_SHARES) total += share;
   let h = Math.imul(id ^ 0x7f4a7c15, 0x2c1b3c6d);

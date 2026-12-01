@@ -22,6 +22,9 @@ const [sx, sz, syaw] = (process.env.SPAWN ?? '').split(',').map(Number);
 // CAR_AT=x,z,yaw parks one more car there (an e2e server that needs a car somewhere the layout has none).
 const [cx, cz, cyaw] = (process.env.CAR_AT ?? '').split(',').map(Number);
 const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ? { x: cx!, z: cz!, yaw: Number.isFinite(cyaw) ? cyaw! : 0 } : undefined;
+// PED_AT=x,z[,yaw] stands one civilian at a fixed post there (the e2e ped-kill test shoots someone who stays put).
+const [px, pz, pyaw] = (process.env.PED_AT ?? '').split(',').map(Number);
+const pedAt = Number.isFinite(px) && Number.isFinite(pz) && process.env.PED_AT ? { x: px!, z: pz!, yaw: Number.isFinite(pyaw) ? pyaw! : 0 } : undefined;
 const spawn = Number.isFinite(sx) && Number.isFinite(sz) && process.env.SPAWN ? { x: sx!, z: sz!, yaw: Number.isFinite(syaw) ? syaw! : 0 } : undefined;
 
 // ARMORY=street: everyone starts with a bat, guns are map pickups and police drops (the planned launch rule; off for now).
@@ -39,7 +42,7 @@ const dayLength = dayMinutes !== undefined && Number.isFinite(dayMinutes) && day
 const dayStart = process.env.DAY_START_HOUR === undefined ? undefined : Number(process.env.DAY_START_HOUR);
 const dayStartHour = dayStart !== undefined && Number.isFinite(dayStart) ? dayStart : undefined;
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

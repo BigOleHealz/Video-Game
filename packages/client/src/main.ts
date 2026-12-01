@@ -40,6 +40,7 @@ import { CasinoUi } from './casino-ui';
 import { CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
 import { EstateHousesView } from './estate-houses';
+import { PalazzoMareView } from './palazzo-mare-view';
 import { EstateUi } from './estate-ui';
 import { SprintUi, nearSprintStart } from './sprint-ui';
 import { SprintView } from './sprint-view';
@@ -72,7 +73,7 @@ import { Gibs, KillDirector } from './shark-kill';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
-import { stylesFor, styleIndexFor } from './car-styles';
+import { driverFit, stylesFor, styleIndexFor } from './car-styles';
 import { PED_CAST, POLICE_CAST, PedestrianView } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
@@ -156,7 +157,7 @@ const BANK_CAST_ID = -10;
 /** Which pocket room (or the street) a point is in: people are only drawn to someone on the same side of the walls. */
 /** Which side of the pocket-room walls a point is: '' outdoors, 'casino', 'bank', or a tower room's key. */
 /** People on foot, who open the estates' doors as they come to them: the local player and everyone else in view. */
-const estatePeople = (self: { x: number; z: number; vehicle: number } | null | undefined, remotes: readonly { x: number; z: number; vehicle: number }[]): { x: number; z: number }[] => {
+const estatePeople = (self: { x: number; y?: number; z: number; vehicle: number } | null | undefined, remotes: readonly { x: number; y?: number; z: number; vehicle: number }[]): { x: number; y?: number; z: number }[] => {
   const out = remotes.filter((p) => p.vehicle === 0);
   if (self && self.vehicle === 0) out.push(self);
   return out;
@@ -396,13 +397,28 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // Lantern Point's walk-in mansions: the architecture where they stand, interiors built as you come near.
   const housesHere = housesIn(layout.buildings);
   const estateHouses = new EstateHousesView(
-    ESTATES.filter((e) => housesHere.includes(e.house)),
+    ESTATES.filter((e) => housesHere.includes(e.house) && e.id !== 'palazzo'),
     kit,
     haveAssets ? assets : null,
     { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low' },
   );
   world.scene.add(estateHouses.group);
   disposers.push(() => estateHouses.dispose());
+  // Palazzo Mare, the house and its grounds, drawn by its own view.
+  const palazzoEstate = ESTATES.find((e) => e.id === 'palazzo' && housesHere.includes(e.house));
+  const palazzo = palazzoEstate
+    ? new PalazzoMareView(palazzoEstate, haveAssets ? assets : null, kit ? kit.shadowCasterMaterial : null, {
+        drawDistance: profile.drawDistance,
+        lights: profile.tier === 'low' ? 1 : profile.tier === 'medium' ? 2 : 3,
+        shadows: profile.tier !== 'low',
+        balusters: profile.tier !== 'low',
+        textureSize: profile.tier === 'high' ? 1024 : 512,
+      })
+    : null;
+  if (palazzo) {
+    world.scene.add(palazzo.group);
+    disposers.push(() => palazzo.dispose());
+  }
   const placeholder = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8).translate(0, 0.9, 0);
   const placeholderMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc8b8a0, roughness: 0.7 });
 
@@ -608,7 +624,11 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
   const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
   const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
-  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity);
+  const drivers = new DriversView(haveAssets ? assets : null, placeholderMaterial, driverLimit, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (car, out) => fleet.bodyMatrix(car, out), profile.carStyles, (car) => fleets[styleIndexFor(car.id, car.police, profile.carStyles)]?.roof.y ?? Infinity, (car) => {
+    // The seat of the fleet the car is drawn in: the first style's until its own model is in (as for players, below).
+    const f = styleIndexFor(car.id, car.police, profile.carStyles);
+    return driverFit(stylesFor(profile.carStyles)[fleets[f]?.loaded ? f : 0]!);
+  });
   world.scene.add(drivers.group);
   // The officers in police boats: two to a boat, carried with the hull marine.ts draws (a crew pose's id is its boat's, or its negation for the second officer).
   const boatCrewView = new DriversView(haveAssets ? assets : null, placeholderMaterial, 6, driverRange, pedCast, profile.tier === 'high' ? 0 : 1, (crew, out) => marine.matrixOf(Math.abs(crew.id), out), profile.carStyles, () => Infinity, boatCrewSeat);
@@ -1132,6 +1152,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     onEstate(state) {
       estateUi.update(state);
       estateHouses.show(state.safes);
+      palazzo?.show(state.safes);
     },
     onZombie(state) {
       if (zombieRoom) zombieUi.update(state);
@@ -1257,7 +1278,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     /** The key of the tower room being drawn ("maravela:18"), or null. */
     get towerRoom() { return towerRoom?.room.key ?? null; },
     /** The estate house the local player stands in, the interiors built, the doors' openness, the safes as last sent, and the prompt showing. */
-    get estateRoom() { return predictor?.state ? (houseAt(predictor.state.x, predictor.state.z)?.house.id ?? null) : null; },
+    get estateRoom() { return predictor?.state ? (houseAt(predictor.state.x, predictor.state.z, predictor.state.y)?.house.id ?? null) : null; },
     get estateInteriors() { return estateHouses.builtInteriors; },
     get estateDoors() { return estateHouses.doorsOpen(); },
     get estates() { return estateUi.latest; },
@@ -1931,7 +1952,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const body = avatars.get(playerId);
     if (ads?.view === 'scope' && adsK > 0.6 && body) body.visible = false;
     // In a walk-in house (on foot) the camera comes in closer, stays under the ceiling and pulls in off the walls.
-    const indoors = !driving && !(atEye && adsK > 0.5) ? houseAt(target.x, target.z) : null;
+    const indoors = !driving && !(atEye && adsK > 0.5) ? houseAt(target.x, target.z, predictor?.state?.y ?? 0) : null;
     const inArmor = !!driving && !!predictor?.vehicle && isArmor(predictor.vehicle);
     const inTank = inArmor && isTank(predictor!.vehicle!);
     const baseDistance = onBoat ? 13 : inTank ? 11 : inArmor ? 8.5 : driving ? 7.5 : seatedNow ? 3.2 : casino || bankRoom || indoors ? 3.6 : 5;
@@ -1985,6 +2006,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
       camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
+    palazzo?.update(frameDt, camera.position, estatePeople(self, remotes));
     const wasSubmerged = underwater.submerged;
     const murk = underwater.update(camera, world.sunDir, world.night);
     reefs.update(camera);
@@ -2030,7 +2052,6 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     }
     // Ragdolls: cars as drawn (ours where prediction puts it) push bodies; then each player on foot is tracked before their clips run.
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, z: c.z, yaw: c.yaw, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (vehicles.find((v) => v.id === c.id)?.speed ?? 0) })));
-    forecourt.update(frameDt);
     lanternPark?.update(camera.position);
     terrace.update(frameDt, camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
@@ -2162,7 +2183,8 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
         // The seat of the fleet the car is drawn in (the first style's until its own model is in).
         const f = styleIndexFor(car.id, car.police, profile.carStyles);
         const drawn = fleets[f]!.loaded ? f : 0;
-        seatings.set(id, { boat: false, car, vid, seat: carSeat(stylesFor(profile.carStyles)[drawn]!.seat), steer, roof: fleets[drawn]!.roof.y });
+        const style = stylesFor(profile.carStyles)[drawn]!;
+        seatings.set(id, { boat: false, car, vid, seat: carSeat(driverFit(style)), steer, roof: style.cabin.roof });
         return;
       }
       const boat = boatPoses.find((b) => b.id === vid);
@@ -2419,6 +2441,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
     kit?.setNight(world.night);
+    palazzo?.setNight(world.night);
     lanternPark?.setNight(world.night);
     skin?.setNight(world.night);
     skyline.setNight(world.night);
@@ -2434,6 +2457,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     resortTower?.setNight(world.night);
     terrace.setNight(world.night);
     garden.setNight(world.night);
+    forecourt.setNight(world.night);
     // The tower's glass mirrors the scene round it, captured from the tower: a few seconds into the session, on each new
     // in-game hour (so a noon capture never lights the glass at night), and again once the player has been near for a
     // while, when the cells round it have streamed in. Not inside, where it can't be seen, and only on High: six
