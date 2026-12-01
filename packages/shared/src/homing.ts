@@ -1,5 +1,7 @@
 import { TICK_DT } from './constants';
 import { aircraftSpec, airVelocity, isAircraft, noseVector } from './aircraft';
+import { isTank } from './armor';
+import { aimRay } from './combat';
 import type { VehicleState } from './vehicle';
 
 /**
@@ -26,6 +28,24 @@ export const MISSILE_TURN = 1.8;
 export const MISSILE_FUSE = 4.5;
 /** Police helicopters are lockable too: their ids are moved up past every vehicle id. */
 export const HELI_TARGET = 0x10000;
+
+/**
+ * The shoulder-fired Stinger's seeker (combat.ts Weapon.Stinger). Aimed down (right-click) at an aircraft or a tank, it
+ * locks after SHOULDER_LOCK_TICKS inside LOCK_CONE, as long as nothing solid or a smoke screen stands between (the
+ * caller's `clear`). Its missile is slower than the jet's and turns tighter.
+ */
+export const SHOULDER_LOCK_RANGE = 1100;
+/** A little longer to lock than the jet's radar-cued seeker (about 1.2 s). */
+export const SHOULDER_LOCK_TICKS = Math.round(1.2 / TICK_DT);
+/** How fast the Stinger's missile turns (rad/s): about an 80 m radius at 190 m/s, tighter than any aircraft here. */
+export const STINGER_TURN = 2.4;
+
+/** How a seeker locks: how far it reaches, how long the aim must hold, and what blocks its view (true = in view). */
+export interface SeekerSpec {
+  range?: number;
+  ticks?: number;
+  clear?: (t: LockTarget) => boolean;
+}
 
 /** Something a missile can lock: its id, the middle of its body, and its velocity (m/s) for the lead. */
 export interface LockTarget {
@@ -65,15 +85,17 @@ function offAxis(o: Vec, d: Vec, p: Vec): { angle: number; distance: number } | 
  * The target nearest the aim within `cone` (and the seeker's gimbal off the nose, and LOCK_RANGE), from an origin
  * along the unit aim `aim`, the jet's nose `nose`. Closest to the aim wins; `skip` (the jet itself) never locks.
  */
-export function lockCandidate(origin: Vec, aim: Vec, nose: Vec, targets: Iterable<LockTarget>, skip: number, cone = LOCK_CONE): LockTarget | null {
+export function lockCandidate(origin: Vec, aim: Vec, nose: Vec, targets: Iterable<LockTarget>, skip: number, cone = LOCK_CONE, spec: SeekerSpec = {}): LockTarget | null {
+  const range = spec.range ?? LOCK_RANGE;
   let best: LockTarget | null = null;
   let bestAngle = Infinity;
   for (const t of targets) {
     if (t.id === skip) continue;
     const a = offAxis(origin, aim, t);
-    if (!a || a.distance > LOCK_RANGE || a.angle > cone || a.angle >= bestAngle) continue;
+    if (!a || a.distance > range || a.angle > cone || a.angle >= bestAngle) continue;
     const n = offAxis(origin, nose, t);
     if (!n || n.angle > SEEKER_GIMBAL) continue;
+    if (spec.clear && !spec.clear(t)) continue;
     best = t;
     bestAngle = a.angle;
   }
@@ -84,30 +106,30 @@ export function lockCandidate(origin: Vec, aim: Vec, nose: Vec, targets: Iterabl
  * The lock after this tick: an existing lock holds while its target stays inside LOCK_HOLD_CONE (and the gimbal and a
  * little past LOCK_RANGE); otherwise the aim picks up a new target inside LOCK_CONE, starting the count again. Pure.
  */
-export function updateLock(lock: Lock | null, origin: Vec, aim: Vec, nose: Vec, targets: readonly LockTarget[], skip: number, tick: number): Lock | null {
+export function updateLock(lock: Lock | null, origin: Vec, aim: Vec, nose: Vec, targets: readonly LockTarget[], skip: number, tick: number, spec: SeekerSpec = {}): Lock | null {
   if (lock) {
     const t = targets.find((c) => c.id === lock.target);
     if (t) {
       const a = offAxis(origin, aim, t);
       const n = offAxis(origin, nose, t);
-      if (a && n && a.angle <= LOCK_HOLD_CONE && n.angle <= SEEKER_GIMBAL && a.distance <= LOCK_RANGE * 1.15) return lock;
+      if (a && n && a.angle <= LOCK_HOLD_CONE && n.angle <= SEEKER_GIMBAL && a.distance <= (spec.range ?? LOCK_RANGE) * 1.15 && (!spec.clear || spec.clear(t))) return lock;
     }
   }
-  const c = lockCandidate(origin, aim, nose, targets, skip);
+  const c = lockCandidate(origin, aim, nose, targets, skip, LOCK_CONE, spec);
   return c ? { target: c.id, since: tick } : null;
 }
 
-/** Whether a lock has been held long enough to fire on. */
-export const isLocked = (lock: Lock | null, tick: number): boolean => !!lock && tick - lock.since >= LOCK_TICKS;
+/** Whether a lock has been held long enough to fire on (`ticks`: the seeker's, the jet's by default). */
+export const isLocked = (lock: Lock | null, tick: number, ticks = LOCK_TICKS): boolean => !!lock && tick - lock.since >= ticks;
 
 /** Share of the way from acquiring to locked, 0..1 (for the HUD's closing box and the growl's pitch). */
-export const lockProgress = (lock: Lock | null, tick: number): number => (lock ? Math.max(0, Math.min(1, (tick - lock.since) / LOCK_TICKS)) : 0);
+export const lockProgress = (lock: Lock | null, tick: number, ticks = LOCK_TICKS): number => (lock ? Math.max(0, Math.min(1, (tick - lock.since) / ticks)) : 0);
 
 /**
  * A homing missile's direction after one step of `dt` seconds: turned from `dir` toward where the target will be when
  * the missile gets there (its velocity times the time to go, capped), by no more than MISSILE_TURN * dt. Pure.
  */
-export function homeDirection(dir: Vec, at: Vec, target: LockTarget, speed: number, dt: number): Vec {
+export function homeDirection(dir: Vec, at: Vec, target: LockTarget, speed: number, dt: number, turn = MISSILE_TURN): Vec {
   const range = Math.hypot(target.x - at.x, target.y - at.y, target.z - at.z);
   const lead = Math.min(3, range / Math.max(1, speed));
   const gx = target.x + (target.vx ?? 0) * lead - at.x;
@@ -120,7 +142,7 @@ export function homeDirection(dir: Vec, at: Vec, target: LockTarget, speed: numb
   const wz = gz / g;
   const cos = Math.max(-1, Math.min(1, dir.x * wx + dir.y * wy + dir.z * wz));
   const angle = Math.acos(cos);
-  const max = MISSILE_TURN * dt;
+  const max = turn * dt;
   if (angle <= max) return { x: wx, y: wy, z: wz };
   // Turn by `max` in the plane of dir and the wanted direction (slerp by max / angle).
   const s = Math.sin(angle);
@@ -170,4 +192,51 @@ export function lockTargets(vehicles: Iterable<Pick<VehicleState, 'id' | 'x' | '
 /** The seeker's frame for a pilot: from the jet's middle, along the camera's aim, and the jet's nose. */
 export function seekerFrame(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'model'>, yaw: number, pitch: number): { origin: Vec; aim: Vec; nose: Vec } {
   return { origin: { x: v.x, y: v.y + aircraftSpec(v).centre, z: v.z }, aim: noseVector(yaw, -pitch), nose: noseVector(v.yaw, v.pitch) };
+}
+
+/** What the Stinger can lock: aircraft (flying or parked), tanks, and the police helicopters. */
+export const shoulderLockable = (v: Pick<VehicleState, 'model'>): boolean => isAircraft(v) || isTank(v);
+
+/** The Stinger's targets: lockTargets narrowed to aircraft and tanks (and the police helicopters). */
+export function shoulderTargets(vehicles: Iterable<Pick<VehicleState, 'id' | 'x' | 'y' | 'z' | 'yaw' | 'speed' | 'lateral' | 'vy' | 'model' | 'wrecked'>>, helis: Iterable<{ id: number; x: number; y: number; z: number; down?: boolean }> = []): LockTarget[] {
+  const out: Pick<VehicleState, 'id' | 'x' | 'y' | 'z' | 'yaw' | 'speed' | 'lateral' | 'vy' | 'model' | 'wrecked'>[] = [];
+  for (const v of vehicles) if (shoulderLockable(v)) out.push(v);
+  return lockTargets(out, helis);
+}
+
+/**
+ * The Stinger's seeker frame for someone at (x, y, z) aiming along (yaw, pitch): from over their shoulder (aimRay's
+ * origin) along the aim. It has no airframe, so its "nose" is the aim itself.
+ */
+export function shoulderFrame(x: number, y: number, z: number, yaw: number, pitch: number, aimHeight: number): { origin: Vec; aim: Vec; nose: Vec } {
+  const r = aimRay(x, y, z, yaw, pitch, aimHeight);
+  const aim = { x: r.dx, y: r.dy, z: r.dz };
+  return { origin: { x: r.ox, y: r.oy, z: r.oz }, aim, nose: aim };
+}
+
+/**
+ * The warnings a vehicle's crew get (snapshot `threats`): someone's seeker is on it (Seek), someone has it locked (Lock),
+ * or a homing missile is tracking it (Missile, with that missile's rocket id so the HUD can point at it).
+ */
+export const ThreatLevel = { Seek: 1, Lock: 2, Missile: 3 } as const;
+export interface Threat {
+  vehicle: number;
+  level: number;
+  /** The missile tracking it (rocket id), 0 when none. */
+  rocket: number;
+}
+/** Most threats in one snapshot (a vehicle appears once, at its worst). */
+export const MAX_THREATS = 32;
+
+/** Adds a threat, keeping the worst one per vehicle (and the nearest missile's id once one is tracking it). */
+export function addThreat(out: Threat[], vehicle: number, level: number, rocket = 0): void {
+  const at = out.find((t) => t.vehicle === vehicle);
+  if (!at) {
+    if (out.length < MAX_THREATS) out.push({ vehicle, level, rocket });
+    return;
+  }
+  if (level > at.level) {
+    at.level = level;
+    at.rocket = rocket;
+  }
 }

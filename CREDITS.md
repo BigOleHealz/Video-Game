@@ -459,6 +459,8 @@ Every recording in this folder comes from [Freesound](https://freesound.org) and
 
 The rocket motor's flight loop (`weapons/rocket-1`) is not a recording: it is synthesized by `tools/audio/rocket-loop.py` (filtered noise, motor crackle and flutter) and released under CC0 like the rest.
 
+The missile seeker's growl and lock tone and the warning tones inside a locked-on vehicle (search chirp, lock beeps, missile warble) are not recordings either: `packages/client/src/audio/lock-tone.ts` synthesizes them at run time. The Stinger's launch reuses the rocket launcher's recording above (played a little higher), and the tank's smoke dischargers reuse the rendered flare-salvo pops.
+
 ## Bullet impacts, ricochets and metal hits (`impacts/`, explosions in `weapons/`)
 
 | Recording | Recordist |
@@ -1279,6 +1281,15 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's drivable Humvees, 4.93 m long, with the wheels cut out into their own nodes so they turn and steer.
+
+## military/fim-92-stinger
+
+"FIM-92 Stinger (Low-Poly)" by GoldbergR
+https://sketchfab.com/3d-models/fim-92-stinger-low-poly-c97e321bae1249a78ac4eed43a932ed7
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The lock-on launcher found on the military base (1.52 m), and its missile in flight. The client lifts the missile's meshes out of the tube; nothing was remodelled or repainted.
 
 ## military/guard-booth
 

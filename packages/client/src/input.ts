@@ -204,8 +204,9 @@ export class InputSampler {
         this.policePressed = true;
         this.onPolice?.();
       }
-      const digit = /^Digit([1-9])$/.exec(code);
-      if (digit) this.select = Number(digit[1]) - 1;
+      // 1 to 9 pick the first nine weapons, and 0 the tenth.
+      const digit = /^Digit([0-9])$/.exec(code);
+      if (digit) this.select = (Number(digit[1]) + 9) % 10;
     }
     if (down) this.keys.add(code);
     else this.keys.delete(code);

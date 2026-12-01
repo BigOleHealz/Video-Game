@@ -10,6 +10,8 @@ import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
 import { LeafPhase } from '../bridge';
 import { MAX_SALVOS } from '../flares';
+import { MAX_THREATS, ThreatLevel } from '../homing';
+import { MAX_SMOKE } from '../smoke';
 
 describe('codec', () => {
   it('gives every message type its own id, so two features merged side by side cannot decode as each other', () => {
@@ -302,7 +304,7 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
-    bad[bad.length - 9] = 9; // the glass count (2 bytes), and the rocket, burning, flaming and flare counts trail the bridges
+    bad[bad.length - 11] = 9; // the glass count (2 bytes), and the rocket, burning, flaming, flare, threat and smoke counts trail the bridges
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
@@ -337,6 +339,22 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.flares).toEqual([]);
     expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], flares: Array.from({ length: MAX_SALVOS + 1 }, (_, i) => ({ ...salvo, id: i })) })).toThrow(ProtocolError);
+  });
+
+  it("round-trips threats, smoke screens and a tank's smoke salvos left", () => {
+    const base = { id: 60, x: 5, y: 0, z: 6, yaw: 1, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 2, shift: 0, health: 600, wrecked: false, occupant: 0, police: false, siren: false, fuel: 50, model: VehicleModel.Tank, turret: 0.5, gun: 0.1, flares: 1 };
+    const smoke = { id: 65000, vehicle: 60, x: -197.5, y: 0.25, z: -139.75, yaw: -1.2, tick: 4000 };
+    const threats = [{ vehicle: 60, level: ThreatLevel.Lock, rocket: 0 }, { vehicle: 82, level: ThreatLevel.Missile, rocket: 65535 }];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 4321, ack: 1, players: [], vehicles: [base], chunks: [], shots: [], blasts: [], peds: [], threats, smoke: [smoke] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.threats).toEqual(threats);
+    expect(decoded.smoke![0]).toMatchObject({ id: 65000, vehicle: 60, x: -197.5, y: 0.25, z: -139.75, tick: 4000 });
+    expect(decoded.smoke![0]!.yaw).toBeCloseTo(-1.2, 3);
+    expect(decoded.vehicles[0]!.flares).toBe(1);
+    const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(none.type === MessageType.Snapshot && [none.threats, none.smoke]).toEqual([[], []]);
+    expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], threats: Array.from({ length: MAX_THREATS + 1 }, (_, i) => ({ vehicle: i, level: 1, rocket: 0 })) })).toThrow(ProtocolError);
+    expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], smoke: Array.from({ length: MAX_SMOKE + 1 }, (_, i) => ({ ...smoke, id: i })) })).toThrow(ProtocolError);
   });
 
   it('round-trips who is burning and who is spraying the flamethrower', () => {
