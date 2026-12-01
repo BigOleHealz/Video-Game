@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, ESTATES, estateAt, initPhysics, SAFE_RESTOCK_SECONDS, TICK_DT, type BlockLayout, type InputCommand } from '@game/shared';
+import { Buttons, CASA_POOL, CASA_UPPER_FLOOR, CITY, ESTATES, estateAt, houseAt, initPhysics, isSwimming, SAFE_RESTOCK_SECONDS, TICK_DT, type BlockLayout, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -17,8 +17,8 @@ function setup() {
     room.sim.physics.placeCharacter(id, x, 0, z);
   };
   let seq = 0;
-  const tick = (buttons = 0, moveZ = 0) => {
-    room.receiveInputs(id, [{ seq: ++seq, moveX: 0, moveZ, yaw: 0, buttons } satisfies InputCommand]);
+  const tick = (buttons = 0, moveZ = 0, yaw = 0) => {
+    room.receiveInputs(id, [{ seq: ++seq, moveX: 0, moveZ, yaw, buttons } satisfies InputCommand]);
     room.step();
   };
   const press = () => {
@@ -33,18 +33,53 @@ function setup() {
 }
 
 describe('Estates', () => {
-  it('walks straight into Casa Luma through its front door: no Use, no teleport', () => {
+  it('walks straight into Casa Luma through its entrance on the motor court: no Use, no teleport', () => {
     const { s, put, tick } = setup();
-    // The court, south of the gallery's front door (x -25.0, z -419), facing it.
-    put(-25, -416.5);
+    // The motor court, east of the foyer's tall doors (x -25, z -411.2..-408.2), facing west into them.
+    put(-22.4, -409.7);
     expect(estateAt(s.x, s.z)).toBeNull();
-    for (let i = 0; i < 45; i++) tick(0, -1);
+    for (let i = 0; i < 45; i++) tick(0, -1, Math.PI / 2);
     expect(estateAt(s.x, s.z)).toBe(CASA);
-    expect(s.z).toBeLessThan(-420);
-    // Glass beside the door stops you.
-    put(-29.5, -416.5);
-    for (let i = 0; i < 45; i++) tick(0, -1);
-    expect(s.z).toBeGreaterThan(-419);
+    expect(s.x).toBeLessThan(-26.5);
+    // The travertine beside the doors stops you.
+    put(-22.4, -402);
+    for (let i = 0; i < 45; i++) tick(0, -1, Math.PI / 2);
+    expect(s.x).toBeGreaterThan(-25);
+  });
+
+  it('climbs Casa Luma\'s floating stair to the upper level', () => {
+    const { s, put, tick } = setup();
+    // The stair's foot in the great room, facing east up the north wall.
+    put(-38.7, -412.1);
+    for (let i = 0; i < 150 && s.x < -30; i++) tick(0, -1, -Math.PI / 2);
+    expect(s.x).toBeGreaterThan(-31);
+    expect(s.y).toBeGreaterThan(CASA_UPPER_FLOOR - 0.1);
+    expect(houseAt(s.x, s.z, s.y)?.room.floor).toBe(CASA_UPPER_FLOOR);
+    // Then south down the upper level and through the door into the master suite on the cantilever.
+    for (let i = 0; i < 240 && s.z < -398.5; i++) tick(0, -1, Math.atan2(-(-35.7 - s.x), -(-398 - s.z)));
+    expect(s.z).toBeGreaterThan(-399.5);
+    expect(s.y).toBeGreaterThan(CASA_UPPER_FLOOR - 0.1);
+  });
+
+  it('walks straight from the great room through the study door to the safe pad', () => {
+    const { s, put, tick } = setup();
+    // The study door (x -31, z -402.1..-400.5) lines up with the aisle between the desk and the reading chair, so the
+    // safe is one straight walk from the great room (a dog-leg round the desk's end stalled players on slow clients).
+    for (const z of [-401.8, -401.3, -400.8]) {
+      put(-32.5, z);
+      for (let i = 0; i < 150 && Math.hypot(-26.15 - s.x, -401.5 - s.z) > 0.3; i++) tick(0, -1, Math.atan2(-(-26.15 - s.x), -(-401.5 - s.z)));
+      expect(Math.hypot(s.x + 26.15, s.z + 401.5), `from z ${z}`).toBeLessThan(0.5);
+    }
+  });
+
+  it('swims in Casa Luma\'s infinity pool', () => {
+    const { s, put, tick } = setup();
+    // The terrace north of the deep end, walking south into the water.
+    put(-50, -393.2);
+    for (let i = 0; i < 60; i++) tick(0, -1, Math.PI);
+    expect(isSwimming(s)).toBe(true);
+    expect(s.z).toBeGreaterThan(-392);
+    expect(s.z).toBeLessThan(CASA_POOL.south);
   });
 
   it('walks into Palazzo Mare through its front door under the portico, and its walls keep you out elsewhere', () => {

@@ -17,8 +17,8 @@ const NOTICE_TEXT: Partial<Record<(typeof SAFE_NOTICES)[number], string>> = {
 };
 
 /** What Use would do here at an estate (only a safe: the houses are walked into), as a line for the player; null when nothing. Pure, so it is unit-tested. */
-export function estatePrompt(x: number, z: number, touch: boolean, self: number, safes: readonly SafeView[]): string | null {
-  const action = estateAction(x, z);
+export function estatePrompt(x: number, z: number, touch: boolean, self: number, safes: readonly SafeView[], y = 0): string | null {
+  const action = estateAction(x, z, y);
   const key = touch ? 'Tap ENTER' : 'Press E';
   if (!action) {
     // Working the dial but stepped off the pad: say why it stopped turning.
@@ -77,9 +77,9 @@ export class EstateUi {
   }
 
   /** Each frame, with the local player's id and position, and whether they're on foot. */
-  frame(self: number, x: number, z: number, onFoot: boolean): void {
+  frame(self: number, x: number, z: number, onFoot: boolean, y = 0): void {
     const safes = this.state?.safes ?? [];
-    const line = onFoot ? estatePrompt(x, z, this.touch, self, safes) : null;
+    const line = onFoot ? estatePrompt(x, z, this.touch, self, safes, y) : null;
     this.prompting = line;
     if (line !== this.shown) {
       this.shown = line ?? '';
