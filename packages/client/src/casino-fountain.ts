@@ -1,13 +1,15 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, cameraProjectionMatrix, float, fract, length, mix, positionGeometry, positionWorld, sin, smoothstep, time, uv, vec2, vec3, vec4, modelViewMatrix } from 'three/tsl';
-import { FOUNTAIN } from '@game/shared';
+import { abs, attribute, cameraProjectionMatrix, dot, float, floor, fract, length, mix, normalView, positionGeometry, positionViewDirection, positionWorld, pow, sin, smoothstep, texture, time, uv, vec2, vec3, vec4, modelViewMatrix } from 'three/tsl';
+import { FOUNTAIN, FOUNTAIN_POOL } from '@game/shared';
 
 /** Where the statue stands: the top of the highest bowl's stem. */
 export const FOUNTAIN_TOP = 4.0;
 
-/** Water level in the big pool, and the three bowls (lowest first): rim radius, rim height, depth. */
-const POOL_WATER = 0.47;
+/** Water level in the big pool (shin deep over its floor), and the three bowls (lowest first): rim radius, rim height, depth. */
+const POOL_WATER = FOUNTAIN_POOL.water;
+/** Where the jets leave from: gold nozzles standing up out of the pool, a little in from its kerb. */
+const JET_R = FOUNTAIN_POOL.inner - 0.45;
 const BOWLS = [
   { rim: 3.5, y: 1.6, depth: 0.7, stem: 1.0 },
   { rim: 2.2, y: 2.85, depth: 0.55, stem: 0.62 },
@@ -143,11 +145,15 @@ export class CasinoFountainView {
       const a = (i / 16) * Math.PI * 2;
       gold.push(new THREE.SphereGeometry(0.12, 8, 6).scale(1, 1.6, 1).translate(Math.cos(a) * 2.2, 1.0, Math.sin(a) * 2.2));
     }
-    // Eight gold dolphins' worth of spouts round the pool's wall: small gold nozzle heads the jets leave from.
+    // The jets' nozzles: slim gold pipes standing up from the pool's floor, a flared head just clear of the water.
     for (let i = 0; i < JETS; i++) {
       const a = (i / JETS) * Math.PI * 2;
-      const r = FOUNTAIN.pool - 0.55;
-      gold.push(new THREE.CylinderGeometry(0.07, 0.1, 0.22, 8).translate(Math.cos(a) * r, 0.5, Math.sin(a) * r));
+      const [x, z] = [Math.cos(a) * JET_R, Math.sin(a) * JET_R];
+      const h = 0.6 - FOUNTAIN_POOL.floor;
+      gold.push(
+        new THREE.CylinderGeometry(0.035, 0.05, h, 8, 1, true).translate(x, FOUNTAIN_POOL.floor + h / 2, z),
+        new THREE.CylinderGeometry(0.06, 0.04, 0.08, 10).translate(x, 0.58, z),
+      );
     }
     for (const [geos, mat, shadow] of [[marble, marbleMat, true], [gold, goldMat, true]] as const) {
       const merged = mergeGeometries(geos, false)!;
@@ -156,7 +162,7 @@ export class CasinoFountainView {
     }
 
     // Water surfaces: the pool and each bowl, rippling rings and a moving glint.
-    const surfaces: THREE.BufferGeometry[] = [new THREE.CircleGeometry(FOUNTAIN.pool - 0.2, 64).rotateX(-Math.PI / 2).translate(0, POOL_WATER, 0)];
+    const surfaces: THREE.BufferGeometry[] = [new THREE.CircleGeometry(FOUNTAIN_POOL.inner, 64).rotateX(-Math.PI / 2).translate(0, POOL_WATER, 0)];
     for (const b of BOWLS) surfaces.push(new THREE.CircleGeometry(b.rim - 0.14, 48).rotateX(-Math.PI / 2).translate(0, b.y - 0.1, 0));
     const centre = vec2(FOUNTAIN.x, FOUNTAIN.z);
     const rel = positionWorld.xz.sub(centre);
@@ -164,11 +170,31 @@ export class CasinoFountainView {
     const ringsA = sin(rr.mul(5.5).sub(time.mul(2.2))).mul(0.5).add(0.5);
     const ringsB = sin(rr.mul(13).add(time.mul(1.3)).add(sin(rel.x.mul(2.1).add(time)).mul(0.6))).mul(0.5).add(0.5);
     const glint = smoothstep(0.86, 1.0, ringsA.mul(ringsB));
-    const waterMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.84, depthWrite: false });
-    waterMat.colorNode = mix(vec3(0.05, 0.38, 0.5), vec3(0.28, 0.72, 0.8), ringsA.mul(0.5).add(ringsB.mul(0.5)));
+    // Clear, shallow water, the same in the pool and the bowls: you see the marble floor through it from above, and
+    // it turns to a bright, sky-tinted sheet toward grazing angles (a Fresnel term on the opacity).
+    const waterMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.04, metalness: 0.1, transparent: true, depthWrite: false });
+    const facing = abs(dot(normalView, positionViewDirection));
+    const fresnel = pow(float(1).sub(facing), 3);
+    waterMat.colorNode = mix(vec3(0.02, 0.26, 0.34), vec3(0.14, 0.52, 0.6), ringsA.mul(0.5).add(ringsB.mul(0.5)));
+    waterMat.opacityNode = mix(float(0.42), float(0.9), fresnel).add(glint.mul(0.2));
     waterMat.emissiveNode = mix(vec3(0.0, 0.07, 0.1), vec3(0.45, 0.85, 1.0), glint);
     add(mergeGeometries(surfaces, false)!, waterMat);
     for (const g of surfaces) g.dispose();
+
+    // The pool's floor: the bowls' veined marble, laid in large slabs, with caustics (bright wavering threads of light
+    // focused by the ripples) drifting over it. The bowls' dishes are already marble, so the pool and the bowls match.
+    const poolFloor = new THREE.CircleGeometry(FOUNTAIN_POOL.inner, 64).rotateX(-Math.PI / 2).translate(0, FOUNTAIN_POOL.floor, 0);
+    const floorMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.3, metalness: 0 });
+    const fp = positionWorld.xz;
+    const slab = fract(fp.mul(1 / 2.4));
+    const joint = smoothstep(0.0, 0.015, slab.x).mul(smoothstep(0.0, 0.015, slab.y)).mul(0.12).add(0.88);
+    const w1 = sin(fp.x.mul(3.1).add(sin(fp.y.mul(2.3).add(time.mul(0.9))).mul(1.4)).add(time.mul(0.7)));
+    const w2 = sin(fp.y.mul(3.7).add(sin(fp.x.mul(1.9).sub(time.mul(0.8))).mul(1.6)).sub(time.mul(0.6)));
+    const caustic = pow(float(1).sub(abs(w1.add(w2).mul(0.5))), 6);
+    // By day the caustics brighten the lit floor (in its colour); after dark the pool's lights carry them (emissive).
+    floorMat.colorNode = texture(tex, fp.mul(1 / 3.2)).rgb.mul(vec3(0.42, 0.66, 0.7)).mul(joint).mul(caustic.mul(0.9).add(1));
+    floorMat.emissiveNode = vec3(0.55, 0.8, 0.85).mul(caustic.mul(0.18));
+    add(poolFloor, floorMat);
 
     // Sheets: thin open cones of streaking, see-through water falling from each bowl's lip into the one below. The
     // streaks run down the sheet's uv and slide with time.
@@ -184,10 +210,17 @@ export class CasinoFountainView {
     }
     const sheetMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
     const sheetUv = uv();
-    const threads = smoothstep(0.35, 0.9, sin(sheetUv.x.mul(Math.PI * 2 * 120)).mul(0.5).add(0.5));
-    const flow = fract(sheetUv.y.mul(2.5).add(time.mul(1.6)).add(sheetUv.x.mul(7)));
-    sheetMat.colorNode = vec3(0.8, 0.95, 1.0);
-    sheetMat.opacityNode = threads.mul(0.35).add(0.12).mul(flow.mul(0.5).add(0.5)).mul(smoothstep(0.0, 0.12, sheetUv.y).mul(0.5).add(0.5));
+    // A thin, continuous curtain with irregular threads in it: each of 300 columns round the lip has its own width,
+    // brightness and fall speed, and its streaks break up as they fall, so it never reads as evenly spaced bars.
+    const col = floor(sheetUv.x.mul(300));
+    const h1 = fract(sin(col.mul(12.9898)).mul(43758.5453));
+    const h2 = fract(sin(col.mul(78.233)).mul(24634.6345));
+    const across = abs(fract(sheetUv.x.mul(300)).sub(0.5)).mul(2);
+    const thread = smoothstep(h1.mul(0.5).add(0.35), 0.0, across).mul(h2.mul(0.7).add(0.3));
+    const fall = fract(sheetUv.y.mul(h1.mul(2).add(1.5)).add(time.mul(h2.mul(1.2).add(1.1))).add(h1.mul(9)));
+    const broken = smoothstep(0.0, 0.25, fall).mul(smoothstep(1.0, 0.55, fall));
+    sheetMat.colorNode = vec3(0.86, 0.96, 1.0);
+    sheetMat.opacityNode = float(0.07).add(thread.mul(broken).mul(0.28)).mul(smoothstep(0.0, 0.15, sheetUv.y).mul(0.6).add(0.4));
     add(mergeGeometries(sheets, false)!, sheetMat);
     for (const g of sheets) g.dispose();
 
@@ -199,7 +232,7 @@ export class CasinoFountainView {
       const dx = Math.cos(a);
       const dz = Math.sin(a);
       const near = j % 2 === 0;
-      const r0 = FOUNTAIN.pool - 0.55;
+      const r0 = JET_R;
       const r1 = near ? 2.7 : 3.1;
       const flight = near ? 1.25 : 1.6;
       const y0 = 0.6;
@@ -212,16 +245,18 @@ export class CasinoFountainView {
         const r = r0 - vh * t;
         pts.push(new THREE.Vector3(dx * r, y0 + vy * t - 0.5 * GRAVITY * t * t, dz * r));
       }
-      jetGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 28, 0.03, 6, false));
+      jetGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 28, 0.026, 6, false));
     }
     const jets = mergeGeometries(jetGeos, false)!;
     for (const g of jetGeos) g.dispose();
     const jetUv = uv();
+    // Glassy: nearly clear through the middle of the rope and bright at its edges (Fresnel), with pulses racing along it.
     const jetMat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, roughness: 0.05, metalness: 0 });
     const streak = fract(jetUv.x.mul(9).sub(time.mul(2.6)));
+    const rim = pow(float(1).sub(abs(dot(normalView, positionViewDirection))), 2);
     jetMat.colorNode = vec3(0.86, 0.95, 1.0);
-    jetMat.emissiveNode = vec3(0.25, 0.32, 0.36);
-    jetMat.opacityNode = smoothstep(0.0, 0.5, streak).mul(smoothstep(1.0, 0.7, streak)).mul(0.45).add(0.25).mul(smoothstep(1.0, 0.85, jetUv.x));
+    jetMat.emissiveNode = vec3(0.16, 0.22, 0.26);
+    jetMat.opacityNode = smoothstep(0.0, 0.5, streak).mul(smoothstep(1.0, 0.7, streak)).mul(0.25).add(0.1).add(rim.mul(0.45)).mul(smoothstep(1.0, 0.85, jetUv.x));
     add(jets, jetMat);
 
     // Droplets: a few fine beads per jet flying the same arc, computed in the vertex shader.
@@ -234,7 +269,7 @@ export class CasinoFountainView {
       const dx = Math.cos(a);
       const dz = Math.sin(a);
       const near = j % 2 === 0;
-      const r0 = FOUNTAIN.pool - 0.55;
+      const r0 = JET_R;
       const r1 = near ? 2.7 : 3.1;
       const flight = near ? 1.25 : 1.6;
       const y0 = 0.6;
@@ -274,7 +309,7 @@ export class CasinoFountainView {
     const spots: [number, number, number][] = [];
     for (let i = 0; i < 18; i++) spots.push([Math.cos((i / 18) * Math.PI * 2) * 2.9, BOWLS[0].y + 0.1, Math.sin((i / 18) * Math.PI * 2) * 2.9]);
     for (let i = 0; i < 8; i++) spots.push([Math.cos((i / 8) * Math.PI * 2) * 1.7, BOWLS[1].y, Math.sin((i / 8) * Math.PI * 2) * 1.7]);
-    for (let i = 0; i < 20; i++) spots.push([Math.cos((i / 20) * Math.PI * 2) * (FOUNTAIN.pool - 0.6), 0.55, Math.sin((i / 20) * Math.PI * 2) * (FOUNTAIN.pool - 0.6)]);
+    for (let i = 0; i < 20; i++) spots.push([Math.cos((i / 20) * Math.PI * 2) * JET_R, POOL_WATER + 0.12, Math.sin((i / 20) * Math.PI * 2) * JET_R]);
     spots.forEach(([x, y, z], i) => {
       const quad = new THREE.PlaneGeometry(1, 1);
       puffs.push(quad);

@@ -15,10 +15,6 @@ const PLINTH = 0.9;
 const URNS: readonly { x: number; z: number }[] = [
   { x: -74.6, z: 40.1 }, { x: -74.6, z: 47.9 }, { x: -47.4, z: 40.1 }, { x: -47.4, z: 47.9 },
 ];
-/** The garden's date palms, along both long edges of the block (a taller photographed date palm, not the street palm). */
-const PALMS: readonly { x: number; z: number; yaw: number; height: number }[] = [-71, -61, -51].flatMap((x, i) =>
-  [CASINO_GARDEN.north + 0.7, CASINO_GARDEN.south - 0.7].map((z) => ({ x, z, yaw: (i * 1.7 + z) % (Math.PI * 2), height: 7.4 + (i % 3) * 0.6 })),
-);
 const TOPIARY: readonly { x: number; z: number }[] = [
   { x: -68, z: 37.3 }, { x: -54, z: 37.3 }, { x: -68, z: 50.7 }, { x: -54, z: 50.7 }, { x: -61, z: 37.3 }, { x: -61, z: 50.7 },
 ];
@@ -187,7 +183,6 @@ export class CasinoGardenView {
     };
     place('props/casino/statue-marble-amphora', GARDEN_STATUES, 2.3, PLINTH + 0.08);
     place('props/casino/urn-garden', URNS, 1.2, 0);
-    for (const p of PALMS) place('props/garden/palm-date', [p], p.height, 0);
   }
 
   update(dt: number): void {

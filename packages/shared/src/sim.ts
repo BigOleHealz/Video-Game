@@ -17,10 +17,10 @@ import { stepFuel } from './fuel';
 import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
-import { carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
+import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type VehicleState } from './vehicle';
 import { bailVelocity } from './bail';
 import { clearStance, stanceBusy, stepStance } from './stance';
-import { knockPush, PROP_KINDS, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, type PropKind } from './props';
+import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, PropKind } from './props';
 import type { BlockLayout, Pose } from './world/block';
 
 /** Boats take ids from here (cars count up from 1, traffic from 100). */
@@ -126,7 +126,14 @@ export class Simulation {
     crash: (v, incoming, nx, nz, contact) => this.onCrash?.(v, incoming, nx, nz, contact),
     vehicle: (id) => this.vehicles.get(id),
     bump: (v, other, closing, nx, nz, contact) => this.onBump?.(v, other, closing, nx, nz, contact),
+    propWall: (id) => PROP_KINDS[this.props.props[id]?.kind ?? PropKind.Lounger].wallHit ?? 1,
   };
+
+  /**
+   * Whether a vehicle drives over trees, snapping them flat (PropKindSpec.crushSpeed) instead of stopping at them.
+   * The tank's CarSpec sets `snapsTrees`; a vehicle whose spec doesn't come from carSpec can be told here instead.
+   */
+  snapsTrees: (v: VehicleState) => boolean = (v) => carSpec(v).snapsTrees === true;
 
   /**
    * Each bridge's leaf cycle (bridge.ts), by index into physics.bridges: the server's controller moves it on, and
@@ -181,7 +188,10 @@ export class Simulation {
    */
   private knock: KnockHandler = (v, hit, vx, vz, incoming) => {
     const prop = this.props.props[hit.prop];
-    if (!prop || incoming < PROP_KINDS[prop.kind].minSpeed) return null;
+    if (!prop) return null;
+    const spec = PROP_KINDS[prop.kind];
+    const min = spec.crushSpeed !== undefined && this.snapsTrees(v) ? spec.crushSpeed : spec.minSpeed;
+    if (incoming < min) return null;
     const push = knockPush(prop.kind, vx, vz, hit.nx, hit.nz, incoming);
     const knock = { at: this.clock(), vx: push.vx, vz: push.vz };
     if (this.props.knock(prop.id, knock)) {
@@ -190,6 +200,29 @@ export class Simulation {
     }
     return PROP_KINDS[prop.kind].keep;
   };
+
+  /**
+   * A blast at (x, z) throws over every standing prop within `radius`, away from the centre at up to `speed` m/s
+   * (less further out). Returns the props it knocked.
+   */
+  blastProps(x: number, z: number, radius: number, speed: number): number[] {
+    const thrown: number[] = [];
+    for (const prop of this.props.props) {
+      const dx = prop.x - x;
+      const dz = prop.z - z;
+      if (Math.abs(dx) > radius || Math.abs(dz) > radius || !this.props.isStanding(prop.id)) continue;
+      const d = Math.hypot(dx, dz);
+      if (d > radius) continue;
+      const k = Math.min(PROP_MAX_LAUNCH, Math.max(2, speed * (1 - d / radius))) / (d || 1);
+      // On the wire's centimetre grid, like a car's knock.
+      const knock = { at: this.clock(), vx: Math.round((d ? dx : 1) * k * 100) / 100, vz: Math.round(dz * k * 100) / 100 };
+      if (this.props.knock(prop.id, knock)) {
+        this.physics.setPropStanding(prop.id, false);
+        thrown.push(prop.id);
+      }
+    }
+    return thrown;
+  }
 
   /** Stands a knocked prop up again (the server's respawn). */
   restoreProp(id: number): boolean {
@@ -484,7 +517,9 @@ export class Simulation {
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
       if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
-      if (v.driver !== 0 || v.wrecked || v.ai) continue;
+      if (v.driver !== 0 || v.ai) continue;
+      // A wreck lies where it fell, but one a blast threw (or that hopped as it blew up) flies and lands first.
+      if (v.wrecked && (isBoat(v) || !vehicleActive(v))) continue;
       if (isBoat(v)) {
         if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
       } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z).y !== v.y)) stepVehicle(v, IDLE, dt, this.physics, this.hooks);

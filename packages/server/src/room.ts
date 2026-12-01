@@ -650,6 +650,7 @@ export class Room {
       const weapon = driveBy ? DRIVE_BY_WEAPON : arms?.weapon ?? 0;
       const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned, ...(arms?.pitch ? { aim: arms.pitch } : {}) };
       if (driveBy) snap.driveBy = arms!.aim;
+      if (arms?.sights && !s.vehicle && !snap.down && snap.health > 0) snap.sights = true;
       if (s.mode) snap.mode = s.mode;
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;

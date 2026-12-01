@@ -36,6 +36,7 @@ export * from './gear-codec';
 export * from './session-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
+import { MAX_ROCKETS, rocketDirection, type Rocket } from '../rockets';
 import { HELI_HEALTH, MAX_HELIS, type HeliSnapshot } from '../heli';
 import { MAX_TREASURES_PER_SNAPSHOT, type Treasure } from '../reef';
 import { MAX_MARINE_PER_SNAPSHOT, type MarinePhase, type MarineSnapshot, type Species } from '../marine';
@@ -127,6 +128,8 @@ export interface PlayerSnapshot {
   stanceTicks?: number;
   /** At the wheel with the sidearm out of the window (drive-by.ts): the yaw they aim along. Left out otherwise. */
   driveBy?: number;
+  /** Aiming down their gun's sights (Buttons.Sights): everyone draws the gun up at the eye. Left out when not. */
+  sights?: boolean;
 }
 
 /** A shot fired since the last snapshot, for tracers and hit effects. `target` is the player hit, 0 for none. */
@@ -261,6 +264,8 @@ export interface SnapshotMessage {
   bridges?: BridgeState[];
   /** Panes newly broken that this client hasn't been sent (glass.ts ids; a joiner gets the room's whole log, in pieces). Left out means none. */
   glass?: number[];
+  /** Rockets in the air (rockets.ts): each one's launch, from which everyone works out where it is. Left out means none. */
+  rockets?: readonly Rocket[];
 }
 
 export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage;
@@ -308,6 +313,8 @@ const dented = (v: { dents?: number[] }): boolean => !!v.dents?.some((d) => d > 
 const BLAST_BYTES = 4 * 3;
 /** A bridge's leaf phase and the ticks since it began. */
 const BRIDGE_BYTES = 1 + 2;
+/** A rocket: id, shooter, origin, direction as yaw and pitch, ticks since launch. */
+const ROCKET_BYTES = 2 + 2 + 4 * 3 + 2 + 2 + 2;
 export const MAX_BRIDGES = 8;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
@@ -431,7 +438,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BirdState) size += birdSize(message);
   else if (message.type === MessageType.PropState) size += propSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -507,7 +514,8 @@ export function encode(message: Message): ArrayBuffer {
       view.setUint16(o, p.jack ?? 0); o += 2;
       view.setUint8(o++, Math.max(0, Math.min(255, p.jackTicks ?? 0)));
       view.setInt8(o++, Math.max(-127, Math.min(127, Math.round((p.aim ?? 0) * AIM_SCALE))));
-      view.setUint8(o++, ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(63, p.stanceTicks ?? 0)) << 2));
+      // Stance in the low 2 bits, ticks getting down or up (at most 18) in the next 5, aiming down the sights in the top one.
+      view.setUint8(o++, ((p.stance ?? 0) & 3) | (Math.max(0, Math.min(31, p.stanceTicks ?? 0)) << 2) | (p.sights ? 0x80 : 0));
       if (p.driveBy !== undefined) {
         view.setUint16(o, quantYaw(p.driveBy)); o += 2;
       }
@@ -655,6 +663,19 @@ export function encode(message: Message): ArrayBuffer {
     for (const id of glass) {
       view.setUint32(o, id); o += 4;
     }
+    const rockets = message.rockets ?? [];
+    if (rockets.length > MAX_ROCKETS) throw new ProtocolError('too many rockets in one snapshot');
+    view.setUint8(o++, rockets.length);
+    for (const r of rockets) {
+      view.setUint16(o, r.id & 0xffff); o += 2;
+      view.setUint16(o, r.shooter & 0xffff); o += 2;
+      view.setFloat32(o, r.x); o += 4;
+      view.setFloat32(o, r.y); o += 4;
+      view.setFloat32(o, r.z); o += 4;
+      view.setUint16(o, quantYaw(Math.atan2(-r.dx, -r.dz))); o += 2;
+      view.setInt16(o, quantPitch(Math.asin(Math.max(-1, Math.min(1, r.dy))))); o += 2;
+      view.setUint16(o, Math.max(0, Math.min(0xffff, message.tick - r.tick))); o += 2;
+    }
   }
   return buffer;
 }
@@ -740,7 +761,8 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       if (aim) player.aim = aim;
       const stance = view.getUint8(o++);
       if (stance & 3) player.stance = stance & 3;
-      if (stance >> 2) player.stanceTicks = stance >> 2;
+      if ((stance >> 2) & 31) player.stanceTicks = (stance >> 2) & 31;
+      if (stance & 0x80) player.sights = true;
       if (flags & 0x20) {
         need(DRIVE_BY_BYTES + (count - 1 - i) * PLAYER_BYTES);
         player.driveBy = yawFrom(view.getUint16(o)); o += 2;
@@ -952,7 +974,24 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
     for (let i = 0; i < glassCount; i++) {
       glass.push(view.getUint32(o)); o += 4;
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass };
+    need(1);
+    const rocketCount = view.getUint8(o++);
+    if (rocketCount > MAX_ROCKETS) throw new ProtocolError('too many rockets in one snapshot');
+    need(rocketCount * ROCKET_BYTES);
+    const rockets: Rocket[] = [];
+    for (let i = 0; i < rocketCount; i++) {
+      const id = view.getUint16(o); o += 2;
+      const shooter = view.getUint16(o); o += 2;
+      const x = view.getFloat32(o); o += 4;
+      const y = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      const yaw = yawFrom(view.getUint16(o)); o += 2;
+      const pitch = view.getInt16(o) / 10000; o += 2;
+      const age = view.getUint16(o); o += 2;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) throw new ProtocolError('bad rocket position');
+      rockets.push({ id, shooter, x, y, z, ...rocketDirection(yaw, pitch), tick: tick - age });
+    }
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {

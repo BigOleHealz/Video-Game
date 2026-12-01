@@ -115,6 +115,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 Used as the 12-gauge pump shotgun. Converted with `tools/assets/src/import-model.ts` (turned barrel-forward, sized to 0.97 m, textures downscaled to 512 px, parts kept separate so the pump can slide). Nothing was remodelled or repainted.
 
+## rpg-launcher
+
+"Low-Poly RPG-7" by TastyTony
+https://sketchfab.com/3d-models/low-poly-rpg-7-5243ac034391491f9a47f797ea212afe
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Used as the rocket launcher, and its warhead as the rocket in flight. Converted with `tools/assets/src/import-model.ts` (specular-glossiness materials to metal-roughness, turned warhead-forward, sized to 1.33 m with the rocket loaded, textures downscaled to 512 px). The warhead's nose fuse is cut from the part it shares at load time so the rocket can leave the tube. Nothing was remodelled or repainted.
+
 ## coral-fish
 
 "coral fish" by polyplant3d
@@ -431,6 +440,8 @@ Every recording in this folder comes from [Freesound](https://freesound.org) and
 | [rpg launcher  three shots](https://freesound.org/people/klangfabrik/sounds/249298/) | klangfabrik |
 | [BGM 71 TOW Missile Launch 1 (less echo)](https://freesound.org/people/qubodup/sounds/67542/) | qubodup |
 | [Launching/Shooting Propelled Grenade](https://freesound.org/people/qubodup/sounds/162361/) | qubodup |
+
+The rocket motor's flight loop (`weapons/rocket-1`) is not a recording: it is synthesized by `tools/audio/rocket-loop.py` (filtered noise, motor crackle and flutter) and released under CC0 like the rest.
 
 ## Bullet impacts, ricochets and metal hits (`impacts/`, explosions in `weapons/`)
 
@@ -1252,10 +1263,57 @@ Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 
 A 512 px seamless crop of the model's baked leaf maps (colour, normal, roughness), drawn dark under the leaf cards of the casino hedges and topiary (packages/client/src/foliage.ts).
 
-## props/garden/palm-date
 
-"Date Palm" by evolveduk
-https://sketchfab.com/3d-models/date-palm-11acf710e6c149daa8d6fb8cdc5d087f
-Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+## props/park/monstera
 
-The casino garden's six palms, in place of the street palm there. 9,941 triangles, 1024 px textures, feet on y = 0, 7.4 to 8.6 m tall. Converted by tools/assets/src/import-model.ts.
+"Tropical Plant" by alint on Sketchfab
+https://sketchfab.com/3d-models/tropical-plant-3ee280726f1f496e9b2377d43b4cbb2d
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (specular-glossiness converted to metal-roughness first) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## props/park/sago
+
+"Sago Palm, Game ready, Low poly, baked textures." by Valykor on Sketchfab
+https://sketchfab.com/3d-models/sago-palm-game-ready-low-poly-baked-textures-85c86658224a4fe493f0f35091635555
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (specular-glossiness converted to metal-roughness first) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## props/park/bromeliad
+
+"BROMELIADS PLANTS" by wasis007 on Sketchfab
+https://sketchfab.com/3d-models/bromeliads-plants-0930b42ec567469b8cdeaa93d37c9f06
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (decimated from 22k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## props/park/elephant-ear
+
+"Elephant Ear Plant" by BANDANNA (BAND_ANNA) on Sketchfab
+https://sketchfab.com/3d-models/elephant-ear-plant-9cd6cf1553844d4999530f8916991cef
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## props/park/hibiscus
+
+"Realistic HD Chinese hibiscus (6/20)" by PlantCatalog on Sketchfab
+https://sketchfab.com/3d-models/realistic-hd-chinese-hibiscus-620-805e6e8c0dad4860970a1588827a8c5a
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (decimated from 13.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## props/park/ixora
+
+"Realistic HD Chinese jungle geranium (6/10)" by PlantCatalog on Sketchfab
+https://sketchfab.com/3d-models/realistic-hd-chinese-jungle-geranium-610-38916dda0334496c98b3aa19772fb3c7
+Licensed under CC Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (jungle geranium is Ixora; decimated from 6.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).

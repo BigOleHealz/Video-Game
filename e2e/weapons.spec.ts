@@ -4,7 +4,10 @@ interface GameDebug {
   playerId: number;
   snapshots: number;
   self: { x: number; z: number } | null;
-  remotes: { id: number; x: number; z: number; weapon: number }[];
+  remotes: { id: number; x: number; z: number; weapon: number; sights?: boolean }[];
+  sights: boolean;
+  adsView: number;
+  fov: number;
   weapon: number;
   owned: number;
   health: number;
@@ -90,4 +93,27 @@ test('a player picks up the bat, switches weapons, and a swing hurts another pla
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
+});
+
+test('aiming down the sights zooms the view, and the other player sees the gun come up to the eye', async ({ browser }) => {
+  test.setTimeout(180_000);
+  // CI renders a frame or two a second, so each side can take several seconds to show the other's change.
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
+  await join(a);
+  await join(b);
+  const aId = await game(a, (g) => g.playerId);
+  const seen = () => b.evaluate((id) => (window as unknown as { __game: GameDebug }).__game.remotes.find((r) => r.id === id)?.sights ?? false, aId);
+  await game(a, (g) => { g.sights = true; });
+  await expect.poll(() => game(a, (g) => g.adsView), { timeout: 40_000 }).toBe(1);
+  // The carbine's sights: 42 degrees.
+  expect(await game(a, (g) => g.fov)).toBeCloseTo(42, 0);
+  await expect.poll(seen, { timeout: 40_000 }).toBe(true);
+  await game(a, (g) => { g.sights = false; });
+  await expect.poll(() => game(a, (g) => g.fov), { timeout: 40_000 }).toBeGreaterThan(59.9);
+  await expect.poll(seen, { timeout: 40_000 }).toBe(false);
+  await ctxA.close();
+  await ctxB.close();
 });
