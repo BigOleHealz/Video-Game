@@ -134,7 +134,20 @@ carbine = [shot(i, t, d) for i, t, d in near]
 for k, c in enumerate(carbine, 1):
     c = level(weight(c, 0.5))
     write(c, f'carbine-{k}')
-    write(level(weight(early_reflections(shot(*near[k - 1]), k), 0.6), -13.5), f'carbine-own-{k}')
+
+# Your own carbine: the AR-15 recording the project owner supplied (source unknown, see CREDITS.md). It has no single
+# shots, only bursts, so each take is the last loud round of a burst with its tail. Needs raw/user_ar15.wav (the
+# supplied MP3 decoded to 48 kHz mono); without it the CC0 shots above get close reflections instead.
+OWN_AT = (3.71, 10.22, 16.11, 21.22, 23.36, 28.25, 31.26, 35.92)
+if os.path.exists('raw/user_ar15.wav'):
+    ux, usr = sf.read('raw/user_ar15.wav')
+    ux = hp(ux, 40)
+    for k, t in enumerate(OWN_AT, 1):
+        a = onset(ux, t)
+        write(level(fade(ux[a:a + int(1.1 * SR)], 24, int(0.3 * SR)), -13.5), f'carbine-own-{k}')
+else:
+    for k in range(1, len(carbine) + 1):
+        write(level(weight(early_reflections(shot(*near[k - 1]), k), 0.6), -13.5), f'carbine-own-{k}')
 # Far: the training footage's own long takes (the 187677 shots keep their field tail), the rest air-absorbed with a long tail.
 fars = [lp(shot(187677, 1.77, 2.6, tailfade=0.8), 2600), lp(shot(187677, 3.24, 2.6, tailfade=0.8), 2600), distant(shot(172397, 2.03, 0.9), 11), distant(shot(172397, 4.02, 0.9), 12)]
 for k, f in enumerate(fars, 1):
