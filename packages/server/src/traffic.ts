@@ -27,6 +27,8 @@ import {
   type VehicleState,
   POLICE_LOOK,
   carOverlap,
+  isAircraft,
+  airborne,
 } from '@game/shared';
 import { PED_LOOKS } from './pedestrians';
 import { POLICE_LOOKS } from './police';
@@ -155,23 +157,23 @@ interface Driver {
   /** A police patrol car: drives with the traffic, never yields, and can be called to a chase. */
   patrol: boolean;
   /** Ticks the horn has left to sound, and ticks before this driver will sound it again. */
-  honk?: number;
-  honkWait?: number;
+  honk?: number | undefined;
+  honkWait?: number | undefined;
   /** Ticks in a row this car has stopped short of driving into another (see advance). */
-  blockedTicks?: number;
+  blockedTicks?: number | undefined;
   /** Where the car was when it last made real headway, and ticks since (see untangle): shuffling back and forth isn't progress. */
-  markX?: number;
-  markZ?: number;
-  stalled?: number;
+  markX?: number | undefined;
+  markZ?: number | undefined;
+  stalled?: number | undefined;
   /** The lane whose exit was last checked for a parked car in the way (avoidObstructed). */
-  rerouted?: number;
+  rerouted?: number | undefined;
   /** Ticks left backing up out of a tangle, 0 when not. */
-  backing?: number;
+  backing?: number | undefined;
   /** After backing off, the car being let through, and ticks left holding back for it. */
-  giveWay?: number;
-  giveWayTicks?: number;
+  giveWay?: number | undefined;
+  giveWayTicks?: number | undefined;
   /** Tried to back up and couldn't (the start of its lane, or a car behind): the other car of a tangle backs instead. */
-  cornered?: boolean;
+  cornered?: boolean | undefined;
 }
 
 /** How fast a calm driver takes `turn`: a sideways-acceleration limit on its tightest curve. */
@@ -206,6 +208,15 @@ export class Traffic {
   readonly drivers = new Map<number, Driver>();
   /** Scratch: this tick's cars (not boats), for advance. */
   private cars: VehicleState[] = [];
+  /**
+   * Scratch: this tick's people a car must stop for (players on foot, then pedestrians), as x, z pairs. Nobody walks
+   * while the traffic moves, so they are gathered once a tick rather than walked (and filtered) for every car.
+   */
+  private people: number[] = [];
+  /** Scratch: the cars someone is pulling their driver out of this tick. */
+  private jacked = new Set<number>();
+  /** Scratch: this tick's police cars with sirens on, for sirenNear. */
+  private sirens: VehicleState[] = [];
   /** Lanes a driver can keep going from forever (see routableLanes): turns never lead anywhere else. */
   readonly routable: boolean[];
   /** Where top-up traffic appears: routable lanes away from the map edge, long enough to pull in on. */
@@ -266,7 +277,11 @@ export class Traffic {
     const occupant = patrol ? 1 + POLICE_LOOK + this.rng.int(0, POLICE_LOOKS) : 1 + this.rng.int(0, PED_LOOKS);
     const pace = patrol ? 0.92 : 0.88 + this.rng.next() * 0.22;
     this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), speed: CRUISE_SPEED * pace * 0.6, health: VEHICLE_HEALTH, ai: true, occupant, police: patrol });
-    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol });
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol,
+      // Every field from the start, so all drivers share one shape (fields added later, in whatever order each driver
+      // happened to need them, left the hot loops reading dozens of shapes).
+      honk: undefined, honkWait: undefined, blockedTicks: undefined, markX: undefined, markZ: undefined, stalled: undefined, rerouted: undefined,
+      backing: undefined, giveWay: undefined, giveWayTicks: undefined, cornered: undefined });
     return id;
   }
 
@@ -337,7 +352,20 @@ export class Traffic {
     // The cars a traffic move is checked against (advance), gathered once a tick rather than walked per car.
     const cars = this.cars;
     cars.length = 0;
-    for (const o of this.sim.vehicles.values()) if (!o.model) cars.push(o);
+    const sirens = this.sirens;
+    sirens.length = 0;
+    for (const o of this.sim.vehicles.values()) {
+      if (!o.model) cars.push(o);
+      if (o.siren) sirens.push(o);
+    }
+    const people = this.people;
+    people.length = 0;
+    this.jacked.clear();
+    for (const p of this.sim.players.values()) {
+      if (p.jack) this.jacked.add(p.jack);
+      if (!p.vehicle && !isDead(p)) people.push(p.x, p.z);
+    }
+    for (const p of this.peds?.targets() ?? []) people.push(p.x, p.z);
     for (const [id, d] of this.drivers) {
       const v = this.sim.vehicles.get(id);
       // Taken by a player, burning or blown up: no longer traffic's to drive.
@@ -514,7 +542,7 @@ export class Traffic {
       else d.giveWayTicks = 0;
     }
     // Someone has the driver's door open and is dragging them out: stand on the brake.
-    for (const p of this.sim.players.values()) if (p.jack === v.id) target = 0;
+    if (this.jacked.has(v.id)) target = 0;
     // Rolling out round a blocker needs forward motion to steer into the next lane.
     if (d.passing && gap > STANDING_GAP * 0.5 && Math.abs(d.offset) < PASS_OFFSET * 0.7 && target < PASS_CREEP_SPEED && !d.yielding) target = PASS_CREEP_SPEED;
     const dv = target - v.speed;
@@ -616,8 +644,9 @@ export class Traffic {
   private sirenNear(v: VehicleState): boolean {
     const vx = -Math.sin(v.yaw) * v.speed;
     const vz = -Math.cos(v.yaw) * v.speed;
-    for (const o of this.sim.vehicles.values()) {
-      if (!o.siren || o.id === v.id || o.wrecked) continue;
+    for (const o of this.sirens) {
+      // Gathered at the start of the tick: one the traffic has since cleared away is gone.
+      if (!o.siren || o.id === v.id || o.wrecked || this.sim.vehicles.get(o.id) !== o) continue;
       const dx = o.x - v.x;
       const dz = o.z - v.z;
       const d = Math.hypot(dx, dz);
@@ -744,8 +773,9 @@ export class Traffic {
     v.lateral = 0;
     v.spin = 0;
     v.steer = 0;
-    this.sim.physics.placeBox(v.id, v.x, v.z, v.yaw);
-    v.y = Math.fround(this.sim.physics.roadAt(v.x, v.z));
+    const ground = this.sim.physics.roadAt(v.x, v.z);
+    this.sim.physics.placeBox(v.id, v.x, v.z, v.yaw, ground);
+    v.y = Math.fround(ground);
   }
 
   /**
@@ -759,28 +789,42 @@ export class Traffic {
     const range = reach ?? 6 + v.speed * 2.2 + CHEETAH.halfLength;
     let best = Infinity;
     let id = 0;
-    const consider = (ox: number, oz: number, halfLength: number, halfWidth: number, oid: number) => {
-      const dx = ox - x;
-      const dz = oz - z;
+    // Anything further than this on either axis is out of the corridor (beyond its reach or wider than its side
+    // limit), so it is passed over before the projections; a metre's margin keeps rounding from cutting anything.
+    const carFar = range + CHEETAH.halfLength + CHEETAH.halfWidth * 2 + 1.3;
+    const carSide = CHEETAH.halfWidth * 2 + 0.3;
+    for (const o of this.sim.vehicles.values()) {
+      const dx = o.x - x;
+      const dz = o.z - z;
+      if (dx > carFar || dx < -carFar || dz > carFar || dz < -carFar) continue;
+      // Aircraft in the sky are no obstacle on the road.
+      if (o.id === self || o.id === skip || (ignoreTraffic && this.drivers.has(o.id)) || (isAircraft(o) && airborne(o))) continue;
       const along = dx * fx + dz * fz;
-      if (along <= 0 || along > range + halfLength) return;
-      const side = Math.abs(dx * -fz + dz * fx);
-      if (side > CHEETAH.halfWidth + halfWidth + 0.3) return;
-      const gap = along - CHEETAH.halfLength - halfLength;
+      if (along <= 0 || along > range + CHEETAH.halfLength) continue;
+      if (Math.abs(dx * -fz + dz * fx) > carSide) continue;
+      const gap = along - CHEETAH.halfLength - CHEETAH.halfLength;
       if (gap < best) {
         best = gap;
-        id = oid;
+        id = o.id;
       }
-    };
-    for (const o of this.sim.vehicles.values()) {
-      if (o.id === self || o.id === skip || (ignoreTraffic && this.drivers.has(o.id))) continue;
-      consider(o.x, o.z, CHEETAH.halfLength, CHEETAH.halfWidth, o.id);
     }
-    for (const p of this.sim.players.values()) {
-      if (p.vehicle || isDead(p)) continue;
-      consider(p.x, p.z, 0.4, 0.5, 0);
+    // People are 0.4 m long and 0.5 m wide.
+    const people = this.people;
+    const personFar = range + 0.4 + CHEETAH.halfWidth + 0.5 + 1.3;
+    const personSide = CHEETAH.halfWidth + 0.5 + 0.3;
+    for (let i = 0; i < people.length; i += 2) {
+      const dx = people[i]! - x;
+      const dz = people[i + 1]! - z;
+      if (dx > personFar || dx < -personFar || dz > personFar || dz < -personFar) continue;
+      const along = dx * fx + dz * fz;
+      if (along <= 0 || along > range + 0.4) continue;
+      if (Math.abs(dx * -fz + dz * fx) > personSide) continue;
+      const gap = along - CHEETAH.halfLength - 0.4;
+      if (gap < best) {
+        best = gap;
+        id = 0;
+      }
     }
-    for (const p of this.peds?.targets() ?? []) consider(p.x, p.z, 0.4, 0.5, 0);
     return { gap: best, id };
   }
 

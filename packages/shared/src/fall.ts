@@ -2,6 +2,7 @@ import { MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
 import { poolFloorAt, poolSurfaceAt } from './pools';
 import { startSwimming, swimRestY } from './swim';
+import { beachGround, onLandOrWall } from './water';
 
 /**
  * Falling on foot. The walk's character controller only snaps down 0.3 m, so walking off anything higher (a deck's
@@ -76,6 +77,16 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
     p.vz = vz;
     physics.placeCharacter(pid, p.x, p.y, p.z);
     // Water breaks the fall: no landing, so no hard-landing knockdown or damage.
+    return null;
+  }
+  // Into the bay (off a bridge's parapet): swimming from where they meet the floor's height, which over open water is
+  // only there for the walk. Water breaks the fall.
+  if (p.y - down <= floor && !onLandOrWall(physics.lands, p.x, p.z) && beachGround(physics.lands, p.x, p.z) === undefined && physics.groundBelow(pid, down) === null) {
+    const [vx, vz] = [p.vx * 0.5, p.vz * 0.5];
+    startSwimming(p, p.x, p.z);
+    p.vx = vx;
+    p.vz = vz;
+    physics.placeCharacter(pid, p.x, p.y, p.z);
     return null;
   }
   const drop = physics.groundBelow(pid, down);

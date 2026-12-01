@@ -53,8 +53,13 @@ import {
   DENT_PER_MS,
   DENT_SPEED,
   isBoat,
+  isAircraft,
+  onLedge,
   isTank,
   TANK_CRUSH_SPEED,
+  DAY_LENGTH_S,
+  DEFAULT_START_HOUR,
+  type DayClock,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -174,10 +179,13 @@ export class Room {
   /** How far into the destruction log glass has been broken for. */
   private fallenSeen = 0;
   tick = 0;
+  /** The room's time of day (every client reads the hour from this and the tick). */
+  readonly day: DayClock;
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock } = {}) {
+    this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
@@ -233,10 +241,11 @@ export class Room {
       // How hard it lands on the struck car: harder from a heavier car (equal cars take the closing speed).
       const hard = carHitSeverity(closing, carSpec(other).mass, carSpec(v).mass);
       // The car that was hit dents where it was struck (the hitter dents through its own crash hook).
-      if (hard > DENT_SPEED && !isBoat(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
+      if (hard > DENT_SPEED && !isBoat(other) && !isAircraft(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
       if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (hard - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver, 'crash');
-      // A tank driving into a car rolls up onto it: the roof caves in flat and it's done for.
-      if (isTank(v) && !isTank(other) && !isBoat(other) && !other.wrecked && closing > TANK_CRUSH_SPEED) this.combat.crush(other, this.tick, v.driver);
+      // A tank driving into a car rolls up onto it and squashes it flat, killing whoever is inside (a wreck is only
+      // flattened). From then on the tank rolls over it (physics setBoxFlat).
+      if (isTank(v) && !other.crushed && closing > TANK_CRUSH_SPEED) this.crushCar(other, v);
       // Police cruisers keep driving through contact (ramming is the point); roadblock cars get shunted.
       if (other.ai && closing > TRAFFIC_KNOCKOUT_SPEED && (!other.police || this.pursuit.isRoadblock(other.id))) other.ai = false;
     };
@@ -247,7 +256,7 @@ export class Room {
       if (damage <= 0) return;
       this.combat.damageVehicle(v.id, damage, this.tick, 0, 'crash');
       // And a visible dent where it hit (shared/dents.ts), about a 10 m/s wall hit's for a lamp at speed.
-      if (!isBoat(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
+      if (!isBoat(v) && !isAircraft(v)) dentVehicle(v, prop.x - v.x, prop.z - v.z, damage * KNOCK_DENT_PER_DAMAGE);
     };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       const p = this.sim.players.get(target);
@@ -609,6 +618,12 @@ export class Room {
     this.peds.eject(door.x, door.z, v.yaw, look, this.tick, { x: door.lx * EJECT_SHOVE + carVx * 0.5, z: door.lz * EJECT_SHOVE + carVz * 0.5 }, thief);
   }
 
+  /** A tank rolled onto car `v`: a cruiser's crew go with it (they're inside), then combat squashes it flat. */
+  private crushCar(v: VehicleState, tank: VehicleState): void {
+    if (v.police && !v.wrecked && this.pursuit.cruisers.has(v.id)) this.pursuit.takeCrew(v.id);
+    if (this.combat.crush(v, this.tick, tank.driver)) this.sim.syncFlat(v);
+  }
+
   /** Traffic drivers abandon a burning car and run. */
   /** Players on foot running into pedestrians: a sprint knocks them flying, a jog startles them aside. */
   private shoves(): void {
@@ -685,6 +700,7 @@ export class Room {
       }
       if (s.stance) snap.stance = s.stance;
       if (s.stanceTicks) snap.stanceTicks = s.stanceTicks;
+      if (s.ledge && onLedge(s)) snap.ledge = s.ledge;
       if (s.jack) {
         snap.jack = s.jack;
         snap.jackTicks = s.jackTicks ?? 0;
@@ -728,7 +744,7 @@ export class Room {
     return [...this.sim.vehicles.values()].map((v) => ({
       id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, spin: v.spin, steer: v.steer,
       pitch: v.pitch, pitchRate: v.pitchRate, roll: v.roll, rollRate: v.rollRate,
-      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
+      driver: v.driver, shift: v.shift, health: v.health ?? VEHICLE_HEALTH, wrecked: !!v.wrecked, ...(v.crushed ? { crushed: true } : {}), occupant: v.occupant ?? 0, police: !!v.police, siren: !!v.siren, horn: !!v.horn, ...(v.wheelspin ? { wheelspin: v.wheelspin } : {}), fuel: fuelOf(v),
       ...(v.model ? { model: v.model } : {}),
       ...(v.dents ? { dents: v.dents } : {}),
       ...(v.flats ? { flats: v.flats } : {}),

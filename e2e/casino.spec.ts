@@ -56,10 +56,12 @@ async function walkTo(page: Page, x: number, z: number, reach = 1, sprint = fals
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
   let tick = 0;
+  let last: unknown = null;
   await expect
     .poll(
       async () => {
         const s = (await game(page, (g) => g.self))!;
+        last = s;
         const d = Math.hypot(s.x - x, s.z - z);
         // Each poll waits on a frame, which takes a few hundred ms on a slow runner: at running pace (3.4 m/s) one poll
         // steps past a small reach and the player circles the point. Close in, walk (Alt) and step in taps.
@@ -77,7 +79,11 @@ async function walkTo(page: Page, x: number, z: number, reach = 1, sprint = fals
       },
       { timeout: 90_000, intervals: [100] },
     )
-    .toBeLessThan(reach);
+    .toBeLessThan(reach)
+    .catch(async (e: Error) => {
+      const c = await game(page, (g) => ({ inside: g.casino?.inside, room: g.casinoRoom })).catch(() => null);
+      throw new Error(`walkTo(${x}, ${z}) stuck at ${JSON.stringify(last)} casino ${JSON.stringify(c)}\n${e.message}`);
+    });
   await game(page, (g) => g.press('KeyW', false));
   await game(page, (g) => g.press('AltLeft', false));
   if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
@@ -201,16 +207,20 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   await walkTo(a, -64.2, 143.45, 0.7);
   await a.waitForTimeout(600);
   const before = (await game(a, (g) => g.casino!.you))!;
-  await game(a, (g) => g.casinoAction(7, 10));
+  // The second spin goes out in the same page call as the first: a slow runner takes seconds between page calls,
+  // longer than the 1.5 s cooldown, which made a spin sent "at once" a legal second spin.
+  await game(a, (g) => {
+    g.casinoAction(7, 10);
+    g.casinoAction(7, 10);
+  });
   await expect.poll(() => game(a, (g) => g.casino?.you.slot.seq), { timeout: 15_000 }).toBe(before.slot.seq + 1);
   const spun = (await game(a, (g) => g.casino!.you))!;
   expect(spun.slot.stake).toBe(10);
   expect(spun.slot.reels).toHaveLength(3);
   expect(spun.cash).toBe(before.cash - 10 + spun.slot.payout);
-  // Spinning again at once is refused: the cooldown holds until the reels stop.
-  await game(a, (g) => g.casinoAction(7, 10));
+  // The second spin was refused: the cooldown holds until the reels stop.
   await a.waitForTimeout(400);
-  expect((await game(a, (g) => g.casino!.you.slot.seq))!).toBe(spun.slot.seq);
+  expect((await game(a, (g) => g.casino!.you.slot.seq))!).toBe(before.slot.seq + 1);
 
   // Roulette: A walks east along the bank side, round to the south of the roulette table, and puts two chips down.
   // The wheel's number is the server's roll, so the test checks the books: what was staked, what came back, the history.

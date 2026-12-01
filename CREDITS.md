@@ -124,6 +124,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 Used as the rocket launcher, and its warhead as the rocket in flight. Converted with `tools/assets/src/import-model.ts` (specular-glossiness materials to metal-roughness, turned warhead-forward, sized to 1.33 m with the rocket loaded, textures downscaled to 512 px). The warhead's nose fuse is cut from the part it shares at load time so the rocket can leave the tube. Nothing was remodelled or repainted.
 
+## flamethrower
+
+"Flame Thrower" by Pieter Ferreira (Badboy17Aiden)
+https://sketchfab.com/3d-models/flame-thrower-78ee33188c7040808d142725f05bb738
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Used as the flamethrower. Converted with `tools/assets/src/import-model.ts` (turned nozzle-forward, sized to 1 m, textures downscaled to 512 px). Nothing was remodelled or repainted. Its roar is the CC0 flamethrower loop by Nox_Sound already in `assets/audio/sfx`.
+
 ## coral-fish
 
 "coral fish" by polyplant3d
@@ -381,7 +390,9 @@ Pinewatch fitted these assets to its pedestrian animation rig for real-time rend
 
 # Recorded sound credits
 
-The tank engine uses [Engine-loop heavy vehicle/tank by Nayckron, with qubodup](https://opengameart.org/content/engine-loop-heavy-vehicletank), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The game uses the supplied `engine_heavy_loop.ogg` recording, renamed `tank-engine-heavy.ogg`, and changes its playback speed and volume as the tank moves. No audio samples were edited. The synthesized engine remains as a fallback if the recording fails to load.
+The tank's engine is [WAR-TANK-ENGINE AND CRAWLERS-Crawlers rattling and engine sounds-0004 by JoniHeinonen](https://freesound.org/people/JoniHeinonen/sounds/161894/) (a Leopard 2A4 recorded in Tampere, Finland), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Edit: an 8-second steady stretch (24.4 to 33.0 s), its ends crossfaded into a seamless loop, high-passed at 30 Hz and level-matched, as `assets/audio/sfx/vehicles/tank-engine.ogg` (Opus) and `.m4a` (AAC). The game changes its playback speed and volume as the tank idles, drives and turns.
+
+A car crushed under the tank plays [chieftanRunCrush1 by nicStage](https://freesound.org/people/nicStage/sounds/368667/) (a Chieftain Mk10 crushing a car), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Edit: the 2.5 seconds from 65.9 s (the loudest crunch), faded in and out and normalized, as `assets/audio/sfx/vehicles/tank-crush.ogg` and `.m4a`. Over it plays [QUICK_SMASH_003.wav by JoelAudio](https://freesound.org/people/JoelAudio/sounds/135463/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): Freesound's MP3 preview, unmodified, as `assets/audio/tank-car-crush.mp3` (see `tank-car-crush-credits.txt`). The Leopard and Chieftain recordings were fetched through the LAION Freesound mirror.
 
 Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shuffle:
 
@@ -404,6 +415,8 @@ The sound effects listed below use edited mono recordings. Their source recordin
 | Vehicle through house walls | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | `crack02.mp3.flac`, `crack03.mp3.flac`, and `crack06.mp3.flac` from the same pack, renamed `wood-crack-02.flac`, `wood-crack-03.flac`, and `wood-crack-06.flac`; no samples edited. Attribution is not required. |
 | Breaking trees | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | `crack09.mp3.flac` from the pack, renamed `tree-crack-09.flac`; no samples edited. Attribution is not required. |
 | Fatal shark bite | [Screaming “Help” by Fabrizio84](https://freesound.org/people/Fabrizio84/sounds/457961/) (CC0 1.0). | Mixed the call and intake of breath with the [Male_Scream_6.wav by tonsil5](https://freesound.org/people/tonsil5/sounds/416540/), then filtered the cry into submerged bubbles. |
+| F-35B engine (`vehicles/jet-f35`) | [F-35B Jet Vertical Landing by qubodup](https://freesound.org/people/qubodup/sounds/162439/) (CC0 1.0), fetched through the LAION Freesound mirror | Took the steady full-power hover roar (2 to 14 s), high-passed at 25 Hz, levelled to -16 dB RMS and crossfaded the last 0.6 s into the start to make an 11.4-second loop. The game layers it with the existing `jet-whine` and `jet-roar` loops and changes pitch and tone with the throttle. |
+| Military helicopter rotor (`vehicles/military-rotor`) | [MH-60S Sea Hawk Test Flight Rotor Loop by qubodup](https://freesound.org/people/qubodup/sounds/162437/) (CC0 1.0), fetched through the LAION Freesound mirror | Took 8 s of steady flight (62 to 70 s), high-passed at 25 Hz, levelled to -17.5 dB RMS and crossfaded 0.5 s into the start to make a 7.5-second loop for the Apache and the Black Hawk. |
 | Crowd warnings | [Kenney’s Voiceover Pack](https://kenney.nl/assets/voiceover-pack), [My Voice Overs by pyro13djt](https://freesound.org/people/pyro13djt/packs/18677/), and [Screaming “Help” by Fabrizio84](https://freesound.org/people/Fabrizio84/sounds/457961/) | Selected male and female warnings and separate spoken takes of six street reactions. |
 | Crowd cries | [Screaming, Shouting, Yelling by tonsil5](https://freesound.org/people/tonsil5/packs/23509/), [Woman Screaming by DanJFilms](https://freesound.org/people/DanJFilms/sounds/845164/), [Female RPG Voice Starter Pack by cicifyre](https://opengameart.org/content/female-rpg-voice-starter-pack), and [Male Adventurer by Brandon Song](https://opengameart.org/content/voice-clip-pack-male-adventurer-rpg) | Trimmed individual performances, level-matched and faded them, then packed the cries and warnings into one mono Opus track. |
 
@@ -744,7 +757,7 @@ https://quaternius.com, store page https://quaternius.itch.io/universal-animatio
 Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
 These are single-clip splits of the library's `UAL1.glb` (sha256 d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d), unmodified, in place (no root motion).
 Taken from the third-party mirror https://github.com/sprited-ai/sprute (`motions/quaternius`), not from Quaternius directly. Re-download from the store page to confirm the license before the game is public.
-Used in the game: swim-fwd and swim-idle (swimming), punch-jab and punch-cross (street fights and players' fists), hit-head, hit-chest and hit-stomach (flinches), all retargeted onto the Rocketbox Bip01 rig by `tools/rig/rocketbox.py` into `animations/rocketbox/female.glb` and `male.glb`. Also crawl-fwd and crawl-idle (the infected who have lost their legs), retargeted the same way into their own sets, `animations/rocketbox/female-zombie.glb` and `male-zombie.glb`, loaded only when a crawling infected is drawn. Players' crouch and prone use crouch-fwd, crouch-bwd, crouch-left, crouch-right, crawl-fwd and crawl-idle, retargeted the same way into `animations/rocketbox/female-stance.glb` (fetched with the jump clips, or the first time anyone crouches or goes prone).
+Used in the game: swim-fwd and swim-idle (swimming), punch-jab and punch-cross (street fights and players' fists), hit-head, hit-chest and hit-stomach (flinches), all retargeted onto the Rocketbox Bip01 rig by `tools/rig/rocketbox.py` into `animations/rocketbox/female.glb` and `male.glb`. Also crawl-fwd and crawl-idle (the infected who have lost their legs), retargeted the same way into their own sets, `animations/rocketbox/female-zombie.glb` and `male-zombie.glb`, loaded only when a crawling infected is drawn. Players' crouch and prone use crouch-fwd, crouch-bwd, crouch-left, crouch-right, crawl-fwd and crawl-idle, retargeted the same way into `animations/rocketbox/female-stance.glb` (fetched with the jump clips, or the first time anyone crouches or goes prone). Climbing ledges uses climb-enter and climb-exit, retargeted the same way into `animations/rocketbox/female-ledge.glb` (fetched with the jump clips, or the first time anyone climbs).
 
 ## animations/rocketbox
 
@@ -784,7 +797,9 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | sand | Ground093C | https://ambientcg.com/view?id=Ground093C |
 | deck (East Quay marina deck boards) | Wood059 | https://ambientcg.com/view?id=Wood059 |
 | piling (marina pilings, stringers, fascia) | Wood062 | https://ambientcg.com/view?id=Wood062 |
-| travertine (Palazzo Mare trim, columns, balustrades; the Harbor Key bank's facades) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
+| travertine (Palazzo Mare trim, columns, balustrades; Casa Luma cladding, terraces, floors; the Harbor Key bank's facades) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
+| teak (Casa Luma soffits, screens, deck furniture) | Wood049 | https://ambientcg.com/view?id=Wood049 |
+| pool-tile (Casa Luma infinity pool) | Tiles132A | https://ambientcg.com/view?id=Tiles132A |
 | travertine-pavers (Palazzo Mare terraces and pool deck) | Tiles143 | https://ambientcg.com/view?id=Tiles143 |
 | court-pavers (Palazzo Mare drive and motor court) | PavingStones146 | https://ambientcg.com/view?id=PavingStones146 |
 | barrel-tile (Palazzo Mare roofs, relief only) | RoofingTiles008 | https://ambientcg.com/view?id=RoofingTiles008 |
@@ -881,9 +896,6 @@ https://creativecommons.org/licenses/by/4.0/
 
 A stainless two-step ladder with grab rails, used as the marina boarding ladder: 1.2 m tall, feet on y = 0, 2,088 triangles. Converted by tools/assets/src/import-model.ts. Metallic, so it reads black without an environment map.
 
-## Not credited
-
-marina-palm.glb has no recorded source. Confirm its license before shipping it.
 
 ## props/estate/sofa-classic
 
@@ -1258,6 +1270,48 @@ https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's checkpoint booth, at its real size (2.7 m). Textures resized to 512 px with gltf-transform.
 
+## props/casa/* (Casa Luma)
+
+From Poly Haven, licensed under CC0 1.0 Universal (public domain), https://creativecommons.org/publicdomain/zero/1.0/:
+
+- props/casa/sofa: "Sofa 03", https://polyhaven.com/a/sofa_03
+- props/casa/dining-chair: "Gallinera Chair", https://polyhaven.com/a/gallinera_chair
+- props/casa/side-table: "Side Table Tall 01", https://polyhaven.com/a/side_table_tall_01
+- props/casa/planter: "Planter Box 02", https://polyhaven.com/a/planter_box_02
+- props/casa/fire-pit: "Stone Fire Pit", https://polyhaven.com/a/stone_fire_pit
+- props/casa/vase: "Ceramic Vase 03", https://polyhaven.com/a/ceramic_vase_03
+- props/casa/coffee-table: "Modern Coffee Table 02", https://polyhaven.com/a/modern_coffee_table_02
+
+Furniture for Casa Luma (packages/client/src/casa-luma-view.ts). 1k glTF, floor at y = 0, front facing +Z.
+Converted by tools/assets/src/import-model.ts (512 px textures, decimated).
+
+## military/ah-64-apache
+
+"Boeing AH-64D Apache Combat Helicopter" by Muhamad Mirza Arrafi
+https://sketchfab.com/3d-models/boeing-ah-64d-apache-combat-helicopter-c3b58008c46b45048fdd7dd283a3c8c8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Turned nose to -Z and scaled to its real size (17.9 m overall) with tools/assets/src/import-model.ts. The game cuts the main and tail rotors out at load time and spins them.
+
+## military/uh-60-black-hawk
+
+"Sikorsky UH-60M Blackhawk" by Muhamad Mirza Arrafi
+https://sketchfab.com/3d-models/sikorsky-uh-60m-blackhawk-12b4e525676a49678ac3006b360c8750
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Turned nose to -Z, scaled to its real size (19.9 m overall) and decimated to 30k triangles with tools/assets/src/import-model.ts. The game cuts the main and tail rotors out at load time and spins them.
+
+## military/f-35b
+
+"F-35B Lightning II - RAF 617 Squadron" by mgg8
+https://sketchfab.com/3d-models/f-35b-lightning-ii-raf-617-squadron-1161f64164ce481189ce67d39502c068
+Public domain (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Downloaded through the Sketchfab download API. Turned nose to -Z and decimated to 40k triangles with tools/assets/src/import-model.ts. The game cuts the landing gear out at load time to retract it.
+
 ## Reef scans (assets/models/reef)
 
 ### reef/barrel-sponge
@@ -1383,3 +1437,11 @@ Licensed under CC Attribution 4.0 (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Planting for Lantern Park (packages/client/src/lantern-park.ts). Converted by tools/assets/src/import-model.ts (jungle geranium is Ixora; decimated from 6.6k triangles) and packed into one alpha-tested material by tools/assets/src/atlas-foliage.ts (textures rearranged into an atlas, wrapped bark flattened to its average colour, normal maps dropped).
+
+## marina-palm
+
+"Date Palm" by evolveduk
+https://sketchfab.com/3d-models/date-palm-11acf710e6c149daa8d6fb8cdc5d087f
+Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m tall with its feet on y = 0, 512 px colour-only textures (--color-only). Converted by tools/assets/src/import-model.ts. `marina-palm-far.glb` is the same palm with about 40% of its fronds (2,428 triangles, 256 px textures), made by tools/assets/src/make-palm-far.ts, drawn past the near range. It replaces an earlier palm whose source was not recorded.

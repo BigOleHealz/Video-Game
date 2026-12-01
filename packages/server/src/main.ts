@@ -19,9 +19,10 @@ const startingHeat = Number(process.env.STARTING_HEAT ?? 0) || 0;
 const policeOn = process.env.POLICE_ON ? process.env.POLICE_ON === '1' : startingHeat > 0;
 // SPAWN=x,z[,yaw] starts players somewhere else (an e2e server that begins on the basketball court).
 const [sx, sz, syaw] = (process.env.SPAWN ?? '').split(',').map(Number);
-// CAR_AT=x,z,yaw parks one more car there (an e2e server that needs a car somewhere the layout has none).
-const [cx, cz, cyaw] = (process.env.CAR_AT ?? '').split(',').map(Number);
-const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ? { x: cx!, z: cz!, yaw: Number.isFinite(cyaw) ? cyaw! : 0 } : undefined;
+// CAR_AT=x,z,yaw[,model] parks one more car there (an e2e server that needs a car somewhere the layout has none; a
+// VehicleModel, such as 6 for the tank, parks that instead).
+const [cx, cz, cyaw, cmodel] = (process.env.CAR_AT ?? '').split(',').map(Number);
+const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ? { x: cx!, z: cz!, yaw: Number.isFinite(cyaw) ? cyaw! : 0, ...(Number.isFinite(cmodel) ? { model: cmodel! } : {}) } : undefined;
 // PED_AT=x,z[,yaw] stands one civilian at a fixed post there (the e2e ped-kill test shoots someone who stays put).
 const [px, pz, pyaw] = (process.env.PED_AT ?? '').split(',').map(Number);
 const pedAt = Number.isFinite(px) && Number.isFinite(pz) && process.env.PED_AT ? { x: px!, z: pz!, yaw: Number.isFinite(pyaw) ? pyaw! : 0 } : undefined;
@@ -36,8 +37,13 @@ const positive = (value: string | undefined): number | undefined => (value && Nu
 const roomCapacity = positive(process.env.ROOM_CAPACITY);
 const maxRooms = positive(process.env.MAX_ROOMS);
 const roomName = process.env.ROOM_NAME || undefined;
+// Time of day: DAY_MINUTES real minutes per in-game day (0 stops it), DAY_START_HOUR pins where every room starts.
+const dayMinutes = process.env.DAY_MINUTES === undefined ? undefined : Number(process.env.DAY_MINUTES);
+const dayLength = dayMinutes !== undefined && Number.isFinite(dayMinutes) && dayMinutes >= 0 ? dayMinutes * 60 : undefined;
+const dayStart = process.env.DAY_START_HOUR === undefined ? undefined : Number(process.env.DAY_START_HOUR);
+const dayStartHour = dayStart !== undefined && Number.isFinite(dayStart) ? dayStart : undefined;
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

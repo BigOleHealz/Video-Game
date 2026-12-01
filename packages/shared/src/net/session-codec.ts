@@ -1,3 +1,5 @@
+import { wireDayClock, type DayClock } from '../world/day-clock';
+
 /**
  * Wire bodies for joining a room: the client's Join and the server's Hello. codec.ts owns the header and
  * dispatches here. Strings are fine here (these are events, sent once per connection), never in snapshots.
@@ -52,6 +54,8 @@ export interface HelloMessage {
   resume: string;
   /** True when this socket took back an existing player (same entity, position and state). */
   resumed: boolean;
+  /** The room's time of day: every client works the hour out from this and the tick (world/day-clock.ts). */
+  day: DayClock;
 }
 
 /** Client → server, the first message on a socket opened with `?v=`: which room, and who's asking. */
@@ -113,7 +117,7 @@ function tokenBytes(hex: string): Uint8Array {
 const hexOf = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 export function helloSize(m: HelloMessage): number {
-  return 4 + 4 + 1 + bytesOf(m.room, 32, 'room id').length + 1 + bytesOf(m.roomName, MAX_ROOM_NAME, 'room name').length + 1 + 1 + 1 + tokenBytes(m.resume).length + 1;
+  return 4 + 4 + 1 + bytesOf(m.room, 32, 'room id').length + 1 + bytesOf(m.roomName, MAX_ROOM_NAME, 'room name').length + 1 + 1 + 1 + tokenBytes(m.resume).length + 1 + 2 + 2;
 }
 
 export function writeHello(m: HelloMessage, view: DataView, start: number): void {
@@ -125,7 +129,10 @@ export function writeHello(m: HelloMessage, view: DataView, start: number): void
   view.setUint8(o++, modeByte(m.mode));
   view.setUint8(o++, Math.max(0, Math.min(255, m.capacity)));
   o = writeBytes(view, o, tokenBytes(m.resume));
-  view.setUint8(o, m.resumed ? 1 : 0);
+  view.setUint8(o++, m.resumed ? 1 : 0);
+  const day = wireDayClock(m.day);
+  view.setUint16(o, day.length); o += 2;
+  view.setUint16(o, Math.round(day.start * 100));
 }
 
 export function readHello(view: DataView, start: number): HelloMessage {
@@ -138,7 +145,10 @@ export function readHello(view: DataView, start: number): HelloMessage {
   const capacity = r.u8();
   const token = r.bytes(RESUME_BYTES);
   const resumed = r.u8() === 1;
-  return { type: HELLO_TYPE, playerId, tick, room, roomName, mode, capacity, resume: hexOf(token), resumed };
+  const length = r.u16();
+  const startHour = r.u16() / 100;
+  if (startHour >= 24) throw new SessionCodecError('bad start hour');
+  return { type: HELLO_TYPE, playerId, tick, room, roomName, mode, capacity, resume: hexOf(token), resumed, day: { length, start: startHour } };
 }
 
 export function joinSize(m: JoinMessage): number {

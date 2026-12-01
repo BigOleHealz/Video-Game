@@ -5,7 +5,7 @@ import { TICK_HZ } from './constants';
  * Guns fire hitscan rounds; melee weapons swing at whoever is in front of you. A launcher fires a rocket the server
  * flies tick by tick (rockets.ts) that bursts as a blast.
  */
-export type WeaponKind = 'gun' | 'melee' | 'launcher';
+export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame';
 
 /** Weapons a player carries. Damage is per hit; headshots multiply it. Times are in ticks. */
 export interface WeaponDef {
@@ -33,6 +33,10 @@ export interface WeaponDef {
   /** Shotguns: pellets lose damage past this distance, down to a quarter at `range`. */
   falloff?: number;
   ads?: AdsDef;
+  /** Flamethrower only: half-angle (radians) of the cone of fire either side of the aim. */
+  cone?: number;
+  /** Flamethrower only: damage to a car in the fire, per pulse. */
+  vehicleBurn?: number;
 }
 
 /**
@@ -56,6 +60,7 @@ export const Weapon = {
   Fists: 5,
   Shotgun: 6,
   Launcher: 7,
+  Flamethrower: 8,
 } as const;
 
 /**
@@ -83,16 +88,20 @@ export const WEAPONS: readonly WeaponDef[] = [
   { name: 'shotgun', kind: 'gun', damage: 16, headshot: 1.5, interval: 27, magazine: 5, reloadTicks: Math.round(2.8 * TICK_HZ), range: 45, pellets: 9, spread: 0.06, falloff: 12, ads: { fov: 48, view: 'sights' } },
   // Shoulder-fired rocket launcher (an RPG-7): one rocket, then a long reload. The rocket does its damage as an
   // explosion (BLAST_*); `range` is how far it flies before it bursts in the air.
-  { name: 'rpg', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.6 * TICK_HZ), range: 300 },
+  { name: 'rpg', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.6 * TICK_HZ), range: 300, ads: { fov: 46, view: 'shoulder' } },
+  // Flamethrower: a pulse of fire every other tick (15 a second) out to 9 m in a narrow cone. A pulse burns whoever
+  // it touches for `damage` and sets them alight (PERSON_BURN_*); cars in it take `vehicleBurn` until they catch fire.
+  // The magazine is its fuel: 8 seconds of fire, then a refill.
+  { name: 'flamethrower', kind: 'flame', damage: 5, headshot: 1, interval: 2, magazine: 120, reloadTicks: Math.round(2.4 * TICK_HZ), range: 9, cone: 0.2, vehicleBurn: 5, ads: { fov: 52, view: 'shoulder' } },
 ];
 
 /** Bit per weapon in a player's inventory. */
 export const weaponBit = (weapon: number): number => 1 << weapon;
 /**
- * What everyone starts (and respawns) with: the carbine, the sidearm, the shotgun and the rocket launcher (kept for
- * testing), and fists, which are never dropped. The rest are picked up.
+ * What everyone starts (and respawns) with: the carbine, the sidearm, the shotgun, the rocket launcher and the
+ * flamethrower (kept for testing), and fists, which are never dropped. The rest are picked up.
  */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Fists);
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists);
 
 /**
  * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the
@@ -174,6 +183,15 @@ export const EXPLODE_TWIST = 0.3;
 export const FLIPPED_FIRE_TICKS = 120;
 /** Standing props (sunbeds, bins, lamps) within this share of BLAST_RADIUS are thrown over by a blast. */
 export const BLAST_PROP_FRACTION = 0.8;
+/** People within this share of BLAST_RADIUS of a blast catch fire. */
+export const BLAST_IGNITE_FRACTION = 0.5;
+
+/** Someone set alight burns this long (unless they get into the water), taking PERSON_BURN_DAMAGE every PERSON_BURN_PERIOD ticks. */
+export const PERSON_BURN_TICKS = Math.round(5 * TICK_HZ);
+export const PERSON_BURN_PERIOD = 10;
+export const PERSON_BURN_DAMAGE = 5;
+/** Most people burning at once in a room (a cap on the snapshot's list, and on the work). */
+export const MAX_BURNING = 64;
 
 /** The camera orbits a point over the right shoulder on foot, so the crosshair isn't hidden behind the head. */
 export const AIM_HEIGHT = 1.5;
