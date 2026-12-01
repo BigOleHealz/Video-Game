@@ -174,8 +174,8 @@ describe('heavy props', () => {
   it('the tank knocks a lamp post right over at a crawl, without slowing', () => {
     const sim = new Simulation(CITY);
     const lamp = lampOf(sim);
-    const v = carAtLamp(sim, lamp, 6, 0);
-    sim.setVehicle({ ...v, model: VehicleModel.Tank, turret: 0, gun: 0 });
+    const [ax, az] = [-Math.sin(lamp.yaw), -Math.cos(lamp.yaw)];
+    sim.setVehicle({ ...createVehicle(1, lamp.x + ax * 6, lamp.z + az * 6, lamp.yaw + Math.PI), model: VehicleModel.Tank, turret: 0, gun: 0 });
     const tank = sim.vehicles.get(1)!;
     let before = 0;
     let after = 0;
@@ -192,6 +192,30 @@ describe('heavy props', () => {
     const rest = tumblePose(simulateKnock(lamp, sim.props.knocked.get(lamp.id)!, ground), 99, pose());
     expect(Math.acos(upY(rest))).toBeGreaterThan(1.2);
     expect(Math.hypot(rest.x - lamp.x, rest.z - lamp.z)).toBeLessThan(1e-3);
+  });
+
+  // Regression: from a standstill nose to the pole, the tank's first tick of throttle met it at under 0.1 m/s, below
+  // the knock speed, and the pole stopped it dead every tick: it could never get going and sat against it for good.
+  it('the tank pushes over a lamp post it has stopped against', () => {
+    const sim = new Simulation(CITY);
+    const lamp = lampOf(sim);
+    const [ax, az] = [-Math.sin(lamp.yaw), -Math.cos(lamp.yaw)];
+    // Creeping up to the pole on a whisker of throttle until it's nose to it and stopped (the knock speed set out of
+    // reach, so it can't go over on the way in).
+    const at = (gap: number) => ({ ...createVehicle(1, lamp.x + ax * gap, lamp.z + az * gap, lamp.yaw + Math.PI), model: VehicleModel.Tank, turret: 0, gun: 0 });
+    sim.setVehicle(at(TANK.halfLength + 1));
+    const tank = sim.vehicles.get(1)!;
+    sim.snapsTrees = () => false;
+    for (let i = 0; i < 90; i++) sim.driveAI(tank, { throttle: 0.05, steer: 0 }, TICK_DT);
+    for (let i = 0; i < 30; i++) sim.driveAI(tank, { throttle: 0, steer: 0 }, TICK_DT);
+    expect(sim.props.isStanding(lamp.id)).toBe(true);
+    expect(Math.abs(tank.speed)).toBeLessThan(0.05);
+    expect(Math.hypot(tank.x - lamp.x, tank.z - lamp.z)).toBeLessThan(TANK.halfLength + 0.3);
+    // Now the tank again, from a standstill: full throttle.
+    sim.snapsTrees = () => true;
+    for (let i = 0; i < 30; i++) sim.driveAI(tank, { throttle: 1, steer: 0 }, TICK_DT);
+    expect(sim.props.isStanding(lamp.id)).toBe(false);
+    expect(Math.abs(tank.speed)).toBeGreaterThan(1);
   });
 
   it('the tank pushes every kind of street prop over at walking pace, however heavy', () => {

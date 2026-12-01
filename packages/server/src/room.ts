@@ -176,7 +176,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode } = {}) {
+  constructor(layout: BlockLayout = CITY, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode } = {}) {
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);

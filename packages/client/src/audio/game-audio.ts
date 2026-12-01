@@ -101,7 +101,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'car-crush', 'engine-tank'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'car-crush', 'tank-crush', 'engine-tank'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -502,14 +502,14 @@ export class GameAudio {
   }
 
   /**
-   * A car crushed flat under a tank: the metal smash recording (the roof and pillars folding), the crash recording
-   * slowed right down under it for the weight, and the windows bursting.
+   * A car crushed flat under a tank: a real tank crushing a car (the long crunch and groan), a close metal smash over
+   * its start (the roof and pillars folding), and the windows bursting.
    */
   carCrush(at: { x: number; y?: number; z: number }): void {
     if (!this.listener) return;
-    this.play('car-crush', at, PROFILES.impact, { level: 1.3, rate: 0.82 });
-    this.play('crash', at, PROFILES.impact, { level: 0.9, rate: 0.55 });
-    this.play('metal-hit', at, PROFILES.impact, { level: 0.5, rate: 0.5, after: 0.12 });
+    this.play('tank-crush', at, PROFILES.impact, { level: 1.3 });
+    this.play('car-crush', at, PROFILES.impact, { level: 1.0, rate: 0.82 });
+    this.play('metal-hit', at, PROFILES.impact, { level: 0.45, rate: 0.5, after: 0.12 });
     this.play('plate-glass', at, PROFILES.impact, { level: 0.7, rate: 1.1, after: 0.06 });
   }
 

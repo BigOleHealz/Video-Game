@@ -3,6 +3,7 @@ import {
   BOAT_ID_BASE,
   Buttons,
   CANNON_RELOAD_TICKS,
+  CHEETAH,
   CITY,
   CITY_WITH_BASE,
   createVehicle,
@@ -11,6 +12,7 @@ import {
   isHumvee,
   isTank,
   RocketKind,
+  TANK,
   VEHICLE_HEALTH,
   VehicleModel,
   type InputCommand,
@@ -173,6 +175,21 @@ describe('tank', () => {
     expect(room.combat.burning.has(901)).toBe(false);
     send({}, 300);
     expect(car.wrecked).toBe(true);
+  });
+
+  // Regression (as with lamp posts): stopped against a car, the tank's first tick of throttle closed at under 0.1 m/s,
+  // below the crush speed, so the car held it off for good.
+  it('crushes a car it has stopped against, from a standstill', () => {
+    const { room, tank, send } = inTank();
+    onRoad(room, tank, 30);
+    // Nose to the car's boot: the tank's half length plus the car's, and a hair.
+    const z = 30 - TANK.halfLength - CHEETAH.halfLength - 0.02;
+    room.sim.setVehicle({ ...createVehicle(901, 2.5, z, 0), y: room.sim.physics.carGround(2.5, z).y });
+    const car = room.sim.vehicles.get(901)!;
+    send({}, 5);
+    expect(car.crushed).toBeFalsy();
+    send({ moveZ: -1 }, 20);
+    expect(car.crushed).toBe(true);
   });
 
   it('flattens a burnt-out wreck it rolls onto', () => {

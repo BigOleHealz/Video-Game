@@ -62,5 +62,8 @@ export function shoveFactor(v: { model?: number }): number {
   return isTank(v) ? 0 : isHumvee(v) ? 0.5 : 1;
 }
 
-/** A tank driving into a car faster than this (m/s closing: a crawl) rolls onto it and crushes it. */
-export const TANK_CRUSH_SPEED = 0.3;
+/**
+ * A tank pressing into a car faster than this (m/s closing) rolls onto it and crushes it: any push at all, even its
+ * first tick of throttle from a standstill against the car (about 0.1 m/s).
+ */
+export const TANK_CRUSH_SPEED = 0.01;

@@ -36,10 +36,11 @@ export const BREAK_SPEED = 6;
 /** A tank breaks walls from this speed (m/s): it pushes through them at a crawl. */
 export const TANK_BREAK_SPEED = 1.2;
 /**
- * A vehicle that snaps trees (the tank) knocks over any knockable prop it touches at this speed (m/s into it) or more:
- * at a crawl, a lamp post, a signal or a palm goes over in front of 60 t of steel.
+ * A vehicle that snaps trees (the tank) knocks over any knockable prop it presses into at this speed (m/s) or more:
+ * any push at all, even its first tick of throttle from a standstill nose to the pole (about 0.1 m/s), puts a lamp
+ * post, a signal or a palm over in front of 60 t of steel.
  */
-export const TANK_KNOCK_SPEED = 0.2;
+export const TANK_KNOCK_SPEED = 0.01;
 /** Share of its speed the tank keeps through a prop: next to its mass a pole or a palm is nothing. */
 export const TANK_KNOCK_KEEP = 0.97;
 
@@ -338,12 +339,12 @@ export class Simulation {
   }
 
   /** One more car parked at `pose`, after the layout's (it respawns there like theirs). Returns its id. */
-  parkVehicle(pose: Pose): number {
+  parkVehicle(pose: Pose & { model?: number }): number {
     let id = 1;
     while (this.spawns.has(id)) id++;
     if (id >= BOAT_ID_BASE) throw new Error('no car ids left');
     this.spawns.set(id, pose);
-    this.setVehicle(createVehicle(id, pose.x, pose.z, pose.yaw));
+    this.setVehicle(createLand(id, pose));
     return id;
   }
 
