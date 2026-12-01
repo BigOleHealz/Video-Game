@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { uniform } from 'three/tsl';
 import { COURTYARD_BEDS, COURTYARD_HEDGES, COURTYARD_POOLS, COURTYARD_TOPIARY, CASINO_DOOR, FORECOURT_SLAB, FORECOURT_STATUES, FOUNTAIN, FOUNTAIN_POOL, VALET_STAND } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { CasinoFountainView, FOUNTAIN_TOP } from './casino-fountain';
@@ -57,6 +58,8 @@ export function streaks(): THREE.CanvasTexture {
  */
 export class CasinoForecourtView {
   readonly group = new THREE.Group();
+  /** 0 by day to 1 at night, for the forecourt's lit water (shared by its fountain and basins' shaders). */
+  readonly night = uniform(0);
   private readonly materials: THREE.Material[] = [];
   private readonly water = streaks();
 
@@ -355,6 +358,11 @@ export class CasinoForecourtView {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
+  }
+
+  /** 0 by day to 1 at night: the fountain's and basins' lights come up. */
+  setNight(night: number): void {
+    this.night.value = night;
   }
 
   /** Scrolls the water. `dt` is seconds. */

@@ -1,0 +1,7 @@
+"Shipwreck" by alban
+https://sketchfab.com/3d-models/shipwreck-92b6b5db46fb4c2e91803594423cd18b
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The wooden wreck east of the reefs on the bay's reefs. Merged into one mesh, reduced (meshopt simplify), re-centred on its base
+and its texture resized to 1024 px WebP. Tinted for depth in the game shader.

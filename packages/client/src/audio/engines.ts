@@ -46,13 +46,18 @@ class Voice {
   /** A boat's engine (else a car). Its second loop is the hull's wash, and it has no tyres to squeal. */
   readonly boat: BoatEngine | null;
 
-  constructor(private bus: Bus, bank: SoundBank, readonly id: number, supercar: boolean, boat: BoatEngine | null = null) {
+  /** The saloon recording's pitch for a heavy diesel (the Humvee, the tank), and its loudness; 1 for a car. */
+  private heavy: { pitch: number; level: number };
+
+  constructor(private bus: Bus, bank: SoundBank, readonly id: number, supercar: boolean, boat: BoatEngine | null = null, model?: number) {
+    this.heavy = model === VehicleModel.Tank ? { pitch: 0.5, level: 1.5 } : model === VehicleModel.Humvee ? { pitch: 0.72, level: 1.25 } : { pitch: 1, level: 1 };
     this.supercar = supercar;
     this.boat = boat;
     this.chain = new Chain(bus, PROFILES.engine.echo);
     const names = boat ? [BOAT_RECORDING[boat], 'boat-wash'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
     for (const name of names) this.loops.push(this.loop(bank.loop(name)));
-    if (boat) return;
+    // Tracks don't squeal.
+    if (boat || model === VehicleModel.Tank) return;
     const sq = bank.loop('tire-squeal');
     if (sq) this.squeal = this.loop(sq);
   }
@@ -97,8 +102,8 @@ class Voice {
     } else {
       const e = trafficEngine(c.speed);
       const [only] = this.loops;
-      only!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.08);
-      only!.gain.gain.setTargetAtTime(e.level, t, 0.08);
+      only!.src.playbackRate.setTargetAtTime(e.rate * this.heavy.pitch * doppler, t, 0.08);
+      only!.gain.gain.setTargetAtTime(Math.min(1, e.level * this.heavy.level), t, 0.08);
     }
     if (this.squeal) this.squeal.gain.gain.setTargetAtTime(tyreLevel(c.lateral, c.speed, c.wheelspin) * 0.7, t, 0.04);
   }
@@ -168,7 +173,9 @@ export class EngineSounds {
       }
       if (!v) {
         // Cars a player sits in are the supercar; traffic uses the saloon recording; boats their own engine.
-        v = new Voice(this.bus, this.bank, c.id, c.driver !== 0 || c.id === driving, boat);
+        // The Humvee and the tank are diesels: the saloon's recording pitched down, whoever drives.
+        const heavy = c.model === VehicleModel.Humvee || c.model === VehicleModel.Tank;
+        v = new Voice(this.bus, this.bank, c.id, !heavy && (c.driver !== 0 || c.id === driving), boat, c.model);
         this.voices.set(c.id, v);
       }
       v.update(c, c.id === driving, listener, this.velocity);
