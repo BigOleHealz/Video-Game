@@ -59,7 +59,7 @@ jobs:
         with:
           path: dist-assets
           key: dist-assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/assets/**', 'pnpm-lock.yaml') }}
-      - run: pnpm exec playwright install --with-deps chromium
+      - uses: ./.github/actions/playwright-chromium
       - id: measure
         name: Measure Low
         run: "pnpm perf:client -g 'low: first download'"

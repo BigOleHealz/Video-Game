@@ -161,7 +161,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      - uses: ./.github/actions/playwright-chromium
       - run: pnpm e2e --trace off ${{ matrix.args }}
         env:
           E2E_HEAVY_GROUP: ${{ matrix.heavy }}
@@ -212,7 +212,7 @@ jobs:
         with:
           path: dist-assets
           key: dist-assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/assets/**', 'pnpm-lock.yaml') }}
-      - run: pnpm exec playwright install --with-deps chromium
+      - uses: ./.github/actions/playwright-chromium
       - run: pnpm perf:client ${{ matrix.args }}
 
   # Ported from the old game's CI: build the production Docker image, start it
