@@ -79,10 +79,12 @@ import { Gibs, KillDirector } from './shark-kill';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { ViewShadowTest } from './shadow-casters';
 import { orbitPosition } from './orbit-camera';
+import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
+import { AircraftPanel, type AircraftKind } from './aircraft-controls';
 import { AircraftView, type AircraftPose } from './aircraft-view';
 import { LockHud } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
@@ -96,7 +98,7 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, type DayClock } from '@game/shared';
+import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { showHome } from './home';
 import type { HomeNotice } from './lobby';
@@ -328,7 +330,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   // it for testing and screenshots, and ?cycle runs a fast local day (an hour every 10 s).
   let pinnedHour: number | null = params.has('time') ? Number(params.get('time')) : null;
   let dayClock: DayClock | null = null;
-  let hour = pinnedHour ?? 17.5;
+  let hour = pinnedHour ?? FROZEN_DAY_HOUR;
   world.setTimeOfDay(hour);
 
   const assets = new AssetLibrary(renderer);
@@ -787,6 +789,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
+  const aircraftPanel = new AircraftPanel(document.body);
   const lockHud = new LockHud();
   /** The casino table as the server last described it, while we are inside the gaming room. */
   let casino: CasinoStateMessage | null = null;
@@ -1840,6 +1843,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
   /** Riders seen in the air last frame, by player id, for the clack when their wheels come down. */
   const aloft = new Map<number, number>();
   const chaseYaw = new ChaseYaw();
+  const cameraZoom = new CameraZoom();
   let last = performance.now();
 
   // `?stats`: frame-time readout for checking the budget on a real device.
@@ -2244,7 +2248,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const indoors = !inside && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, predictor?.state?.y ?? 0) ?? bankIndoors(target.x, target.z) ?? clubIndoors(target.x, target.z)) : null;
     const inArmor = !!inside && !!predictor?.vehicle && isArmor(predictor.vehicle);
     const inTank = inArmor && isTank(predictor!.vehicle!);
-    const baseDistance = flying ? (isHelicopter(predictor!.vehicle!) ? 19 : 21) : onBoat ? 13 : inTank ? 11 : inArmor ? 8.5 : inside ? 7.5 : seatedNow ? 3.2 : casino || indoors ? 3.6 : 5;
+    // Scroll, trackpad scroll or pinch and the touch pinch move the camera in and out; each way of getting about keeps its own distance.
+    // Not with the map open (it zooms itself) or seated at a casino table.
+    const zoomAsked = input.takeZoom();
+    const zoomMode: ZoomMode | null = seatedNow ? null : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : casino || indoors ? 'indoor' : 'foot';
+    if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
+    const baseDistance = zoomMode ? cameraZoom.distance(zoomMode, frameDt) : 3.2;
+    const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
     const distance = ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
@@ -2257,13 +2267,13 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const aimingOut = drivingBy();
     const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
     camera.position.set(orbit.x, orbit.y, orbit.z);
-    if (indoors || flying) {
+    if (indoors || flying || (zoomedOut && !casino)) {
       // Pull in along the same line to just short of the first wall, glass or piece of furniture behind.
       const dx = orbit.x - target.x;
       const dy = orbit.y - target.y;
       const dz = orbit.z - target.z;
       const length = Math.hypot(dx, dy, dz);
-      const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length, flying ? inside : undefined) : null;
+      const hit = length > 0.01 ? sim.physics.raycast(target.x, target.y, target.z, dx / length, dy / length, dz / length, length, inside || undefined) : null;
       if (hit) {
         const t = Math.max(0.2, hit.t - 0.25) / length;
         camera.position.set(target.x + dx * t, target.y + dy * t, target.z + dz * t);
@@ -2607,6 +2617,10 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     const seekerJet = own && aircraftLauncher(own)?.kind === RocketKind.Missile && (selfSnap?.health ?? 0) > 0 ? own : null;
     const seeker = seekerJet ? { ...seekerFrame(seekerJet, input.yaw, input.pitch), skip: seekerJet.id } : null;
     const threatened = own ? { x: own.x, y: own.y + (isAircraft(own) ? aircraftSpec(own).centre : 1), z: own.z } : self ? { x: self.x, y: self.y + 1, z: self.z } : null;
+    {
+      const kind: AircraftKind | null = own && isAircraft(own) ? (isJet(own) ? 'f35' : aircraftGun(own) ? 'apache' : 'blackhawk') : null;
+      aircraftPanel.update(kind && (selfSnap?.health ?? 0) > 0 ? { kind, hover: !!own && isJet(own) && hoverSet(own), gun: input.firing, rockets: input.wantsScope, lock: lockHud.state } : null);
+    }
     lockHud.update(seeker, seekerJet ? lockTargets(vehicles.filter((v) => v.id !== seekerJet.id), helis) : [], estimatedTick, camera, !!threatened && (selfSnap?.health ?? 0) > 0 && rocketsView.incoming(threatened, playerId));
     spears.update(frameDt);
     bags.update(frameDt);
@@ -2903,6 +2917,7 @@ async function startWorld(join: WorldJoin): Promise<WorldSession> {
     input.dispose();
     unmountTouch?.();
     unmountStats?.();
+    aircraftPanel.dispose();
     hud.dispose();
     lockHud.dispose();
     casinoUi.dispose();
