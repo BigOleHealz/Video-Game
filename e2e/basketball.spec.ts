@@ -78,8 +78,7 @@ test('two players take a side each on the Harbor Key court, pass with their regu
   const b = await (await browser.newContext({ viewport })).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
   const idA = await game(a, (g) => g.playerId);
   const idB = await game(b, (g) => g.playerId);
   // Both stand on the court: the prompt offers a game, and the regulars are playing each other.

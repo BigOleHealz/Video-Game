@@ -108,8 +108,7 @@ test('a player walks into Casa Luma, cracks its safe and is paid, and walks out 
   const b = await open();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  const idA = await join(a);
-  await join(b);
+  const [idA] = await Promise.all([join(a), join(b)]);
   await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
 
   // Casa Luma's interior is built as A comes near; A walks in through the front door into the hall, round the study's

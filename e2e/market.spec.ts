@@ -90,8 +90,7 @@ test('a shopper walks over the causeway to Harbor Key Market and buys a snack, a
   const b = await (await browser.newContext({ viewport })).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
   // Both clients have the four counters as the server stocks them.
   for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.market?.stalls.map((s) => s.stock.snack))).toEqual([0, 2, 6, 0]);
 

@@ -41,8 +41,7 @@ test('a shot window breaks for the shooter, for someone watching, and for someon
   try {
     const errors: string[] = [];
     for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-    await join(a);
-    await join(b);
+    await Promise.all([join(a), join(b)]);
 
     // The nearest ground-floor pane A has a clear shot at that nobody broke yet (the server outlives tests).
     const pane = await game(a, (g) => {

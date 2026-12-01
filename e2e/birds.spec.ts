@@ -55,8 +55,7 @@ test('a player shoots a gull: it bursts for both players, and the flock scatters
   const b = await open();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
 
   // Both get the birds on joining, and draw the flocks from the tick.
   for (const page of [a, b]) {

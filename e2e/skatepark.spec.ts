@@ -91,8 +91,7 @@ test('one player takes a skateboard and pops an ollie; the other sees the board 
   const b = await (await browser.newContext({ viewport })).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
   const idA = await game(a, (g) => g.playerId);
   // Both have the racked boards and bikes, and A is offered one.
   for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.rides.length)).toBe(5);

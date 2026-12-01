@@ -52,8 +52,7 @@ test('a car drives through the beach sunbeds: they go flying for both players an
   const b = await open();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await join(a);
-  await join(b);
+  await Promise.all([join(a), join(b)]);
 
   // Every sunbed stands for both on joining.
   for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.props.knocked.length)).toBe(0);

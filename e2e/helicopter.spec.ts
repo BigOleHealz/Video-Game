@@ -40,6 +40,7 @@ test('a four-star suspect brings out the police helicopter, and both players see
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
+  // Sequential on purpose: B joins after A's helicopter is up, to see the same one.
   await join(a);
   await expect.poll(() => game(a, (g) => g.wanted?.stars ?? 0)).toBeGreaterThanOrEqual(4);
   // A's helicopter comes out at once, from well out of sight, and is drawn.
