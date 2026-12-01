@@ -42,6 +42,9 @@ const REST_SPEED = 0.7;
 const REST_RATE = 0.9;
 /** How near a stable face (rad) the car must be to settle on it. */
 const FACE_NEAR = 0.22;
+/** Toppling off an end or a corner: the turning it gains (rad/s²) until it turns this fast (rad/s). */
+const TOPPLE_ACCEL = 14;
+const TOPPLE_RATE = 3;
 /** Water this deep over the ground (m) floats a car down to the seabed (vehicle.ts FLOAT_DEPTH). */
 const FLOAT_DEPTH = 1;
 const SINK_RATE = 0.45;
@@ -310,16 +313,20 @@ export function stepTumble(
   move(yaw0, dx, dz);
   if (hardest > SLAM_SPEED) slam?.(v, hardest, hardestCorner);
   if (!contact) return;
+  const face = nearestFace(v.pitch, v.roll);
+  if (face.off > FACE_NEAR) {
+    // Up on an end or a corner and not turning fast: it topples on toward the nearest face. (The corner contacts
+    // alone, worked in the car's own angles, let a box teeter there far longer than a real car stays up.)
+    const dp = wrap(face.pitch - v.pitch);
+    const dr = wrap(face.roll - v.roll);
+    if (Math.abs(dp) >= Math.abs(dr)) {
+      if (Math.abs(v.pitchRate) < TOPPLE_RATE) v.pitchRate += Math.sign(dp) * TOPPLE_ACCEL * dt;
+    } else if (Math.abs(v.rollRate) < TOPPLE_RATE) v.rollRate += Math.sign(dr) * TOPPLE_ACCEL * dt;
+    return;
+  }
   // Coming to rest.
   const pace = Math.hypot(v.speed, v.lateral);
   if (Math.abs(vy) > REST_SPEED || Math.abs(pr) > REST_RATE || Math.abs(rr) > REST_RATE) return;
-  const face = nearestFace(v.pitch, v.roll);
-  if (face.off > FACE_NEAR) {
-    // Balanced on an end, or propped on an edge: tip it on toward the nearest face.
-    if (Math.abs(Math.cos(v.pitch)) < 0.5) v.pitchRate += Math.sign(wrap(face.pitch - v.pitch) || 1) * 1.5;
-    else v.rollRate += Math.sign(wrap(face.roll - v.roll) || 1) * 1.5;
-    return;
-  }
   if (isUpright(face.pitch, face.roll)) {
     // Not yet sitting flat on its wheels: gravity and the corners settle it a little more first.
     if (face.off > SPRUNG_PITCH + 0.03) return;
