@@ -21,6 +21,7 @@ import type { AssetLibrary } from './assets';
 import { InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './interior-kit';
 import type { Kit } from './kit/kit-view';
 import { shadowProxy, type CasterPart } from './shadow-casters';
+import { FoliageView } from './foliage';
 
 /**
  * Casa Luma (shared/estates/casa-luma.ts) as drawn: vein-cut travertine and floor-to-ceiling glass in slim bronze
@@ -49,6 +50,7 @@ export class CasaLumaView {
   private readonly extra: THREE.Material[] = [];
   private readonly night = uniform(0);
   private readonly onyx: THREE.MeshStandardNodeMaterial;
+  private readonly foliage: FoliageView;
 
   constructor(
     private readonly house: House,
@@ -58,6 +60,12 @@ export class CasaLumaView {
   ) {
     this.group.name = 'casa-luma';
     const low = opts.tier === 'low';
+    const foliage = (this.foliage = new FoliageView('casa-luma-foliage', { shadows: !low, lod: opts.tier === 'high' ? 0 : 1, assets }, 31));
+    let seed = 0x1ac5;
+    const rand = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
     const m = (this.mats = new InteriorMaterials(assets, low ? 512 : 1024, low ? 2 : 8, true));
     const night = this.night;
     const glowing = (base: number, glow: number, strength: number, roughness = 0.5): THREE.MeshStandardNodeMaterial => {
@@ -87,6 +95,7 @@ export class CasaLumaView {
       firebox: m.plain(0x090706, { metalness: 0.5, roughness: 0.3 }),
       cove: glowing(0xf4efe6, 0xffd7a8, 1.8, 0.9),
       lamp: glowing(0x2a2622, 0xffe0b0, 3.0, 0.4),
+      soil: m.plain(0x3d2c1f, { roughness: 0.95 }),
       lawn: kit?.materials.get('grass') ?? m.plain(0x6c8f4a, { roughness: 0.95 }),
     };
     this.onyx = m.surface('onyx', 0xe0b070, { color: 0xffe2b8, roughness: 0.15, emissive: 0xffa850, emissiveIntensity: 0.35, backlit: true });
@@ -158,8 +167,7 @@ export class CasaLumaView {
         case 'basin':
           break;
         case 'hedge':
-          partBox(M.hedge, p);
-          slabBox(M.hedge, p.x - p.w / 2 + 0.08, p.x + p.w / 2 - 0.08, p.z - p.d / 2 + 0.08, p.z + p.d / 2 - 0.08, p.top, p.top + 0.08);
+          this.plantHedge(foliage, b, M.soil, p, rand);
           break;
         default:
           partBox(M.travertine, p);
@@ -280,6 +288,7 @@ export class CasaLumaView {
     slabBox(M.travertine, CASA_GATE.x + CASA_GATE.half + 0.5, L.east + 0.05, L.north - 0.05, L.north + 0.55, 1.5, 1.58);
     slabBox(M.travertine, L.east - 0.55, L.east + 0.05, L.north + 0.5, -370.3, 1.5, 1.58);
 
+    foliage.build();
     const casters: CasterPart[] = [];
     this.geometries.push(...b.build(this.group));
     for (const child of this.group.children) {
@@ -293,6 +302,7 @@ export class CasaLumaView {
       if (mat === glass || mat === water) mesh.renderOrder = 1;
       if (!thin) casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? (g.index.array as Uint32Array) : [...Array(g.getAttribute('position').count).keys()] });
     }
+    this.group.add(foliage.group);
     this.addFire(WALL);
     if (kit) {
       const proxy = shadowProxy(casters, kit.shadowCasterMaterial);
@@ -300,6 +310,48 @@ export class CasaLumaView {
       this.group.add(proxy);
     } else {
       for (const c of this.group.children) (c as THREE.Mesh).castShadow = true;
+    }
+  }
+
+  /**
+   * A boundary hedge (its box is the collider) as hand-clipped boxwood: lumps 2 to 3 m long at slightly different heights,
+   * with boxwood balls and roses at its foot on the garden side, in a strip of dark soil.
+   */
+  private plantHedge(foliage: FoliageView, b: MergeBuilder, soil: THREE.Material, p: HousePart, rand: () => number): void {
+    const alongX = p.w >= p.d;
+    const len = alongX ? p.w : p.d;
+    const hx = p.w / 2, hz = p.d / 2;
+    const n = Math.max(1, Math.round(len / 2.6));
+    const step = len / n;
+    for (let i = 0; i < n; i++) {
+      const c = -len / 2 + (i + 0.5) * step;
+      const half = step / 2 + 0.25;
+      const top = p.top + (rand() - 0.4) * 0.3;
+      if (alongX) foliage.hedge(p.x + c, p.z, Math.min(half, len / 2 - Math.abs(c)), hz, p.bottom, top);
+      else foliage.hedge(p.x, p.z + c, hx, Math.min(half, len / 2 - Math.abs(c)), p.bottom, top);
+      // A boxwood ball or two riding the crown here and there.
+      if (rand() < 0.4) {
+        const r = 0.34 + rand() * 0.14;
+        const off = (rand() - 0.5) * step * 0.5;
+        if (alongX) foliage.ball(p.x + c + off, top + r * 0.55, p.z, r * 1.1, r * 0.8, r);
+        else foliage.ball(p.x, top + r * 0.55, p.z + c + off, r, r * 0.8, r * 1.1);
+      }
+    }
+    // The garden side is toward the lot's middle: south of the north hedges, west of the east ones.
+    const side = 1;
+    const sx = alongX ? 0 : -side, sz = alongX ? side : 0;
+    const bed = 0.9;
+    if (alongX) b.slab(soil, p.w, 0, 0.05, bed, p.x, p.z + hz + bed / 2);
+    else b.slab(soil, bed, 0, 0.05, p.d, p.x - hx - bed / 2, p.z);
+    for (let u = -len / 2 + 0.5; u < len / 2 - 0.3; u += 0.8 + rand() * 0.9) {
+      const dist = 0.25 + rand() * 0.45;
+      const px = alongX ? p.x + u : p.x + sx * (hx + dist);
+      const pz = alongX ? p.z + sz * (hz + dist) : p.z + u;
+      if (rand() < 0.55) foliage.rose(px, 0.04, pz, 0.7 + rand() * 0.5);
+      else {
+        const r = 0.28 + rand() * 0.22;
+        foliage.ball(px, r * 0.7, pz, r * 1.2, r * 0.8, r * 1.2);
+      }
     }
   }
 
@@ -408,6 +460,7 @@ export class CasaLumaView {
   }
 
   dispose(): void {
+    this.foliage.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.extra) m.dispose();
     this.mats.dispose();
