@@ -318,15 +318,22 @@ const RECONNECT_TRIES = 12;
 
 async function startWorld(join: WorldJoin): Promise<WorldSession> {
   const loading = new LoadScreen();
+  // Join at once, while the world downloads and builds: the Join goes out from the socket's open event (the page is
+  // idle then, waiting on downloads), and the Hello and snapshots wait in the connection until the first frame is drawn.
+  // Opening it only after that frame cost a slow device every round trip of the handshake at its frame rate: on CI's
+  // software renderer each took a multi-second frame, and Medium's first snapshot came 12 to 16 s after its first frame.
+  const connection = new Connection(serverUrl(), null, { room: join.room, mode: join.mode, resume: join.resume ?? '', ticket: joinTicket });
+  connection.connect();
   try {
-    return await buildWorld(join, loading);
+    return await buildWorld(join, loading, connection);
   } catch (error) {
+    connection.dispose();
     loading.dispose();
     throw error;
   }
 }
 
-async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSession> {
+async function buildWorld(join: WorldJoin, loading: LoadScreen, earlyConnection: Connection): Promise<WorldSession> {
   loading.step('renderer');
   // Every room's world: the city with the military island.
   const layout = CITY_WITH_BASE;
@@ -1956,8 +1963,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }, wait);
     },
   };
-  // Opened after the first frame (below).
-  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket });
+  // Joined as the page started loading (startWorld); what it has heard is handed over after the first frame (below).
+  let connection = earlyConnection;
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice): void => {
     if (ended) return;
@@ -2565,9 +2572,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
 
   /** Shader builds go to the background (deferred-builds.ts) once the loading screen is done. */
   let buildsDeferred = false;
-  // The first frame starts compiling what's around the spawn (in the background on WebGPU); the Join goes out after it,
-  // as before: on the WebGL fallback that frame compiles every shader at once and can hold a slow device for longer
-  // than the server waits for a Join.
+  // The first frame starts compiling what's around the spawn (in the background on WebGPU; on the WebGL fallback every
+  // shader at once). The room was joined as loading began (startWorld): its messages are handed over after that frame.
   (window as unknown as { __game: typeof debug }).__game = debug;
   loading.step('shaders');
   /** Frames drawn since the first snapshot, and when it came: the loading screen waits for the view's shaders. */
@@ -4090,9 +4096,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     diveView.update(camera.position);
     smallCull.update(camera);
     render();
-    if (!connection.started) {
+    if (!connection.attached) {
       loading.step('join');
-      connection.connect();
+      connection.attach(events);
     }
     if (!loading.finished && snapshotCount > 0) {
       // Playable once the view around us has its shaders: they compile in the background (async-pipelines.ts), and a
