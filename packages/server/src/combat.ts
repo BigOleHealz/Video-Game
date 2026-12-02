@@ -336,6 +336,8 @@ const PERSON_DENT_SHARE = 0.15;
 const BLAST_HEIGHT = 0.7;
 /** A blow this hard (a bat, a sword) smashes a window outright; a punch only cracks it. */
 const SMASHING_BLOW = 30;
+/** A shot starts at least this far off a wall beside the shooter (m). */
+const SHOT_START_CLEAR = 0.05;
 /** A whole pane takes this much out of a round going through it (tempered and laminated glass turn and slow it). */
 export const GLASS_PASS = 0.85;
 /** A car hit harder than this (m/s into the obstacle) loses the window on the side it hit. */
@@ -668,6 +670,7 @@ export class Combat {
     const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
     // Straight ahead out of a car is its own windscreen: the trigger does nothing there.
     if (!ray) return;
+    if (!seat) this.fromBody(p, ray);
     if (arms.ammo[slot]! <= 0) {
       this.reload(arms, slot, tick);
       return;
@@ -866,6 +869,24 @@ export class Combat {
         kill.shot.sever = true;
       }
     }
+  }
+
+  /**
+   * Pulls a shot's start (over the right shoulder, SHOULDER_OFFSET out from the body's axis) back in where a wall or a
+   * car is closer than that: with that shoulder against a wall the point is inside it, and a trace from there meets
+   * the wall at once, so every round would stop in it. Traced out from the body's axis at the shot's height.
+   */
+  private fromBody(p: { x: number; z: number }, ray: Ray): Ray {
+    const ox = ray.ox - p.x;
+    const oz = ray.oz - p.z;
+    const reach = Math.hypot(ox, oz);
+    if (reach < 1e-6) return ray;
+    const hit = this.sim.physics.raycast(p.x, ray.oy, p.z, ox / reach, 0, oz / reach, reach + SHOT_START_CLEAR);
+    if (!hit) return ray;
+    const k = Math.max(0, hit.t - SHOT_START_CLEAR) / reach;
+    ray.ox = p.x + ox * k;
+    ray.oz = p.z + oz * k;
+    return ray;
   }
 
   /** One round along `ray`. `loud` raises the alarm (pedestrians, witnesses, birds) for it. */
@@ -1519,7 +1540,7 @@ export class Combat {
       this.putRocket({ id: 0, shooter: id, x: aim.tube.x, y: aim.tube.y, z: aim.tube.z, ...rocketDirection(input.yaw, aim.pitch), tick, kind: aim.kind }, p.x, p.z, tick);
       return;
     }
-    const ray = aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
+    const ray = this.fromBody(p, aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p)));
     const seeker = weapon.seeker ? { kind: RocketKind.Stinger, ...(isLocked(arms.lock ?? null, tick, SHOULDER_LOCK_TICKS) ? { target: arms.lock!.target, born: tick } : {}) } : {};
     if (weapon.seeker) arms.lock = null;
     this.putRocket({ id: 0, shooter: id, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, ...seeker }, p.x, p.z, tick);
