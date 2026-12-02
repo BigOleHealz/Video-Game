@@ -1930,6 +1930,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get burnt() { return burns.bodies; },
     /** Sets a dead body alight (as a flamethrower's stream would): for screenshots and tests. */
     igniteBody: (id: number) => burns.ignite(id),
+    /** Puts a burning body `t` s into its fire (burning, smouldering, cold and charred): for screenshots. */
+    burnAge: (id: number, t: number) => burns.age(id, t),
     /**
      * Sprays our flamethrower's fire locally for `seconds` (no damage), stepped in sixtieths, and sets anyone in
      * `burning` alight for the look: for screenshots and tuning. Hold it there with fxSpeed 0.

@@ -349,6 +349,8 @@ interface CarEvent {
 }
 /** A standing prop at a blast's centre is thrown this fast (m/s), less further out. */
 const PROP_BLAST_SPEED = 10;
+/** A flamethrower's stream hurts someone already burning only every this many pulses (the fire on them does the rest). */
+const FLAME_REBURN_EVERY = 3;
 /** How far a person on fire sends pedestrians running (m), checked every half second. */
 const BURN_SCARE = 10;
 
@@ -981,7 +983,9 @@ export class Combat {
     for (const t of flameTargets(o.x, o.y, o.z, yaw, pitch, range, cone, near, id)) {
       const body = near.find((b) => b.id === t.id)!;
       if (this.shielded(o, body.x, body.y + 1, body.z, 0.4)) continue;
-      this.hurt(t.id, weapon.damage, tick, id);
+      // Someone already alight is mostly left to the fire on them (it's what kills, slowly enough that they run about
+      // screaming); the stream only adds a little, every FLAME_REBURN_EVERY pulses.
+      if (!this.burningPeople.has(t.id) || tick % (weapon.interval * FLAME_REBURN_EVERY) === 0) this.hurt(t.id, weapon.damage, tick, id);
       if (this.alive(t.id)) this.ignite(t.id, tick, id);
     }
     for (const v of this.sim.vehicles.values()) {

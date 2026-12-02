@@ -161,6 +161,12 @@ export class Burns {
     return screamers;
   }
 
+  /** Sets how long ago a body caught (s): for screenshots and tests, to see it at any point of its fire. */
+  age(id: number, t: number): void {
+    const c = this.corpses.get(id);
+    if (c) c.t = t;
+  }
+
   /** Whether a body is burning now (flames, not only smouldering). */
   burning(id: number): boolean {
     const c = this.corpses.get(id);
