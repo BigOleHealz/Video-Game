@@ -251,6 +251,106 @@ describe('Humvee, tank and aircraft passengers', () => {
   });
 });
 
+describe('Black Hawk seats by number key', () => {
+  /** The flight line's Black Hawk and four players standing off: E boards them, number keys (select = key - 1) move them. */
+  function crewScene() {
+    const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false });
+    const ids = [room.addPlayer().id, room.addPlayer().id, room.addPlayer().id, room.addPlayer().id];
+    room.step();
+    const v = [...room.sim.vehicles.values()].find((u) => u.model === VehicleModel.BlackHawk)!;
+    const seqs = new Map<number, number>();
+    const send = (id: number, input: Omit<InputCommand, 'seq' | 'view'>, ticks = 1) => {
+      for (let i = 0; i < ticks; i++) {
+        const seq = (seqs.get(id) ?? 0) + 1;
+        seqs.set(id, seq);
+        room.receiveInputs(id, [{ ...input, seq, view: room.tick }]);
+        room.step();
+      }
+    };
+    const board = (id: number, x: number, z: number) => {
+      const p = fromCarFrame(v, x, 0, z);
+      room.sim.setPlayer(id, { x: p[0], y: v.y, z: p[2], vx: 0, vz: 0, yaw: v.yaw, vehicle: 0, health: MAX_HEALTH });
+      send(id, { moveX: 0, moveZ: 0, yaw: v.yaw, buttons: Buttons.Use });
+    };
+    const key = (id: number, n: number) => send(id, { moveX: 0, moveZ: 0, yaw: v.yaw, buttons: 0, select: n - 1 });
+    const seatOf = (id: number) => {
+      const s = room.state(id)!;
+      if (s.vehicle !== v.id) return -1;
+      return s.seat ?? (v.driver === id ? 0 : -1);
+    };
+    return { room, v, ids, board, key, seatOf, send };
+  }
+
+  it('the first one in takes the controls from any door, the next two the door guns, and two more ride in the cabin', () => {
+    const { v, ids, board, seatOf } = crewScene();
+    const [a, b, c, d] = ids as [number, number, number, number];
+    // A walks up to the rear of the cabin, not the cockpit: still the pilot's seat while it's free.
+    board(a, -2.8, -0.9);
+    expect(v.driver).toBe(a);
+    expect(seatOf(a)).toBe(0);
+    // B and C board by the cabin's back corner: the door guns go first, then the cabin.
+    board(b, 2.8, -0.9);
+    board(c, 2.8, -0.9);
+    expect(new Set([seatOf(b), seatOf(c)])).toEqual(new Set([1, 2]));
+    board(d, 2.8, -0.9);
+    expect(seatOf(d)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('number keys move to a free seat: 1 the pilot\'s, 2 and 3 the door guns; a taken seat refuses', () => {
+    const { room, v, ids, board, key, seatOf } = crewScene();
+    const [a, b, c, d] = ids as [number, number, number, number];
+    board(a, -2.8, -3.1);
+    board(b, -2.8, -3.1);
+    board(c, 2.8, -3.1);
+    board(d, 2.8, -0.9);
+    expect([seatOf(a), seatOf(b), seatOf(c)]).toEqual([0, 1, 2]);
+    const cabin = seatOf(d);
+    // D asks for the pilot's and both gunners' seats: all taken, D stays put.
+    key(d, 1);
+    key(d, 2);
+    key(d, 3);
+    expect(seatOf(d)).toBe(cabin);
+    expect(v.driver).toBe(a);
+    const weapons = ids.map((id) => room.combat.arms.get(id)?.weapon);
+    // The pilot moves back to the co-pilot's chair (4): the controls are free, and D takes them with 1.
+    key(a, 4);
+    expect(seatOf(a)).toBe(3);
+    expect(v.driver).toBe(0);
+    key(d, 1);
+    expect(v.driver).toBe(d);
+    expect(seatOf(d)).toBe(0);
+    // The left gunner moves to a cabin seat (5), and the right gunner swaps over to the left door gun (2).
+    key(b, 5);
+    expect(seatOf(b)).toBe(4);
+    key(c, 2);
+    expect(seatOf(c)).toBe(1);
+    // No such seat: nothing happens.
+    key(c, 9);
+    expect(seatOf(c)).toBe(1);
+    // The number keys didn't switch anybody's weapon.
+    expect(ids.map((id) => room.combat.arms.get(id)?.weapon)).toEqual(weapons);
+  });
+
+  it('a pilot who moves back in the air leaves the cockpit empty, and a passenger can climb forward and fly on', () => {
+    const { v, ids, board, key, send, seatOf } = crewScene();
+    const [a, b] = ids as [number, number];
+    board(a, -2.8, -3.1);
+    board(b, -2.8, -3.1);
+    send(a, { moveX: 0, moveZ: 0, yaw: v.yaw, buttons: Buttons.Rise }, 150);
+    const high = v.y;
+    expect(high).toBeGreaterThan(8);
+    key(a, 3);
+    expect(seatOf(a)).toBe(2);
+    expect(v.driver).toBe(0);
+    key(b, 1);
+    expect(v.driver).toBe(b);
+    send(b, { moveX: 0, moveZ: 0, yaw: v.yaw, buttons: Buttons.Rise }, 30);
+    expect(v.y).toBeGreaterThan(high - 3);
+    // A rode along through it all, in the right door.
+    expect(seatOf(a)).toBe(2);
+  });
+});
+
 describe('shooting passengers', () => {
   it('a round through the front passenger window hits the passenger, not the driver', () => {
     const { room, b, c, getIn, stand, shoot, headIn } = scene();
