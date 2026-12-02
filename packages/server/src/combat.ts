@@ -206,6 +206,9 @@ import {
   doorGunRay,
   type DoorGun,
   MINIGUN,
+  ChargeKind,
+  MAX_C4,
+  MAX_MINES,
 } from '@game/shared';
 
 export interface Arms {
@@ -279,6 +282,7 @@ import type { Zombies } from './zombies';
 import type { Marine } from './marine';
 import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
+import { Charges, type ChargePerson } from './charges';
 import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, type Glass } from './glass';
 
 /** How long a sunk car with nobody aboard stays on the seabed before it's cleared (30 Hz ticks): 20 s. */
@@ -453,6 +457,8 @@ export class Combat {
   /** The burning flares as heat sources, worked out once a tick when a missile needs them. */
   private heatCache: { tick: number; sources: LockTarget[] } | null = null;
   private nextRocket = 1;
+  /** C4 and landmines out in the room (charges.ts). */
+  readonly charges: Charges;
 
   constructor(
     private sim: Simulation,
@@ -460,6 +466,12 @@ export class Combat {
     private clock: () => number = () => 0,
     private peds?: Pedestrians,
   ) {
+    this.charges = new Charges({
+      sim,
+      blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker),
+      damageVehicle: (id, amount, tick, attacker) => this.damageVehicle(id, amount, tick, attacker, 'blast'),
+      people: () => this.chargePeople(),
+    });
     sim.onCrash = (v, incoming, nx, nz) => {
       if (isAircraft(v)) return this.crashAircraft(v, incoming);
       // The hit came from against the contact normal.
@@ -493,6 +505,7 @@ export class Combat {
     for (const v of this.sim.vehicles.values()) if (v.corpse === id) unset(v, 'corpse');
     this.arms.delete(id);
     this.runover.delete(id);
+    this.charges.removeOwner(id);
   }
 
   /** Handles one applied input's combat buttons: select or switch, reload, fire or swing. */
@@ -503,6 +516,10 @@ export class Combat {
     arms.clock = Math.min(arms.clock + 1, tick);
     arms.aim = input.yaw;
     arms.pitch = input.pitch ?? 0;
+    // The detonator works from anywhere, whatever is in hand: on foot, at the wheel, in the air.
+    if (input.buttons & Buttons.Detonate) this.charges.detonate(id, tick);
+    arms.ammo[Weapon.C4] = MAX_C4 - this.charges.count(id, ChargeKind.C4);
+    arms.ammo[Weapon.Mine] = MAX_MINES - this.charges.count(id, ChargeKind.Mine);
     // Flying: the trigger is the aircraft's gun, and Q and R work the jet's nozzle and gear (aircraft.ts), not the hands.
     const flying = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
     if (flying && isAircraft(flying) && flying.driver === id) {
@@ -547,6 +564,16 @@ export class Combat {
       if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || onLedge(p) || arms.swing || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
       cool(arms, weapon.interval, tick);
       arms.swing = { at: tick + (weapon.windup ?? 0), lag: tick - this.viewTick(input, tick) };
+      if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
+      return;
+    }
+    if (weapon.kind === 'charge') {
+      if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || onLedge(p) || inWater(p) || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
+      const placed = slot === Weapon.C4 ? this.charges.throwC4(id, p, input, tick) : this.charges.layMine(id, p, input, tick);
+      if (!placed) return;
+      cool(arms, weapon.interval, tick);
+      arms.ammo[slot] = Math.max(0, arms.ammo[slot]! - 1);
+      // Everyone else sees the arm go (the client's throw or lay), as a melee swing is shown.
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
       return;
     }
@@ -1670,6 +1697,7 @@ export class Combat {
 
   blast(x: number, y: number, z: number, tick: number, source = 0, attacker = 0, power = 1): void {
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
+    this.charges.caughtIn(x, y, z, tick);
     this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS);
     for (const [id, p] of this.sim.players) {
       if (isDead(p) || p.vehicle) continue;
@@ -1971,6 +1999,7 @@ export class Combat {
   /** Once per tick, after movement: reloads, regeneration, respawns, vehicles, and the rewind history. */
   step(tick: number): void {
     this.flyRockets(tick);
+    this.charges.step(tick);
     this.crushUnderTanks();
     this.stepFlares(tick);
     this.burn(tick);
@@ -2027,6 +2056,15 @@ export class Combat {
       } else v.horn = true;
     }
     if (tick % 300 === 0) for (const vid of this.driverHealth.keys()) if (!this.sim.vehicles.has(vid)) this.driverHealth.delete(vid);
+  }
+
+  /** Everyone alive on foot now, for charges to stick to and mines to go off under. */
+  private *chargePeople(): Iterable<ChargePerson> {
+    for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) yield { id, x: p.x, y: p.y, z: p.z, yaw: p.yaw };
+    for (const list of [this.peds?.targets(), this.police?.targets(), this.zombies?.targets()]) {
+      if (!list) continue;
+      for (const t of list) if (this.alive(t.id)) yield t;
+    }
   }
 
   /** Whether a rewound target can still take a hit: on foot and alive now. */

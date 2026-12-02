@@ -116,7 +116,9 @@ import { ADS_TIME, CARBINE_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MO
 import { RocketsView } from './rockets-view';
 import { FlaresView } from './flares-view';
 import { SmokeView } from './smoke-view';
+import { ChargesView, type DrawnPerson } from './charges-view';
 import { shoulderFrame, shoulderTargets, SHOULDER_LOCK_RANGE, SHOULDER_LOCK_TICKS, smokeBlocks, ThreatLevel, type LockTarget, type SmokeSalvo, type Threat } from '@game/shared';
+import type { BodyPose } from '@game/shared';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
@@ -1103,6 +1105,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   rocketsView.missileModel = () => weapons.missile;
   // Tank smoke screens: the grenades' arcs and the wall they make, with the dischargers' pops at the turret.
   const smokeView = new SmokeView(fx, profile.tier === 'low' ? 0.5 : 1, (x, z) => sim.physics.carGround(x, z).y, (s) => audio.smokeLaunch({ x: s.x, y: s.y + 2.4, z: s.z }));
+  // C4 and landmines: bricks in the air and stuck where they landed, mines in the ground, their lights blinking.
+  const chargesView = new ChargesView();
+  world.scene.add(chargesView.group);
+  chargesView.onStick = (c) => audio.charge('stick', { x: c.x, y: c.y, z: c.z });
+  chargesView.onArm = (c) => audio.charge('arm', { x: c.x, y: c.y, z: c.z });
   /** The server's latest word on who's being locked or chased (homing.ts Threat), and the smoke standing. */
   let threats: readonly Threat[] = [];
   let smokeScreens: readonly SmokeSalvo[] = [];
@@ -1234,6 +1241,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (avatar) return avatar.visible ? avatar.position : null;
     const body = pedView.drawnAs(id)?.root;
     return body?.visible ? body.position : null;
+  };
+  /** A vehicle as drawn this frame, for a charge riding on it (null if it isn't drawn). */
+  const chargeVehicle = (id: number): BodyPose | null => {
+    const v = carPoses.find((c) => c.id === id) ?? armorPoses.find((c) => c.id === id) ?? aircraftPoses.find((c) => c.id === id) ?? boatPoses.find((c) => c.id === id);
+    return v ? { x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch ?? 0, roll: v.roll ?? 0 } : null;
+  };
+  /** A person as drawn this frame, for a charge stuck on them (null if they aren't drawn). */
+  const chargePerson = (id: number): DrawnPerson | null => {
+    const body = avatars.get(id) ?? pedView.drawnAs(id)?.root;
+    return body?.visible ? { x: body.position.x, y: body.position.y, z: body.position.z, yaw: body.rotation.y } : null;
   };
   /**
    * Where a sprayer's fire goes: from their gun's nozzle at the hip into the crosshair's line (the server burns
@@ -1485,6 +1502,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       rocketsView.sync(snapshot.rockets ?? [], playerId);
       flaresView.sync(snapshot.flares ?? [], snapshot.tick);
       smokeView.sync(snapshot.smoke ?? [], snapshot.tick);
+      chargesView.sync(snapshot.charges ?? []);
       threats = snapshot.threats ?? [];
       smokeScreens = snapshot.smoke ?? [];
       serverFlaming = new Set(snapshot.flaming ?? []);
@@ -1861,6 +1879,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Camera shake, 0..1 (fx.ts shakeCamera). */
     get trauma() { return fx.trauma; },
     get rockets() { return rocketsView.count; },
+    /** C4 and mines out, as drawn this frame: id, where, and what it's on (shared charges.ts ChargeHold). */
+    get charges() { return chargesView.list().map((c) => ({ id: c.id, owner: c.owner, kind: c.kind, hold: c.hold, target: c.target, armed: c.armed, ...(chargesView.drawn.get(c.id) ?? { x: c.x, y: c.y, z: c.z }) })); },
     get rocketsServed() { return rocketsView.served; },
     get flaresServed() { return flaresView.served; },
     get flaresBurning() { return flaresView.count; },
@@ -2362,6 +2382,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         weapons.swing(playerId);
         if (selfSnap.weapon === Weapon.Fists) locomotion.get(playerId)?.punch((weapon.windup ?? 0) * TICK_DT);
         audio.swing(selfSnap.weapon, { x: me.x, y: me.y + 1.2, z: me.z }, true);
+      } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'charge') {
+        // The throw (or the lay) starts at once; the server's charge arrives a round trip later. C4 waits for a free
+        // one (MAX_C4 out); a mine always goes (the oldest is taken up).
+        if (!stanceBusy(me) && !onLedge(me) && !inWater(me) && (selfSnap.weapon === Weapon.Mine || selfSnap.ammo > 0)) {
+          nextLocalShot = localTick + weapon.interval;
+          weapons.swing(playerId);
+          audio.charge('throw', { x: me.x, y: me.y + 1.2, z: me.z }, true);
+        }
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'flame') {
         // Fire comes out the moment we press, as the server's does, while there's fuel and we're dry.
         if (!stanceBusy(me) && !onLedge(me) && !selfSnap.reloading && selfSnap.ammo > 0 && !inWater(me)) {
@@ -2725,6 +2753,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Zoomed in, the look slows with the field of view, so the aim is steadier.
     input.lookScale = camera.fov / 60;
     input.touch.weapon = { name: held?.name ?? '', melee: held?.kind === 'melee', scope: !!ads };
+    input.touch.charges = chargesView.hasC4(playerId);
     const body = avatars.get(playerId);
     if (ads?.view === 'scope' && adsK > 0.6 && body) body.visible = false;
     // In a walk-in house (on foot) the camera comes in closer, stays under the ceiling and pulls in off the walls.
@@ -3178,6 +3207,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     rocketsView.update(estimatedTick, frameDt);
     flaresView.update(estimatedTick);
     smokeView.update(estimatedTick, frameDt);
+    chargesView.update(estimatedTick, now / 1000, chargeVehicle, chargePerson);
     // The missile seekers (the server runs the same lock): the F-35's, or a Stinger aimed down on foot. A Stinger's
     // seeker needs a clear view: no wall and no smoke screen between.
     const seekerJet = own && aircraftLauncher(own)?.kind === RocketKind.Missile && (selfSnap?.health ?? 0) > 0 ? own : null;
@@ -3523,7 +3553,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const dive = divePromptLine.text ? (me.mode ? 'JUMP' : 'CLIMB') : '';
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
-      input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : '';
+      const charge = !car && selfSnap?.weapon === Weapon.C4 ? 'THROW' : !car && selfSnap?.weapon === Weapon.Mine ? 'LAY' : '';
+      input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : charge;
       input.touch.reloadLabel = !me.ride && hoops.isPlaying(playerId) ? 'PASS' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, predictor.state.y);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
@@ -3613,6 +3644,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     rocketsView.dispose();
     flaresView.dispose();
     smokeView.dispose();
+    chargesView.dispose();
     bags.dispose();
     fx.dispose();
     gore?.dispose();

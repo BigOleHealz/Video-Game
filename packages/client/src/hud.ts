@@ -141,6 +141,9 @@ export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear'
 }
 
 /** Crosshair, health, ammo, hit markers, a damage flash and the death screen. DOM only; one dispose(). */
+/** The key that picks weapon `i`: 1 to 9, then 0, minus and equals. */
+export const slotKey = (i: number): string => (i < 9 ? String(i + 1) : (['0', '-', '='][i - 9] ?? ''));
+
 export class Hud {
   /** Whether this room has police at all (every mode has them today): without them there's no switch to offer. */
   police = true;
@@ -301,7 +304,7 @@ export class Hud {
     const key = hidden ? '' : `${owned}:${weapon}`;
     if (key === this.slotsKey) return;
     this.slotsKey = key;
-    this.slots.innerHTML = hidden ? '' : WEAPONS.map((w, i) => (owned & weaponBit(i) ? `<span class="${i === weapon ? 'on' : ''}">${i + 1} ${w.name.toUpperCase()}</span>` : '')).join('');
+    this.slots.innerHTML = hidden ? '' : WEAPONS.map((w, i) => (owned & weaponBit(i) ? `<span class="${i === weapon ? 'on' : ''}">${slotKey(i)} ${w.name.toUpperCase()}</span>` : '')).join('');
   }
 
   /** Stars top right while wanted: flashing in a pursuit, steady with a countdown while the police search. */

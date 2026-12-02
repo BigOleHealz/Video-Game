@@ -2,11 +2,12 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { framesDrawn } from './pedestrians-view';
 import type { Hurry } from './deferred-builds';
-import { AIM_HEIGHT, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, Weapon, WEAPONS } from '@game/shared';
+import { AIM_HEIGHT, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, TICK_DT, Weapon, WEAPONS } from '@game/shared';
 import { batGeometry, rifleGeometry, SPEARGUN, speargunGeometry, swordGeometry } from './weapon-models';
 import { speargunPose } from './speargun';
 import { SHADOW_ONLY_LAYER } from './shadow-casters';
-import { READY, swingPose } from './swing';
+import { chargePose, READY, swingPose } from './swing';
+import { c4Geometry, chargeMaterial, mineGeometry } from './charges-view';
 import { releaseClone } from './release';
 
 /**
@@ -140,13 +141,22 @@ export const HOLDS: readonly Hold[] = [
   // Stinger: the tube on the right shoulder like the RPG, the right hand on the gripstock's pistol grip under the cheek
   // and the left forward under the tube. The muzzle is the tube's mouth, where the missile leaves.
   { pivot: [0.15, 1.42, 0.03], right: [0, -0.035, -0.06], left: [-0.03, LAUNCHER_AXIS - 0.075, -0.4], muzzle: [0, LAUNCHER_AXIS, STINGER_BACK - STINGER_LENGTH], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.7, -0.2, -0.65], [0, 1, 0]], curl: [0.95, 0.95], flash: 0.3 },
+  // C4: the brick held in front of the chest in both hands, the right on its near end and the left on the far end,
+  // fingers round its sides. Thrown underarm from there (chargePose).
+  { pivot: [0.16, 1.24, 0.02], right: [0.0, -0.02, -0.3], left: [-0.17, -0.02, -0.3], muzzle: [-0.085, 0, -0.3], grip: [[-0.6, -0.2, -0.75], [0, 1, 0], [0.6, -0.2, -0.75], [0, 1, 0]], curl: [1.1, 1.1], flash: 0 },
+  // Landmine: the disc held flat in front of the waist in both hands, one on either side of its rim.
+  { pivot: [0.16, 1.2, 0.02], right: [0.03, -0.06, -0.33], left: [-0.31, -0.06, -0.33], muzzle: [-0.14, 0, -0.33], grip: [[-0.85, -0.3, -0.4], [0, 1, 0], [0.85, -0.3, -0.4], [0, 1, 0]], curl: [1.0, 1.0], flash: 0 },
 ];
+
+/** The C4 brick between the hands (its middle at the muzzle point, its base under the fingers), and the mine likewise. */
+const C4_AT: [number, number, number] = [-0.085, -0.045, -0.3];
+const MINE_AT: [number, number, number] = [-0.14, -0.1, -0.33];
 
 /** Where the pistol sits in the standing two-handed hold: in the right palm (left of the wrist, ahead of it, its top above it). */
 const PISTOL_AT: [number, number, number] = [HOLDS[1]!.right[0] - 0.03, HOLDS[1]!.right[1] + 0.05, HOLDS[1]!.right[2] - 0.05];
 
 /** Where each gun's model sits in the gun root in its usual hold (the carbine and rifle at the root itself). */
-const GUN_AT: readonly (readonly [number, number, number] | null)[] = [[0, 0, 0], PISTOL_AT, [0, 0, 0], null, null, null, [0, 0, 0]];
+const GUN_AT: readonly (readonly [number, number, number] | null)[] = [[0, 0, 0], PISTOL_AT, [0, 0, 0], null, null, null, [0, 0, 0], null, null, null, C4_AT, MINE_AT];
 
 /** Seconds to bring the gun up to the eye (or back down): quick, as a trained shooter does. */
 export const ADS_TIME = 0.18;
@@ -552,6 +562,10 @@ export class Weapons {
   private composite = new THREE.MeshStandardNodeMaterial({ color: 0x3d3f34, roughness: 0.75, metalness: 0 });
   /** Lacquered ash: a bat. */
   private ash = new THREE.MeshStandardNodeMaterial({ color: 0xc09a68, roughness: 0.42, metalness: 0 });
+  /** The C4 brick and the landmine (charges-view.ts builds both), held the way they're placed. */
+  private c4Geometry = c4Geometry();
+  private mineGeometry = mineGeometry();
+  private chargeMaterial = chargeMaterial();
   /** Polished blade steel, and the dark leather grip. */
   private blade = new THREE.MeshStandardNodeMaterial({ color: 0xc8ccd0, roughness: 0.22, metalness: 1 });
   private leather = new THREE.MeshStandardNodeMaterial({ color: 0x2b1d14, roughness: 0.8, metalness: 0 });
@@ -665,6 +679,8 @@ export class Weapons {
       mesh(this.rifle.stock, this.composite);
       mesh(this.rifle.metal, this.steel);
     } else if (weapon === Weapon.Bat) mesh(this.bat, this.ash);
+    else if (weapon === Weapon.C4) mesh(this.c4Geometry, this.chargeMaterial);
+    else if (weapon === Weapon.Mine) mesh(this.mineGeometry, this.chargeMaterial);
     else if (weapon === Weapon.Sword) {
       mesh(this.sword.blade, this.blade);
       mesh(this.sword.hilt, this.steel);
@@ -691,7 +707,7 @@ export class Weapons {
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
     // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
-    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger)];
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.C4), this.model(Weapon.Mine)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
@@ -762,8 +778,15 @@ export class Weapons {
     v.swingAge += dt * this.timeScale;
     const swing = melee ? swingPose(def, v.swingAge) : READY;
     if (melee) v.root.rotation.set(swing.pitch, swing.yaw, swing.roll, 'YXZ');
+    else if (def?.kind === 'charge') {
+      // A throw (C4) or a lay (mine): the arms swing it out and it's gone from the hands until the next is ready.
+      const t = chargePose(weapon === Weapon.Mine, v.swingAge, def.interval * TICK_DT);
+      v.root.rotation.set(t.pitch, t.yaw, 0, 'YXZ');
+      v.root.position.y += t.drop;
+      for (const c of v.guns[weapon]!.children) c.visible = t.held;
+    }
     // Reloading tips the muzzle down and in, like a magazine change.
-    else v.root.rotation.set(reloading ? -0.7 : pitch, reloading ? 0.35 : 0, 0, 'YXZ');
+    if (!melee && def?.kind !== 'charge') v.root.rotation.set(reloading ? -0.7 : pitch, reloading ? 0.35 : 0, 0, 'YXZ');
     if (weapon === Weapon.Launcher) {
       // The rocket sits in the tube until it's fired, and is back once the reload is done.
       v.shotAge += dt * this.timeScale;
@@ -1171,6 +1194,9 @@ export class Weapons {
     this.rifle.stock.dispose();
     this.rifle.metal.dispose();
     this.bat.dispose();
+    this.c4Geometry.dispose();
+    this.mineGeometry.dispose();
+    this.chargeMaterial.dispose();
     this.sword.blade.dispose();
     this.sword.hilt.dispose();
     this.sword.grip.dispose();
