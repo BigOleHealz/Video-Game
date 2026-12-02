@@ -124,6 +124,19 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
+/** Beyond this (m) nobody hears a sniper's bolt being worked, only the shot. */
+const SNIPER_BOLT_HEARD = 25;
+/**
+ * The bolt's four knocks after a sniper shot: when (s, matching SNIPER_BOLT in weapons.ts: up, back, home, down), the
+ * playback rate of the light metal knock (higher is smaller and sharper), and the level of each.
+ */
+const SNIPER_BOLT_SOUNDS: readonly (readonly [number, number, number])[] = [
+  [0.5, 2.6, 0.7],
+  [0.66, 1.8, 1],
+  [0.9, 2.0, 1],
+  [1.04, 2.9, 0.8],
+];
+
 export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
@@ -422,6 +435,10 @@ export class GameAudio {
       }
       return;
     }
+    if (name === 'sniper') {
+      this.sniperShot(from, own, far, d);
+      return;
+    }
     // Each shot gets its own small level change on top of the take and pitch variation, so a run of shots never repeats exactly.
     const jitter = 0.89 + 0.22 * unit(this.counter * 7 + 3);
     // Your own gun uses the take recorded behind the shooter (with its close room reflections) when there is one.
@@ -430,6 +447,23 @@ export class GameAudio {
     if (far > 0) this.play(`${name}-far`, from, PROFILES.gun, { own, level: far * jitter });
     // Indoors the walls ring: a real indoor range's reverb tail, a few ms behind the crack, over the close take.
     if (this.indoors && far < 0.8 && this.bank?.has(`${name}-room`)) this.play(`${name}-room`, from, PROFILES.gun, { own, level: (1 - far) * jitter * 0.7, after: 0.012 });
+  }
+
+  /**
+   * The sniper rifle's report: the Tikka T3 bolt-action takes (rifle-*), with the distant take slowed underneath as the
+   * .308's heavier boom rolling off the buildings, so it reads well over the carbine at any range. Then the bolt, worked
+   * as the client animates it (SNIPER_BOLT in weapons.ts): lifted, drawn back, run home and turned down, four light
+   * metal knocks. The bolt only carries a short way, so far shots are the report alone.
+   */
+  private sniperShot(from: { x: number; y: number; z: number }, own: boolean, far: number, d: number): void {
+    const jitter = 0.94 + 0.12 * unit(this.counter * 7 + 3);
+    const near = own && this.bank?.has('rifle-own') ? 'rifle-own' : 'rifle';
+    if (far < 1) this.play(near, from, PROFILES.gun, { own, level: (1 - far) * 1.25 * jitter });
+    this.play('rifle-far', from, PROFILES.gun, { own, level: (0.45 + 0.75 * far) * jitter, rate: 0.72 });
+    if (this.indoors && far < 0.8 && this.bank?.has('carbine-room')) this.play('carbine-room', from, PROFILES.gun, { own, level: (1 - far) * 0.9, rate: 0.8, after: 0.012 });
+    if (d > SNIPER_BOLT_HEARD) return;
+    const bolt = own ? 0.32 : 0.22 * (1 - d / SNIPER_BOLT_HEARD);
+    for (const [at, rate, level] of SNIPER_BOLT_SOUNDS) this.play('metal-hit', from, PROFILES.melee, { own, level: bolt * level, rate, after: at });
   }
 
   /** The robber's line at the teller counter, as the teller job starts. */

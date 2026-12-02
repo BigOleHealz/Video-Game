@@ -115,6 +115,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 Used as the 12-gauge pump shotgun. Converted with `tools/assets/src/import-model.ts` (turned barrel-forward, sized to 0.97 m, textures downscaled to 512 px, parts kept separate so the pump can slide). Nothing was remodelled or repainted.
 
+## sniper-rifle
+
+"Accuracy International Arctic Warfare (Low-Poly)" by GoldbergR
+https://sketchfab.com/3d-models/accuracy-international-arctic-warfare-low-poly-e375b08500bb4f8786753c200b323b7c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Used as the bolt-action sniper rifle (1.17 m, its own size). Converted with `tools/assets/src/import-model.ts --no-join --ry 180` (turned muzzle-forward, parts kept separate). At load time the client merges the parts into one mesh with the model's flat material colours as vertex colours, leaves out the scope's clear lenses, and keeps the bolt and firing pin as a second mesh so the bolt can be worked. Nothing was remodelled or repainted.
+
 ## rpg-launcher
 
 "Low-Poly RPG-7" by TastyTony

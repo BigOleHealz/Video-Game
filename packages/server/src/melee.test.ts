@@ -152,7 +152,7 @@ describe('melee', () => {
   });
 
   it('fists are never dropped: dying keeps them, and the guns stay the starting loadout', () => {
-    expect(STARTING_WEAPONS).toBe(weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists));
+    expect(STARTING_WEAPONS).toBe(weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Rifle) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists));
     const { room, a } = scuffle(1.4, Weapon.Fists);
     room.combat.hurt(a.id, MAX_HEALTH * 2, room.tick);
     for (let i = 0; i < RESPAWN_TICKS + 2; i++) room.step();
@@ -181,13 +181,13 @@ describe('weapon inventory', () => {
     const { room, a, send } = scuffle(1.4, Weapon.Carbine);
     const arms = room.combat.arms.get(a.id)!;
     expect(arms.owned).toBe(STARTING_WEAPONS);
-    send(a.id, 0, { select: Weapon.Rifle });
+    send(a.id, 0, { select: Weapon.Bat });
     expect(arms.weapon).toBe(Weapon.Carbine);
-    send(a.id, 0, { select: Weapon.Sidearm });
-    expect(arms.weapon).toBe(Weapon.Sidearm);
+    send(a.id, 0, { select: Weapon.Rifle });
+    expect(arms.weapon).toBe(Weapon.Rifle);
     // A pickup goes in the bag while a gun is out; switch cycles through it.
     room.combat.give(a.id, Weapon.Sword, room.tick);
-    expect(arms.weapon).toBe(Weapon.Sidearm);
+    expect(arms.weapon).toBe(Weapon.Rifle);
     send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Sword);
     send(a.id, Buttons.Switch);
@@ -200,6 +200,7 @@ describe('weapon inventory', () => {
     expect(arms.weapon).toBe(Weapon.Flamethrower);
     send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Carbine);
+    send(a.id, Buttons.Switch);
     send(a.id, Buttons.Switch);
     send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Sword);

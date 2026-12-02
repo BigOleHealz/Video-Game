@@ -42,6 +42,15 @@ const CSS = `
 .hud-scope i:nth-child(1){width:1px;height:66vmin;margin:-33vmin 0 0 0}.hud-scope i:nth-child(2){height:1px;width:66vmin;margin:0 0 0 -33vmin}
 .hud-scope i:nth-child(3){width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:#c0261c}
 .hud-scope.on~.hud-cross{display:none}
+.hud-scope u,.hud-scope s{position:absolute;left:50%;top:50%;pointer-events:none}
+.hud-scope u{width:40vmin;height:4px;margin:-2px 0 0 -20vmin;background:radial-gradient(circle,rgba(0,0,0,.9) 1.3px,transparent 1.8px) center/4vmin 4px repeat-x}
+.hud-scope s{width:4px;height:40vmin;margin:-20vmin 0 0 -2px;background:radial-gradient(circle,rgba(0,0,0,.9) 1.3px,transparent 1.8px) center/4px 4vmin repeat-y}
+.hud-scope b{position:absolute;background:rgba(0,0,0,.9)}
+.hud-scope b:nth-of-type(1){left:calc(50% - 33vmin);width:12vmin;top:50%;height:4px;margin-top:-2px}.hud-scope b:nth-of-type(2){left:calc(50% + 21vmin);width:12vmin;top:50%;height:4px;margin-top:-2px}
+.hud-scope b:nth-of-type(3){top:calc(50% + 21vmin);height:12vmin;left:50%;width:4px;margin-left:-2px}
+.hud-scope em{position:absolute;left:50%;top:calc(50% + 35.5vmin);transform:translateX(-50%);font-style:normal;font-size:12px;letter-spacing:.12em;color:rgba(255,255,255,.75);white-space:nowrap;font-variant-numeric:tabular-nums}
+.hud-scope em q{display:inline-block;vertical-align:middle;width:60px;height:4px;margin-left:10px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden;quotes:none}
+.hud-scope em q:before{content:'';display:block;height:100%;width:var(--breath,100%);background:#dfe9f2}.hud-scope em.winded q:before{background:#ff8a7a}
 .hud-flight{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%);text-align:center;font-size:12px;letter-spacing:.08em;display:none;font-variant-numeric:tabular-nums}
 .hud-flight b{display:block;font-size:20px;letter-spacing:.04em;margin-bottom:2px}.hud-flight .warn{color:#ffb02a}
 .hud-stick{position:absolute;left:calc(50% - 190px);bottom:calc(env(safe-area-inset-bottom) + 20px);width:30px;height:46px;display:none;font-size:9px;letter-spacing:.1em;text-align:center}
@@ -77,6 +86,12 @@ export interface HudState {
   owned?: number | undefined;
   /** Looking through a scope. */
   scoped?: boolean | undefined;
+  /** Through a scope with a zoom ring: its magnification, and the breath left to hold (0..1, `winded` once it ran out). */
+  scopeZoom?: number | undefined;
+  breath?: number | undefined;
+  winded?: boolean | undefined;
+  /** On a phone: pinch zooms the scope, and there's no breath to hold. */
+  touchScope?: boolean | undefined;
   /** In a tank: how loaded the main gun is (0 just fired, 1 ready). */
   tank?: number | undefined;
   /** In a tank: smoke salvos left in the dischargers. */
@@ -169,6 +184,8 @@ export class Hud {
   private slotsKey = '';
   private toast: HTMLElement;
   private scope: HTMLElement;
+  private scopeLabel: HTMLElement;
+  private scopeText = '';
   private flight: HTMLElement;
   private flightText = '';
   private stick: HTMLElement;
@@ -188,7 +205,7 @@ export class Hud {
     document.head.appendChild(this.style);
     this.root.className = 'hud';
     this.root.innerHTML =
-      '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
+      '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i><u></u><s></s><b></b><b></b><b></b><em></em></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
       '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
@@ -210,6 +227,7 @@ export class Hud {
     this.slots = q('.hud-slots');
     this.toast = q('.hud-toast');
     this.scope = q('.hud-scope');
+    this.scopeLabel = q('.hud-scope em');
     this.flight = q('.hud-flight');
     this.stick = q('.hud-stick');
     this.stickKnob = q('.hud-stick u');
@@ -266,6 +284,19 @@ export class Hud {
     if (w?.kind === 'melee') this.ammo.innerHTML = `<span>${name}</span>`;
     else this.ammo.innerHTML = s.reloading ? `<span>…</span>RELOADING` : `<span>${s.ammo}</span>/ ${w?.magazine ?? 0} ${name}`;
     this.scope.classList.toggle('on', !!s.scoped && !dead && !s.driving);
+    if (s.scoped && s.scopeZoom !== undefined) {
+      // The magnification, and how long you can still hold your breath (Shift).
+      const mag = `${s.scopeZoom.toFixed(s.scopeZoom < 10 ? 1 : 0)}×`;
+      const text = s.touchScope ? `${mag}  PINCH ZOOM` : `${mag}  SCROLL ZOOM · SHIFT HOLD BREATH`;
+      if (text !== this.scopeText) {
+        this.scopeLabel.innerHTML = s.touchScope ? text : `${text}<q></q>`;
+        this.scopeText = text;
+      }
+      this.scopeLabel.style.setProperty('--breath', `${Math.round((s.breath ?? 1) * 100)}%`);
+      this.scopeLabel.classList.toggle('winded', !!s.winded);
+    } else if (this.scopeText) {
+      this.scopeLabel.textContent = this.scopeText = '';
+    }
     this.showSlots(s.owned ?? STARTING_WEAPONS, s.weapon, dead || s.driving);
     this.showWanted(s.wanted);
     this.showCash(s.cash ?? 0);
