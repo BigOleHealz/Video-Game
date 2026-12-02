@@ -7,6 +7,10 @@ import {
   CAR_BODY_TOP,
   C4_FLIGHT_TICKS,
   C4_PERSON_RADIUS,
+  DOG_BODY_RADIUS,
+  DOG_BODY_Y,
+  DOG_RUMP,
+  DOG_SHOULDER,
   C4_THICKNESS,
   CHARGE_CHAIN_RADIUS,
   CHARGE_CHAIN_TICKS,
@@ -47,8 +51,11 @@ import {
 } from '@game/shared';
 import { pastWindows, type Glass } from './glass';
 
-/** Someone a charge can stick to or a mine can go off under: where their feet are, and which way they face. */
-export type ChargePerson = Target & { yaw?: number | undefined };
+/**
+ * Someone a charge can stick to or a mine can go off under: where their feet are, and which way they face. A dog is
+ * low and long: a charge meets it lower and sticks on its flank instead of a chest.
+ */
+export type ChargePerson = Target & { yaw?: number | undefined; dog?: boolean };
 
 /** What the charges need from the room's combat: its blasts, its damage and its people. */
 export interface ChargeHost {
@@ -70,6 +77,9 @@ const CHEST_Y_MAX = 1.42;
 const CHEST_OUT = 0.2;
 /** A mine can't be laid on ground more than this far above or below the feet (a step, not a ledge). */
 const MINE_STEP = 0.6;
+/** A dog for a thrown charge: a short round column about it (it is about 0.75 m long and knee high). */
+const DOG_C4_RADIUS = 0.38;
+const DOG_C4_TOP = 0.7;
 /** A charge's world position after its blast: just off the face it's stuck to. */
 const BLAST_OFF_FACE = 0.08;
 
@@ -281,6 +291,14 @@ export class Charges {
     const h = Math.hypot(l.x, l.z) || 1;
     const nx = h > 1e-3 ? l.x / h : 0;
     const nz = h > 1e-3 ? l.z / h : -1;
+    if (p.dog) {
+      // On its flank, along its body where it struck: it runs off with it.
+      const side = Math.sign(l.x) || 1;
+      const lz = Math.max(DOG_RUMP, Math.min(DOG_SHOULDER, l.z));
+      Object.assign(c, { hold: ChargeHold.Person, x, y, z, lx: side * (DOG_BODY_RADIUS + C4_THICKNESS), ly: DOG_BODY_Y, lz, nx: side, ny: 0, nz: 0, vx: 0, vy: 0, vz: 0, tick, target: p.id });
+      personToWorld(p.x, p.y, p.z, yaw, c.lx, c.ly, c.lz, c);
+      return;
+    }
     const ly = Math.max(CHEST_Y_MIN, Math.min(CHEST_Y_MAX, l.y));
     Object.assign(c, { hold: ChargeHold.Person, x, y, z, lx: nx * CHEST_OUT, ly, lz: nz * CHEST_OUT, nx, ny: 0, nz, vx: 0, vy: 0, vz: 0, tick, target: p.id });
     personToWorld(p.x, p.y, p.z, yaw, c.lx, c.ly, c.lz, c);
@@ -371,7 +389,8 @@ export function launch(v: VehicleState, mx: number, mz: number): void {
  * Where (distance along it) a segment from `from` along the unit (dx, dy, dz) first comes within C4_PERSON_RADIUS of
  * a person's upright body (feet to head), or null. Tested on the ground plane, then against the body's height.
  */
-function segmentMeetsBody(from: { x: number; y: number; z: number }, dx: number, dy: number, dz: number, length: number, p: Target): number | null {
+function segmentMeetsBody(from: { x: number; y: number; z: number }, dx: number, dy: number, dz: number, length: number, p: ChargePerson): number | null {
+  const radius = p.dog ? DOG_C4_RADIUS : C4_PERSON_RADIUS;
   const h2 = dx * dx + dz * dz;
   const ox = p.x - from.x;
   const oz = p.z - from.z;
@@ -379,8 +398,8 @@ function segmentMeetsBody(from: { x: number; y: number; z: number }, dx: number,
   t = Math.max(0, Math.min(length, t));
   const cx = from.x + dx * t - p.x;
   const cz = from.z + dz * t - p.z;
-  if (cx * cx + cz * cz > C4_PERSON_RADIUS * C4_PERSON_RADIUS) return null;
+  if (cx * cx + cz * cz > radius * radius) return null;
   const y = from.y + dy * t;
-  if (y < p.y - 0.1 || y > p.y + 1.85) return null;
+  if (y < p.y - 0.1 || y > p.y + (p.dog ? DOG_C4_TOP : 1.85)) return null;
   return t;
 }

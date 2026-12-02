@@ -1,4 +1,5 @@
 import {
+  DOG_HEALTH,
   bailDamage,
   fallDamage,
   aimRay,
@@ -314,6 +315,7 @@ import type { Pedestrians } from './pedestrians';
 import type { Police } from './police';
 import type { Zombies } from './zombies';
 import type { Marine } from './marine';
+import type { Dogs } from './dogs';
 import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
 import { Throwables } from './throwables';
@@ -465,6 +467,8 @@ export class Combat {
   onDrop?: (weapon: number, x: number, y: number, z: number, tick: number) => void;
   /** Sea life: shootable, and caught in blasts. */
   marine?: Marine;
+  /** Dogs on leashes: shot, blown up, run over and beaten like people, traced by their own shape. */
+  dogs?: Dogs;
   /** Gulls: shootable (traced in front of everything else), and scattered by any gunfire or blast near them. */
   birds?: Birds;
   /** A player committed a crime (police heat). */
@@ -742,13 +746,14 @@ export class Combat {
     return Math.max(0, GRENADE_FUSE_TICKS - (arms.clock - cook.clock));
   }
 
-  /** Everyone on foot and alive now: players out of cars, pedestrians, officers and the infected. */
+  /** Everyone on foot and alive now: players out of cars, pedestrians, officers, the infected and dogs. */
   peopleNow(): Target[] {
     const out: Target[] = [];
     for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) out.push({ id, x: p.x, y: p.y, z: p.z, stance: p.stance, yaw: p.yaw });
     for (const t of this.peds?.targets() ?? []) out.push(t);
     for (const t of this.police?.targets() ?? []) out.push(t);
     for (const t of this.zombies?.targets() ?? []) out.push(t);
+    for (const t of this.dogs?.targets() ?? []) out.push(t);
     return out;
   }
 
@@ -802,6 +807,8 @@ export class Combat {
     const weapon = WEAPONS[arms.weapon]!;
     const y = p.y + MELEE_HEIGHT;
     const targets = this.rewound(tick - arms.swing!.lag).filter((t) => t.id !== id && this.alive(t.id));
+    // Dogs too (where they are now: they're small and slow next to a swing's reach).
+    for (const d of this.dogs?.targets() ?? []) targets.push(d);
     const hit = meleeTarget(p.x, p.y, p.z, arms.aim, weapon, targets);
     if (hit) {
       const t = targets.find((o) => o.id === hit.id)!;
@@ -812,6 +819,7 @@ export class Combat {
         const swing: SwingEvent = { attacker: id, kind: 'person', target: hit.id };
         if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push(swing);
         this.peds?.alarm(p.x, p.z, MELEE_SCARE, tick);
+        this.dogs?.alarm(p.x, p.z, MELEE_SCARE, tick, id);
         // A killing sword cut takes a head or a limb off.
         if (this.hurt(hit.id, weapon.damage, tick, id) && arms.weapon === Weapon.Sword) swing.sever = swordCut(id, hit.id, tick);
         return;
@@ -909,7 +917,10 @@ export class Combat {
     // Someone at a boat's helm (or astride a jet ski) is out in the open, so they're traced by their seat. The hull's
     // own collider meets a round first, so a ray stopped by their own boat still reaches them.
     const rider = this.traceRiders(ray, view, walker ? walker.t : reach, wall?.vehicle, weapon.range, id);
-    const person = rider ?? walker;
+    const near = rider ?? walker;
+    // A dog in front of them takes it instead (traced by its own low, long shape, where the shooter saw it).
+    const dog = this.dogs?.trace(ray, near ? near.t : reach, view, tick, dropped) ?? null;
+    const person = dog ? { id: dog.id, t: dog.t, head: dog.head } : near;
     // An animal or a helicopter in front of whoever (or whatever) the shot would hit takes it instead.
     const animal = this.marine?.trace(ray, person ? person.t : reach) ?? null;
     const air = this.aircraft?.trace(ray, animal ? animal.t : person ? person.t : reach, view) ?? null;
@@ -929,8 +940,8 @@ export class Combat {
     }
     const atCar = !bird && !air && !animal && !hit && stop && Math.abs(stop.t - t) < 1e-6 ? stop : null;
     // Which part it hit, for gore (a killing round takes it off below).
-    const struck = hit && hit !== rider ? targets.find((o) => o.id === hit.id) : undefined;
-    const zone = struck ? hitZone(struck, to[0], to[1], to[2], hit!.head, ray) : hit?.head ? HitZone.Head : HitZone.Torso;
+    const struck = hit && hit !== rider && !dog ? targets.find((o) => o.id === hit.id) : undefined;
+    const zone = dog && hit ? dog.zone : struck ? hitZone(struck, to[0], to[1], to[2], hit!.head, ray) : hit?.head ? HitZone.Head : HitZone.Torso;
     if (hit && hit === rider) shot.seated = true;
     if (zone !== HitZone.Torso) shot.zone = zone;
     if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push(shot);
@@ -941,6 +952,10 @@ export class Combat {
       // nobody with the infected close by. A round into anyone else is phoned in as usual, outbreak or not.
       const fightingInfected = hit ? !!this.zombies?.isZombie(hit.id) : !!this.zombies?.near(p.x, p.z, ZOMBIE_CALM_RANGE);
       if (!fightingInfected) this.peds.witness(id, p.x, p.z, tick);
+    }
+    if (this.dogs && loud) {
+      this.dogs.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick, id);
+      this.dogs.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick, id);
     }
     if (this.birds && loud) {
       this.birds.alarm(ray.ox, ray.oz, tick);
@@ -1168,7 +1183,8 @@ export class Combat {
       }
       this.birds?.alarm(o.x, o.z, tick);
     }
-    const near = (this.history[this.history.length - 1]?.players ?? []).filter((t) => t.id !== id && Math.abs(t.x - o.x) < range + 1 && Math.abs(t.z - o.z) < range + 1 && this.alive(t.id));
+    // Dogs aren't in the rewind history (rounds trace them by their own shape), so they join from where they are.
+    const near = [...(this.history[this.history.length - 1]?.players ?? []), ...(this.dogs?.targets() ?? [])].filter((t) => t.id !== id && Math.abs(t.x - o.x) < range + 1 && Math.abs(t.z - o.z) < range + 1 && this.alive(t.id));
     for (const t of flameTargets(o.x, o.y, o.z, yaw, pitch, range, cone, near, id)) {
       const body = near.find((b) => b.id === t.id)!;
       if (this.shielded(o, body.x, body.y + 1, body.z, 0.4)) continue;
@@ -1227,6 +1243,7 @@ export class Combat {
     if (this.peds?.isPed(id)) return PED_HEALTH;
     if (this.police?.isOfficer(id)) return OFFICER_HEALTH;
     if (this.zombies?.owns(id)) return this.zombies.fullHealth(id);
+    if (this.dogs?.owns(id)) return DOG_HEALTH;
     return MAX_HEALTH;
   }
 
@@ -1236,7 +1253,9 @@ export class Combat {
    */
   private burn(tick: number): void {
     if (!this.burningPeople.size) return;
-    const people = this.history[this.history.length - 1]?.players ?? [];
+    const recorded = this.history[this.history.length - 1]?.players ?? [];
+    const dogs = this.dogs?.targets() ?? [];
+    const people = dogs.length ? [...recorded, ...dogs] : recorded;
     const spread = tick % BURN_SPREAD_EVERY === 0;
     const where = (id: number): { x: number; y: number; z: number } | undefined => this.sim.players.get(id) ?? people.find((t) => t.id === id);
     const caught: { id: number; attacker: number }[] = [];
@@ -1255,6 +1274,8 @@ export class Combat {
       const at = (age % 15 === 0 || spread) ? where(id) : undefined;
       // Someone running about on fire clears the street round them.
       if (age % 15 === 0 && this.peds && at) this.peds.alarm(at.x, at.z, BURN_SCARE, tick);
+      // Dogs too, the burning one among them: it bolts (and yelps as the fire takes it).
+      if (age % 15 === 0 && this.dogs && at) this.dogs.alarm(at.x, at.z, BURN_SCARE, tick, 0);
       // And sets alight whoever they run into (credited to whoever lit them).
       if (spread && at) {
         for (const t of people) {
@@ -1783,7 +1804,11 @@ export class Combat {
     let killed: boolean;
     let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
-    else if (this.zombies?.owns(id)) {
+    else if (this.dogs?.owns(id)) {
+      // Killing a dog isn't a crime the police come for (the gunfire is, through witnesses).
+      crime = null;
+      killed = this.dogs.damage(id, amount, tick, attacker);
+    } else if (this.zombies?.owns(id)) {
       // Killing one of the infected is no crime; killing an officer on outbreak duty is, like any officer.
       crime = this.zombies.isAlly(id) ? 'officer' : null;
       killed = this.zombies.damage(id, amount, tick);
@@ -1847,6 +1872,7 @@ export class Combat {
     this.hurt(id, amount, tick, attacker);
     if (!this.alive(id)) return;
     if (this.peds?.isPed(id)) this.peds.knockDown(id, tick, kvx, kvz);
+    else if (this.dogs?.owns(id)) this.dogs.knockDown(id, tick, kvx, kvz);
     else if (this.zombies?.owns(id)) this.zombies.knockDown(id, tick);
     else if (this.police?.isOfficer(id)) this.police.knockDown(id, tick, kvx, kvz);
     else {
@@ -1957,7 +1983,7 @@ export class Combat {
       if (d < BLAST_RADIUS * BLAST_IGNITE_FRACTION && this.alive(id)) this.ignite(id, tick, attacker);
     }
     // Copied first: a death changes the live lists.
-    const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? [])];
+    const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? []), ...(this.dogs?.targets() ?? [])];
     for (const t of people) {
       const d = Math.hypot(t.x - x, 0.9 - y, t.z - z);
       const kx = t.x - x;
@@ -1974,6 +2000,7 @@ export class Combat {
     }
     this.birds?.alarm(x, z, tick);
     this.peds?.alarm(x, z, BLAST_RADIUS * 5, tick);
+    this.dogs?.alarm(x, z, BLAST_RADIUS * 5, tick, this.sim.players.has(attacker) ? attacker : 0);
     const blownUp: VehicleState[] = [];
     for (const v of this.sim.vehicles.values()) {
       if (v.id === source) continue;
@@ -2129,6 +2156,7 @@ export class Combat {
         for (const t of this.peds?.targets() ?? []) others.push(t);
         for (const t of this.police?.targets() ?? []) others.push(t);
         for (const t of this.zombies?.targets() ?? []) others.push(t);
+        for (const t of this.dogs?.targets() ?? []) others.push(t);
         stale = false;
       }
       for (let i = 0; i < others.length; i++) {
@@ -2168,6 +2196,7 @@ export class Combat {
     this.peds?.lying(lying);
     this.police?.lying(lying);
     this.zombies?.lying(lying);
+    this.dogs?.lying(lying);
     for (const v of this.sim.vehicles.values()) {
       const was = this.lastPose.get(v.id);
       if (was) {
@@ -2358,6 +2387,8 @@ export class Combat {
       if (!list) continue;
       for (const t of list) if (this.alive(t.id)) yield t;
     }
+    // Dogs set off mines and can carry C4 (stuck on a flank).
+    for (const t of this.dogs?.targets() ?? []) yield { id: t.id, x: t.x, y: t.y, z: t.z, yaw: t.yaw, dog: true };
   }
 
   /** Whether a rewound target can still take a hit: on foot and alive now. */
@@ -2365,6 +2396,7 @@ export class Combat {
     if (this.peds?.isPed(id)) return this.peds.isAlive(id);
     if (this.police?.isOfficer(id)) return this.police.isAlive(id);
     if (this.zombies?.owns(id)) return this.zombies.isAlive(id);
+    if (this.dogs?.owns(id)) return this.dogs.isAlive(id);
     const p = this.sim.players.get(id);
     return !!p && !isDead(p) && !p.vehicle;
   }

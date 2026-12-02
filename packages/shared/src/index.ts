@@ -90,3 +90,4 @@ export * from './props';
 export * from './breakable-walls';
 export * from './pools';
 export * from './shape';
+export * from './dogs';

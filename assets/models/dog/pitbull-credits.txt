@@ -1,0 +1,8 @@
+"PitBull" by Joseph.AD
+https://sketchfab.com/3d-models/pitbull-2be37d5b9f754ed4bcc2d8f41b23a1d7
+
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Changes: the five meshes joined into one and the eight clips renamed (tools/assets/src/make-dog.ts). In game the
+dog is scaled to a real pit bull's size, recoloured into several coats in a shader, and ragdolled when it goes down.
