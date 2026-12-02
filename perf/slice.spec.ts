@@ -191,6 +191,22 @@ async function heapWithoutPeople(page: Page, cdp: CDPSession): Promise<number> {
   return mb;
 }
 
+/**
+ * GPU resource counts with every loaded mesh drawn and every shader built, and no people in memory. Shaders met mid-game
+ * build in the background and their meshes count only once drawn, so a mesh first seen in lap 1 whose build finished in
+ * lap 2 read as growth (from #424). And a traffic driver's body is its own copy of a look, so whichever drivers happened
+ * to be in view at a reading moved the counts by a body or two (3 geometries and 3 textures each); people come and go
+ * all through the laps, so a body that isn't freed still shows.
+ */
+async function gpuWithoutPeople(page: Page): Promise<RenderInfo> {
+  await game(page, 'g.holdPeople = true');
+  await expect.poll(() => game<number>(page, 'return g.peopleHeld'), { timeout: 60_000 }).toBe(0);
+  await game(page, 'return g.drawAll()');
+  const info = await worstFrame(page, 300);
+  await game(page, 'g.holdPeople = false');
+  return info;
+}
+
 async function heapMb(cdp: CDPSession): Promise<number> {
   await cdp.send('HeapProfiler.collectGarbage');
   const { usedSize } = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number };
@@ -395,10 +411,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await lap();
   mark('lap 1');
   expect(await crashed, 'the crash bot hit the café').toBe(0);
-  // Shaders met mid-game build in the background, and their meshes are counted only once drawn: a mesh first seen in
-  // lap 1 whose build finished in lap 2 read as growth. Draw everything loaded, with every build done, before each count.
-  await game(page, 'return g.drawAll()');
-  const before = await worstFrame(page, 300);
+  const before = await gpuWithoutPeople(page);
   const sceneBefore = await sceneResources(page);
   const heapBefore = await heapWithoutPeople(page, cdp);
   mark('heap before');
@@ -407,8 +420,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await lap();
   mark('lap 3');
   const destroyed = await game<number>(page, 'return g.destroyed');
-  await game(page, 'return g.drawAll()');
-  const after = await worstFrame(page, 300);
+  const after = await gpuWithoutPeople(page);
   const heapAfter = await heapWithoutPeople(page, cdp);
   mark('heap after');
   const sceneGained = gained(sceneBefore, await sceneResources(page));
