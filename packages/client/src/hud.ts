@@ -65,6 +65,9 @@ const CSS = `
 .hud-mortar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .hud-c4{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:12px;letter-spacing:.08em;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .hud-mortar small{display:block;opacity:.7;font-size:11px;margin-top:3px}
+.hud-himars{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.hud-himars b{display:block;width:160px;height:4px;margin:5px auto 0;background:rgba(255,255,255,.2)}.hud-himars b i{display:block;height:100%;background:#fff}
+.hud-himars small{display:block;opacity:.7;font-size:11px;margin-top:4px}
 @media (pointer:coarse){.hud-slots{display:none}.hud-stick{display:none!important}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
 `;
 
@@ -115,11 +118,31 @@ export interface HudState {
   /** C4 in hand with charges out: the hint to set them off (touch has the BOOM button instead). */
   detonate?: boolean | undefined;
   mortar?: { range: number; flight: number; blocked?: boolean; ready?: boolean; carried?: boolean; touch?: boolean } | undefined;
+  /** At a HIMARS's wheel: the pod's state, the salvo's range and flight time once laid, and how loaded the pod is (0..1). */
+  himars?: HimarsView | undefined;
 }
 
 /** The key that picks weapon `i` (input.ts): 1 to 9, then 0, minus, equals and the right bracket. */
 export function slotKey(i: number): string {
   return i < 9 ? String(i + 1) : (['0', '-', '=', ']'][i - 9] ?? '');
+}
+
+/** What the HIMARS readout shows. */
+export interface HimarsView {
+  /** stowed: pod down; laying: coming onto the aim; blocked: something over the first second of flight; ready: laid and loaded. */
+  state: 'stowed' | 'laying' | 'blocked' | 'ready';
+  range?: number | undefined;
+  flight?: number | undefined;
+  load: number;
+}
+
+/** The HIMARS readout's top line. Pure, for tests. */
+export function himarsLine(h: HimarsView): string {
+  if (h.load < 1 && h.state !== 'stowed') return 'RELOADING POD';
+  if (h.state === 'stowed') return h.load < 1 ? 'RELOADING POD' : 'SALVO READY · RIGHT-CLICK: RAISE THE POD';
+  if (h.state === 'blocked') return 'NO CLEAR SHOT · MOVE INTO THE OPEN';
+  const at = h.range !== undefined && h.flight !== undefined ? `RANGE ${Math.round(h.range)} m · ${h.flight.toFixed(1)} s` : '';
+  return h.state === 'laying' ? `LAYING POD${at ? ` · ${at}` : ''}` : `${at} · SALVO READY`;
 }
 
 /** The mortar's readout: range and time of flight. Pure, for tests. */
@@ -220,6 +243,9 @@ export class Hud {
   private tank: HTMLElement;
   private tankBar: HTMLElement;
   private tankText: HTMLElement;
+  private himars: HTMLElement;
+  private himarsText: HTMLElement;
+  private himarsBar: HTMLElement;
   private c4Hint: HTMLElement;
   private mortar: HTMLElement;
   private mortarText: HTMLElement;
@@ -235,7 +261,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i><u></u><s></s><b></b><b></b><b></b><em></em></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-c4">RIGHT-CLICK / G: DETONATE</div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-c4">RIGHT-CLICK / G: DETONATE</div><div class="hud-himars"><span></span><b><i></i></b><small>RIGHT-CLICK: LAY POD · MOUSE: AIM · FIRE: SALVO</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -264,6 +290,9 @@ export class Hud {
     this.tank = q('.hud-tank');
     this.tankBar = q('.hud-tank b i');
     this.tankText = q('.hud-tank span');
+    this.himars = q('.hud-himars');
+    this.himarsText = q('.hud-himars span');
+    this.himarsBar = q('.hud-himars b i');
     this.c4Hint = q('.hud-c4');
     this.mortar = q('.hud-mortar');
     this.mortarText = q('.hud-mortar span');
@@ -342,6 +371,13 @@ export class Hud {
       const r = mortarReadout(s.mortar!, !!s.mortar!.touch);
       if (this.mortarText.textContent !== r.line) this.mortarText.textContent = r.line;
       if (this.mortarHint.textContent !== r.hint) this.mortarHint.textContent = r.hint;
+    }
+    const himars = !!s.himars && !dead;
+    this.himars.style.display = himars ? 'block' : 'none';
+    if (himars) {
+      const text = himarsLine(s.himars!);
+      if (this.himarsText.textContent !== text) this.himarsText.textContent = text;
+      this.himarsBar.style.width = `${(Math.max(0, Math.min(1, s.himars!.load)) * 100).toFixed(0)}%`;
     }
     const tank = s.tank !== undefined && !dead;
     this.tank.style.display = tank ? 'block' : 'none';

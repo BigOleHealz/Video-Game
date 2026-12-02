@@ -139,7 +139,7 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
+import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock, isHimars, podUp, isHimarsRocket, himarsSpot, salvoRocket, salvoClear, podLaid, himarsElevation, HIMARS_RELOAD_TICKS, SALVO_ROCKETS, rocketSpeed } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
@@ -192,6 +192,8 @@ const FALL_AIR = 2 * JUMP_TAKEOFF;
 
 /** Remote players are drawn this many ticks behind the newest snapshot (100 ms). */
 const INTERP_DELAY_TICKS = 3;
+/** A HIMARS's landing ring against a mortar's: the six rockets' pattern and their bigger blasts (shared himars.ts). */
+const HIMARS_RING_SCALE = 3.2;
 /** How close the camera comes in over the shoulder aiming a gun with nothing to look through (a flamethrower), from 5 m. */
 const SHOULDER_ADS_DISTANCE = 2.2;
 /** Offsets pedestrian ids from player ids in the audio's footstep tracking. */
@@ -1301,6 +1303,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       audio.cannon({ x: r.x, y: r.y, z: r.z });
       return;
     }
+    if (isHimarsRocket(r.kind)) {
+      // A HIMARS rocket out of its pod tube (ours too: they aren't predicted): the flash, the exhaust over the truck, the roar.
+      fx.himarsLaunch(r.x, r.y, r.z, r.dx, r.dy, r.dz, r.y - sim.physics.carGround(r.x, r.z).y, camera);
+      audio.himarsLaunch({ x: r.x, y: r.y, z: r.z }, r.shooter === playerId);
+      return;
+    }
     if (isMortar(r.kind)) {
       // Someone's mortar: the report and the blast out of its mouth (from their laid tube where it's drawn).
       const mouth = mortarView.mouth(r.shooter, mortarMouth) ?? mortarMouth.set(r.x, r.y, r.z);
@@ -1342,6 +1350,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const mortarWhistled = new Set<number>();
   /** Our own mortar's aim this frame (null without one out). */
   let mortarAimNow: (MortarAimView & { range: number; clear: boolean }) | null = null;
+  /** A HIMARS's laid pod this frame: the salvo's spot, whether its first second of flight is clear and the pod on its lay. */
+  let himarsAimNow: (MortarAimView & { range: number; clear: boolean; laid: boolean }) | null = null;
+  /** The local tick our HIMARS's pod is loaded again after a salvo (the server's reload, mirrored). */
+  let salvoLoaded = 0;
   /** Our own mortar's set-up and the spot it's aimed at (picked on the ground with the mouse or a drag). */
   const mortarAimer = new MortarAimer();
   /** When each other player's mortar was last set down or picked up (ms), for the set-up animation. */
@@ -1857,6 +1869,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       serverBurning = new Set(snapshot.burning ?? []);
       for (const b of snapshot.blasts) {
         fx.blast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
+        // A HIMARS warhead (one of its rockets came down here): the bigger blast on top.
+        if (rocketsView.landed.some((l) => Math.hypot(l.x - b.x, l.z - b.z) < 12)) fx.heavyBlast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
       }
       bags.set(snapshot.drops ?? []);
@@ -2784,9 +2798,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The jet on its wings (or rolling down the runway, nozzle aft): the mouse's vertical movement is its stick.
     input.stickMode = !!flyingIn && isJet(flyingIn) && !hoverSet(flyingIn) && !flyingIn.wrecked && (flyingIn.health ?? 1) > 0;
     input.touch.tank = input.touch.driving && !!predictor?.vehicle && isTank(predictor.vehicle);
+    input.touch.himars = input.touch.driving && !!predictor?.vehicle && isHimars(predictor.vehicle);
     // A Black Hawk's door gunner fires the minigun with the same SHOOT button.
     const touchGunner = !!predictor?.vehicle && !!doorGun(predictor.vehicle, predictor.state?.seat);
-    input.touch.driveBy = input.touch.driving && !input.touch.tank && !!selfSnap && (touchGunner || ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0);
+    input.touch.driveBy = input.touch.driving && !input.touch.tank && !input.touch.himars && !!selfSnap && (touchGunner || ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0);
     input.touch.swimming = !!predictor?.state && inWater(predictor.state);
     input.touch.stance = predictor?.state ? stanceOf(predictor.state) : 0;
     const myRide = predictor?.state?.ride ? sim.rides.get(predictor.state.ride) : undefined;
@@ -2850,6 +2865,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           audio.localCoax();
           tracers.add([m.x, m.y, m.z], [m.x + m.dx * t, m.y + m.dy * t, m.z + m.dz * t]);
         }
+      } else if (myTank && isHimars(myTank) && myTank.driver === playerId) {
+        // A HIMARS's trigger: the server looses the salvo (its rockets aren't predicted); we mirror its reload for the readout.
+        const pitch = cmd.pitch ?? 0;
+        if ((cmd.buttons & Buttons.Fire) !== 0 && (cmd.buttons & Buttons.Sights) !== 0 && !myTank.wrecked && localTick >= salvoLoaded && himarsAimNow?.clear && podLaid(myTank, cmd.yaw, himarsElevation(pitch))) salvoLoaded = localTick + HIMARS_RELOAD_TICKS;
       } else if (myAircraft && doorGun(myAircraft, me?.seat) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && !selfSnap.down && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
         // A door gunner's minigun: its burst is heard at once; the rounds come with the server's word.
         nextLocalShot = localTick + MINIGUN.interval;
@@ -3192,7 +3211,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // looks around it), and looks along its nose up and down (the mouse's vertical is the stick).
       const jetChase = ownAir >= 0 && input.stickMode && hull ? jetCamera.update(hull, frameDt) : null;
       if (!jetChase) jetCamera.reset();
-      const hullTurns = driving && (ownAir < 0 || !!jetChase) && !(predictor.vehicle && isTank(predictor.vehicle));
+      // A HIMARS laying its pod holds the view where it's aimed, as a tank's.
+      const hullTurns = driving && (ownAir < 0 || !!jetChase) && !(predictor.vehicle && (isTank(predictor.vehicle) || (isHimars(predictor.vehicle) && (input.wantsSights || podUp(predictor.vehicle)))));
       input.yaw = chaseYaw.update(input.yaw, hullTurns ? (jetChase?.heading ?? visual.yaw) : carried && !("model" in carried && isTank(carried)) ? carried.yaw : null, input.takeLooked(), frameDt);
       if (jetChase) input.pitch = jetChase.pitch;
     }
@@ -3266,8 +3286,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // the scope picture fills the screen; over iron sights the body stays and only the head is shrunk away (weapons.ts).
     // A gun with nothing to look through comes in tighter over the shoulder instead.
     const held = WEAPONS[selfSnap?.weapon ?? 0];
-    const ads = held?.ads;
-    input.canSight = !!ads && !inside && !casino && !seatedNow && !(self && inWater(self)) && !self?.ride && (selfSnap?.health ?? 0) > 0 && !selfSnap?.down;
+    // At the wheel of a HIMARS, right-click lays its launcher pod (shared himars.ts) instead of raising a gun.
+    const laying = !!inside && !!predictor?.vehicle && isHimars(predictor.vehicle) && predictor.vehicle.driver === playerId && !predictor.vehicle.wrecked && (selfSnap?.health ?? 0) > 0;
+    const ads = laying ? undefined : held?.ads;
+    input.layingPod = laying;
+    input.canSight = laying || (!!ads && !inside && !casino && !seatedNow && !(self && inWater(self)) && !self?.ride && (selfSnap?.health ?? 0) > 0 && !selfSnap?.down);
     // A laid mortar stays sighted while the next round goes down the tube.
     // Setting the mortar down is watched from behind the crew; the spotter's view comes up as it touches the ground.
     const sightsUp = input.wantsSights && (held?.ads?.view === 'mortar' ? mortarAimer.set(performance.now() / 1000) > 0.8 : !selfSnap?.reloading);
@@ -3306,7 +3329,20 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       input.takePan();
       mortarAimNow = null;
     }
-    mortarView.aim(mortarAimNow);
+    // A HIMARS's pod up on the sights: where its salvo will come down (the mortar's marker, scaled to the salvo's spread).
+    himarsAimNow = null;
+    const truck = laying && input.wantsSights ? predictor!.vehicle! : null;
+    if (truck && podUp(truck)) {
+      const spot = himarsSpot(truck, input.yaw, input.pitch, mortarGround);
+      const r0 = salvoRocket(truck, 0, spot);
+      let clear = true;
+      for (let i = 0; i < SALVO_ROCKETS && clear; i++) {
+        const r = salvoRocket(truck, i, spot);
+        clear = salvoClear(r, rocketSpeed(r), (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id) !== null);
+      }
+      himarsAimNow = { tube: { x: r0.x, y: r0.y, z: r0.z }, spot, kind: r0.kind, pitch: Math.asin(Math.max(-1, Math.min(1, r0.dy))), flight: r0.flight, scale: HIMARS_RING_SCALE, range: spot.range, clear, laid: podLaid(truck, input.yaw, himarsElevation(input.pitch)) };
+    }
+    mortarView.aim(mortarAimNow ?? himarsAimNow);
     const scoped = ads?.view === 'scope' && adsK > 0.9;
     // Scroll, trackpad scroll or pinch and the touch pinch: through a scope they turn its zoom ring, else they move the camera.
     let zoomAsked = input.takeZoom();
@@ -3977,7 +4013,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, load: 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);

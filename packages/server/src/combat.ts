@@ -156,6 +156,19 @@ import {
   MORTAR_DEPLOY_SLIP,
   MORTAR_DEPLOY_TICKS,
   isMortar,
+  isBallistic,
+  isHimars,
+  isHimarsRocket,
+  himarsElevation,
+  himarsSpot,
+  podLaid,
+  salvoClear,
+  salvoRocket,
+  SALVO_RIPPLE_TICKS,
+  SALVO_ROCKETS,
+  HIMARS_POWER,
+  HIMARS_REACH,
+  HIMARS_RELOAD_TICKS,
   type PlayerState,
   WATER_LEVEL,
   closestApproach,
@@ -287,6 +300,10 @@ export interface Arms {
   cannonClock?: number;
   coaxNext?: number;
   coaxClock?: number;
+  /** At a HIMARS's wheel: the tick the pod is reloaded, and the salvo going out (its spot, the next rocket's tick and tube). */
+  salvoReady?: number;
+  salvoClock?: number;
+  salvo?: { truck: number; spot: { x: number; y: number; z: number }; next: number; tube: number } | undefined;
   /** On foot, aiming down the sights of a gun that has them (Buttons.Sights). Sent, so others draw the gun at the eye. */
   sights?: boolean;
   /**
@@ -305,6 +322,9 @@ export const COAX: WeaponDef = { name: 'coax', kind: 'gun', damage: 22, headshot
 export const SHELL_HIT_DAMAGE = 200;
 /** A rocket that plunges into the sea goes off after this much flight under water (m), if nothing sets it off first. */
 const PLUNGE_RUN = 9;
+/** How many storeys a HIMARS warhead's delay fuse carries it down through a roof or floor, and a storey's height (m). */
+const HIMARS_PENETRATION = 2;
+const PENETRATION_STOREY = 3.4;
 
 /** A shell's blast is this much stronger than a rocket's (people and vehicles alike). */
 export const SHELL_POWER = 1.5;
@@ -608,6 +628,16 @@ export class Combat {
       if (!p.down && !seat.wrecked) this.tankGuns(id, arms, seat, input, tick);
       return;
     }
+    // A HIMARS's driver lays its pod on the sights (shared sim) and looses the salvo on the trigger.
+    if (seat && isHimars(seat) && seat.driver === id) {
+      arms.driveBy = false;
+      arms.lock = null;
+      if (!p.down && !seat.wrecked) this.himarsFire(id, arms, seat, input, tick);
+      else arms.salvo = undefined;
+      return;
+    }
+    // Out of the cab (or dead) mid-salvo: the rest of it stays in the tubes.
+    arms.salvo = undefined;
     arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
     arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
     // The mortar is laid while it's sighted: set down where they stand, and packed away again if they leave the spot.
@@ -1531,6 +1561,39 @@ export class Combat {
     }
   }
 
+  /**
+   * A HIMARS's trigger: with the pod laid where the driver aims, its first second of flight clear and the pod loaded,
+   * it ripples six rockets onto the spot the aim picks (shared himars.ts), one every SALVO_RIPPLE_TICKS, then reloads.
+   */
+  private himarsFire(id: number, arms: Arms, truck: VehicleState, input: InputCommand, tick: number): void {
+    if (!arms.salvo && input.buttons & Buttons.Fire && input.buttons & Buttons.Sights && ready(arms, arms.salvoReady, arms.salvoClock, tick)) {
+      const pitch = input.pitch ?? 0;
+      if (!podLaid(truck, input.yaw, himarsElevation(pitch))) return;
+      const spot = himarsSpot(truck, input.yaw, pitch, (x, z) => this.mortarGround(x, z));
+      if (!this.salvoClear(truck, spot)) return;
+      arms.salvoReady = tick + HIMARS_RELOAD_TICKS;
+      arms.salvoClock = arms.clock + HIMARS_RELOAD_TICKS;
+      arms.salvo = { truck: truck.id, spot: { x: spot.x, y: spot.y, z: spot.z }, next: tick, tube: 0 };
+    }
+    const salvo = arms.salvo;
+    if (!salvo || salvo.truck !== truck.id || tick < salvo.next) return;
+    const r = salvoRocket(truck, salvo.tube, salvo.spot);
+    this.putRocket({ id: 0, shooter: id, x: r.x, y: r.y, z: r.z, dx: r.dx, dy: r.dy, dz: r.dz, tick, kind: r.kind }, truck.x, truck.z, tick);
+    this.peds?.alarm(truck.x, truck.z, GUNFIRE_SCARE * 3, tick);
+    salvo.tube++;
+    salvo.next = tick + SALVO_RIPPLE_TICKS;
+    if (salvo.tube >= SALVO_ROCKETS) arms.salvo = undefined;
+  }
+
+  /** Whether every rocket of a salvo on `spot` from this truck's pod clears the cover over it (its own truck aside). */
+  private salvoClear(truck: VehicleState, spot: { x: number; y: number; z: number }): boolean {
+    for (let i = 0; i < SALVO_ROCKETS; i++) {
+      const r = salvoRocket(truck, i, spot);
+      if (!salvoClear(r, rocketSpeed(r), (ox, oy, oz, dx, dy, dz, length) => this.sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id) !== null)) return false;
+    }
+    return true;
+  }
+
   /** Puts a rocket (or shell) in the air with the next id; the oldest goes off early when the room is full. */
   private addRocket(rocket: Rocket, tick: number): void {
     if (this.rockets.length >= MAX_ROCKETS) {
@@ -1568,7 +1631,7 @@ export class Combat {
   }
 
   /** The ground a mortar shell is aimed onto at (x, z): roads, sand, decks, or the bay's surface over open water. */
-  private mortarGround(x: number, z: number): number {
+  mortarGround(x: number, z: number): number {
     return Math.max(WATER_LEVEL, this.sim.physics.carGround(x, z).y);
   }
 
@@ -1618,13 +1681,13 @@ export class Combat {
         r.tick = tick - 1;
       }
       // A mortar shell falls along an arc: this tick it covers the chord from where it was to where it is now.
-      const chord = isMortar(r.kind) ? this.chord(r, from, tick) : null;
+      const chord = isBallistic(r.kind) ? this.chord(r, from, tick) : null;
       const seg = chord ?? r;
       if (chord) step = chord.length;
       let reach = step;
       // An aircraft's own rockets leave from inside its box, and a shell its own tank's hull (the barrel can reach back
       // over the deck): they pass through. Aircraft rockets also fly over the bay's invisible edge walls.
-      const own = r.vehicle ?? (r.kind === RocketKind.Shell ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
+      const own = r.vehicle ?? (r.kind === RocketKind.Shell || isHimarsRocket(r.kind) ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
       // Through a window that's gone, into the room behind it (or out of one): a whole one stops it (and its blast breaks it).
       const wall = pastWindows(this.glass, (ox, oy, oz, max) => this.sim.physics.raycast(ox, oy, oz, seg.dx, seg.dy, seg.dz, max, own, r.vehicle !== undefined), from.x, from.y, from.z, seg.dx, seg.dy, seg.dz, reach, (pane) => this.glass!.isBroken(pane));
       if (wall) reach = wall.t;
@@ -1675,7 +1738,7 @@ export class Combat {
     }
   }
 
-  /** A mortar shell's flight this tick as a straight chord: its unit direction and length, from `from` to where it is now. */
+  /** A ballistic rocket's (a mortar shell's or a HIMARS rocket's) flight this tick as a straight chord: its unit direction and length, from `from` to where it is now. */
   private chord(r: Rocket, from: { x: number; y: number; z: number }, tick: number): Rocket & { length: number } {
     const to = rocketAt(r, tick);
     const dx = to.x - from.x;
@@ -1695,7 +1758,24 @@ export class Combat {
   }
 
   private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
-    this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isMortar(r.kind) ? MORTAR_POWER : 1);
+    if (isHimarsRocket(r.kind)) this.himarsBurst(at, tick, this.sim.players.has(r.shooter) ? r.shooter : 0);
+    else this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isMortar(r.kind) ? MORTAR_POWER : 1);
+  }
+
+  /**
+   * A HIMARS warhead going off at `at`: the big blast, and, coming down through a roof or a floor, its delay fuse
+   * carries it a storey further first, so it guts the storeys under the hole too (HIMARS_PENETRATION). A salvo on a
+   * small building brings it down; a bigger one takes two.
+   */
+  himarsBurst(at: { x: number; y: number; z: number }, tick: number, attacker: number): void {
+    this.blast(at.x, at.y, at.z, tick, 0, attacker, HIMARS_POWER, HIMARS_REACH);
+    for (let k = 1; k <= HIMARS_PENETRATION; k++) {
+      const y = at.y - k * PENETRATION_STOREY;
+      // Not into the street: only through a building's floors (the destructible ones stand on the mainland's y 0).
+      if (y < 1) break;
+      const chunks = this.sim.destruction.near(at.x, y, at.z, BLAST_CHUNK_RADIUS * HIMARS_REACH);
+      if (chunks.length) this.sim.breakChunks(chunks, attacker);
+    }
   }
 
   /** Rockets in the air, for the snapshot. */
@@ -1708,9 +1788,9 @@ export class Combat {
    * strikes the side of the car nearest the blast, so that side lifts first and the car rolls away over its far wheels,
    * or flips end over end when the blast is off a bumper. Falls off with distance to the edge of BLAST_RADIUS.
    */
-  private shove(v: VehicleState, x: number, y: number, z: number, d: number): void {
+  private shove(v: VehicleState, x: number, y: number, z: number, d: number, radius = BLAST_RADIUS): void {
     if (isBoat(v) || isAircraft(v)) return;
-    const k = Math.max(0, 1 - d / BLAST_RADIUS) * shoveFactor(v);
+    const k = Math.max(0, 1 - d / radius) * shoveFactor(v);
     if (k <= 0) return;
     const f = k * Math.sqrt(k);
     let kx = v.x - x;
@@ -1981,20 +2061,22 @@ export class Combat {
     this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS);
   }
 
-  blast(x: number, y: number, z: number, tick: number, source = 0, attacker = 0, power = 1): void {
+  blast(x: number, y: number, z: number, tick: number, source = 0, attacker = 0, power = 1, reach = 1): void {
+    // `reach` scales how far it reaches (a HIMARS warhead's against a rocket's), `power` how hard it hits.
+    const radius = BLAST_RADIUS * reach;
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
     this.charges.caughtIn(x, y, z, tick);
-    this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS);
+    this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS * reach);
     for (const [id, p] of this.sim.players) {
       if (isDead(p) || p.vehicle) continue;
       const d = Math.hypot(p.x - x, p.y + 0.9 - y, p.z - z);
       const kx = p.x - x;
       const kz = p.z - z;
-      if (d >= BLAST_RADIUS) continue;
-      const amount = power * BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
-      if (d < BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(id, amount, tick, attacker, ...this.away(kx, kz, d));
+      if (d >= radius) continue;
+      const amount = power * BLAST_PLAYER_DAMAGE * (1 - d / radius);
+      if (d < radius * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(id, amount, tick, attacker, ...this.away(kx, kz, d));
       else this.hurt(id, amount, tick, attacker);
-      if (d < BLAST_RADIUS * BLAST_IGNITE_FRACTION && this.alive(id)) this.ignite(id, tick, attacker);
+      if (d < radius * BLAST_IGNITE_FRACTION && this.alive(id)) this.ignite(id, tick, attacker);
     }
     // Copied first: a death changes the live lists.
     const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? []), ...(this.dogs?.targets() ?? [])];
@@ -2002,38 +2084,38 @@ export class Combat {
       const d = Math.hypot(t.x - x, 0.9 - y, t.z - z);
       const kx = t.x - x;
       const kz = t.z - z;
-      if (d >= BLAST_RADIUS) continue;
-      const amount = power * BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS);
-      if (d < BLAST_RADIUS * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(t.id, amount, tick, attacker, ...this.away(kx, kz, d));
+      if (d >= radius) continue;
+      const amount = power * BLAST_PLAYER_DAMAGE * (1 - d / radius);
+      if (d < radius * KNOCKDOWN_BLAST_FRACTION) this.hurtKnock(t.id, amount, tick, attacker, ...this.away(kx, kz, d));
       else this.hurt(t.id, amount, tick, attacker);
-      if (d < BLAST_RADIUS * BLAST_IGNITE_FRACTION && this.alive(t.id)) this.ignite(t.id, tick, attacker);
+      if (d < radius * BLAST_IGNITE_FRACTION && this.alive(t.id)) this.ignite(t.id, tick, attacker);
     }
     for (const a of this.marine?.animals ?? []) {
       const d = Math.hypot(a.x - x, a.y - y, a.z - z);
-      if (d < BLAST_RADIUS) this.marine!.damage(a.id, BLAST_PLAYER_DAMAGE * (1 - d / BLAST_RADIUS), tick);
+      if (d < radius) this.marine!.damage(a.id, BLAST_PLAYER_DAMAGE * (1 - d / radius), tick);
     }
     this.birds?.alarm(x, z, tick);
-    this.peds?.alarm(x, z, BLAST_RADIUS * 5, tick);
-    this.dogs?.alarm(x, z, BLAST_RADIUS * 5, tick, this.sim.players.has(attacker) ? attacker : 0);
+    this.peds?.alarm(x, z, radius * 5, tick);
+    this.dogs?.alarm(x, z, radius * 5, tick, this.sim.players.has(attacker) ? attacker : 0);
     const blownUp: VehicleState[] = [];
     for (const v of this.sim.vehicles.values()) {
       if (v.id === source) continue;
       // From the middle of the body: a car's fuel tank, an aircraft's fuselage wherever it is in the sky.
       const d = Math.hypot(v.x - x, v.y + (isAircraft(v) ? aircraftSpec(v).centre : BLAST_HEIGHT) - y, v.z - z);
-      if (d >= BLAST_RADIUS) continue;
+      if (d >= radius) continue;
       // A wreck takes no more damage, but it is thrown like anything else.
       if (v.wrecked) {
-        this.shove(v, x, y, z, d);
+        this.shove(v, x, y, z, d, radius);
         continue;
       }
-      this.damageVehicle(v.id, power * BLAST_VEHICLE_DAMAGE * (1 - d / BLAST_RADIUS), tick, attacker, 'blast');
-      if (hasGlass(v) && d < BLAST_RADIUS * BLAST_CAR_GLASS) v.glass = ALL_SHATTERED;
+      this.damageVehicle(v.id, power * BLAST_VEHICLE_DAMAGE * (1 - d / radius), tick, attacker, 'blast');
+      if (hasGlass(v) && d < radius * BLAST_CAR_GLASS) v.glass = ALL_SHATTERED;
       if (!isBoat(v) && !isAircraft(v)) {
-        const dent = DENT_BLAST * (1 - d / BLAST_RADIUS);
+        const dent = DENT_BLAST * (1 - d / radius);
         dentVehicle(v, x - v.x, z - v.z, dent);
         dentRoof(v, dent * DENT_BLAST_ROOF);
       }
-      this.shove(v, x, y, z, d);
+      this.shove(v, x, y, z, d, radius);
       const at = this.burning.get(v.id);
       if (at === undefined) continue;
       // Set alight (or caught burning) by a rocket, a grenade or a falling aircraft: it goes up now, in the throw this
@@ -2043,10 +2125,10 @@ export class Combat {
       else blownUp.push(v);
     }
     for (const v of blownUp) if (!v.wrecked) this.explode(v, tick);
-    this.sim.blastProps(x, z, BLAST_RADIUS * BLAST_PROP_FRACTION, PROP_BLAST_SPEED);
+    this.sim.blastProps(x, z, radius * BLAST_PROP_FRACTION, PROP_BLAST_SPEED);
     // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
     this.sim.blastWalls(x, y, z, power);
-    const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS);
+    const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS * reach);
     if (chunks.length) this.sim.breakChunks(chunks, attacker);
   }
 
