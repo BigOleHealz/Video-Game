@@ -1,0 +1,510 @@
+import { createRng } from './rng';
+import type { BlockLayout, Footprint } from './world/block';
+import { DOOR_OPENINGS, planBuilding, sides, storeys, type Side, type Storeys } from './world/kit-plan';
+
+/**
+ * The inside of a walk-in kit building (every destructible one): its open street doors, a floor slab under each upper
+ * storey, partition walls splitting each storey into rooms with doorways between them, and furniture against the
+ * walls. Pure and deterministic (seeded by building id), so the server's collision, the destruction chunks and the
+ * client's drawing all come from the same plan. Rooms are modular on purpose: a handful of room types, laid out by
+ * rule, so any footprint gets believable rooms behind every wall a blast can open.
+ */
+
+/** Exterior wall thickness: the kit's walls, whose inner plaster face is this far in from the facade. */
+export const OUTER_WALL = 0.3;
+/** Floor slabs and the roof deck. */
+export const SLAB_THICKNESS = 0.3;
+/** Interior partition walls. */
+export const PARTITION_THICKNESS = 0.14;
+/** Doorways through partitions. */
+export const INNER_DOOR_WIDTH = 1.0;
+export const INNER_DOOR_HEIGHT = 2.2;
+
+export interface PlanRect {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
+/** An open street door: the gap through the exterior wall, and how high it goes. */
+export interface Doorway extends PlanRect {
+  top: number;
+  /** The facade it is in (index into `sides()`), and its span along that facade (m from the facade's start). */
+  side: number;
+  a0: number;
+  a1: number;
+}
+
+/** One straight run of partition wall on a storey, running along `axis` at a fixed `at`, from `from` to `to`. */
+export interface WalkInPartition {
+  storey: number;
+  axis: 'x' | 'z';
+  at: number;
+  from: number;
+  to: number;
+  /** The doorway's span along the run, if it has one. */
+  door: [number, number] | null;
+}
+
+export type RoomUse = 'shop' | 'stock' | 'cafe' | 'workshop' | 'living' | 'kitchen' | 'bedroom' | 'office';
+
+export interface WalkInRoom extends PlanRect {
+  storey: number;
+  use: RoomUse;
+}
+
+export type FurnitureKind =
+  | 'counter' | 'shelf' | 'shelf-double' | 'pallet' | 'bench' | 'cabinet' | 'drums' | 'tyres'
+  | 'sofa' | 'armchair' | 'tv' | 'coffee-table' | 'rug' | 'kitchen' | 'fridge' | 'dining' | 'chair'
+  | 'bed' | 'nightstand' | 'wardrobe' | 'desk' | 'filing' | 'plant';
+
+/**
+ * One piece of furniture: a box `w` wide (its local x), `d` deep (local z, +z is its front) and `h` tall, standing on
+ * the storey's floor at (x, z), turned by `yaw` (a multiple of a quarter turn). The client draws it by kind.
+ */
+export interface Furniture {
+  kind: FurnitureKind;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  w: number;
+  d: number;
+  h: number;
+  storey: number;
+  /** Players and cars collide with it. */
+  solid: boolean;
+  /** sRGB colour for its painted or upholstered surfaces. */
+  tint: number;
+}
+
+export interface WalkInLevel {
+  /** Top of the floor this storey stands on. */
+  floor: number;
+  /** Underside of the slab (or roof deck) above. */
+  ceiling: number;
+}
+
+export interface WalkInPlan {
+  building: Footprint;
+  storeys: Storeys;
+  /** Inside the exterior walls. */
+  inner: PlanRect;
+  levels: WalkInLevel[];
+  doors: Doorway[];
+  partitions: WalkInPartition[];
+  rooms: WalkInRoom[];
+  furniture: Furniture[];
+}
+
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/** Direction x up: the facade's facadeOutward normal. */
+export const facadeOutward = (s: Side): [number, number] => [-s.dz, s.dx];
+
+/** The plan box of a span [a0, a1] along a facade, `depth` deep into the building from its face. */
+export function facadeRect(s: Side, a0: number, a1: number, depth: number): PlanRect {
+  const [nx, nz] = facadeOutward(s);
+  const p0x = s.ox + s.dx * a0;
+  const p0z = s.oz + s.dz * a0;
+  const p1x = s.ox + s.dx * a1 - nx * depth;
+  const p1z = s.oz + s.dz * a1 - nz * depth;
+  return { x0: Math.min(p0x, p1x), x1: Math.max(p0x, p1x), z0: Math.min(p0z, p1z), z1: Math.max(p0z, p1z) };
+}
+
+/** The street doors of a walk-in building, from its kit plan's open door pieces. */
+export function doorways(b: Footprint, layout: BlockLayout): Doorway[] {
+  const faces = sides(b, layout);
+  const out: Doorway[] = [];
+  for (const p of planBuilding(b, layout)) {
+    const o = DOOR_OPENINGS[p.piece];
+    if (!o) continue;
+    const dx = Math.cos(p.yaw);
+    const dz = -Math.sin(p.yaw);
+    const side = faces.findIndex((f) => Math.abs(f.dx - dx) < 1e-6 && Math.abs(f.dz - dz) < 1e-6);
+    const f = faces[side]!;
+    const start = (p.x - f.ox) * f.dx + (p.z - f.oz) * f.dz;
+    const a0 = start + o.x0 * p.sx;
+    const a1 = start + o.x1 * p.sx;
+    out.push({ ...facadeRect(f, a0, a1, OUTER_WALL), top: o.top * p.sy, side, a0, a1 });
+  }
+  return out;
+}
+
+/** Each storey's floor and ceiling heights. */
+export function walkInLevels(s: Storeys): WalkInLevel[] {
+  const out: WalkInLevel[] = [];
+  const floorOf = (f: number) => (f === 0 ? 0 : s.ground + (f - 1) * s.floorHeight);
+  for (let f = 0; f <= s.floors; f++) {
+    const next = f === s.floors ? s.roof : floorOf(f + 1);
+    out.push({ floor: floorOf(f), ceiling: next - SLAB_THICKNESS });
+  }
+  return out;
+}
+
+const SHOPS = new Set(['storefront', 'market', 'fuel']);
+
+/** What each room on a storey is for, by the kind of building. */
+function useFor(b: Footprint, storey: number, index: number): RoomUse {
+  if (b.kind === 'cafe') return 'cafe';
+  if (storey === 0) {
+    if (SHOPS.has(b.kind)) return 'shop';
+    if (b.kind === 'garage') return 'workshop';
+    if (b.kind === 'house') return (['living', 'kitchen', 'bedroom', 'bedroom', 'office'] as const)[index % 5]!;
+  }
+  if (b.kind === 'house') return index % 3 === 2 ? 'office' : 'bedroom';
+  if (b.kind === 'garage') return 'office';
+  // Flats over the shops: a living room and a bedroom each, with the odd office.
+  const cycle: RoomUse[] = ['living', 'bedroom', 'kitchen', 'bedroom', 'office'];
+  return cycle[(index + storey) % cycle.length]!;
+}
+
+/** Splits [lo, hi] into `n` near-equal parts, snapping each cut to the nearest seam (wall module joints) when one is close. */
+function cuts(lo: number, hi: number, n: number, seams: number[]): number[] {
+  const out: number[] = [];
+  for (let i = 1; i < n; i++) {
+    const t = lo + ((hi - lo) * i) / n;
+    let best = t;
+    for (const s of seams) if (Math.abs(s - t) < Math.abs(best - t) && Math.abs(s - t) < 1.6) best = s;
+    out.push(best);
+  }
+  return out;
+}
+
+export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
+  const s = storeys(b.h);
+  const lv = walkInLevels(s);
+  const faces = sides(b, layout);
+  const inner: PlanRect = { x0: b.x - b.w / 2 + OUTER_WALL, x1: b.x + b.w / 2 - OUTER_WALL, z0: b.z - b.d / 2 + OUTER_WALL, z1: b.z + b.d / 2 - OUTER_WALL };
+  const doors = doorways(b, layout);
+  const rng = createRng(hash(b.id + ':inside'));
+  const alongX = b.w >= b.d;
+  // The long axis runs along x when the building is wider than deep.
+  const [l0, l1] = alongX ? [inner.x0, inner.x1] : [inner.z0, inner.z1];
+  const [s0, s1] = alongX ? [inner.z0, inner.z1] : [inner.x0, inner.x1];
+  // Module joints along the long walls: partitions meet the facade between windows, not across one.
+  const longFace = faces.find((f) => (alongX ? f.dz === 0 : f.dx === 0))!;
+  const n = Math.max(1, Math.round(longFace.length / 3));
+  const seams = Array.from({ length: n - 1 }, (_, i) => (alongX ? b.x - b.w / 2 : b.z - b.d / 2) + ((i + 1) * longFace.length) / n);
+  // The front is the long side with the most doors; a back corridor of rooms goes against the other.
+  const frontDoors = (sign: number) => doors.filter((d) => (alongX ? Math.sign((d.z0 + d.z1) / 2 - b.z) : Math.sign((d.x0 + d.x1) / 2 - b.x)) === sign).length;
+  const frontSign = frontDoors(1) > frontDoors(-1) ? 1 : -1;
+
+  const partitions: WalkInPartition[] = [];
+  const rooms: WalkInRoom[] = [];
+  const rect = (a0: number, a1: number, c0: number, c1: number): PlanRect => (alongX ? { x0: a0, x1: a1, z0: c0, z1: c1 } : { x0: c0, x1: c1, z0: a0, z1: a1 });
+  const run = (storey: number, along: boolean, at: number, from: number, to: number, door: boolean): void => {
+    // `along`: the run follows the long axis.
+    const axis: 'x' | 'z' = along === alongX ? 'x' : 'z';
+    const mid = (from + to) / 2 + (to - from > 3.5 ? (rng.next() - 0.5) * (to - from - 3) * 0.5 : 0);
+    partitions.push({ storey, axis, at, from, to, door: door && to - from > INNER_DOOR_WIDTH + 0.6 ? [mid - INNER_DOOR_WIDTH / 2, mid + INNER_DOOR_WIDTH / 2] : null });
+  };
+
+  for (let storey = 0; storey < lv.length; storey++) {
+    const shopFloor = storey === 0 && (SHOPS.has(b.kind) || b.kind === 'garage' || b.kind === 'cafe');
+    const depth = s1 - s0;
+    const length = l1 - l0;
+    if (b.kind === 'cafe' || (shopFloor && depth < 9)) {
+      // One open shop floor.
+      rooms.push({ ...rect(l0, l1, s0, s1), storey, use: useFor(b, storey, 0) });
+      continue;
+    }
+    if (shopFloor) {
+      // The shop floor in front, a stock room across the back.
+      const back = frontSign > 0 ? s0 + 3.2 : s1 - 3.2;
+      run(storey, true, back, l0, l1, true);
+      const [f0, f1] = frontSign > 0 ? [back, s1] : [s0, back];
+      const [b0, b1] = frontSign > 0 ? [s0, back] : [back, s1];
+      rooms.push({ ...rect(l0, l1, f0, f1), storey, use: b.kind === 'garage' ? 'workshop' : 'shop' });
+      rooms.push({ ...rect(l0, l1, b0, b1), storey, use: 'stock' });
+      continue;
+    }
+    // Rooms in a row along the long axis, two rows deep when the building is deep enough for it.
+    const k = Math.max(1, Math.round(length / 6));
+    const across = cuts(l0, l1, k, seams);
+    const twoRows = depth >= 10.5;
+    const split = twoRows ? (frontSign > 0 ? s0 + depth * 0.45 : s1 - depth * 0.45) : null;
+    if (split !== null) {
+      const edges = [l0, ...across, l1];
+      for (let i = 0; i + 1 < edges.length; i++) run(storey, true, split, edges[i]!, edges[i + 1]!, true);
+    }
+    for (const at of across) {
+      if (split === null) run(storey, false, at, s0, s1, true);
+      else {
+        run(storey, false, at, s0, split, true);
+        run(storey, false, at, split, s1, true);
+      }
+    }
+    const edges = [l0, ...across, l1];
+    const bands = split === null ? [[s0, s1]] : [[s0, split], [split, s1]];
+    let index = 0;
+    for (const [c0, c1] of bands) {
+      for (let i = 0; i + 1 < edges.length; i++) {
+        rooms.push({ ...rect(edges[i]!, edges[i + 1]!, c0!, c1!), storey, use: useFor(b, storey, index++) });
+      }
+    }
+  }
+
+  const furniture: Furniture[] = [];
+  for (const room of rooms) furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture);
+  return { building: b, storeys: s, inner, levels: lv, doors, partitions, rooms, furniture };
+}
+
+// ---- Furniture ----
+
+interface Item {
+  kind: FurnitureKind;
+  w: number;
+  d: number;
+  h: number;
+  solid: boolean;
+  tint: number;
+  /** Offset of this item's centre from the group's centre, in the group's frame (x along, z out from the wall). */
+  ox?: number;
+  oz?: number;
+  /** Extra quarter turns relative to the group. */
+  turn?: number;
+}
+
+const FABRIC = [0x5b6b7a, 0x8a5a44, 0x46604f, 0x9b8b74, 0x3f4a5c, 0xa86f4c, 0x6d4f6b];
+const WOOD = [0x8b6a4a, 0x6e5038, 0xa98563, 0x5a4330];
+const PAINT = [0xeae6dc, 0xdcd4c4, 0xc9d3d6, 0xe2d6c0];
+
+const pick = <T>(rng: { next(): number }, list: readonly T[]): T => list[Math.floor(rng.next() * list.length)]!;
+
+/** A group of items that goes against a wall as one block: its size, and its items laid out in its own frame. */
+interface Group {
+  w: number;
+  d: number;
+  items: Item[];
+  /** Goes against a partition rather than under the windows (tall things). */
+  tall?: boolean;
+  /** Stands free in the room rather than against a wall. */
+  free?: boolean;
+}
+
+const one = (item: Item, tall = item.h > 1.2): Group => ({ w: item.w, d: item.d, items: [{ ...item, ox: 0, oz: 0 }], tall });
+
+function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }): Group[] {
+  const fabric = pick(rng, FABRIC);
+  const wood = pick(rng, WOOD);
+  const paint = pick(rng, PAINT);
+  const roomW = room.x1 - room.x0;
+  const roomD = room.z1 - room.z0;
+  const small = Math.min(roomW, roomD) < 3.2;
+  switch (use) {
+    case 'shop': {
+      const out: Group[] = [one({ kind: 'counter', w: 2.4, d: 0.7, h: 1.0, solid: true, tint: wood }, false)];
+      for (let i = 0; i < 8; i++) out.push(one({ kind: 'shelf', w: 1.8, d: 0.45, h: 1.9, solid: true, tint: 0xd8dde0 }, true));
+      // Free-standing double shelves down the middle.
+      for (let i = 0; i < 6; i++) out.push({ ...one({ kind: 'shelf-double', w: 1.8, d: 0.9, h: 1.5, solid: true, tint: 0xd8dde0 }, false), free: true });
+      out.push(one({ kind: 'plant', w: 0.5, d: 0.5, h: 1.3, solid: false, tint: 0x4f7a3c }, false));
+      return out;
+    }
+    case 'stock': {
+      const out: Group[] = [];
+      for (let i = 0; i < 4; i++) out.push(one({ kind: 'shelf', w: 1.8, d: 0.5, h: 2.1, solid: true, tint: 0x9aa3a8 }, true));
+      for (let i = 0; i < 4; i++) out.push(one({ kind: 'pallet', w: 1.2, d: 1.0, h: 0.6 + rng.next() * 0.8, solid: true, tint: 0xb89b6e }, false));
+      return out;
+    }
+    case 'workshop':
+      return [
+        one({ kind: 'bench', w: 2.0, d: 0.75, h: 0.95, solid: true, tint: 0x5f6b73 }, false),
+        one({ kind: 'cabinet', w: 1.0, d: 0.5, h: 1.8, solid: true, tint: 0xb3392f }, true),
+        one({ kind: 'bench', w: 2.0, d: 0.75, h: 0.95, solid: true, tint: 0x5f6b73 }, false),
+        one({ kind: 'drums', w: 1.3, d: 0.65, h: 0.9, solid: true, tint: 0x2f5d8a }, false),
+        one({ kind: 'tyres', w: 0.75, d: 0.75, h: 1.0, solid: true, tint: 0x1e1e1e }, false),
+        one({ kind: 'cabinet', w: 1.0, d: 0.5, h: 1.8, solid: true, tint: 0xb3392f }, true),
+        one({ kind: 'shelf', w: 1.8, d: 0.5, h: 2.0, solid: true, tint: 0x9aa3a8 }, true),
+      ];
+    case 'cafe':
+      return [];
+    case 'living': {
+      const out: Group[] = [
+        // A sofa with a coffee table in front of it.
+        { w: 2.2, d: 2.0, items: [
+          { kind: 'sofa', w: 2.1, d: 0.9, h: 0.85, solid: true, tint: fabric, ox: 0, oz: -0.55 },
+          { kind: 'coffee-table', w: 1.1, d: 0.6, h: 0.42, solid: true, tint: wood, ox: 0, oz: 0.65 },
+        ] },
+        one({ kind: 'tv', w: 1.7, d: 0.45, h: 0.55, solid: true, tint: wood }, false),
+      ];
+      if (!small) out.push(one({ kind: 'armchair', w: 0.9, d: 0.85, h: 0.85, solid: true, tint: pick(rng, FABRIC) }, false));
+      out.push(one({ kind: 'plant', w: 0.5, d: 0.5, h: 1.4, solid: false, tint: 0x4f7a3c }, false));
+      out.push(one({ kind: 'shelf', w: 1.2, d: 0.35, h: 1.9, solid: true, tint: wood }, true));
+      return out;
+    }
+    case 'kitchen': {
+      const run = Math.min(3.0, Math.max(roomW, roomD) - 1.6);
+      const out: Group[] = [
+        one({ kind: 'kitchen', w: Math.max(1.6, run), d: 0.62, h: 0.92, solid: true, tint: paint }, false),
+        one({ kind: 'fridge', w: 0.75, d: 0.7, h: 1.85, solid: true, tint: 0xe8e8e6 }, true),
+      ];
+      if (!small) {
+        out.push({ w: 2.4, d: 1.9, free: true, items: [
+          { kind: 'dining', w: 1.6, d: 0.9, h: 0.75, solid: true, tint: wood, ox: 0, oz: 0 },
+          { kind: 'chair', w: 0.45, d: 0.45, h: 0.9, solid: false, tint: wood, ox: -0.4, oz: -0.7 },
+          { kind: 'chair', w: 0.45, d: 0.45, h: 0.9, solid: false, tint: wood, ox: 0.4, oz: -0.7 },
+          { kind: 'chair', w: 0.45, d: 0.45, h: 0.9, solid: false, tint: wood, ox: -0.4, oz: 0.7, turn: 2 },
+          { kind: 'chair', w: 0.45, d: 0.45, h: 0.9, solid: false, tint: wood, ox: 0.4, oz: 0.7, turn: 2 },
+        ] });
+      }
+      return out;
+    }
+    case 'bedroom': {
+      const bed = pick(rng, [0xe9e4da, 0xc9d6df, 0xd9c7b8]);
+      return [
+        // The bed with its head to the wall and a nightstand either side.
+        { w: 2.6, d: 2.1, items: [
+          { kind: 'bed', w: 1.6, d: 2.05, h: 0.6, solid: true, tint: bed, ox: 0, oz: 0 },
+          { kind: 'nightstand', w: 0.45, d: 0.4, h: 0.55, solid: true, tint: wood, ox: -1.08, oz: -0.8 },
+          { kind: 'nightstand', w: 0.45, d: 0.4, h: 0.55, solid: true, tint: wood, ox: 1.08, oz: -0.8 },
+        ] },
+        one({ kind: 'wardrobe', w: 1.2, d: 0.6, h: 2.0, solid: true, tint: wood }, true),
+        one({ kind: 'rug', w: 1.6, d: 1.1, h: 0.01, solid: false, tint: fabric }, false),
+      ];
+    }
+    case 'office':
+      return [
+        { w: 1.4, d: 1.3, items: [
+          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: wood, ox: 0, oz: -0.3 },
+          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0, oz: 0.35, turn: 2 },
+        ] },
+        { w: 1.4, d: 1.3, items: [
+          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: wood, ox: 0, oz: -0.3 },
+          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0, oz: 0.35, turn: 2 },
+        ] },
+        one({ kind: 'filing', w: 0.5, d: 0.6, h: 1.3, solid: true, tint: 0x8d969c }, true),
+        one({ kind: 'plant', w: 0.5, d: 0.5, h: 1.3, solid: false, tint: 0x4f7a3c }, false),
+      ];
+  }
+}
+
+const overlaps = (a: PlanRect, b: PlanRect, margin = 0): boolean => a.x0 < b.x1 + margin && b.x0 < a.x1 + margin && a.z0 < b.z1 + margin && b.z0 < a.z1 + margin;
+
+/** One wall of a room: where it runs, which way is into the room, and whether it is a partition (or the facade). */
+interface Edge {
+  /** Start point and direction along the wall, with the room on the left of the direction... */
+  ax: number;
+  az: number;
+  dx: number;
+  dz: number;
+  length: number;
+  /** ...so into the room is (dz, -dx) turned: (-dz, dx). Kept explicit. */
+  ix: number;
+  iz: number;
+  partition: boolean;
+}
+
+function edgesOf(r: PlanRect, inner: PlanRect): Edge[] {
+  const e = 0.02;
+  return [
+    // North wall (z0), running +x, into the room is +z.
+    { ax: r.x0, az: r.z0, dx: 1, dz: 0, length: r.x1 - r.x0, ix: 0, iz: 1, partition: r.z0 > inner.z0 + e },
+    // East wall (x1), running +z, into the room is -x.
+    { ax: r.x1, az: r.z0, dx: 0, dz: 1, length: r.z1 - r.z0, ix: -1, iz: 0, partition: r.x1 < inner.x1 - e },
+    // South wall (z1), running -x, into the room is -z.
+    { ax: r.x1, az: r.z1, dx: -1, dz: 0, length: r.x1 - r.x0, ix: 0, iz: -1, partition: r.z1 < inner.z1 - e },
+    // West wall (x0), running -z, into the room is +x.
+    { ax: r.x0, az: r.z1, dx: 0, dz: -1, length: r.z1 - r.z0, ix: 1, iz: 0, partition: r.x0 > inner.x0 + e },
+  ];
+}
+
+/** Places a room's furniture against its walls (and, for free-standing pieces, in rows down the middle), clear of doors. */
+function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[], doors: Doorway[], inner: PlanRect, rng: { next(): number }, out: Furniture[]): void {
+  // The room inside its partitions' faces.
+  const half = PARTITION_THICKNESS / 2;
+  const r: PlanRect = {
+    x0: room.x0 + (room.x0 > inner.x0 + 0.01 ? half : 0),
+    x1: room.x1 - (room.x1 < inner.x1 - 0.01 ? half : 0),
+    z0: room.z0 + (room.z0 > inner.z0 + 0.01 ? half : 0),
+    z1: room.z1 - (room.z1 < inner.z1 - 0.01 ? half : 0),
+  };
+  // Keep the floor in front of every doorway clear, 1.3 m in and a little wider than the door.
+  const keepOut: PlanRect[] = [];
+  const clear = 1.3;
+  for (const d of doors) {
+    if (room.storey !== 0) continue;
+    keepOut.push({ x0: d.x0 - clear, x1: d.x1 + clear, z0: d.z0 - clear, z1: d.z1 + clear });
+  }
+  for (const p of partitions) {
+    if (p.storey !== room.storey || !p.door) continue;
+    const [a0, a1] = p.door;
+    keepOut.push(p.axis === 'x' ? { x0: a0 - 0.3, x1: a1 + 0.3, z0: p.at - clear, z1: p.at + clear } : { x0: p.at - clear, x1: p.at + clear, z0: a0 - 0.3, z1: a1 + 0.3 });
+  }
+  const taken: PlanRect[] = [...keepOut];
+  const edges = edgesOf(r, inner);
+  const emit = (g: Group, cx: number, cz: number, yaw: number): void => {
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    for (const it of g.items) {
+      const ox = it.ox ?? 0;
+      const oz = it.oz ?? 0;
+      // Local x turns to (cos, -sin), local z to (sin, cos): the usual yaw about +y.
+      const x = cx + ox * c + oz * s;
+      const z = cz - ox * s + oz * c;
+      out.push({ kind: it.kind, x, y: floor, z, yaw: yaw + ((it.turn ?? 0) * Math.PI) / 2, w: it.w, d: it.d, h: it.h, storey: room.storey, solid: it.solid, tint: it.tint });
+    }
+  };
+  const footprint = (cx: number, cz: number, w: number, d: number, yaw: number): PlanRect => {
+    const turned = Math.abs(Math.sin(yaw)) > 0.5;
+    const hw = (turned ? d : w) / 2;
+    const hd = (turned ? w : d) / 2;
+    return { x0: cx - hw, x1: cx + hw, z0: cz - hd, z1: cz + hd };
+  };
+  const inside = (f: PlanRect): boolean => f.x0 >= r.x0 - 1e-6 && f.x1 <= r.x1 + 1e-6 && f.z0 >= r.z0 - 1e-6 && f.z1 <= r.z1 + 1e-6;
+  const start = Math.floor(rng.next() * 4);
+  const groups = groupsFor(room.use, r, rng);
+  // Rugs go in the middle, under everything else.
+  for (const g of groups.filter((x) => x.items[0]!.kind === 'rug')) {
+    const cx = (r.x0 + r.x1) / 2;
+    const cz = (r.z0 + r.z1) / 2;
+    emit(g, cx, cz, (r.x1 - r.x0 >= r.z1 - r.z0) ? 0 : Math.PI / 2);
+  }
+  // Against the walls: tall pieces on partitions first, then everything else wherever it fits.
+  for (const g of groups.filter((x) => !x.free && x.items[0]!.kind !== 'rug')) {
+    const order = edges.map((_, i) => edges[(i + start) % 4]!).sort((a, b) => Number(b.partition === !!g.tall) - Number(a.partition === !!g.tall));
+    let placed = false;
+    for (const e of order) {
+      if (placed) break;
+      if (g.tall && !e.partition && edges.some((x) => x.partition)) continue;
+      // Its back to the wall: local +z (its front) points into the room.
+      const yaw = Math.atan2(e.ix, e.iz);
+      for (let a = 0.05 + g.w / 2; a <= e.length - g.w / 2 - 0.05 + 1e-6; a += 0.3) {
+        const cx = e.ax + e.dx * a + e.ix * (g.d / 2 + 0.03);
+        const cz = e.az + e.dz * a + e.iz * (g.d / 2 + 0.03);
+        const f = footprint(cx, cz, g.w, g.d, yaw);
+        if (!inside(f) || taken.some((t) => overlaps(t, f, 0.05))) continue;
+        taken.push(f);
+        emit(g, cx, cz, yaw);
+        placed = true;
+        break;
+      }
+    }
+  }
+  // Free-standing pieces: rows along the room's long axis, 1.4 m aisles either side.
+  const free = groups.filter((x) => x.free);
+  if (free.length) {
+    const alongX = r.x1 - r.x0 >= r.z1 - r.z0;
+    const yaw = alongX ? 0 : Math.PI / 2;
+    const [a0, a1] = alongX ? [r.x0, r.x1] : [r.z0, r.z1];
+    const [c0, c1] = alongX ? [r.z0, r.z1] : [r.x0, r.x1];
+    const aisle = 1.4;
+    const unit = free[0]!;
+    for (let c = c0 + 0.6 + aisle + unit.d / 2; c <= c1 - 0.6 - aisle - unit.d / 2 + 1e-6 && free.length; c += unit.d + aisle) {
+      for (let a = a0 + aisle + unit.w / 2; a <= a1 - aisle - unit.w / 2 + 1e-6 && free.length; a += unit.w + 0.1) {
+        const g = free[0]!;
+        const [cx, cz] = alongX ? [a, c] : [c, a];
+        const f = footprint(cx, cz, g.w, g.d, yaw);
+        if (!inside(f) || taken.some((t) => overlaps(t, f, 0.05))) continue;
+        taken.push(f);
+        emit(g, cx, cz, yaw);
+        free.shift();
+      }
+    }
+  }
+}

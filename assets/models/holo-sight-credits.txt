@@ -1,0 +1,6 @@
+Holographic Sight (Game Model) by Michael Makivic
+https://sketchfab.com/3d-models/holographic-sight-game-model-cc0295f767894ac8a12e443ac59836f5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Imported with tools/assets/src/import-model.ts --length 0.105 --ry 180 --ground --tex 512 --tris 4000. Mounted on the carbine's carry handle; the reticle is drawn in code.

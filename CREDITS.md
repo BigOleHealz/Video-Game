@@ -106,6 +106,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 The model is used as the Field carbine in Goy Theft Auto. Its in-game orientation and size are adjusted at load time.
 
+## holo-sight
+
+"Holographic Sight (Game Model)" by Michael Makivic
+https://sketchfab.com/3d-models/holographic-sight-game-model-cc0295f767894ac8a12e443ac59836f5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The model was scaled and re-oriented, and mounted on the carbine in Goy Theft Auto. The reticle is drawn in code.
+
 ## shotgun-870
 
 "Remington 870 (PBR|GR)" by tris09 (tris.blend)
@@ -409,6 +418,8 @@ The tank's engine is [WAR-TANK-ENGINE AND CRAWLERS-Crawlers rattling and engine 
 
 A car crushed under the tank plays [chieftanRunCrush1 by nicStage](https://freesound.org/people/nicStage/sounds/368667/) (a Chieftain Mk10 crushing a car), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Edit: the 2.5 seconds from 65.9 s (the loudest crunch), faded in and out and normalized, as `assets/audio/sfx/vehicles/tank-crush.ogg` and `.m4a`. Over it plays steel folding and scraping, mixed in-house (slowed, low-passed and layered) as `assets/audio/sfx/vehicles/car-crush-metal.ogg` and `.m4a` from [big metal side impact 3 scraping by Halleck](https://freesound.org/people/Halleck/sounds/121623/) and [Metal Creaks Groans by Cell31_Sound_Productions](https://freesound.org/people/Cell31_Sound_Productions/sounds/380403/), both licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and [Long Metal Creak by LoafDV](https://freesound.org/people/LoafDV/sounds/238289/) (CC0). The Leopard and Chieftain recordings were fetched through the LAION Freesound mirror.
 
+The mortar's firing is [M224 Mortar Firing Close 03 by Nanashi](https://freesound.org/people/Nanashi/sounds/426161/) (a 60 mm M224 recorded close by), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Edit: trimmed to the shot and its tail, mixed to mono, high-passed and normalized, as `assets/audio/sfx/weapons/mortar-1.ogg` and `.m4a` (`tools/audio/mortar-sounds.py`). The incoming whistle, `weapons/mortar-incoming-1`, layers the first shell of [R18-04-Artillery Shells Fly Overhead by craigsmith](https://freesound.org/people/craigsmith/sounds/486035/) (CC0), reversed so it closes in, over a descending whistle synthesized by the same script. Both recordings were fetched through the LAION Freesound mirror.
+
 Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shuffle:
 
 - Big Ole Healz Greatest Rhymes Ever
@@ -672,7 +683,7 @@ Asset: Freesound's high-quality MP3 preview of the same recording, unmodified.
 
 ## traffic-sedan
 
-"80 American Sedan - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+"Negotiator '80 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
 https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
@@ -701,7 +712,7 @@ maps only (512 px WebP) with plain material factors.
 
 ## traffic-wagon
 
-"'80s Generic USA Station wagon - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+"Fairheaven SW '84 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
 https://sketchfab.com/3d-models/aa0becb6e854422596cac6b21bf79787
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
@@ -715,7 +726,7 @@ plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only 
 
 ## traffic-taxi
 
-"Old Taxicab - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+"Canyon '75 Taxi - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
 https://sketchfab.com/3d-models/9e8f92a215784f3d8aaaaeab1bef54c4
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
@@ -729,7 +740,7 @@ plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only 
 
 ## traffic-compact
 
-"Japanese sedan '86 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+"Kiri '86 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
 https://sketchfab.com/3d-models/5c17c582ef9549798f694b660feea42a
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
@@ -743,7 +754,7 @@ plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only 
 
 ## traffic-pickup
 
-"Lightbody Pickup '85 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+"Lightbody Lifted '85 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
 https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
@@ -1405,7 +1416,7 @@ https://creativecommons.org/licenses/by/4.0/
 The wooden wreck east of the reefs. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
 ## props/garden/rose-cards
 
-"Rose bush" (Sketchfab model 3f97dc47b0fd4b1382f169d2f1d3b309)
+"Rose bush" by RosticOstafi
 https://sketchfab.com/3d-models/rose-bush-3f97dc47b0fd4b1382f169d2f1d3b309
 Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 

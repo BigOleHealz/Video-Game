@@ -174,7 +174,7 @@ describe('combat', () => {
     expect(late.combat.takeShots().at(-1)!.target).toBe(0);
   });
 
-  it('wears down and breaks a café wall chunk with enough hits', () => {
+  it('never breaks a wall chunk with gunfire, however long the burst (guns only scar walls)', () => {
     const { room, a, tick } = duel();
     const cafe = MAINLAND.buildings.find((x) => x.id === 'cafe')!;
     // Stand south of the café and shoot its south wall at waist height.
@@ -183,7 +183,7 @@ describe('combat', () => {
     const before = room.sim.destruction.destroyedCount;
     const fire = { seq: 0, moveX: 0, moveZ: 0, yaw: 0, pitch: Math.atan2(1 - 1.5, 8), buttons: Buttons.Fire | 0 };
     tick(fire, 3 * 20);
-    expect(room.sim.destruction.destroyedCount).toBeGreaterThan(before);
+    expect(room.sim.destruction.destroyedCount).toBe(before);
   });
 
   describe('knockdown', () => {

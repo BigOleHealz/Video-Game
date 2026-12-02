@@ -53,6 +53,8 @@ const CSS = `
 .hud-tank{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 70px);font-size:13px;letter-spacing:.06em;display:none}
 .hud-tank b{display:block;width:120px;height:4px;margin-top:4px;background:rgba(255,255,255,.2)}.hud-tank b i{display:block;height:100%;background:#fff}
 .hud-tank small{display:block;opacity:.7;font-size:11px;margin-top:3px}
+.hud-mortar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.hud-mortar small{display:block;opacity:.7;font-size:11px;margin-top:3px}
 @media (pointer:coarse){.hud-slots{display:none}.hud-stick{display:none!important}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
 `;
 
@@ -93,6 +95,18 @@ export interface HudState {
   pump?: string | undefined;
   /** Flying: the readout over the bottom of the screen. */
   flight?: FlightView | undefined;
+  /** With the mortar out: the range its aim is set to (m) and the shell's time of flight (s). */
+  mortar?: { range: number; flight: number; blocked?: boolean } | undefined;
+}
+
+/** The key that picks weapon `i` (input.ts): 1 to 9, then 0, minus, equals and the right bracket. */
+export function slotKey(i: number): string {
+  return i < 9 ? String(i + 1) : (['0', '-', '=', ']'][i - 9] ?? '');
+}
+
+/** The mortar's readout: range and time of flight. Pure, for tests. */
+export function mortarLine(range: number, flight: number, blocked = false): string {
+  return blocked ? 'UNDER COVER · MOVE INTO THE OPEN' : `RANGE ${Math.round(range)} m · ${flight.toFixed(1)} s`;
 }
 
 /** What the flight readout shows. */
@@ -141,9 +155,6 @@ export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear'
 }
 
 /** Crosshair, health, ammo, hit markers, a damage flash and the death screen. DOM only; one dispose(). */
-/** The key that picks weapon `i`: 1 to 9, then 0, minus and equals. */
-export const slotKey = (i: number): string => (i < 9 ? String(i + 1) : (['0', '-', '='][i - 9] ?? ''));
-
 export class Hud {
   /** Whether this room has police at all (every mode has them today): without them there's no switch to offer. */
   police = true;
@@ -181,6 +192,8 @@ export class Hud {
   private tank: HTMLElement;
   private tankBar: HTMLElement;
   private tankText: HTMLElement;
+  private mortar: HTMLElement;
+  private mortarText: HTMLElement;
   /** What we carried last frame, so a new weapon gets a "picked up" note (unset until the first update). */
   private lastOwned = -1;
   private lastHealth = MAX_HEALTH;
@@ -192,7 +205,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small>MOUSE UP/DOWN: RANGE · RIGHT-CLICK: SIGHT · FIRE: DROP A ROUND</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -220,6 +233,8 @@ export class Hud {
     this.tank = q('.hud-tank');
     this.tankBar = q('.hud-tank b i');
     this.tankText = q('.hud-tank span');
+    this.mortar = q('.hud-mortar');
+    this.mortarText = q('.hud-mortar span');
     document.body.appendChild(this.root);
   }
 
@@ -274,6 +289,12 @@ export class Hud {
     this.showCash(s.cash ?? 0);
     if (s.health < this.lastHealth - 0.5 && !dead) this.flash(this.hurt, 'on', 120);
     this.lastHealth = s.health;
+    const mortar = !!s.mortar && !dead && !s.driving;
+    this.mortar.style.display = mortar ? 'block' : 'none';
+    if (mortar) {
+      const text = mortarLine(s.mortar!.range, s.mortar!.flight, s.mortar!.blocked);
+      if (this.mortarText.textContent !== text) this.mortarText.textContent = text;
+    }
     const tank = s.tank !== undefined && !dead;
     this.tank.style.display = tank ? 'block' : 'none';
     if (tank) {

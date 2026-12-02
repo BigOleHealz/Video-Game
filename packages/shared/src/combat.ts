@@ -43,17 +43,20 @@ export interface WeaponDef {
    * short hold, and a missile fired with a lock homes (homing.ts). Fired with no lock it flies straight.
    */
   seeker?: boolean;
+  /** The mortar: its shell lobs onto a spot picked by the aim's pitch (mortar.ts) instead of flying along the aim. */
+  mortar?: boolean;
 }
 
 /**
  * Aiming down a gun's sights. `sights`: first person, the eye behind the gun's own iron sights or optic (the client
  * lines the model's sight up with the screen centre). `scope`: first person through a magnified scope, drawn as the
  * full-screen scope picture. `shoulder`: no sights to look through (a flamethrower), so the third-person camera just
- * comes in tighter over the shoulder. `fov` is the camera's field of view (degrees) while aiming; the usual view is 60.
+ * comes in tighter over the shoulder. `mortar`: the mortar is laid, and the camera rises behind it to look out over the
+ * spot its shell will land on (mortar.ts). `fov` is the camera's field of view (degrees) while aiming; the usual view is 60.
  */
 export interface AdsDef {
   fov: number;
-  view: 'sights' | 'scope' | 'shoulder';
+  view: 'sights' | 'scope' | 'shoulder' | 'mortar';
 }
 
 /** Index into WEAPONS for each weapon, so code never relies on the list's order by number. */
@@ -68,8 +71,9 @@ export const Weapon = {
   Launcher: 7,
   Flamethrower: 8,
   Stinger: 9,
-  C4: 10,
-  Mine: 11,
+  Mortar: 10,
+  C4: 11,
+  Mine: 12,
 } as const;
 
 /**
@@ -106,6 +110,10 @@ export const WEAPONS: readonly WeaponDef[] = [
   // seeker's tone goes steady, then fire a homing missile (homing.ts SHOULDER_*). One missile, then a long reload.
   // Found on the military base, not carried from the start (pickups.ts BASE_PICKUP_SPOTS).
   { name: 'stinger', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(3.5 * TICK_HZ), range: 1600, ads: { fov: 34, view: 'shoulder' }, seeker: true },
+  // Portable 60 mm mortar: set down in front of you, it lobs a shell up a high arc onto a spot 25 to 320 m away that the
+  // aim's pitch picks (mortar.ts). A round dropped down the tube every couple of seconds; the shell bursts as a blast
+  // (MORTAR_POWER). Found on the military base (pickups.ts BASE_PICKUP_SPOTS).
+  { name: 'mortar', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.2 * TICK_HZ), range: 320, ads: { fov: 50, view: 'mortar' }, mortar: true },
   // C4 (charges.ts): the trigger lobs a brick that sticks to whatever it meets; the detonator (G) sets off every one
   // you have out. The magazine is how many you can have out at once (MAX_C4): one comes back with each that goes off.
   { name: 'c4', kind: 'charge', damage: 0, headshot: 1, interval: 18, magazine: 5, reloadTicks: 0, range: 0 },
@@ -160,9 +168,6 @@ export const RESPAWN_TICKS = 4 * TICK_HZ;
  * 22 ticks on CI, and at 12 a fleeing pedestrian aimed at dead on was traced half a metre to a metre ahead.
  */
 export const MAX_REWIND_TICKS = 30;
-/** Damage that breaks a destructible wall chunk (about 14 carbine hits). */
-export const CHUNK_HEALTH = 300;
-
 /** Ticks a person hit by a car or blast (and surviving) stays on the ground before getting up. */
 export const KNOCKDOWN_TICKS = Math.round(2.6 * TICK_HZ);
 /** Deceleration (m/s^2) of a knocked-down body sliding along the ground. */

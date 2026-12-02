@@ -57,9 +57,9 @@ test('C4 thrown onto a car and a mine laid are seen by both players, and the det
   const car = (await game(b, (g) => g.vehicles.find((v) => Math.abs(v.x - -2) < 0.5 && Math.abs(v.z - 1) < 0.5)))!;
   expect(car).toBeTruthy();
 
-  // C4 (the eleventh weapon, on the minus key) lobbed at the car's boot: it sticks to the car, for A and for B.
-  await tap(a, 'Minus');
-  await expect.poll(() => game(a, (g) => g.weapon)).toBe(10);
+  // C4 (the twelfth weapon, on the equals key) lobbed at the car's boot: it sticks to the car, for A and for B.
+  await tap(a, 'Equal');
+  await expect.poll(() => game(a, (g) => g.weapon)).toBe(11);
   await game(a, (g) => g.aim(-2, 1.0, 3.0));
   await a.waitForTimeout(500);
   await tap(a, 'Mouse0');
@@ -68,8 +68,8 @@ test('C4 thrown onto a car and a mine laid are seen by both players, and the det
   await expect.poll(() => onCar(b)).toBe(true);
 
   // A mine laid at A's feet, facing away from the car: both see it, and it goes live.
-  await tap(a, 'Equal');
-  await expect.poll(() => game(a, (g) => g.weapon)).toBe(11);
+  await tap(a, 'BracketRight');
+  await expect.poll(() => game(a, (g) => g.weapon)).toBe(12);
   await game(a, (g) => g.setYaw(Math.PI / 2));
   await a.waitForTimeout(500);
   await tap(a, 'Mouse0');

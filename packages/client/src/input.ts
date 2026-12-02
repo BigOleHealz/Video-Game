@@ -237,12 +237,14 @@ export class InputSampler {
         this.policePressed = true;
         this.onPolice?.();
       }
-      // 1 to 9 pick the first nine weapons, and 0 the tenth.
+      // 1 to 9 pick the first nine weapons and 0 the tenth.
       const digit = /^Digit([0-9])$/.exec(code);
       if (digit) this.select = (Number(digit[1]) + 9) % 10;
-      // Past the number row's ten: minus and equals pick the eleventh and twelfth (C4 and the landmine).
+      // Past the number row's ten: minus, equals and the right bracket pick the eleventh to thirteenth (the mortar, C4
+      // and the landmine).
       if (code === 'Minus') this.select = 10;
       if (code === 'Equal') this.select = 11;
+      if (code === 'BracketRight') this.select = 12;
     }
     if (down) this.keys.add(code);
     else this.keys.delete(code);

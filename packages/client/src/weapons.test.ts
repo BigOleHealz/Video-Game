@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, solveElbow } from './weapons';
+import { CARBINE_SIGHT_MODEL, aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, solveElbow } from './weapons';
 import { WEAPONS } from '@game/shared';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -99,6 +99,15 @@ describe('drive-by hand', () => {
 });
 
 describe('aiming down the sights', () => {
+  it('looks through the carbine\'s holographic sight, above its iron sights and behind its window', () => {
+    const at = HOLDS[0]!.sight!.at;
+    expect(CARBINE_SIGHT_MODEL).toBe('holo-sight');
+    expect(at[0]).toBeCloseTo(0, 2);
+    // The old rear aperture sat 66 mm over the bore; the optic's window is a hand's depth higher.
+    expect(at[1]).toBeGreaterThan(0.1);
+    expect(at[1]).toBeLessThan(0.14);
+  });
+
   it('gives every gun a sight, and none to melee', () => {
     HOLDS.forEach((h, i) => expect(!!h.sight).toBe(WEAPONS[i]!.kind === 'gun'));
   });

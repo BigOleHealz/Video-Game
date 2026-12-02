@@ -39,13 +39,13 @@ export const GearActionCode = { Buy: 1, Wear: 2, TakeOff: 3 } as const;
 /** Replies, shown to the player who acted. Index 0 is none. */
 export const GEAR_NOTICES = [
   '',
-  'Bought it. You’re wearing it.',
+  'Bought it. It goes on when you enter the water.',
   'You already own that.',
   'You need more cash for that.',
   'Walk up to the dive desk.',
   'You don’t own that.',
-  'Put it on.',
-  'Took it off.',
+  'Scuba on. It goes on in the water.',
+  'Scuba off. Stowed in your kit.',
 ] as const;
 export type GearNotice = (typeof GEAR_NOTICES)[number];
 export const gearNotice = (text: GearNotice): number => GEAR_NOTICES.indexOf(text);
