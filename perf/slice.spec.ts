@@ -41,7 +41,7 @@ async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSessi
   // Pinned to full night: the room's clock would otherwise put each run at a different hour, and night is the costly
   // end of the day (lamp lights, light pools, headlights).
   await page.goto(`${ORIGIN}/?play&quality=${tier}&time=21.5`);
-  await expect.poll(() => game<number>(page, 'return g?.snapshotsReceived ?? 0'), { timeout: 60_000 }).toBeGreaterThan(2);
+  await expect.poll(() => game<number>(page, 'return g?.snapshots ?? 0'), { timeout: 60_000 }).toBeGreaterThan(2);
   expect(await game<boolean>(page, 'return g.assets')).toBe(true);
   // Buildings must come from the kit, never the grey-box fallback.
   expect(await game<boolean>(page, 'return g.kit'), 'buildings drawn from the kit').toBe(true);

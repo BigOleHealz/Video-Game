@@ -30,17 +30,14 @@ const REDUNDANCY = 4;
 export class Connection {
   private ws: WebSocket | null = null;
   private recent: InputCommand[] = [];
-  /** What arrived before `attach()`, in order: handled then, as if it had just come. */
-  private early: ({ message: MessageEvent<ArrayBuffer> } | { close: CloseEvent })[] | null = null;
 
   /**
    * Joins `room` ('' for quick join into `mode`), taking back an earlier player with `resume` when it is still in its grace.
-   * Nothing is sent until `connect()`, and the Join goes out from the socket's open event. Without `events` (a page
-   * still loading its world) everything the server sends is held until `attach()`.
+   * Nothing is sent until `connect()`: the Join goes out from the socket's open event, so open it only once the page
+   * can answer at once (the server gives a silent socket `joinTimeoutMs`, and a slow device's first frame can block
+   * the page for longer than that while it compiles shaders).
    */
-  constructor(private readonly url: string, private events: ConnectionEvents | null, private readonly join: { room?: string; mode?: GameMode; resume?: string; ticket?: () => Promise<string> } = {}) {
-    if (!events) this.early = [];
-  }
+  constructor(private readonly url: string, private readonly events: ConnectionEvents, private readonly join: { room?: string; mode?: GameMode; resume?: string; ticket?: () => Promise<string> } = {}) {}
 
   /** Opens the socket and joins. Once only. */
   connect(): void {
@@ -58,23 +55,6 @@ export class Connection {
     }, { once: true });
     ws.addEventListener('message', this.onMessage);
     ws.addEventListener('close', this.onCloseEvent);
-  }
-
-  /** Hands the connection its handlers, and gives them everything held since `connect()`, in order. Once only. */
-  attach(events: ConnectionEvents): void {
-    if (this.events) return;
-    this.events = events;
-    const held = this.early ?? [];
-    this.early = null;
-    for (const event of held) {
-      if ('close' in event) this.onCloseEvent(event.close);
-      else this.onMessage(event.message);
-    }
-  }
-
-  /** True once handlers are attached (from the start, or by `attach()`). */
-  get attached(): boolean {
-    return this.events !== null;
   }
 
   /** True once `connect()` was called (open or not). */
@@ -132,11 +112,6 @@ export class Connection {
   }
 
   private onMessage = (event: MessageEvent<ArrayBuffer>): void => {
-    if (this.early) {
-      this.early.push({ message: event });
-      return;
-    }
-    if (!this.events) return;
     const message = decode(event.data);
     if (message.type === MessageType.Hello) this.events.onHello(message.playerId, message.tick, message);
     else if (message.type === MessageType.Snapshot) this.events.onSnapshot(message);
@@ -160,11 +135,7 @@ export class Connection {
   };
 
   private onCloseEvent = (event: CloseEvent): void => {
-    if (this.early) {
-      this.early.push({ close: event });
-      return;
-    }
-    this.events?.onClose(event.reason || `closed (${event.code}, protocol v${PROTOCOL_VERSION})`, event.code);
+    this.events.onClose(event.reason || `closed (${event.code}, protocol v${PROTOCOL_VERSION})`, event.code);
   };
 }
 
