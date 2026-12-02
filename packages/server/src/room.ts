@@ -148,6 +148,8 @@ export class Room {
   readonly patrol: PatrolBoats;
   /** Police heat every player is kept at, at least (an e2e knob; 0 in play). */
   private startingHeat: number;
+  /** Whether the police bring K9s (on unless a test or the warm-up turns them off). */
+  private readonly k9sOn: boolean;
   readonly helis: PoliceHelis;
   /** The East Quay marina's dockmaster and the boats' moorings. */
   readonly marina: Marina;
@@ -219,7 +221,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; k9s?: boolean } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
@@ -284,6 +286,7 @@ export class Room {
     this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
     this.policeDefault = options.policeOn ?? options.police ?? false;
     this.startingHeat = options.startingHeat ?? 0;
+    this.k9sOn = options.k9s ?? true;
     this.combat.police = this.police;
     this.pursuit = new Pursuit(this.sim, this.police, this.traffic.lanes, (options.seed ?? 1) + 17);
     this.pursuit.people = this.peds;
@@ -680,7 +683,7 @@ export class Room {
     this.bailOut();
     this.peds.step(this.tick);
     // Police K9s: a dog with an officer after each suspect at K9_STARS or more (a few in the room at most).
-    if (this.tick % 30 === 7) this.sendK9s();
+    if (this.k9sOn && this.tick % 30 === 7) this.sendK9s();
     this.dogs.step(this.tick);
     this.shoves();
     this.pursuit.step(this.tick);
