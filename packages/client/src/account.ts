@@ -160,6 +160,30 @@ export class AccountClient {
     return this.request<AccountView>('POST', '/api/username', { username });
   }
 
+  /** The friends panel's data (O3). `seen`: this is the home screen's poll, which shows us as in the menu. */
+  friends(seen = true): Promise<unknown> {
+    return this.request<unknown>('GET', `/api/friends${seen ? '' : '?seen=0'}`);
+  }
+
+  /** Sends a friend request by username (or accepts theirs): 'requested', 'friends' or 'already'. */
+  async addFriend(username: string): Promise<string> {
+    return (await this.request<{ result: string }>('POST', '/api/friends', { username })).result;
+  }
+
+  /** accept, remove (also decline and cancel), block or unblock another account. */
+  async friendAction(action: 'accept' | 'remove' | 'block' | 'unblock', id: string): Promise<void> {
+    await this.request<unknown>('POST', `/api/friends/${action}`, { id });
+  }
+
+  /** Invites a friend to the room we're playing in. */
+  async invite(id: string): Promise<void> {
+    await this.request<unknown>('POST', '/api/invite', { id });
+  }
+
+  async dismissInvite(from: string): Promise<void> {
+    await this.request<unknown>('POST', '/api/invite/dismiss', { id: from });
+  }
+
   async deleteAccount(): Promise<void> {
     await this.request<null>('DELETE', '/api/me');
     await this.signOut();

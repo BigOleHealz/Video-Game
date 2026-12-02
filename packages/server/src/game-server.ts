@@ -367,6 +367,10 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         netOf(at.slot).sockets.get(at.id)?.close(CloseCode.Unauthorized, 'account deleted');
         removePlayer(at.slot, at.id);
       },
+      where: (account) => {
+        const at = sessionSlot(account);
+        return at ? { id: at.slot.id, name: at.slot.name, mode: at.slot.mode, players: rooms.count(at.slot), capacity: rooms.options.capacity } : null;
+      },
     };
   }
 

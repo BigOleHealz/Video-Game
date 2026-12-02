@@ -43,6 +43,25 @@ export interface RoleChange {
   at: number;
 }
 
+/** One friendship or friend request, from one account's side. */
+export interface FriendLink {
+  /** The other account. */
+  account: string;
+  username: string | null;
+  /** `friends` once accepted; else who asked: `incoming` (they asked us) or `outgoing` (we asked them). */
+  state: 'friends' | 'incoming' | 'outgoing';
+  /** When the request was sent, or accepted for friends (ms since the epoch). */
+  at: number;
+}
+
+export interface BlockedAccount {
+  account: string;
+  username: string | null;
+}
+
+/** What befriend() did: sent a request, accepted theirs (they had asked us), or nothing (already friends or asked). */
+export type BefriendResult = 'requested' | 'friends' | 'already';
+
 export interface Store {
   /** The account, or null if this user has never signed in (or deleted it). */
   account(id: string): Promise<Account | null>;
@@ -61,15 +80,37 @@ export interface Store {
    * another save got there first (nothing is written then).
    */
   saveProgress(id: string, progress: Progress, now: number): Promise<number | null>;
-  /** Removes the account, its progress and its username for good. The audit log keeps only ids. */
+  /** Removes the account, its progress, its username, friends and blocks for good. The audit log keeps only ids. */
   deleteAccount(id: string): Promise<void>;
+  /** Every friend and pending request involving `id`, with the other account's username. */
+  friendLinks(id: string): Promise<FriendLink[]>;
+  /**
+   * `from` asks `to` to be friends. When `to` had already asked `from`, this accepts instead (both asking is
+   * agreement). One link per pair, whoever asked.
+   */
+  befriend(from: string, to: string, now: number): Promise<BefriendResult>;
+  /** Ends a friendship or a request between the two, whichever way it went (remove, decline, cancel). */
+  unfriend(a: string, b: string): Promise<void>;
+  /** `by` blocks `target`: any link between them goes, and `target` can't ask `by` again. */
+  block(by: string, target: string, now: number): Promise<void>;
+  unblock(by: string, target: string): Promise<void>;
+  /** Whom `id` has blocked. */
+  blocked(id: string): Promise<BlockedAccount[]>;
+  /** Whether either of the two has blocked the other. */
+  blockedEither(a: string, b: string): Promise<boolean>;
   close(): Promise<void>;
 }
+
+const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 /** The in-memory store: everything is lost on restart. For dev, tests and e2e. */
 export class MemoryStore implements Store {
   private readonly accounts = new Map<string, Account>();
   private readonly saves = new Map<string, Progress>();
+  /** Friend links keyed by the pair (sorted ids joined): who asked, and when it was accepted. */
+  private readonly links = new Map<string, { from: string; to: string; at: number; acceptedAt: number | null }>();
+  /** Blocks as "by|target". */
+  private readonly blocks = new Set<string>();
   readonly audit: RoleChange[] = [];
 
   async account(id: string): Promise<Account | null> {
@@ -126,6 +167,59 @@ export class MemoryStore implements Store {
   async deleteAccount(id: string): Promise<void> {
     this.accounts.delete(id);
     this.saves.delete(id);
+    for (const [key, link] of this.links) if (link.from === id || link.to === id) this.links.delete(key);
+    for (const key of this.blocks) if (key.split('|').includes(id)) this.blocks.delete(key);
+  }
+
+  async friendLinks(id: string): Promise<FriendLink[]> {
+    const out: FriendLink[] = [];
+    for (const link of this.links.values()) {
+      if (link.from !== id && link.to !== id) continue;
+      const other = link.from === id ? link.to : link.from;
+      const state = link.acceptedAt !== null ? 'friends' : link.from === id ? 'outgoing' : 'incoming';
+      out.push({ account: other, username: this.accounts.get(other)?.username ?? null, state, at: link.acceptedAt ?? link.at });
+    }
+    return out;
+  }
+
+  async befriend(from: string, to: string, now: number): Promise<BefriendResult> {
+    if (from === to || !this.accounts.has(from) || !this.accounts.has(to)) throw new Error('no such account');
+    const key = pairKey(from, to);
+    const link = this.links.get(key);
+    if (!link) {
+      this.links.set(key, { from, to, at: now, acceptedAt: null });
+      return 'requested';
+    }
+    if (link.acceptedAt !== null || link.from === from) return 'already';
+    link.acceptedAt = now;
+    return 'friends';
+  }
+
+  async unfriend(a: string, b: string): Promise<void> {
+    this.links.delete(pairKey(a, b));
+  }
+
+  async block(by: string, target: string): Promise<void> {
+    if (by === target || !this.accounts.has(target)) return;
+    this.links.delete(pairKey(by, target));
+    this.blocks.add(`${by}|${target}`);
+  }
+
+  async unblock(by: string, target: string): Promise<void> {
+    this.blocks.delete(`${by}|${target}`);
+  }
+
+  async blocked(id: string): Promise<BlockedAccount[]> {
+    const out: BlockedAccount[] = [];
+    for (const key of this.blocks) {
+      const [by, target] = key.split('|') as [string, string];
+      if (by === id) out.push({ account: target, username: this.accounts.get(target)?.username ?? null });
+    }
+    return out;
+  }
+
+  async blockedEither(a: string, b: string): Promise<boolean> {
+    return this.blocks.has(`${a}|${b}`) || this.blocks.has(`${b}|${a}`);
   }
 
   async close(): Promise<void> {}

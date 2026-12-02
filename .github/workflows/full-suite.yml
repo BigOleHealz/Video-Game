@@ -144,7 +144,7 @@ jobs:
             args: --project=default --workers=1 --fully-parallel --shard=1/2
           - name: shard 2 of 2
             args: --project=default --workers=1 --fully-parallel --shard=2/2
-          - name: casino, marine, basketball
+          - name: casino, marine, basketball, friends
             args: --project=casino --no-deps --workers=1
             heavy: 1
           - name: water police, bank, helicopter

@@ -96,6 +96,10 @@ export class SettingsMenu {
     return this.root.classList.contains('open');
   }
 
+  get roomName(): string {
+    return this.title.textContent ?? '';
+  }
+
   /** The room's name, shown top right of the card. */
   setRoom(name: string): void {
     this.title.textContent = name;

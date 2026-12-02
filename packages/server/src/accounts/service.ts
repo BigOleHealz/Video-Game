@@ -3,6 +3,8 @@ import type { GoogleIdentity, SessionTokens } from './auth';
 import { usernameProblem } from './names';
 import type { Account, Progress, Store } from './store';
 import { signTicket } from './tickets';
+import { AccountError } from './errors';
+import { Friends, type PresenceRoom } from './friends';
 
 export type AuthMode = 'off' | 'google' | 'dev';
 
@@ -43,13 +45,11 @@ export interface LiveHooks {
   liveProgress?: (id: string) => Progress | null;
   /** Ends the account's live session, without saving (account deletion). */
   endSession?: (id: string) => void;
+  /** The room the account is playing in on this server, for friends' presence. */
+  where?: (id: string) => PresenceRoom | null;
 }
 
-export class AccountError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
-  }
-}
+export { AccountError };
 
 const DAY_MS = 86_400_000;
 
@@ -59,11 +59,22 @@ const DAY_MS = 86_400_000;
  */
 export class AccountService {
   private readonly now: () => number;
-  /** Set by the game server this service runs in. */
-  live: LiveHooks = {};
+  private hooks: LiveHooks = {};
+  readonly friends: Friends;
 
   constructor(private readonly options: AccountServiceOptions) {
     this.now = options.now ?? Date.now;
+    this.friends = new Friends(options.store, this.now);
+  }
+
+  /** Set by the game server this service runs in. */
+  get live(): LiveHooks {
+    return this.hooks;
+  }
+
+  set live(hooks: LiveHooks) {
+    this.hooks = hooks;
+    this.friends.where = hooks.where ?? (() => null);
   }
 
   get store(): Store {
@@ -174,5 +185,6 @@ export class AccountService {
   async delete(account: Account): Promise<void> {
     this.live.endSession?.(account.id);
     await this.store.deleteAccount(account.id);
+    this.friends.forget(account.id);
   }
 }
