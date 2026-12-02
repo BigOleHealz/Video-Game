@@ -657,6 +657,11 @@ export function bendBone(bone: THREE.Object3D, state: BoneBend, axis: THREE.Vect
   state.bent = true;
 }
 
+/** Hands under a carried dog's belly (avatar frame: up from the feet, forward, out to each side). */
+const CRADLE_HEIGHT = 0.98;
+const CRADLE_FORWARD = 0.3;
+const CRADLE_SPREAD = 0.17;
+
 export class Weapons {
   private views = new Map<number, View>();
   private carbine: THREE.Object3D | null = null;
@@ -1258,6 +1263,40 @@ export class Weapons {
       muzzle: [0, by, bz],
       grip: [[-0.2 + k * 0.1, 0.3 + k * 0.6, -0.9 + k * 0.5], [0, 1 - k * 0.6, k * 0.6], [0.2, 0.3, -0.9], [0, 1, 0]],
       curl: [0.35, 0.35],
+      flash: 0,
+    };
+    this.reachArms(v, avatar, hold);
+  }
+
+  /**
+   * Both arms under a dog held across the chest (no weapon in hand), forearms level under its belly. `push` (0..1)
+   * straightens them out and up through a throw.
+   */
+  cradle(id: number, avatar: THREE.Object3D, push = 0): void {
+    const v = this.view(id, avatar);
+    if (v.weapon !== -1) {
+      v.weapon = -1;
+      v.guns.forEach((g) => (g.visible = false));
+      if (v.spear) v.spear.gun.visible = false;
+    }
+    v.flash.visible = false;
+    v.root.position.set(0, 0, 0);
+    v.root.rotation.set(0, 0, 0);
+    if (!avatar.visible) return;
+    v.arms ??= this.findArms(avatar);
+    if (!v.arms) return;
+    avatar.updateMatrixWorld(true);
+    const k = Math.max(0, Math.min(1, push));
+    const by = CRADLE_HEIGHT + k * 0.42;
+    const bz = -(CRADLE_FORWARD + k * 0.3);
+    const hold: Hold = {
+      pivot: [0, 0, 0],
+      right: [CRADLE_SPREAD - k * 0.05, by, bz],
+      left: [-CRADLE_SPREAD + k * 0.05, by + 0.03, bz + 0.04],
+      muzzle: [0, by, bz],
+      // Palms up under the belly, fingers in toward each other, thumbs out; pushed, the fingers come up after it.
+      grip: [[-0.45, k * 0.8, -0.9], [1, k * 0.4, 0], [0.45, k * 0.8, -0.9], [-1, k * 0.4, 0]],
+      curl: [0.25, 0.25],
       flash: 0,
     };
     this.reachArms(v, avatar, hold);

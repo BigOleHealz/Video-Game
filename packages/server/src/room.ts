@@ -126,6 +126,8 @@ export interface RoomPlayer {
  */
 /** How far (m) the crash of a smashed piece of club furniture frightens the people round it. */
 const CLUB_ALARM_RADIUS = 12;
+/** Taking someone's dog off them scares them and those about them this far (m). */
+const STOLEN_DOG_SCARE = 6;
 
 export class Room {
   readonly players = new Map<number, RoomPlayer>();
@@ -243,6 +245,14 @@ export class Room {
         this.combat.addSwing({ attacker: dog, kind: 'person', target: player });
       },
       burning: (dog) => this.combat.isBurning(dog),
+      // Someone's dog taken off them: they (and those about) scatter.
+      stolen: (dog, _owner, _player, tick) => {
+        const d = this.dogs.dogs.get(dog);
+        if (d) this.peds.alarm(d.x, d.z, STOLEN_DOG_SCARE, tick);
+      },
+      hurt: (dog, amount, thrower, tick) => {
+        this.combat.hurt(dog, amount, tick, thrower);
+      },
     }, (options.seed ?? 1) + 43, options.dogs ?? 0);
     this.dogs.populate(0);
     // A dog tied up at a fixed spot (end-to-end tests that need one that stays put).
@@ -510,6 +520,7 @@ export class Room {
   }
 
   removePlayer(id: number): void {
+    this.dogs.leave(id, this.tick);
     this.players.delete(id);
     this.tallies.delete(id);
     this.casino.remove(id, this.tick);
@@ -591,7 +602,11 @@ export class Room {
         const input = player.queue.shift()!;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
-        if (input.buttons & Buttons.Use && !this.towers.use(player.id) && !this.estates.use(player.id, this.tick)) {
+        const after = this.sim.players.get(player.id)?.vehicle ?? 0;
+        // On foot, the use key picks up the dog in front of them (or puts down the one they're carrying). Getting into a
+        // car with one in their arms lets it go at the door (Dogs.carry).
+        const dogUse = (input.buttons & Buttons.Use) !== 0 && !was && !after && (this.dogs.putDown(player.id, this.tick) || this.dogs.pickUp(player.id, this.tick));
+        if (input.buttons & Buttons.Use && !dogUse && !this.towers.use(player.id) && !this.estates.use(player.id, this.tick)) {
           this.casino.use(player.id, this.tick);
           this.basketball?.use(player.id, this.tick);
           this.volleyball?.use(player.id, this.tick);
@@ -610,7 +625,9 @@ export class Room {
         // Nobody fires guns on the gaming floor, with a ball in hand, while swimming or on a ride (both hands are busy;
         // on a board, Fire is the kickflip). Hands on the high-dive's ladder (or arms out off the board) count as busy too.
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
-        const unarmed = spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
+        // Arms full of dog: Fire throws it, and stays a throw until it's let go (not a shot the moment the dog leaves).
+        const throwing = this.dogs.fireInput(player.id, fire, input.yaw, input.pitch ?? 0, this.tick);
+        const unarmed = throwing || spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping ? Buttons.Reload : 0)) } : input, this.tick);
         // A gun drawn (aimed or fired) inside the bank holds it up.
         if (!unarmed && input.buttons & (Buttons.Aim | Buttons.Fire) && WEAPONS[this.combat.arms.get(player.id)?.weapon ?? -1]?.kind === 'gun') this.bank.holdUp(player.id, this.tick);

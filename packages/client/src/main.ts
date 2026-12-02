@@ -15,7 +15,8 @@ import { poseDockLadder, poseLadder, unposeLadder } from './ladder-pose';
 import { BirdsView } from './birds-view';
 import { DogsView } from './dogs-view';
 import { DogVoices } from './audio/dog-voices';
-import { isDogId, type DogSnapshot } from '@game/shared';
+import { DogAct, isDogId, meleeTarget, type DogSnapshot } from '@game/shared';
+import { dogPrompt } from './dog-prompt';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
 import { DrunkUi } from './drunk-ui';
@@ -217,6 +218,10 @@ const HOOPS_CLIPS = 'rocketbox/female-hoops';
 const PARTY_CLIPS_SET = 'rocketbox/female-party';
 /** Sitting at the controls of a vehicle (Quaternius's seated drive, retargeted), fetched with the jump clips or on the first drive seen. */
 const SEAT_CLIPS = 'rocketbox/female-seat';
+/** The kick (a CMU soccer kick): a bare-handed swing at a dog. Fetched the first time a dog is drawn. */
+const KICK_CLIPS = 'rocketbox/female-kick';
+/** How long (s) the arms take to push a thrown dog out and come back. */
+const DOG_THROW_PUSH = 0.4;
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
 
@@ -735,6 +740,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           if (jumpAnims) loco.addJumpClips(jumpAnims);
           if (hoopsAnims) loco.addHoopsClips(hoopsAnims);
           if (partyAnims) loco.addPartyClips(partyAnims);
+          if (kickAnims) loco.addKickClips(kickAnims);
           if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
           if (stanceAnims) loco.addStanceClips(stanceAnims.clips, stanceAnims.info);
           if (ledgeAnims) loco.addLedgeClips(ledgeAnims);
@@ -992,6 +998,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   pedView.ragdolls = ragdolls;
   dogView.ragdolls = ragdolls;
   dogView.people = (id) => pedView.drawnAs(id)?.root ?? null;
+  dogView.players = (id) => avatars.get(id) ?? null;
+  // A dog thrown into the bay: a splash about its size.
+  dogView.onSplash = (x, z) => fx.splash(x, z, 0.6);
   pedView.launch = (x, z) => (jackThrows.size ? jackThrows.near(x, z, performance.now() / 1000) : null);
   drivers.thrownOut = (id) => jackThrows.taken(id);
   // A car knocking someone down: a thud from the spot, and a jolt through the camera if it's the car we're driving.
@@ -1067,10 +1076,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let drunkShown = 0;
   let partyAnimsRequested = false;
   let partyAnims: Map<string, THREE.AnimationClip> | null = null;
+  let kickAnimsRequested = false;
+  let kickAnims: Map<string, THREE.AnimationClip> | null = null;
+  /** Players with a dog in their arms this frame, the dogs' carriers last frame, and throws still pushing out (s in). */
+  const dogCarriers = new Set<number>();
+  const dogHeldBy = new Map<number, number>();
+  const dogThrows = new Map<number, number>();
+  /** The trigger went to a dog throw: held since, it fires nothing until let go (the server's Dogs.fireInput). */
+  let dogTriggerHeld = false;
   /** Parachutes: the canopy and lines on whoever is under one. */
   const chuteView = new ChuteView(world.scene);
   const chuteLine = new PromptLine();
   disposers.push(() => chuteLine.dispose());
+  /** Picking up, throwing and putting down a dog. */
+  const dogLine = new PromptLine();
+  disposers.push(() => dogLine.dispose());
   const marketView = new MarketView(profile.tier !== 'low');
   world.scene.add(marketView.group);
   /** Harbor Key basketball: the court and its ball, and the scoreboard, meter and prompts. */
@@ -1785,7 +1805,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // Ours started the moment we pressed.
           if (s.attacker === playerId) continue;
           weapons.swing(s.attacker);
-          if (weapon === Weapon.Fists) locomotion.get(s.attacker)?.punch(PUNCH_WINDUP * TICK_DT);
+          // Bare-handed at a dog, the swing is a kick.
+          if (weapon === Weapon.Fists && isDogId(s.target)) locomotion.get(s.attacker)?.kick(PUNCH_WINDUP * TICK_DT);
+          else if (weapon === Weapon.Fists) locomotion.get(s.attacker)?.punch(PUNCH_WINDUP * TICK_DT);
           const at = whereIs(s.attacker, snapshot);
           if (at) audio.swing(weapon, at, false);
           continue;
@@ -2085,6 +2107,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get drink() { return { shown: drunkShown, level: selfSnap?.drunk ?? 0, drinking: !!selfSnap?.drinking, prompt: drunkUi.prompting, notice: drunkUi.notice, glasses: drinkView.holders }; },
     /** Parachutes drawn, and the prompt line on screen. */
     get chutes() { return { open: chuteView.open, prompt: chuteLine.text }; },
+    get dogPrompt() { return dogLine.text; },
     get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
     marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
     /** Basketball: the court as the server last sent it, our predicted charge, the prompt and toast on screen, and where the ball is drawn. */
@@ -2745,6 +2768,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         // The pilot's gun: one round every few ticks, as the server fires them. The sound is ours at once.
         nextLocalShot = localTick + aircraftGun(myAircraft)!.weapon.interval;
         audio.localAircraftShot(isJet(myAircraft) ? 'cannon' : 'chain');
+      } else if (dogTriggerHeld || (me && !me.vehicle && dogCarriers.has(playerId))) {
+        // A dog in our arms: the trigger throws it (the server's arc draws it), and stays the dog's until let go.
+        dogTriggerHeld = fireHeld;
       } else if (hooping) {
         // Nothing: the ball's flight comes from the server.
       } else if (me?.ride) {
@@ -2775,7 +2801,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         // The swing starts at once; the server lands it after the same wind-up.
         nextLocalShot = localTick + weapon.interval;
         weapons.swing(playerId);
-        if (selfSnap.weapon === Weapon.Fists) locomotion.get(playerId)?.punch((weapon.windup ?? 0) * TICK_DT);
+        // A dog in front of us: it's a kick (as the server will make it).
+        const kicking = selfSnap.weapon === Weapon.Fists && meleeTarget(me.x, me.y, me.z, cmd.yaw, weapon, debug.dogs.filter((d) => d.health > 0 && !d.down && d.act !== DogAct.Carried && d.act !== DogAct.Thrown)) !== null;
+        if (kicking) locomotion.get(playerId)?.kick((weapon.windup ?? 0) * TICK_DT);
+        else if (selfSnap.weapon === Weapon.Fists) locomotion.get(playerId)?.punch((weapon.windup ?? 0) * TICK_DT);
         audio.swing(selfSnap.weapon, { x: me.x, y: me.y + 1.2, z: me.z }, true);
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'charge') {
         // The throw (or the lay) starts at once; the server's charge arrives a round trip later. C4 waits for a free
@@ -3518,6 +3547,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         for (const loco of locomotion.values()) loco.addStanceClips(set.clips, set.info);
       }).catch((e: unknown) => console.warn('stance clips failed to load', e));
     }
+    // The kick comes down with the first dog drawn (it's only ever aimed at one).
+    if (haveAssets && !kickAnimsRequested && dogView.drawn > 0) {
+      kickAnimsRequested = true;
+      void assets.clipSet(KICK_CLIPS).then((set) => {
+        if (!set) return;
+        kickAnims = set.clips;
+        for (const loco of locomotion.values()) loco.addKickClips(set.clips);
+      }).catch((e: unknown) => console.warn('kick clips failed to load', e));
+    }
     // The drinking clips come down once someone is at a bar (within 14 m) or drinking.
     if (haveAssets && !partyAnimsRequested && (selfSnap?.drinking || remotes.some((p) => p.drinking) || (predictor?.state && BARS.some((b) => Math.hypot(b.counter.x - predictor!.state!.x, b.counter.z - predictor!.state!.z) < 14)))) {
       partyAnimsRequested = true;
@@ -3672,6 +3710,29 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else. Nobody holds one while down or getting up.
     // A basketball player holds the ball, not a gun: two hands on it while it's theirs, guns away while they play.
     const court = hoops.latest;
+    // Who has a dog in their arms (and who just threw one: their arms follow it out).
+    const dogs = buffer.sampleDogs(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
+    dogCarriers.clear();
+    for (const d of dogs) {
+      const was = dogHeldBy.get(d.id);
+      if (d.act === DogAct.Carried && d.health > 0) {
+        dogCarriers.add(d.owner);
+        dogHeldBy.set(d.id, d.owner);
+      } else if (was !== undefined) {
+        dogHeldBy.delete(d.id);
+        if (d.act === DogAct.Thrown) dogThrows.set(was, 0);
+      }
+    }
+    for (const [id, t] of dogThrows) {
+      if (t > DOG_THROW_PUSH) dogThrows.delete(id);
+      else dogThrows.set(id, t + frameDt);
+    }
+    /** Arms under a dog (or following one out of them): how far through the throw's push (0 while just holding it), else null. */
+    const cradling = (id: number): number | null => {
+      if (dogCarriers.has(id)) return 0;
+      const t = dogThrows.get(id);
+      return t === undefined ? null : Math.sin(Math.min(1, t / DOG_THROW_PUSH) * Math.PI);
+    };
     const holding = (id: number): number | null => {
       // Sipping a drink: nothing in the hands but the glass.
       if (id === playerId ? selfSnap?.drinking : remotes.find((r) => r.id === id)?.drinking) return -1;
@@ -3687,7 +3748,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (avatar && locomotion.has(p.id) && swimmers.has(p.id) && holdsSpeargun(p) && (modes.get(p.id) ?? 'anim') === 'anim') weapons.speargun(p.id, avatar, null, frameDt);
       // Climbing a ledge or a ladder holsters too: both hands are on the wall or the rungs.
       else if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && !seatings.has(p.id) && !onLedge(p) && !onLadder(p) && (modes.get(p.id) ?? 'anim') === 'anim') {
-        if (ball === null) weapons.pose(p.id, avatar, p.weapon, p.aim ?? 0, p.reloading, frameDt, !!p.stance || (locomotion.get(p.id)?.low ?? 0) > 0.01, { on: !!p.sights, aimHeight: aimHeight(p), firstPerson: false, laid: laidMortars.has(p.id) });
+        const cradle = cradling(p.id);
+        if (cradle !== null) weapons.cradle(p.id, avatar, cradle);
+        else if (ball === null) weapons.pose(p.id, avatar, p.weapon, p.aim ?? 0, p.reloading, frameDt, !!p.stance || (locomotion.get(p.id)?.low ?? 0) > 0.01, { on: !!p.sights, aimHeight: aimHeight(p), firstPerson: false, laid: laidMortars.has(p.id) });
         else if (ball >= 0) weapons.ball(p.id, avatar, ball);
         else weapons.remove(p.id);
         // Seated with the sidearm out of the window: posed after the seat, below.
@@ -3696,7 +3759,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const myBall = holding(playerId);
     if (mine && locomotion.has(playerId) && swimmers.has(playerId) && predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.speargun(playerId, mine, input.pitch, frameDt);
     else if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && !seatings.has(playerId) && !onLedge(predictor?.state ?? {}) && !(predictor?.state && onLadder(predictor.state)) && (modes.get(playerId) ?? 'anim') === 'anim') {
-      if (myBall === null) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt, !!predictor?.state?.stance || (locomotion.get(playerId)?.low ?? 0) > 0.01, { on: input.wantsSights, aimHeight: eyeHeight, firstPerson: true, laid: laidMortars.has(playerId) });
+      const cradle = cradling(playerId);
+      if (cradle !== null) weapons.cradle(playerId, mine, cradle);
+      else if (myBall === null) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt, !!predictor?.state?.stance || (locomotion.get(playerId)?.low ?? 0) > 0.01, { on: input.wantsSights, aimHeight: eyeHeight, firstPerson: true, laid: laidMortars.has(playerId) });
       else if (myBall >= 0) weapons.ball(playerId, mine, myBall);
       else weapons.remove(playerId);
     } else if (!(seatings.has(playerId) && drivingBy())) weapons.remove(playerId);
@@ -3832,6 +3897,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       divePromptLine.show(dive);
       const clearance = me && isFalling(me) && !me.side ? sim.physics.groundBelow(playerId, CHUTE_LOOK) : null;
       chuteLine.show(me ? chutePrompt(me, clearance, touchUi) : null);
+      dogLine.show(dive ? null : dogPrompt(me, debug.dogs, playerId, touchUi));
       jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !inside, touchUi, layout.lands, beenInWater) : null);
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
@@ -4011,7 +4077,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const shown = bankView?.near ? peds : peds.filter((p) => bankPersonIndex(p.id) < 0);
     pedView.update(holdPeople ? [] : extras.length ? [...shown, ...extras] : shown, camera, frameDt, viewTick, (id) => hostagesDown && bankPersonIndex(id) >= 0, (id) => bankAct(id, hostagesDown, managerHanding));
     // The dogs after their walkers, so each leash runs to the hand as it was just posed.
-    const dogs = buffer.sampleDogs(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.dogs = dogs;
     dogView.update(holdPeople ? [] : dogs, camera, frameDt, viewTick);
     // The dog sounds download once a dog comes close (or first makes a sound), not with the rest of the sounds.
