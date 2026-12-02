@@ -23,6 +23,8 @@ export interface LoopKind {
   speed: number;
   /** Seconds a source's loop takes to swell to full (an ignition's one-shot covers the start); 0 for none. */
   attack?: number;
+  /** What to fetch when the first source appears (default: just the loop's own recording). */
+  lazy?: readonly string[];
   /** A source's loop has begun, and ended (at its last place): the one-shots that bracket it. */
   onStart?: (r: RocketSound) => void;
   onStop?: (r: RocketSound) => void;
@@ -99,6 +101,7 @@ class Loop {
  */
 export class RocketSounds {
   private rockets = new Map<number, Loop>();
+  private asked = false;
 
   constructor(private bus: Bus, private bank: SoundBank, private kind: LoopKind) {}
 
@@ -108,6 +111,11 @@ export class RocketSounds {
 
   update(rockets: readonly RocketSound[], listener: Listener): void {
     const { name, range, max } = this.kind;
+    // Fetched when the first one appears, not in the first download.
+    if (!this.asked && rockets.length) {
+      this.asked = true;
+      void this.bank.load(this.kind.lazy ?? [name]);
+    }
     const buffer = this.bank.loop(name);
     if (!buffer) return;
     const near = rockets

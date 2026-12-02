@@ -666,6 +666,13 @@ export class Weapons {
   private launcher: THREE.Object3D | null = null;
   private flamer: THREE.Object3D | null = null;
   private stinger: THREE.Object3D | null = null;
+  /**
+   * Called with each weapon a body is posed holding (every frame, for anyone in view): main fetches the models of the
+   * shotgun, launcher, flamethrower and sniper rifle the first time one is held, so they stay out of the first download.
+   * The stand-in shows for the moment it takes.
+   */
+  onWant: ((weapon: number) => void) | null = null;
+
   /** The sniper rifle, merged to one mesh (vertex colours), and its bolt to another (bolt frame: SNIPER_BORE_*). */
   private sniper: { body: THREE.BufferGeometry; bolt: THREE.BufferGeometry | null } | null = null;
   private sniperMaterial: THREE.MeshStandardNodeMaterial | null = null;
@@ -998,6 +1005,7 @@ export class Weapons {
       if (v.spear) v.spear.gun.visible = false;
     }
     const def = WEAPONS[weapon];
+    this.onWant?.(weapon);
     if (weapon === Weapon.Mortar) {
       v.guns[weapon]!.visible = !aim?.laid;
       pitch = MORTAR_CARRY_PITCH;

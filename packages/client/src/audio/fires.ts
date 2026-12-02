@@ -59,7 +59,14 @@ export class FireSounds {
     return this.fires.size;
   }
 
+  private asked = false;
+
   update(cars: readonly CarSound[], listener: Listener): void {
+    // The crackle is fetched the first time something burns within earshot.
+    if (!this.asked && cars.some((c) => fireLevel(c) > 0 && Math.hypot(c.x - listener.x, c.z - listener.z) < RANGE)) {
+      this.asked = true;
+      void this.bank.load(['fire']);
+    }
     const buffer = this.bank.loop('fire');
     if (!buffer) return;
     const near = cars
