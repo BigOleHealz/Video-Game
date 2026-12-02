@@ -1,6 +1,7 @@
 import { aircraftSpec, isAircraft } from './aircraft';
 import { doorGun } from './door-guns';
 import { isHumvee, isTank } from './armor';
+import { isHimars } from './himars';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
 import { WATER_LEVEL } from './water';
@@ -58,6 +59,8 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
  * 0.92 m behind (the model's rear cushions and seatbacks repeat the front ones that far back).
  */
 const HUMVEE_DRIVER: readonly [number, number, number] = [-0.77, 1.28, -0.15];
+/** The HIMARS's driver, in its tall cab's left seat (the commander sits opposite). */
+const HIMARS_DRIVER: readonly [number, number, number] = [-0.55, 1.55, -2.35];
 export const HUMVEE_REAR_ROW = 0.92;
 
 /**
@@ -113,6 +116,8 @@ export function seatCount(v: Pick<VehicleState, 'id' | 'model' | 'police'>): num
   // The tank's crew is its commander in the hatch; the Humvee seats four.
   if (isTank(v)) return 1;
   if (isHumvee(v)) return 4;
+  // The HIMARS's two-seat cab: the driver and the commander beside them.
+  if (isHimars(v)) return 2;
   return CAR_SEATS[carClassIndex(v.id)] ?? 2;
 }
 
@@ -124,6 +129,7 @@ export function seatPoint(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat
   }
   if (isAircraft(v)) return BLACK_HAWK_SEATS[Math.min(seat, BLACK_HAWK_SEATS.length - 1)]!;
   if (isHumvee(v)) return { kind: 'seat', at: carSeatHip(HUMVEE_DRIVER, seat, HUMVEE_REAR_ROW) };
+  if (isHimars(v)) return { kind: 'seat', at: carSeatHip(HIMARS_DRIVER, Math.min(seat, 1), 0) };
   return { kind: 'seat', at: carSeatHip(carCabin(v).seat, seat, carCabin(v).rearRow) };
 }
 

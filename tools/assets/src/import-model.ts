@@ -6,14 +6,16 @@
  * result.
  *
  *   tsx src/import-model.ts <in.glb> <out.glb> [--tris 12000] [--error 0.02] [--tex 1024] [--length 5.8] [--rx 0] [--ry 0] [--rz 0]
- *                           [--ground] [--no-join] [--car [--prefix Name_]] [--mirror [--flip-u]] [--color-only]
+ *                           [--ground] [--no-join] [--car [--prefix Name_]] [--mirror [--flip-u]] [--color-only] [--paint Material:#rrggbb ...]
  *
  * --rx/--ry/--rz: rotations in degrees (applied X, then Y, then Z) to put the model's nose on -Z (or -X for the
  * reef fish: see packages/client/src/reef-fish.ts) and its up on +Y. --length scales the longest axis to that many
  * metres. --ground sits the lowest point at y = 0; without it the model is centred on its bounding box.
  * --car: the layout of packages/client/src/car-fleet.ts. The four wheels (nodes named Wheel_FL, _FR, _RL, _RR, tyre
  * and rim meshes alike) move under a `Wheel_XX` pivot at the hub, as `Wh_XX`; parts nobody sees from the street (the
- * engine, underbody gear, door cards, plates, badges) are dropped to save draws and textures.
+ * engine, underbody gear, door cards, plates, badges) are dropped to save draws and textures. A six-wheeler's middle
+ * axle is ML and MR. Nodes named `Pod_N` (a launcher pod, split-wheels --box) move under a `Pod` pivot at the middle
+ * of their rear bottom edge (+Z, lowest y), the hinge the pod raises its front about.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Logger, NodeIO, type Document, type Node, type Primitive } from '@gltf-transform/core';
@@ -105,7 +107,9 @@ function bake(node: Node, prim: Primitive, extra: Mat): void {
 
 /** Parts of a car nobody sees from the street. */
 const CAR_HIDDEN = /^(Door_?inner|Door_.*_Inner|Doorcard|Hood_?inner|Trunk_?(door|lid)?_?inner|Trunkdoor_(inner|card)|Engine|Transfer|Sweepers|pusher|Exhaust|Suspension|Brakes?_|Numberplate|Front_plate|Rear_plate|Badge|.*badges?_|Body_badge|Grill_badge|gearknob|Steering_column|Rarview|Rearview|Front_Splitter|Lightbar|Anthena|Antenna)/i;
-const WHEEL = /^Wheel(?:Stock)?_(FL|FR|RL|RR)(_|$)/;
+const WHEEL = /^Wheel(?:Stock)?_(FL|FR|ML|MR|RL|RR)(_|$)/;
+/** A launcher pod cut out by split-wheels --box (nodes Pod_N): it goes under a `Pod` hinge at its rear bottom edge. */
+const POD = /^Pod(_|$)/;
 
 export interface ImportOptions {
   tris: number;
@@ -127,6 +131,11 @@ export interface ImportOptions {
   flipU?: boolean;
   /** Keep only each material's colour texture (flat roughness): for foliage seen from a distance, to save download. */
   colorOnly?: boolean;
+  /**
+   * Material name to an sRGB colour: its colour texture is dropped for that flat colour. For a source whose colour maps
+   * are a single flat tone (the HIMARS ships grey 1024 px fills under its paint): the paint it should be, and no texture.
+   */
+  paint?: Record<string, string>;
 }
 
 export async function importModel(input: Uint8Array, opts: ImportOptions): Promise<Uint8Array> {
@@ -282,6 +291,37 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
     }
   }
 
+  const pod = opts.car ? scene.listChildren().filter((n) => POD.test(n.getName()) && n.getMesh()) : [];
+  if (pod.length) {
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const node of pod) for (const prim of node.getMesh()!.listPrimitives()) {
+      const position = prim.getAttribute('POSITION')!;
+      for (let i = 0; i < position.getCount(); i++) {
+        position.getElement(i, v);
+        for (let a = 0; a < 3; a++) {
+          lo[a] = Math.min(lo[a]!, v[a]!);
+          hi[a] = Math.max(hi[a]!, v[a]!);
+        }
+      }
+    }
+    const hinge = [(lo[0]! + hi[0]!) / 2, lo[1]!, hi[2]!];
+    for (const node of pod) for (const prim of node.getMesh()!.listPrimitives()) {
+      const position = prim.getAttribute('POSITION')!;
+      for (let i = 0; i < position.getCount(); i++) {
+        position.getElement(i, v);
+        position.setElement(i, [v[0]! - hinge[0]!, v[1]! - hinge[1]!, v[2]! - hinge[2]!]);
+      }
+    }
+    const pivot = doc.createNode('Pod').setTranslation(hinge as [number, number, number]);
+    scene.addChild(pivot);
+    for (const node of pod) {
+      scene.removeChild(node);
+      pivot.addChild(node);
+    }
+    console.error(`pod hinge ${hinge.map((n) => n.toFixed(3)).join(',')}, pod box ${lo.map((n) => n.toFixed(3)).join(',')} .. ${hi.map((n) => n.toFixed(3)).join(',')}`);
+  }
+
   if (opts.car) {
     // Where the driver sits (the left seat, behind the wheel), for the fleet's seated drivers: logged, not stored.
     for (const part of ['Steering_wheel', 'Seat']) {
@@ -316,6 +356,13 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
       else if (/rim|tire|tyre/i.test(name)) material.setMetallicFactor(0.3).setRoughnessFactor(0.6);
       else material.setMetallicFactor(0).setRoughnessFactor(0.6);
     }
+  }
+  for (const [name, hex] of Object.entries(opts.paint ?? {})) {
+    const material = root.listMaterials().find((m) => m.getName() === name);
+    if (!material) throw new Error(`--paint: no material named ${name}`);
+    const srgb = [1, 3, 5].map((i) => parseInt(hex.replace('#', '').slice(i - 1, i + 1), 16) / 255);
+    const linear = srgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    material.setBaseColorTexture(null).setBaseColorFactor([linear[0]!, linear[1]!, linear[2]!, material.getBaseColorFactor()[3]!]);
   }
   const steps = [dedup(), prune({ keepLeaves: true }), weld()];
   if (opts.join) steps.push(join({ keepMeshes: false, keepNamed: false }));
@@ -357,6 +404,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     mirror: args.includes('--mirror'),
     flipU: args.includes('--flip-u'),
     colorOnly: args.includes('--color-only'),
+    paint: Object.fromEntries(args.flatMap((a, i) => (a === '--paint' ? [args[i + 1]!.split(':') as [string, string]] : []))),
   });
   writeFileSync(output, bytes);
   console.error(`${output}: ${(bytes.byteLength / 1024).toFixed(0)} KB`);

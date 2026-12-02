@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { ballisticAt, mortarSpeed, rocketDirection } from '@game/shared';
+import { ballisticAt, rocketDirection, rocketSpeed } from '@game/shared';
 import { BASEPLATE_FORWARD, LaidMortar, MortarParts } from './mortar-model';
 
 /** Points along the drawn arc. */
@@ -14,13 +14,15 @@ export interface MortarAimView {
   kind: number;
   pitch: number;
   flight: number;
+  /** The ring's size against a mortar's (a HIMARS salvo's footprint is bigger). */
+  scale?: number;
 }
 
 /**
  * Mortars on the ground and our own aim. Anyone set up with the mortar (it in hand, standing still, aiming or just
  * fired) has it laid in front of them (LaidMortar), its tube at the elevation of the shot their aim asks for. For our
  * own aim it also draws where the shell will come down (a ring on the ground, seen through walls, as the point of a
- * mortar is to drop it behind them) and its arc there.
+ * mortar is to drop it behind them) and its arc there. A HIMARS's laid pod uses the same marker (aim()), scaled up.
  */
 export class MortarView {
   readonly group = new THREE.Group();
@@ -97,11 +99,11 @@ export class MortarView {
     this.ring.position.set(a.spot.x, a.spot.y + 0.06, a.spot.z);
     this.dot.position.copy(this.ring.position);
     // A slow pulse so it reads as a marker, not paint.
-    const k = 1 + 0.06 * Math.sin(performance.now() / 160);
+    const k = (a.scale ?? 1) * (1 + 0.06 * Math.sin(performance.now() / 160));
     this.ring.scale.set(k, 1, k);
     const yaw = Math.atan2(-(a.spot.x - a.tube.x), -(a.spot.z - a.tube.z));
     const dir = rocketDirection(yaw, a.pitch);
-    const speed = mortarSpeed(a.kind);
+    const speed = rocketSpeed(a);
     for (let i = 0; i < ARC_POINTS; i++) {
       const t = (i / (ARC_POINTS - 1)) * a.flight;
       ballisticAt(a.tube.x, a.tube.y, a.tube.z, dir.dx, dir.dy, dir.dz, speed, t, this.d);

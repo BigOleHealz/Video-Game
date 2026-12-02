@@ -1350,6 +1350,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's drivable Humvees, 4.93 m long, with the wheels cut out into their own nodes so they turn and steer.
 
+## military/m142-himars
+
+"MLRS - Low Himars" by degyuser
+https://sketchfab.com/3d-models/mlrs-low-himars-1f6d5dd9a2d9432c87e626fa0a88c5d5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's drivable M142 HIMARS rocket truck, 7 m long. Changes: the six wheels and the launcher pod were cut out into their own nodes so they roll, steer and raise; the mesh was decimated; the flat grey colour maps were replaced by olive-drab paint colours.
+
 ## military/fim-92-stinger
 
 "FIM-92 Stinger (Low-Poly)" by GoldbergR

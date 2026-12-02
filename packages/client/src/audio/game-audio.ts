@@ -599,6 +599,11 @@ export class GameAudio {
     if (this.listener) this.play('launch', at, PROFILES.gun, { own, level: stinger ? 1 : 1.1, ...(stinger ? { rate: 1.18 } : {}) });
   }
 
+  /** A HIMARS rocket leaving its pod: the launcher's roar, slowed and louder for a 227 mm motor, carried far. */
+  himarsLaunch(at: { x: number; y: number; z: number }, own = false): void {
+    if (this.listener) this.play('launch', at, PROFILES.blast, { own, level: 1.5, rate: 0.68 });
+  }
+
   /** A mortar firing: the deep, hollow report of the bomb leaving the tube (a real M224), ours at once. */
   mortarFire(at: { x: number; y: number; z: number }, own = false): void {
     if (this.listener) this.play('mortar', at, PROFILES.gun, { own, level: 1.1 });

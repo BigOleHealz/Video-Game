@@ -77,14 +77,14 @@ describe('tank', () => {
 
   // Regression: the snapshot left the turret out, so every client drew it straight ahead and the driver's own
   // prediction was pulled back to it on each snapshot (the turret crawled round and never held its aim).
-  it('sends the turret and gun in the snapshot, for tanks only', () => {
+  it('sends the turret and gun in the snapshot, for tanks and the HIMARS (its pod) only', () => {
     const { room, tank, send } = inTank();
     send({ yaw: tank.yaw + 1, pitch: 0.2 }, 45);
     const wire = room.snapshotVehicles();
     const t = wire.find((v) => v.id === tank.id)!;
     expect(t.turret).toBeCloseTo(1, 3);
     expect(t.gun).toBeCloseTo(0.2, 3);
-    expect(wire.filter((v) => v.turret !== undefined)).toHaveLength(1);
+    expect(wire.filter((v) => v.turret !== undefined).map((v) => v.model).sort()).toEqual([VehicleModel.Tank, VehicleModel.Himars].sort());
   });
 
   it('fires a shell on Fire, then waits out its reload', () => {

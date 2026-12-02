@@ -567,6 +567,49 @@ export class Effects {
   }
 
   /**
+   * A HIMARS rocket's warhead (about 90 kg of explosive, several RPGs' worth) on top of the ordinary blast at the same
+   * spot: a wider shock ring and scorch, a tall column of dust and smoke boiling up out of it, more chunks thrown, and
+   * a harder shake. Call after blast().
+   */
+  heavyBlast(x: number, y: number, z: number, camera: THREE.Camera, ground = 0): void {
+    const water = ground < WATER_LEVEL && y < WATER_LEVEL + 2.5;
+    if (ground < WATER_LEVEL && y < WATER_LEVEL - 0.4) return;
+    const base = water ? WATER_LEVEL : ground;
+    // The column: dust and soot driven straight up, swelling as it climbs.
+    for (let i = 0, n = this.count(14); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const s = this.smoke.spawn();
+      const up = 7 + this.r() * 9;
+      Object.assign(s, { x: x + Math.cos(a) * this.r() * 2, y: base + 0.8 + this.r() * 2, z: z + Math.sin(a) * this.r() * 2, vx: Math.cos(a) * 1.5, vy: up, vz: Math.sin(a) * 1.5, life: 5 + this.r() * 4, s0: 2.5, s1: 9 + this.r() * 5, alpha: 0.7, lift: 0.6, drag: 1.1, spin: (this.r() - 0.5) * 0.4, floor: base + 0.5 });
+      const dark = this.r() < 0.5;
+      s.c0.set(water ? 0xeef2f4 : dark ? 0x3a3530 : 0x8a7f70);
+      s.c1.set(water ? 0xdfe6ea : dark ? 0x5a544c : 0xa49a8b);
+    }
+    // A wide skirt of dust racing out along the ground.
+    for (let i = 0, n = this.count(14); i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + this.r() * 0.3;
+      const speed = 10 + this.r() * 8;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y: base + 0.5, z, vx: Math.cos(a) * speed, vy: 0.6 + this.r(), vz: Math.sin(a) * speed, life: 3 + this.r() * 2.5, s0: 1.5, s1: 6 + this.r() * 3, alpha: 0.5, lift: 0.15, drag: 1.8, spin: (this.r() - 0.5) * 0.5, floor: base + 0.2 });
+      s.c0.set(water ? 0xf2f5f6 : 0x9a8e7c);
+      s.c1.set(water ? 0xe3e8ea : 0xb7ac9a);
+    }
+    this.shock.spawn(x, base + 0.14, z, 1, 44, 0.55, 0.8, true, 0);
+    if (!water) this.scorch.spawn(x, base + 0.03, z, 0, 7 + this.r() * 2, 120, 0.95, true, this.r() * Math.PI * 2);
+    for (let i = 0, n = this.count(12); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const up = 0.4 + this.r() * 0.6;
+      const flat = Math.sqrt(1 - up * up);
+      const speed = 12 + this.r() * 14;
+      this.debrisSeed += 1.618;
+      this.debris.spawn(x, y + 0.6, z, Math.cos(a) * flat * speed, up * speed, Math.sin(a) * flat * speed, 0.15 + this.r() * 0.3, 8 + this.r() * 4, base, this.debrisSeed);
+    }
+    this.flash = Math.max(this.flash, 1);
+    const d = camera.position.distanceTo(this.v.set(x, y, z));
+    this.shake = Math.min(1, Math.max(this.shake, blastTrauma(d * 0.6)));
+  }
+
+  /**
    * An aircraft going up: the fuel and the ammunition all at once, on a scale a car's blast (`blast`) isn't. A white
    * flash the size of the airframe, a fireball that boils out along the whole hull and keeps going off in a run of
    * secondary bursts (fuel cells and rounds cooking off) for most of a second, part of it rolling up into a rising
@@ -1496,6 +1539,80 @@ export class Effects {
       this.shake = Math.min(1, Math.max(this.shake, 2.5 / (d * d * 0.1 + d + 4)));
     }
     if (this.light) this.light.position.set(x, y, z);
+  }
+
+  /**
+   * A HIMARS rocket leaving its pod tube at (x, y, z) along (dx, dy, dz), steeply up: a white-hot flash, the motor's
+   * flame slamming back out of the pod, and a billow of grey-white exhaust that rolls down over the truck and spreads
+   * along the ground `base` metres below the mouth. Six of these in a ripple bury the truck in its own smoke.
+   */
+  himarsLaunch(x: number, y: number, z: number, dx: number, dy: number, dz: number, base: number, camera?: THREE.Camera): void {
+    const core = this.fire.spawn();
+    Object.assign(core, { x, y, z, vx: dx * 10, vy: dy * 10, vz: dz * 10, life: 0.12, s0: 1.6, s1: 3.2, alpha: 1, lift: 0, drag: 0, spin: 0 });
+    core.c0.set(0xfff6d8);
+    core.c1.set(0xffb050);
+    core.floor = -30;
+    // The motor's flame and gas out of the back of the pod.
+    for (let i = 0, n = this.count(8); i < n; i++) {
+      const speed = 8 + this.r() * 10;
+      const f = this.fire.spawn();
+      Object.assign(f, { x, y, z, vx: -dx * speed + (this.r() - 0.5) * 3, vy: -dy * speed * 0.6 + (this.r() - 0.5) * 2, vz: -dz * speed + (this.r() - 0.5) * 3, life: 0.14 + this.r() * 0.12, s0: 0.7, s1: 2, alpha: 1, lift: 0, drag: 5, spin: (this.r() - 0.5) * 4 });
+      f.c0.set(0xffe2a0);
+      f.c1.set(0xff7a24);
+      f.floor = y - base;
+    }
+    // The exhaust cloud: blown back and down from the pod, then rolling out over the ground round the truck.
+    for (let i = 0, n = this.count(16); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const speed = 3 + this.r() * 6;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x - dx * 1.5, y: y - dy * 1.5, z: z - dz * 1.5, vx: -dx * speed + Math.cos(a) * speed * 0.6, vy: -Math.abs(dy) * speed * 0.4 + this.r(), vz: -dz * speed + Math.sin(a) * speed * 0.6, life: 3.5 + this.r() * 3, s0: 1.2, s1: 5 + this.r() * 3, alpha: 0.55, lift: 0.25, drag: 1.6, spin: (this.r() - 0.5) * 0.4 });
+      s.c0.set(i % 2 ? 0xc9c5bd : 0xb2ada4);
+      s.c1.set(0xdcd8d0);
+      s.floor = y - base + 0.4;
+    }
+    for (let i = 0, n = this.count(8); i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + this.r() * 0.5;
+      const speed = 3 + this.r() * 4;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y: y - base + 0.3, z, vx: Math.cos(a) * speed, vy: 0.3 + this.r() * 0.4, vz: Math.sin(a) * speed, life: 2.5 + this.r() * 2, s0: 0.8, s1: 3.2 + this.r() * 1.5, alpha: 0.45, lift: 0.1, drag: 2.2, spin: (this.r() - 0.5) * 0.5 });
+      s.c0.set(0xa79a86);
+      s.c1.set(0xc8beac);
+      s.floor = y - base;
+    }
+    this.flash = Math.max(this.flash, 0.7);
+    if (camera) {
+      const d = camera.position.distanceTo(this.v.set(x, y, z));
+      this.shake = Math.min(1, Math.max(this.shake, 5 / (d * d * 0.06 + d + 4)));
+    }
+    if (this.light) this.light.position.set(x, y, z);
+  }
+
+  /**
+   * A HIMARS rocket in flight from (x0, y0, z0) to (x1, y1, z1) along (dx, dy, dz). While its motor `burning` a bright
+   * flame and a thick white trail laid every few metres (it covers 1.5 m a frame, so a puff each frame would swamp the
+   * layer); after burnout a thin wisp like a mortar bomb's.
+   */
+  himarsTrail(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, dx: number, dy: number, dz: number, burning: boolean): void {
+    if (!burning) {
+      this.mortarTrail(x0, y0, z0, x1, y1, z1);
+      return;
+    }
+    const flame = this.fire.spawn();
+    Object.assign(flame, { x: x1 - dx * 2.1, y: y1 - dy * 2.1, z: z1 - dz * 2.1, vx: -dx * 6, vy: -dy * 6, vz: -dz * 6, life: 0.08, s0: 1.1, s1: 0.5, alpha: 1, lift: 0, drag: 0, spin: 3 });
+    flame.c0.set(0xfff4d0);
+    flame.c1.set(0xff9a30);
+    flame.floor = -30;
+    const length = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+    const step = 4 / Math.min(1, this.detail);
+    for (let d = (this.r() * step) % Math.max(length, 1e-3); d < length; d += step) {
+      const k = d / (length || 1);
+      const s = this.trails.spawn();
+      Object.assign(s, { x: x0 + (x1 - x0) * k - dx * 2.4, y: y0 + (y1 - y0) * k - dy * 2.4, z: z0 + (z1 - z0) * k - dz * 2.4, vx: (this.r() - 0.5) * 0.4, vy: 0.2 + this.r() * 0.3, vz: (this.r() - 0.5) * 0.4, life: 4 + this.r() * 2.5, s0: 1, s1: 3.4 + this.r() * 1.4, alpha: 0.5, lift: 0.15, drag: 1, spin: (this.r() - 0.5) * 0.5 });
+      s.c0.setRGB(1.04, 1.03, 1.0);
+      s.c1.setRGB(0.9, 0.89, 0.86);
+      s.floor = -30;
+    }
   }
 
   /** A mortar bomb in flight from (x0, y0, z0) to (x1, y1, z1): a thin, fading wisp of propellant smoke, so its arc shows. */
