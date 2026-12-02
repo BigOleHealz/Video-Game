@@ -141,11 +141,14 @@ export const LOADOUTS: Record<Armory, { owned: number; weapon: number }> = {
 /** The weapon a police officer drops when they go down, under the street armory. */
 export const OFFICER_DROP = Weapon.Sidearm;
 
-/** The next weapon in `owned` after `current`, wrapping round; `current` if it's the only one. */
+/**
+ * The next weapon in `owned` after `current`, wrapping round; `current` if it's the only one. Throwables are left out of
+ * the cycle: they have a key of their own (F), so cycling the guns doesn't stop on a grenade.
+ */
 export function nextWeapon(owned: number, current: number): number {
   for (let i = 1; i <= WEAPONS.length; i++) {
     const w = (current + i) % WEAPONS.length;
-    if (owned & weaponBit(w)) return w;
+    if (owned & weaponBit(w) && WEAPONS[w]!.kind !== 'throw') return w;
   }
   return current;
 }

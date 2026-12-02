@@ -61,8 +61,8 @@ describe('hitscan geometry', () => {
     expect(eye.oy).toBeCloseTo(AIM_HEIGHT + SIGHT_EYE_LIFT, 9);
   });
 
-  it('gives every gun, the launcher and the flamethrower a way to aim, and no melee weapon', () => {
-    for (const w of WEAPONS) expect(!!w.ads).toBe(w.kind !== 'melee');
+  it('gives every gun, the launcher and the flamethrower a way to aim, and no melee weapon or throwable', () => {
+    for (const w of WEAPONS) expect(!!w.ads).toBe(w.kind !== 'melee' && w.kind !== 'throw');
     // Nothing to look through on either: the camera comes in over the shoulder.
     expect(WEAPONS[Weapon.Launcher]!.ads!.view).toBe('shoulder');
     expect(WEAPONS[Weapon.Flamethrower]!.ads!.view).toBe('shoulder');
