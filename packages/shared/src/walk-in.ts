@@ -22,10 +22,10 @@ export const INNER_DOOR_HEIGHT = 2.2;
 /** Stairs: the tallest riser (the character steps up 0.3 m), the tread, each flight's width and the landings' depth. */
 export const STAIR_RISE = 0.19;
 export const STAIR_TREAD = 0.27;
-export const STAIR_LANE = 1.0;
+export const STAIR_LANE = 1.5;
 /** The thin wall between the up and down flights. */
 export const STAIR_GAP = 0.12;
-export const STAIR_LANDING = 1.1;
+export const STAIR_LANDING = 1.7;
 /** A tread or landing is a block this thick under its top (the flights stack, so they can't run solid to the floor). */
 export const STAIR_THICKNESS = 0.3;
 /** The balustrade round the flights: bars in a thin frame, so the stairs show from the room. */
@@ -382,7 +382,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     stairwell = {
       shaft: rect(end, end + dir * (length + hw), back, back + out * (width + hw)),
       landing: rect(end, end + dir * T, back, back + out * width),
-      hole: rect(end + dir * T, end + dir * length, back, back + out * width),
+      hole: rect(end + dir * T, end + dir * (length - hw), back, back + out * width),
       bulkheadTop: s.roof + BULKHEAD_HEIGHT,
       roof: base === 0,
     };
