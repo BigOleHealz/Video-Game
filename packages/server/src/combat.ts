@@ -323,6 +323,8 @@ const BLAST_HEIGHT = 0.7;
 const SMASHING_BLOW = 30;
 /** How far past a gone window's frame a round is traced on from (m): through the thickness of the frame's collider. */
 const PAST_PANE = 0.15;
+/** At most this many PAST_PANE steps through a gone window's wall: well past the thickest frame, even slanting. */
+const PANE_STEPS = 8;
 /** A whole pane takes this much out of a round going through it (tempered and laminated glass turn and slow it). */
 export const GLASS_PASS = 0.85;
 /** A car hit harder than this (m/s into the obstacle) loses the window on the side it hit. */
@@ -755,8 +757,15 @@ export class Combat {
     this.ownCar = own;
     const from = own !== undefined ? this.sim.vehicles.get(own) : undefined;
     let wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, this.skipCars, !!from && isAircraft(from));
-    // A window that's gone with a room behind it (the bank's): the round carries on in past its frame.
-    for (let k = 0; k < 2 && wall && wall.vehicle === undefined && this.glass?.openAt(ray.ox + ray.dx * wall.t, ray.oy + ray.dy * wall.t, ray.oz + ray.dz * wall.t); k++) {
+    // A window with a room on its other side (the bank's, a walk-in building's), either way through: the round goes on
+    // past its frame, holing the glass if it's still there (below, once it's known nothing nearer took the round). A
+    // trace that starts inside the wall's collider meets it again at once, so it steps on through the wall's whole
+    // thickness (a walk-in's facade is 0.3 m, more along a slanting round).
+    const panes: { id: number; t: number }[] = [];
+    for (let k = 0; k < PANE_STEPS && wall && wall.vehicle === undefined; k++) {
+      const pane = this.glass?.throughAt(ray.ox + ray.dx * wall.t, ray.oy + ray.dy * wall.t, ray.oz + ray.dz * wall.t) ?? null;
+      if (pane === null) break;
+      if (!panes.some((p) => p.id === pane)) panes.push({ id: pane, t: wall.t });
       const skip = wall.t + PAST_PANE;
       const on = this.sim.physics.raycast(ray.ox + ray.dx * skip, ray.oy + ray.dy * skip, ray.oz + ray.dz * skip, ray.dx, ray.dy, ray.dz, weapon.range - skip, this.skipCars);
       wall = on ? { ...on, t: on.t + skip } : null;
@@ -811,6 +820,11 @@ export class Combat {
     if (this.birds && loud) {
       this.birds.alarm(ray.ox, ray.oz, tick);
       this.birds.alarm(to[0], to[2], tick);
+    }
+    // Each building window it reached cracks the same way, and a whole one slows it.
+    for (const pane of panes) {
+      if (pane.t > t + 1e-6) continue;
+      if (this.glass!.hit(pane.id, roundDamage(weapon, pane.t))) through *= GLASS_PASS;
     }
     const damage = roundDamage(weapon, t) * through;
     if (atCar) {
