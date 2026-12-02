@@ -10,6 +10,8 @@ import type { MergedPart } from './assemble';
 
 /** Interleaved vertex: position 3, normal 3, uv 2, color 3. */
 const STRIDE = 11;
+/** Triangles smaller than this (m, longest side of the box round them) are never cut. */
+const SMALL = 0.7;
 
 type Poly = number[][];
 
@@ -64,15 +66,28 @@ export interface ChunkedPart {
 }
 
 export function chunkPart(part: MergedPart, chunks: readonly Chunk[]): ChunkedPart {
-  const planes: [number, number[]][] = [0, 1, 2].map((axis) => {
-    const values = new Set<number>();
-    for (const c of chunks) {
-      const [centre, half] = axis === 0 ? [c.x, c.hx] : axis === 1 ? [c.y, c.hy] : [c.z, c.hz];
-      values.add(+(centre - half).toFixed(4));
-      values.add(+(centre + half).toFixed(4));
-    }
-    return [axis, [...values].sort((a, b) => a - b)];
-  });
+  // A coarse grid of chunk boxes, so each triangle meets only the chunks near it: their faces are the only planes that
+  // can cut it, and one of them owns each piece.
+  const CELL = 2;
+  const grid = new Map<number, Chunk[]>();
+  const keyOf = (gx: number, gy: number, gz: number) => (gx + 512) * 1048576 + (gy + 64) * 4096 + (gz + 512);
+  for (const c of chunks) {
+    for (let gx = Math.floor((c.x - c.hx) / CELL); gx <= Math.floor((c.x + c.hx) / CELL); gx++)
+      for (let gy = Math.floor((c.y - c.hy) / CELL); gy <= Math.floor((c.y + c.hy) / CELL); gy++)
+        for (let gz = Math.floor((c.z - c.hz) / CELL); gz <= Math.floor((c.z + c.hz) / CELL); gz++) {
+          const k = keyOf(gx, gy, gz);
+          const list = grid.get(k);
+          if (list) list.push(c);
+          else grid.set(k, [c]);
+        }
+  }
+  const near = (min: number[], max: number[], pad: number): Chunk[] => {
+    const out = new Set<Chunk>();
+    for (let gx = Math.floor((min[0]! - pad) / CELL); gx <= Math.floor((max[0]! + pad) / CELL); gx++)
+      for (let gy = Math.floor((min[1]! - pad) / CELL); gy <= Math.floor((max[1]! + pad) / CELL); gy++)
+        for (let gz = Math.floor((min[2]! - pad) / CELL); gz <= Math.floor((max[2]! + pad) / CELL); gz++) for (const c of grid.get(keyOf(gx, gy, gz)) ?? []) out.add(c);
+    return [...out];
+  };
   const byChunk = new Map<number, number[]>();
   const vert = (i: number): number[] => [
     part.position[i * 3]!, part.position[i * 3 + 1]!, part.position[i * 3 + 2]!,
@@ -80,21 +95,37 @@ export function chunkPart(part: MergedPart, chunks: readonly Chunk[]): ChunkedPa
     part.uv[i * 2]!, part.uv[i * 2 + 1]!,
     part.color[i * 3]!, part.color[i * 3 + 1]!, part.color[i * 3 + 2]!,
   ];
+  const min = [0, 0, 0];
+  const max = [0, 0, 0];
   for (let t = 0; t < part.index.length; t += 3) {
-    let polys: Poly[] = [[vert(part.index[t]!), vert(part.index[t + 1]!), vert(part.index[t + 2]!)]];
-    for (const [axis, values] of planes) {
-      for (const value of values) {
-        if (polys.every((p) => p.every((v) => v[axis]! <= value + 1e-5) || p.every((v) => v[axis]! >= value - 1e-5))) continue;
-        polys = polys.flatMap((p) => split(p, axis, value));
+    const tri = [vert(part.index[t]!), vert(part.index[t + 1]!), vert(part.index[t + 2]!)];
+    for (let a = 0; a < 3; a++) {
+      min[a] = Math.min(tri[0]![a]!, tri[1]![a]!, tri[2]![a]!);
+      max[a] = Math.max(tri[0]![a]!, tri[1]![a]!, tri[2]![a]!);
+    }
+    let candidates = near(min, max, 0.05);
+    // Nothing near (a stray roof prop): every chunk competes for it.
+    if (candidates.length === 0) candidates = near(min, max, 6);
+    if (candidates.length === 0) candidates = chunks as Chunk[];
+    let polys: Poly[] = [tri];
+    // Small details (frames, mullions, sills) go whole to one chunk: cutting them buys nothing a viewer sees and
+    // triples the triangle count. Only triangles that span a chunk boundary by a real distance are cut.
+    const small = Math.max(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!) < SMALL;
+    for (let axis = 0; axis < 3 && !small; axis++) {
+      const values = new Set<number>();
+      for (const c of candidates) {
+        const [centre, half] = axis === 0 ? [c.x, c.hx] : axis === 1 ? [c.y, c.hy] : [c.z, c.hz];
+        for (const v of [centre - half, centre + half]) if (v > min[axis]! + 1e-5 && v < max[axis]! - 1e-5) values.add(+v.toFixed(4));
       }
+      for (const value of [...values].sort((p, q) => p - q)) polys = polys.flatMap((p) => split(p, axis, value));
     }
     for (const p of polys) {
       let cx = 0, cy = 0, cz = 0;
       for (const v of p) { cx += v[0]!; cy += v[1]!; cz += v[2]!; }
       cx /= p.length; cy /= p.length; cz /= p.length;
-      let best = chunks[0]!;
+      let best = candidates[0]!;
       let bestD = Infinity;
-      for (const c of chunks) {
+      for (const c of candidates) {
         const d = boxDistance(c, cx, cy, cz);
         if (d < bestD) { bestD = d; best = c; }
       }
