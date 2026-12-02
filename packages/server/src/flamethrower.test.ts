@@ -9,6 +9,14 @@ import {
   MAX_HEALTH,
   MoveMode,
   PERSON_BURN_TICKS,
+  PERSON_BURN_PERIOD,
+  BURN_DEATH_SECONDS,
+  BURN_SPREAD_EVERY,
+  BURN_SPREAD_RANGE,
+  CHARRED_BODY_TICKS,
+  TICK_HZ,
+  burnDamage,
+  onLand,
   SHOULDER_OFFSET,
   VEHICLE_HEALTH,
   Weapon,
@@ -103,11 +111,29 @@ describe('flamethrower', () => {
     expect(room.combat.burningList()).toEqual([]);
   });
 
-  it('kills with time, credited to whoever lit them', () => {
+  it('takes its time: a moment in the stream leaves them burning, not dead; held on them it kills', () => {
     const { room, a, b, send } = range(5);
-    send(a.id, Buttons.Fire, {}, 40);
+    send(a.id, Buttons.Fire, {}, 10);
+    send(a.id, 0, {}, 2 * TICK_HZ);
+    expect(isDead(room.state(b.id)!)).toBe(false);
+    expect(room.combat.burningList()).toContain(b.id);
+    send(a.id, Buttons.Fire, {}, 6 * TICK_HZ);
     expect(isDead(room.state(b.id)!)).toBe(true);
     expect(room.combat.burningList()).not.toContain(b.id);
+  });
+
+  it('spreads to anyone the burning person comes up against', () => {
+    const { room, a, b } = range(BURN_SPREAD_RANGE * 0.6);
+    room.combat.ignite(b.id, room.tick, a.id);
+    for (let i = 0; i <= BURN_SPREAD_EVERY + 1; i++) room.step();
+    expect(room.combat.burningList()).toContain(a.id);
+  });
+
+  it('does not spread across a gap', () => {
+    const { room, a, b } = range(BURN_SPREAD_RANGE + 1.5);
+    room.combat.ignite(b.id, room.tick, a.id);
+    for (let i = 0; i < 30; i++) room.step();
+    expect(room.combat.burningList()).not.toContain(a.id);
   });
 
   it('heats a car in the stream until it catches fire', () => {
@@ -148,6 +174,66 @@ describe('the flamethrower on pedestrians', () => {
     room.receiveInputs(a.id, [{ seq: seq + 1, moveX: 0, moveZ: 0, yaw, pitch: -0.1, view: room.tick, buttons: Buttons.Fire }]);
     room.step();
     expect(room.combat.burningList()).toContain(ped.id);
+  });
+});
+
+describe('pedestrians on fire', () => {
+  function lit() {
+    const room = new Room(CITY, { police: false, cruisers: false, peds: 0 });
+    const a = room.addPlayer();
+    room.step();
+    const id = room.peds.post(-2, 4, 0, 0);
+    room.step();
+    room.combat.ignite(id, room.tick, a.id);
+    const ped = room.peds.peds.get(id)!;
+    return { room, a, id, ped };
+  }
+
+  it('run about screaming for several seconds before the fire kills them, and lie charred a long while', () => {
+    const { room, a, id, ped } = lit();
+    const from = { x: ped.x, z: ped.z };
+    let moved = 0;
+    let lastX = ped.x;
+    let lastZ = ped.z;
+    for (let i = 0; i < 3 * TICK_HZ; i++) {
+      room.step();
+      moved += Math.hypot(ped.x - lastX, ped.z - lastZ);
+      lastX = ped.x;
+      lastZ = ped.z;
+    }
+    // Still alive, still burning, and running (not walking, not standing at their post).
+    expect(ped.health).toBeGreaterThan(0);
+    expect(room.combat.burningList()).toContain(id);
+    expect(moved / 3).toBeGreaterThan(2.5);
+    expect(room.peds.snapshot().find((s) => s.id === id)?.running).toBe(true);
+    expect(Math.hypot(ped.x - from.x, ped.z - from.z)).toBeGreaterThan(0.5);
+    let killedAt = 0;
+    for (let i = 0; i < (BURN_DEATH_SECONDS + 2) * TICK_HZ && !killedAt; i++) {
+      room.step();
+      if (ped.health <= 0) killedAt = room.tick;
+    }
+    expect(killedAt).toBeGreaterThan(0);
+    expect(room.combat.burningList()).not.toContain(id);
+    void a;
+    // A body normally goes after 20 s; a charred one stays.
+    for (let i = 0; i < 25 * TICK_HZ; i++) room.step();
+    expect(room.peds.peds.has(id)).toBe(true);
+    for (let i = 0; i < CHARRED_BODY_TICKS; i++) room.step();
+    expect(room.peds.peds.has(id)).toBe(false);
+  });
+
+  it('never run into the bay', () => {
+    const { room, ped } = lit();
+    for (let i = 0; i < 6 * TICK_HZ && ped.health > 0; i++) {
+      room.step();
+      expect(onLand(room.sim.layout, ped.x, ped.z)).toBe(true);
+    }
+  });
+
+  it('take a burning officer the same way: as long, whatever their health', () => {
+    expect(burnDamage(100) * (BURN_DEATH_SECONDS * TICK_HZ / PERSON_BURN_PERIOD)).toBeGreaterThanOrEqual(95);
+    expect(burnDamage(40) * (BURN_DEATH_SECONDS * TICK_HZ / PERSON_BURN_PERIOD)).toBeGreaterThanOrEqual(38);
+    expect(burnDamage(40) * ((BURN_DEATH_SECONDS - 1.5) * TICK_HZ / PERSON_BURN_PERIOD)).toBeLessThan(40);
   });
 });
 

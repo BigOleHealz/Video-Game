@@ -197,9 +197,13 @@ import {
   type Rocket,
   BLAST_IGNITE_FRACTION,
   MAX_BURNING,
-  PERSON_BURN_DAMAGE,
+  BURN_SPREAD_EVERY,
+  BURN_SPREAD_RANGE,
+  NPC_BURN_TICKS,
+  OFFICER_HEALTH,
   PERSON_BURN_PERIOD,
   PERSON_BURN_TICKS,
+  burnDamage,
   flameOrigin,
   flameTargets,
   inFlame,
@@ -351,6 +355,8 @@ interface CarEvent {
 }
 /** A standing prop at a blast's centre is thrown this fast (m/s), less further out. */
 const PROP_BLAST_SPEED = 10;
+/** A flamethrower's stream hurts someone already burning only every this many pulses (the fire on them does the rest). */
+const FLAME_REBURN_EVERY = 3;
 /** How far a person on fire sends pedestrians running (m), checked every half second. */
 const BURN_SCARE = 10;
 
@@ -979,7 +985,9 @@ export class Combat {
     for (const t of flameTargets(o.x, o.y, o.z, yaw, pitch, range, cone, near, id)) {
       const body = near.find((b) => b.id === t.id)!;
       if (this.shielded(o, body.x, body.y + 1, body.z, 0.4)) continue;
-      this.hurt(t.id, weapon.damage, tick, id);
+      // Someone already alight is mostly left to the fire on them (it's what kills, slowly enough that they run about
+      // screaming); the stream only adds a little, every FLAME_REBURN_EVERY pulses.
+      if (!this.burningPeople.has(t.id) || tick % (weapon.interval * FLAME_REBURN_EVERY) === 0) this.hurt(t.id, weapon.damage, tick, id);
       if (this.alive(t.id)) this.ignite(t.id, tick, id);
     }
     for (const v of this.sim.vehicles.values()) {
@@ -1001,24 +1009,50 @@ export class Combat {
     return !!wall && (own === undefined || wall.vehicle !== own) && wall.t < d - slack;
   }
 
-  /** Sets someone alight (or keeps them burning). Swimmers don't catch, and no more than MAX_BURNING burn at once. */
+  /**
+   * Sets someone alight (or keeps them burning): the shared way into the burning state for anything that sets people on
+   * fire (the flamethrower, a blast, a Molotov, someone burning bumping into them). A player burns PERSON_BURN_TICKS
+   * from the last time anything lit them; anyone else burns until they drop (NPC_BURN_TICKS at most). Swimmers don't
+   * catch, and no more than MAX_BURNING burn at once. `attacker` is credited with what the fire does (0 for nobody).
+   */
   ignite(id: number, tick: number, attacker: number): void {
     const p = this.sim.players.get(id);
     if (p && inWater(p)) return;
+    if (!this.alive(id)) return;
     const burn = this.burningPeople.get(id);
     if (burn) {
-      burn.until = tick + PERSON_BURN_TICKS;
+      // A player's burn starts again; someone else's already runs to the end.
+      if (p) burn.until = Math.max(burn.until, tick + PERSON_BURN_TICKS);
       if (attacker) burn.attacker = attacker;
       return;
     }
     if (this.burningPeople.size >= MAX_BURNING) return;
-    this.burningPeople.set(id, { until: tick + PERSON_BURN_TICKS, attacker, from: tick });
+    this.burningPeople.set(id, { until: tick + (p ? PERSON_BURN_TICKS : NPC_BURN_TICKS), attacker, from: tick });
   }
 
-  /** The fire on everyone burning: damage every PERSON_BURN_PERIOD; out in the water, at death, or when it burns out. */
+  /** Whether someone is on fire now. */
+  isBurning(id: number): boolean {
+    return this.burningPeople.has(id);
+  }
+
+  /** Someone's full health, which sets how hard the fire takes them (burnDamage). */
+  private fullHealth(id: number): number {
+    if (this.peds?.isPed(id)) return PED_HEALTH;
+    if (this.police?.isOfficer(id)) return OFFICER_HEALTH;
+    if (this.zombies?.owns(id)) return this.zombies.fullHealth(id);
+    return MAX_HEALTH;
+  }
+
+  /**
+   * The fire on everyone burning: burnDamage every PERSON_BURN_PERIOD, and anyone they come close to catches. Out in
+   * the water or when it burns out; someone it kills is charred (their body lies longer: CHARRED_BODY_TICKS).
+   */
   private burn(tick: number): void {
     if (!this.burningPeople.size) return;
     const people = this.history[this.history.length - 1]?.players ?? [];
+    const spread = tick % BURN_SPREAD_EVERY === 0;
+    const where = (id: number): { x: number; y: number; z: number } | undefined => this.sim.players.get(id) ?? people.find((t) => t.id === id);
+    const caught: { id: number; attacker: number }[] = [];
     for (const [id, b] of this.burningPeople) {
       const p = this.sim.players.get(id);
       if (tick >= b.until || !this.alive(id) || (p && inWater(p))) {
@@ -1026,13 +1060,25 @@ export class Combat {
         continue;
       }
       const age = tick - b.from;
-      if (age > 0 && age % PERSON_BURN_PERIOD === 0) this.hurt(id, PERSON_BURN_DAMAGE, tick, this.sim.players.has(b.attacker) ? b.attacker : 0);
+      const credit = this.sim.players.has(b.attacker) ? b.attacker : 0;
+      if (age > 0 && age % PERSON_BURN_PERIOD === 0 && this.hurt(id, burnDamage(this.fullHealth(id)), tick, credit)) {
+        this.burningPeople.delete(id);
+        continue;
+      }
+      const at = (age % 15 === 0 || spread) ? where(id) : undefined;
       // Someone running about on fire clears the street round them.
-      if (age % 15 === 0 && this.peds) {
-        const at = p ?? people.find((t) => t.id === id);
-        if (at) this.peds.alarm(at.x, at.z, BURN_SCARE, tick);
+      if (age % 15 === 0 && this.peds && at) this.peds.alarm(at.x, at.z, BURN_SCARE, tick);
+      // And sets alight whoever they run into (credited to whoever lit them).
+      if (spread && at) {
+        for (const t of people) {
+          if (t.id === id || this.burningPeople.has(t.id)) continue;
+          const dx = t.x - at.x;
+          const dz = t.z - at.z;
+          if (dx * dx + dz * dz < BURN_SPREAD_RANGE * BURN_SPREAD_RANGE && Math.abs(t.y - at.y) < 1) caught.push({ id: t.id, attacker: credit });
+        }
       }
     }
+    for (const c of caught) this.ignite(c.id, tick, c.attacker);
   }
 
   /** Everyone burning, for the snapshot. */
@@ -1560,6 +1606,11 @@ export class Combat {
       // Under the street armory, an officer who goes down drops their sidearm: the way to a gun is through the police.
       if (killed && at && this.armory === 'street') this.onDrop?.(OFFICER_DROP, at.x, 0, at.z, tick);
     } else killed = this.damage(id, amount, tick);
+    if (killed && this.burningPeople.has(id)) {
+      // Burnt to death: the body lies charred for a while (the client keeps it burning, then blackened).
+      this.peds?.char(id);
+      this.police?.char(id);
+    }
     if (killed) this.onDeath?.(id, tick);
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
     return killed;
