@@ -96,7 +96,7 @@ export interface HudState {
   /** Flying: the readout over the bottom of the screen. */
   flight?: FlightView | undefined;
   /** With the mortar out: the range its aim is set to (m) and the shell's time of flight (s). */
-  mortar?: { range: number; flight: number; blocked?: boolean } | undefined;
+  mortar?: { range: number; flight: number; blocked?: boolean; ready?: boolean; carried?: boolean; touch?: boolean } | undefined;
 }
 
 /** The key that picks weapon `i` (input.ts): 1 to 9, then 0, then the minus key. */
@@ -107,6 +107,14 @@ export function slotKey(i: number): string {
 /** The mortar's readout: range and time of flight. Pure, for tests. */
 export function mortarLine(range: number, flight: number, blocked = false): string {
   return blocked ? 'UNDER COVER · MOVE INTO THE OPEN' : `RANGE ${Math.round(range)} m · ${flight.toFixed(1)} s`;
+}
+
+/** The mortar's readout and the hint under it, carried, setting up or laid. Pure, for tests. */
+export function mortarReadout(m: { range: number; flight: number; blocked?: boolean; ready?: boolean; carried?: boolean }, touch = false): { line: string; hint: string } {
+  if (m.carried) return { line: 'MORTAR', hint: touch ? 'FIRE: SET IT DOWN' : 'LEFT-CLICK: SET IT DOWN' };
+  const hint = touch ? 'DRAG: MOVE TARGET · FIRE · USE: PICK UP' : 'MOUSE: MOVE TARGET · LEFT-CLICK: FIRE · E: PICK UP';
+  if (!m.ready) return { line: `SETTING UP… · ${mortarLine(m.range, m.flight, m.blocked)}`, hint };
+  return { line: mortarLine(m.range, m.flight, m.blocked), hint };
 }
 
 /** What the flight readout shows. */
@@ -194,6 +202,7 @@ export class Hud {
   private tankText: HTMLElement;
   private mortar: HTMLElement;
   private mortarText: HTMLElement;
+  private mortarHint: HTMLElement;
   /** What we carried last frame, so a new weapon gets a "picked up" note (unset until the first update). */
   private lastOwned = -1;
   private lastHealth = MAX_HEALTH;
@@ -205,7 +214,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small>MOUSE UP/DOWN: RANGE · RIGHT-CLICK: SIGHT · FIRE: DROP A ROUND</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -235,6 +244,7 @@ export class Hud {
     this.tankText = q('.hud-tank span');
     this.mortar = q('.hud-mortar');
     this.mortarText = q('.hud-mortar span');
+    this.mortarHint = q('.hud-mortar small');
     document.body.appendChild(this.root);
   }
 
@@ -292,8 +302,9 @@ export class Hud {
     const mortar = !!s.mortar && !dead && !s.driving;
     this.mortar.style.display = mortar ? 'block' : 'none';
     if (mortar) {
-      const text = mortarLine(s.mortar!.range, s.mortar!.flight, s.mortar!.blocked);
-      if (this.mortarText.textContent !== text) this.mortarText.textContent = text;
+      const r = mortarReadout(s.mortar!, !!s.mortar!.touch);
+      if (this.mortarText.textContent !== r.line) this.mortarText.textContent = r.line;
+      if (this.mortarHint.textContent !== r.hint) this.mortarHint.textContent = r.hint;
     }
     const tank = s.tank !== undefined && !dead;
     this.tank.style.display = tank ? 'block' : 'none';

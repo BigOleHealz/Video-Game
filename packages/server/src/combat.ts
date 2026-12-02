@@ -152,6 +152,8 @@ import {
   rocketDirection,
   mortarAim,
   mortarClear,
+  MORTAR_DEPLOY_SLIP,
+  MORTAR_DEPLOY_TICKS,
   isMortar,
   type PlayerState,
   WATER_LEVEL,
@@ -244,6 +246,8 @@ export interface Arms {
   reloadSlot?: number;
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts). Sent, so others draw it. */
   driveBy?: boolean;
+  /** The mortar set down (Buttons.Sights with it in hand): where it went down and on what tick (MORTAR_DEPLOY_TICKS). */
+  laid?: { x: number; z: number; tick: number } | undefined;
   /** The last tick the flamethrower put out a pulse of fire: sent as spraying while it's this tick or the one before. */
   flamed?: number;
   /** Flying: the tick the next rocket or missile may go, and how many have gone (they take the stations in turn). */
@@ -542,6 +546,10 @@ export class Combat {
     }
     arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
     arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
+    // The mortar is laid while it's sighted: set down where they stand, and packed away again if they leave the spot.
+    if (arms.sights && WEAPONS[arms.weapon]!.mortar && !inWater(p)) {
+      if (!arms.laid || Math.hypot(p.x - arms.laid.x, p.z - arms.laid.z) > MORTAR_DEPLOY_SLIP) arms.laid = { x: p.x, z: p.z, tick };
+    } else arms.laid = undefined;
     // Aiming down a Stinger: its seeker looks for an aircraft or a tank along the aim.
     if (arms.sights && WEAPONS[arms.weapon]!.seeker && !inWater(p) && !arms.reloadUntil) this.shoulderSeek(p, input, tick, arms);
     else arms.lock = null;
@@ -560,8 +568,9 @@ export class Combat {
     if (weapon.kind === 'launcher' || weapon.kind === 'flame') {
       // Neither works from a car or in the water.
       if (seat || inWater(p)) return;
-      // A mortar under cover won't fire (its bomb would go off in the crew's faces).
-      if (weapon.mortar && !this.mortarAim(p, input).clear) return;
+      // A mortar fires only once it's set up on the ground (never from the shoulder), and not under cover (its bomb
+      // would go off in the crew's faces).
+      if (weapon.mortar && (!arms.laid || tick - arms.laid.tick < MORTAR_DEPLOY_TICKS || !this.mortarAim(p, input).clear)) return;
       if (arms.ammo[slot]! <= 0) {
         this.reload(arms, slot, tick);
         return;

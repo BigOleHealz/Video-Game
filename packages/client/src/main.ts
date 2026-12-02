@@ -116,6 +116,7 @@ import { CarLights } from './car-lights';
 import { ADS_TIME, CARBINE_MODEL, CARBINE_SIGHT_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, STINGER_MODEL, Weapons } from './weapons';
 import { RocketsView } from './rockets-view';
 import { MortarView, type MortarAimView } from './mortar-view';
+import { MortarAimer, MORTAR_PACK_TIME, MORTAR_SET_TIME, spotterCamera } from './mortar-aim';
 import { FlaresView } from './flares-view';
 import { SmokeView } from './smoke-view';
 import { shoulderFrame, shoulderTargets, SHOULDER_LOCK_RANGE, SHOULDER_LOCK_TICKS, smokeBlocks, ThreatLevel, type LockTarget, type SmokeSalvo, type Threat } from '@game/shared';
@@ -124,7 +125,7 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { rocketDirection, isMortar, mortarAim, mortarClear, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
+import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
@@ -1146,7 +1147,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     if (isMortar(r.kind)) {
       // Someone's mortar: the report and the blast out of its mouth (from their laid tube where it's drawn).
-      mortarFired.set(r.shooter, performance.now());
       const mouth = mortarView.mouth(r.shooter, mortarMouth) ?? mortarMouth.set(r.x, r.y, r.z);
       fx.mortar(mouth.x, mouth.y, mouth.z, r.dx, r.dy, r.dz, mouth.y - (sim.physics.carGround(mouth.x, mouth.z).y), camera);
       audio.mortarFire({ x: mouth.x, y: mouth.y, z: mouth.z });
@@ -1162,12 +1162,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const mortarMouth = new THREE.Vector3();
   const mortarCam = new THREE.Vector3();
   const mortarLook = new THREE.Vector3();
-  /** When each player last fired a mortar (ms): their tube stays laid a moment after. */
-  const mortarFired = new Map<number, number>();
   /** Mortar bombs whose incoming whistle has started (by rocket id). */
   const mortarWhistled = new Set<number>();
   /** Our own mortar's aim this frame (null without one out). */
   let mortarAimNow: (MortarAimView & { range: number; clear: boolean }) | null = null;
+  /** Our own mortar's set-up and the spot it's aimed at (picked on the ground with the mouse or a drag). */
+  const mortarAimer = new MortarAimer();
+  /** When each other player's mortar was last set down or picked up (ms), for the set-up animation. */
+  const mortarSetAt = new Map<number, { on: boolean; at: number }>();
+  const mortarRay = new THREE.Raycaster();
+  const mortarNdc = new THREE.Vector2();
+  const mortarPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const mortarHit = new THREE.Vector3();
   /** The ground a mortar's spot is on: as the server's (combat.ts mortarGround). */
   const mortarGround = (x: number, z: number): number => Math.max(WATER_LEVEL, sim.physics.carGround(x, z).y);
   // Countermeasure flares: salvos the server sends, each with the dispensers' pops where it left the aircraft.
@@ -1814,6 +1820,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get playerId() { return playerId; },
     /** Our mortar's aim as drawn: the landing ring's place and visibility, the readout's numbers (null when not aiming one). */
     get mortarMarker() { return mortarView.marker(); },
+    /** Our mortar: laid, ready, and the spot it's aimed at. Setting `spot` puts it there (pulled into reach), as the mouse would. */
+    get mortar() { return { laid: mortarAimer.laid, ready: input.mortarReady, spot: { ...mortarAimer.spot }, heading: mortarAimer.heading }; },
+    /** Slows the mortar's set-down animation (screenshots on a slow renderer). */
+    set mortarSlow(k: number) { mortarAimer.slow = Math.max(1, k); },
+    set mortarSpot(at: { x: number; z: number }) { const me = predictor?.state; if (me) mortarAimer.put(me.x, me.z, at.x, at.z); },
+    /** Pans our laid mortar's spot as a mouse movement of (dx, dy) px would. */
+    mortarPan(dx: number, dy: number) { const me = predictor?.state; if (me) mortarAimer.pan(me.x, me.z, dx * 0.0025, dy * 0.0025); },
     /** Player bodies dropped and handed back to the renderer so far: a player who left, or our own old body after the grace ran out. */
     get avatarsReleased() { return avatarsReleased; },
     /** Hides cars, drivers and people (see {@link trafficWorst}). */
@@ -2489,7 +2502,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (weapon.mortar) {
           // The bomb goes down the tube now, on the launch the server works out from the same aim.
           const aim = mortarAim(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, mortarGround);
-          mortarFired.set(playerId, performance.now());
           rocketsView.predictMortar(playerId, aim.tube, cmd.yaw, aim.pitch, aim.kind, localTick);
           const mouth = mortarView.mouth(playerId, mortarMouth) ?? mortarMouth.set(aim.tube.x, aim.tube.y, aim.tube.z);
           const dir = rocketDirection(cmd.yaw, aim.pitch);
@@ -2824,17 +2836,43 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const ads = held?.ads;
     input.canSight = !!ads && !inside && !casino && !seatedNow && !(self && inWater(self)) && !self?.ride && (selfSnap?.health ?? 0) > 0 && !selfSnap?.down;
     // A laid mortar stays sighted while the next round goes down the tube.
-    const sightsUp = input.wantsSights && (!selfSnap?.reloading || held?.ads?.view === 'mortar');
+    // Setting the mortar down is watched from behind the crew; the spotter's view comes up as it touches the ground.
+    const sightsUp = input.wantsSights && (held?.ads?.view === 'mortar' ? mortarAimer.set(performance.now() / 1000) > 0.8 : !selfSnap?.reloading);
     adsCam = Math.max(0, Math.min(1, adsCam + (sightsUp ? frameDt : -frameDt) / ADS_TIME));
     if (!ads) adsCam = 0;
     const adsK = adsCam * adsCam * (3 - 2 * adsCam);
     const atEye = !!ads && (ads.view === 'sights' || ads.view === 'scope');
-    // The mortar out on foot: where its bomb will land (the ring and the arc), from the aim's yaw and pitch.
+    // The mortar out on foot. Carried on the shoulder it never fires: the trigger sets it down (input.ts), and laid, the
+    // mouse or a drag moves its landing spot across the ground (the ring), seen from a spotter's view over the spot.
+    // The spot goes to the server as the aim's yaw and pitch (mortarAimAt), so the crew turns to face it.
     const mortarOut = selfSnap?.weapon === Weapon.Mortar && !!self && !inside && !inWater(self) && (selfSnap?.health ?? 0) > 0 && !selfSnap?.down;
-    if (mortarOut) {
-      const aim = mortarAim(self!.x, self!.y, self!.z, input.yaw, input.pitch, mortarGround);
-      mortarAimNow = { ...aim, clear: mortarClear(aim.tube, input.yaw, aim.kind, aim.pitch, (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length) !== null) };
-    } else mortarAimNow = null;
+    input.mortarMode = mortarOut && input.canSight;
+    const mortarNow = performance.now() / 1000;
+    const mortarWasLaid = mortarAimer.laid;
+    mortarAimer.update(input.mortarLaid, self?.x ?? 0, self?.y ?? 0, self?.z ?? 0, input.yaw, mortarNow);
+    // Picked up: the view comes back level behind the crew.
+    if (mortarWasLaid && !mortarAimer.laid) input.pitch = -0.25;
+    input.mortarReady = mortarAimer.ready(mortarNow);
+    if (mortarAimer.laid && self) {
+      const pan = input.takePan();
+      mortarAimer.pan(self.x, self.z, pan.dx, pan.dy);
+      // The pointer let go (another window took it): the spot follows the free cursor over the ground instead.
+      if (!input.captured && input.takePointerMoved() && input.pointer) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        mortarNdc.set(((input.pointer.x - rect.left) / rect.width) * 2 - 1, -((input.pointer.y - rect.top) / rect.height) * 2 + 1);
+        mortarRay.setFromCamera(mortarNdc, camera);
+        mortarPlane.constant = -mortarGround(mortarAimer.spot.x, mortarAimer.spot.z);
+        if (mortarRay.ray.intersectPlane(mortarPlane, mortarHit)) mortarAimer.put(self.x, self.z, mortarHit.x, mortarHit.z);
+      }
+      const at = mortarAimAt(self.x, self.z, mortarAimer.spot.x, mortarAimer.spot.z, input.yaw);
+      input.yaw = at.yaw;
+      input.pitch = at.pitch;
+      const aim = mortarAim(self.x, self.y, self.z, at.yaw, at.pitch, mortarGround);
+      mortarAimNow = { ...aim, clear: mortarClear(aim.tube, at.yaw, aim.kind, aim.pitch, (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length) !== null) };
+    } else {
+      input.takePan();
+      mortarAimNow = null;
+    }
     mortarView.aim(mortarAimNow);
     const scoped = ads?.view === 'scope' && adsK > 0.9;
     const fov = ads ? 60 + (ads.fov - 60) * adsK : 60;
@@ -2865,7 +2903,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const zoomAsked = input.takeZoom();
     const gunning = flying && !!doorGun(predictor!.vehicle!, predictor!.state?.seat);
     const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : casino || indoors ? 'indoor' : 'foot';
-    if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
+    // With the mortar laid the wheel or a pinch zooms the spotter's view instead.
+    if (mortarAimer.laid) mortarAimer.zoomBy(zoomAsked);
+    else if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
     const baseDistance = zoomMode ? cameraZoom.distance(zoomMode, frameDt) : 3.2;
     const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
     const distance = ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance;
@@ -2908,16 +2948,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     camera.lookAt(target);
     if (ads?.view === 'mortar' && adsK > 0 && mortarAimNow) {
-      // Sighting the mortar: a spotter's view from high over the line of fire, looking down onto the spot the bomb will
-      // land on. Close shots are seen from behind the crew; far ones from part-way out, so the ring stays big enough to
-      // place (about 40 to 100 m from it, never more than ~40% of the way out: the world streams round the player).
-      const range = mortarAimNow.range;
-      const off = Math.min(range + 5, 30 + range * 0.15);
-      const sx = mortarAimNow.spot.x;
-      const sz = mortarAimNow.spot.z;
-      mortarCam.set(sx + Math.sin(input.yaw) * off, mortarAimNow.spot.y + 6 + off * 0.75, sz + Math.cos(input.yaw) * off);
-      camera.position.lerp(mortarCam, adsK);
-      mortarLook.copy(target).lerp(mortarCam.set(mortarAimNow.spot.x, mortarAimNow.spot.y, mortarAimNow.spot.z), adsK);
+      // The mortar laid: a spotter's view from above the landing spot, looking down at it, facing the way the crew
+      // faced setting it down (it doesn't turn as the spot moves, so mouse right is always right on screen). The view
+      // eases after the spot, so the ring visibly moves under the mouse and the map follows.
+      const look = mortarAimer.follow(mortarAimNow.spot.y, frameDt);
+      const cam = spotterCamera(look.x, look.y, look.z, mortarAimer.heading, mortarAimer.distance());
+      camera.position.lerp(mortarCam.set(cam.x, cam.y, cam.z), adsK);
+      mortarLook.copy(target).lerp(mortarCam.set(look.x, look.y, look.z), adsK);
       camera.lookAt(mortarLook);
     }
     if (atEye && adsK > 0) {
@@ -2993,6 +3030,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     skyline.mesh.visible = !underwater.submerged;
     // The screenshot camera streams in the cells round what it looks at.
     if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
+    // Laid, the mortar's spotter looks out to 320 m: the cells stream round the middle of the line of fire.
+    else if (mortarAimer.laid) streamer?.update((target.x + mortarAimer.spot.x) / 2, (target.z + mortarAimer.spot.z) / 2);
     else streamer?.update(target.x, target.z);
     for (const s of skins) s.view(camera.position.x, camera.position.z);
     {
@@ -3212,18 +3251,25 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (pose.sit !== null && !seatings.has(j.thief)) seatIn(j.thief, j.car);
     }
     for (const [id, avatar] of avatars) if (!jackers.has(id)) entryBlend.drop(avatar);
-    // Mortars set up this frame: in hand, on foot and standing still, sighting, just fired or dropping the next round in.
-    // Each is laid on the ground in front of its gunner, who crouches behind it.
-    const laidMortars = new Map<number, { x: number; y: number; z: number; yaw: number; pitch: number }>();
+    // Mortars set down this frame (sighted, which the server reads as laid), or being set down or picked up: each is on
+    // the ground in front of its gunner, who crouches behind it. `set` runs 0 (on the shoulder) to 1 (on the ground).
+    const laidMortars = new Map<number, { x: number; y: number; z: number; yaw: number; pitch: number; set: number }>();
     const nowMs = performance.now();
-    const layMortar = (id: number, weapon: number, st: { x: number; y: number; z: number; vx: number; vz: number; vehicle: number; mode?: number }, sights: boolean, reloading: boolean, yaw: number, pitch: number): void => {
-      if (weapon !== Weapon.Mortar || st.vehicle || (st.mode !== undefined && st.mode !== MoveMode.Walk) || Math.hypot(st.vx, st.vz) > 0.6) return;
-      if (!sights && !reloading && nowMs - (mortarFired.get(id) ?? -Infinity) > 1500) return;
+    const layMortar = (id: number, weapon: number, st: { x: number; y: number; z: number; vehicle: number; mode?: number }, set: number, yaw: number, pitch: number): void => {
+      if (weapon !== Weapon.Mortar || st.vehicle || (st.mode !== undefined && st.mode !== MoveMode.Walk) || set <= 0) return;
       const at = avatars.get(id)?.position;
-      laidMortars.set(id, { x: at?.x ?? st.x, y: at?.y ?? st.y, z: at?.z ?? st.z, yaw, pitch });
+      laidMortars.set(id, { x: at?.x ?? st.x, y: at?.y ?? st.y, z: at?.z ?? st.z, yaw, pitch, set });
     };
-    for (const p of remotes) if (p.health > 0 && !p.down) layMortar(p.id, p.weapon, p, !!p.sights, p.reloading, p.yaw, p.aim ?? 0);
-    if (predictor?.state && selfSnap && selfSnap.health > 0 && !selfSnap.down) layMortar(playerId, selfSnap.weapon, predictor.state, input.wantsSights, selfSnap.reloading, input.yaw, input.pitch);
+    for (const p of remotes) {
+      if (p.health <= 0 || p.down) continue;
+      const on = !!p.sights && p.weapon === Weapon.Mortar;
+      let was = mortarSetAt.get(p.id);
+      if (!was || was.on !== on) mortarSetAt.set(p.id, (was = { on, at: nowMs }));
+      const t = (nowMs - was.at) / 1000;
+      layMortar(p.id, p.weapon, p, on ? Math.min(1, t / MORTAR_SET_TIME) : Math.max(0, 1 - t / MORTAR_PACK_TIME), p.yaw, p.aim ?? 0);
+    }
+    for (const id of mortarSetAt.keys()) if (!remotes.some((p) => p.id === id)) mortarSetAt.delete(id);
+    if (predictor?.state && selfSnap && selfSnap.health > 0 && !selfSnap.down) layMortar(playerId, selfSnap.weapon, predictor.state, mortarAimer.set(performance.now() / 1000), input.yaw, input.pitch);
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
       loco.hoop = hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
@@ -3314,7 +3360,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Both hands on the door and the driver: no gun.
     for (const id of jackers.keys()) weapons.remove(id);
     weapons.update(frameDt);
-    for (const [id, m] of laidMortars) mortarView.lay(id, m.x, m.y, m.z, m.yaw, mortarAim(m.x, m.y, m.z, m.yaw, m.pitch, mortarGround).pitch);
+    for (const [id, m] of laidMortars) mortarView.lay(id, m.x, m.y, m.z, m.yaw, mortarAim(m.x, m.y, m.z, m.yaw, m.pitch, mortarGround).pitch, m.set);
     mortarView.end();
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
@@ -3416,7 +3462,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
