@@ -945,7 +945,7 @@ export function collide(v: VehicleState, yaw0: number, dx: number, dz: number, d
       if (hooks.impact(v, hit as SweepHit & { chunk: number }, into)) {
         // Smashing through a panel still hurts a little: more the more speed it cost, never nothing.
         const keep = breakThroughKeep(carSpec(v).mass, into);
-        const severity = Math.max(into * 0.45, into * (1 - keep) * 1.2);
+        const severity = Math.max(CRASH_DAMAGE_SPEED + into * 0.2, into * (1 - keep) * 1.2);
         if (severity > hardest) [hardest, hardestX, hardestZ, hardestAt] = [severity, hit.nx, hit.nz, { x: hit.px, z: hit.pz, impulse: 0 }];
         breaks++;
         vx *= keep;
