@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import * as THREE from 'three/webgpu';
 import { Axle, axlesCrossed, beachSlabs, BLAST_RADIUS, BODY_BUMP_MIN_SPEED, CHEETAH, KNOCKDOWN_TICKS, TICK_DT, WATER_LEVEL, type PhysicsWorld } from '@game/shared';
 import { buildRig, GROUP, groups, type Rig } from './rig';
-import { carContact, carDistance, chooseImpact, contactPoint, shotPush, standClear, type BlastRecord, type CarPoseLite, type Impact, type ShotRecord } from './impact';
+import { CAUSE_WINDOW, carContact, carDistance, chooseImpact, contactPoint, SHOT_WINDOW, shotPush, standClear, type BlastRecord, type CarPoseLite, type Impact, type ShotRecord } from './impact';
 
 /** The ragdoll world steps at a fixed 60 Hz, at most this many steps a frame (a long stall drops time instead of piling up work). */
 export const RAGDOLL_STEP = 1 / 60;
@@ -83,6 +83,22 @@ const HOLD_MASS = 75;
 
 export type Mode = 'anim' | 'limp' | 'blend';
 
+/**
+ * A body crushed under rubble is flattened: drawn this tall (a share of itself, from the ground it lies on) and this
+ * much wider, splayed out under the weight, reached in CRUSH_SECONDS (as fast as the masonry comes down).
+ */
+export const CRUSH_FLAT = 0.16;
+export const CRUSH_SPREAD = 1.3;
+export const CRUSH_SECONDS = 0.12;
+
+/** How far (0 none, 1 flat) a body crushed `age` seconds ago is flattened: fast, with a little bounce of give at the end. */
+export function crushSquash(age: number): number {
+  if (age <= 0) return 0;
+  if (age >= CRUSH_SECONDS * 2) return 1;
+  const t = age / CRUSH_SECONDS;
+  return t < 1 ? t * t : 1 + 0.08 * Math.sin((t - 1) * Math.PI);
+}
+
 export interface PersonState {
   /** Shot target id: players and pedestrians share one id space. */
   id: number;
@@ -147,6 +163,8 @@ interface Limp {
   shove: { t: number; x: number; z: number } | null;
   /** A bail: steer the body softly along the server's slide so it ends up (and gets up) where the server has it. */
   follow: boolean;
+  /** Crushed under rubble: seconds since, for flattening the body (null for any other death). */
+  squash: number | null;
 }
 
 interface Person {
@@ -210,7 +228,7 @@ function hash(s: string): number {
 export class Ragdolls {
   readonly world: RAPIER.World;
   private people = new Map<string, Person>();
-  private cache = new Map<string, { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number; at: number; torn: string[] }>();
+  private cache = new Map<string, { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number; at: number; torn: string[]; squash?: boolean }>();
   /** Parts cut off bodies that weren't drawn here when it happened (out of view): cut as soon as they are. */
   private marks = new Map<string, { parts: string[]; at: number }>();
   /** Told when a blast kills someone drawn, as they go limp: their key, the blast (where, how close) and the tick. */
@@ -226,6 +244,10 @@ export class Ragdolls {
   private carList: (CarPoseLite & { id: number })[] = [];
   private shots: ShotRecord[] = [];
   private blasts: BlastRecord[] = [];
+  /** People the server says falling rubble crushed: id, and the snapshot tick it said so. */
+  private crushes = new Map<number, number>();
+  /** Told when someone drawn is crushed under rubble, as they go limp (before they're flattened): their key. */
+  onCrushDeath?: (key: string) => void;
   private accumulator = 0;
   private staticClock = 0;
   private clock = 0;
@@ -318,6 +340,16 @@ export class Ragdolls {
     }
   }
 
+  /** Falling rubble crushed `target` (server snapshot `squashed`), said at `tick`. */
+  crush(target: number, tick: number): void {
+    this.crushes.set(target, tick);
+  }
+
+  /** Whether `key`'s body is flattened under rubble (for tests and the gore). */
+  crushed(key: string): boolean {
+    return this.people.get(key)?.limp?.squash != null || !!this.cache.get(key)?.squash;
+  }
+
   blast(b: BlastRecord): void {
     this.blasts.push(b);
     for (const p of this.people.values()) {
@@ -339,6 +371,7 @@ export class Ragdolls {
     const oldest = Math.max(this.blasts.at(-1)?.tick ?? 0, this.shots.at(-1)?.tick ?? 0) - 90;
     while (this.shots.length && this.shots[0]!.tick < oldest) this.shots.shift();
     while (this.blasts.length && this.blasts[0]!.tick < oldest) this.blasts.shift();
+    for (const [id, tick] of this.crushes) if (tick < oldest - SHOT_WINDOW) this.crushes.delete(id);
     for (const [key, c] of this.cache) if (this.clock - c.at > CACHE_SECONDS) this.cache.delete(key);
     for (const [key, m] of this.marks) if (this.clock - m.at > CACHE_SECONDS) this.marks.delete(key);
     this.underCars();
@@ -467,7 +500,7 @@ export class Ragdolls {
     let struck: Impact | null = null;
     if (falls && wasUp && !fresh && s.launch) struck = { kind: 'none' };
     else if (falls && wasUp && !fresh) {
-      struck = predicted ?? chooseImpact({ id: s.id, x: s.x, z: s.z }, s.tick, this.shots, this.blasts, this.carList);
+      struck = predicted ?? this.cause(s);
       if (struck.kind === 'car' && struck.car !== undefined) this.onCarHit?.(struck.car, s.x, s.z, Math.hypot(struck.vx, struck.vz));
     }
 
@@ -498,7 +531,7 @@ export class Ragdolls {
         // Standing this frame (above).
       } else if (!fresh && !rigNew) {
         const launch = wasUp && s.launch ? s.launch : null;
-        this.goLimp(p, s, wasUp || p.blend ? (struck ?? chooseImpact({ id: s.id, x: s.x, z: s.z }, s.tick, this.shots, this.blasts, this.carList)) : { kind: 'none' }, false, launch);
+        this.goLimp(p, s, wasUp || p.blend ? (struck ?? this.cause(s)) : { kind: 'none' }, false, launch);
       } else {
         // Already down when first drawn: lie where they fell if we saw it, else on their back.
         const cached = this.cache.get(key);
@@ -535,9 +568,16 @@ export class Ragdolls {
       const pelvis = limp.poses[0]!.p;
       root.position.set(pelvis.x, limp.rootY, pelvis.z);
       root.rotation.set(0, limp.rootYaw, 0);
+      if (limp.squash !== null) limp.squash += dt;
       if (limp.bodies || limp.dirty) {
+        // The bones are posed unflattened; the flattening is the root's scale, about the ground under them.
+        root.scale.set(1, 1, 1);
         writeBones(p.rig, root, limp.poses, limp.scales, true);
         limp.dirty = false;
+      }
+      if (limp.squash !== null) {
+        const k = crushSquash(limp.squash);
+        root.scale.set(1 + (CRUSH_SPREAD - 1) * k, 1 - (1 - CRUSH_FLAT) * k, 1 + (CRUSH_SPREAD - 1) * k);
       }
     } else if (p.blend) {
       p.mode = 'blend';
@@ -565,6 +605,13 @@ export class Ragdolls {
     return p.mode;
   }
 
+  /** What brought someone down: rubble the server says crushed them, else the best guess from what was seen here. */
+  private cause(s: PersonState): Impact {
+    const crushed = this.crushes.get(s.id);
+    if (!s.alive && crushed !== undefined && crushed <= s.tick + CAUSE_WINDOW && crushed >= s.tick - SHOT_WINDOW) return { kind: 'crush' };
+    return chooseImpact({ id: s.id, x: s.x, z: s.z }, s.tick, this.shots, this.blasts, this.carList);
+  }
+
   /** Call after the person's clips have run this frame: blends a body getting up into the clip's pose. */
   afterAnimation(key: string): void {
     const p = this.people.get(key);
@@ -587,11 +634,12 @@ export class Ragdolls {
   forget(key: string): void {
     const p = this.people.get(key);
     if (!p) return;
-    if (p.limp && !p.alive) this.cache.set(key, { poses: p.limp.poses.map(clonePose), scales: p.limp.scales.map((s) => s.clone()), rootY: p.limp.rootY, rootYaw: p.limp.rootYaw, at: this.clock, torn: p.torn.map((t) => t.part) });
+    if (p.limp && !p.alive) this.cache.set(key, { poses: p.limp.poses.map(clonePose), scales: p.limp.scales.map((s) => s.clone()), rootY: p.limp.rootY, rootYaw: p.limp.rootYaw, at: this.clock, torn: p.torn.map((t) => t.part), ...(p.limp.squash !== null ? { squash: true } : {}) });
     // The model may be drawn again for someone else: give it its limbs back.
     this.onReset?.(key);
     mend(p);
     this.dropBodies(p);
+    p.root.scale.set(1, 1, 1);
     this.people.delete(key);
   }
 
@@ -695,7 +743,7 @@ export class Ragdolls {
         pose.q.premultiply(tip);
       }
     }
-    const limp: Limp = { bodies: null, scales, poses, age: lying ? 1 : 0, still: 0, asleep: 0, rootY: s.y, rootYaw: s.yaw, dirty: true, groupsOn: false, shove: !lying && !launch && impact.kind === 'none' && s.alive ? { t: 0, x: s.x, z: s.z } : null, follow: !!launch && s.alive };
+    const limp: Limp = { bodies: null, scales, poses, age: lying ? 1 : 0, still: 0, asleep: 0, rootY: s.y, rootYaw: s.yaw, dirty: true, groupsOn: false, shove: !lying && !launch && impact.kind === 'none' && s.alive ? { t: 0, x: s.x, z: s.z } : null, follow: !!launch && s.alive, squash: null };
     p.limp = limp;
     this.makeRoom();
     limp.bodies = this.createBodies(rig, poses);
@@ -721,10 +769,15 @@ export class Ragdolls {
     setCarContact(limp.bodies, rig, carNow);
     limp.groupsOn = carNow;    // Killed by a blast: gore takes limbs off (after the bodies are thrown, so the copies fly with them).
     if (impact.kind === 'blast' && !s.alive) this.onBlastDeath?.(p.key, impact, s.tick);
+    // Crushed: gore first (limbs and head off the whole body), then the weight flattens what's left.
+    if (impact.kind === 'crush') {
+      this.onCrushDeath?.(p.key);
+      limp.squash = 0;
+    }
   }
 
-  private restore(p: Person, cached: { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number; torn: string[] }): void {
-    p.limp = { bodies: null, scales: cached.scales.map((s) => s.clone()), poses: cached.poses.map(clonePose), age: 1e3, still: 1e3, asleep: 0, rootY: cached.rootY, rootYaw: cached.rootYaw, dirty: true, groupsOn: true, shove: null, follow: false };
+  private restore(p: Person, cached: { poses: Pose[]; scales: THREE.Vector3[]; rootY: number; rootYaw: number; torn: string[]; squash?: boolean }): void {
+    p.limp = { bodies: null, scales: cached.scales.map((s) => s.clone()), poses: cached.poses.map(clonePose), age: 1e3, still: 1e3, asleep: 0, rootY: cached.rootY, rootYaw: cached.rootYaw, dirty: true, groupsOn: true, shove: null, follow: false, squash: cached.squash ? 1e3 : null };
     this.cache.delete(p.key);
     // Whatever was cut off stays off when they come back into view.
     for (const part of cached.torn) this.cut(p, part);
@@ -748,6 +801,7 @@ export class Ragdolls {
 
   private release(p: Person): void {
     this.dropBodies(p);
+    p.root.scale.set(1, 1, 1);
     if (p.rig) p.rig.parts[0]!.bone.position.copy(p.rig.parts[0]!.local);
     p.limp = null;
     p.blend = null;
@@ -1240,6 +1294,17 @@ export function applyImpact(bodies: RAPIER.RigidBody[], impact: Impact, key: str
       const w = b.angvel();
       b.setAngvel({ x: w.x - dz * spin, y: w.y + (r - 0.5) * 2, z: w.z + dx * spin }, true);
     }
+    return;
+  }
+  if (impact.kind === 'crush') {
+    // Driven straight down by the weight: the legs fold under, the top of the body is slammed to the ground, arms flung out.
+    bodies.forEach((b, i) => {
+      const a = (hash(key + i) - 0.5) * Math.PI * 2;
+      const out = i >= 6 ? 1.6 : 0.6;
+      push(b, Math.cos(a) * out, i >= 6 ? -9 : -5, Math.sin(a) * out);
+      const w = b.angvel();
+      b.setAngvel({ x: w.x + (hash(key + 'x' + i) - 0.5) * 8, y: w.y, z: w.z + (hash(key + 'z' + i) - 0.5) * 8 }, true);
+    });
     return;
   }
   if (impact.kind === 'car') {

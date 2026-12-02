@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { Axle, beachGround, CHEETAH, CITY, HARBOR_BEACH, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { buildRig, PARTS } from './rig';
-import { GETUP_SECONDS, Ragdolls, type PersonState } from './ragdolls';
+import { CRUSH_FLAT, CRUSH_SECONDS, CRUSH_SPREAD, crushSquash, GETUP_SECONDS, Ragdolls, type PersonState } from './ragdolls';
 import { chooseImpact, shotPush } from './impact';
 import { avatar } from './test-avatar';
 
@@ -152,6 +152,46 @@ describe('ragdolls', () => {
     expect(far).toBeLessThan(blast);
     expect(pistol).toBeGreaterThan(0.05);
     expect(pistol).toBeLessThan(blast / 2);
+  });
+
+  it('crushed under rubble (the server says so), the body is driven down, flattened and splayed, and stays flat when drawn again', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root, bones } = avatar(3);
+    const gored: string[] = [];
+    r.onCrushDeath = (key) => gored.push(key);
+    run(r, root, person(), 0.1);
+    r.crush(7, 101);
+    expect(run(r, root, person({ alive: false, tick: 102 }), 2)).toBe('limp');
+    expect(gored).toEqual(['p7']);
+    expect(r.crushed('p7')).toBe(true);
+    // Flattened to a sixth of itself from the ground, and spread wider.
+    expect(root.scale.y).toBeCloseTo(CRUSH_FLAT, 2);
+    expect(root.scale.x).toBeCloseTo(CRUSH_SPREAD, 2);
+    expect(at(bones.get('Head')!).y).toBeLessThan(0.12);
+    expect(at(bones.get('Pelvis')!).y).toBeLessThan(0.12);
+    // Out of view and back: still flat. Respawned: whole again.
+    r.forget('p7');
+    expect(root.scale.y).toBe(1);
+    run(r, root, person({ alive: false, tick: 200 }), 0.1);
+    expect(root.scale.y).toBeCloseTo(CRUSH_FLAT, 2);
+    run(r, root, person({ alive: true, tick: 400 }), 0.1);
+    expect(root.scale.y).toBe(1);
+  });
+
+  it('a death with no word of rubble is no crush, and the flattening is quick with a little give', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root } = avatar(3);
+    r.onCrushDeath = () => { throw new Error('not crushed'); };
+    run(r, root, person(), 0.1);
+    // Someone else was crushed; not them.
+    r.crush(8, 101);
+    run(r, root, person({ alive: false, tick: 102 }), 1);
+    expect(root.scale.y).toBe(1);
+    expect(r.crushed('p7')).toBe(false);
+    expect(crushSquash(0)).toBe(0);
+    expect(crushSquash(CRUSH_SECONDS / 2)).toBeGreaterThan(0);
+    expect(crushSquash(CRUSH_SECONDS * 1.5)).toBeGreaterThan(1);
+    expect(crushSquash(1)).toBe(1);
   });
 
   it('a knocked-down body gets up and goes back to its animation', () => {

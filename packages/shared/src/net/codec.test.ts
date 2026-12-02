@@ -333,7 +333,7 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
-    bad[bad.length - 16] = 9; // the glass count (2 bytes), the rocket, burning, flaming, flare, threat, smoke, charge and dog counts, and the thrown, fire and winding counts trail the bridges
+    bad[bad.length - 17] = 9; // the glass count (2 bytes), the rocket, burning, flaming, squashed, flare, threat, smoke, charge and dog counts, and the thrown, fire and winding counts trail the bridges
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
@@ -443,6 +443,15 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && [none.burning, none.flaming]).toEqual([[], []]);
     expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], burning: Array.from({ length: MAX_BURNING + 1 }, (_, i) => i) })).toThrow(ProtocolError);
+  });
+
+  it('round-trips who falling rubble crushed, and leaves it out when nobody was', () => {
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], burning: [4], squashed: [2, 2001, 65000] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.squashed).toEqual([2, 2001, 65000]);
+    expect(decoded.burning).toEqual([4]);
+    const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(none.type === MessageType.Snapshot && none.squashed).toBeUndefined();
   });
 
   it('round-trips a tank shell\'s kind and a tank\'s turret and gun, for tanks only', () => {

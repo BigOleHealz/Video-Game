@@ -73,11 +73,14 @@ describe("a tower's upper floors", () => {
 
   it('crush whoever is on the floor under them, not the street below, and bringing them down is a collapse for the police', () => {
     const { room, player, b, f } = setup('tower-c2');
-    // Another player on the street at the tower's foot, under its facade.
+    // Another player down at street level inside the tower's solid lower block, right under the falling floors (pieces drifting out over the edge do fall to the street: see rubble.test.ts).
     const below = room.addPlayer();
     room.sim.setPlayer(player.id, { x: f.x, y: b.ground, z: f.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
-    room.sim.setPlayer(below.id, { x: f.x - f.w / 2 + 0.1, y: 0, z: f.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.sim.setPlayer(below.id, { x: f.x - f.w / 2 + 1.2, y: 0, z: f.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     room.sim.breakChunks(firstStoreyWalls(room, b), below.id);
+    // The pieces take a moment to come down: nobody is crushed before they arrive.
+    expect(isDead(room.sim.players.get(player.id)!)).toBe(false);
+    for (let t = 0; t < 60; t++) room.step();
     expect(isDead(room.sim.players.get(player.id)!)).toBe(true);
     expect(room.sim.players.get(below.id)!.health).toBe(MAX_HEALTH);
     // (Plus the killing, as the one who brought it down.)

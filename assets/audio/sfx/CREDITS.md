@@ -250,3 +250,7 @@ All CC0 1.0 Freesound recordings, fetched through the LAION Freesound mirror and
 | Round into wood | [Wood impact 4](https://freesound.org/people/deleted_user_2104797/sounds/325272/), [Impact: Wood 11 (1) by Sheyvan](https://freesound.org/people/Sheyvan/sounds/568426/), [Wood impact Single Plank 3 by Sheyvan](https://freesound.org/people/Sheyvan/sounds/569723/) | Trimmed. |
 
 Rounds into paving and dirt reuse the existing FilmmakersManual bullet-hit takes (the first three and the last three of `bullet-ground`), and the ricochet and water-pop takes already in `impacts/`.
+
+## Crushed under rubble (`impacts/body-crush-*`)
+
+Three takes mixed from six CC0 recordings: a flesh thud ([bone flesh crush/ punch](https://freesound.org/people/satanicupsman/sounds/144015/) by satanicupsman, slowed to 0.8x and low-passed) under a wet bone crunch ([bonebreaker](https://freesound.org/people/morgothFLOW/sounds/124971/) by morgothFLOW, [Bones Breaking 2](https://freesound.org/people/Gammelsmurfen778/sounds/474002/) and [3](https://freesound.org/people/Gammelsmurfen778/sounds/474003/) by Gammelsmurfen778, [Bones crunch human bone](https://freesound.org/people/Bonniefan2004/sounds/573051/) by Bonniefan2004) and a splat ([goreSplat](https://freesound.org/people/ThefitzyG/sounds/414296/) by ThefitzyG). Built by `reference/tools/sfx-build/build_body_crush.py`.
