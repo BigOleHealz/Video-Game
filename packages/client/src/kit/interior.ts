@@ -265,14 +265,16 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
   const legs = (top: number, inset: number, size: number, rgb: readonly number[]) => {
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) box('paint', sx * (w - inset) - size, 0, sz * (d - inset) - size, sx * (w - inset) + size, top, sz * (d - inset) + size, rgb, 'pyny');
   };
-  const goods = (y: number, depth: number, z0: number) => {
-    // A row of boxed and bottled goods along a shelf.
+  const goods = (y: number, depth: number, z0: number, front: 'pz' | 'nz', top: boolean) => {
+    // A row of boxed and bottled goods along a shelf. Only the face to the aisle (and the top of the highest row) can be
+    // seen: the shelf above covers the tops, the neighbours the sides and the upright the back.
+    const skip = ['px', 'nx', 'pz', 'nz', 'py', 'ny'].filter((face) => face !== front && !(top && face === 'py')).join('');
     let x = -w + 0.06;
     while (x < w - 0.12) {
       const gw = 0.1 + rng.next() * 0.16;
       const gh = 0.12 + rng.next() * 0.22;
       if (x + gw > w - 0.04) break;
-      if (rng.next() > 0.12) box('paint', x, y, z0, x + gw, y + gh, z0 + depth * (0.6 + rng.next() * 0.35), lin(PRODUCTS[Math.floor(rng.next() * PRODUCTS.length)]!), 'ny');
+      if (rng.next() > 0.12) box('paint', x, y, z0, x + gw, y + gh, z0 + depth * (0.6 + rng.next() * 0.35), lin(PRODUCTS[Math.floor(rng.next() * PRODUCTS.length)]!), skip);
       x += gw + 0.02;
     }
   };
@@ -291,7 +293,7 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       for (let i = 0; i < levels; i++) {
         const y = 0.12 + (i * (h - 0.25)) / (levels - 1);
         box('paint', -w + 0.04, y - 0.025, -d + 0.03, w - 0.04, y, d, steel);
-        if (i < levels - 1) goods(y, d * 2 - 0.08, -d + 0.05);
+        if (i < levels - 1) goods(y, d * 2 - 0.08, -d + 0.05, 'pz', i === levels - 2);
       }
       break;
     }
@@ -303,8 +305,8 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         const y = 0.12 + (i * (h - 0.3)) / 3;
         box('paint', -w + 0.04, y - 0.025, -d, w - 0.04, y, d, steel);
         if (i < 3) {
-          goods(y, d - 0.06, 0.03);
-          goods(y, d - 0.06, -d + 0.03);
+          goods(y, d - 0.06, 0.03, 'pz', i === 2);
+          goods(y, d - 0.06, -d + 0.03, 'nz', i === 2);
         }
       }
       break;
@@ -438,8 +440,10 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       const n = Math.max(2, Math.round((a * 2) / 0.26));
       const metal = lin(0x4f565b);
       const bx = (a0: number, a1: number, y0: number, y1: number): void => {
-        if (long) box('paint', a0, y0, -c, a1, y1, c, metal);
-        else box('paint', -c, y0, a0, c, y1, a1, metal);
+        // A bar's ends are inside the frame rails above and below it.
+        const ends = y0 > 0.01 && y1 < h - 0.01 ? 'pyny' : '';
+        if (long) box('paint', a0, y0, -c, a1, y1, c, metal, ends);
+        else box('paint', -c, y0, a0, c, y1, a1, metal, ends);
       };
       for (let i = 0; i <= n; i++) {
         const t = -a + bar + (i * (2 * a - 2 * bar)) / n;
@@ -467,12 +471,14 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         const z1 = side * 0.034;
         const lo = Math.min(z0, z1);
         const hi = Math.max(z0, z1);
+        // The pictogram is a few millimetres proud of the panel: only its outer face shows.
+        const only = ['px', 'nx', 'pz', 'nz', 'py', 'ny'].filter((face) => face !== (side > 0 ? 'pz' : 'nz')).join('');
         for (let i = 0; i < 4; i++) {
           const x0 = -w + 0.12 + i * 0.1;
-          box('paint', x0, bottom + 0.08, lo, x0 + 0.1, bottom + 0.14 + i * 0.07, hi, white, 'nyny');
+          box('paint', x0, bottom + 0.08, lo, x0 + 0.1, bottom + 0.14 + i * 0.07, hi, white, only);
         }
         const ax = w - 0.3;
-        box('paint', ax - 0.018, bottom + 0.08, lo, ax + 0.018, bottom + 0.28, hi, white, 'nyny');
+        box('paint', ax - 0.018, bottom + 0.08, lo, ax + 0.018, bottom + 0.28, hi, white, only);
         // The arrowhead, a triangle facing out of this side.
         const pts = [fr.point(ax - 0.11, bottom + 0.27, z1), fr.point(ax + 0.11, bottom + 0.27, z1), fr.point(ax, bottom + 0.42, z1)];
         const pts4 = side > 0 ? [pts[0]!, pts[1]!, pts[2]!, pts[2]!] : [pts[1]!, pts[0]!, pts[2]!, pts[2]!];

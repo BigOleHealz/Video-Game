@@ -16,6 +16,7 @@
  * runs on the perf job's runner, before the bots start.
  */
 import { performance } from 'node:perf_hooks';
+import { CRASH_CAR } from './run-in';
 import { startBot } from './bots';
 import { startGameServer } from '../src/game-server';
 import { TRAFFIC_COUNT } from '../src/traffic';
@@ -95,7 +96,7 @@ const outbreak = outbreakStepMs();
 
 // One room holding every bot: this measures a full room's tick, not the room manager's spread. It warms up first as
 // production does (main.ts), so the run measures the tick, not V8 compiling it.
-const server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: Number(process.env.PEDS ?? PED_COUNT), police: true, marine: true, roomCapacity: BOTS, roomReserve: 0, maxRooms: 1, warmUpTicks: Number(process.env.PERF_WARMUP_TICKS ?? WARM_UP_TICKS) });
+const server = await startGameServer({ carAt: CRASH_CAR, port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: Number(process.env.PEDS ?? PED_COUNT), police: true, marine: true, roomCapacity: BOTS, roomReserve: 0, maxRooms: 1, warmUpTicks: Number(process.env.PERF_WARMUP_TICKS ?? WARM_UP_TICKS) });
 const samples: number[] = [];
 const step = server.room.step.bind(server.room);
 server.room.step = () => {
