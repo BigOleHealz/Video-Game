@@ -33,10 +33,10 @@ describe('camera drone', () => {
     expect(room.combat.arms.get(a.id)!.weapon).toBe(Weapon.CameraDrone);
     // Climb for a second, then fly north for two: the body doesn't move.
     send(a.id, Buttons.Rise, {}, 30);
-    send(a.id, 0, { moveZ: -1 }, 60);
+    send(a.id, 0, { moveZ: -1 }, 90);
     const d = drones()[0]!;
-    expect(d.y).toBeGreaterThan(4);
-    expect(10 - d.z).toBeGreaterThan(15);
+    expect(d.y).toBeGreaterThan(3);
+    expect(10 - d.z).toBeGreaterThan(12);
     const body = room.sim.players.get(a.id)!;
     expect(Math.hypot(body.x + 2, body.z - 10)).toBeLessThan(0.05);
     // J again: back to the body, and the drone lets itself down and lands.
@@ -183,7 +183,7 @@ describe('drones flown into people', () => {
   it('a camera drone flown hard into someone hurts them and bounces off, worse for wear', () => {
     const { room, a, b, send, drones } = lined();
     send(a.id, 0, { select: Weapon.CameraDrone });
-    send(a.id, Buttons.Sprint, { moveZ: -1 }, 45);
+    send(a.id, Buttons.Sprint, { moveZ: -1 }, 90);
     expect(room.sim.players.get(b.id)!.health).toBeLessThan(MAX_HEALTH);
     const d = drones()[0]!;
     expect(d.health).toBeLessThan(DRONE_SPECS[DroneKind.Camera].health);
@@ -194,7 +194,7 @@ describe('drones flown into people', () => {
     const { room, a, send, drones } = field();
     send(a.id, 0, { select: Weapon.CameraDrone });
     send(a.id, 0, { moveZ: -1 }, 60);
-    send(a.id, Buttons.Sprint, { moveZ: 1 }, 90);
+    send(a.id, Buttons.Sprint, { moveZ: 1 }, 240);
     expect(room.sim.players.get(a.id)!.health).toBe(MAX_HEALTH);
     const d = drones()[0]!;
     expect(d.health).toBe(DRONE_SPECS[DroneKind.Camera].health);
@@ -206,12 +206,12 @@ describe('drones flown into people', () => {
     // B right where the drone leaves A's hands.
     room.sim.setPlayer(b.id, { x: -2, y: 0, z: 9.2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     send(a.id, 0, { select: Weapon.CameraDrone });
-    send(a.id, 0, { moveZ: -1, yaw: -Math.PI / 2 }, 30);
-    send(a.id, 0, {}, 20);
+    send(a.id, 0, { moveZ: -1, yaw: -Math.PI / 2 }, 60);
+    send(a.id, 0, {}, 30);
     const away = drones()[0]!;
     expect(away.x).toBeGreaterThan(0);
     expect(room.sim.players.get(b.id)!.health).toBe(MAX_HEALTH);
-    send(a.id, Buttons.Sprint, { moveZ: -1, yaw: Math.atan2(-(-2 - away.x), -(9.2 - away.z)) }, 30);
+    send(a.id, Buttons.Sprint, { moveZ: -1, yaw: Math.atan2(-(-2 - away.x), -(9.2 - away.z)) }, 90);
     expect(room.sim.players.get(b.id)!.health).toBeLessThan(MAX_HEALTH);
   });
 
@@ -219,10 +219,49 @@ describe('drones flown into people', () => {
     const { room, a, b, send, drones } = lined();
     send(a.id, 0, { select: Weapon.BombDrone });
     room.combat.takeBlasts();
-    send(a.id, Buttons.Sprint, { moveZ: -1 }, 45);
+    send(a.id, Buttons.Sprint, { moveZ: -1 }, 90);
     expect(drones()).toHaveLength(0);
     const blast = room.combat.takeBlasts()[0]!;
     expect(Math.hypot(blast.x + 2, blast.z + 2)).toBeLessThan(1.2);
     expect(isDead(room.sim.players.get(b.id)!) || room.sim.players.get(b.id)!.health! < MAX_HEALTH).toBe(true);
+  });
+});
+
+describe('drone handling', () => {
+  const fly = (kind: DroneKind, input: Partial<InputCommand>, ticks: number, from?: Partial<Drone>): Drone => {
+    const d: Drone = { id: 1, owner: 1, kind, state: DroneState.Flying, x: 0, y: 50, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, battery: 0, health: 30, tick: 0, ...from };
+    for (let i = 0; i < ticks; i++) stepDrone(d, { seq: i, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, ...input } as InputCommand, 1 / 30);
+    return d;
+  };
+
+  it('tops out at 12.8 m/s (camera) and 25.6 m/s (bomb), 20% under what they were', () => {
+    expect(Math.hypot(fly(DroneKind.Camera, { moveZ: -1 }, 300).vx, fly(DroneKind.Camera, { moveZ: -1 }, 300).vz)).toBeCloseTo(12.8, 0);
+    expect(DRONE_SPECS[DroneKind.Camera].speed).toBeCloseTo(16 * 0.8);
+    expect(DRONE_SPECS[DroneKind.Bomb].speed).toBeCloseTo(32 * 0.8);
+    expect(DRONE_SPECS[DroneKind.Bomb].boost).toBeCloseTo(42 * 0.8);
+  });
+
+  it('spools up rather than snapping to speed, and drifts on after the stick is let go', () => {
+    for (const kind of [DroneKind.Camera, DroneKind.Bomb]) {
+      const spec = DRONE_SPECS[kind];
+      // Half a second in, nowhere near top speed (it was ~90% there at 0.5 s before).
+      const early = fly(kind, { moveZ: -1 }, 15);
+      expect(Math.hypot(early.vx, early.vz)).toBeLessThan(spec.speed * 0.6);
+      // Never speeds up faster than its rotors allow.
+      const one = fly(kind, { moveZ: -1 }, 1);
+      expect(Math.hypot(one.vx, one.vz)).toBeLessThanOrEqual(spec.accel / 30 + 0.01);
+      // Stick let go at full speed: still moving a second later, and it goes a good way before it settles.
+      const cruising = fly(kind, { moveZ: -1 }, 300);
+      const coast = fly(kind, {}, 30, cruising);
+      expect(Math.hypot(coast.vx, coast.vz)).toBeGreaterThan(spec.speed * 0.3);
+      expect(Math.hypot(coast.x - cruising.x, coast.z - cruising.z)).toBeGreaterThan(spec.speed * 0.4);
+    }
+  });
+
+  it('the bomb drone is still livelier than the camera drone, which is livelier than a helicopter', () => {
+    expect(DRONE_SPECS[DroneKind.Bomb].accel).toBeGreaterThan(DRONE_SPECS[DroneKind.Camera].accel);
+    const cam = fly(DroneKind.Camera, { moveZ: -1 }, 30);
+    const bomb = fly(DroneKind.Bomb, { moveZ: -1 }, 30);
+    expect(Math.hypot(bomb.vx, bomb.vz)).toBeGreaterThan(Math.hypot(cam.vx, cam.vz));
   });
 });

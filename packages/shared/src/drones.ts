@@ -53,8 +53,16 @@ export interface DroneSpec {
   boost: number;
   /** Climb and descent rate (m/s). */
   climb: number;
-  /** How quickly it reaches the speed asked for (1/s): low is floaty, high is twitchy. */
+  /** How hard it chases the velocity the stick asks for (1/s): low is floaty, high is twitchy. */
   response: number;
+  /**
+   * The most it can speed up (m/s²) and the most it can shed (brake, m/s²): the quad has to tilt into a manoeuvre and
+   * the rotors only push so hard, so it spools up and drifts on after the stick is let go, as a helicopter does, only
+   * quicker. `climbAccel` is the same limit for height.
+   */
+  accel: number;
+  brake: number;
+  climbAccel: number;
   /** Where the link is gone (m from the pilot): past it the drone fails safe (see `droneLinkLost`). */
   range: number;
   /** From here out the feed breaks up, worse the further it goes, until nothing is left at `range` (m): 60% of it. */
@@ -69,10 +77,10 @@ export interface DroneSpec {
 }
 
 export const DRONE_SPECS: Readonly<Record<DroneKind, DroneSpec>> = {
-  // About a Phantom's numbers, toned down for a city: 16 m/s (20 sprinting), 4 minutes in the air.
-  [DroneKind.Camera]: { speed: 16, boost: 20, climb: 6, response: 2.4, range: 150, fade: 90, battery: Math.round(240 / TICK_DT), health: 30, radius: 0.38, fov: 78 },
-  // A racing FPV quad: 32 m/s (42 sprinting) where its camera looks, and a short battery.
-  [DroneKind.Bomb]: { speed: 32, boost: 42, climb: 12, response: 4.5, range: 200, fade: 120, battery: Math.round(100 / TICK_DT), health: 12, radius: 0.32, fov: 100 },
+  // A consumer quad toned down for a city and weighted like a small helicopter: 12.8 m/s (16 sprinting), 4 minutes in the air.
+  [DroneKind.Camera]: { speed: 12.8, boost: 16, climb: 5, response: 1.4, accel: 5, brake: 5, climbAccel: 3.5, range: 150, fade: 90, battery: Math.round(240 / TICK_DT), health: 30, radius: 0.38, fov: 78 },
+  // A racing FPV quad, heavier with its charge: 25.6 m/s (33.6 sprinting) where its camera looks, and a short battery.
+  [DroneKind.Bomb]: { speed: 25.6, boost: 33.6, climb: 10, response: 2.4, accel: 13, brake: 11, climbAccel: 9, range: 200, fade: 120, battery: Math.round(100 / TICK_DT), health: 12, radius: 0.32, fov: 100 },
 };
 
 /** It leaves the hands this far in front of the pilot (m) and this high over their feet. */
@@ -138,10 +146,22 @@ export function stepDrone(d: Drone, input: InputCommand, dt: number): void {
   }
   if (input.buttons & Buttons.Rise) wy += spec.climb;
   if (input.buttons & Buttons.Dive) wy -= spec.climb;
-  const k = Math.min(1, spec.response * dt);
-  d.vx += (wx - d.vx) * k;
-  d.vy += (wy - d.vy) * k;
-  d.vz += (wz - d.vz) * k;
+  // The stick asks for a velocity and the quad chases it, but only as fast as its rotors can tilt it into the move
+  // (accel) or shed the speed (brake): it spools up, and carries on a while after the stick is let go.
+  let ax = (wx - d.vx) * spec.response;
+  let az = (wz - d.vz) * spec.response;
+  const along = ax * d.vx + az * d.vz;
+  const cap = (along < 0 ? spec.brake : spec.accel) * dt;
+  const push = Math.hypot(ax, az) * dt;
+  if (push > cap) {
+    const f = cap / push;
+    ax *= f;
+    az *= f;
+  }
+  d.vx += ax * dt;
+  d.vz += az * dt;
+  const dvy = (wy - d.vy) * spec.response * dt;
+  d.vy += Math.max(-spec.climbAccel * dt, Math.min(spec.climbAccel * dt, dvy));
   d.yaw = input.yaw;
   d.x += d.vx * dt;
   d.y += d.vy * dt;
