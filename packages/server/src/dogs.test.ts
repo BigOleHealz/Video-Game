@@ -431,6 +431,46 @@ describe('kicking, carrying and throwing dogs', () => {
     expect(d.x).toBeGreaterThan(38);
   });
 
+  it('lobbed off the causeway with sharks in the bay, the frenzy runs it down in deep water and feeds on the body', () => {
+    const room = new Room(CITY_WITH_BASE, { drawbridges: false, marine: true });
+    const a = room.addPlayer();
+    const at = { x: 7.5, z: -100, yaw: -Math.PI / 2 };
+    const deck = room.sim.physics.roadAt(at.x, at.z);
+    room.sim.setPlayer(a.id, { x: at.x, y: deck, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0, health: MAX_HEALTH });
+    const id = room.dogs.tie(at.x + 0.9, at.z, 0, room.tick);
+    room.dogs.dogs.get(id)!.y = deck;
+    room.step();
+    let seq = 0;
+    const send = (buttons: number) => {
+      room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: at.yaw, pitch: 0.4, view: room.tick, buttons }]);
+      room.step();
+    };
+    send(Buttons.Use);
+    send(0);
+    send(Buttons.Fire);
+    const d = room.dogs.dogs.get(id)!;
+    let wentIn = -1;
+    let died = -1;
+    for (let i = 0; i < 30 * 90 && died < 0; i++) {
+      send(0);
+      if (wentIn < 0 && d.mode === 'swim') wentIn = i;
+      if (d.health <= 0) died = i;
+    }
+    expect(wentIn).toBeGreaterThan(0);
+    // Taken in the water, well before it could reach the beach, and not on the bridge.
+    expect(died).toBeGreaterThan(wentIn);
+    expect((died - wentIn) / 30).toBeLessThan(35);
+    expect(d.y).toBeLessThan(WATER_LEVEL);
+    expect(d.x).toBeGreaterThan(10);
+    // The sharks stay at the body (the clients tear it apart while one is within 5 m of it).
+    let near = 0;
+    for (let i = 0; i < 30 * 4; i++) {
+      send(0);
+      if (room.marine.frenzyDistance(d.x, d.z) < 5) near++;
+    }
+    expect(near).toBeGreaterThan(30);
+  });
+
   it('a bare-handed swing at a dog is a kick: it yelps, goes sprawling and gets up whimpering', () => {
     const { room, a, id, send } = dogAtFeet(0.8);
     room.combat.arms.get(a.id)!.weapon = Weapon.Fists;
