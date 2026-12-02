@@ -150,6 +150,17 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
         // Tiled floor on top, plaster ceiling under.
         soup.quad('tile', c.id, [[cx0, cy1, cz1], [cx1, cy1, cz1], [cx1, cy1, cz0], [cx0, cy1, cz0]], [0, 1, 0], floor(c.storey));
         soup.quad('plaster', c.id, [[cx0, cy0, cz0], [cx1, cy0, cz0], [cx1, cy0, cz1], [cx0, cy0, cz1]], [0, -1, 0], CEILING);
+        // Its edge round the stairwell's opening.
+        const o = plan.stairwell?.hole;
+        if (o) {
+          const along = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 - 0.01 && b0 < a1 - 0.01;
+          const zIn = along(cz0, cz1, o.z0, o.z1);
+          const xIn = along(cx0, cx1, o.x0, o.x1);
+          if (zIn && Math.abs(cx1 - o.x0) < 0.01) soup.quad('plaster', c.id, [[cx1, cy0, cz1], [cx1, cy0, cz0], [cx1, cy1, cz0], [cx1, cy1, cz1]], [1, 0, 0], CEILING);
+          if (zIn && Math.abs(cx0 - o.x1) < 0.01) soup.quad('plaster', c.id, [[cx0, cy0, cz0], [cx0, cy0, cz1], [cx0, cy1, cz1], [cx0, cy1, cz0]], [-1, 0, 0], CEILING);
+          if (xIn && Math.abs(cz1 - o.z0) < 0.01) soup.quad('plaster', c.id, [[cx0, cy0, cz1], [cx1, cy0, cz1], [cx1, cy1, cz1], [cx0, cy1, cz1]], [0, 0, 1], CEILING);
+          if (xIn && Math.abs(cz0 - o.z1) < 0.01) soup.quad('plaster', c.id, [[cx1, cy0, cz0], [cx0, cy0, cz0], [cx0, cy1, cz0], [cx1, cy1, cz0]], [0, 0, -1], CEILING);
+        }
       } else if (c.kind === 'roof') {
         soup.quad('plaster', c.id, [[cx0, cy0, cz0], [cx1, cy0, cz0], [cx1, cy0, cz1], [cx0, cy0, cz1]], [0, -1, 0], CEILING);
       } else if (c.kind === 'partition') {
@@ -341,6 +352,15 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
     case 'filing':
       box('paint', -w, 0, -d, w, h, d, tint, 'ny');
       for (let y = h / 4; y < h - 0.05; y += h / 4) box('paint', -w + 0.03, y - 0.008, d, w - 0.03, y + 0.008, d + 0.005, dark, 'ny');
+      break;
+    case 'stair':
+      // Stone treads and landings: the walking face in tile, plaster under (seen from the flight below).
+      soup.quad('tile', key, [fr.point(-w, h, d), fr.point(w, h, d), fr.point(w, h, -d), fr.point(-w, h, -d)], [0, 1, 0], tint);
+      box('paint', -w, 0, -d, w, h, d, lin(0xd9d3c8), 'pyny');
+      if (f.y > 0.01) box('plaster', -w, 0, -d, w, 0.001, d, CEILING, 'pznzpxnxpy');
+      break;
+    case 'stair-wall':
+      box('plaster', -w, 0, -d, w, h, d, tint);
       break;
     case 'plant': {
       const r = Math.min(w, d);

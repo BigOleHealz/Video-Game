@@ -78,9 +78,22 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
   };
   const xs = seams(b.x - b.w / 2, b.w);
   const zs = seams(b.z - b.d / 2, b.d);
+  const hole = plan.stairwell?.hole;
   const tiles = (storey: number, top: number, kind: ChunkKind): void => {
     for (let i = 0; i + 1 < xs.length; i++) {
-      for (let k = 0; k + 1 < zs.length; k++) add(kind, storey, Math.max(x0, xs[i]!), Math.min(x1, xs[i + 1]!), top - SLAB_THICKNESS, top, Math.max(z0, zs[k]!), Math.min(z1, zs[k + 1]!));
+      for (let k = 0; k + 1 < zs.length; k++) {
+        const [tx0, tx1, tz0, tz1] = [Math.max(x0, xs[i]!), Math.min(x1, xs[i + 1]!), Math.max(z0, zs[k]!), Math.min(z1, zs[k + 1]!)];
+        const tile = (a: number, b: number, c: number, d: number) => add(kind, storey, a, b, top - SLAB_THICKNESS, top, c, d);
+        if (kind !== 'slab' || !hole || hole.x0 >= tx1 || hole.x1 <= tx0 || hole.z0 >= tz1 || hole.z1 <= tz0) {
+          tile(tx0, tx1, tz0, tz1);
+          continue;
+        }
+        // The stairwell's opening: what is left of the tile round it, as up to four strips.
+        tile(tx0, tx1, tz0, Math.max(tz0, hole.z0));
+        tile(tx0, tx1, Math.min(tz1, hole.z1), tz1);
+        tile(tx0, Math.max(tx0, hole.x0), Math.max(tz0, hole.z0), Math.min(tz1, hole.z1));
+        tile(Math.min(tx1, hole.x1), tx1, Math.max(tz0, hole.z0), Math.min(tz1, hole.z1));
+      }
     }
   };
   for (let f = 1; f < lv.length; f++) tiles(f, lv[f]!.floor, 'slab');
@@ -124,9 +137,10 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
     if (f.storey === 0) return -1;
     let best = -1;
     let bestD = Infinity;
+    const { x, z } = f.anchor ?? f;
     for (const c of chunks) {
       if (c.kind !== 'slab' || c.storey !== f.storey) continue;
-      const d = Math.max(0, Math.abs(f.x - c.x) - c.hx) + Math.max(0, Math.abs(f.z - c.z) - c.hz) + Math.hypot(f.x - c.x, f.z - c.z) * 1e-3;
+      const d = Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) + Math.hypot(x - c.x, z - c.z) * 1e-3;
       if (d < bestD) {
         bestD = d;
         best = c.id;
