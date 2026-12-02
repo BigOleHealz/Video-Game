@@ -56,7 +56,7 @@ export class CasinoRoom {
   private readonly cards = new BlackjackCards();
   private readonly chips: THREE.Mesh[][] = [];
   private readonly turnRing: THREE.Mesh;
-  private readonly roulette = new RouletteView();
+  readonly roulette = new RouletteView();
   private readonly wings: CasinoWings;
   private readonly floor: CasinoFloor;
 

@@ -28,9 +28,11 @@ describe('casinoPrompt', () => {
     expect(casinoPrompt({ x: front.x, z: front.z + 1.7, inside: true, seated: false, taken: free, touch: false })).toBeNull();
   });
 
-  it('offers roulette chips beside the roulette table, not across the room', () => {
+  it('offers to play roulette beside the roulette table, not across the room, and goes quiet once playing', () => {
     const near = { x: ROULETTE_TABLE.x, z: ROULETTE_TABLE.z + ROULETTE_TABLE.hz + 1, inside: true, seated: false, taken: free, touch: false };
-    expect(casinoPrompt(near)).toBe('Tap a spot to put a chip on the roulette table');
+    expect(casinoPrompt(near)).toBe('Press E to play roulette');
+    expect(casinoPrompt({ ...near, touch: true })).toBe('Tap ENTER to play roulette');
+    expect(casinoPrompt({ ...near, atWheel: true })).toBeNull();
     expect(casinoPrompt({ ...near, z: near.z - 8 })).toBeNull();
   });
 
