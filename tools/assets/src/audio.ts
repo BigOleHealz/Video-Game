@@ -44,6 +44,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   'explosion-far': { files: n('weapons', 'explosion-far', 3) },
   /** The rocket launcher's report: the RPG launch recording (credited under weapons). */
   launch: { files: n('weapons', 'launch', 1), gain: 1.4 },
+  /** The mortar firing: a real M224 60 mm mortar (Nanashi, CC BY 4.0), and a shell coming down, the incoming rush and whistle that end at its impact (built by tools/audio/mortar-sounds.py; see CREDITS.md). */
+  mortar: { files: n('weapons', 'mortar', 1), gain: 1.5 },
+  'mortar-incoming': { files: n('weapons', 'mortar-incoming', 1), gain: 1.3 },
   /** A rocket motor in flight, a seamless loop (synthesized in-house, see assets/audio/sfx/CREDITS.md). */
   rocket: { files: n('weapons', 'rocket', 1), gain: 1.2 },
   /** The flamethrower's roar while it sprays, a seamless loop (Nox_Sound, credited under ambience). */
@@ -123,7 +126,12 @@ export const SOUNDS: Record<string, SoundSource> = {
   'gull-alarm': { files: ['birds/gull-alarm'], gain: 1.2 },
   /** A swimmer screaming as a shark takes them, and the water bubbling out over it. */
   'drown-scream': { files: n('voice', 'drown-scream', 3) },
+  /** People on fire screaming as they run (loaded the first time anyone burns): six men's takes and five women's. */
+  'burn-scream-m': { files: n('voice', 'burn-scream-m', 6) },
+  'burn-scream-f': { files: n('voice', 'burn-scream-f', 5) },
   gurgle: { files: n('water', 'gurgle', 2) },
+  /** Water splashes (credited under impacts/): pitched down for big ones. (Bullets landing in the bay plop through the gun-handling set.) */
+  splash: { files: n('impacts', 'splash', 2) },
 };
 
 /** Recordings that exist in one format only (MP3 plays everywhere). Paths under assets/audio. */

@@ -145,8 +145,11 @@ export function casaUpstairs(g: Bounds, u: Bounds, floor: number, ceiling: numbe
   rect(0x3f5456, -56.7, -48.6, -409.3, -402.7, D + 0.003);
   rect(0xb8a584, -56.55, -48.75, -409.15, -402.85, D + 0.006);
   box('travertine', -53.5, -51.5, -407, -405, D, D + 0.55);
-  box('steel', -53, -52, -406.5, -405.5, D + 0.55, D + 0.58, false);
-  for (const [x, z, h] of [[-52.7, -406.1, 0.34], [-52.35, -405.9, 0.46], [-52.1, -406.2, 0.3], [-52.55, -405.7, 0.26]] as const) box('steel', x - 0.07, x + 0.07, z - 0.07, z + 0.07, D + 0.58, D + 0.58 + h, false);
+  // The burner: a polished steel trough sunk in the table's top (the view lays the glass bed and the flames in it).
+  box('steel', -53.24, -51.76, -406.34, -406.26, D + 0.55, D + 0.6, false);
+  box('steel', -53.24, -51.76, -405.74, -405.66, D + 0.55, D + 0.6, false);
+  box('steel', -53.24, -53.16, -406.26, -405.74, D + 0.55, D + 0.6, false);
+  box('steel', -51.84, -51.76, -406.26, -405.74, D + 0.55, D + 0.6, false);
   piece('casa/sofa', -52.5, -408.5, 0, 2.44, 0.83, 1.0, D, { outdoor: true });
   piece('casa/sofa', -52.5, -403.5, Math.PI, 2.44, 0.83, 1.0, D, { outdoor: true });
   piece('estate/lounge-chair-mid-century', -56, -406, QUARTER, 0.86, 1.02, 1.0, D, { outdoor: true });

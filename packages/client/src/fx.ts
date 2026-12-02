@@ -4,6 +4,7 @@ import { sceneViewZ } from './scene-depth';
 import { screenOnly } from './screen-only';
 import { CAR_ROOF, createRng, SMOKE_HEALTH, WATER_LEVEL } from '@game/shared';
 import { CHURN_TIME, DitchTracker } from './ditch-fx';
+import { BULLET_MASS, splashSize, SplashBudget } from './water-impact';
 import { tyreLevel } from './audio/vehicle-sound';
 import { LandingWatch } from './car-landing';
 import { DebrisLayer, fireRamp, MarkLayer, SparkLayer } from './explosion-fx';
@@ -385,12 +386,18 @@ export class Effects {
   /** Aircraft going into the bay (Effects.ditch), and each one's emitter remainders for churn and bubbles. */
   private ditches = new DitchTracker();
   private ditchEmit = new Map<number, number>();
+  /** How many splashes may be drawn: a shotgun's nine pellets or a body's worth of parts mustn't flood the pools. */
+  private splashes: SplashBudget;
+  /** Told of each splash drawn (bullets' spouts excepted), for its sound: where, and its size. */
+  onSplashSound: ((x: number, z: number, size: number) => void) | null = null;
   private tyreEmit = new Map<number, number>();
   private flatsSeen = new Map<number, number>();
   private sparkEmit = new Map<number, number>();
   /** Puffs owed to each flamethrower and each burning body (fractions carried frame to frame). */
   private flameEmit = new Map<number, number>();
   private burnEmit = new Map<number, number>();
+  /** Puffs owed to each burning or smouldering body on the ground (burn-view.ts). */
+  private corpseEmit = new Map<number, number>();
   /** The flamethrower nearest the camera this frame, for the light (null when nobody sprays). */
   private flameLight: { x: number; y: number; z: number; d: number } | null = null;
   /** Told when a car's tyre goes (world position of the wheel), for the bang. */
@@ -408,6 +415,7 @@ export class Effects {
     this.smoke = new PuffLayer(this.geometry, this.map, Math.round(400 * detail), false, false, soft);
     this.trails = new PuffLayer(this.geometry, this.map, Math.round(640 * detail), false, false, soft);
     this.sparks = new SparkLayer(Math.round(140 * detail));
+    this.splashes = new SplashBudget(24 * detail, 10 * detail);
     this.debris = new DebrisLayer(Math.round(56 * detail));
     this.shock = new MarkLayer('shock', 8);
     this.scorch = new MarkLayer('scorch', 16);
@@ -1036,7 +1044,38 @@ export class Effects {
 
   /** A piece of wreckage hitting the water: a column of white water, `size` its scale. */
   splash(x: number, z: number, size: number): void {
+    if (!this.splashes.take(Math.max(1, size * 3))) return;
     this.waterColumn(x, z, size);
+    this.onSplashSound?.(x, z, size);
+  }
+
+  /**
+   * Something hitting the bay's surface at (x, z): `mass` kg at `speed` m/s. A bullet (under BULLET_MASS) throws up a
+   * thin spout and a small ring; anything heavier a column of white water sized to it (splashSize), with a ring that
+   * spreads wider the harder it came down. The one call for guns, thrown things and anything else that falls in.
+   */
+  waterImpact(x: number, z: number, mass: number, speed: number): void {
+    if (mass >= BULLET_MASS) {
+      this.splash(x, z, splashSize(mass, speed));
+      return;
+    }
+    if (!this.splashes.take(0.6)) return;
+    // A round arrives at hundreds of m/s; a cartridge case dropped from a hand is a plink (under 100): a third the size.
+    const k = speed >= 100 ? 1 : 0.35;
+    for (let i = 0, n = this.count(5 * k); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const out = this.r() * 0.5;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + Math.cos(a) * 0.04, y: WATER_LEVEL + 0.05, z: z + Math.sin(a) * 0.04,
+        vx: Math.cos(a) * out, vy: (4 + this.r() * 4) * k, vz: Math.sin(a) * out,
+        life: 0.55 + this.r() * 0.35, s0: 0.14 * k, s1: (0.55 + this.r() * 0.25) * k, alpha: 0.9, lift: -9.8, drag: 0.7, spin: 0, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+      });
+      s.c0.setRGB(1.9, 1.95, 2);
+      s.c1.setRGB(1.5, 1.6, 1.65);
+    }
+    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.15 * k, 1.4 * k, 0.7, 0.4, true, this.r() * Math.PI * 2);
+    // No sound here: the gun-handling set plays the round's plop (GameAudio.impact).
   }
 
   /**
@@ -1371,6 +1410,56 @@ export class Effects {
       this.shake = Math.min(1, Math.max(this.shake, 6 / (d * d * 0.08 + d + 4)));
     }
     if (this.light) this.light.position.set(x, y, z);
+  }
+
+  /**
+   * A mortar firing from its tube's mouth (x, y, z) along (dx, dy, dz), steeply up: a short flash out of the mouth, a
+   * column of propellant smoke after the bomb, and dust kicked off the ground round the baseplate `base` metres below.
+   */
+  mortar(x: number, y: number, z: number, dx: number, dy: number, dz: number, base: number, camera?: THREE.Camera): void {
+    const core = this.fire.spawn();
+    Object.assign(core, { x, y, z, vx: dx * 6, vy: dy * 6, vz: dz * 6, life: 0.07, s0: 0.7, s1: 1.5, alpha: 1, lift: 0, drag: 0, spin: 0 });
+    core.c0.set(0xfff4d0);
+    core.c1.set(0xffa040);
+    core.floor = -30;
+    for (let i = 0, n = this.count(10); i < n; i++) {
+      const speed = 3 + this.r() * 9;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y, z, vx: dx * speed + (this.r() - 0.5) * 1.6, vy: dy * speed + this.r(), vz: dz * speed + (this.r() - 0.5) * 1.6, life: 2 + this.r() * 2, s0: 0.4, s1: 1.8 + this.r() * 1.6, alpha: 0.55, lift: 0.3, drag: 2.4, spin: (this.r() - 0.5) * 0.6 });
+      s.c0.set(i % 2 ? 0xb3ada4 : 0x9a948c);
+      s.c1.set(0xd2cdc4);
+      s.floor = -30;
+    }
+    // The blast down the tube shoves the air out along the ground: a low ring of dust round the baseplate.
+    for (let i = 0, n = this.count(10); i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + this.r() * 0.4;
+      const speed = 2.5 + this.r() * 3;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y: y - base + 0.15, z, vx: Math.cos(a) * speed, vy: 0.2 + this.r() * 0.4, vz: Math.sin(a) * speed, life: 1.4 + this.r() * 1.2, s0: 0.35, s1: 1.4 + this.r(), alpha: 0.45, lift: 0.1, drag: 2.8, spin: (this.r() - 0.5) * 0.6 });
+      s.c0.set(0xa79a86);
+      s.c1.set(0xc4b9a6);
+      s.floor = y - base;
+    }
+    this.flash = Math.max(this.flash, 0.3);
+    if (camera) {
+      const d = camera.position.distanceTo(new THREE.Vector3(x, y, z));
+      this.shake = Math.min(1, Math.max(this.shake, 2.5 / (d * d * 0.1 + d + 4)));
+    }
+    if (this.light) this.light.position.set(x, y, z);
+  }
+
+  /** A mortar bomb in flight from (x0, y0, z0) to (x1, y1, z1): a thin, fading wisp of propellant smoke, so its arc shows. */
+  mortarTrail(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
+    const d = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+    const n = Math.min(4, Math.floor(d / (3 / Math.min(1, this.detail))));
+    for (let i = 0; i < n; i++) {
+      const t = (i + this.r()) / n;
+      const s = this.trails.spawn();
+      Object.assign(s, { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, z: z0 + (z1 - z0) * t, vx: 0, vy: 0.2, vz: 0, life: 1.6 + this.r() * 0.8, s0: 0.18, s1: 0.9, alpha: 0.32, lift: 0.05, drag: 1, spin: 0 });
+      s.c0.setRGB(1.05, 1.05, 1.03);
+      s.c1.setRGB(0.95, 0.95, 0.93);
+      s.floor = -30;
+    }
   }
 
   /** A gun's muzzle flash at (x, y, z) along (dx, dy, dz): a short bright flare and a puff of gas. */
@@ -2000,6 +2089,7 @@ export class Effects {
   /** `tint` darkens unlit smoke at night (0..1). */
   update(dt: number, camera: THREE.Camera, tint: number, night = 0): void {
     this.time += dt;
+    this.splashes.refill(dt);
     this.ditches.sweep();
     if (this.ditchEmit.size > 64) this.ditchEmit.clear();
     // Flames are HDR-bright so they read against a sunlit street and catch the bloom.
@@ -2124,10 +2214,10 @@ export class Effects {
 
   /** Someone on fire, standing at (x, y, z) (their feet): flames licking up the body, and smoke. Call every frame. */
   burnBody(key: number, x: number, y: number, z: number, dt: number): void {
-    let acc = (this.burnEmit.get(key) ?? 0) + 34 * this.detail * dt;
+    let acc = (this.burnEmit.get(key) ?? 0) + 56 * Math.max(0.6, this.detail) * dt;
     while (acc >= 1) {
       acc -= 1;
-      const h = 0.15 + this.r() * 1.4;
+      const h = 0.15 + this.r() * 1.45;
       const f = this.fire.spawn();
       Object.assign(f, {
         x: x + (this.r() - 0.5) * 0.45, y: y + h, z: z + (this.r() - 0.5) * 0.45,
@@ -2145,6 +2235,63 @@ export class Effects {
       }
     }
     this.burnEmit.set(key, acc);
+  }
+
+  /**
+   * A body burning where it lies: flames off its bones (`points`, world space) as strong as `flame` (0..1), with black
+   * smoke; and as `smoulder` (0..1) takes over, embers glowing and drifting up off it and a thread of grey smoke. Call
+   * every frame while it burns or smoulders; `key` keeps each body's emission steady.
+   */
+  burnCorpse(key: number, points: readonly THREE.Vector3[], flame: number, smoulder: number, dt: number): void {
+    if (!points.length) return;
+    const ground = points.reduce((m, p) => Math.min(m, p.y), Infinity) - 0.15;
+    let acc = (this.corpseEmit.get(key) ?? 0) + (75 * flame + 18 * smoulder) * Math.max(0.6, this.detail) * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const p = points[Math.floor(this.r() * points.length)]!;
+      const ember = this.r() * (flame + smoulder) >= flame;
+      if (!ember) {
+        const f = this.fire.spawn();
+        const size = 0.4 + this.r() * 0.28;
+        Object.assign(f, {
+          x: p.x + (this.r() - 0.5) * 0.22, y: p.y + this.r() * 0.08, z: p.z + (this.r() - 0.5) * 0.22,
+          vx: (this.r() - 0.5) * 0.3, vy: 1.1 + this.r() * 1.2, vz: (this.r() - 0.5) * 0.3,
+          life: 0.35 + this.r() * 0.35, s0: size * (0.6 + 0.4 * flame), s1: 0.12, alpha: 0.95, lift: 2.2, drag: 1, spin: (this.r() - 0.5) * 3, floor: ground,
+          e0: 0, e1: 0.4,
+        });
+        f.c0.setRGB(1, this.r() < 0.5 ? 0.22 : 0.13, 0);
+        f.c1.setRGB(0.3, 0.03, 0);
+        if (this.r() < 0.16) {
+          const sm = this.smoke.spawn();
+          Object.assign(sm, { x: p.x + (this.r() - 0.5) * 0.3, y: p.y + 0.7, z: p.z + (this.r() - 0.5) * 0.3, vx: 0, vy: 1 + this.r() * 0.6, vz: 0, life: 1.6 + this.r(), s0: 0.35, s1: 1.7, alpha: 0.5, lift: 0.4, drag: 0.6, spin: (this.r() - 0.5) * 0.8, floor: ground, e0: 0.1, e1: 0.6 });
+          sm.c0.set(0x1a1816);
+          sm.c1.set(0x4a4642);
+        }
+      } else {
+        // An ember: a hot speck lifting off the charred body, cooling from yellow to dull red as it drifts.
+        const e = this.fire.spawn();
+        Object.assign(e, {
+          x: p.x + (this.r() - 0.5) * 0.3, y: p.y + this.r() * 0.05, z: p.z + (this.r() - 0.5) * 0.3,
+          vx: (this.r() - 0.5) * 0.25, vy: 0.25 + this.r() * 0.5, vz: (this.r() - 0.5) * 0.25,
+          life: 0.7 + this.r() * 0.9, s0: 0.06 + this.r() * 0.05, s1: 0.025, alpha: 1, lift: 0.6, drag: 0.4, spin: 0, floor: ground,
+          e0: 0, e1: 0.15,
+        });
+        e.c0.setRGB(1.3, 0.42, 0.04);
+        e.c1.setRGB(0.5, 0.05, 0);
+        if (this.r() < 0.5) {
+          const sm = this.smoke.spawn();
+          Object.assign(sm, { x: p.x + (this.r() - 0.5) * 0.2, y: p.y + 0.15, z: p.z + (this.r() - 0.5) * 0.2, vx: (this.r() - 0.5) * 0.2, vy: 0.45 + this.r() * 0.35, vz: (this.r() - 0.5) * 0.2, life: 2.6 + this.r() * 1.5, s0: 0.22, s1: 1.4, alpha: 0.42 * Math.max(0.4, smoulder), lift: 0.25, drag: 0.5, spin: (this.r() - 0.5) * 0.6, floor: ground, e0: 0.1, e1: 0.5 });
+          sm.c0.set(0x3a3734);
+          sm.c1.set(0x77726c);
+        }
+      }
+    }
+    this.corpseEmit.set(key, acc);
+  }
+
+  /** Forgets bodies that stopped burning and smouldering this frame (their leftover fractions). */
+  keepCorpses(keys: ReadonlySet<number>): void {
+    for (const k of this.corpseEmit.keys()) if (!keys.has(k)) this.corpseEmit.delete(k);
   }
 
   /** Forgets sprayers and burning bodies that stopped this frame (their leftover fractions). */

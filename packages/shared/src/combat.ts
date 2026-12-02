@@ -42,17 +42,20 @@ export interface WeaponDef {
    * short hold, and a missile fired with a lock homes (homing.ts). Fired with no lock it flies straight.
    */
   seeker?: boolean;
+  /** The mortar: its shell lobs onto a spot picked by the aim's pitch (mortar.ts) instead of flying along the aim. */
+  mortar?: boolean;
 }
 
 /**
  * Aiming down a gun's sights. `sights`: first person, the eye behind the gun's own iron sights or optic (the client
  * lines the model's sight up with the screen centre). `scope`: first person through a magnified scope, drawn as the
  * full-screen scope picture. `shoulder`: no sights to look through (a flamethrower), so the third-person camera just
- * comes in tighter over the shoulder. `fov` is the camera's field of view (degrees) while aiming; the usual view is 60.
+ * comes in tighter over the shoulder. `mortar`: the mortar is laid, and the camera rises behind it to look out over the
+ * spot its shell will land on (mortar.ts). `fov` is the camera's field of view (degrees) while aiming; the usual view is 60.
  */
 export interface AdsDef {
   fov: number;
-  view: 'sights' | 'scope' | 'shoulder';
+  view: 'sights' | 'scope' | 'shoulder' | 'mortar';
 }
 
 /** Index into WEAPONS for each weapon, so code never relies on the list's order by number. */
@@ -67,6 +70,7 @@ export const Weapon = {
   Launcher: 7,
   Flamethrower: 8,
   Stinger: 9,
+  Mortar: 10,
 } as const;
 
 /**
@@ -95,14 +99,19 @@ export const WEAPONS: readonly WeaponDef[] = [
   // Shoulder-fired rocket launcher (an RPG-7): one rocket, then a long reload. The rocket does its damage as an
   // explosion (BLAST_*); `range` is how far it flies before it bursts in the air.
   { name: 'rpg', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.6 * TICK_HZ), range: 300, ads: { fov: 46, view: 'shoulder' } },
-  // Flamethrower: a pulse of fire every other tick (15 a second) out to 9 m in a narrow cone. A pulse burns whoever
-  // it touches for `damage` and sets them alight (PERSON_BURN_*); cars in it take `vehicleBurn` until they catch fire.
+  // Flamethrower: a pulse of fire every other tick (15 a second) out to 9 m in a narrow cone. A pulse scorches whoever
+  // it touches for a little `damage` and sets them alight: it's the fire on them (burnDamage) that kills, slowly enough
+  // that they run about screaming first. Cars in it take `vehicleBurn` until they catch fire.
   // The magazine is its fuel: 8 seconds of fire, then a refill.
-  { name: 'flamethrower', kind: 'flame', damage: 5, headshot: 1, interval: 2, magazine: 120, reloadTicks: Math.round(2.4 * TICK_HZ), range: 9, cone: 0.2, vehicleBurn: 5, ads: { fov: 52, view: 'shoulder' } },
+  { name: 'flamethrower', kind: 'flame', damage: 1, headshot: 1, interval: 2, magazine: 120, reloadTicks: Math.round(2.4 * TICK_HZ), range: 9, cone: 0.2, vehicleBurn: 5, ads: { fov: 52, view: 'shoulder' } },
   // Shoulder-fired lock-on launcher (an FIM-92 Stinger): aim down it at an aircraft or a tank and hold until the
   // seeker's tone goes steady, then fire a homing missile (homing.ts SHOULDER_*). One missile, then a long reload.
   // Found on the military base, not carried from the start (pickups.ts BASE_PICKUP_SPOTS).
   { name: 'stinger', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(3.5 * TICK_HZ), range: 1600, ads: { fov: 34, view: 'shoulder' }, seeker: true },
+  // Portable 60 mm mortar: set down in front of you, it lobs a shell up a high arc onto a spot 25 to 320 m away that the
+  // aim's pitch picks (mortar.ts). A round dropped down the tube every couple of seconds; the shell bursts as a blast
+  // (MORTAR_POWER). Found on the military base (pickups.ts BASE_PICKUP_SPOTS).
+  { name: 'mortar', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.2 * TICK_HZ), range: 320, ads: { fov: 50, view: 'mortar' }, mortar: true },
 ];
 
 /** Bit per weapon in a player's inventory. */
@@ -193,10 +202,41 @@ export const BLAST_PROP_FRACTION = 0.8;
 /** People within this share of BLAST_RADIUS of a blast catch fire. */
 export const BLAST_IGNITE_FRACTION = 0.5;
 
-/** Someone set alight burns this long (unless they get into the water), taking PERSON_BURN_DAMAGE every PERSON_BURN_PERIOD ticks. */
-export const PERSON_BURN_TICKS = Math.round(5 * TICK_HZ);
+/**
+ * A player set alight burns this long (unless they get into the water), taking burnDamage every PERSON_BURN_PERIOD
+ * ticks. Everyone else (pedestrians, officers, the infected) can't put themselves out: they burn until they drop, or
+ * until NPC_BURN_TICKS at the outside, or the water.
+ */
+export const PERSON_BURN_TICKS = Math.round(4 * TICK_HZ);
+export const NPC_BURN_TICKS = Math.round(14 * TICK_HZ);
 export const PERSON_BURN_PERIOD = 10;
-export const PERSON_BURN_DAMAGE = 5;
+/**
+ * The fire alone kills someone at full health in about this long (s), whatever their health: long enough to run about
+ * screaming. A player's own burn (PERSON_BURN_TICKS) is shorter, so a player who was well comes through it hurt.
+ */
+export const BURN_DEATH_SECONDS = 7;
+/** What one PERSON_BURN_PERIOD of fire takes off someone whose full health is `maxHealth`. */
+export function burnDamage(maxHealth: number): number {
+  return Math.max(1, Math.round((maxHealth * PERSON_BURN_PERIOD) / (BURN_DEATH_SECONDS * TICK_HZ)));
+}
+/** Someone burning sets anyone they come this close to (m, centre to centre, feet within a metre) alight. */
+export const BURN_SPREAD_RANGE = 0.9;
+/** How often (ticks) the fire looks for people to spread to. */
+export const BURN_SPREAD_EVERY = 3;
+/** A body that burnt to death lies charred this long (ticks) before it's cleared, instead of the usual 20 s. */
+export const CHARRED_BODY_TICKS = 60 * TICK_HZ;
+/** Someone on fire runs about this fast (m/s), more or less by who they are. */
+export const PANIC_SPEED = 4.2;
+
+/**
+ * How fast (rad/s) someone running about on fire is turning at `tick`: a wandering zig-zag that is different for
+ * everyone (`seed`), a pure function of the tick so it needs nothing kept.
+ */
+export function panicTurn(seed: number, tick: number): number {
+  const t = tick / TICK_HZ;
+  const a = (seed * 0.6180339) % 1;
+  return 2.4 * Math.sin(t * 1.9 + a * 6.28) + 1.6 * Math.sin(t * 4.3 + a * 17.1) + 0.7 * Math.sin(t * 0.7 + a * 3.3);
+}
 /** Most people burning at once in a room (a cap on the snapshot's list, and on the work). */
 export const MAX_BURNING = 64;
 

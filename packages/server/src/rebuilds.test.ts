@@ -64,6 +64,19 @@ describe('destructible buildings on the server', () => {
     expect(room.takeChunks(late.id)).toEqual([]);
   });
 
+  it('stands a building up with its windows whole, long before glass would mend on its own', () => {
+    const { room, b } = setup('house-1', 90, BUILDING_REBUILD_CLEAR + 20);
+    const broken = () => room.glass.map.ids().filter((id) => room.glass.map.buildingOf(id) === b.id && room.glass.level(id) > 0).length;
+    room.sim.breakChunks(room.sim.destruction.near(b.footprint.x + b.footprint.w / 2, 1, b.footprint.z, 3));
+    room.step();
+    // The fallen wall took its windows with it...
+    expect(broken()).toBeGreaterThan(0);
+    for (let i = 0; i < 150; i++) room.step();
+    // ...and the rebuild puts them back with it (regression: a rebuilt shop kept gone panes for the rest of their 10 minutes).
+    expect(room.sim.destruction.downIn(b)).toBe(0);
+    expect(broken()).toBe(0);
+  });
+
   it('keeps the rubble while a player is near enough to watch it come back', () => {
     const { room, b } = setup('house-2', 30, 20);
     room.sim.breakChunks(room.sim.destruction.near(b.footprint.x + b.footprint.w / 2, 1, b.footprint.z, 3));

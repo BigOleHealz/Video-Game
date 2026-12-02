@@ -210,8 +210,10 @@ export class Room {
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
     this.walls = new Walls(this.sim);
-    this.rebuilds = new Rebuilds(this.sim, (remap) => {
+    this.rebuilds = new Rebuilds(this.sim, (remap, building) => {
       this.fallenSeen = remap(this.fallenSeen);
+      // It stands up with every window whole.
+      this.glass.mendBuilding(building.id);
       for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
     }, options.rebuildAfter);
     this.sim.spawnVehicles();
@@ -256,6 +258,8 @@ export class Room {
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
     this.combat.onDriverKilled = (v, attacker) => this.driverKilled(v, attacker);
     this.peds.onCall = (id, x, z, tick) => this.police.report(id, x, z, tick);
+    this.peds.burning = (id) => this.combat.isBurning(id);
+    this.police.burning = (id) => this.combat.isBurning(id);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick) => {
       const player = this.sim.players.get(id);

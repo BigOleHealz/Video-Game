@@ -149,6 +149,11 @@ import {
   type DamageKind,
   rocketMeetsPerson,
   ROCKET_START,
+  rocketDirection,
+  mortarAim,
+  mortarClear,
+  isMortar,
+  type PlayerState,
   WATER_LEVEL,
   closestApproach,
   HELI_TARGET,
@@ -192,9 +197,13 @@ import {
   type Rocket,
   BLAST_IGNITE_FRACTION,
   MAX_BURNING,
-  PERSON_BURN_DAMAGE,
+  BURN_SPREAD_EVERY,
+  BURN_SPREAD_RANGE,
+  NPC_BURN_TICKS,
+  OFFICER_HEALTH,
   PERSON_BURN_PERIOD,
   PERSON_BURN_TICKS,
+  burnDamage,
   flameOrigin,
   flameTargets,
   inFlame,
@@ -202,6 +211,7 @@ import {
   unset,
   type Fields,
   doorGun,
+  seatKeys,
   doorGunRay,
   type DoorGun,
   MINIGUN,
@@ -271,6 +281,8 @@ const PLUNGE_RUN = 9;
 
 /** A shell's blast is this much stronger than a rocket's (people and vehicles alike). */
 export const SHELL_POWER = 1.5;
+/** A mortar shell's blast, against a rocket's: a 60 mm bomb, a little heavier than an RPG's warhead. */
+export const MORTAR_POWER = 1.25;
 
 import type { Pedestrians } from './pedestrians';
 import type { Police } from './police';
@@ -344,6 +356,8 @@ interface CarEvent {
 }
 /** A standing prop at a blast's centre is thrown this fast (m/s), less further out. */
 const PROP_BLAST_SPEED = 10;
+/** A flamethrower's stream hurts someone already burning only every this many pulses (the fire on them does the rest). */
+const FLAME_REBURN_EVERY = 3;
 /** How far a person on fire sends pedestrians running (m), checked every half second. */
 const BURN_SCARE = 10;
 
@@ -521,7 +535,8 @@ export class Combat {
       if (!p.down) this.doorGunFire(id, flying, gun, input, tick, arms);
       return;
     }
-    if (flying && isAircraft(flying) && p.seat && input.buttons & Buttons.Switch && input.select === undefined) return;
+    // In the Black Hawk's cabin Q and the number keys move seats (sim.ts), so they don't switch weapons.
+    if (flying && isAircraft(flying) && p.seat && (input.buttons & Buttons.Switch || (input.select !== undefined && seatKeys(flying)))) return;
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
@@ -553,6 +568,8 @@ export class Combat {
     if (weapon.kind === 'launcher' || weapon.kind === 'flame') {
       // Neither works from a car or in the water.
       if (seat || inWater(p)) return;
+      // A mortar under cover won't fire (its bomb would go off in the crew's faces).
+      if (weapon.mortar && !this.mortarAim(p, input).clear) return;
       if (arms.ammo[slot]! <= 0) {
         this.reload(arms, slot, tick);
         return;
@@ -970,7 +987,9 @@ export class Combat {
     for (const t of flameTargets(o.x, o.y, o.z, yaw, pitch, range, cone, near, id)) {
       const body = near.find((b) => b.id === t.id)!;
       if (this.shielded(o, body.x, body.y + 1, body.z, 0.4)) continue;
-      this.hurt(t.id, weapon.damage, tick, id);
+      // Someone already alight is mostly left to the fire on them (it's what kills, slowly enough that they run about
+      // screaming); the stream only adds a little, every FLAME_REBURN_EVERY pulses.
+      if (!this.burningPeople.has(t.id) || tick % (weapon.interval * FLAME_REBURN_EVERY) === 0) this.hurt(t.id, weapon.damage, tick, id);
       if (this.alive(t.id)) this.ignite(t.id, tick, id);
     }
     for (const v of this.sim.vehicles.values()) {
@@ -992,24 +1011,50 @@ export class Combat {
     return !!wall && (own === undefined || wall.vehicle !== own) && wall.t < d - slack;
   }
 
-  /** Sets someone alight (or keeps them burning). Swimmers don't catch, and no more than MAX_BURNING burn at once. */
+  /**
+   * Sets someone alight (or keeps them burning): the shared way into the burning state for anything that sets people on
+   * fire (the flamethrower, a blast, a Molotov, someone burning bumping into them). A player burns PERSON_BURN_TICKS
+   * from the last time anything lit them; anyone else burns until they drop (NPC_BURN_TICKS at most). Swimmers don't
+   * catch, and no more than MAX_BURNING burn at once. `attacker` is credited with what the fire does (0 for nobody).
+   */
   ignite(id: number, tick: number, attacker: number): void {
     const p = this.sim.players.get(id);
     if (p && inWater(p)) return;
+    if (!this.alive(id)) return;
     const burn = this.burningPeople.get(id);
     if (burn) {
-      burn.until = tick + PERSON_BURN_TICKS;
+      // A player's burn starts again; someone else's already runs to the end.
+      if (p) burn.until = Math.max(burn.until, tick + PERSON_BURN_TICKS);
       if (attacker) burn.attacker = attacker;
       return;
     }
     if (this.burningPeople.size >= MAX_BURNING) return;
-    this.burningPeople.set(id, { until: tick + PERSON_BURN_TICKS, attacker, from: tick });
+    this.burningPeople.set(id, { until: tick + (p ? PERSON_BURN_TICKS : NPC_BURN_TICKS), attacker, from: tick });
   }
 
-  /** The fire on everyone burning: damage every PERSON_BURN_PERIOD; out in the water, at death, or when it burns out. */
+  /** Whether someone is on fire now. */
+  isBurning(id: number): boolean {
+    return this.burningPeople.has(id);
+  }
+
+  /** Someone's full health, which sets how hard the fire takes them (burnDamage). */
+  private fullHealth(id: number): number {
+    if (this.peds?.isPed(id)) return PED_HEALTH;
+    if (this.police?.isOfficer(id)) return OFFICER_HEALTH;
+    if (this.zombies?.owns(id)) return this.zombies.fullHealth(id);
+    return MAX_HEALTH;
+  }
+
+  /**
+   * The fire on everyone burning: burnDamage every PERSON_BURN_PERIOD, and anyone they come close to catches. Out in
+   * the water or when it burns out; someone it kills is charred (their body lies longer: CHARRED_BODY_TICKS).
+   */
   private burn(tick: number): void {
     if (!this.burningPeople.size) return;
     const people = this.history[this.history.length - 1]?.players ?? [];
+    const spread = tick % BURN_SPREAD_EVERY === 0;
+    const where = (id: number): { x: number; y: number; z: number } | undefined => this.sim.players.get(id) ?? people.find((t) => t.id === id);
+    const caught: { id: number; attacker: number }[] = [];
     for (const [id, b] of this.burningPeople) {
       const p = this.sim.players.get(id);
       if (tick >= b.until || !this.alive(id) || (p && inWater(p))) {
@@ -1017,13 +1062,25 @@ export class Combat {
         continue;
       }
       const age = tick - b.from;
-      if (age > 0 && age % PERSON_BURN_PERIOD === 0) this.hurt(id, PERSON_BURN_DAMAGE, tick, this.sim.players.has(b.attacker) ? b.attacker : 0);
+      const credit = this.sim.players.has(b.attacker) ? b.attacker : 0;
+      if (age > 0 && age % PERSON_BURN_PERIOD === 0 && this.hurt(id, burnDamage(this.fullHealth(id)), tick, credit)) {
+        this.burningPeople.delete(id);
+        continue;
+      }
+      const at = (age % 15 === 0 || spread) ? where(id) : undefined;
       // Someone running about on fire clears the street round them.
-      if (age % 15 === 0 && this.peds) {
-        const at = p ?? people.find((t) => t.id === id);
-        if (at) this.peds.alarm(at.x, at.z, BURN_SCARE, tick);
+      if (age % 15 === 0 && this.peds && at) this.peds.alarm(at.x, at.z, BURN_SCARE, tick);
+      // And sets alight whoever they run into (credited to whoever lit them).
+      if (spread && at) {
+        for (const t of people) {
+          if (t.id === id || this.burningPeople.has(t.id)) continue;
+          const dx = t.x - at.x;
+          const dz = t.z - at.z;
+          if (dx * dx + dz * dz < BURN_SPREAD_RANGE * BURN_SPREAD_RANGE && Math.abs(t.y - at.y) < 1) caught.push({ id: t.id, attacker: credit });
+        }
       }
     }
+    for (const c of caught) this.ignite(c.id, tick, c.attacker);
   }
 
   /** Everyone burning, for the snapshot. */
@@ -1271,10 +1328,28 @@ export class Combat {
    */
   private launch(id: number, input: InputCommand, tick: number, weapon: WeaponDef, arms: Arms): void {
     const p = this.sim.players.get(id)!;
+    if (weapon.mortar) {
+      // Set down in front of them, the tube lobs its shell onto the spot the aim's pitch picks (mortar.ts).
+      const aim = this.mortarAim(p, input);
+      this.putRocket({ id: 0, shooter: id, x: aim.tube.x, y: aim.tube.y, z: aim.tube.z, ...rocketDirection(input.yaw, aim.pitch), tick, kind: aim.kind }, p.x, p.z, tick);
+      return;
+    }
     const ray = aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
     const seeker = weapon.seeker ? { kind: RocketKind.Stinger, ...(isLocked(arms.lock ?? null, tick, SHOULDER_LOCK_TICKS) ? { target: arms.lock!.target, born: tick } : {}) } : {};
     if (weapon.seeker) arms.lock = null;
     this.putRocket({ id: 0, shooter: id, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, ...seeker }, p.x, p.z, tick);
+  }
+
+  /** Where someone's mortar is laid and aimed, and whether its first stretch of flight is clear of cover. */
+  private mortarAim(p: PlayerState, input: InputCommand): ReturnType<typeof mortarAim> & { clear: boolean } {
+    const aim = mortarAim(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, (x, z) => this.mortarGround(x, z));
+    const clear = mortarClear(aim.tube, input.yaw, aim.kind, aim.pitch, (ox, oy, oz, dx, dy, dz, length) => this.sim.physics.raycast(ox, oy, oz, dx, dy, dz, length) !== null);
+    return { ...aim, clear };
+  }
+
+  /** The ground a mortar shell is aimed onto at (x, z): roads, sand, decks, or the bay's surface over open water. */
+  private mortarGround(x: number, z: number): number {
+    return Math.max(WATER_LEVEL, this.sim.physics.carGround(x, z).y);
   }
 
   /** Puts a rocket in the air (it takes the next id), scaring people and birds near the shooter at (x, z). */
@@ -1294,7 +1369,7 @@ export class Combat {
     const people = this.history[this.history.length - 1]?.players ?? [];
     for (let i = 0; i < this.rockets.length; i++) {
       const r = this.rockets[i]!;
-      const step = rocketSpeed(r) * TICK_DT;
+      let step = rocketSpeed(r) * TICK_DT;
       // Launched this tick: it starts at the tube.
       const from = tick - 1 < r.tick ? { x: r.x, y: r.y, z: r.z } : rocketAt(r, tick - 1);
       // A homing missile's seeker can be pulled off its target by a flare it sees (flares.ts decoy).
@@ -1322,33 +1397,37 @@ export class Combat {
         r.dz = d.z;
         r.tick = tick - 1;
       }
+      // A mortar shell falls along an arc: this tick it covers the chord from where it was to where it is now.
+      const chord = isMortar(r.kind) ? this.chord(r, from, tick) : null;
+      const seg = chord ?? r;
+      if (chord) step = chord.length;
       let reach = step;
       // An aircraft's own rockets leave from inside its box, and a shell its own tank's hull (the barrel can reach back
       // over the deck): they pass through. Aircraft rockets also fly over the bay's invisible edge walls.
       const own = r.vehicle ?? (r.kind === RocketKind.Shell ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
-      const wall = this.sim.physics.raycast(from.x, from.y, from.z, r.dx, r.dy, r.dz, reach, own, r.vehicle !== undefined);
+      const wall = this.sim.physics.raycast(from.x, from.y, from.z, seg.dx, seg.dy, seg.dz, reach, own, r.vehicle !== undefined);
       if (wall) reach = wall.t;
       // The sea: it doesn't go off at the surface. It plunges in and runs on (the blast near the seabed, a swimmer, a
       // hull or an animal sets it off first), going off underwater once it has run PLUNGE_RUN metres below the surface.
-      const wet = this.wetLength(from.y, r.dy, reach);
-      if (wet > 0 && from.y + r.dy * reach < WATER_LEVEL) {
+      const wet = this.wetLength(from.y, seg.dy, reach);
+      if (wet > 0 && from.y + seg.dy * reach < WATER_LEVEL) {
         const left = PLUNGE_RUN - (r.wet ?? 0);
         if (wet > left) reach = Math.max(0, reach - (wet - left));
       }
       // The ground (roads, sand, decks), taken as flat over one tick's flight.
-      if (r.dy < 0) {
-        const ground = this.sim.physics.carGround(from.x + r.dx * reach, from.z + r.dz * reach).y;
-        if (from.y + r.dy * reach < ground) reach = Math.max(0, Math.min(reach, (ground - from.y) / r.dy));
+      if (seg.dy < 0) {
+        const ground = this.sim.physics.carGround(from.x + seg.dx * reach, from.z + seg.dz * reach).y;
+        if (from.y + seg.dy * reach < ground) reach = Math.max(0, Math.min(reach, (ground - from.y) / seg.dy));
       }
-      const person = rocketMeetsPerson(r, from, reach, people.filter((t) => this.alive(t.id)), r.shooter);
+      const person = rocketMeetsPerson(seg, from, reach, people.filter((t) => this.alive(t.id)), r.shooter);
       if (person) reach = person.t;
-      let air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach, tick) ?? null;
+      let air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: seg.dx, dy: seg.dy, dz: seg.dz }, reach, tick) ?? null;
       if (air) reach = air.t;
       // A dolphin, shark or manatee in the way takes it: the blast goes off in its flesh.
-      const animal = this.marine?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach) ?? null;
+      const animal = this.marine?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: seg.dx, dy: seg.dy, dz: seg.dz }, reach) ?? null;
       if (animal) reach = animal.t;
       // The proximity fuse: passing close enough to its target sets a homing missile off beside it.
-      const near = target ? closestApproach(from, { x: r.dx, y: r.dy, z: r.dz }, reach, target) : null;
+      const near = target ? closestApproach(from, { x: seg.dx, y: seg.dy, z: seg.dz }, reach, target) : null;
       const fused = !!near && near.distance < MISSILE_FUSE;
       if (fused) {
         reach = near!.t;
@@ -1371,8 +1450,18 @@ export class Combat {
         const v = this.sim.vehicles.get(wall.vehicle);
         if (v && armorFactor(v, 'blast') === 1) this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE, tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'blast');
       }
-      this.burst(r, tick, { x: from.x + r.dx * back, y: from.y + r.dy * back, z: from.z + r.dz * back });
+      this.burst(r, tick, { x: from.x + seg.dx * back, y: from.y + seg.dy * back, z: from.z + seg.dz * back });
     }
+  }
+
+  /** A mortar shell's flight this tick as a straight chord: its unit direction and length, from `from` to where it is now. */
+  private chord(r: Rocket, from: { x: number; y: number; z: number }, tick: number): Rocket & { length: number } {
+    const to = rocketAt(r, tick);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const length = Math.hypot(dx, dy, dz) || 1e-6;
+    return { ...r, dx: dx / length, dy: dy / length, dz: dz / length, length };
   }
 
   /** How much of a `reach`-metre flight from height `y0` along vertical direction `dy` is below the surface. */
@@ -1385,7 +1474,7 @@ export class Combat {
   }
 
   private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
-    this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : 1);
+    this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isMortar(r.kind) ? MORTAR_POWER : 1);
   }
 
   /** Rockets in the air, for the snapshot. */
@@ -1519,6 +1608,11 @@ export class Combat {
       // Under the street armory, an officer who goes down drops their sidearm: the way to a gun is through the police.
       if (killed && at && this.armory === 'street') this.onDrop?.(OFFICER_DROP, at.x, 0, at.z, tick);
     } else killed = this.damage(id, amount, tick);
+    if (killed && this.burningPeople.has(id)) {
+      // Burnt to death: the body lies charred for a while (the client keeps it burning, then blackened).
+      this.peds?.char(id);
+      this.police?.char(id);
+    }
     if (killed) this.onDeath?.(id, tick);
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
     return killed;
