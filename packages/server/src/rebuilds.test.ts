@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CITY_WITH_BASE, Destruction, initPhysics, MAX_HEALTH, MessageType, type RebuildMessage } from '@game/shared';
 import { Room } from './room';
 import { BUILDING_REBUILD_CLEAR } from './rebuilds';
+import { relativeCost } from './cpu-calibration';
 
 beforeAll(() => initPhysics());
 
@@ -16,11 +17,11 @@ function setup(id: string, after: number, away: number) {
 
 describe('destructible buildings on the server', () => {
   it('opens a room with every low-rise building destructible in a few milliseconds', () => {
-    new Destruction(CITY_WITH_BASE);
-    const t = performance.now();
-    new Destruction(CITY_WITH_BASE);
-    // Per-building, lazy neighbour lists: no all-pairs pass over the city (that took 220 ms).
-    expect(performance.now() - t).toBeLessThan(40);
+    // Per-building, lazy neighbour lists: no all-pairs pass over the city (that took 220 ms, about 270 calibration runs).
+    // Timed against a fixed workload run beside it, not the wall clock: a 40 ms limit failed at 42 ms on a busy CI runner
+    // while a warm build takes ~20 ms on a quiet one. A build costs about 25 calibration runs (24 to 31 locally).
+    for (let i = 0; i < 2; i++) new Destruction(CITY_WITH_BASE); // warm up the JIT
+    expect(relativeCost(() => new Destruction(CITY_WITH_BASE), 15, 1)).toBeLessThan(80);
   });
 
   it('a blast breaches a shop wall and the room sends the fallen chunks', () => {
