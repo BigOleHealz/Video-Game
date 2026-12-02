@@ -442,6 +442,25 @@ const BASE_MIDDLE = { x: -195, z: -205 } as const;
 /** Whether the camera at (x, z) is near enough to the base to load its models. */
 export const nearBase = (x: number, z: number): boolean => Math.hypot(x - BASE_MIDDLE.x, z - BASE_MIDDLE.z) < BASE_MODEL_RANGE;
 
+/** The longest stretch of razor wire drawn as one mesh (m): short enough that only the fence near the camera draws. */
+export const RAZOR_STRETCH = 40;
+
+/** Splits a fence run of `len` metres into stretches of at most RAZOR_STRETCH, as fractions of the run. */
+export function razorChunks(len: number): { from: number; to: number }[] {
+  const n = Math.max(1, Math.ceil(len / RAZOR_STRETCH));
+  return Array.from({ length: n }, (_, i) => ({ from: i / n, to: (i + 1) / n }));
+}
+
+/** Distance from (x, z) to the segment a-b on the ground. */
+export function segmentDistance(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
+  const [vx, vz] = [bx - ax, bz - az];
+  const l2 = vx * vx + vz * vz;
+  const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * vx + (z - az) * vz) / l2)) : 0;
+  return Math.hypot(x - (ax + vx * t), z - (az + vz * t));
+}
+
+type RazorStretch = { loops: THREE.BufferGeometry[]; ax: number; az: number; bx: number; bz: number };
+
 export class BaseView {
   readonly group = new THREE.Group();
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -452,12 +471,18 @@ export class BaseView {
   private readonly signMaterial: THREE.MeshStandardNodeMaterial;
   private disposed = false;
 
-  constructor(kit: Kit, private readonly assets: AssetLibrary, shadows: boolean) {
+  private readonly razor: { mesh: THREE.Mesh; ax: number; az: number; bx: number; bz: number }[] = [];
+
+  /**
+   * @param razorRange How near the camera (m) the fence's razor wire is drawn (the quality profile's fenceDetailRange).
+   */
+  constructor(kit: Kit, private readonly assets: AssetLibrary, shadows: boolean, private readonly razorRange = Infinity) {
     this.group.name = 'military-base';
     const parts = Object.fromEntries((['stucco', 'concrete', 'roof', 'metal', 'cladding', 'glass', 'asphalt', 'grass', 'paint', 'lamps', 'fence', 'mesh', 'dark'] as Part[]).map((k) => [k, [] as THREE.BufferGeometry[]])) as Record<Part, THREE.BufferGeometry[]>;
     this.ground(parts);
     this.buildings(parts);
-    this.fixtures(parts);
+    const razor: RazorStretch[] = [];
+    this.fixtures(parts, razor);
 
     const corr = corrugation();
     const cladding = new THREE.MeshStandardNodeMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.42, normalMap: corr, normalScale: new THREE.Vector2(0.55, 0.55) });
@@ -496,6 +521,20 @@ export class BaseView {
       mesh.receiveShadow = name !== 'lamps';
       mesh.castShadow = shadows && !['grass', 'asphalt', 'paint', 'lamps', 'glass', 'mesh'].includes(name);
       this.group.add(mesh);
+    }
+
+    // The razor wire, a mesh per stretch of fence (same material as the fence, so no new shader), shown near the camera.
+    for (const r of razor) {
+      const merged = mergeGeometries(r.loops);
+      for (const g of r.loops) g.dispose();
+      this.geometries.push(merged);
+      const mesh = new THREE.Mesh(merged, materials.fence);
+      mesh.name = 'base-razor-wire';
+      mesh.receiveShadow = true;
+      mesh.castShadow = shadows;
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.razor.push({ mesh, ax: r.ax, az: r.az, bx: r.bx, bz: r.bz });
     }
 
     // The checkpoint's fascia and HQ's name plate.
@@ -565,6 +604,7 @@ export class BaseView {
 
   /** Starts the base's models downloading the first time the camera at (x, z) comes near the base (nearBase). */
   approach(x: number, z: number): void {
+    for (const r of this.razor) r.mesh.visible = segmentDistance(x, z, r.ax, r.az, r.bx, r.bz) < this.razorRange;
     if (this.modelsAsked || !nearBase(x, z)) return;
     this.modelsAsked = true;
     void this.addModels().catch((e: unknown) => console.warn('base models failed to load', e));
@@ -756,7 +796,7 @@ export class BaseView {
     }
   }
 
-  private fixtures(parts: Record<Part, THREE.BufferGeometry[]>): void {
+  private fixtures(parts: Record<Part, THREE.BufferGeometry[]>, razor: RazorStretch[]): void {
     // The fence: galvanised posts every 3 m, mesh panels (a fine dark lattice in the vertex colour), top rails and
     // three strands of barbed wire on outriggers, and a coil of razor wire along the top.
     for (const [x0, z0, x1, z1] of FENCE_RUNS) {
@@ -784,13 +824,21 @@ export class BaseView {
       panel.setAttribute('uv', new THREE.Float32BufferAttribute([0, yl, len, yl, len, yh, 0, yl, len, yh, 0, yh], 2));
       panel.computeVertexNormals();
       parts.mesh.push(tint(panel, 0x9aa0a3));
-      // Razor wire: a coil of loops along the top, every 0.5 m.
+      // Razor wire: a coil of loops along the top, every 0.5 m. It is most of the base's triangles (about 75k round
+      // the whole fence), and its 1 cm wire is under a pixel past a few dozen metres, so it goes in short stretches
+      // that are drawn only near the camera (razorRange, see showRazor).
       const coils = Math.round(len / 0.5);
-      for (let k = 0; k < coils; k++) {
-        const t = (k + 0.5) / coils;
-        const [x, z] = [x0 + dx * len * t + ox * 0.2, z0 + dz * len * t + oz * 0.2];
-        const loop = new THREE.TorusGeometry(0.28, 0.01, 3, 7).rotateY(Math.atan2(dx, dz)).rotateZ(0).translate(x, FENCE.height + 0.62, z);
-        parts.fence.push(tint(metreUvs(loop), 0xb2b6b8));
+      for (const chunk of razorChunks(len)) {
+        const loops: THREE.BufferGeometry[] = [];
+        for (let k = Math.round(chunk.from * coils); k < Math.round(chunk.to * coils); k++) {
+          const t = (k + 0.5) / coils;
+          const [x, z] = [x0 + dx * len * t + ox * 0.2, z0 + dz * len * t + oz * 0.2];
+          const loop = new THREE.TorusGeometry(0.28, 0.01, 3, 7).rotateY(Math.atan2(dx, dz)).translate(x, FENCE.height + 0.62, z);
+          loops.push(tint(metreUvs(loop), 0xb2b6b8).toNonIndexed());
+        }
+        if (!loops.length) continue;
+        const ends = [chunk.from, chunk.to].map((f) => [x0 + ox * 0.2 + (x1 - x0) * f, z0 + oz * 0.2 + (z1 - z0) * f] as const);
+        razor.push({ loops, ax: ends[0]![0], az: ends[0]![1], bx: ends[1]![0], bz: ends[1]![1] });
       }
     }
 

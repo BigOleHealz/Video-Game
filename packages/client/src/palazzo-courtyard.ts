@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { abs, cos, exp, float, length, mix, mx_noise_float, positionWorld, sin, smoothstep, time, uv, vec2, vec3 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
-import { MARE_COURT, MARE_PARTERRE_POTS, MARE_URNS } from '@game/shared';
+import { MARE_COURT, MARE_PARTERRE, MARE_PARTERRE_POTS, MARE_URNS } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { FoliageView } from './foliage';
 import { Spray, geyserMesh, mirrorWaterMaterial, mistMesh } from './fountain-water';
@@ -12,7 +12,8 @@ import { metreBox, type MergeBuilder } from './interior-kit';
  * Palazzo Mare's motor court, dressed to match the house: a carved travertine fountain (a gadrooned lower bowl on a
  * baluster stem, an upper bowl under a marble statue) with water that falls in veils from bowl to bowl and breaks into
  * foam, ripples and spray in the basin; four carved plinths round the court, each with a stone urn holding a clipped
- * boxwood topiary (the casino garden's boxwood, from `FoliageView`); and a boxwood ball in each parterre pot.
+ * boxwood topiary (the casino garden's boxwood, from `FoliageView`). The parterre's urns and plinths merge here too;
+ * its boxwood is palazzo-parterre.ts's.
  *
  * The stone merges into the house's travertine draw (see `addCourtyardStone`); the water, the statue and the foliage
  * are this view's own. Collision stays with the shared layout's invisible stand-ins (palazzo-mare.ts).
@@ -145,6 +146,18 @@ export function addCourtyardStone(merge: MergeBuilder, stone: THREE.Material): v
     merge.add(stone, urn.clone(), x, PLINTH_TOP, z);
   }
   urn.dispose();
+
+  // The parterre: a smaller urn on a low square plinth at the centre of each bed, its lip at MARE_PARTERRE.urnTop.
+  const base = 0.26;
+  const k = (MARE_PARTERRE.urnTop - base) / 0.74;
+  const small = lathe(URN_PROFILE.map(([r, y]) => [r * k, y * k] as [number, number]), 28, 12, 0.18 * k, 0.62 * k);
+  for (const { x, z } of MARE_PARTERRE_POTS) {
+    merge.add(stone, metreBox(0.56, 0.06, 0.56), x, 0.03, z);
+    merge.add(stone, metreBox(0.46, 0.15, 0.46), x, 0.135, z);
+    merge.add(stone, metreBox(0.52, 0.05, 0.52), x, 0.235, z);
+    merge.add(stone, small.clone(), x, base, z);
+  }
+  small.dispose();
 }
 
 /** Mirror-water slope, foam and light fields for the fountain's three pools, from the world position. */
@@ -276,7 +289,7 @@ export class PalazzoCourtyardView {
       add(mistMesh(spots, night), 4);
     }
 
-    // Boxwood: a three-ball topiary on a short stem in each urn, and a ball in each parterre pot.
+    // Boxwood: a three-ball topiary on a short stem in each urn.
     this.foliage = new FoliageView('palazzo-courtyard-foliage', { shadows: o.shadows, lod: o.lod, assets: o.assets }, 57);
     const stems: THREE.BufferGeometry[] = [];
     const soil: THREE.BufferGeometry[] = [];
@@ -286,7 +299,6 @@ export class PalazzoCourtyardView {
       stems.push(new THREE.CylinderGeometry(0.03, 0.04, 0.5, 8).translate(x, top + 0.1, z));
       for (const [r, y] of [[0.4, 0.62], [0.29, 1.12], [0.2, 1.46]] as const) this.foliage.ball(x, PLINTH_TOP + y + 0.32 + 0.16, z, r, r * 0.92, r);
     }
-    for (const { x, z } of MARE_PARTERRE_POTS) this.foliage.ball(x, 0.5 + 0.36, z, 0.46, 0.4, 0.46);
     this.foliage.build();
     this.group.add(this.foliage.group);
     const dirt = new THREE.MeshStandardNodeMaterial({ color: 0x4b3524, roughness: 0.95 });

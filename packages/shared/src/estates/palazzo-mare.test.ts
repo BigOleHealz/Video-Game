@@ -101,16 +101,29 @@ describe('Palazzo Mare', () => {
 });
 
 describe('Palazzo Mare courtyard dressing', () => {
-  it('keeps a solid stand-in under every urn plinth and a terracotta pot under every parterre ball', async () => {
-    const { MARE_URNS, MARE_PARTERRE_POTS } = await import('./palazzo-mare');
+  it('keeps a solid stand-in under every urn plinth and every parterre urn', async () => {
+    const { MARE_URNS, MARE_PARTERRE_POTS, MARE_PARTERRE } = await import('./palazzo-mare');
     expect(MARE_URNS.length).toBe(4);
     for (const u of MARE_URNS) {
       expect(MARE_PIECES.some((p) => p.solid && p.mat === 'none' && Math.abs(p.x - u.x) < 0.5 && Math.abs(p.z - u.z) < 0.5 && p.top === 0.75), JSON.stringify(u)).toBe(true);
     }
     expect(MARE_PARTERRE_POTS.length).toBe(12);
     for (const pot of MARE_PARTERRE_POTS) {
-      expect(MARE_PIECES.some((p) => p.mat === 'terracotta' && Math.abs(p.x - pot.x) < 0.01 && Math.abs(p.z - pot.z) < 0.01), JSON.stringify(pot)).toBe(true);
+      expect(MARE_PIECES.some((p) => p.solid && p.shape === 'cyl' && Math.abs(p.x - pot.x) < 0.01 && Math.abs(p.z - pot.z) < 0.01 && p.top === MARE_PARTERRE.urnTop), JSON.stringify(pot)).toBe(true);
     }
+  });
+
+  it('keeps every parterre bed walled by solid boxwood and draws no hedge boxes of its own', async () => {
+    const { MARE_PARTERRE_BEDS, MARE_PARTERRE } = await import('./palazzo-mare');
+    expect(MARE_PARTERRE_BEDS.length).toBe(12);
+    for (const b of MARE_PARTERRE_BEDS) {
+      const sides = MARE_PIECES.filter((p) => p.solid && p.mat === 'none' && p.top === MARE_PARTERRE.hedgeH && p.x > b.x0 - 0.01 && p.x < b.x1 + 0.01 && p.z > b.z0 - 0.01 && p.z < b.z1 + 0.01);
+      expect(sides.length, JSON.stringify(b)).toBe(4);
+    }
+    // The boxwood is the client's (palazzo-parterre.ts); a flat 'hedge' box anywhere outdoors is a regression (the stray
+    // zero-width slab on the south lawn was one).
+    expect(MARE_PIECES.filter((p) => p.mat === 'hedge')).toEqual([]);
+    for (const p of MARE_PIECES) if (p.solid && p.shape === 'box') expect(p.w > 0.05 && p.d > 0.05, JSON.stringify(p)).toBe(true);
   });
 });
 
