@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { expect as baseExpect, test, type Page } from '@playwright/test';
+import { expect as baseExpect, test, type Page } from './fixtures';
 
 // Two software-rendered pages on a busy CI runner can stall for seconds between messages.
 const expect = baseExpect.configure({ timeout: 30_000 });

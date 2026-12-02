@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // Every light the renderer collects for the world scene is part of the key of every lit shader in it. Estate, Palazzo
 // Mare and club interiors brought their lamps into the scene as the camera neared them, which changed that key: every

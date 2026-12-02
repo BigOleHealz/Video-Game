@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from './fixtures';
 
 // Two players spawn beside the flight line's Black Hawk (helipad 1, nose east): the first one in takes the controls,
 // the second a door gun; then number keys move them round the seats, and both clients agree on who sits where.
