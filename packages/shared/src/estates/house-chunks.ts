@@ -159,20 +159,30 @@ export function dressPieces(chunks: readonly Chunk[], box: Box): { box: Box; own
 }
 
 /**
- * The chunk each piece of a house's furniture goes with: on the ground floor nothing (-1); upstairs the slab under it;
- * a lamp hanging from a ceiling the slab over it.
+ * The chunk each piece of a house's furniture goes with: on the ground floor the ceiling over it (outdoors nothing,
+ * -1); upstairs the slab under it; a lamp hanging from a ceiling the slab over it.
  */
 export function houseFurnitureOwners(house: House, chunks: readonly Chunk[]): number[] {
   return house.furniture.map((f) => {
-    if (f.y < 0.5) return -1;
     const { hx, hz } = furnitureExtent(f);
+    // A lamp hangs from the ceiling over it (on any floor): the lowest slab just over its top.
+    if (!f.solid) {
+      const hung = ceilingOwner(chunks, f.x, f.y + f.h, f.z);
+      if (hung >= 0) return hung;
+    }
     const standing = furnitureOwner(chunks, f.x, f.y, f.z);
-    if (standing >= 0 || f.solid) return standing;
-    return dressOwner(chunks, { x0: f.x - hx, x1: f.x + hx, y0: f.y, y1: f.y + f.h + 0.3, z0: f.z - hz, z1: f.z + hz });
+    if (standing >= 0) return standing;
+    if (!f.solid && f.y >= 0.5) {
+      const dressed = dressOwner(chunks, { x0: f.x - hx, x1: f.x + hx, y0: f.y, y1: f.y + f.h + 0.3, z0: f.z - hz, z1: f.z + hz });
+      if (dressed >= 0) return dressed;
+    }
+    // On the ground floor, indoors (or on something there, a vase on a console): buried when the ceiling comes down
+    // on it. A console poking out of the heap looks like it was never in the house.
+    return f.outdoor ? -1 : ceilingOwner(chunks, f.x, f.y + f.h, f.z, 6);
   });
 }
 
-/** A house's solid furniture as fixtures: on the ground floor it stays (-1), upstairs it goes with the slab under it. */
+/** A house's solid furniture as fixtures, each going with its chunk (houseFurnitureOwners). */
 export function houseFixtures(house: House, chunks: readonly Chunk[]): ChunkFixture[] {
   const building = house.buildings[0]!;
   const owners = houseFurnitureOwners(house, chunks);
@@ -183,6 +193,21 @@ export function houseFixtures(house: House, chunks: readonly Chunk[]): ChunkFixt
     out.push({ owner: owners[i]!, building, x: f.x, y: f.y + f.h / 2, z: f.z, hx, hy: f.h / 2, hz });
   });
   return out;
+}
+
+/** The ceiling over (x, top, z): the slab whose underside is lowest within `reach` m over `top`, else -1. */
+export function ceilingOwner(chunks: readonly Chunk[], x: number, top: number, z: number, reach = 1.6): number {
+  let best = -1;
+  let bestY = Infinity;
+  for (const c of chunks) {
+    const under = c.y - c.hy;
+    if (c.kind !== 'slab' || under < top - 0.15 || under > top + reach || Math.abs(x - c.x) > c.hx || Math.abs(z - c.z) > c.hz) continue;
+    if (under < bestY) {
+      bestY = under;
+      best = c.id;
+    }
+  }
+  return best;
 }
 
 /** The chunk a piece standing at (x, y, z) rests on: the slab (or other chunk) whose top is just under it, else -1. */

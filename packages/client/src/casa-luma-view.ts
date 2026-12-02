@@ -17,6 +17,7 @@ import {
   ROAD_WIDTH,
   SIDEWALK,
   casaPoolBands,
+  ceilingOwner,
   dressOwner,
   dressPieces,
   houseFurnitureOwners,
@@ -166,7 +167,18 @@ export class CasaLumaView {
     const building = opts.destruction?.buildings.find((x) => x.house === 'casa');
     const chunks = building ? opts.destruction!.chunks.slice(building.first, building.first + building.count) : [];
     this.destruction = building ? opts.destruction! : null;
-    if (building) b.autoKey = (box) => (box.y0 < 0.3 ? -1 : dressOwner(chunks, box));
+    // Dressing up off the floor goes with the chunk it's on or by (failing that the nearest within 3 m: books on a
+    // shelf, string lights over the roof terrace, so nothing hangs in the air over a fallen house). On the ground floor
+    // (the kitchen, lamps) it is buried with the ceiling over it; the floor's own finish and anything outdoors stays.
+    if (building) {
+      b.autoKey = (box) => {
+        if (box.y0 >= 0.3) {
+          const on = dressOwner(chunks, box);
+          return on >= 0 ? on : dressOwner(chunks, box, 3);
+        }
+        return box.y1 < 0.1 ? -1 : ceilingOwner(chunks, (box.x0 + box.x1) / 2, box.y1, (box.z0 + box.z1) / 2, 6);
+      };
+    }
     /** A box, cut where the chunks it covers meet (each piece drawn with world UVs so the texture runs on). */
     const cutBox = (mat: THREE.Material, pieces: readonly { box: Box; owner: number }[]): void => {
       const main = b.key;
@@ -200,6 +212,11 @@ export class CasaLumaView {
             })
           : dressPieces(chunks, box);
         if (!pieces.length) pieces = [{ box, owner: -1 }];
+        // Up off the ground and touching no chunk (a pergola's slats, a shelf off its wall): the nearest chunk, so it
+        // never hangs in the air over a house that fell.
+        if (p.bottom >= 0.5 && pieces.every((q) => q.owner < 0)) pieces = [{ box, owner: dressOwner(chunks, box, 3) }];
+        // Not a collider, on the ground floor, indoors (the onyx bar, the island): buried with the ceiling over it.
+        else if (!p.solid && p.top - p.bottom > 0.05 && pieces.every((q) => q.owner < 0)) pieces = [{ box, owner: ceilingOwner(chunks, p.x, p.top, p.z, 6) }];
         // Its trim (fins, mullions) goes with the chunk holding most of it.
         b.key = pieces.reduce((a, q) => ((q.box.x1 - q.box.x0) * (q.box.z1 - q.box.z0) > (a.box.x1 - a.box.x0) * (a.box.z1 - a.box.z0) ? q : a)).owner;
         // A static part stays put even when trim is near a chunk.

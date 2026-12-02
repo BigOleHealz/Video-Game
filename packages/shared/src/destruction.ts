@@ -45,7 +45,9 @@ const PANEL = 2.6;
 const TILE = 3;
 const TOUCH = 0.05;
 /** A mansion's piece holds on this many pieces out sideways from what stands on something (unsupportedHouse). */
-const HOUSE_REACH = 2;
+const HOUSE_REACH = 1;
+/** A mansion's piece bigger than this in plan (m²) needs holding up under three of its quarters (houseReach). */
+const HOUSE_HEAVY = 30;
 /** The bulkhead cap's thickness, m. */
 export const BULKHEAD_CAP = 0.2;
 
@@ -379,6 +381,7 @@ export class Destruction {
   private grid = new Map<number, number[]>();
   /** Each mansion's pieces' reach when whole (houseReach), by building index, worked out on its first damage. */
   private houseSlack = new Map<number, Uint8Array>();
+  private unders = new Map<number, number>();
   /** Every destroyed chunk id still down, in the order it fell. The server streams this to clients; a restore takes a building's ids out. */
   readonly order: number[] = [];
 
@@ -526,6 +529,19 @@ export class Destruction {
     if (!this.houseSlack.has(b.index)) this.houseSlack.set(b.index, this.houseReach(b, () => true, 254));
     const slack = this.houseSlack.get(b.index)!;
     const reach = this.houseReach(b, (id) => this.alive[id] === 1, HOUSE_REACH, slack);
+    // A roof's colliders are strips side by side under one drawn roof: when one goes they all go.
+    const heavy = (c: Chunk): boolean => 4 * c.hx * c.hz > HOUSE_HEAVY;
+    const queue: number[] = [];
+    for (let id = b.first; id < b.first + b.count; id++) if (heavy(this.chunks[id]!) && (!this.alive[id] || reach[id - b.first] === 255)) queue.push(id);
+    while (queue.length) {
+      const c = this.chunks[queue.pop()!]!;
+      for (const n of this.neighboursOf(c.id)) {
+        const o = this.chunks[n]!;
+        if (!this.alive[n] || reach[n - b.first] === 255 || !heavy(o) || Math.abs(o.y - c.y) > 0.05 || Math.abs(o.hy - c.hy) > 0.05) continue;
+        reach[n - b.first] = 255;
+        queue.push(n);
+      }
+    }
     for (let id = b.first; id < b.first + b.count; id++) if (this.alive[id] && reach[id - b.first] === 255) out.push(id);
   }
 
@@ -546,6 +562,10 @@ export class Destruction {
     }
     let head = 0;
     const front: number[] = [];
+    // A big piece (a hip roof drawn as one) stands only on something under at least three of its quarters, and any
+    // piece only on at least half of what it stands on when whole (props: what holds it up so far).
+    const quarters = new Map<number, number>();
+    const props = new Map<number, Set<number>>();
     while (front.length || head < deque.length) {
       const id = front.length ? front.pop()! : deque[head++]!;
       const c = this.chunks[id]!;
@@ -557,6 +577,22 @@ export class Destruction {
         const on = o.y > c.y + c.hy;
         // Nothing hangs from what's over it (a roof over every wall would otherwise hold them all up).
         if (!on && o.y < c.y - c.hy) continue;
+        const heavy = 4 * o.hx * o.hz > HOUSE_HEAVY;
+        // Nor is a big piece held up from the side.
+        if (heavy && !on) continue;
+        if (on) {
+          // Standing on half of what it stood on when whole, at least: an upper wall whose storey below is gone isn't
+          // held up by the edge of a wing's roof slab tucked in under its foot.
+          let held = props.get(n);
+          if (!held) props.set(n, (held = new Set()));
+          held.add(id);
+          if (held.size * 2 < this.underCount(n)) continue;
+        }
+        if (heavy) {
+          const q = (quarters.get(n) ?? 0) | (1 << ((c.x > o.x ? 1 : 0) + (c.z > o.z ? 2 : 0)));
+          quarters.set(n, q);
+          if (((q & 1) + ((q >> 1) & 1) + ((q >> 2) & 1) + ((q >> 3) & 1)) < 3) continue;
+        }
         const next = on ? r : r + 1;
         if (next > Math.max(limit, slack?.[n - b.first] ?? 0) || next >= reach[n - b.first]!) continue;
         reach[n - b.first] = next;
@@ -565,6 +601,16 @@ export class Destruction {
       }
     }
     return reach;
+  }
+
+  /** How many pieces a chunk stands on when its building is whole (worked out once). */
+  private underCount(id: number): number {
+    let n = this.unders.get(id);
+    if (n !== undefined) return n;
+    const o = this.chunks[id]!;
+    n = this.neighboursOf(id).filter((k) => o.y > this.chunks[k]!.y + this.chunks[k]!.hy).length;
+    this.unders.set(id, n);
+    return n;
   }
 
   /** Applies destruction the server already resolved (collapse included). Returns ids that were still standing. */

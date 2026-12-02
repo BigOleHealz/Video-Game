@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floor as tslFloor } from 'three/tsl';
-import { dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
+import { ceilingOwner, dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, worldUvBox, type Placement } from './interior-kit';
 import { concatRuns, hideFallenInstances, KeyedIndex, type KeyedRuns } from './keyed-mesh';
@@ -72,6 +72,8 @@ interface Interior {
   owned: { dispose(): void }[];
   instances: THREE.Group[];
   safeGroup: THREE.Object3D;
+  /** Interior meshes keyed by chunk (the kitchen goes with the ceiling over it). */
+  keyed: KeyedIndex[];
 }
 
 /** One merged mesh per material: what each surface looks like, with a plain colour until its textures arrive. */
@@ -326,8 +328,32 @@ export function piecesOf(p: MarePiece, ids: readonly number[] | null, chunks: re
       })
     : dressPieces(chunks, box);
   const plain = p.shape === 'box' && !p.books && !p.door && p.mat !== 'shutter' && p.mat !== 'upperGlass';
+  // A shape drawn whole (a hip roof, a dome) goes with the chunk it overlaps most over its whole box: a hip's own roof
+  // strips, not the attic wall that happens to fill the biggest of its seam-cut pieces.
+  if (!plain && !ids) return [{ piece: p, owner: dressOwner(chunks, box) }];
   if (parts.length === 1 || !plain) return [{ piece: p, owner: parts.reduce((a, b) => (volume(b.box) > volume(a.box) ? b : a)).owner }];
   return parts.map(({ box: b, owner }) => ({ piece: { ...p, x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, w: b.x1 - b.x0, d: b.z1 - b.z0, cut: true as const }, owner }));
+}
+
+/**
+ * Every piece of the house cut along its chunks, each with its owner (piecesOf). A drawn piece up off the ground that
+ * touches no chunk (a garden temple's dome on its entablature, the finial on the dome) goes with what it sits on.
+ */
+export function marePieces(houseParts: readonly number[][], chunks: readonly Chunk[]): { piece: CutPiece; owner: number }[][] {
+  let solid = 0;
+  const out = MARE_PIECES.map((piece) => piecesOf(piece, piece.solid ? houseParts[solid++] ?? [] : null, chunks));
+  for (let pass = 0, changed = true; changed && pass < 4; pass++) {
+    changed = false;
+    out.forEach((pieces, i) => {
+      const p = MARE_PIECES[i]!;
+      if (pieces.length !== 1 || pieces[0]!.owner >= 0 || p.bottom < 0.5) return;
+      const under = out.flat().find(({ piece: o, owner }) => owner >= 0 && Math.abs(o.top - p.bottom) < 0.1 && Math.abs(o.x - p.x) < (o.w + p.w) / 2 && Math.abs(o.z - p.z) < (o.d + p.d) / 2);
+      if (!under) return;
+      pieces[0]!.owner = under.owner;
+      changed = true;
+    });
+  }
+  return out;
 }
 
 function finish(pos: number[], uv: number[]): THREE.BufferGeometry {
@@ -406,10 +432,8 @@ export class PalazzoMareView {
     const chunks = house ? opts.destruction!.chunks.slice(house.first, house.first + house.count) : [];
     this.chunks = chunks;
     this.destruction = house ? opts.destruction! : null;
-    let solid = 0;
-    for (const piece of MARE_PIECES) {
-      const pieces = house ? piecesOf(piece, piece.solid ? house.houseParts![solid] ?? [] : null, chunks) : [{ piece, owner: -1 }];
-      if (piece.solid) solid++;
+    const all = house ? marePieces(house.houseParts!, chunks) : MARE_PIECES.map((piece) => [{ piece, owner: -1 }]);
+    for (const pieces of all) {
       for (const { piece: p, owner } of pieces) {
         merge.key = owner;
         this.addPiece(merge, p, balusters);
@@ -914,16 +938,24 @@ export class PalazzoMareView {
       lights.push(light);
       slots.push({ at: wanted[i] ?? i, fade: 1 });
     }
-    const it: Interior = { group, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, lights, slots, owned, instances: [], safeGroup: safe.group };
+    const it: Interior = { group, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, lights, slots, owned, instances: [], safeGroup: safe.group, keyed: [] };
     this.showSafe(it);
     group.add(buildPaintings(MARE_PAINTINGS, owned, (p) => this.ownerAt(p.x - Math.sin(p.yaw) * 0.2, p.y, p.z - Math.cos(p.yaw) * 0.2)));
     // The kitchen's cabinetry, range, hood, floor and styling: one draw per finish (about 18; 11 on Low), only while
     // you're near.
     const kitchen = kitchenBuilder(this.palette.kitchen, this.opts.lean);
+    // Destructible: buried with the ceiling over it (the lanterns' chains with the ceiling they hang from).
+    const chunks = this.chunks;
+    if (chunks.length) kitchen.autoKey = (b) => (b.y1 < 0.1 ? -1 : ceilingOwner(chunks, (b.x0 + b.x1) / 2, b.y1, (b.z0 + b.z1) / 2, 6));
     drawPalazzoKitchen(kitchen, this.palette.kitchen);
     const kitchenGroup = new THREE.Group();
     kitchenGroup.name = 'palazzo-mare:kitchen';
-    owned.push(...kitchen.build(kitchenGroup));
+    const kitchenMeshes = kitchen.build(kitchenGroup);
+    owned.push(...kitchenMeshes);
+    for (const g of kitchenMeshes) {
+      const runs = kitchen.runs.get(g);
+      if (runs) it.keyed.push(new KeyedIndex(g, runs));
+    }
     for (const mesh of kitchenGroup.children as THREE.Mesh[]) {
       mesh.receiveShadow = true;
       mesh.castShadow = false;
@@ -1011,6 +1043,7 @@ export class PalazzoMareView {
   private hideFallen(it: Interior): void {
     if (!this.destruction) return;
     hideFallenInstances(it.group, this.alive);
+    for (const k of it.keyed) k.write(this.alive);
     const s = this.estate.safe;
     const owner = this.ownerAt(s.x - Math.sin(s.facing) * 0.2, 1.4, s.z - Math.cos(s.facing) * 0.2);
     it.safeGroup.visible = owner < 0 || this.alive(owner);
