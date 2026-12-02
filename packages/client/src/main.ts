@@ -57,7 +57,7 @@ import { CasinoTerraceView } from './casino-terrace';
 import { EstateGroundsView } from './estate-grounds';
 import { LanternParkView } from './lantern-park';
 import { Hud, type FlightView } from './hud';
-import { crewOf, SeatHud, seatFree, seatRows, type SeatRow } from './seat-hud';
+import { crewOf, gunnerViewYaw, SeatHud, seatFree, seatRows, type SeatRow } from './seat-hud';
 import { CasinoUi } from './casino-ui';
 import { CASINO_ROOM_FILL, CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
@@ -633,6 +633,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** A door gunner's camera rides this far over their gun's pintle (m). */
   const GUNNER_EYE = 0.42;
   const GUNNER_SHOULDER = 0.3;
+  /** The door-gun seat we sat in last frame: a new one turns the view out of its door. */
+  let gunnedSeat: number | undefined;
   /** The cabin a door gunner's camera stays in (Black Hawk frame, m): under the roof, short of the far wall. */
   const GUNNER_CABIN = { min: { x: -1.05, y: 0.9, z: -4.5 }, max: { x: 1.05, y: 2.32, z: 0.5 } };
   const gunnerOffset = new THREE.Vector3();
@@ -2372,6 +2374,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Remote players are drawn in the past; the server rewinds them to this tick when our shots arrive.
     const estimatedTick = buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT;
     input.viewTick = Math.max(0, Math.round(estimatedTick - INTERP_DELAY_TICKS));
+
+    // A door gunner looks out of their door: the view turns only as far as the gun does (so the camera never swings
+    // round into the cabin), and taking the gun faces it straight out.
+    {
+      const craft = predictor?.vehicle;
+      const seat = predictor?.state?.seat;
+      const gun = craft && seat ? doorGun(craft, seat) : null;
+      if (craft && gun) {
+        const fresh = gunnedSeat !== seat;
+        input.yaw = gunnerViewYaw(craft.yaw, gun, input.yaw, fresh);
+        // Counts as a look, so the ride-along camera doesn't swing it round behind the nose.
+        if (fresh) input.noteLook();
+      }
+      gunnedSeat = gun ? seat : undefined;
+    }
 
     // Fixed-rate input: each sample is one simulation step on both client and server.
     accumulator += frameDt;

@@ -1,4 +1,4 @@
-import { seatCount, seatKeys, seatName, type VehicleState } from '@game/shared';
+import { seatCount, seatKeys, seatName, type DoorGun, type VehicleState } from '@game/shared';
 
 /**
  * The seat panel in a multi-seat aircraft (the Black Hawk), as war games show it: each seat with its number key, its
@@ -49,6 +49,28 @@ export function seatRows(v: Craft, crew: ReadonlyMap<number, number>, me: number
 export function seatFree(crew: ReadonlyMap<number, number>, seat: number, me: number): boolean {
   const who = crew.get(seat) ?? 0;
   return who === 0 || who === me;
+}
+
+/** How far past the gun's forward stop the view may turn (rad): a little, so the gun reaches its stop before the view does. */
+const GUNNER_VIEW_SLACK = 0.15;
+/**
+ * How far aft of abeam the view may turn (rad), short of the gun's own aft stop: the camera rides forward of the gunner
+ * looking aft, and past this it backs into the doorway's front frame and the cabin wall.
+ */
+const GUNNER_VIEW_AFT = 0.6;
+
+/**
+ * A door gunner's view yaw: out of their door (abeam, `out` on taking the seat), and otherwise held within the gun's
+ * arc toward the nose (door-guns.ts `fore`) and a shorter way toward the tail, so the camera stays over the gunner's
+ * shoulder looking out of the doorway rather than swinging round into the cabin.
+ */
+export function gunnerViewYaw(craftYaw: number, gun: Pick<DoorGun, 'side' | 'fore' | 'aft'>, yaw: number, out: boolean): number {
+  const abeam = craftYaw - gun.side * (Math.PI / 2);
+  if (out) return abeam;
+  // Toward the nose is the side's sign (a positive turn out of the right door, negative out of the left).
+  const off = Math.atan2(Math.sin(yaw - abeam), Math.cos(yaw - abeam)) * gun.side;
+  const held = Math.min(gun.fore + GUNNER_VIEW_SLACK, Math.max(-Math.min(gun.aft, GUNNER_VIEW_AFT), off));
+  return held === off ? yaw : abeam + held * gun.side;
 }
 
 const CSS = `
