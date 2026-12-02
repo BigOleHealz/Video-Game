@@ -89,3 +89,19 @@ export class ViewShadowTest {
 export function setCasting(meshes: readonly THREE.Object3D[], cast: boolean): void {
   for (const m of meshes) if (m.castShadow !== cast) m.castShadow = cast;
 }
+
+/** A Rocketbox character's alpha-card mesh (eyelashes, hair fringes, beards): its material is named `<model>_opacity`. */
+export const isCardMesh = (o: THREE.Object3D): boolean => {
+  const mesh = o as THREE.Mesh;
+  if (!mesh.isMesh) return false;
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  return mats.every((m) => m.name.endsWith('_opacity'));
+};
+
+/**
+ * Turns a character's meshes into sun-shadow casters. `cards` false (Low) leaves the alpha-card mesh out: it is a
+ * third shadow draw per person, and lashes and fringes vanish into the body's and head's shadow at Low's map size.
+ */
+export function castCharacterShadows(model: THREE.Object3D, cards: boolean): void {
+  model.traverse((o) => { o.castShadow = cards || !isCardMesh(o); });
+}
