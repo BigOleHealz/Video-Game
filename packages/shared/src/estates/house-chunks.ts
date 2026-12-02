@@ -148,11 +148,28 @@ export function dressPieces(chunks: readonly Chunk[], box: Box): { box: Box; own
   const xs = seams(box.x0, box.x1, by.flatMap((c) => [c.x - c.hx, c.x + c.hx]));
   const zs = seams(box.z0, box.z1, by.flatMap((c) => [c.z - c.hz, c.z + c.hz]));
   if (xs.length === 2 && zs.length === 2) return [{ box, owner }];
+  const nx = xs.length - 1;
+  const nz = zs.length - 1;
+  const owners: number[] = [];
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) owners.push(dressOwner(by, { x0: xs[i]!, x1: xs[i + 1]!, y0: box.y0, y1: box.y1, z0: zs[k]!, z1: zs[k + 1]! }));
+  // Every chunk edge nearby cuts the grid, so a big slab over many walls makes hundreds of cells: join neighbours with
+  // one owner into rectangles (greedy, along z then x), or a floor is drawn as thousands of boxes.
+  const used = new Uint8Array(nx * nz);
   const out: { box: Box; owner: number }[] = [];
-  for (let i = 0; i + 1 < xs.length; i++) {
-    for (let k = 0; k + 1 < zs.length; k++) {
-      const b = { x0: xs[i]!, x1: xs[i + 1]!, y0: box.y0, y1: box.y1, z0: zs[k]!, z1: zs[k + 1]! };
-      out.push({ box: b, owner: dressOwner(by, b) });
+  for (let i = 0; i < nx; i++) {
+    for (let k = 0; k < nz; k++) {
+      if (used[i * nz + k]) continue;
+      const owner = owners[i * nz + k]!;
+      let k1 = k + 1;
+      while (k1 < nz && !used[i * nz + k1] && owners[i * nz + k1] === owner) k1++;
+      let i1 = i + 1;
+      for (; i1 < nx; i1++) {
+        let same = true;
+        for (let q = k; q < k1 && same; q++) same = !used[i1 * nz + q] && owners[i1 * nz + q] === owner;
+        if (!same) break;
+      }
+      for (let a = i; a < i1; a++) for (let q = k; q < k1; q++) used[a * nz + q] = 1;
+      out.push({ box: { x0: xs[i]!, x1: xs[i1]!, y0: box.y0, y1: box.y1, z0: zs[k]!, z1: zs[k1]! }, owner });
     }
   }
   return out;

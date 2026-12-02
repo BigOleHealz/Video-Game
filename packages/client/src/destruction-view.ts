@@ -95,14 +95,17 @@ export class DestructionView {
   onSplash: ((x: number, z: number) => void) | null = null;
   onFall: ((at: { x: number; y: number; z: number }, chunks: number) => void) | null = null;
   private seenFirst = false;
+  /** The mansions: their views draw their chunks, so they get no plain box even without the kit (a box per chunk cost CI a quarter of its frame rate). */
+  private houses = new Set<string>();
 
   constructor(private destruction: Destruction, private capacity: number) {
     const chunks = destruction.chunks;
+    for (const b of destruction.buildings) if (b.house) this.houses.add(b.id);
     this.platforms = [...new Set(chunks.flatMap((c) => c.on ?? []))];
     this.intact = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, chunks.length));
     this.intact.count = chunks.length;
     this.intact.castShadow = this.intact.receiveShadow = true;
-    for (const c of chunks) this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(c.hx * 2, c.hy * 2, c.hz * 2));
+    for (const c of chunks) this.placeIntact(c);
     this.debris = new THREE.InstancedMesh(this.chunkGeometry, this.material, Math.max(1, capacity));
     this.debris.count = 0;
     this.debris.castShadow = this.debris.receiveShadow = true;
@@ -144,7 +147,7 @@ export class DestructionView {
     if (this.heaps.length !== before) this.heapsDirty = true;
     for (const id of ids) {
       const c = this.destruction.chunks[id]!;
-      this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(c.hx * 2, c.hy * 2, c.hz * 2));
+      this.placeIntact(c);
     }
     this.intact.instanceMatrix.needsUpdate = true;
     for (const skin of this.skins) skin.refresh();
@@ -181,6 +184,12 @@ export class DestructionView {
     this.debris.count = this.pieces.length;
     this.pieces.forEach((p, i) => this.place(this.debris, i, p.pos, p.quat, p.half.clone().multiplyScalar(2)));
     this.debris.instanceMatrix.needsUpdate = true;
+  }
+
+  /** A standing chunk's plain box, or none for a mansion's chunk. */
+  private placeIntact(c: Chunk): void {
+    const s = this.houses.has(c.building) ? 0 : 2;
+    this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(c.hx * s, c.hy * s, c.hz * s));
   }
 
   private shatter(c: Chunk, movers: readonly Mover[]): void {

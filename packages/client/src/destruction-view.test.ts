@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { brokenBlock } from './destruction-view';
+import { CITY_WITH_BASE, Destruction } from '@game/shared';
+import { brokenBlock, DestructionView } from './destruction-view';
 
 describe('debris', () => {
   it('is a lump of broken masonry, not a box: corners knocked in, faceted, textured, inside its metre', () => {
@@ -28,5 +29,27 @@ describe('debris', () => {
     }
     expect([...edges.values()].every((n) => n === 2)).toBe(true);
     g.dispose();
+  });
+});
+
+describe('plain boxes (no kit, as in CI)', () => {
+  it("draw no box over a mansion's chunks, which its own view draws, before and after a rebuild", () => {
+    const d = new Destruction(CITY_WITH_BASE);
+    const view = new DestructionView(d, 16);
+    const intact = view.group.children[0] as THREE.InstancedMesh;
+    const m = new THREE.Matrix4();
+    const scale = (id: number) => {
+      intact.getMatrixAt(id, m);
+      return new THREE.Vector3().setFromMatrixScale(m).length();
+    };
+    const kit = d.buildings.find((b) => !b.house)!;
+    expect(scale(kit.first)).toBeGreaterThan(0);
+    for (const b of d.buildings.filter((x) => x.house)) {
+      const ids = Array.from({ length: b.count }, (_, i) => b.first + i);
+      expect(ids.filter((id) => scale(id) > 0), b.id).toEqual([]);
+      view.restore(b.id, ids, (c) => c);
+      expect(ids.filter((id) => scale(id) > 0), b.id).toEqual([]);
+    }
+    view.dispose();
   });
 });
