@@ -174,6 +174,8 @@ export class Simulation {
   readonly destruction: Destruction;
   /** Server only: vehicle crash impacts, for damage. The client's prediction leaves it unset. */
   onCrash?: CrashHandler;
+  /** Chunks fell: `fallen` is all of them, `broken` the ones hit directly (the rest lost their support), `by` who did it. */
+  onChunksFallen?: (fallen: readonly number[], broken: readonly number[], by: number) => void;
   /** Server only: one car hitting another (traffic lets go of a car that's knocked hard). */
   onBump?: BumpHandler;
   /** Server only: a thrown car slamming into the ground on a corner (tumble.ts), for damage and dents. */
@@ -319,7 +321,7 @@ export class Simulation {
     const reach = landShape(v).halfLength * 0.9;
     const radius = 0.8 + incoming * 0.06;
     const near = this.destruction.near(v.x - hit.nx * reach, 0.9, v.z - hit.nz * reach, radius);
-    this.breakChunks([hit.chunk, ...near]);
+    this.breakChunks([hit.chunk, ...near], v.driver ?? 0);
     return true;
   };
 
@@ -454,10 +456,14 @@ export class Simulation {
     return changed;
   }
 
-  /** Breaks chunks (with collapse) and removes their collision. Returns every chunk that fell. */
-  breakChunks(ids: readonly number[]): number[] {
+  /**
+   * Breaks chunks (with collapse) and removes their collision. Returns every chunk that fell. `by` is the player who
+   * did it (0 for nobody), for the crush damage and the police (onChunksFallen).
+   */
+  breakChunks(ids: readonly number[], by = 0): number[] {
     const fallen = this.destruction.destroy(ids);
     for (const id of fallen) this.physics.removeChunk(id);
+    if (fallen.length) this.onChunksFallen?.(fallen, ids, by);
     return fallen;
   }
 
