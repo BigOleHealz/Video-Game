@@ -402,7 +402,8 @@ export class GlassView {
   /** Rooms show behind the panes whose glass is drawn now. */
   private showRooms(): void {
     const shown = new Set<number>();
-    for (const list of this.targets.values()) for (const t of list) for (const id of t.panes.keys()) shown.add(id);
+    // Not where the group draws real rooms behind its glass (a damaged tower's upper floors, drawn by a ChunkSkin).
+    for (const [group, list] of this.targets) if (!group.userData.realRooms) for (const t of list) for (const id of t.panes.keys()) shown.add(id);
     this.rooms.setShown(shown);
   }
 

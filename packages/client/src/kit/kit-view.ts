@@ -5,7 +5,7 @@ import type { AssetLibrary } from '../assets';
 import type { QualityProfile } from '../quality';
 import { assemble, hexToLinear, type KitPieces, type MergedPart, type PiecePart } from './assemble';
 import { buildCaps, chunkPart, compactIndex, VERTEX_STRIDE, type Caps, type ChunkedPart } from './chunk-skin';
-import { planBuilding, storeys } from './plan';
+import { planBuilding, storeys, walkInBase, walkInFloor } from './plan';
 import { shadowProxy } from '../shadow-casters';
 import { lodLevel, shellGeometry } from './shell';
 import { buildInteriors } from './interior';
@@ -277,12 +277,19 @@ function meshes(group: THREE.Group, kit: Kit, parts: Map<string, MergedPart>, ge
  * Every non-destructible building in the layout, merged into one mesh per kit material
  * (about ten draw calls for the whole block, plus shadows).
  */
-export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number } = { distance: Infinity }): { group: THREE.Group; triangles: number; dispose(): void; update(distance: number): void } {
+export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number } = { distance: Infinity }, lower: ReadonlySet<string> = new Set()): { group: THREE.Group; triangles: number; dispose(): void; update(distance: number): void } {
   const group = new THREE.Group();
   group.name = 'kit-city';
-  // Walk-in buildings (Lantern Point's mansions) and bespoke ones draw themselves.
-  const buildings = layout.buildings.filter((b) => !b.destructible && !b.open && !b.bespoke);
-  const placements = buildings.flatMap((b) => planBuilding(b, layout));
+  // Walk-in buildings (Lantern Point's mansions) and bespoke ones draw themselves. An intact tower is drawn whole here,
+  // like any other building; a damaged one only up to its destructible floors (`lower`), which a ChunkSkin draws.
+  const buildings = layout.buildings.filter((b) => (!b.destructible || walkInBase(b) > 0) && !b.open && !b.bespoke);
+  const slices = new Map<string, readonly [number, number]>();
+  for (const b of buildings) if (lower.has(b.id)) slices.set(b.id, [0, walkInFloor(b)]);
+  const placements = buildings.flatMap((b) => {
+    const all = planBuilding(b, layout);
+    const cut = slices.get(b.id);
+    return cut ? all.filter((p) => p.y < cut[1] - 0.01) : all;
+  });
   const parts = assemble(kit.pieces, placements);
   const geometries: THREE.BufferGeometry[] = [];
   const full = new THREE.Group();
@@ -297,7 +304,7 @@ export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number
   let triangles = 0;
   for (const p of parts.values()) triangles += p.index.length / 3;
   // The far level: one box per building, built up front (it is tiny) and swapped in by distance.
-  const sg = shellGeometry(layout, buildings);
+  const sg = shellGeometry(layout, buildings, slices);
   // A cell with no such building has no far level: an empty mesh would still count as a geometry once drawn, and whether
   // it was drawn at a given moment made the streaming memory check's reloads differ by one per empty cell.
   let shell: THREE.Mesh | null = null;
@@ -369,13 +376,15 @@ export class ChunkSkin {
   private inside = new Set<number>();
   /** Buildings with chunks down, by index (worked out on refresh). */
   private damaged = new Set<number>();
+  /** The buildings with a far-level box (street walk-ins), in the box order. */
+  private shelled: readonly DestructibleBuilding[] = [];
 
   constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity) {
     this.group.name = 'kit-destructible';
     this.buildings = buildings;
     this.ids = new Set(buildings.map((b) => b.index));
-    const footprints = buildings.map((b) => b.footprint);
-    const placements = footprints.flatMap((b) => planBuilding(b, layout));
+    // A tower's upper floors only: its storeys below them are drawn whole with the kit city (buildCity's `lower`).
+    const placements = buildings.flatMap((b) => planBuilding(b.footprint, layout).filter((p) => p.y >= b.ground - 0.01));
     const chunks = buildings.flatMap((b) => destruction.chunks.slice(b.first, b.first + b.count));
     // The kit's triangles belong to the exterior walls, the parapet and the roof; floors and partitions are drawn by
     // the interior builder.
@@ -397,16 +406,19 @@ export class ChunkSkin {
       filtered.count.push(this.caps.part.count[i]!);
     });
     this.capPart = this.add(kit.material('concrete'), filtered, 'cap', true);
+    this.group.userData.realRooms = true;
     for (const b of buildings) {
       const light = new THREE.PointLight(0xffc690, 0, Math.max(b.footprint.w, b.footprint.d) * 1.2, 2);
-      light.position.set(b.footprint.x, storeys(b.footprint.h).ground - 1.3, b.footprint.z);
+      light.position.set(b.footprint.x, b.ground > 0 ? b.ground + 2.2 : storeys(b.footprint.h).ground - 1.3, b.footprint.z);
       // Point lights may come and go freely: the scene's light pool (light-pool.ts) only ever draws its fixed slots.
       this.group.add(light);
       this.lights.push({ light, building: b });
     }
-    if (Number.isFinite(lod.distance)) {
-      // The far level: a shell box per building, drawn only for the intact ones.
-      const sg = shellGeometry(layout, footprints);
+    // The far level: a shell box per building, drawn only for the intact ones. (A tower drawn here is damaged: an intact
+    // one is the kit city's.)
+    this.shelled = buildings.filter((b) => b.ground === 0);
+    if (Number.isFinite(lod.distance) && this.shelled.length) {
+      const sg = shellGeometry(layout, this.shelled.map((b) => b.footprint));
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(sg.position, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(sg.normal, 3));
@@ -476,12 +488,14 @@ export class ChunkSkin {
   }
 
   /** Draws the rooms of the buildings near the camera. Cheap when nothing changes; call every frame or so. */
-  view(x: number, z: number): void {
+  view(x: number, y: number, z: number): void {
     const near = new Set<number>();
     if (this.level === 0) {
       for (const b of this.buildings) {
         const f = b.footprint;
-        const d = Math.hypot(Math.max(0, Math.abs(x - f.x) - f.w / 2), Math.max(0, Math.abs(z - f.z) - f.d / 2));
+        // A tower's rooms are up its upper floors: how far the camera is from them, height included.
+        const dy = b.ground > 0 ? Math.max(0, b.ground - y, y - f.h) : 0;
+        const d = Math.hypot(Math.max(0, Math.abs(x - f.x) - f.w / 2), Math.max(0, Math.abs(z - f.z) - f.d / 2), dy);
         if (d < this.interiorRange + (this.inside.has(b.index) ? 4 : 0)) near.add(b.index);
       }
     }
@@ -506,7 +520,7 @@ export class ChunkSkin {
       // Each building's box is 30 indices, in order.
       const out = this.shell.index.array as Uint32Array;
       let n = 0;
-      this.buildings.forEach((b, i) => {
+      this.shelled.forEach((b, i) => {
         if (this.damaged.has(b.index)) return;
         out.set(this.shell!.full.subarray(i * 30, i * 30 + 30), n);
         n += 30;
@@ -527,7 +541,8 @@ export class ChunkSkin {
     const visible = (key: number) => {
       // Negative keys: a building's fixed street floor (-1 - its index); otherwise the chunk the surface belongs to.
       // Buried under its collapse mound once the floors above have come down on it.
-      if (key < 0) return this.inside.has(-1 - key) && !isBuried(-1 - key);
+      // A damaged tower's floor over its solid storeys shows from anywhere: the kit block below it has no top.
+      if (key < 0) return (this.inside.has(-1 - key) || (d.buildings[-1 - key]!.ground > 0 && this.damaged.has(-1 - key))) && !isBuried(-1 - key);
       return d.isAlive(key) && this.inside.has(d.buildingOf(key).index);
     };
     for (const p of this.interior) this.write(p, visible);

@@ -1,6 +1,6 @@
 import { createRng } from './rng';
 import type { BlockLayout, Footprint } from './world/block';
-import { DOOR_OPENINGS, planBuilding, sides, storeys, type Side, type Storeys } from './world/kit-plan';
+import { DOOR_OPENINGS, planBuilding, sides, storeys, walkInBase, type Side, type Storeys } from './world/kit-plan';
 
 /**
  * The inside of a walk-in kit building (every destructible one): its open street doors, a floor slab under each upper
@@ -116,6 +116,11 @@ export interface WalkInLevel {
 export interface WalkInPlan {
   building: Footprint;
   storeys: Storeys;
+  /**
+   * The first walk-in storey (kit-plan walkInBase): 0 for a building you enter from the street; a tower's upper floors
+   * start higher, on a floor (levels[base].floor) that is part of the solid block below and never falls.
+   */
+  base: number;
   /** Inside the exterior walls. */
   inner: PlanRect;
   levels: WalkInLevel[];
@@ -180,6 +185,14 @@ const SHOPS = new Set(['storefront', 'market', 'fuel']);
 /** What each room on a storey is for, by the kind of building. */
 function useFor(b: Footprint, storey: number, index: number): RoomUse {
   if (b.kind === 'cafe') return 'cafe';
+  if (b.kind === 'hero' && b.name?.startsWith('Hotel')) {
+    // Hotel floors: guest rooms, with a suite's sitting room now and then.
+    return (['bedroom', 'bedroom', 'living', 'bedroom'] as const)[(index + storey) % 4]!;
+  }
+  if (b.kind === 'hero' || (b.kind === 'tower' && b.h >= 26)) {
+    // Office floors, with a break room and a lounge.
+    return (['office', 'office', 'kitchen', 'office', 'living', 'office'] as const)[(index + storey * 2) % 6]!;
+  }
   if (storey === 0) {
     if (SHOPS.has(b.kind)) return 'shop';
     if (b.kind === 'garage') return 'workshop';
@@ -254,9 +267,11 @@ function flights(sh: Shaft, f: number, lv: WalkInLevel[], anchor: { x: number; z
 export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
   const s = storeys(b.h);
   const lv = walkInLevels(s);
+  const base = walkInBase(b, s);
   const faces = sides(b, layout);
   const inner: PlanRect = { x0: b.x - b.w / 2 + OUTER_WALL, x1: b.x + b.w / 2 - OUTER_WALL, z0: b.z - b.d / 2 + OUTER_WALL, z1: b.z + b.d / 2 - OUTER_WALL };
-  const doors = doorways(b, layout);
+  // A tower's upper floors have no street doors.
+  const doors = base === 0 ? doorways(b, layout) : [];
   const rng = createRng(hash(b.id + ':inside'));
   const alongX = b.w >= b.d;
   // The long axis runs along x when the building is wider than deep.
@@ -275,7 +290,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
   const rect = (a0: number, a1: number, c0: number, c1: number): PlanRect => (alongX
     ? { x0: Math.min(a0, a1), x1: Math.max(a0, a1), z0: Math.min(c0, c1), z1: Math.max(c0, c1) }
     : { x0: Math.min(c0, c1), x1: Math.max(c0, c1), z0: Math.min(a0, a1), z1: Math.max(a0, a1) });
-  const shaft = s.floors > 0 ? placeShaft(lv, doors, [l0, l1], [s0, s1], frontSign, rect) : null;
+  const shaft = lv.length - base > 1 ? placeShaft(lv.slice(base), doors, [l0, l1], [s0, s1], frontSign, rect) : null;
   // A room cut close to the shaft's wall across the long axis moves onto it, so that wall is the room's (no sliver between).
   const shaftWall = !shaft ? 0 : shaft.axis === (alongX ? 'x' : 'z') ? shaft.end + shaft.dir * shaft.length : shaft.back + shaft.out * shaft.width;
   const snap = (cs: number[]): number[] => (shaft ? cs.map((c) => (Math.abs(c - shaftWall) < 1.3 ? shaftWall : c)) : cs);
@@ -286,7 +301,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     partitions.push({ storey, axis, at, from, to, door: door && to - from > INNER_DOOR_WIDTH + 0.6 ? [mid - INNER_DOOR_WIDTH / 2, mid + INNER_DOOR_WIDTH / 2] : null });
   };
 
-  for (let storey = 0; storey < lv.length; storey++) {
+  for (let storey = base; storey < lv.length; storey++) {
     const shopFloor = storey === 0 && (SHOPS.has(b.kind) || b.kind === 'garage' || b.kind === 'cafe');
     const depth = s1 - s0;
     const length = l1 - l0;
@@ -371,7 +386,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     const longAxis = shaft.axis;
     const crossAxis: 'x' | 'z' = longAxis === 'x' ? 'z' : 'x';
     const span = (a: number, c: number): [number, number] => [Math.min(a, c), Math.max(a, c)];
-    for (let storey = 0; storey < lv.length; storey++) {
+    for (let storey = base; storey < lv.length; storey++) {
       const [a0, a1] = span(end + dir * T, end + dir * (length + hw));
       partitions.push({ storey, axis: longAxis, at: back + out * width, from: a0, to: a1, door: null });
       const [c0, c1] = span(back, back + out * (width - hw));
@@ -379,12 +394,12 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     }
     const l = stairwell.landing;
     const anchor = { x: (l.x0 + l.x1) / 2, z: (l.z0 + l.z1) / 2 };
-    for (let f = 0; f + 1 < lv.length; f++) furniture.push(...flights(shaft, f, lv, anchor));
+    for (let f = base; f + 1 < lv.length; f++) furniture.push(...flights(shaft, f, lv, anchor));
     // Keep furniture out of the shaft and off the floor in front of its landing.
     blocked.push(sr, rect(end, end + dir * (T + 0.4), back, back + out * (width + 1.4)));
   }
   for (const room of rooms) furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked);
-  return { building: b, storeys: s, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
+  return { building: b, storeys: s, base, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
 }
 
 /**

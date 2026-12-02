@@ -143,7 +143,9 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const floor = (storey: number) => (plan.rooms.some((r) => r.storey === storey && SHOP_USES.has(r.use)) ? SHOP_FLOOR : WOOD_FLOORS[(h + storey) % WOOD_FLOORS.length]!);
     // The street floor, just above the ground.
     const { x0, x1, z0, z1 } = plan.inner;
-    if (plan.building.kind !== 'cafe') soup.quad('tile', ALWAYS, [[x0, 0.015, z1], [x1, 0.015, z1], [x1, 0.015, z0], [x0, 0.015, z0]], [0, 1, 0], floor(0));
+    // (A tower's: the floor its destructible storeys stand on, over the solid storeys below.)
+    const y = plan.levels[plan.base]!.floor + 0.015;
+    if (plan.building.kind !== 'cafe') soup.quad('tile', ALWAYS, [[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]], [0, 1, 0], floor(plan.base));
     for (const c of mine) {
       const [cx0, cx1, cy0, cy1, cz0, cz1] = [c.x - c.hx, c.x + c.hx, c.y - c.hy, c.y + c.hy, c.z - c.hz, c.z + c.hz];
       if (c.kind === 'slab') {

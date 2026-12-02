@@ -1882,14 +1882,15 @@ export class Combat {
     for (const id of fallen) {
       const c = chunks[id]!;
       if (c.kind === 'slab' || c.kind === 'roof') floors = true;
-      if (!hit.has(id) && c.y - c.hy > CRUSH_MIN_BASE) overhead.push(c);
+      if (!hit.has(id) && c.y - c.hy > (c.on?.y ?? 0) + CRUSH_MIN_BASE) overhead.push(c);
     }
     const attacker = by && this.sim.players.has(by) ? by : 0;
     // Demolition is a crime in every room with the police on, zombie rooms included: a hole, or a building's floors.
     if (attacker) this.onCrime?.(attacker, floors ? 'collapse' : 'demolition', tick);
     if (!overhead.length) return;
+    // A tower's upper floors come down onto the floor they stand on (c.on), not the street far below.
     const under = (x: number, y: number, z: number, reach: number): boolean =>
-      overhead.some((c) => y < c.y - c.hy && Math.abs(x - c.x) < c.hx + reach && Math.abs(z - c.z) < c.hz + reach);
+      overhead.some((c) => y < c.y - c.hy && (!c.on || y > c.on.y - 1) && Math.abs(x - c.x) < c.hx + reach && Math.abs(z - c.z) < c.hz + reach);
     for (const [id, p] of this.sim.players) {
       if (isDead(p) || p.vehicle) continue;
       if (under(p.x, p.y, p.z, CRUSH_MARGIN)) this.hurt(id, CRUSH_DAMAGE, tick, attacker);

@@ -171,6 +171,31 @@ export function storeys(h: number): Storeys {
   return best ?? { ground: minGround, floors: 0, floorHeight: FLOOR, parapet: h - minGround, roof: minGround };
 }
 
+/** Tall buildings keep their lower storeys whole: only this share of their storeys (2 to 4 of them) can be destroyed. */
+const UPPER_SHARE = 1 / 3;
+const UPPER_MIN = 2;
+const UPPER_MAX = 4;
+
+/**
+ * The first storey of a destructible building that is walk-in and can be destroyed (0: all of it, the street floor
+ * included). Towers lose upper floors only (owner's rule): their lower storeys stay a solid kit block and the
+ * destructible part, with real rooms, starts this many storeys up. A storey's index counts the street floor as 0.
+ */
+export function walkInBase(b: Footprint, s: Storeys = storeys(b.h)): number {
+  if (!b.destructible || (b.kind !== 'tower' && b.kind !== 'hero' && b.kind !== 'apartments') || s.floors < 4) return 0;
+  const levels = s.floors + 1;
+  return levels - Math.min(UPPER_MAX, Math.max(UPPER_MIN, Math.round(levels * UPPER_SHARE)));
+}
+
+/** A destructible building you walk into from the street (open doors, rooms on every floor): not a tower's upper floors. */
+export const streetWalkIn = (b: Footprint): boolean => !!b.destructible && walkInBase(b) === 0;
+
+/** Height of the floor the destructible part of a building stands on (0 for street walk-ins). */
+export function walkInFloor(b: Footprint, s: Storeys = storeys(b.h)): number {
+  const base = walkInBase(b, s);
+  return base === 0 ? 0 : s.ground + (base - 1) * s.floorHeight;
+}
+
 export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
   const style = styleFor(b);
   const rng = createRng(hash(b.id));
@@ -244,8 +269,9 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
         }
       }
       // A walk-in building's doors stand open; one with no street front still gets a door, in the middle of its longest side.
-      if (b.destructible && (piece === 'ground-storefront-door' || piece === 'ground-door')) piece += '-open';
-      if (b.destructible && side === fallbackDoor && i === mid) piece = 'ground-door-open';
+      const walkIn = streetWalkIn(b);
+      if (walkIn && (piece === 'ground-storefront-door' || piece === 'ground-door')) piece += '-open';
+      if (walkIn && side === fallbackDoor && i === mid) piece = 'ground-door-open';
       put(piece, i, 0, gsy, { lit: piece === 'ground-wall' || piece === 'ground-garage-door' ? 0 : lit() });
       if (shade === 'awning' && piece.startsWith('ground-storefront')) put('awning', i, 3.45 * gsy, 1);
       if (shade === 'canopy') put('canopy', i, 3.3 * gsy, 1);
