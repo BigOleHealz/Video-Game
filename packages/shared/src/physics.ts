@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { moundHull, rubbleBox, rubbleHull, type Chunk, type ChunkFixture, type Mound } from './destruction';
+import { cutPanel, type PanelBox, type WallHole } from './window-holes';
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { luceroStatics } from './world/club-interior';
 import { CAFE, cafeFixedStatics } from './world/lantern-cafe';
@@ -163,6 +164,9 @@ export class PhysicsWorld {
   private chunks = new Map<number, RAPIER.Collider>();
   private chunkData = new Map<number, Chunk>();
   private chunkByHandle = new Map<number, number>();
+  /** Shot-out windows cut through wall panels (window-holes.ts): the holes, and the extra boxes a cut panel is made of. */
+  private chunkHoles = new Map<number, WallHole[]>();
+  private chunkExtras = new Map<number, RAPIER.Collider[]>();
   /** Rubble slabs, by handle. Players stand on them; cars drive through (they are below the bumper). */
   private rubble = new Set<number>();
   private rubbleKeys = new Set<string>();
@@ -603,12 +607,41 @@ export class PhysicsWorld {
   }
 
   addChunk(chunk: Chunk): void {
-    const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(chunk.hx, chunk.hy, chunk.hz).setTranslation(chunk.x, chunk.y, chunk.z));
-    this.chunks.set(chunk.id, collider);
+    // A panel with shot-out windows is the boxes around their holes: the first stands for the chunk, the rest are extras.
+    const [first, ...rest] = cutPanel(chunk, this.chunkHoles.get(chunk.id) ?? []);
+    const box = (b: PanelBox): RAPIER.Collider => {
+      const c = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      this.chunkByHandle.set(c.handle, chunk.id);
+      return c;
+    };
+    this.chunks.set(chunk.id, box(first ?? chunk));
+    if (rest.length) this.chunkExtras.set(chunk.id, rest.map(box));
     this.chunkData.set(chunk.id, chunk);
-    this.chunkByHandle.set(collider.handle, chunk.id);
     for (const f of this.fixturesByOwner.get(chunk.id) ?? []) this.raiseFixture(f);
     this.dirty = true;
+  }
+
+  /**
+   * Sets the shot-out window holes through a wall panel (none: solid again). A standing panel is rebuilt around them
+   * now; a fallen one takes them when it comes back.
+   */
+  setChunkHoles(id: number, holes: readonly WallHole[]): void {
+    if (holes.length) this.chunkHoles.set(id, [...holes]);
+    else if (!this.chunkHoles.delete(id)) return;
+    const chunk = this.chunkData.get(id);
+    if (!chunk) return;
+    this.dropChunkColliders(id);
+    this.addChunk(chunk);
+  }
+
+  private dropChunkColliders(id: number): void {
+    for (const c of [this.chunks.get(id), ...(this.chunkExtras.get(id) ?? [])]) {
+      if (!c) continue;
+      this.chunkByHandle.delete(c.handle);
+      this.world.removeCollider(c, false);
+    }
+    this.chunks.delete(id);
+    this.chunkExtras.delete(id);
   }
 
   /** `rubble`: leave a rubble slab where it fell (not under a collapse mound, which covers it). */
@@ -629,9 +662,7 @@ export class PhysicsWorld {
     }
     // Furniture standing on it goes with it.
     for (const f of this.fixturesByOwner.get(id) ?? []) this.dropFixture(f);
-    this.chunkByHandle.delete(collider.handle);
-    this.world.removeCollider(collider, false);
-    this.chunks.delete(id);
+    this.dropChunkColliders(id);
     this.chunkData.delete(id);
     this.dirty = true;
   }

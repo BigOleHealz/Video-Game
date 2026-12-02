@@ -190,7 +190,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
       const panel = (a: number, c: number, y0: number, y1: number): void => {
         if (c - a < 0.02) return;
         const [bx0, bx1, bz0, bz1] = p.axis === 'x' ? [a, c, p.at - half, p.at + half] : [p.at - half, p.at + half, a, c];
-        soup.box('plaster', fixed(p.storey), WORLD, bx0, y0, bz0, bx1, y1, bz1, wall(p.storey), 'pyny');
+        soup.box('plaster', fixed(p.storey), WORLD, bx0, y0 - SEAM, bz0, bx1, y1 + SEAM, bz1, wall(p.storey), 'pyny');
         if (y0 > fy + 0.05) return;
         if (p.axis === 'x') soup.box('paint', fixed(p.storey), WORLD, a, fy, p.at - t, c, fy + 0.1, p.at + t, skirt, 'pxnxny');
         else soup.box('paint', fixed(p.storey), WORLD, p.at - t, fy, a, p.at + t, fy + 0.1, c, skirt, 'pznzny');
@@ -232,7 +232,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
           soup.box('plaster', c.id, WORLD, cx0, cy0, cz0, cx1, cy1, cz1, BULKHEAD_PAINT, 'ny');
         } else {
           // Plaster all round (the top and bottom meet a slab); a skirting along the foot of each face.
-          soup.box('plaster', c.id, WORLD, cx0, cy0, cz0, cx1, cy1, cz1, wall(c.storey), 'pyny');
+          soup.box('plaster', c.id, WORLD, cx0, cy0 - SEAM, cz0, cx1, cy1 + SEAM, cz1, wall(c.storey), 'pyny');
           const t = PARTITION_THICKNESS / 2 + 0.012;
           const skirt = lin(0xe9e4da);
           if (c.y - c.hy < plan.levels[c.storey]!.floor + 0.05) {
@@ -249,6 +249,9 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
   return soup.build();
 }
 
+/** Interior walls run this far into the slab above and the floor below, so no daylight shows at the joint. */
+const SEAM = 0.06;
+
 const PRODUCTS = [0xd94f3d, 0xf2c14e, 0x3d7dd9, 0x5aa65a, 0xf0efe9, 0xe58a3a, 0x8b4fb0, 0x2f2f2f];
 
 /** One piece of furniture, from boxes and prisms in its own frame (x across, z out of its front, y up from the floor). */
@@ -262,14 +265,16 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
   const legs = (top: number, inset: number, size: number, rgb: readonly number[]) => {
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) box('paint', sx * (w - inset) - size, 0, sz * (d - inset) - size, sx * (w - inset) + size, top, sz * (d - inset) + size, rgb, 'pyny');
   };
-  const goods = (y: number, depth: number, z0: number) => {
-    // A row of boxed and bottled goods along a shelf.
+  const goods = (y: number, depth: number, z0: number, front: 'pz' | 'nz', top: boolean) => {
+    // A row of boxed and bottled goods along a shelf. Only the face to the aisle (and the top of the highest row) can be
+    // seen: the shelf above covers the tops, the neighbours the sides and the upright the back.
+    const skip = ['px', 'nx', 'pz', 'nz', 'py', 'ny'].filter((face) => face !== front && !(top && face === 'py')).join('');
     let x = -w + 0.06;
     while (x < w - 0.12) {
       const gw = 0.1 + rng.next() * 0.16;
       const gh = 0.12 + rng.next() * 0.22;
       if (x + gw > w - 0.04) break;
-      if (rng.next() > 0.12) box('paint', x, y, z0, x + gw, y + gh, z0 + depth * (0.6 + rng.next() * 0.35), lin(PRODUCTS[Math.floor(rng.next() * PRODUCTS.length)]!), 'ny');
+      if (rng.next() > 0.12) box('paint', x, y, z0, x + gw, y + gh, z0 + depth * (0.6 + rng.next() * 0.35), lin(PRODUCTS[Math.floor(rng.next() * PRODUCTS.length)]!), skip);
       x += gw + 0.02;
     }
   };
@@ -288,7 +293,7 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       for (let i = 0; i < levels; i++) {
         const y = 0.12 + (i * (h - 0.25)) / (levels - 1);
         box('paint', -w + 0.04, y - 0.025, -d + 0.03, w - 0.04, y, d, steel);
-        if (i < levels - 1) goods(y, d * 2 - 0.08, -d + 0.05);
+        if (i < levels - 1) goods(y, d * 2 - 0.08, -d + 0.05, 'pz', i === levels - 2);
       }
       break;
     }
@@ -300,8 +305,8 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         const y = 0.12 + (i * (h - 0.3)) / 3;
         box('paint', -w + 0.04, y - 0.025, -d, w - 0.04, y, d, steel);
         if (i < 3) {
-          goods(y, d - 0.06, 0.03);
-          goods(y, d - 0.06, -d + 0.03);
+          goods(y, d - 0.06, 0.03, 'pz', i === 2);
+          goods(y, d - 0.06, -d + 0.03, 'nz', i === 2);
         }
       }
       break;
@@ -435,8 +440,10 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       const n = Math.max(2, Math.round((a * 2) / 0.26));
       const metal = lin(0x4f565b);
       const bx = (a0: number, a1: number, y0: number, y1: number): void => {
-        if (long) box('paint', a0, y0, -c, a1, y1, c, metal);
-        else box('paint', -c, y0, a0, c, y1, a1, metal);
+        // A bar's ends are inside the frame rails above and below it.
+        const ends = y0 > 0.01 && y1 < h - 0.01 ? 'pyny' : '';
+        if (long) box('paint', a0, y0, -c, a1, y1, c, metal, ends);
+        else box('paint', -c, y0, a0, c, y1, a1, metal, ends);
       };
       for (let i = 0; i <= n; i++) {
         const t = -a + bar + (i * (2 * a - 2 * bar)) / n;
@@ -464,12 +471,14 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         const z1 = side * 0.034;
         const lo = Math.min(z0, z1);
         const hi = Math.max(z0, z1);
+        // The pictogram is a few millimetres proud of the panel: only its outer face shows.
+        const only = ['px', 'nx', 'pz', 'nz', 'py', 'ny'].filter((face) => face !== (side > 0 ? 'pz' : 'nz')).join('');
         for (let i = 0; i < 4; i++) {
           const x0 = -w + 0.12 + i * 0.1;
-          box('paint', x0, bottom + 0.08, lo, x0 + 0.1, bottom + 0.14 + i * 0.07, hi, white, 'nyny');
+          box('paint', x0, bottom + 0.08, lo, x0 + 0.1, bottom + 0.14 + i * 0.07, hi, white, only);
         }
         const ax = w - 0.3;
-        box('paint', ax - 0.018, bottom + 0.08, lo, ax + 0.018, bottom + 0.28, hi, white, 'nyny');
+        box('paint', ax - 0.018, bottom + 0.08, lo, ax + 0.018, bottom + 0.28, hi, white, only);
         // The arrowhead, a triangle facing out of this side.
         const pts = [fr.point(ax - 0.11, bottom + 0.27, z1), fr.point(ax + 0.11, bottom + 0.27, z1), fr.point(ax, bottom + 0.42, z1)];
         const pts4 = side > 0 ? [pts[0]!, pts[1]!, pts[2]!, pts[2]!] : [pts[1]!, pts[0]!, pts[2]!, pts[2]!];
@@ -478,12 +487,56 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       break;
     }
     case 'plant': {
+      // A fiddle-leaf fig: a tapered ceramic pot, soil, a thin trunk and a spiral of broad kite leaves, drawn double
+      // sided in vertex colour. About 80 triangles, so it reads as a plant across the room without costing a texture.
       const r = Math.min(w, d);
-      soup.prism('paint', key, fr, 0, 0, r * 0.7, 0, 0.4, lin(0xa0573a), 8);
+      const pot = rng.next() < 0.5 ? lin(0xd8d2c6) : lin(0x3d4044);
+      const potTop = 0.3;
+      const rb = r * 0.5;
+      const rt = r * 0.72;
+      for (let i = 0; i < 8; i++) {
+        const a0 = (i / 8) * Math.PI * 2;
+        const a1 = ((i + 1) / 8) * Math.PI * 2;
+        const am = (a0 + a1) / 2;
+        soup.quad('paint', key, [fr.point(Math.cos(a1) * rb, 0, Math.sin(a1) * rb), fr.point(Math.cos(a0) * rb, 0, Math.sin(a0) * rb), fr.point(Math.cos(a0) * rt, potTop, Math.sin(a0) * rt), fr.point(Math.cos(a1) * rt, potTop, Math.sin(a1) * rt)], fr.normal(Math.cos(am) * 0.95, 0.3, Math.sin(am) * 0.95), pot);
+      }
+      const soil = lin(0x3a2b20);
+      const lid = fr.normal(0, 1, 0);
+      for (let i = 0; i < 8; i++) {
+        const a0 = (i / 8) * Math.PI * 2;
+        const a1 = ((i + 1) / 8) * Math.PI * 2;
+        soup.quad('paint', key, [fr.point(0, potTop - 0.02, 0), fr.point(Math.cos(a1) * rt, potTop - 0.02, Math.sin(a1) * rt), fr.point(Math.cos(a0) * rt, potTop - 0.02, Math.sin(a0) * rt), fr.point(0, potTop - 0.02, 0)], lid, soil);
+      }
+      const trunkTop = h * 0.78;
+      const bark = lin(0x6b5640);
+      soup.prism('paint', key, fr, 0, 0, 0.02, potTop - 0.02, trunkTop, bark, 3, false);
       const leaf = lin(f.tint);
-      for (let i = 0; i < 4; i++) {
-        const y = 0.4 + i * ((h - 0.4) / 4);
-        soup.prism('paint', key, fr, (rng.next() - 0.5) * 0.12, (rng.next() - 0.5) * 0.12, r * (1 - Math.abs(i - 1.5) * 0.22), y, y + (h - 0.4) / 4 + 0.05, leaf, 6);
+      const LEAVES = 14;
+      for (let i = 0; i < LEAVES; i++) {
+        const t = i / (LEAVES - 1);
+        const y = 0.5 + t * (h - 0.5 - 0.12);
+        const yaw = i * 2.399 + rng.next() * 0.5;
+        const pitch = 0.5 + (1 - t) * -0.2 + t * 0.55;
+        const len = (0.46 - t * 0.14) * (r / 0.25 > 1.4 ? 1.25 : 1);
+        const wid = len * 0.52;
+        const shade = 0.78 + rng.next() * 0.4;
+        const rgb = [leaf[0]! * shade, leaf[1]! * shade, leaf[2]! * shade];
+        const cp = Math.cos(pitch);
+        const dir = [Math.cos(yaw) * cp, Math.sin(pitch), Math.sin(yaw) * cp];
+        const side = [-Math.sin(yaw), 0, Math.cos(yaw)];
+        const stem = r * 0.06 * (1 - t);
+        const base = [Math.cos(yaw) * stem, y, Math.sin(yaw) * stem];
+        const at = (k: number, sk: number, lift = 0): number[] => [base[0]! + dir[0]! * len * k + side[0]! * wid * sk, base[1]! + dir[1]! * len * k + lift, base[2]! + dir[2]! * len * k + side[2]! * wid * sk];
+        const pts = [at(0, 0), at(0.5, 0.5, 0.015), at(1, 0, -0.04), at(0.5, -0.5, 0.015)];
+        const u = [pts[1]![0]! - pts[0]![0]!, pts[1]![1]! - pts[0]![1]!, pts[1]![2]! - pts[0]![2]!];
+        const v = [pts[2]![0]! - pts[0]![0]!, pts[2]![1]! - pts[0]![1]!, pts[2]![2]! - pts[0]![2]!];
+        let n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+        const nl = Math.hypot(n[0]!, n[1]!, n[2]!) || 1;
+        n = n.map((c) => c / nl);
+        const wp = pts.map((q) => fr.point(q[0]!, q[1]!, q[2]!));
+        const wn = fr.normal(n[0]!, n[1]!, n[2]!);
+        soup.quad('paint', key, wp, wn, rgb);
+        soup.quad('paint', key, [wp[0]!, wp[3]!, wp[2]!, wp[1]!], wn.map((c) => -c), rgb.map((c) => c * 0.85));
       }
       break;
     }

@@ -34,6 +34,8 @@ const ONTO = PLAYER_RADIUS + 0.15;
  * a seawall have on their outer side (SEAWALL_THICKNESS 0.5), with the body's radius on top.
  */
 const OVER = 0.5 + PLAYER_RADIUS + 0.05;
+/** The closest a body comes down past a thin ledge's far face when OVER isn't clear (m): its radius and a little. */
+const NEAR_OVER = PLAYER_RADIUS + 0.1;
 /** How high the feet clear a ledge's top going over it (m). */
 const CLEAR = 0.1;
 /** Ticks (30 Hz) for each kind: a climb onto, a vault over, a climb over a high thin wall. */
@@ -109,9 +111,13 @@ export function findLedge(physics: PhysicsWorld, x: number, y: number, z: number
     const r = ONTO;
     return { ledge: { x: Math.fround(x + dx * (face + r)), z: Math.fround(z + dz * (face + r)), top: Math.fround(top), reach: Math.fround(r) }, kind: LedgeKind.Onto };
   }
-  // Over a thin one: the far side must be clear at the height they go across.
-  const r = depth + DEPTH_STEP + OVER;
-  if (physics.surfaceRay(x + dx * face, top + 0.5, z + dz * face, dx, 0, dz, r)) return null;
+  // Over a thin one: the far side must be clear at the height they go across. Where something stands close behind it
+  // (a shelf inside a shot-out shop window), they come down just past the wall instead, if that much is clear.
+  let r = depth + DEPTH_STEP + OVER;
+  if (physics.surfaceRay(x + dx * face, top + 0.5, z + dz * face, dx, 0, dz, r)) {
+    r = depth + NEAR_OVER;
+    if (physics.surfaceRay(x + dx * face, top + 0.5, z + dz * face, dx, 0, dz, r + PLAYER_RADIUS)) return null;
+  }
   return { ledge: { x: Math.fround(x + dx * (face + r)), z: Math.fround(z + dz * (face + r)), top: Math.fround(top + CLEAR), reach: Math.fround(r) }, kind: top - y <= VAULT_MAX ? LedgeKind.Over : LedgeKind.ClimbOver };
 }
 

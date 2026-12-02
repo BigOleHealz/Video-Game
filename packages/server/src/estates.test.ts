@@ -129,10 +129,8 @@ describe('Estates', () => {
       room.sim.breakChunks(all.map((c) => c.id), 0);
       // Wait out the falling rubble.
       wait(6);
-      // Everything is down but the safe and the wall panel it is set in.
-      const standing = all.filter((c) => d.isAlive(c.id));
-      expect(standing.length).toBeGreaterThan(0);
-      for (const c of standing) expect(c.fixed).toBe(true);
+      // The safe is free-standing furniture, not a chunk: no wall section is left standing for it.
+      expect(all.filter((c) => d.isAlive(c.id) && c.kind === 'wall')).toEqual([]);
       expect(d.mound(b)).not.toBeNull();
       put(estate.safe.pad.x, estate.safe.pad.z);
       wait(0.5);

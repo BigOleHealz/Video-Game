@@ -1,3 +1,4 @@
+import { balconyFixtures } from './balconies';
 import { INNER_DOOR_HEIGHT, facadeRect, PARTITION_THICKNESS, SLAB_THICKNESS, walkInPlan, OUTER_WALL, type PlanRect, type WalkInPlan } from './walk-in';
 import type { BlockLayout, Footprint } from './world/block';
 import { sides } from './world/kit-plan';
@@ -446,6 +447,8 @@ export interface DestructibleBuilding {
   first: number;
   count: number;
   fixtures: ChunkFixture[];
+  /** The kit's balconies on its walk-in floors, solid to stand on (balconies.ts). */
+  balconies?: ChunkFixture[];
   /** A tower's fixed lower storeys (fixedParts): walls, slabs and partitions that never fall. */
   statics: FixedBox[];
   /** What its destructible part stands on: 0, or a tower's first destructible floor (groundOf). */
@@ -527,7 +530,7 @@ export class Destruction {
       const first = this.chunks.length;
       const chunks = fracture(b, first, layout, plan);
       this.chunks.push(...chunks);
-      this.buildings.push({ id: b.id, index: this.buildings.length, footprint: b, plan, first, count: chunks.length, fixtures: fixtures(plan, chunks), statics: fixedParts(plan, layout), ground: groundOf(plan) });
+      this.buildings.push({ id: b.id, index: this.buildings.length, footprint: b, plan, first, count: chunks.length, fixtures: fixtures(plan, chunks), balconies: balconyFixtures(b, layout, chunks), statics: fixedParts(plan, layout), ground: groundOf(plan) });
     }
     // The mansions, after the kit's buildings (so adding them moved no other chunk's id).
     for (const house of housesIn(layout.buildings)) {
