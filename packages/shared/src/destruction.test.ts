@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
-import { Destruction, fracture, RUBBLE_HEIGHT } from './destruction';
+import { Destruction, fracture, ownDrawn, RUBBLE_HEIGHT } from './destruction';
 import { facadeOutward } from './walk-in';
 import { CITY } from './world/city';
 import { sides } from './world/kit-plan';
@@ -33,7 +33,7 @@ describe('fracture', () => {
   it('gives every walk-in building at least one open street door, clear of chunks', () => {
     const d = new Destruction(CITY);
     expect(d.buildings.length).toBeGreaterThanOrEqual(16);
-    for (const b of d.buildings.filter((x) => x.ground === 0 && !x.house)) {
+    for (const b of d.buildings.filter((x) => x.ground === 0 && !ownDrawn(x))) {
       expect(b.plan.doors.length, b.id).toBeGreaterThan(0);
       for (const door of b.plan.doors) {
         // A point in the middle of the doorway at waist height is inside no chunk.

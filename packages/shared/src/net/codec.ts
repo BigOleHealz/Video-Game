@@ -235,6 +235,8 @@ export interface VehicleSnapshot {
 }
 
 /** A pedestrian (server NPC). `y` is always 0 on the wire. */
+/** Club Lucero's people (staff, queue, dancers, patrons) have `look` from here up to POLICE_LOOK (an index into LUCERO_BODIES). */
+export const LUCERO_LOOK = 112;
 /** Officers ride in the pedestrian list with `look` from here up (an index into the police cast above it). */
 export const POLICE_LOOK = 128;
 

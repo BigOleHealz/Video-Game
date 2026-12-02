@@ -284,11 +284,20 @@ export function bankRoomAt(x: number, z: number): BankLayout['rooms'][number] | 
   return null;
 }
 
-/** The bank's collision: solid parts and furniture. */
+/**
+ * A part left out of the collision and the chunks: the upper storey's closed volume (the storey is hollow now, so a
+ * breach shows a room, not a solid block).
+ */
+export const isUpperVolume = (i: number): boolean => {
+  const p = BANK_LAYOUT.parts[i]!;
+  return p.surface === 'plaster' && p.bottom >= GROUND_TOP - 0.01 && p.w > 10 && p.d > 10;
+};
+
+/** The bank's collision when whole: solid parts and furniture. */
 export function bankStatics(): StaticBox[] {
   const out: StaticBox[] = [];
-  for (const p of BANK_LAYOUT.parts) {
-    if (!p.solid) continue;
+  for (const [i, p] of BANK_LAYOUT.parts.entries()) {
+    if (!p.solid || isUpperVolume(i)) continue;
     const hx = Math.max(p.w / 2, p.face && !p.face.alongX ? 0.06 : 0);
     const hz = Math.max(p.d / 2, p.face && p.face.alongX ? 0.06 : 0);
     out.push({ x: p.x, y: (p.bottom + p.top) / 2, z: p.z, hx, hy: (p.top - p.bottom) / 2, hz });

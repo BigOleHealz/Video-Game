@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { moundHull, rubbleBox, rubbleHull, type Chunk, type ChunkFixture, type Mound } from './destruction';
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { luceroStatics } from './world/club-interior';
-import { CAFE, cafeStatics } from './world/lantern-cafe';
+import { CAFE, cafeFixedStatics } from './world/lantern-cafe';
 import { rentalShackStatics } from './world/rental-shack';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
 import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
@@ -13,7 +13,7 @@ import { houseChunks } from './estates/house-chunks';
 import { MARE_PIT, MARE_POOL_FLOORS } from './estates/palazzo-mare';
 import { CASA_PIT, CASA_POOL_FLOORS } from './estates/casa-luma';
 import { BANK_BUILDING_ID, VAULT_DOOR_BOX } from './bank/geometry';
-import { bankStatics } from './bank/building';
+import { bankChunks } from './bank/chunks';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
@@ -316,10 +316,12 @@ export class PhysicsWorld {
     for (const house of housesIn(layout.buildings)) for (const b of houseChunks(house, 0).statics) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The walk-in bank on Harbor Key (where the layout has it): walls, glass, counter, vault and furniture. Its vault
     // door (below) is shut until the vault opens.
-    // Caffè Lanterna: its walls, glass, counters, tables and planters, where the layout has Lantern Point's café.
-    if (layout.buildings.some((b) => b.id === CAFE.id && b.open)) for (const b of cafeStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Caffè Lanterna, where the layout has Lantern Point's café: only its terrace's tables and planters. Its walls, glass
+    // and roof are destructible chunks and its room's furniture fixtures (addChunk, addFixture).
+    if (layout.buildings.some((b) => b.id === CAFE.id && b.open)) for (const b of cafeFixedStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     this.hasBank = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open);
-    if (this.hasBank) for (const b of bankStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Only the vault's block: the rest of the bank is destructible chunks, its furniture fixtures (bank/chunks.ts).
+    if (this.hasBank) for (const b of bankChunks(0).statics) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Harbor Key Market's counters, where the layout has the market halls.
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Palazzo Mare's pool floor and steps: swimmers float over them.

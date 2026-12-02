@@ -1,4 +1,4 @@
-import { CLUB_POOL_SURFACE, PartyAct, PARTY_SPOTS, type PartySpot } from '@game/shared';
+import { CLUB_POOL_SURFACE, luceroPoleAt, luceroSeatAt, PartyAct, PARTY_SPOTS } from '@game/shared';
 import type { PartyClip } from './locomotion';
 
 /** A fixed per-person number in [0, 1) from their id, so every client picks the same for them. */
@@ -16,7 +16,7 @@ const CHEER_EVERY = 5;
  * and then), the cheerers between cheering and the twist, talkers take a drink now and then. Pure in (act, id,
  * seconds), so everyone sees the same crowd.
  */
-export function partyClip(act: number, id: number, seconds: number): PartyClip | null {
+export function partyClip(act: number, id: number, seconds: number, x = 0, z = 0): PartyClip | null {
   const r = personal(id);
   switch (act) {
     case PartyAct.Dance: {
@@ -32,14 +32,24 @@ export function partyClip(act: number, id: number, seconds: number): PartyClip |
       return Math.floor((seconds + r * 30) / 15) % 3 === 0 ? 'drink' : 'chat';
     case PartyAct.Sit:
       return 'sit';
+    case PartyAct.Pole:
+      return luceroDance(id, seconds, x, z);
     default:
       return null;
   }
 }
 
+/** A Club Lucero dancer works her pole (when she's at one) then strikes a pose, or sways and poses, a spell each on her own beat. */
+const LUCERO_SPELL = 14;
+function luceroDance(id: number, seconds: number, x: number, z: number): PartyClip {
+  const spell = Math.floor((seconds + personal(id) * LUCERO_SPELL) / LUCERO_SPELL) % 3;
+  if (luceroPoleAt(x, z) !== null) return spell === 2 ? 'pose' : 'pole';
+  return spell === 1 ? 'pose' : 'sway';
+}
+
 /** The party mark someone stands at (x, z) on, if any (to find a seated one's seat). */
-export function partySpotAt(x: number, z: number): PartySpot | undefined {
-  return PARTY_SPOTS.find((s) => Math.abs(s.x - x) < 0.05 && Math.abs(s.z - z) < 0.05);
+export function partySpotAt(x: number, z: number): { seat?: number } | undefined {
+  return PARTY_SPOTS.find((s) => Math.abs(s.x - x) < 0.05 && Math.abs(s.z - z) < 0.05) ?? luceroSeatAt(x, z);
 }
 
 /** Where a swimming partier's body is drawn from: the swim clips put the waterline at the root. */

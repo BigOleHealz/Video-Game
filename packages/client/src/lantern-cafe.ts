@@ -1,5 +1,4 @@
 import * as THREE from 'three/webgpu';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, texture, uniform, uv, vertexColor } from 'three/tsl';
 import type { AssetLibrary } from './assets';
 import { FoliageView } from './foliage';
@@ -31,9 +30,16 @@ import {
   CAFE_WINDOW_BAR,
   CAFE_END_WINDOWS,
   CAFE_END_WINDOW,
+  cafeGlass,
+  cafeOwner,
+  dressPieces,
   wallSpans,
+  type Box,
   type CafeTable,
+  type Chunk,
+  type Destruction,
 } from '@game/shared';
+import { drawnShare, hideFallenInstances, KeyedIndex, mergeKeyed, type KeyedRuns } from './keyed-mesh';
 
 /**
  * Caffè Lanterna's look (shared/world/lantern-cafe.ts has the plan and the collision): a Miami Deco espresso and gelato
@@ -45,7 +51,9 @@ import {
  *
  * The building is procedural (canvas textures, no downloads) and six draws: the solid parts (one merged mesh, vertex
  * colours, with the lamps glowing per vertex), the glass, the striped cloth, the signs (one canvas atlas), the floor and
- * the terrace paving. The planting (cafePlanting) is built when the camera comes near: leaf-card boxwood hedges with rose
+ * the terrace paving. It is destructible (shared cafeChunks): every piece of the solid parts, glass, cloth and signs goes
+ * with the chunk it is on (cafeOwner, long boxes cut where the chunks meet), and a fallen chunk's triangles are left out
+ * of the index (keyed-mesh.ts), no geometry rebuilt. The planting (cafePlanting) is built when the camera comes near: leaf-card boxwood hedges with rose
  * blossoms (FoliageView), and Lantern Park's hibiscus, ixora and monstera models, one instanced draw per kind.
  */
 
@@ -410,13 +418,33 @@ interface PartOptions {
   glow?: number;
   /** Turned `yaw` about the pivot (x, z), the box's centre given relative to it. */
   at?: { x: number; z: number; yaw: number };
+  /** Hangs off the front (the awning's rail): goes, length by length, with the front wall it is fixed to. */
+  hung?: true;
+}
+
+/** The chunk a geometry goes with, from its bounds (-1: nothing that falls). */
+function ownerOf(chunks: readonly Chunk[], g: THREE.BufferGeometry): number {
+  if (!chunks.length) return -1;
+  g.computeBoundingBox();
+  const b = g.boundingBox!;
+  return cafeOwner(chunks, { x0: b.min.x, x1: b.max.x, y0: b.min.y, y1: b.max.y, z0: b.min.z, z1: b.max.z });
+}
+
+/** A box cut where the chunks it lies across meet, each piece with its chunk (cafeOwner). */
+function piecesOf(chunks: readonly Chunk[], box: Box): { box: Box; owner: number }[] {
+  return dressPieces(chunks, box).map((p) => (p.owner >= 0 ? p : { box: p.box, owner: cafeOwner(chunks, p.box) }));
 }
 
 class Parts {
   readonly geos: THREE.BufferGeometry[] = [];
+  /** Each geometry's chunk (-1: none). */
+  readonly keys: number[] = [];
 
-  private add(g: THREE.BufferGeometry, color: number, o: PartOptions): void {
+  constructor(private readonly chunks: readonly Chunk[] = []) {}
+
+  private add(g: THREE.BufferGeometry, color: number, o: PartOptions, key?: number): void {
     if (o.at) g.rotateY(o.at.yaw).translate(o.at.x, 0, o.at.z);
+    this.keys.push(key ?? ownerOf(this.chunks, g));
     const n = g.attributes.position!.count;
     const c = new THREE.Color(color);
     const col = new Float32Array(n * 3);
@@ -432,6 +460,15 @@ class Parts {
 
   /** A box by its centre and size. */
   box(cx: number, cy: number, cz: number, w: number, h: number, d: number, color: number, o: PartOptions = {}): void {
+    if (!o.at && this.chunks.length) {
+      const box = { x0: cx - w / 2, x1: cx + w / 2, y0: cy - h / 2, y1: cy + h / 2, z0: cz - d / 2, z1: cz + d / 2 };
+      // Something hung off the front is cut and owned where the awning is fixed to the wall, then put back where it is.
+      const pieces = o.hung
+        ? piecesOf(this.chunks, { ...box, y0: 3.4, y1: 3.5, z0: CAFE_SOUTH - 0.2, z1: CAFE_SOUTH - 0.1 }).map((q) => ({ box: { ...box, x0: q.box.x0, x1: q.box.x1 }, owner: q.owner }))
+        : piecesOf(this.chunks, box);
+      for (const { box: b, owner } of pieces) this.add(new THREE.BoxGeometry(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0).translate((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2), color, o, owner);
+      return;
+    }
     this.add(new THREE.BoxGeometry(w, h, d).translate(cx, cy, cz), color, o);
   }
 
@@ -468,8 +505,8 @@ function bistroTable(p: Parts, t: CafeTable, chairs: boolean, seat: number): voi
   p.ball(t.x, 0.93, t.z, 0.06, BOUGAINVILLEA, { rough: 0.8 });
 }
 
-function buildSolid(): THREE.BufferGeometry {
-  const p = new Parts();
+function buildSolid(chunks: readonly Chunk[]): { geometry: THREE.BufferGeometry; runs: KeyedRuns | null } {
+  const p = new Parts(chunks);
   const S = CAFE_SOUTH;
   const N = CAFE_NORTH;
   const W = CAFE_WEST;
@@ -560,7 +597,7 @@ function buildSolid(): THREE.BufferGeometry {
     p.box(x, 2.22, S + 0.2, 0.25, 0.05, 0.25, BRASS, { metal: 0.8, rough: 0.3 });
   }
   // The awning's rail and arms (the cloth is its own mesh).
-  p.span(W - 0.15, E + 0.15, 2.8, 2.88, S + 1.6, S + 1.66, BRASS, { metal: 0.7, rough: 0.35 });
+  p.span(W - 0.15, E + 0.15, 2.8, 2.88, S + 1.6, S + 1.66, BRASS, { metal: 0.7, rough: 0.35, hung: true });
   for (const x of [13.1, 19.1, 25, 30.9, 36.9]) p.box(x, 3.2, S + 0.8, 0.04, 0.04, 1.65, DARK, { metal: 0.6, rough: 0.4 });
 
   // The terrace slab's edge (its paving is the floor mesh's second plane).
@@ -714,54 +751,63 @@ function buildSolid(): THREE.BufferGeometry {
     p.cyl(x, 0.63, z, r * 0.76, r * 0.76, 0.01, SOIL, { rough: 1 }, 16);
   }
 
-  const merged = mergeGeometries(p.geos, false)!;
-  for (const g of p.geos) g.dispose();
-  return merged;
+  return mergeKeyed(p.geos, p.keys);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The glass, the cloth, the signs, the floor.
 
-function buildGlass(): THREE.BufferGeometry {
+function buildGlass(chunks: readonly Chunk[]): { geometry: THREE.BufferGeometry; runs: KeyedRuns | null } {
   const parts: THREE.BufferGeometry[] = [];
-  const zf = CAFE_SOUTH - CAFE_WALL / 2;
-  for (const [a, b] of CAFE_BAYS) parts.push(new THREE.BoxGeometry(b - a, CAFE_GLASS_TOP - CAFE_SILL, 0.03).translate((a + b) / 2, (CAFE_SILL + CAFE_GLASS_TOP) / 2, zf));
-  for (const x of [CAFE_WEST + CAFE_WALL / 2, CAFE_EAST - CAFE_WALL / 2]) {
-    for (const [a, b] of CAFE_END_WINDOWS) parts.push(new THREE.BoxGeometry(0.03, CAFE_END_WINDOW.y1 - CAFE_END_WINDOW.y0, b - a).translate(x, (CAFE_END_WINDOW.y0 + CAFE_END_WINDOW.y1) / 2, (a + b) / 2));
+  // A pane per glass chunk (the server's panes: shared cafeGlass), drawn 3 cm thick.
+  for (const g of cafeGlass()) {
+    const alongX = g.x1 - g.x0 >= g.z1 - g.z0;
+    parts.push(new THREE.BoxGeometry(alongX ? g.x1 - g.x0 : 0.03, g.y1 - g.y0, alongX ? 0.03 : g.z1 - g.z0).translate((g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2, (g.z0 + g.z1) / 2));
   }
   // The gelato and pastry cases' glass.
   const cz = CAFE_COUNTER.z;
   parts.push(new THREE.BoxGeometry(CAFE_GELATO_CASE.x1 - CAFE_GELATO_CASE.x0, 0.45, 0.68).translate((CAFE_GELATO_CASE.x0 + CAFE_GELATO_CASE.x1) / 2, 1.475, cz));
   parts.push(new THREE.BoxGeometry(CAFE_PASTRY_CASE.x1 - CAFE_PASTRY_CASE.x0, 0.55, 0.68).translate((CAFE_PASTRY_CASE.x0 + CAFE_PASTRY_CASE.x1) / 2, 1.38, cz));
-  const merged = mergeGeometries(parts, false)!;
-  for (const g of parts) g.dispose();
-  return merged;
+  return mergeKeyed(parts, parts.map((g) => ownerOf(chunks, g)));
 }
 
 /** The striped cloth: the sloping awning along the front, its valance, and a parasol over each terrace table. */
-function buildCloth(): THREE.BufferGeometry {
+function buildCloth(chunks: readonly Chunk[]): { geometry: THREE.BufferGeometry; runs: KeyedRuns | null } {
   const parts: THREE.BufferGeometry[] = [];
+  const keys: number[] = [];
   const stripe = 1.2;
   const x0 = CAFE_WEST - 0.15;
   const x1 = CAFE_EAST + 0.15;
-  const w = x1 - x0;
   const run = 1.6;
   const drop = 0.72;
   const top = CAFE_SOUTH + 0.02;
   const slope = Math.hypot(run, drop);
   const tilt = Math.atan2(drop, run);
-  const sheet = new THREE.PlaneGeometry(w, slope);
-  sheet.rotateX(-Math.PI / 2 + tilt);
-  sheet.translate((x0 + x1) / 2, 3.52 - drop / 2, top + run / 2);
-  const su = sheet.attributes.uv!;
-  for (let i = 0; i < su.count; i++) su.setX(i, (su.getX(i) * w) / stripe);
-  parts.push(sheet);
-  // The valance: a hanging flap along the front edge.
-  const valance = new THREE.PlaneGeometry(w, 0.32);
-  valance.translate((x0 + x1) / 2, 3.52 - drop - 0.14, top + run);
-  const vu = valance.attributes.uv!;
-  for (let i = 0; i < vu.count; i++) vu.setX(i, (vu.getX(i) * w) / stripe);
-  parts.push(valance);
+  // In lengths between the front's chunks where it hangs (each goes with the wall it is fixed to); the stripes run on
+  // across the cuts (u from x).
+  const fixed = 3.45;
+  const front = chunks.filter((c) => Math.abs(c.z + c.hz - CAFE_SOUTH) < 0.1 && Math.abs(c.y - fixed) <= c.hy && c.kind === 'wall');
+  const cuts = [...new Set([x0, x1, ...front.flatMap((c) => [c.x - c.hx, c.x + c.hx]).filter((x) => x > x0 + 0.05 && x < x1 - 0.05)])].sort((a, b) => a - b);
+  const stripeU = (g: THREE.BufferGeometry): void => {
+    const u = g.attributes.uv!;
+    const pos = g.attributes.position!;
+    for (let i = 0; i < u.count; i++) u.setX(i, (pos.getX(i) - x0) / stripe);
+  };
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const a = cuts[i]!;
+    const b = cuts[i + 1]!;
+    const owner = chunks.length ? cafeOwner(chunks, { x0: (a + b) / 2 - 0.05, x1: (a + b) / 2 + 0.05, y0: fixed - 0.05, y1: fixed + 0.05, z0: CAFE_SOUTH - 0.1, z1: CAFE_SOUTH }) : -1;
+    const sheet = new THREE.PlaneGeometry(b - a, slope);
+    sheet.rotateX(-Math.PI / 2 + tilt);
+    sheet.translate((a + b) / 2, 3.52 - drop / 2, top + run / 2);
+    stripeU(sheet);
+    // The valance: a hanging flap along the front edge.
+    const valance = new THREE.PlaneGeometry(b - a, 0.32);
+    valance.translate((a + b) / 2, 3.52 - drop - 0.14, top + run);
+    stripeU(valance);
+    parts.push(sheet, valance);
+    keys.push(owner, owner);
+  }
   // Parasols: eight-sided cones (one stripe pair per two sides) over each terrace table.
   for (const t of CAFE_TERRACE_TABLES) {
     const cone = new THREE.ConeGeometry(1.45, 0.45, 8, 1, true);
@@ -769,10 +815,9 @@ function buildCloth(): THREE.BufferGeometry {
     const cu = cone.attributes.uv!;
     for (let i = 0; i < cu.count; i++) cu.setX(i, cu.getX(i) * 4);
     parts.push(cone);
+    keys.push(-1);
   }
-  const merged = mergeGeometries(parts, false)!;
-  for (const g of parts) g.dispose();
-  return merged;
+  return mergeKeyed(parts, keys);
 }
 
 interface SignQuad {
@@ -790,7 +835,7 @@ interface SignQuad {
 
 const FACE_YAW = { s: 0, n: Math.PI, e: Math.PI / 2, w: -Math.PI / 2 } as const;
 
-function buildSigns(): THREE.BufferGeometry {
+function buildSigns(chunks: readonly Chunk[]): { geometry: THREE.BufferGeometry; runs: KeyedRuns | null } {
   const S = CAFE_SOUTH;
   const quads: SignQuad[] = [
     // The fascia band on the parapet, and the medallion on the tower's second tier.
@@ -820,9 +865,7 @@ function buildSigns(): THREE.BufferGeometry {
     g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(g.attributes.position!.count).fill(q.glow), 1));
     return g;
   });
-  const merged = mergeGeometries(parts, false)!;
-  for (const g of parts) g.dispose();
-  return merged;
+  return mergeKeyed(parts, parts.map((g) => ownerOf(chunks, g)));
 }
 
 /** The paved terrace along the front: a slab 3 cm above the lawn, as wide as the building plus a metre and a half each side. */
@@ -899,14 +942,25 @@ export class LanternCafeView {
   private foliage: FoliageView | null = null;
   private readonly plants: THREE.Group[] = [];
   private disposed = false;
+  /** The café's chunks (empty without a Destruction: nothing falls). */
+  private readonly chunks: readonly Chunk[];
+  private readonly keyed: KeyedIndex[] = [];
+  private readonly alive: (id: number) => boolean;
 
   /** `lod` 0 on High, 1 otherwise (the foliage's and the models' detail). Without assets there's no planting. */
-  constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 1) {
+  constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 1, destruction: Destruction | null = null) {
     this.group.name = 'lantern-cafe';
+    const b = destruction?.buildings.find((x) => x.bespoke === 'cafe');
+    this.chunks = b ? destruction!.chunks.slice(b.first, b.first + b.count) : [];
+    this.alive = (id) => !destruction || destruction.isAlive(id);
+    const keyed = (built: { geometry: THREE.BufferGeometry; runs: KeyedRuns | null }): THREE.BufferGeometry => {
+      if (built.runs) this.keyed.push(new KeyedIndex(built.geometry, built.runs));
+      return built.geometry;
+    };
     if (assets) this.pendingPlants = () => void this.addPlants(shadows, assets, lod);
 
     // The solid parts: vertex colours, with glow, metalness and roughness per vertex.
-    const solidGeo = buildSolid();
+    const solidGeo = keyed(buildSolid(this.chunks));
     const shade = attribute<'vec3'>('shade', 'vec3');
     const solidMat = new THREE.MeshStandardNodeMaterial();
     solidMat.colorNode = vertexColor();
@@ -921,7 +975,7 @@ export class LanternCafeView {
     this.disposables.push(solidGeo, solidMat);
 
     // The glass: faintly tinted, mostly clear, so the room shows through.
-    const glassGeo = buildGlass();
+    const glassGeo = keyed(buildGlass(this.chunks));
     const glassMat = new THREE.MeshStandardNodeMaterial({ color: 0xcfeeee, roughness: 0.06, metalness: 0.15, transparent: true, opacity: 0.1, depthWrite: false });
     const glass = new THREE.Mesh(glassGeo, glassMat);
     glass.name = 'lantern-cafe:glass';
@@ -931,7 +985,7 @@ export class LanternCafeView {
 
     // The striped cloth.
     const stripes = stripeTexture();
-    const clothGeo = buildCloth();
+    const clothGeo = keyed(buildCloth(this.chunks));
     const clothMat = new THREE.MeshStandardNodeMaterial({ map: stripes, roughness: 0.85, side: THREE.DoubleSide });
     const cloth = new THREE.Mesh(clothGeo, clothMat);
     cloth.name = 'lantern-cafe:cloth';
@@ -942,7 +996,7 @@ export class LanternCafeView {
 
     // Signs: lamplit by day a little, bright at night; neon fully.
     const atlas = atlasTexture();
-    const signGeo = buildSigns();
+    const signGeo = keyed(buildSigns(this.chunks));
     const signMat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, roughness: 0.55, metalness: 0 });
     const art = texture(atlas, uv());
     const glow = attribute<'float'>('glow', 'float');
@@ -993,14 +1047,29 @@ export class LanternCafeView {
           return;
         }
         group.name = `lantern-cafe:${id.split('/').pop()}`;
+        // Each plant goes with what it stands in or on: an end window's box with the wall under it, a pot with the roof.
+        const owners = places.map((q) => (this.chunks.length ? cafeOwner(this.chunks, { x0: q.x - 0.3, x1: q.x + 0.3, y0: (q.y ?? 0) - 0.3, y1: (q.y ?? 0) + 0.4, z0: q.z - 0.3, z1: q.z + 0.3 }) : -1));
         group.traverse((o) => {
           o.castShadow = false;
           o.receiveShadow = shadows;
+          if ((o as THREE.InstancedMesh).isInstancedMesh) o.userData.owners = owners;
         });
         this.plants.push(group);
+        hideFallenInstances(group, this.alive);
         this.group.add(group);
       }),
     );
+  }
+
+  /** The café's chunks changed (some fell, or it was rebuilt): leave out what went with the fallen ones. */
+  refresh(): void {
+    for (const k of this.keyed) k.write(this.alive);
+    for (const p of this.plants) hideFallenInstances(p, this.alive);
+  }
+
+  /** How much of it is drawn: the share of its keyed triangles left standing (1 when whole). */
+  get drawn(): number {
+    return drawnShare(this.keyed);
   }
 
   /** Builds the planting once the camera comes near. */
