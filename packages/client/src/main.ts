@@ -2031,8 +2031,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen, earlyConnection:
       return cars + pedLimit * heaviest(people, characterLod) * 2 + driverLimit * heaviest(people, characterLod);
     },
     get status() { return status; },
-    /** The loading screen is gone: the first frames (every shader in view compiled) are drawn and snapshots arrive. */
-    get loaded() { return loading.finished; },
     /** The room we're in ("bay-1"). */
     get room() { return roomId; },
     /** Drops the socket like a lost signal, to test reconnecting; `holdMs` keeps the page from reconnecting that long. */
@@ -2117,7 +2115,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen, earlyConnection:
     get avatar() { const a = avatars.get(playerId); return a ? { x: a.position.x, y: a.position.y, z: a.position.z, yaw: a.rotation.y, visible: a.visible, loaded: a.children.length > 0 } : null; },
     get volleyDetail() { return volley.detail; },
     get volleyBall() { const b = volleyView.ball.position; return volleyView.ball.visible ? { x: b.x, y: b.y, z: b.z } : null; },
-    get snapshots() { return snapshotCount; },
+    /**
+     * Snapshots handled, counted from when the loading screen goes (0 until then): tests that wait for a few take it as
+     * "in the room and playing". The room is joined while the page loads, and the snapshots held meanwhile all arrive
+     * with the first frame, while the next frames still take seconds of software rendering (shaders for the cars and
+     * people the snapshots brought): a test that started then read a picture seconds out of date.
+     */
+    get snapshots() { return loading.finished ? snapshotCount : 0; },
+    /** Every snapshot handled, loading or not (the perf check's first-snapshot time). */
+    get snapshotsReceived() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
     get self() { return predictor?.state ? { ...predictor.state } : null; },
     /** The local player's drawn position: the prediction plus the reconcile error still being blended out. */

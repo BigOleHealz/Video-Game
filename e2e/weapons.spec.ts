@@ -21,9 +21,6 @@ const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.to
 async function join(page: Page): Promise<void> {
   await page.goto('http://127.0.0.1:5173/?play&quality=low');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
-  // And past the loading screen: until then a frame can take seconds of software rendering (the first sight of each
-  // character and weapon compiles its shaders), and the short waits below ran out before the other player was drawn.
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __game: { loaded: boolean } }).__game.loaded), { timeout: 30_000 }).toBe(true);
 }
 
 /** Walks to a point, steering each step (CI renders a frame or two a second, so no fixed timings). */
