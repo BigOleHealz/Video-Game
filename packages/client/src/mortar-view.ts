@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { ballisticAt, mortarSpeed, rocketDirection } from '@game/shared';
+import { ballisticAt, rocketDirection, rocketSpeed } from '@game/shared';
 import { BASEPLATE_FORWARD, LaidMortar, MortarParts } from './mortar-model';
 
 /** Points along the drawn arc. */
@@ -23,6 +23,8 @@ export interface MortarAimView {
   warn?: boolean;
   /** Held at the edge of the tube's reach: the marker pulses quicker, as if pushing against it. */
   edge?: 'far' | 'near' | null;
+  /** The ring's size against a mortar's (a HIMARS salvo's footprint is bigger). */
+  scale?: number;
 }
 
 /** The marker's colour normally and when it won't fire. */
@@ -38,7 +40,7 @@ const RING_LIFT = 0.06;
  * Mortars on the ground and our own aim. Anyone set up with the mortar (it in hand, standing still, aiming or just
  * fired) has it laid in front of them (LaidMortar), its tube at the elevation of the shot their aim asks for. For our
  * own aim it also draws where the shell will come down (a ring on the ground, seen through walls, as the point of a
- * mortar is to drop it behind them) and its arc there.
+ * mortar is to drop it behind them) and its arc there. A HIMARS's laid pod uses the same marker (aim()), scaled up.
  */
 export class MortarView {
   readonly group = new THREE.Group();
@@ -125,11 +127,11 @@ export class MortarView {
     this.ringMaterial.color.setHex(a.warn ? RING_WARN : RING_COLOR);
     this.arcMaterial.color.setHex(a.warn ? ARC_WARN : ARC_COLOR);
     // A slow pulse so it reads as a marker, not paint; quicker held at the edge of its reach, or when it won't fire.
-    const k = 1 + 0.06 * Math.sin(performance.now() / (a.warn || a.edge ? 70 : 160));
+    const k = (a.scale ?? 1) * (1 + 0.06 * Math.sin(performance.now() / (a.warn || a.edge ? 70 : 160)));
     this.ring.scale.set(k, 1, k);
     const yaw = Math.atan2(-(a.spot.x - a.tube.x), -(a.spot.z - a.tube.z));
     const dir = rocketDirection(yaw, a.pitch);
-    const speed = mortarSpeed(a.kind);
+    const speed = rocketSpeed(a);
     // The arc ends where it lands.
     for (let i = 0; i < ARC_POINTS; i++) {
       const t = (i / (ARC_POINTS - 1)) * land.t;

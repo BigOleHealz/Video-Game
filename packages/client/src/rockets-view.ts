@@ -1,15 +1,17 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RocketSound } from './audio/rockets';
-import { WATER_LEVEL, aimHeight, aimRay, ballisticVelocity, isMortar, ROCKET_START, RocketKind, rocketAt, rocketDirection, rocketSpeed, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
+import { WATER_LEVEL, aimHeight, aimRay, ballisticVelocity, isBallistic, isHimarsRocket, isMortar, ROCKET_START, RocketKind, rocketAt, rocketDirection, rocketSpeed, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
 import type { Effects } from './fx';
 import { missileIncoming } from './lock-hud';
-import { STINGER_MISSILE_TAIL } from './weapons';
+import { STINGER_LENGTH, STINGER_MISSILE_TAIL } from './weapons';
 
 /** How long our own predicted rocket waits for the server's (s) before it's taken as never fired. */
 const PREDICT_WAIT = 0.6;
 /** Where the tube's back end is behind the muzzle (m), for the backblast. */
 const TUBE_LENGTH = 0.95;
+/** The Stinger's backblast leaves its aft end, the whole 1.52 m tube behind the muzzle. */
+const tubeBehind = (kind: number | undefined): number => (kind === RocketKind.Stinger ? STINGER_LENGTH : TUBE_LENGTH);
 /** The warhead's middle along the launcher model's bore (z), and its length (m); the motor behind it. */
 const WARHEAD_Z = -0.45;
 const WARHEAD_LENGTH = 0.42;
@@ -33,6 +35,9 @@ const MISSILE_TAIL = 0.3;
 /** How quickly a homing missile's drawn position settles onto a new launch (s). */
 const REBASE_BLEND = 0.08;
 
+/** How long a HIMARS rocket's motor burns (s): its bright flame and thick trail; after that it coasts on its arc. */
+const HIMARS_BURN = 2.2;
+
 /**
  * Rockets in the air (shared rockets.ts), drawn where their launch puts them at the server's present tick, each a
  * warhead off the launcher model with a motor flame and a smoke trail. Ours shows the moment we fire (a predicted
@@ -44,6 +49,8 @@ export class RocketsView {
   private flying = new Map<number, Flying>();
   private predicted: (Flying & { age: number }) | null = null;
   private seen = new Set<number>();
+  /** Where HIMARS rockets went out of the server's list in the last sync (they burst there: the blast is in the same snapshot). */
+  readonly landed: { x: number; y: number; z: number }[] = [];
   /** Server rockets seen so far (tests). */
   served = 0;
   /**
@@ -63,6 +70,9 @@ export class RocketsView {
   /** A 60 mm mortar bomb along -Z: the teardrop body (nose forward), the tail boom and its fins. Olive with a yellow band. */
   private bombGeometry = mortarBombGeometry();
   private bombMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x4d5238, roughness: 0.55, metalness: 0.3 });
+  /** A GMLRS rocket along -Z: about 4 m of 227 mm body, an ogive nose, canards up front and fins at the tail. */
+  private gmlrsGeometry = gmlrsGeometry();
+  private gmlrsMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc9c6b8, roughness: 0.5, metalness: 0.25 });
   private v = { x: 0, y: 0, z: 0 };
 
   /** The Stinger's missile (its launcher's model, weapons.ts), once loaded; till then its missile draws as an RPG rocket. */
@@ -79,6 +89,12 @@ export class RocketsView {
 
   /** The warhead (in the launcher model's frame, its middle WARHEAD_Z down the bore) centred on the rocket, and its motor behind. */
   private mesh(kind: number = RocketKind.Rpg): THREE.Object3D {
+    if (isHimarsRocket(kind)) {
+      const rocket = new THREE.Mesh(this.gmlrsGeometry, this.gmlrsMaterial);
+      rocket.castShadow = true;
+      this.group.add(rocket);
+      return rocket;
+    }
     if (isMortar(kind)) {
       const bomb = new THREE.Mesh(this.bombGeometry, this.bombMaterial);
       bomb.castShadow = true;
@@ -117,7 +133,7 @@ export class RocketsView {
     if (this.predicted) this.drop(this.predicted);
     this.predicted = { rocket, mesh: this.mesh(kind), last: null, age: 0 };
     // Our own launch is heard through the local shot.
-    this.fx.launch(rocket.x, rocket.y, rocket.z, rocket.dx, rocket.dy, rocket.dz, TUBE_LENGTH);
+    this.fx.launch(rocket.x, rocket.y, rocket.z, rocket.dx, rocket.dy, rocket.dz, tubeBehind(kind));
   }
 
   /** We fired the mortar: its bomb leaves the tube now on the launch the server will work out from the same aim (mortar.ts mortarAim). */
@@ -163,16 +179,18 @@ export class RocketsView {
         continue;
       }
       this.flying.set(r.id, { rocket: r, mesh: this.mesh(r.kind), last: null });
-      // An aircraft's rockets aren't predicted, so our own launch flashes here too.
-      if (r.shooter !== self || r.kind === RocketKind.Hydra || r.kind === RocketKind.Missile) {
+      // An aircraft's (and a HIMARS's) rockets aren't predicted, so our own launch flashes here too.
+      if (r.shooter !== self || r.kind === RocketKind.Hydra || r.kind === RocketKind.Missile || isHimarsRocket(r.kind)) {
         if (r.kind === RocketKind.Shell) this.fx.cannon(r.x, r.y, r.z, r.dx, r.dy, r.dz);
-        else if (!isMortar(r.kind)) this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, TUBE_LENGTH);
+        else if (!isBallistic(r.kind)) this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, tubeBehind(r.kind));
         this.onLaunch(r);
       }
     }
     // Gone from the server's list: it burst (the blast comes in the same snapshot).
+    this.landed.length = 0;
     for (const [id, f] of this.flying) {
       if (this.seen.has(id)) continue;
+      if (isHimarsRocket(f.rocket.kind) && f.last) this.landed.push({ x: f.last.x, y: f.last.y, z: f.last.z });
       this.drop(f);
       this.flying.delete(id);
     }
@@ -242,8 +260,8 @@ export class RocketsView {
     if (under && f.last && f.last.y >= WATER_LEVEL) this.fx.splash(at.x, at.z, 0.8);
     f.mesh.visible = !under;
     f.mesh.position.set(at.x, at.y, at.z);
-    // A mortar bomb noses over along its arc; everything else flies straight.
-    if (isMortar(r.kind)) {
+    // A mortar bomb or a HIMARS rocket noses over along its arc; everything else flies straight.
+    if (isBallistic(r.kind)) {
       const v = ballisticVelocity(r.dx, r.dy, r.dz, rocketSpeed(r), (Math.max(r.tick, tick) - r.tick) * TICK_DT, this.v);
       f.mesh.quaternion.copy(this.q.setFromUnitVectors(this.forward, this.p.set(v.x, v.y, v.z).normalize()));
     } else f.mesh.quaternion.copy(this.q.setFromUnitVectors(this.forward, this.p.set(r.dx, r.dy, r.dz)));
@@ -254,6 +272,12 @@ export class RocketsView {
     }
     if (r.kind === RocketKind.Shell) this.fx.shellTrail(from.x, from.y, from.z, at.x, at.y, at.z);
     else if (isMortar(r.kind)) this.fx.mortarTrail(from.x, from.y, from.z, at.x, at.y, at.z);
+    else if (isHimarsRocket(r.kind)) {
+      const d = this.p.set(at.x - from.x, at.y - from.y, at.z - from.z);
+      const len = d.length();
+      if (len > 1e-4) d.divideScalar(len);
+      this.fx.himarsTrail(from.x, from.y, from.z, at.x, at.y, at.z, d.x, d.y, d.z, (Math.max(r.tick, tick) - r.tick) * TICK_DT < HIMARS_BURN);
+    }
     else this.fx.rocketTrail(from.x, from.y, from.z, at.x, at.y, at.z, r.dx, r.dy, r.dz);
     f.last = at;
   }
@@ -273,6 +297,8 @@ export class RocketsView {
     this.shellMaterial.dispose();
     this.bombGeometry.dispose();
     this.bombMaterial.dispose();
+    this.gmlrsGeometry.dispose();
+    this.gmlrsMaterial.dispose();
     this.group.removeFromParent();
   }
 }
@@ -297,5 +323,21 @@ function mortarBombGeometry(): THREE.BufferGeometry {
   const parts = [body, boom, ...fins].map((g) => g.toNonIndexed());
   const merged = mergeGeometries(parts)!;
   for (const g of [body, boom, ...fins, ...parts]) g.dispose();
+  return merged.rotateX(-Math.PI / 2);
+}
+
+/** A GMLRS rocket, 3.94 m long and 0.227 m across, nose along -Z, its point at the origin (where the server has it). */
+function gmlrsGeometry(): THREE.BufferGeometry {
+  const R = 0.1135;
+  const L = 3.94;
+  // Nose (y 0) back to the tail (y -L), turned about Y and then laid along -Z.
+  const profile = [[0, 0], [0.03, -0.08], [0.06, -0.2], [0.09, -0.36], [R, -0.55], [R, -L + 0.05], [R - 0.02, -L], [0, -L]].map(([r, y]) => new THREE.Vector2(r, y));
+  const body = new THREE.LatheGeometry(profile, 14);
+  const canards = [0, 1, 2, 3].map((i) => new THREE.BoxGeometry(0.2, 0.12, 0.006).translate(R + 0.08, -0.85, 0).rotateY((i * Math.PI) / 2 + Math.PI / 4));
+  const fins = [0, 1, 2, 3].map((i) => new THREE.BoxGeometry(0.22, 0.34, 0.006).translate(R + 0.09, -L + 0.22, 0).rotateY((i * Math.PI) / 2 + Math.PI / 4));
+  const parts = [body, ...canards, ...fins].map((g) => g.toNonIndexed());
+  const merged = mergeGeometries(parts)!;
+  for (const g of [body, ...canards, ...fins, ...parts]) g.dispose();
+  // Laid along -Z with the nose forward: +Y (nose) becomes -Z.
   return merged.rotateX(-Math.PI / 2);
 }

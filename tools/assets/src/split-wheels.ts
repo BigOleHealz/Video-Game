@@ -5,8 +5,12 @@
  * `--car` layout puts it under a hub pivot. Positions are in the source's world space (after its node transforms).
  *
  *   tsx src/split-wheels.ts <in.glb> <out.glb> --hub FL:x,y,z --hub FR:x,y,z --hub RL:x,y,z --hub RR:x,y,z --radius r [--inner x] [--half-width w]
+ *                           [--wheel-materials a,b] [--box Name:x0,x1,y0,y1,z0,z1 ...]
  *
- * Used for the Humvee (assets/models/military/humvee-m998-credits.txt has the exact command).
+ * --box moves every triangle whose centre lies inside the box (and in no wheel) to a node named `Name_N`, for a moving
+ * part merged into the body (the HIMARS launcher pod). A six-wheeler names its middle axle ML and MR.
+ *
+ * Used for the Humvee and the HIMARS (assets/models/military/*-credits.txt have the exact commands).
  */
 import { NodeIO, type Node } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -18,6 +22,9 @@ const hubs: { corner: string; at: number[] }[] = [];
 let radius = 0;
 let inner = 0;
 let halfWidth = Infinity;
+const boxes: { name: string; b: number[] }[] = [];
+/** Only these materials' triangles go with a wheel (a mudguard's big triangles can have their centres inside the tyre's cylinder). */
+let wheelMaterials: string[] | null = null;
 for (let i = 2; i < args.length; i++) {
   if (args[i] === '--hub') {
     const [corner, at] = args[++i]!.split(':');
@@ -25,7 +32,13 @@ for (let i = 2; i < args.length; i++) {
   } else if (args[i] === '--radius') radius = Number(args[++i]);
   else if (args[i] === '--inner') inner = Number(args[++i]);
   else if (args[i] === '--half-width') halfWidth = Number(args[++i]);
+  else if (args[i] === '--wheel-materials') wheelMaterials = args[++i]!.split(',');
+  else if (args[i] === '--box') {
+    const [name, b] = args[++i]!.split(':');
+    boxes.push({ name: name!, b: b!.split(',').map(Number) });
+  }
 }
+const inBox = (c: number[]): string | undefined => boxes.find(({ b }) => c[0]! >= b[0]! && c[0]! <= b[1]! && c[1]! >= b[2]! && c[1]! <= b[3]! && c[2]! >= b[4]! && c[2]! <= b[5]!)?.name;
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const doc = await io.read(input);
@@ -48,6 +61,7 @@ for (const node of root.listNodes()) {
     if (!indices) continue;
     const idx = Array.from(indices.getArray()!, Number);
     const keep: number[] = [];
+    const wheelOk = !wheelMaterials || wheelMaterials.includes(prim.getMaterial()?.getName() ?? '');
     const cut = new Map<string, number[]>();
     const v = [0, 0, 0];
     for (let t = 0; t < idx.length; t += 3) {
@@ -57,13 +71,14 @@ for (const node of root.listNodes()) {
         const w = worldPos(world, v);
         for (let a = 0; a < 3; a++) c[a]! += w[a]! / 3;
       }
-      const hub = Math.abs(c[0]!) > inner && Math.abs(c[0]!) < halfWidth ? hubs.find((h) => Math.sign(h.at[0]!) === Math.sign(c[0]!) && Math.hypot(c[1]! - h.at[1]!, c[2]! - h.at[2]!) < radius) : undefined;
-      if (hub) cut.set(hub.corner, [...(cut.get(hub.corner) ?? []), idx[t]!, idx[t + 1]!, idx[t + 2]!]);
+      const hub = wheelOk && Math.abs(c[0]!) > inner && Math.abs(c[0]!) < halfWidth ? hubs.find((h) => Math.sign(h.at[0]!) === Math.sign(c[0]!) && Math.hypot(c[1]! - h.at[1]!, c[2]! - h.at[2]!) < radius) : undefined;
+      const into = hub ? `Wheel_${hub.corner}` : inBox(c);
+      if (into) cut.set(into, [...(cut.get(into) ?? []), idx[t]!, idx[t + 1]!, idx[t + 2]!]);
       else keep.push(idx[t]!, idx[t + 1]!, idx[t + 2]!);
     }
     if (!cut.size) continue;
     prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(keep)).setBuffer(buffer));
-    for (const [corner, tris] of cut) {
+    for (const [name, tris] of cut) {
       // Its own vertices (only those it uses), so baking and re-centring it leave the body's alone.
       const remap = new Map<number, number>();
       for (const i of tris) if (!remap.has(i)) remap.set(i, remap.size);
@@ -79,13 +94,14 @@ for (const node of root.listNodes()) {
         }
         part.setAttribute(semantic, doc.createAccessor().setType(src.getType()).setArray(out).setBuffer(buffer));
       }
-      const wheel: Node = doc.createNode(`Wheel_${corner}_${moved.get(corner) ?? 0}`).setMesh(doc.createMesh(`Wheel_${corner}`).addPrimitive(part));
+      const wheel: Node = doc.createNode(`${name}_${moved.get(name) ?? 0}`).setMesh(doc.createMesh(name).addPrimitive(part));
       wheel.setMatrix(world as unknown as Parameters<Node['setMatrix']>[0]);
       scene.addChild(wheel);
-      moved.set(corner, (moved.get(corner) ?? 0) + 1);
+      moved.set(name, (moved.get(name) ?? 0) + 1);
     }
   }
 }
-for (const h of hubs) if (!moved.get(h.corner)) throw new Error(`no triangles found for wheel ${h.corner}`);
+for (const h of hubs) if (!moved.get(`Wheel_${h.corner}`)) throw new Error(`no triangles found for wheel ${h.corner}`);
+for (const b of boxes) if (!moved.get(b.name)) throw new Error(`no triangles found in box ${b.name}`);
 await io.write(output, doc);
 console.log('wheel parts', Object.fromEntries(moved));

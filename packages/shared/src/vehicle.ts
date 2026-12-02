@@ -7,6 +7,7 @@ import { axleGrip, FLAT_DRAG, FLAT_PULL, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCou
 import { carTilt, WATER_LEVEL } from './water';
 import { isShowroomCar } from './casino/terrace';
 import { HUMVEE, HUMVEE_SPEC, isHumvee, isTank, TANK, TANK_SPEC, type LandShape } from './armor';
+import { HIMARS, HIMARS_SPEC, isHimars } from './himars';
 import { offWheels, stepTumble, tumbleResting, tumbling, type SlamHandler, type TumbleBody } from './tumble';
 
 /**
@@ -155,7 +156,10 @@ export interface VehicleState {
   slumped?: boolean;
   /** Server only: a player killed at the wheel, still slumped in the seat (they're the car's no longer; it rolls on). */
   corpse?: number;
-  /** A tank's turret, rad from the hull's heading (positive turns toward the hull's left, as yaw), and its gun's elevation (rad, up positive). Sent for tanks. */
+  /**
+   * A tank's turret, rad from the hull's heading (positive turns toward the hull's left, as yaw), and its gun's
+   * elevation (rad, up positive); a HIMARS's launcher pod traverse and elevation the same way (himars.ts). Sent for both.
+   */
   turret?: number;
   gun?: number;
   /** An aircraft's countermeasure flares left (flares.ts), filled on the ground. Sent for aircraft. */
@@ -374,13 +378,14 @@ export function carSpec(v: Pick<VehicleState, 'id' | 'police'> & { model?: numbe
   if (v.model !== undefined) {
     if (isHumvee(v)) return HUMVEE_SPEC;
     if (isTank(v)) return TANK_SPEC;
+    if (isHimars(v)) return HIMARS_SPEC;
   }
   return v.police ? POLICE_CAR : CAR_CLASSES[carClassIndex(v.id)]!;
 }
 
-/** A land vehicle's box and doors: the Humvee's or the tank's, otherwise the Cheetah footprint every car shares. */
+/** A land vehicle's box and doors: the Humvee's, the tank's or the HIMARS's, otherwise the Cheetah footprint every car shares. */
 export function landShape(v: { model?: number }): LandShape {
-  return isTank(v) ? TANK : isHumvee(v) ? HUMVEE : CHEETAH;
+  return isTank(v) ? TANK : isHumvee(v) ? HUMVEE : isHimars(v) ? HIMARS : CHEETAH;
 }
 
 const G = 9.81;

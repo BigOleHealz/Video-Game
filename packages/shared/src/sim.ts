@@ -25,6 +25,7 @@ import { skateParkFloor } from './leisure/skate-park';
 import { SHOWROOM_CARS, TURNTABLE, turnOnTable, turntableAt } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
 import { isArmor, isTank } from './armor';
+import { himarsElevation, isHimars, podUp, stepPod } from './himars';
 import { stepTank } from './tank';
 import type { SlamHandler } from './tumble';
 import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, landShape, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type WallHandler, type VehicleState, VEHICLE_FIELDS } from './vehicle';
@@ -84,7 +85,7 @@ const TANK_SHOVE = 3;
 function createLand(id: number, pose: Pose & { model?: number }): VehicleState {
   const v = createVehicle(id, pose.x, pose.z, pose.yaw);
   if (pose.model && isArmor(pose)) v.model = pose.model;
-  if (isTank(v)) {
+  if (isTank(v) || isHimars(v)) {
     v.turret = 0;
     v.gun = 0;
   }
@@ -783,6 +784,21 @@ export class Simulation {
       p.yaw = v.yaw;
       return;
     }
+    if (v && v.driver === id && isHimars(v)) {
+      // The pod's up: the truck sits on its brakes until it's stowed again.
+      const up = podUp(v);
+      stepVehicle(v, { throttle: up ? 0 : -input.moveZ, steer: input.moveX, handbrake: up || (input.buttons & Buttons.Handbrake) !== 0 }, dt, this.physics, this.hooks);
+      stepPod(v, { deploy: (input.buttons & Buttons.Sights) !== 0, aimYaw: input.yaw, elevation: himarsElevation(input.pitch ?? 0) }, dt);
+      stepFuel(v, up ? 0 : -input.moveZ, dt);
+      if (carSubmerged(v)) return this.toggleVehicle(id, p);
+      p.x = v.x;
+      p.y = v.y;
+      p.z = v.z;
+      p.vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
+      p.vz = -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral;
+      p.yaw = v.yaw;
+      return;
+    }
     if (v && v.driver === id) {
       stepVehicle(v, { throttle: -input.moveZ, steer: input.moveX, handbrake: (input.buttons & Buttons.Handbrake) !== 0 }, dt, this.physics, this.hooks);
       stepFuel(v, -input.moveZ, dt);
@@ -864,6 +880,8 @@ export class Simulation {
         continue;
       }
       if (v.driver !== 0 || v.ai) continue;
+      // A HIMARS left with its pod up stows it.
+      if (isHimars(v) && !v.wrecked && (v.gun || v.turret)) stepPod(v, { deploy: false, aimYaw: v.yaw, elevation: 0 }, dt);
       // A wreck lies where it fell, but one a blast threw (or that hopped as it blew up) flies and lands first.
       if (v.wrecked && (isBoat(v) || !vehicleActive(v))) continue;
       if (isBoat(v)) {

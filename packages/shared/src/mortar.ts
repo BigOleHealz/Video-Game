@@ -185,7 +185,7 @@ export const MORTAR_TRACE_STEP = 0.1;
  * its arc meets (a wall, a roof, a parked truck) or, if nothing is in the way, the aimed spot at the end of its
  * `flight`. `hit` is the world's raycast along a unit direction for a length, returning how far along it hit (null
  * for a miss). Also the time it lands (s), whether it struck something before the spot, and the direction it was
- * flying as it came down.
+ * flying as it came down. `speed` is the muzzle speed (a HIMARS rocket's, on the same gravity).
  */
 export function mortarImpact(
   tube: { x: number; y: number; z: number },
@@ -195,11 +195,11 @@ export function mortarImpact(
   flight: number,
   spot: { x: number; y: number; z: number },
   hit: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, length: number) => number | null,
+  speed = mortarSpeed(kind),
 ): { x: number; y: number; z: number; t: number; struck: boolean; dx: number; dy: number; dz: number } {
   const dx = -Math.sin(yaw) * Math.cos(pitch);
   const dy = Math.sin(pitch);
   const dz = -Math.cos(yaw) * Math.cos(pitch);
-  const speed = mortarSpeed(kind);
   const a = { x: tube.x, y: tube.y, z: tube.z };
   const b = { x: 0, y: 0, z: 0 };
   let t0 = 0;

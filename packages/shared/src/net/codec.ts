@@ -227,7 +227,7 @@ export interface VehicleSnapshot {
   slumped?: boolean;
   /** A wrecked boat: seconds since it went up (quarter seconds, to WRECK_AGE_MAX), so a late joiner sees it as far gone as everyone else. Boats only. */
   wreckAge?: number;
-  /** A tank's turret (rad from the hull's heading) and gun elevation (rad); sent for tanks only (armor.ts). */
+  /** A tank's turret (rad from the hull's heading) and gun elevation (rad), or a HIMARS's pod traverse and elevation; sent for those only. */
   turret?: number;
   gun?: number;
   /** Countermeasures left: an aircraft's flares (flares.ts) or a tank's smoke salvos (smoke.ts); sent for those only. */
@@ -402,6 +402,8 @@ const ROCKET_BYTES = 2 + 2 + 4 * 3 + 2 + 2 + 2 + 1;
 const SALVO_BYTES = 2 + 2 + 4 * 3 + 2 * 3 + 2 + 1;
 /** An aircraft's flares left, after its other fields. */
 const FLARE_COUNT_BYTES = 1;
+/** A tank's turret and gun, or a HIMARS's pod traverse and elevation (himars.ts): the turret bytes follow its other fields. */
+const aimed = (m: number | undefined): boolean => m === VehicleModel.Tank || m === VehicleModel.Himars;
 const flying = (m: number | undefined): boolean => m === VehicleModel.Apache || m === VehicleModel.BlackHawk || m === VehicleModel.F35B || m === VehicleModel.Tank;
 /** A wrecked boat carries how long ago it went up, in quarter seconds (to WRECK_AGE_MAX), so every client sees its wreck at the same point. */
 const WRECK_AGE_BYTES = 1;
@@ -551,7 +553,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.Rebuild) size += rebuildSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
   else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => v.model === VehicleModel.Tank).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -681,7 +683,7 @@ export function encode(message: Message): ArrayBuffer {
         view.setUint16(o, ((v.glass ?? 0) & 0xfff) | (v.slumped ? SLUMPED_BIT : 0)); o += 2;
       }
       if (v.crushed) for (const b of crushBytes(v.crush)) view.setUint8(o++, b);
-      if (v.model === VehicleModel.Tank) {
+      if (aimed(v.model)) {
         view.setUint16(o, quantYaw(v.turret ?? 0)); o += 2;
         view.setInt16(o, quantPitch(v.gun ?? 0)); o += 2;
       }
@@ -1071,7 +1073,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         crush = crushFromBytes(bytes);
       }
       let aim: { turret: number; gun: number } | undefined;
-      if (model === VehicleModel.Tank) {
+      if (aimed(model)) {
         need(TURRET_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
         const turret = yawFrom(view.getUint16(o)); o += 2;
         aim = { turret, gun: view.getInt16(o) / 10000 }; o += 2;

@@ -84,6 +84,8 @@ export class InputSampler {
     this.sightsAllowed = on;
     if (!on) this.sightsOn = this.touch.scope = false;
   }
+  /** Set by the game each frame: at the wheel of a HIMARS, where a right-click lays the launcher pod (toggled, as the sights). */
+  layingPod = false;
   /** Aiming down the sights this frame. */
   get wantsSights(): boolean {
     return this.sightsAllowed && (this.sightsOn || this.touch.scope);
@@ -480,8 +482,9 @@ export class InputSampler {
     else if (this.mortarHeld && !this.touch.driving) this.aiming = true;
     else {
       this.aiming = true;
-      // On foot a right-click toggles aiming down the sights; at the wheel holding it is the drive-by.
-      if (!this.touch.driving && this.sightsAllowed) this.sightsOn = !this.sightsOn;
+      // On foot a right-click toggles aiming down the sights; at the wheel holding it is the drive-by (a HIMARS's
+      // driver toggles laying its pod instead).
+      if ((!this.touch.driving || this.layingPod) && this.sightsAllowed) this.sightsOn = !this.sightsOn;
     }
   }
   private onMouseUp = (e: MouseEvent): void => {
