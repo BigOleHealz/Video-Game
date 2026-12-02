@@ -441,6 +441,9 @@ export function aircraftCrashDamage(v: Pick<VehicleState, 'model'>, incoming: nu
 export function stepAircraft(v: VehicleState, input: FlyInput, dt: number, piloted: boolean, physics?: PhysicsWorld, hooks?: VehicleHooks, airspace?: Bounds): VehicleState {
   const spec = aircraftSpec(v);
   const dying = v.health === 0 && !v.wrecked;
+  // Sinking only goes on over the bay. One on dry ground has been put back on its pad (a respawn): the wire doesn't
+  // carry the flag, so a client that flew it into the sea still has it set, and would sink it into the pad again.
+  if (v.sinking && physics && physics.carGround(v.x, v.z).y >= WATER_LEVEL) unset(v, 'sinking');
   if (v.wrecked) {
     // Blown up in the air: the wreck falls where it was going.
     if (airborne(v) && !v.sinking) fallWreck(v, dt, physics);

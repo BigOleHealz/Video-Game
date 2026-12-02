@@ -31,8 +31,9 @@ export function fallDistance(tick: number): number {
 
 /** A walker who's just moved: starts a fall when there's nothing to stand on within a step below. Returns true when it did. */
 export function checkFall(pid: number, p: PlayerState, physics: PhysicsWorld): boolean {
-  // Standing on a land's ground slab (or in a pit's floor): nowhere to fall to.
-  if (p.y <= physics.floorAt(p.x, p.z) + STEP_DOWN) return false;
+  // Standing on a land's ground slab (or in a pit's floor): nowhere to fall to. Over open water that floor is only
+  // there for the walk: someone left standing on it (out of a ditched aircraft) drops into the bay and swims.
+  if (p.y <= physics.floorAt(p.x, p.z) + STEP_DOWN && !overOpenWater(pid, p, physics, STEP_DOWN)) return false;
   // On a beach's slope into the water or a bridge's deck: the walk stands people on its profile (physics.slopeAt).
   if (physics.slopeAt(p.x, p.z) !== undefined) return false;
   if (physics.groundBelow(pid, STEP_DOWN) !== null) return false;
@@ -61,6 +62,15 @@ export interface Landing {
   floor: boolean;
 }
 
+/**
+ * Whether (p.x, p.z) is open bay: off every land and its seawall, off the beaches' slopes, with nothing standing
+ * within `reach` under the feet (a deck, a pontoon). Vehicles don't count (groundBelow skips them): a floating wreck
+ * is never a floor.
+ */
+function overOpenWater(pid: number, p: PlayerState, physics: PhysicsWorld, reach: number): boolean {
+  return !onLandOrWall(physics.lands, p.x, p.z) && beachGround(physics.lands, p.x, p.z) === undefined && physics.groundBelow(pid, reach) === null;
+}
+
 /** One tick of falling: across at the speed they left with, down by gravity, landing on whatever is below. Returns the landing on the tick it happens. */
 export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt: number, input?: Pick<InputCommand, 'moveX' | 'moveZ' | 'yaw' | 'buttons'>): Landing | null {
   // Under canopy (chute.ts) the descent follows the canopy's own speed, and the stick steers the drift.
@@ -86,7 +96,7 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
   }
   // Into the bay (off a bridge's parapet): swimming from where they meet the floor's height, which over open water is
   // only there for the walk. Water breaks the fall.
-  if (p.y - down <= floor && !onLandOrWall(physics.lands, p.x, p.z) && beachGround(physics.lands, p.x, p.z) === undefined && physics.groundBelow(pid, down) === null) {
+  if (p.y - down <= floor && overOpenWater(pid, p, physics, down)) {
     const [vx, vz] = [p.vx * 0.5, p.vz * 0.5];
     startSwimming(p, p.x, p.z);
     p.vx = vx;

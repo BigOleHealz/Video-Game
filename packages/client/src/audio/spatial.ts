@@ -159,3 +159,30 @@ export function outdoorImpulse(rate: number, seconds = 2.1): [Float32Array, Floa
   });
   return [channels[0]!, channels[1]!];
 }
+
+/**
+ * A small room's reverb: a few hard early reflections off close walls and a dense tail that dies in about half a
+ * second and gets duller as it goes. Heard on gunfire and blasts when the listener is inside a building. Stereo.
+ */
+export function roomImpulse(rate: number, seconds = 0.7): [Float32Array, Float32Array] {
+  const length = Math.round(rate * seconds);
+  const taps: [number, number][] = [[0.006, 0.9], [0.011, 0.75], [0.017, 0.6], [0.026, 0.5], [0.038, 0.38], [0.055, 0.28]];
+  const channels = [0, 1].map((c) => {
+    const out = new Float32Array(length);
+    const n = noise(length, 9127 + c * 211);
+    let low = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / rate;
+      // Bright at first, duller as the walls soak up the highs.
+      const k = 1 - Math.exp((-2 * Math.PI * 5200 * Math.exp(-t * 4.5)) / rate);
+      low += k * (n[i]! - low);
+      out[i] = low * 0.18 * Math.exp(-6.9 * t / 0.55) * Math.min(1, t * 400);
+    }
+    for (const [time, gain] of taps) {
+      const at = Math.round(time * (1 + (c ? 0.08 : -0.06)) * rate);
+      for (let j = 0; j < 40 && at + j < length; j++) out[at + j]! += gain * (c ? 0.9 : 1) * n[(j * 5 + c * 17 + at) % length]! * Math.exp(-j / 12);
+    }
+    return out;
+  });
+  return [channels[0]!, channels[1]!];
+}

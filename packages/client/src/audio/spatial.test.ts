@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closingSpeed, distantBlend, dopplerFactor, nearestApproach, outdoorImpulse, PROFILES, pickTake, placement } from './spatial';
+import { closingSpeed, distantBlend, dopplerFactor, nearestApproach, outdoorImpulse, roomImpulse, PROFILES, pickTake, placement } from './spatial';
 
 const here = { x: 0, y: 0, z: 0, yaw: 0 };
 
@@ -84,5 +84,18 @@ describe('takes and echo', () => {
     const energy = (a: Float32Array, from: number, to: number): number => a.slice(from, to).reduce((s, v) => s + v * v, 0);
     expect(energy(l, 0, 4000)).toBeGreaterThan(energy(l, 4000, 8000));
     expect(l).not.toEqual(r);
+  });
+});
+
+describe('roomImpulse', () => {
+  it('is a short stereo tail that dies away, shorter than the outdoor one', () => {
+    const [l, r] = roomImpulse(48000, 0.7);
+    expect(l.length).toBe(Math.round(48000 * 0.7));
+    expect(r.length).toBe(l.length);
+    const energy = (x: Float32Array, a: number, b: number) => x.slice(Math.round(a * 48000), Math.round(b * 48000)).reduce((n, v) => n + v * v, 0);
+    expect(energy(l, 0, 0.1)).toBeGreaterThan(energy(l, 0.4, 0.7) * 20);
+    expect(l.every(Number.isFinite)).toBe(true);
+    expect(l).not.toEqual(r);
+    expect(roomImpulse(48000, 0.4)[0].length).toBeLessThan(l.length);
   });
 });

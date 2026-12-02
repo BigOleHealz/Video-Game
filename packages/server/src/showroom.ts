@@ -38,7 +38,7 @@ export class Showroom {
       if (tick - since < SHOWROOM_RETURN_SECONDS * SECOND || this.sim.physics.boxBlocked(c.id, c.x, c.z, c.yaw)) continue;
       const fresh = this.sim.respawnVehicle(c.id);
       if (!fresh) continue;
-      this.sim.setVehicle(fresh);
+      this.sim.replaceVehicle(fresh);
       this.attended.delete(c.id);
     }
   }

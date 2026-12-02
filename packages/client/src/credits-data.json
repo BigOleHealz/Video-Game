@@ -324,6 +324,12 @@
      "url": "https://sketchfab.com/3d-models/hmmwv-m998a1-soft-top-ffbc4b053628413fb84acf5b89595d96"
     },
     {
+     "title": "Holographic Sight (Game Model)",
+     "author": "Michael Makivic",
+     "license": "CC BY 4.0",
+     "url": "https://sketchfab.com/3d-models/holographic-sight-game-model-cc0295f767894ac8a12e443ac59836f5"
+    },
+    {
      "title": "j type hanger",
      "author": "ElectricLeo",
      "license": "CC BY 4.0",
@@ -891,6 +897,12 @@
    "blurb": "Recordings from Freesound and OpenGameArt, trimmed, looped and mixed for the game.",
    "entries": [
     {
+     "title": ".30 Shell Bouncing",
+     "author": "Danwardvs",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/Danwardvs/sounds/205126/"
+    },
+    {
      "title": "006",
      "author": "gevaroy",
      "license": "CC0 1.0",
@@ -975,6 +987,12 @@
      "url": "https://freesound.org/people/Nox_Sound/sounds/482118/"
     },
     {
+     "title": "Ammunition Shell / Casing Hitting the Ground (29)",
+     "author": "FilmmakersManual",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/FilmmakersManual/sounds/522265/"
+    },
+    {
      "title": "Bat Hit 18 FF086",
      "author": "martinimeniscus",
      "license": "CC0 1.0",
@@ -999,6 +1017,12 @@
      "url": "https://freesound.org/people/martinimeniscus/sounds/162886/"
     },
     {
+     "title": "Beretta M9 hammer click",
+     "author": "vabadus",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/vabadus/sounds/151068/"
+    },
+    {
      "title": "Beretta M9 Shot",
      "author": "vabadus",
      "license": "CC0 1.0",
@@ -1015,6 +1039,12 @@
      "author": "qubodup",
      "license": "CC0 1.0",
      "url": "https://freesound.org/people/qubodup/sounds/442773/"
+    },
+    {
+     "title": "Bolt Action Rifle Reload",
+     "author": "AugustSandberg",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/AugustSandberg/sounds/508747/"
     },
     {
      "title": "Boots Gravel Footstep 1 1",
@@ -1075,6 +1105,12 @@
      "author": "martinimeniscus",
      "license": "CC0 1.0",
      "url": "https://freesound.org/people/martinimeniscus/sounds/163137/"
+    },
+    {
+     "title": "Brasshit",
+     "author": "Meutecee",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/Meutecee/sounds/69830/"
     },
     {
      "title": "Bricks/Stones/Rocks/Gravel Falling",
@@ -1299,6 +1335,12 @@
      "url": "https://freesound.org/people/Nox_Sound/sounds/522225/"
     },
     {
+     "title": "casings2",
+     "author": "pepingrillin",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/pepingrillin/sounds/252137/"
+    },
+    {
      "title": "Ceramic Floor Rubber Shoe Footstep 1 1",
      "author": "Joao_Janz",
      "license": "CC0 1.0",
@@ -1359,6 +1401,12 @@
      "url": "https://freesound.org/people/loganzsound/sounds/843339/"
     },
     {
+     "title": "Draw 2",
+     "author": "Pjkasinski3",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/Pjkasinski3/sounds/171617/"
+    },
+    {
      "title": "Drowning",
      "author": "sarson",
      "license": "CC0 1.0",
@@ -1369,6 +1417,12 @@
      "author": "Gregory Weir (gregoryweir)",
      "license": "Public domain",
      "url": "https://commons.wikimedia.org/wiki/File:Dull_thud.ogg"
+    },
+    {
+     "title": "Empty Ruger Rifle",
+     "author": "Rolly-SFX",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/Rolly-SFX/sounds/528708/"
     },
     {
      "title": "ESE - Foot Step - Concrete 1",
@@ -1599,6 +1653,30 @@
      "url": "https://freesound.org/people/johanwestling/sounds/377787/"
     },
     {
+     "title": "GUN 9MM SHELL BULLET FLOOR TILES",
+     "author": "kaniaplania",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/kaniaplania/sounds/507049/"
+    },
+    {
+     "title": "Gun draw holster",
+     "author": "huddwink",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/huddwink/sounds/239959/"
+    },
+    {
+     "title": "Gun Shells Hitting Ground",
+     "author": "FilmmakersManual",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/FilmmakersManual/sounds/516549/"
+    },
+    {
+     "title": "GUNRif M1 GARAND DRY FIRE MP",
+     "author": "MPierluissi",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/MPierluissi/sounds/460852/"
+    },
+    {
      "title": "Heavy Machine Gun (",
      "author": "FilmmakersManual",
      "license": "CC0 1.0",
@@ -1641,10 +1719,22 @@
      "url": "https://opengameart.org/content/helicopter-sounds"
     },
     {
+     "title": "hit - wooden 08",
+     "author": "Anthousai",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/Anthousai/sounds/406274/"
+    },
+    {
      "title": "Huge explosion",
      "author": "SamsterBirdies",
      "license": "CC0 1.0",
      "url": "https://freesound.org/people/SamsterBirdies/sounds/591998/"
+    },
+    {
+     "title": "Impact: Wood 11 (1)",
+     "author": "Sheyvan",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/Sheyvan/sounds/568426/"
     },
     {
      "title": "indoor range 02 excerpt",
@@ -1695,6 +1785,12 @@
      "url": "https://freesound.org/people/vabadus/sounds/151066/"
     },
     {
+     "title": "Loading Shell - Shotgun (1) and (2)",
+     "author": "FilmmakersManual",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/FilmmakersManual/sounds/522286/"
+    },
+    {
      "title": "Long Metal Creak",
      "author": "LoafDV",
      "license": "CC BY 4.0",
@@ -1713,6 +1809,12 @@
      "url": "https://freesound.org/people/qubodup/sounds/67560/"
     },
     {
+     "title": "m4 rifle reload",
+     "author": "Freeman213SG",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/Freeman213SG/sounds/326042/"
+    },
+    {
      "title": "M61A2 Minigun",
      "author": "Seidhepriest",
      "license": "CC0 1.0",
@@ -1723,6 +1825,12 @@
      "author": "qubodup",
      "license": "CC0 1.0",
      "url": "https://freesound.org/people/qubodup/sounds/67474/"
+    },
+    {
+     "title": "Mag reload",
+     "author": "SamsterBirdies",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/SamsterBirdies/sounds/363167/"
     },
     {
      "title": "Male Adventurer",
@@ -1797,6 +1905,12 @@
      "url": "https://freesound.org/people/qubodup/sounds/162258/"
     },
     {
+     "title": "Mosin Nagant Bolt",
+     "author": "rammbostein",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/rammbostein/sounds/263459/"
+    },
+    {
      "title": "muffled angry screaming",
      "author": "Reitanna",
      "license": "CC0 1.0",
@@ -1819,6 +1933,30 @@
      "author": "fattirewhitey",
      "license": "CC0 1.0",
      "url": "https://freesound.org/people/fattirewhitey/sounds/381410/"
+    },
+    {
+     "title": "Pistol - Reload, cock, shoot sound effects",
+     "author": "Stepper321",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/Stepper321/sounds/317659/"
+    },
+    {
+     "title": "Pistol Draw Unholster",
+     "author": "nioczkus",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/nioczkus/sounds/377145/"
+    },
+    {
+     "title": "pistol reload sound",
+     "author": "GFL7",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/GFL7/sounds/276959/"
+    },
+    {
+     "title": "Police 357 Pistol Unholster",
+     "author": "nioczkus",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/nioczkus/sounds/415304/"
     },
     {
      "title": "Punch 1 2",
@@ -1897,6 +2035,18 @@
      "author": "GiocoSound",
      "license": "CC0 1.0",
      "url": "https://freesound.org/people/GiocoSound/sounds/401555/"
+    },
+    {
+     "title": "Shell Casing 3",
+     "author": "NicJonesAudio",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/NicJonesAudio/sounds/347599/"
+    },
+    {
+     "title": "Shotgun Dryfire",
+     "author": "Bratish",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/Bratish/sounds/500295/"
     },
     {
      "title": "Sniper Rifle Firing (2)",
@@ -2035,6 +2185,18 @@
      "author": "Joao_Janz",
      "license": "CC0 1.0",
      "url": "https://freesound.org/people/Joao_Janz/sounds/504011/"
+    },
+    {
+     "title": "Wood impact 4",
+     "author": "deleted_user_2104797",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/deleted_user_2104797/sounds/325272/"
+    },
+    {
+     "title": "Wood impact Single Plank 3",
+     "author": "Sheyvan",
+     "license": "CC0 1.0",
+     "url": "https://freesound.org/people/Sheyvan/sounds/569723/"
     },
     {
      "title": "Wooden Stick Swing 1 1",
