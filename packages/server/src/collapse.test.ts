@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY_WITH_BASE, CRUSH_DAMAGE, HEAT_POINTS, initPhysics, isDead, MAX_HEALTH, VEHICLE_HEALTH, VehicleModel } from '@game/shared';
+import { CITY_WITH_BASE, createVehicle, CRUSH_DAMAGE, HEAT_POINTS, initPhysics, isDead, MAX_HEALTH, MOUND_MIN, VEHICLE_HEALTH, VehicleModel } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -61,6 +61,34 @@ describe('a building coming down on people and vehicles', () => {
     const { room: r2, player: p2, b: b2 } = setup('shops-s1');
     r2.sim.breakChunks(streetFloor(r2, b2.id));
     expect(r2.police.heat(p2.id)).toBe(0);
+  });
+
+  it('a collapse leaves a mound that stops a car; a breach leaves none, and the rebuild clears it', () => {
+    const { room, b } = setup('deco-w1');
+    const wall = room.sim.destruction.chunks.find((c) => c.building === b.id && c.kind === 'wall' && c.storey === 0)!;
+    room.sim.breakChunks([wall.id]);
+    expect(room.sim.destruction.mound(b)).toBeNull();
+    room.sim.breakChunks(streetFloor(room, b.id));
+    const m = room.sim.destruction.mound(b)!;
+    expect(m.h).toBeGreaterThanOrEqual(1.4);
+    // Its top is solid where the building stood.
+    const hit = room.sim.physics.raycast(m.x, 10, m.z, 0, -1, 0, 20);
+    expect(10 - hit!.t).toBeCloseTo(m.h, 1);
+    // A car rolling at it at 10 m/s from the street is stopped at its foot, short of its top.
+    const id = 1900;
+    const start = m.z + m.hz + m.spread + 6;
+    room.sim.setVehicle({ ...createVehicle(id, m.x, start, 0), speed: 10 });
+    for (let t = 0; t < 60; t++) room.step();
+    const car = room.sim.vehicles.get(id)!;
+    // (Without the mound it rolls on through the empty street floor: rubble slabs never stop a car.)
+    expect(car.z).toBeGreaterThan(m.z + m.hz);
+    expect(Math.abs(car.speed)).toBeLessThan(1);
+    room.sim.restoreBuilding(b.index);
+    expect(room.sim.physics.raycast(m.x, 10, m.z, 0, -1, 0, 20)!.t).toBeLessThan(10 - m.h);
+  });
+
+  it('never makes a mound lower than MOUND_MIN', () => {
+    expect(MOUND_MIN).toBeGreaterThan(0.25);
   });
 
   it('is 250, the owner\'s number', () => {

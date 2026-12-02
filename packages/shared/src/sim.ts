@@ -463,8 +463,20 @@ export class Simulation {
   breakChunks(ids: readonly number[], by = 0): number[] {
     const fallen = this.destruction.destroy(ids);
     for (const id of fallen) this.physics.removeChunk(id);
+    this.updateMounds(fallen);
     if (fallen.length) this.onChunksFallen?.(fallen, ids, by);
     return fallen;
+  }
+
+  /** The collapse mounds of the buildings `ids` belong to follow what has come down (destruction.ts moundOf). */
+  private updateMounds(ids: readonly number[]): void {
+    const seen = new Set<number>();
+    for (const id of ids) {
+      const b = this.destruction.buildingOf(id);
+      if (seen.has(b.index)) continue;
+      seen.add(b.index);
+      this.physics.setMound(b.id, this.destruction.mound(b));
+    }
   }
 
   /**
@@ -476,6 +488,7 @@ export class Simulation {
     const b = this.destruction.buildings[index];
     if (!b || restored.ids.length === 0) return restored;
     this.physics.clearRubble(b.id);
+    this.physics.setMound(b.id, null);
     for (const id of restored.ids) this.physics.addChunk(this.destruction.chunks[id]!);
     return restored;
   }
@@ -484,6 +497,7 @@ export class Simulation {
   applyDestroyed(ids: readonly number[]): number[] {
     const fallen = this.destruction.apply(ids);
     for (const id of fallen) this.physics.removeChunk(id);
+    this.updateMounds(fallen);
     return fallen;
   }
 
