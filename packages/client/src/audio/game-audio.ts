@@ -5,6 +5,7 @@ import { FireSounds } from './fires';
 import { GunBursts } from './gun-bursts';
 import { gunVoices, type AircraftGunner, type GunKind } from './aircraft-guns';
 import { RocketSounds, ROCKET_LOOP, type RocketSound } from './rockets';
+import { Screams, type Screamer } from './screams';
 import { RotorSounds, type RotorSound } from './rotors';
 import { JetSounds, type JetSound } from './jets';
 import { LockTone } from './lock-tone';
@@ -121,6 +122,8 @@ export interface AudioFrame {
   /** Flamethrowers spraying, at the nozzle (no direction needed), and people on fire. */
   flames?: readonly RocketSound[];
   burning?: readonly RocketSound[];
+  /** People on fire who are still on their feet: they scream as they run. */
+  screamers?: readonly Screamer[];
 }
 
 /** What the audio reads from a snapshot. */
@@ -171,6 +174,7 @@ export class GameAudio {
   private selfId = -1;
   private gunBursts: GunBursts | null = null;
   private burning: RocketSounds | null = null;
+  private screams: Screams | null = null;
   private sirens: SirenSounds | null = null;
   private horns: HornSounds | null = null;
   private radio: Radio | null = null;
@@ -183,6 +187,8 @@ export class GameAudio {
   private handling = new HandlingTracker();
   private ground: GroundProbe = () => 'concrete';
   private handlingLoading = false;
+  /** A casing that fell into the bay at (x, z), told as it lands (the picture of the splash; its sound is the casing's own). */
+  onCasingWater: ((x: number, z: number) => void) | null = null;
   /** Seconds (audio clock) a casing last landed, so a full-auto burst tinkles instead of roaring. */
   private lastCasing = -1;
   private impactsThisSnapshot = 0;
@@ -279,6 +285,7 @@ export class GameAudio {
       onStop: (r) => this.play('flame-tail', r, PROFILES.flame, { level: 1, own: r.id === this.selfId }),
     });
     this.burning = new RocketSounds(this.bus, this.bank, { name: 'fire', max: 3, range: 40, profile: PROFILES.fire, speed: 0 });
+    this.screams = new Screams(this.bus, this.bank);
     this.gunBursts = new GunBursts(this.bus, this.bank);
     this.sirens = new SirenSounds(this.bus);
     // The club streams the same songs as the car radio, scheduled from the world clock; no durations means the house loop.
@@ -609,7 +616,15 @@ export class GameAudio {
     const when = ctx.currentTime + delay;
     if (when - this.lastCasing < 0.08) return;
     this.lastCasing = when;
-    const c = casingSound(this.ground(at.x, at.y, at.z));
+    const ground = this.ground(at.x, at.y, at.z);
+    const c = casingSound(ground);
+    // Dropped into the bay: a plink and a small ring where it lands (the shooter's feet, a stride to one side).
+    if (ground === 'water' && this.onCasingWater) {
+      const fall = this.onCasingWater;
+      const x = at.x + 0.4;
+      const z = at.z + 0.3;
+      setTimeout(() => { if (!this.disposed) fall(x, z); }, delay * 1000);
+    }
     // A casing lands a stride from the shooter's feet, to one side; your own is right beside you.
     const spot = own ? { x: this.listener.x + 0.5, y: this.listener.y, z: this.listener.z + 0.3 } : at;
     this.play(c.name, spot, PROFILES.step, { level: 0.55 * c.level, rate: c.rate * (0.92 + 0.16 * unit(this.counter * 3 + 1)), own: false, after: delay });
@@ -935,6 +950,7 @@ export class GameAudio {
     this.flames?.update(frame.flames ?? [], frame.listener);
     this.gunBursts?.update(frame.listener);
     this.burning?.update(frame.burning ?? [], frame.listener);
+    this.screams?.update(frame.screamers ?? [], frame.listener);
     this.sirens?.update(frame.cars, frame.listener);
     this.horns?.update(frame.cars, frame.listener, this.ctx?.currentTime ?? 0);
     this.radio?.setOn(driving && this.station !== RADIO_OFF);
@@ -970,7 +986,7 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; jets: number; rockets: number; flames: number; burning: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null; indoors: boolean } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; jets: number; rockets: number; flames: number; burning: number; screams: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null; indoors: boolean } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
@@ -982,6 +998,7 @@ export class GameAudio {
       rockets: this.rockets?.active ?? 0,
       flames: this.flames?.active ?? 0,
       burning: this.burning?.active ?? 0,
+      screams: this.screams?.started ?? 0,
       sirens: this.sirens?.active ?? 0,
       horns: this.horns?.active ?? 0,
       played: this.played,
@@ -1014,6 +1031,7 @@ export class GameAudio {
     this.flames?.dispose();
     this.gunBursts?.dispose();
     this.burning?.dispose();
+    this.screams?.dispose();
     this.sirens?.dispose();
     this.horns?.dispose();
     this.radio?.dispose();

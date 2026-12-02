@@ -5,7 +5,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A room of its own: everyone starts on the street a few metres behind a parked car (CAR_AT), with no traffic or
 // pedestrians to wander onto a mine.
-const PORT = 8825;
+const PORT = 8826;
 const SERVER = `http://127.0.0.1:${PORT}`;
 const CAR = { x: -2, z: 1 };
 let server: ChildProcess | undefined;

@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
@@ -57,6 +57,7 @@ import { CasinoTerraceView } from './casino-terrace';
 import { EstateGroundsView } from './estate-grounds';
 import { LanternParkView } from './lantern-park';
 import { Hud, type FlightView } from './hud';
+import { crewOf, gunnerViewYaw, SeatHud, seatFree, seatRows, type SeatRow } from './seat-hud';
 import { CasinoUi } from './casino-ui';
 import { CASINO_ROOM_FILL, CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
@@ -87,11 +88,13 @@ import { GunRounds } from './gun-rounds';
 import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
+import { Burns, CORPSE_FLAME, type BurnBody } from './burn-view';
+import type { Screamer } from './audio/screams';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
 import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
-import { surfaceCrossing } from './water-impact';
+import { propMass, surfaceCrossing } from './water-impact';
 import { Gibs, KillDirector } from './shark-kill';
 import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
@@ -635,6 +638,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** A door gunner's camera rides this far over their gun's pintle (m). */
   const GUNNER_EYE = 0.42;
   const GUNNER_SHOULDER = 0.3;
+  /** The door-gun seat we sat in last frame: a new one turns the view out of its door. */
+  let gunnedSeat: number | undefined;
   /** The cabin a door gunner's camera stays in (Black Hawk frame, m): under the roof, short of the far wall. */
   const GUNNER_CABIN = { min: { x: -1.05, y: 0.9, z: -4.5 }, max: { x: 1.05, y: 2.32, z: 0.5 } };
   const gunnerOffset = new THREE.Vector3();
@@ -672,6 +677,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const muzzle = new THREE.Vector3();
   const pickupsView = new PickupsView(weapons);
   world.scene.add(pickupsView.group);
+  pickupsView.onSplash = (x, z) => fx.waterImpact(x, z, 3, 4);
   // Treasure on the East Quay reef.
   const treasureView = new TreasureView();
   world.scene.add(treasureView.group);
@@ -983,6 +989,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const hud = new Hud();
   const aircraftPanel = new AircraftPanel(document.body);
   const lockHud = new LockHud();
+  const seatHud = new SeatHud();
+  /** Who sits where in the multi-seat aircraft we're in (seat → player id), as last drawn: number keys take only free seats. */
+  let crew = new Map<number, number>();
   /** The casino table as the server last described it, while we are inside the gaming room. */
   let casino: CasinoStateMessage | null = null;
   let casinoRoom: CasinoRoom | null = null;
@@ -1085,6 +1094,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else if (isClubKind(prop.kind)) beachClubView.placeProp(id, pose);
     else beachView.placeProp(id, pose);
   });
+  propsView.onSplash = (id, x, z) => fx.waterImpact(x, z, propMass(sim.props.props[id]!.kind), 5);
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
   const skateParkView = new SkateParkView();
   world.scene.add(skateParkView.group);
@@ -1239,6 +1249,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   fx.setOverWater(overOpenWater);
   // Splashes (everything that comes down in the bay, from a pellet to a body) make their sound where they land.
   fx.onSplashSound = (x, z, size) => audio.splash({ x, z }, size);
+  audio.onCasingWater = (x, z) => fx.waterImpact(x, z, 0.005, 3);
   ragdolls.onSplash = (x, z, mass, speed) => fx.waterImpact(x, z, mass, speed);
   const shotSplash = (from: readonly number[], to: readonly number[]): void => {
     const hit = surfaceCrossing(from, to, WATER_LEVEL);
@@ -1315,8 +1326,31 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Where the fire's sounds are, from the last frame's flames. */
   let flameSounds: RocketSound[] = [];
   let burnSounds: RocketSound[] = [];
+  let screamers: Screamer[] = [];
   const flameNozzle = new THREE.Vector3();
   const flameDir = new THREE.Vector3();
+  /** This frame's flamethrower streams, by sprayer: nozzle, direction and length (bodies in them catch). */
+  const streams = new Map<number, { x: number; y: number; z: number; dx: number; dy: number; dz: number; length: number }>();
+  /** Whether a point is in a stream's fire: along it, and within its widening flame. */
+  const inStream = (s: { x: number; y: number; z: number; dx: number; dy: number; dz: number; length: number }, x: number, y: number, z: number): boolean => {
+    const px = x - s.x;
+    const py = y - s.y;
+    const pz = z - s.z;
+    const along = px * s.dx + py * s.dy + pz * s.dz;
+    if (along < 0 || along > s.length + 0.5) return false;
+    const off = Math.hypot(px - s.dx * along, py - s.dy * along, pz - s.dz * along);
+    return off < 0.5 + along * 0.12;
+  };
+  /** Someone drawn, for the fire on bodies: a player's avatar or a pedestrian's, officer's or zombie's body, and whether they're dead. */
+  const burnBody = (id: number): BurnBody | null => {
+    const avatar = avatars.get(id);
+    if (avatar) return avatar.visible ? { root: avatar, dead: ragdolls.aliveOf(`p${id}`) === false, female: true } : null;
+    const body = pedView.drawnAs(id);
+    if (!body?.root.visible) return null;
+    return { root: body.root, dead: ragdolls.aliveOf(`n${id}`) === false, female: body.female };
+  };
+  const burns = new Burns(fx, burnBody);
+  pedView.burning = (id) => serverBurning.has(id);
   /** Where a person is drawn (their feet), if they're drawn at all: a player's avatar, or a pedestrian's, officer's or zombie's body. */
   const drawnAt = (id: number): THREE.Vector3 | null => {
     const avatar = avatars.get(id);
@@ -1367,8 +1401,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (localTick - localFlamed <= 2 && mine && !mine.vehicle && selfSnap?.weapon === Weapon.Flamethrower) spraying.add(playerId);
     flameSounds = [];
     burnSounds = [];
+    streams.clear();
     for (const id of spraying) {
       const s = stream(id);
+      if (s) streams.set(id, { x: flameNozzle.x, y: flameNozzle.y, z: flameNozzle.z, dx: flameDir.x, dy: flameDir.y, dz: flameDir.z, length: s.length });
       if (!s || flameNozzle.distanceTo(camera.position) > 160) continue;
       fx.flame(id, flameNozzle.x, flameNozzle.y, flameNozzle.z, flameDir.x, flameDir.y, flameDir.z, s.length, s.ground, dt, camera);
       flameSounds.push({ id, x: flameNozzle.x, y: flameNozzle.y, z: flameNozzle.z, dx: 0, dy: 0, dz: 0 });
@@ -1378,8 +1414,29 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const at = drawnAt(id);
       if (!at || at.distanceTo(camera.position) > 120) continue;
       burning.add(id);
+      // Someone who just went down burning: their body's fire (burn-view.ts) takes over from here.
+      if (burnBody(id)?.dead) continue;
       fx.burnBody(id, at.x, at.y, at.z, dt);
       burnSounds.push({ id, x: at.x, y: at.y + 1, z: at.z, dx: 0, dy: 0, dz: 0 });
+    }
+    // A body in a flamethrower's stream catches too.
+    if (spraying.size) {
+      for (const b of ragdolls.bodies()) {
+        const id = Number(b.key.slice(1));
+        if (burns.burning(id)) continue;
+        for (const sprayer of spraying) {
+          const s = streams.get(sprayer);
+          if (s && inStream(s, b.x, b.y, b.z)) {
+            burns.ignite(id);
+            break;
+          }
+        }
+      }
+    }
+    screamers = burns.update(burning, dt);
+    for (const c of burns.bodies) {
+      const at = burnBody(c.id)?.root.position;
+      if (at && c.t < CORPSE_FLAME) burnSounds.push({ id: -1 - c.id, x: at.x, y: at.y + 0.3, z: at.z, dx: 0, dy: 0, dz: 0 });
     }
     fx.keepFlames(spraying, burning);
     debug.flaming = [...spraying];
@@ -1987,6 +2044,26 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Who is spraying fire and who is drawn burning this frame. */
     flaming: [] as number[],
     burning: [] as number[],
+    /** Bodies on the ground burning, smouldering or charred: id, seconds since they caught, how charred (0..1). */
+    get burnt() { return burns.bodies; },
+    /** Sets a dead body alight (as a flamethrower's stream would): for screenshots and tests. */
+    igniteBody: (id: number) => burns.ignite(id),
+    /** Puts a burning body `t` s into its fire (burning, smouldering, cold and charred): for screenshots. */
+    burnAge: (id: number, t: number) => burns.age(id, t),
+    /**
+     * Steps the fire on people for `seconds` in sixtieths (flames on everyone burning, bodies burning and smouldering),
+     * frame-exact: for screenshots with fxSpeed 0, which holds it there.
+     */
+    burnFx: (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        for (const id of serverBurning) {
+          const at = drawnAt(id);
+          if (at && !burnBody(id)?.dead) fx.burnBody(id, at.x, at.y, at.z, 1 / 60);
+        }
+        burns.update(serverBurning, 1 / 60);
+        fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
+      }
+    },
     /**
      * Sprays our flamethrower's fire locally for `seconds` (no damage), stepped in sixtieths, and sets anyone in
      * `burning` alight for the look: for screenshots and tuning. Hold it there with fxSpeed 0.
@@ -2080,6 +2157,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     propIds: () => ({ signal: firstSignal, palm: firstPalm }),
     propAt: (id: number) => sim.props.props[id],
     get walls() { return { broken: [...sim.walls.broken.keys()], panels: sim.walls.panels.length, views: wallViews.map((w) => w.counts) }; },
+    knockProp: (id: number, vx: number, vz: number) => propsView.knock(id, vx, vz, serverTick()),
     get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, seatsReady: seatsView.ready, seatsBuilt: seatsView.built, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
@@ -2153,6 +2231,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return { body: avatar.rotation.y, head: f ? Math.atan2(f.x, f.z) : null };
     },
     remotes: [] as PlayerSnapshot[],
+    /** The seat panel's rows while in a multi-seat aircraft (null otherwise). */
+    seats: null as SeatRow[] | null,
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
     /** The scene, for draw-call profiling in perf scripts. */
@@ -2401,6 +2481,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const estimatedTick = buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT;
     input.viewTick = Math.max(0, Math.round(estimatedTick - INTERP_DELAY_TICKS));
 
+    // A door gunner looks out of their door: the view turns only as far as the gun does (so the camera never swings
+    // round into the cabin), and taking the gun faces it straight out.
+    {
+      const craft = predictor?.vehicle;
+      const seat = predictor?.state?.seat;
+      const gun = craft && seat ? doorGun(craft, seat) : null;
+      if (craft && gun) {
+        const fresh = gunnedSeat !== seat;
+        input.yaw = gunnerViewYaw(craft.yaw, gun, input.yaw, fresh);
+        // Counts as a look, so the ride-along camera doesn't swing it round behind the nose.
+        if (fresh) input.noteLook();
+      }
+      gunnedSeat = gun ? seat : undefined;
+    }
+
     // Fixed-rate input: each sample is one simulation step on both client and server.
     accumulator += frameDt;
     input.touch.driving = (predictor?.state?.vehicle ?? 0) !== 0;
@@ -2430,6 +2525,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // In the water guns stay quiet; with the head under, Fire is the speargun's (the server decides what it hits).
       const unarmed = predictor.state && inWater(predictor.state) && !canSpearfish(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
       const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | Buttons.Aim | (seated ? Buttons.Sprint : 0)) } : unarmed);
+      // In the Black Hawk a number key is a seat: a taken one isn't asked for (we'd predict the move and snap back).
+      const craft = predictor.vehicle;
+      if (cmd.select !== undefined && craft && seatKeys(craft) && !seatFree(crew, cmd.select, playerId)) delete cmd.select;
       previous = predictor.visual;
       previousY = predictor.state?.y ?? 0;
       const body = predictor.vehicle;
@@ -2550,6 +2648,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     const remotes = buffer.sample(estimatedTick - INTERP_DELAY_TICKS, TICK_DT).filter((p) => p.id !== playerId);
     debug.remotes = remotes;
+    // The seat panel: who's where in the aircraft we're in (our own seat as predicted, the pilot from the vehicle).
+    {
+      const craft = predictor?.vehicle;
+      const me = predictor?.state;
+      crew = craft && me && seatKeys(craft) ? crewOf(craft, [...remotes, { id: playerId, vehicle: me.vehicle, seat: me.seat }]) : new Map();
+      const rows = craft && seatKeys(craft) && !craft.wrecked ? seatRows(craft, crew, playerId) : null;
+      seatHud.update(rows);
+      debug.seats = rows;
+    }
     const seen = new Set<number>();
     for (const p of remotes) {
       seen.add(p.id);
@@ -3088,7 +3195,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const key of jawHolding) jawHeld.add(key);
     ragdolls.step(frameDt);
     if (gore) {
-      const still = ragdolls.bodies().filter((b) => !b.simulating);
+      // A body that burnt doesn't bleed out on the ground: the fire seared it.
+      const still = ragdolls.bodies().filter((b) => !b.simulating && !burns.has(Number(b.key.slice(1))));
       const bleeding: { key: string; x: number; y: number; z: number }[] = [...still, ...debugBodies];
       if (wounds) {
         wounds.update(frameDt, (key) => ragdolls.aliveOf(key));
@@ -3522,6 +3630,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       rockets: rocketsView.sounds(),
       flames: flameSounds,
       burning: burnSounds,
+      screamers,
       lock: lockHud.state,
       incoming: lockHud.incoming,
       warning: lockHud.warning,
@@ -3798,6 +3907,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     aircraftPanel.dispose();
     hud.dispose();
     lockHud.dispose();
+    seatHud.dispose();
     casinoUi.dispose();
     casinoRoom?.dispose();
     towerRoom?.dispose();
@@ -3842,6 +3952,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seagrass.dispose();
     reefLife.dispose();
     wetness.dispose();
+    burns.dispose();
     policeLights.dispose();
     carLights.dispose();
     heliView.dispose();
