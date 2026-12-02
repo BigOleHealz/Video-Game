@@ -64,18 +64,26 @@ export class DogVoices {
         continue;
       }
       if (d.health <= 0) continue;
+      // Thrown: a yelp as it leaves the arms.
+      if (started && d.act === DogAct.Thrown) {
+        call('yelp');
+        h.wait = this.gap(WHIMPER_GAP);
+        continue;
+      }
       if (started && d.act === DogAct.Attack) {
         call('growl');
         h.wait = this.gap(ATTACK_BARK_GAP);
         continue;
       }
-      const gap = d.act === DogAct.Bark ? BARK_GAP : d.act === DogAct.Attack ? ATTACK_BARK_GAP : d.act === DogAct.Whimper ? WHIMPER_GAP : null;
+      // Held in someone's arms or paddling in the bay, it whines like a hurt one.
+      const whining = d.act === DogAct.Whimper || d.act === DogAct.Carried || d.act === DogAct.Swim;
+      const gap = d.act === DogAct.Bark ? BARK_GAP : d.act === DogAct.Attack ? ATTACK_BARK_GAP : whining ? WHIMPER_GAP : null;
       if (!gap) continue;
       if (started) h.wait = Math.min(h.wait, 0.15);
       h.wait -= dt;
       if (h.wait > 0) continue;
       h.wait = this.gap(gap);
-      call(d.act === DogAct.Whimper ? 'whimper' : 'bark');
+      call(whining ? 'whimper' : 'bark');
     }
     for (const id of this.heard.keys()) if (!seen.has(id)) this.heard.delete(id);
     return calls;

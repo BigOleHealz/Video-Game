@@ -33,7 +33,7 @@ describe('fracture', () => {
   it('gives every walk-in building at least one open street door, clear of chunks', () => {
     const d = new Destruction(CITY);
     expect(d.buildings.length).toBeGreaterThanOrEqual(16);
-    for (const b of d.buildings) {
+    for (const b of d.buildings.filter((x) => x.ground === 0 && !x.house)) {
       expect(b.plan.doors.length, b.id).toBeGreaterThan(0);
       for (const door of b.plan.doors) {
         // A point in the middle of the doorway at waist height is inside no chunk.
@@ -99,7 +99,8 @@ describe('Destruction', () => {
 
   it('collapses everything once nothing touches the ground', () => {
     const d = new Destruction(MAINLAND);
-    const ground = d.chunks.filter((c) => c.y - c.hy < 0.01).map((c) => c.id);
+    // (A tower's upper floors stand on its solid lower storeys: their ground is that floor.)
+    const ground = d.chunks.filter((c) => c.y - c.hy < (c.on?.y ?? 0) + 0.01).map((c) => c.id);
     const fallen = d.destroy(ground);
     expect(fallen.length).toBe(d.chunks.length);
     expect(d.chunks.every((c) => !d.isAlive(c.id))).toBe(true);

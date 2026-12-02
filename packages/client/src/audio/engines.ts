@@ -45,6 +45,15 @@ export function boatKind(model: number | undefined): BoatEngine {
 const BOAT_RECORDING: Record<BoatEngine, string> = { inboard: 'engine-inboard', jetski: 'jetski-run', outboard: 'engine-outboard' };
 
 /**
+ * The recordings a boat's engine needs, and the tank's. Neither is in the first download: they are fetched the first time
+ * such a vehicle is moving within earshot (EngineSounds.update), so a player who never goes near one never pays for them.
+ */
+export function boatSounds(kind: BoatEngine): readonly string[] {
+  return kind === 'jetski' ? ['jetski-run', 'jetski-idle', 'jetski-hard'] : [BOAT_RECORDING[kind], 'boat-wash'];
+}
+export const TANK_ENGINE_SOUNDS: readonly string[] = ['engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'tank-crush'];
+
+/**
  * Whether a vehicle gets an engine voice here (a car's or a boat's engine, and tyres): aircraft never do, they have
  * their own rotor and turbine sounds (rotors.ts, jets.ts). Pure, for tests.
  */
@@ -80,7 +89,7 @@ class Voice {
     this.supercar = supercar;
     this.boat = boat;
     this.chain = new Chain(bus, PROFILES.engine.echo);
-    const names = boat === 'jetski' ? ['jetski-run', 'jetski-idle', 'jetski-hard'] : boat ? [BOAT_RECORDING[boat], 'boat-wash'] : this.tank ? ['engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal'] : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
+    const names = boat ? boatSounds(boat) : this.tank ? TANK_ENGINE_SOUNDS.slice(0, 4) : supercar ? ['engine-supercar', 'engine-supercar-high'] : ['engine-sedan'];
     for (const name of names) this.loops.push(this.loop(bank.loop(name)));
     // Tracks don't squeal.
     if (boat || model === VehicleModel.Tank) return;
@@ -192,7 +201,17 @@ export class EngineSounds {
   private lastListener: { x: number; z: number } | null = null;
   private velocity = { x: 0, z: 0 };
 
+  private asked = new Set<string>();
+
   constructor(private bus: Bus, private bank: SoundBank) {}
+
+  /** Fetches a group of recordings once. */
+  private want(names: readonly string[]): void {
+    const key = names.join();
+    if (this.asked.has(key)) return;
+    this.asked.add(key);
+    void this.bank.load(names);
+  }
 
   get active(): number {
     return this.voices.size;
@@ -201,9 +220,9 @@ export class EngineSounds {
   update(cars: readonly CarSound[], driving: number, own: CarSound | undefined, listener: Listener, dt: number): void {
     // Voices built before the recordings decode would stay silent for good.
     if (!this.bank.has('engine-sedan') || !this.bank.has('engine-supercar')) return;
-    // Boats wait for theirs too (they load with the rest; this only matters for the first second or so).
-    const boatsReady = this.bank.has('engine-outboard') && this.bank.has('engine-inboard') && this.bank.has('boat-wash') && this.bank.has('jetski-run') && this.bank.has('jetski-idle') && this.bank.has('jetski-hard');
-    const tankReady = this.bank.has('engine-tank') && this.bank.has('tank-turbine') && this.bank.has('tank-tracks') && this.bank.has('tank-squeal');
+    // Boats and the tank load theirs the first time one is moving within earshot, and stay silent until they land.
+    const boatReady = (c: CarSound): boolean => boatSounds(boatKind(c.model)).every((n) => this.bank.has(n));
+    const tankReady = TANK_ENGINE_SOUNDS.every((n) => this.bank.has(n));
     if (this.lastListener && dt > 0) {
       const k = Math.min(1, dt * 6);
       this.velocity.x += ((listener.x - this.lastListener.x) / dt - this.velocity.x) * k;
@@ -213,8 +232,14 @@ export class EngineSounds {
 
     // The pilot's own helicopter or jet comes in as `own` too: it must not get a car's engine and tyres.
     const all = own ? [...cars.filter((c) => c.id !== own.id), own] : cars;
+    for (const c of all) {
+      const heard = c.id === driving || ((Math.abs(c.speed) > 0.5 || c.driver !== 0) && Math.hypot(c.x - listener.x, c.z - listener.z) < RANGE);
+      if (!heard || c.wrecked) continue;
+      if (isBoat(c)) this.want(boatSounds(boatKind(c.model)));
+      else if (c.model === VehicleModel.Tank) this.want(TANK_ENGINE_SOUNDS);
+    }
     const candidates = all
-      .filter((c) => hasEngineVoice(c) && !c.wrecked && (boatsReady || !isBoat(c)) && (tankReady || c.model !== VehicleModel.Tank) && (c.id === driving || ((Math.abs(c.speed) > 0.5 || c.driver !== 0) && Math.hypot(c.x - listener.x, c.z - listener.z) < RANGE)))
+      .filter((c) => hasEngineVoice(c) && !c.wrecked && (!isBoat(c) || boatReady(c)) && (tankReady || c.model !== VehicleModel.Tank) && (c.id === driving || ((Math.abs(c.speed) > 0.5 || c.driver !== 0) && Math.hypot(c.x - listener.x, c.z - listener.z) < RANGE)))
       .map((c) => ({ c, d: c.id === driving ? -1 : Math.hypot(c.x - listener.x, c.z - listener.z) }))
       .sort((a, b) => a.d - b.d)
       .slice(0, MAX_VOICES);

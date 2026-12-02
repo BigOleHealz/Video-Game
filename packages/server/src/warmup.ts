@@ -30,8 +30,8 @@ const WALKERS = 9;
  * `makeRoom` makes a room as the server's own are made, with these options on top: the police on for everyone and
  * every player kept at five stars. The room is disposed afterwards.
  */
-export function warmUp(makeRoom: (extra: { policeOn: boolean; startingHeat: number }) => Room, ticks = WARM_UP_TICKS): WarmUpReport {
-  const room = makeRoom({ policeOn: true, startingHeat: MAX_HEAT });
+export function warmUp(makeRoom: (extra: { policeOn: boolean; startingHeat: number; k9s: boolean }) => Room, ticks = WARM_UP_TICKS): WarmUpReport {
+  const room = makeRoom({ policeOn: true, startingHeat: MAX_HEAT, k9s: false });
   const car = MAINLAND.vehicles[0]!;
   const cafe = MAINLAND.buildings.find((b) => b.id === 'cafe');
   const driver = room.addPlayer({ x: car.x + 2.5, z: car.z, yaw: car.yaw }).id;
@@ -48,8 +48,9 @@ export function warmUp(makeRoom: (extra: { policeOn: boolean; startingHeat: numb
       const buttons = (i % 3 === 0 ? Buttons.Sprint : 0) | (i % 4 === 1 && t % 40 < 8 ? Buttons.Fire : 0);
       room.receiveInputs(id, [{ seq, moveX: 0.3, moveZ: -1, yaw: i * 0.7 + (t / 30) * 0.4, buttons }]);
     });
-    // A building blown open: destruction, the collapse and its crush, rubble and glass.
-    if (cafe && (t === Math.floor(ticks / 3) || t === Math.floor(ticks / 2))) room.combat.blast(cafe.x, 1.2, cafe.z + cafe.d / 2, room.tick, 0, 0, 3);
+    // A building blown open: destruction, the collapse and its crush, rubble and glass. On its north face, away from
+    // the car's circles (they once ran through the first hole into the second blast and killed the driver).
+    if (cafe && (t === Math.floor(ticks / 3) || t === Math.floor(ticks / 2))) room.combat.blast(cafe.x, 1.2, cafe.z - cafe.d / 2, room.tick, 0, 0, 3);
     room.step();
   }
   const report: WarmUpReport = {

@@ -172,15 +172,16 @@ describe('ragdolls', () => {
     const r = new Ragdolls(physics, 8);
     const { root, bones } = avatar(15);
     run(r, root, person(), 0.05);
-    // Thrown out of a car door: the server slides them +X at 6 m/s, decelerating.
+    // Thrown out of a car door: the server slides them -X at 6 m/s, decelerating (out over the road: the tower's wall is
+    // a metre and a half the other way, and stopped the body short of where the slide went).
     let x = spawn.x;
     let v = 6;
     for (let t = 0; t < 0.5; t += 1 / 60) {
-      x += v / 60;
+      x -= v / 60;
       v = Math.max(0, v - 7 / 60);
       run(r, root, person({ down: true, x }), 1 / 60);
     }
-    expect(at(bones.get('Pelvis')!).x).toBeGreaterThan(spawn.x + 1);
+    expect(at(bones.get('Pelvis')!).x).toBeLessThan(spawn.x - 1);
     r.dispose();
   });
 

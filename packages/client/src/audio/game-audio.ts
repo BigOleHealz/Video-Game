@@ -159,7 +159,16 @@ const SNIPER_BOLT_SOUNDS: readonly (readonly [number, number, number])[] = [
 /** The mortar's incoming recording's length (s): it ends on the bomb's impact (tools/audio/mortar-sounds.py). */
 const MORTAR_INCOMING_LENGTH = 2.4;
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'mortar', 'mortar-incoming', 'flamethrower', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble', 'splash'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'gull', 'gull-alarm', 'bullet-glass', 'splash'];
+
+/**
+ * Sounds fetched the first time they are played (`play` loads them, then plays once they land) rather than in the first
+ * download: one-shots most sessions hear late or never. A heist alarm, a collapse, a mortar. Each is a few kB to ~150 kB.
+ */
+export const LATE_SOUNDS = ['bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle'];
+
+/** Loops fetched when their source first appears (rotors, rockets, flames, fires); see RocketSounds, FireSounds, RotorSounds. */
+export const LOOP_SOUNDS = ['rotor', 'rocket', 'flamethrower', 'fire'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -207,6 +216,7 @@ export class GameAudio {
   private ground: GroundProbe = () => 'concrete';
   private handlingLoading = false;
   private dogsLoading = false;
+  private lateAsked = new Set<string>();
   /** A casing that fell into the bay at (x, z), told as it lands (the picture of the splash; its sound is the casing's own). */
   onCasingWater: ((x: number, z: number) => void) | null = null;
   /** Seconds (audio clock) a casing last landed, so a full-auto burst tinkles instead of roaring. */
@@ -299,7 +309,7 @@ export class GameAudio {
     this.lockTone = new LockTone(this.bus);
     this.rockets = new RocketSounds(this.bus, this.bank, ROCKET_LOOP(ROCKET_SPEED));
     this.flames = new RocketSounds(this.bus, this.bank, {
-      name: 'flamethrower', max: 2, range: 90, profile: PROFILES.flame, speed: 0, attack: 0.45,
+      name: 'flamethrower', max: 2, range: 90, profile: PROFILES.flame, speed: 0, attack: 0.45, lazy: ['flamethrower', 'flame-ignite', 'flame-tail'],
       // The pilot catching as the trigger goes down, and the fuel sputtering out as it comes up: both at the nozzle.
       onStart: (r) => this.play('flame-ignite', r, PROFILES.flame, { level: 1.1, own: r.id === this.selfId }),
       onStop: (r) => this.play('flame-tail', r, PROFILES.flame, { level: 1, own: r.id === this.selfId }),
@@ -429,7 +439,16 @@ export class GameAudio {
     if (!bank || !bus || !listener || !this.running || this.active >= this.options.maxVoices) return false;
     const seed = ++this.counter;
     const buffer = bank.pick(name, seed);
-    if (!buffer) return false;
+    if (!buffer) {
+      // A late sound plays once it has landed, if that is soon enough to still match what happened.
+      if (LATE_SOUNDS.includes(name) && !this.lateAsked.has(name)) {
+        this.lateAsked.add(name);
+        const at = point.y === undefined ? { x: point.x, z: point.z } : { x: point.x, y: point.y, z: point.z };
+        const asked = performance.now();
+        void bank.load([name]).then(() => { if (!this.disposed && performance.now() - asked < 2500) this.play(name, at, profile, opts); });
+      }
+      return false;
+    }
     // Your own gun is at your shoulder: no travel time, no distance.
     const p = placement(listener, opts.own ? { x: listener.x, y: listener.y, z: listener.z } : point, profile);
     // Under water: everything above the cutoff is gone.

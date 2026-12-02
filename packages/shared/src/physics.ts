@@ -3,11 +3,13 @@ import { moundHull, rubbleBox, rubbleHull, type Chunk, type ChunkFixture, type M
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { luceroStatics } from './world/club-interior';
 import { CAFE, cafeStatics } from './world/lantern-cafe';
+import { walkInFloor } from './world/kit-plan';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
 import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
 import { TOWER_STATICS } from './towers/geometry';
-import { housesIn, houseStatics } from './estates/houses';
+import { housesIn } from './estates/houses';
+import { houseChunks } from './estates/house-chunks';
 import { MARE_PIT, MARE_POOL_FLOORS } from './estates/palazzo-mare';
 import { CASA_PIT, CASA_POOL_FLOORS } from './estates/casa-luma';
 import { BANK_BUILDING_ID, VAULT_DOOR_BOX } from './bank/geometry';
@@ -282,8 +284,11 @@ export class PhysicsWorld {
       }
     }
     for (const b of layout.buildings) {
-      if (b.destructible || b.open || b.kind === 'base') continue; // built from chunks by addChunk, walk-in (below), or the base's own solids (BASE_STATICS)
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
+      if (b.open || b.kind === 'base') continue; // walk-in (below), or the base's own solids (BASE_STATICS)
+      // A destructible building is built from chunks by addChunk; a tower's lower storeys, which never fall, stay one block.
+      const h = b.destructible ? walkInFloor(b) : b.h;
+      if (h <= 0) continue;
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, h / 2, b.d / 2).setTranslation(b.x, h / 2, b.z));
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
     // The hero towers' pocket rooms beside it: a lobby and floors each.
@@ -301,8 +306,10 @@ export class PhysicsWorld {
     if (quay) for (const t of TURNTABLES) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cylinder(TURNTABLE.height / 2, t.radius).setTranslation(t.x, TURNTABLE.height / 2, t.z)).handle);
     this.quay = quay;
     if (quay) for (const b of TERRACE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
-    // Lantern Point's walk-in mansions (where the layout has them): walls, glass, slabs, columns and furniture.
-    for (const house of housesIn(layout.buildings)) for (const b of houseStatics(house)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Lantern Point's walk-in mansions (where the layout has them): only the low pieces on the ground that never fall
+    // (steps, kerbs, the pool's coping). Their walls, glass, slabs and columns are destructible chunks and their furniture
+    // fixtures, which the simulation adds (addChunk, addFixture) from its Destruction.
+    for (const house of housesIn(layout.buildings)) for (const b of houseChunks(house, 0).statics) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The walk-in bank on Harbor Key (where the layout has it): walls, glass, counter, vault and furniture. Its vault
     // door (below) is shut until the vault opens.
     // Caffè Lanterna: its walls, glass, counters, tables and planters, where the layout has Lantern Point's café.
@@ -602,11 +609,11 @@ export class PhysicsWorld {
     if (!collider) return;
     const chunk = this.chunkData.get(id);
     const r = rubble && chunk && rubbleBox(chunk);
-    const key = r && `${r.x},${r.z},${r.hx},${r.hz}`;
+    const key = r && `${r.x},${r.y},${r.z},${r.hx},${r.hz}`;
     // A column of panels leaves one slab: stacked identical heaps would be wasted contacts.
     if (chunk && r && key && !this.rubbleKeys.has(key)) {
       this.rubbleKeys.add(key);
-      const slab = this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(rubbleHull(r)))!.setTranslation(r.x, 0, r.z));
+      const slab = this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(rubbleHull(r)))!.setTranslation(r.x, r.y, r.z));
       this.rubble.add(slab.handle);
       let heaps = this.heapsByBuilding.get(chunk.building);
       if (!heaps) this.heapsByBuilding.set(chunk.building, (heaps = []));
@@ -651,7 +658,7 @@ export class PhysicsWorld {
 
   /** Sets (or with null, clears) a building's collapse mound. Unchanged shapes cost nothing. */
   setMound(building: string, m: Mound | null): void {
-    const key = m ? `${m.x},${m.z},${m.hx},${m.hz},${m.h},${m.spread}` : '';
+    const key = m ? `${m.x},${m.y},${m.z},${m.hx},${m.hz},${m.h},${m.spread}` : '';
     const had = this.mounds.get(building);
     if ((had?.key ?? '') === key) return;
     if (had) {
@@ -662,9 +669,9 @@ export class PhysicsWorld {
     this.mounds.delete(building);
     if (m) {
       // Street-floor furniture under it is buried: a shelf poking out of the heap would be an invisible wall.
-      const buried = (this.fixturesByOwner.get(-1) ?? []).filter((e) => Math.abs(e.fixture.x - m.x) < m.hx + m.spread && Math.abs(e.fixture.z - m.z) < m.hz + m.spread);
+      const buried = (this.fixturesByOwner.get(-1) ?? []).filter((e) => Math.abs(e.fixture.x - m.x) < m.hx + m.spread && Math.abs(e.fixture.z - m.z) < m.hz + m.spread && Math.abs(e.fixture.y - e.fixture.hy - m.y) < 0.5);
       for (const f of buried) this.dropFixture(f);
-      this.mounds.set(building, { key, collider: this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(moundHull(m)))!.setTranslation(m.x, 0, m.z)), buried });
+      this.mounds.set(building, { key, collider: this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(moundHull(m)))!.setTranslation(m.x, m.y, m.z)), buried });
     }
     this.dirty = true;
   }

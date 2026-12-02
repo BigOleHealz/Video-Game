@@ -730,7 +730,7 @@ Tire squeal recording: "Chrysler LHS tire squeal 04 (04-25-2009).wav"
 Creator: audible-edge
 Source: https://freesound.org/people/audible-edge/sounds/71739/
 License: Creative Commons Zero 1.0 (CC0), https://creativecommons.org/publicdomain/zero/1.0/
-Asset: Freesound's high-quality MP3 preview of the same recording, unmodified.
+Asset: Freesound's high-quality MP3 preview of the same recording, re-encoded to 64 kbps mono (tire-squeal-64k.mp3) to keep the first download small.
 
 ## traffic-sedan
 
@@ -1558,6 +1558,11 @@ https://sketchfab.com/3d-models/date-palm-11acf710e6c149daa8d6fb8cdc5d087f
 Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 
 The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m tall with its feet on y = 0, 512 px colour-only textures (--color-only). Converted by tools/assets/src/import-model.ts. `marina-palm-far.glb` is the same palm with about 40% of its fronds (2,428 triangles, 256 px textures), made by tools/assets/src/make-palm-far.ts, drawn past the near range. It replaces an earlier palm whose source was not recorded.
+
+## animations/rocketbox/female-kick (CMU Graphics Lab Motion Capture Database)
+
+The player's kick (a bare-handed swing at a dog), from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: subject 10, take 10_02 ("soccer kick", 2.50 to 3.75 s: the plant step and a low right-footed kick). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/010/10_02.bvh`).
 
 ## animations/rocketbox/female-hostage and male-hostage (CMU Graphics Lab Motion Capture Database)
 

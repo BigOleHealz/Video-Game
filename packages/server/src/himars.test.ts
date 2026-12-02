@@ -150,12 +150,14 @@ describe('HIMARS', () => {
     for (let id = b.first; id < b.first + b.count; id++) if (room.sim.destruction.isAlive(id) && kinds.includes(room.sim.destruction.chunks[id]!.kind)) n++;
     return n;
   };
+  /** The walk-in low-rise buildings the owner's rule is about (towers' upper floors and the mansions are tested apart). */
+  const lowRise = (room: Room) => room.sim.destruction.buildings.filter((b) => b.ground === 0 && !b.house);
 
   it('blows a big hole in a destructible building with one rocket, on its roof or a wall, but never levels it', () => {
     for (const where of ['roof', 'wall'] as const) {
       const room = quiet();
       const d = room.sim.destruction;
-      for (const bld of d.buildings) {
+      for (const bld of lowRise(room)) {
         const f = bld.footprint;
         room.combat.himarsBurst(where === 'roof' ? { x: f.x, y: f.h + 0.2, z: f.z } : { x: f.x, y: 1, z: f.z + f.d / 2 + 0.3 }, room.tick, 0);
         const down = d.downIn(bld);
@@ -168,7 +170,7 @@ describe('HIMARS', () => {
 
   it('brings a small building down with one salvo, and levels the bigger low-rise ones with two', () => {
     const one = quiet();
-    for (const bld of one.sim.destruction.buildings) {
+    for (const bld of lowRise(one)) {
       const f = bld.footprint;
       if (f.w * f.d > 170 || f.h > 8) continue;
       for (const p of SALVO_PATTERN) one.combat.himarsBurst({ x: f.x + p.across, y: f.h + 0.2, z: f.z + p.along }, one.tick, 0);
@@ -176,7 +178,7 @@ describe('HIMARS', () => {
       expect(standing(one, bld, ['roof', 'slab']), bld.id).toBe(0);
     }
     const two = quiet();
-    for (const bld of two.sim.destruction.buildings) {
+    for (const bld of lowRise(two)) {
       const f = bld.footprint;
       const long = f.d > f.w;
       for (const side of [-1, 1]) {
@@ -184,6 +186,21 @@ describe('HIMARS', () => {
         for (const p of SALVO_PATTERN) two.combat.himarsBurst({ x: f.x + p.across + (long ? 0 : off), y: f.h + 0.2, z: f.z + p.along + (long ? off : 0) }, two.tick, 0);
       }
       expect(two.sim.destruction.downIn(bld) / bld.count, bld.id).toBeGreaterThan(0.9);
+    }
+  });
+
+  it("breaks a tower's upper floors or a mansion where a rocket lands on its roof, without levelling it", () => {
+    const room = quiet();
+    const d = room.sim.destruction;
+    const others = d.buildings.filter((b) => b.ground > 0 || b.house);
+    expect(others.length).toBeGreaterThan(0);
+    for (const bld of others) {
+      const f = bld.footprint;
+      const before = d.downIn(bld);
+      room.combat.himarsBurst({ x: f.x, y: f.h + 0.2, z: f.z }, room.tick, 0);
+      const down = d.downIn(bld) - before;
+      expect(down, bld.id).toBeGreaterThan(0);
+      expect(d.downIn(bld) / bld.count, bld.id).toBeLessThan(0.65);
     }
   });
 });

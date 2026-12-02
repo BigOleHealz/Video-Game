@@ -26,20 +26,24 @@ function seed(id: string): number {
   return ((h >>> 0) % 997) / 1000;
 }
 
-export function shellGeometry(layout: BlockLayout, buildings: readonly Footprint[]): ShellGeometry {
+/**
+ * `slices`: buildings drawn only between two heights (a damaged tower: its solid lower storeys here, its upper floors
+ * cut into chunks elsewhere). Windows and floors stay painted where the whole building's would be.
+ */
+export function shellGeometry(layout: BlockLayout, buildings: readonly Footprint[], slices?: ReadonlyMap<string, readonly [number, number]>): ShellGeometry {
   const pos: number[] = [];
   const nrm: number[] = [];
   const uv: number[] = [];
   const col: number[] = [];
   const shell: number[] = [];
   const idx: number[] = [];
-  const boxes = buildings.map((b) => ({ b, x: b.x, z: b.z, w: b.w, d: b.d, h: b.h, base: 0 }));
-  for (const { b, x, z, w, d, h, base } of boxes) {
-    const s = storeys(h);
+  for (const b of buildings) {
+    const { x, z, w, d } = b;
+    const s = storeys(b.h);
     // The tint the kit gives this building: the first placement carries it.
     const tint = planBuilding(b, layout)[0]?.tint ?? 0xe9e6df;
     const [r, g, bl] = hexToLinear(tint);
-    const glass = styleFor(b) === 'glass' || base > 0 ? 1 : 0;
+    const glass = styleFor(b) === 'glass' ? 1 : 0;
     const info = [s.ground, s.floorHeight, s.roof, glass + seed(b.id)];
     const [x0, x1, z0, z1] = [x - w / 2, x + w / 2, z - d / 2, z + d / 2];
     const quad = (corners: [number, number, number, number, number][], n: [number, number, number]) => {
@@ -53,13 +57,12 @@ export function shellGeometry(layout: BlockLayout, buildings: readonly Footprint
       }
       idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     };
-    const y0 = base;
-    const y1 = base + h;
-    // Walls, counter-clockwise seen from outside; u runs along each facade from its left corner.
-    quad([[x1, y0, z0, 0, 0], [x0, y0, z0, w, 0], [x0, y1, z0, w, h], [x1, y1, z0, 0, h]], [0, 0, -1]);
-    quad([[x0, y0, z1, 0, 0], [x1, y0, z1, w, 0], [x1, y1, z1, w, h], [x0, y1, z1, 0, h]], [0, 0, 1]);
-    quad([[x1, y0, z1, 0, 0], [x1, y0, z0, d, 0], [x1, y1, z0, d, h], [x1, y1, z1, 0, h]], [1, 0, 0]);
-    quad([[x0, y0, z0, 0, 0], [x0, y0, z1, d, 0], [x0, y1, z1, d, h], [x0, y1, z0, 0, h]], [-1, 0, 0]);
+    const [y0, y1] = slices?.get(b.id) ?? [0, b.h];
+    // Walls, counter-clockwise seen from outside; u runs along each facade from its left corner, v is the height.
+    quad([[x1, y0, z0, 0, y0], [x0, y0, z0, w, y0], [x0, y1, z0, w, y1], [x1, y1, z0, 0, y1]], [0, 0, -1]);
+    quad([[x0, y0, z1, 0, y0], [x1, y0, z1, w, y0], [x1, y1, z1, w, y1], [x0, y1, z1, 0, y1]], [0, 0, 1]);
+    quad([[x1, y0, z1, 0, y0], [x1, y0, z0, d, y0], [x1, y1, z0, d, y1], [x1, y1, z1, 0, y1]], [1, 0, 0]);
+    quad([[x0, y0, z0, 0, y0], [x0, y0, z1, d, y0], [x0, y1, z1, d, y1], [x0, y1, z0, 0, y1]], [-1, 0, 0]);
     quad([[x0, y1, z1, x0, z1], [x1, y1, z1, x1, z1], [x1, y1, z0, x1, z0], [x0, y1, z0, x0, z0]], [0, 1, 0]);
   }
   return {
