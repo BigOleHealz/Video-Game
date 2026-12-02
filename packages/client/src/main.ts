@@ -2380,6 +2380,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get carsDrawn() { return fleets.reduce((n, f) => n + f.drawn, 0); },
     /** Loads every car style this tier draws now instead of on first sight (perf soak: a police cruiser that turned up mid-soak read as growth). */
     loadCarStyles() { fleets.forEach((_, i) => loadFleet(i)); },
+    /** Loads the street furniture now instead of after eight seconds of play (which under SwiftShader is a minute on the clock). */
+    loadFurniture() { if (haveAssets) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e)); },
     get policeBars() { return policeLights.drawn; },
     get boatBars() { return boatLights.drawn; },
     /** Who sat at the controls of something last frame, and where their body was drawn (tests). */
