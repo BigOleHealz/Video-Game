@@ -3,8 +3,8 @@
  * assets/models/dog/pitbull-credits.txt), a rigged and animated dog: 12.9k triangles in five meshes on one material and
  * one 52-joint skin, with eight clips. Kept as it is apart from:
  *
- * - the five meshes joined into one (one draw per dog instead of five), simplified to 5k triangles with smooth normals;
- * - the normal map dropped and the colour map halved to 512 px (the dog's whole download is about 0.15 MB);
+ * - the five meshes joined into one (one draw per dog instead of five), simplified to 4k triangles with smooth normals;
+ * - the normal map dropped and the colour map halved to 512 px (the whole dog is about 0.13 MB to download);
  * - the clips renamed from "Armature.008|IDdle" and the like to idle, walk, run, bark, sit and eat (die and stand-up
  *   dropped: a dog that goes down is a ragdoll), and the tangents dropped;
  * - their keyframes thinned (resampled: keys a straight line through their neighbours dropped) and the tracks that
@@ -30,8 +30,8 @@ const NAMES: Record<string, string> = { IDdle: 'idle', Walkl: 'walk', Run: 'run'
 const DROP = new Set(['Die', 'Stand up']);
 
 /** The triangle budget for the drawn dog, and how far a resampled key may stray from the line through its neighbours. */
-const TRIANGLES = Number(process.env.DOG_TRIS ?? 5000);
-const RESAMPLE = Number(process.env.DOG_RESAMPLE ?? 1e-3);
+const TRIANGLES = Number(process.env.DOG_TRIS ?? 4000);
+const RESAMPLE = Number(process.env.DOG_RESAMPLE ?? 3e-3);
 const TEXTURE = 512;
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);

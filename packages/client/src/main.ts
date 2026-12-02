@@ -1463,6 +1463,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * This frame's fire: a stream from each flamethrower spraying (ours as predicted, everyone else's as the server
    * says), stopped by the first wall, and flames on everyone burning. Noted for the sounds too.
    */
+  /** How close a dog comes before its sounds are fetched (m). */
+  const DOG_SOUNDS_NEAR = 25;
   /** A burning dog's fire runs along its back, so it needs the dog's facing. */
   const dogFire = (id: number): { yaw: number } | undefined => (isDogId(id) ? { yaw: dogView.drawnAs(id)?.rotation.y ?? 0 } : undefined);
   const flames = (dt: number): void => {
@@ -3981,8 +3983,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const dogs = buffer.sampleDogs(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.dogs = dogs;
     dogView.update(holdPeople ? [] : dogs, camera, frameDt, viewTick);
-    // The dog sounds download with the dog model, when the first dog is drawn, not with the rest of the sounds.
-    if (dogView.drawn > 0) audio.wantDogs();
+    // The dog sounds download once a dog comes close (or first makes a sound), not with the rest of the sounds.
+    if (dogs.some((d) => Math.hypot(d.x - camera.position.x, d.z - camera.position.z) < DOG_SOUNDS_NEAR)) audio.wantDogs();
     for (const c of dogVoices.step(dogs, frameDt, camera.position.x, camera.position.z)) audio.dog(c, c.kind);
     // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
     // or replaying the server's shot.
