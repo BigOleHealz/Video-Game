@@ -17,7 +17,7 @@ const RUN_CLIP_SPEED = DOG_RUN * 0.9;
 const FADE = 0.25;
 /** Leash: its length (m, a little over the server's LEASH so it sags), thickness and segments along it. */
 const LEASH_LENGTH = 2.3;
-const LEASH_RADIUS = 0.007;
+const LEASH_RADIUS = 0.011;
 const LEASH_SEGMENTS = 12;
 const LEASH_SIDES = 4;
 
@@ -66,7 +66,7 @@ export class DogsView {
   private views = new Map<number, View>();
   private template: Promise<{ clips: THREE.AnimationClip[] } | null> | null = null;
   private coats = new Map<THREE.Material, THREE.Material[]>();
-  private leashMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x241612, roughness: 0.75 });
+  private leashMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x5a2416, roughness: 0.7 });
   private camPos = new THREE.Vector3();
   private disposed = false;
   drawn = 0;
