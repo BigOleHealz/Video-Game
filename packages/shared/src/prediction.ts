@@ -54,7 +54,7 @@ export class Predictor {
     this.sim.setBridgeTick(this.sim.bridgeTick + 1);
     this.sim.applyInput(this.localId, input, TICK_DT);
     const p = this.state;
-    if (this.drone && p?.pilot === this.drone.id) stepDrone(this.drone, input, TICK_DT, p.x, p.y, p.z);
+    if (this.drone && p?.pilot === this.drone.id) stepDrone(this.drone, input, TICK_DT);
   }
 
   /** Resets to the server's state (and, given, the bridges' at the snapshot's tick), then replays what it hasn't applied. */

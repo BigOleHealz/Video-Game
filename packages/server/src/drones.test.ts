@@ -50,15 +50,34 @@ describe('camera drone', () => {
     expect(room.sim.players.get(a.id)!.z).toBeLessThan(9.5);
   });
 
-  it('stays within its signal range of the pilot', () => {
-    const { a, send, drones } = field();
+  it('has no wall at the edge of its signal: the link is lost at the range and the camera drone lets itself down', () => {
+    const { room, a, send, drones } = field();
+    const range = DRONE_SPECS[DroneKind.Camera].range;
     send(a.id, 0, { select: Weapon.CameraDrone });
-    send(a.id, Buttons.Rise, {}, 30 * 25);
+    send(a.id, Buttons.Rise, {}, 30 * 12);
+    // Out across the bay to the east, sprinting: it keeps flying through the whole fading band (no clamp)...
+    let beyondFade = false;
+    for (let i = 0; i < 30 * 20 && room.sim.players.get(a.id)!.pilot; i++) {
+      send(a.id, Buttons.Sprint, { moveX: 1 });
+      const d = drones()[0]!;
+      const r = Math.hypot(d.x + 2, d.y - room.sim.players.get(a.id)!.y, d.z - 10);
+      if (r > DRONE_SPECS[DroneKind.Camera].fade + 5) beyondFade = true;
+      expect(r).toBeLessThan(range + 2);
+    }
+    // ...then the link goes: they are back in their body and the drone is coming down where it is.
+    expect(beyondFade).toBe(true);
+    expect(room.sim.players.get(a.id)!.pilot).toBeUndefined();
+    expect(drones()[0]!.state).toBe(DroneState.Landing);
+  });
+
+  it('will not take hold of a drone that is out in the weak part of its signal', () => {
+    const { room, a, send, drones } = field();
+    send(a.id, 0, { select: Weapon.CameraDrone });
+    send(a.id, 0, { select: Weapon.CameraDrone });
     const d = drones()[0]!;
-    expect(d.y).toBeLessThanOrEqual(160.01);
-    send(a.id, Buttons.Sprint, { moveX: 1 }, 30 * 25);
-    const far = drones()[0]!;
-    expect(Math.hypot(far.x + 2, far.y, far.z - 10)).toBeLessThanOrEqual(DRONE_SPECS[DroneKind.Camera].range + 0.01);
+    d.x += DRONE_SPECS[DroneKind.Camera].fade + 10;
+    send(a.id, 0, { select: Weapon.CameraDrone });
+    expect(room.sim.players.get(a.id)!.pilot).toBeUndefined();
   });
 
   it('is shot out of the sky by a gun: it falls and breaks up where it lands, and the pilot is back in their body', () => {
@@ -144,11 +163,11 @@ describe('stepDrone', () => {
     const a = make();
     const b = make();
     const inputs: InputCommand[] = Array.from({ length: 50 }, (_, i) => ({ seq: i, moveX: Math.sin(i), moveZ: -1, yaw: i * 0.01, buttons: i % 3 ? Buttons.Rise : 0 }));
-    for (const i of inputs) stepDrone(a, i, 1 / 30, 0, 0, 0);
-    for (const i of inputs.slice(0, 20)) stepDrone(b, i, 1 / 30, 0, 0, 0);
+    for (const i of inputs) stepDrone(a, i, 1 / 30);
+    for (const i of inputs.slice(0, 20)) stepDrone(b, i, 1 / 30);
     const mid = { ...b };
     const c = { ...mid };
-    for (const i of inputs.slice(20)) stepDrone(c, i, 1 / 30, 0, 0, 0);
+    for (const i of inputs.slice(20)) stepDrone(c, i, 1 / 30);
     expect(c).toEqual(a);
   });
 });

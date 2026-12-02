@@ -1,4 +1,5 @@
 import { Chain, type Bus } from './chain';
+import { staticLevel } from '../drone-static';
 import { dopplerFactor, placement, type Listener, type Profile } from './spatial';
 
 /** A drone for the audio: where it is, how fast it moves, which kind, and whether the listener is flying it. */
@@ -16,6 +17,8 @@ export interface DroneSound {
   falling?: boolean;
   /** The listener is flying it (the feed's own, quieter, centred buzz). */
   own?: boolean;
+  /** For the pilot's own: how clean the link is, 1 to 0. Below 1 the feed's audio crackles and drops out. */
+  signal?: number;
 }
 
 /** Loop length (s). Every partial is a whole number of cycles in it, so the loop has no seam. */
@@ -75,8 +78,13 @@ class Voice {
   private chain: Chain;
   private src: AudioBufferSourceNode;
   private gain: GainNode;
+  private hiss: AudioBufferSourceNode | null = null;
+  private hissGain: GainNode | null = null;
+  private hissFilter: BiquadFilterNode | null = null;
+  private noise: AudioBuffer;
 
-  constructor(private bus: Bus, buffer: AudioBuffer, id: number) {
+  constructor(private bus: Bus, buffer: AudioBuffer, id: number, noise: AudioBuffer) {
+    this.noise = noise;
     const ctx = bus.ctx;
     this.chain = new Chain(bus, PROFILE.echo);
     this.gain = ctx.createGain();
@@ -92,8 +100,28 @@ class Voice {
     const t = this.bus.ctx.currentTime;
     const speed = Math.hypot(d.vx, d.vy, d.vz);
     if (d.own) {
-      this.chain.place({ gain: 1, pan: 0, distance: 0, air: 9000, wet: 0, delay: 0 }, 1, 0.1);
-      this.gain.gain.setTargetAtTime(OWN_LEVEL * gain, t, 0.15);
+      // A weakening link: the motors muffle and cut in and out, and radio static comes up under them.
+      const bad = staticLevel(d.signal ?? 1);
+      const dropout = bad > 0 && Math.sin(t * 23) * Math.sin(t * 7.3 + 1) > 1 - bad * 1.1 ? 1 - 0.85 * bad : 1;
+      this.chain.place({ gain: 1, pan: 0, distance: 0, air: 9000 - 7600 * bad, wet: 0, delay: 0 }, 1, 0.1);
+      this.gain.gain.setTargetAtTime(OWN_LEVEL * gain * (1 - 0.5 * bad) * dropout, t, 0.03);
+      if (bad > 0 && !this.hiss) {
+        this.hiss = this.bus.ctx.createBufferSource();
+        this.hiss.buffer = this.noise;
+        this.hiss.loop = true;
+        this.hissFilter = this.bus.ctx.createBiquadFilter();
+        this.hissFilter.type = 'bandpass';
+        this.hissFilter.frequency.value = 2600;
+        this.hissFilter.Q.value = 0.4;
+        this.hissGain = this.bus.ctx.createGain();
+        this.hissGain.gain.value = 0;
+        this.hiss.start(0, (d.id * 0.61) % LOOP);
+        this.hiss.connect(this.hissFilter).connect(this.hissGain).connect(this.chain.input);
+      }
+      if (this.hissGain) {
+        this.hissGain.gain.setTargetAtTime(0.5 * bad * bad * gain, t, 0.05);
+        this.hissFilter!.frequency.setTargetAtTime(1800 + 3000 * Math.abs(Math.sin(t * 5)), t, 0.04);
+      }
       this.src.playbackRate.setTargetAtTime(buzzRate(speed, d.kind), t, 0.2);
       return;
     }
@@ -115,6 +143,10 @@ class Voice {
 
   dispose(): void {
     try { this.src.stop(); } catch { /* already stopped */ }
+    try { this.hiss?.stop(); } catch { /* already stopped */ }
+    this.hiss?.disconnect();
+    this.hissFilter?.disconnect();
+    this.hissGain?.disconnect();
     this.src.disconnect();
     this.gain.disconnect();
     this.chain.dispose();
@@ -125,6 +157,7 @@ class Voice {
 export class DroneSounds {
   private voices = new Map<number, Voice>();
   private buffers: AudioBuffer[] = [];
+  private noiseBuffer: AudioBuffer | null = null;
 
   constructor(private bus: Bus) {}
 
@@ -138,6 +171,23 @@ export class DroneSounds {
       this.buffers[k] = b;
     }
     return b;
+  }
+
+  /** Two seconds of white noise for the static, the same every load. */
+  private noiseLoop(): AudioBuffer {
+    if (!this.noiseBuffer) {
+      const ctx = this.bus.ctx;
+      const b = ctx.createBuffer(1, Math.round(ctx.sampleRate * LOOP), ctx.sampleRate);
+      const data = new Float32Array(b.length);
+      let seed = 99;
+      for (let i = 0; i < data.length; i++) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        data[i] = (seed / 0x7fffffff - 0.5) * 2;
+      }
+      b.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
+      this.noiseBuffer = b;
+    }
+    return this.noiseBuffer;
   }
 
   update(drones: readonly DroneSound[], listener: Listener, gain = 1): void {
@@ -155,7 +205,7 @@ export class DroneSounds {
     for (const { d } of near) {
       let v = this.voices.get(d.id);
       if (!v) {
-        v = new Voice(this.bus, this.buffer(d.kind), d.id);
+        v = new Voice(this.bus, this.buffer(d.kind), d.id, this.noiseLoop());
         this.voices.set(d.id, v);
       }
       v.update(d, listener, gain);

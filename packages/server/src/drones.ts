@@ -17,6 +17,7 @@ import {
   droneRayT,
   isDead,
   snapDrone,
+  droneLinkLost,
   stepDrone,
   stepLooseDrone,
   unset,
@@ -85,7 +86,7 @@ export class Drones {
 
   /**
    * The remote's key (J or K): flies their drone of that kind, launching it from their hands if they have none out, or
-   * taking control of the one they left (anywhere in range). Returns whether they're now flying it.
+   * taking control of the one they left (with a clear link: within the first 60% of its range). Returns whether they're now flying it.
    */
   launch(owner: number, kind: DroneKind, tick: number): boolean {
     const p = this.host.sim.players.get(owner);
@@ -93,7 +94,8 @@ export class Drones {
     const spec = DRONE_SPECS[kind];
     let d = this.list.find((o) => o.owner === owner && o.kind === kind);
     if (d && (d.state === DroneState.Falling || d.state === DroneState.Wrecked)) return false;
-    if (d && Math.hypot(d.x - p.x, d.y - p.y, d.z - p.z) > spec.range) return false;
+    // A link has to be there to take hold of it: back inside the clean part of its range.
+    if (d && Math.hypot(d.x - p.x, d.y - p.y, d.z - p.z) > spec.fade) return false;
     if (d && d.battery >= spec.battery) return false;
     if (!d) {
       if (this.list.length >= MAX_DRONES) return false;
@@ -134,12 +136,20 @@ export class Drones {
     if (input.select === DRONE_WEAPON[d.kind]) return this.release(owner, tick);
     if (d.kind === DroneKind.Bomb && input.buttons & Buttons.Fire) return this.explode(d, tick, owner);
     const was = { x: d.x, y: d.y, z: d.z };
-    stepDrone(d, input, TICK_DT, p.x, p.y, p.z);
+    stepDrone(d, input, TICK_DT);
     const speed = Math.hypot(d.vx, d.vy, d.vz);
     this.collide(d, was, tick);
     if (!this.list.includes(d)) return;
     // A bomb drone flown into the water at speed goes off at the surface.
     if (d.kind === DroneKind.Bomb && d.y <= DRONE_SEA_SKIM + 0.01 && speed > DRONE_IMPACT_FUSE) return this.explode(d, tick, owner);
+    if (droneLinkLost(d.kind, Math.hypot(d.x - p.x, d.y - p.y, d.z - p.z))) {
+      // Out past the edge of the signal: the feed has been fading into static all the way out, and now it's gone. A
+      // camera drone fails safe (lets itself down where it is, to be walked to or flown again once it's closer), and a
+      // racing quad with nothing on its link cuts the motors and drops.
+      unset(p, 'pilot');
+      this.setState(d, d.kind === DroneKind.Bomb ? DroneState.Falling : DroneState.Landing, tick);
+      return;
+    }
     if (d.battery >= DRONE_SPECS[d.kind].battery) {
       // Flat battery: a camera drone lets itself down, a racing quad just drops.
       unset(p, 'pilot');

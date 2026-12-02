@@ -1458,6 +1458,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Our drone's predicted position one tick back, to blend between steps like the body. */
   let previousDrone: { x: number; y: number; z: number } | null = null;
   /** Our drone this frame while we fly it: where the camera is (null on foot). */
+  let droneSignalNow = 1;
   let droneNow: { id: number; kind: DroneKind; x: number; y: number; z: number; yaw: number; roll: number; battery: number; tick: number } | null = null;
   chargesView.onStick = (c) => audio.charge('stick', { x: c.x, y: c.y, z: c.z });
   chargesView.onArm = (c) => audio.charge('arm', { x: c.x, y: c.y, z: c.z });
@@ -4225,7 +4226,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (droneNow && predictor?.state) {
       const me = predictor.state;
       const d = predictor.drone!;
-      droneHud.update({ kind: droneNow.kind, altitude: Math.max(0, droneNow.y - groundUnder(droneNow.x, droneNow.y, droneNow.z, -1) - 0.12), distance: Math.hypot(droneNow.x - me.x, droneNow.y - me.y, droneNow.z - me.z), speed: Math.hypot(d.vx, d.vz), battery: droneBattery(d), signal: droneSignal(droneNow.kind, Math.hypot(droneNow.x - me.x, droneNow.y - me.y, droneNow.z - me.z)), seconds: d.battery * TICK_DT, pitch: input.pitch, roll: droneNow.roll, touch: !!touchUi });
+      droneSignalNow = droneSignal(droneNow.kind, Math.hypot(droneNow.x - me.x, droneNow.y - me.y, droneNow.z - me.z));
+      droneHud.update({ kind: droneNow.kind, altitude: Math.max(0, droneNow.y - groundUnder(droneNow.x, droneNow.y, droneNow.z, -1) - 0.12), distance: Math.hypot(droneNow.x - me.x, droneNow.y - me.y, droneNow.z - me.z), speed: Math.hypot(d.vx, d.vz), battery: droneBattery(d), signal: droneSignalNow, seconds: d.battery * TICK_DT, pitch: input.pitch, roll: droneNow.roll, touch: !!touchUi });
     } else droneHud.update(null);
     // The missile seekers (the server runs the same lock): the F-35's, or a Stinger aimed down on foot. A Stinger's
     // seeker needs a clear view: no wall and no smoke screen between.
@@ -4341,7 +4343,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
       // Flying a drone, we hear what its camera would: the world from where it is.
       listener: droneNow ? { x: droneNow.x, y: droneNow.y, z: droneNow.z, yaw: input.yaw } : { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
-      drones: dronesView.sounding(droneNow?.id),
+      drones: dronesView.sounding(droneNow?.id, droneSignalNow),
       indoors: !!indoors || !!casino || inClub,
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: inside }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),
       cars: vehicles.filter((v) => !isAircraft(v)).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, lateral: v.lateral, wheelspin: v.wheelspin, surface: tyreSurface(layout, v.x, v.z), driver: v.driver, wrecked: v.wrecked, health: v.health, siren: v.siren, horn: !!v.horn, spin: v.spin, ...(v.crushed ? { crushed: true } : {}), ...(v.driver || v.occupant ? { occupied: true } : {}), ...(v.model !== undefined ? { model: v.model } : {}), ...(marine.airborne(v.id) ? { air: true } : {}) })),
