@@ -1,4 +1,4 @@
-import { BOAT_ID_BASE, DOCKMASTER, isBoat, isDead, MARINA_BERTHS, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_DESK, RENTAL_FEE, RENTAL_RETURN_RADIUS, WATER_LEVEL, type Crime, type Pose, type Simulation } from '@game/shared';
+import { BOAT_ID_BASE, DOCKMASTER, isBoat, isDead, MARINA_BERTHS, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_DESK, RENTAL_FEE, RENTAL_RETURN_RADIUS, SHACK_COUNTER, WATER_LEVEL, type Crime, type Pose, type Simulation } from '@game/shared';
 
 /** Ticks per second (the room's 30 Hz). */
 const SECOND = 30;
@@ -163,8 +163,10 @@ export class Marina {
   witnessed(id: number): boolean {
     const v = this.sim.vehicles.get(id);
     const watcher = this.rentalBoats.has(id) ? this.attendantId : this.dockmasterId;
-    const at = watcher >= 0 ? this.hooks.where(watcher) : null;
-    if (!v || !at) return false;
+    const post = watcher >= 0 ? this.hooks.where(watcher) : null;
+    if (!v || !post) return false;
+    // The attendant leans out over the counter ledge (the shack's walls would otherwise hide the skis moored beside it).
+    const at = this.rentalBoats.has(id) ? { ...post, x: Math.min(post.x, SHACK_COUNTER.x0 - 0.1) } : post;
     const dx = v.x - at.x;
     const dz = v.z - at.z;
     const dy = COCKPIT - EYE;

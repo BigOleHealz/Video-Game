@@ -3,6 +3,7 @@ import { moundHull, rubbleBox, rubbleHull, type Chunk, type ChunkFixture, type M
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { luceroStatics } from './world/club-interior';
 import { CAFE, cafeStatics } from './world/lantern-cafe';
+import { rentalShackStatics } from './world/rental-shack';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
 import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
@@ -368,6 +369,8 @@ export class PhysicsWorld {
     // The East Quay fuel dock's pump, where the layout has the jetty head.
     if (layout.lands.some((l) => l.name === 'East Quay jetty head')) {
       for (const b of DOCK_PUMP_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      // ...and the rental shack at the head's east end (world/rental-shack.ts).
+      for (const b of rentalShackStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     }
     this.probe = this.world.createCollider(RAPIER.ColliderDesc.capsule(PLAYER_HALF_HEIGHT, PLAYER_RADIUS).setTranslation(PROBE_PARK.x, PROBE_PARK.y, PROBE_PARK.z));
     this.controller = this.world.createCharacterController(CONTROLLER_OFFSET);

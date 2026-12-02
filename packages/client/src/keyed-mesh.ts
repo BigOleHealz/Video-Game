@@ -108,3 +108,29 @@ export function drawnShare(list: readonly KeyedIndex[]): number {
   }
   return total ? drawn / total : 1;
 }
+
+/** A part's cut piece: its box and the chunk it goes with (-1: none). */
+export interface CutPiece {
+  box: { x0: number; x1: number; z0: number; z1: number };
+  owner: number;
+}
+
+/**
+ * The key for trim (a post, a fin) at (x, z) on a part cut into chunks: that of the piece it stands in, so it falls with
+ * its own panel and not with whichever panel was biggest (-2, never falls, for a piece with no chunk). `fallback` when
+ * no piece holds the point.
+ */
+export function pieceKeyAt(pieces: readonly CutPiece[], x: number, z: number, fallback: number): number {
+  const e = 0.02;
+  const at = pieces.find((q) => x >= q.box.x0 - e && x <= q.box.x1 + e && z >= q.box.z0 - e && z <= q.box.z1 + e);
+  if (!at) return fallback;
+  return at.owner === -1 ? -2 : at.owner;
+}
+
+/** A rail along a part cut into chunks, as one length per piece (between `lo` and `hi` along the run), each with its key. */
+export function pieceSpans(pieces: readonly CutPiece[], alongX: boolean, lo: number, hi: number, fallback: number): { a: number; b: number; owner: number }[] {
+  if (pieces.length < 2) return [{ a: lo, b: hi, owner: pieces.length ? (pieces[0]!.owner === -1 ? -2 : pieces[0]!.owner) : fallback }];
+  return pieces
+    .map((q) => ({ a: Math.max(lo, alongX ? q.box.x0 : q.box.z0), b: Math.min(hi, alongX ? q.box.x1 : q.box.z1), owner: q.owner === -1 ? -2 : q.owner }))
+    .filter((sp) => sp.b - sp.a > 0.01);
+}

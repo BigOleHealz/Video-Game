@@ -127,12 +127,13 @@ const LAUNCHER_AXIS = 0.07;
  */
 const FLAME_RIGHT: Vec3 = [0, -0.11, -0.09];
 /**
- * The Stinger in the hold: its tube's axis (x 0.013, y -0.0225 in the model) on the RPG's line over the shoulder, the
- * tube's back end STINGER_BACK behind the shoulder, at the cheek, so the gripstock, sight and IFF box (the model's rear 0.45 m)
- * sit ahead of the face and the long tube runs out in front; the gripstock's pistol grip (model z 0.31, y -0.14) is under the
- * cheek, 0.37 m ahead of the shoulder. The missile's nose (model -Z) leaves the mouth; its fins are at the gripstock end.
+ * The Stinger in the hold, as the real one is carried: turned about so the gripstock, sight and IFF box (the model's +Z end)
+ * are at the FRONT, STINGER_FRONT ahead of the shoulder, out by the hands, and the long tube lies on the shoulder and runs
+ * back past the head. The missile leaves the front end, by the box; the backblast leaves the rear end, STINGER_LENGTH behind.
+ * The tube's axis (x 0.013, y -0.0225 in the model) is on the RPG's line over the shoulder. The pistol grip (model z 0.31,
+ * y -0.14) is then 0.2 m ahead of the shoulder, under the box.
  */
-const STINGER_BACK = 0.08;
+const STINGER_FRONT = -0.65;
 export const STINGER_LENGTH = 1.52;
 const FLAME_LEFT: Vec3 = [-0.01, -0.075, -0.52];
 /** The carried mortar's tube axis over the pivot, and how far its breech end sits behind the shoulder (m). */
@@ -173,9 +174,9 @@ export const HOLDS: readonly Hold[] = [
   // Flamethrower: carried low at the hip, the butt under the right arm, the right hand on the rear grip and the left
   // forward on the barrel. The muzzle is the nozzle, where the fire comes out (no flash: the flame is fx.flame's).
   { pivot: [0.16, 1.22, 0.02], right: FLAME_RIGHT, left: FLAME_LEFT, muzzle: [0, 0, -0.9], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.85], flash: 0 },
-  // Stinger: the tube on the right shoulder like the RPG, the right hand on the gripstock's pistol grip under the cheek
-  // and the left forward under the tube. The muzzle is the tube's mouth, where the missile leaves.
-  { pivot: [0.15, 1.42, 0.03], right: [0, -0.04, -0.33], left: [-0.03, LAUNCHER_AXIS - 0.075, -0.58], muzzle: [0, LAUNCHER_AXIS, STINGER_BACK - STINGER_LENGTH], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.7, -0.2, -0.65], [0, 1, 0]], curl: [0.95, 0.95], flash: 0.3 },
+  // Stinger: the tube on the right shoulder and back past the head, the box at the front. The right hand on the gripstock's
+  // pistol grip under the box and the left forward, supporting the box. The muzzle is the front end, where the missile leaves.
+  { pivot: [0.15, 1.42, 0.03], right: [0, -0.04, STINGER_FRONT + 0.45], left: [-0.03, LAUNCHER_AXIS - 0.075, STINGER_FRONT + 0.17], muzzle: [0, LAUNCHER_AXIS, STINGER_FRONT], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.7, -0.2, -0.65], [0, 1, 0]], curl: [0.95, 0.95], flash: 0.3 },
   // Mortar, carried: the tube over the right shoulder, the baseplate behind it, the right hand under the tube by the
   // shoulder and the left forward round the folded bipod. Fired, it's laid on the ground instead (AimDown.laid).
   { pivot: [0.15, 1.42, 0.03], right: [0, MORTAR_AXIS - 0.05, -0.08], left: [-0.03, MORTAR_AXIS - 0.05, -0.36], muzzle: [0, MORTAR_AXIS, MORTAR_BACK - 0.95], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.7, -0.2, -0.65], [0, 1, 0]], curl: [1.1, 1.1], flash: 0 },
@@ -292,7 +293,12 @@ export const DRIVE_BY_TWIST = 0.35;
 export const DRIVE_BY_TWIST_MAX = 0.6;
 
 const LAUNCHER_OFFSET = new THREE.Matrix4().makeTranslation(0, LAUNCHER_AXIS - 0.026, -0.2);
-const STINGER_OFFSET = new THREE.Matrix4().makeTranslation(-0.013, LAUNCHER_AXIS + 0.0225, -(STINGER_LENGTH / 2 - STINGER_BACK));
+/** The model turned about its tube's axis (its +Z end to the front), the tube's middle STINGER_LENGTH / 2 behind the front end. */
+const STINGER_OFFSET = new THREE.Matrix4().makeTranslation(0, LAUNCHER_AXIS, STINGER_FRONT + STINGER_LENGTH / 2)
+  .multiply(new THREE.Matrix4().makeRotationY(Math.PI))
+  .multiply(new THREE.Matrix4().makeTranslation(-0.013, 0.0225, 0));
+/** The missile in the tube points its nose at the front end: turned about its own middle (z 0.079) and the tube's axis. */
+const STINGER_MISSILE_TURN = new THREE.Matrix4().makeTranslation(0.026, 0, 0.158).multiply(new THREE.Matrix4().makeRotationY(Math.PI));
 /**
  * The sniper model into the hold. Its bounds are centred, so (measured off the model) the bore sits 9 mm up and 7 mm
  * left of the origin and the butt pad 0.5835 m back: the bore comes onto the root's -Z and the pad to z +0.06.
@@ -896,7 +902,11 @@ export class Weapons {
       g.add(m);
     } else if (weapon === Weapon.Stinger && this.stinger) {
       const m = this.stinger.clone();
-      if (this.missile) m.add(this.missile.clone());
+      if (this.missile) {
+        const loaded = this.missile.clone();
+        loaded.applyMatrix4(STINGER_MISSILE_TURN);
+        m.add(loaded);
+      }
       m.applyMatrix4(STINGER_OFFSET);
       m.traverse((o) => { o.castShadow = true; });
       g.add(m);

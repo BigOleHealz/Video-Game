@@ -33,7 +33,7 @@ import {
 const hedgeKey = (run: WallRun, index: number): string => `${run.alongX ? 'x' : 'z'}:${run.line}:${run.from}:${index}`;
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, worldUvBox } from './interior-kit';
-import { concatRuns, drawnShare, hideFallenInstances, KeyedIndex, type KeyedRuns } from './keyed-mesh';
+import { concatRuns, drawnShare, hideFallenInstances, KeyedIndex, type KeyedRuns, pieceKeyAt, pieceSpans } from './keyed-mesh';
 import { drawKitchen } from './casa-luma-kitchen';
 import type { Kit } from './kit/kit-view';
 import { shadowProxy, type CasterPart } from './shadow-casters';
@@ -229,11 +229,11 @@ export class CasaLumaView {
           break;
         case 'bronze':
           partBox(M.bronze, p);
-          if (p.face && p.top - p.bottom > 2) this.fins(b, M.bronze, p);
+          if (p.face && p.top - p.bottom > 2) this.fins(b, M.bronze, p, pieces);
           break;
         case 'pane':
           partBox(glass, p);
-          if (p.face) this.mullions(b, M.frame, p);
+          if (p.face) this.mullions(b, M.frame, p, pieces);
           break;
         case 'walnut':
         case 'stair':
@@ -722,36 +722,51 @@ export class CasaLumaView {
   }
 
   /** Vertical bronze fins over a bronze wall run, 0.6 m apart, standing out from its face. */
-  private fins(b: MergeBuilder, mat: THREE.Material, p: HousePart): void {
+  private fins(b: MergeBuilder, mat: THREE.Material, p: HousePart, pieces: readonly { box: Box; owner: number }[]): void {
     const f = p.face!;
     const along = f.alongX ? p.w : p.d;
     const n = Math.floor(along / 0.6);
     const out = (f.alongX ? p.d : p.w) / 2 + 0.07;
+    const main = b.key;
     for (let i = 1; i < n; i++) {
       const u = -along / 2 + (i * along) / n;
       const [x, z] = f.alongX ? [p.x + u, p.z + f.side * out] : [p.x + f.side * out, p.z + u];
       const [w, d] = f.alongX ? [0.05, 0.14] : [0.14, 0.05];
+      if (this.destruction) b.key = pieceKeyAt(pieces, f.alongX ? x : p.x, f.alongX ? p.z : z, b.key);
       b.slab(mat, w, p.bottom + 0.05, p.top - 0.05, d, x, z);
     }
+    b.key = main;
   }
 
-  /** Slim frames round a glass run: posts every 1.5 m or so, and a head and sill rail. */
-  private mullions(b: MergeBuilder, mat: THREE.Material, p: HousePart): void {
+  /** Slim frames round a glass run: posts every 1.5 m or so, and a head and sill rail, each keyed to the panel it frames. */
+  private mullions(b: MergeBuilder, mat: THREE.Material, p: HousePart, pieces: readonly { box: Box; owner: number }[]): void {
     const f = p.face!;
     const along = f.alongX ? p.w : p.d;
     if (along < 0.5 || p.top - p.bottom < 0.4) return;
+    const main = b.key;
     // Balustrades get rails only; walls of glass get posts too.
     const n = p.top - p.bottom < 1.5 ? 0 : Math.max(1, Math.round(along / 1.6));
     const posts = (u: number) => {
       const [x, z] = f.alongX ? [p.x + u, p.z] : [p.x, p.z + u];
       const [w, d] = f.alongX ? [0.05, 0.1] : [0.1, 0.05];
+      if (this.destruction) b.key = pieceKeyAt(pieces, x, z, b.key);
       b.slab(mat, w, p.bottom, p.top, d, x, z);
     };
     for (let i = 0; i <= n && n > 0; i++) posts(-along / 2 + (i * along) / n);
+    // Rails: one length per chunk panel along the run.
+    const lo = f.alongX ? p.x - p.w / 2 : p.z - p.d / 2;
+    const hi = lo + along;
+    const spans = this.destruction ? pieceSpans(pieces, f.alongX, lo, hi, main) : [{ a: lo, b: hi, owner: main }];
     for (const y of [p.bottom, p.top - 0.05]) {
-      const [w, d] = f.alongX ? [along, 0.1] : [0.1, along];
-      b.slab(mat, w, y, y + 0.05, d, p.x, p.z);
+      for (const sp of spans) {
+        b.key = sp.owner;
+        const len = sp.b - sp.a;
+        const mid = (sp.a + sp.b) / 2;
+        if (f.alongX) b.slab(mat, len, y, y + 0.05, 0.1, mid, p.z);
+        else b.slab(mat, 0.1, y, y + 0.05, len, p.x, mid);
+      }
     }
+    b.key = main;
   }
 
   /** A breakable wall's material by surface (shared CASA_WALLS): the same travertine and hedge as the rest of the grounds. */

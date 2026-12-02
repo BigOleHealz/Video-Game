@@ -61,6 +61,7 @@ export * from './zombies';
 export * from './bank';
 export * from './market';
 export * from './fuel';
+export * from './world/rental-shack';
 export * from './dive';
 export * from './reef';
 export * from './reefs';
