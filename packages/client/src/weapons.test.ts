@@ -42,14 +42,15 @@ describe('solveElbow', () => {
 });
 
 describe('the Stinger hold', () => {
-  it('has the gripstock ahead of the face with the tube running out in front, and the right hand on the grip', () => {
+  it('carries the gripstock and box at the front, the tube back past the head, the right hand on the grip', () => {
     const h = HOLDS[9]!;
-    // The tube's aft end sits at the cheek (no more than 0.15 m behind the shoulder), not 0.35 m out behind the head.
-    expect(h.muzzle[2] + STINGER_LENGTH).toBeLessThan(0.15);
-    // The pistol grip (model z 0.31 of 0.76) is well ahead of the shoulder, and the wrist right behind it.
-    const gripZ = h.muzzle[2] + STINGER_LENGTH - (0.76 - 0.31);
-    expect(gripZ).toBeLessThan(-0.3);
-    expect(Math.abs(h.right[2] - gripZ)).toBeLessThan(0.1);
+    // The missile leaves the front end, which is ahead of the shoulder; the rear end is behind the head.
+    expect(h.muzzle[2]).toBeLessThan(-0.5);
+    expect(h.muzzle[2] + STINGER_LENGTH).toBeGreaterThan(0.5);
+    // The pistol grip (0.45 m from the front end) is under the box, the right hand on it and the left ahead of it.
+    const gripZ = h.muzzle[2] + (0.76 - 0.31);
+    expect(Math.abs(h.right[2] - gripZ)).toBeLessThan(0.05);
+    expect(h.left[2]).toBeLessThan(h.right[2]);
   });
 });
 
