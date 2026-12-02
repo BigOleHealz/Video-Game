@@ -2881,12 +2881,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     camera.lookAt(target);
     if (ads?.view === 'mortar' && adsK > 0 && mortarAimNow) {
-      // Sighting the mortar: the camera rises behind it and looks out over the spot the bomb will land on, higher the
-      // further it is, so the ring stays in view however far the aim reaches.
+      // Sighting the mortar: a spotter's view from high over the line of fire, looking down onto the spot the bomb will
+      // land on. Close shots are seen from behind the crew; far ones from part-way out, so the ring stays big enough to
+      // place (about 40 to 100 m from it, never more than ~40% of the way out: the world streams round the player).
       const range = mortarAimNow.range;
-      const back = 4 + range * 0.04;
-      const up = 3 + range * 0.2;
-      mortarCam.set(target.x + Math.sin(input.yaw) * back, target.y + up, target.z + Math.cos(input.yaw) * back);
+      const off = Math.min(range + 5, 30 + range * 0.15);
+      const sx = mortarAimNow.spot.x;
+      const sz = mortarAimNow.spot.z;
+      mortarCam.set(sx + Math.sin(input.yaw) * off, mortarAimNow.spot.y + 6 + off * 0.75, sz + Math.cos(input.yaw) * off);
       camera.position.lerp(mortarCam, adsK);
       mortarLook.copy(target).lerp(mortarCam.set(mortarAimNow.spot.x, mortarAimNow.spot.y, mortarAimNow.spot.z), adsK);
       camera.lookAt(mortarLook);

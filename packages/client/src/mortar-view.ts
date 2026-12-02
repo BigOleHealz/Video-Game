@@ -35,6 +35,8 @@ export class MortarView {
   private ringMaterial = new THREE.MeshBasicNodeMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, side: THREE.DoubleSide, fog: false });
   private arcMaterial = new THREE.LineBasicNodeMaterial({ color: 0xffe0c0, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false, fog: false });
   private d = { x: 0, y: 0, z: 0 };
+  /** Frames left to draw the marker out of sight so its shaders build under the loading screen. */
+  private warm = 3;
 
   /** `parts` are shared with the carried mortar (weapons.ts), which frees them. */
   constructor(private readonly parts: MortarParts) {
@@ -77,6 +79,18 @@ export class MortarView {
 
   /** Our aim this frame: the ring on the spot and the arc to it. Null hides them. */
   aim(a: MortarAimView | null): void {
+    // Drawn (out of sight, under the loading screen) for the first frames so their shaders are built then: later,
+    // a new shader waits its turn in the background builds (deferred-builds.ts), and the marker would show up late.
+    if (!a && this.warm > 0) {
+      this.warm--;
+      this.ring.visible = this.dot.visible = this.arc.visible = true;
+      this.ring.position.set(0, -1000, 0);
+      this.dot.position.copy(this.ring.position);
+      this.arcPositions.fill(0);
+      for (let i = 1; i < 3 * ARC_POINTS; i += 3) this.arcPositions[i] = -1000;
+      (this.arc.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      return;
+    }
     const on = !!a;
     this.ring.visible = this.dot.visible = this.arc.visible = on;
     if (!a) return;
