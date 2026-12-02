@@ -49,6 +49,15 @@ describe('GlassMap', () => {
     expect(map.count).toBeGreaterThan(500);
   });
 
+  it('marks storefront glass as clear, on the ground storey only, and mirrored windows not', () => {
+    const ids = map.ids();
+    const clear = ids.filter((id) => map.clear(id));
+    expect(clear.length).toBeGreaterThan(20);
+    expect(clear.length).toBeLessThan(ids.length / 2);
+    for (const id of clear) expect(map.rect(id)!.y).toBe(0);
+    expect(ids.some((id) => !map.clear(id) && map.rect(id)!.y > 0)).toBe(true);
+  });
+
   it('names a pane from any point on it, and from its own middle', () => {
     let checked = 0;
     for (let b = 0; b < CITY.buildings.length && checked < 400; b++) {

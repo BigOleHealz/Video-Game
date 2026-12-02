@@ -1944,17 +1944,9 @@ export class Combat {
       for (const o of this.sim.vehicles.values()) if (o.id !== id && Math.hypot(o.x - pose.x, o.z - pose.z) < CHEETAH.halfLength * 2 + 0.5) clear = false;
       if (!clear) continue;
       this.wrecks.delete(id);
-      this.sim.setVehicle({ ...(this.sim.respawnVehicle(id) ?? createVehicle(id, pose.x, pose.z, pose.yaw)), health: VEHICLE_HEALTH, wrecked: false });
-      // A fresh car: no crumple, no flat tyres (setVehicle only overwrites what it's given).
-      const fresh = this.sim.vehicles.get(id);
-      if (fresh) {
-        unset(fresh, 'dents');
-        unset(fresh, 'flats');
-        unset(fresh, 'glass');
-        unset(fresh, 'slumped');
-        unset(fresh, 'crushed');
-        unset(fresh, 'crush');
-      }
+      // A fresh vehicle in its place: no crumple, flat tyres or glass, and no sinking, lean or fall left over from a
+      // ditching (replaceVehicle keeps nothing the old one had).
+      this.sim.replaceVehicle({ ...(this.sim.respawnVehicle(id) ?? createVehicle(id, pose.x, pose.z, pose.yaw)), health: VEHICLE_HEALTH, wrecked: false });
     }
   }
 

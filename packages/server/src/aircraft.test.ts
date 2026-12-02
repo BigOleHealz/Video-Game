@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AIRCRAFT_ID_BASE, Buttons, CITY, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RESPAWN_TICKS, RocketKind, WATER_LEVEL, FLARE_TARGET, FLARES_PER_SALVO, SALVO_INTERVAL_TICKS, flareLoad, type InputCommand, VehicleModel, doorGun, doorGunRay, fromCarFrame, toCarFrame, BLACK_HAWK_COPILOT } from '@game/shared';
+import { AIRCRAFT_ID_BASE, Buttons, CITY, CITY_WITH_BASE, initPhysics, MAX_HEALTH, VEHICLE_HEALTH, aircraftSpec, airborne, aircraftGun, aircraftGunRay, LOCK_TICKS, RESPAWN_TICKS, RocketKind, WATER_LEVEL, FLARE_TARGET, FLARES_PER_SALVO, SALVO_INTERVAL_TICKS, flareLoad, type InputCommand, VehicleModel, doorGun, doorGunRay, fromCarFrame, toCarFrame, BLACK_HAWK_COPILOT, MILITARY_ISLAND, MoveMode } from '@game/shared';
 import { Room } from './room';
 import { fallTicks } from './combat';
 
@@ -479,6 +479,28 @@ describe('aircraft into the sea', () => {
     expect(v.sinking).toBe(true);
     expect(v.wrecked).toBeFalsy();
     expect(room.combat.burning.has(v.id)).toBe(false);
+  });
+
+  it('the pilot getting out of a ditched helicopter still afloat swims, never stands on the water, and climbs back onto the base', () => {
+    const { room, a, v, send, board } = scene();
+    board();
+    // Splashed in a few metres off the island's east seawall.
+    Object.assign(v, { x: MILITARY_ISLAND.east + 11, z: -150, y: 6, vy: -18, speed: 10, lateral: 0, steer: 1, yaw: Math.PI / 2 });
+    send({}, 20);
+    expect(v.sinking).toBe(true);
+    // Still afloat (not yet flooded to the cabin): E gets out.
+    expect(room.state(a.id)!.vehicle).toBe(v.id);
+    send({ buttons: Buttons.Use });
+    send({}, 2);
+    const p = room.sim.players.get(a.id)!;
+    expect(p.vehicle).toBe(0);
+    expect(p.mode).toBe(MoveMode.Swim);
+    expect(p.y).toBeLessThan(WATER_LEVEL);
+    // Swims in to the seawall and climbs out onto the island (no invisible wall at the water's edge).
+    send({ moveX: -1, moveZ: 0, yaw: 0 }, 30 * 12);
+    expect(p.mode ?? 0).not.toBe(MoveMode.Swim);
+    expect(p.x).toBeLessThan(MILITARY_ISLAND.east);
+    expect(p.y).toBeGreaterThanOrEqual(0);
   });
 
   it('a missile still blows up an aircraft afloat in the water', () => {

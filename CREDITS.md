@@ -106,6 +106,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 The model is used as the Field carbine in Goy Theft Auto. Its in-game orientation and size are adjusted at load time.
 
+## holo-sight
+
+"Holographic Sight (Game Model)" by Michael Makivic
+https://sketchfab.com/3d-models/holographic-sight-game-model-cc0295f767894ac8a12e443ac59836f5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The model was scaled and re-oriented, and mounted on the carbine in Goy Theft Auto. The reticle is drawn in code.
+
 ## shotgun-870
 
 "Remington 870 (PBR|GR)" by tris09 (tris.blend)

@@ -205,7 +205,7 @@ export class Marina {
       if (tick - since < RETURN_SECONDS * SECOND || !this.berthFree(id, pose.x, pose.z, pose.yaw)) continue;
       const fresh = this.sim.respawnVehicle(id);
       if (!fresh) continue;
-      this.sim.setVehicle({ ...fresh, ...(v.health !== undefined ? { health: v.health } : {}) });
+      this.sim.replaceVehicle({ ...fresh, ...(v.health !== undefined ? { health: v.health } : {}) });
       this.attended.delete(id);
       this.taken.delete(id);
       // Left out on the water: the dock fetches it and keeps the deposit.
