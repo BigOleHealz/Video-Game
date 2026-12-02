@@ -84,7 +84,7 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
       say('Checking…');
       checkTimer = window.setTimeout(() => {
         void client?.checkName(name).then((problem) => {
-          if (input.value.trim() === name) say(problem ?? `${name} is free`, problem ? 'bad' : 'ok');
+          if (input.isConnected && input.value.trim() === name) say(problem ?? `${name} is free`, problem ? 'bad' : 'ok');
         }, () => say(''));
       }, 350);
     });
@@ -93,6 +93,8 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
       const name = input.value.trim();
       const shape = usernameShapeProblem(name);
       if (shape) return say(shape, 'bad');
+      // A name check still waiting would say "<name> is free" under the saved name.
+      clearTimeout(checkTimer);
       save.disabled = true;
       client!.setName(name).then((account) => {
         me = account;

@@ -1,6 +1,6 @@
 import postgres from 'postgres';
 import { isRole, type Role } from '@game/shared';
-import { EMPTY_PROGRESS, type Account, type Progress, type Store } from './store';
+import { EMPTY_PROGRESS, type Account, type BefriendResult, type BlockedAccount, type FriendLink, type Progress, type Store } from './store';
 
 /**
  * Schema changes, oldest first. Each runs once, in a transaction, recorded in `game_migrations`. Append only: never
@@ -39,6 +39,25 @@ export const MIGRATIONS: readonly string[] = [
    alter table accounts enable row level security;
    alter table progress enable row level security;
    alter table role_audit enable row level security;`,
+  // O3: friends. One row per pair, whoever asked first; accepted_at is set once the other accepts.
+  `create table friend_links (
+     from_account uuid not null references accounts (id) on delete cascade,
+     to_account uuid not null references accounts (id) on delete cascade,
+     created_at timestamptz not null default now(),
+     accepted_at timestamptz,
+     primary key (from_account, to_account),
+     check (from_account <> to_account)
+   );
+   create unique index friend_links_pair on friend_links (least(from_account, to_account), greatest(from_account, to_account));
+   create index friend_links_to on friend_links (to_account);
+   create table blocks (
+     account uuid not null references accounts (id) on delete cascade,
+     blocked uuid not null references accounts (id) on delete cascade,
+     created_at timestamptz not null default now(),
+     primary key (account, blocked)
+   );
+   alter table friend_links enable row level security;
+   alter table blocks enable row level security;`,
 ];
 
 interface AccountRow {
@@ -170,6 +189,66 @@ export class PostgresStore implements Store {
   async deleteAccount(id: string): Promise<void> {
     if (!UUID.test(id)) return;
     await this.sql`delete from accounts where id = ${id}`;
+  }
+
+  async friendLinks(id: string): Promise<FriendLink[]> {
+    if (!UUID.test(id)) return [];
+    const rows = await this.sql<{ other: string; username: string | null; outgoing: boolean; created_at: Date; accepted_at: Date | null }[]>`
+      select case when l.from_account = ${id} then l.to_account else l.from_account end as other, a.username,
+        l.from_account = ${id} as outgoing, l.created_at, l.accepted_at
+      from friend_links l
+      join accounts a on a.id = case when l.from_account = ${id} then l.to_account else l.from_account end
+      where l.from_account = ${id} or l.to_account = ${id}`;
+    return rows.map((r) => ({
+      account: r.other,
+      username: r.username,
+      state: r.accepted_at ? 'friends' : r.outgoing ? 'outgoing' : 'incoming',
+      at: (r.accepted_at ?? r.created_at).getTime(),
+    }));
+  }
+
+  async befriend(from: string, to: string, now: number): Promise<BefriendResult> {
+    if (from === to || !UUID.test(from) || !UUID.test(to)) throw new Error('no such account');
+    const at = new Date(now);
+    // Their request to us, if any, becomes the friendship.
+    const accept = () => this.sql`update friend_links set accepted_at = ${at} where from_account = ${to} and to_account = ${from} and accepted_at is null`;
+    if ((await accept()).count > 0) return 'friends';
+    // Any clash (our own row, or theirs on the pair index) inserts nothing.
+    const rows = await this.sql`insert into friend_links (from_account, to_account, created_at) values (${from}, ${to}, ${at}) on conflict do nothing returning 1`;
+    if (rows.length > 0) return 'requested';
+    // They may have asked us in the same moment: accept theirs.
+    return (await accept()).count > 0 ? 'friends' : 'already';
+  }
+
+  async unfriend(a: string, b: string): Promise<void> {
+    if (!UUID.test(a) || !UUID.test(b)) return;
+    await this.sql`delete from friend_links where (from_account = ${a} and to_account = ${b}) or (from_account = ${b} and to_account = ${a})`;
+  }
+
+  async block(by: string, target: string, now: number): Promise<void> {
+    if (by === target || !UUID.test(by) || !UUID.test(target)) return;
+    await this.sql.begin(async (tx) => {
+      await tx`delete from friend_links where (from_account = ${by} and to_account = ${target}) or (from_account = ${target} and to_account = ${by})`;
+      await tx`insert into blocks (account, blocked, created_at) select ${by}, ${target}, ${new Date(now)} where exists (select 1 from accounts where id = ${target}) on conflict do nothing`;
+    });
+  }
+
+  async unblock(by: string, target: string): Promise<void> {
+    if (!UUID.test(by) || !UUID.test(target)) return;
+    await this.sql`delete from blocks where account = ${by} and blocked = ${target}`;
+  }
+
+  async blocked(id: string): Promise<BlockedAccount[]> {
+    if (!UUID.test(id)) return [];
+    const rows = await this.sql<{ blocked: string; username: string | null }[]>`
+      select b.blocked, a.username from blocks b join accounts a on a.id = b.blocked where b.account = ${id} order by b.created_at`;
+    return rows.map((r) => ({ account: r.blocked, username: r.username }));
+  }
+
+  async blockedEither(a: string, b: string): Promise<boolean> {
+    if (!UUID.test(a) || !UUID.test(b)) return false;
+    const rows = await this.sql`select 1 from blocks where (account = ${a} and blocked = ${b}) or (account = ${b} and blocked = ${a}) limit 1`;
+    return rows.length > 0;
   }
 
   async close(): Promise<void> {

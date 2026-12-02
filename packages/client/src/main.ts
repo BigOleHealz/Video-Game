@@ -154,6 +154,7 @@ import { joinTicket, prefetchTicket } from './account';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
+import { InGameFriends } from './friends-ingame';
 import { showCredits } from './credits';
 import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
 import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
@@ -312,8 +313,8 @@ export interface WorldJoin {
   room: string;
   mode: GameMode;
   resume?: string;
-  /** The world ended without a page reload: back to the home screen, saying why (a full room, a stale build). */
-  onExit(notice?: HomeNotice): void;
+  /** The world ended without a page reload: back to the home screen, saying why (a full room, a stale build), or on to `next` (a friend's room). */
+  onExit(notice?: HomeNotice, next?: string): void;
 }
 
 export interface WorldSession {
@@ -1775,6 +1776,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // The menu button opens the settings card (Resume, Leave room); the police switch there is the same one P flips.
   const settings = new SettingsMenu(() => end());
   const badge = new RoomBadge(() => settings.toggle());
+  // Friends (signed-in players): a Friends row in the menu, and invites as a toast whose Join moves us to that room.
+  const friendsUi = new InGameFriends({ settings, onJoin: (room) => end(undefined, room), here: () => roomId });
   const policeSwitch = settings.addToggle({
     id: 'police',
     title: 'Police',
@@ -1837,6 +1840,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       reconnectTries = 0;
       badge.joined(hello.roomName, hello.capacity, hello.name);
       settings.setRoom(hello.roomName);
+      friendsUi.signedIn(hello.account ? hello.name : null);
       // A new player starts with the police off again: the saved choice is carried over once more.
       policeSynced = false;
       policeOn = false;
@@ -2218,11 +2222,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Opened after the first frame (below).
   let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
-  const end = (notice?: HomeNotice): void => {
+  const end = (notice?: HomeNotice, next?: string): void => {
     if (ended) return;
     clearRejoin();
     teardown(true);
-    join.onExit(notice);
+    join.onExit(notice, next);
   };
 
   const debug = {
@@ -4644,6 +4648,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     connection.dispose(leave);
     badge.dispose();
     settings.dispose();
+    friendsUi.dispose();
     renderer.domElement.remove();
     delete (window as unknown as { __game?: unknown }).__game;
     input.dispose();
@@ -4779,10 +4784,12 @@ function boot(): void {
       mode,
       ...(resume ? { resume } : {}),
       // The world has already torn itself down.
-      onExit: (notice) => {
+      onExit: (notice, next) => {
         session = null;
         starting = false;
-        home(notice);
+        // Off to a friend's room: straight there, without the home screen in between.
+        if (next) enter(next, modeOfRoomId(next));
+        else home(notice);
       },
     }).then((s) => {
       session = s;

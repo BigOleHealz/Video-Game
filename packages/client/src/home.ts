@@ -3,6 +3,8 @@ import { showCredits } from './credits';
 import { serverOrigin } from './connection';
 import type { GameMode } from '@game/shared';
 import { ACCOUNT_CSS, mountAccountPanel } from './account-panel';
+import { mountFriendsPanel } from './friends-panel';
+import { friendsByRoom, hereText, onlineCount, type FriendsState } from './friends';
 import { HOME_MODES, initialMode, lobbyView, MODE_CARDS, nameOfNewRoom, noticeText, parseLobby, type HomeNotice, type LobbyState } from './lobby';
 
 export type { HomeNotice } from './lobby';
@@ -39,6 +41,9 @@ const CSS = `.home{position:fixed;inset:0;z-index:20;overflow-y:auto;-webkit-ove
 .home-room{min-width:0}
 .home-room b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .home-room small{display:block;font-size:12px;opacity:.6}
+.home-room .home-here{display:block;margin-top:2px;font-size:12px;color:#9fe0a0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-online{font-size:12px;opacity:.65;white-space:nowrap}
+.home-online:empty{display:none}
 .home-fill{width:72px;text-align:right}
 .home-fill i{display:block;font-style:normal;font-size:13px;opacity:.8;font-variant-numeric:tabular-nums}
 .home-bar{display:block;height:4px;margin-top:5px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
@@ -77,6 +82,7 @@ export function showHome(options: HomeOptions): () => void {
   root.innerHTML = `<div class="home-in">
     <h1></h1><p class="home-sub">Open-world crime sandbox on the bay</p>
     <div class="home-notice" hidden></div>
+    <div class="home-invites"></div>
     <div class="home-account"></div>
     <div class="home-modes" role="group" aria-label="Game mode"></div>
     <div class="home-actions"><button type="button" class="home-play">Play</button><button type="button" class="home-new">New room</button></div>
@@ -84,6 +90,7 @@ export function showHome(options: HomeOptions): () => void {
     <div class="home-head"><h2>Rooms</h2><span class="home-server"></span></div>
     <div class="home-rooms"><div class="home-empty">Looking for rooms…</div></div>
     <p class="home-hint">Play puts you in the busiest room with space. New room opens one of your own.</p>
+    <div class="home-friends-sec"><div class="home-head"><h2>Friends</h2><span class="home-online"></span></div><div class="home-friends"></div></div>
     <h2>Settings</h2>
     <label class="home-set">Graphics <select class="home-quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     <button type="button" class="home-credits"><b>Credits</b><small>The artists and projects behind the game’s models, sounds and code</small></button>
@@ -159,6 +166,17 @@ export function showHome(options: HomeOptions): () => void {
   showNotice(initial, options.notice?.kind === 'version');
 
   let latest: LobbyState | null = null;
+  let friendState: FriendsState | null = null;
+  const online = root.querySelector<HTMLSpanElement>('.home-online')!;
+  const friendsSec = root.querySelector<HTMLDivElement>('.home-friends-sec')!;
+  const friendsBox = root.querySelector<HTMLDivElement>('.home-friends')!;
+  const friends = mountFriendsPanel(friendsBox, root.querySelector<HTMLDivElement>('.home-invites')!, {
+    onJoin: (room) => go(room),
+    onChange: (state) => {
+      friendState = state;
+      render();
+    },
+  });
   let unreachable = false;
   const render = (): void => {
     for (const [m, card] of cards) card.setAttribute('aria-pressed', String(m === mode));
@@ -184,6 +202,11 @@ export function showHome(options: HomeOptions): () => void {
     else if (!accountOk) showNotice(accountNote, false);
     else if (unreachable) showNotice('Can’t reach the game server. It may be waking up; Play will keep trying.', false);
     else showNotice(initial, options.notice?.kind === 'version');
+    // The friends section shows once accounts are known to be on (the panel hides itself otherwise).
+    friendsSec.hidden = friendsBox.hidden;
+    const count = onlineCount(friendState);
+    online.textContent = friendState ? (count ? `${count} online` : 'None online') : '';
+    const here = friendsByRoom(friendState);
     list.replaceChildren();
     if (!view.rooms.length) {
       const empty = document.createElement('div');
@@ -200,6 +223,8 @@ export function showHome(options: HomeOptions): () => void {
       const info = document.createElement('div');
       info.className = 'home-room';
       info.append(Object.assign(document.createElement('b'), { textContent: room.name }), Object.assign(document.createElement('small'), { textContent: MODE_CARDS[room.mode].title }));
+      const mates = here.get(room.id);
+      if (mates) info.append(Object.assign(document.createElement('span'), { className: 'home-here', textContent: hereText(mates) }));
       const fill = document.createElement('div');
       fill.className = 'home-fill';
       const bar = document.createElement('span');
@@ -241,6 +266,7 @@ export function showHome(options: HomeOptions): () => void {
     accountOk = canPlay;
     accountNote = note;
     username = name;
+    friends.setUser(canPlay ? name : null);
     render();
   });
   document.head.append(style);
@@ -252,6 +278,7 @@ export function showHome(options: HomeOptions): () => void {
     stopped = true;
     clearTimeout(timer);
     stopAccount();
+    friends.dispose();
     root.remove();
     style.remove();
   };

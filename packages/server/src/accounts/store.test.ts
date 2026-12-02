@@ -70,4 +70,42 @@ describe.each(stores)('%s store', (_name, open) => {
     // A save for a deleted account writes nothing.
     expect(await store.saveProgress(id, { ...EMPTY_PROGRESS, cash: 10 }, 7)).toBeNull();
   });
+
+  it('keeps one friend link per pair: a request, accepted by the other asking back, removed either way', async () => {
+    const store = await fresh();
+    const a = (await store.accountForGoogle(gsub(), 0)).id;
+    const b = (await store.accountForGoogle(gsub(), 0)).id;
+    await store.setUsername(b, `F_${b.slice(0, 8)}`, 0);
+    expect(await store.befriend(a, b, 1000)).toBe('requested');
+    expect(await store.befriend(a, b, 1100)).toBe('already');
+    expect(await store.friendLinks(a)).toEqual([{ account: b, username: `F_${b.slice(0, 8)}`, state: 'outgoing', at: 1000 }]);
+    expect((await store.friendLinks(b))[0]).toMatchObject({ account: a, state: 'incoming' });
+    expect(await store.befriend(b, a, 2000)).toBe('friends');
+    expect(await store.befriend(b, a, 2100)).toBe('already');
+    expect(await store.friendLinks(a)).toEqual([expect.objectContaining({ account: b, state: 'friends', at: 2000 })]);
+    await store.unfriend(b, a);
+    expect(await store.friendLinks(a)).toEqual([]);
+    expect(await store.friendLinks(b)).toEqual([]);
+  });
+
+  it('blocks: the link goes, either side sees the block, unblock lifts it, and deleting an account clears its links', async () => {
+    const store = await fresh();
+    const a = (await store.accountForGoogle(gsub(), 0)).id;
+    const b = (await store.accountForGoogle(gsub(), 0)).id;
+    const c = (await store.accountForGoogle(gsub(), 0)).id;
+    await store.befriend(a, b, 1);
+    await store.befriend(b, a, 2);
+    await store.block(a, b, 3);
+    expect(await store.friendLinks(a)).toEqual([]);
+    expect(await store.blockedEither(b, a)).toBe(true);
+    expect((await store.blocked(a)).map((x) => x.account)).toEqual([b]);
+    expect(await store.blocked(b)).toEqual([]);
+    await store.unblock(a, b);
+    expect(await store.blockedEither(a, b)).toBe(false);
+    await store.befriend(c, a, 4);
+    await store.block(c, a, 5);
+    await store.deleteAccount(a);
+    expect(await store.friendLinks(c)).toEqual([]);
+    expect(await store.blocked(c)).toEqual([]);
+  });
 });

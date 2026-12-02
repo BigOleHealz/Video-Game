@@ -5,6 +5,14 @@ import { isRole } from '@game/shared';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 import { AccountError, type AccountService } from './service';
 
+const ROUTES = new Set(['/api/config', '/api/me', '/api/username', '/api/ticket', '/api/admin/role', '/api/dev/sign-in', '/api/auth/google', '/api/friends', '/api/friends/accept', '/api/friends/remove', '/api/friends/block', '/api/friends/unblock', '/api/invite', '/api/invite/dismiss']);
+
+/** An account id from a request body, or a 400. */
+const idOf = (body: Record<string, unknown>): string => {
+  if (typeof body.id !== 'string' || !UUID.test(body.id)) throw new AccountError(400, 'Which player?');
+  return body.id.toLowerCase();
+};
+
 /** A Google ID token is about 1.2 kB. */
 const MAX_BODY = 4096;
 
@@ -40,11 +48,16 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
  * - `DELETE /api/me`: delete your account and everything saved with it.
  * - `POST /api/admin/role {username, role}`: owner only.
  * - `POST /api/dev/sign-in {id?}`: dev auth only, a session token with no Google.
+ * - `GET /api/friends[?seen=0]`: friends with presence, requests, invites and blocks (O3). A home screen's poll marks
+ *   you as in the menu; `seen=0` (the in-game poll) doesn't.
+ * - `POST /api/friends {username}`: send a friend request (or accept theirs).
+ * - `POST /api/friends/accept|remove|block|unblock {id}`: answer, end or cancel a link, block or unblock an account.
+ * - `POST /api/invite {id}`: invite a friend to the room you're playing in. `POST /api/invite/dismiss {id}`.
  * The rest need `Authorization: Bearer <session token>`. Returns false for paths it doesn't own.
  */
 export function createAccountRoutes(service: AccountService | null, headers: (req: IncomingMessage) => Record<string, string>): (req: IncomingMessage, res: ServerResponse, path: string) => boolean {
   return (req, res, path) => {
-    if (path !== '/api/config' && path !== '/api/me' && path !== '/api/username' && path !== '/api/ticket' && path !== '/api/admin/role' && path !== '/api/dev/sign-in' && path !== '/api/auth/google') return false;
+    if (!ROUTES.has(path)) return false;
     const send = (status: number, body: unknown): void => {
       if (res.headersSent) return void res.end();
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers(req) });
@@ -96,6 +109,32 @@ export function createAccountRoutes(service: AccountService | null, headers: (re
         return send(200, await service.view(await service.setUsername(account, name)));
       }
       if (path === '/api/ticket' && method === 'POST') return send(200, { ticket: service.ticket(account), name: account.username });
+      const friends = service.friends;
+      if (path === '/api/friends' && method === 'GET') {
+        const seen = new URL(req.url ?? '/', 'http://x').searchParams.get('seen') !== '0';
+        return send(200, await friends.view(account, seen));
+      }
+      if (path === '/api/friends' && method === 'POST') {
+        const body = await readJson(req);
+        const name = typeof body.username === 'string' ? body.username.trim() : '';
+        return send(200, { result: await friends.request(account, name) });
+      }
+      if (path.startsWith('/api/friends/') && method === 'POST') {
+        const id = idOf(await readJson(req));
+        if (path === '/api/friends/accept') await friends.accept(account, id);
+        else if (path === '/api/friends/remove') await friends.remove(account, id);
+        else if (path === '/api/friends/block') await friends.block(account, id);
+        else await friends.unblock(account, id);
+        return send(200, { ok: true });
+      }
+      if (path === '/api/invite' && method === 'POST') {
+        await friends.invite(account, idOf(await readJson(req)));
+        return send(200, { ok: true });
+      }
+      if (path === '/api/invite/dismiss' && method === 'POST') {
+        friends.dismiss(account, idOf(await readJson(req)));
+        return send(200, { ok: true });
+      }
       if (path === '/api/admin/role' && method === 'POST') {
         const body = await readJson(req);
         if (typeof body.username !== 'string' || !isRole(body.role)) throw new AccountError(400, 'username and role please');

@@ -161,4 +161,33 @@ describe('accounts on the game server', () => {
     server = null;
     expect((await store.progress(p.id)).cash).toBe(77);
   });
+
+  it('friends over the API: request, accept, see the friend playing in their room, invite, and join it', async () => {
+    await start();
+    const ana = await signUp('Ana_Friend');
+    const bo = await signUp('Bo_Friend');
+    const post = (who: { token: string }, path: string, body: unknown) => api(path, who.token, { method: 'POST', body: JSON.stringify(body) });
+    expect((await api('/api/friends', null)).status).toBe(401);
+    expect((await post(ana, '/api/friends', { username: 'nobody_here' })).status).toBe(404);
+    expect((await post(ana, '/api/friends', { username: 'bo_friend' })).body).toEqual({ result: 'requested' });
+    expect((await post(bo, '/api/friends/accept', { id: 'not-an-id' })).status).toBe(400);
+    expect((await post(bo, '/api/friends/accept', { id: ana.id })).status).toBe(200);
+    // Bo's home screen polls: in the menu. Ana isn't anywhere yet.
+    await api('/api/friends', bo.token);
+    expect((await api('/api/friends', ana.token)).body).toMatchObject({ friends: [{ id: bo.id, username: 'Bo_Friend', presence: 'menu' }] });
+    expect((await post(ana, '/api/invite', { id: bo.id })).status).toBe(409);
+    // Ana plays: Bo sees where, and gets Ana's invite.
+    const hello = await enter(await ana.ticket()).hello();
+    const anaFromBo = (await api('/api/friends', bo.token)).body as { friends: { presence: string; room: { id: string; players: number } }[] };
+    expect(anaFromBo.friends[0]).toMatchObject({ presence: 'playing', room: { id: hello.room, players: 1, capacity: 10, mode: 'free' } });
+    expect((await post(ana, '/api/invite', { id: bo.id })).status).toBe(200);
+    expect((await api('/api/friends?seen=0', bo.token)).body).toMatchObject({ invites: [{ from: ana.id, username: 'Ana_Friend', room: { id: hello.room } }] });
+    // Bo joins that room by id: the invite is done with.
+    const ws = new WebSocket(`${server!.url.replace('http', 'ws')}/ws?v=${PROTOCOL_VERSION}`);
+    const ticket = await bo.ticket();
+    ws.on('open', () => ws.send(encode({ type: MessageType.Join, room: hello.room, mode: 'free', resume: '', ticket })));
+    await waitFor(() => server!.rooms.slots.get(hello.room)!.room.players.size === 2);
+    expect((await api('/api/friends', bo.token)).body).toMatchObject({ invites: [] });
+    ws.close();
+  });
 });
