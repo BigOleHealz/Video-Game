@@ -35,6 +35,35 @@ export const MORTAR_LIFE_TICKS = Math.round(30 / TICK_DT);
 export const MORTAR_WHISTLE_LEAD = 2.4;
 export const MORTAR_WHISTLE_RANGE = 70;
 
+/**
+ * Setting it up: it can't be fired from the shoulder. The first press of the trigger with it carried sets it down
+ * (Buttons.Sights held from then on says it's laid), and it takes this long to set up before the first round can go.
+ */
+export const MORTAR_DEPLOY_TICKS = Math.round(1.1 / TICK_DT);
+/** Laid, the crew stays put: moving further than this (m) from where it went down packs it away again (server). */
+export const MORTAR_DEPLOY_SLIP = 1;
+
+/**
+ * The aim (yaw, the pitch that asks for the range, and that range) that drops a shell on the ground at (tx, tz) for
+ * someone standing at (x, z): the inverse of mortarAim, so a spot picked on the ground goes over the wire as the usual
+ * yaw and pitch. A spot nearer or farther than the tube reaches is pulled in along its bearing to the nearest it can.
+ */
+export function mortarAimAt(x: number, z: number, tx: number, tz: number, fallbackYaw = 0): { yaw: number; pitch: number; range: number } {
+  const dx = tx - x;
+  const dz = tz - z;
+  const d = Math.hypot(dx, dz);
+  const yaw = d > 1e-3 ? Math.atan2(-dx, -dz) : fallbackYaw;
+  const range = Math.max(MORTAR_MIN_RANGE, Math.min(MORTAR_MAX_RANGE, d - MORTAR_TUBE_FORWARD));
+  return { yaw, pitch: mortarPitchFor(range), range };
+}
+
+/** The spot (tx, tz) pulled into the tube's reach from someone standing at (x, z): the ring stops at the edge, smoothly. */
+export function clampMortarTarget(x: number, z: number, tx: number, tz: number, fallbackYaw = 0): { x: number; z: number } {
+  const a = mortarAimAt(x, z, tx, tz, fallbackYaw);
+  const d = a.range + MORTAR_TUBE_FORWARD;
+  return { x: x - Math.sin(a.yaw) * d, z: z - Math.cos(a.yaw) * d };
+}
+
 /** The first stretch of a shell's flight checked for cover over the tube (s), in this many straight pieces. */
 export const MORTAR_CLEAR_TIME = 0.8;
 const MORTAR_CLEAR_STEPS = 8;

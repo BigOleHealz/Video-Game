@@ -14,6 +14,8 @@ import {
   mortarPitchFor,
   mortarShot,
   MORTAR_TUBE_FORWARD,
+  MORTAR_DEPLOY_TICKS,
+  mortarAimAt,
   TICK_DT,
   Weapon,
   weaponBit,
@@ -43,8 +45,13 @@ function range(gap: number, world = CITY) {
   send(a.id, 0, { select: Weapon.Mortar });
   for (let i = 0; i < 10; i++) room.step();
   room.combat.takeBlasts();
-  return { room, a, b, send };
+  /** Sets the mortar down (Sights held) and waits out the set-up. */
+  const deploy = (extra: Partial<InputCommand> = {}): void => send(a.id, Buttons.Sights, extra, MORTAR_DEPLOY_TICKS + 1);
+  return { room, a, b, send, deploy };
 }
+
+/** The trigger with the mortar laid. */
+const FIRE = Buttons.Fire | Buttons.Sights;
 
 describe('mortar', () => {
   it('nobody starts with one; two lie on the military base', () => {
@@ -56,8 +63,9 @@ describe('mortar', () => {
   });
 
   it('lobs one shell up a high arc onto the spot the pitch picks, then reloads', () => {
-    const { room, a, send } = range(60);
-    send(a.id, Buttons.Fire, { pitch: mortarPitchFor(60) });
+    const { room, a, send, deploy } = range(60);
+    deploy();
+    send(a.id, FIRE, { pitch: mortarPitchFor(60) });
     const rockets = room.combat.rocketList();
     expect(rockets).toHaveLength(1);
     const r = rockets[0]!;
@@ -68,16 +76,17 @@ describe('mortar', () => {
     const arms = room.combat.arms.get(a.id)!;
     expect(arms.ammo[Weapon.Mortar]).toBe(0);
     expect(arms.reloadUntil).toBeGreaterThan(room.tick);
-    send(a.id, Buttons.Fire, { pitch: mortarPitchFor(60) }, 5);
+    send(a.id, FIRE, { pitch: mortarPitchFor(60) }, 5);
     expect(room.combat.rocketList()).toHaveLength(1);
-    send(a.id, 0, {}, WEAPONS[Weapon.Mortar]!.reloadTicks);
+    send(a.id, Buttons.Sights, {}, WEAPONS[Weapon.Mortar]!.reloadTicks);
     expect(arms.ammo[Weapon.Mortar]).toBe(1);
   });
 
   it('the shell comes down on the spot after its flight time and kills whoever is standing there, not the crew', () => {
-    const { room, a, b, send } = range(60);
+    const { room, a, b, send, deploy } = range(60);
     const flight = mortarShot(0.85, 60, 0).flight;
-    send(a.id, Buttons.Fire, { pitch: mortarPitchFor(60) });
+    deploy();
+    send(a.id, FIRE, { pitch: mortarPitchFor(60) });
     const fired = room.tick;
     for (let i = 0; i < flight / TICK_DT + 30 && room.combat.rocketList().length; i++) room.step();
     expect(room.combat.rocketList()).toHaveLength(0);
@@ -92,16 +101,17 @@ describe('mortar', () => {
   });
 
   it('drops its shell over a building onto the far side (indirect fire)', () => {
-    const { room, a, send } = range(60);
+    const { room, a, send, deploy } = range(60);
     // West of the café's west wall (x 9), facing east over it.
     room.sim.setPlayer(a.id, { ...room.state(a.id)!, x: 1, z: 16 });
     room.step();
+    deploy({ yaw: -Math.PI / 2 });
     const yaw = -Math.PI / 2;
     const tubeX = 1 + MORTAR_TUBE_FORWARD;
     const gap = 30;
     // A straight shot from the tube to the spot would hit the café.
     expect(room.sim.physics.raycast(tubeX, 0.85, 16, 1, 0, 0, gap)).not.toBeNull();
-    send(a.id, Buttons.Fire, { yaw, pitch: mortarPitchFor(gap) });
+    send(a.id, FIRE, { yaw, pitch: mortarPitchFor(gap) });
     expect(room.combat.rocketList()).toHaveLength(1);
     for (let i = 0; i < 20 / TICK_DT && room.combat.rocketList().length; i++) send(a.id, 0, { yaw });
     const blasts = room.combat.takeBlasts();
@@ -110,14 +120,53 @@ describe('mortar', () => {
   });
 
   it("won't fire under a roof: no shell, the round stays in the tube (regression: the motor pool canopy blew the crew up)", () => {
-    const { room, a, send } = range(60, CITY_WITH_BASE);
+    const { room, a, send, deploy } = range(60, CITY_WITH_BASE);
     // Under the motor pool's canopy, facing north.
     room.sim.setPlayer(a.id, { ...room.state(a.id)!, x: -197, y: 0, z: -160 });
     room.step();
-    send(a.id, Buttons.Fire, { pitch: mortarPitchFor(60) }, 3);
+    deploy();
+    send(a.id, FIRE, { pitch: mortarPitchFor(60) }, 3);
     expect(room.combat.rocketList()).toHaveLength(0);
     expect(room.combat.arms.get(a.id)!.ammo[Weapon.Mortar]).toBe(1);
     expect(isDead(room.state(a.id)!)).toBe(false);
+  });
+
+  it("won't fire from the shoulder: only once it's been set down and the set-up time has passed", () => {
+    const { room, a, send } = range(60);
+    // Carried (no Sights): the trigger does nothing.
+    send(a.id, Buttons.Fire, { pitch: mortarPitchFor(60) }, 10);
+    expect(room.combat.rocketList()).toHaveLength(0);
+    expect(room.combat.arms.get(a.id)!.ammo[Weapon.Mortar]).toBe(1);
+    // Set down, but still setting up.
+    send(a.id, FIRE, { pitch: mortarPitchFor(60) }, MORTAR_DEPLOY_TICKS - 2);
+    expect(room.combat.rocketList()).toHaveLength(0);
+    send(a.id, FIRE, { pitch: mortarPitchFor(60) }, 4);
+    expect(room.combat.rocketList()).toHaveLength(1);
+  });
+
+  it('walking off packs it away: the set-up starts over where they stop', () => {
+    const { room, a, send, deploy } = range(60);
+    deploy();
+    room.sim.setPlayer(a.id, { ...room.state(a.id)!, x: room.state(a.id)!.x + 3 });
+    send(a.id, FIRE, { pitch: mortarPitchFor(60) }, 3);
+    expect(room.combat.rocketList()).toHaveLength(0);
+    send(a.id, FIRE, { pitch: mortarPitchFor(60) }, MORTAR_DEPLOY_TICKS);
+    expect(room.combat.rocketList()).toHaveLength(1);
+  });
+
+  it('a spot picked on the ground (mortarAimAt) lands where it was picked, off the line it faced', () => {
+    const { room, a, deploy, send } = range(60);
+    const me = room.state(a.id)!;
+    const tx = me.x + 5;
+    const tz = me.z - 60;
+    const aim = mortarAimAt(me.x, me.z, tx, tz);
+    deploy({ yaw: aim.yaw, pitch: aim.pitch });
+    send(a.id, FIRE, { yaw: aim.yaw, pitch: aim.pitch });
+    expect(room.combat.rocketList()).toHaveLength(1);
+    for (let i = 0; i < 20 / TICK_DT && room.combat.rocketList().length; i++) send(a.id, Buttons.Sights, { yaw: aim.yaw, pitch: aim.pitch });
+    const blasts = room.combat.takeBlasts();
+    expect(blasts).toHaveLength(1);
+    expect(Math.hypot(blasts[0]!.x - tx, blasts[0]!.z - tz)).toBeLessThan(1.5);
   });
 
   it('both base mortars lie in the open: picked up and fired where they lie, every bearing and range is clear', () => {

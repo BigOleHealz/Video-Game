@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { deepWater, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
+import { dropBurnPose, poseBurning, unposeBurning } from './burn-pose';
 import { GAITS, groundIdleClip, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
@@ -119,6 +120,8 @@ export class PedestrianView {
   ragdolls?: Ragdolls;
   /** The shove of a driver just thrown out of a car near (x, z), if any: they go down tumbling out with it. */
   launch?: (x: number, z: number) => { vx: number; vz: number; thrown?: boolean } | null;
+  /** Whether someone is on fire (the snapshot): they flail as they run. */
+  burning?: (id: number) => boolean;
   /** Full gore: a crawling zombie has really lost its legs below the knee (stumps and all). */
   legless = false;
   /** The world clock (s), which picks each partier's dance so every client sees the same. */
@@ -336,9 +339,9 @@ export class PedestrianView {
   private tmp2 = new THREE.Vector3();
 
   /** A drawn person's body and locomotion (for the basketball in a regular's hands). */
-  drawnAs(id: number): { root: THREE.Object3D; loco: Locomotion } | null {
+  drawnAs(id: number): { root: THREE.Object3D; loco: Locomotion; female: boolean } | null {
     const v = this.views.get(id);
-    return v?.loco ? { root: v.root, loco: v.loco } : null;
+    return v?.loco ? { root: v.root, loco: v.loco, female: v.clips === 'rocketbox/female' } : null;
   }
 
   /** Someone hit by a punch or a melee blow: a flinch from the waist up. */
@@ -416,6 +419,7 @@ export class PedestrianView {
         }
         view.loco?.reset();
         if (view.infected) dropInfectedPose(view.root);
+        dropBurnPose(view.root);
         if (isOfficer(view.look)) this.armed?.remove(p.id);
         continue;
       }
@@ -439,8 +443,9 @@ export class PedestrianView {
         }
       }
       const inf = view.infected;
-      // Last frame's infected pose comes off before the clips run again (see unposeInfected).
+      // Last frame's infected or burning pose comes off before the clips run again (see unposeInfected).
       if (inf) unposeInfected(view.root);
+      unposeBurning(view.root);
       if (inf && p.crawl && inf.crawl) {
         // A zombie with its legs gone drags itself along: the crawl clips replace the walk.
         const moving = p.running || Math.hypot(view.root.position.x - (inf.lastX ?? p.x), view.root.position.z - (inf.lastZ ?? p.z)) > 0.001;
@@ -465,8 +470,11 @@ export class PedestrianView {
         inf.lunge = lunging ? Math.min(1, inf.lunge + dt / (ZOMBIE_LUNGE_TICKS / TICK_HZ)) : Math.max(0, inf.lunge - dt * 6);
         poseInfected(view.root, { yaw: p.yaw, time: inf.clock, seed: inf.seed, lunge: inf.lunge, running: p.running });
       }
+      // On fire and on their feet: flailing as they run (the infected keep coming, fire or no fire).
+      if (!inf && mode === 'anim' && view.loco && this.burning?.(p.id)) poseBurning(view.root, p.yaw, this.seconds + p.id, p.id % 11);
       if (isOfficer(view.look)) {
-        if (view.loco && mode === 'anim') this.armed?.pose(p.id, view.root, dt);
+        if (view.loco && mode === 'anim' && !this.burning?.(p.id)) this.armed?.pose(p.id, view.root, dt);
+        else if (this.burning?.(p.id)) this.armed?.remove(p.id);
         else this.armed?.remove(p.id);
       }
     }

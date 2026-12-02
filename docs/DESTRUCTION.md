@@ -1,6 +1,20 @@
 # Destructible buildings
 
-Status: **phase 1 core built** (2026-12-02, branch `destructible-low-rise`). The 16 low-rise kit buildings are walk-in and destructible; see "Phase 1 as built" below. Dust, rubble mounds that block cars, the wanted-level hit, stairs and the tall buildings are still to come.
+Status: **phase 2 built** (2026-12-02, branch `destruction-phase-2`): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. The tall buildings and the mansions are still to come. Phase 1 (walk-ins, rebuild) is described below it.
+
+### Phase 2 as built
+
+- **A collapse hurts what's under it** (`server/src/combat.ts` `collapse`). Every piece that falls because its support went (not the pieces a blast hit directly), and whose base is over half a metre up, does `CRUSH_DAMAGE` (250, the owner's number) to everyone on foot under it: players, pedestrians, police and zombies. Vehicles under it take 250 as `crush` damage: a car is wrecked, a Humvee takes 60 %, the tank 30 % (`shared/armor.ts`), so it drives out. The building's attacker is credited. One wall panel knocked out on its own drops nothing on anyone.
+- **The police notice** (`shared/heat.ts`): breaking a building is `demolition` (2 points, like wrecking a car); bringing a floor or the roof down is `collapse` (6, like a bank job). Only when a player did it (`sim.breakChunks(ids, by)` carries the attacker; rammed walls credit the driver).
+- **Rubble mounds** (`moundOf` in `shared/destruction.ts`): once fallen floors leave enough volume, a collapsed building leaves a heap over where it stood, 0.75 m per storey (0.6 m to 2.6 m), with 1.5 m sloped sides. It's a pure function of which chunks are down, so the server's collider (a convex hull, `physics.setMound`), the client's prediction and the drawn heap (`client/src/collapse-view.ts`, lumpy and strewn with broken slabs, vertex-coloured, no textures) all agree. Cars stop against it; people walk up it. A breach leaves none, and the rebuild clears it. Street-floor furniture under a mound is dropped and hidden.
+- **Dust** (`fx.collapseDust`): floors coming down throw up a cloud over the fallen area and a skirt rolling out along the ground, from the smoke particle budget, and shake the camera within 90 m. Joiners catching up on old damage get the mounds without the dust.
+- **Stairs to every floor** (`walk-in.ts` `placeShaft`, `flights`): each building with upper floors (deco-w1, deco-e1, deco-e2, shops-s2) has a switchback stairwell in a corner, clear of the street doors: from each floor's landing an up flight runs along the wall to a half landing, and a down flight beside it comes back to the next floor's landing. Risers are at most 0.19 m (the character steps 0.3 m). Every upper slab has the opening cut out (`fracture`), walls close the shaft, and partitions crossing it stop at its walls. The treads are solid furniture held by the landing's slab tile, so a flight falls with the floor it starts from; the street-floor flight goes under a mound. Single-storey buildings have no stairs (there's nowhere to go but the roof).
+
+![deco-w1 collapsing: dust over the fallen floors (Medium, headless)](../reference/destruction/collapse-dust.png)
+
+![The rubble mound it leaves, which stops cars](../reference/destruction/collapse-mound.png)
+
+![Up the stairwell from the street-floor landing: the up flight, the wall between the flights, and the flight above](../reference/destruction/walk-in-stairs.png)
 
 ### Phase 1 as built
 

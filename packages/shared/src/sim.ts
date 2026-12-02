@@ -13,7 +13,7 @@ import { dockLadders } from './world/dock-ladders';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
-import { Destruction } from './destruction';
+import { Destruction, type Mound } from './destruction';
 import { PhysicsWorld, PLAYER_RADIUS } from './physics';
 import { shaped, unset, type Fields } from './shape';
 import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
@@ -32,7 +32,7 @@ import { bailVelocity } from './bail';
 import { JACK_EJECT_TICKS, JACK_SPOTS, JACK_TICKS, jackSpot } from './carjack';
 import { WallField, wallBreak, type WallBreak } from './breakable-walls';
 import { houseWalls, housesIn } from './estates/houses';
-import { preferredSeat, seatCount, seatExit, seatWorld } from './seats';
+import { preferredSeat, seatCount, seatExit, seatKeys, seatWorld } from './seats';
 import { doorGun } from './door-guns';
 import { bodyHeight, clearStance, stanceBusy, stepStance } from './stance';
 import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, PropKind } from './props';
@@ -174,6 +174,8 @@ export class Simulation {
   readonly destruction: Destruction;
   /** Server only: vehicle crash impacts, for damage. The client's prediction leaves it unset. */
   onCrash?: CrashHandler;
+  /** Chunks fell: `fallen` is all of them, `broken` the ones hit directly (the rest lost their support), `by` who did it. */
+  onChunksFallen?: (fallen: readonly number[], broken: readonly number[], by: number) => void;
   /** Server only: one car hitting another (traffic lets go of a car that's knocked hard). */
   onBump?: BumpHandler;
   /** Server only: a thrown car slamming into the ground on a corner (tumble.ts), for damage and dents. */
@@ -319,7 +321,7 @@ export class Simulation {
     const reach = landShape(v).halfLength * 0.9;
     const radius = 0.8 + incoming * 0.06;
     const near = this.destruction.near(v.x - hit.nx * reach, 0.9, v.z - hit.nz * reach, radius);
-    this.breakChunks([hit.chunk, ...near]);
+    this.breakChunks([hit.chunk, ...near], v.driver ?? 0);
     return true;
   };
 
@@ -454,11 +456,32 @@ export class Simulation {
     return changed;
   }
 
-  /** Breaks chunks (with collapse) and removes their collision. Returns every chunk that fell. */
-  breakChunks(ids: readonly number[]): number[] {
+  /**
+   * Breaks chunks (with collapse) and removes their collision. Returns every chunk that fell. `by` is the player who
+   * did it (0 for nobody), for the crush damage and the police (onChunksFallen).
+   */
+  breakChunks(ids: readonly number[], by = 0): number[] {
     const fallen = this.destruction.destroy(ids);
-    for (const id of fallen) this.physics.removeChunk(id);
+    this.chunksFell(fallen);
+    if (fallen.length) this.onChunksFallen?.(fallen, ids, by);
     return fallen;
+  }
+
+  /**
+   * Takes fallen chunks out of the physics and sets their buildings' collapse mounds (destruction.ts moundOf). A
+   * piece that lands inside a mound's base leaves no rubble slab of its own: the mound covers it.
+   */
+  private chunksFell(fallen: readonly number[]): void {
+    const mounds = new Map<number, Mound | null>();
+    for (const id of fallen) {
+      const b = this.destruction.buildingOf(id);
+      let m = mounds.get(b.index);
+      if (m === undefined) mounds.set(b.index, (m = this.destruction.mound(b)));
+      const c = this.destruction.chunks[id]!;
+      const buried = !!m && Math.abs(c.x - m.x) + c.hx <= m.hx + m.spread && Math.abs(c.z - m.z) + c.hz <= m.hz + m.spread;
+      this.physics.removeChunk(id, !buried);
+    }
+    for (const [index, m] of mounds) this.physics.setMound(this.destruction.buildings[index]!.id, m);
   }
 
   /**
@@ -470,6 +493,7 @@ export class Simulation {
     const b = this.destruction.buildings[index];
     if (!b || restored.ids.length === 0) return restored;
     this.physics.clearRubble(b.id);
+    this.physics.setMound(b.id, null);
     for (const id of restored.ids) this.physics.addChunk(this.destruction.chunks[id]!);
     return restored;
   }
@@ -477,7 +501,7 @@ export class Simulation {
   /** Applies chunk losses the server already resolved. Returns the ones that were still standing here. */
   applyDestroyed(ids: readonly number[]): number[] {
     const fallen = this.destruction.apply(ids);
-    for (const id of fallen) this.physics.removeChunk(id);
+    this.chunksFell(fallen);
     return fallen;
   }
 
@@ -709,6 +733,8 @@ export class Simulation {
       return;
     }
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
+    // A number key in the Black Hawk: over to that seat if it's free (1 the pilot's, 2 and 3 the door guns, 4 on the cabin).
+    if (v && input.select !== undefined && seatKeys(v)) this.switchSeat(id, p, v, input.select);
     // Riding along: carried in the seat (Use, above, gets them out). In an aircraft, Q moves along to the next free
     // seat; a door gunner faces where they aim.
     if (p.seat) {
@@ -1012,6 +1038,28 @@ export class Simulation {
     p.seat = seat;
     resetSwim(p);
     this.seatPassenger(p, v);
+  }
+
+  /**
+   * Over to seat `seat` of the vehicle they're in, if it's free: seat 0 is the controls (the pilot's), the rest
+   * passengers' (seats.ts). A pilot who moves back leaves the cockpit empty, as getting out would: an aircraft in the
+   * air goes down without them. The dead stay put. True when they moved.
+   */
+  switchSeat(id: number, p: SimPlayer, v: VehicleState, seat: number): boolean {
+    if (isDead(p) || v.wrecked || seat < 0 || seat >= seatCount(v)) return false;
+    const pilot = v.driver === id && !p.seat;
+    if (seat === 0) {
+      if (pilot || v.driver !== 0) return false;
+      unset(p, 'seat');
+      v.driver = id;
+      v.ai = false;
+      return true;
+    }
+    if (p.seat === seat || this.seatTaken(v, seat)) return false;
+    if (pilot) v.driver = 0;
+    p.seat = seat;
+    this.seatPassenger(p, v);
+    return true;
   }
 
   /** Out of whatever seat they had (the car's own state is the caller's). */

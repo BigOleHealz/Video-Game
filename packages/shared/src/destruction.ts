@@ -78,9 +78,22 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
   };
   const xs = seams(b.x - b.w / 2, b.w);
   const zs = seams(b.z - b.d / 2, b.d);
+  const hole = plan.stairwell?.hole;
   const tiles = (storey: number, top: number, kind: ChunkKind): void => {
     for (let i = 0; i + 1 < xs.length; i++) {
-      for (let k = 0; k + 1 < zs.length; k++) add(kind, storey, Math.max(x0, xs[i]!), Math.min(x1, xs[i + 1]!), top - SLAB_THICKNESS, top, Math.max(z0, zs[k]!), Math.min(z1, zs[k + 1]!));
+      for (let k = 0; k + 1 < zs.length; k++) {
+        const [tx0, tx1, tz0, tz1] = [Math.max(x0, xs[i]!), Math.min(x1, xs[i + 1]!), Math.max(z0, zs[k]!), Math.min(z1, zs[k + 1]!)];
+        const tile = (a: number, b: number, c: number, d: number) => add(kind, storey, a, b, top - SLAB_THICKNESS, top, c, d);
+        if (kind !== 'slab' || !hole || hole.x0 >= tx1 || hole.x1 <= tx0 || hole.z0 >= tz1 || hole.z1 <= tz0) {
+          tile(tx0, tx1, tz0, tz1);
+          continue;
+        }
+        // The stairwell's opening: what is left of the tile round it, as up to four strips.
+        tile(tx0, tx1, tz0, Math.max(tz0, hole.z0));
+        tile(tx0, tx1, Math.min(tz1, hole.z1), tz1);
+        tile(tx0, Math.max(tx0, hole.x0), Math.max(tz0, hole.z0), Math.min(tz1, hole.z1));
+        tile(Math.min(tx1, hole.x1), tx1, Math.max(tz0, hole.z0), Math.min(tz1, hole.z1));
+      }
     }
   };
   for (let f = 1; f < lv.length; f++) tiles(f, lv[f]!.floor, 'slab');
@@ -124,9 +137,10 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
     if (f.storey === 0) return -1;
     let best = -1;
     let bestD = Infinity;
+    const { x, z } = f.anchor ?? f;
     for (const c of chunks) {
       if (c.kind !== 'slab' || c.storey !== f.storey) continue;
-      const d = Math.max(0, Math.abs(f.x - c.x) - c.hx) + Math.max(0, Math.abs(f.z - c.z) - c.hz) + Math.hypot(f.x - c.x, f.z - c.z) * 1e-3;
+      const d = Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) + Math.hypot(x - c.x, z - c.z) * 1e-3;
       if (d < bestD) {
         bestD = d;
         best = c.id;
@@ -187,6 +201,76 @@ export function rubbleHull(r: RubbleBox): number[] {
 
 function touching(a: Chunk, b: Chunk): boolean {
   return Math.abs(a.x - b.x) <= a.hx + b.hx + TOUCH && Math.abs(a.y - b.y) <= a.hy + b.hy + TOUCH && Math.abs(a.z - b.z) <= a.hz + b.hz + TOUCH;
+}
+
+/**
+ * The heap a building's fallen upper storeys leave on its street floor: a flat-topped mound over where they stood,
+ * sloping out to the ground. Unlike a chunk's thin rubble slab it blocks cars (people can climb it). Its height grows
+ * with how much of the building above the street has come down, so a breach leaves none and a full collapse a mound
+ * about a storey tall. A pure function of which chunks are down, so the server, prediction and the drawn heap agree.
+ */
+export interface Mound {
+  x: number;
+  z: number;
+  /** Half extents of its flat top. */
+  hx: number;
+  hz: number;
+  h: number;
+  /** How far its foot spreads out past the top on every side. */
+  spread: number;
+}
+
+/** A building's mound when everything above its street floor is down: this much per upper storey, up to MOUND_CAP (m). */
+const MOUND_PER_STOREY = 0.75;
+const MOUND_CAP = 2.6;
+/** Less than this (m) is just the chunks' own rubble: no mound. */
+export const MOUND_MIN = 0.6;
+/** Heights move in steps this size (m), so a mound is rebuilt only when it really grows. */
+const MOUND_STEP = 0.2;
+/** The mound's sides: its foot spreads out this many metres per metre of height (about 33 degrees, walkable). */
+const MOUND_SLOPE = 1.5;
+
+/** The mound `down` chunks of building `b` leave, or null while too little has fallen to make one. */
+export function moundOf(b: DestructibleBuilding, chunks: readonly Chunk[], down: (id: number) => boolean): Mound | null {
+  let total = 0;
+  let fallen = 0;
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  for (let id = b.first; id < b.first + b.count; id++) {
+    const c = chunks[id]!;
+    if (c.y - c.hy < 0.5) continue;
+    const v = c.hx * c.hy * c.hz;
+    total += v;
+    if (!down(id)) continue;
+    fallen += v;
+    x0 = Math.min(x0, c.x - c.hx);
+    x1 = Math.max(x1, c.x + c.hx);
+    z0 = Math.min(z0, c.z - c.hz);
+    z1 = Math.max(z1, c.z + c.hz);
+  }
+  if (!total || !fallen) return null;
+  const max = Math.min(MOUND_CAP, MOUND_PER_STOREY * b.plan.storeys.floors + 0.5);
+  const h = Math.floor(((max * fallen) / total) / MOUND_STEP) * MOUND_STEP;
+  if (h < MOUND_MIN) return null;
+  // Over where the fallen pieces stood, inside the building's walls (a heap against a standing wall, not through it).
+  const f = b.footprint;
+  x0 = Math.max(x0, f.x - f.w / 2 + 0.4);
+  x1 = Math.min(x1, f.x + f.w / 2 - 0.4);
+  z0 = Math.max(z0, f.z - f.d / 2 + 0.4);
+  z1 = Math.min(z1, f.z + f.d / 2 - 0.4);
+  const spread = h * MOUND_SLOPE;
+  // The top sits in from the outline by half the spread; the foot spreads out by the other half (rounded to cm).
+  const r = (n: number): number => Math.round(n * 100) / 100;
+  return { x: r((x0 + x1) / 2), z: r((z0 + z1) / 2), hx: r(Math.max(0.5, (x1 - x0) / 2 - spread / 2)), hz: r(Math.max(0.5, (z1 - z0) / 2 - spread / 2)), h: r(h), spread: r(spread) };
+}
+
+/** The mound's eight corners, relative to (m.x, 0, m.z), as flat xyz triples (its foot, then its top). */
+export function moundHull(m: Mound): number[] {
+  const bx = m.hx + m.spread;
+  const bz = m.hz + m.spread;
+  return [-bx, 0, -bz, bx, 0, -bz, bx, 0, bz, -bx, 0, bz, -m.hx, m.h, -m.hz, m.hx, m.h, -m.hz, m.hx, m.h, m.hz, -m.hx, m.h, m.hz];
 }
 
 /** One destructible building: its plan and its run of chunk ids. */
@@ -259,6 +343,11 @@ export class Destruction {
   }
 
   /** How many of a building's chunks are down. */
+  /** The mound building `b`'s fallen upper storeys leave (moundOf), or null. */
+  mound(b: DestructibleBuilding): Mound | null {
+    return moundOf(b, this.chunks, (id) => !this.alive[id]);
+  }
+
   downIn(building: DestructibleBuilding): number {
     let n = 0;
     for (let id = building.first; id < building.first + building.count; id++) if (!this.alive[id]) n++;

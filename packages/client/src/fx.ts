@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { cameraFar, cameraNear, clamp, floor, instancedDynamicBufferAttribute, max, mod, perspectiveDepthToViewZ, positionView, screenUV, texture, uv, vec2, vec3, viewportDepthTexture } from 'three/tsl';
+import { clamp, floor, instancedDynamicBufferAttribute, max, mod, positionView, screenUV, texture, uv, vec2, vec3 } from 'three/tsl';
+import { sceneViewZ } from './scene-depth';
+import { screenOnly } from './screen-only';
 import { CAR_ROOF, createRng, SMOKE_HEALTH, WATER_LEVEL } from '@game/shared';
 import { CHURN_TIME, DitchTracker } from './ditch-fx';
 import { BULLET_MASS, splashSize, SplashBudget } from './water-impact';
@@ -96,7 +98,7 @@ class PuffLayer {
     // Flames are denser than their soft texture: solid tongues with crisp edges, not a haze.
     let opacity = hot ? clamp(density.mul(1.6), 0, 1) : density;
     if (soft) {
-      const behind = perspectiveDepthToViewZ(viewportDepthTexture(screenUV).r, cameraNear, cameraFar);
+      const behind = sceneViewZ(screenUV);
       opacity = opacity.mul(clamp(positionView.z.sub(behind).div(SOFT_DEPTH), 0, 1));
     }
     this.material.opacityNode = opacity.mul(inst.x);
@@ -106,6 +108,10 @@ class PuffLayer {
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = front ? 3 : 2;
+    // A soft puff reads the frame's depth. Smoke rising past the reflection's cut-off height drew in the water's reflection
+    // too, and that pass made its own depth copy (one more texture and shader the first time smoke rose high enough, which
+    // made the soak's leak check fail on some runs). Keep it to the main camera, like heat shimmer.
+    if (soft) screenOnly(this.mesh);
   }
 
   get active(): number {
@@ -390,6 +396,8 @@ export class Effects {
   /** Puffs owed to each flamethrower and each burning body (fractions carried frame to frame). */
   private flameEmit = new Map<number, number>();
   private burnEmit = new Map<number, number>();
+  /** Puffs owed to each burning or smouldering body on the ground (burn-view.ts). */
+  private corpseEmit = new Map<number, number>();
   /** The flamethrower nearest the camera this frame, for the light (null when nobody sprays). */
   private flameLight: { x: number; y: number; z: number; d: number } | null = null;
   /** Told when a car's tyre goes (world position of the wheel), for the bang. */
@@ -1008,6 +1016,54 @@ export class Effects {
       const v = 4 + this.r() * 8;
       this.sparks.spawn(x, y + 0.3, z, Math.cos(a) * v, 2 + this.r() * 5, Math.sin(a) * v, 0.3 + this.r() * 0.5, y + 0.02);
     }
+  }
+
+  /**
+   * A building's floors coming down over the rectangle (x0..x1, z0..z1) from as high as `top`: a thick cloud of grey
+   * dust boils up off the heap and a skirt of it rolls out along the street on every side, settling over several
+   * seconds. Puffs share the smoke layer's budget, so a collapse never starves the fires.
+   */
+  collapseDust(x0: number, x1: number, z0: number, z1: number, top: number, ground = 0): void {
+    const w = x1 - x0;
+    const d = z1 - z0;
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+    const k = Math.min(1.6, Math.sqrt(w * d) / 10);
+    // The cloud over the heap: big slow puffs rising to about the old roofline and spreading.
+    for (let i = 0, n = this.count(26 * k + 6); i < n; i++) {
+      const px = x0 + this.r() * w;
+      const pz = z0 + this.r() * d;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: px, y: ground + 0.6 + this.r() * Math.max(1, top * 0.4), z: pz,
+        vx: (px - cx) * 0.25 + (this.r() - 0.5), vy: 1.2 + this.r() * 1.6, vz: (pz - cz) * 0.25 + (this.r() - 0.5),
+        life: 5 + this.r() * 3, s0: 2.2, s1: 7 + this.r() * 4, alpha: 0.7, lift: 0.1, drag: 1.1, spin: 0, floor: ground + 0.4, e0: 0, e1: 0.4,
+      });
+      s.rot = (this.r() - 0.5) * 0.4;
+      s.age = -this.r() * 0.6;
+      s.c0.set(0x8a8378);
+      s.c1.set(0xbdb6aa);
+    }
+    // The skirt: low puffs thrown out from the heap's edges, along the ground.
+    const perimeter = 2 * (w + d);
+    for (let i = 0, n = this.count(20 * k + 6); i < n; i++) {
+      let t = this.r() * perimeter;
+      let px: number, pz: number, nx: number, nz: number;
+      if (t < w) [px, pz, nx, nz] = [x0 + t, z0, 0, -1];
+      else if ((t -= w) < d) [px, pz, nx, nz] = [x1, z0 + t, 1, 0];
+      else if ((t -= d) < w) [px, pz, nx, nz] = [x1 - t, z1, 0, 1];
+      else [px, pz, nx, nz] = [x0, z1 - (t - w), -1, 0];
+      const speed = 6 + this.r() * 6;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: px, y: ground + 0.5, z: pz, vx: nx * speed + (this.r() - 0.5) * 2, vy: 0.3 + this.r() * 0.4, vz: nz * speed + (this.r() - 0.5) * 2,
+        life: 3.5 + this.r() * 2, s0: 1.4, s1: 5 + this.r() * 2.5, alpha: 0.65, lift: 0.08, drag: 1.6, spin: 0, floor: ground + 0.3, e0: 0, e1: 0.45,
+      });
+      s.rot = (this.r() - 0.5) * 0.5;
+      s.c0.set(0x857e74);
+      s.c1.set(0xb1aa9f);
+    }
+
   }
 
   /** Forgets a piece's emission (it's gone). */
@@ -2206,10 +2262,10 @@ export class Effects {
 
   /** Someone on fire, standing at (x, y, z) (their feet): flames licking up the body, and smoke. Call every frame. */
   burnBody(key: number, x: number, y: number, z: number, dt: number): void {
-    let acc = (this.burnEmit.get(key) ?? 0) + 34 * this.detail * dt;
+    let acc = (this.burnEmit.get(key) ?? 0) + 56 * Math.max(0.6, this.detail) * dt;
     while (acc >= 1) {
       acc -= 1;
-      const h = 0.15 + this.r() * 1.4;
+      const h = 0.15 + this.r() * 1.45;
       const f = this.fire.spawn();
       Object.assign(f, {
         x: x + (this.r() - 0.5) * 0.45, y: y + h, z: z + (this.r() - 0.5) * 0.45,
@@ -2227,6 +2283,63 @@ export class Effects {
       }
     }
     this.burnEmit.set(key, acc);
+  }
+
+  /**
+   * A body burning where it lies: flames off its bones (`points`, world space) as strong as `flame` (0..1), with black
+   * smoke; and as `smoulder` (0..1) takes over, embers glowing and drifting up off it and a thread of grey smoke. Call
+   * every frame while it burns or smoulders; `key` keeps each body's emission steady.
+   */
+  burnCorpse(key: number, points: readonly THREE.Vector3[], flame: number, smoulder: number, dt: number): void {
+    if (!points.length) return;
+    const ground = points.reduce((m, p) => Math.min(m, p.y), Infinity) - 0.15;
+    let acc = (this.corpseEmit.get(key) ?? 0) + (75 * flame + 18 * smoulder) * Math.max(0.6, this.detail) * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const p = points[Math.floor(this.r() * points.length)]!;
+      const ember = this.r() * (flame + smoulder) >= flame;
+      if (!ember) {
+        const f = this.fire.spawn();
+        const size = 0.4 + this.r() * 0.28;
+        Object.assign(f, {
+          x: p.x + (this.r() - 0.5) * 0.22, y: p.y + this.r() * 0.08, z: p.z + (this.r() - 0.5) * 0.22,
+          vx: (this.r() - 0.5) * 0.3, vy: 1.1 + this.r() * 1.2, vz: (this.r() - 0.5) * 0.3,
+          life: 0.35 + this.r() * 0.35, s0: size * (0.6 + 0.4 * flame), s1: 0.12, alpha: 0.95, lift: 2.2, drag: 1, spin: (this.r() - 0.5) * 3, floor: ground,
+          e0: 0, e1: 0.4,
+        });
+        f.c0.setRGB(1, this.r() < 0.5 ? 0.22 : 0.13, 0);
+        f.c1.setRGB(0.3, 0.03, 0);
+        if (this.r() < 0.16) {
+          const sm = this.smoke.spawn();
+          Object.assign(sm, { x: p.x + (this.r() - 0.5) * 0.3, y: p.y + 0.7, z: p.z + (this.r() - 0.5) * 0.3, vx: 0, vy: 1 + this.r() * 0.6, vz: 0, life: 1.6 + this.r(), s0: 0.35, s1: 1.7, alpha: 0.5, lift: 0.4, drag: 0.6, spin: (this.r() - 0.5) * 0.8, floor: ground, e0: 0.1, e1: 0.6 });
+          sm.c0.set(0x1a1816);
+          sm.c1.set(0x4a4642);
+        }
+      } else {
+        // An ember: a hot speck lifting off the charred body, cooling from yellow to dull red as it drifts.
+        const e = this.fire.spawn();
+        Object.assign(e, {
+          x: p.x + (this.r() - 0.5) * 0.3, y: p.y + this.r() * 0.05, z: p.z + (this.r() - 0.5) * 0.3,
+          vx: (this.r() - 0.5) * 0.25, vy: 0.25 + this.r() * 0.5, vz: (this.r() - 0.5) * 0.25,
+          life: 0.7 + this.r() * 0.9, s0: 0.06 + this.r() * 0.05, s1: 0.025, alpha: 1, lift: 0.6, drag: 0.4, spin: 0, floor: ground,
+          e0: 0, e1: 0.15,
+        });
+        e.c0.setRGB(1.3, 0.42, 0.04);
+        e.c1.setRGB(0.5, 0.05, 0);
+        if (this.r() < 0.5) {
+          const sm = this.smoke.spawn();
+          Object.assign(sm, { x: p.x + (this.r() - 0.5) * 0.2, y: p.y + 0.15, z: p.z + (this.r() - 0.5) * 0.2, vx: (this.r() - 0.5) * 0.2, vy: 0.45 + this.r() * 0.35, vz: (this.r() - 0.5) * 0.2, life: 2.6 + this.r() * 1.5, s0: 0.22, s1: 1.4, alpha: 0.42 * Math.max(0.4, smoulder), lift: 0.25, drag: 0.5, spin: (this.r() - 0.5) * 0.6, floor: ground, e0: 0.1, e1: 0.5 });
+          sm.c0.set(0x3a3734);
+          sm.c1.set(0x77726c);
+        }
+      }
+    }
+    this.corpseEmit.set(key, acc);
+  }
+
+  /** Forgets bodies that stopped burning and smouldering this frame (their leftover fractions). */
+  keepCorpses(keys: ReadonlySet<number>): void {
+    for (const k of this.corpseEmit.keys()) if (!keys.has(k)) this.corpseEmit.delete(k);
   }
 
   /** Forgets sprayers and burning bodies that stopped this frame (their leftover fractions). */
