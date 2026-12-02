@@ -12,7 +12,7 @@ const HEAVY = /(passengers|tower-floors|mansions|black-hawk-seats|casino|bank|ma
 // to 3 pick the longest specs, grouped to under ten minutes a runner; 4 takes every other heavy spec, so a new one always
 // runs somewhere. Unset runs them all. The catch-all reached its runner's 20-minute limit by 2026-12-02 (18 tests, 17 to
 // 20 minutes): move a long spec into a named group before it gets there again.
-const HEAVY_GROUPS = [/(casino|marine|basketball)\.spec/, /(water-police|bank|helicopter|black-hawk-seats)\.spec/, /(estates|towers|stinger|bar|room-caps)\.spec/];
+const HEAVY_GROUPS = [/(casino|marine|basketball|friends)\.spec/, /(water-police|bank|helicopter|black-hawk-seats)\.spec/, /(estates|towers|stinger|bar|room-caps)\.spec/];
 const heavyGroup = Number(process.env.E2E_HEAVY_GROUP ?? 0);
 const heavyMatch = HEAVY_GROUPS[heavyGroup - 1] ?? HEAVY;
 const heavyIgnore = heavyGroup > HEAVY_GROUPS.length ? HEAVY_GROUPS : [];
