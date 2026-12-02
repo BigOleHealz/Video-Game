@@ -336,6 +336,8 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
   const cycles: number[] = [];
   for (let i = 0; i < 3; i++) {
     expect(await settle(180)).toBe(full);
+    // As for the first load: some of a cell's content lands on its own clock after the cell loads.
+    await stable();
     cycles.push((await memory()).geometries);
     expect(await settle(-1)).toBe(0);
     const after = await memory();
