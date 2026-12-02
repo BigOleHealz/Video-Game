@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
-import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
+import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -2961,7 +2961,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
     // In the club nothing outside can be seen past the vestibule, and nothing at all from the main room, where the
     // partition hides the door: the far plane comes in to the room's size so the city round it isn't drawn behind its walls.
-    const clubFar = inClub ? (camera.position.z > LUCERO_PARTITION.z ? CLUB_ROOM_FAR : CLUB_FAR) : 0;
+    const clubFar = inClub ? (luceroPlan(camera.position).z > LUCERO_PARTITION.z ? CLUB_ROOM_FAR : CLUB_FAR) : 0;
     const far = underwater.submerged ? underwater.sight : casinoRoom ? 80 : clubFar || profile.drawDistance * 4;
     if (Math.abs(camera.far - far) > 1) {
       camera.far = far;

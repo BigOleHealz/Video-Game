@@ -1,15 +1,16 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, float, mix, sin, texture, uniform, uv, vec3, vertexColor } from 'three/tsl';
-import { LUCERO, LUCERO_CANOPY, LUCERO_DOOR, LUCERO_DOOR_HEIGHT, LUCERO_POSTS, LUCERO_ROPES, LUCERO_VALET, LUCERO_WALL_ROPE, LUCERO_POST_HEIGHT, type Footprint } from '@game/shared';
+import { LUCERO, LUCERO_CANOPY, LUCERO_CURB_OUT, LUCERO_DOOR, LUCERO_DOOR_HEIGHT, LUCERO_POSTS, LUCERO_ROPES, LUCERO_VALET, LUCERO_WALL_ROPE, LUCERO_POST_HEIGHT, type Footprint } from '@game/shared';
 
 /**
  * Club Lucero's look: a black lacquer box that reads as a gentlemen's club from the end of the street. Each street face
  * carries a black sign board with LUCERO in hot-pink neon tubes, GENTLEMEN'S CLUB under it, a neon pole-dancer
  * silhouette either side and a pink border; a blade sign at the corner spells GIRLS down its length; the ground floor
- * is blacked-out glass with LIVE DANCERS and OPEN LATE lettered in neon, and the roof is ringed in violet. The north
- * face is the way in: a black canopy with downlights over a red carpet, chrome posts and a velvet rope queue along the
- * wall, and a valet stand at the corner (shared club-lucero.ts places all of it, and the server's colliders). After dark a
+ * is blacked-out glass with LIVE DANCERS and OPEN LATE lettered in neon, and the roof is ringed in violet. The south
+ * face, on the drive to the casino, is the way in: a black canopy with downlights over a red carpet to the curb, chrome
+ * posts and a velvet rope queue along the wall, and a valet stand at the curb (shared club-lucero.ts places all of it,
+ * and the server's colliders). The north face has a hooded side door. After dark a
  * pink and violet glow spills over the sidewalk.
  *
  * Everything is procedural (canvas textures, no downloads) and four draws: the trim (one merged mesh, vertex colours,
@@ -49,6 +50,10 @@ const FACES: { north: Face; south: Face } = {
   north: { x: (u) => LUCERO.x - u, z: (out) => NORTH - SKIN - out, nz: -1 },
   south: { x: (u) => LUCERO.x + u, z: (out) => SOUTH + SKIN + out, nz: 1 },
 };
+/** The face with the real door (the walk-in's), the canopy and the carpet; the other has a side door under a hood. */
+const FRONT: keyof typeof FACES = LUCERO_DOOR.out > 0 ? 'south' : 'north';
+/** The way out of the front along z. */
+const OUT = LUCERO_DOOR.out;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Canvas art.
@@ -336,8 +341,8 @@ export function clubPlan(b: Footprint = LUCERO): ClubPlan {
     quad('dancer', 5.05, 7.2, 0.12, 2.0, 4.0, { flip: true });
 
     // A black skin over the kit's facade (its pale trim bands and door surround), behind the glass, the door and the board.
-    // A walk-in club (the north door is real: club-interior.ts) leaves the doorway open in it.
-    const doorway = b.open && side === 'north';
+    // A walk-in club (the front door is real: club-interior.ts) leaves the doorway open in it.
+    const doorway = b.open && side === FRONT;
     if (doorway) {
       const hw = LUCERO_DOOR.halfWidth;
       const sideW = b.w / 2 + SKIN - hw;
@@ -377,8 +382,8 @@ export function clubPlan(b: Footprint = LUCERO): ClubPlan {
       onFace(f, t, 3.1, t, s * (LUCERO_DOOR.halfWidth + 0.15), 1.55, 0.12, PINK, { glow: 1 });
     }
     onFace(f, dw + 0.37, t, t, 0, 3.1, 0.12, PINK, { glow: 1 });
-    // The south door gets a black hood (over the kit's pale one) with a pink tube under its lip; the north has the canopy.
-    if (side === 'south') {
+    // The side door gets a black hood (over the kit's pale one) with a pink tube under its lip; the front has the canopy.
+    if (side !== FRONT) {
       onFace(f, 3.2, 0.34, 0.95, 0, 3.42, 0.47, LACQUER);
       onFace(f, 3.2, 0.05, 0.05, 0, 3.24, 0.92, PINK, { glow: 1 });
     }
@@ -401,7 +406,7 @@ export function clubPlan(b: Footprint = LUCERO): ClubPlan {
 
     // Night glow over the sidewalk and a halo behind the name.
     glow.push({ at: [f.x(0), 7.3, f.z(0.105)], w: 14, h: 6, color: PINK, strength: 0.14, wall: f.nz });
-    glow.push({ at: [f.x(0), PAVING + 0.03, f.z(1.2)], w: 12, h: side === 'north' ? 7 : 5.5, color: PINK, strength: 0.6 });
+    glow.push({ at: [f.x(0), PAVING + 0.03, f.z(1.2)], w: 12, h: side === FRONT ? 7 : 5.5, color: PINK, strength: 0.6 });
     glow.push({ at: [f.x(-5), PAVING + 0.031, f.z(0.9)], w: 8, h: 4.5, color: VIOLET, strength: 0.45 });
     glow.push({ at: [f.x(5), PAVING + 0.031, f.z(0.9)], w: 8, h: 4.5, color: VIOLET, strength: 0.45 });
   }
@@ -437,8 +442,8 @@ export function clubPlan(b: Footprint = LUCERO): ClubPlan {
   box(0.08, 0.08, b.d + off * 2, b.x - b.w / 2 - off, ringY, b.z, VIOLET, { glow: 1 });
   box(0.08, 0.08, b.d + off * 2, b.x + b.w / 2 + off, ringY, b.z, VIOLET, { glow: 1 });
 
-  // The north entrance: canopy on chrome tie rods, downlights, a pink tube under its edges, and the red carpet to the curb.
-  const f = FACES.north;
+  // The entrance: canopy on chrome tie rods, downlights, a pink tube under its edges, and the red carpet to the curb.
+  const f = FACES[FRONT];
   const c = LUCERO_CANOPY;
   onFace(f, c.w, 0.32, c.depth, 0, c.height + 0.16, c.depth / 2, LACQUER);
   onFace(f, c.w + 0.04, 0.06, 0.06, 0, c.height - 0.02, c.depth - 0.02, PINK, { glow: 1 });
@@ -447,8 +452,8 @@ export function clubPlan(b: Footprint = LUCERO): ClubPlan {
     rod([f.x(s * (c.w / 2 - 0.15)), c.height + 0.3, f.z(c.depth - 0.15)], [f.x(s * (c.w / 2 - 0.15)), c.height + 1.5, f.z(0.02)], 0.025, CHROME, { metal: true });
   }
   for (const u of [-1.3, 0, 1.3]) onFace(f, 0.34, 0.03, 0.34, u, c.height - 0.01, c.depth * 0.55, WARM, { glow: 1.4 });
-  // The carpet runs to the cul-de-sac's curb, 3 m out from the wall at the door.
-  const carpetOut = 2.95 - SKIN;
+  // The carpet runs across the sidewalk to the curb (the street lamp that would stand on it moved aside: clearOfLuceroDoor).
+  const carpetOut = LUCERO_CURB_OUT - 0.05 - SKIN;
   onFace(f, 1.7, 0.03, carpetOut, 0, PAVING + 0.015, carpetOut / 2, CARPET);
   for (const s of [-1, 1]) onFace(f, 0.05, 0.035, carpetOut, s * 0.875, PAVING + 0.0175, carpetOut / 2, BRASS, { metal: true });
 
@@ -470,15 +475,15 @@ export function clubPlan(b: Footprint = LUCERO): ClubPlan {
   const ropeY = PAVING + LUCERO_POST_HEIGHT - 0.04;
   for (const [i, j] of LUCERO_ROPES) sag([LUCERO_POSTS[i]!.x, ropeY, LUCERO_POSTS[i]!.z], [LUCERO_POSTS[j]!.x, ropeY, LUCERO_POSTS[j]!.z]);
   const w0 = LUCERO_POSTS[LUCERO_WALL_ROPE.post]!;
-  sag([w0.x, ropeY, w0.z], [LUCERO_WALL_ROPE.x, ropeY + 0.05, LUCERO_WALL_ROPE.z - SKIN - 0.04]);
-  box(0.08, 0.08, 0.06, LUCERO_WALL_ROPE.x, ropeY + 0.05, LUCERO_WALL_ROPE.z - SKIN - 0.03, BRASS, { metal: true });
+  sag([w0.x, ropeY, w0.z], [LUCERO_WALL_ROPE.x, ropeY + 0.05, LUCERO_WALL_ROPE.z + OUT * (SKIN + 0.04)]);
+  box(0.08, 0.08, 0.06, LUCERO_WALL_ROPE.x, ropeY + 0.05, LUCERO_WALL_ROPE.z + OUT * (SKIN + 0.03), BRASS, { metal: true });
 
   // The valet stand: a black lectern with a chrome lip, lit VALET on its street side.
   const v = LUCERO_VALET;
   box(v.hx * 2, v.height - 0.06, v.hz * 2, v.x, PAVING + (v.height - 0.06) / 2, v.z, LACQUER);
-  box(v.hx * 2 + 0.06, 0.06, v.hz * 2 + 0.08, v.x, PAVING + v.height - 0.03, v.z - 0.02, CHROME, { metal: true });
-  signs.push({ region: 'valet', at: [v.x, PAVING + v.height - 0.32, v.z - v.hz - 0.012], right: [-1, 0, 0], normal: [0, 0, -1], w: 0.62, h: 0.155 });
-  glow.push({ at: [v.x, PAVING + 0.032, v.z - 0.7], w: 3, h: 2.6, color: WARM, strength: 0.18 });
+  box(v.hx * 2 + 0.06, 0.06, v.hz * 2 + 0.08, v.x, PAVING + v.height - 0.03, v.z + OUT * 0.02, CHROME, { metal: true });
+  signs.push({ region: 'valet', at: [v.x, PAVING + v.height - 0.32, v.z + OUT * (v.hz + 0.012)], right: [OUT, 0, 0], normal: [0, 0, OUT], w: 0.62, h: 0.155 });
+  glow.push({ at: [v.x, PAVING + 0.032, v.z - OUT * 0.9], w: 3, h: 2.6, color: WARM, strength: 0.18 });
 
   return { trim, glass, signs, glow };
 }

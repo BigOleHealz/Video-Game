@@ -13,7 +13,7 @@ describe('clubPlan', () => {
       if (p.shape !== 'box' || p.glow) return false;
       const [w, h, d] = p.size;
       const [x, y, z] = p.at;
-      const inFront = Math.abs(z - LUCERO_DOOR.z) < d / 2 + 0.3 && z <= LUCERO_DOOR.z + 0.01;
+      const inFront = Math.abs(z - LUCERO_DOOR.z) < d / 2 + 0.3 && (z - LUCERO_DOOR.z) * LUCERO_DOOR.out >= -0.01;
       return inFront && Math.abs(x - LUCERO_DOOR.x) < w / 2 + LUCERO_DOOR.halfWidth - 0.2 && y - h / 2 < LUCERO_DOOR_HEIGHT - 0.05 && y + h / 2 > 0.1;
     });
     expect(across.map((p) => p.at.join())).toEqual([]);
@@ -24,7 +24,8 @@ describe('clubPlan', () => {
 
   it('keeps everything at the club', () => {
     for (const p of plan.trim) expect(near(p.at[0], p.at[2], 4), p.at.join()).toBe(true);
-    for (const q of plan.signs) expect(near(q.at[0], q.at[2], 2), q.region).toBe(true);
+    // The valet stand's sign is out at the curb.
+    for (const q of plan.signs) expect(near(q.at[0], q.at[2], q.region === 'valet' ? 4 : 2), q.region).toBe(true);
     for (const g of plan.glow) expect(near(g.at[0], g.at[2], 4)).toBe(true);
   });
 
@@ -44,6 +45,18 @@ describe('clubPlan', () => {
       const [rx, , rz] = q.right;
       expect([-rz, 0, rx].map((v) => Math.round(v) + 0)).toEqual(q.normal.map((v) => Math.round(v) + 0));
     }
+  });
+
+  it('puts the canopy, the carpet and the open doorway on the front face, and the side door\'s hood on the back', () => {
+    // The carpet: the one dark-red box lying on the pavement in front of the door.
+    const carpet = plan.trim.filter((p) => p.shape === 'box' && p.at[1] < 0.05 && Math.abs(p.at[0] - LUCERO_DOOR.x) < 0.01 && p.size[0] > 1.5);
+    expect(carpet).toHaveLength(1);
+    expect((carpet[0]!.at[2] - LUCERO_DOOR.z) * LUCERO_DOOR.out).toBeGreaterThan(1);
+    // The closed club draws a door slab on both faces; the walk-in only on the back.
+    const back = LUCERO_DOOR.z - LUCERO_DOOR.out * LUCERO.d;
+    const slab = (q: ReturnType<typeof clubPlan>, z: number) => q.trim.filter((p) => p.shape === 'box' && Math.abs(p.at[0] - LUCERO_DOOR.x) < 0.01 && Math.abs(p.size[0] - LUCERO_DOOR.halfWidth * 2) < 0.01 && Math.abs(p.at[2] - z) < 0.6 && p.at[1] < 2);
+    expect(slab(plan, LUCERO_DOOR.z)).toEqual([]);
+    expect(slab(plan, back).length).toBeGreaterThan(0);
   });
 
   it('gives the neon its glow and leaves solid parts dark', () => {
