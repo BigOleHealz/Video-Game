@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CARBINE_SIGHT_MODEL, Weapons, aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, solveElbow } from './weapons';
+import { CARBINE_SIGHT_MODEL, STINGER_LENGTH, Weapons, aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, solveElbow } from './weapons';
 import { WEAPONS } from '@game/shared';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -38,6 +38,18 @@ describe('solveElbow', () => {
     const { elbow } = solveElbow(v(0, 0, 0), v(0, 0, -0.4), 0.28, 0.26, v(0, 0, -1));
     expect(Number.isFinite(elbow.x + elbow.y + elbow.z)).toBe(true);
     expect(elbow.length()).toBeCloseTo(0.28, 5);
+  });
+});
+
+describe('the Stinger hold', () => {
+  it('has the gripstock ahead of the face with the tube running out in front, and the right hand on the grip', () => {
+    const h = HOLDS[9]!;
+    // The tube's aft end sits at the cheek (no more than 0.15 m behind the shoulder), not 0.35 m out behind the head.
+    expect(h.muzzle[2] + STINGER_LENGTH).toBeLessThan(0.15);
+    // The pistol grip (model z 0.31 of 0.76) is well ahead of the shoulder, and the wrist right behind it.
+    const gripZ = h.muzzle[2] + STINGER_LENGTH - (0.76 - 0.31);
+    expect(gripZ).toBeLessThan(-0.3);
+    expect(Math.abs(h.right[2] - gripZ)).toBeLessThan(0.1);
   });
 });
 
