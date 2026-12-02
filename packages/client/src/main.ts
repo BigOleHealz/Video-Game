@@ -2753,6 +2753,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     window.setTimeout(() => location.reload(), 500);
   };
   function gameFrame(render: () => void): void {
+    // Joining: the first frame has drawn (every shader in view compiled) and the Join is out, but no snapshot has come
+    // yet. Nothing changes under the loading screen until one does, so draw nothing: each step of the handshake (the
+    // socket opening, the Hello, the first snapshots) waits for the page to be free, and a slow device's frame took
+    // seconds (four on CI's software renderer at Medium), which made the join take three frames longer.
+    if (connection.started && snapshotCount === 0 && !loading.finished) return;
     const now = performance.now();
     frameStats.push(now, now - last);
     if (debug.throwInFrame) throw new Error(debug.throwInFrame);
