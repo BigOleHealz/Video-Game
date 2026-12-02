@@ -200,4 +200,15 @@ describe('shooting into and out of walk-in buildings', () => {
     expect(room.glass.level(w.id)).toBe(PANE_GONE);
     expect(past(w, g!.x, g!.z)).toBeGreaterThan(1);
   });
+
+  it('a round fired with the right shoulder against a wall still leaves (the shoulder point is pulled out of the wall)', () => {
+    const { shoot } = setup();
+    // House-3's east wall's outer face is x = -32. Facing south (+z) along it, the right shoulder is towards it: the
+    // over-the-shoulder point (0.55 m to the right) would be inside the wall.
+    const x = -31.55;
+    const { shot, health } = shoot([x, -196], [x + 0.3, -187]);
+    expect(shot.from[0]).toBeGreaterThan(-32);
+    expect(shot.target).not.toBe(0);
+    expect(health).toBeLessThan(MAX_HEALTH);
+  });
 });
