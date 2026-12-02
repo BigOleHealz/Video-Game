@@ -49,7 +49,16 @@ export interface Manifest {
 }
 
 export const MATERIAL_SIZES = [1024, 512] as const;
-export type MaterialMaps = { color: string; normal: string; orm: string };
+/** `normal` is left out when the set's normal map is flat (see `isFlatNormal`): it would bend no light, only cost GPU memory. */
+export type MaterialMaps = { color: string; normal?: string; orm: string };
+
+/**
+ * A normal map whose X and Y channels barely vary (standard deviation under one 8-bit step) tilts no surface by more than
+ * half a degree: drawing it changes nothing but costs a full texture on the GPU (5.6 MB at 1024 px with mips).
+ */
+export function isFlatNormal(channels: readonly { stdev: number }[]): boolean {
+  return channels.length >= 2 && channels[0]!.stdev < 1 && channels[1]!.stdev < 1;
+}
 export interface MaterialEntry {
   tile: number;
   /** Map files by texture size, so each quality tier downloads only the size it draws. */

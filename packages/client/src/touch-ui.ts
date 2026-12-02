@@ -40,6 +40,8 @@ const CSS = `
 .tc-fly .tc-switch{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 28px)}.tc-fly .tc-reload{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 196px)}
 .tc-flare{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 112px);width:54px;height:54px;font-size:10px}.tc-car.tc-fly .tc-flare,.tc-car.tc-tank .tc-flare{display:flex}.tc-car.tc-tank .tc-flare{right:calc(env(safe-area-inset-right) + 300px);bottom:calc(env(safe-area-inset-bottom) + 112px)}.tc-car.tc-himars .tc-flare{display:none}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
+/* The C4 detonator: shown, on foot or at the wheel, while we have charges out. */
+.tc-boom{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 186px);width:54px;height:54px;font-size:10px;background:rgba(170,30,20,.55)}.tc-layer.tc-c4 .tc-boom{display:flex}
 @media (orientation:portrait){.tc-rotate{display:flex}}
 `;
 
@@ -77,8 +79,10 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   const scope = button('tc-scope', 'AIM');
   // Flying: a salvo of countermeasure flares. In a tank: the smoke dischargers.
   const flare = button('tc-flare', 'FLARE');
+  // The C4 detonator: every charge we have out goes off.
+  const boom = button('tc-boom', 'BOOM');
   if (onMap) layer.append(map);
-  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, flare, dive, rise, jump, crouch, prone);
+  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, flare, boom, dive, rise, jump, crouch, prone);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
   document.body.append(layer, rotate);
@@ -200,6 +204,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   hold(swap, (d) => { if (d) state.switchPressed = true; });
   hold(reload, (d) => { if (d) state.reloadPressed = true; });
   hold(flare, (d) => { if (d) state.flarePressed = true; });
+  hold(boom, (d) => { if (d) state.detonatePressed = true; });
   on(scope, 'pointerdown', (e: PointerEvent) => {
     e.stopPropagation();
     state.scope = !state.scope;
@@ -227,6 +232,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     layer.classList.toggle('tc-foot', !state.driving && !state.riding);
     layer.classList.toggle('tc-swim', !state.driving && !state.riding && state.swimming);
     layer.classList.toggle('tc-ride', state.riding);
+    layer.classList.toggle('tc-c4', state.charges);
     layer.classList.toggle('tc-board', state.riding && state.board);
     crouch.classList.toggle('low', state.stance === 1);
     prone.classList.toggle('low', state.stance === 2);

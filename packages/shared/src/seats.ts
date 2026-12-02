@@ -81,6 +81,24 @@ const BLACK_HAWK_SEATS: readonly SeatPoint[] = [
   { kind: 'seat', at: [0.75, 1.33, -0.95] },
 ];
 
+/** What each of the Black Hawk's seats is called on the seat panel (number key = seat + 1). */
+const BLACK_HAWK_SEAT_NAMES: readonly string[] = ['Pilot', 'Left gunner', 'Right gunner', 'Co-pilot', 'Cabin', 'Cabin', 'Cabin', 'Cabin'];
+if (BLACK_HAWK_SEAT_NAMES.length !== BLACK_HAWK_SEATS.length) throw new Error('a name per Black Hawk seat');
+
+/**
+ * Seats picked by number key, as in war games' helicopters: key 1 the pilot's seat, 2 and 3 the door gunners', 4 on the
+ * rest (seat = key - 1). Only aircraft with more than one seat (the Black Hawk): there the number keys switch seats,
+ * not weapons.
+ */
+export const seatKeys = (v: Pick<VehicleState, 'id' | 'model' | 'police'>): boolean => isAircraft(v) && seatCount(v) > 1;
+
+/** A seat's name on the seat panel ('Pilot', 'Left gunner', 'Cabin'...). */
+export function seatName(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat: number): string {
+  if (isAircraft(v) && v.model === VehicleModel.BlackHawk) return BLACK_HAWK_SEAT_NAMES[seat] ?? 'Cabin';
+  if (seat === 0) return isAircraft(v) ? 'Pilot' : isBoat(v) ? 'Helm' : 'Driver';
+  return 'Passenger';
+}
+
 /** The Black Hawk's co-pilot's seat: the model's own co-pilot sits there, so whoever takes it isn't drawn. */
 export const BLACK_HAWK_COPILOT = 3;
 

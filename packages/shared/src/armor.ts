@@ -45,7 +45,7 @@ export const isHumvee = (v: { model?: number }): boolean => v.model === VehicleM
 export const isArmor = (v: { model?: number }): boolean => v.model === VehicleModel.Humvee || v.model === VehicleModel.Tank || v.model === VehicleModel.Himars;
 
 /** What hurt a vehicle, for armour. */
-export type DamageKind = 'bullet' | 'melee' | 'crash' | 'blast' | 'shell';
+export type DamageKind = 'bullet' | 'melee' | 'crash' | 'blast' | 'shell' | 'crush';
 
 /**
  * Share of a hit's damage a vehicle takes. The Humvee's armour kits shrug off most rifle fire and soften crashes;
@@ -53,9 +53,10 @@ export type DamageKind = 'bullet' | 'melee' | 'crash' | 'blast' | 'shell';
  * wreck it; see SHELL_POWER). Everything else takes it all.
  */
 export function armorFactor(v: { model?: number }, kind: DamageKind): number {
-  if (isTank(v)) return kind === 'blast' || kind === 'shell' ? 0.3 : 0;
+  // A building coming down on it ('crush', CRUSH_DAMAGE) wrecks any car but only dents the tank and leaves a Humvee burning-close.
+  if (isTank(v)) return kind === 'blast' || kind === 'shell' || kind === 'crush' ? 0.3 : 0;
   // The HIMARS's armoured cab takes rifle fire like the Humvee's kit; it's a big soft truck to a blast.
-  if (isHumvee(v) || isHimars(v)) return kind === 'bullet' ? 0.35 : kind === 'melee' ? 0.3 : kind === 'crash' ? 0.5 : kind === 'blast' ? 0.6 : 1;
+  if (isHumvee(v) || isHimars(v)) return kind === 'bullet' ? 0.35 : kind === 'melee' ? 0.3 : kind === 'crash' ? 0.5 : kind === 'blast' || kind === 'crush' ? 0.6 : 1;
   return 1;
 }
 

@@ -1,0 +1,8 @@
+"Accuracy International Arctic Warfare (Low-Poly)" by GoldbergR
+https://sketchfab.com/3d-models/accuracy-international-arctic-warfare-low-poly-e375b08500bb4f8786753c200b323b7c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The bolt-action sniper rifle. Prepared with tools/assets/src/import-model.ts
+--no-join --ry 180: 1.17 m (its own size), the muzzle on -Z, centred on its bounds, parts kept separate so the client can
+merge them and work the bolt. Nothing was remodelled or repainted.

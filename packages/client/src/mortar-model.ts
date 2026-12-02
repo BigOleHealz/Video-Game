@@ -120,6 +120,18 @@ export class MortarParts {
  * A mortar laid on the ground: the baseplate at its origin (the gunner's feet plus BASEPLATE_FORWARD, turned to the
  * bearing), the tube up from the breech at `elevation`, and the bipod legs from the collar to the ground ahead.
  */
+/** The set-down animation's lift: the baseplate starts this far up, right and back of where it lands (m), tube level. */
+const SHOULDER_UP = 1.15;
+const SHOULDER_RIGHT = 0.2;
+const SHOULDER_BACK = 0.55;
+const CARRIED_ELEVATION = 0.12;
+
+/** Smoothstep of the set-down fraction. */
+export const mortarEase = (t: number): number => {
+  const u = Math.max(0, Math.min(1, t));
+  return u * u * (3 - 2 * u);
+};
+
 export class LaidMortar {
   readonly group = new THREE.Group();
   private tube = new THREE.Group();
@@ -150,10 +162,18 @@ export class LaidMortar {
     }
   }
 
-  /** Lays it at (x, y, z) on the ground, facing `yaw` (forward -Z), the tube raised `elevation` radians off the ground. */
-  place(x: number, y: number, z: number, yaw: number, elevation: number): void {
-    this.group.position.set(x, y, z);
+  /**
+   * Lays it at (x, y, z) on the ground, facing `yaw` (forward -Z), the tube raised `elevation` radians off the ground.
+   * `set` (0..1) is how far it's been set down: 0 is still up at the shoulder (nearly level, as carried), 1 down on its
+   * baseplate (the set-up and pack-up animation, mortarSetDown).
+   */
+  place(x: number, y: number, z: number, yaw: number, elevation: number, set = 1): void {
+    const e = mortarEase(set);
+    const up = 1 - e;
+    // From the right shoulder (up and a little to the right and back) down onto the ground ahead.
+    this.group.position.set(x + Math.cos(yaw) * up * SHOULDER_RIGHT + Math.sin(yaw) * up * SHOULDER_BACK, y + up * SHOULDER_UP, z - Math.sin(yaw) * up * SHOULDER_RIGHT + Math.cos(yaw) * up * SHOULDER_BACK);
     this.group.rotation.set(0, yaw, 0);
+    elevation = CARRIED_ELEVATION + (elevation - CARRIED_ELEVATION) * e;
     // Tipped forward from upright: a tube at 90 degrees stands straight up.
     this.tube.rotation.set(-(Math.PI / 2 - elevation), 0, 0);
     const c = Math.cos(elevation);

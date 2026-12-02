@@ -13,6 +13,7 @@ import { LeafPhase } from '../bridge';
 import { MAX_SALVOS } from '../flares';
 import { MAX_THREATS, ThreatLevel } from '../homing';
 import { MAX_SMOKE } from '../smoke';
+import { ChargeHold, ChargeKind, MAX_CHARGES, type Charge } from '../charges';
 
 describe('codec', () => {
   it('gives every message type its own id, so two features merged side by side cannot decode as each other', () => {
@@ -21,7 +22,7 @@ describe('codec', () => {
   });
 
   it('round-trips a hello with its room, mode, resume token and day clock', () => {
-    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', mode: 'free', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true, day: { length: 2880, start: 19.25 } } as const;
+    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', mode: 'free', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true, day: { length: 2880, start: 19.25 }, name: 'Bay_Runner', account: true } as const;
     expect(decode(encode(hello))).toEqual(hello);
     const zombies = { ...hello, room: 'zombies-1', roomName: 'Zombies 1', mode: 'zombies' } as const;
     expect(decode(encode(zombies))).toEqual(zombies);
@@ -330,7 +331,7 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
-    bad[bad.length - 11] = 9; // the glass count (2 bytes), and the rocket, burning, flaming, flare, threat and smoke counts trail the bridges
+    bad[bad.length - 12] = 9; // the glass count (2 bytes), and the rocket, burning, flaming, flare, threat, smoke and charge counts trail the bridges
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
@@ -381,6 +382,23 @@ describe('codec', () => {
     expect(none.type === MessageType.Snapshot && [none.threats, none.smoke]).toEqual([[], []]);
     expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], threats: Array.from({ length: MAX_THREATS + 1 }, (_, i) => ({ vehicle: i, level: 1, rocket: 0 })) })).toThrow(ProtocolError);
     expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], smoke: Array.from({ length: MAX_SMOKE + 1 }, (_, i) => ({ ...smoke, id: i })) })).toThrow(ProtocolError);
+  });
+
+  it('round-trips C4 and mines: flying by their throw, stuck in their frame, mines armed', () => {
+    const blank = { lx: 0, ly: 0, lz: 0, nx: 0, ny: 1, nz: 0, vx: 0, vy: 0, vz: 0, target: 0, armed: false };
+    const flying: Charge = { ...blank, id: 7, owner: 3, kind: ChargeKind.C4, hold: ChargeHold.Flying, x: 10.5, y: 1.25, z: -20.75, vx: 9.87, vy: 4.21, vz: -6.5, tick: 4300 };
+    const onCar: Charge = { ...blank, id: 8, owner: 3, kind: ChargeKind.C4, hold: ChargeHold.Vehicle, target: 61, x: 4, y: 1, z: 5, lx: 0.912, ly: 0.33, lz: -1.5, nx: 1, ny: 0, nz: 0, tick: 4310 };
+    const mine: Charge = { ...blank, id: 65535, owner: 4, kind: ChargeKind.Mine, hold: ChargeHold.World, x: -50.25, y: 0.1, z: 33.5, lx: -50.25, ly: 0.1, lz: 33.5, nx: 0, ny: 1, nz: 0, tick: 4000, armed: true };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 4321, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], charges: [flying, onCar, mine] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const [a, b, c] = decoded.charges!;
+    expect(a).toMatchObject({ id: 7, owner: 3, kind: ChargeKind.C4, hold: ChargeHold.Flying, x: 10.5, y: 1.25, z: -20.75, tick: 4300, armed: false });
+    expect([a!.vx, a!.vy, a!.vz]).toEqual([9.87, 4.21, -6.5]);
+    expect(b).toMatchObject({ id: 8, hold: ChargeHold.Vehicle, target: 61, lx: 0.912, ly: 0.33, lz: -1.5, nx: 1, ny: 0, nz: 0, tick: 4310 });
+    expect(c).toMatchObject({ id: 65535, owner: 4, kind: ChargeKind.Mine, hold: ChargeHold.World, x: -50.25, lx: -50.25, lz: 33.5, ny: 1, tick: 4000, armed: true });
+    const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(none.type === MessageType.Snapshot && none.charges).toEqual([]);
+    expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], charges: Array.from({ length: MAX_CHARGES + 1 }, (_, i) => ({ ...mine, id: i })) })).toThrow(ProtocolError);
   });
 
   it('round-trips who is burning and who is spraying the flamethrower', () => {

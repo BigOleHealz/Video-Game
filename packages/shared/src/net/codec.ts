@@ -48,6 +48,7 @@ import { MAX_ROCKETS, rocketDirection, type Rocket } from '../rockets';
 import { MAX_SALVOS, type FlareSalvo } from '../flares';
 import { MAX_THREATS, type Threat } from '../homing';
 import { MAX_SMOKE, type SmokeSalvo } from '../smoke';
+import { MAX_CHARGES, ChargeHold, type Charge, type ChargeKind } from '../charges';
 import { isBoat, VehicleModel } from '../boat';
 import { HELI_HEALTH, MAX_HELIS, type HeliSnapshot } from '../heli';
 import { MAX_TREASURES_PER_SNAPSHOT, type Treasure } from '../reef';
@@ -321,6 +322,8 @@ export interface SnapshotMessage {
   threats?: readonly Threat[];
   /** Tank smoke screens still standing (smoke.ts): each one's launch. Left out means none. */
   smoke?: readonly SmokeSalvo[];
+  /** C4 and landmines out in the room (charges.ts). Left out means none. */
+  charges?: readonly Charge[];
 }
 
 export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage;
@@ -402,6 +405,14 @@ const boatWreck = (v: { wrecked: boolean; model?: number | undefined }): boolean
 const THREAT_BYTES = 2 + 1 + 2;
 /** A smoke salvo: id, tank, origin, the turret's heading, ticks since it fired. */
 const SMOKE_BYTES = 2 + 2 + 4 * 3 + 2 + 2;
+/**
+ * A charge: id, owner, flags (kind, hold, armed), what it's stuck to, its world position, then its place in that
+ * frame (mm) or, flying, its throw velocity (cm/s), its face's normal (int8 each), and ticks since it was thrown or stuck.
+ */
+const CHARGE_BYTES = 2 + 2 + 1 + 2 + 4 * 3 + 2 * 3 + 3 + 2;
+const CHARGE_ARMED = 0x10;
+const int16 = (n: number): number => Math.max(-32768, Math.min(32767, Math.round(n)));
+const int8 = (n: number): number => Math.max(-127, Math.min(127, Math.round(n * 127)));
 export const MAX_BRIDGES = 8;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
@@ -531,7 +542,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.Rebuild) size += rebuildSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
   else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES;
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -839,6 +850,26 @@ export function encode(message: Message): ArrayBuffer {
       view.setFloat32(o, m.z); o += 4;
       view.setUint16(o, quantYaw(m.yaw)); o += 2;
       view.setUint16(o, Math.max(0, Math.min(0xffff, message.tick - m.tick))); o += 2;
+    }
+    const charges = message.charges ?? [];
+    if (charges.length > MAX_CHARGES) throw new ProtocolError('too many charges in one snapshot');
+    view.setUint8(o++, charges.length);
+    for (const c of charges) {
+      view.setUint16(o, c.id & 0xffff); o += 2;
+      view.setUint16(o, c.owner & 0xffff); o += 2;
+      view.setUint8(o++, (c.kind & 0x3) | ((c.hold & 0x3) << 2) | (c.armed ? CHARGE_ARMED : 0));
+      view.setUint16(o, c.target & 0xffff); o += 2;
+      view.setFloat32(o, c.x); o += 4;
+      view.setFloat32(o, c.y); o += 4;
+      view.setFloat32(o, c.z); o += 4;
+      const flying = c.hold === ChargeHold.Flying;
+      const attached = c.hold === ChargeHold.Vehicle || c.hold === ChargeHold.Person;
+      const a = flying ? [c.vx * 100, c.vy * 100, c.vz * 100] : attached ? [c.lx * 1000, c.ly * 1000, c.lz * 1000] : [0, 0, 0];
+      for (const n of a) { view.setInt16(o, int16(n)); o += 2; }
+      view.setInt8(o++, int8(c.nx));
+      view.setInt8(o++, int8(c.ny));
+      view.setInt8(o++, int8(c.nz));
+      view.setUint16(o, Math.max(0, Math.min(0xffff, message.tick - c.tick))); o += 2;
     }
   }
   return buffer;
@@ -1272,7 +1303,39 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) throw new ProtocolError('bad smoke position');
       smoke.push({ id, vehicle, x, y, z, yaw, tick: tick - age });
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets, burning, flaming, flares, threats, smoke };
+    need(1);
+    const chargeCount = view.getUint8(o++);
+    if (chargeCount > MAX_CHARGES) throw new ProtocolError('too many charges in one snapshot');
+    need(chargeCount * CHARGE_BYTES);
+    const charges: Charge[] = [];
+    for (let i = 0; i < chargeCount; i++) {
+      const id = view.getUint16(o); o += 2;
+      const owner = view.getUint16(o); o += 2;
+      const flags = view.getUint8(o++);
+      const target = view.getUint16(o); o += 2;
+      const x = view.getFloat32(o); o += 4;
+      const y = view.getFloat32(o); o += 4;
+      const z = view.getFloat32(o); o += 4;
+      const a0 = view.getInt16(o); o += 2;
+      const a1 = view.getInt16(o); o += 2;
+      const a2 = view.getInt16(o); o += 2;
+      const nx = view.getInt8(o++) / 127;
+      const ny = view.getInt8(o++) / 127;
+      const nz = view.getInt8(o++) / 127;
+      const age = view.getUint16(o); o += 2;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) throw new ProtocolError('bad charge position');
+      const hold = ((flags >> 2) & 0x3) as ChargeHold;
+      const flying = hold === ChargeHold.Flying;
+      const attached = hold === ChargeHold.Vehicle || hold === ChargeHold.Person;
+      charges.push({
+        id, owner, kind: (flags & 0x3) as ChargeKind, hold, target, x, y, z,
+        lx: attached ? a0 / 1000 : flying ? 0 : x, ly: attached ? a1 / 1000 : flying ? 0 : y, lz: attached ? a2 / 1000 : flying ? 0 : z,
+        nx, ny, nz,
+        vx: flying ? a0 / 100 : 0, vy: flying ? a1 / 100 : 0, vz: flying ? a2 / 100 : 0,
+        tick: tick - age, armed: (flags & CHARGE_ARMED) !== 0,
+      });
+    }
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets, burning, flaming, flares, threats, smoke, charges };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {

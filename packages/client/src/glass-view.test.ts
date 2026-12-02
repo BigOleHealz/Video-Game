@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CITY, glassEntry, GlassMap, PANE_GONE, PANE_HOLED, PANE_WEBBED } from '@game/shared';
-import { collapse, GLASS_FX, GlassView, glassSpots, measurePane, paneMiddle, paneVertices, restorePositions, savePositions } from './glass-view';
+import { CITY, Destruction, glassEntry, GlassMap, PANE_GONE, PANE_HOLED, PANE_WEBBED } from '@game/shared';
+import { collapse, GLASS_FX, GlassView, glassSpots, measurePane, paneMiddle, paneVertices, paneWallChunks, restorePositions, savePositions } from './glass-view';
 
 const map = new GlassMap(CITY);
 
@@ -130,6 +130,47 @@ describe('glass view', () => {
     const heard = view.apply([glassEntry(a!, PANE_GONE), glassEntry(b!, PANE_HOLED)], false);
     expect(heard).toEqual({ breaks: [], cracks: [] });
     expect(view.liveShards).toBe(0);
+    expect(view.drawn).toMatchObject({ holes: 1, rims: 1 });
+    view.dispose();
+  });
+
+  it('ties every pane of a destructible building to the wall chunks it sits in', () => {
+    const destruction = new Destruction(CITY);
+    const walls = paneWallChunks(map, destruction.chunks);
+    const destructible = new Set(destruction.buildings.map((x) => x.id));
+    const panes = map.ids().filter((id) => destructible.has(map.buildingOf(id)!));
+    expect(panes.length).toBeGreaterThan(20);
+    for (const id of panes) {
+      const chunks = walls.get(id);
+      expect(chunks?.length, `pane ${id} of ${map.buildingOf(id)}`).toBeGreaterThan(0);
+      for (const c of chunks!) {
+        expect(destruction.chunks[c]!.kind).toBe('wall');
+        expect(destruction.chunks[c]!.building).toBe(map.buildingOf(id));
+      }
+    }
+    // The kit city's panes have no chunks: they never fall.
+    expect(map.ids().filter((id) => !destructible.has(map.buildingOf(id)!)).some((id) => walls.has(id))).toBe(false);
+  });
+
+  it('draws no rim or cracks on a pane whose wall has fallen, and brings them back when the wall stands again', () => {
+    // Regression: after an RPG blew a shop's wall out, the jagged rims of its broken windows hung in the air.
+    const destruction = new Destruction(CITY);
+    const walls = paneWallChunks(map, destruction.chunks);
+    const gone = [...walls.keys()][0]!;
+    const holed = [...walls.keys()].find((id) => id !== gone && map.buildingOf(id) === map.buildingOf(gone));
+    const view = new GlassView(map, 'low');
+    view.setStanding((id) => (walls.get(id) ?? []).every((c) => destruction.isAlive(c)));
+    view.apply([glassEntry(gone!, PANE_GONE), glassEntry(holed!, PANE_HOLED)], false);
+    view.update(0.016);
+    expect(view.drawn).toMatchObject({ holes: 1, rims: 1 });
+    destruction.destroy([...walls.get(gone!)!, ...walls.get(holed!)!]);
+    view.wallsChanged();
+    view.update(0.016);
+    expect(view.drawn).toMatchObject({ holes: 0, webs: 0, rims: 0 });
+    const b = destruction.buildingOf(walls.get(gone!)![0]!);
+    destruction.restore(b.index);
+    view.wallsChanged();
+    view.update(0.016);
     expect(view.drawn).toMatchObject({ holes: 1, rims: 1 });
     view.dispose();
   });

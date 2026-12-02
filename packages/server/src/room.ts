@@ -64,6 +64,8 @@ import {
   DAY_LENGTH_S,
   DEFAULT_START_HOUR,
   type DayClock,
+  GEAR,
+  hasGear,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -191,6 +193,8 @@ export class Room {
   readonly cafe: LanternCafe;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
+  /** Kills and deaths per player this session (tallyOf). */
+  private readonly tallies = new Map<number, { kills: number; deaths: number }>();
   /** The bars: drinks served, drunkenness, passing out. */
   readonly drinks: Drinks;
   /** Broken windows on the kit buildings. */
@@ -211,8 +215,10 @@ export class Room {
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
     this.walls = new Walls(this.sim);
-    this.rebuilds = new Rebuilds(this.sim, (remap) => {
+    this.rebuilds = new Rebuilds(this.sim, (remap, building) => {
       this.fallenSeen = remap(this.fallenSeen);
+      // It stands up with every window whole.
+      this.glass.mendBuilding(building.id);
       for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
     }, options.rebuildAfter);
     this.sim.spawnVehicles();
@@ -257,10 +263,14 @@ export class Room {
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
     this.combat.onDriverKilled = (v, attacker) => this.driverKilled(v, attacker);
     this.peds.onCall = (id, x, z, tick) => this.police.report(id, x, z, tick);
+    this.peds.burning = (id) => this.combat.isBurning(id);
+    this.police.burning = (id) => this.combat.isBurning(id);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
-    this.combat.onDeath = (id, tick) => {
+    this.combat.onDeath = (id, tick, attacker) => {
+      if (attacker && attacker !== id && this.players.has(attacker)) this.tallyOf(attacker).kills++;
       const player = this.sim.players.get(id);
       if (player) {
+        if (this.players.has(id)) this.tallyOf(id).deaths++;
         this.bank.playerDied(id, player.x, player.y, player.z, tick);
         return this.economy.playerDied(id, player.x, player.y, player.z, tick, this.market.takeAll(id));
       }
@@ -463,8 +473,29 @@ export class Room {
     return player;
   }
 
+  /** Kills and deaths this session, for a signed-in player's saved stats. */
+  tallyOf(id: number): { kills: number; deaths: number } {
+    let t = this.tallies.get(id);
+    if (!t) this.tallies.set(id, (t = { kills: 0, deaths: 0 }));
+    return t;
+  }
+
+  /** A signed-in player's saved cash and unlocks ("gear:scuba"), on joining: replaces what a new player starts with. */
+  restoreSaved(id: number, saved: { cash: number; unlocks: readonly string[] }): void {
+    this.economy.restore(id, saved.cash);
+    for (const item of GEAR) if (saved.unlocks.includes(`gear:${item}`)) this.gear.restore(id, item);
+  }
+
+  /** What a signed-in player's save takes from the room: cash, unlocks and this session's tally. */
+  savedState(id: number): { cash: number; unlocks: string[]; kills: number; deaths: number } {
+    const owned = this.gear.owned(id);
+    const t = this.tallies.get(id);
+    return { cash: this.economy.cash(id), unlocks: GEAR.filter((item) => hasGear(owned, item)).map((item) => `gear:${item}`), kills: t?.kills ?? 0, deaths: t?.deaths ?? 0 };
+  }
+
   removePlayer(id: number): void {
     this.players.delete(id);
+    this.tallies.delete(id);
     this.casino.remove(id, this.tick);
     this.basketball?.remove(id);
     this.volleyball?.remove(id);

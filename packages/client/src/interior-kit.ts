@@ -24,16 +24,16 @@ export interface SurfaceOptions {
 }
 
 interface TextureSet {
-  map: THREE.Texture;
-  normal: THREE.Texture;
-  orm: THREE.Texture;
+  map: THREE.Texture | null;
+  /** Null for a set whose normal map is flat (the asset build leaves those out). */
+  normal: THREE.Texture | null;
+  orm: THREE.Texture | null;
 }
 
 /** One room's materials. Texture sets are shared between the materials that use them and freed with the room. */
 export class InteriorMaterials {
   private readonly sets = new Map<string, Promise<TextureSet | null>>();
   private readonly owned: { dispose(): void }[] = [];
-  private readonly loader = new THREE.TextureLoader();
   private disposed = false;
 
   /** Texture loads held back until `wake` (a view drawn from afar that wants its textures only once it's near). */
@@ -68,15 +68,14 @@ export class InteriorMaterials {
     if (!entry || !this.assets) {
       set = Promise.resolve(null);
     } else {
-      const files = entry.sizes[this.size];
-      const load = async (file: string, srgb: boolean): Promise<THREE.Texture> => {
-        const t = await this.loader.loadAsync(this.assets!.url(file));
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.repeat.setScalar(1 / entry.tile);
-        t.anisotropy = this.anisotropy;
-        if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-        if (this.disposed) t.dispose();
-        else this.owned.push(t);
+      const assets = this.assets;
+      const files = assets.setMaps(entry, this.size);
+      const load = async (file: string | undefined, srgb: boolean): Promise<THREE.Texture | null> => {
+        if (!file) return null;
+        const t = await assets.setTexture(file, { srgb, tile: entry.tile, anisotropy: this.anisotropy });
+        const give = { dispose: () => assets.releaseTexture(t) };
+        if (this.disposed) give.dispose();
+        else this.owned.push(give);
         return t;
       };
       set = Promise.all([load(files.color, true), load(files.normal, false), load(files.orm, false)])

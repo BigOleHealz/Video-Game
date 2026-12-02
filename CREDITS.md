@@ -124,6 +124,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 Used as the 12-gauge pump shotgun. Converted with `tools/assets/src/import-model.ts` (turned barrel-forward, sized to 0.97 m, textures downscaled to 512 px, parts kept separate so the pump can slide). Nothing was remodelled or repainted.
 
+## sniper-rifle
+
+"Accuracy International Arctic Warfare (Low-Poly)" by GoldbergR
+https://sketchfab.com/3d-models/accuracy-international-arctic-warfare-low-poly-e375b08500bb4f8786753c200b323b7c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Used as the bolt-action sniper rifle (1.17 m, its own size). Converted with `tools/assets/src/import-model.ts --no-join --ry 180` (turned muzzle-forward, parts kept separate). At load time the client merges the parts into one mesh with the model's flat material colours as vertex colours, leaves out the scope's clear lenses, and keeps the bolt and firing pin as a second mesh so the bolt can be worked. Nothing was remodelled or repainted.
+
 ## rpg-launcher
 
 "Low-Poly RPG-7" by TastyTony
@@ -672,6 +681,20 @@ All four sources are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0
 | `voice/drown-scream-3` | [muffled angry screaming by Reitanna](https://freesound.org/people/Reitanna/sounds/343900/) | The whole take, with the same underwater filtering. |
 | `water/gurgle-1` | [Drowning by sarson](https://freesound.org/people/sarson/sounds/144201/) | The opening 2.6 s, high-passed at 80 Hz. |
 | `water/gurgle-2` | [Bubbles Short 1 by SilentStrikeZ](https://freesound.org/people/SilentStrikeZ/sounds/389626/) | 2.2 s of blown bubbles, high-passed at 80 Hz. |
+
+## Burning screams (`voice/burn-scream-*`)
+
+People on fire scream these as they run. All sources are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) Freesound recordings, fetched through the LAION Freesound mirror. Attribution is not required. Each clip was cut to one scream, high-passed at 90 Hz, mixed to mono, loudness-matched (-17 LUFS) and faded, with an AAC (`.m4a`) copy for browsers that cannot decode Opus.
+
+| Clip | Source | Processing |
+| --- | --- | --- |
+| `voice/burn-scream-m-1` | [Male Scream 2 by tonsil5](https://freesound.org/people/tonsil5/sounds/416536/) | The whole take. |
+| `voice/burn-scream-m-2`, `burn-scream-m-3` | [human male scream 4](https://freesound.org/people/JohnsonBrandEditing/sounds/243380/) and [human male scream 3](https://freesound.org/people/JohnsonBrandEditing/sounds/243381/) by JohnsonBrandEditing | The whole takes. |
+| `voice/burn-scream-m-4`, `burn-scream-m-5` | [Man screaming by Archeos](https://freesound.org/people/Archeos/sounds/325548/) | Two separate screams (4.6 s and 19.1 s in). |
+| `voice/burn-scream-m-6` | [Man screams in pain by stuxer](https://freesound.org/people/stuxer/sounds/401210/) | The whole take. |
+| `voice/burn-scream-f-1` to `burn-scream-f-3` | [WOMAN SCREAM](https://freesound.org/people/queen_westeros/sounds/222584/), [WOMAN SCREAM](https://freesound.org/people/queen_westeros/sounds/222541/) and [WOMAN SCREAM](https://freesound.org/people/queen_westeros/sounds/222544/) by queen_westeros | The whole takes (the first cut to 3.6 s). |
+| `voice/burn-scream-f-4` | [Girl Screams Raw File by Volonda](https://freesound.org/people/Volonda/sounds/439518/) | One scream, 16.2 s in. |
+| `voice/burn-scream-f-5` | [screams2 by Reitanna](https://freesound.org/people/Reitanna/sounds/215391/) | One scream, 16.7 s in. |
 
 ## tire-squeal
 

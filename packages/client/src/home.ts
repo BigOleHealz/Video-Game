@@ -2,6 +2,7 @@ import { loadQualitySetting, saveQualitySetting, type QualitySetting } from './q
 import { showCredits } from './credits';
 import { serverOrigin } from './connection';
 import type { GameMode } from '@game/shared';
+import { ACCOUNT_CSS, mountAccountPanel } from './account-panel';
 import { HOME_MODES, initialMode, lobbyView, MODE_CARDS, noticeText, parseLobby, type HomeNotice, type LobbyState } from './lobby';
 
 export type { HomeNotice } from './lobby';
@@ -30,7 +31,8 @@ const CSS = `.home{position:fixed;inset:0;z-index:20;overflow-y:auto;-webkit-ove
 .home-set{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.06)}
 .home-credits{display:block;width:100%;margin-top:8px;padding:12px 14px;text-align:left;background:rgba(255,255,255,.06);color:#f2f4f0}
 .home-credits small{display:block;opacity:.65;font-size:13px}
-.home-set select{font:inherit;color:#f2f4f0;background:#1b2226;border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:6px 8px}`;
+.home-set select{font:inherit;color:#f2f4f0;background:#1b2226;border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:6px 8px}
+${ACCOUNT_CSS}`;
 
 const REFRESH_MS = 5000;
 
@@ -54,12 +56,14 @@ export function showHome(options: HomeOptions): () => void {
   root.innerHTML = `<div class="home-in">
     <h1></h1><p class="home-sub">Open-world crime sandbox on the bay</p>
     <div class="home-notice" hidden></div>
+    <div class="home-account"></div>
     <div class="home-modes" role="group" aria-label="Game mode"></div>
     <button type="button" class="home-play">Play</button>
     <h2>Rooms</h2><div class="home-rooms"><div class="home-empty">Looking for rooms…</div></div>
     <h2>Settings</h2>
     <label class="home-set">Graphics <select class="home-quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     <button type="button" class="home-credits"><b>Credits</b><small>The artists and projects behind the game’s models, sounds and code</small></button>
+    <p class="home-legal"><a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms</a></p>
   </div>`;
   root.querySelector('h1')!.textContent = document.title;
   const play = root.querySelector<HTMLButtonElement>('.home-play')!;
@@ -95,6 +99,10 @@ export function showHome(options: HomeOptions): () => void {
     modes.append(card);
   }
 
+  // Signed in without a username yet: Play waits for one (or for signing out to play as a guest).
+  let accountOk = true;
+  let accountNote = '';
+
   let picked = false;
   const go = (room: string): void => {
     if (picked) return;
@@ -123,9 +131,10 @@ export function showHome(options: HomeOptions): () => void {
     for (const [m, card] of cards) card.setAttribute('aria-pressed', String(m === mode));
     play.textContent = `Play ${MODE_CARDS[mode].title}`;
     const view = lobbyView(latest, mode);
-    play.disabled = !view.canPlay;
+    play.disabled = !view.canPlay || !accountOk;
     if (view.stale) showNotice(noticeText({ kind: 'version' }), true);
     else if (view.note) showNotice(view.note, false);
+    else if (!accountOk) showNotice(accountNote, false);
     else if (unreachable) showNotice('Can’t reach the game server. It may be waking up; Play will keep trying.', false);
     else showNotice(initial, options.notice?.kind === 'version');
     list.replaceChildren();
@@ -147,7 +156,7 @@ export function showHome(options: HomeOptions): () => void {
       const join = document.createElement('button');
       join.type = 'button';
       join.textContent = room.full ? 'Full' : 'Join';
-      join.disabled = room.full || view.stale;
+      join.disabled = room.full || view.stale || !accountOk;
       join.addEventListener('click', () => go(room.id));
       row.append(name, count, join);
       list.append(row);
@@ -168,6 +177,11 @@ export function showHome(options: HomeOptions): () => void {
     render();
     timer = window.setTimeout(() => void refresh(), REFRESH_MS);
   };
+  const stopAccount = mountAccountPanel(root.querySelector<HTMLDivElement>('.home-account')!, (canPlay, note) => {
+    accountOk = canPlay;
+    accountNote = note;
+    render();
+  });
   document.head.append(style);
   document.body.append(root);
   render();
@@ -176,6 +190,7 @@ export function showHome(options: HomeOptions): () => void {
   return () => {
     stopped = true;
     clearTimeout(timer);
+    stopAccount();
     root.remove();
     style.remove();
   };

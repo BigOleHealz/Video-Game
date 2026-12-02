@@ -7,7 +7,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, simplify, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
-import { assetId, lodTextureSize, modelLodRatios, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry, type MaterialMaps } from './manifest';
+import { assetId, isFlatNormal, lodTextureSize, modelLodRatios, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry, type MaterialMaps } from './manifest';
 import { kitDocument } from './kit-gltf';
 import { buildAudio } from './audio';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
@@ -20,7 +20,7 @@ const cacheFile = join(outRoot, '.cache.json');
 /** Bump to rebuild everything after a pipeline change. */
 const PIPELINE_VERSION = 5;
 /** Bump to re-encode the material maps only. */
-const MATERIAL_VERSION = 3;
+const MATERIAL_VERSION = 4;
 const MAX_TEXTURE = 2048;
 
 function listModels(dir: string): string[] {
@@ -171,7 +171,8 @@ async function buildMaterials(cache: Record<string, { key: string; entry: Materi
   const config = JSON.parse(readFileSync(join(materialsRoot, 'materials.json'), 'utf8')) as Record<string, { tile: number }>;
   const out: Record<string, MaterialEntry> = {};
   for (const [id, { tile }] of Object.entries(config)) {
-    const maps = ['color', 'normal', 'orm'] as const;
+    const flatNormal = isFlatNormal((await sharp(join(materialsRoot, id, 'normal.jpg')).stats()).channels);
+    const maps = flatNormal ? (['color', 'orm'] as const) : (['color', 'normal', 'orm'] as const);
     const hash = createHash('sha256').update(`v${PIPELINE_VERSION}.${MATERIAL_VERSION} tile=${tile}`);
     for (const m of maps) hash.update(readFileSync(join(materialsRoot, id, `${m}.jpg`)));
     const key = hash.digest('hex');
@@ -197,7 +198,7 @@ async function buildMaterials(cache: Record<string, { key: string; entry: Materi
     }
     out[id] = { tile, sizes };
     cache[`material:${id}`] = { key, entry: out[id] };
-    console.log(`material ${id}: ${(bytes / 1e3).toFixed(0)} KB across ${MATERIAL_SIZES.join(' and ')} px`);
+    console.log(`material ${id}: ${(bytes / 1e3).toFixed(0)} KB across ${MATERIAL_SIZES.join(' and ')} px${flatNormal ? ' (flat normal map left out)' : ''}`);
   }
   return out;
 }
