@@ -96,7 +96,7 @@ function atRentals(cash: number) {
   const p = room.addPlayer();
   if (cash) room.economy.give(p.id, cash, 'test');
   const berth = RENTAL_BERTHS[0]!;
-  room.sim.setPlayer(p.id, { x: berth.x, y: 0, z: -424.5 - 0.4, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+  room.sim.setPlayer(p.id, { x: berth.x, y: 0, z: -423 - 0.4, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
   room.step();
   let seq = 1;
   const press = (buttons: number, moveZ = 0) => {
