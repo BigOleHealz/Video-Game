@@ -648,6 +648,12 @@ export class Room {
         const input = player.queue.shift()!;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
+        // Flying a drone: the input is the drone's (the body stood still in applyInput), and nothing else.
+        if (this.combat.drones.pilotOf(player.id)) {
+          this.combat.droneInput(player.id, input, this.tick);
+          player.ack = input.seq;
+          continue;
+        }
         const after = this.sim.players.get(player.id)?.vehicle ?? 0;
         // On foot, the use key picks up the dog in front of them (or puts down the one they're carrying). Getting into a
         // car with one in their arms lets it go at the door (Dogs.carry).

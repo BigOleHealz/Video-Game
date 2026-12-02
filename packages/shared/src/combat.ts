@@ -7,7 +7,7 @@ import { TICK_HZ } from './constants';
  * thrown on its release (throwables.ts).
  */
 /** `charge`: C4 or a landmine (charges.ts), thrown or laid rather than fired. */
-export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame' | 'charge' | 'throw';
+export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame' | 'charge' | 'throw' | 'drone';
 
 /** Weapons a player carries. Damage is per hit; headshots multiply it. Times are in ticks. */
 export interface WeaponDef {
@@ -84,6 +84,8 @@ export const Weapon = {
   Mine: 12,
   Grenade: 13,
   Molotov: 14,
+  CameraDrone: 15,
+  BombDrone: 16,
 } as const;
 
 /**
@@ -140,6 +142,10 @@ export const WEAPONS: readonly WeaponDef[] = [
   // Molotov cocktail: hold Fire to light the rag, let go to throw. It breaks on whatever it hits and splashes burning
   // fuel that spreads across the ground (throwables.ts FirePool), setting people and cars alight.
   { name: 'molotov', kind: 'throw', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: Math.round(1.2 * TICK_HZ), range: 0, throws: 1 },
+  // Camera drone (drones.ts): J launches it from the remote and the view becomes its camera; J or Escape comes back.
+  { name: 'camera drone', kind: 'drone', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: 0, range: 0 },
+  // Bomb drone (drones.ts): K launches it; Fire sets its charge off, and so does flying it into something.
+  { name: 'bomb drone', kind: 'drone', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: 0, range: 0 },
 ];
 
 /** Bit per weapon in a player's inventory. */
@@ -149,7 +155,7 @@ export const weaponBit = (weapon: number): number => 1 << weapon;
  * launcher, the flamethrower, C4, landmines, grenades and Molotovs (kept for testing), and fists, which are never dropped. The rest are
  * picked up.
  */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Rifle) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists) | weaponBit(Weapon.C4) | weaponBit(Weapon.Mine) | weaponBit(Weapon.Grenade) | weaponBit(Weapon.Molotov);
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Rifle) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists) | weaponBit(Weapon.C4) | weaponBit(Weapon.Mine) | weaponBit(Weapon.Grenade) | weaponBit(Weapon.Molotov) | weaponBit(Weapon.CameraDrone) | weaponBit(Weapon.BombDrone);
 
 /**
  * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the
@@ -170,12 +176,12 @@ export const OFFICER_DROP = Weapon.Sidearm;
 
 /**
  * The next weapon in `owned` after `current`, wrapping round; `current` if it's the only one. Throwables are left out of
- * the cycle: they have a key of their own (F), so cycling the guns doesn't stop on a grenade.
+ * the cycle: they have a key of their own (F), so cycling the guns doesn't stop on a grenade. Drones too (J and K).
  */
 export function nextWeapon(owned: number, current: number): number {
   for (let i = 1; i <= WEAPONS.length; i++) {
     const w = (current + i) % WEAPONS.length;
-    if (owned & weaponBit(w) && WEAPONS[w]!.kind !== 'throw') return w;
+    if (owned & weaponBit(w) && WEAPONS[w]!.kind !== 'throw' && WEAPONS[w]!.kind !== 'drone') return w;
   }
   return current;
 }

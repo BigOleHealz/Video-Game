@@ -1,4 +1,4 @@
-import { Buttons, type InputCommand, TICK_DT } from '@game/shared';
+import { Buttons, type InputCommand, TICK_DT, Weapon } from '@game/shared';
 import { TouchState } from './touch-controls';
 import { wheelFactor } from './camera-zoom';
 
@@ -33,6 +33,8 @@ export const READY_TICKS = 18;
 export const readyHold = (left: number, firing: boolean): number => (firing ? READY_TICKS : Math.max(0, left - 1));
 
 /** Keys that never take the mouse back after leaving the window: letting go, the map, and the modifiers themselves. */
+/** The remotes' weapon slots (shared combat.ts Weapon.CameraDrone and BombDrone). */
+const DRONE_KEYS = { camera: Weapon.CameraDrone, bomb: Weapon.BombDrone } as const;
 const NO_RELOCK = new Set(['Escape', 'KeyM', 'MetaLeft', 'MetaRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'Tab']);
 
 /** The most a single mouse event moves (px) that's taken as the hand's while aiming the mortar: larger is a glitch. */
@@ -66,6 +68,8 @@ export class InputSampler {
   onPolice: (() => void) | null = null;
   /** F: which throw weapon to take out next (the one after the one in hand), or undefined for none carried. */
   nextThrowable: (() => number | undefined) | null = null;
+  /** Flying a drone: its remote's weapon slot, which Escape sends to come back to the body (null when not flying). */
+  droneKey: number | null = null;
   /** 1-5: straight to that weapon (sent once). */
   private select: number | undefined;
   /** Right mouse held. At the wheel it holds the sidearm out of the window (drive-by); on foot the body faces the aim. */
@@ -344,6 +348,11 @@ export class InputSampler {
       if (code === 'Minus') this.select = 10;
       if (code === 'Equal') this.select = 11;
       if (code === 'BracketRight') this.select = 12;
+      // J and K: the camera drone and the bomb drone (up from the remote, and back to the body on the same key).
+      if (code === 'KeyJ') this.select = DRONE_KEYS.camera;
+      if (code === 'KeyK') this.select = DRONE_KEYS.bomb;
+      // Escape while flying one comes back to the body too.
+      if (code === 'Escape' && this.droneKey !== null) this.select = this.droneKey;
     }
     if (!down && code === 'Mouse2') this.aiming = false;
     if (down) this.keys.add(code);

@@ -247,6 +247,8 @@ import {
   landShape,
   type Chunk,
   ChargeKind,
+  DroneKind,
+  DRONE_BLAST_POWER,
   MAX_C4,
   MAX_MINES,
 } from '@game/shared';
@@ -347,6 +349,7 @@ import { GUNFIRE_SCARE } from './pedestrians';
 import { Throwables } from './throwables';
 import { FallingRubble, type RubbleTarget } from './rubble';
 import { Charges, type ChargePerson } from './charges';
+import { Drones } from './drones';
 import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, pastWindows, type Glass } from './glass';
 
 /** How long a sunk car with nobody aboard stays on the seabed before it's cleared (30 Hz ticks): 20 s. */
@@ -531,6 +534,8 @@ export class Combat {
   readonly throwables: Throwables;
   /** C4 and landmines out in the room (charges.ts). */
   readonly charges: Charges;
+  /** Camera and bomb drones (drones.ts). */
+  readonly drones: Drones;
 
   constructor(
     private sim: Simulation,
@@ -538,6 +543,7 @@ export class Combat {
     private clock: () => number = () => 0,
     private peds?: Pedestrians,
   ) {
+    this.drones = new Drones({ sim, blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker, DRONE_BLAST_POWER) });
     this.charges = new Charges({
       sim,
       blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker),
@@ -590,6 +596,14 @@ export class Combat {
     this.arms.delete(id);
     this.runover.delete(id);
     this.charges.removeOwner(id);
+    this.drones.removeOwner(id);
+  }
+
+  /** One of a drone pilot's inputs: it flies their drone (drones.ts), and nothing else they hold works meanwhile. */
+  droneInput(id: number, input: InputCommand, tick: number): void {
+    const arms = this.arms.get(id);
+    if (arms) arms.fireHeld = !!(input.buttons & Buttons.Fire);
+    this.drones.pilotInput(id, input, tick);
   }
 
   /** Handles one applied input's combat buttons: select or switch, reload, fire or swing. */
@@ -627,6 +641,14 @@ export class Combat {
     }
     // In the Black Hawk's cabin Q and the number keys move seats (sim.ts), so they don't switch weapons.
     if (flying && isAircraft(flying) && p.seat && (input.buttons & Buttons.Switch || (input.select !== undefined && seatKeys(flying)))) return;
+    // The remote's key (J or K): out comes the remote, and the drone goes up from the hands (or the one left out is flown again).
+    if (input.select !== undefined && WEAPONS[input.select]?.kind === 'drone' && arms.owned & weaponBit(input.select)) {
+      if (p.vehicle || p.down || inWater(p)) return;
+      if (input.select !== arms.weapon) this.equip(arms, input.select, tick);
+      arms.fireHeld = true;
+      this.drones.launch(id, input.select === Weapon.BombDrone ? DroneKind.Bomb : DroneKind.Camera, tick);
+      return;
+    }
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
@@ -670,6 +692,13 @@ export class Combat {
     }
     if (weapon.kind === 'throw') {
       this.throwInput(id, p, arms, input, tick, slot, seat);
+      return;
+    }
+    if (weapon.kind === 'drone') {
+      // The remote in hand: the trigger flies the drone too.
+      const press = !!(input.buttons & Buttons.Fire) && !arms.fireHeld;
+      arms.fireHeld = !!(input.buttons & Buttons.Fire);
+      if (press && !p.down && !inWater(p)) this.drones.launch(id, slot === Weapon.BombDrone ? DroneKind.Bomb : DroneKind.Camera, tick);
       return;
     }
     if (weapon.kind === 'charge') {
@@ -986,9 +1015,12 @@ export class Combat {
     const animal = this.marine?.trace(ray, person ? person.t : reach) ?? null;
     const air = this.aircraft?.trace(ray, animal ? animal.t : person ? person.t : reach, view) ?? null;
     // A bird in the line of fire takes the round before anything behind it.
-    const bird = this.birds?.trace(ray, air ? air.t : animal ? animal.t : person ? person.t : reach, view) ?? null;
-    const hit = bird || air || animal ? null : person;
-    const t = bird ? bird.t : air ? air.t : animal ? animal.t : hit ? hit.t : reach;
+    const bird0 = this.birds?.trace(ray, air ? air.t : animal ? animal.t : person ? person.t : reach, view) ?? null;
+    // So does a drone.
+    const drone = this.drones.trace(ray, bird0 ? bird0.t : air ? air.t : animal ? animal.t : person ? person.t : reach, view);
+    const bird = drone ? null : bird0;
+    const hit = drone || bird || air || animal ? null : person;
+    const t = drone ? drone.t : bird ? bird.t : air ? air.t : animal ? animal.t : hit ? hit.t : reach;
     const to: [number, number, number] = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
     const shot: ShotEvent = { shooter: id, from: [ray.ox, ray.oy, ray.oz], to, target: hit?.id ?? 0, head: hit?.head ?? false };
     // The windows it went through on the way crack (only those before whatever it hit), and each whole one slows it.
@@ -999,7 +1031,7 @@ export class Combat {
       if (paneLevel(e.v.glass, e.pane!) !== SHATTERED) through *= GLASS_PASS;
       e.v.glass = hitPane(e.v.glass, e.pane!, roundDamage(weapon, e.t));
     }
-    const atCar = !bird && !air && !animal && !hit && stop && Math.abs(stop.t - t) < 1e-6 ? stop : null;
+    const atCar = !drone && !bird && !air && !animal && !hit && stop && Math.abs(stop.t - t) < 1e-6 ? stop : null;
     // Which part it hit, for gore (a killing round takes it off below).
     const struck = hit && hit !== rider && !dog ? targets.find((o) => o.id === hit.id) : undefined;
     const zone = dog && hit ? dog.zone : struck ? hitZone(struck, to[0], to[1], to[2], hit!.head, ray) : hit?.head ? HitZone.Head : HitZone.Torso;
@@ -1038,7 +1070,8 @@ export class Combat {
       }
       return { shot, t, killed: false };
     }
-    if (bird) this.birds!.hit(bird.key, tick);
+    if (drone) this.drones.damage(drone.id, damage, tick, id);
+    else if (bird) this.birds!.hit(bird.key, tick);
     else if (air) this.aircraft!.damage(air.id, damage, tick, id);
     else if (animal) this.marine!.damage(animal.id, damage, tick);
     else if (hit && dropped?.has(hit.id)) {
@@ -2074,6 +2107,7 @@ export class Combat {
     const radius = BLAST_RADIUS * reach;
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
     this.charges.caughtIn(x, y, z, tick);
+    this.drones.caughtIn(x, y, z, tick, attacker);
     this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS * reach);
     for (const [id, p] of this.sim.players) {
       if (isDead(p) || p.vehicle) continue;
@@ -2429,6 +2463,7 @@ export class Combat {
     this.stepCooking(tick);
     this.throwables.step(tick);
     this.charges.step(tick);
+    this.drones.step(tick);
     this.crushUnderTanks();
     this.stepRubble(tick);
     this.stepFlares(tick);
