@@ -120,6 +120,32 @@ describe('Estates', () => {
     expect(safe(1)).toMatchObject({ phase: 'ready', progress: 0 });
   });
 
+  for (const [i, estate] of [PALAZZO!, CASA!].entries()) {
+    it(`keeps ${estate.id}'s safe standing and workable when the house comes down round it`, () => {
+      const { room, id, s, put, press, wait, safe } = setup();
+      const d = room.sim.destruction;
+      const b = d.buildings.find((x) => x.house === estate.house.id)!;
+      const all = d.chunks.slice(b.first, b.first + b.count);
+      room.sim.breakChunks(all.map((c) => c.id), 0);
+      // Wait out the falling rubble.
+      wait(6);
+      // Everything is down but the safe and the wall panel it is set in.
+      const standing = all.filter((c) => d.isAlive(c.id));
+      expect(standing.length).toBeGreaterThan(0);
+      for (const c of standing) expect(c.fixed).toBe(true);
+      expect(d.mound(b)).not.toBeNull();
+      put(estate.safe.pad.x, estate.safe.pad.z);
+      wait(0.5);
+      expect(s.y).toBeLessThan(1);
+      const cash = room.economy.cash(id);
+      press();
+      expect(safe(i)).toMatchObject({ phase: 'cracking', cracker: id });
+      wait(estate.crackSeconds * 1.05);
+      expect(safe(i).phase).toBe('empty');
+      expect(room.economy.cash(id)).toBe(cash + estate.cash);
+    });
+  }
+
   it('pauses while the cracker walks away, and loses the work if they are hurt or leave', () => {
     const { room, id, put, press, wait, tick, safe } = setup();
     put(PALAZZO!.safe.pad.x, PALAZZO!.safe.pad.z);
