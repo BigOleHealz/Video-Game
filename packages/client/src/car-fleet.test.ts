@@ -71,6 +71,23 @@ describe('car fleet', () => {
     expect(parts.every((m) => m.count === 0)).toBe(true);
   });
 
+  it("keeps glass and the scan's fake ground shadow out of the sun's shadow pass (a shadow draw each, per style in view)", () => {
+    const model = new THREE.Group();
+    model.add(quantizedBox('Cheetah_Body', 4.4, 1.1, 1.9, new THREE.Vector3(0, 0.75, 0)));
+    model.add(quantizedBox('Cheetah_Glass', 1.6, 0.4, 1.7, new THREE.Vector3(0, 1.3, 0)));
+    const lens = quantizedBox('Cheetah_Glass_Red', 0.3, 0.1, 0.1, new THREE.Vector3(0, 0.8, 2.2));
+    (lens.material as THREE.Material).transparent = true;
+    model.add(lens);
+    model.add(quantizedBox('Cheetah_Shadow', 4.6, 0.01, 2.1, new THREE.Vector3(0, 0.02, 0)));
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(model);
+    const casts = (name: string) => fleet.group.children.filter((c) => c.name === `body:${name}`).map((c) => c.castShadow);
+    expect(casts('Cheetah_Body')).toEqual([true]);
+    expect(casts('Cheetah_Glass').every((c) => !c)).toBe(true);
+    expect(casts('Cheetah_Glass_Red')).toEqual([false]);
+    expect(casts('Cheetah_Shadow')).toEqual([false]);
+  });
+
   it('keeps warming while shader builds wait in the background, since a queued part is not drawn', () => {
     const model = new THREE.Group();
     model.add(quantizedBox('Cheetah_Body', 4.4, 1.1, 1.9, new THREE.Vector3(0, 0.75, 0)));

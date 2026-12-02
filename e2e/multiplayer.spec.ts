@@ -118,7 +118,7 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
   /** What the shooter saw each poll, printed if the car never goes down. */
   const trail: string[] = [];
   const aim = () => a.evaluate(() => {
-    const g = (window as unknown as { __game: Debug & { self: { x: number; z: number; health?: number } | null; wanted: { stars: number } | null } }).__game;
+    const g = (window as unknown as { __game: Debug & { self: { x: number; z: number; health?: number } | null; wanted: { stars: number } | null; peds: { x: number; z: number; health: number }[] } }).__game;
     const me = g.self;
     const c = g.vehicles.find((v) => v.id === 1);
     if (!me || !c) return { health: -1, line: `me ${me ? 'ok' : 'none'} car ${c ? 'ok' : 'none'}` };
@@ -128,6 +128,13 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
       const along = ((v.x - me.x) * (c.x - me.x) + (v.z - me.z) * (c.z - me.z)) / len;
       const side = Math.abs((v.x - me.x) * (c.z - me.z) - (v.z - me.z) * (c.x - me.x)) / len;
       return along > 0 && along < len - 3 && side < 2.6;
+    }) || g.peds.some((p) => {
+      // A living passer-by in the line takes the rounds instead (and brings the police): a run where one stood there
+      // fired for 30 s without touching the car.
+      if (p.health <= 0) return false;
+      const along = ((p.x - me.x) * (c.x - me.x) + (p.z - me.z) * (c.z - me.z)) / len;
+      const side = Math.abs((p.x - me.x) * (c.z - me.z) - (p.z - me.z) * (c.x - me.x)) / len;
+      return along > 0 && along < len - 2 && side < 1.2;
     });
     let yaw = Math.atan2(-(c.x - me.x), -(c.z - me.z));
     for (let i = 0; i < 3; i++) yaw = Math.atan2(-(c.x - (me.x + Math.cos(yaw) * 0.55)), -(c.z - (me.z - Math.sin(yaw) * 0.55)));
