@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Destruction } from '../destruction';
 import { CITY_WITH_BASE } from '../world/military';
 import { MARE_PIECES } from './palazzo-mare';
-import { houseChunks, houseFurnitureOwners } from './house-chunks';
+import { dressPieces, houseChunks, houseFurnitureOwners } from './house-chunks';
 import { housesIn } from './houses';
 
 const fresh = () => new Destruction(CITY_WITH_BASE);
@@ -125,6 +125,26 @@ describe('mansions are destructible', () => {
     expect(d.downIn(b)).toBeGreaterThan(b.count / 3);
     d.restore(b.index);
     expect(d.downIn(b)).toBe(0);
+  });
+});
+
+describe('dressing cut along the chunks', () => {
+  it('covers each part exactly, in few pieces (a floor over many walls was once drawn as thousands of boxes)', () => {
+    const d = fresh();
+    for (const house of housesIn(CITY_WITH_BASE.buildings)) {
+      const b = d.buildings.find((x) => x.house === house.id)!;
+      const chunks = d.chunks.slice(b.first, b.first + b.count);
+      let pieces = 0;
+      for (const p of house.parts) {
+        const box = { x0: p.x - p.w / 2, x1: p.x + p.w / 2, y0: p.bottom, y1: p.top, z0: p.z - p.d / 2, z1: p.z + p.d / 2 };
+        const out = dressPieces(chunks, box);
+        const area = out.reduce((s, q) => s + (q.box.x1 - q.box.x0) * (q.box.z1 - q.box.z0), 0);
+        expect(area, `${house.id} ${p.x},${p.z}`).toBeCloseTo((box.x1 - box.x0) * (box.z1 - box.z0), 4);
+        pieces += out.length;
+      }
+      // About one piece per owner it lies on: thousands here meant every chunk edge nearby cut it into a grid.
+      expect(pieces, house.id).toBeLessThan(house.parts.length * 5);
+    }
   });
 });
 
