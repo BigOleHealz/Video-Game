@@ -2,6 +2,7 @@ import { ARMORIES, FROZEN_DAY_HOUR } from '@game/shared';
 import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
+import { dogsFor } from './dogs';
 import { accountsFromEnv } from './accounts/setup';
 import { WARM_UP_TICKS } from './warmup';
 
@@ -13,6 +14,8 @@ const peds = Number(process.env.PEDS ?? PED_COUNT);
 const police = process.env.POLICE !== '0';
 const casinoSeed = process.env.CASINO_SEED === undefined ? undefined : Number(process.env.CASINO_SEED);
 const marine = process.env.MARINE !== '0';
+// Dogs walked by about a quarter of the pedestrians; DOGS=n sets how many (0 for none).
+const dogs = process.env.DOGS === undefined ? dogsFor(peds) : Math.max(0, Math.floor(Number(process.env.DOGS) || 0));
 const drawbridges = process.env.BRIDGES !== '0';
 const startingCash = Number(process.env.STARTING_CASH ?? 0) || 0;
 const startingHeat = Number(process.env.STARTING_HEAT ?? 0) || 0;
@@ -29,6 +32,9 @@ const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ?
 // PED_AT=x,z[,yaw] stands one civilian at a fixed post there (the e2e ped-kill test shoots someone who stays put).
 const [px, pz, pyaw] = (process.env.PED_AT ?? '').split(',').map(Number);
 const pedAt = Number.isFinite(px) && Number.isFinite(pz) && process.env.PED_AT ? { x: px!, z: pz!, yaw: Number.isFinite(pyaw) ? pyaw! : 0 } : undefined;
+// DOG_AT=x,z[,yaw] ties one dog up there (the e2e dog test shoots a dog that stays put).
+const [dx, dz, dyaw] = (process.env.DOG_AT ?? '').split(',').map(Number);
+const dogAt = Number.isFinite(dx) && Number.isFinite(dz) && process.env.DOG_AT ? { x: dx!, z: dz!, yaw: Number.isFinite(dyaw) ? dyaw! : 0 } : undefined;
 const spawn = Number.isFinite(sx) && Number.isFinite(sz) && process.env.SPAWN ? { x: sx!, z: sz!, yaw: Number.isFinite(syaw) ? syaw! : 0 } : undefined;
 
 // ARMORY=street: everyone starts with a bat, guns are map pickups and police drops (the planned launch rule; off for now).
@@ -56,7 +62,7 @@ const warmUpTicks = process.env.WARMUP_TICKS !== undefined ? Number(process.env.
 // Accounts (O2): Google sign-in through Supabase, saved progress in Postgres. Off unless configured (accounts/setup.ts).
 const accounts = await accountsFromEnv(process.env);
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, warmUpTicks });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, warmUpTicks });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

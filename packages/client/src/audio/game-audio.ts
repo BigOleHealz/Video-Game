@@ -38,6 +38,12 @@ export interface AudioOptions {
  */
 export const HANDLING_SOUNDS = ['reload-carbine', 'reload-sidearm', 'reload-shotgun', 'reload-rifle', 'dry-sidearm', 'dry-carbine', 'dry-shotgun', 'dry-rifle', 'draw', 'casing-hard', 'casing-metal', 'casing-wood', 'casing-soft', 'water-pop', 'bullet-concrete', 'bullet-dirt', 'bullet-wood', 'ricochet'];
 
+/**
+ * The dogs' barks, growls, whimpers, yelps and bites. Not in SOUND_NAMES: fetched when the first dog comes within
+ * earshot (`wantDogs`), with the dog model, so they stay out of the first download.
+ */
+export const DOG_SOUNDS = ['dog-bark', 'dog-growl', 'dog-whimper', 'dog-yelp', 'dog-bite'];
+
 /** Share of a gunshot or blast sent to the room reverb while the listener is inside a building. */
 const ROOM_SEND = 0.5;
 
@@ -200,6 +206,7 @@ export class GameAudio {
   private handling = new HandlingTracker();
   private ground: GroundProbe = () => 'concrete';
   private handlingLoading = false;
+  private dogsLoading = false;
   /** A casing that fell into the bay at (x, z), told as it lands (the picture of the splash; its sound is the casing's own). */
   onCasingWater: ((x: number, z: number) => void) | null = null;
   /** Seconds (audio clock) a casing last landed, so a full-auto burst tinkles instead of roaring. */
@@ -538,6 +545,30 @@ export class GameAudio {
 
   gull(at: { x: number; y: number; z: number }, alarm: boolean): void {
     if (this.listener) this.play(alarm ? 'gull-alarm' : 'gull', at, PROFILES.bird, { level: alarm ? 1 : 0.8 });
+  }
+
+  /** Fetches the dog sounds, once: called when a dog first comes within earshot. */
+  wantDogs(): void {
+    if (this.dogsLoading || !this.bank) return;
+    this.dogsLoading = true;
+    void this.bank.load(DOG_SOUNDS);
+  }
+
+  /** A dog's bark, growl, whimper or yelp (see audio/dog-voices.ts for when). */
+  dog(at: { x: number; y: number; z: number }, kind: 'bark' | 'growl' | 'whimper' | 'yelp'): void {
+    this.wantDogs();
+    if (!this.listener) return;
+    if (kind === 'bark') this.play('dog-bark', at, PROFILES.dog, { level: 1 });
+    else if (kind === 'growl') this.play('dog-growl', at, PROFILES.voice, { level: 0.9 });
+    else if (kind === 'whimper') this.play('dog-whimper', at, PROFILES.voice, { level: 0.7 });
+    else this.play('dog-yelp', at, PROFILES.dog, { level: 1 });
+  }
+
+  /** A dog's jaws closing on someone: the snap and a snarl. */
+  dogBite(at: { x: number; y: number; z: number }): void {
+    this.wantDogs();
+    if (!this.listener) return;
+    this.play('dog-bite', at, PROFILES.voice, { level: 1 });
   }
 
   /**
