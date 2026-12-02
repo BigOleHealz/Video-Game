@@ -9,6 +9,9 @@ import { SHADOW_ONLY_LAYER } from './shadow-casters';
 import { chargePose, READY, swingPose } from './swing';
 import { c4Geometry, chargeMaterial, mineGeometry } from './charges-view';
 import { releaseClone } from './release';
+import { ThrowModels } from './throw-models';
+import { THROW_WIND_TIME, throwHands } from './throw-pose';
+import { ThrownKind } from '@game/shared';
 import { MortarParts } from './mortar-model';
 
 /**
@@ -181,6 +184,14 @@ export const HOLDS: readonly Hold[] = [
   { pivot: [0.16, 1.2, 0.02], right: [0.03, -0.06, -0.33], left: [-0.31, -0.06, -0.33], muzzle: [-0.14, 0, -0.36], grip: [[-0.85, -0.3, -0.4], [0, 1, 0], [0.85, -0.3, -0.4], [0, 1, 0]], curl: [1.0, 1.0], flash: 0 },
 ];
 
+/** A throw's arms pivot from the right shoulder, like a gun's. */
+const THROW_PIVOT: Vec3 = [0.13, 1.4, 0.02];
+/** From the wrist (where the IK puts the hand) into the palm, where the grenade or bottle sits. */
+const THROW_PALM: Vec3 = [-0.02, -0.03, -0.065];
+/** The right hand's fingers forward and down round the ball, the thumb up; the left hand open, fingers ahead. */
+const THROW_GRIP: [Vec3, Vec3, Vec3, Vec3] = [[-0.2, -0.5, -0.85], [0, 1, 0], [0.1, 0.2, -1], [0, 1, 0]];
+/** Most the chest turns into a throw (rad). */
+const THROW_TWIST = 0.45;
 /** The C4 brick between the hands (its middle at the muzzle point, its base under the fingers), and the mine likewise. */
 const C4_AT: [number, number, number] = [-0.085, -0.045, -0.3];
 const MINE_AT: [number, number, number] = [-0.14, -0.1, -0.33];
@@ -491,6 +502,10 @@ interface View {
   /** The Stinger's loaded missile, likewise. */
   missile?: THREE.Object3D | null;
   actionHome?: number;
+  /** A throw: how far the arm is cocked back (0..1), whether Fire is held to cock it, and seconds since the last throw. */
+  wind?: number;
+  winding?: boolean;
+  throwAge?: number;
   /** The sniper's bolt (null if the model has none), and where it sits home along the bore. */
   bolt?: THREE.Object3D | null | undefined;
   boltHome?: number;
@@ -658,6 +673,8 @@ export class Weapons {
   missile: THREE.Group | null = null;
   /** The launcher's rocket (warhead and fuse), in the launcher model's frame: shown in the tube when loaded, and flown. */
   rocket: THREE.Group | null = null;
+  /** The grenade and the Molotov, shared with their flight (throwables-view.ts). */
+  readonly throwModels = new ThrowModels();
   private pistol = sidearmGeometry();
   /** The mortar's geometry and paint, shared with the laid mortars (mortar-view.ts). */
   readonly mortarParts = new MortarParts();
@@ -874,6 +891,8 @@ export class Weapons {
       m.applyMatrix4(FLAMER_OFFSET);
       m.traverse((o) => { o.castShadow = true; });
       g.add(m);
+    } else if (weapon === Weapon.Grenade || weapon === Weapon.Molotov) {
+      g.add(this.throwModels.mesh(weapon === Weapon.Grenade ? ThrownKind.Grenade : ThrownKind.Molotov));
     } else if (weapon === Weapon.Mortar) {
       const m = this.mortarParts.carried();
       m.position.set(0, MORTAR_AXIS, MORTAR_BACK);
@@ -923,7 +942,7 @@ export class Weapons {
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
     // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
-    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar), this.model(Weapon.C4), this.model(Weapon.Mine)];
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar), this.model(Weapon.C4), this.model(Weapon.Mine), this.model(Weapon.Grenade), this.model(Weapon.Molotov)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
@@ -1005,6 +1024,10 @@ export class Weapons {
       rifle.add(...this.model(Weapon.Rifle).children);
       rifle.userData.sniper = true;
       v.bolt = undefined;
+    }
+    if (def?.kind === 'throw') {
+      this.throwPose(v, avatar, weapon, pitch, reloading, dt);
+      return;
     }
     v.root.position.set(...hold.pivot);
     v.swingAge += dt * this.timeScale;
@@ -1108,6 +1131,65 @@ export class Weapons {
       return;
     }
     this.reachArms(v, avatar, hold);
+  }
+
+  /**
+   * A grenade or a Molotov in the right hand (throw-pose.ts): held at the chest, cocked back behind the head while Fire
+   * is held, whipped over the top on the throw. Gone from the hand from the release until the next one comes out.
+   */
+  private throwPose(v: View, avatar: THREE.Object3D, weapon: number, pitch: number, reloading: boolean, dt: number): void {
+    v.flash.visible = false;
+    v.wind = Math.max(0, Math.min(1, (v.wind ?? 0) + ((v.winding && !reloading ? dt : -dt) * this.timeScale) / THROW_WIND_TIME));
+    v.throwAge = (v.throwAge ?? Infinity) + dt * this.timeScale;
+    const hands = throwHands(v.wind, v.throwAge);
+    v.root.position.set(...THROW_PIVOT);
+    // The throw follows the aim up and down, half as much as a gun does.
+    v.root.rotation.set(pitch * 0.5, 0, 0, 'YXZ');
+    const item = v.guns[weapon]!;
+    item.visible = hands.holding && !reloading && avatar.visible;
+    item.position.set(hands.right[0] + THROW_PALM[0], hands.right[1] + THROW_PALM[1], hands.right[2] + THROW_PALM[2]);
+    // A bottle is held round the body, neck up and tipped back; the grenade sits in the palm, spoon under the fingers.
+    item.rotation.set(weapon === Weapon.Molotov ? 0.5 : 0.2, 0, weapon === Weapon.Molotov ? -0.25 : 0);
+    if (!avatar.visible) return;
+    v.arms ??= this.findArms(avatar);
+    if (!v.arms) return;
+    avatar.updateMatrixWorld(true);
+    v.spine ??= (avatar.getObjectByName('Bip01_Spine1') as THREE.Bone | undefined) ?? null;
+    if (v.spine) {
+      // The chest coils back to the right as the arm cocks, and unwinds through the throw.
+      avatar.getWorldQuaternion(tmp.pq);
+      bendBone(v.spine, v.bend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), -hands.twist * THROW_TWIST);
+    }
+    v.root.updateMatrixWorld(true);
+    const hold: Hold = { pivot: THROW_PIVOT, right: hands.right, left: hands.left, muzzle: hands.right, grip: THROW_GRIP, curl: [hands.holding ? 1.15 : 0.35, 0.25], flash: 0 };
+    this.reachArms(v, avatar, hold);
+  }
+
+  /** Fire held with a grenade or Molotov out (or let go): the arm cocks back, or comes forward again without a throw. */
+  windUp(id: number, on: boolean): void {
+    const v = this.views.get(id);
+    if (v) v.winding = on;
+  }
+
+  /** Every lit Molotov in someone's hand (winding up to throw it): the rag's tip in the world, by player. */
+  litRags(): [number, THREE.Vector3][] {
+    const out: [number, THREE.Vector3][] = [];
+    for (const [id, v] of this.views) {
+      if (v.weapon !== Weapon.Molotov || !v.winding || !v.avatar.visible) continue;
+      const item = v.guns[Weapon.Molotov]!;
+      if (!item.visible) continue;
+      item.updateWorldMatrix(true, false);
+      out.push([id, new THREE.Vector3(0, ThrowModels.RAG_TIP, 0).applyMatrix4(item.matrixWorld)]);
+    }
+    return out;
+  }
+
+  /** A grenade or Molotov thrown: the arm whips through and lets go. */
+  threw(id: number): void {
+    const v = this.views.get(id);
+    if (!v) return;
+    v.winding = false;
+    v.throwAge = 0;
   }
 
   /** How far up to the eye this player's gun is, eased (0 the usual hold, 1 looking down the sights). */
@@ -1469,6 +1551,7 @@ export class Weapons {
     this.reticle?.material.map?.dispose();
     this.reticle?.material.dispose();
     this.flashMaterial.dispose();
+    this.throwModels.dispose();
     this.mortarParts.dispose();
     this.light?.dispose();
   }

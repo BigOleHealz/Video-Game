@@ -51,13 +51,15 @@ async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSessi
 }
 
 /**
- * Waits for what loads in the background after the first frames: the street furniture (eight seconds of play), and the
+ * Waits for what loads in the background after the first frames: the street furniture (started now rather than after eight
+ * seconds of play, a minute or more of SwiftShader frames on CI), and the
  * pedestrian and officer cast with the sidearm (each drawn once far under the world for two frames). Then loads every
  * car style the tier carries (normally each on first sight) and waits for their out-of-sight warm-up frames. Counted
  * before these land, Low read ~190 draws; after, ~270: whether a run's sample fell before or after them decided it.
  * Returns the bytes downloaded before the car styles, which a player wouldn't have fetched yet.
  */
 async function settle(page: Page, bytes: () => number): Promise<number> {
+  await game(page, 'g.loadFurniture()');
   await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);
   await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
   const before = bytes();
