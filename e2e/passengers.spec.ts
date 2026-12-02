@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from './fixtures';
 
 // A world of its own: no traffic or pedestrians, everyone spawning beside a parked four-door (CAR_AT), so nobody has to
 // walk to it through whatever is on the street.

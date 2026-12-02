@@ -1,4 +1,4 @@
-import { devices, expect, test, type CDPSession, type Page } from '@playwright/test';
+import { devices, expect, test, type CDPSession, type Page } from './fixtures';
 
 interface GameDebug {
   snapshots: number;

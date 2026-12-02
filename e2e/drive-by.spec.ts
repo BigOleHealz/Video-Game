@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 interface Car { id: number; x: number; z: number; yaw: number; wrecked: boolean }
 interface Remote { id: number; x: number; z: number; driveBy?: number; vehicle: number }
