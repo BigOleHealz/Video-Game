@@ -60,14 +60,15 @@ describe('mainland layout', () => {
   it('has the landmarks from the map; its low-rise kit buildings are walk-in destructible, its towers lose upper floors only', () => {
     for (const kind of ['hero', 'bank', 'club', 'garage', 'cafe'] as const) expect(buildings.some((b) => b.kind === kind), kind).toBe(true);
     for (const b of buildings.filter((x) => x.destructible)) {
-      // Low-rise: walk-in from the street. Taller: only the top storeys (walkInBase > 0).
-      expect(b.h <= 12 ? walkInBase(b) === 0 : walkInBase(b) > 0, b.id).toBe(true);
+      // Towers and apartment blocks lose only their top storeys (walkInBase > 0); everything else is a walk-in from the street.
+      const tower = b.kind === 'tower' || b.kind === 'hero' || b.kind === 'apartments';
+      expect(tower ? walkInBase(b) > 0 : walkInBase(b) === 0, b.id).toBe(true);
       expect(b.open || b.bespoke, b.id).toBeFalsy();
     }
-    expect(buildings.filter((b) => b.destructible && b.h <= 12).map((b) => b.id)).toEqual(['shops-c1', 'cafe', 'shops-s2', 'shops-s1', 'garage']);
-    expect(buildings.filter((b) => b.destructible && b.h > 12).map((b) => b.id)).toEqual(['tower-w1', 'tower-w2', 'apartments-w', 'hero-maravela', 'apartments-c1', 'tower-c1', 'hero-810', 'tower-c2']);
-    // Every kit building on the mainland other than the bank tower is now destructible.
-    expect(buildings.filter((b) => !b.destructible && !b.open && !b.bespoke).map((b) => b.id)).toEqual(['biscayne-tower']);
+    expect(buildings.filter((b) => b.destructible && walkInBase(b) === 0).map((b) => b.id)).toEqual(['biscayne-tower', 'shops-c1', 'cafe', 'shops-s2', 'shops-s1', 'garage']);
+    expect(buildings.filter((b) => b.destructible && walkInBase(b) > 0).map((b) => b.id)).toEqual(['tower-w1', 'tower-w2', 'apartments-w', 'hero-maravela', 'apartments-c1', 'tower-c1', 'hero-810', 'tower-c2']);
+    // Every kit building on the mainland is destructible (the Biscayne Mutual Tower, four storeys of offices, the last).
+    expect(buildings.filter((b) => !b.destructible && !b.open && !b.bespoke).map((b) => b.id)).toEqual([]);
   });
 
   it('spawns players on a sidewalk and parks the car on a road, both clear of buildings', () => {

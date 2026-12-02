@@ -1,10 +1,9 @@
 import { TOWERS, towerAction, towerRoomAt, type Simulation, type TowerRoom } from '@game/shared';
 
 /**
- * The hero towers' doors and lifts on the server. Use at a tower's street door takes a player to
- * its lobby; Use on a lift pad rides to the next floor; Use at the lobby's front doors goes back out
- * to the sidewalk. Everything is a teleport between the pocket rooms (shared/towers), so the cost
- * is nothing until someone presses Use.
+ * The hero towers' lifts on the server. The lobbies are walked into from the street; Use at a lobby's lift core rides
+ * up to the first pocket room (shared/towers), Use on a room's lift pad to the next floor, and from the top room back
+ * down to the lobby. Every ride is a teleport, so the cost is nothing until someone presses Use.
  */
 export class Towers {
   constructor(private sim: Simulation) {}
@@ -13,13 +12,10 @@ export class Towers {
   use(id: number): boolean {
     const p = this.sim.players.get(id);
     if (!p || p.vehicle !== 0 || (p.health ?? 1) <= 0 || p.down) return false;
-    const action = towerAction(p.x, p.z);
+    const action = towerAction(p.x, p.z, p.y);
     if (!action) return false;
-    if (action.kind === 'leave') this.place(id, action.tower.doorExit.x, action.tower.doorExit.z, action.tower.doorExit.yaw);
-    else {
-      const at = action.kind === 'lift' ? action.to.fromLift : action.to.arrive;
-      this.place(id, at.x, at.z, at.yaw);
-    }
+    const at = action.kind === 'down' ? action.tower.liftOut : action.to.fromLift;
+    this.place(id, at.x, at.z, at.yaw);
     return true;
   }
 
@@ -29,10 +25,12 @@ export class Towers {
     return p ? towerRoomAt(p.x, p.z) : null;
   }
 
-  /** The street door of the tower a player is inside (where police wait for them), or undefined outdoors. */
+  /** The street door of the tower a player is up in (where police wait for them), or undefined outdoors. */
   doorOf(id: number): { x: number; z: number } | undefined {
     const room = this.roomOf(id);
-    return room ? TOWERS.find((t) => t.id === room.tower)!.door : undefined;
+    if (!room) return undefined;
+    const { door } = TOWERS.find((t) => t.id === room.tower)!;
+    return { x: door.x + door.out * 2, z: door.z };
   }
 
   private place(id: number, x: number, z: number, yaw: number): void {

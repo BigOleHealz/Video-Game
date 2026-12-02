@@ -1,6 +1,7 @@
 import { TICK_DT, TICK_HZ } from './constants';
 import { aimRay } from './combat';
 import { WATER_LEVEL } from './water';
+import { unset } from './shape';
 
 /**
  * Thrown weapons, shared so the server's flight and the client's arc preview and drawing agree.
@@ -74,12 +75,18 @@ export interface Thrown {
   rest?: boolean;
   /** Under the bay's surface: sinking slowly. */
   wet?: boolean;
+  /** Thrown out of a car window: that car (by id) is passed through for its first CLEAR_TICKS ticks, so it can't catch its own throw. */
+  clear?: number;
+  clearTicks?: number;
 }
+
+/** How long a throw out of a car passes through that car: it has left the window and the car has moved on. */
+export const CLEAR_TICKS = 8;
 
 /** The queries a flight needs from the world (shared physics.ts PhysicsWorld has them all). */
 export interface ThrowWorld {
   /** First thing along a unit ray within `max`: the world, rubble and cars (with the car's id). */
-  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): { t: number; vehicle?: number } | null;
+  raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: number): { t: number; vehicle?: number } | null;
   /** First fixed surface along a unit ray, with its outward normal (cars are left out). */
   surfaceRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): { t: number; nx: number; ny: number; nz: number } | null;
   /** The bay's floor at (x, z), for something sinking. */
@@ -123,6 +130,7 @@ export function stepThrown(t: Thrown, w: ThrowWorld, dt = TICK_DT): ThrownHit | 
     t.rest = false;
   }
   const h = dt / SUBSTEPS;
+  if (t.clear !== undefined && (t.clearTicks = (t.clearTicks ?? CLEAR_TICKS) - 1) <= 0) unset(t, 'clear');
   for (let i = 0; i < SUBSTEPS; i++) {
     if (t.wet) {
       // Water: heavy drag, a slow sink, and it settles on the bottom.
@@ -151,7 +159,7 @@ export function stepThrown(t: Thrown, w: ThrowWorld, dt = TICK_DT): ThrownHit | 
     const dx = mx / len;
     const dy = my / len;
     const dz = mz / len;
-    const hit = w.raycast(t.x, t.y, t.z, dx, dy, dz, len + spec.radius);
+    const hit = w.raycast(t.x, t.y, t.z, dx, dy, dz, len + spec.radius, t.clear);
     if (hit) {
       let nx = 0;
       let ny = 1;
