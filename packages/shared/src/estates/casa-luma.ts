@@ -2,6 +2,7 @@ import type { StaticBox } from '../casino/geometry';
 import { WALL_STRENGTH, type WallRun } from '../breakable-walls';
 import type { Pit } from '../leisure/beach-club';
 import { casaUpstairs } from './casa-luma-upstairs';
+import { SAFE_BOX } from './safe-box';
 import type { HouseDraft, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSurface } from './houses';
 
 /**
@@ -385,7 +386,10 @@ export function casaLuma(): HouseDraft {
   parts.push(...upstairs.parts);
   furniture.push(...upstairs.furniture);
 
-  const safe = { x: G.east - 0.18, z: -401.5, facing: -QUARTER, pad: { x: G.east - 1.15, z: -401.5 } };
+  // A steel safe on the study's floor, its back to the east wall and its door to the room.
+  const safe = { x: G.east - 0.51, z: -401.5, facing: -QUARTER, pad: { x: G.east - 1.51, z: -401.5 } };
+  // (Marked outdoor so the ceiling coming down never takes its collider: the safe is the piece that never falls.)
+  furniture.push(outdoors(piece('estate-safe', safe.x, safe.z, 0, SAFE_BOX.d, SAFE_BOX.w, SAFE_BOX.h)));
   const rooms: HouseRoom[] = [
     // The ground floor (the study, the hall and the rest share one ceiling height).
     {

@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floor as tslFloor } from 'three/tsl';
+import { buildEstateSafe } from './estate-safe';
 import { ceilingOwner, dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, worldUvBox, type Placement } from './interior-kit';
@@ -941,7 +942,7 @@ export class PalazzoMareView {
     const group = new THREE.Group();
     group.name = 'palazzo-mare:interior';
     const owned: { dispose(): void }[] = [];
-    const safe = buildSafe(this.estate, owned);
+    const safe = buildEstateSafe(this.estate, owned);
     group.add(safe.group);
     const lights: THREE.PointLight[] = [];
     // A few real lights serve the whole house's lamp positions: each frame they hop to the lamps nearest the camera
@@ -1062,9 +1063,6 @@ export class PalazzoMareView {
     if (!this.destruction) return;
     hideFallenInstances(it.group, this.alive);
     for (const k of it.keyed) k.write(this.alive);
-    const s = this.estate.safe;
-    const owner = this.ownerAt(s.x - Math.sin(s.facing) * 0.2, 1.4, s.z - Math.cos(s.facing) * 0.2);
-    it.safeGroup.visible = owner < 0 || this.alive(owner);
   }
 
   private showSafe(it: Interior): void {
@@ -1269,77 +1267,3 @@ function buildPaintings(list: readonly MarePainting[], owned: { dispose(): void 
   return group;
 }
 
-/**
- * The wall safe: a steel box in the library wall, its door hinged on the left, behind a gilt-framed seascape hinged
- * the same way, with cash inside. Built in the safe's own frame (+Z out of the wall) and turned to face the room.
- */
-function buildSafe(estate: Estate, owned: { dispose(): void }[]): { group: THREE.Group; door: THREE.Object3D; painting: THREE.Object3D; cash: THREE.Object3D[] } {
-  const std = (c: number, roughness: number, metalness = 0) => {
-    const m = new THREE.MeshStandardNodeMaterial({ color: c, roughness, metalness });
-    owned.push(m);
-    return m;
-  };
-  const group = new THREE.Group();
-  group.name = 'palazzo-mare:safe';
-  group.position.set(estate.safe.x, 0, estate.safe.z);
-  group.rotation.y = estate.safe.facing;
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, parent: THREE.Object3D = group) => {
-    const g = new THREE.BoxGeometry(w, h, d);
-    owned.push(g);
-    const mesh = new THREE.Mesh(g, mat);
-    mesh.position.set(x, y, z);
-    mesh.receiveShadow = true;
-    parent.add(mesh);
-    return mesh;
-  };
-  const steel = std(0x3a3d41, 0.35, 0.85);
-  const gilt = std(0xcfa95a, 0.28, 1);
-  box(0.8, 0.8, 0.02, 0, 1.4, 0.012, std(0x15161a, 0.6, 0.5));
-  const notes = std(0x6f8f5c, 0.8);
-  const cash: THREE.Object3D[] = [];
-  for (let i = 0; i < 3; i++) cash.push(box(0.3, 0.08, 0.16, -0.15 + (i % 2) * 0.25, 1.08 + i * 0.09, 0.1, notes));
-  const door = new THREE.Group();
-  door.position.set(-0.4, 1.4, 0.05);
-  group.add(door);
-  box(0.76, 0.76, 0.06, 0.38, 0, 0, steel, door);
-  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 24), std(0xc8ccd0, 0.25, 0.95));
-  owned.push(dial.geometry);
-  dial.rotation.x = Math.PI / 2;
-  dial.position.set(0.46, 0.08, 0.05);
-  door.add(dial);
-  box(0.22, 0.05, 0.03, 0.46, -0.16, 0.04, steel, door);
-  // The painting: a seascape in a carved gilt frame.
-  const painting = new THREE.Group();
-  painting.position.set(-0.72, 1.5, 0.11);
-  group.add(painting);
-  box(1.44, 1.16, 0.08, 0.72, 0, 0, gilt, painting);
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 200;
-  const c = canvas.getContext('2d')!;
-  const sky = c.createLinearGradient(0, 0, 0, 120);
-  sky.addColorStop(0, '#d9c49a');
-  sky.addColorStop(1, '#e8dcc0');
-  c.fillStyle = sky;
-  c.fillRect(0, 0, 256, 120);
-  const sea = c.createLinearGradient(0, 110, 0, 200);
-  sea.addColorStop(0, '#5b7c86');
-  sea.addColorStop(1, '#2e4a52');
-  c.fillStyle = sea;
-  c.fillRect(0, 110, 256, 90);
-  c.fillStyle = '#f3ead8';
-  c.beginPath();
-  c.moveTo(150, 112);
-  c.lineTo(162, 60);
-  c.lineTo(176, 112);
-  c.fill();
-  c.fillStyle = '#4a3a2a';
-  c.fillRect(140, 112, 44, 6);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  owned.push(tex);
-  const art = new THREE.MeshStandardNodeMaterial({ map: tex, roughness: 0.85 });
-  owned.push(art);
-  box(1.24, 0.96, 0.02, 0.72, 0, 0.045, art, painting);
-  return { group, door, painting, cash };
-}

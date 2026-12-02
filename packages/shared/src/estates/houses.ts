@@ -123,7 +123,7 @@ export interface HouseRoom {
   well?: { west: number; east: number; north: number; south: number; ceiling: number };
 }
 
-/** Where the wall safe is: its face in a wall, facing into the room (`facing` is the yaw it looks along). */
+/** Where the safe stands: the middle of its footprint on the floor, its door facing into the room (`facing` is the yaw it looks along). */
 export interface HouseSafe {
   x: number;
   z: number;

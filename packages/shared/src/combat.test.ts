@@ -62,7 +62,7 @@ describe('hitscan geometry', () => {
   });
 
   it('gives every gun, the launcher and the flamethrower a way to aim, and no melee weapon, charge or throwable', () => {
-    for (const w of WEAPONS) expect(!!w.ads).toBe(w.kind !== 'melee' && w.kind !== 'charge' && w.kind !== 'throw');
+    for (const w of WEAPONS) expect(!!w.ads).toBe(w.kind !== 'melee' && w.kind !== 'charge' && w.kind !== 'throw' && w.kind !== 'drone');
     // Nothing to look through on either: the camera comes in over the shoulder.
     expect(WEAPONS[Weapon.Launcher]!.ads!.view).toBe('shoulder');
     expect(WEAPONS[Weapon.Flamethrower]!.ads!.view).toBe('shoulder');
