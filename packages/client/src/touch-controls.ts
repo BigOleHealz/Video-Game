@@ -76,6 +76,10 @@ export class TouchState {
   switchPressed = false;
   /** Flying: the FLARE button went down (a salvo of flares). */
   flarePressed = false;
+  /** The BOOM button went down: the C4 detonator. */
+  detonatePressed = false;
+  /** Set by the game each frame: whether we have C4 out, to show the BOOM button. */
+  charges = false;
   /** Set by the game each frame: what the use and fire buttons do here, when not their usual job ('' for usual). */
   useLabel = '';
   fireLabel = '';
