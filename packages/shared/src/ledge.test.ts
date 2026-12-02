@@ -54,6 +54,19 @@ describe('ledges', () => {
     expect(p.mode).toBeUndefined();
   });
 
+  it('something standing close behind a thin wall (a shelf inside a shop window): they come down just past the wall', () => {
+    const { sim, run, face } = facing(1, 0.3);
+    // A shelf 0.75 m behind the wall's far face, taller than they could see over.
+    sim.physics.addProp(9002, [{ x: face + 0.3 + 0.75 + 0.2, y: 1, z: 32, hx: 0.2, hy: 1, hz: 3, yaw: 0 }]);
+    const p = run(still(Buttons.Jump));
+    expect(p.mode).toBe(MoveMode.Ledge);
+    expect(p.side).toBe(LedgeKind.Over);
+    run(still(), LEDGE_TICKS[LedgeKind.Over] + 20);
+    expect(p.x).toBeGreaterThan(face + 0.3 + 0.25);
+    expect(p.x).toBeLessThan(face + 0.3 + 0.75 - 0.25);
+    expect(p.y).toBeCloseTo(0, 1);
+  });
+
   it('a thin waist-high wall is vaulted: over the top and down on the far side, still on their feet', () => {
     const { run, face } = facing(1, 0.3);
     const p = run(still(Buttons.Jump));

@@ -22,6 +22,7 @@ export * from './destruction';
 export * from './rubble-fall';
 export * from './walk-in';
 export * from './glass';
+export * from './window-holes';
 export * from './glass-sources';
 export * from './car-glass';
 export * from './seats';

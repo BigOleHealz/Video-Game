@@ -57,6 +57,8 @@ export class Glass {
   private pending = new Map<number, Map<number, number>>();
   /** The room's tick, set each step. */
   now = 0;
+  /** Called on every change of a pane's level (the room recuts the wall's collision round a gone pane). */
+  onChange?: (id: number, level: number) => void;
 
   constructor(layout: BlockLayout) {
     this.map = new GlassMap(layout);
@@ -81,6 +83,7 @@ export class Glass {
     if (level <= 0) this.panes.delete(id);
     else this.panes.set(id, { level, at: this.now });
     for (const queue of this.pending.values()) queue.set(id, level);
+    this.onChange?.(id, level);
   }
 
   /** Takes a pane up to `level` (never down). True if it changed. */
