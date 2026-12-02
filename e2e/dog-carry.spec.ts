@@ -43,6 +43,7 @@ interface GameDebug {
   snapshots: number;
   dogs: DogState[];
   dogPrompt: string | null;
+  dogsThrownSeen: number[];
   press(code: string, down: boolean): void;
   aim(x: number, y: number, z: number): boolean;
 }
@@ -71,8 +72,20 @@ test('one player picks up the dog and throws it: the other sees it in their arms
   await expect.poll(() => game(b, (g) => g.dogs.length)).toBe(1);
 
   // A looks down at the dog: the prompt offers it, and E picks it up. B sees it in A's arms.
-  await game(a, (g) => g.aim(-2, 0.3, 9));
-  await expect.poll(() => game(a, (g) => g.dogPrompt)).toBe('Press E to pick up the dog');
+  // Both start on the same spot, so they shove apart and A can end up out of reach: A steps up to the dog until the
+  // prompt offers it.
+  await expect
+    .poll(async () => {
+      await game(a, (g) => g.aim(-2, 0.3, 9));
+      const prompt = await game(a, (g) => g.dogPrompt);
+      if (prompt !== 'Press E to pick up the dog') {
+        await game(a, (g) => g.press('KeyW', true));
+        await a.waitForTimeout(90);
+        await game(a, (g) => g.press('KeyW', false));
+      }
+      return prompt;
+    }, { intervals: [400] })
+    .toBe('Press E to pick up the dog');
   await game(a, (g) => g.press('KeyE', true));
   await a.waitForTimeout(150);
   await game(a, (g) => g.press('KeyE', false));
@@ -82,18 +95,16 @@ test('one player picks up the dog and throws it: the other sees it in their arms
   // A throws it up the avenue: B sees it in the air, then down on the street well up the avenue, alive.
   await game(a, (g) => g.aim(-2, 1.6, -20));
   await a.waitForTimeout(200);
-  let flew = false;
-  const poll = setInterval(() => {
-    void game(b, (g) => g.dogs[0]?.act).then((act) => {
-      if (act === THROWN) flew = true;
-    }).catch(() => undefined);
-  }, 50);
   await game(a, (g) => g.press('Mouse0', true));
   await a.waitForTimeout(300);
   await game(a, (g) => g.press('Mouse0', false));
-  await expect.poll(() => game(b, (g) => g.dogs[0]?.act !== THROWN && g.dogs[0]?.act !== CARRIED)).toBe(true);
-  clearInterval(poll);
-  expect(flew).toBe(true);
+  await expect.poll(async () => {
+    const act = await game(b, (g) => g.dogs[0]?.act);
+    return act !== THROWN && act !== CARRIED;
+  }).toBe(true);
+  // B saw it in flight (recorded off the wire, so a slow frame can't skip it).
+  const dogId = await game(b, (g) => g.dogs[0]!.id);
+  expect(await game(b, (g) => g.dogsThrownSeen)).toContain(dogId);
   const landed = await game(b, (g) => g.dogs[0]!);
   expect(DOG.z - landed.z).toBeGreaterThan(3);
   expect(landed.health).toBeGreaterThan(0);
