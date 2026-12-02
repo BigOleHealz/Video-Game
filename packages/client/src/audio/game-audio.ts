@@ -134,7 +134,10 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
+/** The mortar's incoming recording's length (s): it ends on the bomb's impact (tools/audio/mortar-sounds.py). */
+const MORTAR_INCOMING_LENGTH = 2.4;
+
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'mortar', 'mortar-incoming', 'flamethrower', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -392,7 +395,7 @@ export class GameAudio {
   }
 
   /** One positional sound. Returns false when it was skipped (not loaded, too many voices, out of earshot). */
-  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean; muffle?: number; after?: number; fit?: number } = {}): boolean {
+  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean; muffle?: number; after?: number; fit?: number; offset?: number } = {}): boolean {
     const bank = this.bank;
     const bus = this.bus;
     const listener = this.listener;
@@ -424,7 +427,7 @@ export class GameAudio {
       src.disconnect();
       chain.dispose();
     };
-    src.start(bus.ctx.currentTime + (opts.own ? 0 : p.delay) + (opts.after ?? 0));
+    src.start(bus.ctx.currentTime + (opts.own ? 0 : p.delay) + (opts.after ?? 0), Math.min(opts.offset ?? 0, buffer.duration));
     this.played[name] = (this.played[name] ?? 0) + 1;
     return true;
   }
@@ -436,6 +439,10 @@ export class GameAudio {
     const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
     // The close recording fades into the far one with range.
     const far = distantBlend(d);
+    if (name === 'mortar') {
+      this.mortarFire(from, own);
+      return;
+    }
     this.wantHandling();
     if (!sound && d < 40) this.eject(weapon, from, own);
     if (name === 'rpg' || name === 'stinger') {
@@ -499,6 +506,19 @@ export class GameAudio {
    */
   launch(at: { x: number; y: number; z: number }, own = false, stinger = false): void {
     if (this.listener) this.play('launch', at, PROFILES.gun, { own, level: stinger ? 1 : 1.1, ...(stinger ? { rate: 1.18 } : {}) });
+  }
+
+  /** A mortar firing: the deep, hollow report of the bomb leaving the tube (a real M224), ours at once. */
+  mortarFire(at: { x: number; y: number; z: number }, own = false): void {
+    if (this.listener) this.play('mortar', at, PROFILES.gun, { own, level: 1.1 });
+  }
+
+  /**
+   * A mortar bomb coming down near us: the rush and whistle of its fall, started `left` seconds before it lands so it
+   * ends on the blast (the recording is MORTAR_INCOMING_LENGTH long; less time left starts it part-way in).
+   */
+  mortarIncoming(at: { x: number; y: number; z: number }, left: number): void {
+    if (this.listener) this.play('mortar-incoming', at, PROFILES.blast, { level: 1.2, offset: Math.max(0, MORTAR_INCOMING_LENGTH - left) });
   }
 
   /** A tank's smoke dischargers going off: the grenades' pops (the flares' rendered salvo), from the turret. */

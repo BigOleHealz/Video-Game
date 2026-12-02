@@ -11,6 +11,7 @@ import { releaseClone } from './release';
 import { ThrowModels } from './throw-models';
 import { THROW_WIND_TIME, throwHands } from './throw-pose';
 import { ThrownKind } from '@game/shared';
+import { MortarParts } from './mortar-model';
 
 /**
  * Guns in the avatars' hands. Each avatar gets a gun root in its own frame (forward -Z, right +X,
@@ -123,6 +124,11 @@ const FLAME_RIGHT: Vec3 = [0, -0.11, -0.09];
 const STINGER_BACK = 0.35;
 const STINGER_LENGTH = 1.52;
 const FLAME_LEFT: Vec3 = [-0.01, -0.075, -0.52];
+/** The carried mortar's tube axis over the pivot, and how far its breech end sits behind the shoulder (m). */
+const MORTAR_AXIS = 0.06;
+const MORTAR_BACK = 0.32;
+/** The carried mortar's slope (rad, muzzle up): it doesn't follow the aim, which picks its range. */
+const MORTAR_CARRY_PITCH = 0.12;
 
 export const HOLDS: readonly Hold[] = [
   // Carbine: stock in the right shoulder pocket, barrel level, left hand forward on the handguard.
@@ -157,6 +163,9 @@ export const HOLDS: readonly Hold[] = [
   // Stinger: the tube on the right shoulder like the RPG, the right hand on the gripstock's pistol grip under the cheek
   // and the left forward under the tube. The muzzle is the tube's mouth, where the missile leaves.
   { pivot: [0.15, 1.42, 0.03], right: [0, -0.035, -0.06], left: [-0.03, LAUNCHER_AXIS - 0.075, -0.4], muzzle: [0, LAUNCHER_AXIS, STINGER_BACK - STINGER_LENGTH], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.7, -0.2, -0.65], [0, 1, 0]], curl: [0.95, 0.95], flash: 0.3 },
+  // Mortar, carried: the tube over the right shoulder, the baseplate behind it, the right hand under the tube by the
+  // shoulder and the left forward round the folded bipod. Fired, it's laid on the ground instead (AimDown.laid).
+  { pivot: [0.15, 1.42, 0.03], right: [0, MORTAR_AXIS - 0.05, -0.08], left: [-0.03, MORTAR_AXIS - 0.05, -0.36], muzzle: [0, MORTAR_AXIS, MORTAR_BACK - 0.95], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.7, -0.2, -0.65], [0, 1, 0]], curl: [1.1, 1.1], flash: 0 },
 ];
 
 /** A throw's arms pivot from the right shoulder, like a gun's. */
@@ -418,6 +427,8 @@ export interface AimDown {
   on: boolean;
   aimHeight: number;
   firstPerson: boolean;
+  /** The mortar is laid on the ground in front of them (mortar-view.ts draws it there): nothing in the hands. */
+  laid?: boolean;
 }
 
 /** The weapon slot a diver's speargun takes in a view (no Weapon has it). */
@@ -573,6 +584,8 @@ export class Weapons {
   /** The grenade and the Molotov, shared with their flight (throwables-view.ts). */
   readonly throwModels = new ThrowModels();
   private pistol = sidearmGeometry();
+  /** The mortar's geometry and paint, shared with the laid mortars (mortar-view.ts). */
+  readonly mortarParts = new MortarParts();
   private polymer = new THREE.MeshStandardNodeMaterial({ color: 0x1d1e20, roughness: 0.65, metalness: 0 });
   private steel = new THREE.MeshStandardNodeMaterial({ color: 0x2a2c2f, roughness: 0.38, metalness: 0.8 });
   private rifle = rifleGeometry();
@@ -746,6 +759,10 @@ export class Weapons {
       g.add(m);
     } else if (weapon === Weapon.Grenade || weapon === Weapon.Molotov) {
       g.add(this.throwModels.mesh(weapon === Weapon.Grenade ? ThrownKind.Grenade : ThrownKind.Molotov));
+    } else if (weapon === Weapon.Mortar) {
+      const m = this.mortarParts.carried();
+      m.position.set(0, MORTAR_AXIS, MORTAR_BACK);
+      g.add(m);
     } else if (weapon === Weapon.Sidearm) {
       mesh(this.pistol.frame, this.polymer);
       mesh(this.pistol.slide, this.steel);
@@ -779,7 +796,7 @@ export class Weapons {
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
     // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
-    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Grenade), this.model(Weapon.Molotov)];
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar), this.model(Weapon.Grenade), this.model(Weapon.Molotov)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
@@ -833,8 +850,12 @@ export class Weapons {
       if (v.spear) v.spear.gun.visible = false;
     }
     const def = WEAPONS[weapon];
-    // Bare fists: nothing in hand and no arm IK; the jab and cross clips pose the arms.
-    if (weapon === Weapon.Fists) {
+    if (weapon === Weapon.Mortar) {
+      v.guns[weapon]!.visible = !aim?.laid;
+      pitch = MORTAR_CARRY_PITCH;
+    }
+    // Bare fists: nothing in hand and no arm IK; the jab and cross clips pose the arms. Likewise beside a laid mortar.
+    if (weapon === Weapon.Fists || (weapon === Weapon.Mortar && aim?.laid)) {
       v.flash.visible = false;
       // Let go of a lean the gun left, or it stays when the fists' clips don't key the spine.
       if (v.spine) bendBone(v.spine, v.bend, tmp.v0.set(1, 0, 0), 0);
@@ -1335,6 +1356,7 @@ export class Weapons {
     this.reticle?.material.dispose();
     this.flashMaterial.dispose();
     this.throwModels.dispose();
+    this.mortarParts.dispose();
     this.light?.dispose();
   }
 }

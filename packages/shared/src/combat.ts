@@ -43,6 +43,8 @@ export interface WeaponDef {
    * short hold, and a missile fired with a lock homes (homing.ts). Fired with no lock it flies straight.
    */
   seeker?: boolean;
+  /** The mortar: its shell lobs onto a spot picked by the aim's pitch (mortar.ts) instead of flying along the aim. */
+  mortar?: boolean;
   /** Thrown weapons: what leaves the hand (throwables.ts ThrownKind). The magazine is the one in hand; the next comes out over the reload. */
   throws?: number;
 }
@@ -51,11 +53,12 @@ export interface WeaponDef {
  * Aiming down a gun's sights. `sights`: first person, the eye behind the gun's own iron sights or optic (the client
  * lines the model's sight up with the screen centre). `scope`: first person through a magnified scope, drawn as the
  * full-screen scope picture. `shoulder`: no sights to look through (a flamethrower), so the third-person camera just
- * comes in tighter over the shoulder. `fov` is the camera's field of view (degrees) while aiming; the usual view is 60.
+ * comes in tighter over the shoulder. `mortar`: the mortar is laid, and the camera rises behind it to look out over the
+ * spot its shell will land on (mortar.ts). `fov` is the camera's field of view (degrees) while aiming; the usual view is 60.
  */
 export interface AdsDef {
   fov: number;
-  view: 'sights' | 'scope' | 'shoulder';
+  view: 'sights' | 'scope' | 'shoulder' | 'mortar';
 }
 
 /** Index into WEAPONS for each weapon, so code never relies on the list's order by number. */
@@ -70,8 +73,9 @@ export const Weapon = {
   Launcher: 7,
   Flamethrower: 8,
   Stinger: 9,
-  Grenade: 10,
-  Molotov: 11,
+  Mortar: 10,
+  Grenade: 11,
+  Molotov: 12,
 } as const;
 
 /**
@@ -108,6 +112,10 @@ export const WEAPONS: readonly WeaponDef[] = [
   // seeker's tone goes steady, then fire a homing missile (homing.ts SHOULDER_*). One missile, then a long reload.
   // Found on the military base, not carried from the start (pickups.ts BASE_PICKUP_SPOTS).
   { name: 'stinger', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(3.5 * TICK_HZ), range: 1600, ads: { fov: 34, view: 'shoulder' }, seeker: true },
+  // Portable 60 mm mortar: set down in front of you, it lobs a shell up a high arc onto a spot 25 to 320 m away that the
+  // aim's pitch picks (mortar.ts). A round dropped down the tube every couple of seconds; the shell bursts as a blast
+  // (MORTAR_POWER). Found on the military base (pickups.ts BASE_PICKUP_SPOTS).
+  { name: 'mortar', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.2 * TICK_HZ), range: 320, ads: { fov: 50, view: 'mortar' }, mortar: true },
   // Frag grenade (an M67): hold Fire to pull the pin and cook it (4 s fuse, throwables.ts GRENADE_FUSE_TICKS), let go to
   // throw. It bounces and rolls, then goes off as a blast (BLAST_* times GRENADE_POWER). The next one is in hand a second later.
   { name: 'grenade', kind: 'throw', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: Math.round(1 * TICK_HZ), range: 0, throws: 0 },
