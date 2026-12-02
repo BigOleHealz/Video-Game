@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BLAST_RADIUS, Buttons, initPhysics, isDead, isDown, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, MAINLAND, MAX_HEALTH, MAX_REWIND_TICKS, REGEN_DELAY_TICKS, RESPAWN_TICKS, WEAPONS, type InputCommand } from '@game/shared';
 import { HitZone, type ShotEvent } from '@game/shared';
+import { MarinePhase, Species } from '@game/shared';
 import { carSubmerged, CITY, createVehicle, HARBOR_BEACH, isBoat, seabedY } from '@game/shared';
 import { SUNK_TICKS } from './combat';
 import { Room } from './room';
@@ -265,5 +266,26 @@ describe('cars sunk in the bay', () => {
     const back = room.sim.vehicles.get(parked)!;
     expect([back.x, back.z]).toEqual([pose.x, pose.z]);
     expect(back.y).toBe(0);
+  });
+
+  it('a bullet kills a sea animal outright (it floats and bleeds), while a blast bursts it apart', () => {
+    const room = new Room(CITY, { marine: true });
+    const a = room.addPlayer();
+    room.sim.setPlayer(a.id, { x: -2, y: 0, z: 10, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    const [shot, blasted] = room.marine.animals.filter((m) => m.species === Species.Shark);
+    const put = (m: typeof shot) => Object.assign(m!, { x: -2, y: 1, z: -2, speed: 0 });
+    const ox = -2 + 0.55;
+    let seq = 0;
+    for (let i = 0; i < 90 && shot!.phase !== MarinePhase.Dead && shot!.phase !== MarinePhase.Burst; i++) {
+      put(shot);
+      const yaw = Math.atan2(-(-2 - ox), -(-2 - 10));
+      const pitch = Math.atan2(1 - 1.5, Math.hypot(-2 - ox, -12));
+      room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw, pitch, view: room.tick, buttons: Buttons.Fire }]);
+      room.step();
+    }
+    expect(shot!.phase).toBe(MarinePhase.Dead);
+    put(blasted);
+    room.combat.blast(-2, 1, -2, room.tick, 0, a.id);
+    expect(blasted!.phase).toBe(MarinePhase.Burst);
   });
 });
