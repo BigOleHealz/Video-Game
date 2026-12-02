@@ -207,7 +207,29 @@ export function accounts(): Promise<AccountClient> {
   return shared;
 }
 
+/** A ticket fetched as the player picks a room is used for the first Join if it is younger than this (server TTL 5 min). */
+const EARLY_TICKET_MS = 4 * 60_000;
+let early: { ticket: Promise<string>; at: number } | null = null;
+
+/** A ticket now ('' as a guest, with no network at all when this browser holds no sign-in). */
+async function freshTicket(): Promise<string> {
+  if (!readToken()) return '';
+  return (await accounts()).ticket();
+}
+
+/**
+ * Fetches the first Join's ticket as the player picks a room, before the world starts downloading: once it is, every
+ * connection to the server is busy with models and textures, and a request queued behind them could outlast the
+ * server's wait for the Join.
+ */
+export function prefetchTicket(): void {
+  early = { ticket: freshTicket().catch(() => ''), at: Date.now() };
+}
+
 /** A join ticket for the next Join ('' as a guest). Connection calls it as each socket opens. */
 export async function joinTicket(): Promise<string> {
-  return (await accounts()).ticket();
+  const e = early;
+  early = null;
+  if (e && Date.now() - e.at < EARLY_TICKET_MS) return e.ticket;
+  return freshTicket();
 }

@@ -3,7 +3,7 @@ import { isRole, MAX_PLAYER_NAME, MAX_TICKET, type Role } from '@game/shared';
 
 /**
  * Join tickets (docs/ONLINE.md): the directory signs who a player is, the game server checks the signature without a
- * database call. Every game service shares JOIN_SECRET. A ticket lives 60 s and works once; it travels in the Join
+ * database call. Every game service shares the secret. A ticket lives 5 minutes and works once; it travels in the Join
  * message, never in a URL.
  */
 export interface Ticket {
@@ -16,7 +16,8 @@ export interface Ticket {
   nonce: string;
 }
 
-export const TICKET_TTL_MS = 60_000;
+/** Long enough for a client to fetch one as the player picks a room and use it once the world has loaded. */
+export const TICKET_TTL_MS = 5 * 60_000;
 
 const b64 = (data: Buffer | string): string => Buffer.from(data).toString('base64url');
 

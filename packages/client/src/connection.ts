@@ -46,8 +46,8 @@ export class Connection {
     this.ws = ws;
     ws.binaryType = 'arraybuffer';
     // The first message says where we're going; the server answers with Hello or a close code saying why not.
-    // A signed-in player's ticket is fetched now, not earlier: it lasts a minute and a slow device can take longer than
-    // that to build the world. Without one (a guest, or the ticket couldn't be had) the server makes us a guest.
+    // A signed-in player's ticket (account.ts joinTicket: the one fetched as the room was picked, else a new one).
+    // Without one (a guest, or the ticket couldn't be had) the server makes us a guest.
     ws.addEventListener('open', () => {
       void (this.join.ticket?.() ?? Promise.resolve('')).catch(() => '').then((ticket) => {
         if (ws.readyState === WebSocket.OPEN) ws.send(encode({ type: MessageType.Join, room: this.join.room ?? '', mode: this.join.mode ?? 'free', resume: this.join.resume ?? '', ticket }));

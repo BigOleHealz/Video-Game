@@ -126,7 +126,7 @@ import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMu
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
-import { joinTicket } from './account';
+import { joinTicket, prefetchTicket } from './account';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
@@ -3755,6 +3755,7 @@ function boot(): void {
   const enter = (room: string, mode: GameMode, resume?: string): void => {
     if (starting || session) return;
     starting = true;
+    prefetchTicket();
     hideHome?.();
     hideHome = null;
     void startWorld({
