@@ -318,7 +318,7 @@ import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
 import { Throwables } from './throwables';
 import { Charges, type ChargePerson } from './charges';
-import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, type Glass } from './glass';
+import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, pastWindows, type Glass } from './glass';
 
 /** How long a sunk car with nobody aboard stays on the seabed before it's cleared (30 Hz ticks): 20 s. */
 export const SUNK_TICKS = 600;
@@ -334,8 +334,8 @@ const PERSON_DENT_SHARE = 0.15;
 const BLAST_HEIGHT = 0.7;
 /** A blow this hard (a bat, a sword) smashes a window outright; a punch only cracks it. */
 const SMASHING_BLOW = 30;
-/** How far past a gone window's frame a round is traced on from (m): through the thickness of the frame's collider. */
-const PAST_PANE = 0.15;
+/** A shot starts at least this far off a wall beside the shooter (m). */
+const SHOT_START_CLEAR = 0.05;
 /** A whole pane takes this much out of a round going through it (tempered and laminated glass turn and slow it). */
 export const GLASS_PASS = 0.85;
 /** A car hit harder than this (m/s into the obstacle) loses the window on the side it hit. */
@@ -509,6 +509,7 @@ export class Combat {
       blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker),
       damageVehicle: (id, amount, tick, attacker) => this.damageVehicle(id, amount, tick, attacker, 'blast'),
       people: () => this.chargePeople(),
+      glass: () => this.glass,
     });
     sim.onCrash = (v, incoming, nx, nz) => {
       if (isAircraft(v)) return this.crashAircraft(v, incoming);
@@ -528,6 +529,7 @@ export class Combat {
       people: () => this.peopleNow(),
       alarm: (x, z, radius, tick) => this.peds?.alarm(x, z, radius, tick),
       isPlayer: (id) => this.sim.players.has(id),
+      glass: () => this.glass,
     });
     sim.onSlam = (v, speed, corner) => {
       if (isBoat(v)) return;
@@ -664,6 +666,7 @@ export class Combat {
     const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
     // Straight ahead out of a car is its own windscreen: the trigger does nothing there.
     if (!ray) return;
+    if (!seat) this.fromBody(p, ray);
     if (arms.ammo[slot]! <= 0) {
       this.reload(arms, slot, tick);
       return;
@@ -860,19 +863,38 @@ export class Combat {
     }
   }
 
+  /**
+   * Pulls a shot's start (over the right shoulder, SHOULDER_OFFSET out from the body's axis) back in where a wall or a
+   * car is closer than that: with that shoulder against a wall the point is inside it, and a trace from there meets
+   * the wall at once, so every round would stop in it. Traced out from the body's axis at the shot's height.
+   */
+  private fromBody(p: { x: number; z: number }, ray: Ray): Ray {
+    const ox = ray.ox - p.x;
+    const oz = ray.oz - p.z;
+    const reach = Math.hypot(ox, oz);
+    if (reach < 1e-6) return ray;
+    const hit = this.sim.physics.raycast(p.x, ray.oy, p.z, ox / reach, 0, oz / reach, reach + SHOT_START_CLEAR);
+    if (!hit) return ray;
+    const k = Math.max(0, hit.t - SHOT_START_CLEAR) / reach;
+    ray.ox = p.x + ox * k;
+    ray.oz = p.z + oz * k;
+    return ray;
+  }
+
   /** One round along `ray`. `loud` raises the alarm (pedestrians, witnesses, birds) for it. */
   private round(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own: number | undefined, loud: boolean, dropped?: ReadonlySet<number>): Round {
     const p = this.sim.players.get(id)!;
     // Cars are met below, as the shooter saw them (and by the shape they're drawn in): the walls are traced without them.
     this.ownCar = own;
     const from = own !== undefined ? this.sim.vehicles.get(own) : undefined;
-    let wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, this.skipCars, !!from && isAircraft(from));
-    // A window that's gone with a room behind it (the bank's): the round carries on in past its frame.
-    for (let k = 0; k < 2 && wall && wall.vehicle === undefined && this.glass?.openAt(ray.ox + ray.dx * wall.t, ray.oy + ray.dy * wall.t, ray.oz + ray.dz * wall.t); k++) {
-      const skip = wall.t + PAST_PANE;
-      const on = this.sim.physics.raycast(ray.ox + ray.dx * skip, ray.oy + ray.dy * skip, ray.oz + ray.dz * skip, ray.dx, ray.dy, ray.dz, weapon.range - skip, this.skipCars);
-      wall = on ? { ...on, t: on.t + skip } : null;
-    }
+    // A window with a room on its other side (the bank's, a walk-in building's), either way through: the round goes on
+    // past its frame, holing the glass if it's still there (below, once it's known nothing nearer took the round).
+    const panes: { id: number; t: number }[] = [];
+    const fromAir = !!from && isAircraft(from);
+    const wall = pastWindows(this.glass, (ox, oy, oz, max) => this.sim.physics.raycast(ox, oy, oz, ray.dx, ray.dy, ray.dz, max, this.skipCars, fromAir), ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, (id, t) => {
+      if (!panes.some((p) => p.id === id)) panes.push({ id, t });
+      return true;
+    });
     const open = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
     const view = this.viewTick(input, tick);
@@ -923,6 +945,11 @@ export class Combat {
     if (this.birds && loud) {
       this.birds.alarm(ray.ox, ray.oz, tick);
       this.birds.alarm(to[0], to[2], tick);
+    }
+    // Each building window it reached cracks the same way, and a whole one slows it.
+    for (const pane of panes) {
+      if (pane.t > t + 1e-6) continue;
+      if (this.glass!.hit(pane.id, roundDamage(weapon, pane.t))) through *= GLASS_PASS;
     }
     const damage = roundDamage(weapon, t) * through;
     if (atCar) {
@@ -1492,7 +1519,7 @@ export class Combat {
       this.putRocket({ id: 0, shooter: id, x: aim.tube.x, y: aim.tube.y, z: aim.tube.z, ...rocketDirection(input.yaw, aim.pitch), tick, kind: aim.kind }, p.x, p.z, tick);
       return;
     }
-    const ray = aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
+    const ray = this.fromBody(p, aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p)));
     const seeker = weapon.seeker ? { kind: RocketKind.Stinger, ...(isLocked(arms.lock ?? null, tick, SHOULDER_LOCK_TICKS) ? { target: arms.lock!.target, born: tick } : {}) } : {};
     if (weapon.seeker) arms.lock = null;
     this.putRocket({ id: 0, shooter: id, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, ...seeker }, p.x, p.z, tick);
@@ -1563,7 +1590,8 @@ export class Combat {
       // An aircraft's own rockets leave from inside its box, and a shell its own tank's hull (the barrel can reach back
       // over the deck): they pass through. Aircraft rockets also fly over the bay's invisible edge walls.
       const own = r.vehicle ?? (r.kind === RocketKind.Shell ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
-      const wall = this.sim.physics.raycast(from.x, from.y, from.z, seg.dx, seg.dy, seg.dz, reach, own, r.vehicle !== undefined);
+      // Through a window that's gone, into the room behind it (or out of one): a whole one stops it (and its blast breaks it).
+      const wall = pastWindows(this.glass, (ox, oy, oz, max) => this.sim.physics.raycast(ox, oy, oz, seg.dx, seg.dy, seg.dz, max, own, r.vehicle !== undefined), from.x, from.y, from.z, seg.dx, seg.dy, seg.dz, reach, (pane) => this.glass!.isBroken(pane));
       if (wall) reach = wall.t;
       // The sea: it doesn't go off at the surface. It plunges in and runs on (the blast near the seabed, a swimmer, a
       // hull or an animal sets it off first), going off underwater once it has run PLUNGE_RUN metres below the surface.
