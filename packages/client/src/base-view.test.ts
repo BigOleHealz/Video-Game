@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FENCE_RUNS } from '@game/shared';
-import { RAZOR_STRETCH, razorChunks, segmentDistance } from './base-view';
+import * as THREE from 'three/webgpu';
+import { CITY, FENCE_RUNS, MILITARY_ISLAND } from '@game/shared';
+import { baseDistance, farBaseGeometry, RAZOR_STRETCH, razorChunks, segmentDistance } from './base-view';
 import { PROFILES } from './quality';
 
 describe('base razor wire', () => {
@@ -27,5 +28,46 @@ describe('base razor wire', () => {
   it('Low draws the razor wire only near the camera, and nowhere near as far as the mainland spawn', () => {
     expect(PROFILES.low.fenceDetailRange).toBeLessThan(100);
     for (const tier of ['low', 'medium', 'high'] as const) expect(PROFILES[tier].fenceDetailRange).toBeGreaterThan(0);
+  });
+});
+
+describe('far military base', () => {
+  it('measures distance to the base\'s land, 0 on it', () => {
+    expect(baseDistance((MILITARY_ISLAND.west + MILITARY_ISLAND.east) / 2, (MILITARY_ISLAND.north + MILITARY_ISLAND.south) / 2)).toBe(0);
+    expect(baseDistance(MILITARY_ISLAND.east + 30, (MILITARY_ISLAND.north + MILITARY_ISLAND.south) / 2)).toBeCloseTo(30);
+  });
+
+  // Fourteen draws from the mainland spawn, every frame, for an island 160 m off: Low draws it as one mesh from there.
+  it('Low draws the far base from the mainland spawn, and every tier draws it in full on the island', () => {
+    expect(baseDistance(CITY.spawn.x, CITY.spawn.z)).toBeGreaterThan(PROFILES.low.baseDetailRange);
+    for (const tier of ['low', 'medium', 'high'] as const) expect(PROFILES[tier].baseDetailRange).toBeGreaterThanOrEqual(PROFILES.low.baseDetailRange);
+    expect(PROFILES.low.baseDetailRange).toBeGreaterThan(PROFILES.low.fenceDetailRange);
+  });
+
+  it('merges the opaque parts into one coloured geometry, tinting by part and lifting the paint off the asphalt', () => {
+    const tinted = (hex: number, y = 0) => {
+      const g = new THREE.BoxGeometry(1, 1, 1).translate(0, y, 0);
+      const c = new THREE.Color(hex);
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).map((_, i) => [c.r, c.g, c.b][i % 3]!), 3));
+      return g;
+    };
+    const asphalt = tinted(0xffffff);
+    const paint = tinted(0xff0000);
+    const glass = tinted(0x00ff00);
+    const g = farBaseGeometry({ asphalt: [asphalt], paint: [paint], glass: [glass] })!;
+    // Glass keeps its own mesh (it glows at night): 36 vertices each for the asphalt and paint boxes only.
+    expect(g.getAttribute('position').count).toBe(72);
+    expect(Object.keys(g.attributes).sort()).toEqual(['color', 'normal', 'position']);
+    const col = g.getAttribute('color');
+    const pos = g.getAttribute('position');
+    // Asphalt is white-tinted: its colour is the asphalt tone; paint keeps its red, raised 10 cm.
+    expect(col.getX(0)).toBeCloseTo(col.getZ(0), 1);
+    expect(col.getX(0)).toBeLessThan(0.1);
+    expect(col.getX(36)).toBeCloseTo(1, 3);
+    expect(col.getY(36)).toBe(0);
+    const ys = (from: number) => Array.from({ length: 36 }, (_, i) => pos.getY(from + i));
+    expect(Math.min(...ys(36)) - Math.min(...ys(0))).toBeCloseTo(0.1, 5);
+    // The sources are left for the detailed meshes.
+    expect(asphalt.getAttribute('position')).toBeDefined();
   });
 });

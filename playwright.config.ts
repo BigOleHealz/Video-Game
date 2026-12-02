@@ -6,7 +6,7 @@ import { defineConfig, devices } from '@playwright/test';
 process.env.DAY_START_HOUR ??= '17.5';
 process.env.DAY_MINUTES ??= '0';
 
-const HEAVY = /(passengers|black-hawk-seats|casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball|spearfish|skatepark|birds|zombies|knockable-props|breakable-walls|club|bar|stinger|light-pool|charges)\.spec/;
+const HEAVY = /(passengers|black-hawk-seats|casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball|spearfish|skatepark|birds|zombies|knockable-props|breakable-walls|club|bar|stinger|light-pool|charges|dogs)\.spec/;
 
 // CI splits the heavy specs across runners (each spec has a server of its own, so they don't interfere). E2E_HEAVY_GROUP=1
 // to 3 pick the longest specs, grouped to under ten minutes a runner; 4 takes every other heavy spec, so a new one always
@@ -35,7 +35,7 @@ export default defineConfig({
     {
       command: 'pnpm --filter @game/server exec tsx src/main.ts',
       url: 'http://127.0.0.1:8787/healthz',
-      env: { PORT: '8787', POLICE_ON: '1', DAY_START_HOUR: process.env.DAY_START_HOUR, DAY_MINUTES: process.env.DAY_MINUTES },
+      env: { PORT: '8787', POLICE_ON: '1', DOGS: '0', DAY_START_HOUR: process.env.DAY_START_HOUR, DAY_MINUTES: process.env.DAY_MINUTES },
       reuseExistingServer: !process.env.CI,
       stdout: 'pipe',
       timeout: 120_000,

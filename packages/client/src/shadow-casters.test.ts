@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { enableShadowProxies, mergeCasters, setCasting, SHADOW_ONLY_LAYER, shadowProxy, ViewShadowTest } from './shadow-casters';
+import { castCharacterShadows, enableShadowProxies, isCardMesh, mergeCasters, setCasting, SHADOW_ONLY_LAYER, shadowProxy, ViewShadowTest } from './shadow-casters';
 import { PROFILES } from './quality';
 
 // Two quads sharing an edge, given as separate parts (as two kit materials would be).
@@ -64,5 +64,23 @@ describe('shadow casters', () => {
       expect(PROFILES[tier].shadowLead).toBe(0);
       expect(PROFILES[tier].offscreenCharacterShadows).toBe(true);
     }
+  });
+});
+
+describe('character shadows', () => {
+  it('leaves the alpha-card mesh out of the shadow pass when cards are off (Low), and keeps body and head', () => {
+    const model = new THREE.Group();
+    const mesh = (name: string) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+      (m.material as THREE.Material).name = name;
+      model.add(m);
+      return m;
+    };
+    const [body, head, cards] = [mesh('f020_body'), mesh('f020_head'), mesh('f020_opacity')];
+    castCharacterShadows(model, false);
+    expect([body.castShadow, head.castShadow, cards.castShadow]).toEqual([true, true, false]);
+    expect(isCardMesh(cards)).toBe(true);
+    castCharacterShadows(model, true);
+    expect([body.castShadow, head.castShadow, cards.castShadow]).toEqual([true, true, true]);
   });
 });

@@ -211,6 +211,23 @@ interface Ped {
  * The fields a person only gets later (posted, an errand, a call to the police...), present from the start so every
  * person has the same shape: added one by one as each needed them, the hot loops ended up reading many shapes.
  */
+/** What a dog on a leash needs to know about the person walking it (Pedestrians.walker). */
+export interface DogOwner {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** How fast they're going (0 standing about). */
+  speed: number;
+  alive: boolean;
+  down: boolean;
+  fleeing: boolean;
+  cowering: boolean;
+  /** Where the danger they're running from was. */
+  fleeX: number;
+  fleeZ: number;
+}
+
 const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined } as const;
 
 /**
@@ -930,6 +947,39 @@ export class Pedestrians {
     p.errand = pick;
     p.route = route;
     return true;
+  }
+
+  /**
+   * The person holding a dog's leash, as the dog sees them (one answer object reused: read it at once), or null when
+   * there's nobody by that id any more (cleared away, or taken by the infected). Dead bodies still answer, as dead.
+   */
+  walker(id: number, tick: number): DogOwner | null {
+    const p = this.peds.get(id);
+    if (!p) return null;
+    const w = this.walkerScratch;
+    w.x = p.x;
+    w.y = p.y;
+    w.z = p.z;
+    w.yaw = p.yaw;
+    w.alive = p.health > 0;
+    w.down = p.health > 0 && (p.downUntil > 0 || p.knockAt > 0);
+    w.cowering = (p.cowerUntil ?? 0) > tick;
+    w.fleeing = p.health > 0 && p.fleeUntil > tick && !w.cowering;
+    w.fleeX = p.fleeX;
+    w.fleeZ = p.fleeZ;
+    // Standing still: waiting at a kerb or a bridge, loitering, or lingering at a shopfront.
+    w.speed = w.down || w.cowering || (p.pauseUntil ?? 0) > tick || (p.dwellUntil ?? 0) > tick || p.posted ? 0 : p.speed;
+    return w;
+  }
+  private readonly walkerScratch: DogOwner = { x: 0, y: 0, z: 0, yaw: 0, speed: 0, alive: true, down: false, fleeing: false, cowering: false, fleeX: 0, fleeZ: 0 };
+
+  /** People who could be out walking a dog: calm walkers on the sidewalks (not staff at a post, officers, fighters or partiers). */
+  dogWalkers(tick: number, out: number[]): void {
+    out.length = 0;
+    for (const p of this.alive) {
+      if (p.posted || p.party || p.fight || p.downUntil || p.knockAt || p.fleeUntil > tick || p.look >= PED_LOOKS) continue;
+      out.push(p.id);
+    }
   }
 
   snapshot(): PedSnapshot[] {

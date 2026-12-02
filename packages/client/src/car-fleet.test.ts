@@ -158,6 +158,49 @@ describe('car fleet', () => {
 
   const pose = (over: Partial<CarPose> = {}): CarPose => ({ id: 7, x: 10, y: 0, z: -5, yaw: 0.4, wrecked: false, ...over });
 
+  it('pairs each axle\'s wheels into one draw (Low), the right wheel the left one turned half round on its own hub', () => {
+    const car = wheeledCar();
+    // Scanned cars share one wheel material across the corners.
+    let shared: THREE.Material | undefined;
+    car.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || (mesh.material as THREE.Material).name !== 'Cheetah_Chrome') return;
+      shared ??= mesh.material as THREE.Material;
+      mesh.material = shared;
+    });
+    const single = new CarFleet(4, new THREE.MeshBasicMaterial(), undefined, false);
+    const paired = new CarFleet(4, new THREE.MeshBasicMaterial(), undefined, false, true);
+    single.setModel(wheeledCar());
+    paired.setModel(car);
+    const wheels = (f: CarFleet) => (f.group.children as THREE.InstancedMesh[]).filter((m) => m.name.startsWith('wheel:'));
+    expect(wheels(single).map((m) => m.name).sort()).toEqual(['wheel:FL', 'wheel:FR', 'wheel:RL', 'wheel:RR']);
+    expect(wheels(paired).map((m) => m.name).sort()).toEqual(['wheel:FL+FR', 'wheel:RL+RR']);
+    // Two draws fewer per style; calipers aren't paired (turned round they would sit on the wrong side of the disc).
+    expect(paired.group.children.length).toBe(single.group.children.length - 2);
+    const cars = [pose({ id: 1, wheel: 0.3, speed: 5 }), pose({ id: 2, x: 30, yaw: -1 })];
+    single.update(cars, 0.1);
+    paired.update(cars, 0.1);
+    const byName = (f: CarFleet, name: string) => wheels(f).find((m) => m.name === name)!;
+    const at = (mesh: THREE.InstancedMesh, i: number) => {
+      const m = new THREE.Matrix4();
+      mesh.getMatrixAt(i, m);
+      return m;
+    };
+    for (const [axle, left, right] of [['wheel:FL+FR', 'wheel:FL', 'wheel:FR'], ['wheel:RL+RR', 'wheel:RL', 'wheel:RR']] as const) {
+      const mesh = byName(paired, axle);
+      expect(mesh.count).toBe(4);
+      for (const car of [0, 1]) {
+        // The left wheel exactly as unpaired; the right one on the right hub, steered and spun the same, turned half round.
+        expect(at(mesh, car * 2).equals(at(byName(single, left), car))).toBe(true);
+        const want = at(byName(single, right), car).multiply(new THREE.Matrix4().makeRotationY(Math.PI));
+        const got = at(mesh, car * 2 + 1);
+        got.elements.forEach((v, k) => expect(v).toBeCloseTo(want.elements[k]!, 5));
+        // Turned, not mirrored: the winding (and so the shading) stays right.
+        expect(got.determinant()).toBeGreaterThan(0);
+      }
+    }
+  });
+
   it('reads which corner a wheel or caliper mesh belongs to from the node names', () => {
     const car = wheeledCar();
     const kinds = new Set<string>();
