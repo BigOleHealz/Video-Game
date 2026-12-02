@@ -6,6 +6,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 const ONE = new THREE.Vector3(1, 1, 1);
 /** How far the camera moves (m) before the drawn items are picked again. */
 const REPICK = 4;
+/** Frames every item is drawn after the models arrive, so each model is on the GPU before any is picked out by range. */
+const WARM_FRAMES = 3;
 
 /**
  * The street furniture (bins, hydrants, parking meters, benches, café tables and chairs: shared/props.ts
@@ -34,8 +36,10 @@ export class StreetFurnitureView {
   private dirty = true;
   /** Items drawn last pick, over all kinds (for tests). */
   drawn = 0;
-  /** True once every model has loaded (or was found missing), its pipelines are built and every item is drawn. */
+  /** True once every model has loaded (or was found missing), its pipelines are built and every item has been drawn. */
   ready = false;
+  /** In the scene but not yet drawn with every item: frames left before picking by range (see load). */
+  private warm = -1;
   private disposed = false;
 
   constructor(
@@ -82,10 +86,11 @@ export class StreetFurnitureView {
       }),
     );
     if (this.disposed) return;
-    this.dirty = true;
-    this.pick(this.from.x, this.from.y);
+    // Every item drawn for the first frames: a model with nothing in range would otherwise upload its buffers and textures
+    // only when the camera first comes near one, minutes in (a hitch, and GPU memory that seems to grow in the soak).
+    this.pick(this.from.x, this.from.y, Infinity);
     await show(this.group);
-    this.ready = !this.disposed;
+    if (!this.disposed) this.warm = WARM_FRAMES;
   }
 
   private rest(p: KnockableProp): THREE.Matrix4 {
@@ -107,15 +112,23 @@ export class StreetFurnitureView {
 
   /** Picks the items drawn around the camera at (x, z): again only once it has moved a few metres or something was knocked. */
   update(x: number, z: number): void {
+    if (this.warm > 0) {
+      this.warm--;
+      return;
+    }
+    if (this.warm === 0) {
+      this.warm = -1;
+      this.dirty = true;
+      this.ready = true;
+    }
     if (!this.dirty && Math.hypot(x - this.from.x, z - this.from.y) < REPICK) return;
     this.pick(x, z);
   }
 
-  private pick(x: number, z: number): void {
+  /** `reach` defaults to a little past the range, so an item doesn't blink at its edge between picks. */
+  private pick(x: number, z: number, reach = this.range + REPICK): void {
     this.from.set(x, z);
     this.dirty = false;
-    // A little past the range, so an item doesn't blink at its edge between picks.
-    const reach = this.range + REPICK;
     let drawn = 0;
     for (const k of this.kinds.values()) {
       if (!k.meshes.length) continue;
