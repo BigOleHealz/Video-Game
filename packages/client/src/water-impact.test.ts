@@ -34,3 +34,10 @@ describe('SplashBudget', () => {
     expect(b.take(1)).toBe(false);
   });
 });
+
+describe('propMass', () => {
+  it('makes a palm heavier than a chair', async () => {
+    const { propMass } = await import('./water-impact');
+    expect(propMass(16)).toBeGreaterThan(propMass(14));
+  });
+});
