@@ -551,6 +551,11 @@ interface Part {
 
 const CORNERS: readonly Corner[] = ['FL', 'FR', 'RL', 'RR'];
 
+/** Whether a body part of `style` drawn with `material` goes into the sun's shadow pass: not glass or lenses, nor the fake ground shadow. */
+export function castsCarShadow(material: THREE.Material, style: Pick<CarStyle, 'shadow'>): boolean {
+  return !material.transparent && material.name !== style.shadow;
+}
+
 /**
  * The turn about the vertical (rotateY, rad) that squares a wheel (its geometries, in the hub's frame) to the car's axes:
  * the one at which its width along X is smallest (a wheel is thinner than it is tall). Searched within 45 degrees.
@@ -827,7 +832,10 @@ export class CarFleet {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
-      mesh.castShadow = mount.kind === 'body' || this.wheelShadows;
+      // Clear and tinted glass (windows, lamp lenses) and the scan's fake ground shadow stay out of the sun's shadow pass:
+      // a pane at 30% opacity cast a fully dark shadow anyway, the body around it casts the car's outline, and each of
+      // those parts was another shadow draw per style in view (a transparent double-sided one is two).
+      mesh.castShadow = mount.kind === 'body' ? castsCarShadow(mat, this.style) : this.wheelShadows;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       this.group.add(mesh);

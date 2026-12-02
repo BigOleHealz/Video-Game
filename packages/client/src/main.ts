@@ -1088,7 +1088,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const firstSignal = sim.props.props.findIndex((p) => p.kind === PropKind.Signal);
   const firstPalm = sim.props.props.findIndex((p) => p.kind === PropKind.Palm);
   /** Bins, hydrants, meters, benches and café tables on the sidewalks (sourced models, loaded after the first download). */
-  const streetFurniture = new StreetFurnitureView(sim.props.props);
+  const streetFurniture = new StreetFurnitureView(sim.props.props, profile.furnitureRange, profile.propShadows);
   // Into the scene once its models are in and its pipelines built (StreetFurnitureView.load).
   const showFurniture = async (group: THREE.Group): Promise<void> => {
     await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
@@ -2463,6 +2463,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get carsDrawn() { return fleets.reduce((n, f) => n + f.drawn, 0); },
     /** Loads every car style this tier draws now instead of on first sight (perf soak: a police cruiser that turned up mid-soak read as growth). */
     loadCarStyles() { fleets.forEach((_, i) => loadFleet(i)); },
+    /** Loads the street furniture now instead of after eight seconds of play (which under SwiftShader is a minute on the clock). */
+    loadFurniture() { if (haveAssets) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e)); },
     get policeBars() { return policeLights.drawn; },
     get boatBars() { return boatLights.drawn; },
     /** Who sat at the controls of something last frame, and where their body was drawn (tests). */
@@ -3424,6 +3426,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seatsView.inPocket = casinoRoom !== null;
     if (haveAssets) seatsView.update(assets, camera.position.x, camera.position.z, showFurniture);
     if (haveAssets && playSeconds > JUMP_CLIPS_AFTER) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e));
+    streetFurniture.update(camera.position.x, camera.position.z);
     if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || isFalling(predictor?.state ?? {}) || remotes.some((p) => isJumping(p) || isFalling(p)))) {
       jumpAnimsRequested = true;
       void assets.clipSet(JUMP_CLIPS).then((set) => {
