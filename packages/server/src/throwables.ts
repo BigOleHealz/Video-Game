@@ -78,9 +78,9 @@ export class Throwables {
       // Through a window that's gone, and through a whole one it's thrown into (it smashes; not one it rests or rolls
       // against, which the straight-down probes are), into the room behind it or out of one. A kit building's empty
       // shell, or the wall round the glass, it bounces off as before.
-      raycast: (ox, oy, oz, dx, dy, dz, max) => {
+      raycast: (ox, oy, oz, dx, dy, dz, max, skip) => {
         const glass = host.glass?.();
-        return pastWindows(glass, (x, y, z, m) => physics.raycast(x, y, z, dx, dy, dz, m), ox, oy, oz, dx, dy, dz, max,
+        return pastWindows(glass, (x, y, z, m) => physics.raycast(x, y, z, dx, dy, dz, m, skip), ox, oy, oz, dx, dy, dz, max,
           (pane) => glass!.isBroken(pane) || (Math.abs(dy) < THROWN_SMASH_DY && glass!.hit(pane, HEAVY_ROUND)));
       },
       surfaceRay: (ox, oy, oz, dx, dy, dz, max) => {
