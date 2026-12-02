@@ -141,6 +141,10 @@ export class InputSampler {
   get captured(): boolean {
     return this.locked;
   }
+  /** Shift held: through a sniper scope it holds the breath to steady the reticle (scope.ts). On foot it's otherwise the sprint. */
+  get holdingBreath(): boolean {
+    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
   /** Look speed multiplier: the game lowers it while zoomed through a scope so aim stays steady. */
   lookScale = 1;
   /**

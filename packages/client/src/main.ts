@@ -116,7 +116,8 @@ import { TankRide } from './tank-ride';
 import { CrushView } from './crush-view';
 import { PoliceLights } from './police-lights';
 import { CarLights } from './car-lights';
-import { ADS_TIME, CARBINE_MODEL, CARBINE_SIGHT_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, STINGER_MODEL, Weapons } from './weapons';
+import { BREATH_HOLD, Scope } from './scope';
+import { ADS_TIME, CARBINE_MODEL, CARBINE_SIGHT_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, SNIPER_MODEL, STINGER_MODEL, Weapons } from './weapons';
 import { RocketsView } from './rockets-view';
 import { MortarView, type MortarAimView } from './mortar-view';
 import { MortarAimer, MORTAR_PACK_TIME, MORTAR_SET_TIME, spotterCamera } from './mortar-aim';
@@ -668,6 +669,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   if (haveAssets && assets.has(CARBINE_MODEL)) void Promise.all([assets.instantiate(CARBINE_MODEL), assets.has(CARBINE_SIGHT_MODEL) ? assets.instantiate(CARBINE_SIGHT_MODEL) : Promise.resolve(undefined)]).then(([m, sight]) => weapons.setCarbine(m, sight)).catch((e: unknown) => console.warn('carbine failed to load', e));
   if (haveAssets && assets.has(SHOTGUN_MODEL)) void assets.instantiate(SHOTGUN_MODEL).then((m) => weapons.setShotgun(m)).catch((e: unknown) => console.warn('shotgun failed to load', e));
   if (haveAssets && assets.has(LAUNCHER_MODEL)) void assets.instantiate(LAUNCHER_MODEL).then((m) => weapons.setLauncher(m)).catch((e: unknown) => console.warn('rocket launcher failed to load', e));
+  if (haveAssets && assets.has(SNIPER_MODEL)) void assets.instantiate(SNIPER_MODEL).then((m) => weapons.setSniper(m)).catch((e: unknown) => console.warn('sniper rifle failed to load', e));
   if (haveAssets && assets.has(FLAMETHROWER_MODEL)) void assets.instantiate(FLAMETHROWER_MODEL).then((m) => weapons.setFlamethrower(m)).catch((e: unknown) => console.warn('flamethrower failed to load', e));
   // The Stinger is only found on the military base, so it downloads once the camera comes near the base (nearBase).
   let stingerAsked = !(haveAssets && hasBase(layout) && assets.has(STINGER_MODEL));
@@ -2038,6 +2040,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get fov() { return camera.fov; },
     /** Slows melee swings (e.g. 0.05) so a slow headless renderer can catch one mid-swing. */
     set swingSpeed(k: number) { weapons.timeScale = k; },
+    /** For tests and screenshots: a scope with no sway, so a long shot lands where it was aimed at a frame a second. */
+    set steadyScope(on: boolean) { scope.steady = on; },
     /** Holds the right mouse button down (at the wheel, the drive-by's aim). */
     set aiming(on: boolean) { input.aiming = on; },
     /** Aims down the sights of the gun in hand, as a right-click toggles on foot. */
@@ -2422,6 +2426,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let eyeHeight = 1.5;
   /** How far the camera has moved to the eye aiming down the sights (0..1, before easing), and where the eye is. */
   let adsCam = 0;
+  /** The sniper scope's zoom step, sway, breath and kick (scope.ts). */
+  const scope = new Scope();
   const adsEye = new THREE.Vector3();
   let accumulator = 0;
   /** The local player's drawn pose before the latest tick; frames between ticks blend from it. */
@@ -2630,6 +2636,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         nextLocalShot = localTick + weapon.interval;
         const aim = aimRay(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, aimHeight(me), (cmd.buttons & Buttons.Sights) !== 0 && sightsAtEye(selfSnap.weapon));
         weapons.fire(playerId);
+        if (selfSnap.weapon === Weapon.Rifle) scope.shot();
         audio.localShot(selfSnap.weapon);
         // A rocket: ours flies at once, and the server's takes it over when it arrives. No tracers.
         if (weapon.mortar) {
@@ -3017,7 +3024,22 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     mortarView.aim(mortarAimNow);
     const scoped = ads?.view === 'scope' && adsK > 0.9;
-    const fov = ads ? 60 + (ads.fov - 60) * adsK : 60;
+    // Scroll, trackpad scroll or pinch and the touch pinch: through a scope they turn its zoom ring, else they move the camera.
+    let zoomAsked = input.takeZoom();
+    // Through a scope the reticle sways (less crouched or prone, more on the move), Shift holds the breath to steady it,
+    // and a shot kicks the view up. They move the aim itself, so the shot goes where the reticle is.
+    const steadyFrom = predictor?.state;
+    const stanceNow = steadyFrom ? stanceOf(steadyFrom) : 0;
+    const scopeNow = scope.update(frameDt, scoped && !selfSnap?.reloading, ads?.zooms ?? [ads?.fov ?? 60], scoped ? zoomAsked : 1, input.holdingBreath, {
+      stance: stanceNow === 2 ? 'prone' : stanceNow === 1 ? 'crouch' : 'stand',
+      moving: !!steadyFrom && Math.hypot(steadyFrom.vx, steadyFrom.vz) > 0.5,
+      touch: touchUi,
+    });
+    input.yaw += scopeNow.dYaw;
+    input.pitch += scopeNow.dPitch;
+    if (scoped) zoomAsked = 1;
+    const adsFov = ads?.view === 'scope' && ads.zooms ? scopeNow.fov : (ads?.fov ?? 60);
+    const fov = ads ? 60 + (adsFov - 60) * adsK : 60;
     if (Math.abs(camera.fov - fov) > 0.01) {
       // Easing back from a zoom when the gun changes or the camera leaves the eye; following the raise exactly otherwise.
       camera.fov = adsK > 0 ? fov : camera.fov + (fov - camera.fov) * Math.min(1, frameDt * 18);
@@ -3043,7 +3065,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const inTank = inArmor && isTank(predictor!.vehicle!);
     // Scroll, trackpad scroll or pinch and the touch pinch move the camera in and out; each way of getting about keeps its own distance.
     // Not with the map open (it zooms itself) or seated at a casino table.
-    const zoomAsked = input.takeZoom();
     const gunning = flying && !!doorGun(predictor!.vehicle!, predictor!.state?.seat);
     const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : casino || indoors ? 'indoor' : 'foot';
     // With the mortar laid the wheel or a pinch zooms the spotter's view instead.
@@ -3607,7 +3628,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
