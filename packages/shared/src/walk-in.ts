@@ -722,13 +722,15 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
     if (blocked.some((t) => overlaps(t, footprint(cx, cz, it.w, it.d, yaw)))) continue;
     emit(g, cx, cz, yaw);
   }
-  // A shop reads as a shop, not a glass box: stock racks up to the window heads along its street-less outside walls (the
-  // back and sides, where the kit has windows), so you can't look straight through the building to the street behind.
+  // A shop reads as a shop, not a glass box: stock racks up to the window heads along its back wall (the outside wall
+  // opposite its street doors), so you can't look straight through the building to the street behind. Street-facing
+  // windows stay clear, so a shot-out front can be climbed through.
   if (room.use === 'shop' && room.storey === 0) {
-    for (const e of edges) {
-      if (e.partition) continue;
-      const strip = footprint((e.ax + e.dx * e.length / 2) + e.ix * 0.2, (e.az + e.dz * e.length / 2) + e.iz * 0.2, Math.abs(e.dx) * e.length + 0.4, Math.abs(e.dz) * e.length + 0.4, 0);
-      if (doors.some((d) => overlaps(d, strip, 0.3))) continue;
+    const edgeStrip = (e: Edge): PlanRect => footprint(e.ax + (e.dx * e.length) / 2 + e.ix * 0.2, e.az + (e.dz * e.length) / 2 + e.iz * 0.2, Math.abs(e.dx) * e.length + 0.4, Math.abs(e.dz) * e.length + 0.4, 0);
+    const front = edges.find((e) => !e.partition && doors.some((d) => overlaps(d, edgeStrip(e), 0.3)));
+    const back = front && edges.find((e) => !e.partition && e.ix === -front.ix && e.iz === -front.iz && !doors.some((d) => overlaps(d, edgeStrip(e), 0.3)));
+    if (back) {
+      const e = back;
       const w = 1.8;
       const yaw = Math.atan2(e.ix, e.iz);
       for (let a = 0.05 + w / 2; a <= e.length - w / 2 - 0.05 + 1e-6; a += w) {
