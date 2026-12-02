@@ -1,6 +1,22 @@
 # Destructible buildings
 
-Status: **towers built** (2026-12-02, branch `tower-upper-floors`): every mainland tower and apartment block loses its upper floors. Phase 2 (2026-12-02): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. The mansions are still to come. Phase 1 (walk-ins, rebuild) is described below.
+Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo Mare and Casa Luma break, lose storeys and come down. **Towers built** (2026-12-02): every mainland tower and apartment block loses its upper floors. Phase 2 (2026-12-02): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. Phase 1 (walk-ins, rebuild) is described below.
+
+### Mansions as built
+
+- **Chunks from the houses' own boxes** (`shared/estates/house-chunks.ts`): a house is already a list of solid boxes (`House.parts`), so its chunks are those boxes. Long walls and glass runs are cut into panels about 2.6 m wide, floor slabs into 3 m tiles, and a piece drawn as one shape (an arch, a column, a hip roof: `HousePart.whole`) stays whole. Low pieces on the ground (steps, kerbs, the pool's coping) never fall and stay plain colliders; a chunk standing on one is `footed` (grounded). Palazzo Mare has 802 chunks, Casa Luma 407, appended after every kit building so no other chunk id moved.
+- **Support** (`Destruction.unsupportedHouse`): plain connection would let one wing hold up the whole house, so a house uses its own rule. A piece is held by what it stands on (or the ground, or a footed piece), and at most one piece out sideways from that (more if it reached further when whole: Casa Luma's cantilever over the pool). Nothing hangs from what's over it. A piece needs at least half of what it stood on when whole, so an upper wall whose storey is gone isn't held up by the edge of a wing's roof slab. Big pieces (over 30 m² in plan: the roofs' strips) need support under three of their four quarters, are never held from the side, and side-by-side strips under one drawn roof fall together. The result: one rocket blows a hole (about 15 chunks at the portico), and knocking out the ground storey brings the upper floor and the roof down, bar the ends that still reach a standing wing.
+- **Furniture:** upstairs it goes with the slab under it; a hanging lamp with the ceiling over it; downstairs, indoors, it is buried with the ceiling over it; outdoors it stays. Solid pieces are fixtures, so their colliders go too.
+- **Drawing, no extra draw calls:** each house is still a few merged meshes. `MergeBuilder` keys every piece with its chunk and lays each mesh out in key order; `KeyedIndex` (`client/keyed-mesh.ts`) packs the index with only the standing chunks' runs, so a fallen piece vanishes without rebuilding geometry, and the rebuild puts it back. The shadow proxy is keyed the same way (`concatRuns`), and instanced furniture, paintings and balusters hide per instance (`hideFallenInstances`). Walls and slabs are drawn cut where their chunks meet, with world-space UVs so the texture runs on; trim, a floor's finish and anything not a collider go with the chunk they overlap most (`dressOwner`, `dressPieces`), a drawn roof with its own roof strips, and a piece that touches no chunk with what it sits on (`marePieces`).
+- **Everything else is shared with the kit buildings:** debris, dust, rubble and mounds, crush damage, the wanted-level hit, the 10-minute rebuild.
+- **Cost:** `new Destruction` about 26 ms in the container with both houses (28 ms before, within noise); a house's first damage works out its neighbours and its intact reach once (about 10 to 20 ms in the container, cold), and each later break costs 1 to 8 ms.
+- **Not yet:** the safe heist doesn't react when the safe's room comes down (the safe is just hidden until the rebuild); a mansion's first-damage setup isn't in the server warm-up.
+
+![Palazzo Mare: a rocket's hole in the portico, the hall behind it (Low, headless)](../reference/destruction/mansion-hole.png)
+
+![Palazzo Mare after its ground storey was knocked out: the main block down, the wings standing](../reference/destruction/mansion-collapse.png)
+
+![Casa Luma after its ground floor was knocked out: the whole house down, the pool's glass fence standing](../reference/destruction/casa-collapse.png)
 
 ### Towers as built (upper floors only)
 
@@ -274,7 +290,7 @@ Chunk ids are `uint16`; the whole city fits with room to spare even after adding
 
 ### Phase 2b notes (mansions)
 
-- The mansions are `open` footprints whose collision comes from `houseStatics()` in the estate modules, not `fracture()`. Give each static wall, slab and column box a chunk id (subdividing long walls into about 2 m panels) from the estate's own file, so `Destruction` can index estate chunks alongside kit chunks. The client already builds them from the same boxes, so the art can be cut the same way `chunk-skin.ts` cuts kit shells.
+- Built: see "Mansions as built" at the top.
 - Safe rooms: if the room holding a safe collapses mid-heist, the heist fails and the safe resets with the rebuild.
 
 ### Phase 2 notes (floors)

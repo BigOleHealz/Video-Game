@@ -5,7 +5,7 @@ A browser-based, open-world multiplayer crime sandbox in a fictional Miami bay, 
 - **Design and features:** `docs/HANDOFF.md`
 - **Stack, architecture, milestones, budgets and risks:** `docs/PLAN.md`
 - **Online game (rooms, accounts, friends, player feature requests):** `docs/ONLINE.md`
-- **Destructible buildings (built: low-rise walk-ins, collapses, rebuild, towers' upper floors; mansions next):** `docs/DESTRUCTION.md`
+- **Destructible buildings (built: low-rise walk-ins, collapses, rebuild, towers' upper floors, mansions):** `docs/DESTRUCTION.md`
 - **Gun audio (reloads, casings, surface impacts, indoor reverb, hooks for new weapons):** `docs/GUN-AUDIO.md`
 - **Old game (reference implementation):** https://github.com/BigOleHealz/crowd-sourced-game. Read it for exact gameplay and sync behaviour. Don't copy its rendering. Its Claude-made systems are copied to `reference/claude-systems/`, and the map sketch is in `reference/map/`.
 

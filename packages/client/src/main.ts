@@ -495,7 +495,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         } else chunkedTowers.delete(t.index);
       }
       const buildings = inCell.filter((b) => !b.destructible || walkInBase(b) > 0);
-      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => b.ground === 0 || damaged.has(b.id));
+      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !b.house && (b.ground === 0 || damaged.has(b.id)));
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
@@ -650,10 +650,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     ESTATES.filter((e) => housesHere.includes(e.house) && e.id !== 'palazzo'),
     kit,
     haveAssets ? assets : null,
-    { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier },
+    { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier, destruction: sim.destruction },
   );
   world.scene.add(estateHouses.group);
   disposers.push(() => estateHouses.dispose());
+  {
+    const skin = { refresh: () => estateHouses.refresh() };
+    destructionView.addSkin(skin);
+    disposers.push(() => destructionView.removeSkin(skin));
+  }
   // Palazzo Mare, the house and its grounds, drawn by its own view.
   const palazzoEstate = ESTATES.find((e) => e.id === 'palazzo' && housesHere.includes(e.house));
   const palazzo = palazzoEstate
@@ -665,11 +670,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         textureSize: profile.tier === 'high' ? 1024 : 512,
         lod: profile.tier === 'high' ? 0 : 1,
         lean: profile.tier === 'low',
+        destruction: sim.destruction,
       })
     : null;
   if (palazzo) {
     world.scene.add(palazzo.group);
     disposers.push(() => palazzo.dispose());
+    // Mansions are destructible: the house hides its fallen chunks' triangles (and what stood on them).
+    const skin = { refresh: () => palazzo.refresh() };
+    destructionView.addSkin(skin);
+    disposers.push(() => destructionView.removeSkin(skin));
   }
   // The mansions' street walls and hedges, which vehicles smash through (shared/breakable-walls.ts): drawn in each
   // house's own materials, inside its group so they cull with it.
@@ -1132,6 +1142,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let partyAnimsRequested = false;
   let partyAnims: Map<string, THREE.AnimationClip> | null = null;
   let kickAnimsRequested = false;
+  /** Someone kicked a dog (the kick clip comes down then, if it hadn't). */
+  let kickSeen = false;
+  const dogsThrownSeen = new Set<number>();
   let kickAnims: Map<string, THREE.AnimationClip> | null = null;
   /** Players with a dog in their arms this frame, the dogs' carriers last frame, and throws still pushing out (s in). */
   const dogCarriers = new Set<number>();
@@ -1711,6 +1724,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       badge.players(snapshot.players.length);
       lastSnapshotAt = performance.now();
       buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds, snapshot.marine, snapshot.helis ?? [], snapshot.dogs ?? []);
+      // For tests: every dog seen in flight, straight off the wire (a slow frame can skip a whole throw).
+      if (snapshot.dogs) for (const d of snapshot.dogs) if (d.act === DogAct.Thrown) dogsThrownSeen.add(d.id);
       heliSnap = { tick: snapshot.tick, helis: snapshot.helis ?? [] };
       // Traffic that left the map (or a cleared wreck) leaves our prediction's world too.
       if (sim.vehicles.size > snapshot.vehicles.length || snapshot.vehicles.some((v) => !sim.vehicles.has(v.id))) {
@@ -1861,8 +1876,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           if (s.attacker === playerId) continue;
           weapons.swing(s.attacker);
           // Bare-handed at a dog, the swing is a kick.
-          if (weapon === Weapon.Fists && isDogId(s.target)) locomotion.get(s.attacker)?.kick(PUNCH_WINDUP * TICK_DT);
-          else if (weapon === Weapon.Fists) locomotion.get(s.attacker)?.punch(PUNCH_WINDUP * TICK_DT);
+          if (weapon === Weapon.Fists && isDogId(s.target)) {
+            kickSeen = true;
+            locomotion.get(s.attacker)?.kick(PUNCH_WINDUP * TICK_DT);
+          } else if (weapon === Weapon.Fists) locomotion.get(s.attacker)?.punch(PUNCH_WINDUP * TICK_DT);
           const at = whereIs(s.attacker, snapshot);
           if (at) audio.swing(weapon, at, false);
           continue;
@@ -2118,6 +2135,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The estate house the local player stands in, the interiors built, the doors' openness, the safes as last sent, and the prompt showing. */
     get estateRoom() { return predictor?.state ? (houseAt(predictor.state.x, predictor.state.z, predictor.state.y)?.house.id ?? null) : null; },
     get estateInteriors() { return estateHouses.builtInteriors; },
+    /** The mansions as destructible buildings: chunks down, and the share of each house's own meshes still drawn. */
+    get mansions() {
+      return sim.destruction.buildings.filter((b) => b.house).map((b) => ({ id: b.house!, down: sim.destruction.downIn(b), chunks: b.count, drawn: b.house === 'palazzo' ? palazzo?.drawn ?? 1 : casaView?.drawn ?? 1 }));
+    },
     get estateDoors() { return estateHouses.doorsOpen(); },
     get estates() { return estateUi.latest; },
     get estatePrompt() { return estateUi.prompting; },
@@ -2163,6 +2184,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Parachutes drawn, and the prompt line on screen. */
     get chutes() { return { open: chuteView.open, prompt: chuteLine.text }; },
     get dogPrompt() { return dogLine.text; },
+    get dogsThrownSeen() { return [...dogsThrownSeen]; },
     get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
     marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
     /** Basketball: the court as the server last sent it, our predicted charge, the prompt and toast on screen, and where the ball is drawn. */
@@ -3604,8 +3626,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         for (const loco of locomotion.values()) loco.addStanceClips(set.clips, set.info);
       }).catch((e: unknown) => console.warn('stance clips failed to load', e));
     }
-    // The kick comes down with the first dog drawn (it's only ever aimed at one).
-    if (haveAssets && !kickAnimsRequested && dogView.drawn > 0) {
+    // The kick comes down once there's a dog drawn and either our fists are out or someone kicked one (a first kick
+    // seen before then plays as a punch). Not with the first dog alone: the first download has no room for it.
+    if (haveAssets && !kickAnimsRequested && dogView.drawn > 0 && (kickSeen || selfSnap?.weapon === Weapon.Fists)) {
       kickAnimsRequested = true;
       void assets.clipSet(KICK_CLIPS).then((set) => {
         if (!set) return;

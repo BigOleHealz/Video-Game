@@ -69,6 +69,8 @@ export interface HousePart {
   solid: boolean;
   /** A window or wall run on a facade: which way it runs and which way is out (+1 or -1 along the other axis). */
   face?: { alongX: boolean; side: 1 | -1 };
+  /** Drawn as one shape (an arch, a column, a roof): one chunk, never cut into panels (estates/house-chunks.ts). */
+  whole?: true;
 }
 
 /** A doorway: Palazzo Mare's are walnut French doors that swing in, Casa Luma's glass panels that slide aside. */

@@ -1,5 +1,6 @@
 export * from './geometry';
 export * from './houses';
+export * from './house-chunks';
 export * from './rules';
 export * from './casa-luma';
 export * from './palazzo-mare';
