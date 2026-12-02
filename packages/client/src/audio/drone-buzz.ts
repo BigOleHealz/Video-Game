@@ -18,7 +18,7 @@ export interface DroneSound {
   /** The listener is flying it (the feed's own, quieter, centred buzz). */
   own?: boolean;
   /** For the pilot's own: how clean the link is, 1 to 0. Below 1 the feed's audio crackles and drops out. */
-  signal?: number;
+  signal?: number | undefined;
 }
 
 /** Loop length (s). Every partial is a whole number of cycles in it, so the loop has no seam. */
