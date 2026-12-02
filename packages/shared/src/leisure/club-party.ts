@@ -25,6 +25,8 @@ export const PartyAct = {
   Sit: 5,
   /** Treading water in the pool's deep end. */
   Swim: 6,
+  /** A dancer at Club Lucero: on a pole where there's one under her hand, else swaying and posing. */
+  Pole: 7,
 } as const;
 export type PartyAct = (typeof PartyAct)[keyof typeof PartyAct];
 
