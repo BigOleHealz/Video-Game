@@ -243,6 +243,40 @@ describe('Bank', () => {
     expect(room.economy.ledger.at(-1)?.reason).toContain(drop.name);
   });
 
+  it('comes down around a vault that never falls: the heist still works in the rubble', () => {
+    const { room, join, inside, run, act, input } = setup(false);
+    const d = room.sim.destruction;
+    const bank = d.buildings.find((b) => b.bespoke === 'bank')!;
+    // Everything on the ground knocked out: the hall, its ceiling and the upper storey come down.
+    const ground = d.chunks.slice(bank.first, bank.first + bank.count).filter((c) => c.y - c.hy < 0.5).map((c) => c.id);
+    room.sim.breakChunks(ground, 0);
+    // Wait out the falling rubble (it kills whoever it lands on).
+    run(6 * S);
+    expect(d.downIn(bank) / bank.count).toBeGreaterThan(0.7);
+    const id = join();
+    inside(id, VAULT_DOOR_SPOT);
+    const p = room.sim.players.get(id)!;
+    // The vault's wall still stops a walker while its door is shut.
+    for (let i = 0; i < S; i++) {
+      input(id, -1, 0);
+      room.step();
+    }
+    expect(p.z).toBeGreaterThan(VAULT_DOOR.z);
+    act(id, Action.Charge);
+    run(5 * S);
+    expect(room.bank.vault).toBe('open');
+    for (let i = 0; i < 2 * S; i++) {
+      input(id, -1, 0);
+      room.step();
+    }
+    expect(inVault(p.x, p.z)).toBe(true);
+    const cart = VAULT_LOOT[0]!;
+    inside(id, { x: cart.reachX, z: cart.reachZ });
+    act(id, Action.Grab, cart.id);
+    run(45);
+    expect(room.bank.bag(id)).toBe(CART_CASH);
+  });
+
   it('stops a grab that walks away, and caps the bag', () => {
     const { room, join, inside, run, act } = setup(false);
     const a = join();

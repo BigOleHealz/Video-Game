@@ -1169,13 +1169,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
   let bank: BankStateMessage | null = null;
   const bankView = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)
-    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, outdoor: world.outdoorLights })
+    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, outdoor: world.outdoorLights, destruction: sim.destruction })
     : null;
   if (bankView) {
     world.scene.add(bankView.group);
     // Its street windows break like any others (shared glass.ts gives the bank its own panes).
     glassView.attach(bankView.group);
-    disposers.push(() => { glassView.detach(bankView.group); bankView.dispose(); });
+    const bankSkin = { refresh: () => bankView.refresh() };
+    destructionView.addSkin(bankSkin);
+    disposers.push(() => { destructionView.removeSkin(bankSkin); glassView.detach(bankView.group); bankView.dispose(); });
   }
   const bankUi = new BankUi((action, item) => connection.sendBank(action, item), detectTouch(location.search), (strength, found) => audio.dialTick({ x: VAULT_DOOR.x, y: 1.2, z: VAULT_DOOR.z + 0.4 }, strength, found));
   const heistBags = new HeistBags();
@@ -2237,6 +2239,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get cafe() {
       const b = sim.destruction.buildings.find((x) => x.bespoke === 'cafe');
       return b ? { index: b.index, down: sim.destruction.downIn(b), chunks: b.count, drawn: lanternCafe?.drawn ?? 1 } : null;
+    },
+    get bankChunks() {
+      const b = sim.destruction.buildings.find((x) => x.bespoke === 'bank');
+      return b ? { index: b.index, down: sim.destruction.downIn(b), chunks: b.count, drawn: bankView?.drawn ?? 1 } : null;
     },
     get estateDoors() { return estateHouses.doorsOpen(); },
     get estates() { return estateUi.latest; },

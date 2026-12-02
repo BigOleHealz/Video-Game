@@ -4,6 +4,8 @@ import { sides } from './world/kit-plan';
 import { HOUSE_TOUCH, houseChunks, houseFixtures, houseLevels } from './estates/house-chunks';
 import { housesIn, type House, type HouseId } from './estates/houses';
 import { CAFE, CAFE_ROOF_TOP, cafeChunks, cafeFixtures } from './world/lantern-cafe';
+import { bankChunks, bankFixtures } from './bank/chunks';
+import { BACK_WALL_Z, BANK_BUILDING_ID, BANK_ROOF, GROUND_TOP } from './bank/geometry';
 
 export type ChunkKind = 'wall' | 'slab' | 'roof' | 'partition';
 
@@ -396,6 +398,8 @@ export function moundOf(b: DestructibleBuilding, chunks: readonly Chunk[], down:
   x0 = Math.max(x0, f.x - f.w / 2 + 0.4);
   x1 = Math.min(x1, f.x + f.w / 2 - 0.4);
   z0 = Math.max(z0, f.z - f.d / 2 + 0.4);
+  // The bank's heap stays in the hall, clear of the vault's front: its door has to stay reachable in the rubble.
+  if (b.bespoke === 'bank') z0 = Math.max(z0, BANK_MOUND_NORTH);
   z1 = Math.min(z1, f.z + f.d / 2 - 0.4);
   const spread = h * MOUND_SLOPE;
   // The top sits in from the outline by half the spread; the foot spreads out by the other half (rounded to cm).
@@ -435,7 +439,9 @@ export interface DestructibleBuilding {
    * A bespoke building cut like a mansion (Caffè Lanterna, world/lantern-cafe.ts cafeChunks): its own view draws its
    * chunks, and they hold each other up the way a mansion's do.
    */
-  bespoke?: 'cafe';
+  bespoke?: 'cafe' | 'bank';
+  /** A bespoke building's chunks by index into its parts (the bank's BANK_LAYOUT.parts, bankChunks). */
+  bespokeParts?: number[][];
 }
 
 /** Whether a building's chunks are a mansion's or a bespoke building's (drawn by their own views, held up piece by piece). */
@@ -445,6 +451,9 @@ export const ownDrawn = (b: DestructibleBuilding): boolean => !!(b.house || b.be
 function housePlan(house: House, b: Footprint): WalkInPlan {
   return outlinePlan(b, houseLevels(house), house.bounds.top);
 }
+
+/** The bank's collapse heap starts this far south (m): a clear lane in front of the vault's wall and door. */
+const BANK_MOUND_NORTH = BACK_WALL_Z + 3;
 
 /** A bare plan for a building the kit doesn't draw: its outline and storeys. */
 function outlinePlan(b: Footprint, levels: readonly number[], top: number): WalkInPlan {
@@ -510,6 +519,14 @@ export class Destruction {
       const { chunks } = cafeChunks(first);
       this.chunks.push(...chunks);
       this.buildings.push({ id: cafe.id, index: this.buildings.length, footprint: cafe, plan: outlinePlan(cafe, [0], CAFE_ROOF_TOP), first, count: chunks.length, fixtures: cafeFixtures(chunks), ground: 0, statics: [], bespoke: 'cafe' });
+    }
+    // The bank, after the café: everything but its vault's block (bank/chunks.ts).
+    const bank = layout.buildings.find((x) => x.id === BANK_BUILDING_ID && x.open);
+    if (bank) {
+      const first = this.chunks.length;
+      const { chunks, parts } = bankChunks(first);
+      this.chunks.push(...chunks);
+      this.buildings.push({ id: bank.id, index: this.buildings.length, footprint: bank, plan: outlinePlan(bank, [0, GROUND_TOP], BANK_ROOF), first, count: chunks.length, fixtures: bankFixtures(chunks), ground: 0, statics: [], bespoke: 'bank', bespokeParts: parts });
     }
     this.alive = new Uint8Array(this.chunks.length).fill(1);
     this.owner = new Uint16Array(this.chunks.length);
