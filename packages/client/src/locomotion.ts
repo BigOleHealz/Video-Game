@@ -290,6 +290,14 @@ export function punchWeight(elapsed: number, time: number, duration: number, fad
   return Math.max(0, Math.min(1, elapsed / fadeIn, (duration - time) / fadeOut));
 }
 
+/** The kick (a CMU soccer kick, from its own small set fetched with the first dog): the foot meets the dog this far in (s). */
+export const KICK_CONTACT = 0.55;
+/** It starts no earlier than the plant step (s into the clip): before it the take has a hop that reads as a stumble. */
+export const KICK_START = 0.4;
+/** The kick comes up out of locomotion quickly, and settles back over the follow-through. */
+export const KICK_FADE_IN = 0.12;
+export const KICK_FADE_OUT = 0.35;
+
 /** Flinches when a punch or a melee hit lands (Quaternius hit reactions, CC0), taken in turn. */
 export const HIT_CLIPS = ['hitHead', 'hitChest', 'hitStomach'] as const;
 /** A flinch snaps in (it's a blow) and settles back a little slower. */
@@ -811,6 +819,27 @@ export class Locomotion {
     this.play(c.name, this.upperBodyPunches, c.contact - lead, PUNCH_FADE_IN, PUNCH_FADE_OUT);
   }
 
+  /** The kick clip, from its own set (fetched the first time a dog is drawn); a set without one is ignored. */
+  addKickClips(clips: Map<string, THREE.AnimationClip>): void {
+    const kick = clips.get('kick');
+    if (kick) this.extraClips.set('kick', kick);
+  }
+  private extraClips = new Map<string, THREE.AnimationClip>();
+
+  /** True once the kick clip is in. */
+  get hasKick(): boolean {
+    return this.extraClips.has('kick');
+  }
+
+  /**
+   * Kicks (a dog in front, bare-handed): the whole body, landing `lead` seconds from now (the server's wind-up). Falls
+   * back to a punch without the kick clip.
+   */
+  kick(lead: number): void {
+    if (!this.extraClips.has('kick')) return this.punch(lead);
+    this.play('kick', false, Math.max(KICK_START, KICK_CONTACT - lead), KICK_FADE_IN, KICK_FADE_OUT);
+  }
+
   /** Takes a blow: a short flinch from the waist up, so someone hit while running keeps running. Cuts off a punch. */
   flinch(): void {
     const names = HIT_CLIPS.filter((n) => this.clipSet.has(n));
@@ -822,7 +851,7 @@ export class Locomotion {
     const key = upper ? `${name}:upper` : name;
     let action = this.overlays.get(key);
     if (!action) {
-      const clip = this.clipSet.get(name)!;
+      const clip = this.clipSet.get(name) ?? this.extraClips.get(name)!;
       action = this.mixer.clipAction(upper ? upperBody(clip) : clip);
       action.timeScale = 0; // timed by hand (a punch lands on the server's tick)
       action.play();

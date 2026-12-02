@@ -56,6 +56,19 @@ interface View {
 export type PersonBody = (id: number) => THREE.Object3D | null;
 
 /**
+ * A carried dog sits in its carrier's arms facing the way they face, its rump on their forearms and its back against
+ * their chest (the sit clip, held): lifted this far above their feet, this far in front of them, leaning back a little.
+ */
+export const CARRY_LIFT = 0.72;
+export const CARRY_FORWARD = 0.27;
+const CARRY_LEAN = -0.12;
+/** A thrown dog tumbles end over end this fast (rad/s) while its legs scrabble. */
+const TUMBLE = 4.5;
+/** A swimming dog paddles (the trot, slowed) with its head lifted. */
+const SWIM_RATE = 0.75;
+const SWIM_LIFT = -0.22;
+
+/**
  * Draws the server's dogs: the nearest `limit` within `range`, each a clone of the one model in its coat, with its own
  * mixer playing the walk, run, bark, sit and sniff clips by what the server says it's doing, a leash to its walker's
  * hand, and a ragdoll when it goes down (keys `d<id>`, so the gore finds it as it finds a person). The model loads with
@@ -73,6 +86,12 @@ export class DogsView {
   ragdolls?: Ragdolls;
   /** The drawn body of a dog's walker. */
   people?: PersonBody;
+  /** The drawn body of a player (to put a dog they carry in their arms, where they're drawn now). */
+  players?: PersonBody;
+  /** Fired the moment a dog goes into the water (the splash), and when it comes down on land from a throw. */
+  onSplash?: (x: number, z: number) => void;
+  private lastAct = new Map<number, number>();
+  private tumble = new Map<number, number>();
 
   constructor(
     private assets: AssetLibrary | null,
@@ -181,6 +200,8 @@ export class DogsView {
     view.mixer?.stopAllAction();
     if (view.model) view.mixer?.uncacheRoot(view.model);
     this.ragdolls?.forget(`d${id}`);
+    this.lastAct.delete(id);
+    this.tumble.delete(id);
     view.leash?.dispose();
     releaseClone(view.root);
     this.views.delete(id);
@@ -188,6 +209,10 @@ export class DogsView {
 
   /** The clip for what a dog is doing and how fast it goes, and the rate to play it at. */
   static clipFor(d: Pick<DogSnapshot, 'act' | 'speed'>): { clip: Clip; rate: number } {
+    // Scrabbling in the air, paddling in the water, squirming in someone's arms.
+    if (d.act === DogAct.Thrown) return { clip: 'run', rate: 1.7 };
+    if (d.act === DogAct.Swim) return { clip: 'walk', rate: SWIM_RATE * 1.6 };
+    if (d.act === DogAct.Carried) return { clip: 'sit', rate: 1.4 };
     if (d.speed >= RUN_FROM) return { clip: 'run', rate: Math.max(0.7, Math.min(1.4, d.speed / RUN_CLIP_SPEED)) };
     if (d.speed > DOG_STILL) return { clip: 'walk', rate: Math.max(0.6, Math.min(2.4, d.speed / DOG_WALK)) };
     switch (d.act) {
@@ -221,8 +246,21 @@ export class DogsView {
       const view = this.views.get(d.id) ?? this.create(d);
       view.root.position.set(d.x, d.y, d.z);
       view.root.rotation.set(0, d.yaw, 0);
+      const was = this.lastAct.get(d.id);
+      this.lastAct.set(d.id, d.act);
+      if (d.act === DogAct.Swim && was !== undefined && was !== DogAct.Swim) this.onSplash?.(d.x, d.z);
+      if (d.act === DogAct.Carried) this.inArms(view, d);
+      else if (d.act === DogAct.Thrown) {
+        // End over end through the air, nose first.
+        const spin = (this.tumble.get(d.id) ?? 0) + dt * TUMBLE;
+        this.tumble.set(d.id, spin);
+        view.root.rotation.set(-Math.sin(spin) * 0.9, d.yaw, Math.sin(spin * 0.7) * 0.5, 'YXZ');
+      } else {
+        this.tumble.delete(d.id);
+        if (d.act === DogAct.Swim) view.root.rotation.set(SWIM_LIFT, d.yaw, 0, 'YXZ');
+      }
       const key = `d${d.id}`;
-      const mode = this.ragdolls && view.model ? this.ragdolls.track(key, view.root, { id: d.id, x: d.x, y: d.y, z: d.z, yaw: d.yaw, alive: d.health > 0, down: d.down, tick }, dt) : 'anim';
+      const mode = this.ragdolls && view.model && d.act !== DogAct.Carried && d.act !== DogAct.Thrown ? this.ragdolls.track(key, view.root, { id: d.id, x: d.x, y: d.y, z: d.z, yaw: d.yaw, alive: d.health > 0, down: d.down, tick }, dt) : 'anim';
       if (mode !== 'limp' && view.mixer) {
         const { clip, rate } = DogsView.clipFor(d);
         this.play(view, clip, rate, d.id);
@@ -248,9 +286,18 @@ export class DogsView {
     view.playing = clip;
   }
 
+  /** In its carrier's arms, where they're drawn this frame (not where the snapshot had them a moment ago). */
+  private inArms(view: View, d: DogSnapshot): void {
+    const body = this.players?.(d.owner);
+    if (!body) return;
+    const yaw = body.rotation.y;
+    view.root.position.set(body.position.x - Math.sin(yaw) * CARRY_FORWARD, body.position.y + CARRY_LIFT, body.position.z - Math.cos(yaw) * CARRY_FORWARD);
+    view.root.rotation.set(CARRY_LEAN, yaw, 0, 'YXZ');
+  }
+
   /** The leash from the walker's nearer hand to the collar, sagging by how much slack it has. */
   private tie(view: View, d: DogSnapshot): void {
-    const body = d.owner && d.health > 0 ? this.people?.(d.owner) : null;
+    const body = d.owner && d.health > 0 && d.act !== DogAct.Carried ? this.people?.(d.owner) : null;
     if (!body || !view.neck) {
       if (view.leash) view.leash.mesh.visible = false;
       return;
