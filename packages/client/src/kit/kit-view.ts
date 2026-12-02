@@ -384,13 +384,16 @@ export class ChunkSkin {
     this.buildings = buildings;
     this.ids = new Set(buildings.map((b) => b.index));
     // A tower's upper floors only: its storeys below them are drawn whole with the kit city (buildCity's `lower`).
-    const placements = buildings.flatMap((b) => planBuilding(b.footprint, layout).filter((p) => p.y >= b.ground - 0.01));
+    const placements = buildings.flatMap((b) => planBuilding(b.footprint, layout, b.plan.stairwell ? [b.plan.stairwell.shaft] : []).filter((p) => p.y >= b.ground - 0.01));
     const chunks = buildings.flatMap((b) => destruction.chunks.slice(b.first, b.first + b.count));
     // The kit's triangles belong to the exterior walls, the parapet and the roof; floors and partitions are drawn by
     // the interior builder.
     const outer = chunks.filter((c) => c.kind === 'wall' || c.kind === 'roof');
     const shell = assemble(kit.pieces, placements.filter((p) => !p.interior));
-    for (const [name, merged] of shell) this.parts.push(this.add(kit.material(name), chunkPart(merged, outer), name, true));
+    // The kit's roof deck is whole; the stairwell's opening through it is cut out of the drawing (as the chunks leave it out).
+    const roofHoles = buildings.flatMap((b) => (b.plan.stairwell ? [{ hole: b.plan.stairwell.hole, roof: b.plan.storeys.roof }] : []));
+    const inHole = (x: number, y: number, z: number): boolean => roofHoles.some((r) => x > r.hole.x0 && x < r.hole.x1 && z > r.hole.z0 && z < r.hole.z1 && y > r.roof - 0.32 && y < r.roof + 0.02);
+    for (const [name, merged] of shell) this.parts.push(this.add(kit.material(name), chunkPart(merged, outer, inHole), name, true));
     // Fixed dressing (the café's counter and tables) never falls.
     const inside = assemble(kit.pieces, placements.filter((p) => p.interior));
     meshes(this.group, kit, inside, this.geometries);

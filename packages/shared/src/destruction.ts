@@ -40,6 +40,8 @@ const PANEL = 2.6;
 /** Slab and roof tiles, m. */
 const TILE = 3;
 const TOUCH = 0.05;
+/** The bulkhead cap's thickness, m. */
+export const BULKHEAD_CAP = 0.2;
 
 /**
  * Splits a walk-in building into chunks along its kit grid: an exterior wall panel per facade module per storey (the
@@ -101,11 +103,11 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
       for (let k = 0; k + 1 < zs.length; k++) {
         const [tx0, tx1, tz0, tz1] = [Math.max(x0, xs[i]!), Math.min(x1, xs[i + 1]!), Math.max(z0, zs[k]!), Math.min(z1, zs[k + 1]!)];
         const tile = (a: number, b: number, c: number, d: number) => add(kind, storey, a, b, top - SLAB_THICKNESS, top, c, d);
-        if (kind !== 'slab' || !hole || hole.x0 >= tx1 || hole.x1 <= tx0 || hole.z0 >= tz1 || hole.z1 <= tz0) {
+        if (!hole || hole.x0 >= tx1 || hole.x1 <= tx0 || hole.z0 >= tz1 || hole.z1 <= tz0) {
           tile(tx0, tx1, tz0, tz1);
           continue;
         }
-        // The stairwell's opening: what is left of the tile round it, as up to four strips.
+        // The stairwell's opening (through the roof deck too, where the stair comes out): what is left of the tile round it, as up to four strips.
         tile(tx0, tx1, tz0, Math.max(tz0, hole.z0));
         tile(tx0, tx1, Math.min(tz1, hole.z1), tz1);
         tile(tx0, Math.max(tx0, hole.x0), Math.max(tz0, hole.z0), Math.min(tz1, hole.z1));
@@ -117,7 +119,7 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
   tiles(lv.length - 1, s.roof, 'roof');
   const half = PARTITION_THICKNESS / 2;
   for (const p of plan.partitions) {
-    const { floor, ceiling } = lv[p.storey]!;
+    const { floor, ceiling } = p.y0 !== undefined ? { floor: p.y0, ceiling: p.y1! } : lv[p.storey]!;
     const panel = (a: number, c: number, y0: number, y1: number): void => {
       if (p.axis === 'x') add('partition', p.storey, a, c, y0, y1, p.at - half, p.at + half);
       else add('partition', p.storey, p.at - half, p.at + half, y0, y1, a, c);
@@ -133,6 +135,9 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
       run(p.door[1], p.to);
     }
   }
+  // The roof bulkhead's cap, over the whole shaft.
+  const w = plan.stairwell;
+  if (w) add('partition', s.floors, w.shaft.x0, w.shaft.x1, w.bulkheadTop, w.bulkheadTop + BULKHEAD_CAP, w.shaft.z0, w.shaft.z1);
   return chunks;
 }
 

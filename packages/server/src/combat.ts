@@ -217,6 +217,10 @@ import {
   doorGunRay,
   type DoorGun,
   MINIGUN,
+  GRENADE_FUSE_TICKS,
+  ThrownKind,
+  throwOrigin,
+  throwVelocity,
   CRUSH_DAMAGE,
   CRUSH_MARGIN,
   CRUSH_MIN_BASE,
@@ -284,6 +288,14 @@ export interface Arms {
   coaxClock?: number;
   /** On foot, aiming down the sights of a gun that has them (Buttons.Sights). Sent, so others draw the gun at the eye. */
   sights?: boolean;
+  /**
+   * A throw held ready (Fire down with a grenade or a Molotov out): the room tick and the player's own clock it started
+   * on (a grenade's pin came out then, and its fuse is running) and which weapon. Letting go of Fire throws it. The fuse
+   * runs on the player's clock, so a backlog of their inputs arriving together doesn't eat it.
+   */
+  cook?: { at: number; clock: number; weapon: number } | undefined;
+  /** The room tick of their last applied input (a cooking grenade's fuse runs on their inputs; with none coming, on the room's). */
+  inputAt?: number;
 }
 
 /** The coax machine gun's damage and range (its rate is COAX_INTERVAL, shared tank.ts). */
@@ -304,6 +316,7 @@ import type { Zombies } from './zombies';
 import type { Marine } from './marine';
 import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
+import { Throwables } from './throwables';
 import { Charges, type ChargePerson } from './charges';
 import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, type Glass } from './glass';
 
@@ -323,6 +336,8 @@ const BLAST_HEIGHT = 0.7;
 const SMASHING_BLOW = 30;
 /** How far past a gone window's frame a round is traced on from (m): through the thickness of the frame's collider. */
 const PAST_PANE = 0.15;
+/** At most this many PAST_PANE steps through a gone window's wall: well past the thickest frame, even slanting. */
+const PANE_STEPS = 8;
 /** A whole pane takes this much out of a round going through it (tempered and laminated glass turn and slow it). */
 export const GLASS_PASS = 0.85;
 /** A car hit harder than this (m/s into the obstacle) loses the window on the side it hit. */
@@ -480,6 +495,8 @@ export class Combat {
   /** The burning flares as heat sources, worked out once a tick when a missile needs them. */
   private heatCache: { tick: number; sources: LockTarget[] } | null = null;
   private nextRocket = 1;
+  /** Grenades and Molotovs in the air, and the fires they start (throwables.ts). */
+  readonly throwables: Throwables;
   /** C4 and landmines out in the room (charges.ts). */
   readonly charges: Charges;
 
@@ -505,6 +522,15 @@ export class Combat {
       // A hard hit takes out the car's own window on that side.
       if (incoming > CRASH_GLASS_SPEED && hasGlass(v)) v.glass = withPane(v.glass, crashPane(v.yaw, -nx, -nz), SHATTERED);
     };
+    this.throwables = new Throwables(sim, {
+      blast: (x, y, z, tick, source, attacker, power) => this.blast(x, y, z, tick, source, attacker, power),
+      ignite: (id, tick, attacker) => this.ignite(id, tick, attacker),
+      hurt: (id, amount, tick, attacker) => this.hurt(id, amount, tick, attacker),
+      damageVehicle: (id, amount, tick, attacker) => this.damageVehicle(id, amount, tick, attacker),
+      people: () => this.peopleNow(),
+      alarm: (x, z, radius, tick) => this.peds?.alarm(x, z, radius, tick),
+      isPlayer: (id) => this.sim.players.has(id),
+    });
     sim.onSlam = (v, speed, corner) => {
       if (isBoat(v)) return;
       // The corner it came down on takes the dent: the roof's edge, or a wing's.
@@ -538,6 +564,7 @@ export class Combat {
     const p = this.sim.players.get(id);
     if (!arms || !p || isDead(p)) return;
     arms.clock = Math.min(arms.clock + 1, tick);
+    arms.inputAt = tick;
     arms.aim = input.yaw;
     arms.pitch = input.pitch ?? 0;
     // The detonator works from anywhere, whatever is in hand: on foot, at the wheel, in the air.
@@ -596,6 +623,10 @@ export class Combat {
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
       return;
     }
+    if (weapon.kind === 'throw') {
+      this.throwInput(id, p, arms, input, tick, slot, !!seat);
+      return;
+    }
     if (weapon.kind === 'charge') {
       const press = !!(input.buttons & Buttons.Fire) && !arms.fireHeld;
       arms.fireHeld = !!(input.buttons & Buttons.Fire);
@@ -642,6 +673,89 @@ export class Combat {
     arms.ammo[slot]!--;
     cool(arms, weapon.interval, tick);
     this.fire(id, input, tick, weapon, ray, seat?.id);
+  }
+
+  /**
+   * A thrown weapon in hand: Fire held gets it ready (a grenade's pin comes out, a Molotov's rag is lit), Fire let go
+   * throws it along the aim from over the shoulder (throwables.ts). The next one comes out over the reload.
+   */
+  private throwInput(id: number, p: SimPlayer, arms: Arms, input: InputCommand, tick: number, slot: number, seated: boolean): void {
+    const fire = (input.buttons & Buttons.Fire) !== 0;
+    if (!arms.cook) {
+      if (!fire || seated || p.down || inWater(p) || stanceBusy(p) || onLedge(p) || arms.reloadUntil || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
+      if (arms.ammo[slot]! <= 0) {
+        this.reload(arms, slot, tick);
+        return;
+      }
+      arms.cook = { at: tick, clock: arms.clock, weapon: slot };
+      return;
+    }
+    if (fire) return;
+    const cook = arms.cook;
+    arms.cook = undefined;
+    const kind = WEAPONS[cook.weapon]!.throws as ThrownKind;
+    const pitch = input.pitch ?? 0;
+    const from = throwOrigin(p.x, p.y, p.z, input.yaw, pitch, aimHeight(p));
+    // Never out through a wall the hand is pressed against: from the chest if the shoulder's point is inside it.
+    const start = this.clearThrowStart(p, from);
+    this.throwables.add({ kind, thrower: id, ...start, ...throwVelocity(kind, input.yaw, pitch, p.vx, p.vz), ...(kind === ThrownKind.Grenade ? { fuse: tick + this.fuseLeft(arms, cook) } : {}) }, tick);
+    arms.ammo[cook.weapon] = Math.max(0, arms.ammo[cook.weapon]! - 1);
+    cool(arms, WEAPONS[cook.weapon]!.interval, tick);
+    if (arms.ammo[cook.weapon]! <= 0) this.reload(arms, cook.weapon, tick);
+    if (this.peds && !this.zombies?.isPlaying(id)) this.peds.witness(id, p.x, p.z, tick);
+  }
+
+  /** The hand's point over the shoulder, or the chest's if a wall stands between them (pressed up against it). */
+  private clearThrowStart(p: SimPlayer, from: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+    const cy = p.y + 1.2;
+    const dx = from.x - p.x;
+    const dy = from.y - cy;
+    const dz = from.z - p.z;
+    const d = Math.hypot(dx, dy, dz) || 1;
+    const wall = this.sim.physics.raycast(p.x, cy, p.z, dx / d, dy / d, dz / d, d + 0.08);
+    if (!wall) return from;
+    const t = Math.max(0, wall.t - 0.12);
+    return { x: p.x + (dx / d) * t, y: cy + (dy / d) * t, z: p.z + (dz / d) * t };
+  }
+
+  /**
+   * A throw held ready that can't be thrown any more. Struck down (dead or knocked flat) it falls from the hand: a
+   * grenade lies live at their feet, a lit Molotov breaks there. A grenade held past its fuse goes off in the hand.
+   * Swapping weapons or getting into a car just puts it away (the pin back in, the rag out).
+   */
+  private dropCooked(id: number, p: SimPlayer, arms: Arms, tick: number, falls: boolean, cooked = false): void {
+    const cook = arms.cook!;
+    arms.cook = undefined;
+    if (!falls) return;
+    const kind = WEAPONS[cook.weapon]!.throws as ThrownKind;
+    arms.ammo[cook.weapon] = Math.max(0, arms.ammo[cook.weapon]! - 1);
+    if (arms.ammo[cook.weapon]! <= 0) this.reload(arms, cook.weapon, tick);
+    const at = this.clearThrowStart(p, throwOrigin(p.x, p.y, p.z, arms.aim, 0, aimHeight(p)));
+    // A bottle comes down hard enough to break; a grenade just drops.
+    const vy = kind === ThrownKind.Molotov ? -4 : 0;
+    this.throwables.add({ kind, thrower: id, ...at, vx: p.vx * 0.5, vy, vz: p.vz * 0.5, ...(kind === ThrownKind.Grenade ? { fuse: cooked ? tick : tick + this.fuseLeft(arms, cook) } : {}) }, tick);
+  }
+
+  /** Ticks left on a cooking grenade's fuse, on the player's clock (never below 0). */
+  private fuseLeft(arms: Arms, cook: { clock: number }): number {
+    return Math.max(0, GRENADE_FUSE_TICKS - (arms.clock - cook.clock));
+  }
+
+  /** Everyone on foot and alive now: players out of cars, pedestrians, officers and the infected. */
+  peopleNow(): Target[] {
+    const out: Target[] = [];
+    for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) out.push({ id, x: p.x, y: p.y, z: p.z, stance: p.stance, yaw: p.yaw });
+    for (const t of this.peds?.targets() ?? []) out.push(t);
+    for (const t of this.police?.targets() ?? []) out.push(t);
+    for (const t of this.zombies?.targets() ?? []) out.push(t);
+    return out;
+  }
+
+  /** Players holding a throw ready, for the snapshot (everyone draws their arm back). */
+  windingList(): number[] {
+    const out: number[] = [];
+    for (const [id, a] of this.arms) if (a.cook) out.push(id);
+    return out;
   }
 
   private reload(arms: Arms, slot: number, tick: number): void {
@@ -755,8 +869,15 @@ export class Combat {
     this.ownCar = own;
     const from = own !== undefined ? this.sim.vehicles.get(own) : undefined;
     let wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, this.skipCars, !!from && isAircraft(from));
-    // A window that's gone with a room behind it (the bank's): the round carries on in past its frame.
-    for (let k = 0; k < 2 && wall && wall.vehicle === undefined && this.glass?.openAt(ray.ox + ray.dx * wall.t, ray.oy + ray.dy * wall.t, ray.oz + ray.dz * wall.t); k++) {
+    // A window with a room on its other side (the bank's, a walk-in building's), either way through: the round goes on
+    // past its frame, holing the glass if it's still there (below, once it's known nothing nearer took the round). A
+    // trace that starts inside the wall's collider meets it again at once, so it steps on through the wall's whole
+    // thickness (a walk-in's facade is 0.3 m, more along a slanting round).
+    const panes: { id: number; t: number }[] = [];
+    for (let k = 0; k < PANE_STEPS && wall && wall.vehicle === undefined; k++) {
+      const pane = this.glass?.throughAt(ray.ox + ray.dx * wall.t, ray.oy + ray.dy * wall.t, ray.oz + ray.dz * wall.t) ?? null;
+      if (pane === null) break;
+      if (!panes.some((p) => p.id === pane)) panes.push({ id: pane, t: wall.t });
       const skip = wall.t + PAST_PANE;
       const on = this.sim.physics.raycast(ray.ox + ray.dx * skip, ray.oy + ray.dy * skip, ray.oz + ray.dz * skip, ray.dx, ray.dy, ray.dz, weapon.range - skip, this.skipCars);
       wall = on ? { ...on, t: on.t + skip } : null;
@@ -811,6 +932,11 @@ export class Combat {
     if (this.birds && loud) {
       this.birds.alarm(ray.ox, ray.oz, tick);
       this.birds.alarm(to[0], to[2], tick);
+    }
+    // Each building window it reached cracks the same way, and a whole one slows it.
+    for (const pane of panes) {
+      if (pane.t > t + 1e-6) continue;
+      if (this.glass!.hit(pane.id, roundDamage(weapon, pane.t))) through *= GLASS_PASS;
     }
     const damage = roundDamage(weapon, t) * through;
     if (atCar) {
@@ -2133,6 +2259,8 @@ export class Combat {
   /** Once per tick, after movement: reloads, regeneration, respawns, vehicles, and the rewind history. */
   step(tick: number): void {
     this.flyRockets(tick);
+    this.stepCooking(tick);
+    this.throwables.step(tick);
     this.charges.step(tick);
     this.crushUnderTanks();
     this.stepFlares(tick);
@@ -2190,6 +2318,24 @@ export class Combat {
       } else v.horn = true;
     }
     if (tick % 300 === 0) for (const vid of this.driverHealth.keys()) if (!this.sim.vehicles.has(vid)) this.driverHealth.delete(vid);
+  }
+
+  /** Throws held ready: a grenade held past its fuse goes off in the hand; one that can't be thrown any more drops. */
+  private stepCooking(tick: number): void {
+    for (const [id, arms] of this.arms) {
+      if (!arms.cook) continue;
+      const p = this.sim.players.get(id);
+      if (!p) {
+        arms.cook = undefined;
+        continue;
+      }
+      // Held past its fuse on their clock, or, if their inputs have stopped coming for a second, past it in the room's.
+      const stalled = tick - (arms.inputAt ?? tick) > TICK_HZ && tick >= arms.cook.at + GRENADE_FUSE_TICKS;
+      const cooked = WEAPONS[arms.cook.weapon]!.throws === ThrownKind.Grenade && (this.fuseLeft(arms, arms.cook) <= 0 || stalled);
+      const struck = isDead(p) || !!p.down;
+      if (cooked || struck) this.dropCooked(id, p, arms, tick, true, cooked);
+      else if (p.vehicle || inWater(p) || arms.weapon !== arms.cook.weapon) this.dropCooked(id, p, arms, tick, false);
+    }
   }
 
   /** Everyone alive on foot now, for charges to stick to and mines to go off under. */

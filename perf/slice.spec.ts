@@ -50,6 +50,24 @@ async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSessi
   return { cdp, bytes: () => bytes, loadMs: Date.now() - started };
 }
 
+/**
+ * Waits for what loads in the background after the first frames: the street furniture (started now rather than after eight
+ * seconds of play, a minute or more of SwiftShader frames on CI), and the
+ * pedestrian and officer cast with the sidearm (each drawn once far under the world for two frames). Then loads every
+ * car style the tier carries (normally each on first sight) and waits for their out-of-sight warm-up frames. Counted
+ * before these land, Low read ~190 draws; after, ~270: whether a run's sample fell before or after them decided it.
+ * Returns the bytes downloaded before the car styles, which a player wouldn't have fetched yet.
+ */
+async function settle(page: Page, bytes: () => number): Promise<number> {
+  await game(page, 'g.loadFurniture()');
+  await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);
+  await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
+  const before = bytes();
+  await game(page, 'g.loadCarStyles()');
+  await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.onGpu)'), { timeout: 120_000 }).toBe(true);
+  return before;
+}
+
 /** The worst frame's counts over a short window, since shadow and post passes vary by frame. */
 async function worstFrame(page: Page, ms = 1500): Promise<RenderInfo> {
   return page.evaluate(async (ms) => {
@@ -226,7 +244,8 @@ for (const tier of ['low', 'medium'] as const) {
     // SwiftShader draws Medium at 720p at well under 1 fps, and every step below waits on frames: on CI the
     // test has taken 2.2 to over 3 minutes for the same commit, and ran into the 3-minute config timeout
     // inside the (reported, never gated) frame-time sample. The timeout only guards against a hang.
-    if (tier === 'medium') test.setTimeout(360_000);
+    // Low waits for its background loads first (settle), about a minute and a half under SwiftShader.
+    test.setTimeout(tier === 'medium' ? 360_000 : 300_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const { bytes, loadMs } = await open(page, tier);
@@ -235,6 +254,9 @@ for (const tier of ['low', 'medium'] as const) {
     // in view at once: what's measured is the view as a player sees it once built.
     const buildView = () => game<void>(page, 'return g.buildView()');
     const budget = BUDGETS[tier];
+    // Low (the draw-call gate) counts the world fully loaded, so the count doesn't depend on load timing. Medium still
+    // counts what has landed by now: under SwiftShader its warm-ups take minutes, and its budgets aren't close on draws.
+    const lowFirstDownload = tier === 'low' ? await settle(page, bytes) : null;
     const frames: Record<string, RenderInfo> = {};
     const groups: Record<string, Record<string, { main: number; shadow: number }>> = {};
     // Noon (sun shadows) and night (street lights on) are the two expensive looks.
@@ -250,6 +272,8 @@ for (const tier of ['low', 'medium'] as const) {
     // commit). Low caps its cars and people, so count the world without them and add the most they can add.
     let worldTriangles = 0;
     let trafficWorst = 0;
+    // Draws without cars and people: the same every run, so a PR's report compares like with like (traffic moves ±10).
+    let worldDraws = 0;
     if (tier === 'low') {
       trafficWorst = await game<number>(page, 'return g.trafficWorst()');
       await game(page, 'g.hideTraffic = true');
@@ -257,18 +281,20 @@ for (const tier of ['low', 'medium'] as const) {
         await game(page, `g.setTime(${hour})`);
         await page.waitForTimeout(300);
         await buildView();
-        worldTriangles = Math.max(worldTriangles, (await worstFrame(page)).triangles);
+        const frame = await worstFrame(page);
+        worldTriangles = Math.max(worldTriangles, frame.triangles);
+        worldDraws = Math.max(worldDraws, frame.drawCalls);
       }
       await game(page, 'g.hideTraffic = false');
     }
     const worst = Object.values(frames).reduce((a, b) => (b.drawCalls > a.drawCalls ? b : a));
     const result = {
       backend: await game<string>(page, 'return g.backend'),
-      firstDownloadMb: +(bytes() / MB).toFixed(2),
+      firstDownloadMb: +((lowFirstDownload ?? bytes()) / MB).toFixed(2),
       loadMs,
       noon: frames[12],
       night: frames[21],
-      ...(tier === 'low' ? { groups: { noon: groups[12], night: groups[21] }, worldTriangles, trafficWorst } : {}),
+      ...(tier === 'low' ? { groups: { noon: groups[12], night: groups[21] }, worldDraws, worldTriangles, trafficWorst } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       // Where the texture memory goes when it's over: the largest textures on the GPU (client/src/texture-ledger.ts).
       largestTextures: (await game<{ bytes: number; width: number; height: number; label: string; kind: string }[]>(page, 'return g.textures()'))

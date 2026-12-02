@@ -42,6 +42,27 @@ export const GLASS_PIECES: ReadonlySet<string> = new Set([
   'ground-storefront', 'ground-storefront-door', 'ground-storefront-door-open', 'ground-door', 'ground-window',
 ]);
 
+/**
+ * Where the glass is in each glazed piece (x along the facade from the module's start, y up, in the piece's own frame
+ * before the placement's stretch): the hole in the wall a round can go through. Everywhere else in the cell is wall.
+ * Mirrors tools/assets/src/kit.ts (the porthole by the square round its circle).
+ */
+export const GLASS_OPENINGS: Readonly<Record<string, { x0: number; x1: number; y0: number; y1: number }>> = {
+  'wall-window': { x0: 0.8, x1: 2.2, y0: 0.9, y1: 2.6 },
+  'wall-window-wide': { x0: 0.35, x1: 2.65, y0: 1.0, y1: 2.5 },
+  'wall-window-eyebrow': { x0: 0.4, x1: 2.6, y0: 1.0, y1: 2.5 },
+  'wall-porthole': { x0: 1.05, x1: 1.95, y0: 1.35, y1: 2.25 },
+  'wall-balcony': { x0: 0.6, x1: 2.4, y0: 0, y1: 2.5 },
+  'wall-curtain': { x0: 0, x1: 3, y0: 0.7, y1: 3.5 },
+  'ground-storefront': { x0: 0.2, x1: 2.8, y0: 0.5, y1: 3.2 },
+  'ground-storefront-door': { x0: 0.2, x1: 2.8, y0: 0, y1: 3.2 },
+  'ground-storefront-door-open': { x0: 1.3, x1: 2.8, y0: 0.5, y1: 3.2 },
+  'ground-door': { x0: 0.8, x1: 2.2, y0: 0, y1: 2.7 },
+  'ground-window': { x0: 0.6, x1: 2.4, y0: 1.0, y1: 3.0 },
+};
+/** A round this close outside a window's hole (m) still goes through it: the frame is thin. */
+const OPENING_MARGIN = 0.05;
+
 /** How far off a facade's plane (m) a point may be and still be on it: a bullet stops at the wall's collider, a little proud of the glass. */
 const FACADE_TOLERANCE = 0.6;
 /** Buildings are found through a grid of this cell size, m. */
@@ -92,6 +113,8 @@ interface Building {
   floorHeight: number;
   /** Local cell indices that hold glass. */
   glass: Set<number>;
+  /** Where each kit pane's glass is in its cell, by local index: along the facade (m from the facade's start) and up (m). */
+  openings: Map<number, { a0: number; a1: number; y0: number; y1: number }>;
   /** Of those, the cells whose glass you see through (the storefronts' clear shop glass, not the mirrored windows). */
   clear: Set<number>;
 }
@@ -110,7 +133,7 @@ export class GlassMap {
         base += n;
         return f;
       });
-      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), clear: new Set(), hollow: !streetWalkIn(b) };
+      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), openings: new Map(), clear: new Set(), hollow: !streetWalkIn(b) };
       // A glazed piece's origin is its cell's start corner: find the cell from a point just inside it.
       // Only the kit's own buildings: the military base, the walk-in buildings and the bespoke ones draw their own
       // glass (a kit pane there would break nothing but stamp a hole in the air), and `unbreakableGlass` ones keep theirs whole.
@@ -127,6 +150,12 @@ export class GlassMap {
         if (local === null) continue;
         building.glass.add(local);
         if (p.piece.startsWith('ground-storefront')) building.clear.add(local);
+        const o = GLASS_OPENINGS[p.piece];
+        const f = facades.find((side) => Math.abs(side.dx - Math.cos(p.yaw)) < 1e-6 && Math.abs(side.dz + Math.sin(p.yaw)) < 1e-6);
+        if (o && f) {
+          const start = (p.x - f.ox) * f.dx + (p.z - f.oz) * f.dz;
+          building.openings.set(local, { a0: start + o.x0 * p.sx, a1: start + o.x1 * p.sx, y0: p.y + o.y0 * p.sy, y1: p.y + o.y1 * p.sy });
+        }
       }
       this.buildings.push(building);
       const [x0, x1, z0, z1] = [b.x - b.w / 2 - 1, b.x + b.w / 2 + 1, b.z - b.d / 2 - 1, b.z + b.d / 2 + 1];
@@ -185,6 +214,23 @@ export class GlassMap {
       if (local !== null && b.glass.has(local)) return paneId(b.index, local);
     }
     return null;
+  }
+
+  /**
+   * Whether a point on a pane's cell (a round's hit point on its wall, either face) is in the hole the glass fills, not
+   * the wall round it. Hand-placed panes are their glass exactly, so any point on one is.
+   */
+  inOpening(id: number, x: number, y: number, z: number): boolean {
+    const b = this.buildings[paneBuilding(id)];
+    if (!b || !b.glass.has(paneLocal(id))) return false;
+    if (b.custom) return true;
+    const o = b.openings.get(paneLocal(id));
+    if (!o) return true;
+    if (y < o.y0 - OPENING_MARGIN || y > o.y1 + OPENING_MARGIN) return false;
+    const column = Math.floor(paneLocal(id) / (b.floors + 1));
+    const f = b.facades.find((s) => column >= s.base && column < s.base + s.n)!;
+    const along = (x - f.ox) * f.dx + (z - f.oz) * f.dz;
+    return along >= o.a0 - OPENING_MARGIN && along <= o.a1 + OPENING_MARGIN;
   }
 
   /** Every pane with its middle within `r` of a point (a blast, or something falling past). */

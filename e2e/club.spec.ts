@@ -5,7 +5,7 @@ import { expect as baseExpect, test, type Page } from '@playwright/test';
 // Two software-rendered pages on a busy CI runner can stall for seconds between messages.
 const expect = baseExpect.configure({ timeout: 30_000 });
 
-// Club Lucero is walk-in: two players start on the red carpet outside the north door (shared world/club-lucero.ts),
+// Club Lucero is walk-in: two players start on the red carpet outside the south door (the plan's door-north frame turned half round, #463) (shared world/club-lucero.ts),
 // walk in through the doors and the vestibule's arch into the main room, and each sees the other inside, with the room
 // built round them, its doors swung open for them and its dancers and patrons drawn. A world of its own, on a free
 // port: no traffic, pedestrians or police in the way.
@@ -24,7 +24,7 @@ test.beforeAll(async () => {
   const port = await freePort();
   url = `http://127.0.0.1:${port}`;
   server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], {
-    env: { ...process.env, PORT: String(port), TRAFFIC: '0', PEDS: '0', POLICE: '0', SPAWN: '-67,-3.2,3.1416' },
+    env: { ...process.env, PORT: String(port), TRAFFIC: '0', PEDS: '0', POLICE: '0', SPAWN: '-67,21.2,0' },
     stdio: 'ignore',
     detached: true,
   });
@@ -128,22 +128,22 @@ test('two players walk into Club Lucero through the front door and see each othe
     if (await game(page, (g) => g.assets)) await expect.poll(() => game(page, (g) => g.clubInterior?.people ?? 0), { timeout: 150_000 }).toBeGreaterThanOrEqual(4);
   }
 
-  // Straight in through the doors (x -67, z 2) and the arch (z 5) to either side of the walk in from the arch. One after the
+  // Straight in through the doors (x -67, z 18) and the arch (z 14.8) to either side of the walk in from the arch. One after the
   // other: both start on the same spot, and two walkers in the doorway at once shove each other.
-  await walk(a, [[-67, 0.5], [-67, 5.8], [-68.3, 6.6]]);
-  await walk(b, [[-67, 0.5], [-67, 5.8], [-65.7, 6.6]]);
+  await walk(a, [[-67, 19.5], [-67, 14.2], [-65.7, 13.4]]);
+  await walk(b, [[-67, 19.5], [-67, 14.2], [-68.3, 13.4]]);
   for (const page of [a, b]) {
     const s = (await game(page, (g) => g.self))!;
     // Inside the walls (shared world/club-interior.ts LUCERO_IN), past the vestibule.
     expect(s.x).toBeGreaterThan(-73.75);
     expect(s.x).toBeLessThan(-60.25);
-    expect(s.z).toBeGreaterThan(5.2);
+    expect(s.z).toBeLessThan(14.8);
     await expect.poll(() => game(page, (g) => g.clubInterior?.built)).toBe(true);
     await expect.poll(() => game(page, (g) => g.clubInterior?.inside)).toBe(true);
     // Each sees the other inside, where the server has them.
     const other = page === a ? b : a;
     const id = await game(other, (g) => g.playerId);
-    await expect.poll(async () => (await game(page, (g) => g.remotes)).some((r) => r.id === id && r.z > 5.2 && r.x < -60.25)).toBe(true);
+    await expect.poll(async () => (await game(page, (g) => g.remotes)).some((r) => r.id === id && r.z < 14.8 && r.x < -60.25)).toBe(true);
   }
   // Connection drops and long stalls, if any, for the report (a busy runner's software renderer can drop and rejoin).
   for (const [name, page] of [['a', a], ['b', b]] as const) {

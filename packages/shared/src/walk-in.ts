@@ -28,6 +28,11 @@ export const STAIR_GAP = 0.12;
 export const STAIR_LANDING = 1.1;
 /** A tread or landing is a block this thick under its top (the flights stack, so they can't run solid to the floor). */
 export const STAIR_THICKNESS = 0.3;
+/** The balustrade round the flights: bars in a thin frame, so the stairs show from the room. */
+export const STAIR_RAIL = 0.05;
+/** The roof bulkhead over the stairwell: how far its cap stands over the roof deck, and the knee wall over the top flight's edge. */
+export const BULKHEAD_HEIGHT = 2.6;
+export const KNEE_WALL = 1.05;
 
 export interface PlanRect {
   x0: number;
@@ -54,6 +59,9 @@ export interface WalkInPartition {
   to: number;
   /** The doorway's span along the run, if it has one. */
   door: [number, number] | null;
+  /** A wall that stands between these heights instead of floor to ceiling (the roof bulkhead's). */
+  y0?: number;
+  y1?: number;
 }
 
 export type RoomUse = 'shop' | 'stock' | 'cafe' | 'workshop' | 'living' | 'kitchen' | 'bedroom' | 'office';
@@ -67,7 +75,7 @@ export type FurnitureKind =
   | 'counter' | 'shelf' | 'shelf-double' | 'pallet' | 'bench' | 'cabinet' | 'drums' | 'tyres'
   | 'sofa' | 'armchair' | 'tv' | 'coffee-table' | 'rug' | 'kitchen' | 'fridge' | 'dining' | 'chair'
   | 'bed' | 'nightstand' | 'wardrobe' | 'desk' | 'filing' | 'plant'
-  | 'stair' | 'stair-wall';
+  | 'stair' | 'stair-rail' | 'stair-sign';
 
 /**
  * One piece of furniture: a box `w` wide (its local x), `d` deep (local z, +z is its front) and `h` tall, standing on
@@ -102,8 +110,10 @@ export interface Stairwell {
   shaft: PlanRect;
   /** The floor landing in the corner, where you step on and off. */
   landing: PlanRect;
-  /** The opening in each upper floor's slab: the shaft less the landing. */
+  /** The opening in each upper floor's slab and in the roof deck: the shaft less the landing. */
   hole: PlanRect;
+  /** The top of the roof bulkhead built over the shaft (its walls, door and cap are chunks; see `fracture`). */
+  bulkheadTop: number;
 }
 
 export interface WalkInLevel {
@@ -236,7 +246,7 @@ interface Shaft {
   width: number;
 }
 
-/** The stair from storey `f`'s floor to the next: treads and the half landing (solid blocks) and the wall between the flights. */
+/** The stair from storey `f`'s floor to the next (the top storey's goes up to the roof): treads and the half landing (solid blocks), the balustrades along both flights and the sign over the landing. */
 function flights(sh: Shaft, f: number, lv: WalkInLevel[], anchor: { x: number; z: number }): Furniture[] {
   const at = sh.frame;
   const floor = lv[f]!.floor;
@@ -259,8 +269,13 @@ function flights(sh: Shaft, f: number, lv: WalkInLevel[], anchor: { x: number; z
   put('stair', turn, sh.length - PARTITION_THICKNESS / 2, 0, sh.width - PARTITION_THICKNESS / 2, ...block(floor + half * step));
   // Back down the room side to the next floor's landing.
   for (let j = 1; j < half; j++) put('stair', turn - j * STAIR_TREAD, turn - (j - 1) * STAIR_TREAD, laneB0, sh.width - PARTITION_THICKNESS / 2, ...block(floor + (half + j) * step));
-  // The wall between the flights, floor to floor.
-  put('stair-wall', T, turn, STAIR_LANE, laneB0, floor, floor + rise, true, 0xe9e4da);
+  // The balustrades, floor to floor: between the flights, and along the room side (bars, so the stairs show from the room).
+  put('stair-rail', T, turn, STAIR_LANE, laneB0, floor, floor + rise, true, 0x2a2b2d);
+  put('stair-rail', T, sh.length, sh.width - STAIR_RAIL, sh.width, floor, floor + rise, true, 0x2a2b2d);
+  // An exit-style sign hung over the landing's open side, facing the room.
+  const c = at(sh.end + sh.dir * (T / 2), sh.end + sh.dir * (T / 2), sh.back + sh.out * (sh.width + 0.03), sh.back + sh.out * (sh.width + 0.03));
+  const yaw = sh.axis === 'x' ? (sh.out > 0 ? 0 : Math.PI) : sh.out * (Math.PI / 2);
+  out.push({ kind: 'stair-sign', x: c.x0, y: floor, z: c.z0, yaw, w: T - 0.1, d: 0.06, h: lv[f]!.ceiling - floor, storey: f, solid: false, tint: 0x1fa65a, anchor });
   return out;
 }
 
@@ -357,6 +372,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
       shaft: rect(end, end + dir * (length + hw), back, back + out * (width + hw)),
       landing: rect(end, end + dir * T, back, back + out * width),
       hole: rect(end + dir * T, end + dir * length, back, back + out * width),
+      bulkheadTop: s.roof + BULKHEAD_HEIGHT,
     };
     // Partitions crossing the shaft stop at its walls; a doorway that fell inside moves to the longest piece left.
     const sr = stairwell.shaft;
@@ -387,14 +403,38 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     const crossAxis: 'x' | 'z' = longAxis === 'x' ? 'z' : 'x';
     const span = (a: number, c: number): [number, number] => [Math.min(a, c), Math.max(a, c)];
     for (let storey = base; storey < lv.length; storey++) {
-      const [a0, a1] = span(end + dir * T, end + dir * (length + hw));
-      partitions.push({ storey, axis: longAxis, at: back + out * width, from: a0, to: a1, door: null });
+      // Only the far end is walled; the room side is a balustrade (furniture), so the stairs show from the room.
       const [c0, c1] = span(back, back + out * (width - hw));
       partitions.push({ storey, axis: crossAxis, at: end + dir * length, from: c0, to: c1, door: null });
     }
+    // The street floor's way in: a partition across the front of the stair (a stock room's) opens along the whole shaft.
+    const zone = shaft.frame(end, end + dir * length, back + out * (width - 0.2), back + out * (width + 1.6));
+    for (const p of partitions) {
+      if (p.storey !== base || !p.door) continue;
+      const [lo, hi] = p.axis === 'x' ? [zone.z0, zone.z1] : [zone.x0, zone.x1];
+      const [r0, r1] = p.axis === 'x' ? [sr.x0, sr.x1] : [sr.z0, sr.z1];
+      if (p.at <= lo || p.at >= hi || p.to <= r0 || p.from >= r1) continue;
+      const a = Math.max(p.from, r0);
+      const c = Math.min(p.to, r1);
+      if (c - a > INNER_DOOR_WIDTH) p.door = [a, c];
+    }
     const l = stairwell.landing;
     const anchor = { x: (l.x0 + l.x1) / 2, z: (l.z0 + l.z1) / 2 };
-    for (let f = base; f + 1 < lv.length; f++) furniture.push(...flights(shaft, f, lv, anchor));
+    // One more level above the top floor: the roof deck, which the last flight climbs to.
+    const up: WalkInLevel[] = [...lv, { floor: s.roof, ceiling: s.roof + BULKHEAD_HEIGHT }];
+    for (let f = base; f + 1 < up.length; f++) furniture.push(...flights(shaft, f, up, anchor));
+    // The bulkhead on the roof over the shaft: walls all round, a door off the landing, a knee wall across the top flight's far lane.
+    const wall = (axis: 'x' | 'z', at: number, a: number, c: number, y1: number, door: [number, number] | null = null): void => {
+      const [from, to] = span(a, c);
+      partitions.push({ storey: s.floors, axis, at, from, to, door, y0: s.roof, y1 });
+    };
+    const top = s.roof + BULKHEAD_HEIGHT;
+    const doorSpan = span(end + dir * 0.05, end + dir * (T - 0.05));
+    wall(longAxis, back + out * hw, end, end + dir * (length + hw), top);
+    wall(longAxis, back + out * width, end, end + dir * (length + hw), top, doorSpan);
+    wall(crossAxis, end + dir * hw, back + out * 2 * hw, back + out * (width - hw), top);
+    wall(crossAxis, end + dir * length, back + out * 2 * hw, back + out * (width - hw), top);
+    wall(crossAxis, end + dir * T, back + out * 2 * hw, back + out * (STAIR_LANE + STAIR_GAP), s.roof + KNEE_WALL);
     // Keep furniture out of the shaft and off the floor in front of its landing.
     blocked.push(sr, rect(end, end + dir * (T + 0.4), back, back + out * (width + 1.4)));
   }
@@ -612,7 +652,7 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
     keepOut.push({ x0: d.x0 - clear, x1: d.x1 + clear, z0: d.z0 - clear, z1: d.z1 + clear });
   }
   for (const p of partitions) {
-    if (p.storey !== room.storey || !p.door) continue;
+    if (p.storey !== room.storey || !p.door || p.y0 !== undefined) continue;
     const [a0, a1] = p.door;
     keepOut.push(p.axis === 'x' ? { x0: a0 - 0.3, x1: a1 + 0.3, z0: p.at - clear, z1: p.at + clear } : { x0: p.at - clear, x1: p.at + clear, z0: a0 - 0.3, z1: a1 + 0.3 });
   }

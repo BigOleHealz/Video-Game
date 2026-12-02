@@ -196,7 +196,7 @@ export function walkInFloor(b: Footprint, s: Storeys = storeys(b.h)): number {
   return base === 0 ? 0 : s.ground + (base - 1) * s.floorHeight;
 }
 
-export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
+export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: readonly { x0: number; x1: number; z0: number; z1: number }[] = []): Placement[] {
   const style = styleFor(b);
   const rng = createRng(hash(b.id));
   const fixed = LANDMARK[style];
@@ -370,10 +370,19 @@ export function planBuilding(b: Footprint, layout: BlockLayout): Placement[] {
     for (let x = x0 + b.w - 9.5; x < x0 + b.w - 3; x += 2.5) out.push({ ...base, piece: 'interior-pendant', x, y: s.roof - 0.25, z: z0 + b.d - 3.4, yaw: 0, lit: 1 });
     for (const [x, z] of tables.filter((_, i) => i % 2 === 0)) out.push({ ...base, piece: 'interior-pendant', x, y: s.roof - 0.25, z, yaw: 0, lit: 0.85 });
   }
-  const props = style === 'cafe' ? ['roof-hvac'] : b.h > 20 ? ['roof-stair', 'roof-hvac', 'roof-hvac', 'roof-tank'] : ['roof-hvac', 'roof-hvac', 'roof-stair'];
+  // A walk-in building with stairs has its own roof bulkhead (walk-in.ts), so no decorative one; the other units keep clear of it.
+  const bulkhead = b.destructible && s.floors > 0;
+  const props = style === 'cafe' ? ['roof-hvac'] : bulkhead ? ['roof-hvac', 'roof-hvac'] : b.h > 20 ? ['roof-stair', 'roof-hvac', 'roof-hvac', 'roof-tank'] : ['roof-hvac', 'roof-hvac', 'roof-stair'];
   props.forEach((piece, i) => {
-    const px = b.x + (rng.next() - 0.5) * Math.max(0, b.w - 7);
-    const pz = b.z + (i - (props.length - 1) / 2) * Math.min(4, (b.d - 6) / props.length) + 1;
+    // Up to a few tries for a spot clear of `keepClear` (a unit is 3 m across at most, whichever way it faces).
+    let px = 0;
+    let pz = 0;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      px = b.x + (rng.next() - 0.5) * Math.max(0, b.w - 7);
+      pz = b.z + (i - (props.length - 1) / 2) * Math.min(4, (b.d - 6) / props.length) + 1 + (attempt > 0 ? (rng.next() - 0.5) * Math.max(0, b.d - 8) : 0);
+      if (!keepClear.some((r) => px > r.x0 - 3.2 && px < r.x1 + 3.2 && pz > r.z0 - 3.2 && pz < r.z1 + 3.2)) break;
+    }
+    if (keepClear.some((r) => px > r.x0 - 3.2 && px < r.x1 + 3.2 && pz > r.z0 - 3.2 && pz < r.z1 + 3.2)) return;
     out.push({ piece, x: px, y: s.roof, z: pz, yaw: (Math.floor(rng.next() * 4) * Math.PI) / 2, sx: 1, sy: 1, sz: 1, u: 0, v: 0, tint, accent, lit: 0 });
   });
   return out;
