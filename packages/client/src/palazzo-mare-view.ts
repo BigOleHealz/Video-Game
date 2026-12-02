@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floor as tslFloor } from 'three/tsl';
-import { houseAt, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
+import { dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, type Placement } from './interior-kit';
+import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, worldUvBox, type Placement } from './interior-kit';
+import { concatRuns, hideFallenInstances, KeyedIndex, type KeyedRuns } from './keyed-mesh';
 import { addCourtyardStone, PalazzoCourtyardView } from './palazzo-courtyard';
 import { PalazzoParterreView } from './palazzo-parterre';
 import { drawPalazzoKitchen, kitchenBuilder, type PalazzoKitchenMaterials } from './palazzo-kitchen';
@@ -54,6 +55,8 @@ interface DoorLeaf {
   half: -1 | 1;
   open: number;
   interior: boolean;
+  /** The chunk it hangs in (the lintel over it, or upstairs the floor under it): gone with it. -1: never. */
+  owner: number;
 }
 
 interface Interior {
@@ -68,6 +71,7 @@ interface Interior {
   slots: { at: number; fade: number }[];
   owned: { dispose(): void }[];
   instances: THREE.Group[];
+  safeGroup: THREE.Object3D;
 }
 
 /** One merged mesh per material: what each surface looks like, with a plain colour until its textures arrive. */
@@ -301,6 +305,31 @@ function roofGeometry(p: MarePiece): { planes: THREE.BufferGeometry; pediment: T
   return { planes: finish(pos, uv), pediment: null, caps };
 }
 
+/** A piece cut where its chunks meet (drawn with world UVs, so the texture runs on across the seams). */
+type CutPiece = MarePiece & { cut?: true };
+
+const volume = (b: Box): number => (b.x1 - b.x0) * (b.y1 - b.y0) * (b.z1 - b.z0);
+
+/**
+ * A piece of the destructible house as drawn pieces, each with the chunk it goes with: a plain box cut along the chunks
+ * it was split into (a solid one, `ids`) or lies across (a finish or trim, `ids` null); any other shape whole, with the
+ * chunk under most of it. -1: it never falls (a static step, the grounds).
+ */
+export function piecesOf(p: MarePiece, ids: readonly number[] | null, chunks: readonly Chunk[]): { piece: CutPiece; owner: number }[] {
+  const box: Box = { x0: p.x - p.w / 2, x1: p.x + p.w / 2, y0: p.bottom, y1: p.top, z0: p.z - p.d / 2, z1: p.z + p.d / 2 };
+  if (ids && !ids.length) return [{ piece: p, owner: -1 }];
+  const first = chunks[0]?.id ?? 0;
+  const parts = ids
+    ? ids.map((id) => {
+        const c = chunks[id - first]!;
+        return { box: { ...box, x0: Math.max(box.x0, c.x - c.hx), x1: Math.min(box.x1, c.x + c.hx), z0: Math.max(box.z0, c.z - c.hz), z1: Math.min(box.z1, c.z + c.hz) }, owner: id };
+      })
+    : dressPieces(chunks, box);
+  const plain = p.shape === 'box' && !p.books && !p.door && p.mat !== 'shutter' && p.mat !== 'upperGlass';
+  if (parts.length === 1 || !plain) return [{ piece: p, owner: parts.reduce((a, b) => (volume(b.box) > volume(a.box) ? b : a)).owner }];
+  return parts.map(({ box: b, owner }) => ({ piece: { ...p, x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, w: b.x1 - b.x0, d: b.z1 - b.z0, cut: true as const }, owner }));
+}
+
 function finish(pos: number[], uv: number[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -344,12 +373,21 @@ export class PalazzoMareView {
   private readonly s = new THREE.Vector3();
   private readonly p = new THREE.Vector3();
   private readonly lastCamera = { x: 0, z: 0 };
+  /** The merged meshes (and the shadow proxy) whose triangles go with the house's chunks, when it is destructible. */
+  private readonly keyed: KeyedIndex[] = [];
+  /** The balusters' instances, with the chunk each goes with. */
+  private readonly rails: { inst: THREE.InstancedMesh; matrices: THREE.Matrix4[]; keys: number[] }[] = [];
+  private readonly balusterKeys = new Map<MareMat, number[]>();
+  private readonly zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  private readonly chunks: readonly Chunk[];
+  private readonly destruction: Destruction | null;
+  private readonly alive = (id: number): boolean => this.destruction?.isAlive(id) ?? true;
 
   constructor(
     private readonly estate: Estate,
     private readonly assets: AssetLibrary | null,
     shadowMaterial: THREE.Material | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; balusters: boolean; textureSize: 512 | 1024; lod: number; lean: boolean },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; balusters: boolean; textureSize: 512 | 1024; lod: number; lean: boolean; destruction?: Destruction },
   ) {
     this.group.name = 'palazzo-mare';
     this.shell.name = 'palazzo-mare:shell';
@@ -362,9 +400,28 @@ export class PalazzoMareView {
     const merge = new MergeBuilder();
     const balusters = new Map<MareMat, THREE.Matrix4[]>();
     const casters: CasterPart[] = [];
-    for (const piece of MARE_PIECES) this.addPiece(merge, piece, balusters);
+    const casterRuns: { runs: KeyedRuns | undefined; indices: number }[] = [];
+    // Destructible: each piece's triangles go with the chunk it is (or the chunks it was cut into), or the one it's on.
+    const house = opts.destruction?.buildings.find((b) => b.house === 'palazzo');
+    const chunks = house ? opts.destruction!.chunks.slice(house.first, house.first + house.count) : [];
+    this.chunks = chunks;
+    this.destruction = house ? opts.destruction! : null;
+    let solid = 0;
+    for (const piece of MARE_PIECES) {
+      const pieces = house ? piecesOf(piece, piece.solid ? house.houseParts![solid] ?? [] : null, chunks) : [{ piece, owner: -1 }];
+      if (piece.solid) solid++;
+      for (const { piece: p, owner } of pieces) {
+        merge.key = owner;
+        this.addPiece(merge, p, balusters);
+      }
+    }
+    merge.key = -1;
     addCourtyardStone(merge, this.palette.of('travertine'));
     const built = merge.build(this.shell);
+    if (house) for (const g of built) {
+      const runs = merge.runs.get(g);
+      if (runs) this.keyed.push(new KeyedIndex(g, runs));
+    }
     this.owned.push(...built);
     for (const mesh of this.shell.children as THREE.Mesh[]) {
       const mat = mesh.material as THREE.Material;
@@ -377,6 +434,7 @@ export class PalazzoMareView {
       if (mare && !['glass', 'upperGlass', 'water', 'poolWater', 'poolTile', 'rug', 'rugBorder', 'lawn', 'pavers', 'court', 'marble', 'marbleBlack', 'marbleCream', 'silkChampagne', 'silkGreen', 'gold', 'linen', 'velvet'].includes(mare)) {
         const g = mesh.geometry;
         casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? g.index.array as Uint32Array : [...Array(g.getAttribute('position').count).keys()] });
+        casterRuns.push({ runs: merge.runs.get(g), indices: g.index ? g.index.count : g.getAttribute('position').count });
       }
     }
     // Balusters: one instanced draw per stone.
@@ -387,6 +445,7 @@ export class PalazzoMareView {
       this.owned.push(geo);
       const inst = new THREE.InstancedMesh(geo, this.palette.of(mat), list.length);
       list.forEach((mm, i) => inst.setMatrixAt(i, mm));
+      if (house) this.rails.push({ inst, matrices: list, keys: this.balusterKeys.get(mat)! });
       inst.instanceMatrix.needsUpdate = true;
       inst.computeBoundingSphere();
       inst.name = `palazzo-mare:balusters-${mat}`;
@@ -399,6 +458,7 @@ export class PalazzoMareView {
       const proxy = shadowProxy(casters, shadowMaterial);
       this.owned.push(proxy.geometry);
       this.shell.add(proxy);
+      if (house) this.keyed.push(new KeyedIndex(proxy.geometry, concatRuns(casterRuns)));
     } else {
       for (const c of this.shell.children) if ((c as THREE.Mesh).isMesh && !((c as THREE.Mesh).material as THREE.Material).transparent) (c as THREE.Mesh).castShadow = true;
     }
@@ -413,7 +473,10 @@ export class PalazzoMareView {
     // Door leaves, two per doorway: bronze-and-glass outside, walnut panels inside.
     for (const door of estate.house.doors) {
       const interior = this.interiorDoor(door);
-      for (const half of [-1, 1] as const) this.leaves.push({ door, half, open: 0, interior });
+      const y = (door.bottom ?? 0) + door.height;
+      const [hx, hz] = door.alongX ? [door.width / 2, 0.2] : [0.2, door.width / 2];
+      const owner = this.chunks.length ? dressOwner(this.chunks, { x0: door.x - hx, x1: door.x + hx, y0: y, y1: y + 0.3, z0: door.z - hz, z1: door.z + hz }) : -1;
+      for (const half of [-1, 1] as const) this.leaves.push({ door, half, open: 0, interior, owner });
     }
     const unit = new THREE.BoxGeometry(1, 1, 1);
     this.owned.push(unit);
@@ -439,7 +502,7 @@ export class PalazzoMareView {
   }
 
   /** Adds one piece's geometry to the merge (or its balusters to the instance lists). */
-  private addPiece(merge: MergeBuilder, p: MarePiece, balusters: Map<MareMat, THREE.Matrix4[]>): void {
+  private addPiece(merge: MergeBuilder, p: CutPiece, balusters: Map<MareMat, THREE.Matrix4[]>): void {
     if (p.mat === 'none') return;
     const mat = this.palette.of(p.mat);
     const h = p.top - p.bottom;
@@ -453,7 +516,8 @@ export class PalazzoMareView {
           this.books(merge, p);
           return;
         }
-        merge.box(mat, p.w, h, p.d, p.x, p.bottom + h / 2, p.z);
+        if (p.cut) merge.add(mat, worldUvBox(p.x - p.w / 2, p.bottom, p.z - p.d / 2, p.x + p.w / 2, p.top, p.z + p.d / 2));
+        else merge.box(mat, p.w, h, p.d, p.x, p.bottom + h / 2, p.z);
         if (p.mat === 'shutter') this.louvres(merge, p);
         if (p.mat === 'upperGlass' && p.alongX !== undefined) this.casement(merge, p);
         if (p.door) this.panelDoor(merge, p);
@@ -578,6 +642,8 @@ export class PalazzoMareView {
         }
         const list = balusters.get(p.mat) ?? [];
         balusters.set(p.mat, list);
+        const keys = this.balusterKeys.get(p.mat) ?? [];
+        this.balusterKeys.set(p.mat, keys);
         const n = Math.max(2, Math.round(run / 0.26));
         const a = (alongX ? p.x : p.z) - run / 2;
         const k = between / 0.7;
@@ -587,6 +653,7 @@ export class PalazzoMareView {
           const y = p.bottom + rise * t + plinth;
           const mtx = new THREE.Matrix4().compose(new THREE.Vector3(alongX ? along : p.x, y, alongX ? p.z : along), new THREE.Quaternion(), new THREE.Vector3(1, k, 1));
           list.push(mtx);
+          keys.push(merge.key);
         }
         // Square newels at each end.
         for (const e of [a + 0.1, a + run - 0.1]) {
@@ -816,6 +883,10 @@ export class PalazzoMareView {
       this.s.set(door.alongX ? width - inset * 2 : 0.075, leaf.interior ? 0.001 : height - inset * 2.6, door.alongX ? 0.075 : width - inset * 2);
       this.p.set(centre.x, y0 + height / 2 + 0.06, centre.z);
       this.glass.setMatrixAt(i, this.m.compose(this.p, this.q, this.s));
+      if (leaf.owner >= 0 && !this.alive(leaf.owner)) {
+        this.frames.setMatrixAt(i, this.zero);
+        this.glass.setMatrixAt(i, this.zero);
+      }
     });
     this.frames.instanceMatrix.needsUpdate = true;
     this.glass.instanceMatrix.needsUpdate = true;
@@ -843,9 +914,9 @@ export class PalazzoMareView {
       lights.push(light);
       slots.push({ at: wanted[i] ?? i, fade: 1 });
     }
-    const it: Interior = { group, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, lights, slots, owned, instances: [] };
+    const it: Interior = { group, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, lights, slots, owned, instances: [], safeGroup: safe.group };
     this.showSafe(it);
-    group.add(buildPaintings(MARE_PAINTINGS, owned));
+    group.add(buildPaintings(MARE_PAINTINGS, owned, (p) => this.ownerAt(p.x - Math.sin(p.yaw) * 0.2, p.y, p.z - Math.cos(p.yaw) * 0.2)));
     // The kitchen's cabinetry, range, hood, floor and styling: one draw per finish (about 18; 11 on Low), only while
     // you're near.
     const kitchen = kitchenBuilder(this.palette.kitchen, this.opts.lean);
@@ -861,20 +932,33 @@ export class PalazzoMareView {
     group.add(kitchenGroup);
     if (this.assets) {
       const byKind = new Map<string, Placement[]>();
+      const ownersByKind = new Map<string, number[]>();
       const heights = new Map<string, number>();
-      for (const f of this.estate.house.furniture) {
+      const owners = this.chunks.length ? houseFurnitureOwners(this.estate.house, this.chunks) : [];
+      this.estate.house.furniture.forEach((f, i) => {
         const list = byKind.get(f.kind) ?? [];
         list.push({ x: f.x, y: f.y, z: f.z, yaw: f.yaw });
         byKind.set(f.kind, list);
+        const o = ownersByKind.get(f.kind) ?? [];
+        o.push(owners[i] ?? -1);
+        ownersByKind.set(f.kind, o);
         heights.set(f.kind, MODELS[f.kind]?.fit === 'length' ? Math.max(f.w, f.d) : f.h);
-      }
+      });
       const groups = await Promise.all([
         ...[...byKind].map(([kind, places]) => {
           const spec = MODELS[kind];
           if (!spec) return Promise.resolve(null);
           const size = heights.get(kind)!;
           const fit = spec.fit === 'length' ? { length: size, turn: spec.turn ?? 0 } : { height: size, turn: spec.turn ?? 0 };
-          return instanceModel(this.assets!, spec.id, places, fit).catch(() => null);
+          return instanceModel(this.assets!, spec.id, places, fit)
+            .then((g) => {
+              // Upstairs pieces go with the floor under them.
+              g?.traverse((o) => {
+                if ((o as THREE.InstancedMesh).isInstancedMesh) o.userData.owners = ownersByKind.get(kind);
+              });
+              return g;
+            })
+            .catch(() => null);
         }),
         instanceModel(this.assets, 'palma-lounge-chair', LOUNGER_SPOTS, { length: 1.95 }).catch(() => null),
       ]);
@@ -901,6 +985,35 @@ export class PalazzoMareView {
     }
     this.interior = it;
     this.group.add(group);
+    this.hideFallen(it);
+  }
+
+  /** The chunk at a point of the house (a painting's wall, the safe's), or -1. */
+  private ownerAt(x: number, y: number, z: number): number {
+    return this.chunks.length ? dressOwner(this.chunks, { x0: x - 0.05, x1: x + 0.05, y0: y - 0.05, y1: y + 0.05, z0: z - 0.05, z1: z + 0.05 }, 0.4) : -1;
+  }
+
+  /**
+   * The house's chunks changed (some fell, or it was rebuilt): hide what went with the fallen ones, the walls' and
+   * floors' own triangles, balusters, door leaves, upstairs furniture, paintings and the safe.
+   */
+  refresh(): void {
+    if (!this.destruction) return;
+    for (const k of this.keyed) k.write(this.alive);
+    for (const r of this.rails) {
+      r.matrices.forEach((m, i) => r.inst.setMatrixAt(i, r.keys[i]! >= 0 && !this.alive(r.keys[i]!) ? this.zero : m));
+      r.inst.instanceMatrix.needsUpdate = true;
+    }
+    this.placeLeaves();
+    if (this.interior) this.hideFallen(this.interior);
+  }
+
+  private hideFallen(it: Interior): void {
+    if (!this.destruction) return;
+    hideFallenInstances(it.group, this.alive);
+    const s = this.estate.safe;
+    const owner = this.ownerAt(s.x - Math.sin(s.facing) * 0.2, 1.4, s.z - Math.cos(s.facing) * 0.2);
+    it.safeGroup.visible = owner < 0 || this.alive(owner);
   }
 
   private showSafe(it: Interior): void {
@@ -1066,7 +1179,7 @@ function paintArt(kind: MarePainting['art'], owned: { dispose(): void }[]): THRE
 }
 
 /** Gilt-framed paintings: one instanced mesh for all the frames, one per kind of canvas. */
-function buildPaintings(list: readonly MarePainting[], owned: { dispose(): void }[]): THREE.Group {
+function buildPaintings(list: readonly MarePainting[], owned: { dispose(): void }[], ownerOf: (p: MarePainting) => number): THREE.Group {
   const group = new THREE.Group();
   group.name = 'palazzo-mare:paintings';
   const gilt = new THREE.MeshStandardNodeMaterial({ color: 0xcfa95a, roughness: 0.3, metalness: 1 });
@@ -1083,6 +1196,7 @@ function buildPaintings(list: readonly MarePainting[], owned: { dispose(): void 
     frames.setMatrixAt(i, m);
   });
   frames.instanceMatrix.needsUpdate = true;
+  frames.userData.owners = list.map(ownerOf);
   group.add(frames);
   const kinds = [...new Set(list.map((p) => p.art))];
   for (const kind of kinds) {
@@ -1098,6 +1212,7 @@ function buildPaintings(list: readonly MarePainting[], owned: { dispose(): void 
       mesh.setMatrixAt(i, m);
     });
     mesh.instanceMatrix.needsUpdate = true;
+    mesh.userData.owners = mine.map(ownerOf);
     group.add(mesh);
   }
   return group;

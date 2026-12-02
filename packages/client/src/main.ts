@@ -484,7 +484,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         } else chunkedTowers.delete(t.index);
       }
       const buildings = inCell.filter((b) => !b.destructible || walkInBase(b) > 0);
-      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => b.ground === 0 || damaged.has(b.id));
+      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !b.house && (b.ground === 0 || damaged.has(b.id)));
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
@@ -639,10 +639,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     ESTATES.filter((e) => housesHere.includes(e.house) && e.id !== 'palazzo'),
     kit,
     haveAssets ? assets : null,
-    { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier },
+    { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier, destruction: sim.destruction },
   );
   world.scene.add(estateHouses.group);
   disposers.push(() => estateHouses.dispose());
+  {
+    const skin = { refresh: () => estateHouses.refresh() };
+    destructionView.addSkin(skin);
+    disposers.push(() => destructionView.removeSkin(skin));
+  }
   // Palazzo Mare, the house and its grounds, drawn by its own view.
   const palazzoEstate = ESTATES.find((e) => e.id === 'palazzo' && housesHere.includes(e.house));
   const palazzo = palazzoEstate
@@ -654,11 +659,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         textureSize: profile.tier === 'high' ? 1024 : 512,
         lod: profile.tier === 'high' ? 0 : 1,
         lean: profile.tier === 'low',
+        destruction: sim.destruction,
       })
     : null;
   if (palazzo) {
     world.scene.add(palazzo.group);
     disposers.push(() => palazzo.dispose());
+    // Mansions are destructible: the house hides its fallen chunks' triangles (and what stood on them).
+    const skin = { refresh: () => palazzo.refresh() };
+    destructionView.addSkin(skin);
+    disposers.push(() => destructionView.removeSkin(skin));
   }
   // The mansions' street walls and hedges, which vehicles smash through (shared/breakable-walls.ts): drawn in each
   // house's own materials, inside its group so they cull with it.

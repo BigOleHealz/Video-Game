@@ -8,7 +8,8 @@ import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geom
 import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
 import { TOWER_STATICS } from './towers/geometry';
-import { housesIn, houseStatics } from './estates/houses';
+import { housesIn } from './estates/houses';
+import { houseChunks } from './estates/house-chunks';
 import { MARE_PIT, MARE_POOL_FLOORS } from './estates/palazzo-mare';
 import { CASA_PIT, CASA_POOL_FLOORS } from './estates/casa-luma';
 import { BANK_BUILDING_ID, VAULT_DOOR_BOX } from './bank/geometry';
@@ -293,8 +294,10 @@ export class PhysicsWorld {
     if (quay) for (const t of TURNTABLES) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cylinder(TURNTABLE.height / 2, t.radius).setTranslation(t.x, TURNTABLE.height / 2, t.z)).handle);
     this.quay = quay;
     if (quay) for (const b of TERRACE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
-    // Lantern Point's walk-in mansions (where the layout has them): walls, glass, slabs, columns and furniture.
-    for (const house of housesIn(layout.buildings)) for (const b of houseStatics(house)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Lantern Point's walk-in mansions (where the layout has them): only the low pieces on the ground that never fall
+    // (steps, kerbs, the pool's coping). Their walls, glass, slabs and columns are destructible chunks and their furniture
+    // fixtures, which the simulation adds (addChunk, addFixture) from its Destruction.
+    for (const house of housesIn(layout.buildings)) for (const b of houseChunks(house, 0).statics) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The walk-in bank on Harbor Key (where the layout has it): walls, glass, counter, vault and furniture. Its vault
     // door (below) is shut until the vault opens.
     // Caffè Lanterna: its walls, glass, counters, tables and planters, where the layout has Lantern Point's café.
