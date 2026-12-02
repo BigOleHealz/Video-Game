@@ -1,3 +1,5 @@
+import { WindowHoles } from './window-holes';
+import type { GlassMap } from './glass';
 import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
@@ -246,6 +248,7 @@ export class Simulation {
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
     for (const b of this.destruction.buildings) {
       for (const f of b.fixtures) this.physics.addFixture(f);
+      for (const f of b.balconies ?? []) this.physics.addFixture(f);
       for (const box of b.statics) this.physics.addStatic(box);
     }
     this.props = new PropField(layout);
@@ -500,6 +503,27 @@ export class Simulation {
     this.physics.setMound(b.id, null);
     for (const id of restored.ids) this.physics.addChunk(this.destruction.chunks[id]!);
     return restored;
+  }
+
+  /** Shot-out windows cut through the walk-ins' wall panels (window-holes.ts); set once glass is tracked (useGlass). */
+  private windows: WindowHoles | null = null;
+
+  /** Starts cutting gone windows out of the wall panels' collision, from the room's (or the client's) glass map. */
+  useGlass(map: GlassMap): void {
+    this.windows = new WindowHoles(map, this.destruction.chunks);
+  }
+
+  /** A pane's glass went (or came back): its wall panels are recut so a person climbs through the hole. Returns how many. */
+  setPaneGone(id: number, gone: boolean): number {
+    if (!this.windows) return 0;
+    const changed = this.windows.set(id, gone);
+    for (const c of changed) this.physics.setChunkHoles(c, this.windows.holesIn(c));
+    return changed.length;
+  }
+
+  /** Whether any shot-out window of a building has been cut through its walls. */
+  windowOpenIn(building: string): boolean {
+    return this.windows?.openIn(building) ?? false;
   }
 
   /** Applies chunk losses the server already resolved. Returns the ones that were still standing here. */

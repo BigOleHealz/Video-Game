@@ -508,6 +508,9 @@ export class GlassView {
    * Pane levels the server sent (glassEntry: id and level). `fresh` is false for what a joiner catches up on: those
    * were broken before they came, so no shards or sound. Returns where to play glass breaking and glass being holed.
    */
+  /** Called on every change of a pane's level (prediction recuts the wall round a gone pane, as the server does). */
+  onLevel?: (id: number, level: number) => void;
+
   apply(entries: readonly number[], fresh = true): { breaks: { x: number; y: number; z: number; panes: number }[]; cracks: { x: number; y: number; z: number }[] } {
     const gone: number[] = [];
     const cracks: { x: number; y: number; z: number }[] = [];
@@ -520,6 +523,7 @@ export class GlassView {
       if (level === was) continue;
       if (level === 0) this.levels.delete(id);
       else this.levels.set(id, level);
+      this.onLevel?.(id, level);
       if (level === PANE_GONE) {
         gone.push(id);
         this.dropMarks(id);
