@@ -47,6 +47,7 @@ import { trackTextures } from './texture-ledger';
 import { deferShaderBuilds } from './deferred-builds';
 import { PointLightPool } from './light-pool';
 import { FuelView } from './fuel-view';
+import { RentalShackView } from './rental-shack-view';
 import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
@@ -599,6 +600,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const fuelView = new FuelView(profile.tier !== 'low');
   world.scene.add(fuelView.group);
   disposers.push(() => fuelView.dispose());
+  // The East Quay rental shack on the jetty head (shared world/rental-shack.ts), where the layout has the head.
+  const rentalShack = layout.lands.some((l) => l.name === 'East Quay jetty head') ? new RentalShackView(profile.tier !== 'low') : null;
+  if (rentalShack) {
+    world.scene.add(rentalShack.group);
+    disposers.push(() => rentalShack.dispose());
+  }
   // The East Quay high-dive, and its climb and jump prompt.
   const diveView = new DiveView(profile.tier !== 'low', profile.drawDistance);
   world.scene.add(diveView.group);
@@ -3598,6 +3605,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, y: c.y, z: c.z, yaw: c.yaw, wrecked: c.wrecked, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (c.speed ?? 0) })));
     lanternPark?.update(camera.position);
     lanternCafe?.update(camera.position);
+    rentalShack?.update(performance.now() / 1000);
     terrace.update(frameDt, camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
