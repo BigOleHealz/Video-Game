@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes, randomInt } from 'node:crypto';
-import { BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type PedSnapshot, type Role } from '@game/shared';
+import { BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { warmUp } from './warmup';
@@ -454,7 +454,15 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       });
     }
     // The home screen's room browser.
-    if (path === '/api/rooms') return json({ protocol: PROTOCOL_VERSION, capacity: rooms.options.capacity, maxRooms: rooms.options.maxRooms, draining, rooms: rooms.list() });
+    // `open` is the room id a "Create room" would start in each mode, while there's space for another room.
+    if (path === '/api/rooms') {
+      const open: Partial<Record<GameMode, string>> = {};
+      for (const mode of GAME_MODES) {
+        const id = mode === 'military' || draining ? null : rooms.nextId(mode);
+        if (id) open[mode] = id;
+      }
+      return json({ protocol: PROTOCOL_VERSION, capacity: rooms.options.capacity, maxRooms: rooms.options.maxRooms, draining, rooms: rooms.list(), open });
+    }
     const respond404 = (): void => { if (!res.headersSent) res.writeHead(404).end(); else res.end(); };
     if (!serveStatic) return respond404();
     serveStatic(req, res).then((handled) => { if (!handled) respond404(); }, () => respond404());

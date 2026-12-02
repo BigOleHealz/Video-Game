@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { initialMode, lobbyView, noticeText, parseLobby } from './lobby';
+import { initialMode, lobbyView, nameOfNewRoom, noticeText, parseLobby } from './lobby';
 import { saveRejoin, takeRejoin } from './rejoin';
 
 const lobby = (rooms: { id: string; players: number; mode?: string }[], extra: Record<string, unknown> = {}) =>
@@ -20,16 +20,29 @@ describe('the home screen', () => {
     expect(lobbyView(lobby([], { draining: true }), 'free', 40)).toMatchObject({ canPlay: false });
   });
 
-  it('shows only the picked mode\'s rooms; Play starts a new one while the server has room, in any mode', () => {
+  it('lists every mode\'s rooms with the picked mode first; Play starts a new one while the server has room, in any mode', () => {
     const state = lobby([{ id: 'bay-1', players: 3 }, { id: 'zombies-1', players: 10, mode: 'zombies' }]);
-    expect(lobbyView(state, 'free', 40).rooms.map((r) => r.id)).toEqual(['bay-1']);
-    expect(lobbyView(state, 'zombies', 40)).toMatchObject({ canPlay: true, rooms: [{ id: 'zombies-1', full: true }] });
+    expect(lobbyView(state, 'free', 40).rooms.map((r) => [r.id, r.picked])).toEqual([['bay-1', true], ['zombies-1', false]]);
+    expect(lobbyView(state, 'zombies', 40)).toMatchObject({ canPlay: true, rooms: [{ id: 'zombies-1', full: true, picked: true }, { id: 'bay-1', picked: false }] });
     // Three rooms open (the limit) and the only zombie room full: no Zombie Survival until one frees up.
     const capped = lobby([{ id: 'bay-1', players: 3 }, { id: 'bay-2', players: 1 }, { id: 'zombies-1', players: 10, mode: 'zombies' }]);
     expect(lobbyView(capped, 'zombies', 40)).toMatchObject({ canPlay: false, note: 'Every Zombie Survival room is full right now.' });
     expect(lobbyView(capped, 'free', 40).canPlay).toBe(true);
     const noZombies = lobby([{ id: 'bay-1', players: 10 }, { id: 'bay-2', players: 10 }, { id: 'bay-3', players: 10 }]);
     expect(lobbyView(noZombies, 'zombies', 40)).toMatchObject({ canPlay: false, note: 'No room for a Zombie Survival game right now. Try again soon.' });
+  });
+
+  it('offers New room with the id the server would open, and the server\'s room load', () => {
+    const state = lobby([{ id: 'bay-1', players: 3 }], { open: { free: 'bay-2', zombies: 'zombies-1', nope: 'x-1', military: 'BAD ID' } });
+    expect(state?.open).toEqual({ free: 'bay-2', zombies: 'zombies-1' });
+    expect(lobbyView(state, 'free', 40)).toMatchObject({ create: 'bay-2', load: '1 of 3 rooms open' });
+    expect(lobbyView(state, 'zombies', 40).create).toBe('zombies-1');
+    // No space for another room, a restart, or an old page: no New room.
+    expect(lobbyView(lobby([{ id: 'bay-1', players: 3 }]), 'free', 40).create).toBe('');
+    expect(lobbyView(lobby([], { open: { free: 'bay-1' }, draining: true }), 'free', 40).create).toBe('');
+    expect(lobbyView(state, 'free', 39).create).toBe('');
+    expect(nameOfNewRoom('bay-2')).toBe('Bay 2');
+    expect(nameOfNewRoom('zombies-11')).toBe('Zombies 11');
   });
 
   it('opens on the mode played last, and ignores modes it doesn\'t know (a newer server\'s)', () => {
