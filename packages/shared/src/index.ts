@@ -9,6 +9,7 @@ export * from './physics';
 export * from './vehicle';
 export * from './armor';
 export * from './tank';
+export * from './himars';
 export * from './tumble';
 export * from './dents';
 export * from './crush';

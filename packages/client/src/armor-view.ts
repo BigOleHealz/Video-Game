@@ -1,19 +1,24 @@
 import * as THREE from 'three/webgpu';
-import { isTank, TURRET_RING_BACK, TURRET_RING_HEIGHT, TRUNNION_AHEAD, TRUNNION_UP } from '@game/shared';
+import { isHimars, isTank, POD_HINGE, POD_TURNTABLE_Z, TURRET_RING_BACK, TURRET_RING_HEIGHT, TRUNNION_AHEAD, TRUNNION_UP } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { toFloat } from './heli-view';
 
 /**
- * The military base's Humvees and tank, one drawn copy each (there are four in a room, so plain meshes beat instancing).
+ * The military base's Humvees, tank and HIMARS, one drawn copy each (there are five in a room, so plain meshes beat
+ * instancing).
  *
  * The Humvee is the M998 model with its wheels on hub pivots (tools/assets split-wheels): the fronts steer to the
  * physics' wheel angle and all four roll with its speed. The tank is the old game's Simple Tank model, cut up the way
  * its tank-view.js did: the turret, its fittings and the gun come off the hull onto their own pivots (the turret
  * traverses, the gun elevates), and the track belts split left and right so their texture runs with each track's
- * speed, opposite ways in a pivot turn. Wrecks are drawn charred: each copy has its own materials for that.
+ * speed, opposite ways in a pivot turn. The HIMARS is the M142 model with its six wheels on hub pivots and its launcher
+ * pod on a hinge at its rear bottom edge (tools/assets split-wheels --box): the pod hangs from a turntable that
+ * traverses it, and raises its front about the hinge (shared himars.ts). Wrecks are drawn charred: each copy has its
+ * own materials for that.
  */
 
 const HUMVEE_MODEL = 'military/humvee-m998';
+const HIMARS_MODEL = 'military/m142-himars';
 const TANK_MODEL = 'simple-tank';
 /** The tank model is in centimetres with its nose on +Z: scaled and turned to metres, nose -Z, the hull centred. */
 const TANK_SCALE = 0.00875;
@@ -27,8 +32,12 @@ const TURRET_DETAIL_CUTOFF = 181.5;
 const TRACK_LOOP = 16;
 /** Half the distance between the track centres, m: a pivot turn runs each track at the turn rate times this. */
 const TRACK_HALF = 1.35;
-/** The Humvee's tyre radius, m (the model's 0.465 m tyres). */
+/** The Humvee's tyre radius, m (the model's 0.465 m tyres), and the HIMARS's (0.542 m). */
 const TYRE = 0.465;
+const HIMARS_TYRE = 0.542;
+
+type Kind = 'tank' | 'humvee' | 'himars';
+const kindOf = (p: { model?: number }): Kind => (isTank(p) ? 'tank' : isHimars(p) ? 'himars' : 'humvee');
 /** Wrecks are drawn at this share of their colour. */
 const CHARRED = 0.3;
 
@@ -57,8 +66,12 @@ interface Drawn {
   turret?: THREE.Group;
   barrel?: THREE.Group;
   belts?: { uv: THREE.BufferAttribute; base: Float32Array; side: 1 | -1; phase: number }[];
-  /** Humvee: hub pivots, front first, and their roll. */
+  /** Humvee and HIMARS: hub pivots, front first, and their roll. */
   wheels?: { node: THREE.Object3D; front: boolean }[];
+  tyre?: number;
+  /** HIMARS: the pod's turntable (traverses about Y) and hinge (raises about X). */
+  turntable?: THREE.Object3D;
+  pod?: THREE.Object3D;
   roll: number;
   materials: { m: THREE.MeshStandardMaterial; color: THREE.Color }[];
   burnt: boolean;
@@ -138,8 +151,9 @@ export class ArmorView {
   private drawn = new Map<number, Drawn>();
   private tank: TankParts | null = null;
   private humvee: THREE.Object3D | null = null;
+  private himars: THREE.Object3D | null = null;
   private loading = new Set<string>();
-  private placeholderGeo = { tank: new THREE.BoxGeometry(3.76, 2.4, 7.56).translate(0, 1.2, 0), humvee: new THREE.BoxGeometry(2.31, 1.9, 4.93).translate(0, 0.95, 0) };
+  private placeholderGeo = { tank: new THREE.BoxGeometry(3.76, 2.4, 7.56).translate(0, 1.2, 0), humvee: new THREE.BoxGeometry(2.31, 1.9, 4.93).translate(0, 0.95, 0), himars: new THREE.BoxGeometry(2.42, 2.58, 7).translate(0, 1.29, 0) };
   private e = new THREE.Euler(0, 0, 0, 'YXZ');
   private q = new THREE.Quaternion();
   private up = new THREE.Vector3(0, 1, 0);
@@ -170,21 +184,22 @@ export class ArmorView {
     const keep = new Set<number>();
     for (const p of poses) {
       keep.add(p.id);
-      const tank = isTank(p);
+      const kind = kindOf(p);
       const near = this.near(p.x, p.z);
-      if (near) this.load(tank);
+      if (near) this.load(kind);
       let d = this.drawn.get(p.id);
       if (!d) {
         d = { root: new THREE.Group(), roll: 0, materials: [], burnt: false, built: false, placeholder: null };
-        d.root.name = tank ? 'tank' : 'humvee';
+        d.root.name = kind;
         this.group.add(d.root);
         this.drawn.set(p.id, d);
       }
       if (!d.built) {
-        if (tank && this.tank) this.buildTank(d, this.tank);
-        else if (!tank && this.humvee) this.buildHumvee(d, this.humvee);
+        if (kind === 'tank' && this.tank) this.buildTank(d, this.tank);
+        else if (kind === 'humvee' && this.humvee) this.buildWheeled(d, this.humvee, TYRE);
+        else if (kind === 'himars' && this.himars) this.buildHimars(d, this.himars);
         else if (!d.placeholder && near) {
-          d.placeholder = new THREE.Mesh(tank ? this.placeholderGeo.tank : this.placeholderGeo.humvee, this.placeholderMaterial);
+          d.placeholder = new THREE.Mesh(this.placeholderGeo[kind], this.placeholderMaterial);
           d.root.add(d.placeholder);
         }
       }
@@ -197,6 +212,10 @@ export class ArmorView {
         d.turret.rotation.set(0, p.turret ?? 0, p.wrecked ? 0.2 : 0);
         d.barrel.rotation.x = p.wrecked ? -0.12 : (p.gun ?? 0);
       }
+      if (d.turntable && d.pod) {
+        d.turntable.rotation.y = p.turret ?? 0;
+        d.pod.rotation.x = p.gun ?? 0;
+      }
       if (d.belts && !p.wrecked) {
         for (const b of d.belts) {
           const travel = beltTravel(p.speed, p.spin, b.side, dt);
@@ -208,7 +227,7 @@ export class ArmorView {
         }
       }
       if (d.wheels) {
-        if (!p.wrecked) d.roll -= (p.speed * dt) / TYRE;
+        if (!p.wrecked) d.roll -= (p.speed * dt) / (d.tyre ?? TYRE);
         for (const w of d.wheels) {
           this.qa.setFromAxisAngle(this.up, w.front ? -p.wheel : 0);
           this.qb.setFromAxisAngle(this.axle, d.roll);
@@ -235,11 +254,15 @@ export class ArmorView {
     return out.copy(frame.matrixWorld);
   }
 
-  private load(tank: boolean): void {
-    const id = tank ? TANK_MODEL : HUMVEE_MODEL;
+  private load(kind: Kind): void {
+    const id = kind === 'tank' ? TANK_MODEL : kind === 'himars' ? HIMARS_MODEL : HUMVEE_MODEL;
     if (!this.assets || this.loading.has(id) || !this.assets.has(id)) return;
     this.loading.add(id);
-    if (tank) {
+    if (kind === 'himars') {
+      void this.assets.instantiate(HIMARS_MODEL).then((model) => {
+        this.himars = model;
+      }).catch((e: unknown) => console.warn('himars model failed to load', e));
+    } else if (kind === 'tank') {
       void this.assets.gltf(TANK_MODEL, this.tankLod).then((gltf) => {
         this.tank = cutTank(gltf.scene);
       }).catch((e: unknown) => console.warn('tank model failed to load', e));
@@ -314,10 +337,12 @@ export class ArmorView {
     d.built = true;
   }
 
-  private buildHumvee(d: Drawn, model: THREE.Object3D): void {
+  /** The Humvee or the HIMARS: a copy with its own materials, the wheels on their hubs. */
+  private buildWheeled(d: Drawn, model: THREE.Object3D, tyre: number): THREE.Object3D {
     this.clearPlaceholder(d);
     const copy = model.clone(true);
     d.wheels = [];
+    d.tyre = tyre;
     copy.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh && !Array.isArray(mesh.material)) {
@@ -325,11 +350,27 @@ export class ArmorView {
         mesh.castShadow = this.shadows;
         mesh.receiveShadow = true;
       }
-      const m = /^Wh_(FL|FR|RL|RR)$/.exec(o.name);
+      const m = /^Wh_(FL|FR|ML|MR|RL|RR)$/.exec(o.name);
       if (m) d.wheels!.push({ node: o, front: m[1]!.startsWith('F') });
     });
     d.root.add(copy);
     d.built = true;
+    return copy;
+  }
+
+  /** The HIMARS: wheeled, and its pod moved from the hinge onto a turntable over the pod's middle. */
+  private buildHimars(d: Drawn, model: THREE.Object3D): void {
+    const copy = this.buildWheeled(d, model, HIMARS_TYRE);
+    const pod = copy.getObjectByName('Pod');
+    if (!pod) return;
+    const turntable = new THREE.Group();
+    turntable.name = 'pod-turntable';
+    turntable.position.set(0, POD_HINGE.y, POD_TURNTABLE_Z);
+    copy.add(turntable);
+    turntable.add(pod);
+    pod.position.set(0, 0, POD_HINGE.z - POD_TURNTABLE_Z);
+    d.turntable = turntable;
+    d.pod = pod;
   }
 
   private remove(id: number, d: Drawn): void {
@@ -348,8 +389,10 @@ export class ArmorView {
     if (this.tank) for (const list of [this.tank.hull, this.tank.turret, this.tank.barrel, this.tank.belts]) for (const p of list) p.geometry.dispose();
     this.placeholderGeo.tank.dispose();
     this.placeholderGeo.humvee.dispose();
+    this.placeholderGeo.himars.dispose();
     this.tank = null;
     this.humvee = null;
+    this.himars = null;
   }
 }
 

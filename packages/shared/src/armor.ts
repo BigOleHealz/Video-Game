@@ -1,5 +1,6 @@
 import { VehicleModel } from './boat';
 import type { CarSpec } from './vehicle';
+import { isHimars } from './himars';
 
 /**
  * Military ground vehicles: the Humvee and the tank. Both are VehicleStates on the car path (seats, snapshots,
@@ -40,8 +41,8 @@ export const TANK_SPEC: CarSpec = { id: 'tank', mass: 60000, inertia: inertia(60
 
 export const isTank = (v: { model?: number }): boolean => v.model === VehicleModel.Tank;
 export const isHumvee = (v: { model?: number }): boolean => v.model === VehicleModel.Humvee;
-/** The Humvee or the tank. */
-export const isArmor = (v: { model?: number }): boolean => v.model === VehicleModel.Humvee || v.model === VehicleModel.Tank;
+/** The military land vehicles: the Humvee, the tank and the HIMARS (himars.ts). */
+export const isArmor = (v: { model?: number }): boolean => v.model === VehicleModel.Humvee || v.model === VehicleModel.Tank || v.model === VehicleModel.Himars;
 
 /** What hurt a vehicle, for armour. */
 export type DamageKind = 'bullet' | 'melee' | 'crash' | 'blast' | 'shell';
@@ -53,13 +54,14 @@ export type DamageKind = 'bullet' | 'melee' | 'crash' | 'blast' | 'shell';
  */
 export function armorFactor(v: { model?: number }, kind: DamageKind): number {
   if (isTank(v)) return kind === 'blast' || kind === 'shell' ? 0.3 : 0;
-  if (isHumvee(v)) return kind === 'bullet' ? 0.35 : kind === 'melee' ? 0.3 : kind === 'crash' ? 0.5 : kind === 'blast' ? 0.6 : 1;
+  // The HIMARS's armoured cab takes rifle fire like the Humvee's kit; it's a big soft truck to a blast.
+  if (isHumvee(v) || isHimars(v)) return kind === 'bullet' ? 0.35 : kind === 'melee' ? 0.3 : kind === 'crash' ? 0.5 : kind === 'blast' ? 0.6 : 1;
   return 1;
 }
 
-/** How much of a blast's shove (rockets.ts) a vehicle feels: a tank barely rocks, a Humvee takes half. */
+/** How much of a blast's shove (rockets.ts) a vehicle feels: a tank barely rocks, a Humvee takes half, a 16 t HIMARS a fifth. */
 export function shoveFactor(v: { model?: number }): number {
-  return isTank(v) ? 0 : isHumvee(v) ? 0.5 : 1;
+  return isTank(v) ? 0 : isHumvee(v) ? 0.5 : isHimars(v) ? 0.2 : 1;
 }
 
 /**

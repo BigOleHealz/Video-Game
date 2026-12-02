@@ -58,6 +58,7 @@ import {
   isAircraft,
   onLedge,
   isTank,
+  isHimars,
   isClubKind,
   TANK_CRUSH_SPEED,
   DAY_LENGTH_S,
@@ -881,7 +882,7 @@ export class Room {
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
       ...(v.glass ? { glass: v.glass } : {}),
       ...(v.slumped ? { slumped: true } : {}),
-      ...(isTank(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
+      ...(isTank(v) || isHimars(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
       ...(v.flares !== undefined ? { flares: v.flares } : {}),
       ...(v.wrecked && isBoat(v) ? { wreckAge: this.wreckAge(v.id) } : {}),
     }));

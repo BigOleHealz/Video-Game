@@ -211,11 +211,14 @@ export const WINDSOCK = { x: -216, z: -214, h: 6 } as const;
 export const MOTOR_CANOPY = { west: -204, east: -190, north: -174, south: -144, h: 5, columns: 4 } as const;
 /**
  * The motor pool's vehicles: three Humvees nose-out in the canopy's east bays (every other 4 m bay, so a driver's
- * door has room), facing the spine road, and the tank on the open lot south of the canopy, facing the road too.
+ * door has room), facing the spine road, the HIMARS in the bay between the first two, and the tank on the open lot
+ * south of the canopy, facing the road too.
  */
 export const MOTOR_POOL_VEHICLES: readonly { x: number; z: number; yaw: number; model: number }[] = [
   ...[-171, -163, -155].map((z) => ({ x: MOTOR_CANOPY.east - 3.75, z, yaw: -Math.PI / 2, model: VehicleModel.Humvee })),
   { x: -197, z: -139.5, yaw: -Math.PI / 2, model: VehicleModel.Tank },
+  // The HIMARS across the canopy's middle bay between the Humvees, nose to the road: it drives straight out between them.
+  { x: -197.5, z: -167, yaw: -Math.PI / 2, model: VehicleModel.Himars },
 ];
 /** Floodlight masts lighting the apron, the pads, the motor pool and the gate. */
 export const FLOODLIGHTS: readonly { x: number; z: number; yaw: number }[] = [
