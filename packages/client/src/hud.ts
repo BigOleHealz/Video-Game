@@ -65,6 +65,7 @@ const CSS = `
 .hud-mortar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .hud-c4{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:12px;letter-spacing:.08em;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .hud-mortar small{display:block;opacity:.7;font-size:11px;margin-top:3px}
+.hud-mortar.warn span{color:#ff4a3a;font-weight:600}
 @media (pointer:coarse){.hud-slots{display:none}.hud-stick{display:none!important}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{bottom:calc(env(safe-area-inset-bottom) + 150px)}.hud-health{bottom:calc(env(safe-area-inset-bottom) + 132px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
 `;
 
@@ -114,7 +115,7 @@ export interface HudState {
   /** With the mortar out: the range its aim is set to (m) and the shell's time of flight (s). */
   /** C4 in hand with charges out: the hint to set them off (touch has the BOOM button instead). */
   detonate?: boolean | undefined;
-  mortar?: { range: number; flight: number; blocked?: boolean; ready?: boolean; carried?: boolean; touch?: boolean } | undefined;
+  mortar?: (MortarReadoutState & { touch?: boolean }) | undefined;
 }
 
 /** The key that picks weapon `i` (input.ts): 1 to 9, then 0, minus, equals and the right bracket. */
@@ -122,17 +123,38 @@ export function slotKey(i: number): string {
   return i < 9 ? String(i + 1) : (['0', '-', '=', ']'][i - 9] ?? '');
 }
 
-/** The mortar's readout: range and time of flight. Pure, for tests. */
-export function mortarLine(range: number, flight: number, blocked = false): string {
-  return blocked ? 'UNDER COVER · MOVE INTO THE OPEN' : `RANGE ${Math.round(range)} m · ${flight.toFixed(1)} s`;
+/** What the mortar's readout is given: carried, setting up or laid, and why it won't fire. */
+export interface MortarReadoutState {
+  range: number;
+  flight: number;
+  /** Under cover: the first stretch of the arc is blocked, so the tube won't fire. */
+  blocked?: boolean;
+  ready?: boolean;
+  carried?: boolean;
+  /** The next round is going down the tube. */
+  reloading?: boolean;
+  /** The spot is held at the edge of the tube's reach (mortar-aim.ts mortarEdge). */
+  edge?: 'far' | 'near' | null;
+  /** A click just failed to fire: the line flashes red. */
+  refused?: boolean;
 }
 
-/** The mortar's readout and the hint under it, carried, setting up or laid. Pure, for tests. */
-export function mortarReadout(m: { range: number; flight: number; blocked?: boolean; ready?: boolean; carried?: boolean }, touch = false): { line: string; hint: string } {
-  if (m.carried) return { line: 'MORTAR', hint: touch ? 'FIRE: SET IT DOWN' : 'LEFT-CLICK: SET IT DOWN' };
+/** The mortar's readout: range and time of flight, or why it won't fire. Pure, for tests. */
+export function mortarLine(range: number, flight: number, blocked = false, edge: 'far' | 'near' | null = null): string {
+  if (blocked) return 'UNDER COVER · MOVE INTO THE OPEN';
+  const label = edge === 'far' ? 'MAX RANGE' : edge === 'near' ? 'MIN RANGE' : 'RANGE';
+  return `${label} ${Math.round(range)} m · ${flight.toFixed(1)} s`;
+}
+
+/** The mortar's readout and the hint under it, carried, setting up or laid, and whether it shows red. Pure, for tests. */
+export function mortarReadout(m: MortarReadoutState, touch = false): { line: string; hint: string; warn: boolean } {
+  if (m.carried) return { line: 'MORTAR', hint: touch ? 'FIRE: SET IT DOWN' : 'LEFT-CLICK: SET IT DOWN', warn: false };
   const hint = touch ? 'DRAG: MOVE TARGET · FIRE · USE: PICK UP' : 'MOUSE: MOVE TARGET · LEFT-CLICK: FIRE · E: PICK UP';
-  if (!m.ready) return { line: `SETTING UP… · ${mortarLine(m.range, m.flight, m.blocked)}`, hint };
-  return { line: mortarLine(m.range, m.flight, m.blocked), hint };
+  const line = mortarLine(m.range, m.flight, m.blocked, m.edge);
+  const warn = !!m.blocked || !!m.refused;
+  if (!m.ready) return { line: `SETTING UP… · ${line}`, hint, warn };
+  if (m.reloading && !m.blocked) return { line: `LOADING… · ${line}`, hint, warn };
+  return { line, hint, warn };
 }
 
 /** What the flight readout shows. */
@@ -342,6 +364,7 @@ export class Hud {
       const r = mortarReadout(s.mortar!, !!s.mortar!.touch);
       if (this.mortarText.textContent !== r.line) this.mortarText.textContent = r.line;
       if (this.mortarHint.textContent !== r.hint) this.mortarHint.textContent = r.hint;
+      this.mortar.classList.toggle('warn', r.warn);
     }
     const tank = s.tank !== undefined && !dead;
     this.tank.style.display = tank ? 'block' : 'none';

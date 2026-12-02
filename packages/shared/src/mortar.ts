@@ -176,3 +176,51 @@ export function mortarClear(tube: { x: number; y: number; z: number }, yaw: numb
   }
   return true;
 }
+
+/** The trace of a shell's whole flight for the landing marker: straight pieces this long (s). A 0.1 s chord sags under 2 cm. */
+export const MORTAR_TRACE_STEP = 0.1;
+
+/**
+ * Where a shell launched from `tube` along `yaw` at `pitch` with charge `kind` actually comes down: the first thing
+ * its arc meets (a wall, a roof, a parked truck) or, if nothing is in the way, the aimed spot at the end of its
+ * `flight`. `hit` is the world's raycast along a unit direction for a length, returning how far along it hit (null
+ * for a miss). Also the time it lands (s), whether it struck something before the spot, and the direction it was
+ * flying as it came down.
+ */
+export function mortarImpact(
+  tube: { x: number; y: number; z: number },
+  yaw: number,
+  kind: number,
+  pitch: number,
+  flight: number,
+  spot: { x: number; y: number; z: number },
+  hit: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, length: number) => number | null,
+): { x: number; y: number; z: number; t: number; struck: boolean; dx: number; dy: number; dz: number } {
+  const dx = -Math.sin(yaw) * Math.cos(pitch);
+  const dy = Math.sin(pitch);
+  const dz = -Math.cos(yaw) * Math.cos(pitch);
+  const speed = mortarSpeed(kind);
+  const a = { x: tube.x, y: tube.y, z: tube.z };
+  const b = { x: 0, y: 0, z: 0 };
+  let t0 = 0;
+  let ux = dx;
+  let uy = dy;
+  let uz = dz;
+  while (t0 < flight) {
+    const t1 = Math.min(flight, t0 + MORTAR_TRACE_STEP);
+    ballisticAt(tube.x, tube.y, tube.z, dx, dy, dz, speed, t1, b);
+    const length = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    if (length > 1e-6) {
+      ux = (b.x - a.x) / length;
+      uy = (b.y - a.y) / length;
+      uz = (b.z - a.z) / length;
+      const h = hit(a.x, a.y, a.z, ux, uy, uz, length);
+      if (h !== null) return { x: a.x + ux * h, y: a.y + uy * h, z: a.z + uz * h, t: t0 + (h / length) * (t1 - t0), struck: true, dx: ux, dy: uy, dz: uz };
+    }
+    a.x = b.x;
+    a.y = b.y;
+    a.z = b.z;
+    t0 = t1;
+  }
+  return { x: spot.x, y: spot.y, z: spot.z, t: flight, struck: false, dx: ux, dy: uy, dz: uz };
+}

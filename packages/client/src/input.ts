@@ -460,9 +460,13 @@ export class InputSampler {
     if ((e as PointerEvent).pointerType === 'touch') return;
     this.lock();
   };
-  /** The trigger only works with the pointer locked, so the click that locks it doesn't also fire. */
+  /**
+   * The trigger only works with the pointer locked, so the click that locks it doesn't also fire. Except a laid,
+   * set-up mortar: with the pointer free its ring follows the cursor, so a click on the spot fires there (it used to
+   * only take the pointer back, and the first click silently did nothing).
+   */
   private onMouseDown = (e: MouseEvent): void => {
-    if (e.button === 0 && this.locked) {
+    if (e.button === 0 && (this.locked || (this.mortarLaid && this.mortarReady))) {
       this.deploy();
       this.keys.add('Mouse0');
     }
