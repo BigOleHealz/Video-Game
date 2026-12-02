@@ -5,7 +5,7 @@ import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
-import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
+import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -102,6 +102,7 @@ import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { ViewShadowTest } from './shadow-casters';
 import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
+import { CameraCollision, HIDE_BODY_WITHIN, type SphereCast } from './camera-collision';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
@@ -1090,7 +1091,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const firstSignal = sim.props.props.findIndex((p) => p.kind === PropKind.Signal);
   const firstPalm = sim.props.props.findIndex((p) => p.kind === PropKind.Palm);
   /** Bins, hydrants, meters, benches and café tables on the sidewalks (sourced models, loaded after the first download). */
-  const streetFurniture = new StreetFurnitureView(sim.props.props);
+  const streetFurniture = new StreetFurnitureView(sim.props.props, profile.furnitureRange, profile.propShadows);
   // Into the scene once its models are in and its pipelines built (StreetFurnitureView.load).
   const showFurniture = async (group: THREE.Group): Promise<void> => {
     await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
@@ -2403,6 +2404,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
     get yaw() { return input.yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },
+    /** Where the camera is and the point it orbits (after walls and ceilings pull it in), for tests and screenshots. */
+    get camera() { return { x: camera.position.x, y: camera.position.y, z: camera.position.z, tx: camTarget.x, ty: camTarget.y, tz: camTarget.z }; },
     /** For tests and screenshots: hold the jet's stick at this deflection (-1 push .. 1 pull), or null to let the mouse have it. */
     holdStick: (stick: number | null) => { input.stickHold = stick; },
     /**
@@ -2477,6 +2480,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get carsDrawn() { return fleets.reduce((n, f) => n + f.drawn, 0); },
     /** Loads every car style this tier draws now instead of on first sight (perf soak: a police cruiser that turned up mid-soak read as growth). */
     loadCarStyles() { fleets.forEach((_, i) => loadFleet(i)); },
+    /** Loads the street furniture now instead of after eight seconds of play (which under SwiftShader is a minute on the clock). */
+    loadFurniture() { if (haveAssets) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e)); },
     get policeBars() { return policeLights.drawn; },
     get boatBars() { return boatLights.drawn; },
     /** Who sat at the controls of something last frame, and where their body was drawn (tests). */
@@ -2524,6 +2529,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
 
   const target = new THREE.Vector3();
+  /** On foot, the head the shoulder point sits beside this frame (shoulderCam), and the camera's walls and ceilings. */
+  const headPoint = new THREE.Vector3();
+  let shoulderCam = false;
+  const cameraCollision = new CameraCollision();
+  const camTarget = new THREE.Vector3();
+  const camWanted = new THREE.Vector3();
+  const sphereCast: SphereCast = (ox, oy, oz, dx, dy, dz, max, radius) => sim.physics.sphereCast(ox, oy, oz, dx, dy, dz, max, radius);
+  /** The walk-in buildings' storeys as the camera sees them (as the bank's): closer in, and under the ceiling. */
+  const walkInPlans = sim.destruction.buildings.map((b) => b.plan);
+  const walkInIndoors = (x: number, z: number, y: number): { room: { ceiling: number } } | null => {
+    const room = walkInRoomAt(walkInPlans, x, z, y);
+    return room ? { room } : null;
+  };
   /** How far over the waterline the swimming camera looks from: the head, or 0 (the spear's line) when diving armed. */
   const SWIM_HEAD = 0.45;
   let headLift = SWIM_HEAD;
@@ -3029,6 +3047,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (body) target.set(body.x, body.y + 0.9, body.z);
       // On foot the camera orbits a point over the right shoulder, matching the server's aim ray.
       else if (!inside) {
+        headPoint.copy(target);
+        shoulderCam = true;
         target.x += Math.cos(input.yaw) * SHOULDER_OFFSET;
         target.z -= Math.sin(input.yaw) * SHOULDER_OFFSET;
       }
@@ -3210,7 +3230,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const body = avatars.get(playerId);
     if (ads?.view === 'scope' && adsK > 0.6 && body) body.visible = false;
     // In a walk-in house (on foot) the camera comes in closer, stays under the ceiling and pulls in off the walls.
-    const indoors = !inside && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, predictor?.state?.y ?? 0) ?? bankIndoors(target.x, target.z) ?? clubIndoors(target.x, target.z)) : null;
+    const feetY = predictor?.state?.y ?? 0;
+    const indoors = !inside && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, feetY) ?? bankIndoors(target.x, target.z) ?? clubIndoors(target.x, target.z) ?? walkInIndoors(target.x, target.z, feetY)) : null;
     const inArmor = !!inside && !!predictor?.vehicle && isArmor(predictor.vehicle);
     const inTank = inArmor && isTank(predictor!.vehicle!);
     // Scroll, trackpad scroll or pinch and the touch pinch move the camera in and out; each way of getting about keeps its own distance.
@@ -3232,8 +3253,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
     // Shooting out of the window the helm camera drops its lift, so the crosshair is on the shot's line.
     const aimingOut = drivingBy();
-    const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
+    // On foot the orbit's point comes in off a wall at the right shoulder (camera-collision.ts).
+    const onFootCam = !inside;
+    if (onFootCam && shoulderCam) cameraCollision.shoulderPoint(sphereCast, headPoint, target, frameDt, camTarget);
+    else camTarget.copy(target);
+    if (!onFootCam) cameraCollision.reset();
+    shoulderCam = false;
+    const orbit = orbitPosition(camTarget, input.yaw, input.pitch, distance, lowest, ceiling, gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
     camera.position.set(orbit.x, orbit.y, orbit.z);
+    // On foot, indoors or out, a ball swept from the aim point pulls the camera in short of any wall, slab, window or
+    // piece of furniture behind, and lets it back out smoothly once clear.
+    let boomLength = Infinity;
+    if (onFootCam) boomLength = cameraCollision.boomPoint(sphereCast, camTarget, camWanted.copy(camera.position), frameDt, camera.position);
     // A door gunner's camera stays inside the cabin, pulled in along the view so it never looks down on the roof.
     const cabin = gunning && riding ? aircraftPoses.find((a) => a.id === riding) : undefined;
     if (cabin) {
@@ -3242,7 +3273,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const t = Math.max(MIN_DISTANCE / Math.max(distance, MIN_DISTANCE), insideBoxFraction(from, offset, GUNNER_CABIN.min, GUNNER_CABIN.max));
       camera.position.set(target.x + (orbit.x - target.x) * t, target.y + (orbit.y - target.y) * t, target.z + (orbit.z - target.z) * t);
     }
-    if (indoors || flying || (zoomedOut && !casino)) {
+    if (!onFootCam && (flying || zoomedOut)) {
       // Pull in along the same line to just short of the first wall, glass or piece of furniture behind.
       const dx = camera.position.x - target.x;
       const dy = camera.position.y - target.y;
@@ -3260,7 +3291,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       camera.position.z = Math.max(CASINO_BOUNDS.north + 0.4, Math.min(CASINO_BOUNDS.south - 0.4, camera.position.z));
       camera.position.y = Math.min(CASINO_ROOM.height - 0.4, camera.position.y);
     }
-    camera.lookAt(target);
+    camera.lookAt(camTarget);
+    // With the camera that close, the player's own body would fill the screen.
+    if (boomLength < HIDE_BODY_WITHIN && adsK < 0.5 && body) body.visible = false;
     if (ads?.view === 'mortar' && adsK > 0 && mortarAimNow) {
       // The mortar laid: a spotter's view from above the landing spot, looking down at it, facing the way the crew
       // faced setting it down (it doesn't turn as the spot moves, so mouse right is always right on screen). The view
@@ -3460,6 +3493,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seatsView.inPocket = casinoRoom !== null;
     if (haveAssets) seatsView.update(assets, camera.position.x, camera.position.z, showFurniture);
     if (haveAssets && playSeconds > JUMP_CLIPS_AFTER) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e));
+    streetFurniture.update(camera.position.x, camera.position.z);
     if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || isFalling(predictor?.state ?? {}) || remotes.some((p) => isJumping(p) || isFalling(p)))) {
       jumpAnimsRequested = true;
       void assets.clipSet(JUMP_CLIPS).then((set) => {

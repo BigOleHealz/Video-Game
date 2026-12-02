@@ -65,7 +65,7 @@ export interface ChunkedPart {
   count: number[];
 }
 
-export function chunkPart(part: MergedPart, chunks: readonly Chunk[]): ChunkedPart {
+export function chunkPart(part: MergedPart, chunks: readonly Chunk[], skip?: (x: number, y: number, z: number) => boolean): ChunkedPart {
   // A coarse grid of chunk boxes, so each triangle meets only the chunks near it: their faces are the only planes that
   // can cut it, and one of them owns each piece.
   const CELL = 2;
@@ -123,6 +123,8 @@ export function chunkPart(part: MergedPart, chunks: readonly Chunk[]): ChunkedPa
       let cx = 0, cy = 0, cz = 0;
       for (const v of p) { cx += v[0]!; cy += v[1]!; cz += v[2]!; }
       cx /= p.length; cy /= p.length; cz /= p.length;
+      // A cut-out (the stairwell's opening through the roof deck) draws nothing.
+      if (skip?.(cx, cy, cz)) continue;
       let best = candidates[0]!;
       let bestD = Infinity;
       for (const c of candidates) {

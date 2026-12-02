@@ -120,6 +120,8 @@ const WALL_PAINTS = [0xf0e4cf, 0xe3d0b2, 0xd5ddd0, 0xebd3c3, 0xd9d2e3, 0xe8dcbf]
 const SHOP_FLOOR = lin(0xcfc8bb);
 const WOOD_FLOORS = [0xa77c56, 0x8f6a4b, 0xb98f63].map(lin);
 const CEILING = lin(0xe6e1d8);
+/** The roof bulkhead over the stairs. */
+const BULKHEAD_PAINT = lin(0xe3ddd0);
 const SHOP_USES = new Set(['shop', 'workshop', 'stock']);
 
 function idHash(id: string): number {
@@ -146,9 +148,11 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     if (plan.building.kind !== 'cafe') soup.quad('tile', ALWAYS, [[x0, 0.015, z1], [x1, 0.015, z1], [x1, 0.015, z0], [x0, 0.015, z0]], [0, 1, 0], floor(0));
     for (const c of mine) {
       const [cx0, cx1, cy0, cy1, cz0, cz1] = [c.x - c.hx, c.x + c.hx, c.y - c.hy, c.y + c.hy, c.z - c.hz, c.z + c.hz];
-      if (c.kind === 'slab') {
-        // Tiled floor on top, plaster ceiling under.
-        soup.quad('tile', c.id, [[cx0, cy1, cz1], [cx1, cy1, cz1], [cx1, cy1, cz0], [cx0, cy1, cz0]], [0, 1, 0], floor(c.storey));
+      if (c.kind === 'slab' || c.kind === 'roof') {
+        if (c.kind === 'slab') {
+          // Tiled floor on top, plaster ceiling under.
+          soup.quad('tile', c.id, [[cx0, cy1, cz1], [cx1, cy1, cz1], [cx1, cy1, cz0], [cx0, cy1, cz0]], [0, 1, 0], floor(c.storey));
+        }
         soup.quad('plaster', c.id, [[cx0, cy0, cz0], [cx1, cy0, cz0], [cx1, cy0, cz1], [cx0, cy0, cz1]], [0, -1, 0], CEILING);
         // Its edge round the stairwell's opening.
         const o = plan.stairwell?.hole;
@@ -161,16 +165,24 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
           if (xIn && Math.abs(cz1 - o.z0) < 0.01) soup.quad('plaster', c.id, [[cx0, cy0, cz1], [cx1, cy0, cz1], [cx1, cy1, cz1], [cx0, cy1, cz1]], [0, 0, 1], CEILING);
           if (xIn && Math.abs(cz0 - o.z1) < 0.01) soup.quad('plaster', c.id, [[cx1, cy0, cz0], [cx0, cy0, cz0], [cx0, cy1, cz0], [cx1, cy1, cz0]], [0, 0, -1], CEILING);
         }
-      } else if (c.kind === 'roof') {
-        soup.quad('plaster', c.id, [[cx0, cy0, cz0], [cx1, cy0, cz0], [cx1, cy0, cz1], [cx0, cy0, cz1]], [0, -1, 0], CEILING);
       } else if (c.kind === 'partition') {
-        // Plaster all round (the top and bottom meet a slab); a skirting along the foot of each face.
-        soup.box('plaster', c.id, WORLD, cx0, cy0, cz0, cx1, cy1, cz1, wall(c.storey), 'pyny');
-        const t = PARTITION_THICKNESS / 2 + 0.012;
-        const skirt = lin(0xe9e4da);
-        if (c.y - c.hy < plan.levels[c.storey]!.floor + 0.05) {
-          if (c.hx > c.hz) soup.box('paint', c.id, WORLD, cx0, cy0, c.z - t, cx1, cy0 + 0.1, c.z + t, skirt, 'pxnxny');
-          else soup.box('paint', c.id, WORLD, c.x - t, cy0, cz0, c.x + t, cy0 + 0.1, cz1, skirt, 'pznzny');
+        const roofTop = plan.storeys.roof;
+        if (c.y - c.hy > roofTop + 2) {
+          // The bulkhead's cap: plaster under and round the edge, a concrete deck on top.
+          soup.box('plaster', c.id, WORLD, cx0, cy0, cz0, cx1, cy1, cz1, BULKHEAD_PAINT, 'py');
+          soup.box('concrete', c.id, WORLD, cx0, cy0, cz0, cx1, cy1, cz1, lin(0x9c9a95), 'pznzpxnxny');
+        } else if (c.y - c.hy >= roofTop - 0.01) {
+          // A bulkhead wall on the roof: plaster all round.
+          soup.box('plaster', c.id, WORLD, cx0, cy0, cz0, cx1, cy1, cz1, BULKHEAD_PAINT, 'ny');
+        } else {
+          // Plaster all round (the top and bottom meet a slab); a skirting along the foot of each face.
+          soup.box('plaster', c.id, WORLD, cx0, cy0, cz0, cx1, cy1, cz1, wall(c.storey), 'pyny');
+          const t = PARTITION_THICKNESS / 2 + 0.012;
+          const skirt = lin(0xe9e4da);
+          if (c.y - c.hy < plan.levels[c.storey]!.floor + 0.05) {
+            if (c.hx > c.hz) soup.box('paint', c.id, WORLD, cx0, cy0, c.z - t, cx1, cy0 + 0.1, c.z + t, skirt, 'pxnxny');
+            else soup.box('paint', c.id, WORLD, c.x - t, cy0, cz0, c.x + t, cy0 + 0.1, cz1, skirt, 'pznzny');
+          }
         }
       }
     }
@@ -359,9 +371,56 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       box('paint', -w, 0, -d, w, h, d, lin(0xd9d3c8), 'pyny');
       if (f.y > 0.01) box('plaster', -w, 0, -d, w, 0.001, d, CEILING, 'pznzpxnxpy');
       break;
-    case 'stair-wall':
-      box('plaster', -w, 0, -d, w, h, d, tint);
+    case 'stair-rail': {
+      // Bars in a thin frame, floor to floor: the stairs show through it from the room.
+      const long = w >= d;
+      const [a, c] = long ? [w, d] : [d, w];
+      const bar = 0.012;
+      const n = Math.max(2, Math.round((a * 2) / 0.26));
+      const metal = lin(0x4f565b);
+      const bx = (a0: number, a1: number, y0: number, y1: number): void => {
+        if (long) box('paint', a0, y0, -c, a1, y1, c, metal);
+        else box('paint', -c, y0, a0, c, y1, a1, metal);
+      };
+      for (let i = 0; i <= n; i++) {
+        const t = -a + bar + (i * (2 * a - 2 * bar)) / n;
+        bx(t - bar, t + bar, 0.08, h - 0.06);
+      }
+      bx(-a, a, 0, 0.08);
+      bx(-a, a, h - 0.06, h);
+      // A handrail at 0.95 m above the floor, thicker than the bars.
+      if (long) box('paint', -a, 0.92, -c - 0.015, a, 0.98, c + 0.015, lin(0x8a6a4a));
+      else box('paint', -c - 0.015, 0.92, -a, c + 0.015, 0.98, a, lin(0x8a6a4a));
       break;
+    }
+    case 'stair-sign': {
+      // An exit-style sign: a green panel with a white stair-and-arrow pictogram, hung from the ceiling on two rods,
+      // lettering-free (it reads from across the room) and double sided.
+      const green = lin(0x14a152);
+      const white = lin(0xf6f6f2);
+      const top = h - 0.25;
+      const bottom = top - 0.5;
+      for (const sx of [-1, 1]) box('paint', sx * (w - 0.1) - 0.012, top, -0.012, sx * (w - 0.1) + 0.012, h, 0.012, dark, 'pyny');
+      box('paint', -w, bottom, -0.03, w, top, 0.03, green);
+      for (const side of [1, -1]) {
+        // A rising stair of four steps and an arrow beside it, on both faces.
+        const z0 = side * 0.031;
+        const z1 = side * 0.034;
+        const lo = Math.min(z0, z1);
+        const hi = Math.max(z0, z1);
+        for (let i = 0; i < 4; i++) {
+          const x0 = -w + 0.12 + i * 0.1;
+          box('paint', x0, bottom + 0.08, lo, x0 + 0.1, bottom + 0.14 + i * 0.07, hi, white, 'nyny');
+        }
+        const ax = w - 0.3;
+        box('paint', ax - 0.018, bottom + 0.08, lo, ax + 0.018, bottom + 0.28, hi, white, 'nyny');
+        // The arrowhead, a triangle facing out of this side.
+        const pts = [fr.point(ax - 0.11, bottom + 0.27, z1), fr.point(ax + 0.11, bottom + 0.27, z1), fr.point(ax, bottom + 0.42, z1)];
+        const pts4 = side > 0 ? [pts[0]!, pts[1]!, pts[2]!, pts[2]!] : [pts[1]!, pts[0]!, pts[2]!, pts[2]!];
+        soup.quad('paint', key, pts4, fr.normal(0, 0, side), white);
+      }
+      break;
+    }
     case 'plant': {
       const r = Math.min(w, d);
       soup.prism('paint', key, fr, 0, 0, r * 0.7, 0, 0.4, lin(0xa0573a), 8);
