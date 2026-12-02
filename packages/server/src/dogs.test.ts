@@ -438,7 +438,7 @@ describe('police K9s', () => {
     let k9 = 0;
     let unleashed = false;
     let bitten = false;
-    const health = () => room.state(a.id)!.health;
+    const health = () => room.state(a.id)?.health ?? 0;
     for (let i = 0; i < 30 * 40 && !bitten; i++) {
       // Kept alive so the chase goes on (the officers shoot too).
       const before = health();

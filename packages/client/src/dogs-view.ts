@@ -168,7 +168,7 @@ export class DogsView {
   private create(d: DogSnapshot): View {
     const root = new THREE.Group();
     this.group.add(root);
-    const view: View = { root, model: null, mixer: null, actions: new Map(), playing: null, coat: d.coat, neck: null, chest: null, vest: null, loading: true };
+    const view: View = { root, model: null, mixer: null, actions: new Map(), playing: null, coat: d.coat, neck: null, chest: null, vest: null, leash: null, loading: true };
     this.views.set(d.id, view);
     void this.load()
       .then(async (t) => {
