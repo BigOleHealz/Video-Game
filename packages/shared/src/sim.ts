@@ -539,6 +539,25 @@ export class Simulation {
     this.syncFlat(this.vehicles.get(v.id)!);
   }
 
+  /**
+   * Puts `v` in place of a vehicle's whole state: a respawn at its spot. Unlike setVehicle (which only overwrites what
+   * it's given, as a snapshot does), nothing the old one had is kept: not a ditched aircraft's sinking (which went on
+   * sinking it into its pad, nose down and listing, and read as airborne so nobody could board it), its lean, a box
+   * lift, damage or glass.
+   */
+  replaceVehicle(v: VehicleState): void {
+    const existing = this.vehicles.get(v.id);
+    if (!existing) {
+      this.setVehicle(v);
+      return;
+    }
+    Object.assign(existing, VEHICLE_FIELDS, v);
+    this.physics.setBoxLift(v.id, 0);
+    // On a bridge or a beach: on its deck or the sand, as when it first spawned.
+    if (!isAircraft(existing) && !isBoat(existing)) existing.y = Math.fround(this.physics.carGround(existing.x, existing.z).y);
+    this.setVehicle(existing);
+  }
+
   /** A tank rolls over cars crushed flat (its box passes over theirs); call after `crushed` changes. */
   syncFlat(v: VehicleState): void {
     this.physics.setBoxRoller(v.id, isTank(v));
