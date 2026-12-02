@@ -5,6 +5,7 @@
   "scripts": {
     "build": "tsx src/cli.ts build",
     "audit": "tsx src/cli.ts audit",
+    "credits": "tsx src/credits.ts",
     "import-materials": "tsx src/import-materials.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
