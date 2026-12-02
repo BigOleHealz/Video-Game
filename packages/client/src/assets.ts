@@ -18,7 +18,16 @@ export interface AssetManifest {
 
 export interface MaterialEntry {
   tile: number;
-  sizes: Record<512 | 1024, { color: string; normal: string; orm: string }>;
+  /** `normal` is left out for a set whose normal map is flat (it would bend no light, only cost memory). */
+  sizes: Record<512 | 1024, { color: string; normal?: string; orm: string }>;
+}
+
+/** How a texture-set map is sampled. Everyone asking for the same file with the same settings shares one texture. */
+export interface SetTextureOptions {
+  srgb: boolean;
+  /** Metres one repeat covers (the set's `tile`); 1 leaves the UVs as they are. */
+  tile?: number;
+  anisotropy: number;
 }
 
 export interface ModelEntry {
@@ -33,6 +42,12 @@ export class AssetLibrary {
   private ktx2: KTX2Loader;
   private manifest: AssetManifest | null = null;
   private cache = new Map<string, Promise<GLTF>>();
+  /** Texture-set maps by file and sampling, with how many holders each has (`setTexture` / `releaseTexture`). */
+  private shared = new Map<string, { texture: Promise<THREE.Texture>; holders: number }>();
+  private sharedKeys = new WeakMap<THREE.Texture, string>();
+  private textureLoader = new THREE.TextureLoader();
+  /** Largest ORM (roughness/AO) map side the tier draws (QualityProfile.ormTextureSize). */
+  ormSize: 512 | 1024 = 1024;
 
   constructor(renderer: THREE.WebGPURenderer) {
     this.ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
@@ -76,6 +91,50 @@ export class AssetLibrary {
   /** URL of a built file named in the manifest. */
   url(file: string): string {
     return BASE + file;
+  }
+
+  /** A texture set's map files at `size`, with its ORM map no larger than the tier's `ormSize`. */
+  setMaps(entry: MaterialEntry, size: 512 | 1024): { color: string; normal: string | undefined; orm: string } {
+    const maps = entry.sizes[size];
+    const orm = (entry.sizes[Math.min(size, this.ormSize) as 512 | 1024] ?? maps).orm;
+    return { color: maps.color, normal: maps.normal, orm };
+  }
+
+  /**
+   * A texture-set map (manifest `materials`), shared: the kit, every interior and the foliage ask for the same sets, and
+   * each used to upload its own copy (the roof set twice at spawn, 17 MB). Give each one back with `releaseTexture`; the
+   * last holder's release frees it.
+   */
+  setTexture(file: string, o: SetTextureOptions): Promise<THREE.Texture> {
+    const key = `${file}|${o.srgb ? 's' : 'l'}|${o.tile ?? 1}|${o.anisotropy}`;
+    let entry = this.shared.get(key);
+    if (!entry) {
+      const texture = this.textureLoader.loadAsync(BASE + file).then((t) => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.setScalar(1 / (o.tile ?? 1));
+        t.anisotropy = o.anisotropy;
+        if (o.srgb) t.colorSpace = THREE.SRGBColorSpace;
+        this.sharedKeys.set(t, key);
+        return t;
+      });
+      entry = { texture, holders: 0 };
+      this.shared.set(key, entry);
+      // A failed load isn't kept: the next ask tries again.
+      texture.catch(() => { if (this.shared.get(key) === entry) this.shared.delete(key); });
+    }
+    entry.holders++;
+    return entry.texture;
+  }
+
+  /** Gives back a texture from `setTexture`; the last holder's release frees it on the GPU. */
+  releaseTexture(texture: THREE.Texture): void {
+    const key = this.sharedKeys.get(texture);
+    const entry = key === undefined ? undefined : this.shared.get(key);
+    if (!entry || key === undefined) return;
+    if (--entry.holders > 0) return;
+    this.shared.delete(key);
+    this.sharedKeys.delete(texture);
+    texture.dispose();
   }
 
   /** The loaded glTF itself (shared, not cloned), for assets read as data such as the building kit. */
@@ -125,6 +184,8 @@ export class AssetLibrary {
       gltf?.scene.traverse((object) => disposeObject(object));
     }
     this.cache.clear();
+    for (const { texture } of this.shared.values()) void texture.then((t) => t.dispose(), () => {});
+    this.shared.clear();
     this.ktx2.dispose();
   }
 }

@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { cameraFar, cameraNear, clamp, floor, instancedDynamicBufferAttribute, max, mod, perspectiveDepthToViewZ, positionView, screenUV, texture, uv, vec2, vec3, viewportDepthTexture } from 'three/tsl';
+import { clamp, floor, instancedDynamicBufferAttribute, max, mod, positionView, screenUV, texture, uv, vec2, vec3 } from 'three/tsl';
+import { sceneViewZ } from './scene-depth';
+import { screenOnly } from './screen-only';
 import { CAR_ROOF, createRng, SMOKE_HEALTH, WATER_LEVEL } from '@game/shared';
 import { CHURN_TIME, DitchTracker } from './ditch-fx';
 import { tyreLevel } from './audio/vehicle-sound';
@@ -95,7 +97,7 @@ class PuffLayer {
     // Flames are denser than their soft texture: solid tongues with crisp edges, not a haze.
     let opacity = hot ? clamp(density.mul(1.6), 0, 1) : density;
     if (soft) {
-      const behind = perspectiveDepthToViewZ(viewportDepthTexture(screenUV).r, cameraNear, cameraFar);
+      const behind = sceneViewZ(screenUV);
       opacity = opacity.mul(clamp(positionView.z.sub(behind).div(SOFT_DEPTH), 0, 1));
     }
     this.material.opacityNode = opacity.mul(inst.x);
@@ -105,6 +107,10 @@ class PuffLayer {
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = front ? 3 : 2;
+    // A soft puff reads the frame's depth. Smoke rising past the reflection's cut-off height drew in the water's reflection
+    // too, and that pass made its own depth copy (one more texture and shader the first time smoke rose high enough, which
+    // made the soak's leak check fail on some runs). Keep it to the main camera, like heat shimmer.
+    if (soft) screenOnly(this.mesh);
   }
 
   get active(): number {
