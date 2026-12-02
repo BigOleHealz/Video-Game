@@ -382,7 +382,7 @@ export class Effects {
   private ditchEmit = new Map<number, number>();
   /** How many splashes may be drawn: a shotgun's nine pellets or a body's worth of parts mustn't flood the pools. */
   private splashes: SplashBudget;
-  /** Told of each splash drawn, for its sound: where, and its size (bullets are under 0.1). */
+  /** Told of each splash drawn (bullets' spouts excepted), for its sound: where, and its size. */
   onSplashSound: ((x: number, z: number, size: number) => void) | null = null;
   private tyreEmit = new Map<number, number>();
   private flatsSeen = new Map<number, number>();
@@ -1065,7 +1065,7 @@ export class Effects {
       s.c1.setRGB(1.5, 1.6, 1.65);
     }
     this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.15, 1.4, 0.7, 0.4, true, this.r() * Math.PI * 2);
-    this.onSplashSound?.(x, z, 0.05);
+    // No sound here: the gun-handling set plays the round's plop (GameAudio.impact).
   }
 
   /**
