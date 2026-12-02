@@ -187,7 +187,7 @@ export function walkInBase(b: Footprint, s: Storeys = storeys(b.h)): number {
   return levels - Math.min(UPPER_MAX, Math.max(UPPER_MIN, Math.round(levels * UPPER_SHARE)));
 }
 
-/** A destructible building you walk into from the street (open doors, rooms on every floor): not a tower's upper floors. */
+/** A destructible building that can break all the way down to the street (not a tower, whose lower storeys never fall). */
 export const streetWalkIn = (b: Footprint): boolean => !!b.destructible && walkInBase(b) === 0;
 
 /** Height of the floor the destructible part of a building stands on (0 for street walk-ins). */
@@ -268,8 +268,16 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
             piece = i === mid ? 'ground-door' : 'ground-window';
         }
       }
-      // A walk-in building's doors stand open; one with no street front still gets a door, in the middle of its longest side.
-      const walkIn = streetWalkIn(b);
+      // A walk-in building's doors stand open (a tower's too: its lobby is walk-in, though only its upper floors break);
+      // one with no street front still gets a door, in the middle of its longest side.
+      const walkIn = !!b.destructible;
+      // A tower's lobby has one way in per street front, in the middle, leaving its corners for the stairwell.
+      if (walkIn && side.street && walkInBase(b, s) > 0) {
+        if (i !== mid && piece === 'ground-storefront-door') piece = 'ground-storefront';
+        if (i !== mid && piece === 'ground-door') piece = 'ground-window';
+        if (i === mid && piece === 'ground-storefront') piece = 'ground-storefront-door';
+        if (i === mid && piece === 'ground-window') piece = 'ground-door';
+      }
       if (walkIn && (piece === 'ground-storefront-door' || piece === 'ground-door')) piece += '-open';
       if (walkIn && side === fallbackDoor && i === mid) piece = 'ground-door-open';
       put(piece, i, 0, gsy, { lit: piece === 'ground-wall' || piece === 'ground-garage-door' ? 0 : lit() });

@@ -8,7 +8,7 @@ import { buildCaps, chunkPart, compactIndex, VERTEX_STRIDE, type Caps, type Chun
 import { planBuilding, storeys, walkInBase, walkInFloor } from './plan';
 import { shadowProxy } from '../shadow-casters';
 import { lodLevel, shellGeometry } from './shell';
-import { buildInteriors } from './interior';
+import { buildInteriors, fixedOf } from './interior';
 
 export const KIT_MODEL = 'kit/building-kit';
 /** Interior light strength at full night, in candela. */
@@ -350,7 +350,9 @@ export const INTERIOR_RANGE = { low: 28, medium: 48, high: 72 } as const;
 
 /**
  * Walk-in, destructible buildings drawn from kit pieces cut along their destruction chunks, with their rooms inside
- * (kit/interior.ts): one per streaming cell, holding that cell's destructible buildings. When chunks fall, their
+ * (kit/interior.ts): one per streaming cell, holding that cell's destructible buildings. An intact tower is drawn whole
+ * by the kit city; here it has only its rooms, drawn one storey round the camera's when the camera is inside it, and its
+ * lobby when the camera is near (`chunked` lists the buildings whose walls are cut here). When chunks fall, their
  * triangles drop out of the index buffers (the shell's, the floors, ceilings, partitions and furniture they hold), and
  * cut faces get a concrete core.
  *
@@ -378,27 +380,33 @@ export class ChunkSkin {
   private damaged = new Set<number>();
   /** The buildings with a far-level box (street walk-ins), in the box order. */
   private shelled: readonly DestructibleBuilding[] = [];
+  /** Buildings whose walls are cut into chunks here (street walk-ins and damaged towers), by index. */
+  private chunked: Set<number>;
+  /** The storey the camera is in, by building index, for the buildings it is inside (or -1: near, outside). */
+  private storeyOf = new Map<number, number>();
 
-  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity) {
+  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity, chunked: (b: DestructibleBuilding) => boolean = () => true) {
     this.group.name = 'kit-destructible';
     this.buildings = buildings;
     this.ids = new Set(buildings.map((b) => b.index));
+    const cut = buildings.filter(chunked);
+    this.chunked = new Set(cut.map((b) => b.index));
     // A tower's upper floors only: its storeys below them are drawn whole with the kit city (buildCity's `lower`).
-    const placements = buildings.flatMap((b) => planBuilding(b.footprint, layout, b.plan.stairwell ? [b.plan.stairwell.shaft] : []).filter((p) => p.y >= b.ground - 0.01));
+    const placements = cut.flatMap((b) => planBuilding(b.footprint, layout, b.plan.stairwell ? [b.plan.stairwell.shaft] : []).filter((p) => p.y >= b.ground - 0.01));
     const chunks = buildings.flatMap((b) => destruction.chunks.slice(b.first, b.first + b.count));
     // The kit's triangles belong to the exterior walls, the parapet and the roof; floors and partitions are drawn by
     // the interior builder.
-    const outer = chunks.filter((c) => c.kind === 'wall' || c.kind === 'roof');
+    const outer = chunks.filter((c) => (c.kind === 'wall' || c.kind === 'roof') && this.chunked.has(destruction.buildingOf(c.id).index));
     const shell = assemble(kit.pieces, placements.filter((p) => !p.interior));
     // The kit's roof deck is whole; the stairwell's opening through it is cut out of the drawing (as the chunks leave it out).
-    const roofHoles = buildings.flatMap((b) => (b.plan.stairwell?.roof ? [{ hole: b.plan.stairwell.hole, roof: b.plan.storeys.roof }] : []));
+    const roofHoles = cut.flatMap((b) => (b.plan.stairwell?.roof ? [{ hole: b.plan.stairwell.hole, roof: b.plan.storeys.roof }] : []));
     const inHole = (x: number, y: number, z: number): boolean => roofHoles.some((r) => x > r.hole.x0 && x < r.hole.x1 && z > r.hole.z0 && z < r.hole.z1 && y > r.roof - 0.32 && y < r.roof + 0.02);
     for (const [name, merged] of shell) this.parts.push(this.add(kit.material(name), chunkPart(merged, outer, inHole), name, true));
     // Fixed dressing (the café's counter and tables) never falls.
     const inside = assemble(kit.pieces, placements.filter((p) => p.interior));
     meshes(this.group, kit, inside, this.geometries);
     for (const [name, part] of buildInteriors(buildings, chunks)) this.interior.push(this.add(name === 'plaster' || name === 'tile' ? kit.roomMaterial(name) : kit.material(name), part, `room-${name}`, true));
-    this.caps = buildCaps(chunks.filter((c) => c.kind !== 'partition'));
+    this.caps = buildCaps(chunks.filter((c) => c.kind !== 'partition' && this.chunked.has(destruction.buildingOf(c.id).index)));
     // Only faces that are real cuts (something touches across them) need a core cap.
     const keep = this.caps.part.keys.map((k) => (this.caps.across.get(k)?.length ?? 0) > 0);
     const filtered: ChunkedPart = { vertices: this.caps.part.vertices, keys: [], start: [], count: [] };
@@ -412,14 +420,15 @@ export class ChunkSkin {
     this.group.userData.realRooms = true;
     for (const b of buildings) {
       const light = new THREE.PointLight(0xffc690, 0, Math.max(b.footprint.w, b.footprint.d) * 1.2, 2);
-      light.position.set(b.footprint.x, b.ground > 0 ? b.ground + 2.2 : storeys(b.footprint.h).ground - 1.3, b.footprint.z);
+      // In a damaged tower, on its first destructible floor; otherwise in the street floor (a tower's lobby).
+      light.position.set(b.footprint.x, b.ground > 0 && this.chunked.has(b.index) ? b.ground + 2.2 : storeys(b.footprint.h).ground - 1.3, b.footprint.z);
       // Point lights may come and go freely: the scene's light pool (light-pool.ts) only ever draws its fixed slots.
       this.group.add(light);
       this.lights.push({ light, building: b });
     }
     // The far level: a shell box per building, drawn only for the intact ones. (A tower drawn here is damaged: an intact
     // one is the kit city's.)
-    this.shelled = buildings.filter((b) => b.ground === 0);
+    this.shelled = cut.filter((b) => b.ground === 0);
     if (Number.isFinite(lod.distance) && this.shelled.length) {
       const sg = shellGeometry(layout, this.shelled.map((b) => b.footprint));
       const g = new THREE.BufferGeometry();
@@ -493,18 +502,46 @@ export class ChunkSkin {
   /** Draws the rooms of the buildings near the camera. Cheap when nothing changes; call every frame or so. */
   view(x: number, y: number, z: number): void {
     const near = new Set<number>();
+    const storeyOf = new Map<number, number>();
     if (this.level === 0) {
       for (const b of this.buildings) {
         const f = b.footprint;
-        // A tower's rooms are up its upper floors: how far the camera is from them, height included.
+        const flat = Math.hypot(Math.max(0, Math.abs(x - f.x) - f.w / 2), Math.max(0, Math.abs(z - f.z) - f.d / 2));
+        const range = this.interiorRange + (this.inside.has(b.index) || this.storeyOf.has(b.index) ? 4 : 0);
+        if (b.ground > 0) {
+          // A tower: its lobby when near, and the storeys round the camera's when the camera is inside.
+          const r = b.plan.inner;
+          const lv = b.plan.levels;
+          if (x > r.x0 - 0.2 && x < r.x1 + 0.2 && z > r.z0 - 0.2 && z < r.z1 + 0.2 && y > -1 && y < b.plan.storeys.roof) {
+            let storey = 0;
+            while (storey + 1 < lv.length && y >= lv[storey + 1]!.floor) storey++;
+            storeyOf.set(b.index, storey);
+          } else if (flat < range && y < lv[1]!.floor + 6) storeyOf.set(b.index, -1);
+          // A damaged tower's cut upper floors show their rooms through the breach: how far the camera is from them, height included.
+          if (!this.chunked.has(b.index)) continue;
+        }
         const dy = b.ground > 0 ? Math.max(0, b.ground - y, y - f.h) : 0;
-        const d = Math.hypot(Math.max(0, Math.abs(x - f.x) - f.w / 2), Math.max(0, Math.abs(z - f.z) - f.d / 2), dy);
-        if (d < this.interiorRange + (this.inside.has(b.index) ? 4 : 0)) near.add(b.index);
+        if (Math.hypot(flat, dy) < range) near.add(b.index);
       }
     }
-    if (near.size === this.inside.size && [...near].every((i) => this.inside.has(i))) return;
+    const sameNear = near.size === this.inside.size && [...near].every((i) => this.inside.has(i));
+    const sameStoreys = storeyOf.size === this.storeyOf.size && [...storeyOf].every(([i, s]) => this.storeyOf.get(i) === s);
+    if (sameNear && sameStoreys) return;
     this.inside = near;
+    this.storeyOf = storeyOf;
     this.writeInterior();
+  }
+
+  /** The buildings (layout ids) whose street-floor rooms are drawn now: their storefronts' painted rooms hide. */
+  nearIds(out: Set<string>): void {
+    for (const b of this.buildings) if (b.ground === 0 ? this.inside.has(b.index) : this.storeyShows(b.index, 0)) out.add(b.id);
+  }
+
+  /** Whether storey `storey` of a tower shows: round the camera's storey when it is inside, the lobby when it is near. */
+  private storeyShows(index: number, storey: number): boolean {
+    const at = this.storeyOf.get(index);
+    if (at === undefined) return false;
+    return at < 0 ? storey === 0 : Math.abs(storey - at) <= 1;
   }
 
   /** Re-derives what is drawn from the destruction state. Call after chunks fall or a building is restored. */
@@ -542,11 +579,25 @@ export class ChunkSkin {
       return b;
     };
     const visible = (key: number) => {
-      // Negative keys: a building's fixed street floor (-1 - its index); otherwise the chunk the surface belongs to.
-      // Buried under its collapse mound once the floors above have come down on it.
-      // A damaged tower's floor over its solid storeys shows from anywhere: the kit block below it has no top.
-      if (key < 0) return (this.inside.has(-1 - key) || (d.buildings[-1 - key]!.ground > 0 && this.damaged.has(-1 - key))) && !isBuried(-1 - key);
-      return d.isAlive(key) && this.inside.has(d.buildingOf(key).index);
+      if (key < 0) {
+        // A storey that never falls (fixedKey): a low-rise building's street floor, or a tower's fixed storeys.
+        const { building: index, storey } = fixedOf(key);
+        const b = d.buildings[index]!;
+        if (b.ground === 0) return this.inside.has(index) && !isBuried(index);
+        // A tower's floor under its destructible part is buried under its collapse mound once the floors above have
+        // come down on it, and shows from anywhere while they are cut here (the kit block below it has no top).
+        if (storey === b.plan.base) {
+          if (isBuried(index)) return false;
+          if (this.chunked.has(index) && (this.inside.has(index) || this.damaged.has(index))) return true;
+        }
+        return this.storeyShows(index, storey);
+      }
+      // Otherwise the chunk the surface belongs to.
+      if (!d.isAlive(key)) return false;
+      const index = d.buildingOf(key).index;
+      if (this.inside.has(index)) return true;
+      // An intact tower's upper rooms (behind the kit city's walls): only round the camera inside it.
+      return d.buildings[index]!.ground > 0 && this.storeyShows(index, d.chunks[key]!.storey);
     };
     for (const p of this.interior) this.write(p, visible);
   }

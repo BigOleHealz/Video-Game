@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { chunkLumps, createRng, LUMP_GRAVITY, LUMP_SPLIT, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type Platform, type RubbleBox } from '@game/shared';
+import { chunkLumps, createRng, LUMP_GRAVITY, LUMP_SPLIT, OUTER_WALL, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type Platform, type RubbleBox } from '@game/shared';
 
 /** The server's, so a lump is where the server has it when it lands on someone. */
 const GRAVITY = LUMP_GRAVITY;
@@ -265,7 +265,8 @@ export class DestructionView {
    */
   private floorAt(x: number, y: number, z: number): number {
     let top = 0;
-    for (const p of this.platforms) if (y > p.y - 0.4 && x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) top = Math.max(top, p.y);
+    // (Its fixed walls' tops round it too, which the server's falling rubble counts as that floor: rubble.ts.)
+    for (const p of this.platforms) if (y > p.y - 0.4 && x > p.x0 - OUTER_WALL && x < p.x1 + OUTER_WALL && z > p.z0 - OUTER_WALL && z < p.z1 + OUTER_WALL) top = Math.max(top, p.y);
     for (const r of this.heaps) {
       if (y < r.y - 0.4) continue;
       const inset = Math.min(r.hx - Math.abs(x - r.x), r.hz - Math.abs(z - r.z));

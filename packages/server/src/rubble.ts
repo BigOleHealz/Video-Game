@@ -1,4 +1,4 @@
-import { chunkLumps, LUMP_GRAVITY, LUMP_LETHAL_SPEED, lumpCrushes, lumpLandTime, TICK_HZ, type Chunk, type LumpPusher, type LumpTarget } from '@game/shared';
+import { chunkLumps, LUMP_GRAVITY, LUMP_LETHAL_SPEED, lumpCrushes, lumpLandTime, OUTER_WALL, TICK_HZ, type Chunk, type LumpPusher, type LumpTarget } from '@game/shared';
 
 /** One lump in flight, kept as where and how it started: its place at any tick is worked out, never stepped. */
 interface Flying {
@@ -66,13 +66,14 @@ export class FallingRubble {
     for (const c of chunks) {
       for (const l of chunkLumps(c, pushers)) {
         const r = Math.max(l.hx, l.hy, l.hz);
-        // A tower's pieces land on its floor, unless they drift out past its edge: then they go on down to the street (as drawn).
+        // A tower's pieces land on its floor (or the top of the fixed walls round it), unless they drift out past its
+        // edge: then they go on down to the street (as drawn: DestructionView.floorAt).
         let ground = c.on?.y ?? 0;
         if (c.on) {
           const t = lumpLandTime(l, ground, r * 0.9);
           const x = l.x + l.vx * t;
           const z = l.z + l.vz * t;
-          if (x < c.on.x0 || x > c.on.x1 || z < c.on.z0 || z > c.on.z1) ground = 0;
+          if (x < c.on.x0 - OUTER_WALL || x > c.on.x1 + OUTER_WALL || z < c.on.z0 - OUTER_WALL || z > c.on.z1 + OUTER_WALL) ground = 0;
         }
         const lands = Math.ceil(lumpLandTime(l, ground, r * 0.9) * TICK_HZ);
         if (lands <= 0) continue;

@@ -126,6 +126,8 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
   tiles(lv.length - 1, s.roof, 'roof', plan.stairwell?.roof ? plan.stairwell.hole : null);
   const half = PARTITION_THICKNESS / 2;
   for (const p of plan.partitions) {
+    // A tower's storeys below its destructible floors are fixed (fixedParts).
+    if (p.storey < base) continue;
     const { floor, ceiling } = p.y0 !== undefined ? { floor: p.y0, ceiling: p.y1! } : lv[p.storey]!;
     const panel = (a: number, c: number, y0: number, y1: number): void => {
       if (p.axis === 'x') add('partition', p.storey, a, c, y0, y1, p.at - half, p.at + half);
@@ -146,6 +148,91 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
   const w = plan.stairwell;
   if (w?.roof) add('partition', s.floors, w.shaft.x0, w.shaft.x1, w.bulkheadTop, w.bulkheadTop + BULKHEAD_CAP, w.shaft.z0, w.shaft.z1);
   return chunks;
+}
+
+/** How tall the block a tower's footprint is to road vehicles (fixedParts). */
+const CAR_BLOCK = 3;
+
+/** A box (centre and half extents) that never falls: part of a tower's fixed lower storeys. */
+export interface FixedBox {
+  x: number;
+  y: number;
+  z: number;
+  hx: number;
+  hy: number;
+  hz: number;
+  /**
+   * 'cars': meets road vehicles only (people and shots pass): the tower's whole footprint up to CAR_BLOCK, so a car
+   * meets it as one solid block, as before it had a lobby (no catching a door jamb). 'people': everything but road
+   * vehicles meets it (the exterior walls, which that block stands in for).
+   */
+  only?: 'cars' | 'people';
+}
+
+/**
+ * A tower's storeys below its destructible floors, as boxes that never fall: the exterior walls from the street up to the
+ * floor the destructible part stands on (gaps at the street doors, a lintel over each), the slabs under every storey
+ * above the lobby and that floor itself (the stairwell's opening cut out), and the partitions between the rooms. Their
+ * furniture is ordinary fixtures held by the ground (`furnitureOwners`). Empty for a building that breaks to the street.
+ */
+export function fixedParts(plan: WalkInPlan, layout: BlockLayout): FixedBox[] {
+  const out: FixedBox[] = [];
+  const base = plan.base;
+  if (base === 0) return out;
+  const b = plan.building;
+  const add = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void => {
+    if (x1 - x0 < 0.04 || y1 - y0 < 0.04 || z1 - z0 < 0.04) return;
+    out.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2 });
+  };
+  const top = plan.levels[base]!.floor;
+  sides(b, layout).forEach((side, k) => {
+    // East and west walls fit between the north and south ones (as fracture's).
+    const trim = k % 2 === 1 ? OUTER_WALL : 0;
+    const box = (from: number, to: number, y0: number, y1: number): void => {
+      if (to - from < 0.04) return;
+      const r = facadeRect(side, from, to, OUTER_WALL);
+      add(r.x0, r.x1, y0, y1, r.z0, r.z1);
+      out[out.length - 1]!.only = 'people';
+    };
+    let at = trim;
+    for (const d of plan.doors.filter((d) => d.side === k).sort((p, q) => p.a0 - q.a0)) {
+      box(at, Math.max(at, d.a0), 0, top);
+      box(Math.max(at, d.a0), d.a1, d.top, top);
+      at = Math.max(at, d.a1);
+    }
+    box(at, side.length - trim, 0, top);
+  });
+  out.push({ x: b.x, y: CAR_BLOCK / 2, z: b.z, hx: b.w / 2, hy: CAR_BLOCK / 2, hz: b.d / 2, only: 'cars' });
+  const { x0, x1, z0, z1 } = plan.inner;
+  const hole = plan.stairwell?.hole ?? null;
+  for (let f = 1; f <= base; f++) {
+    const y1 = plan.levels[f]!.floor;
+    const y0 = y1 - SLAB_THICKNESS;
+    if (!hole) {
+      add(x0, x1, y0, y1, z0, z1);
+      continue;
+    }
+    add(x0, x1, y0, y1, z0, hole.z0);
+    add(x0, x1, y0, y1, hole.z1, z1);
+    add(x0, hole.x0, y0, y1, hole.z0, hole.z1);
+    add(hole.x1, x1, y0, y1, hole.z0, hole.z1);
+  }
+  const half = PARTITION_THICKNESS / 2;
+  for (const p of plan.partitions) {
+    if (p.storey >= base) continue;
+    const { floor, ceiling } = plan.levels[p.storey]!;
+    const panel = (a: number, c: number, y0: number, y1: number): void => {
+      if (p.axis === 'x') add(a, c, y0, y1, p.at - half, p.at + half);
+      else add(p.at - half, p.at + half, y0, y1, a, c);
+    };
+    if (!p.door) panel(p.from, p.to, floor, ceiling);
+    else {
+      panel(p.from, p.door[0], floor, ceiling);
+      panel(p.door[0], p.door[1], floor + INNER_DOOR_HEIGHT, ceiling);
+      panel(p.door[1], p.to, floor, ceiling);
+    }
+  }
+  return out;
 }
 
 /** Where a building's destructible part stands: 0 (the ground), or a tower's first destructible floor. */
@@ -332,6 +419,8 @@ export interface DestructibleBuilding {
   first: number;
   count: number;
   fixtures: ChunkFixture[];
+  /** A tower's fixed lower storeys (fixedParts): walls, slabs and partitions that never fall. */
+  statics: FixedBox[];
   /** What its destructible part stands on: 0, or a tower's first destructible floor (groundOf). */
   ground: number;
   /**
@@ -392,7 +481,7 @@ export class Destruction {
       const first = this.chunks.length;
       const chunks = fracture(b, first, layout, plan);
       this.chunks.push(...chunks);
-      this.buildings.push({ id: b.id, index: this.buildings.length, footprint: b, plan, first, count: chunks.length, fixtures: fixtures(plan, chunks), ground: groundOf(plan) });
+      this.buildings.push({ id: b.id, index: this.buildings.length, footprint: b, plan, first, count: chunks.length, fixtures: fixtures(plan, chunks), statics: fixedParts(plan, layout), ground: groundOf(plan) });
     }
     // The mansions, after the kit's buildings (so adding them moved no other chunk's id).
     for (const house of housesIn(layout.buildings)) {
@@ -400,7 +489,7 @@ export class Destruction {
       const first = this.chunks.length;
       const { chunks, parts } = houseChunks(house, first);
       this.chunks.push(...chunks);
-      this.buildings.push({ id: b.id, index: this.buildings.length, footprint: b, plan: housePlan(house, b), first, count: chunks.length, fixtures: houseFixtures(house, chunks), ground: 0, house: house.id, houseParts: parts });
+      this.buildings.push({ id: b.id, index: this.buildings.length, footprint: b, plan: housePlan(house, b), first, count: chunks.length, fixtures: houseFixtures(house, chunks), statics: [], ground: 0, house: house.id, houseParts: parts });
     }
     this.alive = new Uint8Array(this.chunks.length).fill(1);
     this.owner = new Uint16Array(this.chunks.length);
