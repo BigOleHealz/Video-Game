@@ -34,7 +34,7 @@ export interface CarCabin {
   halfWidth: number;
   /** Along the car: front side windows ahead of this, rear side windows behind it (the B pillar). */
   split: number;
-  /** The driver's hip point, as car-styles.ts sits drivers (the left seat, or the right in the right-hand-drive police car). */
+  /** The driver's hip point, as car-styles.ts sits drivers (the left seat). */
   seat: readonly [number, number, number];
   /** How far behind the front seats the rear row's hips are, m (0 for a two-seater). */
   rearRow: number;
@@ -60,7 +60,7 @@ const cabin = (belt: number, roof: number, front: [number, number], rear: [numbe
 
 /**
  * Cabins in CAR_CLASSES order (cheetah, sedan, wagon, compact, pickup, taxi), then the police cruiser. The seats are
- * car-styles.ts's driver hips (the police car is right-hand drive); the rear rows were measured off cross-sections of
+ * car-styles.ts's driver hips; the rear rows were measured off cross-sections of
  * the fitted models through the driver's line (the rear cushion and seatback, the hip as far ahead of it as up front).
  */
 export const CABINS: readonly CarCabin[] = [
@@ -71,7 +71,7 @@ export const CABINS: readonly CarCabin[] = [
   cabin(1.11, 1.49, [-1.04, -0.83], [0.4, 0.37], 0.7, 0.99, [-0.34, 0.71, -0.29], 0.03),
   cabin(0.99, 1.39, [-1.0, -0.79], [1.44, 1.21], 0.7, 0.92, [-0.31, 0.67, -0.35], 0.43, 0.9),
 ];
-export const POLICE_CABIN: CarCabin = cabin(0.8, 1.19, [-0.85, -0.42], [1.32, 1.21], 0.68, 0.84, [0.33, 0.51, -0.09], 0.65, 0.68);
+export const POLICE_CABIN: CarCabin = cabin(0.8, 1.19, [-0.85, -0.42], [1.32, 1.21], 0.68, 0.84, [-0.33, 0.51, -0.09], 0.65, 0.68);
 
 if (CABINS.length !== CAR_CLASSES.length) throw new Error('a cabin per car class');
 

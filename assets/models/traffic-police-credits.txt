@@ -7,6 +7,6 @@ Downloaded from the Objaverse mirror of Sketchfab CC models:
 https://huggingface.co/datasets/allenai/objaverse (uid 61766c1e6e1e4b2b803c174f33433a74)
 
 A 1980s American patrol sedan in its black-and-white livery, drawn as the police cruiser. Converted by tools/assets/src/import-model.ts --car: turned to
-face -Z, mirrored to left-hand drive (its text and decals read the right way round), and fitted to the car collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
+face -Z, mirrored to left-hand drive (its text and decals read the right way round; the final left-hand-drive flip is tools/assets/src/mirror-model.ts), and fitted to the car collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
 plates, badges, the antenna) dropped, the model's own roof bar dropped (the game draws its own flashing bar), reduced to about 9,000 triangles, and colour
 maps only (512 px WebP) with plain material factors.
