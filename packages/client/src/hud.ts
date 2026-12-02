@@ -63,6 +63,7 @@ const CSS = `
 .hud-tank b{display:block;width:120px;height:4px;margin-top:4px;background:rgba(255,255,255,.2)}.hud-tank b i{display:block;height:100%;background:#fff}
 .hud-tank small{display:block;opacity:.7;font-size:11px;margin-top:3px}
 .hud-mortar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.hud-c4{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:12px;letter-spacing:.08em;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .hud-mortar small{display:block;opacity:.7;font-size:11px;margin-top:3px}
 .hud-himars{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .hud-himars b{display:block;width:160px;height:4px;margin:5px auto 0;background:rgba(255,255,255,.2)}.hud-himars b i{display:block;height:100%;background:#fff}
@@ -114,6 +115,8 @@ export interface HudState {
   /** Flying: the readout over the bottom of the screen. */
   flight?: FlightView | undefined;
   /** With the mortar out: the range its aim is set to (m) and the shell's time of flight (s). */
+  /** C4 in hand with charges out: the hint to set them off (touch has the BOOM button instead). */
+  detonate?: boolean | undefined;
   mortar?: { range: number; flight: number; blocked?: boolean; ready?: boolean; carried?: boolean; touch?: boolean } | undefined;
   /** At a HIMARS's wheel: the pod's state, the salvo's range and flight time once laid, and how loaded the pod is (0..1). */
   himars?: HimarsView | undefined;
@@ -243,6 +246,7 @@ export class Hud {
   private himars: HTMLElement;
   private himarsText: HTMLElement;
   private himarsBar: HTMLElement;
+  private c4Hint: HTMLElement;
   private mortar: HTMLElement;
   private mortarText: HTMLElement;
   private mortarHint: HTMLElement;
@@ -257,7 +261,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i><u></u><s></s><b></b><b></b><b></b><em></em></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-himars"><span></span><b><i></i></b><small>RIGHT-CLICK: LAY POD · MOUSE: AIM · FIRE: SALVO</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-c4">RIGHT-CLICK / G: DETONATE</div><div class="hud-himars"><span></span><b><i></i></b><small>RIGHT-CLICK: LAY POD · MOUSE: AIM · FIRE: SALVO</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -289,6 +293,7 @@ export class Hud {
     this.himars = q('.hud-himars');
     this.himarsText = q('.hud-himars span');
     this.himarsBar = q('.hud-himars b i');
+    this.c4Hint = q('.hud-c4');
     this.mortar = q('.hud-mortar');
     this.mortarText = q('.hud-mortar span');
     this.mortarHint = q('.hud-mortar small');
@@ -359,6 +364,7 @@ export class Hud {
     this.showCash(s.cash ?? 0);
     if (s.health < this.lastHealth - 0.5 && !dead) this.flash(this.hurt, 'on', 120);
     this.lastHealth = s.health;
+    this.c4Hint.style.display = s.detonate && !dead && !s.driving ? 'block' : 'none';
     const mortar = !!s.mortar && !dead && !s.driving;
     this.mortar.style.display = mortar ? 'block' : 'none';
     if (mortar) {
