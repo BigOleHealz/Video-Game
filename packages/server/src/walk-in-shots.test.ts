@@ -202,7 +202,7 @@ describe('shooting into and out of walk-in buildings', () => {
   });
 
   it('a round fired with the right shoulder against a wall still leaves (the shoulder point is pulled out of the wall)', () => {
-    const { room, shoot } = setup();
+    const { shoot } = setup();
     // House-3's east wall's outer face is x = -32. Facing south (+z) along it, the right shoulder is towards it: the
     // over-the-shoulder point (0.55 m to the right) would be inside the wall.
     const x = -31.55;
