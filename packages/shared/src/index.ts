@@ -50,6 +50,7 @@ export * from './world/trees';
 export * from './world/dock-ladders';
 export * from './heat';
 export * from './economy';
+export * from './accounts';
 export * from './towers';
 export * from './estates';
 export * from './sprint';

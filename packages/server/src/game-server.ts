@@ -1,13 +1,18 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { randomBytes } from 'node:crypto';
-import { BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type PedSnapshot } from '@game/shared';
+import { randomBytes, randomInt } from 'node:crypto';
+import { BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type PedSnapshot, type Role } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { Room } from './room';
 import { BeachClub } from './beach-club';
 import { DEFAULT_ROOM_OPTIONS, RoomManager, type RoomSlot } from './room-manager';
 import { createStaticHandler } from './static';
+import type { AccountService } from './accounts/service';
+import { createAccountRoutes } from './accounts/http';
+import { Sessions } from './accounts/sessions';
+import type { Progress } from './accounts/store';
+import { TicketChecker } from './accounts/tickets';
 
 export interface GameServerOptions {
   port: number;
@@ -61,6 +66,8 @@ export interface GameServerOptions {
   dayStartHour?: number | undefined;
   /** Directory holding the built client. When set, the server also serves the page and assets. */
   staticDir?: string | undefined;
+  /** Accounts (O2): sign-in, usernames, join tickets and saved progress. Unset: everyone plays as a guest. */
+  accounts?: AccountService | undefined;
 }
 
 export interface GameServer {
@@ -71,6 +78,8 @@ export interface GameServer {
   /** One scheduler steps every room that has players. */
   loop: FixedLoop;
   url: string;
+  /** Signed-in players' sessions and the write-behind saver (null when accounts are off). */
+  sessions: Sessions | null;
   /** Stops taking joins and tells every client to rejoin in a moment (a deploy is replacing this process). */
   drain(): void;
   close(): Promise<void>;
@@ -79,6 +88,8 @@ export interface GameServer {
 /** A send queue this deep means the client can't keep up; skip its snapshot rather than buffer forever. */
 const MAX_BUFFERED = 64 * 1024;
 /** Closes that mean the player left on purpose (closed the tab, went back to the menu): no reconnect grace. */
+/** A guest's name: "Guest" and four digits. Not unique (guests aren't looked up by name). */
+const guestName = (): string => `Guest${1000 + randomInt(9000)}`;
 const LEAVE_CODES = new Set([1000, 1001, 1005, CloseCode.Leave]);
 const HOUSEKEEPING_MS = 1000;
 
@@ -88,6 +99,10 @@ interface RoomNet {
   /** Players whose socket dropped, and when (server clock) their grace runs out. */
   away: Map<number, number>;
   tokens: Map<number, string>;
+  /** Each player's name (username, or a guest name). */
+  names: Map<number, string>;
+  /** The account behind each signed-in player. */
+  accounts: Map<number, string>;
   ticksSinceSnapshot: number;
   /** Rolling mean tick cost of this room, ms. */
   meanTickMs: number;
@@ -122,12 +137,15 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   /** Resume token → the room and player it reattaches. */
   const resumable = new Map<string, { room: string; player: number }>();
   let draining = false;
+  const service = options.accounts;
+  const sessions = service ? new Sessions(service.store, clock) : null;
+  const tickets = service ? new TicketChecker(service.joinSecret) : null;
 
   const netOf = (slot: RoomSlot): RoomNet => {
     let net = nets.get(slot.id);
     if (!net) {
       // Rooms send snapshots on different ticks, so two rooms' sends don't land together.
-      net = { sockets: new Map(), away: new Map(), tokens: new Map(), ticksSinceSnapshot: slot.index % SNAPSHOT_EVERY_TICKS, meanTickMs: 0 };
+      net = { sockets: new Map(), away: new Map(), tokens: new Map(), names: new Map(), accounts: new Map(), ticksSinceSnapshot: slot.index % SNAPSHOT_EVERY_TICKS, meanTickMs: 0 };
       nets.set(slot.id, net);
     }
     return net;
@@ -219,6 +237,11 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
 
   const removePlayer = (slot: RoomSlot, id: number): void => {
     const net = netOf(slot);
+    const account = net.accounts.get(id);
+    // A signed-in player's last numbers, saved now (async: never waits here).
+    if (account && sessions?.get(account)?.player === id) void sessions.end(account, slot.room.savedState(id));
+    net.accounts.delete(id);
+    net.names.delete(id);
     const token = net.tokens.get(id);
     if (token) resumable.delete(token);
     net.tokens.delete(id);
@@ -239,6 +262,13 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       for (const [id, until] of net.away) if (now >= until) removePlayer(slot, id);
     }
     for (const id of rooms.reap()) nets.delete(id);
+    // Signed-in players' numbers, for the write-behind saver (it saves about 10 s after a change).
+    if (sessions) {
+      for (const s of sessions.sessions()) {
+        const slot = rooms.slots.get(s.room);
+        if (slot?.room.players.has(s.player)) sessions.update(s.account, slot.room.savedState(s.player));
+      }
+    }
     housekeeping = clock.setTimeout(keepHouse, HOUSEKEEPING_MS);
   };
   housekeeping = clock.setTimeout(keepHouse, HOUSEKEEPING_MS);
@@ -258,7 +288,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
     rooms.touch(slot);
     if (!loop.running) loop.start();
-    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, mode: slot.mode, capacity: rooms.options.capacity, resume: token, resumed, day: room.day }));
+    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, mode: slot.mode, capacity: rooms.options.capacity, resume: token, resumed, day: room.day, name: net.names.get(id) ?? '', account: net.accounts.has(id) }));
     const rides = room.skatePark?.takeRides(true);
     if (rides) ws.send(encode({ type: MessageType.Rides, rides }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
@@ -297,9 +327,27 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     });
   };
 
-  /** Where a Join goes: back to its own player, into the named room, or quick join. */
+  /** Where each account is playing on this server, to move it when it signs in again elsewhere. */
+  const sessionSlot = (account: string): { slot: RoomSlot; id: number } | null => {
+    const s = sessions?.get(account);
+    const slot = s && rooms.slots.get(s.room);
+    return s && slot?.room.players.has(s.player) ? { slot, id: s.player } : null;
+  };
+  if (service) {
+    service.live = {
+      liveProgress: (account) => sessions?.progress(account) ?? null,
+      endSession: (account) => {
+        const at = sessionSlot(account);
+        sessions?.drop(account);
+        if (!at) return;
+        netOf(at.slot).sockets.get(at.id)?.close(CloseCode.Unauthorized, 'account deleted');
+        removePlayer(at.slot, at.id);
+      },
+    };
+  }
+
+  /** Where a Join goes: back to its own player, into the named room, or quick join. A ticket says who the player is. */
   const join = (ws: WebSocket, message: Pick<JoinMessage, 'room' | 'mode' | 'resume' | 'ticket'>): void => {
-    // O2: verify `message.ticket` (a signed join ticket) here and key the player by account. Guests have none.
     if (draining) return ws.close(CloseCode.Restarting, 'restarting');
     const back = message.resume ? resumable.get(message.resume) : undefined;
     const home = back && rooms.slots.get(back.room);
@@ -307,13 +355,49 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       home.room.resetConnection(back.player);
       return attach(home, back.player, ws, true);
     }
+    // A ticket on a server without accounts is ignored: the player joins as a guest.
+    const who = message.ticket && tickets ? tickets.check(message.ticket, Date.now()) : null;
+    if (message.ticket && tickets && !who) return ws.close(CloseCode.Unauthorized, 'sign in again');
+    if (!who || !sessions) return place(ws, message, null);
+    // One session per account: signing in again moves you here, and the old session saves first.
+    const old = sessionSlot(who.account);
+    if (old) {
+      netOf(old.slot).sockets.get(old.id)?.close(CloseCode.Replaced, 'signed in elsewhere');
+      removePlayer(old.slot, old.id);
+    }
+    sessions.load(who.account).then((progress) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (draining) return ws.close(CloseCode.Restarting, 'restarting');
+      // Another socket for the same account got in while this one loaded: the newest sign-in wins.
+      const raced = sessionSlot(who.account);
+      if (raced) {
+        netOf(raced.slot).sockets.get(raced.id)?.close(CloseCode.Replaced, 'signed in elsewhere');
+        removePlayer(raced.slot, raced.id);
+      }
+      place(ws, message, { account: who.account, name: who.name, role: who.role, progress });
+    }, (error: unknown) => {
+      console.error('could not load a saved game', error);
+      ws.close(CloseCode.Unavailable, 'saves unavailable');
+    });
+  };
+
+  const place = (ws: WebSocket, message: Pick<JoinMessage, 'room' | 'mode'>, signedIn: { account: string; name: string; role: Role; progress: Progress } | null): void => {
     const target = message.room ? rooms.named(message.room) : rooms.quick(message.mode);
     if (target === null || target === CloseCode.Full) return ws.close(CloseCode.Full, 'room full');
     if (target === CloseCode.NoRoom) return ws.close(CloseCode.NoRoom, 'no such room');
     // `?military` (a quick join in that mode) starts at the base, in a free-roam room like everyone else's, unless the
     // server was given a spawn of its own (SPAWN, for tests).
     const start = !message.room && message.mode === 'military' && !options.spawn ? BASE_SPAWN : undefined;
-    attach(target, target.room.addPlayer(start).id, ws, false);
+    const id = target.room.addPlayer(start).id;
+    const net = netOf(target);
+    if (signedIn && sessions) {
+      // A brand-new account (never saved) starts like anyone else, with the starting cash.
+      if (signedIn.progress.version > 0) target.room.restoreSaved(id, signedIn.progress);
+      net.names.set(id, signedIn.name);
+      net.accounts.set(id, signedIn.account);
+      sessions.start({ account: signedIn.account, name: signedIn.name, role: signedIn.role, room: target.id, player: id, base: signedIn.progress });
+    } else net.names.set(id, guestName());
+    attach(target, id, ws, false);
   };
 
   const cors = (req: IncomingMessage): Record<string, string> => {
@@ -324,9 +408,11 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     return allowed.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {};
   };
 
+  const accountRoutes = createAccountRoutes(service ?? null, cors);
   const serveStatic = options.staticDir ? createStaticHandler(options.staticDir) : undefined;
   const http = createServer((req: IncomingMessage, res: ServerResponse) => {
-    const path = req.url?.split('?')[0];
+    const path = req.url?.split('?')[0] ?? '/';
+    if (path.startsWith('/api/') && accountRoutes(req, res, path)) return;
     const json = (body: unknown): void => {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors(req) });
       res.end(JSON.stringify(body));
@@ -340,6 +426,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         meanTickMs: +loop.stats.meanTickMs.toFixed(3),
         maxTickMs: +loop.stats.maxTickMs.toFixed(3),
         draining,
+        ...(sessions ? { accounts: sessions.size, saveFailures: sessions.failures } : {}),
         rooms: [...rooms.slots.values()].map((slot) => ({ id: slot.id, players: slot.room.players.size, away: netOf(slot).away.size, meanTickMs: +netOf(slot).meanTickMs.toFixed(3) })),
       });
     }
@@ -392,11 +479,12 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     // The first room is never reaped, so this stays readable after close() (perf reads its results then).
     room: firstRoom,
     loop,
+    sessions,
     url: `http://127.0.0.1:${port}`,
     drain: () => {
       if (draining) return;
       draining = true;
-      // O2: flush every account's save here, before the sockets close.
+      // Closing each socket removes its player, which saves a signed-in player's progress (close() waits for it).
       for (const slot of rooms.slots.values()) {
         for (const ws of [...netOf(slot).sockets.values()]) ws.close(CloseCode.Restarting, 'restarting');
       }
@@ -407,6 +495,12 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));
+      // Everyone still in a room saves before the rooms go.
+      if (sessions) {
+        for (const slot of [...rooms.slots.values()]) for (const id of [...slot.room.players.keys()]) removePlayer(slot, id);
+        await sessions.flushAll();
+      }
+      await service?.store.close();
       rooms.dispose();
     },
   };

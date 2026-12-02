@@ -132,6 +132,7 @@ import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarF
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
+import { joinTicket, prefetchTicket } from './account';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
@@ -1519,7 +1520,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       roomId = hello.room;
       resume = hello.resume;
       reconnectTries = 0;
-      badge.joined(hello.roomName, hello.capacity);
+      badge.joined(hello.roomName, hello.capacity, hello.name);
       settings.setRoom(hello.roomName);
       // A new player starts with the police off again: the saved choice is carried over once more.
       policeSynced = false;
@@ -1850,6 +1851,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (code === CloseCode.Full) return end({ kind: 'full' });
       if (code === CloseCode.NoRoom) return end({ kind: 'gone' });
       if (code === CloseCode.Replaced) return end({ kind: 'replaced' });
+      if (code === CloseCode.Unauthorized) return end({ kind: 'signin' });
+      if (code === CloseCode.Unavailable) return end({ kind: 'saves' });
       // Anything else is a drop (lost signal, a backgrounded tab): keep trying while the server holds our player.
       if (reconnectTries >= RECONNECT_TRIES) return end({ kind: 'lost' });
       badge.status('Reconnecting…');
@@ -1858,13 +1861,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       holdReconnect = 0;
       reconnectTimer = window.setTimeout(() => {
         if (ended) return;
-        connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
+        connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket });
         connection.connect();
       }, wait);
     },
   };
   // Opened after the first frame (below).
-  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
+  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice): void => {
     if (ended) return;
@@ -4030,6 +4033,7 @@ function boot(): void {
   const enter = (room: string, mode: GameMode, resume?: string): void => {
     if (starting || session) return;
     starting = true;
+    prefetchTicket();
     hideHome?.();
     hideHome = null;
     void startWorld({
