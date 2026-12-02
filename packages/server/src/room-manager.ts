@@ -146,6 +146,16 @@ export class RoomManager {
     return gone;
   }
 
+  /**
+   * The id a "Create room" in `mode` would open (the lowest free number), or null while the process already runs
+   * `maxRooms`. Joining that id through `named()` creates it, so the home screen needs no message of its own.
+   */
+  nextId(asked: GameMode): string | null {
+    if (this.slots.size >= this.options.maxRooms) return null;
+    const mode = roomMode(asked);
+    return this.idOf(this.freeIndex(mode), mode);
+  }
+
   list(): RoomInfo[] {
     return this.ordered().map((slot) => ({ id: slot.id, name: slot.name, mode: slot.mode, players: this.count(slot), capacity: this.options.capacity }));
   }

@@ -17,8 +17,7 @@ function clearPane(room: Room, back: number, building?: string): { id: number; x
     const r = map.rect(id)!;
     if (building ? r.y > 0.6 : r.y !== 0) continue;
     if (building && map.buildingOf(id) !== building) continue;
-    // Without a building named: a street-level pane of a solid kit building (a walk-in's or a tower lobby's lets rounds on into the room).
-    if (!building && !map.hollow(id)) continue;
+    // Without a building named: any street-level pane (every mainland kit building is a walk-in now, so a round past it goes on into the room).
     const target = middle(r);
     target[1] = 1.4;
     const x = target[0] + r.nx * back;
@@ -35,6 +34,12 @@ function clearPane(room: Room, back: number, building?: string): { id: number; x
     const hit = room.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, back + 2);
     if (!hit || hit.vehicle !== undefined || hit.t < back - 1) continue;
     if (map.paneAt(ray.ox + ray.dx * hit.t, ray.oy + ray.dy * hit.t, ray.oz + ray.dz * hit.t) !== id) continue;
+    if (!building) {
+      // What a round meets once the pane is gone: a wall or furniture in the room, not another pane.
+      const t = hit.t + 0.4;
+      const on = room.sim.physics.raycast(ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t, ray.dx, ray.dy, ray.dz, 60);
+      if (!on || map.paneAt(ray.ox + ray.dx * (t + on.t), ray.oy + ray.dy * (t + on.t), ray.oz + ray.dz * (t + on.t)) !== null) continue;
+    }
     return { id, x, z, yaw, pitch, target };
   }
   throw new Error('no clear pane');

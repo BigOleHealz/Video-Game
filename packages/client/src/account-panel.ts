@@ -32,9 +32,10 @@ const money = (n: number): string => `$${n.toLocaleString('en-US')}`;
 /**
  * The home screen's account box: play as a guest or sign in with Google; pick a username after the first sign-in;
  * then who you are, your saved cash, and change name, sign out and delete account. Hidden when the server has
- * accounts off. `onReady` says whether Play may go ahead (not while a signed-in player still has no username).
+ * accounts off. `onReady` says whether Play may go ahead (not while a signed-in player still has no username), and the
+ * username the player will play under (null for a guest).
  */
-export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, note: string) => void): () => void {
+export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, note: string, username: string | null) => void): () => void {
   let client: AccountClient | null = null;
   let me: AccountView | null = null;
   let view: View = 'loading';
@@ -110,7 +111,7 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
     box.hidden = view === 'loading' || view === 'off';
     box.dataset.state = view;
     box.replaceChildren();
-    const gate = (canPlay: boolean, note = ''): void => onReady(canPlay, note);
+    const gate = (canPlay: boolean, note = ''): void => onReady(canPlay, note, view === 'signed' || view === 'rename' || view === 'delete' ? me?.username ?? null : null);
     switch (view) {
       case 'loading':
       case 'off':
