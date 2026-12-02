@@ -183,8 +183,9 @@ describe('accounts on the game server', () => {
     expect((await post(ana, '/api/invite', { id: bo.id })).status).toBe(200);
     expect((await api('/api/friends?seen=0', bo.token)).body).toMatchObject({ invites: [{ from: ana.id, username: 'Ana_Friend', room: { id: hello.room } }] });
     // Bo joins that room by id: the invite is done with.
-    const ws = new WebSocket(`${server!.url.replace('http', 'ws')}/ws?v=${PROTOCOL_VERSION}`);
+    // The ticket first: a socket that opened while it was fetched would miss its 'open'.
     const ticket = await bo.ticket();
+    const ws = new WebSocket(`${server!.url.replace('http', 'ws')}/ws?v=${PROTOCOL_VERSION}`);
     ws.on('open', () => ws.send(encode({ type: MessageType.Join, room: hello.room, mode: 'free', resume: '', ticket })));
     await waitFor(() => server!.rooms.slots.get(hello.room)!.room.players.size === 2);
     expect((await api('/api/friends', bo.token)).body).toMatchObject({ invites: [] });
