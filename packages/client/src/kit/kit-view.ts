@@ -391,7 +391,7 @@ export class ChunkSkin {
     const outer = chunks.filter((c) => c.kind === 'wall' || c.kind === 'roof');
     const shell = assemble(kit.pieces, placements.filter((p) => !p.interior));
     // The kit's roof deck is whole; the stairwell's opening through it is cut out of the drawing (as the chunks leave it out).
-    const roofHoles = buildings.flatMap((b) => (b.plan.stairwell ? [{ hole: b.plan.stairwell.hole, roof: b.plan.storeys.roof }] : []));
+    const roofHoles = buildings.flatMap((b) => (b.plan.stairwell?.roof ? [{ hole: b.plan.stairwell.hole, roof: b.plan.storeys.roof }] : []));
     const inHole = (x: number, y: number, z: number): boolean => roofHoles.some((r) => x > r.hole.x0 && x < r.hole.x1 && z > r.hole.z0 && z < r.hole.z1 && y > r.roof - 0.32 && y < r.roof + 0.02);
     for (const [name, merged] of shell) this.parts.push(this.add(kit.material(name), chunkPart(merged, outer, inHole), name, true));
     // Fixed dressing (the café's counter and tables) never falls.

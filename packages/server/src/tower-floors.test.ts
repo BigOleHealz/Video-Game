@@ -31,6 +31,12 @@ describe("a tower's upper floors", () => {
       expect(b.plan.rooms.length, b.id).toBeGreaterThan(0);
       expect(b.plan.rooms.every((r) => r.storey >= b.plan.base), b.id).toBe(true);
       expect(b.plan.stairwell, b.id).not.toBeNull();
+      // Its stair stops at the top floor: the roof deck is whole and has no bulkhead (the kit city draws it whole).
+      expect(b.plan.stairwell!.roof, b.id).toBe(false);
+      const roof = room.sim.destruction.chunks.slice(b.first, b.first + b.count).filter((c) => c.kind === 'roof');
+      const area = roof.reduce((a, c) => a + 4 * c.hx * c.hz, 0);
+      expect(area, b.id).toBeCloseTo((b.plan.inner.x1 - b.plan.inner.x0) * (b.plan.inner.z1 - b.plan.inner.z0), 3);
+      expect(room.sim.destruction.chunks.slice(b.first, b.first + b.count).some((c) => c.y - c.hy >= b.plan.storeys.roof - 1e-6 && c.kind === 'partition'), b.id).toBe(false);
       // The solid block below: a ray down the middle stops on its top, under the upper floors' own slabs.
       const hit = room.sim.physics.raycast(b.footprint.x + 0.3, b.footprint.h + 5, b.footprint.z + 0.3, 0, -1, 0, b.footprint.h + 10)!;
       expect(b.footprint.h + 5 - hit.t, b.id).toBeGreaterThanOrEqual(b.ground - 0.05);

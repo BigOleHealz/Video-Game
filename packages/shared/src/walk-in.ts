@@ -114,6 +114,11 @@ export interface Stairwell {
   hole: PlanRect;
   /** The top of the roof bulkhead built over the shaft (its walls, door and cap are chunks; see `fracture`). */
   bulkheadTop: number;
+  /**
+   * Whether the stair goes on up to the roof deck (through `hole` in it, into the bulkhead). Not a tower's: its intact
+   * upper floors are drawn by the kit city, whose roof has no opening or bulkhead.
+   */
+  roof: boolean;
 }
 
 export interface WalkInLevel {
@@ -373,6 +378,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
       landing: rect(end, end + dir * T, back, back + out * width),
       hole: rect(end + dir * T, end + dir * length, back, back + out * width),
       bulkheadTop: s.roof + BULKHEAD_HEIGHT,
+      roof: base === 0,
     };
     // Partitions crossing the shaft stop at its walls; a doorway that fell inside moves to the longest piece left.
     const sr = stairwell.shaft;
@@ -421,20 +427,22 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     const l = stairwell.landing;
     const anchor = { x: (l.x0 + l.x1) / 2, z: (l.z0 + l.z1) / 2 };
     // One more level above the top floor: the roof deck, which the last flight climbs to.
-    const up: WalkInLevel[] = [...lv, { floor: s.roof, ceiling: s.roof + BULKHEAD_HEIGHT }];
+    const up: WalkInLevel[] = stairwell.roof ? [...lv, { floor: s.roof, ceiling: s.roof + BULKHEAD_HEIGHT }] : lv;
     for (let f = base; f + 1 < up.length; f++) furniture.push(...flights(shaft, f, up, anchor));
     // The bulkhead on the roof over the shaft: walls all round, a door off the landing, a knee wall across the top flight's far lane.
     const wall = (axis: 'x' | 'z', at: number, a: number, c: number, y1: number, door: [number, number] | null = null): void => {
       const [from, to] = span(a, c);
       partitions.push({ storey: s.floors, axis, at, from, to, door, y0: s.roof, y1 });
     };
-    const top = s.roof + BULKHEAD_HEIGHT;
-    const doorSpan = span(end + dir * 0.05, end + dir * (T - 0.05));
-    wall(longAxis, back + out * hw, end, end + dir * (length + hw), top);
-    wall(longAxis, back + out * width, end, end + dir * (length + hw), top, doorSpan);
-    wall(crossAxis, end + dir * hw, back + out * 2 * hw, back + out * (width - hw), top);
-    wall(crossAxis, end + dir * length, back + out * 2 * hw, back + out * (width - hw), top);
-    wall(crossAxis, end + dir * T, back + out * 2 * hw, back + out * (STAIR_LANE + STAIR_GAP), s.roof + KNEE_WALL);
+    if (stairwell.roof) {
+      const top = s.roof + BULKHEAD_HEIGHT;
+      const doorSpan = span(end + dir * 0.05, end + dir * (T - 0.05));
+      wall(longAxis, back + out * hw, end, end + dir * (length + hw), top);
+      wall(longAxis, back + out * width, end, end + dir * (length + hw), top, doorSpan);
+      wall(crossAxis, end + dir * hw, back + out * 2 * hw, back + out * (width - hw), top);
+      wall(crossAxis, end + dir * length, back + out * 2 * hw, back + out * (width - hw), top);
+      wall(crossAxis, end + dir * T, back + out * 2 * hw, back + out * (STAIR_LANE + STAIR_GAP), s.roof + KNEE_WALL);
+    }
     // Keep furniture out of the shaft and off the floor in front of its landing.
     blocked.push(sr, rect(end, end + dir * (T + 0.4), back, back + out * (width + 1.4)));
   }

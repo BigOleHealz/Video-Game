@@ -1,4 +1,4 @@
-import { INNER_DOOR_HEIGHT, facadeRect, PARTITION_THICKNESS, SLAB_THICKNESS, walkInPlan, OUTER_WALL, type WalkInPlan } from './walk-in';
+import { INNER_DOOR_HEIGHT, facadeRect, PARTITION_THICKNESS, SLAB_THICKNESS, walkInPlan, OUTER_WALL, type PlanRect, type WalkInPlan } from './walk-in';
 import type { BlockLayout, Footprint } from './world/block';
 import { sides } from './world/kit-plan';
 
@@ -97,8 +97,7 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
   };
   const xs = seams(b.x - b.w / 2, b.w);
   const zs = seams(b.z - b.d / 2, b.d);
-  const hole = plan.stairwell?.hole;
-  const tiles = (storey: number, top: number, kind: ChunkKind): void => {
+  const tiles = (storey: number, top: number, kind: ChunkKind, hole: PlanRect | null = plan.stairwell?.hole ?? null): void => {
     for (let i = 0; i + 1 < xs.length; i++) {
       for (let k = 0; k + 1 < zs.length; k++) {
         const [tx0, tx1, tz0, tz1] = [Math.max(x0, xs[i]!), Math.min(x1, xs[i + 1]!), Math.max(z0, zs[k]!), Math.min(z1, zs[k + 1]!)];
@@ -116,7 +115,7 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
     }
   };
   for (let f = Math.max(1, base + 1); f < lv.length; f++) tiles(f, lv[f]!.floor, 'slab');
-  tiles(lv.length - 1, s.roof, 'roof');
+  tiles(lv.length - 1, s.roof, 'roof', plan.stairwell?.roof ? plan.stairwell.hole : null);
   const half = PARTITION_THICKNESS / 2;
   for (const p of plan.partitions) {
     const { floor, ceiling } = p.y0 !== undefined ? { floor: p.y0, ceiling: p.y1! } : lv[p.storey]!;
@@ -137,7 +136,7 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
   }
   // The roof bulkhead's cap, over the whole shaft.
   const w = plan.stairwell;
-  if (w) add('partition', s.floors, w.shaft.x0, w.shaft.x1, w.bulkheadTop, w.bulkheadTop + BULKHEAD_CAP, w.shaft.z0, w.shaft.z1);
+  if (w?.roof) add('partition', s.floors, w.shaft.x0, w.shaft.x1, w.bulkheadTop, w.bulkheadTop + BULKHEAD_CAP, w.shaft.z0, w.shaft.z1);
   return chunks;
 }
 

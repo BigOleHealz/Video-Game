@@ -67,7 +67,9 @@ describe('stairs in the walk-in buildings', () => {
       // the last one comes out on the roof.
       const turn = length - 0.6;
       const floors = b.plan.storeys.floors;
-      for (let f = b.plan.base; f <= floors; f++) {
+      // (A tower's stair stops at its top floor: no way out onto its roof yet.)
+      const last = w.roof ? floors : floors - 1;
+      for (let f = b.plan.base; f <= last; f++) {
         walk(STAIR_LANDING / 2, laneA);
         walk(turn, laneA);
         walk(turn, laneB);
@@ -76,6 +78,10 @@ describe('stairs in the walk-in buildings', () => {
         expect(pos.y, `${b.id} ${f < floors ? `storey ${f + 1}` : 'roof'}`).toBeCloseTo(top, 1);
       }
       // And out through the bulkhead's door onto the roof.
+      if (!w.roof) {
+        phys.removeCharacter(id);
+        continue;
+      }
       walk(STAIR_LANDING / 2, laneB + 1.8);
       expect(pos.y, `${b.id} roof`).toBeCloseTo(b.plan.storeys.roof, 1);
       phys.removeCharacter(id);
@@ -89,7 +95,7 @@ describe('stairs in the walk-in buildings', () => {
     expect(stairs.some((f) => f.owner === -1)).toBe(true);
     const upper = stairs.filter((f) => f.owner >= 0);
     // (Up to the roof, counting from a tower's first walk-in floor, whose flight stands on its solid lower storeys like a street floor's.)
-    expect(new Set(upper.map((f) => f.owner)).size).toBe(b.plan.storeys.floors - b.plan.base);
+    expect(new Set(upper.map((f) => f.owner)).size).toBe(b.plan.storeys.floors - b.plan.base - (b.plan.stairwell!.roof ? 0 : 1));
     for (const f of upper) expect(r.sim.destruction.chunks[f.owner]!.kind).toBe('slab');
   });
 
@@ -97,7 +103,7 @@ describe('stairs in the walk-in buildings', () => {
     const r = room();
     for (const b of r.sim.destruction.buildings) {
       const w = b.plan.stairwell;
-      if (!w) continue;
+      if (!w?.roof) continue;
       const roof = b.plan.storeys.roof;
       const mine = r.sim.destruction.chunks.slice(b.first, b.first + b.count);
       // No roof tile over the opening.
@@ -116,7 +122,7 @@ describe('stairs in the walk-in buildings', () => {
     const phys = r.sim.physics;
     for (const b of r.sim.destruction.buildings) {
       const w = b.plan.stairwell;
-      if (!w) continue;
+      if (!w?.roof) continue;
       const { to: at, length } = frame(w.landing, w.hole, b.plan.inner);
       const id = 991_000 + b.index;
       const roof = b.plan.storeys.roof;
@@ -161,7 +167,7 @@ describe('stairs in the walk-in buildings', () => {
   it('the bulkhead falls with the roof it stands on, and a rebuild puts it back', () => {
     const r = room();
     const d = r.sim.destruction;
-    const b = d.buildings.find((x) => x.plan.stairwell && x.plan.storeys.floors >= 2)!;
+    const b = d.buildings.find((x) => x.plan.stairwell?.roof && x.plan.storeys.floors >= 2)!;
     const w = b.plan.stairwell!;
     const mine = d.chunks.slice(b.first, b.first + b.count);
     const bulk = mine.filter((c) => c.kind === 'partition' && c.y - c.hy >= b.plan.storeys.roof - 1e-6);
