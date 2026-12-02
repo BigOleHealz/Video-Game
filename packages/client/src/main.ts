@@ -2059,6 +2059,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     propIds: () => ({ signal: firstSignal, palm: firstPalm }),
     propAt: (id: number) => sim.props.props[id],
     get walls() { return { broken: [...sim.walls.broken.keys()], panels: sim.walls.panels.length, views: wallViews.map((w) => w.counts) }; },
+    knockProp: (id: number, vx: number, vz: number) => propsView.knock(id, vx, vz, serverTick()),
     get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, seatsReady: seatsView.ready, seatsBuilt: seatsView.built, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
