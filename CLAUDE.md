@@ -21,6 +21,7 @@ pnpm lint              # ESLint, including the determinism rules for shared
 pnpm test              # Vitest: shared + server
 pnpm test -- <file>    # one test file
 pnpm assets            # build assets/models into dist-assets/ (meshopt, LODs, WebP or KTX2 textures, manifest). Cached; ~30 s cold.
+pnpm assets:credits    # regenerate the in-game credits list (packages/client/src/credits-data.json) from CREDITS.md
 pnpm assets:audit      # size, triangles and textures per source model
 pnpm dev               # server on :8787 and client on :5173 (Vite proxies /ws). Run `pnpm assets` first or players are dev capsules.
 pnpm e2e --trace off   # Playwright: two real browser clients join and move
@@ -71,7 +72,7 @@ assets/           source assets (models, audio, materials). Never edit in place;
 
 ## Rules
 
-1. **Reuse the existing assets** in `assets/`. Don't swap in new versions of things we have (palms, cars, characters) unless asked. For anything missing, prefer free assets from online (CC0, then CC BY). Record each new asset's source and license in `CREDITS.md`. No Megascans or Fab assets (engine-only licenses). No stylised low-poly packs in shipped art.
+1. **Reuse the existing assets** in `assets/`. Don't swap in new versions of things we have (palms, cars, characters) unless asked. For anything missing, prefer free assets from online (CC0, then CC BY). Record each new asset's source and license in `CREDITS.md`, then run `pnpm assets:credits` to update the in-game credits screen (a test fails when it is stale). No Megascans or Fab assets (engine-only licenses). No stylised low-poly packs in shipped art.
 2. **The server is authoritative.** No rubber-banding or visible snapbacks. Port the old game's sync closely. Its heists, mini games, police heat and economy rules are the starting point.
 3. **Performance is a feature.** Hit the budgets in `docs/PLAN.md` with quality tiers. No memory leaks: everything that loads must unload. The production server is 0.5 CPU / 512 MB, so per-tick server cost is a hard budget. Measure it, don't guess.
 4. **Tests.** Simulation and server logic get Vitest tests. Multiplayer sync gets a Playwright test with real clients. Every bug fix comes with a regression test. The slice has a frame-time and memory check.
