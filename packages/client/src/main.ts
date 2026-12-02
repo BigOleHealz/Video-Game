@@ -4391,7 +4391,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     clubLucero.update(now / 1000);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
-    if (predictor?.state) casinoUi.frame(predictor.state.x, predictor.state.z, estimatedTick);
+    if (predictor?.state) casinoUi.frame(predictor.state.x, predictor.state.z, estimatedTick, predictor.state.y);
     if (predictor?.state) {
       const car = predictor.state.vehicle ? sim.vehicles.get(predictor.state.vehicle) : undefined;
       bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
