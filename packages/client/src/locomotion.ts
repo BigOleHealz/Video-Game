@@ -292,6 +292,8 @@ export function punchWeight(elapsed: number, time: number, duration: number, fad
 
 /** The kick (a CMU soccer kick, from its own small set fetched with the first dog): the foot meets the dog this far in (s). */
 export const KICK_CONTACT = 0.55;
+/** It starts no earlier than the plant step (s into the clip): before it the take has a hop that reads as a stumble. */
+export const KICK_START = 0.4;
 /** The kick comes up out of locomotion quickly, and settles back over the follow-through. */
 export const KICK_FADE_IN = 0.12;
 export const KICK_FADE_OUT = 0.35;
@@ -835,7 +837,7 @@ export class Locomotion {
    */
   kick(lead: number): void {
     if (!this.extraClips.has('kick')) return this.punch(lead);
-    this.play('kick', false, KICK_CONTACT - lead, KICK_FADE_IN, KICK_FADE_OUT);
+    this.play('kick', false, Math.max(KICK_START, KICK_CONTACT - lead), KICK_FADE_IN, KICK_FADE_OUT);
   }
 
   /** Takes a blow: a short flinch from the waist up, so someone hit while running keeps running. Cuts off a punch. */

@@ -658,7 +658,7 @@ export function bendBone(bone: THREE.Object3D, state: BoneBend, axis: THREE.Vect
 }
 
 /** Hands under a carried dog's belly (avatar frame: up from the feet, forward, out to each side). */
-const CRADLE_HEIGHT = 0.98;
+const CRADLE_HEIGHT = 0.86;
 const CRADLE_FORWARD = 0.3;
 const CRADLE_SPREAD = 0.17;
 
