@@ -114,6 +114,23 @@ describe('deferShaderBuilds', () => {
     builds.dispose();
   });
 
+  it('draws an explicit warm-up immediately and restores deferral after an error', async () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    expect(() => builds.synchronously(() => {
+      draw(r, mesh('warm'), { name: 'warm', side: 0 });
+      throw new Error('draw failed');
+    })).toThrow('draw failed');
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    expect(builds.pending).toBe(0);
+    draw(r, mesh('later'), { name: 'later', side: 0 });
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    expect(builds.pending).toBe(1);
+    await frames(20);
+    builds.dispose();
+  });
+
   it('skips a mesh whose shader is not built, builds it in the background, then draws it', async () => {
     const { r, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);

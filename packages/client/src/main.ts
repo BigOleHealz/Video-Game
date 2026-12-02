@@ -40,7 +40,6 @@ import { ResortTower } from './resort-tower';
 import { CellStreamer } from './streaming';
 import { deferShaderBuilds } from './deferred-builds';
 import { PointLightPool } from './light-pool';
-import { warmupFrames } from './warmup-frames';
 import { FuelView } from './fuel-view';
 import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
@@ -824,6 +823,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
   let pedsWarm = !haveAssets;
   const warmupReady = (): boolean => shaderBuilds.pending === 0 && backgroundPipelines.pending === 0;
+  for (const f of fleets) f.warmupReady = warmupReady;
   if (haveAssets) void pedView.warm(renderer, world.scene, camera, warmupReady).then(() => weapons.warm(renderer, world.scene, camera, warmupReady)).finally(() => { pedsWarm = true; });
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
   const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
@@ -2038,7 +2038,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get cells() { return streamer?.loaded ?? []; },
     setStreamRadius: (r: number) => { if (!streamer) return; streamer.radius = r; streamer.settle(); },
     /**
-     * Debug: draws the scene with frustum culling off until queued shaders settle, so loaded meshes reach the GPU whichever way the camera
+     * Debug: draws the scene once with frustum culling and shader deferral off, so loaded meshes reach the GPU whichever way the camera
      * faces. The renderer counts only what it has drawn, so without this a mesh at the edge of the view made counts differ.
      */
     async drawAll(): Promise<void> {
@@ -2050,8 +2050,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         }
       });
       try {
-        await renderer.renderAsync(world.scene, camera);
-        await warmupFrames(renderer, 2, warmupReady);
+        // Explicit test/debug work: initialize every loaded mesh now. Leaving culling disabled while
+        // waiting across frames repeatedly draws the entire city on software renderers.
+        shaderBuilds.synchronously(() => renderer.render(world.scene, camera));
       } finally {
         for (const o of culled) o.frustumCulled = true;
       }

@@ -30,7 +30,7 @@ describe('GPU warm-up frames', () => {
     expect(finished).toBe(true);
   });
 
-  it('counts actual rendered opportunities, not postprocessing passes or idle animation frames', async () => {
+  it('counts actual rendered opportunities, not renderer-counter jumps or idle animation frames', async () => {
     const renderer = { info: { frame: 0 } };
     let finished = false;
     void warmupFrames(renderer, 2, () => true).then(() => { finished = true; });

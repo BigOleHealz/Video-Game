@@ -1,5 +1,5 @@
 /* global fetch, process, console, window, document, performance, requestAnimationFrame, setTimeout, clearInterval, setInterval, Image */
-// Real-GPU Chrome regression: DRIVE Harbor Key -> Lantern Bridge -> Lantern Point in a Base room.
+// Real-GPU Chrome regression: DRIVE Harbor Key -> Lantern Bridge -> Lantern Point in a military-enabled room.
 // pnpm build && node perf/lantern-crossing.mjs [high|medium] [output-directory]
 // The fixture parks a car at Harbor Key's north shore and holds both drawbridges down.
 import assert from 'node:assert/strict';

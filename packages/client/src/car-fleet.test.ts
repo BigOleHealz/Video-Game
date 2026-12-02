@@ -50,6 +50,23 @@ describe('car fleet', () => {
     expect(g.boundingBox!.max.x).toBeCloseTo(1, 3); // 2 m half-length over a node scale of 2
   });
 
+  it('keeps the warm-up car drawable while its color shaders are pending', () => {
+    const model = new THREE.Group();
+    model.add(quantizedBox('Cheetah_Body', 4.4, 1.1, 1.9, new THREE.Vector3(0, 0.75, 0)));
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(model);
+    let ready = false;
+    fleet.warmupReady = () => ready;
+    for (let i = 0; i < 10; i++) fleet.update([]);
+    expect(fleet.warming).toBe(true);
+    expect(fleet.group.visible).toBe(true);
+    ready = true;
+    for (let i = 0; i < 4; i++) fleet.update([]);
+    expect(fleet.warming).toBe(false);
+    expect(fleet.group.visible).toBe(false);
+    fleet.dispose();
+  });
+
   it('draws one copy out of sight for a few frames after loading, so the style is on the GPU before its first car', () => {
     const model = new THREE.Group();
     model.add(quantizedBox('Cheetah_Body', 4.4, 1.1, 1.9, new THREE.Vector3(0, 0.75, 0)));

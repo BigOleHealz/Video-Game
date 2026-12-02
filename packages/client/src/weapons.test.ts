@@ -132,13 +132,11 @@ describe('weapon GPU warm-up', () => {
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { callbacks.push(cb); return callbacks.length; });
     const weapons = new Weapons({ light: false });
     const scene = new THREE.Scene();
+    const meshes: THREE.Object3D[] = [];
     const renderer = {
       info: { frame: 0 },
       compileAsync: vi.fn(async (holder: THREE.Object3D) => {
-        const meshes: THREE.Object3D[] = [];
         holder.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o); });
-        expect(meshes).toHaveLength(2);
-        expect(meshes.every((m) => !m.frustumCulled)).toBe(true);
       }),
     };
     try {
@@ -146,6 +144,8 @@ describe('weapon GPU warm-up', () => {
       await Promise.resolve();
       await Promise.resolve();
       expect(scene.children).toHaveLength(1);
+      expect(meshes).toHaveLength(2);
+      expect(meshes.every((m) => !m.frustumCulled)).toBe(true);
       for (let frame = 1; frame <= 2; frame++) {
         renderer.info.frame = frame;
         for (const cb of callbacks.splice(0)) cb(frame);
