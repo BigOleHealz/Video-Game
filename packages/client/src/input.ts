@@ -64,6 +64,8 @@ export class InputSampler {
   private policePressed = false;
   /** Called when the player presses P (not for the menu's own press). */
   onPolice: (() => void) | null = null;
+  /** F: which throw weapon to take out next (the one after the one in hand), or undefined for none carried. */
+  nextThrowable: (() => number | undefined) | null = null;
   /** 1-5: straight to that weapon (sent once). */
   private select: number | undefined;
   /** Right mouse held. At the wheel it holds the sidearm out of the window (drive-by); on foot the body faces the aim. */
@@ -323,6 +325,11 @@ export class InputSampler {
       if (code === 'KeyP') {
         this.policePressed = true;
         this.onPolice?.();
+      }
+      // F: a throw weapon, the grenade first, then the Molotov (the game says which comes next).
+      if (code === 'KeyF') {
+        const next = this.nextThrowable?.();
+        if (next !== undefined) this.select = next;
       }
       // 1 to 9 pick the first nine weapons and 0 the tenth.
       const digit = /^Digit([0-9])$/.exec(code);
