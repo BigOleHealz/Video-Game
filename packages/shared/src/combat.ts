@@ -151,9 +151,6 @@ export const RESPAWN_TICKS = 4 * TICK_HZ;
  * 22 ticks on CI, and at 12 a fleeing pedestrian aimed at dead on was traced half a metre to a metre ahead.
  */
 export const MAX_REWIND_TICKS = 30;
-/** Damage that breaks a destructible wall chunk (about 14 carbine hits). */
-export const CHUNK_HEALTH = 300;
-
 /** Ticks a person hit by a car or blast (and surviving) stays on the ground before getting up. */
 export const KNOCKDOWN_TICKS = Math.round(2.6 * TICK_HZ);
 /** Deceleration (m/s^2) of a knocked-down body sliding along the ground. */
