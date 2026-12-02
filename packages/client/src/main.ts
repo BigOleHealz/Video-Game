@@ -670,6 +670,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const muzzle = new THREE.Vector3();
   const pickupsView = new PickupsView(weapons);
   world.scene.add(pickupsView.group);
+  pickupsView.onSplash = (x, z) => fx.waterImpact(x, z, 3, 4);
   // Treasure on the East Quay reef.
   const treasureView = new TreasureView();
   world.scene.add(treasureView.group);
@@ -1233,6 +1234,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   fx.setOverWater(overOpenWater);
   // Splashes (everything that comes down in the bay, from a pellet to a body) make their sound where they land.
   fx.onSplashSound = (x, z, size) => audio.splash({ x, z }, size);
+  audio.onCasingWater = (x, z) => fx.waterImpact(x, z, 0.005, 3);
   ragdolls.onSplash = (x, z, mass, speed) => fx.waterImpact(x, z, mass, speed);
   const shotSplash = (from: readonly number[], to: readonly number[]): void => {
     const hit = surfaceCrossing(from, to, WATER_LEVEL);

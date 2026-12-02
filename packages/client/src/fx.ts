@@ -1052,19 +1052,21 @@ export class Effects {
       return;
     }
     if (!this.splashes.take(0.6)) return;
-    for (let i = 0, n = this.count(5); i < n; i++) {
+    // A round arrives at hundreds of m/s; a cartridge case dropped from a hand is a plink (under 100): a third the size.
+    const k = speed >= 100 ? 1 : 0.35;
+    for (let i = 0, n = this.count(5 * k); i < n; i++) {
       const a = this.r() * Math.PI * 2;
       const out = this.r() * 0.5;
       const s = this.smoke.spawn();
       Object.assign(s, {
         x: x + Math.cos(a) * 0.04, y: WATER_LEVEL + 0.05, z: z + Math.sin(a) * 0.04,
-        vx: Math.cos(a) * out, vy: 4 + this.r() * 4, vz: Math.sin(a) * out,
-        life: 0.55 + this.r() * 0.35, s0: 0.14, s1: 0.55 + this.r() * 0.25, alpha: 0.9, lift: -9.8, drag: 0.7, spin: 0, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+        vx: Math.cos(a) * out, vy: (4 + this.r() * 4) * k, vz: Math.sin(a) * out,
+        life: 0.55 + this.r() * 0.35, s0: 0.14 * k, s1: (0.55 + this.r() * 0.25) * k, alpha: 0.9, lift: -9.8, drag: 0.7, spin: 0, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
       });
       s.c0.setRGB(1.9, 1.95, 2);
       s.c1.setRGB(1.5, 1.6, 1.65);
     }
-    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.15, 1.4, 0.7, 0.4, true, this.r() * Math.PI * 2);
+    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.15 * k, 1.4 * k, 0.7, 0.4, true, this.r() * Math.PI * 2);
     // No sound here: the gun-handling set plays the round's plop (GameAudio.impact).
   }
 
