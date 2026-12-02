@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { warmupFrames } from './warmup-frames';
 import { deepWater, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
 import { GAITS, groundIdleClip, Locomotion, type HoopPose } from './locomotion';
@@ -147,7 +148,7 @@ export class PedestrianView {
   }
 
   /** Loads the tier's cast and clip sets and compiles them against `scene`, ahead of the first person. */
-  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, ready: (root: THREE.Object3D) => boolean = () => true): Promise<void> {
     const assets = this.assets;
     if (!assets) return;
     const cast = [...PED_CAST.slice(0, this.castSize), ...POLICE_CAST].filter((c) => assets.has(c.model));
@@ -167,7 +168,7 @@ export class PedestrianView {
     if (!this.disposed) {
       holder.position.y = -1000;
       scene.add(holder);
-      await framesDrawn(renderer, 2);
+      await warmupFrames(renderer, 2, () => ready(holder));
       scene.remove(holder);
     }
     releaseClone(holder);
@@ -472,17 +473,4 @@ export class PedestrianView {
     for (const id of [...this.views.keys()]) this.remove(id);
     this.capsule.dispose();
   }
-}
-
-/**
- * Resolves once the game loop has drawn `n` more frames. Counted by the renderer, not by
- * animation frames: under a software GPU one frame can take seconds. A hidden tab draws
- * nothing, so this waits until it is shown.
- */
-export function framesDrawn(renderer: THREE.WebGPURenderer, n: number): Promise<void> {
-  const until = renderer.info.frame + n;
-  return new Promise((resolve) => {
-    const check = (): void => { if (renderer.info.frame >= until) resolve(); else requestAnimationFrame(check); };
-    requestAnimationFrame(check);
-  });
 }

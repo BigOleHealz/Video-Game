@@ -389,6 +389,10 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await lap();
   mark('lap 1');
   expect(await crashed, 'the crash bot hit the café').toBe(0);
+  // A lap can queue shaders for off-screen transparent details without drawing them once the builds finish.
+  // Upload every loaded mesh before each reading, so late first use is not mistaken for a leak. drawAll explicitly
+  // builds synchronously for this diagnostic frame; resource limits and the repeated-lap assertions stay strict.
+  await game(page, 'return g.drawAll()');
   const before = await worstFrame(page, 300);
   const sceneBefore = await sceneResources(page);
   const heapBefore = await heapWithoutPeople(page, cdp);
@@ -398,6 +402,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await lap();
   mark('lap 3');
   const destroyed = await game<number>(page, 'return g.destroyed');
+  await game(page, 'return g.drawAll()');
   const after = await worstFrame(page, 300);
   const heapAfter = await heapWithoutPeople(page, cdp);
   mark('heap after');

@@ -610,6 +610,8 @@ export class CarFleet {
   private parts: Part[] = [];
   /** Frames left drawing one copy out of sight after the model loads (see update). */
   private warmFrames = 0;
+  /** Shader work must settle before the hidden warm-up copy can count as drawn (a shadow alone uploads no color maps). */
+  warmupReady: (mesh: THREE.Mesh) => boolean = () => true;
   private placeholder: THREE.InstancedMesh;
   private placeholderGeometry = new THREE.BoxGeometry(CHEETAH.halfWidth * 2, 1.2, CHEETAH.halfLength * 2).translate(0, 0.6, 0);
   private owned: { dispose(): void }[] = [];
@@ -1023,7 +1025,10 @@ export class CarFleet {
     // arrived with the first patrol). Compiling alone uploads nothing.
     let shown = n;
     if (this.warmFrames > 0 && this.parts.length) {
-      this.warmFrames--;
+      // Visit every part even when an earlier part is still waiting.
+      let ready = true;
+      for (const part of meshes) if (!this.warmupReady(part.mesh)) ready = false;
+      if (ready) this.warmFrames--;
       if (n === 0) {
         this.m.makeTranslation(0, WARM_DEPTH, 0);
         for (const part of meshes) part.mesh.setMatrixAt(0, this.m);

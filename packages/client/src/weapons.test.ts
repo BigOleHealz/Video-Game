@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, solveElbow } from './weapons';
+import { aimedHold, bendBone, boneBend, driveByHand, HOLDS, Weapons, type Hold, sightEye, solveElbow } from './weapons';
 import { WEAPONS } from '@game/shared';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -122,5 +122,40 @@ describe('aiming down the sights', () => {
       aimedHold(hold, 0.5, eye, half);
       expect(half.pivot[1]).toBeCloseTo((hold.pivot[1] + eye.y) / 2, 9);
     });
+  });
+});
+
+
+describe('weapon GPU warm-up', () => {
+  it('keeps its off-screen sidearm drawable until the warm-up finishes', async () => {
+    const callbacks: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { callbacks.push(cb); return callbacks.length; });
+    const weapons = new Weapons({ light: false });
+    const scene = new THREE.Scene();
+    const meshes: THREE.Object3D[] = [];
+    const renderer = {
+      info: { frame: 0 },
+      compileAsync: vi.fn(async (holder: THREE.Object3D) => {
+        holder.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o); });
+      }),
+    };
+    try {
+      const warm = weapons.warm(renderer as unknown as THREE.WebGPURenderer, scene, new THREE.PerspectiveCamera());
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(scene.children).toHaveLength(1);
+      expect(meshes).toHaveLength(2);
+      expect(meshes.every((m) => !m.frustumCulled)).toBe(true);
+      for (let frame = 1; frame <= 2; frame++) {
+        renderer.info.frame = frame;
+        for (const cb of callbacks.splice(0)) cb(frame);
+        await Promise.resolve();
+      }
+      await warm;
+      expect(scene.children).toHaveLength(0);
+    } finally {
+      weapons.dispose();
+      vi.unstubAllGlobals();
+    }
   });
 });

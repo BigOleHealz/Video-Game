@@ -105,12 +105,52 @@ describe('deferShaderBuilds', () => {
     vi.unstubAllGlobals();
   });
 
+  it('reports only submitted draws, never deferred shaders or unfinished pipelines', async () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const observer = vi.fn();
+    const stop = builds.observeDraws(observer)!;
+    const object = mesh('warm');
+    const material = { name: 'warm', side: 0 };
+    draw(r, object, material);
+    expect(observer).not.toHaveBeenCalled();
+    await frames(20);
+    r._pipelines.isReady = () => false;
+    draw(r, object, material);
+    expect(observer).not.toHaveBeenCalled();
+    r._pipelines.isReady = () => true;
+    draw(r, object, material);
+    expect(observer).toHaveBeenCalledWith(object, material, expect.any(Object));
+    stop();
+    draw(r, object, material);
+    expect(observer).toHaveBeenCalledOnce();
+    builds.dispose();
+  });
+
   it('draws as before until enabled', () => {
     const { r, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);
     draw(r, mesh('a'), { name: 'stucco', side: 0 });
     expect(r.backend.draw).toHaveBeenCalledTimes(1);
     expect(builds.pending).toBe(0);
+    builds.dispose();
+  });
+
+  it('draws an explicit warm-up immediately and restores deferral after an error', async () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    expect(() => builds.synchronously(() => {
+      draw(r, mesh('warm'), { name: 'warm', side: 0 });
+      throw new Error('draw failed');
+    })).toThrow('draw failed');
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    expect(builds.pending).toBe(0);
+    draw(r, mesh('later'), { name: 'later', side: 0 });
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    expect(builds.pending).toBe(1);
+    await frames(20);
     builds.dispose();
   });
 
