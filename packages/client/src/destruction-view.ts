@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { chunkLumps, createRng, LUMP_GRAVITY, LUMP_SPLIT, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type Platform, type RubbleBox } from '@game/shared';
+import { chunkLumps, createRng, ownDrawn, LUMP_GRAVITY, LUMP_SPLIT, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type Platform, type RubbleBox } from '@game/shared';
 
 /** The server's, so a lump is where the server has it when it lands on someone. */
 const GRAVITY = LUMP_GRAVITY;
@@ -94,12 +94,12 @@ export class DestructionView {
   onSplash: ((x: number, z: number) => void) | null = null;
   onFall: ((at: { x: number; y: number; z: number }, chunks: number) => void) | null = null;
   private seenFirst = false;
-  /** The mansions: their views draw their chunks, so they get no plain box even without the kit (a box per chunk cost CI a quarter of its frame rate). */
+  /** The mansions and the café: their views draw their chunks, so they get no plain box even without the kit (a box per chunk cost CI a quarter of its frame rate). */
   private houses = new Set<string>();
 
   constructor(private destruction: Destruction, private capacity: number) {
     const chunks = destruction.chunks;
-    for (const b of destruction.buildings) if (b.house) this.houses.add(b.id);
+    for (const b of destruction.buildings) if (ownDrawn(b)) this.houses.add(b.id);
     this.platforms = [...new Set(chunks.flatMap((c) => c.on ?? []))];
     this.intact = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, chunks.length));
     this.intact.count = chunks.length;

@@ -18,6 +18,16 @@ Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo M
 
 ![Casa Luma after its ground floor was knocked out: the whole house down, the pool's glass fence standing](../reference/destruction/casa-collapse.png)
 
+### Caffè Lanterna as built
+
+- **Cut like a mansion** (`shared/world/lantern-cafe.ts` `cafeChunks`): its walls, roof slab and glass are the café's own boxes cut into panels and tiles by the mansions' `cutPiece` (76 chunks, after the mansions). It is a bespoke building (`DestructibleBuilding.bespoke`), held up by the mansions' support rule (`ownDrawn`). Its counters, bar, banquette and tables are fixtures that go with the roof over them (`cafeFixtures`, `cafeOwner`); the terrace's tables and planters never fall.
+- **Glass:** a pane per glass chunk (`cafeGlass`), so a pane breaks on its own and goes with its chunk.
+- **Drawing:** the view's six meshes are keyed (`mergeKeyed`, `KeyedIndex`): every box is cut where the chunks meet and goes with the one it is on, the awning in lengths with the front wall it hangs from, plants per instance. No extra draws.
+
+![Caffè Lanterna: a blast at the west bays, the roof over the room still standing (Low, headless)](../reference/destruction/lantern-cafe-blast.png)
+
+![Through the breach: the room behind it, the rubble on the terrazzo](../reference/destruction/lantern-cafe-room.png)
+
 ### Towers as built (upper floors only)
 
 - **Which:** the eight mainland towers and apartment blocks (`tower-w1`, `tower-w2`, `apartments-w`, `hero-maravela`, `apartments-c1`, `tower-c1`, `hero-810`, `tower-c2`) are `destructible`. `walkInBase` (`shared/world/kit-plan.ts`) gives the first destructible storey: the top third of a tower's storeys, two to four of them (owner's rule: towers lose upper floors only). Everything below stays one solid kit block (its collider is the footprint up to `walkInFloor`), so a tower never comes down to the street. The bank tower, the casino and the base stay as they were.
