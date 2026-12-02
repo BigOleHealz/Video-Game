@@ -11,7 +11,6 @@
   "dependencies": {
     "@dimforge/rapier3d-deterministic-compat": "0.21.0",
     "@game/shared": "workspace:*",
-    "@supabase/supabase-js": "^2.120.0",
     "three": "0.187.0"
   },
   "devDependencies": {

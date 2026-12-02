@@ -1,75 +1,66 @@
+import { createHmac } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify, SignJWT, type JWTVerifyGetKey } from 'jose';
 
-/** Checks a sign-in token from the browser and says whose it is (the Supabase user id), or null. */
-export type TokenVerifier = (token: string) => Promise<string | null>;
+/** Who Google says signed in: their stable Google account id, and the email Google vouches for (if verified). */
+export interface GoogleIdentity {
+  sub: string;
+  email: string | null;
+}
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Longer than any real access token; refuses junk before any crypto runs. */
+/** Longer than any real token; refuses junk before any crypto runs. */
 const MAX_TOKEN = 8192;
+const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
+const GOOGLE_KEYS = 'https://www.googleapis.com/oauth2/v3/certs';
 
 /**
- * Supabase Auth's access tokens. Projects on Supabase's asymmetric signing keys are checked locally against the
- * project's published keys (cached by jose). Projects still on the legacy shared secret publish no keys, so those
- * tokens are checked by asking Supabase who they belong to (`/auth/v1/user`), cached briefly. Either way the user id
- * comes from Supabase, never from what the browser says.
+ * Checks a Google ID token (what Google's Sign in with Google button hands the page) against Google's published keys
+ * (cached by jose): signed by Google, issued for our OAuth client, not expired. The account id comes from Google, never
+ * from what the browser says.
  */
-export function supabaseVerifier(url: string, anonKey: string, fetcher: typeof fetch = fetch): TokenVerifier {
-  const base = url.replace(/\/+$/, '');
-  const issuer = `${base}/auth/v1`;
-  const keys: JWTVerifyGetKey = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`), { cooldownDuration: 60_000, cacheMaxAge: 3_600_000 });
-  const asked = new Map<string, { id: string | null; until: number }>();
-  const askSupabase = async (token: string): Promise<string | null> => {
-    const now = Date.now();
-    const hit = asked.get(token);
-    if (hit && hit.until > now) return hit.id;
-    let id: string | null = null;
+export function googleVerifier(clientId: string, keysUrl = GOOGLE_KEYS): (credential: string) => Promise<GoogleIdentity | null> {
+  const keys: JWTVerifyGetKey = createRemoteJWKSet(new URL(keysUrl), { cooldownDuration: 30_000, cacheMaxAge: 3_600_000 });
+  return async (credential) => {
+    if (!credential || credential.length > MAX_TOKEN) return null;
     try {
-      const res = await fetcher(`${issuer}/user`, { headers: { apikey: anonKey, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });
-      if (res.ok) {
-        const body = (await res.json()) as { id?: unknown };
-        id = typeof body.id === 'string' && UUID.test(body.id) ? body.id : null;
-      }
-    } catch {
-      return null;
-    }
-    if (asked.size > 1000) asked.clear();
-    asked.set(token, { id, until: now + 60_000 });
-    return id;
-  };
-  return async (token) => {
-    if (!token || token.length > MAX_TOKEN) return null;
-    try {
-      const { payload } = await jwtVerify(token, keys, { issuer, audience: 'authenticated' });
-      return typeof payload.sub === 'string' && UUID.test(payload.sub) ? payload.sub : null;
-    } catch (error) {
-      const code = (error as { code?: string }).code;
-      // No published key for this token (a legacy shared-secret project), or the key set couldn't be fetched.
-      if (code === 'ERR_JWKS_NO_MATCHING_KEY' || code === 'ERR_JWKS_INVALID' || code === 'ERR_JOSE_NOT_SUPPORTED' || code === 'ERR_JWKS_TIMEOUT' || code === 'ERR_JOSE_GENERIC') return askSupabase(token);
-      return null;
-    }
-  };
-}
-
-const DEV_ISSUER = 'game-dev-auth';
-
-/**
- * Dev and test sign-in (AUTH_DEV_SECRET): HS256 tokens signed with a secret the e2e server and the test share. Never
- * set in production; with it unset this verifier doesn't exist.
- */
-export function devVerifier(secret: string): TokenVerifier {
-  const key = new TextEncoder().encode(secret);
-  return async (token) => {
-    if (!token || token.length > MAX_TOKEN) return null;
-    try {
-      const { payload } = await jwtVerify(token, key, { issuer: DEV_ISSUER, audience: 'authenticated', algorithms: ['HS256'] });
-      return typeof payload.sub === 'string' && UUID.test(payload.sub) ? payload.sub : null;
+      const { payload } = await jwtVerify(credential, keys, { issuer: GOOGLE_ISSUERS, audience: clientId });
+      if (typeof payload.sub !== 'string' || !/^[0-9]{1,32}$/.test(payload.sub)) return null;
+      const email = payload.email_verified === true && typeof payload.email === 'string' ? payload.email.toLowerCase() : null;
+      return { sub: payload.sub, email };
     } catch {
       return null;
     }
   };
 }
 
-/** A dev token for `userId` (tests and the e2e sign-in). */
-export async function devToken(secret: string, userId: string, ttlSeconds = 3600): Promise<string> {
-  return new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(userId).setIssuer(DEV_ISSUER).setAudience('authenticated').setIssuedAt().setExpirationTime(`${ttlSeconds}s`).sign(new TextEncoder().encode(secret));
+const SESSION_ISSUER = 'game-session';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** How long a sign-in lasts on a device. /api/me hands back a fresh token as it's used, so active players stay in. */
+export const SESSION_DAYS = 60;
+
+/** Separate keys for separate jobs, all from one AUTH_SECRET. */
+export const deriveKey = (secret: string, label: string): string => createHmac('sha256', secret).update(label).digest('hex');
+
+/** Our own session tokens: HS256, naming the account id, `SESSION_DAYS` long. Kept by the browser, sent as a Bearer. */
+export class SessionTokens {
+  private readonly key: Uint8Array;
+
+  constructor(secret: string, private readonly now: () => number = Date.now) {
+    this.key = new TextEncoder().encode(secret);
+  }
+
+  issue(account: string): Promise<string> {
+    const iat = Math.floor(this.now() / 1000);
+    return new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(account).setIssuer(SESSION_ISSUER).setIssuedAt(iat).setExpirationTime(iat + SESSION_DAYS * 86_400).sign(this.key);
+  }
+
+  /** The account id in a valid token, and when it was issued (ms), or null. */
+  async check(token: string): Promise<{ account: string; issuedAt: number } | null> {
+    if (!token || token.length > MAX_TOKEN) return null;
+    try {
+      const { payload } = await jwtVerify(token, this.key, { issuer: SESSION_ISSUER, algorithms: ['HS256'], currentDate: new Date(this.now()) });
+      return typeof payload.sub === 'string' && UUID.test(payload.sub) ? { account: payload.sub, issuedAt: (payload.iat ?? 0) * 1000 } : null;
+    } catch {
+      return null;
+    }
+  }
 }

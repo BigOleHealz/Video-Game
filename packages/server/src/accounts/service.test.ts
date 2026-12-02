@@ -1,19 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { devToken, devVerifier } from './auth';
+import { SessionTokens } from './auth';
 import { AccountError, AccountService } from './service';
 import { MemoryStore } from './store';
 import { TicketChecker } from './tickets';
 
-const SECRET = 'dev-secret-for-tests-only';
 const DAY = 86_400_000;
 
-function setup(ownerId?: string) {
+/** A Google stand-in: credentials are "sub|email". */
+const fakeGoogle = async (credential: string) => {
+  const [sub, email] = credential.split('|');
+  return sub ? { sub, email: email || null } : null;
+};
+
+function setup(auth: 'google' | 'dev' = 'dev', ownerEmail?: string) {
   let now = 1_800_000_000_000;
   const store = new MemoryStore();
-  const deleted: string[] = [];
-  const service = new AccountService({ store, verify: devVerifier(SECRET), joinSecret: 'join', config: { auth: 'dev' }, ownerId, deleteAuthUser: async (id) => { deleted.push(id); }, now: () => now });
-  return { service, store, deleted, advance: (ms: number) => { now += ms; }, now: () => now };
+  const service = new AccountService({ store, sessions: new SessionTokens('session-key', () => now), verifyGoogle: fakeGoogle, joinSecret: 'join', config: { auth }, ownerEmail, now: () => now });
+  const signIn = async () => (await service.devSignIn(randomUUID())).account;
+  return { service, store, signIn, advance: (ms: number) => { now += ms; }, now: () => now };
 }
 
 const expectError = async (p: Promise<unknown>, status: number) => {
@@ -22,32 +27,47 @@ const expectError = async (p: Promise<unknown>, status: number) => {
 };
 
 describe('account service', () => {
-  it('signs in with a verified token only, making the account on first sight', async () => {
-    const { service } = setup();
-    const id = randomUUID();
-    await expectError(service.identify(null), 401);
-    await expectError(service.identify('junk'), 401);
-    await expectError(service.identify(await devToken('another-secret-xxxx', id)), 401);
-    const account = await service.identify(await devToken(SECRET, id));
-    expect(account).toMatchObject({ id, username: null, role: 'player' });
-    expect(await service.view(account)).toMatchObject({ username: null, renameAt: 0, progress: { cash: 0, kills: 0 } });
+  it('signs in with Google once per Google account, and the session token names the account', async () => {
+    const { service } = setup('google');
+    await expectError(service.signInWithGoogle(''), 401);
+    const first = await service.signInWithGoogle('1001|a@example.com');
+    const again = await service.signInWithGoogle('1001|a@example.com');
+    expect(again.account.id).toBe(first.account.id);
+    expect((await service.identify(first.token)).id).toBe(first.account.id);
+    expect((await service.signInWithGoogle('1002|')).account.id).not.toBe(first.account.id);
+    // Dev sign-in is refused unless the server runs dev auth.
+    await expectError(service.devSignIn(randomUUID()), 404);
   });
 
-  it('pins the owner by OWNER_USER_ID: the database alone cannot make one', async () => {
-    const owner = randomUUID();
-    const { service, store } = setup(owner);
-    const a = await service.identify(await devToken(SECRET, owner));
-    expect(service.effectiveRole(a)).toBe('owner');
-    expect(store.audit).toMatchObject([{ by: 'system', account: owner, to: 'owner' }]);
-    const other = await service.identify(await devToken(SECRET, randomUUID()));
-    await store.setRole(other.id, 'owner', 'sql-edit', 0);
-    expect(service.effectiveRole((await store.account(other.id))!)).toBe('admin');
+  it('refuses bad, foreign and expired session tokens, and refreshes a day-old one', async () => {
+    const { service, advance } = setup();
+    await expectError(service.identify(null), 401);
+    await expectError(service.identify('junk'), 401);
+    const foreign = await new SessionTokens('another-key').issue(randomUUID());
+    await expectError(service.identify(foreign), 401);
+    const { token } = await service.devSignIn(randomUUID());
+    expect((await service.identifySession(token)).refreshed).toBeUndefined();
+    advance(2 * DAY);
+    const { refreshed } = await service.identifySession(token);
+    expect(refreshed).toBeTruthy();
+    advance(59 * DAY);
+    await expectError(service.identify(token), 401);
+    expect(await service.identify(refreshed!)).toBeTruthy();
+  });
+
+  it('makes the OWNER_EMAIL Google account the owner as it signs in (verified email only), audited', async () => {
+    const { service, store } = setup('google', 'Boss@Example.com');
+    const boss = await service.signInWithGoogle('2001|boss@example.com');
+    expect(service.effectiveRole(boss.account)).toBe('owner');
+    expect(store.audit).toMatchObject([{ by: 'system', account: boss.account.id, to: 'owner' }]);
+    // An unverified email arrives as null from the verifier, so it never matches.
+    expect((await service.signInWithGoogle('2002|')).account.role).toBe('player');
   });
 
   it('takes a username once it is allowed and free, then holds changes to once in 30 days', async () => {
-    const { service, advance } = setup();
-    const a = await service.identify(await devToken(SECRET, randomUUID()));
-    const b = await service.identify(await devToken(SECRET, randomUUID()));
+    const { service, signIn, advance } = setup();
+    const a = await signIn();
+    const b = await signIn();
     await expectError(service.setUsername(a, 'no'), 400);
     await expectError(service.setUsername(a, 'Admin'), 400);
     const named = await service.setUsername(a, 'Bay_Runner');
@@ -61,20 +81,18 @@ describe('account service', () => {
     expect((await service.setUsername(recased, 'Someone_Else')).username).toBe('Someone_Else');
   });
 
-  it('issues join tickets only once a username is picked, carrying the effective role', async () => {
-    const { service, now } = setup();
-    const a = await service.identify(await devToken(SECRET, randomUUID()));
+  it('issues join tickets only once a username is picked, carrying the role', async () => {
+    const { service, signIn, now } = setup();
+    const a = await signIn();
     expect(() => service.ticket(a)).toThrow(AccountError);
     const named = await service.setUsername(a, 'Ticket_Taker');
-    const ticket = new TicketChecker('join').check(service.ticket(named), now());
-    expect(ticket).toMatchObject({ account: a.id, name: 'Ticket_Taker', role: 'player' });
+    expect(new TicketChecker('join').check(service.ticket(named), now())).toMatchObject({ account: a.id, name: 'Ticket_Taker', role: 'player' });
   });
 
   it('only the owner changes roles, never to owner', async () => {
-    const owner = randomUUID();
-    const { service, store } = setup(owner);
-    const boss = await service.identify(await devToken(SECRET, owner));
-    const friend = await service.setUsername(await service.identify(await devToken(SECRET, randomUUID())), 'Friend_1');
+    const { service, store } = setup('google', 'boss@example.com');
+    const boss = (await service.signInWithGoogle('3001|boss@example.com')).account;
+    const friend = await service.setUsername((await service.signInWithGoogle('3002|')).account, 'Friend_1');
     await expectError(service.setRole(friend, 'Friend_1', 'admin'), 403);
     await service.setRole(boss, 'friend_1', 'tester');
     expect((await store.account(friend.id))?.role).toBe('tester');
@@ -82,16 +100,17 @@ describe('account service', () => {
     await expectError(service.setRole(boss, 'Nobody_Here', 'tester'), 404);
   });
 
-  it('deletes the account, its saves, its live session and its Supabase user', async () => {
-    const { service, store, deleted } = setup();
-    const a = await service.setUsername(await service.identify(await devToken(SECRET, randomUUID())), 'Leaving_Now');
+  it('deletes the account, its saves and its live session; its old tokens stop working', async () => {
+    const { service, store } = setup();
+    const { token, account } = await service.devSignIn(randomUUID());
+    const a = await service.setUsername(account, 'Leaving_Now');
     await store.saveProgress(a.id, { cash: 99, kills: 0, deaths: 0, secondsPlayed: 0, unlocks: [], version: 0 });
     const ended: string[] = [];
     service.live = { endSession: (id) => ended.push(id) };
     await service.delete(a);
     expect(ended).toEqual([a.id]);
-    expect(deleted).toEqual([a.id]);
     expect(await store.account(a.id)).toBeNull();
     expect(await store.accountByUsername('Leaving_Now')).toBeNull();
+    await expectError(service.identify(token), 401);
   });
 });

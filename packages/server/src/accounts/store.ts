@@ -1,13 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import type { Role } from '@game/shared';
 
 /**
  * Accounts and saved progress (docs/ONLINE.md, O2). The game server is the only writer: the browser never talks to
  * the database. `MemoryStore` keeps `pnpm dev`, unit tests and e2e running with no database; `PostgresStore`
- * (postgres-store.ts) is the same contract over Supabase Postgres.
+ * (postgres-store.ts) is the same contract over Postgres.
  */
 export interface Account {
-  /** The Supabase Auth user id (a UUID): the account's key everywhere. */
+  /** Our own id (a UUID) for the account: its key everywhere. */
   id: string;
+  /** The Google account id it signs in with (dev sign-in uses "dev:" ids). */
+  googleSub: string;
   /** null until the player picks one. */
   username: string | null;
   /** When the username was last set (ms since the epoch), for the 30-day rule. */
@@ -43,8 +46,8 @@ export interface RoleChange {
 export interface Store {
   /** The account, or null if this user has never signed in (or deleted it). */
   account(id: string): Promise<Account | null>;
-  /** Makes the account on first sign-in (role player, no username); returns the existing one otherwise. */
-  ensureAccount(id: string, now: number): Promise<Account>;
+  /** The account that signs in with this Google account id, made on first sign-in (role player, no username). */
+  accountForGoogle(sub: string, now: number): Promise<Account>;
   /** The account holding `username`, ignoring case. */
   accountByUsername(username: string): Promise<Account | null>;
   /** Sets the username, or says it's taken (ignoring case). */
@@ -74,11 +77,11 @@ export class MemoryStore implements Store {
     return a ? { ...a } : null;
   }
 
-  async ensureAccount(id: string, now: number): Promise<Account> {
-    let a = this.accounts.get(id);
+  async accountForGoogle(sub: string, now: number): Promise<Account> {
+    let a = [...this.accounts.values()].find((x) => x.googleSub === sub);
     if (!a) {
-      a = { id, username: null, usernameChangedAt: null, role: 'player', freeRequestsPerMonth: null, createdAt: now };
-      this.accounts.set(id, a);
+      a = { id: randomUUID(), googleSub: sub, username: null, usernameChangedAt: null, role: 'player', freeRequestsPerMonth: null, createdAt: now };
+      this.accounts.set(a.id, a);
     }
     return { ...a };
   }

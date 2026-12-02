@@ -7,7 +7,7 @@ import { isRole, MAX_PLAYER_NAME, MAX_TICKET, type Role } from '@game/shared';
  * message, never in a URL.
  */
 export interface Ticket {
-  /** The account id (Supabase user id). */
+  /** The account id (our UUID). */
   account: string;
   name: string;
   role: Role;

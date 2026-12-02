@@ -6,7 +6,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // Accounts (O2) through the real home screen and game: sign in, pick a username, play under it, come back signed in,
 // and delete the account. A server of its own with dev sign-in (AUTH_DEV_SECRET stands in for Google: the same tickets,
-// usernames and saves, minus Google's page), on a free port, no traffic, pedestrians or police.
+// sessions, usernames and saves, minus Google's button), on a free port, no traffic, pedestrians or police.
 let server: ChildProcess | undefined;
 let url = '';
 
@@ -50,15 +50,15 @@ test('signs in, picks a username, plays under it, stays signed in, and deletes t
   const home = `http://127.0.0.1:5173/?quality=low&server=${encodeURIComponent(url)}`;
   await page.goto(home);
 
-  // A guest can play at once; the account box offers Google sign-in.
+  // A guest can play at once; the account box offers sign-in (Google's own button in production, a plain one here).
   const panel = page.locator('.acct');
   await expect(panel).toHaveAttribute('data-state', 'guest');
-  await expect(page.locator('.acct-google')).toContainText('Sign in with Google');
+  await expect(page.locator('.acct-dev')).toBeVisible();
   await expect(page.locator('.home-play')).toBeEnabled();
   await shot(page, '1-guest');
 
   // Signed in without a username: Play waits for one.
-  await page.locator('.acct-google').click();
+  await page.locator('.acct-dev').click();
   await expect(panel).toHaveAttribute('data-state', 'name');
   await expect(page.locator('.home-play')).toBeDisabled();
   await page.locator('.acct-name').fill('Admin');

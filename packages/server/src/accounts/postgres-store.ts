@@ -4,12 +4,13 @@ import { EMPTY_PROGRESS, type Account, type Progress, type Store } from './store
 
 /**
  * Schema changes, oldest first. Each runs once, in a transaction, recorded in `game_migrations`. Append only: never
- * edit one that has shipped. Row-level security is on with no policies, so Supabase's public (anon) key can't read or
- * write any of it; only the server's own connection can.
+ * edit one that has shipped. Row-level security is on with no policies: only the tables' owner (the server's own
+ * connection) can read or write them, even if the database is ever put behind an API.
  */
 export const MIGRATIONS: readonly string[] = [
   `create table accounts (
-     id uuid primary key,
+     id uuid primary key default gen_random_uuid(),
+     google_sub text not null unique,
      username text,
      username_changed_at timestamptz,
      role text not null default 'player' check (role in ('player', 'tester', 'admin', 'owner')),
@@ -42,6 +43,7 @@ export const MIGRATIONS: readonly string[] = [
 
 interface AccountRow {
   id: string;
+  google_sub: string;
   username: string | null;
   username_changed_at: Date | null;
   role: string;
@@ -51,6 +53,7 @@ interface AccountRow {
 
 const toAccount = (row: AccountRow): Account => ({
   id: row.id,
+  googleSub: row.google_sub,
   username: row.username,
   usernameChangedAt: row.username_changed_at ? row.username_changed_at.getTime() : null,
   role: isRole(row.role) ? row.role : 'player',
@@ -63,7 +66,7 @@ const UNIQUE_VIOLATION = '23505';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * The store over Postgres (Supabase's pooled connection string in production: DATABASE_URL). Never called from the
+ * The store over Postgres (Render Postgres in production: DATABASE_URL, the internal connection string). Never called from the
  * tick: joins, leaves, the HTTP API and the write-behind saver call it.
  */
 export class PostgresStore implements Store {
@@ -71,9 +74,12 @@ export class PostgresStore implements Store {
 
   /** Connects and brings the schema up to date. */
   static async connect(url: string): Promise<PostgresStore> {
-    const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url) || url.includes('host=/');
-    // `prepare: false` works through Supabase's transaction pooler as well as the session pooler and a direct connection.
-    const sql = postgres(url, { max: 4, prepare: false, idle_timeout: 60, connect_timeout: 10, ssl: local ? false : 'require', onnotice: () => {} });
+    // Render's internal URL (a bare host on its private network) and local databases take plain connections; anything
+    // reached over the internet (Render's external URL, which ends in .render.com, or another provider) needs TLS.
+    // `sslmode=` in the URL wins either way.
+    const host = (() => { try { return new URL(url).hostname; } catch { return ''; } })();
+    const ssl = /sslmode=/.test(url) ? undefined : host.includes('.') && host !== '127.0.0.1' ? 'require' : false;
+    const sql = postgres(url, { max: 4, idle_timeout: 60, connect_timeout: 10, ...(ssl === undefined ? {} : { ssl }), onnotice: () => {} });
     const store = new PostgresStore(sql);
     await store.migrate();
     return store;
@@ -99,11 +105,10 @@ export class PostgresStore implements Store {
     return row ? toAccount(row) : null;
   }
 
-  async ensureAccount(id: string, now: number): Promise<Account> {
-    if (!UUID.test(id)) throw new Error('account ids are UUIDs');
+  async accountForGoogle(sub: string, now: number): Promise<Account> {
     const [row] = await this.sql<AccountRow[]>`
-      insert into accounts (id, created_at) values (${id}, ${new Date(now)})
-      on conflict (id) do update set id = excluded.id
+      insert into accounts (google_sub, created_at) values (${sub}, ${new Date(now)})
+      on conflict (google_sub) do update set google_sub = excluded.google_sub
       returning *`;
     return toAccount(row!);
   }

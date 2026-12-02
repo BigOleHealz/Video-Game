@@ -9,8 +9,8 @@ export const ACCOUNT_CSS = `.acct{margin:0 0 16px;padding:14px;border-radius:12p
 .acct-who b{font-size:17px}
 .acct-who .acct-cash{color:#9fe0a0;font-variant-numeric:tabular-nums}
 .acct-who .acct-role{font-size:12px;padding:2px 8px;border-radius:999px;background:rgba(255,210,122,.18);color:#ffe2a8;text-transform:capitalize}
-.home .acct-google{display:inline-flex;align-items:center;gap:10px;padding:10px 16px;background:#fff;color:#1f1f1f;font-weight:600;border:1px solid #747775}
-.acct-google svg{width:18px;height:18px}
+.acct-signin{min-height:44px;display:flex;align-items:center;color-scheme:light}
+.home .acct-dev{padding:10px 16px;background:#fff;color:#1f1f1f;font-weight:600;border-radius:999px}
 .acct-links{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px}
 .home .acct-links button{padding:0;background:none;color:#ffd27a;font-size:14px;text-decoration:underline}
 .acct-form{display:flex;gap:8px}
@@ -24,7 +24,6 @@ export const ACCOUNT_CSS = `.acct{margin:0 0 16px;padding:14px;border-radius:12p
 .home-legal{margin-top:28px;font-size:13px;opacity:.6}
 .home-legal a{color:inherit}`;
 
-const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 
 type View = 'loading' | 'off' | 'guest' | 'name' | 'signed' | 'rename' | 'delete' | 'error';
 
@@ -122,15 +121,14 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
         gate(true);
         return;
       case 'guest': {
-        const google = link('', () => {
-          google.disabled = true;
-          client!.signIn().then(() => { if (client!.mode === 'dev') void refresh(); }, (error: unknown) => {
-            google.disabled = false;
-            say(error instanceof Error ? error.message : 'Sign-in failed', 'bad');
-          });
-        }, 'acct-google');
-        google.innerHTML = `${GOOGLE_G}<span>Sign in with Google</span>`;
-        box.append(el('p', {}, 'Playing as a guest. ', el('small', { textContent: 'Sign in to keep your cash and stats, and pick a username.' })), google, msg());
+        const slot = el('div', { className: 'acct-signin' });
+        box.append(el('p', {}, 'Playing as a guest. ', el('small', { textContent: 'Sign in to keep your cash and stats, and pick a username.' })), slot, msg());
+        client!.renderSignIn(slot, (account) => {
+          me = account;
+          view = account.username ? 'signed' : 'name';
+          say('');
+          render();
+        }, (text) => say(text, 'bad')).catch(() => say('Google sign-in couldn’t load. You can still play as a guest.', 'bad'));
         gate(true);
         return;
       }
@@ -175,7 +173,7 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
             say(error instanceof Error ? error.message : 'Could not delete the account', 'bad');
           });
         });
-        box.append(el('p', {}, el('b', { textContent: 'Delete your account?' }), el('small', { textContent: 'Your username, cash, stats and unlocks are deleted for good, and your Google sign-in is unlinked. This can’t be undone. Type your username to confirm.' })), form, msg(), el('div', { className: 'acct-links' }, link('Cancel', () => { view = 'signed'; say(''); render(); })));
+        box.append(el('p', {}, el('b', { textContent: 'Delete your account?' }), el('small', { textContent: 'Your username, cash, stats and unlocks are deleted for good, and you’re signed out everywhere. This can’t be undone. Type your username to confirm.' })), form, msg(), el('div', { className: 'acct-links' }, link('Cancel', () => { view = 'signed'; say(''); render(); })));
         gate(true);
         return;
       }

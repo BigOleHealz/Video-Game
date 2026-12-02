@@ -1,16 +1,15 @@
 import { USERNAME_CHANGE_DAYS, type Role } from '@game/shared';
-import type { TokenVerifier } from './auth';
+import type { GoogleIdentity, SessionTokens } from './auth';
 import { usernameProblem } from './names';
 import type { Account, Progress, Store } from './store';
 import { signTicket } from './tickets';
 
-export type AuthMode = 'off' | 'supabase' | 'dev';
+export type AuthMode = 'off' | 'google' | 'dev';
 
-/** What the browser may know about how to sign in (GET /api/config). The anon key is public by design. */
+/** What the browser may know about how to sign in (GET /api/config). A Google client id is public by design. */
 export interface PublicAuthConfig {
   auth: AuthMode;
-  supabaseUrl?: string;
-  supabaseAnonKey?: string;
+  googleClientId?: string;
 }
 
 /** The signed-in player's own view of their account (GET /api/me). */
@@ -21,20 +20,20 @@ export interface AccountView {
   /** When the username can next be changed (ms since the epoch), or 0 when it can be now. */
   renameAt: number;
   progress: Omit<Progress, 'version'>;
+  /** A fresh session token when the one sent is more than a day old, so an active player never gets signed out. */
+  token?: string;
 }
 
 export interface AccountServiceOptions {
   store: Store;
-  verify: TokenVerifier;
+  sessions: SessionTokens;
+  /** Checks a Google ID token from Sign in with Google (null when Google sign-in is off). */
+  verifyGoogle?: ((credential: string) => Promise<GoogleIdentity | null>) | undefined;
   /** Signs join tickets; every game service shares it. */
   joinSecret: string;
   config: PublicAuthConfig;
-  /** OWNER_USER_ID: the one account that is the owner, whatever the database says. */
-  ownerId?: string | undefined;
-  /** Deletes the Supabase Auth user too (needs the service-role key). Unset in dev and tests. */
-  deleteAuthUser?: ((id: string) => Promise<void>) | undefined;
-  /** Dev auth only: mints a sign-in token for `id` (POST /api/dev/sign-in), so dev and e2e can sign in with no Google. */
-  devSignIn?: ((id: string) => Promise<string>) | undefined;
+  /** OWNER_EMAIL: the Google account (verified email) that is the owner. Checked as it signs in. */
+  ownerEmail?: string | undefined;
   now?: () => number;
 }
 
@@ -55,8 +54,8 @@ export class AccountError extends Error {
 const DAY_MS = 86_400_000;
 
 /**
- * Accounts as the HTTP API sees them: sign-in tokens in, accounts, usernames and join tickets out. Nothing here
- * runs in the tick.
+ * Accounts as the HTTP API sees them: a Google sign-in in, our own session token out; then accounts, usernames and
+ * join tickets. Nothing here runs in the tick.
  */
 export class AccountService {
   private readonly now: () => number;
@@ -71,10 +70,6 @@ export class AccountService {
     return this.options.store;
   }
 
-  get devSignIn(): ((id: string) => Promise<string>) | undefined {
-    return this.options.config.auth === 'dev' ? this.options.devSignIn : undefined;
-  }
-
   get joinSecret(): string {
     return this.options.joinSecret;
   }
@@ -83,28 +78,50 @@ export class AccountService {
     return this.options.config;
   }
 
-  /** The role that counts: only OWNER_USER_ID is the owner, so a database edit alone can't make one. */
-  effectiveRole(account: Account): Role {
-    if (account.id === this.options.ownerId) return 'owner';
-    return account.role === 'owner' ? 'admin' : account.role;
+  /** Signs in with a Google ID token: the account (made on first sign-in) and a session token for this device. */
+  async signInWithGoogle(credential: string): Promise<{ token: string; account: Account }> {
+    const who = this.options.verifyGoogle ? await this.options.verifyGoogle(credential) : null;
+    if (!who) throw new AccountError(401, 'Google sign-in didn’t go through. Try again.');
+    return this.signIn(who.sub, who.email);
   }
 
-  /** The account behind a sign-in token, made on first sight. Throws 401 for a bad or expired token. */
-  async identify(token: string | null): Promise<Account> {
-    const id = token ? await this.options.verify(token) : null;
-    if (!id) throw new AccountError(401, 'Sign in again');
-    const account = await this.store.ensureAccount(id, this.now());
-    if (id === this.options.ownerId && account.role !== 'owner') {
-      await this.store.setRole(id, 'owner', 'system', this.now());
+  /** Dev auth only: signs in as a made-up Google account (`dev:<id>`), so dev and e2e need no Google. */
+  async devSignIn(id: string): Promise<{ token: string; account: Account }> {
+    if (this.options.config.auth !== 'dev') throw new AccountError(404, 'Not found');
+    return this.signIn(`dev:${id}`, null);
+  }
+
+  private async signIn(sub: string, email: string | null): Promise<{ token: string; account: Account }> {
+    const account = await this.store.accountForGoogle(sub, this.now());
+    const owner = this.options.ownerEmail?.toLowerCase();
+    if (owner && email === owner && account.role !== 'owner') {
+      await this.store.setRole(account.id, 'owner', 'system', this.now());
       account.role = 'owner';
     }
-    return account;
+    return { token: await this.options.sessions.issue(account.id), account };
   }
 
-  async view(account: Account): Promise<AccountView> {
+  /** The account behind a session token. Throws 401 for a bad or expired token, or a deleted account. */
+  async identify(token: string | null): Promise<Account> {
+    return (await this.identifySession(token)).account;
+  }
+
+  /** As identify, plus a fresh token when this one is more than a day old. */
+  async identifySession(token: string | null): Promise<{ account: Account; refreshed?: string }> {
+    const session = token ? await this.options.sessions.check(token) : null;
+    const account = session ? await this.store.account(session.account) : null;
+    if (!session || !account) throw new AccountError(401, 'Sign in again');
+    return this.now() - session.issuedAt > DAY_MS ? { account, refreshed: await this.options.sessions.issue(account.id) } : { account };
+  }
+
+  effectiveRole(account: Account): Role {
+    return account.role;
+  }
+
+  async view(account: Account, token?: string): Promise<AccountView> {
     const saved = this.live.liveProgress?.(account.id) ?? (await this.store.progress(account.id));
     const progress = { cash: saved.cash, kills: saved.kills, deaths: saved.deaths, secondsPlayed: saved.secondsPlayed, unlocks: saved.unlocks };
-    return { id: account.id, username: account.username, role: this.effectiveRole(account), renameAt: this.renameAt(account), progress };
+    return { id: account.id, username: account.username, role: this.effectiveRole(account), renameAt: this.renameAt(account), progress, ...(token ? { token } : {}) };
   }
 
   /** When `account` may next change its username (0: now). */
@@ -143,26 +160,19 @@ export class AccountService {
   /** The owner sets someone's role by username (the admin page, O4/O5). Written to the audit log. */
   async setRole(by: Account, username: string, role: Role): Promise<void> {
     if (this.effectiveRole(by) !== 'owner') throw new AccountError(403, 'Only the owner can change roles');
-    if (role === 'owner') throw new AccountError(400, 'The owner is set by OWNER_USER_ID');
+    if (role === 'owner') throw new AccountError(400, 'The owner is set by OWNER_EMAIL');
     const target = await this.store.accountByUsername(username);
     if (!target) throw new AccountError(404, 'No such player');
     if (target.id === by.id) throw new AccountError(400, 'The owner keeps the owner role');
     await this.store.setRole(target.id, role, by.id, this.now());
   }
 
-  /** Deletes the account for good: the live session ends unsaved, the rows go, then the Supabase user. */
+  /**
+   * Deletes the account for good: the live session ends unsaved and the rows go. Every session token for it stops
+   * working (identify finds no account). Signing in with the same Google account later makes a new, empty account.
+   */
   async delete(account: Account): Promise<void> {
     this.live.endSession?.(account.id);
     await this.store.deleteAccount(account.id);
-    await this.options.deleteAuthUser?.(account.id);
   }
-}
-
-/** Deletes a Supabase Auth user with the service-role key (GoTrue's admin API). */
-export function supabaseUserDeleter(url: string, serviceKey: string, fetcher: typeof fetch = fetch): (id: string) => Promise<void> {
-  const base = url.replace(/\/+$/, '');
-  return async (id) => {
-    const res = await fetcher(`${base}/auth/v1/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` }, signal: AbortSignal.timeout(10_000) });
-    if (!res.ok && res.status !== 404) throw new Error(`Supabase refused to delete the user (${res.status})`);
-  };
 }

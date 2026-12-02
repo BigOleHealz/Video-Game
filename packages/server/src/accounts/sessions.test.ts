@@ -3,8 +3,6 @@ import type { Clock } from '../loop';
 import { Sessions } from './sessions';
 import { EMPTY_PROGRESS, MemoryStore, type Progress } from './store';
 
-const ID = '11111111-2222-4333-8444-555555555555';
-
 /** A clock whose timers run when the test says. */
 function manualClock() {
   let t = 0;
@@ -28,7 +26,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 describe('sessions (write-behind saves)', () => {
   it('saves about 10 s after a change, not on every change, and adds time played', async () => {
     const store = new MemoryStore();
-    await store.ensureAccount(ID, 0);
+    const ID = (await store.accountForGoogle('104', 0)).id;
     const { clock, advance } = manualClock();
     const sessions = new Sessions(store, clock, () => 0);
     sessions.start({ account: ID, name: 'A', role: 'player', room: 'bay-1', player: 1, base: await sessions.load(ID) });
@@ -45,7 +43,7 @@ describe('sessions (write-behind saves)', () => {
 
   it('a player who leaves and comes straight back gets the progress being saved, not the stale stored copy', async () => {
     const store = new MemoryStore();
-    await store.ensureAccount(ID, 0);
+    const ID = (await store.accountForGoogle('104', 0)).id;
     let release!: () => void;
     const slow = new Promise<void>((r) => { release = r; });
     const real = store.saveProgress.bind(store);
@@ -68,7 +66,7 @@ describe('sessions (write-behind saves)', () => {
 
   it('keeps progress whose save failed and retries it on shutdown', async () => {
     const store = new MemoryStore();
-    await store.ensureAccount(ID, 0);
+    const ID = (await store.accountForGoogle('104', 0)).id;
     const real = store.saveProgress.bind(store);
     let down = true;
     store.saveProgress = async (id: string, p: Progress) => { if (down) throw new Error('db down'); return real(id, p); };

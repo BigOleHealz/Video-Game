@@ -1,13 +1,11 @@
-import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { CloseCode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type Message } from '@game/shared';
-import { devToken, devVerifier } from './accounts/auth';
+import { SessionTokens } from './accounts/auth';
 import { AccountService } from './accounts/service';
 import { MemoryStore } from './accounts/store';
 import { startGameServer, type GameServer } from './game-server';
 
-const SECRET = 'dev-secret-for-tests-only';
 let server: GameServer | null = null;
 afterEach(async () => {
   await server?.close();
@@ -22,9 +20,9 @@ const waitFor = async (check: () => boolean, ms = 3000) => {
   }
 };
 
-async function start(ownerId?: string, startingCash = 0) {
+async function start(startingCash = 0) {
   const store = new MemoryStore();
-  const accounts = new AccountService({ store, verify: devVerifier(SECRET), joinSecret: 'join-secret', config: { auth: 'dev' }, ownerId });
+  const accounts = new AccountService({ store, sessions: new SessionTokens('session-key'), joinSecret: 'join-secret', config: { auth: 'dev' } });
   server = await startGameServer({ port: 0, host: '127.0.0.1', accounts, startingCash });
   return { store, server };
 }
@@ -49,9 +47,13 @@ function enter(ticket: string) {
   return { ws, closed, hello };
 }
 
+async function devSignIn(): Promise<{ id: string; token: string }> {
+  const res = await api('/api/dev/sign-in', null, { method: 'POST', body: '{}' });
+  return { id: res.body!.id as string, token: res.body!.token as string };
+}
+
 async function signUp(name: string) {
-  const id = randomUUID();
-  const token = await devToken(SECRET, id);
+  const { id, token } = await devSignIn();
   expect((await api('/api/username', token, { method: 'POST', body: JSON.stringify({ username: name }) })).status).toBe(200);
   const ticket = async () => (await api('/api/ticket', token, { method: 'POST' })).body!.ticket as string;
   return { id, token, ticket };
@@ -72,8 +74,7 @@ describe('accounts on the game server', () => {
     await start();
     expect((await api('/api/config', null)).body).toEqual({ auth: 'dev' });
     expect((await api('/api/me', null)).status).toBe(401);
-    const id = randomUUID();
-    const token = await devToken(SECRET, id);
+    const { id, token } = await devSignIn();
     expect((await api('/api/me', token)).body).toMatchObject({ id, username: null, role: 'player', renameAt: 0 });
     expect((await api('/api/ticket', token, { method: 'POST' })).status).toBe(409);
     expect((await api('/api/username?name=Admin', token)).body).toEqual({ available: false, problem: 'That name is reserved' });
@@ -106,7 +107,7 @@ describe('accounts on the game server', () => {
   });
 
   it('a brand-new account starts with the starting cash like anyone, and a saved one with its own', async () => {
-    const { store } = await start(undefined, 300);
+    const { store } = await start(300);
     const p = await signUp('New_Comer');
     const first = enter(await p.ticket());
     const { playerId } = await first.hello();
@@ -146,7 +147,8 @@ describe('accounts on the game server', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(await store.account(p.id)).toBeNull();
     expect((await store.progress(p.id)).cash).toBe(0);
-    const other = await devToken(SECRET, randomUUID());
+    const other = (await devSignIn()).token;
+    expect((await api('/api/me', p.token)).status).toBe(401);
     expect((await api('/api/username?name=Gone_Soon', other)).body).toMatchObject({ available: true });
   });
 

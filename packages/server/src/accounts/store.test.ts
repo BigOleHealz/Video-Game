@@ -12,6 +12,8 @@ const stores: [string, () => Promise<Store>][] = [['memory', async () => new Mem
 if (pgUrl) stores.push(['postgres', () => PostgresStore.connect(pgUrl)]);
 
 const opened: Store[] = [];
+/** A Google account id: digits, unique per run so the Postgres database can be reused. */
+const gsub = (): string => String(BigInt('0x' + randomUUID().replace(/-/g, '').slice(0, 15)));
 afterAll(async () => { await Promise.all(opened.map((s) => s.close())); });
 
 describe.each(stores)('%s store', (_name, open) => {
@@ -21,20 +23,23 @@ describe.each(stores)('%s store', (_name, open) => {
     return s;
   };
 
-  it('makes an account on first sign-in, once', async () => {
+  it('makes an account on a Google account\'s first sign-in, once', async () => {
     const store = await fresh();
-    const id = randomUUID();
-    expect(await store.account(id)).toBeNull();
-    const a = await store.ensureAccount(id, 1_700_000_000_000);
-    expect(a).toMatchObject({ id, username: null, role: 'player', freeRequestsPerMonth: null });
-    expect((await store.ensureAccount(id, 1_800_000_000_000)).createdAt).toBe(a.createdAt);
+    const sub = gsub();
+    expect(await store.account(randomUUID())).toBeNull();
+    const a = await store.accountForGoogle(sub, 1_700_000_000_000);
+    expect(a).toMatchObject({ googleSub: sub, username: null, role: 'player', freeRequestsPerMonth: null });
+    expect(a.id).toMatch(/^[0-9a-f-]{36}$/);
+    const again = await store.accountForGoogle(sub, 1_800_000_000_000);
+    expect(again.id).toBe(a.id);
+    expect(again.createdAt).toBe(a.createdAt);
+    expect((await store.account(a.id))?.googleSub).toBe(sub);
   });
 
   it('keeps usernames unique ignoring case', async () => {
     const store = await fresh();
-    const [a, b] = [randomUUID(), randomUUID()];
-    await store.ensureAccount(a, 0);
-    await store.ensureAccount(b, 0);
+    const a = (await store.accountForGoogle(gsub(), 0)).id;
+    const b = (await store.accountForGoogle(gsub(), 0)).id;
     const name = `Name_${a.slice(0, 6)}`;
     expect(await store.setUsername(a, name, 1000)).toBe('ok');
     expect(await store.setUsername(b, name.toUpperCase(), 1000)).toBe('taken');
@@ -44,8 +49,7 @@ describe.each(stores)('%s store', (_name, open) => {
 
   it('saves progress by version, so a stale save is refused', async () => {
     const store = await fresh();
-    const id = randomUUID();
-    await store.ensureAccount(id, 0);
+    const id = (await store.accountForGoogle(gsub(), 0)).id;
     expect(await store.progress(id)).toEqual(EMPTY_PROGRESS);
     const first = { cash: 250, kills: 3, deaths: 1, secondsPlayed: 90, unlocks: ['gear:scuba'], version: 0 };
     expect(await store.saveProgress(id, first, 1)).toBe(1);
@@ -56,8 +60,7 @@ describe.each(stores)('%s store', (_name, open) => {
 
   it('writes role changes to the audit log, and deletes an account with its progress', async () => {
     const store = await fresh();
-    const id = randomUUID();
-    await store.ensureAccount(id, 0);
+    const id = (await store.accountForGoogle(gsub(), 0)).id;
     await store.setRole(id, 'tester', 'owner-id', 5);
     expect((await store.account(id))?.role).toBe('tester');
     await store.saveProgress(id, { ...EMPTY_PROGRESS, cash: 10 }, 6);

@@ -5,7 +5,8 @@ import { isRole } from '@game/shared';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 import { AccountError, type AccountService } from './service';
 
-const MAX_BODY = 2048;
+/** A Google ID token is about 1.2 kB. */
+const MAX_BODY = 4096;
 
 const bearer = (req: IncomingMessage): string | null => {
   const header = req.headers.authorization;
@@ -30,19 +31,20 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
 
 /**
  * The account API (docs/ONLINE.md, O2), on the directory (today the only game service):
- * - `GET /api/config`: how to sign in (off, Supabase with its public URL and anon key, or dev).
+ * - `GET /api/config`: how to sign in (off, Google with our public client id, or dev).
+ * - `POST /api/auth/google {credential}`: a Google ID token in, our session token and the account out.
  * - `GET /api/me`: the signed-in account, its role and saved progress (made on first sight).
  * - `GET /api/username?name=`: whether a name is free and allowed.
  * - `POST /api/username {username}`: pick or change your username.
  * - `POST /api/ticket`: a signed join ticket for the Join message.
  * - `DELETE /api/me`: delete your account and everything saved with it.
  * - `POST /api/admin/role {username, role}`: owner only.
- * - `POST /api/dev/sign-in {id?}`: dev auth only, a sign-in token with no Google.
- * Every call but config needs `Authorization: Bearer <Supabase access token>`. Returns false for paths it doesn't own.
+ * - `POST /api/dev/sign-in {id?}`: dev auth only, a session token with no Google.
+ * The rest need `Authorization: Bearer <session token>`. Returns false for paths it doesn't own.
  */
 export function createAccountRoutes(service: AccountService | null, headers: (req: IncomingMessage) => Record<string, string>): (req: IncomingMessage, res: ServerResponse, path: string) => boolean {
   return (req, res, path) => {
-    if (path !== '/api/config' && path !== '/api/me' && path !== '/api/username' && path !== '/api/ticket' && path !== '/api/admin/role' && path !== '/api/dev/sign-in') return false;
+    if (path !== '/api/config' && path !== '/api/me' && path !== '/api/username' && path !== '/api/ticket' && path !== '/api/admin/role' && path !== '/api/dev/sign-in' && path !== '/api/auth/google') return false;
     const send = (status: number, body: unknown): void => {
       if (res.headersSent) return void res.end();
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers(req) });
@@ -72,13 +74,18 @@ export function createAccountRoutes(service: AccountService | null, headers: (re
       }
       if (path === '/api/dev/sign-in' && method === 'POST') {
         // Dev auth only (AUTH_DEV_SECRET, never with SUPABASE_URL): a token for a new account, or for `id` to sign in as it again.
-        if (!service.devSignIn) return send(404, { error: 'Not found' });
         const body = await readJson(req);
         const id = typeof body.id === 'string' && UUID.test(body.id) ? body.id : randomUUID();
-        return send(200, { token: await service.devSignIn(id), id });
+        const { token, account } = await service.devSignIn(id);
+        return send(200, await service.view(account, token));
       }
-      const account = await service.identify(bearer(req));
-      if (path === '/api/me' && method === 'GET') return send(200, await service.view(account));
+      if (path === '/api/auth/google' && method === 'POST') {
+        const body = await readJson(req);
+        const { token, account } = await service.signInWithGoogle(typeof body.credential === 'string' ? body.credential : '');
+        return send(200, await service.view(account, token));
+      }
+      const { account, refreshed } = await service.identifySession(bearer(req));
+      if (path === '/api/me' && method === 'GET') return send(200, await service.view(account, refreshed));
       if (path === '/api/me' && method === 'DELETE') {
         await service.delete(account);
         return send(204, null);
