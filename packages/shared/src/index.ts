@@ -34,6 +34,7 @@ export * from './world/base-glass';
 export * from './world/resort';
 export * from './world/club-lucero';
 export * from './world/club-interior';
+export * from './world/club-lucero-people';
 export * from './world/lantern-cafe';
 export * from './world/estates';
 export * from './world/lantern-park';
