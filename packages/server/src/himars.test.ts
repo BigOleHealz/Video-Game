@@ -1,5 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BOAT_ID_BASE, Buttons, CITY, CITY_WITH_BASE, initPhysics, isHimars, isHumvee, POD_CLEAR, VehicleModel, type InputCommand } from '@game/shared';
+import {
+  BOAT_ID_BASE, Buttons, CITY, CITY_WITH_BASE, HIMARS_POWER, HIMARS_REACH, HIMARS_RELOAD_TICKS, himarsSpot, initPhysics, isDead, isHimars, isHimarsRocket, isHumvee, MAX_HEALTH,
+  POD_CLEAR, SALVO_RIPPLE_TICKS, SALVO_ROCKETS, VehicleModel, WATER_LEVEL, type InputCommand,
+} from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -75,5 +78,75 @@ describe('HIMARS', () => {
     for (let i = 0; i < 30 * 30; i++) room.step();
     expect(truck.gun).toBe(0);
     expect(truck.turret).toBe(0);
+  });
+
+  /** Drives the truck out of the motor pool into the open and lays the pod on a bearing and range. */
+  function laid(yawOff: number, pitch: number) {
+    const t = inHimars();
+    t.send({ moveZ: -1, yaw: t.truck.yaw }, 100);
+    t.send({}, 60);
+    const aim = t.truck.yaw + yawOff;
+    t.send({ buttons: Buttons.Sights, yaw: aim, pitch }, 30 * 14);
+    return { ...t, aim, pitch };
+  }
+
+  it('will not loose a salvo under the motor pool canopy', () => {
+    const { room, truck, send } = inHimars();
+    send({ buttons: Buttons.Sights, yaw: truck.yaw, pitch: 0 }, 30 * 14);
+    send({ buttons: Buttons.Sights | Buttons.Fire, yaw: truck.yaw, pitch: 0 }, 30);
+    expect(room.combat.rocketList().filter((r) => isHimarsRocket(r.kind))).toHaveLength(0);
+  });
+
+  it('ripples six rockets out of the pod in the open, reloads before the next salvo, and lands them round the marked spot', () => {
+    const { room, a, truck, send, aim, pitch } = laid(0.6, 0);
+    const spot = himarsSpot(truck, aim, pitch, (x, z) => room.combat.mortarGround(x, z));
+    const fired = room.tick;
+    send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch });
+    for (let i = 0; i < SALVO_ROCKETS * SALVO_RIPPLE_TICKS; i++) send({ buttons: Buttons.Sights, yaw: aim, pitch });
+    const out = room.combat.rocketList().filter((r) => isHimarsRocket(r.kind));
+    expect(out.length).toBeGreaterThanOrEqual(SALVO_ROCKETS - 1);
+    expect(out.every((r) => r.shooter === a.id)).toBe(true);
+    // Up, not along the ground.
+    expect(out.every((r) => r.dy > 0.6)).toBe(true);
+    // The trigger again inside the reload does nothing.
+    room.combat.takeBlasts();
+    let blasts = [];
+    for (let i = 0; i < 30 * 15; i++) {
+      send({ buttons: Buttons.Sights | (i % 2 ? Buttons.Fire : 0), yaw: aim, pitch });
+      blasts.push(...room.combat.takeBlasts());
+      if (room.tick - fired > 30 * 12 && !room.combat.rocketList().length) break;
+    }
+    expect(room.tick - fired).toBeLessThan(HIMARS_RELOAD_TICKS);
+    expect(room.combat.rocketList()).toHaveLength(0);
+    blasts = blasts.filter((b) => Math.hypot(b.x - spot.x, b.z - spot.z) < 40);
+    expect(blasts).toHaveLength(SALVO_ROCKETS);
+    for (const b of blasts) expect(Math.hypot(b.x - spot.x, b.z - spot.z)).toBeLessThan(9);
+  });
+
+  it('kills a player caught at the spot, not the crew', () => {
+    // A spot on dry land (over the bay the rockets plunge in like every other rocket).
+    const { room, a, truck, send, aim, pitch } = laid(0.6, 0);
+    const spot = himarsSpot(truck, aim, pitch, (x, z) => room.combat.mortarGround(x, z));
+    expect(spot.y).toBeGreaterThan(WATER_LEVEL + 0.5);
+    const b = room.addPlayer();
+    room.step();
+    room.sim.setPlayer(b.id, { x: spot.x + 1, y: spot.y, z: spot.z + 1, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch });
+    for (let i = 0; i < 30 * 15; i++) send({ buttons: Buttons.Sights, yaw: aim, pitch });
+    expect(isDead(room.state(b.id)!)).toBe(true);
+    expect(isDead(room.state(a.id)!)).toBe(false);
+  });
+
+  it('blows a big hole in a destructible building with one rocket but never levels it', () => {
+    const room = new Room(CITY, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false });
+    const d = room.sim.destruction;
+    for (const bld of d.buildings) {
+      const f = bld.footprint;
+      // On the middle of its south wall, a metre up.
+      room.combat.blast(f.x, 1, f.z + f.d / 2 + 0.3, room.tick, 0, 0, HIMARS_POWER, HIMARS_REACH);
+      const down = d.downIn(bld);
+      expect(down, bld.id).toBeGreaterThanOrEqual(5);
+      expect(down / bld.count, bld.id).toBeLessThan(0.5);
+    }
   });
 });

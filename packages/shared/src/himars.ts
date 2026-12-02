@@ -1,4 +1,6 @@
 import { VehicleModel } from './boat';
+import { TICK_DT } from './constants';
+import { MORTAR_CHARGES, MORTAR_GRAVITY, MORTAR_KIND } from './mortar';
 import type { LandShape } from './armor';
 import type { CarSpec, VehicleState } from './vehicle';
 
@@ -141,8 +143,14 @@ export function tubeMouth(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'turre
  * its reach. The pod is laid at the high-angle elevation that drops them on the spot, so they come down steeply,
  * over the buildings between.
  */
-export const HIMARS_GRAVITY = 16;
+export const HIMARS_GRAVITY = MORTAR_GRAVITY;
 export const HIMARS_SPEEDS: readonly number[] = [56, 92];
+/** The rockets' kind byte for the short motor (rockets.ts RocketKind.Himars); the long motor is the next kind. They follow the mortar's. */
+export const HIMARS_KIND = MORTAR_KIND + MORTAR_CHARGES.length;
+/** A rocket that hasn't come down after this long bursts anyway. */
+export const HIMARS_LIFE_TICKS = Math.round(30 / TICK_DT);
+/** Whether a rocket kind is a HIMARS rocket. */
+export const isHimarsRocket = (kind: number | undefined): boolean => kind !== undefined && kind >= HIMARS_KIND && kind < HIMARS_KIND + HIMARS_SPEEDS.length;
 export const HIMARS_MIN_RANGE = 70;
 export const HIMARS_MAX_RANGE = 520;
 /** The view pitch (rad, up positive) that asks for the closest and the farthest range; between them it grows geometrically. */
@@ -184,3 +192,75 @@ export function himarsShot(mouthY: number, range: number, targetY: number): { mo
 
 /** The pod's elevation for a view pitch on level ground: what the pod lays to while the driver aims. */
 export const himarsElevation = (pitch: number): number => himarsShot(0, himarsRange(pitch), 0).pitch;
+
+/** Rockets in a salvo, the ticks between them (a ripple, 0.3 s), and the reload after a salvo starts (20 s). */
+export const SALVO_ROCKETS = POD_TUBES.length;
+export const SALVO_RIPPLE_TICKS = 9;
+export const HIMARS_RELOAD_TICKS = Math.round(20 / TICK_DT);
+/** A HIMARS warhead's blast against an RPG's: it hits harder and reaches further (server combat.ts blast). */
+export const HIMARS_POWER = 2.5;
+export const HIMARS_REACH = 1.6;
+/**
+ * Where each rocket of a salvo is aimed around the marked spot (m: across the line of fire, then along it), so six
+ * land as a tight group: the spot itself, then a ring about four metres out. Fixed, so the server and the marker agree.
+ */
+export const SALVO_PATTERN: readonly { across: number; along: number }[] = [
+  { across: 0, along: 0 }, { across: 3.5, along: 1.5 }, { across: -3.5, along: 1.5 },
+  { across: 2, along: -3.5 }, { across: -2, along: -3.5 }, { across: 0, along: 4 },
+];
+/** The first stretch of a rocket's flight checked for cover over the pod (s), in this many straight pieces. */
+const CLEAR_TIME = 1;
+const CLEAR_STEPS = 8;
+
+/**
+ * The spot a laid pod puts its salvo on: `himarsRange(pitch)` metres from the turntable along `yaw`, on the ground
+ * there (`groundY`, the caller's physics: carGround, or the sea's surface).
+ */
+export function himarsSpot(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw'>, yaw: number, pitch: number, groundY: (x: number, z: number) => number): { x: number; y: number; z: number; range: number } {
+  const ax = v.x + Math.sin(v.yaw) * POD_TURNTABLE_Z;
+  const az = v.z + Math.cos(v.yaw) * POD_TURNTABLE_Z;
+  const range = himarsRange(pitch);
+  const x = ax - Math.sin(yaw) * range;
+  const z = az - Math.cos(yaw) * range;
+  return { x, y: groundY(x, z), z, range };
+}
+
+/**
+ * Rocket `i` of a salvo on `spot`: it leaves tube `i`'s mouth on the high-angle launch that drops it on its place in
+ * the pattern. Its kind (HIMARS_KIND plus the motor), launch point, unit direction and flight time (s).
+ */
+export function salvoRocket(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'turret' | 'gun'>, i: number, spot: { x: number; y: number; z: number }): { kind: number; x: number; y: number; z: number; dx: number; dy: number; dz: number; flight: number } {
+  const m = tubeMouth(v, i);
+  const bearing = Math.atan2(-(spot.x - m.x), -(spot.z - m.z));
+  const p = SALVO_PATTERN[i % SALVO_PATTERN.length]!;
+  // Along the line of fire is (-sin, -cos); across it (right) is (cos, -sin).
+  const tx = spot.x + Math.cos(bearing) * p.across - Math.sin(bearing) * p.along;
+  const tz = spot.z - Math.sin(bearing) * p.across - Math.cos(bearing) * p.along;
+  const yaw = Math.atan2(-(tx - m.x), -(tz - m.z));
+  const shot = himarsShot(m.y, Math.hypot(tx - m.x, tz - m.z), spot.y);
+  const c = Math.cos(shot.pitch);
+  return { kind: HIMARS_KIND + shot.motor, x: m.x, y: m.y, z: m.z, dx: -Math.sin(yaw) * c, dy: Math.sin(shot.pitch), dz: -Math.cos(yaw) * c, flight: shot.flight };
+}
+
+/**
+ * Whether a rocket's first second of flight is clear: under a roof (the motor pool's canopy) or hard against a wall,
+ * the salvo would go off on the truck, so it won't fire (the HUD says why). `hit` is the world's raycast along a unit
+ * direction for a length; true when something is in the way.
+ */
+export function salvoClear(rocket: { kind: number; x: number; y: number; z: number; dx: number; dy: number; dz: number }, speed: number, hit: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, length: number) => boolean): boolean {
+  let ax = rocket.x;
+  let ay = rocket.y;
+  let az = rocket.z;
+  for (let s = 1; s <= CLEAR_STEPS; s++) {
+    const t = (s / CLEAR_STEPS) * CLEAR_TIME;
+    const bx = rocket.x + rocket.dx * speed * t;
+    const by = rocket.y + rocket.dy * speed * t - 0.5 * HIMARS_GRAVITY * t * t;
+    const bz = rocket.z + rocket.dz * speed * t;
+    const length = Math.hypot(bx - ax, by - ay, bz - az);
+    if (length > 1e-6 && hit(ax, ay, az, (bx - ax) / length, (by - ay) / length, (bz - az) / length, length)) return false;
+    ax = bx;
+    ay = by;
+    az = bz;
+  }
+  return true;
+}
