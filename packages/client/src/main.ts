@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
@@ -404,6 +404,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   destructionView.addSkin({ refresh: () => glassView.wallsChanged() });
   // The hour follows the room's clock (its Hello) on the server tick, so everyone in a room shares one sky. ?time= pins
   // it for testing and screenshots, and ?cycle runs a fast local day (an hour every 10 s).
+  /** Screenshots only: turns the camera round the player without turning them (radians, 0 = behind). */
+  let photoYaw = 0;
   let pinnedHour: number | null = params.has('time') ? Number(params.get('time')) : null;
   let dayClock: DayClock | null = null;
   let hour = pinnedHour ?? FROZEN_DAY_HOUR;
@@ -1546,7 +1548,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts): right mouse held, or SHOOT held on touch. */
   // Not from an aircraft: its pilot's right mouse button fires its rockets.
   const drivingBy = (): boolean =>
-    (predictor?.state?.vehicle ?? 0) !== 0 && !(predictor?.vehicle && (isTank(predictor.vehicle) || isAircraft(predictor.vehicle))) && !!selfSnap && selfSnap.health > 0 && ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0 && (input.wantsScope || (input.touch.driveBy && input.touch.fire));
+    (predictor?.state?.vehicle ?? 0) !== 0 && !(predictor?.vehicle && (isTank(predictor.vehicle) || isAircraft(predictor.vehicle))) && !!selfSnap && selfSnap.health > 0 && driveByWeapon(selfSnap.weapon, selfSnap.owned ?? 0) !== null && (input.wantsScope || (input.touch.driveBy && input.touch.fire));
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
   let nextLocalShot = 0;
   // Fire held on the last step: a charge goes out once per press, as the server's does.
@@ -2612,6 +2614,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get envBakes() { return world.envBakes; },
     get renderer() { return renderer; },
     get dayClock() { return dayClock; },
+    /** Screenshots only (with swingSpeed 0): freezes every melee swing at this many seconds in. */
+    set swingAge(a: number) { for (const id of avatars.keys()) weapons.swingTo(id, a); },
+    set photoYaw(a: number) { photoYaw = a; },
     setYaw: (yaw: number) => { input.yaw = yaw; input.noteLook(); },
     /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
     get yaw() { return input.yaw; },
@@ -2873,7 +2878,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     input.touch.himars = input.touch.driving && !!predictor?.vehicle && isHimars(predictor.vehicle);
     // A Black Hawk's door gunner fires the minigun with the same SHOOT button.
     const touchGunner = !!predictor?.vehicle && !!doorGun(predictor.vehicle, predictor.state?.seat);
-    input.touch.driveBy = input.touch.driving && !input.touch.tank && !input.touch.himars && !!selfSnap && (touchGunner || ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0);
+    input.touch.driveBy = input.touch.driving && !input.touch.tank && !input.touch.himars && !!selfSnap && (touchGunner || driveByWeapon(selfSnap.weapon, selfSnap.owned ?? 0) !== null);
     input.touch.swimming = !!predictor?.state && inWater(predictor.state);
     input.touch.stance = predictor?.state ? stanceOf(predictor.state) : 0;
     const myRide = predictor?.state?.ride ? sim.rides.get(predictor.state.ride) : undefined;
@@ -2968,7 +2973,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       } else if (weapon.kind === 'throw' && me && selfSnap) {
         // A throw: Fire held gets it ready (the arm cocks back), let go throws it, as the server does; ours flies at once.
         const fire = (cmd.buttons & Buttons.Fire) !== 0;
-        const able = selfSnap.health > 0 && !selfSnap.down && !me.vehicle && !inWater(me);
+        const seated = me.vehicle ? sim.vehicles.get(me.vehicle) : undefined;
+        // At the wheel only while aiming out of the window, and never through the windscreen.
+        const able = selfSnap.health > 0 && !selfSnap.down && !inWater(me) && (!me.vehicle || (!!seated && selfSnap.driveBy !== undefined && (cmd.buttons & Buttons.Aim) !== 0 && driveByThrowFrom(me.x, me.y, me.z, seated, cmd.yaw, cmd.pitch ?? 0) !== null));
         if (localCook && (!able || localCook.weapon !== selfSnap.weapon)) {
           localCook = null;
           weapons.windUp(playerId, false);
@@ -2978,7 +2985,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         } else if (localCook && !fire) {
           const kind = (WEAPONS[localCook.weapon]!.throws ?? 0) as ThrownKind;
           const pitch = cmd.pitch ?? 0;
-          throwablesView.predict({ kind, thrower: playerId, ...throwOrigin(me.x, me.y, me.z, cmd.yaw, pitch, aimHeight(me)), ...throwVelocity(kind, cmd.yaw, pitch, me.vx, me.vz) }, localTick);
+          throwablesView.predict({ kind, thrower: playerId, ...((seated && driveByThrowFrom(me.x, me.y, me.z, seated, cmd.yaw, pitch)) || throwOrigin(me.x, me.y, me.z, cmd.yaw, pitch, aimHeight(me))), ...throwVelocity(kind, cmd.yaw, pitch, me.vx, me.vz), ...(seated ? { clear: seated.id } : {}) }, localTick);
           weapons.threw(playerId);
           nextLocalShot = localTick + WEAPONS[localCook.weapon]!.interval;
           localCook = null;
@@ -3041,10 +3048,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const car = sim.vehicles.get(me.vehicle);
         const ray = car ? driveByRay(me.x, me.y, me.z, car, cmd.yaw, cmd.pitch ?? 0) : null;
         if (ray) {
-          nextLocalShot = localTick + WEAPONS[DRIVE_BY_WEAPON]!.interval;
-          const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, WEAPONS[DRIVE_BY_WEAPON]!.range, me.vehicle)?.t ?? WEAPONS[DRIVE_BY_WEAPON]!.range;
+          nextLocalShot = localTick + weapon.interval;
+          const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, me.vehicle)?.t ?? weapon.range;
           weapons.fire(playerId);
-          audio.localShot(DRIVE_BY_WEAPON);
+          audio.localShot(selfSnap.weapon);
           tracers.add(tracerFrom(playerId, [ray.ox, ray.oy, ray.oz]), [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
         }
       }
@@ -3496,7 +3503,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else camTarget.copy(target);
     if (!onFootCam) cameraCollision.reset();
     shoulderCam = false;
-    const orbit = orbitPosition(camTarget, input.yaw, input.pitch, distance, lowest, ceiling, gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
+    const orbit = orbitPosition(camTarget, input.yaw + photoYaw, input.pitch, distance, lowest, ceiling, gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
     camera.position.set(orbit.x, orbit.y, orbit.z);
     // On foot, indoors or out, a ball swept from the aim point pulls the camera in short of any wall, slab, window or
     // piece of furniture behind, and lets it back out smoothly once clear.
@@ -4015,9 +4022,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     {
       // The aim preview while our throw is held ready: from the hand along the aim the throw would take now.
       const me = predictor?.state;
-      if (localCook && me && !me.vehicle) {
+      if (localCook && me) {
+        const seated = me.vehicle ? sim.vehicles.get(me.vehicle) : undefined;
         const kind = (WEAPONS[localCook.weapon]!.throws ?? 0) as ThrownKind;
-        throwablesView.preview({ kind, from: throwOrigin(me.x, me.y, me.z, input.yaw, input.pitch, aimHeight(me)), v: throwVelocity(kind, input.yaw, input.pitch, me.vx, me.vz) }, camera);
+        throwablesView.preview({ kind, from: (seated && driveByThrowFrom(me.x, me.y, me.z, seated, input.yaw, input.pitch)) || throwOrigin(me.x, me.y, me.z, input.yaw, input.pitch, aimHeight(me)), v: throwVelocity(kind, input.yaw, input.pitch, me.vx, me.vz) }, camera);
       } else throwablesView.preview(null);
       // A lit Molotov in the hand: its rag burns.
       for (const [id, tip] of weapons.litRags()) fx.ragFlame(0x8000 + (id & 0x7fff), tip.x, tip.y, tip.z, frameDt);
@@ -4255,11 +4263,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       // The sidearm out of the window, over the hands on the wheel.
       if (id === playerId) {
-        if (drivingBy()) weapons.driveBy(id, avatar, input.yaw, input.pitch, frameDt);
+        if (drivingBy()) weapons.driveBy(id, avatar, input.yaw, input.pitch, frameDt, driveByWeapon(selfSnap!.weapon, selfSnap!.owned ?? 0) ?? DRIVE_BY_WEAPON, !!selfSnap!.reloading);
         else weapons.remove(id);
       } else {
         const p = remotes.find((r) => r.id === id);
-        if (p?.driveBy !== undefined) weapons.driveBy(id, avatar, p.driveBy, p.aim ?? 0, frameDt);
+        if (p?.driveBy !== undefined) weapons.driveBy(id, avatar, p.driveBy, p.aim ?? 0, frameDt, p.weapon, !!p.reloading);
         else weapons.remove(id);
       }
     }
@@ -4383,7 +4391,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     clubLucero.update(now / 1000);
     // Signals run on game time from the server tick, so every player sees the same phase.
     props?.update((buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT) * TICK_DT);
-    if (predictor?.state) casinoUi.frame(predictor.state.x, predictor.state.z, estimatedTick);
+    if (predictor?.state) casinoUi.frame(predictor.state.x, predictor.state.z, estimatedTick, predictor.state.y);
     if (predictor?.state) {
       const car = predictor.state.vehicle ? sim.vehicles.get(predictor.state.vehicle) : undefined;
       bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);

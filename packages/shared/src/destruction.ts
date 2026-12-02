@@ -2,7 +2,7 @@ import { INNER_DOOR_HEIGHT, facadeRect, PARTITION_THICKNESS, SLAB_THICKNESS, wal
 import type { BlockLayout, Footprint } from './world/block';
 import { sides } from './world/kit-plan';
 import { HOUSE_TOUCH, houseChunks, houseFixtures, houseLevels } from './estates/house-chunks';
-import { housesIn, type House, type HouseId } from './estates/houses';
+import { HOUSES, housesIn, type House, type HouseId } from './estates/houses';
 import { CAFE, CAFE_ROOF_TOP, cafeChunks, cafeFixtures } from './world/lantern-cafe';
 import { bankChunks, bankFixtures } from './bank/chunks';
 import { BACK_WALL_Z, BANK_BUILDING_ID, BANK_ROOF, GROUND_TOP } from './bank/geometry';
@@ -29,6 +29,11 @@ export interface Chunk {
    * inside its walls), where their rubble lands. Missing: the ground.
    */
   on?: Platform;
+  /**
+   * Never falls (a mansion's safe and the wall panel it is set in: the owner's rule is that the safes are
+   * indestructible). It holds up what stands on it, like the ground.
+   */
+  fixed?: true;
   /** Stands on something that never falls (a mansion's static plinth or steps): grounded like one on the ground. */
   footed?: true;
 }
@@ -400,6 +405,23 @@ export function moundOf(b: DestructibleBuilding, chunks: readonly Chunk[], down:
   z0 = Math.max(z0, f.z - f.d / 2 + 0.4);
   // The bank's heap stays in the hall, clear of the vault's front: its door has to stay reachable in the rubble.
   if (b.bespoke === 'bank') z0 = Math.max(z0, BANK_MOUND_NORTH);
+  // A mansion's heap leaves its safe's pad clear (the safe never falls, and is worked standing on the floor): the
+  // biggest of the heaps that stop short of the pad on one side.
+  const pad = b.house ? HOUSES.find((h) => h.id === b.house)?.safe.pad : undefined;
+  // (Its foot spreads past the outline by half the slope's run.)
+  const clear = SAFE_CLEAR + (h * MOUND_SLOPE) / 2;
+  if (pad && pad.x > x0 - clear && pad.x < x1 + clear && pad.z > z0 - clear && pad.z < z1 + clear) {
+    const cuts = [
+      [Math.max(x0, pad.x + clear), x1, z0, z1],
+      [x0, Math.min(x1, pad.x - clear), z0, z1],
+      [x0, x1, Math.max(z0, pad.z + clear), z1],
+      [x0, x1, z0, Math.min(z1, pad.z - clear)],
+    ] as const;
+    const area = (c: readonly number[]): number => Math.max(0, c[1]! - c[0]!) * Math.max(0, c[3]! - c[2]!);
+    const best = cuts.reduce((p, q) => (area(q) > area(p) ? q : p));
+    if (area(best) <= 0) return null;
+    [x0, x1, z0, z1] = best;
+  }
   z1 = Math.min(z1, f.z + f.d / 2 - 0.4);
   const spread = h * MOUND_SLOPE;
   // The top sits in from the outline by half the spread; the foot spreads out by the other half (rounded to cm).
@@ -451,6 +473,9 @@ export const ownDrawn = (b: DestructibleBuilding): boolean => !!(b.house || b.be
 function housePlan(house: House, b: Footprint): WalkInPlan {
   return outlinePlan(b, houseLevels(house), house.bounds.top);
 }
+
+/** A mansion's collapse heap stops this far (m) from its safe's pad, so the safe can be worked from the floor. */
+const SAFE_CLEAR = 1.6;
 
 /** The bank's collapse heap starts this far south (m): a clear lane in front of the vault's wall and door. */
 const BANK_MOUND_NORTH = BACK_WALL_Z + 3;
@@ -778,7 +803,7 @@ export class Destruction {
   private mark(ids: readonly number[]): number[] {
     const out: number[] = [];
     for (const id of ids) {
-      if (id < 0 || id >= this.chunks.length || !this.alive[id]) continue;
+      if (id < 0 || id >= this.chunks.length || !this.alive[id] || this.chunks[id]!.fixed) continue;
       this.alive[id] = 0;
       this.order.push(id);
       out.push(id);

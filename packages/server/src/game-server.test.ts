@@ -178,6 +178,8 @@ describe('rooms', () => {
     expect(hellos[0]!.resume).toMatch(/^[0-9a-f]{32}$/);
     const list = await (await fetch(server.url + '/api/rooms')).json();
     expect(list).toMatchObject({ protocol: PROTOCOL_VERSION, capacity: 3, rooms: [{ id: 'bay-1', name: 'Bay 1', players: 2 }, { id: 'bay-2', players: 1 }] });
+    // Both rooms of this server's two are running, so the lobby offers no Create.
+    expect((list as { open: unknown }).open).toEqual({});
     // Each room is its own world: bay-2's player isn't in bay-1's snapshots.
     await waitFor(() => clients[0]!.messages.filter((m) => m.type === MessageType.Snapshot).length > 2);
     const seen = clients[0]!.messages.flatMap((m) => (m.type === MessageType.Snapshot ? m.players.map((p) => p.id) : []));

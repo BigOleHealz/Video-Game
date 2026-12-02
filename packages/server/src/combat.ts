@@ -9,7 +9,9 @@ import {
   aimRay,
   sightsAtEye,
   driveByRay,
-  DRIVE_BY_WEAPON,
+  driveByClear,
+  driveByThrowFrom,
+  driveByWeapon,
   type WeaponDef,
   BLAST_CHUNK_RADIUS,
   BLAST_PLAYER_DAMAGE,
@@ -643,7 +645,9 @@ export class Combat {
       if (!p.down && !seat.wrecked) this.himarsFire(id, arms, seat, input, tick);
       return;
     }
-    arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
+    // Out of the window with one hand: the sidearm, or a grenade or Molotov if that's what's in hand.
+    const windowGun = driveByWeapon(arms.weapon, arms.owned);
+    arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && windowGun !== null;
     arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
     // The mortar is laid while it's sighted: set down where they stand, and packed away again if they leave the spot.
     if (arms.sights && WEAPONS[arms.weapon]!.mortar && !inWater(p)) {
@@ -653,7 +657,7 @@ export class Combat {
     if (arms.sights && WEAPONS[arms.weapon]!.seeker && !inWater(p) && !arms.reloadUntil) this.shoulderSeek(p, input, tick, arms);
     else arms.lock = null;
     if (p.vehicle && !arms.driveBy) return;
-    const slot = arms.driveBy ? DRIVE_BY_WEAPON : arms.weapon;
+    const slot = arms.driveBy ? windowGun! : arms.weapon;
     const weapon = WEAPONS[slot]!;
     if (weapon.kind === 'melee') {
       if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || onLedge(p) || arms.swing || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
@@ -665,7 +669,7 @@ export class Combat {
       return;
     }
     if (weapon.kind === 'throw') {
-      this.throwInput(id, p, arms, input, tick, slot, !!seat);
+      this.throwInput(id, p, arms, input, tick, slot, seat);
       return;
     }
     if (weapon.kind === 'charge') {
@@ -721,10 +725,10 @@ export class Combat {
    * A thrown weapon in hand: Fire held gets it ready (a grenade's pin comes out, a Molotov's rag is lit), Fire let go
    * throws it along the aim from over the shoulder (throwables.ts). The next one comes out over the reload.
    */
-  private throwInput(id: number, p: SimPlayer, arms: Arms, input: InputCommand, tick: number, slot: number, seated: boolean): void {
+  private throwInput(id: number, p: SimPlayer, arms: Arms, input: InputCommand, tick: number, slot: number, seat: VehicleState | undefined): void {
     const fire = (input.buttons & Buttons.Fire) !== 0;
     if (!arms.cook) {
-      if (!fire || seated || p.down || inWater(p) || stanceBusy(p) || onLedge(p) || arms.reloadUntil || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
+      if (!fire || (seat && !driveByClear(seat.yaw, input.yaw)) || p.down || inWater(p) || stanceBusy(p) || onLedge(p) || arms.reloadUntil || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
       if (arms.ammo[slot]! <= 0) {
         this.reload(arms, slot, tick);
         return;
@@ -737,10 +741,14 @@ export class Combat {
     arms.cook = undefined;
     const kind = WEAPONS[cook.weapon]!.throws as ThrownKind;
     const pitch = input.pitch ?? 0;
-    const from = throwOrigin(p.x, p.y, p.z, input.yaw, pitch, aimHeight(p));
+    // Out of a car: from the sill of the window the aim points out of, never through the windscreen, with the car's own
+    // speed on top, and the car passes through it for its first moments (a throw can't hit its own thrower's car).
+    const window = seat ? driveByThrowFrom(p.x, p.y, p.z, seat, input.yaw, pitch) : null;
+    if (seat && !window) return this.dropCooked(id, p, arms, tick, false);
+    const from = window ?? throwOrigin(p.x, p.y, p.z, input.yaw, pitch, aimHeight(p));
     // Never out through a wall the hand is pressed against: from the chest if the shoulder's point is inside it.
-    const start = this.clearThrowStart(p, from);
-    this.throwables.add({ kind, thrower: id, ...start, ...throwVelocity(kind, input.yaw, pitch, p.vx, p.vz), ...(kind === ThrownKind.Grenade ? { fuse: tick + this.fuseLeft(arms, cook) } : {}) }, tick);
+    const start = this.clearThrowStart(p, from, seat?.id);
+    this.throwables.add({ kind, thrower: id, ...start, ...throwVelocity(kind, input.yaw, pitch, p.vx, p.vz), ...(seat ? { clear: seat.id } : {}), ...(kind === ThrownKind.Grenade ? { fuse: tick + this.fuseLeft(arms, cook) } : {}) }, tick);
     arms.ammo[cook.weapon] = Math.max(0, arms.ammo[cook.weapon]! - 1);
     cool(arms, WEAPONS[cook.weapon]!.interval, tick);
     if (arms.ammo[cook.weapon]! <= 0) this.reload(arms, cook.weapon, tick);
@@ -748,13 +756,13 @@ export class Combat {
   }
 
   /** The hand's point over the shoulder, or the chest's if a wall stands between them (pressed up against it). */
-  private clearThrowStart(p: SimPlayer, from: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+  private clearThrowStart(p: SimPlayer, from: { x: number; y: number; z: number }, skip?: number): { x: number; y: number; z: number } {
     const cy = p.y + 1.2;
     const dx = from.x - p.x;
     const dy = from.y - cy;
     const dz = from.z - p.z;
     const d = Math.hypot(dx, dy, dz) || 1;
-    const wall = this.sim.physics.raycast(p.x, cy, p.z, dx / d, dy / d, dz / d, d + 0.08);
+    const wall = this.sim.physics.raycast(p.x, cy, p.z, dx / d, dy / d, dz / d, d + 0.08, skip);
     if (!wall) return from;
     const t = Math.max(0, wall.t - 0.12);
     return { x: p.x + (dx / d) * t, y: cy + (dy / d) * t, z: p.z + (dz / d) * t };
@@ -2494,7 +2502,7 @@ export class Combat {
       const cooked = WEAPONS[arms.cook.weapon]!.throws === ThrownKind.Grenade && (this.fuseLeft(arms, arms.cook) <= 0 || stalled);
       const struck = isDead(p) || !!p.down;
       if (cooked || struck) this.dropCooked(id, p, arms, tick, true, cooked);
-      else if (p.vehicle || inWater(p) || arms.weapon !== arms.cook.weapon) this.dropCooked(id, p, arms, tick, false);
+      else if ((p.vehicle && !arms.driveBy) || inWater(p) || arms.weapon !== arms.cook.weapon) this.dropCooked(id, p, arms, tick, false);
     }
   }
 
