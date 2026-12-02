@@ -2106,6 +2106,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The estate house the local player stands in, the interiors built, the doors' openness, the safes as last sent, and the prompt showing. */
     get estateRoom() { return predictor?.state ? (houseAt(predictor.state.x, predictor.state.z, predictor.state.y)?.house.id ?? null) : null; },
     get estateInteriors() { return estateHouses.builtInteriors; },
+    /** The mansions as destructible buildings: chunks down, and the share of each house's own meshes still drawn. */
+    get mansions() {
+      return sim.destruction.buildings.filter((b) => b.house).map((b) => ({ id: b.house!, down: sim.destruction.downIn(b), chunks: b.count, drawn: b.house === 'palazzo' ? palazzo?.drawn ?? 1 : casaView?.drawn ?? 1 }));
+    },
     get estateDoors() { return estateHouses.doorsOpen(); },
     get estates() { return estateUi.latest; },
     get estatePrompt() { return estateUi.prompting; },

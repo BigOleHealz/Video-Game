@@ -33,7 +33,7 @@ import {
 const hedgeKey = (run: WallRun, index: number): string => `${run.alongX ? 'x' : 'z'}:${run.line}:${run.from}:${index}`;
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, worldUvBox } from './interior-kit';
-import { concatRuns, hideFallenInstances, KeyedIndex, type KeyedRuns } from './keyed-mesh';
+import { concatRuns, drawnShare, hideFallenInstances, KeyedIndex, type KeyedRuns } from './keyed-mesh';
 import { drawKitchen } from './casa-luma-kitchen';
 import type { Kit } from './kit/kit-view';
 import { shadowProxy, type CasterPart } from './shadow-casters';
@@ -450,6 +450,11 @@ export class CasaLumaView {
 
   /** The merged meshes (and the shadow proxy) whose triangles go with the house's chunks, when it is destructible. */
   private readonly keyed: KeyedIndex[] = [];
+
+  /** The share of the house's own meshes still drawn (1 whole; debug and e2e). */
+  get drawn(): number {
+    return drawnShare(this.keyed);
+  }
   private readonly destruction: Destruction | null;
   private readonly alive = (id: number): boolean => this.destruction?.isAlive(id) ?? true;
 

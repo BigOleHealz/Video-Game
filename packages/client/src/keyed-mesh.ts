@@ -14,12 +14,20 @@ export interface KeyedRuns {
  */
 export class KeyedIndex {
   private readonly full: Uint32Array;
+  /** Indices drawn since the last write (all of them until one). */
+  drawn: number;
 
   constructor(
     readonly geometry: THREE.BufferGeometry,
     readonly runs: KeyedRuns,
   ) {
     this.full = Uint32Array.from(geometry.index!.array as ArrayLike<number>);
+    this.drawn = this.full.length;
+  }
+
+  /** Every index it has. */
+  get total(): number {
+    return this.full.length;
   }
 
   /** Draws only the runs whose key is visible; returns how many indices are drawn. */
@@ -36,6 +44,7 @@ export class KeyedIndex {
     }
     index.needsUpdate = true;
     this.geometry.setDrawRange(0, o);
+    this.drawn = o;
     return o;
   }
 }
@@ -87,4 +96,15 @@ export function hideFallenInstances(root: THREE.Object3D, alive: (id: number) =>
     }
     if (changed) inst.instanceMatrix.needsUpdate = true;
   });
+}
+
+/** How much of a house's keyed meshes is drawn: the share of their indices left standing (1 when whole). */
+export function drawnShare(list: readonly KeyedIndex[]): number {
+  let drawn = 0;
+  let total = 0;
+  for (const k of list) {
+    drawn += k.drawn;
+    total += k.total;
+  }
+  return total ? drawn / total : 1;
 }

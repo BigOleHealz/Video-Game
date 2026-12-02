@@ -3,7 +3,7 @@ import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floo
 import { ceilingOwner, dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, worldUvBox, type Placement } from './interior-kit';
-import { concatRuns, hideFallenInstances, KeyedIndex, type KeyedRuns } from './keyed-mesh';
+import { concatRuns, drawnShare, hideFallenInstances, KeyedIndex, type KeyedRuns } from './keyed-mesh';
 import { addCourtyardStone, PalazzoCourtyardView } from './palazzo-courtyard';
 import { PalazzoParterreView } from './palazzo-parterre';
 import { drawPalazzoKitchen, kitchenBuilder, type PalazzoKitchenMaterials } from './palazzo-kitchen';
@@ -401,6 +401,11 @@ export class PalazzoMareView {
   private readonly lastCamera = { x: 0, z: 0 };
   /** The merged meshes (and the shadow proxy) whose triangles go with the house's chunks, when it is destructible. */
   private readonly keyed: KeyedIndex[] = [];
+
+  /** The share of the house's own meshes still drawn (1 whole; debug and e2e). */
+  get drawn(): number {
+    return drawnShare(this.keyed);
+  }
   /** The balusters' instances, with the chunk each goes with. */
   private readonly rails: { inst: THREE.InstancedMesh; matrices: THREE.Matrix4[]; keys: number[] }[] = [];
   private readonly balusterKeys = new Map<MareMat, number[]>();
