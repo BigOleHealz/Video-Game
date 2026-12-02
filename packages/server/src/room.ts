@@ -74,6 +74,7 @@ import {
 import { Bank } from './bank';
 import { Market } from './market';
 import { LanternCafe } from './lantern-cafe';
+import { LuceroCrowd } from './club-lucero';
 import { Basketball } from './basketball';
 import { Volleyball } from './volleyball';
 import { SkatePark } from './skate-park';
@@ -209,6 +210,7 @@ export class Room {
   readonly market: Market;
   /** Caffè Lanterna's barista, scooper and customer. */
   readonly cafe: LanternCafe;
+  readonly luceroCrowd: LuceroCrowd;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
   /** Kills and deaths per player this session (tallyOf). */
@@ -446,6 +448,15 @@ export class Room {
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
     });
     this.cafe = new LanternCafe(this.sim, { post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look), isAlive: (id) => this.peds.isAlive(id) });
+    this.luceroCrowd = new LuceroCrowd(this.sim, {
+      postPartier: (x, z, yaw, look, y) => this.peds.postPartier(x, z, yaw, look, y),
+      stage: (id, x, z, yaw, speed, act, y, stance) => this.peds.stage(id, x, z, yaw, speed, act, y, stance),
+      hunker: (id, tick, ticks) => this.peds.hunker(id, tick, ticks),
+      fright: (id, tick) => this.peds.fright(id, tick),
+      where: (id) => this.peds.partierAt(id),
+      isAlive: (id) => this.peds.isAlive(id),
+      players: () => this.sim.players.values(),
+    });
     this.economy.onItems = (id, items) => this.market.give(id, items);
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
@@ -718,6 +729,7 @@ export class Room {
     this.basketball?.step(this.tick);
     this.volleyball?.step(this.tick);
     this.beachClub?.step(this.tick);
+    this.luceroCrowd.step(this.tick);
     this.skatePark?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);

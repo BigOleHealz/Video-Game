@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY_WITH_BASE, initPhysics, STAIR_LANDING, STAIR_LANE, STAIR_GAP, stairRisers, STAIR_RISE, type PlanRect } from '@game/shared';
+import { CITY_WITH_BASE, initPhysics, ownDrawn, STAIR_LANDING, STAIR_LANE, STAIR_GAP, stairRisers, STAIR_RISE, type PlanRect } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -27,7 +27,7 @@ describe('stairs in the walk-in buildings', () => {
   it('every building with upper floors has a stairwell, and only those', () => {
     const r = room();
     // (A mansion's stairs are its own: estates/*.ts.)
-    for (const b of r.sim.destruction.buildings.filter((x) => !x.house)) expect(!!b.plan.stairwell, b.id).toBe(b.plan.storeys.floors > 0);
+    for (const b of r.sim.destruction.buildings.filter((x) => !ownDrawn(x))) expect(!!b.plan.stairwell, b.id).toBe(b.plan.storeys.floors > 0);
     expect(r.sim.destruction.buildings.filter((b) => b.plan.stairwell).length).toBeGreaterThanOrEqual(4);
   });
 

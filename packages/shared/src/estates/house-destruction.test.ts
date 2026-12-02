@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Destruction } from '../destruction';
+import { Destruction, ownDrawn } from '../destruction';
 import { CITY_WITH_BASE } from '../world/military';
 import { MARE_PIECES } from './palazzo-mare';
 import { dressPieces, houseChunks, houseFurnitureOwners } from './house-chunks';
@@ -29,7 +29,7 @@ describe('mansions are destructible', () => {
     const d = fresh();
     const houses = d.buildings.filter((b) => b.house);
     expect(houses.map((b) => b.house).sort()).toEqual(['casa', 'palazzo']);
-    const kit = d.buildings.filter((b) => !b.house);
+    const kit = d.buildings.filter((b) => !ownDrawn(b));
     const lastKit = Math.max(...kit.map((b) => b.first + b.count));
     for (const b of houses) {
       expect(b.first).toBeGreaterThanOrEqual(lastKit);
