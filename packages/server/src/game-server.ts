@@ -61,13 +61,14 @@ export interface GameServerOptions {
   /** Police heat each new player starts with (default 0; the helicopter's e2e starts everyone at four stars). */
   startingHeat?: number;
   /** Where players appear, instead of the layout's spawn (an e2e server that starts everyone on the basketball court). */
-  spawn?: { x: number; z: number; yaw: number } | undefined;
+  spawn?: { x: number; z: number; yaw: number; y?: number } | undefined;
   /** One more parked car, here (an e2e server that needs a car where the layout has none). */
   carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean } | undefined;
   /** One civilian standing at a fixed post here, who doesn't walk or run (the e2e ped-kill test's target). */
   pedAt?: { x: number; z: number; yaw: number } | undefined;
   /** An explosion at a point some ticks after each room opens (e2e: BLAST_AT). */
   blastAt?: { x: number; y: number; z: number; tick: number } | undefined;
+  glassAt?: { x: number; y: number; z: number; r: number } | undefined;
   /** Where guns come from (shared combat.ts). Testing, the default, starts everyone armed; street starts them with a bat. */
   armory?: Armory | undefined;
   /** Real seconds per in-game day (DAY_MINUTES; default 48 minutes). 0 stops the clock. */
@@ -123,7 +124,7 @@ type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage |
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
   const clock = options.clock ?? systemClock;
-  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.armory ? { armory: options.armory } : {}) };
+  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.armory ? { armory: options.armory } : {}) };
   const dayLength = options.dayLength ?? DAY_LENGTH_S;
   // Server-side, at room creation only (never in the tick): a room made now picks up where the shared sky is.
   const dayClockNow = (): DayClock => wireDayClock({ length: dayLength, start: options.dayStartHour ?? hourOfEpoch(Date.now(), dayLength) });

@@ -400,6 +400,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const glassView = new GlassView(glassMap, profile.tier);
   world.scene.add(glassView.group);
   // A pane on a destructible building goes with the wall it sits in: no rim or cracks left hanging where the wall fell.
+  // A shot-out window is a hole in its wall for prediction too, so climbing through it predicts like the server.
+  sim.useGlass(glassMap);
+  let refreshTowers = (): void => {};
+  glassView.onLevel = (id, level) => {
+    if (sim.setPaneGone(id, level === PANE_GONE)) refreshTowers();
+  };
   const paneWalls = paneWallChunks(glassMap, sim.destruction.chunks);
   glassView.setStanding((id) => (paneWalls.get(id) ?? []).every((c) => sim.destruction.isAlive(c)));
   destructionView.addSkin({ refresh: () => glassView.wallsChanged() });
@@ -463,15 +469,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const towers = sim.destruction.buildings.filter((b) => b.ground > 0);
     const chunkedTowers = new Set<number>();
     const reloads = new Set<string>();
-    destructionView.addSkin({
-      refresh: () => {
-        for (const b of towers) {
-          if (sim.destruction.downIn(b) > 0 === chunkedTowers.has(b.index)) continue;
-          const { cx, cz } = cellOf(b.footprint.x, b.footprint.z);
-          reloads.add(`${cx},${cz}`);
-        }
-      },
-    });
+    // Damaged, or a window shot out (a hole to climb in through): its upper floors are drawn as chunks with their rooms.
+    const opened = (b: (typeof towers)[number]): boolean => sim.destruction.downIn(b) > 0 || sim.windowOpenIn(b.id);
+    refreshTowers = () => {
+      for (const b of towers) {
+        if (opened(b) === chunkedTowers.has(b.index)) continue;
+        const { cx, cz } = cellOf(b.footprint.x, b.footprint.z);
+        reloads.add(`${cx},${cz}`);
+      }
+    };
+    destructionView.addSkin({ refresh: () => refreshTowers() });
     reloadCells = () => {
       if (!reloads.size) return;
       const t = performance.now();
@@ -490,7 +497,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       for (const b of inCell) {
         const t = destructibleById.get(b.id);
         if (!t || t.ground === 0) continue;
-        if (sim.destruction.downIn(t) > 0) {
+        if (opened(t)) {
           damaged.add(b.id);
           chunkedTowers.add(t.index);
         } else chunkedTowers.delete(t.index);
