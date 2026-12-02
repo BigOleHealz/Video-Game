@@ -69,6 +69,59 @@ export const PARTS: readonly PartDef[] = [
   ...arm('R'),
 ];
 
+/**
+ * A quadruped: the dogs (assets/models/dog/pitbull.glb, a 52-joint rig facing +Z, about 2 model units to the top of the
+ * head; the view scales it). Parts keep the people's names in the people's order (hind legs as the legs, front legs as
+ * the arms), so the gore that takes a person's limb takes a dog's leg, and impacts and shots that pick parts by index
+ * find the same kind of part. Sizes are in model units (the model is scaled down about 3.5 times to a real pit bull).
+ * Axes in the bind pose: X is the dog's left, Y up, Z forward.
+ */
+function dogLegs(s: 'L' | 'R'): PartDef[] {
+  return [
+    { name: `${s}thigh`, bone: `backRump_${s}_${s === 'L' ? '038' : '02'}`, end: { bone: `backHip_${s}_${s === 'L' ? '039' : '03'}` }, radius: 0.16, mass: 2.2, parent: 'pelvis', kind: 'leg', joint: { kind: 'ball', limits: [[-1, 1.2], [-0.3, 0.3], [-0.5, 0.5]] } },
+    { name: `${s}calf`, bone: `backHip_${s}_${s === 'L' ? '039' : '03'}`, end: { bone: `backAnkle_${s}_${s === 'L' ? '041' : '00'}` }, radius: 0.1, mass: 1.1, parent: `${s}thigh`, kind: 'leg', joint: { kind: 'hinge', bend: [0, 0, -1], max: 1.6 } },
+  ];
+}
+function dogFrontLegs(s: 'L' | 'R'): PartDef[] {
+  const hip = s === 'L' ? 'frontHip_L_034' : 'frontHip_R_018';
+  const knee = s === 'L' ? 'frontKnee_L_035' : 'frontKnee_R_019';
+  const ankle = s === 'L' ? 'frontAnkle_L_036' : 'frontAnkle_R_020';
+  return [
+    { name: `${s}upperarm`, bone: hip, end: { bone: knee }, radius: 0.15, mass: 1.6, parent: 'chest', kind: 'arm', joint: { kind: 'ball', limits: [[-1, 1], [-0.3, 0.3], [-0.5, 0.5]] } },
+    { name: `${s}forearm`, bone: knee, end: { bone: ankle, extend: 0.1 }, radius: 0.09, mass: 0.8, parent: `${s}upperarm`, kind: 'arm', joint: { kind: 'hinge', bend: [0, 0, -1], max: 1.8 } },
+  ];
+}
+const SPINE: BallLimits = [[-0.35, 0.35], [-0.35, 0.35], [-0.25, 0.25]];
+export const DOG_PARTS: readonly PartDef[] = [
+  { name: 'pelvis', bone: 'Root_M_01', end: { bone: 'Spine1_M_014' }, radius: 0.42, mass: 6, parent: null, kind: 'torso' },
+  { name: 'abdomen', bone: 'Spine1_M_014', end: { bone: 'Chest_M_016' }, radius: 0.42, mass: 5, parent: 'pelvis', kind: 'torso', joint: { kind: 'ball', limits: SPINE } },
+  ...dogLegs('L'),
+  ...dogLegs('R'),
+  { name: 'chest', bone: 'Chest_M_016', end: { bone: 'NeckPart2_M_024' }, radius: 0.4, mass: 7, parent: 'abdomen', kind: 'torso', joint: { kind: 'ball', limits: SPINE } },
+  { name: 'head', bone: 'Head_M_026', end: { bone: 'joint1_028', extend: 0.05 }, radius: 0.22, mass: 3, parent: 'chest', kind: 'torso', joint: { kind: 'ball', limits: [[-0.9, 0.7], [-0.9, 0.9], [-0.4, 0.4]] } },
+  ...dogFrontLegs('L'),
+  ...dogFrontLegs('R'),
+];
+
+/**
+ * Which bodies a rig has, and how to read its bind pose. `ref` names a joint that never animates, for a rig whose bind
+ * pose is in other units than the model (the dog's skeleton is in centimetres under scaled nodes, its mesh isn't): the
+ * bind pose is read through that joint instead of the mesh. `lie` is how a body first seen dead lies: on its back (a
+ * person) or on its side (a dog).
+ */
+export interface RigSpec {
+  parts: readonly PartDef[];
+  ref?: string;
+  lie: 'back' | 'side';
+}
+export const HUMAN_RIG: RigSpec = { parts: PARTS, lie: 'back' };
+export const DOG_RIG: RigSpec = { parts: DOG_PARTS, ref: '_rootJoint', lie: 'side' };
+
+/** The rig for a skeleton: the dog's by its root joint's name, else a person's. */
+export function rigSpecFor(bones: readonly THREE.Bone[]): RigSpec {
+  return bones.some((b) => b.name === 'Root_M_01') ? DOG_RIG : HUMAN_RIG;
+}
+
 /** A part's body in bind-pose model space: where its collider sits relative to the bone origin. */
 export interface RigPart {
   def: PartDef;
@@ -90,6 +143,7 @@ export interface RigPart {
 export interface Rig {
   model: THREE.Object3D;
   parts: RigPart[];
+  spec: RigSpec;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -107,9 +161,13 @@ export function buildRig(model: THREE.Object3D): Rig | null {
   if (!mesh) return null;
   const skinned: THREE.SkinnedMesh = mesh;
   const skeleton = skinned.skeleton;
+  const spec = rigSpecFor(skeleton.bones);
   model.updateWorldMatrix(true, true);
-  // Bind pose, in model space: model⁻¹ × mesh × bindMatrix⁻¹ × boneInverse⁻¹.
-  const toModel = model.matrixWorld.clone().invert().multiply(skinned.matrixWorld).multiply(skinned.bindMatrixInverse);
+  // Bind pose, in model space: model⁻¹ × mesh × bindMatrix⁻¹ × boneInverse⁻¹ (or through a joint that never moves).
+  const ref = spec.ref ? skeleton.bones.findIndex((b) => b.name === spec.ref) : -1;
+  const toModel = ref >= 0
+    ? model.matrixWorld.clone().invert().multiply(skeleton.bones[ref]!.matrixWorld).multiply(skeleton.boneInverses[ref]!)
+    : model.matrixWorld.clone().invert().multiply(skinned.matrixWorld).multiply(skinned.bindMatrixInverse);
   const restOf = (name: string): THREE.Matrix4 | null => {
     const i = skeleton.bones.findIndex((b) => b.name === name);
     if (i < 0) return null;
@@ -117,7 +175,7 @@ export function buildRig(model: THREE.Object3D): Rig | null {
   };
   const position = (m: THREE.Matrix4): THREE.Vector3 => new THREE.Vector3().setFromMatrixPosition(m);
   const parts: RigPart[] = [];
-  for (const def of PARTS) {
+  for (const def of spec.parts) {
     const bone = skeleton.bones.find((b) => b.name === def.bone);
     const rest = restOf(def.bone);
     if (!bone || !rest) return null;
@@ -170,5 +228,5 @@ export function buildRig(model: THREE.Object3D): Rig | null {
     }
     parts.push(part);
   }
-  return { model, parts };
+  return { model, parts, spec };
 }

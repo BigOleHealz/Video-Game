@@ -1,4 +1,5 @@
 import {
+  DOG_HEALTH,
   bailDamage,
   fallDamage,
   aimRay,
@@ -314,11 +315,12 @@ import type { Pedestrians } from './pedestrians';
 import type { Police } from './police';
 import type { Zombies } from './zombies';
 import type { Marine } from './marine';
+import type { Dogs } from './dogs';
 import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
 import { Throwables } from './throwables';
 import { Charges, type ChargePerson } from './charges';
-import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, type Glass } from './glass';
+import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, pastWindows, type Glass } from './glass';
 
 /** How long a sunk car with nobody aboard stays on the seabed before it's cleared (30 Hz ticks): 20 s. */
 export const SUNK_TICKS = 600;
@@ -334,10 +336,8 @@ const PERSON_DENT_SHARE = 0.15;
 const BLAST_HEIGHT = 0.7;
 /** A blow this hard (a bat, a sword) smashes a window outright; a punch only cracks it. */
 const SMASHING_BLOW = 30;
-/** How far past a gone window's frame a round is traced on from (m): through the thickness of the frame's collider. */
-const PAST_PANE = 0.15;
-/** At most this many PAST_PANE steps through a gone window's wall: well past the thickest frame, even slanting. */
-const PANE_STEPS = 8;
+/** A shot starts at least this far off a wall beside the shooter (m). */
+const SHOT_START_CLEAR = 0.05;
 /** A whole pane takes this much out of a round going through it (tempered and laminated glass turn and slow it). */
 export const GLASS_PASS = 0.85;
 /** A car hit harder than this (m/s into the obstacle) loses the window on the side it hit. */
@@ -467,6 +467,8 @@ export class Combat {
   onDrop?: (weapon: number, x: number, y: number, z: number, tick: number) => void;
   /** Sea life: shootable, and caught in blasts. */
   marine?: Marine;
+  /** Dogs on leashes: shot, blown up, run over and beaten like people, traced by their own shape. */
+  dogs?: Dogs;
   /** Gulls: shootable (traced in front of everything else), and scattered by any gunfire or blast near them. */
   birds?: Birds;
   /** A player committed a crime (police heat). */
@@ -511,6 +513,7 @@ export class Combat {
       blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker),
       damageVehicle: (id, amount, tick, attacker) => this.damageVehicle(id, amount, tick, attacker, 'blast'),
       people: () => this.chargePeople(),
+      glass: () => this.glass,
     });
     sim.onCrash = (v, incoming, nx, nz) => {
       if (isAircraft(v)) return this.crashAircraft(v, incoming);
@@ -530,6 +533,7 @@ export class Combat {
       people: () => this.peopleNow(),
       alarm: (x, z, radius, tick) => this.peds?.alarm(x, z, radius, tick),
       isPlayer: (id) => this.sim.players.has(id),
+      glass: () => this.glass,
     });
     sim.onSlam = (v, speed, corner) => {
       if (isBoat(v)) return;
@@ -666,6 +670,7 @@ export class Combat {
     const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
     // Straight ahead out of a car is its own windscreen: the trigger does nothing there.
     if (!ray) return;
+    if (!seat) this.fromBody(p, ray);
     if (arms.ammo[slot]! <= 0) {
       this.reload(arms, slot, tick);
       return;
@@ -741,13 +746,14 @@ export class Combat {
     return Math.max(0, GRENADE_FUSE_TICKS - (arms.clock - cook.clock));
   }
 
-  /** Everyone on foot and alive now: players out of cars, pedestrians, officers and the infected. */
+  /** Everyone on foot and alive now: players out of cars, pedestrians, officers, the infected and dogs. */
   peopleNow(): Target[] {
     const out: Target[] = [];
     for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) out.push({ id, x: p.x, y: p.y, z: p.z, stance: p.stance, yaw: p.yaw });
     for (const t of this.peds?.targets() ?? []) out.push(t);
     for (const t of this.police?.targets() ?? []) out.push(t);
     for (const t of this.zombies?.targets() ?? []) out.push(t);
+    for (const t of this.dogs?.targets() ?? []) out.push(t);
     return out;
   }
 
@@ -801,6 +807,8 @@ export class Combat {
     const weapon = WEAPONS[arms.weapon]!;
     const y = p.y + MELEE_HEIGHT;
     const targets = this.rewound(tick - arms.swing!.lag).filter((t) => t.id !== id && this.alive(t.id));
+    // Dogs too (where they are now: they're small and slow next to a swing's reach).
+    for (const d of this.dogs?.targets() ?? []) targets.push(d);
     const hit = meleeTarget(p.x, p.y, p.z, arms.aim, weapon, targets);
     if (hit) {
       const t = targets.find((o) => o.id === hit.id)!;
@@ -811,6 +819,7 @@ export class Combat {
         const swing: SwingEvent = { attacker: id, kind: 'person', target: hit.id };
         if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push(swing);
         this.peds?.alarm(p.x, p.z, MELEE_SCARE, tick);
+        this.dogs?.alarm(p.x, p.z, MELEE_SCARE, tick, id);
         // A killing sword cut takes a head or a limb off.
         if (this.hurt(hit.id, weapon.damage, tick, id) && arms.weapon === Weapon.Sword) swing.sever = swordCut(id, hit.id, tick);
         return;
@@ -862,26 +871,38 @@ export class Combat {
     }
   }
 
+  /**
+   * Pulls a shot's start (over the right shoulder, SHOULDER_OFFSET out from the body's axis) back in where a wall or a
+   * car is closer than that: with that shoulder against a wall the point is inside it, and a trace from there meets
+   * the wall at once, so every round would stop in it. Traced out from the body's axis at the shot's height.
+   */
+  private fromBody(p: { x: number; z: number }, ray: Ray): Ray {
+    const ox = ray.ox - p.x;
+    const oz = ray.oz - p.z;
+    const reach = Math.hypot(ox, oz);
+    if (reach < 1e-6) return ray;
+    const hit = this.sim.physics.raycast(p.x, ray.oy, p.z, ox / reach, 0, oz / reach, reach + SHOT_START_CLEAR);
+    if (!hit) return ray;
+    const k = Math.max(0, hit.t - SHOT_START_CLEAR) / reach;
+    ray.ox = p.x + ox * k;
+    ray.oz = p.z + oz * k;
+    return ray;
+  }
+
   /** One round along `ray`. `loud` raises the alarm (pedestrians, witnesses, birds) for it. */
   private round(id: number, input: InputCommand, tick: number, weapon: WeaponDef, ray: Ray, own: number | undefined, loud: boolean, dropped?: ReadonlySet<number>): Round {
     const p = this.sim.players.get(id)!;
     // Cars are met below, as the shooter saw them (and by the shape they're drawn in): the walls are traced without them.
     this.ownCar = own;
     const from = own !== undefined ? this.sim.vehicles.get(own) : undefined;
-    let wall = this.sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, this.skipCars, !!from && isAircraft(from));
     // A window with a room on its other side (the bank's, a walk-in building's), either way through: the round goes on
-    // past its frame, holing the glass if it's still there (below, once it's known nothing nearer took the round). A
-    // trace that starts inside the wall's collider meets it again at once, so it steps on through the wall's whole
-    // thickness (a walk-in's facade is 0.3 m, more along a slanting round).
+    // past its frame, holing the glass if it's still there (below, once it's known nothing nearer took the round).
     const panes: { id: number; t: number }[] = [];
-    for (let k = 0; k < PANE_STEPS && wall && wall.vehicle === undefined; k++) {
-      const pane = this.glass?.throughAt(ray.ox + ray.dx * wall.t, ray.oy + ray.dy * wall.t, ray.oz + ray.dz * wall.t) ?? null;
-      if (pane === null) break;
-      if (!panes.some((p) => p.id === pane)) panes.push({ id: pane, t: wall.t });
-      const skip = wall.t + PAST_PANE;
-      const on = this.sim.physics.raycast(ray.ox + ray.dx * skip, ray.oy + ray.dy * skip, ray.oz + ray.dz * skip, ray.dx, ray.dy, ray.dz, weapon.range - skip, this.skipCars);
-      wall = on ? { ...on, t: on.t + skip } : null;
-    }
+    const fromAir = !!from && isAircraft(from);
+    const wall = pastWindows(this.glass, (ox, oy, oz, max) => this.sim.physics.raycast(ox, oy, oz, ray.dx, ray.dy, ray.dz, max, this.skipCars, fromAir), ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, (id, t) => {
+      if (!panes.some((p) => p.id === id)) panes.push({ id, t });
+      return true;
+    });
     const open = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
     const view = this.viewTick(input, tick);
@@ -896,7 +917,10 @@ export class Combat {
     // Someone at a boat's helm (or astride a jet ski) is out in the open, so they're traced by their seat. The hull's
     // own collider meets a round first, so a ray stopped by their own boat still reaches them.
     const rider = this.traceRiders(ray, view, walker ? walker.t : reach, wall?.vehicle, weapon.range, id);
-    const person = rider ?? walker;
+    const near = rider ?? walker;
+    // A dog in front of them takes it instead (traced by its own low, long shape, where the shooter saw it).
+    const dog = this.dogs?.trace(ray, near ? near.t : reach, view, tick, dropped) ?? null;
+    const person = dog ? { id: dog.id, t: dog.t, head: dog.head } : near;
     // An animal or a helicopter in front of whoever (or whatever) the shot would hit takes it instead.
     const animal = this.marine?.trace(ray, person ? person.t : reach) ?? null;
     const air = this.aircraft?.trace(ray, animal ? animal.t : person ? person.t : reach, view) ?? null;
@@ -916,8 +940,8 @@ export class Combat {
     }
     const atCar = !bird && !air && !animal && !hit && stop && Math.abs(stop.t - t) < 1e-6 ? stop : null;
     // Which part it hit, for gore (a killing round takes it off below).
-    const struck = hit && hit !== rider ? targets.find((o) => o.id === hit.id) : undefined;
-    const zone = struck ? hitZone(struck, to[0], to[1], to[2], hit!.head, ray) : hit?.head ? HitZone.Head : HitZone.Torso;
+    const struck = hit && hit !== rider && !dog ? targets.find((o) => o.id === hit.id) : undefined;
+    const zone = dog && hit ? dog.zone : struck ? hitZone(struck, to[0], to[1], to[2], hit!.head, ray) : hit?.head ? HitZone.Head : HitZone.Torso;
     if (hit && hit === rider) shot.seated = true;
     if (zone !== HitZone.Torso) shot.zone = zone;
     if (this.shots.length < MAX_SHOTS_PER_SNAPSHOT) this.shots.push(shot);
@@ -928,6 +952,10 @@ export class Combat {
       // nobody with the infected close by. A round into anyone else is phoned in as usual, outbreak or not.
       const fightingInfected = hit ? !!this.zombies?.isZombie(hit.id) : !!this.zombies?.near(p.x, p.z, ZOMBIE_CALM_RANGE);
       if (!fightingInfected) this.peds.witness(id, p.x, p.z, tick);
+    }
+    if (this.dogs && loud) {
+      this.dogs.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick, id);
+      this.dogs.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick, id);
     }
     if (this.birds && loud) {
       this.birds.alarm(ray.ox, ray.oz, tick);
@@ -1155,7 +1183,8 @@ export class Combat {
       }
       this.birds?.alarm(o.x, o.z, tick);
     }
-    const near = (this.history[this.history.length - 1]?.players ?? []).filter((t) => t.id !== id && Math.abs(t.x - o.x) < range + 1 && Math.abs(t.z - o.z) < range + 1 && this.alive(t.id));
+    // Dogs aren't in the rewind history (rounds trace them by their own shape), so they join from where they are.
+    const near = [...(this.history[this.history.length - 1]?.players ?? []), ...(this.dogs?.targets() ?? [])].filter((t) => t.id !== id && Math.abs(t.x - o.x) < range + 1 && Math.abs(t.z - o.z) < range + 1 && this.alive(t.id));
     for (const t of flameTargets(o.x, o.y, o.z, yaw, pitch, range, cone, near, id)) {
       const body = near.find((b) => b.id === t.id)!;
       if (this.shielded(o, body.x, body.y + 1, body.z, 0.4)) continue;
@@ -1214,6 +1243,7 @@ export class Combat {
     if (this.peds?.isPed(id)) return PED_HEALTH;
     if (this.police?.isOfficer(id)) return OFFICER_HEALTH;
     if (this.zombies?.owns(id)) return this.zombies.fullHealth(id);
+    if (this.dogs?.owns(id)) return DOG_HEALTH;
     return MAX_HEALTH;
   }
 
@@ -1223,7 +1253,9 @@ export class Combat {
    */
   private burn(tick: number): void {
     if (!this.burningPeople.size) return;
-    const people = this.history[this.history.length - 1]?.players ?? [];
+    const recorded = this.history[this.history.length - 1]?.players ?? [];
+    const dogs = this.dogs?.targets() ?? [];
+    const people = dogs.length ? [...recorded, ...dogs] : recorded;
     const spread = tick % BURN_SPREAD_EVERY === 0;
     const where = (id: number): { x: number; y: number; z: number } | undefined => this.sim.players.get(id) ?? people.find((t) => t.id === id);
     const caught: { id: number; attacker: number }[] = [];
@@ -1242,6 +1274,8 @@ export class Combat {
       const at = (age % 15 === 0 || spread) ? where(id) : undefined;
       // Someone running about on fire clears the street round them.
       if (age % 15 === 0 && this.peds && at) this.peds.alarm(at.x, at.z, BURN_SCARE, tick);
+      // Dogs too, the burning one among them: it bolts (and yelps as the fire takes it).
+      if (age % 15 === 0 && this.dogs && at) this.dogs.alarm(at.x, at.z, BURN_SCARE, tick, 0);
       // And sets alight whoever they run into (credited to whoever lit them).
       if (spread && at) {
         for (const t of people) {
@@ -1506,7 +1540,7 @@ export class Combat {
       this.putRocket({ id: 0, shooter: id, x: aim.tube.x, y: aim.tube.y, z: aim.tube.z, ...rocketDirection(input.yaw, aim.pitch), tick, kind: aim.kind }, p.x, p.z, tick);
       return;
     }
-    const ray = aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
+    const ray = this.fromBody(p, aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p)));
     const seeker = weapon.seeker ? { kind: RocketKind.Stinger, ...(isLocked(arms.lock ?? null, tick, SHOULDER_LOCK_TICKS) ? { target: arms.lock!.target, born: tick } : {}) } : {};
     if (weapon.seeker) arms.lock = null;
     this.putRocket({ id: 0, shooter: id, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, ...seeker }, p.x, p.z, tick);
@@ -1577,7 +1611,8 @@ export class Combat {
       // An aircraft's own rockets leave from inside its box, and a shell its own tank's hull (the barrel can reach back
       // over the deck): they pass through. Aircraft rockets also fly over the bay's invisible edge walls.
       const own = r.vehicle ?? (r.kind === RocketKind.Shell ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
-      const wall = this.sim.physics.raycast(from.x, from.y, from.z, seg.dx, seg.dy, seg.dz, reach, own, r.vehicle !== undefined);
+      // Through a window that's gone, into the room behind it (or out of one): a whole one stops it (and its blast breaks it).
+      const wall = pastWindows(this.glass, (ox, oy, oz, max) => this.sim.physics.raycast(ox, oy, oz, seg.dx, seg.dy, seg.dz, max, own, r.vehicle !== undefined), from.x, from.y, from.z, seg.dx, seg.dy, seg.dz, reach, (pane) => this.glass!.isBroken(pane));
       if (wall) reach = wall.t;
       // The sea: it doesn't go off at the surface. It plunges in and runs on (the blast near the seabed, a swimmer, a
       // hull or an animal sets it off first), going off underwater once it has run PLUNGE_RUN metres below the surface.
@@ -1769,7 +1804,11 @@ export class Combat {
     let killed: boolean;
     let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
-    else if (this.zombies?.owns(id)) {
+    else if (this.dogs?.owns(id)) {
+      // Killing a dog isn't a crime the police come for (the gunfire is, through witnesses).
+      crime = null;
+      killed = this.dogs.damage(id, amount, tick, attacker);
+    } else if (this.zombies?.owns(id)) {
       // Killing one of the infected is no crime; killing an officer on outbreak duty is, like any officer.
       crime = this.zombies.isAlly(id) ? 'officer' : null;
       killed = this.zombies.damage(id, amount, tick);
@@ -1833,6 +1872,7 @@ export class Combat {
     this.hurt(id, amount, tick, attacker);
     if (!this.alive(id)) return;
     if (this.peds?.isPed(id)) this.peds.knockDown(id, tick, kvx, kvz);
+    else if (this.dogs?.owns(id)) this.dogs.knockDown(id, tick, kvx, kvz);
     else if (this.zombies?.owns(id)) this.zombies.knockDown(id, tick);
     else if (this.police?.isOfficer(id)) this.police.knockDown(id, tick, kvx, kvz);
     else {
@@ -1943,7 +1983,7 @@ export class Combat {
       if (d < BLAST_RADIUS * BLAST_IGNITE_FRACTION && this.alive(id)) this.ignite(id, tick, attacker);
     }
     // Copied first: a death changes the live lists.
-    const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? [])];
+    const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? []), ...(this.dogs?.targets() ?? [])];
     for (const t of people) {
       const d = Math.hypot(t.x - x, 0.9 - y, t.z - z);
       const kx = t.x - x;
@@ -1960,6 +2000,7 @@ export class Combat {
     }
     this.birds?.alarm(x, z, tick);
     this.peds?.alarm(x, z, BLAST_RADIUS * 5, tick);
+    this.dogs?.alarm(x, z, BLAST_RADIUS * 5, tick, this.sim.players.has(attacker) ? attacker : 0);
     const blownUp: VehicleState[] = [];
     for (const v of this.sim.vehicles.values()) {
       if (v.id === source) continue;
@@ -2116,6 +2157,7 @@ export class Combat {
         for (const t of this.peds?.targets() ?? []) others.push(t);
         for (const t of this.police?.targets() ?? []) others.push(t);
         for (const t of this.zombies?.targets() ?? []) others.push(t);
+        for (const t of this.dogs?.targets() ?? []) others.push(t);
         stale = false;
       }
       for (let i = 0; i < others.length; i++) {
@@ -2155,6 +2197,7 @@ export class Combat {
     this.peds?.lying(lying);
     this.police?.lying(lying);
     this.zombies?.lying(lying);
+    this.dogs?.lying(lying);
     for (const v of this.sim.vehicles.values()) {
       const was = this.lastPose.get(v.id);
       if (was) {
@@ -2345,6 +2388,8 @@ export class Combat {
       if (!list) continue;
       for (const t of list) if (this.alive(t.id)) yield t;
     }
+    // Dogs set off mines and can carry C4 (stuck on a flank).
+    for (const t of this.dogs?.targets() ?? []) yield { id: t.id, x: t.x, y: t.y, z: t.z, yaw: t.yaw, dog: true };
   }
 
   /** Whether a rewound target can still take a hit: on foot and alive now. */
@@ -2352,6 +2397,7 @@ export class Combat {
     if (this.peds?.isPed(id)) return this.peds.isAlive(id);
     if (this.police?.isOfficer(id)) return this.police.isAlive(id);
     if (this.zombies?.owns(id)) return this.zombies.isAlive(id);
+    if (this.dogs?.owns(id)) return this.dogs.isAlive(id);
     const p = this.sim.players.get(id);
     return !!p && !isDead(p) && !p.vehicle;
   }

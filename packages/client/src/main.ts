@@ -5,7 +5,7 @@ import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
-import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
+import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -13,6 +13,9 @@ import { SpearUi } from './spear-ui';
 import { poseLedgeHands, unposeLedgeHands } from './ledge-pose';
 import { poseDockLadder, poseLadder, unposeLadder } from './ladder-pose';
 import { BirdsView } from './birds-view';
+import { DogsView } from './dogs-view';
+import { DogVoices } from './audio/dog-voices';
+import { isDogId, type DogSnapshot } from '@game/shared';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
 import { DrunkUi } from './drunk-ui';
@@ -100,8 +103,9 @@ import { propMass, surfaceCrossing } from './water-impact';
 import { Gibs, KillDirector } from './shark-kill';
 import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
-import { ViewShadowTest } from './shadow-casters';
+import { castCharacterShadows, ViewShadowTest } from './shadow-casters';
 import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
+import { CameraCollision, HIDE_BODY_WITHIN, type SphereCast } from './camera-collision';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
@@ -568,7 +572,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     void props.addPalms(assets, layout).catch((e: unknown) => console.warn('palms failed to load', e));
     if (hasBase(layout)) {
       // The military island (every room has it).
-      const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange);
+      const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange, profile.baseDetailRange);
       baseView = view;
       world.scene.add(view.group);
       // Its models download as the camera comes near (view.approach, each frame).
@@ -752,12 +756,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(treasureView.group);
   disposers.push(() => treasureView.dispose());
   /** Where a melee sound plays: someone's drawn position, else their snapshot one. */
-  /** A person's ragdoll key: pedestrians, officers and the infected are drawn as 'n<id>', players as 'p<id>'. */
-  const bodyKey = (id: number, snap: { peds: readonly PedSnapshot[] }): string => (snap.peds.some((p) => p.id === id) ? `n${id}` : `p${id}`);
+  /** A body's ragdoll key: pedestrians, officers and the infected are drawn as 'n<id>', dogs as 'd<id>', players as 'p<id>'. */
+  const bodyKey = (id: number, snap: { peds: readonly PedSnapshot[] }): string => (isDogId(id) ? `d${id}` : snap.peds.some((p) => p.id === id) ? `n${id}` : `p${id}`);
   const whereIs = (id: number, snap: { players: readonly PlayerSnapshot[]; peds: readonly PedSnapshot[]; vehicles: readonly VehicleSnapshot[] }, vehicle = false): { x: number; y: number; z: number } | null => {
     if (vehicle) return snap.vehicles.find((v) => v.id === id) ?? null;
     const avatar = avatars.get(id);
     if (avatar) return { x: avatar.position.x, y: avatar.position.y + 1.1, z: avatar.position.z };
+    if (isDogId(id)) {
+      const d = (snap as { dogs?: readonly DogSnapshot[] }).dogs?.find((o) => o.id === id);
+      return d ? { x: d.x, y: d.y + 0.45, z: d.z } : null;
+    }
     const p = snap.players.find((o) => o.id === id) ?? snap.peds.find((o) => o.id === id);
     return p ? { x: p.x, y: p.y + 1.1, z: p.z } : null;
   };
@@ -773,7 +781,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const holder = avatar;
     if (haveAssets && assets.has(PLAYER_MODEL)) {
       void assets.instantiate(PLAYER_MODEL, profile.tier === 'low' ? 2 : 0).then((model) => {
-        model.traverse((o) => { o.castShadow = true; });
+        castCharacterShadows(model, profile.cardShadows);
         if (avatars.get(id) !== holder) return;
         holder.add(model);
         if (anims && gaitInfo) {
@@ -820,7 +828,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
-  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low'));
+  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low'));
   for (const fleet of fleets) fleet.buildsPending = () => shaderBuilds.pending;
   const fleet = fleets[0]!;
   /** The patrol sedan's fleet (the last): police cruisers ride in it, and the light bar sits on its roof. */
@@ -936,9 +944,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
   // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
   const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
-  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
+  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low', profile.cardShadows);
   pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
+  // Dogs on their walkers' leashes: the nearest few, the model loading with the first one in range.
+  const dogView = new DogsView(haveAssets ? assets : null, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6, profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60, profile.tier === 'high' ? 0 : 1, profile.tier !== 'low', renderer, world.scene, camera);
+  world.scene.add(dogView.group);
+  const dogVoices = new DogVoices();
   // Officers carry the sidearm, posed like a player's.
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
   /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
@@ -1033,6 +1045,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     return seat.launch;
   };
   pedView.ragdolls = ragdolls;
+  dogView.ragdolls = ragdolls;
+  dogView.people = (id) => pedView.drawnAs(id)?.root ?? null;
   pedView.launch = (x, z) => (jackThrows.size ? jackThrows.near(x, z, performance.now() / 1000) : null);
   drivers.thrownOut = (id) => jackThrows.taken(id);
   // A car knocking someone down: a thud from the spot, and a jolt through the camera if it's the car we're driving.
@@ -1465,7 +1479,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const drawnAt = (id: number): THREE.Vector3 | null => {
     const avatar = avatars.get(id);
     if (avatar) return avatar.visible ? avatar.position : null;
-    const body = pedView.drawnAs(id)?.root;
+    const body = pedView.drawnAs(id)?.root ?? dogView.drawnAs(id);
     return body?.visible ? body.position : null;
   };
   /** A vehicle as drawn this frame, for a charge riding on it (null if it isn't drawn). */
@@ -1475,7 +1489,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** A person as drawn this frame, for a charge stuck on them (null if they aren't drawn). */
   const chargePerson = (id: number): DrawnPerson | null => {
-    const body = avatars.get(id) ?? pedView.drawnAs(id)?.root;
+    // A dog carries its charge on its flank, in the same frame as a person's (feet, facing).
+    const body = avatars.get(id) ?? pedView.drawnAs(id)?.root ?? dogView.drawnAs(id);
     return body?.visible ? { x: body.position.x, y: body.position.y, z: body.position.z, yaw: body.rotation.y } : null;
   };
   /**
@@ -1504,6 +1519,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * This frame's fire: a stream from each flamethrower spraying (ours as predicted, everyone else's as the server
    * says), stopped by the first wall, and flames on everyone burning. Noted for the sounds too.
    */
+  /** How close a dog comes before its sounds are fetched (m). */
+  const DOG_SOUNDS_NEAR = 25;
+  /** A burning dog's fire runs along its back, so it needs the dog's facing. */
+  const dogFire = (id: number): { yaw: number } | undefined => (isDogId(id) ? { yaw: dogView.drawnAs(id)?.rotation.y ?? 0 } : undefined);
   const flames = (dt: number): void => {
     const spraying = new Set(serverFlaming);
     spraying.delete(playerId);
@@ -1526,8 +1545,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       burning.add(id);
       // Someone who just went down burning: their body's fire (burn-view.ts) takes over from here.
       if (burnBody(id)?.dead) continue;
-      fx.burnBody(id, at.x, at.y, at.z, dt);
-      burnSounds.push({ id, x: at.x, y: at.y + 1, z: at.z, dx: 0, dy: 0, dz: 0 });
+      fx.burnBody(id, at.x, at.y, at.z, dt, dogFire(id));
+      burnSounds.push({ id, x: at.x, y: at.y + (isDogId(id) ? 0.4 : 1), z: at.z, dx: 0, dy: 0, dz: 0 });
     }
     for (const f of throwablesView.fireSounds(buffer.latestTick)) if (Math.hypot(f.x - camera.position.x, f.z - camera.position.z) < 60) burnSounds.push({ ...f, dx: 0, dy: 0, dz: 0 });
     // A body in a flamethrower's stream catches too.
@@ -1671,7 +1690,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       snapshotCount++;
       badge.players(snapshot.players.length);
       lastSnapshotAt = performance.now();
-      buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds, snapshot.marine, snapshot.helis ?? []);
+      buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds, snapshot.marine, snapshot.helis ?? [], snapshot.dogs ?? []);
       heliSnap = { tick: snapshot.tick, helis: snapshot.helis ?? [] };
       // Traffic that left the map (or a cleared wreck) leaves our prediction's world too.
       if (sim.vehicles.size > snapshot.vehicles.length || snapshot.vehicles.some((v) => !sim.vehicles.has(v.id))) {
@@ -1801,6 +1820,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         else locomotion.get(id)?.flinch();
       };
       for (const s of snapshot.swings ?? []) {
+        // A dog's bite: its snarl and the snap of its jaws on whoever it caught, who flinches.
+        if (isDogId(s.attacker)) {
+          const at = s.kind === 'person' ? whereIs(s.target, snapshot) : null;
+          if (at) audio.dogBite(at);
+          if (s.kind === 'person') flinch(s.target);
+          continue;
+        }
         // A street fighter's punch: the swing as it's thrown (landing after the server's wind-up), the thud as it lands.
         if (snapshot.peds.some((p) => p.id === s.attacker)) {
           if (s.kind === 'swing') pedView.punch(s.attacker, PUNCH_WINDUP * TICK_DT);
@@ -2216,16 +2242,17 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     /**
      * Sprays our flamethrower's fire locally for `seconds` (no damage), stepped in sixtieths, and sets anyone in
-     * `burning` alight for the look: for screenshots and tuning. Hold it there with fxSpeed 0.
+     * `burning` alight for the look: for screenshots and tuning. Hold it there with fxSpeed 0. `spray` false leaves the
+     * stream out (only the people burning).
      */
-    flameFx: (seconds: number, burning: number[] = []) => {
+    flameFx: (seconds: number, burning: number[] = [], spray = true) => {
       const s = stream(playerId);
-      if (!s) return false;
+      if (!s && spray) return false;
       for (let t = 0; t < seconds; t += 1 / 60) {
-        fx.flame(playerId, flameNozzle.x, flameNozzle.y, flameNozzle.z, flameDir.x, flameDir.y, flameDir.z, s.length, s.ground, 1 / 60, camera);
+        if (s && spray) fx.flame(playerId, flameNozzle.x, flameNozzle.y, flameNozzle.z, flameDir.x, flameDir.y, flameDir.z, s.length, s.ground, 1 / 60, camera);
         for (const id of burning) {
           const at = drawnAt(id);
-          if (at) fx.burnBody(id, at.x, at.y, at.z, 1 / 60);
+          if (at) fx.burnBody(id, at.x, at.y, at.z, 1 / 60, dogFire(id));
         }
         fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
       }
@@ -2286,6 +2313,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     vehicles: [] as VehicleSnapshot[],
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
+    dogs: [] as DogSnapshot[],
+    get dogsDrawn() { return dogView.drawn; },
+    /** A drawn dog's root (screenshots and tests). */
+    dogRoot: (id: number) => dogView.drawnAs(id),
     get driversDrawn() { return drivers.drawn; },
     /** For tests and screenshots: where the head of whoever sits at car `id`'s wheel is, as this client last heard of the car. */
     seatHead(id: number): [number, number, number] | null {
@@ -2446,6 +2477,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
     get yaw() { return input.yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },
+    /** Where the camera is and the point it orbits (after walls and ceilings pull it in), for tests and screenshots. */
+    get camera() { return { x: camera.position.x, y: camera.position.y, z: camera.position.z, tx: camTarget.x, ty: camTarget.y, tz: camTarget.z }; },
     /** For tests and screenshots: hold the jet's stick at this deflection (-1 push .. 1 pull), or null to let the mouse have it. */
     holdStick: (stick: number | null) => { input.stickHold = stick; },
     /**
@@ -2569,6 +2602,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
 
   const target = new THREE.Vector3();
+  /** On foot, the head the shoulder point sits beside this frame (shoulderCam), and the camera's walls and ceilings. */
+  const headPoint = new THREE.Vector3();
+  let shoulderCam = false;
+  const cameraCollision = new CameraCollision();
+  const camTarget = new THREE.Vector3();
+  const camWanted = new THREE.Vector3();
+  const sphereCast: SphereCast = (ox, oy, oz, dx, dy, dz, max, radius) => sim.physics.sphereCast(ox, oy, oz, dx, dy, dz, max, radius);
+  /** The walk-in buildings' storeys as the camera sees them (as the bank's): closer in, and under the ceiling. */
+  const walkInPlans = sim.destruction.buildings.map((b) => b.plan);
+  const walkInIndoors = (x: number, z: number, y: number): { room: { ceiling: number } } | null => {
+    const room = walkInRoomAt(walkInPlans, x, z, y);
+    return room ? { room } : null;
+  };
   /** How far over the waterline the swimming camera looks from: the head, or 0 (the spear's line) when diving armed. */
   const SWIM_HEAD = 0.45;
   let headLift = SWIM_HEAD;
@@ -3069,6 +3115,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (body) target.set(body.x, body.y + 0.9, body.z);
       // On foot the camera orbits a point over the right shoulder, matching the server's aim ray.
       else if (!inside) {
+        headPoint.copy(target);
+        shoulderCam = true;
         target.x += Math.cos(input.yaw) * SHOULDER_OFFSET;
         target.z -= Math.sin(input.yaw) * SHOULDER_OFFSET;
       }
@@ -3233,7 +3281,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const body = avatars.get(playerId);
     if (ads?.view === 'scope' && adsK > 0.6 && body) body.visible = false;
     // In a walk-in house (on foot) the camera comes in closer, stays under the ceiling and pulls in off the walls.
-    const indoors = !inside && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, predictor?.state?.y ?? 0) ?? bankIndoors(target.x, target.z) ?? clubIndoors(target.x, target.z)) : null;
+    const feetY = predictor?.state?.y ?? 0;
+    const indoors = !inside && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, feetY) ?? bankIndoors(target.x, target.z) ?? clubIndoors(target.x, target.z) ?? walkInIndoors(target.x, target.z, feetY)) : null;
     const inArmor = !!inside && !!predictor?.vehicle && isArmor(predictor.vehicle);
     const inTank = inArmor && isTank(predictor!.vehicle!);
     // Scroll, trackpad scroll or pinch and the touch pinch move the camera in and out; each way of getting about keeps its own distance.
@@ -3255,8 +3304,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
     // Shooting out of the window the helm camera drops its lift, so the crosshair is on the shot's line.
     const aimingOut = drivingBy();
-    const orbit = orbitPosition(target, input.yaw, input.pitch, distance, lowest, ceiling, gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
+    // On foot the orbit's point comes in off a wall at the right shoulder (camera-collision.ts).
+    const onFootCam = !inside;
+    if (onFootCam && shoulderCam) cameraCollision.shoulderPoint(sphereCast, headPoint, target, frameDt, camTarget);
+    else camTarget.copy(target);
+    if (!onFootCam) cameraCollision.reset();
+    shoulderCam = false;
+    const orbit = orbitPosition(camTarget, input.yaw, input.pitch, distance, lowest, ceiling, gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
     camera.position.set(orbit.x, orbit.y, orbit.z);
+    // On foot, indoors or out, a ball swept from the aim point pulls the camera in short of any wall, slab, window or
+    // piece of furniture behind, and lets it back out smoothly once clear.
+    let boomLength = Infinity;
+    if (onFootCam) boomLength = cameraCollision.boomPoint(sphereCast, camTarget, camWanted.copy(camera.position), frameDt, camera.position);
     // A door gunner's camera stays inside the cabin, pulled in along the view so it never looks down on the roof.
     const cabin = gunning && riding ? aircraftPoses.find((a) => a.id === riding) : undefined;
     if (cabin) {
@@ -3265,7 +3324,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const t = Math.max(MIN_DISTANCE / Math.max(distance, MIN_DISTANCE), insideBoxFraction(from, offset, GUNNER_CABIN.min, GUNNER_CABIN.max));
       camera.position.set(target.x + (orbit.x - target.x) * t, target.y + (orbit.y - target.y) * t, target.z + (orbit.z - target.z) * t);
     }
-    if (indoors || flying || (zoomedOut && !casino)) {
+    if (!onFootCam && (flying || zoomedOut)) {
       // Pull in along the same line to just short of the first wall, glass or piece of furniture behind.
       const dx = camera.position.x - target.x;
       const dy = camera.position.y - target.y;
@@ -3283,7 +3342,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       camera.position.z = Math.max(CASINO_BOUNDS.north + 0.4, Math.min(CASINO_BOUNDS.south - 0.4, camera.position.z));
       camera.position.y = Math.min(CASINO_ROOM.height - 0.4, camera.position.y);
     }
-    camera.lookAt(target);
+    camera.lookAt(camTarget);
+    // With the camera that close, the player's own body would fill the screen.
+    if (boomLength < HIDE_BODY_WITHIN && adsK < 0.5 && body) body.visible = false;
     if (ads?.view === 'mortar' && adsK > 0 && mortarAimNow) {
       // The mortar laid: a spotter's view from above the landing spot, looking down at it, facing the way the crew
       // faced setting it down (it doesn't turn as the spot moves, so mouse right is always right on screen). The view
@@ -3932,6 +3993,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       carGlass.group.visible = false;
     }
     pedView.group.visible = !hideTraffic;
+    dogView.group.visible = !hideTraffic;
     // The aircraft first: their pilots are carried with them. Wrecks' broken-off pieces burn where they fly and lie.
     aircraftView.update(aircraftPoses, frameDt * debug.fxSpeed);
     for (const piece of aircraftView.pieces(wreckPieces)) fx.burningPiece(piece, frameDt * debug.fxSpeed);
@@ -4007,6 +4069,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The bank's people are server pedestrians, drawn only while its interior is built (the walls hide them from the street).
     const shown = bankView?.near ? peds : peds.filter((p) => bankPersonIndex(p.id) < 0);
     pedView.update(holdPeople ? [] : extras.length ? [...shown, ...extras] : shown, camera, frameDt, viewTick, (id) => hostagesDown && bankPersonIndex(id) >= 0, (id) => bankAct(id, hostagesDown, managerHanding));
+    // The dogs after their walkers, so each leash runs to the hand as it was just posed.
+    const dogs = buffer.sampleDogs(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
+    debug.dogs = dogs;
+    dogView.update(holdPeople ? [] : dogs, camera, frameDt, viewTick);
+    // The dog sounds download once a dog comes close (or first makes a sound), not with the rest of the sounds.
+    if (dogs.some((d) => Math.hypot(d.x - camera.position.x, d.z - camera.position.z) < DOG_SOUNDS_NEAR)) audio.wantDogs();
+    for (const c of dogVoices.step(dogs, frameDt, camera.position.x, camera.position.z)) audio.dog(c, c.kind);
     // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
     // or replaying the server's shot.
     const handBall = (id: number): HandBall | null => {
@@ -4225,6 +4294,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     birds.dispose();
     spearUi.dispose();
     pedView.dispose();
+    dogView.dispose();
     pickupsView.dispose();
     ragdolls.dispose();
     weapons.dispose();
