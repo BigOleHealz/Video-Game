@@ -2350,9 +2350,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The jet on its wings (or rolling down the runway, nozzle aft): the mouse's vertical movement is its stick.
     input.stickMode = !!flyingIn && isJet(flyingIn) && !hoverSet(flyingIn) && !flyingIn.wrecked && (flyingIn.health ?? 1) > 0;
     input.touch.tank = input.touch.driving && !!predictor?.vehicle && isTank(predictor.vehicle);
+    input.touch.himars = input.touch.driving && !!predictor?.vehicle && isHimars(predictor.vehicle);
     // A Black Hawk's door gunner fires the minigun with the same SHOOT button.
     const touchGunner = !!predictor?.vehicle && !!doorGun(predictor.vehicle, predictor.state?.seat);
-    input.touch.driveBy = input.touch.driving && !input.touch.tank && !!selfSnap && (touchGunner || ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0);
+    input.touch.driveBy = input.touch.driving && !input.touch.tank && !input.touch.himars && !!selfSnap && (touchGunner || ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0);
     input.touch.swimming = !!predictor?.state && inWater(predictor.state);
     input.touch.stance = predictor?.state ? stanceOf(predictor.state) : 0;
     const myRide = predictor?.state?.ride ? sim.rides.get(predictor.state.ride) : undefined;
@@ -2774,6 +2775,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // At the wheel of a HIMARS, right-click lays its launcher pod (shared himars.ts) instead of raising a gun.
     const laying = !!inside && !!predictor?.vehicle && isHimars(predictor.vehicle) && predictor.vehicle.driver === playerId && !predictor.vehicle.wrecked && (selfSnap?.health ?? 0) > 0;
     const ads = laying ? undefined : held?.ads;
+    input.layingPod = laying;
     input.canSight = laying || (!!ads && !inside && !casino && !seatedNow && !(self && inWater(self)) && !self?.ride && (selfSnap?.health ?? 0) > 0 && !selfSnap?.down);
     const sightsUp = input.wantsSights && !selfSnap?.reloading;
     adsCam = Math.max(0, Math.min(1, adsCam + (sightsUp ? frameDt : -frameDt) / ADS_TIME));

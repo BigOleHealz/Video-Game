@@ -56,6 +56,8 @@ export class TouchState {
   driveBy = false;
   /** True in a tank's driver seat: FIRE fires the main gun and MG (the scope button) toggles the coax machine gun. Set by the game each frame. */
   tank = false;
+  /** True at a HIMARS's wheel: LAY (the scope button) toggles laying its pod and FIRE looses the salvo. Set by the game each frame. */
+  himars = false;
   /** True while the local player is in the water; set by the game each frame. */
   swimming = false;
   /** True while the local player is on a skateboard or bicycle (and which); set by the game each frame. */
@@ -109,6 +111,9 @@ export class TouchState {
       if (this.tank) {
         if (this.fire) buttons |= Buttons.Fire;
         if (this.scope) buttons |= Buttons.Aim;
+      } else if (this.himars) {
+        // LAY is the sights toggle (Input.wantsSights reads `scope`), which raises and lays the pod.
+        if (this.fire) buttons |= Buttons.Fire;
       } else if (this.driveBy && this.fire) buttons |= Buttons.Aim | Buttons.Fire;
     } else {
       if (this.sprint) buttons = (buttons & ~Buttons.Walk) | Buttons.Sprint;

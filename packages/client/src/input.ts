@@ -77,6 +77,8 @@ export class InputSampler {
     this.sightsAllowed = on;
     if (!on) this.sightsOn = this.touch.scope = false;
   }
+  /** Set by the game each frame: at the wheel of a HIMARS, where a right-click lays the launcher pod (toggled, as the sights). */
+  layingPod = false;
   /** Aiming down the sights this frame. */
   get wantsSights(): boolean {
     return this.sightsAllowed && (this.sightsOn || this.touch.scope);
@@ -223,6 +225,8 @@ export class InputSampler {
   press(code: string, down: boolean): void {
     if (down && !this.keys.has(code)) {
       if (code === 'KeyE') this.usePressed = true;
+      // The right mouse button's toggle (the sights, or a HIMARS's pod).
+      if (code === 'Mouse2' && (!this.touch.driving || this.layingPod) && this.sightsAllowed) this.sightsOn = !this.sightsOn;
       if (code === 'Space') this.jumpPressed = true;
       if (code === 'KeyC') this.crouchPressed = true;
       if (code === 'KeyZ') this.pronePressed = true;
@@ -358,8 +362,9 @@ export class InputSampler {
     if (e.button === 0 && this.locked) this.keys.add('Mouse0');
     if (e.button === 2 && this.locked) {
       this.aiming = true;
-      // On foot a right-click toggles aiming down the sights; at the wheel holding it is the drive-by.
-      if (!this.touch.driving && this.sightsAllowed) this.sightsOn = !this.sightsOn;
+      // On foot a right-click toggles aiming down the sights; at the wheel holding it is the drive-by (a HIMARS's
+      // driver toggles laying its pod instead).
+      if ((!this.touch.driving || this.layingPod) && this.sightsAllowed) this.sightsOn = !this.sightsOn;
     }
   };
   private onMouseUp = (e: MouseEvent): void => {

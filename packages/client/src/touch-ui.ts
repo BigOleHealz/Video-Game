@@ -38,7 +38,7 @@ const CSS = `
 .tc-car.tc-fly.tc-armed .tc-sprint{display:flex;font-size:11px}
 .tc-car.tc-fly.tc-jet .tc-switch,.tc-car.tc-fly.tc-jet .tc-reload{display:flex}
 .tc-fly .tc-switch{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 28px)}.tc-fly .tc-reload{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 196px)}
-.tc-flare{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 112px);width:54px;height:54px;font-size:10px}.tc-car.tc-fly .tc-flare,.tc-car.tc-tank .tc-flare{display:flex}.tc-car.tc-tank .tc-flare{right:calc(env(safe-area-inset-right) + 300px);bottom:calc(env(safe-area-inset-bottom) + 112px)}
+.tc-flare{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 112px);width:54px;height:54px;font-size:10px}.tc-car.tc-fly .tc-flare,.tc-car.tc-tank .tc-flare{display:flex}.tc-car.tc-tank .tc-flare{right:calc(env(safe-area-inset-right) + 300px);bottom:calc(env(safe-area-inset-bottom) + 112px)}.tc-car.tc-himars .tc-flare{display:none}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
 @media (orientation:portrait){.tc-rotate{display:flex}}
 `;
@@ -221,7 +221,9 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     layer.classList.toggle('tc-fly', state.flying);
     layer.classList.toggle('tc-jet', state.flying && state.jet);
     layer.classList.toggle('tc-armed', state.flying && state.gun);
-    layer.classList.toggle('tc-tank', state.driving && state.tank);
+    // The HIMARS uses the tank's layout (a big FIRE, the scope button beside it) without the smoke button.
+    layer.classList.toggle('tc-tank', state.driving && (state.tank || state.himars));
+    layer.classList.toggle('tc-himars', state.driving && state.himars);
     layer.classList.toggle('tc-foot', !state.driving && !state.riding);
     layer.classList.toggle('tc-swim', !state.driving && !state.riding && state.swimming);
     layer.classList.toggle('tc-ride', state.riding);
@@ -235,13 +237,13 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     use.textContent = state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const w = state.weapon;
     // Aiming switches off with a weapon you can't aim down (a melee weapon). In a tank the button is the machine gun.
-    if (!w.scope && !(state.driving && state.tank)) state.scope = false;
-    const scopeLabel = state.driving && state.tank ? 'MG' : 'AIM';
+    if (!w.scope && !(state.driving && (state.tank || state.himars))) state.scope = false;
+    const scopeLabel = state.driving && state.tank ? 'MG' : state.driving && state.himars ? 'LAY' : 'AIM';
     if (scope.textContent !== scopeLabel) scope.textContent = scopeLabel;
     layer.classList.toggle('tc-gun', !w.melee);
     layer.classList.toggle('tc-scoped', w.scope);
     scope.classList.toggle('on', state.scope);
-    fire.textContent = state.fireLabel || (state.driving && state.tank ? 'CANNON' : state.driving ? 'SHOOT' : w.melee ? 'SWING' : 'FIRE');
+    fire.textContent = state.fireLabel || (state.driving && state.tank ? 'CANNON' : state.driving && state.himars ? 'SALVO' : state.driving ? 'SHOOT' : w.melee ? 'SWING' : 'FIRE');
     layer.classList.toggle('tc-pass', !!state.reloadLabel);
     const again = state.flying ? 'GEAR' : state.reloadLabel || 'RELOAD';
     if (reload.textContent !== again) reload.textContent = again;
