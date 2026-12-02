@@ -333,9 +333,10 @@ export interface KnockableProp {
   yaw: number;
   /**
    * An indoor seat: the model it is drawn with, the height it is fitted to (m) and, when it stands in a room, the
-   * walls its tumble stays inside (a chair sent flying stops at the wall instead of passing through it).
+   * walls its tumble stays inside (a chair sent flying stops at the wall instead of passing through it). `pocket` marks a
+   * seat in the casino's pocket room (out in the bay south of the map), drawn only while the player is inside it.
    */
-  seat?: { model: string; h: number; room?: SeatRoom | undefined };
+  seat?: { model: string; h: number; room?: SeatRoom | undefined; pocket?: boolean };
 }
 
 /** A room's floor plan (m): the bounds a seat's tumble stays within. */
@@ -387,7 +388,7 @@ export function knockableProps(layout: BlockLayout): KnockableProp[] {
   for (const f of streetFurniture(layout)) add(f.kind, f.x, f.z, f.yaw);
   for (const s of signalPoses(layout)) add(PropKind.Signal, s.x, s.z, s.yaw);
   for (const p of palmTrees(layout)) add(PropKind.Palm, p.x, p.z, p.yaw);
-  for (const f of looseSeats(layout)) out.push({ id: out.length, kind: SEAT_KIND[f.seat], x: f.x, z: f.z, yaw: f.yaw, seat: { model: f.model, h: f.h, room: f.room } });
+  for (const f of looseSeats(layout)) out.push({ id: out.length, kind: SEAT_KIND[f.seat], x: f.x, z: f.z, yaw: f.yaw, seat: { model: f.model, h: f.h, room: f.room, ...(f.pocket && { pocket: true }) } });
   return out;
 }
 
@@ -402,6 +403,8 @@ export interface LooseSeat {
   yaw: number;
   h: number;
   room?: SeatRoom | undefined;
+  /** In the casino's pocket room, which stands over open water south of the map and is only drawn from inside. */
+  pocket?: boolean;
 }
 
 const TUB = 'props/casino/supper-tub-chair';
@@ -426,8 +429,8 @@ export function looseSeats(layout: BlockLayout): LooseSeat[] {
   }
   if (layout.lands.some((l) => l.name === PALMA_QUAY.name)) {
     const wing = (w: { x: number; z: number; hx: number; hz: number }): SeatRoom => ({ west: w.x - w.hx, east: w.x + w.hx, north: w.z - w.hz, south: w.z + w.hz });
-    for (const c of SUPPER_CHAIRS) out.push({ model: TUB, seat: 'chair', ...c, h: 0.78, room: wing(CASINO_WINGS.supperClub) });
-    for (const s of FAN_HALL_STOOLS) out.push({ model: STOOL, seat: 'stool', ...s, h: 1.0, room: wing(CASINO_WINGS.fanHall) });
+    for (const c of SUPPER_CHAIRS) out.push({ model: TUB, seat: 'chair', ...c, h: 0.78, room: wing(CASINO_WINGS.supperClub), pocket: true });
+    for (const s of FAN_HALL_STOOLS) out.push({ model: STOOL, seat: 'stool', ...s, h: 1.0, room: wing(CASINO_WINGS.fanHall), pocket: true });
     for (const s of BAR_STOOLS) out.push({ model: STOOL, seat: 'stool', ...s, h: 0.95 });
   }
   if (layout.buildings.some((b) => b.id === LUCERO.id && b.open)) {
