@@ -20,7 +20,7 @@ describe('deskPanel', () => {
 
 describe('scubaToggle', () => {
   it('switches an owned set on and off', () => {
-    expect(scubaToggle(state(1, 1), false)).toEqual({ label: 'Scuba on (U)', action: GearActionCode.TakeOff });
+    expect(scubaToggle(state(1, 1), false)).toEqual({ label: 'Scuba auto (U)', action: GearActionCode.TakeOff });
     expect(scubaToggle(state(1, 0), true)).toEqual({ label: 'Scuba off', action: GearActionCode.Wear });
     expect(scubaToggle(state(0, 0), false)).toBeNull();
   });

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { abs, attribute, color, float, floor, fract, hash, mix, normalWorld, step, uniform, uv, vertexColor } from 'three/tsl';
-import type { BlockLayout, Destruction } from '@game/shared';
+import type { BlockLayout, DestructibleBuilding, Destruction } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import type { QualityProfile } from '../quality';
 import { assemble, hexToLinear, type KitPieces, type MergedPart, type PiecePart } from './assemble';
@@ -8,6 +8,7 @@ import { buildCaps, chunkPart, compactIndex, VERTEX_STRIDE, type Caps, type Chun
 import { planBuilding, storeys } from './plan';
 import { shadowProxy } from '../shadow-casters';
 import { lodLevel, shellGeometry } from './shell';
+import { buildInteriors } from './interior';
 
 export const KIT_MODEL = 'kit/building-kit';
 /** Interior light strength at full night, in candela. */
@@ -127,6 +128,11 @@ export class Kit {
     shop.emissiveNode = glow.mul(0.35);
     shop.name = 'shopglass';
     this.materials.set('shopglass', shop);
+    // Walk-in buildings' furniture: painted, lacquered and upholstered surfaces in vertex colour, with no textures (no
+    // texture memory, nothing to download).
+    const paint = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.72, metalness: 0 });
+    paint.name = 'paint';
+    this.materials.set('paint', paint);
   }
 
   private shell?: THREE.MeshStandardNodeMaterial;
@@ -184,6 +190,22 @@ export class Kit {
   material(name: string): THREE.Material {
     const m = this.materials.get(name);
     if (!m) throw new Error(`no kit material "${name}"`);
+    return m;
+  }
+
+  /**
+   * A kit surface with vertex colours on, for the walk-in interiors' painted walls and wood-toned floors: the same
+   * textures (no new texture memory), one more shader. Disposed with the kit.
+   */
+  roomMaterial(name: 'plaster' | 'tile'): THREE.Material {
+    const key = `room-${name}`;
+    let m = this.materials.get(key);
+    if (!m) {
+      m = (this.material(name) as THREE.MeshStandardNodeMaterial).clone();
+      m.vertexColors = true;
+      m.name = key;
+      this.materials.set(key, m);
+    }
     return m;
   }
 
@@ -314,35 +336,58 @@ interface SkinPart {
   part: ChunkedPart;
   geometry: THREE.BufferGeometry;
   index: THREE.BufferAttribute;
+  mesh: THREE.Mesh;
 }
 
+/** How near (m, from the camera to a building's footprint) each tier draws a walk-in building's rooms. */
+export const INTERIOR_RANGE = { low: 28, medium: 48, high: 72 } as const;
+
 /**
- * The destructible buildings drawn from kit pieces, cut along their destruction chunks.
- * When chunks fall, their triangles drop out of the index buffer and cut faces get a concrete core.
+ * Walk-in, destructible buildings drawn from kit pieces cut along their destruction chunks, with their rooms inside
+ * (kit/interior.ts): one per streaming cell, holding that cell's destructible buildings. When chunks fall, their
+ * triangles drop out of the index buffers (the shell's, the floors, ceilings, partitions and furniture they hold), and
+ * cut faces get a concrete core.
+ *
+ * Far away (the cell's LOD), an intact building is one shell box like the kit city's; a damaged one keeps drawing its
+ * chunks so its breach shows from afar. Rooms draw only within INTERIOR_RANGE of the camera.
  */
 export class ChunkSkin {
   readonly group = new THREE.Group();
   private parts: SkinPart[] = [];
+  private interior: SkinPart[] = [];
   private caps: Caps;
   private capPart: SkinPart;
   private geometries: THREE.BufferGeometry[] = [];
-  readonly debris: THREE.Material;
-  readonly rubble: THREE.Material;
-  /** A warm light inside each destructible building at night; it dims as the building comes down. */
-  private lights: { light: THREE.PointLight; chunks: number[] }[] = [];
+  private shell: { mesh: THREE.Mesh; index: THREE.BufferAttribute; full: Uint32Array } | null = null;
+  /** The buildings drawn here, by their index among the layout's destructible buildings. */
+  readonly buildings: readonly DestructibleBuilding[];
+  private ids: Set<number>;
+  /** A warm light inside each building at night; it dims as the building comes down. */
+  private lights: { light: THREE.PointLight; building: DestructibleBuilding }[] = [];
   private night = 0;
+  private level: 0 | 1 = 0;
+  /** Buildings whose rooms are drawn (near the camera), by index. */
+  private inside = new Set<number>();
+  /** Buildings with chunks down, by index (worked out on refresh). */
+  private damaged = new Set<number>();
 
-  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction) {
+  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity) {
     this.group.name = 'kit-destructible';
-    const buildings = layout.buildings.filter((b) => b.destructible);
-    const placements = buildings.flatMap((b) => planBuilding(b, layout));
+    this.buildings = buildings;
+    this.ids = new Set(buildings.map((b) => b.index));
+    const footprints = buildings.map((b) => b.footprint);
+    const placements = footprints.flatMap((b) => planBuilding(b, layout));
+    const chunks = buildings.flatMap((b) => destruction.chunks.slice(b.first, b.first + b.count));
+    // The kit's triangles belong to the exterior walls, the parapet and the roof; floors and partitions are drawn by
+    // the interior builder.
+    const outer = chunks.filter((c) => c.kind === 'wall' || c.kind === 'roof');
     const shell = assemble(kit.pieces, placements.filter((p) => !p.interior));
-    const chunks = destruction.chunks;
-    for (const [name, merged] of shell) this.parts.push(this.add(kit.material(name), chunkPart(merged, chunks), name));
-    // Interior dressing never falls.
+    for (const [name, merged] of shell) this.parts.push(this.add(kit.material(name), chunkPart(merged, outer), name, true));
+    // Fixed dressing (the café's counter and tables) never falls.
     const inside = assemble(kit.pieces, placements.filter((p) => p.interior));
     meshes(this.group, kit, inside, this.geometries);
-    this.caps = buildCaps(chunks);
+    for (const [name, part] of buildInteriors(buildings, chunks)) this.interior.push(this.add(name === 'plaster' || name === 'tile' ? kit.roomMaterial(name) : kit.material(name), part, `room-${name}`, true));
+    this.caps = buildCaps(chunks.filter((c) => c.kind !== 'partition'));
     // Only faces that are real cuts (something touches across them) need a core cap.
     const keep = this.caps.part.keys.map((k) => (this.caps.across.get(k)?.length ?? 0) > 0);
     const filtered: ChunkedPart = { vertices: this.caps.part.vertices, keys: [], start: [], count: [] };
@@ -352,21 +397,38 @@ export class ChunkSkin {
       filtered.start.push(this.caps.part.start[i]!);
       filtered.count.push(this.caps.part.count[i]!);
     });
-    this.capPart = this.add(kit.material('concrete'), filtered, 'cap');
-    const tint = buildings[0] ? planBuilding(buildings[0], layout)[0]?.tint ?? 0xffffff : 0xffffff;
-    this.debris = kit.debrisMaterial(tint);
-    this.rubble = kit.material('concrete');
+    this.capPart = this.add(kit.material('concrete'), filtered, 'cap', true);
     for (const b of buildings) {
-      const light = new THREE.PointLight(0xffc690, 0, Math.max(b.w, b.d) * 1.2, 2);
-      light.position.set(b.x, storeys(b.h).roof - 1.3, b.z);
-      // Always in the scene so the light count (and so every shader) never changes; only intensity moves.
+      const light = new THREE.PointLight(0xffc690, 0, Math.max(b.footprint.w, b.footprint.d) * 1.2, 2);
+      light.position.set(b.footprint.x, storeys(b.footprint.h).ground - 1.3, b.footprint.z);
+      // Point lights may come and go freely: the scene's light pool (light-pool.ts) only ever draws its fixed slots.
       this.group.add(light);
-      this.lights.push({ light, chunks: destruction.chunks.filter((c) => c.building === b.id).map((c) => c.id) });
+      this.lights.push({ light, building: b });
+    }
+    if (Number.isFinite(lod.distance)) {
+      // The far level: a shell box per building, drawn only for the intact ones.
+      const sg = shellGeometry(layout, footprints);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(sg.position, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(sg.normal, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(sg.uv, 2));
+      g.setAttribute('color', new THREE.BufferAttribute(sg.color, 3));
+      g.setAttribute('shell', new THREE.BufferAttribute(sg.shell, 4));
+      const index = new THREE.BufferAttribute(new Uint32Array(sg.index.length), 1);
+      g.setIndex(index);
+      g.computeBoundingSphere();
+      this.geometries.push(g);
+      const mesh = new THREE.Mesh(g, kit.shellMaterial());
+      mesh.name = 'kit-destructible:shell';
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.shell = { mesh, index, full: sg.index };
     }
     this.refresh();
   }
 
-  private add(material: THREE.Material, part: ChunkedPart, name: string): SkinPart {
+  private add(material: THREE.Material, part: ChunkedPart, name: string, shadow: boolean): SkinPart {
     const geometry = new THREE.BufferGeometry();
     const buffer = new THREE.InterleavedBuffer(part.vertices, VERTEX_STRIDE);
     geometry.setAttribute('position', new THREE.InterleavedBufferAttribute(buffer, 3, 0));
@@ -381,11 +443,16 @@ export class ChunkSkin {
     this.geometries.push(geometry);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `kit-chunks:${name}`;
-    mesh.castShadow = name !== 'shopglass' && name !== 'glass';
+    mesh.castShadow = shadow && name !== 'shopglass' && name !== 'glass';
     mesh.receiveShadow = true;
     if (name === 'shopglass') mesh.renderOrder = 1;
     this.group.add(mesh);
-    return { part, geometry, index };
+    return { part, geometry, index, mesh };
+  }
+
+  /** Whether this skin draws a building (by its index among the destructible buildings). */
+  has(index: number): boolean {
+    return this.ids.has(index);
   }
 
   setNight(night: number): void {
@@ -395,28 +462,79 @@ export class ChunkSkin {
   }
 
   private updateLights(): void {
-    for (const { light, chunks } of this.lights) {
-      const standing = chunks.filter((id) => this.destruction.isAlive(id)).length / Math.max(1, chunks.length);
-      light.intensity = CAFE_CANDELA * this.night * Math.max(0, standing * 2 - 1);
+    for (const { light, building } of this.lights) {
+      const standing = 1 - this.destruction.downIn(building) / Math.max(1, building.count);
+      light.intensity = this.level === 0 ? CAFE_CANDELA * this.night * Math.max(0, standing * 2 - 1) : 0;
     }
   }
 
-  /** Re-derives what is drawn from the destruction state. Call after chunks fall. */
+  /** Picks the level of detail from the camera's distance to the cell (the streamer calls this). */
+  update(distance: number): void {
+    const level = lodLevel(this.level, distance, this.lod.distance);
+    if (level === this.level) return;
+    this.level = level;
+    this.refresh();
+  }
+
+  /** Draws the rooms of the buildings near the camera. Cheap when nothing changes; call every frame or so. */
+  view(x: number, z: number): void {
+    const near = new Set<number>();
+    if (this.level === 0) {
+      for (const b of this.buildings) {
+        const f = b.footprint;
+        const d = Math.hypot(Math.max(0, Math.abs(x - f.x) - f.w / 2), Math.max(0, Math.abs(z - f.z) - f.d / 2));
+        if (d < this.interiorRange + (this.inside.has(b.index) ? 4 : 0)) near.add(b.index);
+      }
+    }
+    if (near.size === this.inside.size && [...near].every((i) => this.inside.has(i))) return;
+    this.inside = near;
+    this.writeInterior();
+  }
+
+  /** Re-derives what is drawn from the destruction state. Call after chunks fall or a building is restored. */
   refresh(): void {
+    this.damaged.clear();
+    for (const b of this.buildings) if (this.destruction.downIn(b) > 0) this.damaged.add(b.index);
     this.updateLights();
-    const alive = (id: number) => this.destruction.isAlive(id);
+    const d = this.destruction;
+    const near = this.level === 0;
+    const alive = (id: number) => d.isAlive(id) && (near || this.damaged.has(d.buildingOf(id).index));
     for (const p of this.parts) this.write(p, alive);
-    this.write(this.capPart, (key) => alive(Math.floor(key / 6)) && (this.caps.across.get(key) ?? []).every((o) => !alive(o)));
+    this.write(this.capPart, (key) => alive(Math.floor(key / 6)) && (this.caps.across.get(key) ?? []).every((o) => !d.isAlive(o)));
+    this.writeInterior();
+    if (this.shell) {
+      this.shell.mesh.visible = !near;
+      // Each building's box is 30 indices, in order.
+      const out = this.shell.index.array as Uint32Array;
+      let n = 0;
+      this.buildings.forEach((b, i) => {
+        if (this.damaged.has(b.index)) return;
+        out.set(this.shell!.full.subarray(i * 30, i * 30 + 30), n);
+        n += 30;
+      });
+      this.shell.index.needsUpdate = true;
+      this.shell.mesh.geometry.setDrawRange(0, n);
+    }
+  }
+
+  private writeInterior(): void {
+    const d = this.destruction;
+    const visible = (key: number) => {
+      // Negative keys: a building's fixed street floor (-1 - its index); otherwise the chunk the surface belongs to.
+      if (key < 0) return this.inside.has(-1 - key);
+      return d.isAlive(key) && this.inside.has(d.buildingOf(key).index);
+    };
+    for (const p of this.interior) this.write(p, visible);
   }
 
   private write(p: SkinPart, visible: (key: number) => boolean): void {
     const n = compactIndex(p.part, visible, p.index.array as Uint32Array);
     p.index.needsUpdate = true;
     p.geometry.setDrawRange(0, n);
+    p.mesh.visible = n > 0;
   }
 
   dispose(): void {
     for (const g of this.geometries) g.dispose();
-    this.debris.dispose();
   }
 }

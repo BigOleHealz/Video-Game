@@ -14,6 +14,7 @@
     "build": "pnpm assets && pnpm --filter @game/client build && pnpm --filter @game/server build",
     "assets": "pnpm --filter @game/assets build",
     "assets:audit": "pnpm --filter @game/assets audit",
+    "assets:credits": "pnpm --filter @game/assets credits",
     "e2e": "playwright test",
     "perf": "pnpm perf:server && pnpm perf:client",
     "perf:server": "pnpm --filter @game/server perf",
