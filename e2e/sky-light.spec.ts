@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // The day's sky is re-baked into image lighting every few minutes of real time. Each bake used to hand the scene a new
 // environment texture, which changed every lit material's cache key: the next frame rebuilt the shader of everything

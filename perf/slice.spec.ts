@@ -41,7 +41,13 @@ async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSessi
   // Pinned to full night: the room's clock would otherwise put each run at a different hour, and night is the costly
   // end of the day (lamp lights, light pools, headlights).
   await page.goto(`${ORIGIN}/?play&quality=${tier}&time=21.5`);
-  await expect.poll(() => game<number>(page, 'return g?.snapshots ?? 0'), { timeout: 60_000 }).toBeGreaterThan(2);
+  // Two waits, so a slow software renderer isn't mistaken for a client that never connects. The Join goes out after the
+  // first frame, and on CI's WebGL fallback that frame compiles every shader in view at once. Medium's whole load (loadMs)
+  // read 43 to 79 s of SwiftShader across green runs in one night, so one 60 s wait from page load failed whenever a
+  // runner was slow. Load time isn't gated here (see the top of the file): the test's own timeout bounds it. Once the
+  // first frame is done (a second one has started), the Join must be answered promptly.
+  await expect.poll(() => game<number>(page, 'return g?.framesDrawn ?? 0'), { timeout: 150_000 }).toBeGreaterThan(1);
+  await expect.poll(() => game<number>(page, 'return g.snapshots'), { timeout: 30_000 }).toBeGreaterThan(2);
   expect(await game<boolean>(page, 'return g.assets')).toBe(true);
   // Buildings must come from the kit, never the grey-box fallback.
   expect(await game<boolean>(page, 'return g.kit'), 'buildings drawn from the kit').toBe(true);

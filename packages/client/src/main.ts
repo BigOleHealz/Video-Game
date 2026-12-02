@@ -1999,6 +1999,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return cars + pedLimit * heaviest(people, characterLod) * 2 + driverLimit * heaviest(people, characterLod);
     },
     get status() { return status; },
+    /** The loading screen is gone: the first frames (every shader in view compiled) are drawn and snapshots arrive. */
+    get loaded() { return loading.finished; },
     /** The room we're in ("bay-1"). */
     get room() { return roomId; },
     /** Drops the socket like a lost signal, to test reconnecting; `holdMs` keeps the page from reconnecting that long. */

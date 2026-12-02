@@ -18,4 +18,13 @@ describe('e2e servers', () => {
       seen.set(port, file);
     }
   });
+
+  // e2e/fixtures.ts closes every page a test opened, pass or fail. A spec on '@playwright/test' directly kept its pages
+  // rendering after a failure (or for good, when it never closed them), and they starved every later spec on the runner.
+  it('every spec takes its test from e2e/fixtures.ts, which closes the pages it opened', () => {
+    const dir = join(__dirname, '../../../e2e');
+    const specs = readdirSync(dir).filter((f) => f.endsWith('.spec.ts'));
+    expect(specs.length).toBeGreaterThan(5);
+    for (const f of specs) expect(readFileSync(join(dir, f), 'utf8'), `${f} imports '@playwright/test' directly`).not.toMatch(/from '@playwright\/test'/);
+  });
 });
