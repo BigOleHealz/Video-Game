@@ -32,7 +32,7 @@ import { bailVelocity } from './bail';
 import { JACK_EJECT_TICKS, JACK_SPOTS, JACK_TICKS, jackSpot } from './carjack';
 import { WallField, wallBreak, type WallBreak } from './breakable-walls';
 import { houseWalls, housesIn } from './estates/houses';
-import { preferredSeat, seatCount, seatExit, seatWorld } from './seats';
+import { preferredSeat, seatCount, seatExit, seatKeys, seatWorld } from './seats';
 import { doorGun } from './door-guns';
 import { bodyHeight, clearStance, stanceBusy, stepStance } from './stance';
 import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, PropKind } from './props';
@@ -690,6 +690,8 @@ export class Simulation {
       return;
     }
     const v = p.vehicle ? this.vehicles.get(p.vehicle) : undefined;
+    // A number key in the Black Hawk: over to that seat if it's free (1 the pilot's, 2 and 3 the door guns, 4 on the cabin).
+    if (v && input.select !== undefined && seatKeys(v)) this.switchSeat(id, p, v, input.select);
     // Riding along: carried in the seat (Use, above, gets them out). In an aircraft, Q moves along to the next free
     // seat; a door gunner faces where they aim.
     if (p.seat) {
@@ -993,6 +995,28 @@ export class Simulation {
     p.seat = seat;
     resetSwim(p);
     this.seatPassenger(p, v);
+  }
+
+  /**
+   * Over to seat `seat` of the vehicle they're in, if it's free: seat 0 is the controls (the pilot's), the rest
+   * passengers' (seats.ts). A pilot who moves back leaves the cockpit empty, as getting out would: an aircraft in the
+   * air goes down without them. The dead stay put. True when they moved.
+   */
+  switchSeat(id: number, p: SimPlayer, v: VehicleState, seat: number): boolean {
+    if (isDead(p) || v.wrecked || seat < 0 || seat >= seatCount(v)) return false;
+    const pilot = v.driver === id && !p.seat;
+    if (seat === 0) {
+      if (pilot || v.driver !== 0) return false;
+      unset(p, 'seat');
+      v.driver = id;
+      v.ai = false;
+      return true;
+    }
+    if (p.seat === seat || this.seatTaken(v, seat)) return false;
+    if (pilot) v.driver = 0;
+    p.seat = seat;
+    this.seatPassenger(p, v);
+    return true;
   }
 
   /** Out of whatever seat they had (the car's own state is the caller's). */
