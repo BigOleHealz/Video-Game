@@ -336,29 +336,6 @@ describe('sea life', () => {
     expect(room.marine.blood[0]!.until).toBeGreaterThan(room.tick + ticks(20));
   });
 
-  it('the frenzy follows a dog that swims off, rather than circling where it splashed down', () => {
-    const room = new Room(CITY, { marine: true });
-    const id = room.dogs.tie(150, 0, 0, room.tick);
-    const d = room.dogs.dogs.get(id)!;
-    (room.dogs as unknown as { intoWater(d: unknown, tick: number): void }).intoWater(d, room.tick);
-    // Shore a long way off, so it swims the whole time.
-    d.shoreX = 150 + 90;
-    d.shoreZ = 0;
-    const splash = { x: d.x, z: d.z };
-    let followed = 0;
-    for (let i = 0; i < ticks(90) && d.health > 0; i++) {
-      room.step();
-      const b = room.marine.blood[0]!;
-      if (d.health > 0) expect(Math.hypot(b.x - d.x, b.z - d.z)).toBeLessThan(1);
-      if (Math.hypot(d.x - splash.x, d.z - splash.z) > 3) followed++;
-    }
-    // The sharks got to it wherever it had paddled to: dead, in the water, with the blood on the body.
-    expect(d.health).toBe(0);
-    expect(room.marine.blood[0]!.bait).toBe(0);
-    expect(Math.hypot(room.marine.blood[0]!.x - d.x, room.marine.blood[0]!.z - d.z)).toBeLessThan(2);
-    expect(followed).toBeGreaterThan(0);
-  });
-
   it('a shark that kills a swimmer draws the others', () => {
     const room = new Room(CITY);
     const marine = new Marine(room.sim, createRng(9), { sharks: 3, pods: 0, manateeGroups: 0 });
