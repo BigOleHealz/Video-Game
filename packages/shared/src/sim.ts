@@ -1,13 +1,13 @@
 import { WindowHoles } from './window-holes';
 import type { GlassMap } from './glass';
-import { Buttons, MoveMode, stepPlayer, type PlayerState } from './movement';
+import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
 import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
 import { canDeploy, deployChute } from './chute';
 import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
-import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
+import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, stick, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
 import { poolSurfaceAt } from './pools';
 import { onLand } from './world/block';
@@ -855,6 +855,13 @@ export class Simulation {
     const walk = low.buttons === input.buttons ? input : { ...input, buttons: low.buttons };
     // Jump facing a ledge in reach grabs it instead (not a seawall over the water: that's the vault in).
     if (!vaultAhead(p, walk, this.layout.lands) && tryLedge(p, walk, this.physics)) return stepLedge(id, p, this.physics, dt);
+    // At a raised leaf's tip pushing for the gap: the walk's edge has held them still, but the jump carries them over it.
+    if (walk.buttons & Buttons.Jump && !p.mode && !p.vehicle && Math.hypot(p.vx, p.vz) < 0.5) {
+      const s = stick(walk);
+      if (s.amount > 0.3 && this.physics.gapAhead(p.x, p.z, s.dx, s.dz)) {
+        [p.vx, p.vz] = [s.dx * RUN_SPEED, s.dz * RUN_SPEED];
+      }
+    }
     if (tryJump(p, walk, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
     if (!p.stance && !stanceBusy(p) && tryVault(p, walk, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
