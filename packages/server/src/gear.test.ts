@@ -28,9 +28,10 @@ describe('Gear', () => {
     at(GEAR_DESK.x, GEAR_DESK.z + 1);
     room.gear.action(id, GearActionCode.Buy, SCUBA);
     flush();
-    expect(sent.at(-1)).toMatchObject({ owned: 1, worn: 1, notice: gearNotice('Bought it. You’re wearing it.') });
+    expect(sent.at(-1)).toMatchObject({ owned: 1, worn: 1, notice: gearNotice('Bought it. It goes on when you enter the water.') });
     expect(room.economy.cash(id)).toBe(1000 - GEAR_INFO.scuba.price);
-    expect(room.sim.players.get(id)!.scuba).toBe(true);
+    // On land it's stowed; it only goes on in the water.
+    expect(room.sim.players.get(id)!.scuba).toBeUndefined();
     room.gear.action(id, GearActionCode.Buy, SCUBA);
     flush();
     expect(sent.at(-1)?.notice).toBe(gearNotice('You already own that.'));
@@ -59,11 +60,35 @@ describe('Gear', () => {
     expect(room.sim.players.get(id)!.scuba).toBeUndefined();
     room.gear.action(id, GearActionCode.Wear, SCUBA);
     flush();
-    expect(sent.at(-1)).toMatchObject({ owned: 1, worn: 1, notice: gearNotice('Put it on.') });
-    // A fresh state (a respawn) gets the flag back on the next tick, and the snapshot carries it.
+    expect(sent.at(-1)).toMatchObject({ owned: 1, worn: 1, notice: gearNotice('Scuba on. It goes on in the water.') });
+    // Worn but on land: stowed, so the snapshot carries no scuba bit.
     at(GEAR_DESK.x, GEAR_DESK.z);
     room.step();
-    expect(room.snapshotPlayers().find((p) => p.id === id)?.scuba).toBe(true);
+    expect(room.snapshotPlayers().find((p) => p.id === id)?.scuba).toBeFalsy();
+  });
+
+  it('puts the set on in the water and stows it again on land, through a death and respawn', () => {
+    const { room, id, at } = setup(1000);
+    at(GEAR_DESK.x, GEAR_DESK.z);
+    room.gear.action(id, GearActionCode.Buy, SCUBA);
+    const scuba = () => room.snapshotPlayers().find((p) => p.id === id)?.scuba;
+    room.sim.setPlayer(id, { x: 110, y: SWIM_REST_Y, z: -443, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim });
+    room.step();
+    expect(scuba()).toBe(true);
+    // Out on the quay: off by itself.
+    at(GEAR_DESK.x, GEAR_DESK.z);
+    room.step();
+    expect(scuba()).toBeFalsy();
+    // Dead in the water: nothing worn. A fresh life on land has it stowed, and it goes on again when they swim.
+    room.sim.setPlayer(id, { x: 110, y: SWIM_REST_Y, z: -443, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 0, mode: MoveMode.Swim });
+    room.step();
+    expect(scuba()).toBeFalsy();
+    at(GEAR_DESK.x, GEAR_DESK.z);
+    room.step();
+    expect(scuba()).toBeFalsy();
+    room.sim.setPlayer(id, { x: 110, y: SWIM_REST_Y, z: -443, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim });
+    room.step();
+    expect(scuba()).toBe(true);
   });
 
   it('lets a diver on scuba stay down far longer than a breath', () => {
