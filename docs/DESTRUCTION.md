@@ -1,6 +1,6 @@
 # Destructible buildings
 
-Status: **towers built** (2026-12-02, branch `towers-mansions-destruction`): every mainland tower and apartment block loses its upper floors. Phase 2 (2026-12-02): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. The mansions are still to come. Phase 1 (walk-ins, rebuild) is described below.
+Status: **towers built** (2026-12-02, branch `tower-upper-floors`): every mainland tower and apartment block loses its upper floors. Phase 2 (2026-12-02): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. The mansions are still to come. Phase 1 (walk-ins, rebuild) is described below.
 
 ### Towers as built (upper floors only)
 
