@@ -110,10 +110,10 @@ export interface Hold {
 }
 
 /** Where the handle sits ahead of the melee pivot: halfway between the hands. */
-const MELEE_GRIP = -0.39;
+const MELEE_GRIP = -0.13;
 
 function MELEE_HOLD(tip: number): Hold {
-  return { pivot: [0.04, 1.22, -0.02], right: [0, 0, MELEE_GRIP - 0.05], left: [0, 0, MELEE_GRIP + 0.04], muzzle: [0, 0, MELEE_GRIP + tip], grip: [[-0.25, -1, 0], [0, 0.3, -1], [0.25, -1, 0], [0, 0.3, -1]], curl: [1.15, 1.15], flash: 0 };
+  return { pivot: [0.04, 1.22, -0.02], right: [0, 0, MELEE_GRIP - 0.08], left: [0, 0, MELEE_GRIP + 0.04], muzzle: [0, 0, MELEE_GRIP + tip], grip: [[-0.25, -1, 0], [0, 0.3, -1], [0.25, -1, 0], [0, 0.3, -1]], curl: [1.15, 1.15], flash: 0 };
 }
 
 /**
@@ -470,6 +470,9 @@ interface View {
   avatar: THREE.Object3D;
   /** The upper spine, twisted into a swing (null on a rig without one). */
   spine: THREE.Bone | null | undefined;
+  /** The lower back, twisted with the chest into a melee swing (the hips lead). */
+  waist?: THREE.Bone | null;
+  waistBend: BoneBend;
   /** The spine's bend state (bendBone). */
   bend: BoneBend;
   /** Seconds since this avatar's last melee swing started. */
@@ -632,7 +635,9 @@ const FLASH_LIFE = 0.05;
 /** A fired launcher shows an empty tube at least this long (s), before the server's reload state arrives. */
 const LAUNCH_HIDE = 0.4;
 /** How much of a swing the upper body turns with: the arms do the rest. */
-const SPINE_TWIST = 0.4;
+const SPINE_TWIST = 0.6;
+/** And the lower back's share: the hips lead the shoulders into a swing. */
+const WAIST_TWIST = 0.5;
 /** Share of a gun's aim pitch the chest takes (leaning back to aim up, hunching over to aim down), so the arms still reach a steep gun. */
 export const SPINE_AIM = 0.45;
 /** The most the chest leans to aim (rad, about 35 degrees); the arms and gun do the rest. */
@@ -974,7 +979,7 @@ export class Weapons {
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
-    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, bend: boneBend(), swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0, ads: 0, aimed: null, headBend: boneBend(), shotAge: Infinity };
+    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, bend: boneBend(), waistBend: boneBend(), swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0, ads: 0, aimed: null, headBend: boneBend(), shotAge: Infinity };
     this.views.set(id, v);
     return v;
   }
@@ -1034,6 +1039,7 @@ export class Weapons {
     // Bare fists: nothing in hand and no arm IK; the jab and cross clips pose the arms. Likewise beside a laid mortar.
     if (weapon === Weapon.Fists || (weapon === Weapon.Mortar && aim?.laid)) {
       v.flash.visible = false;
+      if (v.waist) bendBone(v.waist, v.waistBend, tmp.v0.set(0, 1, 0), 0);
       // Let go of a lean the gun left, or it stays when the fists' clips don't key the spine.
       if (v.spine) bendBone(v.spine, v.bend, tmp.v0.set(1, 0, 0), 0);
       return;
@@ -1061,7 +1067,10 @@ export class Weapons {
     v.root.position.set(...hold.pivot);
     v.swingAge += dt * this.timeScale;
     const swing = melee ? swingPose(def, v.swingAge) : READY;
-    if (melee) v.root.rotation.set(swing.pitch, swing.yaw, swing.roll, 'YXZ');
+    if (melee) {
+      v.root.position.set(...swing.at);
+      v.root.rotation.set(swing.pitch, swing.yaw, swing.roll, 'YXZ');
+    }
     else if (def?.kind === 'charge') {
       // A throw (C4) or a lay (mine): the arms swing it out and it's gone from the hands until the next is ready.
       const t = chargePose(weapon === Weapon.Mine, v.swingAge, def.interval * TICK_DT);
@@ -1093,11 +1102,13 @@ export class Weapons {
     if (!v.arms) return;
     avatar.updateMatrixWorld(true);
     v.spine ??= (avatar.getObjectByName('Bip01_Spine1') as THREE.Bone | undefined) ?? null;
+    if (melee) v.waist ??= (avatar.getObjectByName('Bip01_Spine') as THREE.Bone | undefined) ?? null;
     if (v.spine) {
       avatar.getWorldQuaternion(tmp.pq);
       // A swing twists the chest about the body's up axis. A gun leans it about the body's right
       // axis (+X; forward is -Z, so a positive turn tips the chest up to aim high).
-      if (melee) bendBone(v.spine, v.bend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), (swing.yaw - READY.yaw) * SPINE_TWIST);
+      if (melee) bendBone(v.spine, v.bend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), swing.twist * SPINE_TWIST);
+      if (v.waist) bendBone(v.waist, v.waistBend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), swing.twist * WAIST_TWIST);
       else {
         const lean = reloading ? 0 : Math.max(-SPINE_AIM_MAX, Math.min(SPINE_AIM_MAX, pitch * SPINE_AIM));
         if (weapon === Weapon.Shotgun) {
@@ -1109,6 +1120,7 @@ export class Weapons {
           const k = Math.sin(angle / 2) || 1;
           bendBone(v.spine, v.bend, tmp.v0.set((tmp.wq.x * sign) / k, (tmp.wq.y * sign) / k, (tmp.wq.z * sign) / k), angle);
         } else bendBone(v.spine, v.bend, tmp.v0.set(1, 0, 0).applyQuaternion(tmp.pq), lean);
+        if (v.waist) bendBone(v.waist, v.waistBend, tmp.v0.set(0, 1, 0), 0);
       }
     }
     // The shoulder, in the avatar's frame: remembered standing, and the gun follows it down into a crouch or onto the belly.
@@ -1119,7 +1131,7 @@ export class Weapons {
     if (!low) (v.standShoulder ??= new THREE.Vector3()).copy(tmp.v0);
     else if (v.standShoulder) {
       // Down the sights the gun is at the eye, which already sits at the stance's aim height.
-      v.root.position.set(...hold.pivot).addScaledVector(tmp.v0.sub(v.standShoulder), 1 - k);
+      v.root.position.set(...(melee ? swing.at : hold.pivot)).addScaledVector(tmp.v0.sub(v.standShoulder), 1 - k);
       v.root.updateMatrixWorld(true);
     }
     if (weapon === Weapon.Rifle) {
@@ -1549,6 +1561,12 @@ export class Weapons {
     if (!v) return null;
     v.root.updateMatrixWorld(true);
     return out.set(0, 0, -1).transformDirection(v.root.matrixWorld);
+  }
+
+  /** Debug: puts a swing `age` seconds in. */
+  swingTo(id: number, age: number): void {
+    const v = this.views.get(id);
+    if (v) v.swingAge = age;
   }
 
   /** A melee swing starting: the wind-up, the whip through and the follow-through play from now. */
