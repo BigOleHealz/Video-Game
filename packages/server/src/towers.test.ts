@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, initPhysics, TOWERS, towerRoomAt, type InputCommand } from '@game/shared';
+import { Buttons, CITY, initPhysics, TOWERS, towerRoomAt, walkInPlan, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -32,41 +32,63 @@ function setup() {
 
 describe('Towers', () => {
   for (const tower of TOWERS) {
-    it(`${tower.name}: door to lobby, lift through every floor, out by the front doors`, () => {
-      const { s, put, press } = setup();
-      put(tower.door.x, tower.door.z);
+    it(`${tower.name}: in at the street door, up the lift through every floor, back down to the lobby`, () => {
+      const { s, put, press, walk } = setup();
+      // The street door is the walk-in's: Use there does nothing, and walking on goes into the lobby.
+      put(tower.door.x + tower.door.out * 1.5, tower.door.z);
+      press();
+      expect(towerRoomAt(s.x, s.z)).toBeNull();
+      walk(-tower.door.out, 0, 45);
+      expect((s.x - tower.door.x) * tower.door.out, 'inside the lobby').toBeLessThan(-1);
+
+      // The lift goes lobby -> each floor -> lobby.
+      put(tower.lift.x, tower.lift.z);
       press();
       expect(towerRoomAt(s.x, s.z)?.key).toBe(tower.rooms[0]!.key);
-
-      // The lift cycles lobby -> each floor -> lobby.
-      for (let i = 1; i <= tower.rooms.length; i++) {
+      for (let i = 1; i < tower.rooms.length; i++) {
         const here = towerRoomAt(s.x, s.z)!;
         put(here.lift.x, here.lift.z);
         press();
-        expect(towerRoomAt(s.x, s.z)?.key).toBe(tower.rooms[i % tower.rooms.length]!.key);
+        expect(towerRoomAt(s.x, s.z)?.key).toBe(tower.rooms[i]!.key);
       }
-
-      const lobby = tower.rooms[0]!;
-      put(lobby.exit!.x, lobby.exit!.z);
+      const top = towerRoomAt(s.x, s.z)!;
+      put(top.lift.x, top.lift.z);
       press();
       expect(towerRoomAt(s.x, s.z)).toBeNull();
-      expect(Math.hypot(s.x - tower.doorExit.x, s.z - tower.doorExit.z)).toBeLessThan(0.5);
+      expect(Math.hypot(s.x - tower.liftOut.x, s.z - tower.liftOut.z)).toBeLessThan(0.5);
+    });
+
+    it(`${tower.name}: the door is a walk-in doorway and the lift core stands clear of the lobby's furniture, stair and doors`, () => {
+      const b = CITY.buildings.find((f) => f.id === tower.building)!;
+      const plan = walkInPlan(b, CITY);
+      expect(plan.doors.some((d) => tower.door.x >= d.x0 - 0.01 && tower.door.x <= d.x1 + 0.01 && tower.door.z >= d.z0 - 0.01 && tower.door.z <= d.z1 + 0.01), 'a doorway').toBe(true);
+      const c = tower.core;
+      const clear = (r: { x0: number; x1: number; z0: number; z1: number }, gap: number) => r.x1 <= c.x0 - gap || r.x0 >= c.x1 + gap || r.z1 <= c.z0 - gap || r.z0 >= c.z1 + gap;
+      expect(c.x0 >= plan.inner.x0 - 0.01 && c.x1 <= plan.inner.x1 + 0.01 && c.z0 >= plan.inner.z0 - 0.01 && c.z1 <= plan.inner.z1 + 0.01, 'inside the walls').toBe(true);
+      for (const f of plan.furniture.filter((f) => f.storey === 0)) {
+        const [hw, hd] = Math.abs(Math.sin(f.yaw)) > 0.5 ? [f.d / 2, f.w / 2] : [f.w / 2, f.d / 2];
+        expect(clear({ x0: f.x - hw, x1: f.x + hw, z0: f.z - hd, z1: f.z + hd }, 0), `${f.kind} at ${f.x}, ${f.z}`).toBe(true);
+      }
+      expect(clear(plan.stairwell!.shaft, 0), 'the stairwell').toBe(true);
+      expect(clear(plan.stairwell!.landing, 1), 'the way onto the stair').toBe(true);
+      for (const d of plan.doors) expect(clear(d, 0.6), `doorway at ${d.x0}, ${d.z0}`).toBe(true);
     });
   }
 
   it('keeps a player inside the walls when they walk into one', () => {
     const { s, put, walk } = setup();
-    const r = TOWERS[0]!.rooms[1]!; // the narrow corridor
+    const r = TOWERS[0]!.rooms[0]!; // the narrow corridor
     put(r.x, r.z);
     walk(1, 0, 90); // three seconds east into the wall
     expect(s.x).toBeLessThan(r.x + r.hx);
     expect(towerRoomAt(s.x, s.z)?.key).toBe(r.key);
   });
 
-  it('does nothing on Use away from a door or lift', () => {
+  it('does nothing on Use away from a lift', () => {
     const { s, put, press } = setup();
-    put(TOWERS[0]!.rooms[0]!.x, TOWERS[0]!.rooms[0]!.z);
+    const r = TOWERS[0]!.rooms[1]!;
+    put(r.x, r.z);
     press();
-    expect(towerRoomAt(s.x, s.z)?.key).toBe(TOWERS[0]!.rooms[0]!.key);
+    expect(towerRoomAt(s.x, s.z)?.key).toBe(r.key);
   });
 });
