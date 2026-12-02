@@ -67,10 +67,22 @@ test('orders drinks at the Beach Club bar, gets drunk, is seen swaying, passes o
 
   // At the counter the prompt is up; a drink is served, the glass shows and drunkenness builds.
   await expect.poll(() => game(drinker, (g) => g.drink.prompt?.bar ?? -1)).toBe(0);
+  // The toast (2.6 s) and the sip (3.4 s) don't last: watched from the page every frame, since one poll after another
+  // from the test, each a round trip a slow runner answers a frame late, could miss them (the third check failed so).
+  await drinker.evaluate(() => {
+    const seen = { level: false, notice: false, drinking: false };
+    (window as unknown as { __drinkSeen: typeof seen }).__drinkSeen = seen;
+    const watch = () => {
+      const d = (window as unknown as { __game: { drink: { level: number; notice: string; drinking: boolean } } }).__game.drink;
+      seen.level ||= d.level > 10;
+      seen.notice ||= d.notice.includes('Cheers');
+      seen.drinking ||= d.drinking;
+      if (!(seen.level && seen.notice && seen.drinking)) requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+  });
   await order(drinker);
-  await expect.poll(() => game(drinker, (g) => g.drink.level)).toBeGreaterThan(10);
-  await expect.poll(() => game(drinker, (g) => g.drink.notice)).toContain('Cheers');
-  await expect.poll(() => game(drinker, (g) => g.drink.drinking)).toBe(true);
+  await expect.poll(() => drinker.evaluate(() => (window as unknown as { __drinkSeen: unknown }).__drinkSeen)).toEqual({ level: true, notice: true, drinking: true });
   // The other player sees them drunk, with a glass in hand.
   const id = await game(drinker, (g) => g.playerId);
   await expect.poll(async () => (await game(watcher, (g) => g.remotes)).find((p) => p.id === id)?.drunk ?? 0).toBeGreaterThan(10);
