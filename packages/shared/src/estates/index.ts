@@ -5,3 +5,4 @@ export * from './rules';
 export * from './casa-luma';
 export * from './palazzo-mare';
 export type { CasaDecor } from './casa-luma-upstairs';
+export * from './safe-box';

@@ -14,6 +14,7 @@
  * took 3.0 ms. So the default MAX_ROOMS is 2. The bots run in this process too, so this errs on the safe side.
  */
 import { performance } from 'node:perf_hooks';
+import { CRASH_CAR } from './run-in';
 import { startBot, type Bot } from './bots';
 import { startGameServer } from '../src/game-server';
 import { TRAFFIC_COUNT } from '../src/traffic';
@@ -33,7 +34,7 @@ const RENDER_SIM_MS = 8;
 const RENDER_SLOWDOWN = 2;
 
 // No reserve, so quick join fills each room to exactly PER_ROOM before opening the next.
-const server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, roomCapacity: PER_ROOM, roomReserve: 0, maxRooms: ROOMS });
+const server = await startGameServer({ carAt: CRASH_CAR, port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, roomCapacity: PER_ROOM, roomReserve: 0, maxRooms: ROOMS });
 
 // Time each scheduler tick: every room's step together, which is what competes for the CPU.
 const loop = server.loop as unknown as { tick: () => void };

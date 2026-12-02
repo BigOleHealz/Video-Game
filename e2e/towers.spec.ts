@@ -60,7 +60,7 @@ const tapUse = async (page: Page): Promise<void> => {
   await game(page, (g) => g.press('KeyE', false));
 };
 
-test('a player goes into Hotel Maravela, rides the lift, and comes back out; the other only sees them outside', async ({ browser }) => {
+test('a player goes into Hotel Maravela, rides the lift, and comes back down; the other cannot see them upstairs', async ({ browser }) => {
   test.setTimeout(180_000);
   const viewport = { width: 480, height: 270 };
   for (let i = 0; i < 2; i++) contexts.push(await browser.newContext({ viewport }));
@@ -71,25 +71,27 @@ test('a player goes into Hotel Maravela, rides the lift, and comes back out; the
   const [idA] = await Promise.all([join(a), join(b)]);
   await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
 
-  // The hotel's street door is on avenue 0's sidewalk (shared/towers TOWERS[0].door).
-  await walkTo(a, -7, -27, 1.5);
-  await tapUse(a);
-  await expect.poll(() => game(a, (g) => g.towerRoom)).toBe('maravela:0');
-  await expect.poll(() => game(b, (g) => g.shownRemotes)).not.toContain(idA);
+  // The hotel's street door is a walk-in doorway on avenue 0's sidewalk (shared/towers TOWERS[0].door); the lobby is the
+  // real ground floor, so the other player still sees us there.
+  await walkTo(a, -6, -27.75, 1.5);
+  await walkTo(a, -9.15, -27.75, 0.8);
+  await walkTo(a, -13, -24, 1.2);
+  await expect.poll(() => game(a, (g) => g.towerRoom)).toBeNull();
+  await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
 
-  // The lift is on the lobby's north wall; one ride goes to floor 18.
-  await walkTo(a, 40, 163.1, 1);
+  // The lift core is in the lobby's south-west corner; one ride goes to floor 18, where only the other player is hidden.
+  await walkTo(a, -21, -21.4, 1);
+  await walkTo(a, -22.18, -21.4, 0.5); // a second, short walk: a run-up carries a player a metre past a close target
+  await expect.poll(async () => { const s = (await game(a, (g) => g.self))!; return Math.hypot(s.x + 22.18, s.z + 21.26); }).toBeLessThan(1.3);
   await tapUse(a);
   await expect.poll(() => game(a, (g) => g.towerRoom)).toBe('maravela:18');
+  await expect.poll(() => game(b, (g) => g.shownRemotes)).not.toContain(idA);
 
-  // Two more rides (you step out in front of the lift): the penthouse, then back to the lobby. Then out the front.
-  for (const next of ['maravela:41', 'maravela:0']) {
+  // Two more rides (you step out in front of the lift): the penthouse, then back down to the lobby.
+  for (const next of ['maravela:41', null]) {
     await tapUse(a);
     await expect.poll(() => game(a, (g) => g.towerRoom)).toBe(next);
   }
-  await walkTo(a, 40, 177.1, 1.2);
-  await tapUse(a);
-  await expect.poll(() => game(a, (g) => g.towerRoom)).toBeNull();
   await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
   expect(errors).toEqual([]);
 });
