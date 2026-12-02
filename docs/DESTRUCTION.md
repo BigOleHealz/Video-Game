@@ -1,6 +1,22 @@
 # Destructible buildings
 
-Status: **phase 2 built** (2026-12-02, branch `destruction-phase-2`): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. The tall buildings and the mansions are still to come. Phase 1 (walk-ins, rebuild) is described below it.
+Status: **towers built** (2026-12-02, branch `tower-upper-floors`): every mainland tower and apartment block loses its upper floors. Phase 2 (2026-12-02): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. The mansions are still to come. Phase 1 (walk-ins, rebuild) is described below.
+
+### Towers as built (upper floors only)
+
+- **Which:** the eight mainland towers and apartment blocks (`tower-w1`, `tower-w2`, `apartments-w`, `hero-maravela`, `apartments-c1`, `tower-c1`, `hero-810`, `tower-c2`) are `destructible`. `walkInBase` (`shared/world/kit-plan.ts`) gives the first destructible storey: the top third of a tower's storeys, two to four of them (owner's rule: towers lose upper floors only). Everything below stays one solid kit block (its collider is the footprint up to `walkInFloor`), so a tower never comes down to the street. The bank tower, the casino and the base stay as they were.
+- **Real rooms behind every upper wall:** `walkInPlan` plans the upper storeys like any walk-in (`plan.base`): rooms, partitions, furniture and a stairwell between them, but no street doors. Hotel Maravela's floors are guest rooms and suites; the glass towers are offices with break rooms and lounges; the others are flats. `fracture()` cuts only those storeys; their chunks carry `on` (the floor they stand on), and that floor counts as the ground for support.
+- **Coming down:** a tower's partitions are light walls that hold nothing up, so a rocket only blows a hole, but knocking out a storey's facade all round brings everything above it down onto that floor. The rubble and the mound (`Mound.y`) land on the tower's floor, inside its walls; debris lands there too (`DestructionView` platforms). Crush damage hits whoever is on that floor under the falling floors, not the street far below. The rebuild waits for nobody standing on the floor (players at the tower's foot don't count). Heat and the 10-minute rebuild work as for any building.
+- **Drawing (no draw calls while intact):** an intact tower is drawn whole in its cell's merged kit city, exactly as before. When it first takes damage, the client builds its cell again (`CellStreamer.reload`): the kit city draws the tower only up to its destructible floors (`buildCity`'s `lower`, a sliced far shell), and the cell's `ChunkSkin` draws the upper floors cut into chunks, with their rooms (drawn within `INTERIOR_RANGE` of the camera, height included). The rebuild swaps back. Broken windows on an intact tower still show the painted shop rooms; on a damaged one, the real rooms (`realRooms` on the skin's group).
+- **Cost:** 3,039 chunks in all (1,619 before); `new Destruction` about 28 ms in the container. Rebuilding a damaged tower's cell on the main thread took 39 to 118 ms in the headless software renderer (it re-cuts the cell's walk-ins too); the same follow-up as phase 1 applies (cut chunks in a worker).
+- **Debug:** `__game.towers` (each tower's fallen chunk count and whether it is drawn chunked, plus cell rebuilds and their last cost). An e2e server can set off a blast with `BLAST_AT=x,y,z,seconds` (`e2e/tower-floors.spec.ts`).
+- **Not yet:** a way up to the upper floors other than a breach or the air (roof access from the stair head-house), the hero towers' pocket rooms reacting when their storey fails, and full tower collapse (phase 5).
+
+![Hotel Maravela breached: hotel rooms behind the hole (Low, headless)](../reference/destruction/tower-breach-rooms.png)
+
+![A hole in tower-c2's upper floors](../reference/destruction/tower-breach.png)
+
+![tower-c2 after its upper floors came down: the mound on the floor they stood on](../reference/destruction/tower-top-collapse.png)
 
 ### Phase 2 as built
 
