@@ -1,6 +1,7 @@
 import type { StaticBox } from '../casino/geometry';
 import type { Pit } from '../leisure/beach-club';
 import { WALL_STRENGTH, type WallRun } from '../breakable-walls';
+import { SAFE_BOX } from './safe-box';
 import type { HouseDraft, HouseDoor, HouseFurniture, HousePart, HouseRoom, HouseSafe } from './houses';
 
 /**
@@ -932,6 +933,8 @@ function furnish(): HouseFurniture[] {
     piece('chandelier-crystal', 21.0, -469.6, 0, 0.9, 0.9, ROOM_CHANDELIER_H, G.groundCeiling - ROOM_CHANDELIER_H + 0.05, false),
     // The library: a chesterfield and two club chairs round an ottoman, the desk under the window, the safe in the
     // west wall behind a painting.
+    // Marked outdoor so the ceiling coming down never takes its collider: the safe is the piece that never falls.
+    { ...piece('estate-safe', MARE_SAFE.x, MARE_SAFE.z, 0, SAFE_BOX.d, SAFE_BOX.w, SAFE_BOX.h), outdoor: true },
     piece('sofa-chesterfield', 13.6, -462.4, Math.PI, 1.81, 0.82, 0.71),
     piece('armchair-green', 11.9, -464.8, QUARTER, 0.67, 0.66, 1.06),
     piece('armchair-green', 15.3, -464.8, -QUARTER, 0.67, 0.66, 1.06),
@@ -1229,8 +1232,8 @@ function rooms(): HouseRoom[] {
   ];
 }
 
-/** The safe: in the library's west wall, facing east into the room, behind a painting. */
-export const MARE_SAFE: HouseSafe = { x: MARE_WING.west + WALL / 2, z: -465.6, facing: QUARTER, pad: { x: MARE_WING.west + WALL / 2 + 0.95, z: -465.6 } };
+/** The safe: a steel cube on the library's floor, its back to the west wall, its door facing east into the room. */
+export const MARE_SAFE: HouseSafe = { x: MARE_WING.west + WALL / 2 + 0.33, z: -465.6, facing: QUARTER, pad: { x: MARE_WING.west + WALL / 2 + 1.33, z: -465.6 } };
 
 // ---------------------------------------------------------------------------------------------------------------
 

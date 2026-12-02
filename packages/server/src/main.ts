@@ -23,7 +23,8 @@ const startingHeat = Number(process.env.STARTING_HEAT ?? 0) || 0;
 // with P or the settings menu. POLICE_ON=1 starts everyone with them on (STARTING_HEAT implies it: the e2e specs that hold a star).
 const policeOn = process.env.POLICE_ON ? process.env.POLICE_ON === '1' : startingHeat > 0;
 // SPAWN=x,z[,yaw] starts players somewhere else (an e2e server that begins on the basketball court).
-const [sx, sz, syaw] = (process.env.SPAWN ?? '').split(',').map(Number);
+// SPAWN=x,z[,yaw[,y]]: y stands them on an upper floor (screenshots of a tower's balconies).
+const [sx, sz, syaw, sy] = (process.env.SPAWN ?? '').split(',').map(Number);
 // CAR_AT=x,z[,yaw[,model[,driver[,police]]]] parks one more car there (an e2e server that needs a car somewhere the
 // layout has none; a VehicleModel, such as 6 for the tank, parks that instead; 0 a car), with a traffic driver (1 + look)
 // at the wheel if given, in police paint if police is 1.
@@ -35,10 +36,13 @@ const pedAt = Number.isFinite(px) && Number.isFinite(pz) && process.env.PED_AT ?
 // BLAST_AT=x,y,z,seconds sets off one explosion there that long after each room opens (the e2e tower test's breach).
 const [bx, by, bz, bs] = (process.env.BLAST_AT ?? '').split(',').map(Number);
 const blastAt = process.env.BLAST_AT && [bx, by, bz, bs].every(Number.isFinite) ? { x: bx!, y: by!, z: bz!, tick: Math.round(bs! * TICK_HZ) } : undefined;
+// GLASS_AT=x,y,z,r shoots out every window within r m of a point as each room opens (screenshots of climbing through).
+const [gx, gy, gz, gr] = (process.env.GLASS_AT ?? '').split(',').map(Number);
+const glassAt = process.env.GLASS_AT && [gx, gy, gz, gr].every(Number.isFinite) ? { x: gx!, y: gy!, z: gz!, r: gr! } : undefined;
 // DOG_AT=x,z[,yaw] ties one dog up there (the e2e dog test shoots a dog that stays put).
 const [dx, dz, dyaw] = (process.env.DOG_AT ?? '').split(',').map(Number);
 const dogAt = Number.isFinite(dx) && Number.isFinite(dz) && process.env.DOG_AT ? { x: dx!, z: dz!, yaw: Number.isFinite(dyaw) ? dyaw! : 0 } : undefined;
-const spawn = Number.isFinite(sx) && Number.isFinite(sz) && process.env.SPAWN ? { x: sx!, z: sz!, yaw: Number.isFinite(syaw) ? syaw! : 0 } : undefined;
+const spawn = Number.isFinite(sx) && Number.isFinite(sz) && process.env.SPAWN ? { x: sx!, z: sz!, yaw: Number.isFinite(syaw) ? syaw! : 0, ...(Number.isFinite(sy) ? { y: sy! } : {}) } : undefined;
 
 // ARMORY=street: everyone starts with a bat, guns are map pickups and police drops (the planned launch rule; off for now).
 const armory = ARMORIES.find((a) => a === process.env.ARMORY);
@@ -65,7 +69,7 @@ const warmUpTicks = process.env.WARMUP_TICKS !== undefined ? Number(process.env.
 // Accounts (O2): Google sign-in through Supabase, saved progress in Postgres. Off unless configured (accounts/setup.ts).
 const accounts = await accountsFromEnv(process.env);
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, blastAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, warmUpTicks });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, blastAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, warmUpTicks });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

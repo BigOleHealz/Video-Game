@@ -96,6 +96,13 @@ const FLY_TICKS = 8 * 30;
 const LAND_DOWN = 40;
 /** A swimming dog paddles this fast (m/s), looks this far for the nearest shore, and scrambles out once it's this close. */
 const SWIM_SPEED = 1.1;
+/** A swimmer with a frenzy about it thrashes where it is (share of its paddling left), the sharks within which it's in it, and what takes it. */
+const PANIC_SPEED = 0.12;
+const FRENZY_NEAR = 16;
+const MAUL_RANGE = 3.2;
+const MAUL_AFTER = 2 * 30;
+const MAUL_LATE_RANGE = 8;
+const MAUL_LATE_AFTER = 6 * 30;
 const SHORE_LOOK = 120;
 const SHORE_REACH = 0.6;
 /** How far behind its walker a dog that got loose still runs back to them, rather than getting lost. */
@@ -190,6 +197,10 @@ export interface DogHooks {
   stolen?(dog: number, owner: number, player: number, tick: number): void;
   /** A thrown dog hit the ground or a wall hard enough to hurt (the room applies it, so a kill counts like any other). */
   hurt?(dog: number, amount: number, thrower: number, tick: number): void;
+  /** A dog in the bay (it just landed there, or sharks have just killed it): blood for the sharks (the room chums the water). */
+  bleeding?(dog: number, x: number, z: number, tick: number, killed: boolean): void;
+  /** Distance to the nearest shark in a feeding frenzy (Infinity if none). */
+  sharkDistance?(x: number, z: number): number;
 }
 
 /**
@@ -1027,6 +1038,7 @@ export class Dogs {
         break;
       }
     }
+    this.hooks.bleeding?.(d.id, d.x, d.z, tick, false);
     this.record(d, tick, true);
   }
 
@@ -1036,8 +1048,19 @@ export class Dogs {
     const dz = d.shoreZ - d.z;
     const dist = Math.hypot(dx, dz);
     d.act = DogAct.Swim;
+    // Sharks come for a dog in open water: it thrashes about where it is, and they tear it apart.
+    const shark = this.hooks.sharkDistance?.(d.x, d.z) ?? Infinity;
+    const age = tick - d.lostAt;
+    if ((shark < MAUL_RANGE && age >= MAUL_AFTER) || (shark < MAUL_LATE_RANGE && age >= MAUL_LATE_AFTER)) {
+      this.hooks.hurt?.(d.id, d.health + 1, d.carrier, tick);
+      if (d.health > 0) this.damage(d.id, d.health, tick, 0);
+      d.speed = 0;
+      this.hooks.bleeding?.(d.id, d.x, d.z, tick, true);
+      this.record(d, tick, true);
+      return;
+    }
     if (dist > SHORE_REACH) {
-      const step = Math.min(dist, SWIM_SPEED * TICK_DT);
+      const step = Math.min(dist, SWIM_SPEED * (shark < FRENZY_NEAR ? PANIC_SPEED : 1) * TICK_DT);
       d.x += (dx / dist) * step;
       d.z += (dz / dist) * step;
       d.yaw = turn(d.yaw, Math.atan2(-dx, -dz), 0.1);

@@ -1,4 +1,4 @@
-import { Buttons, type InputCommand, TICK_DT } from '@game/shared';
+import { Buttons, type InputCommand, TICK_DT, Weapon } from '@game/shared';
 import { TouchState } from './touch-controls';
 import { wheelFactor } from './camera-zoom';
 
@@ -33,6 +33,8 @@ export const READY_TICKS = 18;
 export const readyHold = (left: number, firing: boolean): number => (firing ? READY_TICKS : Math.max(0, left - 1));
 
 /** Keys that never take the mouse back after leaving the window: letting go, the map, and the modifiers themselves. */
+/** The remotes' weapon slots (shared combat.ts Weapon.CameraDrone and BombDrone). */
+const DRONE_KEYS = { camera: Weapon.CameraDrone, bomb: Weapon.BombDrone } as const;
 const NO_RELOCK = new Set(['Escape', 'KeyM', 'MetaLeft', 'MetaRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'Tab']);
 
 /** The most a single mouse event moves (px) that's taken as the hand's while aiming the mortar: larger is a glitch. */
@@ -66,6 +68,8 @@ export class InputSampler {
   onPolice: (() => void) | null = null;
   /** F: which throw weapon to take out next (the one after the one in hand), or undefined for none carried. */
   nextThrowable: (() => number | undefined) | null = null;
+  /** Flying a drone: its remote's weapon slot, which Escape sends to come back to the body (null when not flying). */
+  droneKey: number | null = null;
   /** 1-5: straight to that weapon (sent once). */
   private select: number | undefined;
   /** Right mouse held. At the wheel it holds the sidearm out of the window (drive-by); on foot the body faces the aim. */
@@ -193,6 +197,9 @@ export class InputSampler {
    * Set by the game while the mouse should stay free (the map, a casino seat): coming back then doesn't take it.
    */
   freeMouse = false;
+  /** With the pointer free (seated at a casino table), dragging with a button held looks around. */
+  dragLook = false;
+  private dragging = false;
   /** The click that brings the window back to the front can't capture the pointer (Chrome refuses it): retry once. */
   private retryTimer = 0;
   /** When a click or key press last asked for the pointer (ms), so a refusal right after it is retried once. */
@@ -247,7 +254,8 @@ export class InputSampler {
       (this.wantsSights ? Buttons.Sights : 0) |
       (k.has('Space') ? Buttons.Handbrake : 0) |
       // Shift and C both go down: in the water and in aircraft (Dive is their descend); on foot Shift is still the sprint.
-      (k.has('KeyC') || k.has('ShiftLeft') ? Buttons.Dive : 0) |
+      // Flying a drone, Shift is only its boost (C still lets it down).
+      (k.has('KeyC') || (k.has('ShiftLeft') && this.droneKey === null) ? Buttons.Dive : 0) |
       (this.reloadPressed || this.touch.reloadPressed ? Buttons.Reload : 0) |
       (this.switchPressed || this.touch.switchPressed ? Buttons.Switch : 0) |
       (this.flarePressed || this.touch.flarePressed ? Buttons.Flare : 0) |
@@ -344,6 +352,11 @@ export class InputSampler {
       if (code === 'Minus') this.select = 10;
       if (code === 'Equal') this.select = 11;
       if (code === 'BracketRight') this.select = 12;
+      // J and K: the camera drone and the bomb drone (up from the remote, and back to the body on the same key).
+      if (code === 'KeyJ') this.select = DRONE_KEYS.camera;
+      if (code === 'KeyK') this.select = DRONE_KEYS.bomb;
+      // Escape while flying one comes back to the body too.
+      if (code === 'Escape' && this.droneKey !== null) this.select = this.droneKey;
     }
     if (!down && code === 'Mouse2') this.aiming = false;
     if (down) this.keys.add(code);
@@ -460,6 +473,8 @@ export class InputSampler {
   private onClick = (e: MouseEvent): void => {
     // Touch screens have no pointer lock (and iOS Safari lacks the API).
     if ((e as PointerEvent).pointerType === 'touch') return;
+    // Seated at a casino table a click on the scene ends a drag-look, and the pointer stays free for the panel's buttons.
+    if (this.dragLook) return;
     this.lock();
   };
   /**
@@ -468,6 +483,8 @@ export class InputSampler {
    * only take the pointer back, and the first click silently did nothing).
    */
   private onMouseDown = (e: MouseEvent): void => {
+    // A drag that starts on the scene, not on a button or panel, turns the view.
+    if (!this.locked && this.dragLook && !(e.target instanceof Element && e.target.closest('button, input, a'))) this.dragging = true;
     if (e.button === 0 && (this.locked || (this.mortarLaid && this.mortarReady))) {
       this.deploy();
       this.keys.add('Mouse0');
@@ -488,6 +505,7 @@ export class InputSampler {
     }
   }
   private onMouseUp = (e: MouseEvent): void => {
+    this.dragging = false;
     if (e.button === 0) this.keys.delete('Mouse0');
     if (e.button === 2) this.aiming = false;
   };
@@ -495,6 +513,11 @@ export class InputSampler {
     if (!this.locked) {
       this.pointer = { x: e.clientX, y: e.clientY };
       this.pointerMoved = true;
+      if (this.dragging && this.dragLook && e.buttons) {
+        this.yaw -= e.movementX * 0.004;
+        this.pitch = clampPitch(this.pitch - e.movementY * 0.004);
+        this.looked = true;
+      } else this.dragging = false;
       return;
     }
     if (this.mortarLaid) {

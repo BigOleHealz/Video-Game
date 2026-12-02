@@ -320,6 +320,22 @@ describe('sea life', () => {
     expect(bitten).toBe(true);
   });
 
+  it('a dog thrown into open water draws sharks, thrashes in place while they circle, and is torn apart', () => {
+    const room = new Room(CITY, { marine: true });
+    const id = room.dogs.tie(150, 0, 0, room.tick);
+    const d = room.dogs.dogs.get(id)!;
+    (room.dogs as unknown as { intoWater(d: unknown, tick: number): void }).intoWater(d, room.tick);
+    expect(d.mode).toBe('swim');
+    expect(room.marine.blood).toHaveLength(1);
+    expect(room.marine.animals.filter((a) => a.phase === MarinePhase.Frenzy).length).toBeGreaterThanOrEqual(FRENZY_SHARKS);
+    // It stays near where it landed (panicking) until a shark takes it.
+    for (let i = 0; i < ticks(60) && d.health > 0; i++) room.step();
+    expect(d.health).toBe(0);
+    expect(Math.hypot(d.x - 150, d.z)).toBeLessThan(12);
+    // Its death keeps the blood in the water for the sharks.
+    expect(room.marine.blood[0]!.until).toBeGreaterThan(room.tick + ticks(20));
+  });
+
   it('a shark that kills a swimmer draws the others', () => {
     const room = new Room(CITY);
     const marine = new Marine(room.sim, createRng(9), { sharks: 3, pods: 0, manateeGroups: 0 });

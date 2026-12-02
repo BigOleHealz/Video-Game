@@ -73,3 +73,17 @@ describe('Casa Luma stairwell', () => {
     expect(roomCeiling(ground, -55, -405)).toBe(ground.ceiling);
   });
 });
+
+describe('the safes', () => {
+  it('are free-standing solid boxes on the floor that never fall, with the pad clear to stand on', () => {
+    for (const h of HOUSES) {
+      const boxes = houseStatics(h);
+      const safes = h.furniture.filter((f) => f.kind === 'estate-safe');
+      expect(safes, h.id).toHaveLength(1);
+      const f = safes[0]!;
+      expect([f.x, f.z, f.y, f.solid, f.outdoor]).toEqual([h.safe.x, h.safe.z, 0, true, true]);
+      expect(blocked(boxes, h.safe.x, h.safe.z)).toBe(true);
+      expect(blocked(boxes, h.safe.pad.x, h.safe.pad.z), `${h.id} pad`).toBe(false);
+    }
+  });
+});

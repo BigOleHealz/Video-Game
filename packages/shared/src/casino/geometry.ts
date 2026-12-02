@@ -211,6 +211,17 @@ export const BLACKJACK_DEALER = { x: -62, z: 146.9, yaw: Math.PI } as const;
 export const SEAT_COUNT = 4;
 /** Where each seat's player stands, in front of the table, facing the dealer. */
 export const BLACKJACK_SEATS: readonly { x: number; z: number; yaw: number }[] = [-1.5, -0.5, 0.5, 1.5].map((dx) => ({ x: BLACKJACK_TABLE.x + dx, z: 150.1, yaw: 0 }));
+/**
+ * The stools seated players are drawn on, round the table's curved front: on an arc about the middle of the dealer's
+ * straight edge, each turned to face the dealer. Seat `i` here is BLACKJACK_SEATS[i] (where the player stands to take it).
+ */
+export const BLACKJACK_STOOLS: readonly { x: number; z: number; yaw: number }[] = [-0.96, -0.48, 0.48, 0.96].map((angle) => {
+  const x = BLACKJACK_TABLE.x + Math.sin(angle) * 1.78;
+  const z = BLACKJACK_TABLE.z - BLACKJACK_TABLE.hz + Math.cos(angle) * 1.98;
+  return { x, z, yaw: Math.atan2(-(BLACKJACK_DEALER.x - x), -(BLACKJACK_DEALER.z - z)) };
+});
+/** The stool's seat height: the pelvis rests here, a little under the table's padded rail. */
+export const STOOL_SEAT = 0.74;
 /** How close you must be to a seat to take it with Use, and to the table to take it from the menu. */
 export const SEAT_REACH = 1.4;
 export const TABLE_REACH = 4;

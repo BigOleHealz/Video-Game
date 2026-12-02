@@ -68,6 +68,9 @@ import {
   hasGear,
   K9_STARS,
   starsFor,
+  openWater,
+  WATER_LEVEL,
+  PANE_GONE,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -132,6 +135,9 @@ export interface RoomPlayer {
 const CLUB_ALARM_RADIUS = 12;
 /** Taking someone's dog off them scares them and those about them this far (m). */
 const STOLEN_DOG_SCARE = 6;
+/** Seconds sharks keep coming for blood where a thrown dog landed in the bay, and after one is killed there. */
+const DOG_SPLASH_FRENZY = 22;
+const DOG_KILL_FRENZY = 30;
 /** A K9's take-down pulls its suspect over toward it this fast (m/s). */
 const K9_PULL = 1.6;
 /** A K9 comes out with an officer within this of their suspect (m). */
@@ -166,7 +172,7 @@ export class Room {
   /** What this room plays: free roam, or Zombie Survival (free roam with waves of the infected for everyone in the room). */
   readonly mode: GameMode;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
-  private readonly spawn: { x: number; z: number; yaw: number } | undefined;
+  private readonly spawn: { x: number; z: number; yaw: number; y?: number } | undefined;
   /** Harbor Key's basketball court, where the layout has the beach. */
   readonly basketball: Basketball | null;
   /** Harbor Key's beach volleyball court, alongside it. */
@@ -227,7 +233,7 @@ export class Room {
   /** An e2e server's one scheduled blast (BLAST_AT), at a tick. */
   private blastAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; k9s?: boolean } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
@@ -275,6 +281,12 @@ export class Room {
       hurt: (dog, amount, thrower, tick) => {
         this.combat.hurt(dog, amount, tick, thrower);
       },
+      // A dog in open water bleeds into it (the splash of landing, then its death): sharks come to the blood.
+      bleeding: (dog, x, z, tick, killed) => {
+        if (!openWater(this.sim.layout.lands, x, z, 2, 3)) return;
+        this.marine.chum(x, WATER_LEVEL - 1, z, tick, killed ? DOG_KILL_FRENZY : DOG_SPLASH_FRENZY);
+      },
+      sharkDistance: (x, z) => this.marine.frenzyDistance(x, z),
     }, (options.seed ?? 1) + 43, options.dogs ?? 0);
     this.dogs.populate(0);
     // A dog tied up at a fixed spot (end-to-end tests that need one that stays put).
@@ -287,6 +299,10 @@ export class Room {
     this.combat.dogs = this.dogs;
     this.glass = new Glass(layout);
     this.combat.glass = this.glass;
+    // A shot-out window's hole is cut out of its wall, so people climb through it (window-holes.ts).
+    this.sim.useGlass(this.glass.map);
+    this.glass.onChange = (id, level) => this.sim.setPaneGone(id, level === PANE_GONE);
+    if (options.glassAt) this.glass.breakNear(options.glassAt.x, options.glassAt.y, options.glassAt.z, options.glassAt.r);
     this.pickups = new WeaponPickups(this.sim, this.combat, this.combat.armory, hasBase(layout));
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds, options.police && (options.cruisers ?? true) ? Math.min(PATROL_COUNT, Math.floor((options.traffic ?? 0) / 4)) : 0);
     this.traffic.populate();
@@ -511,7 +527,7 @@ export class Room {
   addPlayer(start?: { x: number; z: number; yaw: number }): RoomPlayer {
     const id = this.nextId++;
     const at = start ? { x: start.x, z: start.z + ((id - 1) % 8) * 1.2, yaw: start.yaw } : this.spawnPoint(id);
-    this.sim.setPlayer(id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0 });
+    this.sim.setPlayer(id, { x: at.x, y: (!start && this.spawn?.y) || 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0 });
     this.combat.add(id);
     this.police.join(id, this.policeDefault);
     this.economy.join(id);
@@ -648,6 +664,12 @@ export class Room {
         const input = player.queue.shift()!;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
+        // Flying a drone: the input is the drone's (the body stood still in applyInput), and nothing else.
+        if (this.combat.drones.pilotOf(player.id)) {
+          this.combat.droneInput(player.id, input, this.tick);
+          player.ack = input.seq;
+          continue;
+        }
         const after = this.sim.players.get(player.id)?.vehicle ?? 0;
         // On foot, the use key picks up the dog in front of them (or puts down the one they're carrying). Getting into a
         // car with one in their arms lets it go at the door (Dogs.carry).
