@@ -3526,6 +3526,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
     kit?.setNight(world.night);
+    glassView.setNight(world.night);
     estateHouses.setNight(world.night);
     palazzo?.setNight(world.night);
     lanternPark?.setNight(world.night);
