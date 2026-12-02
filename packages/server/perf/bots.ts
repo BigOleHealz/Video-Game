@@ -1,10 +1,10 @@
 import { performance } from 'node:perf_hooks';
 import { WebSocket } from 'ws';
-import { Buttons, decode, encode, MessageType, MAINLAND, type InputCommand, type SnapshotMessage } from '@game/shared';
+import { Buttons, decode, encode, MessageType, type InputCommand, type SnapshotMessage } from '@game/shared';
 
-import { CAFE_AT, GAP_AT, MISSED, RUN_IN, runInBlocked, SWING } from './run-in';
+import { CAFE_AT, CRASH_CAR, GAP_AT, MISSED, RUN_IN, runInBlocked, SWING } from './run-in';
 
-const car = MAINLAND.vehicles[0]!;
+const car = CRASH_CAR;
 /** Metres along the run in: how far ahead of itself the car aims, and how far short of the gap it backs out to for another go. */
 const LOOK_AHEAD = 8;
 const BACK_OUT = 9;
