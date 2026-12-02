@@ -3745,6 +3745,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const dogs = buffer.sampleDogs(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.dogs = dogs;
     dogView.update(holdPeople ? [] : dogs, camera, frameDt, viewTick);
+    // The dog sounds download with the dog model, when the first dog is drawn, not with the rest of the sounds.
+    if (dogView.drawn > 0) audio.wantDogs();
     for (const c of dogVoices.step(dogs, frameDt, camera.position.x, camera.position.z)) audio.dog(c, c.kind);
     // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
     // or replaying the server's shot.

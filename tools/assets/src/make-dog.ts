@@ -3,7 +3,8 @@
  * assets/models/dog/pitbull-credits.txt), a rigged and animated dog: 12.9k triangles in five meshes on one material and
  * one 52-joint skin, with eight clips. Kept as it is apart from:
  *
- * - the five meshes joined into one (one draw per dog instead of five);
+ * - the five meshes joined into one (one draw per dog instead of five), simplified to 5k triangles with smooth normals;
+ * - the normal map dropped and the colour map halved to 512 px (the dog's whole download is about 0.15 MB);
  * - the clips renamed from "Armature.008|IDdle" and the like to idle, walk, run, bark, sit and eat (die and stand-up
  *   dropped: a dog that goes down is a ragdoll), and the tangents dropped;
  * - their keyframes thinned (resampled: keys a straight line through their neighbours dropped) and the tracks that
@@ -14,9 +15,11 @@
  *   tsx src/make-dog.ts <source.glb>
  */
 import { resolve } from 'node:path';
-import { Logger, NodeIO, type Primitive } from '@gltf-transform/core';
+import { type Document, Logger, NodeIO, type Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, resample } from '@gltf-transform/functions';
+import { dedup, prune, resample, simplify, weld } from '@gltf-transform/functions';
+import { MeshoptSimplifier } from 'meshoptimizer';
+import sharp from 'sharp';
 
 const source = process.argv[2];
 if (!source) throw new Error('usage: make-dog.ts <source.glb>');
@@ -25,6 +28,11 @@ const out = resolve(import.meta.dirname, '../../../assets/models/dog/pitbull.glb
 const NAMES: Record<string, string> = { IDdle: 'idle', Walkl: 'walk', Run: 'run', Bark: 'bark', Sit: 'sit', Eat: 'eat' };
 /** Not needed: a dog that goes down is a ragdoll, and gets up by blending back into its clips. */
 const DROP = new Set(['Die', 'Stand up']);
+
+/** The triangle budget for the drawn dog, and how far a resampled key may stray from the line through its neighbours. */
+const TRIANGLES = Number(process.env.DOG_TRIS ?? 5000);
+const RESAMPLE = Number(process.env.DOG_RESAMPLE ?? 1e-3);
+const TEXTURE = 512;
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const doc = await io.read(source);
@@ -97,6 +105,56 @@ for (const a of root.listAnimations()) {
     if (!sampler.listParents().some((p) => p.propertyType === 'AnimationChannel')) sampler.dispose();
   }
 }
-await doc.transform(resample({ tolerance: 1e-4 }), prune(), dedup());
+// Simplified to TRIANGLES: a dog is knee high and seen from a few metres at most, and the source's 12.9k triangles
+// (14k vertices even at the pipeline's LOD1, which stops at UV seams) were most of the dog's share of the first download.
+// The source splits its normals at different places in each part, which leaves 18k vertices on 6.7k positions and pins
+// the simplifier; so the normals go first (welding the rest), and come back smooth afterwards.
+const before = target.getIndices()!.getCount() / 3;
+target.getAttribute('NORMAL')?.dispose();
+await doc.transform(
+  weld(),
+  simplify({ simplifier: MeshoptSimplifier, ratio: TRIANGLES / before, error: 0.02, lockBorder: false }),
+  resample({ tolerance: RESAMPLE }),
+  prune(),
+  dedup(),
+);
+smoothNormals(doc, target);
+// The normal map goes (fur detail nobody sees on a knee-high dog from the street, and a texture fetch fewer), and the
+// colour map is halved to TEXTURE px: with them the textures were a third of the dog's download.
+const normalMap = material!.getNormalTexture();
+material!.setNormalTexture(null);
+normalMap?.dispose();
+const colour = material!.getBaseColorTexture()!;
+colour.setImage(await sharp(colour.getImage()!).resize(TEXTURE, TEXTURE).png().toBuffer());
+await doc.transform(prune());
 await io.write(out, doc);
-console.log(`wrote ${out}: ${base} vertices, ${index.length / 3} triangles, clips ${root.listAnimations().map((a) => a.getName()).join(', ')}`);
+console.log(`wrote ${out}: ${target.getAttribute('POSITION')!.getCount()} vertices, ${target.getIndices()!.getCount() / 3} triangles (from ${before}), clips ${root.listAnimations().map((a) => a.getName()).join(', ')}`);
+
+/** Smooth normals, area weighted, shared by every vertex at a position (so they stay smooth across UV seams). */
+function smoothNormals(doc: Document, p: Primitive): void {
+  const pos = p.getAttribute('POSITION')!.getArray()! as Float32Array;
+  const ix = p.getIndices()!.getArray()!;
+  const n = pos.length / 3;
+  const at = new Map<string, number>();
+  const group = new Uint32Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = `${pos[i * 3]!.toFixed(5)},${pos[i * 3 + 1]!.toFixed(5)},${pos[i * 3 + 2]!.toFixed(5)}`;
+    if (!at.has(k)) at.set(k, at.size);
+    group[i] = at.get(k)!;
+  }
+  const sum = new Float64Array(at.size * 3);
+  for (let t = 0; t < ix.length; t += 3) {
+    const [a, b, c] = [ix[t]!, ix[t + 1]!, ix[t + 2]!];
+    const e1 = [pos[b * 3]! - pos[a * 3]!, pos[b * 3 + 1]! - pos[a * 3 + 1]!, pos[b * 3 + 2]! - pos[a * 3 + 2]!];
+    const e2 = [pos[c * 3]! - pos[a * 3]!, pos[c * 3 + 1]! - pos[a * 3 + 1]!, pos[c * 3 + 2]! - pos[a * 3 + 2]!];
+    const f = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
+    for (const v of [a, b, c]) for (let j = 0; j < 3; j++) sum[group[v]! * 3 + j]! += f[j]!;
+  }
+  const out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const g = group[i]! * 3;
+    const l = Math.hypot(sum[g]!, sum[g + 1]!, sum[g + 2]!) || 1;
+    for (let j = 0; j < 3; j++) out[i * 3 + j] = sum[g + j]! / l;
+  }
+  p.setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(out).setBuffer(p.getAttribute('POSITION')!.getBuffer()));
+}
