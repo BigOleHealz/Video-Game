@@ -137,6 +137,19 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
+/** Beyond this (m) nobody hears a sniper's bolt being worked, only the shot. */
+const SNIPER_BOLT_HEARD = 25;
+/**
+ * The bolt's four knocks after a sniper shot: when (s, matching SNIPER_BOLT in weapons.ts: up, back, home, down), the
+ * playback rate of the light metal knock (higher is smaller and sharper), and the level of each.
+ */
+const SNIPER_BOLT_SOUNDS: readonly (readonly [number, number, number])[] = [
+  [0.5, 2.6, 0.7],
+  [0.66, 1.8, 1],
+  [0.9, 2.0, 1],
+  [1.04, 2.9, 0.8],
+];
+
 /** The mortar's incoming recording's length (s): it ends on the bomb's impact (tools/audio/mortar-sounds.py). */
 const MORTAR_INCOMING_LENGTH = 2.4;
 
@@ -469,6 +482,10 @@ export class GameAudio {
       }
       return;
     }
+    if (name === 'sniper') {
+      this.sniperShot(from, own, far, d);
+      return;
+    }
     // Each shot gets its own small level change on top of the take and pitch variation, so a run of shots never repeats exactly.
     const jitter = 0.89 + 0.22 * unit(this.counter * 7 + 3);
     // Your own gun uses the take recorded behind the shooter (with its close room reflections) when there is one.
@@ -477,6 +494,23 @@ export class GameAudio {
     if (far > 0) this.play(`${name}-far`, from, PROFILES.gun, { own, level: far * jitter });
     // Indoors the walls ring: a real indoor range's reverb tail, a few ms behind the crack, over the close take.
     if (this.indoors && far < 0.8 && this.bank?.has(`${name}-room`)) this.play(`${name}-room`, from, PROFILES.gun, { own, level: (1 - far) * jitter * 0.7, after: 0.012 });
+  }
+
+  /**
+   * The sniper rifle's report: the Tikka T3 bolt-action takes (rifle-*), with the distant take slowed underneath as the
+   * .308's heavier boom rolling off the buildings, so it reads well over the carbine at any range. Then the bolt, worked
+   * as the client animates it (SNIPER_BOLT in weapons.ts): lifted, drawn back, run home and turned down, four light
+   * metal knocks. The bolt only carries a short way, so far shots are the report alone.
+   */
+  private sniperShot(from: { x: number; y: number; z: number }, own: boolean, far: number, d: number): void {
+    const jitter = 0.94 + 0.12 * unit(this.counter * 7 + 3);
+    const near = own && this.bank?.has('rifle-own') ? 'rifle-own' : 'rifle';
+    if (far < 1) this.play(near, from, PROFILES.gun, { own, level: (1 - far) * 1.25 * jitter });
+    this.play('rifle-far', from, PROFILES.gun, { own, level: (0.45 + 0.75 * far) * jitter, rate: 0.72 });
+    if (this.indoors && far < 0.8 && this.bank?.has('carbine-room')) this.play('carbine-room', from, PROFILES.gun, { own, level: (1 - far) * 0.9, rate: 0.8, after: 0.012 });
+    if (d > SNIPER_BOLT_HEARD) return;
+    const bolt = own ? 0.32 : 0.22 * (1 - d / SNIPER_BOLT_HEARD);
+    for (const [at, rate, level] of SNIPER_BOLT_SOUNDS) this.play('metal-hit', from, PROFILES.melee, { own, level: bolt * level, rate, after: at });
   }
 
   /** The robber's line at the teller counter, as the teller job starts. */
@@ -673,8 +707,20 @@ export class GameAudio {
     if (l) this.gunshot(0, { x: l.x, y: l.y + 1.4, z: l.z }, true, 'coax');
   }
 
+  /**
+   * C4 and landmines (charges.ts), from the sounds we have: the whoosh of a throw (or the scrape of a mine set down),
+   * a brick slapping onto what it hit, and the click of a mine going live.
+   */
+  charge(kind: 'throw' | 'stick' | 'arm', at: { x: number; y: number; z: number }, own = false): void {
+    if (!this.listener) return;
+    if (kind === 'throw') this.play('bat-swing', at, PROFILES.melee, { own, level: 0.45, rate: 1.35 });
+    else if (kind === 'stick') this.play('metal-hit', at, PROFILES.melee, { level: 0.3, rate: 0.7 });
+    else this.play('metal-hit', at, PROFILES.melee, { level: 0.22, rate: 2.6 });
+  }
+
   /** A melee weapon whooshing through the air: ours at once, others' as their swing arrives. */
   swing(weapon: number, at: { x: number; y: number; z: number }, own: boolean): void {
+    if (WEAPONS[weapon]?.kind === 'charge') return this.charge('throw', at, own);
     const name = WEAPONS[weapon]?.name;
     if (name && this.listener) this.play(`${name}-swing`, at, PROFILES.melee, { own, level: 0.8 });
   }

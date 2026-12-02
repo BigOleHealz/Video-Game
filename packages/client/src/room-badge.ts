@@ -16,6 +16,8 @@ export class RoomBadge {
   private readonly label = document.createElement('span');
   private readonly note = document.createElement('em');
   private name = '';
+  /** Our own name in the room (a username, or a guest name). */
+  private player = '';
   private capacity = 0;
   private count = 0;
 
@@ -35,8 +37,9 @@ export class RoomBadge {
     document.body.append(this.root);
   }
 
-  joined(name: string, capacity: number): void {
+  joined(name: string, capacity: number, player = ''): void {
     this.name = name;
+    this.player = player;
     this.capacity = capacity;
     this.note.textContent = '';
     this.render();
@@ -55,7 +58,7 @@ export class RoomBadge {
 
   private render(): void {
     if (!this.name) return;
-    this.label.firstChild!.textContent = `${this.name} · ${this.count}/${this.capacity}`;
+    this.label.firstChild!.textContent = `${this.name} · ${this.count}/${this.capacity}${this.player ? ` · ${this.player}` : ''}`;
   }
 
   dispose(): void {

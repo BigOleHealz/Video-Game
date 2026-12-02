@@ -12,6 +12,9 @@
   },
   "dependencies": {
     "@game/shared": "workspace:*",
+    "jose": "^6.2.19",
+    "obscenity": "^0.4.6",
+    "postgres": "^4.2.0",
     "ws": "^8.23.1"
   },
   "devDependencies": {

@@ -42,4 +42,18 @@ describe('mortar HUD', () => {
     expect(slotKey(9)).toBe('0');
     expect(slotKey(Weapon.Mortar)).toBe('-');
   });
+
+  it('setting it down runs from the shoulder (up, tube nearly level) to the ground (set-up animation)', () => {
+    const m = new LaidMortar(new MortarParts());
+    const mouth = new THREE.Vector3();
+    m.place(0, 0, 0, 0, 1.2, 0);
+    const up = m.mouth(mouth).clone();
+    expect(m.group.position.y).toBeGreaterThan(1);
+    m.place(0, 0, 0, 0, 1.2, 1);
+    expect(m.group.position.y).toBe(0);
+    const down = m.mouth(mouth).clone();
+    // Carried level the mouth points ahead at shoulder height; set down it points up at the elevation.
+    expect(down.y - 0).toBeGreaterThan(0.6);
+    expect(up.y).toBeGreaterThan(1);
+  });
 });

@@ -31,7 +31,8 @@ export interface WeaponHandling {
 const SIDEARM: WeaponHandling = { reload: 'reload-sidearm', dry: 'dry-sidearm', draw: { level: 0.7, rate: 1.1 }, casing: 'shot' };
 const CARBINE: WeaponHandling = { reload: 'reload-carbine', dry: 'dry-carbine', draw: { level: 0.8, rate: 0.95 }, casing: 'shot' };
 const SHOTGUN: WeaponHandling = { reload: 'reload-shotgun', dry: 'dry-shotgun', draw: { level: 0.85, rate: 0.85 }, casing: { rack: 0.62 } };
-const RIFLE: WeaponHandling = { reload: 'reload-rifle', dry: 'dry-rifle', draw: { level: 0.85, rate: 0.85 }, casing: { rack: 0.7 } };
+/** The bolt-action sniper: its brass comes out as the bolt is drawn back (SNIPER_BOLT.back in weapons.ts, 0.68 s). */
+const RIFLE: WeaponHandling = { reload: 'reload-rifle', dry: 'dry-rifle', draw: { level: 0.85, rate: 0.85 }, casing: { rack: 0.68 } };
 const MELEE: WeaponHandling = { reload: null, dry: null, draw: { level: 0.45, rate: 1 }, casing: null };
 /** Launchers and the flamethrower: no brass, a heavy draw, the carbine's bolt noise stands in for loading. */
 const HEAVY: WeaponHandling = { reload: 'reload-rifle', dry: 'dry-rifle', draw: { level: 0.9, rate: 0.75 }, casing: null };
@@ -40,7 +41,7 @@ const HEAVY: WeaponHandling = { reload: 'reload-rifle', dry: 'dry-rifle', draw: 
 export const WEAPON_HANDLING: Readonly<Record<string, WeaponHandling>> = {
   carbine: CARBINE,
   sidearm: SIDEARM,
-  rifle: RIFLE,
+  sniper: RIFLE,
   shotgun: SHOTGUN,
   rpg: HEAVY,
   stinger: HEAVY,
