@@ -387,15 +387,14 @@ export class FoliageView {
     const size = this.o.lod === 0 ? 1024 : 512;
     const files = entry.sizes[size] ?? entry.sizes[512];
     if (!files) return;
-    const loader = new THREE.TextureLoader();
     try {
-      const load = async (file: string, srgb: boolean): Promise<THREE.Texture> => {
-        const t = await loader.loadAsync(assets.url(file));
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.anisotropy = 4;
-        if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-        this.owned.push(t);
-        if (this.disposed) t.dispose();
+      const load = async (file: string | undefined, srgb: boolean): Promise<THREE.Texture | null> => {
+        if (!file) return null;
+        // Shared with every other hedge (and anything else drawing the set): one upload, given back on dispose.
+        const t = await assets.setTexture(file, { srgb, anisotropy: 4 });
+        const give = { dispose: () => assets.releaseTexture(t) };
+        if (this.disposed) give.dispose();
+        else this.owned.push(give);
         return t;
       };
       const [map, normal] = await Promise.all([load(files.color, true), load(files.normal, false)]);

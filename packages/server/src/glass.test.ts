@@ -86,7 +86,7 @@ describe('breakable glass', () => {
     const { a, send } = shooter(room);
     const pane = clearPane(room, 6);
     room.sim.setPlayer(a.id, { x: pane.x, y: 0, z: pane.z, vx: 0, vz: 0, yaw: pane.yaw, vehicle: 0, health: MAX_HEALTH });
-    expect(room.combat.give(a.id, Weapon.Rifle, room.tick)).toBe(true);
+    room.combat.give(a.id, Weapon.Rifle, room.tick); // Carried from the start under the testing armory.
     send({ yaw: pane.yaw, pitch: pane.pitch, select: Weapon.Rifle }, 40);
     send({ yaw: pane.yaw, pitch: pane.pitch, select: Weapon.Rifle, buttons: Buttons.Fire });
     expect(room.glass.isBroken(pane.id)).toBe(true);
@@ -151,12 +151,12 @@ describe('breakable glass', () => {
     }
     room.sim.setPlayer(a.id, { x, y: 0, z, vx: 0, vz: 0, yaw, vehicle: 0, health: MAX_HEALTH });
     room.step();
-    expect(room.combat.give(a.id, Weapon.Rifle, room.tick)).toBe(true);
+    room.combat.give(a.id, Weapon.Rifle, room.tick); // Carried from the start under the testing armory.
     send({ yaw, pitch, select: Weapon.Rifle }, 40);
     send({ yaw, pitch, select: Weapon.Rifle, buttons: Buttons.Fire });
     expect(room.glass.isBroken(id)).toBe(true);
     room.combat.takeShots();
-    send({ yaw, pitch, select: Weapon.Rifle }, 40);
+    send({ yaw, pitch, select: Weapon.Rifle }, 50); // The bolt (45 ticks) worked.
     send({ yaw, pitch, select: Weapon.Rifle, buttons: Buttons.Fire });
     const shots = room.combat.takeShots();
     expect(shots.length).toBe(1);

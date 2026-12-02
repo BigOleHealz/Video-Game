@@ -5,7 +5,8 @@ import { TICK_HZ } from './constants';
  * Guns fire hitscan rounds; melee weapons swing at whoever is in front of you. A launcher fires a rocket the server
  * flies tick by tick (rockets.ts) that bursts as a blast.
  */
-export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame';
+/** `charge`: C4 or a landmine (charges.ts), thrown or laid rather than fired. */
+export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame' | 'charge';
 
 /** Weapons a player carries. Damage is per hit; headshots multiply it. Times are in ticks. */
 export interface WeaponDef {
@@ -56,6 +57,11 @@ export interface WeaponDef {
 export interface AdsDef {
   fov: number;
   view: 'sights' | 'scope' | 'shoulder' | 'mortar';
+  /**
+   * Scopes with a magnification ring: the field of view (degrees) at each step, `fov` first. The mouse wheel (or the
+   * touch ZOOM button) steps through them while looking through the scope. Client only: the server's ray is the aim.
+   */
+  zooms?: readonly number[];
 }
 
 /** Index into WEAPONS for each weapon, so code never relies on the list's order by number. */
@@ -71,6 +77,8 @@ export const Weapon = {
   Flamethrower: 8,
   Stinger: 9,
   Mortar: 10,
+  C4: 11,
+  Mine: 12,
 } as const;
 
 /**
@@ -84,8 +92,11 @@ export const WEAPONS: readonly WeaponDef[] = [
   { name: 'carbine', kind: 'gun', damage: 22, headshot: 2.5, interval: 3, magazine: 30, reloadTicks: Math.round(2.2 * TICK_HZ), range: 250, ads: { fov: 42, view: 'sights' } },
   // Police sidearm: slower and shorter, a little harder hitting.
   { name: 'sidearm', kind: 'gun', damage: 28, headshot: 2.2, interval: 7, magazine: 12, reloadTicks: Math.round(1.5 * TICK_HZ), range: 120, ads: { fov: 50, view: 'sights' } },
-  // Meridian scoped rifle: a round a second, 2 body hits or 1 headshot, a five-round box and a long reload.
-  { name: 'rifle', kind: 'gun', damage: 60, headshot: 2, interval: 30, magazine: 5, reloadTicks: Math.round(3 * TICK_HZ), range: 450, ads: { fov: 16, view: 'scope' } },
+  // Bolt-action sniper rifle (an Accuracy International Arctic Warfare in .308 under a 5-25x scope): 2 body hits or
+  // any headshot (225) to kill, through the zoom steps of its scope out to 900 m, a five-round box and a bolt to work
+  // between shots (1.5 s, SNIPER_BOLT in the client). Its id stays Rifle: it's the scoped rifle the street armory
+  // leaves on the map, and the 3 key.
+  { name: 'sniper', kind: 'gun', damage: 90, headshot: 2.5, interval: 45, magazine: 5, reloadTicks: Math.round(3.4 * TICK_HZ), range: 900, ads: { fov: 14, view: 'scope', zooms: [14, 7, 3.6] } },
   // Baseball bat: 3 hits to drop someone, a slow wind-up you can see coming.
   { name: 'bat', kind: 'melee', damage: 34, headshot: 1, interval: 22, magazine: 0, reloadTicks: 0, range: 1.5, windup: 8, arc: 0.95, vehicleDamage: 10 },
   // Arcade sword: quicker and longer than the bat, 2 hits.
@@ -99,10 +110,11 @@ export const WEAPONS: readonly WeaponDef[] = [
   // Shoulder-fired rocket launcher (an RPG-7): one rocket, then a long reload. The rocket does its damage as an
   // explosion (BLAST_*); `range` is how far it flies before it bursts in the air.
   { name: 'rpg', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.6 * TICK_HZ), range: 300, ads: { fov: 46, view: 'shoulder' } },
-  // Flamethrower: a pulse of fire every other tick (15 a second) out to 9 m in a narrow cone. A pulse burns whoever
-  // it touches for `damage` and sets them alight (PERSON_BURN_*); cars in it take `vehicleBurn` until they catch fire.
+  // Flamethrower: a pulse of fire every other tick (15 a second) out to 9 m in a narrow cone. A pulse scorches whoever
+  // it touches for a little `damage` and sets them alight: it's the fire on them (burnDamage) that kills, slowly enough
+  // that they run about screaming first. Cars in it take `vehicleBurn` until they catch fire.
   // The magazine is its fuel: 8 seconds of fire, then a refill.
-  { name: 'flamethrower', kind: 'flame', damage: 5, headshot: 1, interval: 2, magazine: 120, reloadTicks: Math.round(2.4 * TICK_HZ), range: 9, cone: 0.2, vehicleBurn: 5, ads: { fov: 52, view: 'shoulder' } },
+  { name: 'flamethrower', kind: 'flame', damage: 1, headshot: 1, interval: 2, magazine: 120, reloadTicks: Math.round(2.4 * TICK_HZ), range: 9, cone: 0.2, vehicleBurn: 5, ads: { fov: 52, view: 'shoulder' } },
   // Shoulder-fired lock-on launcher (an FIM-92 Stinger): aim down it at an aircraft or a tank and hold until the
   // seeker's tone goes steady, then fire a homing missile (homing.ts SHOULDER_*). One missile, then a long reload.
   // Found on the military base, not carried from the start (pickups.ts BASE_PICKUP_SPOTS).
@@ -111,15 +123,22 @@ export const WEAPONS: readonly WeaponDef[] = [
   // aim's pitch picks (mortar.ts). A round dropped down the tube every couple of seconds; the shell bursts as a blast
   // (MORTAR_POWER). Found on the military base (pickups.ts BASE_PICKUP_SPOTS).
   { name: 'mortar', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.2 * TICK_HZ), range: 320, ads: { fov: 50, view: 'mortar' }, mortar: true },
+  // C4 (charges.ts): the trigger lobs a brick that sticks to whatever it meets; the detonator (G) sets off every one
+  // you have out. The magazine is how many you can have out at once (MAX_C4): one comes back with each that goes off.
+  { name: 'c4', kind: 'charge', damage: 0, headshot: 1, interval: 18, magazine: 5, reloadTicks: 0, range: 0 },
+  // Landmine (charges.ts): the trigger lays one at your feet; it arms after a moment and goes off under the next foot
+  // or wheel. Up to MAX_MINES out at once; laying another past that takes up your oldest.
+  { name: 'mine', kind: 'charge', damage: 0, headshot: 1, interval: 24, magazine: 5, reloadTicks: 0, range: 0 },
 ];
 
 /** Bit per weapon in a player's inventory. */
 export const weaponBit = (weapon: number): number => 1 << weapon;
 /**
- * What everyone starts (and respawns) with: the carbine, the sidearm, the shotgun, the rocket launcher and the
- * flamethrower (kept for testing), and fists, which are never dropped. The rest are picked up.
+ * What everyone starts (and respawns) with: the carbine, the sidearm, the sniper rifle, the shotgun, the rocket
+ * launcher, the flamethrower, C4 and landmines (kept for testing), and fists, which are never dropped. The rest are
+ * picked up.
  */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists);
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Rifle) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists) | weaponBit(Weapon.C4) | weaponBit(Weapon.Mine);
 
 /**
  * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the
@@ -201,10 +220,41 @@ export const BLAST_PROP_FRACTION = 0.8;
 /** People within this share of BLAST_RADIUS of a blast catch fire. */
 export const BLAST_IGNITE_FRACTION = 0.5;
 
-/** Someone set alight burns this long (unless they get into the water), taking PERSON_BURN_DAMAGE every PERSON_BURN_PERIOD ticks. */
-export const PERSON_BURN_TICKS = Math.round(5 * TICK_HZ);
+/**
+ * A player set alight burns this long (unless they get into the water), taking burnDamage every PERSON_BURN_PERIOD
+ * ticks. Everyone else (pedestrians, officers, the infected) can't put themselves out: they burn until they drop, or
+ * until NPC_BURN_TICKS at the outside, or the water.
+ */
+export const PERSON_BURN_TICKS = Math.round(4 * TICK_HZ);
+export const NPC_BURN_TICKS = Math.round(14 * TICK_HZ);
 export const PERSON_BURN_PERIOD = 10;
-export const PERSON_BURN_DAMAGE = 5;
+/**
+ * The fire alone kills someone at full health in about this long (s), whatever their health: long enough to run about
+ * screaming. A player's own burn (PERSON_BURN_TICKS) is shorter, so a player who was well comes through it hurt.
+ */
+export const BURN_DEATH_SECONDS = 7;
+/** What one PERSON_BURN_PERIOD of fire takes off someone whose full health is `maxHealth`. */
+export function burnDamage(maxHealth: number): number {
+  return Math.max(1, Math.round((maxHealth * PERSON_BURN_PERIOD) / (BURN_DEATH_SECONDS * TICK_HZ)));
+}
+/** Someone burning sets anyone they come this close to (m, centre to centre, feet within a metre) alight. */
+export const BURN_SPREAD_RANGE = 0.9;
+/** How often (ticks) the fire looks for people to spread to. */
+export const BURN_SPREAD_EVERY = 3;
+/** A body that burnt to death lies charred this long (ticks) before it's cleared, instead of the usual 20 s. */
+export const CHARRED_BODY_TICKS = 60 * TICK_HZ;
+/** Someone on fire runs about this fast (m/s), more or less by who they are. */
+export const PANIC_SPEED = 4.2;
+
+/**
+ * How fast (rad/s) someone running about on fire is turning at `tick`: a wandering zig-zag that is different for
+ * everyone (`seed`), a pure function of the tick so it needs nothing kept.
+ */
+export function panicTurn(seed: number, tick: number): number {
+  const t = tick / TICK_HZ;
+  const a = (seed * 0.6180339) % 1;
+  return 2.4 * Math.sin(t * 1.9 + a * 6.28) + 1.6 * Math.sin(t * 4.3 + a * 17.1) + 0.7 * Math.sin(t * 0.7 + a * 3.3);
+}
 /** Most people burning at once in a room (a cap on the snapshot's list, and on the work). */
 export const MAX_BURNING = 64;
 
