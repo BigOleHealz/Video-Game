@@ -5,7 +5,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own: no traffic, pedestrians, police or sea life. Players start in the avenue facing -z, and one timid
 // dog is tied up 8 m in front of them, side on (DOG_AT), so it stays put for the shot.
-const PORT = 8825;
+const PORT = 8840;
 const SERVER = `http://127.0.0.1:${PORT}`;
 const DOG = { x: -2, z: 2 };
 let server: ChildProcess | undefined;

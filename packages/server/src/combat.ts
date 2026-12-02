@@ -211,6 +211,7 @@ import {
   unset,
   type Fields,
   doorGun,
+  seatKeys,
   doorGunRay,
   type DoorGun,
   MINIGUN,
@@ -537,7 +538,8 @@ export class Combat {
       if (!p.down) this.doorGunFire(id, flying, gun, input, tick, arms);
       return;
     }
-    if (flying && isAircraft(flying) && p.seat && input.buttons & Buttons.Switch && input.select === undefined) return;
+    // In the Black Hawk's cabin Q and the number keys move seats (sim.ts), so they don't switch weapons.
+    if (flying && isAircraft(flying) && p.seat && (input.buttons & Buttons.Switch || (input.select !== undefined && seatKeys(flying)))) return;
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
