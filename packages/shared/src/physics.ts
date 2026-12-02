@@ -47,6 +47,18 @@ export const STANDING_HEIGHT = 2 * (PLAYER_HALF_HEIGHT + PLAYER_RADIUS);
 const PROBE_PARK = { x: 0, y: -10_000, z: 0 } as const;
 /** The capsule that looks for ground under someone's feet: a little slimmer than them, so a wall at their side isn't ground. */
 const FEELER_RADIUS = PLAYER_RADIUS - 0.04;
+/** Half-width (m) under which an upright post, pole or trunk doesn't stop sphereCast. */
+const THIN = 0.2;
+/** A post, pole or trunk: an upright cuboid, cylinder or capsule thinner than THIN both ways across. */
+function thin(c: RAPIER.Collider): boolean {
+  const type = c.shapeType();
+  if (type === RAPIER.ShapeType.Cuboid || type === RAPIER.ShapeType.RoundCuboid) {
+    const e = c.halfExtents();
+    return !!e && e.x < THIN && e.z < THIN && e.y > e.x;
+  }
+  if (type === RAPIER.ShapeType.Cylinder || type === RAPIER.ShapeType.Capsule || type === RAPIER.ShapeType.Ball) return c.radius() < THIN;
+  return false;
+}
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 } as const;
 
 /** A capsule centre for feet at (x, y, z), rounded to float32 as Rapier would store it. */
@@ -1155,6 +1167,25 @@ export class PhysicsWorld {
     const vehicle = this.boxByHandle.get(hit.collider.handle);
     return vehicle === undefined ? { t: hit.timeOfImpact } : { t: hit.timeOfImpact, vehicle };
   }
+
+  /**
+   * How far a ball of `radius` can travel from `o` along the unit direction `d` (at most `max`) before it touches
+   * something solid you can see: ground, buildings, wall chunks, slabs, furniture, glass and rubble. Never people,
+   * vehicles (they come and go, and a camera popping in for every passing car is worse than one clipping a bumper),
+   * railings, the invisible walls that keep cars and boats in, or anything thinner than THIN (posts, poles, trunks: a
+   * camera pumping in every time a lamp post passes behind is worse than one that slips past it). The third-person camera rides on it, so it stops
+   * short of a wall instead of seeing through it. A ball that starts in something can still move out of it.
+   */
+  sphereCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, radius: number): number {
+    this.flush();
+    let ball = this.balls.get(radius);
+    if (!ball) this.balls.set(radius, (ball = new RAPIER.Ball(radius)));
+    const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !thin(c));
+    return hit ? Math.max(0, Math.min(max, hit.time_of_impact)) : max;
+  }
+
+  /** Ball shapes for sphereCast, by radius (made once). */
+  private balls = new Map<number, RAPIER.Ball>();
 
   /**
    * The first fixed surface along a unit ray, with its outward normal: ground, buildings, walls, props and rubble, but

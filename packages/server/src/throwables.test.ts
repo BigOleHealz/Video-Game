@@ -181,6 +181,24 @@ describe('Molotovs', () => {
   });
 });
 
+describe('Molotovs and dogs', () => {
+  it('a dog in the burning pool catches too, and one standing by as a bottle flies over its head is left alone', () => {
+    const { room, a, b, send } = yard(Weapon.Molotov, 30);
+    // A dog tied up 5 m ahead, under the bottle's flight.
+    const under = room.dogs.tie(-2, 5, 0, room.tick);
+    send(a.id, Buttons.Fire, { pitch: -0.1 }, 3);
+    send(a.id, 0, { pitch: -0.1 });
+    for (let i = 0; i < 60 && room.combat.throwables.thrownList().length; i++) send(b.id);
+    const main = room.combat.throwables.fireList()[0]!;
+    expect(Math.hypot(main.x + 2, main.z - 5)).toBeGreaterThan(3);
+    expect(room.combat.isBurning(under)).toBe(false);
+    const dog = room.dogs.tie(main.x, main.z, 0, room.tick);
+    send(b.id, 0, {}, 25);
+    expect(room.combat.burningList()).toContain(dog);
+    expect(room.dogs.dogs.get(dog)!.health).toBeLessThan(room.dogs.dogs.get(under)!.health);
+  });
+});
+
 describe('throw weapons', () => {
   it('everyone starts with grenades and Molotovs in the testing armory', () => {
     const { room, a } = yard(Weapon.Grenade);

@@ -44,7 +44,7 @@ function setup() {
     expect(shots.length).toBe(1);
     return { shot: shots[0]!, health: room.sim.players.get(b.id)!.health };
   };
-  return { room, shoot };
+  return { room, a, send, shoot };
 }
 
 const HOUSE = 'house-3';
@@ -156,5 +156,59 @@ describe('shooting into and out of walk-in buildings', () => {
     const hole = shoot(out(w, w.bx, w.bz, -2.5), out(w, w.bx, w.bz, 7));
     expect(hole.shot.target).not.toBe(0);
     expect(hole.health).toBeLessThan(MAX_HEALTH);
+  });
+
+  /** The shooter stood 2.5 m inside the window, square on to it, with `weapon` drawn. */
+  const inside = (weapon: number) => {
+    const { room, a, send, w } = (() => {
+      const r = setup();
+      return { ...r, w: window(r.room) };
+    })();
+    const [x, z] = out(w, w.x, w.z, -2.5);
+    room.sim.setPlayer(a.id, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    const yaw = Math.atan2(-w.nx, -w.nz);
+    send({ yaw, select: weapon }, 40);
+    room.combat.takeBlasts();
+    return { room, send, w, yaw };
+  };
+  /** How far out past the facade a point is (m; negative: inside). */
+  const past = (w: Window, x: number, z: number): number => (x - w.x) * w.nx + (z - w.z) * w.nz;
+
+  it('a rocket fired from inside flies out through a window that is gone and bursts outside, and bursts at a whole one', () => {
+    for (const gone of [true, false]) {
+      const { room, send, w, yaw } = inside(Weapon.Launcher);
+      if (gone) room.glass.hit(w.id, 1000);
+      send({ yaw, pitch: 0.02, select: Weapon.Launcher, buttons: Buttons.Fire });
+      let blasts = room.combat.takeBlasts();
+      for (let i = 0; i < 20 && !blasts.length; i++) {
+        send({ yaw, pitch: 0.02, select: Weapon.Launcher });
+        blasts = room.combat.takeBlasts();
+      }
+      expect(blasts.length).toBe(1);
+      if (gone) expect(past(w, blasts[0]!.x, blasts[0]!.z)).toBeGreaterThan(3);
+      else expect(Math.abs(past(w, blasts[0]!.x, blasts[0]!.z))).toBeLessThan(0.6);
+    }
+  });
+
+  it('a grenade thrown from inside smashes the window and lands outside', () => {
+    const { room, send, w, yaw } = inside(Weapon.Grenade);
+    send({ yaw, pitch: 0.05, select: Weapon.Grenade, buttons: Buttons.Fire }, 10);
+    send({ yaw, pitch: 0.05, select: Weapon.Grenade });
+    const [g] = room.combat.throwables.thrownList();
+    expect(g).toBeDefined();
+    for (let i = 0; i < 40 && !g!.rest; i++) send({ yaw, select: Weapon.Grenade });
+    expect(room.glass.level(w.id)).toBe(PANE_GONE);
+    expect(past(w, g!.x, g!.z)).toBeGreaterThan(1);
+  });
+
+  it('a round fired with the right shoulder against a wall still leaves (the shoulder point is pulled out of the wall)', () => {
+    const { shoot } = setup();
+    // House-3's east wall's outer face is x = -32. Facing south (+z) along it, the right shoulder is towards it: the
+    // over-the-shoulder point (0.55 m to the right) would be inside the wall.
+    const x = -31.55;
+    const { shot, health } = shoot([x, -196], [x + 0.3, -187]);
+    expect(shot.from[0]).toBeGreaterThan(-32);
+    expect(shot.target).not.toBe(0);
+    expect(health).toBeLessThan(MAX_HEALTH);
   });
 });

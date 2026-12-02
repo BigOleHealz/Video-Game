@@ -55,10 +55,72 @@ import { metreUvs } from './block-view';
  *
  * Draw cost: the static base is merged into one mesh per material (about a dozen draws, the same on every tier), the
  * models are instanced, and nothing here moves. Nothing streams: the island is one place, built once with the world
- * and freed by dispose().
+ * and freed by dispose(). Past the tier's `detailRange` (Low) the opaque parts draw as one flat-coloured mesh instead
+ * (FAR_TONE), so from the mainland the base costs three draws (that mesh, the lit glass and the lamps) instead of
+ * fourteen.
  */
 
 type Part = 'stucco' | 'concrete' | 'roof' | 'metal' | 'cladding' | 'glass' | 'asphalt' | 'grass' | 'paint' | 'lamps' | 'fence' | 'mesh' | 'dark';
+
+/**
+ * The far base's colour per part: the part's vertex tint times roughly what its texture averages out to, so the merged
+ * mesh reads the same from across the bay. The kit's own far shells darken a tinted wall by the same 0.74 (kit-view.ts).
+ * Glass and lamps keep their own meshes (they glow at night); the chain-link mesh is lost at that range.
+ */
+const FAR_TONE: Partial<Record<Part, number>> = {
+  stucco: 0xbdbdbd,
+  concrete: 0xb3b3b3,
+  roof: 0x9a9a9a,
+  metal: 0x9a9a9a,
+  cladding: 0xd0d0d0,
+  asphalt: 0x3c3d3f,
+  grass: 0x56673a,
+  paint: 0xffffff,
+  fence: 0xb0b0b0,
+  dark: 0xffffff,
+};
+
+/** Distance (m) from (x, z) to the base's land (the island and the airfield strips) on the ground; 0 on it. */
+export function baseDistance(x: number, z: number): number {
+  const west = Math.min(MILITARY_ISLAND.west, AIRFIELD_NORTH.west, AIRFIELD_SOUTH.west);
+  const east = Math.max(MILITARY_ISLAND.east, AIRFIELD_NORTH.east, AIRFIELD_SOUTH.east);
+  const north = Math.min(MILITARY_ISLAND.north, AIRFIELD_NORTH.north, AIRFIELD_SOUTH.north);
+  const south = Math.max(MILITARY_ISLAND.south, AIRFIELD_NORTH.south, AIRFIELD_SOUTH.south);
+  return Math.hypot(Math.max(west - x, 0, x - east), Math.max(north - z, 0, z - south));
+}
+
+/**
+ * The opaque parts merged into one geometry of position, normal and colour (vertex tint times FAR_TONE), for the far
+ * base. Runway paint is lifted 10 cm: on one material it has no polygon offset to keep it off the asphalt.
+ */
+export function farBaseGeometry(parts: Partial<Record<Part, readonly THREE.BufferGeometry[]>>): THREE.BufferGeometry | null {
+  const out: THREE.BufferGeometry[] = [];
+  const tone = new THREE.Color();
+  for (const [name, list] of Object.entries(parts) as [Part, readonly THREE.BufferGeometry[]][]) {
+    const hex = FAR_TONE[name];
+    if (hex === undefined) continue;
+    tone.set(hex);
+    for (const src of list) {
+      const g = src.index ? src.toNonIndexed() : src.clone();
+      const keep = new THREE.BufferGeometry();
+      keep.setAttribute('position', g.getAttribute('position'));
+      if (g.getAttribute('normal')) keep.setAttribute('normal', g.getAttribute('normal'));
+      else keep.computeVertexNormals();
+      const n = keep.getAttribute('position').count;
+      const c = g.getAttribute('color');
+      const data = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) data.set([(c ? c.getX(i) : 1) * tone.r, (c ? c.getY(i) : 1) * tone.g, (c ? c.getZ(i) : 1) * tone.b], i * 3);
+      keep.setAttribute('color', new THREE.BufferAttribute(data, 3));
+      if (name === 'paint') keep.translate(0, 0.1, 0);
+      out.push(keep);
+      g.dispose();
+    }
+  }
+  if (!out.length) return null;
+  const merged = mergeGeometries(out);
+  for (const g of out) g.dispose();
+  return merged;
+}
 
 /** Colours (vertex tints on the kit's tinted materials). */
 const SAND = 0xcdb994;
@@ -472,11 +534,15 @@ export class BaseView {
   private disposed = false;
 
   private readonly razor: { mesh: THREE.Mesh; ax: number; az: number; bx: number; bz: number }[] = [];
+  /** The detailed meshes the far mesh stands in for (hidden past detailRange), and the far mesh. */
+  private readonly near: THREE.Object3D[] = [];
+  private far: THREE.Mesh | null = null;
 
   /**
    * @param razorRange How near the camera (m) the fence's razor wire is drawn (the quality profile's fenceDetailRange).
+   * @param detailRange How near the base's land (m) the camera must be for the detailed base; beyond it, the far mesh.
    */
-  constructor(kit: Kit, private readonly assets: AssetLibrary, shadows: boolean, private readonly razorRange = Infinity) {
+  constructor(kit: Kit, private readonly assets: AssetLibrary, shadows: boolean, private readonly razorRange = Infinity, private readonly detailRange = Infinity) {
     this.group.name = 'military-base';
     const parts = Object.fromEntries((['stucco', 'concrete', 'roof', 'metal', 'cladding', 'glass', 'asphalt', 'grass', 'paint', 'lamps', 'fence', 'mesh', 'dark'] as Part[]).map((k) => [k, [] as THREE.BufferGeometry[]])) as Record<Part, THREE.BufferGeometry[]>;
     this.ground(parts);
@@ -511,6 +577,20 @@ export class BaseView {
       mesh: linkMat,
       dark,
     };
+    if (detailRange < Infinity) {
+      const farGeom = farBaseGeometry(parts);
+      if (farGeom) {
+        const farMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
+        this.far = new THREE.Mesh(farGeom, farMat);
+        this.far.name = 'base-far';
+        this.far.receiveShadow = true;
+        this.far.castShadow = shadows;
+        this.far.visible = false;
+        this.group.add(this.far);
+        this.geometries.push(farGeom);
+        this.owned.push(farMat);
+      }
+    }
     for (const [name, list] of Object.entries(parts) as [Part, THREE.BufferGeometry[]][]) {
       if (!list.length) continue;
       const merged = mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)));
@@ -521,6 +601,7 @@ export class BaseView {
       mesh.receiveShadow = name !== 'lamps';
       mesh.castShadow = shadows && !['grass', 'asphalt', 'paint', 'lamps', 'glass', 'mesh'].includes(name);
       this.group.add(mesh);
+      if (this.far && (FAR_TONE[name] !== undefined || name === 'mesh')) this.near.push(mesh);
     }
 
     // The razor wire, a mesh per stretch of fence (same material as the fence, so no new shader), shown near the camera.
@@ -556,6 +637,7 @@ export class BaseView {
     const signMesh = new THREE.Mesh(signGeom, this.signMaterial);
     signMesh.name = 'base-signs';
     this.group.add(signMesh);
+    if (this.far) this.near.push(signMesh);
     this.geometries.push(signGeom);
     this.owned.push(signs, this.signMaterial);
 
@@ -574,6 +656,7 @@ export class BaseView {
     flagMesh.name = 'base-flag';
     flagMesh.castShadow = shadows;
     this.group.add(flagMesh);
+    if (this.far) this.near.push(flagMesh);
     this.geometries.push(flag);
     this.owned.push(flagTex, flagMat);
 
@@ -604,6 +687,11 @@ export class BaseView {
 
   /** Starts the base's models downloading the first time the camera at (x, z) comes near the base (nearBase). */
   approach(x: number, z: number): void {
+    if (this.far) {
+      const far = baseDistance(x, z) > this.detailRange;
+      this.far.visible = far;
+      for (const o of this.near) o.visible = !far;
+    }
     for (const r of this.razor) r.mesh.visible = segmentDistance(x, z, r.ax, r.az, r.bx, r.bz) < this.razorRange;
     if (this.modelsAsked || !nearBase(x, z)) return;
     this.modelsAsked = true;
