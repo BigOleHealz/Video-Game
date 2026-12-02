@@ -277,6 +277,38 @@ const DEFS: Record<string, Def> = {
       b.box('concrete', [0.3, 3.25, 0], [2.7, 3.4, 1.4], ['nz']);
     },
   },
+  // Walk-in versions of the two doors (destructible buildings are walk-in): the same frames with the leaf left out, so
+  // the doorway is open. The openings must match DOOR_OPENINGS in packages/shared/src/world/kit-plan.ts.
+  'ground-storefront-door-open': {
+    info: { kind: 'ground', w: W, h: G, windows: 1 },
+    make: (b) => {
+      const hole = { x0: 0.2, x1: W - 0.2, y0: 0, y1: 3.2 };
+      b.wall('stucco', 0, W, 0, G, hole);
+      b.glazing({ x0: 1.3, x1: W - 0.2, y0: 0.5, y1: 3.2 }, 0, 'shopglass', [2.6]);
+      // A metal frame round the open doorway, a transom bar and a threshold.
+      b.box('metal', [0.2, 0, -0.14], [0.26, 3.2, -0.04], ['ny']);
+      b.box('metal', [1.24, 0, -0.14], [1.3, 3.2, -0.04], ['ny']);
+      b.box('metal', [0.26, 2.37, -0.14], [1.24, 2.43, -0.04]);
+      b.box('concrete', [0.2, 0, -WALL], [1.3, 0.02, 0.02], ['ny']);
+      b.box('tile', [1.3, 0, -0.12], [W - 0.2, 0.5, 0], ['nz', 'ny']);
+      b.box('plaster', [0, 3.3, 0], [W, 3.45, 0.12], ['nz']);
+      b.box('plaster', [0, 4.2, 0], [W, 4.3, 0.12], ['nz']);
+    },
+  },
+  'ground-door-open': {
+    info: { kind: 'ground', w: W, h: G, windows: 0 },
+    make: (b) => {
+      const hole = { x0: 0.8, x1: 2.2, y0: 0, y1: 2.7 };
+      b.wall('stucco', 0, W, 0, G, hole);
+      b.box('metal', [0.8, 0, -0.16], [0.86, 2.7, -0.06], ['ny']);
+      b.box('metal', [2.14, 0, -0.16], [2.2, 2.7, -0.06], ['ny']);
+      b.box('concrete', [0.8, 0, -WALL], [2.2, 0.02, 0.02], ['ny']);
+      b.box('plaster', [0.55, 0, 0], [0.8, 3.1, 0.1], ['nz', 'ny']);
+      b.box('plaster', [2.2, 0, 0], [2.45, 3.1, 0.1], ['nz', 'ny']);
+      b.box('plaster', [0.55, 2.7, 0], [2.45, 3.1, 0.1], ['nz']);
+      b.box('concrete', [0.3, 3.25, 0], [2.7, 3.4, 1.4], ['nz']);
+    },
+  },
   'ground-wall': {
     info: { kind: 'ground', w: W, h: G, windows: 0 },
     make: (b) => {
