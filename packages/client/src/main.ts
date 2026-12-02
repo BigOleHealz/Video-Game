@@ -38,6 +38,7 @@ import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
 import { CellStreamer } from './streaming';
+import { trackTextures } from './texture-ledger';
 import { deferShaderBuilds } from './deferred-builds';
 import { PointLightPool } from './light-pool';
 import { FuelView } from './fuel-view';
@@ -335,8 +336,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const backgroundPipelines = compilePipelinesInBackground(renderer);
   // And their node builds (the JavaScript half) run a few ms a frame once the world is up (deferred-builds.ts).
   const shaderBuilds = deferShaderBuilds(renderer);
+  /** Which textures the memory count is made of, for budget reports (texture-ledger.ts). */
+  const textureLedger = trackTextures(renderer);
   loading.step('download');
   const assets = new AssetLibrary(renderer);
+  assets.ormSize = profile.ormTextureSize;
   const assetsReady = assets.init();
   // The kit and the player's clips download while physics starts and the world is laid out; each step below waits only
   // for what it needs. (Physics stays after the renderer: starting both at once let one e2e client's first frame starve
@@ -2255,6 +2259,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seats: null as SeatRow[] | null,
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
+    /** Debug: every texture on the GPU with the bytes the memory count gives it, largest first. */
+    textures: () => textureLedger.list(world.scene),
     /** The scene, for draw-call profiling in perf scripts. */
     get scene() { return world.scene; },
     /** Meshes small-feature culling hides right now; `setMinFeatureSize(0)` turns it off. */
@@ -2284,6 +2290,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         for (const o of culled) o.frustumCulled = true;
       }
     },
+    /** Debug: draws the view once with every shader in it built at once (deferred-builds.ts), so counts taken next see it whole. */
+    buildView: () => shaderBuilds.hurry(() => renderer.renderAsync(world.scene, camera)),
     /** Moves the kit/shell switch distance (metres), e.g. 0 to see every cell as shells. */
     setLodDistance: (d: number) => { lod.distance = d; },
     /** Pins the hour (0..24) for screenshots and tests; null goes back to the room's clock. */
