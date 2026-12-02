@@ -9,6 +9,7 @@ import {
   isMortar,
   mortarAim,
   mortarClear,
+  mortarImpact,
   LOADOUTS,
   MAX_HEALTH,
   mortarPitchFor,
@@ -117,6 +118,35 @@ describe('mortar', () => {
     const blasts = room.combat.takeBlasts();
     expect(blasts).toHaveLength(1);
     expect(blasts[0]!.x).toBeGreaterThan(tubeX + gap - 1.5);
+  });
+
+  it('the landing marker (mortarImpact) is where the shell really goes off: short of the café, on its wall, on its roof, and past it', () => {
+    const yaw = -Math.PI / 2;
+    const tubeX = 1 + MORTAR_TUBE_FORWARD;
+    const seen = new Set<string>();
+    for (const gap of [4, 9, 14, 20, 24, 30]) {
+      const { room, a, send, deploy } = range(60);
+      // West of the café's west wall (x 9), facing east over it, as above.
+      room.sim.setPlayer(a.id, { ...room.state(a.id)!, x: 1, z: 16 });
+      room.step();
+      deploy({ yaw });
+      const physics = room.sim.physics;
+      const ground = (x: number, z: number): number => physics.carGround(x, z).y;
+      const aim = mortarAim(1, room.state(a.id)!.y, 16, yaw, mortarPitchFor(gap), ground);
+      const land = mortarImpact(aim.tube, yaw, aim.kind, aim.pitch, aim.flight, aim.spot, (ox, oy, oz, dx, dy, dz, length) => physics.raycast(ox, oy, oz, dx, dy, dz, length)?.t ?? null);
+      seen.add(!land.struck ? 'ground' : Math.abs(land.dy) > 0.9 || land.y > 3 ? 'building' : 'low');
+      send(a.id, FIRE, { yaw, pitch: mortarPitchFor(gap) });
+      expect(room.combat.rocketList(), `gap ${gap}`).toHaveLength(1);
+      for (let i = 0; i < 20 / TICK_DT && room.combat.rocketList().length; i++) send(a.id, Buttons.Sights, { yaw, pitch: mortarPitchFor(gap) });
+      const blasts = room.combat.takeBlasts();
+      expect(blasts, `gap ${gap}`).toHaveLength(1);
+      const b = blasts[0]!;
+      expect(Math.hypot(b.x - land.x, b.y - land.y, b.z - land.z), `gap ${gap}: marker (${land.x.toFixed(1)}, ${land.y.toFixed(1)}, ${land.z.toFixed(1)}) blast (${b.x.toFixed(1)}, ${b.y.toFixed(1)}, ${b.z.toFixed(1)})`).toBeLessThan(1);
+      expect(tubeX).toBeLessThan(b.x);
+    }
+    // The sweep crosses the café: some shots land on the ground and some on the building.
+    expect(seen.has('ground')).toBe(true);
+    expect(seen.has('building')).toBe(true);
   });
 
   it("won't fire under a roof: no shell, the round stays in the tube (regression: the motor pool canopy blew the crew up)", () => {

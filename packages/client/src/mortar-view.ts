@@ -14,9 +14,27 @@ export interface MortarAimView {
   kind: number;
   pitch: number;
   flight: number;
+  /**
+   * Where the shell really comes down (mortar.ts mortarImpact): the first wall, roof or vehicle on its arc, or the spot.
+   * `normal` is the face it lands on (null on the open ground). Left out, the spot.
+   */
+  land?: { x: number; y: number; z: number; t: number; struck: boolean; normal: { x: number; y: number; z: number } | null };
+  /** It won't fire (under cover, or a click just failed): the marker turns red. */
+  warn?: boolean;
+  /** Held at the edge of the tube's reach: the marker pulses quicker, as if pushing against it. */
+  edge?: 'far' | 'near' | null;
   /** The ring's size against a mortar's (a HIMARS salvo's footprint is bigger). */
   scale?: number;
 }
+
+/** The marker's colour normally and when it won't fire. */
+const RING_COLOR = 0xff5a2a;
+const RING_WARN = 0xff1010;
+/** The arc's colour normally and when it won't fire. */
+const ARC_COLOR = 0xffe0c0;
+const ARC_WARN = 0xff6060;
+/** How far off the surface the marker floats (m), so it never sinks into a wall or roof. */
+const RING_LIFT = 0.06;
 
 /**
  * Mortars on the ground and our own aim. Anyone set up with the mortar (it in hand, standing still, aiming or just
@@ -34,9 +52,11 @@ export class MortarView {
   private arc: THREE.Line;
   private arcPositions: Float32Array;
   // No fog on either: the spot is often far off, and the haze would wash it out.
-  private ringMaterial = new THREE.MeshBasicNodeMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, side: THREE.DoubleSide, fog: false });
-  private arcMaterial = new THREE.LineBasicNodeMaterial({ color: 0xffe0c0, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false, fog: false });
+  private ringMaterial = new THREE.MeshBasicNodeMaterial({ color: RING_COLOR, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  private arcMaterial = new THREE.LineBasicNodeMaterial({ color: ARC_COLOR, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false, fog: false });
   private d = { x: 0, y: 0, z: 0 };
+  private up = new THREE.Vector3(0, 1, 0);
+  private n = new THREE.Vector3();
   /** Frames left to draw the marker out of sight so its shaders build under the loading screen. */
   private warm = 3;
 
@@ -96,16 +116,25 @@ export class MortarView {
     const on = !!a;
     this.ring.visible = this.dot.visible = this.arc.visible = on;
     if (!a) return;
-    this.ring.position.set(a.spot.x, a.spot.y + 0.06, a.spot.z);
+    // On whatever the shell meets first: up a wall, over a roof, and back down to the ground once the arc clears it.
+    const land = a.land ?? { ...a.spot, t: a.flight, struck: false, normal: null };
+    const nm = land.normal ?? this.up;
+    this.n.set(nm.x, nm.y, nm.z).normalize();
+    this.ring.position.set(land.x + this.n.x * RING_LIFT, land.y + this.n.y * RING_LIFT, land.z + this.n.z * RING_LIFT);
+    this.ring.quaternion.setFromUnitVectors(this.up, this.n);
     this.dot.position.copy(this.ring.position);
-    // A slow pulse so it reads as a marker, not paint.
-    const k = (a.scale ?? 1) * (1 + 0.06 * Math.sin(performance.now() / 160));
+    this.dot.quaternion.copy(this.ring.quaternion);
+    this.ringMaterial.color.setHex(a.warn ? RING_WARN : RING_COLOR);
+    this.arcMaterial.color.setHex(a.warn ? ARC_WARN : ARC_COLOR);
+    // A slow pulse so it reads as a marker, not paint; quicker held at the edge of its reach, or when it won't fire.
+    const k = (a.scale ?? 1) * (1 + 0.06 * Math.sin(performance.now() / (a.warn || a.edge ? 70 : 160)));
     this.ring.scale.set(k, 1, k);
     const yaw = Math.atan2(-(a.spot.x - a.tube.x), -(a.spot.z - a.tube.z));
     const dir = rocketDirection(yaw, a.pitch);
     const speed = rocketSpeed(a);
+    // The arc ends where it lands.
     for (let i = 0; i < ARC_POINTS; i++) {
-      const t = (i / (ARC_POINTS - 1)) * a.flight;
+      const t = (i / (ARC_POINTS - 1)) * land.t;
       ballisticAt(a.tube.x, a.tube.y, a.tube.z, dir.dx, dir.dy, dir.dz, speed, t, this.d);
       this.arcPositions.set([this.d.x, this.d.y, this.d.z], i * 3);
     }
@@ -115,10 +144,10 @@ export class MortarView {
   }
 
   /** The landing ring as drawn (for tests): where it is and whether it shows. Null when hidden. */
-  marker(): { x: number; y: number; z: number; arc: boolean } | null {
+  marker(): { x: number; y: number; z: number; arc: boolean; warn: boolean; normal: { x: number; y: number; z: number } } | null {
     if (!this.ring.visible) return null;
     const p = this.ring.position;
-    return { x: p.x, y: p.y, z: p.z, arc: this.arc.visible };
+    return { x: p.x, y: p.y, z: p.z, arc: this.arc.visible, warn: this.ringMaterial.color.getHex() === RING_WARN, normal: { x: this.n.x, y: this.n.y, z: this.n.z } };
   }
 
   /** Packs away every mortar not laid this frame. */
