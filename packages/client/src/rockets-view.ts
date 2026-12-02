@@ -47,6 +47,8 @@ export class RocketsView {
   private flying = new Map<number, Flying>();
   private predicted: (Flying & { age: number }) | null = null;
   private seen = new Set<number>();
+  /** Where HIMARS rockets went out of the server's list in the last sync (they burst there: the blast is in the same snapshot). */
+  readonly landed: { x: number; y: number; z: number }[] = [];
   /** Server rockets seen so far (tests). */
   served = 0;
   /**
@@ -183,8 +185,10 @@ export class RocketsView {
       }
     }
     // Gone from the server's list: it burst (the blast comes in the same snapshot).
+    this.landed.length = 0;
     for (const [id, f] of this.flying) {
       if (this.seen.has(id)) continue;
+      if (isHimarsRocket(f.rocket.kind) && f.last) this.landed.push({ x: f.last.x, y: f.last.y, z: f.last.z });
       this.drop(f);
       this.flying.delete(id);
     }

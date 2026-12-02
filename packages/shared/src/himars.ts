@@ -139,13 +139,13 @@ export function tubeMouth(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'turre
 
 /**
  * The salvo's reach. Rockets fly a plain ballistic arc under HIMARS_GRAVITY (the mortar's game gravity, heavier than
- * real so a shot lands in seconds), at one of two motor speeds: the short motor for close targets, the long one past
+ * real so a shot lands in seconds), at one of three motor speeds: the short motor for close targets, longer ones past
  * its reach. The pod is laid at the high-angle elevation that drops them on the spot, so they come down steeply,
  * over the buildings between.
  */
 export const HIMARS_GRAVITY = MORTAR_GRAVITY;
-export const HIMARS_SPEEDS: readonly number[] = [56, 92];
-/** The rockets' kind byte for the short motor (rockets.ts RocketKind.Himars); the long motor is the next kind. They follow the mortar's. */
+export const HIMARS_SPEEDS: readonly number[] = [56, 72, 92];
+/** The rockets' kind byte for the short motor (rockets.ts RocketKind.Himars); the longer motors are the next kinds. They follow the mortar's. */
 export const HIMARS_KIND = MORTAR_KIND + MORTAR_CHARGES.length;
 /** A rocket that hasn't come down after this long bursts anyway. */
 export const HIMARS_LIFE_TICKS = Math.round(30 / TICK_DT);
@@ -165,15 +165,20 @@ export function himarsRange(pitch: number): number {
   return HIMARS_MIN_RANGE * Math.pow(HIMARS_MAX_RANGE / HIMARS_MIN_RANGE, u);
 }
 
+/** The steepest a short-motor launch should be before the long motor (which lobs it higher) is preferred, rad. */
+const STEEP = (60 * Math.PI) / 180;
+
 /**
- * The launch that drops a rocket `range` metres away at height `targetY` from a mouth at `mouthY`: the shorter motor
- * that has a high-angle solution inside the pod's limits, and that elevation, with the flight time (s). Out of reach,
- * the long motor at 45 degrees (its farthest).
+ * The launch that drops a rocket `range` metres away at height `targetY` from a mouth at `mouthY`: a high-angle
+ * solution inside the pod's limits, from the shorter motor if it lobs the rocket at least STEEP up (so a salvo clears
+ * the buildings round the truck, as a real one goes up nearly vertical), else the steepest any motor gives. Its
+ * elevation and the flight time (s). Out of reach, the long motor at 45 degrees (its farthest).
  */
 export function himarsShot(mouthY: number, range: number, targetY: number): { motor: number; pitch: number; flight: number } {
   const g = HIMARS_GRAVITY;
   const h = targetY - mouthY;
   const r = Math.max(1, range);
+  let best: { motor: number; pitch: number; flight: number } | null = null;
   for (let i = 0; i < HIMARS_SPEEDS.length; i++) {
     const v = HIMARS_SPEEDS[i]!;
     const v2 = v * v;
@@ -181,8 +186,11 @@ export function himarsShot(mouthY: number, range: number, targetY: number): { mo
     if (root < 0) continue;
     const pitch = Math.atan((v2 + Math.sqrt(root)) / (g * r));
     if (pitch > POD_MAX || pitch < HIMARS_MIN_ELEVATION) continue;
-    return { motor: i, pitch, flight: r / (v * Math.cos(pitch)) };
+    const shot = { motor: i, pitch, flight: r / (v * Math.cos(pitch)) };
+    if (pitch >= STEEP) return shot;
+    if (!best || pitch > best.pitch) best = shot;
   }
+  if (best) return best;
   const motor = HIMARS_SPEEDS.length - 1;
   const v = HIMARS_SPEEDS[motor]!;
   const vy = v * Math.sin(HIMARS_MIN_ELEVATION);

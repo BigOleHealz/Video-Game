@@ -1580,6 +1580,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       serverBurning = new Set(snapshot.burning ?? []);
       for (const b of snapshot.blasts) {
         fx.blast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
+        // A HIMARS warhead (one of its rockets came down here): the bigger blast on top.
+        if (rocketsView.landed.some((l) => Math.hypot(l.x - b.x, l.z - b.z) < 12)) fx.heavyBlast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
       }
       bags.set(snapshot.drops ?? []);

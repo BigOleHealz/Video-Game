@@ -142,7 +142,11 @@ describe('HIMARS reach', () => {
 
   it('uses the short motor close in and the long one far out, coming down steeply', () => {
     expect(himarsShot(0, 100, 0).motor).toBe(0);
-    expect(himarsShot(0, 450, 0).motor).toBe(1);
+    expect(himarsShot(0, 450, 0).motor).toBe(2);
     expect(himarsElevation(HIMARS_PITCH_NEAR)).toBeGreaterThan(1.2);
+  });
+
+  it('lobs every salvo steeply (60 degrees or more) out to 450 m, so it clears the buildings round the truck', () => {
+    for (let r = 70; r <= 450; r += 10) expect(himarsShot(0, r, 0).pitch, `${r} m`).toBeGreaterThanOrEqual((60 * Math.PI) / 180 - 1e-9);
   });
 });

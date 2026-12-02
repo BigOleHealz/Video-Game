@@ -132,9 +132,14 @@ describe('HIMARS', () => {
     room.step();
     room.sim.setPlayer(b.id, { x: spot.x + 1, y: spot.y, z: spot.z + 1, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch });
-    for (let i = 0; i < 30 * 15; i++) send({ buttons: Buttons.Sights, yaw: aim, pitch });
-    expect(isDead(room.state(b.id)!)).toBe(true);
-    expect(isDead(room.state(a.id)!)).toBe(false);
+    // Watch for the death (they respawn a few seconds after it).
+    let killed = false;
+    for (let i = 0; i < 30 * 15 && !killed; i++) {
+      send({ buttons: Buttons.Sights, yaw: aim, pitch });
+      killed = isDead(room.state(b.id)!);
+      expect(isDead(room.state(a.id)!)).toBe(false);
+    }
+    expect(killed).toBe(true);
   });
 
   it('blows a big hole in a destructible building with one rocket but never levels it', () => {

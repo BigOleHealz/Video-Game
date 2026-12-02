@@ -551,6 +551,49 @@ export class Effects {
   }
 
   /**
+   * A HIMARS rocket's warhead (about 90 kg of explosive, several RPGs' worth) on top of the ordinary blast at the same
+   * spot: a wider shock ring and scorch, a tall column of dust and smoke boiling up out of it, more chunks thrown, and
+   * a harder shake. Call after blast().
+   */
+  heavyBlast(x: number, y: number, z: number, camera: THREE.Camera, ground = 0): void {
+    const water = ground < WATER_LEVEL && y < WATER_LEVEL + 2.5;
+    if (ground < WATER_LEVEL && y < WATER_LEVEL - 0.4) return;
+    const base = water ? WATER_LEVEL : ground;
+    // The column: dust and soot driven straight up, swelling as it climbs.
+    for (let i = 0, n = this.count(14); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const s = this.smoke.spawn();
+      const up = 7 + this.r() * 9;
+      Object.assign(s, { x: x + Math.cos(a) * this.r() * 2, y: base + 0.8 + this.r() * 2, z: z + Math.sin(a) * this.r() * 2, vx: Math.cos(a) * 1.5, vy: up, vz: Math.sin(a) * 1.5, life: 5 + this.r() * 4, s0: 2.5, s1: 9 + this.r() * 5, alpha: 0.7, lift: 0.6, drag: 1.1, spin: (this.r() - 0.5) * 0.4, floor: base + 0.5 });
+      const dark = this.r() < 0.5;
+      s.c0.set(water ? 0xeef2f4 : dark ? 0x3a3530 : 0x8a7f70);
+      s.c1.set(water ? 0xdfe6ea : dark ? 0x5a544c : 0xa49a8b);
+    }
+    // A wide skirt of dust racing out along the ground.
+    for (let i = 0, n = this.count(14); i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + this.r() * 0.3;
+      const speed = 10 + this.r() * 8;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y: base + 0.5, z, vx: Math.cos(a) * speed, vy: 0.6 + this.r(), vz: Math.sin(a) * speed, life: 3 + this.r() * 2.5, s0: 1.5, s1: 6 + this.r() * 3, alpha: 0.5, lift: 0.15, drag: 1.8, spin: (this.r() - 0.5) * 0.5, floor: base + 0.2 });
+      s.c0.set(water ? 0xf2f5f6 : 0x9a8e7c);
+      s.c1.set(water ? 0xe3e8ea : 0xb7ac9a);
+    }
+    this.shock.spawn(x, base + 0.14, z, 1, 44, 0.55, 0.8, true, 0);
+    if (!water) this.scorch.spawn(x, base + 0.03, z, 0, 7 + this.r() * 2, 120, 0.95, true, this.r() * Math.PI * 2);
+    for (let i = 0, n = this.count(12); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const up = 0.4 + this.r() * 0.6;
+      const flat = Math.sqrt(1 - up * up);
+      const speed = 12 + this.r() * 14;
+      this.debrisSeed += 1.618;
+      this.debris.spawn(x, y + 0.6, z, Math.cos(a) * flat * speed, up * speed, Math.sin(a) * flat * speed, 0.15 + this.r() * 0.3, 8 + this.r() * 4, base, this.debrisSeed);
+    }
+    this.flash = Math.max(this.flash, 1);
+    const d = camera.position.distanceTo(this.v.set(x, y, z));
+    this.shake = Math.min(1, Math.max(this.shake, blastTrauma(d * 0.6)));
+  }
+
+  /**
    * An aircraft going up: the fuel and the ammunition all at once, on a scale a car's blast (`blast`) isn't. A white
    * flash the size of the airframe, a fireball that boils out along the whole hull and keeps going off in a run of
    * secondary bursts (fuel cells and rounds cooking off) for most of a second, part of it rolling up into a rising
