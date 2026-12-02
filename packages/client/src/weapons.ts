@@ -8,6 +8,7 @@ import { speargunPose } from './speargun';
 import { SHADOW_ONLY_LAYER } from './shadow-casters';
 import { READY, swingPose } from './swing';
 import { releaseClone } from './release';
+import { MortarParts } from './mortar-model';
 
 /**
  * Guns in the avatars' hands. Each avatar gets a gun root in its own frame (forward -Z, right +X,
@@ -25,6 +26,20 @@ import { releaseClone } from './release';
  */
 
 export const CARBINE_MODEL = 'low-poly-colt-m4a1';
+/**
+ * The holographic sight on the carbine's carry handle (a CC BY model, see CREDITS.md): bottom of the mount at y 0, the
+ * window at the +Z (rear, eye) end, 10.5 cm long. Aiming down the carbine looks through it at a red ring and dot.
+ */
+export const CARBINE_SIGHT_MODEL = 'holo-sight';
+/** Where the sight's mount sits on the carbine, in the gun root's frame (hold frame, -Z forward). */
+const OPTIC_AT: Vec3 = [0.00185, 0.066, -0.36];
+/** The window's centre in the sight's own frame (measured off the model), and how far in front of the glass the reticle floats (m). */
+const OPTIC_GLASS: Vec3 = [-0.00185, 0.0506, 0.00725];
+const RETICLE_LIFT = 0.002;
+/** The reticle's quad edge (m): its ring spans about 3 degrees at the eye. */
+const RETICLE_SIZE = 0.018;
+/** The sight line down the carbine's optic: the window's centre in the gun root's frame (the reticle's centre). */
+const OPTIC_SIGHT: Vec3 = [OPTIC_AT[0] + OPTIC_GLASS[0], OPTIC_AT[1] + OPTIC_GLASS[1], OPTIC_AT[2] + OPTIC_GLASS[2] + RETICLE_LIFT];
 /**
  * The 12-gauge: a Remington 870 (CC BY, see CREDITS.md), barrel along -Z and centred on its bounds by the pipeline. Its
  * pump and action bars are their own node, so the pump slides back and forward on each rack.
@@ -106,13 +121,18 @@ const FLAME_RIGHT: Vec3 = [0, -0.11, -0.09];
 const STINGER_BACK = 0.35;
 const STINGER_LENGTH = 1.52;
 const FLAME_LEFT: Vec3 = [-0.01, -0.075, -0.52];
+/** The carried mortar's tube axis over the pivot, and how far its breech end sits behind the shoulder (m). */
+const MORTAR_AXIS = 0.06;
+const MORTAR_BACK = 0.32;
+/** The carried mortar's slope (rad, muzzle up): it doesn't follow the aim, which picks its range. */
+const MORTAR_CARRY_PITCH = 0.12;
 
 export const HOLDS: readonly Hold[] = [
   // Carbine: stock in the right shoulder pocket, barrel level, left hand forward on the handguard.
   // Right hand on the pistol grip, palm left, fingers forward and down; left hand under the handguard, palm up.
-  // Its sights (measured off the model and checked through them): the rear aperture at z -0.307 and the front post at
-  // z -0.685, both about 66 mm over the bore. The eye sits a hand's width behind the aperture, the cheek on the stock.
-  { pivot: [0.13, 1.4, 0.02], right: [0, -0.06, -0.28], left: [-0.01, -0.02, -0.46], muzzle: [0, 0.0, -0.86], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.22, sight: { at: [0, 0.0663, -0.307], relief: 0.12 } },
+  // Its sight is the holographic sight on the carry handle (the iron sights, a rear aperture at z -0.307 and a front post
+  // at z -0.685 about 66 mm over the bore, sit below its window): the eye looks through the window at the reticle.
+  { pivot: [0.13, 1.4, 0.02], right: [0, -0.06, -0.28], left: [-0.01, -0.02, -0.46], muzzle: [0, 0.0, -0.86], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.22, sight: { at: OPTIC_SIGHT, relief: 0.3 } },
   // Sidearm: both hands together, arms out in front of the chest.
   // The wrists sit behind and either side of the grip; the left hand wraps over the right's fingers.
   // Down the sights the arms push it out to about 28 cm from the eye (as far as the arms reach), the tops of the notch and the front post level.
@@ -140,6 +160,9 @@ export const HOLDS: readonly Hold[] = [
   // Stinger: the tube on the right shoulder like the RPG, the right hand on the gripstock's pistol grip under the cheek
   // and the left forward under the tube. The muzzle is the tube's mouth, where the missile leaves.
   { pivot: [0.15, 1.42, 0.03], right: [0, -0.035, -0.06], left: [-0.03, LAUNCHER_AXIS - 0.075, -0.4], muzzle: [0, LAUNCHER_AXIS, STINGER_BACK - STINGER_LENGTH], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.7, -0.2, -0.65], [0, 1, 0]], curl: [0.95, 0.95], flash: 0.3 },
+  // Mortar, carried: the tube over the right shoulder, the baseplate behind it, the right hand under the tube by the
+  // shoulder and the left forward round the folded bipod. Fired, it's laid on the ground instead (AimDown.laid).
+  { pivot: [0.15, 1.42, 0.03], right: [0, MORTAR_AXIS - 0.05, -0.08], left: [-0.03, MORTAR_AXIS - 0.05, -0.36], muzzle: [0, MORTAR_AXIS, MORTAR_BACK - 0.95], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.7, -0.2, -0.65], [0, 1, 0]], curl: [1.1, 1.1], flash: 0 },
 ];
 
 /** Where the pistol sits in the standing two-handed hold: in the right palm (left of the wrist, ahead of it, its top above it). */
@@ -388,6 +411,8 @@ export interface AimDown {
   on: boolean;
   aimHeight: number;
   firstPerson: boolean;
+  /** The mortar is laid on the ground in front of them (mortar-view.ts draws it there): nothing in the hands. */
+  laid?: boolean;
 }
 
 /** The weapon slot a diver's speargun takes in a view (no Weapon has it). */
@@ -530,6 +555,8 @@ export function bendBone(bone: THREE.Object3D, state: BoneBend, axis: THREE.Vect
 export class Weapons {
   private views = new Map<number, View>();
   private carbine: THREE.Object3D | null = null;
+  private sight: THREE.Object3D | null = null;
+  private reticle: { geometry: THREE.PlaneGeometry; material: THREE.MeshBasicNodeMaterial } | null = null;
   private shotgun: THREE.Object3D | null = null;
   private launcher: THREE.Object3D | null = null;
   private flamer: THREE.Object3D | null = null;
@@ -539,6 +566,8 @@ export class Weapons {
   /** The launcher's rocket (warhead and fuse), in the launcher model's frame: shown in the tube when loaded, and flown. */
   rocket: THREE.Group | null = null;
   private pistol = sidearmGeometry();
+  /** The mortar's geometry and paint, shared with the laid mortars (mortar-view.ts). */
+  readonly mortarParts = new MortarParts();
   private polymer = new THREE.MeshStandardNodeMaterial({ color: 0x1d1e20, roughness: 0.65, metalness: 0 });
   private steel = new THREE.MeshStandardNodeMaterial({ color: 0x2a2c2f, roughness: 0.38, metalness: 0.8 });
   private rifle = rifleGeometry();
@@ -580,8 +609,47 @@ export class Weapons {
   }
 
   /** The carbine model, once loaded (shared geometry from the asset cache). */
-  setCarbine(model: THREE.Object3D): void {
+  setCarbine(model: THREE.Object3D, sight?: THREE.Object3D): void {
     this.carbine = model;
+    if (!sight) return;
+    // The sight's window is a tinted pane; looking through it the world must stay clear.
+    sight.traverse((o) => {
+      const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (mat && mat.transparent) {
+        mat.opacity = 0.07;
+        mat.depthWrite = false;
+      } else if (mat) {
+        // Black anodised metal: the model's texture is bright and its metal reflects the sky as a blue sheen.
+        const std = mat as THREE.MeshStandardMaterial;
+        std.color?.multiplyScalar(0.15);
+        std.metalness = Math.min(std.metalness ?? 0, 0.35);
+        std.roughness = Math.max(std.roughness ?? 1, 0.6);
+      }
+    });
+    this.sight = sight;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const c = canvas.getContext('2d')!;
+    const halo = c.createRadialGradient(64, 64, 0, 64, 64, 9);
+    halo.addColorStop(0, 'rgba(255,60,40,0.55)');
+    halo.addColorStop(1, 'rgba(255,60,40,0)');
+    c.fillStyle = halo;
+    c.fillRect(0, 0, 128, 128);
+    c.strokeStyle = 'rgb(255,20,12)';
+    c.lineWidth = 5;
+    c.beginPath();
+    c.arc(64, 64, 52, 0, Math.PI * 2);
+    c.stroke();
+    c.fillStyle = 'rgb(255,20,12)';
+    c.beginPath();
+    c.arc(64, 64, 4.5, 0, Math.PI * 2);
+    c.fill();
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    this.reticle = {
+      geometry: new THREE.PlaneGeometry(RETICLE_SIZE, RETICLE_SIZE),
+      material: new THREE.MeshBasicNodeMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
+    };
   }
 
   /** The shotgun model, once loaded. */
@@ -636,6 +704,19 @@ export class Weapons {
       m.applyMatrix4(CARBINE_OFFSET);
       m.traverse((o) => { o.castShadow = true; });
       g.add(m);
+      if (this.sight && this.reticle) {
+        const optic = this.sight.clone();
+        optic.position.set(...OPTIC_AT);
+        optic.traverse((o) => { o.castShadow = true; });
+        g.add(optic);
+        // The reticle floats just ahead of the glass on the sight line, facing the shooter (and so seen from behind by others).
+        const dot = new THREE.Mesh(this.reticle.geometry, this.reticle.material);
+        dot.position.set(...OPTIC_SIGHT);
+        dot.renderOrder = 10;
+        // Small-feature culling (Low) would drop a 2 cm quad at any range; it is the one thing in the picture that must stay.
+        dot.frustumCulled = false;
+        g.add(dot);
+      }
     } else if (weapon === Weapon.Shotgun && this.shotgun) {
       const m = this.shotgun.clone();
       m.applyMatrix4(SHOTGUN_OFFSET);
@@ -657,6 +738,10 @@ export class Weapons {
       const m = this.flamer.clone();
       m.applyMatrix4(FLAMER_OFFSET);
       m.traverse((o) => { o.castShadow = true; });
+      g.add(m);
+    } else if (weapon === Weapon.Mortar) {
+      const m = this.mortarParts.carried();
+      m.position.set(0, MORTAR_AXIS, MORTAR_BACK);
       g.add(m);
     } else if (weapon === Weapon.Sidearm) {
       mesh(this.pistol.frame, this.polymer);
@@ -691,7 +776,7 @@ export class Weapons {
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
     // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
-    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger)];
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
@@ -745,8 +830,12 @@ export class Weapons {
       if (v.spear) v.spear.gun.visible = false;
     }
     const def = WEAPONS[weapon];
-    // Bare fists: nothing in hand and no arm IK; the jab and cross clips pose the arms.
-    if (weapon === Weapon.Fists) {
+    if (weapon === Weapon.Mortar) {
+      v.guns[weapon]!.visible = !aim?.laid;
+      pitch = MORTAR_CARRY_PITCH;
+    }
+    // Bare fists: nothing in hand and no arm IK; the jab and cross clips pose the arms. Likewise beside a laid mortar.
+    if (weapon === Weapon.Fists || (weapon === Weapon.Mortar && aim?.laid)) {
       v.flash.visible = false;
       // Let go of a lean the gun left, or it stays when the fists' clips don't key the spine.
       if (v.spine) bendBone(v.spine, v.bend, tmp.v0.set(1, 0, 0), 0);
@@ -1179,7 +1268,11 @@ export class Weapons {
     this.flashGeometry.dispose();
     this.headShadowGeometry.dispose();
     this.headShadowMaterial.dispose();
+    this.reticle?.geometry.dispose();
+    this.reticle?.material.map?.dispose();
+    this.reticle?.material.dispose();
     this.flashMaterial.dispose();
+    this.mortarParts.dispose();
     this.light?.dispose();
   }
 }

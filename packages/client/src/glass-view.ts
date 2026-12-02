@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { createRng, entryLevel, entryPane, PANE_GONE, PANE_WEBBED, type GlassMap, type PaneRect, type ShotEvent } from '@game/shared';
 import { crackTexture } from './car-glass-view';
 import type { QualityTier } from './quality';
+import { ShopRooms } from './shop-rooms';
 
 /**
  * Windows, drawn damaged. The server sends each pane's level (shared glass.ts): a holed pane gets a bullet hole with a
@@ -31,12 +32,6 @@ export const GLASS_FX: Record<QualityTier, GlassFx> = {
   high: { shards: 9, maxShards: 320, life: 14, marks: 224 },
 };
 
-/** How far behind the facade line a hollow building's stand-in room starts, m: just behind the glass (0.1 in). */
-const ROOM_SET = 0.13;
-/** And how deep it goes: a shop on the street deeper than an office upstairs (never past the building's back wall). */
-const ROOM_DEPTH = 2.8;
-const SHOP_DEPTH = 4.5;
-const ROOM_FLOOR = 0.03;
 const GRAVITY = 9.8;
 /** Breaks within this far of each other are one sound. */
 const SPOT_MERGE = 6;
@@ -219,43 +214,6 @@ function rimTexture(): THREE.Texture | null {
   return tex;
 }
 
-/**
- * A stand-in room seen through a gone window of a hollow building: floor, ceiling, back and side walls of a box 1 wide,
- * 1 tall and 1 deep (into -Z, the open side at z = 0 facing +Z), faces turned inward, shaded darker toward the back.
- */
-export function roomGeometry(): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const col: number[] = [];
-  const nor: number[] = [];
-  const quad = (a: number[], b: number[], c: number[], d: number[], n: number[], colour: number, back: number) => {
-    const base = new THREE.Color(colour);
-    const shade = (p: number[]) => {
-      const k = 1 - 0.45 * -p[2]! * back;
-      return [base.r * k, base.g * k, base.b * k];
-    };
-    for (const p of [a, b, c, a, c, d]) {
-      pos.push(...p);
-      nor.push(...n);
-      col.push(...shade(p));
-    }
-  };
-  const [l, r, f, k] = [-0.5, 0.5, 0, -1];
-  // Counter-clockwise seen from inside.
-  quad([l, 0, k], [r, 0, k], [r, 1, k], [l, 1, k], [0, 0, 1], 0x6b6258, 0.3);
-  quad([l, 0, f], [r, 0, f], [r, 0, k], [l, 0, k], [0, 1, 0], 0x4a3a2c, 1);
-  quad([l, 1, k], [r, 1, k], [r, 1, f], [l, 1, f], [0, -1, 0], 0x8f8a80, 1);
-  quad([l, 0, f], [l, 0, k], [l, 1, k], [l, 1, f], [1, 0, 0], 0x5d564d, 1);
-  quad([r, 0, k], [r, 0, f], [r, 1, f], [r, 1, k], [-1, 0, 0], 0x5d564d, 1);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return g;
-}
-
-/** Wall tints for the stand-in rooms: plaster, warm and cool. */
-const ROOM_TINTS = [0xffffff, 0xf2e6d2, 0xdfe6ea, 0xe8dcc8, 0xd4d0c8];
-
 export class GlassView {
   readonly group = new THREE.Group();
   /** Each damaged pane's level (missing is whole). */
@@ -264,7 +222,8 @@ export class GlassView {
   /** Measured glass extents, kept once a pane's mesh has been seen. */
   private bounds = new Map<number, PaneBounds>();
   private fx: GlassFx;
-  private rooms: THREE.InstancedMesh;
+  /** The rooms behind hollow buildings' storefronts and broken windows (shop-rooms.ts). */
+  private rooms: ShopRooms;
   private rims: THREE.InstancedMesh;
   private holes: THREE.InstancedMesh;
   private webs: THREE.InstancedMesh;
@@ -297,15 +256,9 @@ export class GlassView {
       this.owned.push(material);
       return mesh;
     };
-    // The stand-in rooms: matte, lit like everything else (haze and dusk reach them), in the building's shadow.
-    const room = roomGeometry();
-    const roomMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-    roomMaterial.name = 'glass-room';
-    this.owned.push(room);
-    const hollow = map.ids().filter((id) => map.hollow(id)).length;
-    this.rooms = instanced(room, roomMaterial, hollow, 'glass:rooms');
-    this.rooms.receiveShadow = true;
-    this.rooms.setColorAt(0, this.colour.set(0xffffff));
+    // The rooms seen through hollow buildings' shop glass, and through their broken windows.
+    this.rooms = new ShopRooms(map);
+    this.group.add(this.rooms.mesh);
     const plane = new THREE.PlaneGeometry(1, 1);
     this.owned.push(plane);
     const decal = (map: THREE.Texture | null, name: string, colour: number, roughness: number, count: number): THREE.InstancedMesh => {
@@ -389,13 +342,26 @@ export class GlassView {
     });
     if (targets.length) {
       this.targets.set(group, targets);
+      this.showRooms();
       // Rims and marks placed before this mesh was measured move onto its real glass.
       this.goneDirty = true;
     }
   }
 
   detach(group: THREE.Object3D): void {
-    this.targets.delete(group);
+    if (this.targets.delete(group)) this.showRooms();
+  }
+
+  /** Rooms show behind the panes whose glass is drawn now. */
+  private showRooms(): void {
+    const shown = new Set<number>();
+    for (const list of this.targets.values()) for (const t of list) for (const id of t.panes.keys()) shown.add(id);
+    this.rooms.setShown(shown);
+  }
+
+  /** 0 by day, 1 at night: some shops shut and go dark, the rest glow. */
+  setNight(night: number): void {
+    this.rooms.setNight(night);
   }
 
   private hide(t: Target, id: number, v: Uint32Array): void {
@@ -536,7 +502,7 @@ export class GlassView {
   private writeGone(): void {
     this.goneDirty = false;
     const d = this.dummy;
-    let rooms = 0;
+    const goneRooms: number[] = [];
     let rims = 0;
     for (const [id, level] of this.levels) {
       if (level !== PANE_GONE) continue;
@@ -551,21 +517,11 @@ export class GlassView {
       d.scale.set((b.a1 - b.a0) * (rng.next() < 0.5 ? -1 : 1), (b.y1 - b.y0) * (rng.next() < 0.5 ? -1 : 1), 1);
       d.updateMatrix();
       this.rims.setMatrixAt(rims++, d.matrix);
-      if (!this.map.hollow(id) || rooms >= this.rooms.instanceMatrix.count) continue;
-      // Its floor a little over the paving the kit lays under its buildings.
-      d.position.set(r.x + (r.dx * r.width) / 2 - r.nx * ROOM_SET, r.y + ROOM_FLOOR, r.z + (r.dz * r.width) / 2 - r.nz * ROOM_SET);
-      d.rotation.set(0, face, 0);
-      d.scale.set(r.width - 0.05, r.height - 0.05 - ROOM_FLOOR, Math.min(r.y < 1 ? SHOP_DEPTH : ROOM_DEPTH, this.map.depthBehind(id) / 2 - 0.3));
-      d.updateMatrix();
-      this.rooms.setMatrixAt(rooms, d.matrix);
-      this.rooms.setColorAt(rooms, this.colour.set(ROOM_TINTS[Math.floor(rng.next() * ROOM_TINTS.length)]!));
-      rooms++;
+      goneRooms.push(id);
     }
     this.rims.count = rims;
-    this.rooms.count = rooms;
     this.rims.instanceMatrix.needsUpdate = true;
-    this.rooms.instanceMatrix.needsUpdate = true;
-    if (this.rooms.instanceColor) this.rooms.instanceColor.needsUpdate = true;
+    this.rooms.setGone(goneRooms);
   }
 
   private writeMarks(): void {
@@ -626,7 +582,8 @@ export class GlassView {
     if (this.goneDirty) this.writeGone();
     if (this.marksDirty) this.writeMarks();
     this.stepShards(dt);
-    const meshes = [this.rooms, this.rims, this.holes, this.webs, this.shardMesh];
+    this.rooms.update(warming);
+    const meshes = [this.rims, this.holes, this.webs, this.shardMesh];
     if (warming) {
       this.warmed = true;
       const zero = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -700,7 +657,8 @@ export class GlassView {
 
   dispose(): void {
     this.targets.clear();
-    for (const m of [this.rooms, this.rims, this.holes, this.webs, this.shardMesh]) m.dispose();
+    for (const m of [this.rims, this.holes, this.webs, this.shardMesh]) m.dispose();
+    this.rooms.dispose();
     for (const o of this.owned) o.dispose();
   }
 }

@@ -149,6 +149,11 @@ import {
   type DamageKind,
   rocketMeetsPerson,
   ROCKET_START,
+  rocketDirection,
+  mortarAim,
+  mortarClear,
+  isMortar,
+  type PlayerState,
   WATER_LEVEL,
   closestApproach,
   HELI_TARGET,
@@ -271,6 +276,8 @@ const PLUNGE_RUN = 9;
 
 /** A shell's blast is this much stronger than a rocket's (people and vehicles alike). */
 export const SHELL_POWER = 1.5;
+/** A mortar shell's blast, against a rocket's: a 60 mm bomb, a little heavier than an RPG's warhead. */
+export const MORTAR_POWER = 1.25;
 
 import type { Pedestrians } from './pedestrians';
 import type { Police } from './police';
@@ -553,6 +560,8 @@ export class Combat {
     if (weapon.kind === 'launcher' || weapon.kind === 'flame') {
       // Neither works from a car or in the water.
       if (seat || inWater(p)) return;
+      // A mortar under cover won't fire (its bomb would go off in the crew's faces).
+      if (weapon.mortar && !this.mortarAim(p, input).clear) return;
       if (arms.ammo[slot]! <= 0) {
         this.reload(arms, slot, tick);
         return;
@@ -1271,10 +1280,28 @@ export class Combat {
    */
   private launch(id: number, input: InputCommand, tick: number, weapon: WeaponDef, arms: Arms): void {
     const p = this.sim.players.get(id)!;
+    if (weapon.mortar) {
+      // Set down in front of them, the tube lobs its shell onto the spot the aim's pitch picks (mortar.ts).
+      const aim = this.mortarAim(p, input);
+      this.putRocket({ id: 0, shooter: id, x: aim.tube.x, y: aim.tube.y, z: aim.tube.z, ...rocketDirection(input.yaw, aim.pitch), tick, kind: aim.kind }, p.x, p.z, tick);
+      return;
+    }
     const ray = aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
     const seeker = weapon.seeker ? { kind: RocketKind.Stinger, ...(isLocked(arms.lock ?? null, tick, SHOULDER_LOCK_TICKS) ? { target: arms.lock!.target, born: tick } : {}) } : {};
     if (weapon.seeker) arms.lock = null;
     this.putRocket({ id: 0, shooter: id, x: ray.ox + ray.dx * ROCKET_START, y: ray.oy + ray.dy * ROCKET_START, z: ray.oz + ray.dz * ROCKET_START, dx: ray.dx, dy: ray.dy, dz: ray.dz, tick, ...seeker }, p.x, p.z, tick);
+  }
+
+  /** Where someone's mortar is laid and aimed, and whether its first stretch of flight is clear of cover. */
+  private mortarAim(p: PlayerState, input: InputCommand): ReturnType<typeof mortarAim> & { clear: boolean } {
+    const aim = mortarAim(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, (x, z) => this.mortarGround(x, z));
+    const clear = mortarClear(aim.tube, input.yaw, aim.kind, aim.pitch, (ox, oy, oz, dx, dy, dz, length) => this.sim.physics.raycast(ox, oy, oz, dx, dy, dz, length) !== null);
+    return { ...aim, clear };
+  }
+
+  /** The ground a mortar shell is aimed onto at (x, z): roads, sand, decks, or the bay's surface over open water. */
+  private mortarGround(x: number, z: number): number {
+    return Math.max(WATER_LEVEL, this.sim.physics.carGround(x, z).y);
   }
 
   /** Puts a rocket in the air (it takes the next id), scaring people and birds near the shooter at (x, z). */
@@ -1294,7 +1321,7 @@ export class Combat {
     const people = this.history[this.history.length - 1]?.players ?? [];
     for (let i = 0; i < this.rockets.length; i++) {
       const r = this.rockets[i]!;
-      const step = rocketSpeed(r) * TICK_DT;
+      let step = rocketSpeed(r) * TICK_DT;
       // Launched this tick: it starts at the tube.
       const from = tick - 1 < r.tick ? { x: r.x, y: r.y, z: r.z } : rocketAt(r, tick - 1);
       // A homing missile's seeker can be pulled off its target by a flare it sees (flares.ts decoy).
@@ -1322,33 +1349,37 @@ export class Combat {
         r.dz = d.z;
         r.tick = tick - 1;
       }
+      // A mortar shell falls along an arc: this tick it covers the chord from where it was to where it is now.
+      const chord = isMortar(r.kind) ? this.chord(r, from, tick) : null;
+      const seg = chord ?? r;
+      if (chord) step = chord.length;
       let reach = step;
       // An aircraft's own rockets leave from inside its box, and a shell its own tank's hull (the barrel can reach back
       // over the deck): they pass through. Aircraft rockets also fly over the bay's invisible edge walls.
       const own = r.vehicle ?? (r.kind === RocketKind.Shell ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
-      const wall = this.sim.physics.raycast(from.x, from.y, from.z, r.dx, r.dy, r.dz, reach, own, r.vehicle !== undefined);
+      const wall = this.sim.physics.raycast(from.x, from.y, from.z, seg.dx, seg.dy, seg.dz, reach, own, r.vehicle !== undefined);
       if (wall) reach = wall.t;
       // The sea: it doesn't go off at the surface. It plunges in and runs on (the blast near the seabed, a swimmer, a
       // hull or an animal sets it off first), going off underwater once it has run PLUNGE_RUN metres below the surface.
-      const wet = this.wetLength(from.y, r.dy, reach);
-      if (wet > 0 && from.y + r.dy * reach < WATER_LEVEL) {
+      const wet = this.wetLength(from.y, seg.dy, reach);
+      if (wet > 0 && from.y + seg.dy * reach < WATER_LEVEL) {
         const left = PLUNGE_RUN - (r.wet ?? 0);
         if (wet > left) reach = Math.max(0, reach - (wet - left));
       }
       // The ground (roads, sand, decks), taken as flat over one tick's flight.
-      if (r.dy < 0) {
-        const ground = this.sim.physics.carGround(from.x + r.dx * reach, from.z + r.dz * reach).y;
-        if (from.y + r.dy * reach < ground) reach = Math.max(0, Math.min(reach, (ground - from.y) / r.dy));
+      if (seg.dy < 0) {
+        const ground = this.sim.physics.carGround(from.x + seg.dx * reach, from.z + seg.dz * reach).y;
+        if (from.y + seg.dy * reach < ground) reach = Math.max(0, Math.min(reach, (ground - from.y) / seg.dy));
       }
-      const person = rocketMeetsPerson(r, from, reach, people.filter((t) => this.alive(t.id)), r.shooter);
+      const person = rocketMeetsPerson(seg, from, reach, people.filter((t) => this.alive(t.id)), r.shooter);
       if (person) reach = person.t;
-      let air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach, tick) ?? null;
+      let air = this.aircraft?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: seg.dx, dy: seg.dy, dz: seg.dz }, reach, tick) ?? null;
       if (air) reach = air.t;
       // A dolphin, shark or manatee in the way takes it: the blast goes off in its flesh.
-      const animal = this.marine?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: r.dx, dy: r.dy, dz: r.dz }, reach) ?? null;
+      const animal = this.marine?.trace({ ox: from.x, oy: from.y, oz: from.z, dx: seg.dx, dy: seg.dy, dz: seg.dz }, reach) ?? null;
       if (animal) reach = animal.t;
       // The proximity fuse: passing close enough to its target sets a homing missile off beside it.
-      const near = target ? closestApproach(from, { x: r.dx, y: r.dy, z: r.dz }, reach, target) : null;
+      const near = target ? closestApproach(from, { x: seg.dx, y: seg.dy, z: seg.dz }, reach, target) : null;
       const fused = !!near && near.distance < MISSILE_FUSE;
       if (fused) {
         reach = near!.t;
@@ -1371,8 +1402,18 @@ export class Combat {
         const v = this.sim.vehicles.get(wall.vehicle);
         if (v && armorFactor(v, 'blast') === 1) this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE, tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'blast');
       }
-      this.burst(r, tick, { x: from.x + r.dx * back, y: from.y + r.dy * back, z: from.z + r.dz * back });
+      this.burst(r, tick, { x: from.x + seg.dx * back, y: from.y + seg.dy * back, z: from.z + seg.dz * back });
     }
+  }
+
+  /** A mortar shell's flight this tick as a straight chord: its unit direction and length, from `from` to where it is now. */
+  private chord(r: Rocket, from: { x: number; y: number; z: number }, tick: number): Rocket & { length: number } {
+    const to = rocketAt(r, tick);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const length = Math.hypot(dx, dy, dz) || 1e-6;
+    return { ...r, dx: dx / length, dy: dy / length, dz: dz / length, length };
   }
 
   /** How much of a `reach`-metre flight from height `y0` along vertical direction `dy` is below the surface. */
@@ -1385,7 +1426,7 @@ export class Combat {
   }
 
   private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
-    this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : 1);
+    this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isMortar(r.kind) ? MORTAR_POWER : 1);
   }
 
   /** Rockets in the air, for the snapshot. */
@@ -1903,17 +1944,9 @@ export class Combat {
       for (const o of this.sim.vehicles.values()) if (o.id !== id && Math.hypot(o.x - pose.x, o.z - pose.z) < CHEETAH.halfLength * 2 + 0.5) clear = false;
       if (!clear) continue;
       this.wrecks.delete(id);
-      this.sim.setVehicle({ ...(this.sim.respawnVehicle(id) ?? createVehicle(id, pose.x, pose.z, pose.yaw)), health: VEHICLE_HEALTH, wrecked: false });
-      // A fresh car: no crumple, no flat tyres (setVehicle only overwrites what it's given).
-      const fresh = this.sim.vehicles.get(id);
-      if (fresh) {
-        unset(fresh, 'dents');
-        unset(fresh, 'flats');
-        unset(fresh, 'glass');
-        unset(fresh, 'slumped');
-        unset(fresh, 'crushed');
-        unset(fresh, 'crush');
-      }
+      // A fresh vehicle in its place: no crumple, flat tyres or glass, and no sinking, lean or fall left over from a
+      // ditching (replaceVehicle keeps nothing the old one had).
+      this.sim.replaceVehicle({ ...(this.sim.respawnVehicle(id) ?? createVehicle(id, pose.x, pose.z, pose.yaw)), health: VEHICLE_HEALTH, wrecked: false });
     }
   }
 
