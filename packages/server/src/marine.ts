@@ -867,8 +867,8 @@ export class Marine {
   }
 
   /**
-   * Damage from a gun, a blast or a spear. Returns true when it killed. A gun or a blast blows the animal apart (`burst`);
-   * a spear leaves the body to float up. Either way the blood brings the sharks.
+   * Damage from a gun, a blast or a spear. Returns true when it killed. A blast blows the animal apart (`burst`, the default);
+   * a bullet or a spear leaves the body to float up. Either way the blood brings the sharks.
    */
   damage(id: number, amount: number, tick: number, burst = true): boolean {
     const a = this.animals.find((x) => x.id === id);
