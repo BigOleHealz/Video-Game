@@ -3,7 +3,7 @@ import { showCredits } from './credits';
 import { serverOrigin } from './connection';
 import type { GameMode } from '@game/shared';
 import { ACCOUNT_CSS, mountAccountPanel } from './account-panel';
-import { HOME_MODES, initialMode, lobbyView, MODE_CARDS, noticeText, parseLobby, type HomeNotice, type LobbyState } from './lobby';
+import { HOME_MODES, initialMode, lobbyView, MODE_CARDS, nameOfNewRoom, noticeText, parseLobby, type HomeNotice, type LobbyState } from './lobby';
 
 export type { HomeNotice } from './lobby';
 
@@ -18,15 +18,36 @@ const CSS = `.home{position:fixed;inset:0;z-index:20;overflow-y:auto;-webkit-ove
 .home-mode span{display:block;font-size:13px;opacity:.75}
 @media (max-width:360px){.home-modes{grid-template-columns:1fr}}
 .home button{font:inherit;border:0;border-radius:12px;cursor:pointer;touch-action:manipulation}
-.home-play{display:block;width:100%;padding:16px;font-size:20px;font-weight:700;background:#ffd27a;color:#1a1408}
-.home-play:disabled,.home-row button:disabled{opacity:.4;cursor:default}
+.home-actions{display:flex;gap:10px}
+.home-play{flex:1;min-width:0;padding:16px;font-size:20px;font-weight:700;background:#ffd27a;color:#1a1408;box-shadow:0 6px 24px rgba(255,210,122,.18)}
+.home .home-new{padding:0 18px;background:rgba(255,255,255,.1);color:#f2f4f0;font-weight:600;border:1px solid rgba(255,255,255,.18)}
+.home-play:disabled,.home .home-new:disabled,.home-row button:disabled{opacity:.4;cursor:default;box-shadow:none}
+.home-as{margin:8px 2px 0;font-size:13px;opacity:.7}
+.home-as b{opacity:1;color:#ffe2a8;font-weight:600}
 .home-notice{margin:0 0 16px;padding:12px 14px;border-radius:12px;background:rgba(255,210,122,.14);color:#ffe2a8}
 .home-notice button{margin-left:10px;padding:6px 12px;background:#ffd27a;color:#1a1408;font-weight:700}
 .home h2{margin:28px 0 8px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;opacity:.6}
-.home-row{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:8px;border-radius:12px;background:rgba(255,255,255,.06)}
-.home-row b{flex:1;font-weight:600}
-.home-row i{font-style:normal;opacity:.7;font-variant-numeric:tabular-nums}
-.home-row button{padding:8px 16px;background:rgba(255,255,255,.14);color:#f2f4f0;font-weight:600}
+.home-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.home-server{font-size:12px;opacity:.65;font-variant-numeric:tabular-nums;white-space:nowrap}
+.home-server:empty{display:none}
+.home-dot{display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:#7bd88f;vertical-align:1px}
+.home-dot.slow{background:#ffd27a}.home-dot.bad{background:#ff8a7a}
+.home-row{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:14px;padding:12px 14px;margin-bottom:8px;border-radius:12px;background:rgba(255,255,255,.06);border-left:3px solid #ffd27a}
+.home-row[data-mode=zombies]{border-left-color:#9bd36a}
+.home-row.other{background:rgba(255,255,255,.035)}
+.home-row.other .home-room b{opacity:.8}
+.home-room{min-width:0}
+.home-room b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-room small{display:block;font-size:12px;opacity:.6}
+.home-fill{width:72px;text-align:right}
+.home-fill i{display:block;font-style:normal;font-size:13px;opacity:.8;font-variant-numeric:tabular-nums}
+.home-bar{display:block;height:4px;margin-top:5px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
+.home-bar span{display:block;height:100%;border-radius:2px;background:#ffd27a}
+.home-row[data-mode=zombies] .home-bar span{background:#9bd36a}
+.home-row.full .home-bar span{background:#ff8a7a}
+.home-row button{padding:8px 16px;background:rgba(255,255,255,.14);color:#f2f4f0;font-weight:600;min-width:64px}
+.home-row:not(.full) button:not(:disabled):hover{background:#ffd27a;color:#1a1408}
+.home-hint{margin:8px 2px 0;font-size:12px;opacity:.55}
 .home-empty{opacity:.6;padding:4px 2px}
 .home-set{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.06)}
 .home-credits{display:block;width:100%;margin-top:8px;padding:12px 14px;text-align:left;background:rgba(255,255,255,.06);color:#f2f4f0}
@@ -45,7 +66,7 @@ export interface HomeOptions {
 const MODE_KEY = 'mode';
 
 /**
- * The home screen: the game modes, Play (quick join into the picked mode), that mode's rooms, and settings. Plain DOM over an empty page, so it shows at
+ * The home screen: the game modes, Play (quick join into the picked mode), New room, every room, and settings. Plain DOM over an empty page, so it shows at
  * once while the 3D code waits. Returns a function that removes it.
  */
 export function showHome(options: HomeOptions): () => void {
@@ -58,8 +79,11 @@ export function showHome(options: HomeOptions): () => void {
     <div class="home-notice" hidden></div>
     <div class="home-account"></div>
     <div class="home-modes" role="group" aria-label="Game mode"></div>
-    <button type="button" class="home-play">Play</button>
-    <h2>Rooms</h2><div class="home-rooms"><div class="home-empty">Looking for rooms…</div></div>
+    <div class="home-actions"><button type="button" class="home-play">Play</button><button type="button" class="home-new">New room</button></div>
+    <p class="home-as"></p>
+    <div class="home-head"><h2>Rooms</h2><span class="home-server"></span></div>
+    <div class="home-rooms"><div class="home-empty">Looking for rooms…</div></div>
+    <p class="home-hint">Play puts you in the busiest room with space. New room opens one of your own.</p>
     <h2>Settings</h2>
     <label class="home-set">Graphics <select class="home-quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     <button type="button" class="home-credits"><b>Credits</b><small>The artists and projects behind the game’s models, sounds and code</small></button>
@@ -67,6 +91,9 @@ export function showHome(options: HomeOptions): () => void {
   </div>`;
   root.querySelector('h1')!.textContent = document.title;
   const play = root.querySelector<HTMLButtonElement>('.home-play')!;
+  const create = root.querySelector<HTMLButtonElement>('.home-new')!;
+  const as = root.querySelector<HTMLParagraphElement>('.home-as')!;
+  const server = root.querySelector<HTMLSpanElement>('.home-server')!;
   const list = root.querySelector<HTMLDivElement>('.home-rooms')!;
   const noticeBox = root.querySelector<HTMLDivElement>('.home-notice')!;
   const quality = root.querySelector<HTMLSelectElement>('.home-quality')!;
@@ -102,6 +129,11 @@ export function showHome(options: HomeOptions): () => void {
   // Signed in without a username yet: Play waits for one (or for signing out to play as a guest).
   let accountOk = true;
   let accountNote = '';
+  /** Null for a guest. */
+  let username: string | null = null;
+  /** The best round trip to the server's room list, in ms: a fair ping once the connection is warm. */
+  let ping = 0;
+  let createId = '';
 
   let picked = false;
   const go = (room: string): void => {
@@ -110,6 +142,7 @@ export function showHome(options: HomeOptions): () => void {
     options.onPlay(room, mode);
   };
   play.addEventListener('click', () => go(''));
+  create.addEventListener('click', () => { if (createId) go(createId); });
 
   const showNotice = (text: string, reload: boolean): void => {
     noticeBox.hidden = !text;
@@ -132,6 +165,18 @@ export function showHome(options: HomeOptions): () => void {
     play.textContent = `Play ${MODE_CARDS[mode].title}`;
     const view = lobbyView(latest, mode);
     play.disabled = !view.canPlay || !accountOk;
+    createId = view.create;
+    create.disabled = !createId || !accountOk;
+    create.title = createId ? `Opens ${nameOfNewRoom(createId)}` : latest ? `The server runs ${latest.maxRooms} rooms at most, and they're all open` : '';
+    as.replaceChildren();
+    if (username) as.append('Playing as ', Object.assign(document.createElement('b'), { textContent: username }));
+    else as.append('Playing as a guest. Nothing is saved.');
+    server.replaceChildren();
+    if (latest) {
+      const dot = document.createElement('span');
+      dot.className = `home-dot${ping > 250 ? ' bad' : ping > 120 ? ' slow' : ''}`;
+      server.append(dot, `${ping ? `${ping} ms · ` : ''}${view.load}`);
+    }
     if (view.stale) showNotice(noticeText({ kind: 'version' }), true);
     else if (view.note) showNotice(view.note, false);
     else if (!accountOk) showNotice(accountNote, false);
@@ -141,24 +186,32 @@ export function showHome(options: HomeOptions): () => void {
     if (!view.rooms.length) {
       const empty = document.createElement('div');
       empty.className = 'home-empty';
-      empty.textContent = latest ? `No ${MODE_CARDS[mode].title} rooms open yet. Play starts one.` : 'Looking for rooms…';
+      empty.textContent = latest ? 'No rooms open yet. Play starts one.' : 'Looking for rooms…';
       list.append(empty);
       return;
     }
     for (const room of view.rooms) {
       const row = document.createElement('div');
-      row.className = 'home-row';
+      row.className = `home-row${room.full ? ' full' : ''}${room.picked ? '' : ' other'}`;
       row.dataset.room = room.id;
-      const name = document.createElement('b');
-      name.textContent = room.name;
-      const count = document.createElement('i');
-      count.textContent = `${room.players}/${room.capacity}`;
+      row.dataset.mode = room.mode;
+      const info = document.createElement('div');
+      info.className = 'home-room';
+      info.append(Object.assign(document.createElement('b'), { textContent: room.name }), Object.assign(document.createElement('small'), { textContent: MODE_CARDS[room.mode].title }));
+      const fill = document.createElement('div');
+      fill.className = 'home-fill';
+      const bar = document.createElement('span');
+      bar.className = 'home-bar';
+      const level = document.createElement('span');
+      level.style.width = `${Math.min(100, Math.round((room.players / Math.max(1, room.capacity)) * 100))}%`;
+      bar.append(level);
+      fill.append(Object.assign(document.createElement('i'), { textContent: `${room.players}/${room.capacity}` }), bar);
       const join = document.createElement('button');
       join.type = 'button';
       join.textContent = room.full ? 'Full' : 'Join';
       join.disabled = room.full || view.stale || !accountOk;
       join.addEventListener('click', () => go(room.id));
-      row.append(name, count, join);
+      row.append(info, fill, join);
       list.append(row);
     }
   };
@@ -167,8 +220,13 @@ export function showHome(options: HomeOptions): () => void {
   let stopped = false;
   const refresh = async (): Promise<void> => {
     try {
+      const sent = performance.now();
       const res = await fetch(`${serverOrigin()}/api/rooms`, { cache: 'no-store' });
-      latest = res.ok ? parseLobby(await res.json()) : null;
+      const body: unknown = res.ok ? await res.json() : null;
+      // Drops to a faster sample at once and drifts up slowly: the first includes the TLS handshake (and Render waking up).
+      const took = Math.max(1, Math.round(performance.now() - sent));
+      if (res.ok) ping = !ping || took < ping ? took : Math.round(ping * 0.75 + took * 0.25);
+      latest = res.ok ? parseLobby(body) : null;
       unreachable = !res.ok;
     } catch {
       unreachable = true;
@@ -177,9 +235,10 @@ export function showHome(options: HomeOptions): () => void {
     render();
     timer = window.setTimeout(() => void refresh(), REFRESH_MS);
   };
-  const stopAccount = mountAccountPanel(root.querySelector<HTMLDivElement>('.home-account')!, (canPlay, note) => {
+  const stopAccount = mountAccountPanel(root.querySelector<HTMLDivElement>('.home-account')!, (canPlay, note, name) => {
     accountOk = canPlay;
     accountNote = note;
+    username = name;
     render();
   });
   document.head.append(style);

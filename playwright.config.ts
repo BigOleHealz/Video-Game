@@ -6,13 +6,13 @@ import { defineConfig, devices } from '@playwright/test';
 process.env.DAY_START_HOUR ??= '17.5';
 process.env.DAY_MINUTES ??= '0';
 
-const HEAVY = /(passengers|tower-floors|mansions|black-hawk-seats|casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball|spearfish|skatepark|birds|zombies|knockable-props|breakable-walls|club|bar|stinger|light-pool|charges|dogs|dog-carry)\.spec/;
+const HEAVY = /(passengers|tower-floors|mansions|black-hawk-seats|casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball|spearfish|skatepark|birds|zombies|knockable-props|breakable-walls|club|bar|stinger|light-pool|charges|dogs|dog-carry|room-caps)\.spec/;
 
 // CI splits the heavy specs across runners (each spec has a server of its own, so they don't interfere). E2E_HEAVY_GROUP=1
 // to 3 pick the longest specs, grouped to under ten minutes a runner; 4 takes every other heavy spec, so a new one always
 // runs somewhere. Unset runs them all. The catch-all reached its runner's 20-minute limit by 2026-12-02 (18 tests, 17 to
 // 20 minutes): move a long spec into a named group before it gets there again.
-const HEAVY_GROUPS = [/(casino|marine|basketball)\.spec/, /(water-police|bank|helicopter|black-hawk-seats)\.spec/, /(estates|towers|stinger|bar)\.spec/];
+const HEAVY_GROUPS = [/(casino|marine|basketball)\.spec/, /(water-police|bank|helicopter|black-hawk-seats)\.spec/, /(estates|towers|stinger|bar|room-caps)\.spec/];
 const heavyGroup = Number(process.env.E2E_HEAVY_GROUP ?? 0);
 const heavyMatch = HEAVY_GROUPS[heavyGroup - 1] ?? HEAVY;
 const heavyIgnore = heavyGroup > HEAVY_GROUPS.length ? HEAVY_GROUPS : [];
