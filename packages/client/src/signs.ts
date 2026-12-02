@@ -43,8 +43,8 @@ const ROW_H = 128;
 /**
  * Where each named building shows its name. Buildings up to 20 m carry it on the sign band over
  * the ground floor, on their longest street front; taller ones stand it on the roof edge of every
- * street front, so the skyline reads from a distance. Destructible buildings get none, because a
- * sign would be left floating when they fall.
+ * street front, so the skyline reads from a distance. A destructible building's sign comes down while the building is
+ * damaged (Signs.setHidden) and goes back up with its rebuild.
  */
 export function signPoses(layout: BlockLayout): SignPose[] {
   const out: SignPose[] = [];
@@ -52,7 +52,7 @@ export function signPoses(layout: BlockLayout): SignPose[] {
     // The resort (bespoke casino buildings) carries its own lettering; a generic blade on its gold glass looks cheap. The
     // military base's buildings carry their own plates (base-view.ts), not shop signs. Club Lucero has its own neon (club-lucero.ts).
     // The walk-in bank carries its own bronze lettering (bank-building.ts).
-    if (!b.name || b.destructible || b.bespoke || b.kind === 'base' || b.kind === 'club' || (b.kind === 'bank' && b.open)) continue;
+    if (!b.name || b.bespoke || b.kind === 'base' || b.kind === 'club' || (b.kind === 'bank' && b.open)) continue;
     const style = styleFor(b);
     const look = LOOK[style] ?? { paint: 0xf2f2ee, glow: 2 };
     const street = sides(b, layout).filter((s) => s.street);
@@ -117,6 +117,9 @@ export class Signs {
   readonly group = new THREE.Group();
   private night = uniform(0);
   private disposables: { dispose(): void }[] = [];
+  /** The face signs' index buffer, each quad's building, and the buildings whose signs are down. */
+  private faces: { index: THREE.BufferAttribute; full: Uint32Array; ids: string[]; geometry: THREE.BufferGeometry } | null = null;
+  private hidden = new Set<string>();
 
   constructor(poses: SignPose[]) {
     this.group.name = 'signs';
@@ -156,7 +159,26 @@ export class Signs {
       const at = (lx: number, ly: number, u: number, v: number): [number, number, number, number, number] => [p.x + lx * cos, p.y + ly, p.z - lx * sin, u, v];
       return { corners: [at(-w / 2, -h / 2, u0, vb), at(w / 2, -h / 2, 1 - u0, vb), at(w / 2, h / 2, 1 - u0, vt), at(-w / 2, h / 2, u0, vt)], normal: [sin, 0, cos], glow: p.glow };
     });
-    this.addMesh(canvas, quads, 'signs:face');
+    const g = this.addMesh(canvas, quads, 'signs:face');
+    const index = g.getIndex()!;
+    this.faces = { index, full: (index.array as Uint32Array).slice(), ids: poses.map((p) => p.id), geometry: g };
+  }
+
+  /** Takes a building's face sign down (it is damaged) or puts it back. */
+  setHidden(id: string, hidden: boolean): void {
+    if (hidden === this.hidden.has(id) || !this.faces) return;
+    if (hidden) this.hidden.add(id);
+    else this.hidden.delete(id);
+    const { index, full, ids, geometry } = this.faces;
+    const out = index.array as Uint32Array;
+    let n = 0;
+    ids.forEach((owner, k) => {
+      if (this.hidden.has(owner)) return;
+      out.set(full.subarray(k * 6, k * 6 + 6), n);
+      n += 6;
+    });
+    index.needsUpdate = true;
+    geometry.setDrawRange(0, n);
   }
 
   private addBlades(poses: SignPose[]): void {
@@ -198,7 +220,7 @@ export class Signs {
     this.addMesh(canvas, quads, 'signs:blade', poses);
   }
 
-  private addMesh(canvas: HTMLCanvasElement, quads: Quad[], name: string, blades: SignPose[] = []): void {
+  private addMesh(canvas: HTMLCanvasElement, quads: Quad[], name: string, blades: SignPose[] = []): THREE.BufferGeometry {
     const atlas = new THREE.CanvasTexture(canvas);
     atlas.colorSpace = THREE.SRGBColorSpace;
     atlas.anisotropy = 8;
@@ -232,6 +254,7 @@ export class Signs {
     this.group.add(mesh);
     this.disposables.push(g, material, atlas);
     if (blades.length) this.addBladeBacking(blades);
+    return g;
   }
 
   /** A dark painted-metal panel behind each blade's letters, so the sign reads by day too. */
