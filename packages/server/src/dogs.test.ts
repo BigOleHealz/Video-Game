@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, DOG_HEALTH, DOG_HEAD, DOG_HEAD_Y, DogAct, HitZone, initPhysics, isDogId, MAINLAND, MAX_HEALTH, traceDog, dogZone, WEAPONS, type InputCommand } from '@game/shared';
+import { Buttons, ChargeHold, DOG_BODY_Y, DOG_HEALTH, MINE_ARM_TICKS, TICK_HZ, Weapon, DOG_HEAD, DOG_HEAD_Y, DogAct, HitZone, initPhysics, isDogId, MAINLAND, MAX_HEALTH, traceDog, dogZone, WEAPONS, type InputCommand } from '@game/shared';
 import { BITE_DAMAGE, LEASH } from './dogs';
 import { Room } from './room';
 
@@ -185,5 +185,84 @@ describe('dogs', () => {
       return room.dogs.snapshot().map((d) => [d.id, d.x.toFixed(4), d.z.toFixed(4), d.act]);
     };
     expect(run()).toEqual(run());
+  });
+
+  it('steps on an armed landmine and it goes off under it', () => {
+    const { room, a, id } = dogAhead(8);
+    let seq = 0;
+    const send = (buttons = 0, extra: Partial<InputCommand> = {}) => {
+      room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: 0, view: room.tick, buttons, ...extra }]);
+      room.step();
+    };
+    send(0, { select: Weapon.Mine });
+    for (let i = 0; i < 10; i++) room.step();
+    send(Buttons.Fire);
+    const mine = room.combat.charges.snapshot()[0]!;
+    room.sim.setPlayer(a.id, { ...room.state(a.id)!, x: mine.x + 15 });
+    for (let i = 0; i < MINE_ARM_TICKS + 2; i++) room.step();
+    room.combat.takeBlasts();
+    // The dog is led onto it.
+    const d = room.dogs.dogs.get(id)!;
+    d.x = mine.x + 0.2;
+    d.z = mine.z;
+    room.step();
+    expect(room.combat.charges.snapshot()).toHaveLength(0);
+    expect(room.combat.takeBlasts()).toHaveLength(1);
+    expect(room.dogs.dogs.get(id)!.health).toBe(0);
+  });
+
+  it('takes a thrown C4 on its flank, carries it off, and dies when it goes off', () => {
+    const { room, a, id } = dogAhead(5);
+    let seq = 0;
+    const send = (buttons = 0, extra: Partial<InputCommand> = {}) => {
+      room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: 0, view: room.tick, buttons, ...extra }]);
+      room.step();
+    };
+    send(0, { select: Weapon.C4 });
+    for (let i = 0; i < 10; i++) room.step();
+    // Lobbed from over the right shoulder, down at the dog's back.
+    const d = room.dogs.dogs.get(id)!;
+    send(Buttons.Fire, { yaw: Math.atan2(0.55, 5), pitch: -0.25 });
+    for (let i = 0; i < 20; i++) send();
+    const c = room.combat.charges.snapshot()[0]!;
+    expect(c.hold).toBe(ChargeHold.Person);
+    expect(c.target).toBe(id);
+    expect(Math.abs(c.y - (d.y + DOG_BODY_Y))).toBeLessThan(0.15);
+    // It goes where the dog goes.
+    d.x += 3;
+    room.step();
+    expect(Math.hypot(room.combat.charges.snapshot()[0]!.x - d.x, room.combat.charges.snapshot()[0]!.z - d.z)).toBeLessThan(0.45);
+    send(Buttons.Detonate);
+    expect(room.dogs.dogs.get(id)!.health).toBe(0);
+  });
+
+  it('the flamethrower sets it alight: it bolts, whimpering, and the fire kills it', () => {
+    const room = new Room(MAINLAND, { peds: 0 });
+    const a = room.addPlayer();
+    room.sim.setPlayer(a.id, { x: -2, y: 0, z: 10, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    const id = room.dogs.tie(-2, 6, -Math.PI / 2, room.tick);
+    room.dogs.dogs.get(id)!.tied = false;
+    room.step();
+    let seq = 0;
+    room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: 0, view: room.tick, buttons: 0, select: Weapon.Flamethrower }]);
+    for (let i = 0; i < 10; i++) room.step();
+    // Down at the dog, a short squirt.
+    for (let i = 0; i < 20 && !room.combat.isBurning(id); i++) {
+      room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: 0, pitch: -0.25, view: room.tick, buttons: Buttons.Fire }]);
+      room.step();
+    }
+    expect(room.combat.isBurning(id)).toBe(true);
+    room.receiveInputs(a.id, [{ seq: seq + 1, moveX: 0, moveZ: 0, yaw: 0, view: room.tick, buttons: 0 }]);
+    const d = room.dogs.dogs.get(id)!;
+    const from = { x: d.x, z: d.z };
+    let ran = 0;
+    for (let i = 0; i < 2 * TICK_HZ; i++) {
+      room.step();
+      if (d.health > 0) ran = Math.max(ran, Math.hypot(d.x - from.x, d.z - from.z));
+    }
+    expect(ran).toBeGreaterThan(4);
+    expect(room.dogs.snapshot().find((s) => s.id === id)!.owner).toBe(0);
+    for (let i = 0; i < 20 * TICK_HZ && d.health > 0; i++) room.step();
+    expect(d.health).toBe(0);
   });
 });

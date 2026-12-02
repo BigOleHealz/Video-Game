@@ -124,6 +124,8 @@ export interface DogHooks {
   walkers(tick: number, out: number[]): void;
   /** A bite lands on a player (the room hurts them). */
   bite(dog: number, player: number, tick: number): void;
+  /** Whether a dog is on fire (combat's burning state): it slips its leash and bolts until it goes out or drops. */
+  burning?(dog: number): boolean;
 }
 
 /**
@@ -372,9 +374,10 @@ export class Dogs {
       }
       const px = d.x;
       const pz = d.z;
-      if (d.mode === 'attack') this.chase(d, tick);
-      if (d.mode === 'leash') this.heel(d, tick);
-      if (d.mode === 'lost') this.wait(d, tick);
+      if (this.hooks.burning?.(d.id)) this.bolt(d, tick);
+      else if (d.mode === 'attack') this.chase(d, tick);
+      else if (d.mode === 'leash') this.heel(d, tick);
+      else if (d.mode === 'lost') this.wait(d, tick);
       if (!this.dogs.has(d.id)) continue;
       if (d.act !== DogAct.Attack && d.act !== DogAct.Bite && d.actUntil && tick >= d.actUntil) {
         d.act = DogAct.Move;
@@ -566,6 +569,35 @@ export class Dogs {
       d.biteAt = tick + BITE_WINDUP;
       d.act = DogAct.Bite;
     }
+  }
+
+  /**
+   * On fire: off the leash (or out of an attack) and running flat out, veering, turning away from whatever it meets.
+   * Where the fire goes out it is lost there, and waits. (Its walker lets go: the snapshot shows no owner once lost.)
+   */
+  private bolt(d: Dog, tick: number): void {
+    if (d.mode !== 'lost') {
+      d.mode = 'lost';
+      d.lostAt = tick;
+    }
+    d.act = DogAct.Whimper;
+    d.actUntil = tick + 30;
+    d.biteAt = 0;
+    // A tied dog can only writhe where it is.
+    if (d.tied) return;
+    d.yaw += (this.rng.next() - 0.5) * 0.25;
+    const fx = -Math.sin(d.yaw);
+    const fz = -Math.cos(d.yaw);
+    const step = DOG_RUN * TICK_DT;
+    const hit = this.sim.physics.raycast(d.x, PROBE_Y, d.z, fx, 0, fz, step + SKIN + 0.4);
+    if (hit) {
+      d.yaw += (this.rng.next() < 0.5 ? -1 : 1) * (1.2 + this.rng.next());
+      return;
+    }
+    d.x += fx * step;
+    d.z += fz * step;
+    d.homeX = d.x;
+    d.homeZ = d.z;
   }
 
   /** Its walker is gone: it waits where they fell, whimpering, and goes once nobody's near enough to see it leave. */

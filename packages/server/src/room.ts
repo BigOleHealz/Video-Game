@@ -242,6 +242,7 @@ export class Room {
         this.combat.hurt(player, BITE_DAMAGE, tick);
         this.combat.addSwing({ attacker: dog, kind: 'person', target: player });
       },
+      burning: (dog) => this.combat.isBurning(dog),
     }, (options.seed ?? 1) + 43, options.dogs ?? 0);
     this.dogs.populate(0);
     // A dog tied up at a fixed spot (end-to-end tests that need one that stays put).

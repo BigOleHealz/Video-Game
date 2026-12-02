@@ -1,4 +1,5 @@
 import {
+  DOG_HEALTH,
   bailDamage,
   fallDamage,
   aimRay,
@@ -1042,7 +1043,8 @@ export class Combat {
       }
       this.birds?.alarm(o.x, o.z, tick);
     }
-    const near = (this.history[this.history.length - 1]?.players ?? []).filter((t) => t.id !== id && Math.abs(t.x - o.x) < range + 1 && Math.abs(t.z - o.z) < range + 1 && this.alive(t.id));
+    // Dogs aren't in the rewind history (rounds trace them by their own shape), so they join from where they are.
+    const near = [...(this.history[this.history.length - 1]?.players ?? []), ...(this.dogs?.targets() ?? [])].filter((t) => t.id !== id && Math.abs(t.x - o.x) < range + 1 && Math.abs(t.z - o.z) < range + 1 && this.alive(t.id));
     for (const t of flameTargets(o.x, o.y, o.z, yaw, pitch, range, cone, near, id)) {
       const body = near.find((b) => b.id === t.id)!;
       if (this.shielded(o, body.x, body.y + 1, body.z, 0.4)) continue;
@@ -1101,6 +1103,7 @@ export class Combat {
     if (this.peds?.isPed(id)) return PED_HEALTH;
     if (this.police?.isOfficer(id)) return OFFICER_HEALTH;
     if (this.zombies?.owns(id)) return this.zombies.fullHealth(id);
+    if (this.dogs?.owns(id)) return DOG_HEALTH;
     return MAX_HEALTH;
   }
 
@@ -1110,7 +1113,9 @@ export class Combat {
    */
   private burn(tick: number): void {
     if (!this.burningPeople.size) return;
-    const people = this.history[this.history.length - 1]?.players ?? [];
+    const recorded = this.history[this.history.length - 1]?.players ?? [];
+    const dogs = this.dogs?.targets() ?? [];
+    const people = dogs.length ? [...recorded, ...dogs] : recorded;
     const spread = tick % BURN_SPREAD_EVERY === 0;
     const where = (id: number): { x: number; y: number; z: number } | undefined => this.sim.players.get(id) ?? people.find((t) => t.id === id);
     const caught: { id: number; attacker: number }[] = [];
@@ -1129,6 +1134,8 @@ export class Combat {
       const at = (age % 15 === 0 || spread) ? where(id) : undefined;
       // Someone running about on fire clears the street round them.
       if (age % 15 === 0 && this.peds && at) this.peds.alarm(at.x, at.z, BURN_SCARE, tick);
+      // Dogs too, the burning one among them: it bolts (and yelps as the fire takes it).
+      if (age % 15 === 0 && this.dogs && at) this.dogs.alarm(at.x, at.z, BURN_SCARE, tick, 0);
       // And sets alight whoever they run into (credited to whoever lit them).
       if (spread && at) {
         for (const t of people) {
@@ -2219,6 +2226,8 @@ export class Combat {
       if (!list) continue;
       for (const t of list) if (this.alive(t.id)) yield t;
     }
+    // Dogs set off mines and can carry C4 (stuck on a flank).
+    for (const t of this.dogs?.targets() ?? []) yield { id: t.id, x: t.x, y: t.y, z: t.z, yaw: t.yaw, dog: true };
   }
 
   /** Whether a rewound target can still take a hit: on foot and alive now. */

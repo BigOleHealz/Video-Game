@@ -1401,7 +1401,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const drawnAt = (id: number): THREE.Vector3 | null => {
     const avatar = avatars.get(id);
     if (avatar) return avatar.visible ? avatar.position : null;
-    const body = pedView.drawnAs(id)?.root;
+    const body = pedView.drawnAs(id)?.root ?? dogView.drawnAs(id);
     return body?.visible ? body.position : null;
   };
   /** A vehicle as drawn this frame, for a charge riding on it (null if it isn't drawn). */
@@ -1411,7 +1411,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** A person as drawn this frame, for a charge stuck on them (null if they aren't drawn). */
   const chargePerson = (id: number): DrawnPerson | null => {
-    const body = avatars.get(id) ?? pedView.drawnAs(id)?.root;
+    // A dog carries its charge on its flank, in the same frame as a person's (feet, facing).
+    const body = avatars.get(id) ?? pedView.drawnAs(id)?.root ?? dogView.drawnAs(id);
     return body?.visible ? { x: body.position.x, y: body.position.y, z: body.position.z, yaw: body.rotation.y } : null;
   };
   /**
@@ -1440,6 +1441,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * This frame's fire: a stream from each flamethrower spraying (ours as predicted, everyone else's as the server
    * says), stopped by the first wall, and flames on everyone burning. Noted for the sounds too.
    */
+  /** A burning dog's fire runs along its back, so it needs the dog's facing. */
+  const dogFire = (id: number): { yaw: number } | undefined => (isDogId(id) ? { yaw: dogView.drawnAs(id)?.rotation.y ?? 0 } : undefined);
   const flames = (dt: number): void => {
     const spraying = new Set(serverFlaming);
     spraying.delete(playerId);
@@ -1462,8 +1465,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       burning.add(id);
       // Someone who just went down burning: their body's fire (burn-view.ts) takes over from here.
       if (burnBody(id)?.dead) continue;
-      fx.burnBody(id, at.x, at.y, at.z, dt);
-      burnSounds.push({ id, x: at.x, y: at.y + 1, z: at.z, dx: 0, dy: 0, dz: 0 });
+      fx.burnBody(id, at.x, at.y, at.z, dt, dogFire(id));
+      burnSounds.push({ id, x: at.x, y: at.y + (isDogId(id) ? 0.4 : 1), z: at.z, dx: 0, dy: 0, dz: 0 });
     }
     // A body in a flamethrower's stream catches too.
     if (spraying.size) {
@@ -2132,16 +2135,17 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     /**
      * Sprays our flamethrower's fire locally for `seconds` (no damage), stepped in sixtieths, and sets anyone in
-     * `burning` alight for the look: for screenshots and tuning. Hold it there with fxSpeed 0.
+     * `burning` alight for the look: for screenshots and tuning. Hold it there with fxSpeed 0. `spray` false leaves the
+     * stream out (only the people burning).
      */
-    flameFx: (seconds: number, burning: number[] = []) => {
+    flameFx: (seconds: number, burning: number[] = [], spray = true) => {
       const s = stream(playerId);
-      if (!s) return false;
+      if (!s && spray) return false;
       for (let t = 0; t < seconds; t += 1 / 60) {
-        fx.flame(playerId, flameNozzle.x, flameNozzle.y, flameNozzle.z, flameDir.x, flameDir.y, flameDir.z, s.length, s.ground, 1 / 60, camera);
+        if (s && spray) fx.flame(playerId, flameNozzle.x, flameNozzle.y, flameNozzle.z, flameDir.x, flameDir.y, flameDir.z, s.length, s.ground, 1 / 60, camera);
         for (const id of burning) {
           const at = drawnAt(id);
-          if (at) fx.burnBody(id, at.x, at.y, at.z, 1 / 60);
+          if (at) fx.burnBody(id, at.x, at.y, at.z, 1 / 60, dogFire(id));
         }
         fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
       }
