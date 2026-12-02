@@ -82,8 +82,8 @@ export const STYLES: readonly CarStyle[] = [
 /**
  * The police cruiser: a 1980s patrol sedan in its own black-and-white livery (Daniel Zhabotinsky, CC BY: see CREDITS.md). It
  * is not in traffic's share; every tier gets it as the last fleet after its traffic styles, and the roof bar is the
- * PoliceLights one (the model's own bar is dropped). Its cabin is built right-hand drive (the steering wheel is on the
- * right), so the officer at the wheel sits on the right.
+ * PoliceLights one (the model's own bar is dropped). The model is mirrored to left-hand drive like every other car
+ * (tools/assets/src/mirror-model.ts), so the officer at the wheel sits on the left.
  */
 export const POLICE_STYLE: CarStyle = {
   id: 'police',
@@ -91,8 +91,8 @@ export const POLICE_STYLE: CarStyle = {
   body: ['Bodycolor'],
   glass: [GLASS],
   repaint: false,
-  seat: new THREE.Vector3(0.33, 0.51, -0.09),
-  cabin: { wheel: new THREE.Vector3(0.33, 0.77, -0.4), spread: 0.12, floor: 0.31, pedals: -0.86, recline: 0.4, roof: 1.188 },
+  seat: new THREE.Vector3(-0.33, 0.51, -0.09),
+  cabin: { wheel: new THREE.Vector3(-0.33, 0.77, -0.4), spread: 0.12, floor: 0.31, pedals: -0.86, recline: 0.4, roof: 1.188 },
   share: 0,
   door: { front: -0.74, rear: 0.04, sill: 0.32, top: 1.2 },
 };
