@@ -580,6 +580,10 @@ export class Destruction {
         const heavy = 4 * o.hx * o.hz > HOUSE_HEAVY;
         // Nor is a big piece held up from the side.
         if (heavy && !on) continue;
+        // Nor a wall or a pane of glass that had something under it when whole (a sill, the wall below): once that is gone
+        // it has only its neighbours beside it, which hold nothing up, so it falls. Slabs cantilever, walls do not (a
+        // wall that stood on nothing, like glass hung between columns or over a doorway, keeps its reach).
+        if (!on && !heavy && o.kind === 'wall' && !o.footed && this.underCount(n) > 0) continue;
         if (on) {
           // Standing on half of what it stood on when whole, at least: an upper wall whose storey below is gone isn't
           // held up by the edge of a wing's roof slab tucked in under its foot.
