@@ -210,8 +210,10 @@ export class Room {
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
     this.walls = new Walls(this.sim);
-    this.rebuilds = new Rebuilds(this.sim, (remap) => {
+    this.rebuilds = new Rebuilds(this.sim, (remap, building) => {
       this.fallenSeen = remap(this.fallenSeen);
+      // It stands up with every window whole.
+      this.glass.mendBuilding(building.id);
       for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
     }, options.rebuildAfter);
     this.sim.spawnVehicles();
