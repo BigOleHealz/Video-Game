@@ -547,7 +547,15 @@ interface Part {
   mesh: THREE.InstancedMesh;
   body: boolean;
   mount: Mount;
+  /**
+   * A left wheel that also draws its axle's right wheel (pairWheels): two instances per car, the second on this
+   * corner's hub turned half round, so the outer face looks out on the right.
+   */
+  pair?: Corner;
 }
+
+/** Turns a left wheel half round about the vertical, into a right wheel (a turn, not a mirror: lettering reads true). */
+const HALF_TURN = new THREE.Matrix4().makeRotationY(Math.PI);
 
 const CORNERS: readonly Corner[] = ['FL', 'FR', 'RL', 'RR'];
 
@@ -690,6 +698,11 @@ export class CarFleet {
     readonly style: CarStyle = CHEETAH_STYLE,
     /** False keeps the wheels out of the shadow pass (Low): four small draws per style, and a wheel's shadow is lost in the car's. */
     private readonly wheelShadows = true,
+    /**
+     * True draws each right wheel as its left wheel turned half round, so an axle's pair is one draw instead of two (two
+     * fewer per style in view, Low). The right wheels' own geometry is dropped; a scanned pair is the same wheel anyway.
+     */
+    private readonly pairWheels = false,
   ) {
     this.perCar = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * PER_CAR), PER_CAR).setUsage(THREE.DynamicDrawUsage);
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
@@ -779,9 +792,26 @@ export class CarFleet {
     const bodyParts = [...groups.values()].filter((e) => e.mount.kind === 'body' && e.material.name !== this.style.shadow).flatMap((e) => e.geometries);
     const profile = doorProfile(bodyParts, this.style.door);
     this.hinge = doorHinge(profile, this.style.door);
+    // Paired wheels: the left wheel of each axle draws the right one too, where both wear the same material.
+    const pairs = new Map<{ material: THREE.Material; mount: Mount; geometries: THREE.BufferGeometry[] }, Corner>();
+    if (this.pairWheels) {
+      for (const [key, e] of [...groups.entries()]) {
+        if (e.mount.kind !== 'wheel' || e.mount.corner[1] !== 'R' || !this.hubs.has(e.mount.corner)) continue;
+        const right = e.mount.corner;
+        const leftCorner = `${right[0]}L` as Corner;
+        // The same material and attributes on the left wheel of this axle (the key differs only in its corner).
+        const left = groups.get(key.replace(`wheel:${right}:`, `wheel:${leftCorner}:`));
+        if (!left || !this.hubs.has(leftCorner)) continue;
+        pairs.set(left, right);
+        for (const g of e.geometries) g.dispose();
+        groups.delete(key);
+      }
+    }
     // One clone per material and per kind of mount: body clones crumple, wheel clones (on their hubs) don't.
     const clones = new Map<string, THREE.MeshStandardMaterial>();
-    for (const { material, mount, geometries } of groups.values()) {
+    for (const entry of groups.values()) {
+      const { material, mount, geometries } = entry;
+      const pair = pairs.get(entry);
       let merged = mergeGeometries(geometries);
       for (const g of geometries) g.dispose();
       if (!merged) continue;
@@ -828,9 +858,10 @@ export class CarFleet {
         clones.set(cloneKey, mat);
         this.owned.push(mat);
       }
-      const mesh = new THREE.InstancedMesh(merged, mat, this.capacity);
+      const slots = pair ? this.capacity * 2 : this.capacity;
+      const mesh = new THREE.InstancedMesh(merged, mat, slots);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(slots * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
       // Clear and tinted glass (windows, lamp lenses) and the scan's fake ground shadow stay out of the sun's shadow pass:
       // a pane at 30% opacity cast a fully dark shadow anyway, the body around it casts the car's outline, and each of
@@ -840,8 +871,8 @@ export class CarFleet {
       mesh.frustumCulled = false;
       this.group.add(mesh);
       const placed: Mount = mount.kind !== 'body' && this.hubs.has(mount.corner) ? mount : { kind: 'body' };
-      mesh.name = placed.kind === 'body' ? `body:${material.name}` : `${placed.kind}:${placed.corner}`;
-      this.parts.push({ mesh, body, mount: placed });
+      mesh.name = placed.kind === 'body' ? `body:${material.name}` : `${placed.kind}:${placed.corner}${pair ? `+${pair}` : ''}`;
+      this.parts.push(pair && placed.kind !== 'body' ? { mesh, body, mount: placed, pair } : { mesh, body, mount: placed });
       this.owned.push(merged);
     }
     this.placeholder.count = 0;
@@ -1021,14 +1052,17 @@ export class CarFleet {
       const pk = packCrush(car.crushed ? car.crushCells : undefined, this.packed);
       per.set(pk, o + PerCar.Crush);
       for (const part of meshes) {
-        if (part.mount.kind === 'body') part.mesh.setMatrixAt(i, this.m);
-        else part.mesh.setMatrixAt(i, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
+        const at = part.pair ? i * 2 : i;
+        if (part.mount.kind === 'body') part.mesh.setMatrixAt(at, this.m);
+        else part.mesh.setMatrixAt(at, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
+        if (part.pair && part.mount.kind !== 'body') part.mesh.setMatrixAt(at + 1, this.wheelMatrix(part.mount.kind, part.pair, car, turns).multiply(HALF_TURN));
         if (car.wrecked && !car.crushed) this.c.copy(BURNT);
         else if (part.body && this.parts.length) this.c.set(paint === ORIGINAL ? this.bodyBase : paint);
         else if (part.body) this.c.set(paint === ORIGINAL ? 0xffffff : paint);
         else this.c.setRGB(1, 1, 1);
         if (car.crushed) this.c.multiplyScalar(CRUSHED_DULL);
-        part.mesh.setColorAt(i, this.c);
+        part.mesh.setColorAt(at, this.c);
+        if (part.pair) part.mesh.setColorAt(at + 1, this.c);
       }
     }
     this.drawn = n;
@@ -1040,7 +1074,10 @@ export class CarFleet {
       if (this.buildsPending() === 0) this.warmFrames--;
       if (n === 0) {
         this.m.makeTranslation(0, WARM_DEPTH, 0);
-        for (const part of meshes) part.mesh.setMatrixAt(0, this.m);
+        for (const part of meshes) {
+          part.mesh.setMatrixAt(0, this.m);
+          if (part.pair) part.mesh.setMatrixAt(1, this.m);
+        }
         shown = 1;
       }
     }
@@ -1049,7 +1086,7 @@ export class CarFleet {
     for (const id of this.rolled.keys()) if (!this.seen.has(id)) this.rolled.delete(id);
     this.perCar.needsUpdate = true;
     for (const part of meshes) {
-      part.mesh.count = shown;
+      part.mesh.count = part.pair ? shown * 2 : shown;
       part.mesh.instanceMatrix.needsUpdate = true;
       if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
     }

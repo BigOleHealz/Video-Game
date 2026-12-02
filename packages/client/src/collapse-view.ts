@@ -3,7 +3,8 @@ import { createRng, moundHull, type Destruction, type Mound } from '@game/shared
 
 /** What a collapse shows the camera: dust over the fallen floors, the camera shaken by how near it was. */
 export interface CollapseFx {
-  dust(x0: number, x1: number, z0: number, z1: number, top: number): void;
+  /** `floor`: what the building's fallen part stands on (a tower's upper floors don't come down to the street). */
+  dust(x0: number, x1: number, z0: number, z1: number, top: number, floor: number): void;
 }
 
 /** Pieces of broken wall and slab strewn over a mound, per square metre of it (capped per mound). */
@@ -52,7 +53,8 @@ export class CollapseView {
         z1 = Math.max(z1, c.z + c.hz);
         top = Math.max(top, c.y + c.hy);
       }
-      this.fx.dust(x0, x1, z0, z1, top);
+      const floor = this.destruction.buildings[index]!.ground;
+      this.fx.dust(x0, x1, z0, z1, top - floor, floor);
     }
   }
 
@@ -66,7 +68,7 @@ export class CollapseView {
     const b = this.destruction.buildings[index];
     if (!b) return;
     const m = this.destruction.mound(b);
-    const key = m ? `${m.x},${m.z},${m.hx},${m.hz},${m.h}` : '';
+    const key = m ? `${m.x},${m.y},${m.z},${m.hx},${m.hz},${m.h}` : '';
     const had = this.meshes.get(index);
     if ((had?.key ?? '') === key) return;
     if (had) {
@@ -77,6 +79,8 @@ export class CollapseView {
     if (!m) return;
     const mesh = new THREE.Mesh(moundGeometry(m, index), this.material);
     mesh.name = `mound:${b.id}`;
+    // The geometry stands on y 0; a tower's mound sits on its first destructible floor.
+    mesh.position.y = m.y;
     mesh.receiveShadow = true;
     this.group.add(mesh);
     this.meshes.set(index, { key, mesh });

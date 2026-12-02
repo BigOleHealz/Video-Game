@@ -3,7 +3,7 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
-import { climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
+import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
@@ -104,7 +104,7 @@ import { propMass, surfaceCrossing } from './water-impact';
 import { Gibs, KillDirector } from './shark-kill';
 import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
-import { ViewShadowTest } from './shadow-casters';
+import { castCharacterShadows, ViewShadowTest } from './shadow-casters';
 import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
 import { CameraCollision, HIDE_BODY_WITHIN, type SphereCast } from './camera-collision';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
@@ -436,6 +436,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(skyline.mesh);
   disposers.push(() => skyline.dispose(), () => smallCull.dispose());
   let streamer: CellStreamer | null = null;
+  /** Rebuilds the cells whose towers were damaged or rebuilt since the last call (set up with the kit). */
+  let reloadCells = (): void => {};
+  /** For tests: how many tower cells were rebuilt, and how long the last batch took (ms, on the main thread). */
+  const towerReloads = { count: 0, ms: 0 };
+  // Without the kit (dev capsules, e2e without built assets) every chunk is a plain box: nothing is chunked.
+  let towerState = (): { id: string; index: number; down: number; chunked: boolean }[] =>
+    sim.destruction.buildings.filter((b) => b.ground > 0).map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: false }));
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
   let baseView: BaseView | null = null;
@@ -449,13 +456,49 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Walk-in, destructible buildings stream by cell too, as a ChunkSkin each cell (their kit cut into chunks, and their rooms).
     const destructibleById = new Map(sim.destruction.buildings.map((b) => [b.id, b]));
     destructionView.useKit(kit.debrisMaterial(0xb9ad9c), kit.material('concrete'));
+    // Towers lose only their upper floors. An intact tower is drawn whole in its cell's merged kit city, like any other
+    // building, so it costs no extra draws; once damaged its cell is built again with the tower's lower storeys in the
+    // city and its upper floors cut into chunks, with real rooms, in the cell's ChunkSkin (and back on its rebuild).
+    const towers = sim.destruction.buildings.filter((b) => b.ground > 0);
+    const chunkedTowers = new Set<number>();
+    const reloads = new Set<string>();
+    destructionView.addSkin({
+      refresh: () => {
+        for (const b of towers) {
+          if (sim.destruction.downIn(b) > 0 === chunkedTowers.has(b.index)) continue;
+          const { cx, cz } = cellOf(b.footprint.x, b.footprint.z);
+          reloads.add(`${cx},${cz}`);
+        }
+      },
+    });
+    reloadCells = () => {
+      if (!reloads.size) return;
+      const t = performance.now();
+      for (const key of reloads) {
+        const [cx, cz] = key.split(',').map(Number) as [number, number];
+        streamer?.reload(cx, cz);
+        towerReloads.count++;
+      }
+      reloads.clear();
+      towerReloads.ms = performance.now() - t;
+    };
+    towerState = () => towers.map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: chunkedTowers.has(b.index) }));
     streamer = new CellStreamer((cx, cz) => {
       const inCell = byCell.get(cellKey(cx, cz)) ?? [];
-      const buildings = inCell.filter((b) => !b.destructible);
-      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []);
+      const damaged = new Set<string>();
+      for (const b of inCell) {
+        const t = destructibleById.get(b.id);
+        if (!t || t.ground === 0) continue;
+        if (sim.destruction.downIn(t) > 0) {
+          damaged.add(b.id);
+          chunkedTowers.add(t.index);
+        } else chunkedTowers.delete(t.index);
+      }
+      const buildings = inCell.filter((b) => !b.destructible || walkInBase(b) > 0);
+      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => b.ground === 0 || damaged.has(b.id));
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
-      const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod) : null;
+      const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
       const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier]) : null;
       if (city) group.add(city.group);
       if (chunked) {
@@ -463,7 +506,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         skins.add(chunked);
         destructionView.addSkin(chunked);
       }
-      glassView.attach(group);
+      // Each part on its own: the glass behind the chunked part has real rooms behind it (no painted shop rooms).
+      if (city) glassView.attach(city.group);
+      if (chunked) glassView.attach(chunked.group);
       return {
         group,
         triangles: city?.triangles ?? 0,
@@ -472,7 +517,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           chunked?.update(distance);
         },
         dispose: () => {
-          glassView.detach(group);
+          if (city) glassView.detach(city.group);
+          if (chunked) glassView.detach(chunked.group);
           city?.dispose();
           if (chunked) {
             skins.delete(chunked);
@@ -514,7 +560,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.add(signs.group);
     // A destructible building's sign comes down while it is damaged and goes back up with its rebuild.
     const signed = signs;
-    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) signed.setHidden(b.id, sim.destruction.downIn(b) > 0); } });
+    // A tower's sign is up at its roof: it goes with the roof or the top floor's walls, not with a hole lower down.
+    const signHeld = (b: (typeof sim.destruction.buildings)[number]): boolean => {
+      if (b.ground === 0) return sim.destruction.downIn(b) === 0;
+      for (let id = b.first; id < b.first + b.count; id++) {
+        const c = sim.destruction.chunks[id]!;
+        if ((c.kind === 'roof' || (c.kind === 'wall' && c.storey === b.plan.storeys.floors)) && !sim.destruction.isAlive(id)) return false;
+      }
+      return true;
+    };
+    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) signed.setHidden(b.id, !signHeld(b)); } });
     resortLights = new ResortLights();
     world.scene.add(resortLights.group);
     resortTower = new ResortTower();
@@ -522,7 +577,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     void props.addPalms(assets, layout).catch((e: unknown) => console.warn('palms failed to load', e));
     if (hasBase(layout)) {
       // The military island (every room has it).
-      const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange);
+      const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange, profile.baseDetailRange);
       baseView = view;
       world.scene.add(view.group);
       // Its models download as the camera comes near (view.approach, each frame).
@@ -731,7 +786,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const holder = avatar;
     if (haveAssets && assets.has(PLAYER_MODEL)) {
       void assets.instantiate(PLAYER_MODEL, profile.tier === 'low' ? 2 : 0).then((model) => {
-        model.traverse((o) => { o.castShadow = true; });
+        castCharacterShadows(model, profile.cardShadows);
         if (avatars.get(id) !== holder) return;
         holder.add(model);
         if (anims && gaitInfo) {
@@ -779,7 +834,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
-  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low'));
+  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low'));
   for (const fleet of fleets) fleet.buildsPending = () => shaderBuilds.pending;
   const fleet = fleets[0]!;
   /** The patrol sedan's fleet (the last): police cruisers ride in it, and the light bar sits on its roof. */
@@ -895,7 +950,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
   // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
   const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
-  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
+  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low', profile.cardShadows);
   pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Dogs on their walkers' leashes: the nearest few, the model loading with the first one in range.
@@ -1193,8 +1248,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Each face of the heap its own shade (collapse-view.ts moundGeometry).
   moundMaterial.vertexColors = true;
   collapseView = new CollapseView(sim.destruction, moundMaterial, {
-    dust: (x0, x1, z0, z1, top) => {
-      fx.collapseDust(x0, x1, z0, z1, top, sim.physics.carGround((x0 + x1) / 2, (z0 + z1) / 2).y);
+    dust: (x0, x1, z0, z1, top, floor) => {
+      fx.collapseDust(x0, x1, z0, z1, top, floor > 0 ? floor : sim.physics.carGround((x0 + x1) / 2, (z0 + z1) / 2).y);
       // The ground shakes for anyone close enough to feel it.
       const near = Math.hypot(camera.position.x - (x0 + x1) / 2, camera.position.z - (z0 + z1) / 2);
       if (near < 90) fx.jolt(0.5 * (1 - near / 90));
@@ -2348,6 +2403,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The walk-in buildings: where they stand, their doors, rooms and how much of each is down. */
     get walkIns() { return sim.destruction.buildings.map((b) => ({ id: b.id, index: b.index, x: b.footprint.x, z: b.footprint.z, w: b.footprint.w, d: b.footprint.d, h: b.footprint.h, doors: b.plan.doors, rooms: b.plan.rooms.length, furniture: b.plan.furniture.length, chunks: b.count, down: sim.destruction.downIn(b) })); },
     get skins() { return skins.size; },
+    /** The towers (destructible upper floors): how much of each is down, and whether its cell draws it chunked. */
+    get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms }; },
     breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); return ids.length; },
     /** A round landing at a point, on this client only (screenshots): a hole if it's on a standing pane. */
     shootGlass(x: number, y: number, z: number) { return glassView.shots([{ to: [x, y, z], target: 0 }]); },
@@ -3403,7 +3460,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Laid, the mortar's spotter looks out to 320 m: the cells stream round the middle of the line of fire.
     else if (mortarAimer.laid) streamer?.update((target.x + mortarAimer.spot.x) / 2, (target.z + mortarAimer.spot.z) / 2);
     else streamer?.update(target.x, target.z);
-    for (const s of skins) s.view(camera.position.x, camera.position.z);
+    for (const s of skins) s.view(camera.position.x, camera.position.y, camera.position.z);
     {
       const was = hour;
       if (params.has('cycle')) hour = (hour + frameDt / 10) % 24;
@@ -3783,6 +3840,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const own = driving ? sim.vehicles.get(driving) : undefined;
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
+    // A tower that just took damage (or was rebuilt) changes how its cell is drawn.
+    reloadCells();
     glassView.update(frameDt, !loading.finished);
     tracers.update(frameDt);
     gunRounds.update(frameDt * debug.fxSpeed, camera);

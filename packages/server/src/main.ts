@@ -1,4 +1,4 @@
-import { ARMORIES, FROZEN_DAY_HOUR } from '@game/shared';
+import { ARMORIES, FROZEN_DAY_HOUR, TICK_HZ } from '@game/shared';
 import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
@@ -32,6 +32,9 @@ const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ?
 // PED_AT=x,z[,yaw] stands one civilian at a fixed post there (the e2e ped-kill test shoots someone who stays put).
 const [px, pz, pyaw] = (process.env.PED_AT ?? '').split(',').map(Number);
 const pedAt = Number.isFinite(px) && Number.isFinite(pz) && process.env.PED_AT ? { x: px!, z: pz!, yaw: Number.isFinite(pyaw) ? pyaw! : 0 } : undefined;
+// BLAST_AT=x,y,z,seconds sets off one explosion there that long after each room opens (the e2e tower test's breach).
+const [bx, by, bz, bs] = (process.env.BLAST_AT ?? '').split(',').map(Number);
+const blastAt = process.env.BLAST_AT && [bx, by, bz, bs].every(Number.isFinite) ? { x: bx!, y: by!, z: bz!, tick: Math.round(bs! * TICK_HZ) } : undefined;
 // DOG_AT=x,z[,yaw] ties one dog up there (the e2e dog test shoots a dog that stays put).
 const [dx, dz, dyaw] = (process.env.DOG_AT ?? '').split(',').map(Number);
 const dogAt = Number.isFinite(dx) && Number.isFinite(dz) && process.env.DOG_AT ? { x: dx!, z: dz!, yaw: Number.isFinite(dyaw) ? dyaw! : 0 } : undefined;
@@ -62,7 +65,7 @@ const warmUpTicks = process.env.WARMUP_TICKS !== undefined ? Number(process.env.
 // Accounts (O2): Google sign-in through Supabase, saved progress in Postgres. Off unless configured (accounts/setup.ts).
 const accounts = await accountsFromEnv(process.env);
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, warmUpTicks });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, blastAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, warmUpTicks });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

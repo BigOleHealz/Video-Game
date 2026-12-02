@@ -729,6 +729,11 @@ export class Weapons {
 
   /** The carbine model, once loaded (shared geometry from the asset cache). */
   setCarbine(model: THREE.Object3D, sight?: THREE.Object3D): void {
+    // The scan carries a stray line-list of edges (a 1 px wireframe nobody sees): two draws on every carbine, one of them
+    // in the shadow pass.
+    const lines: THREE.Object3D[] = [];
+    model.traverse((o) => { if ((o as THREE.Line).isLine) lines.push(o); });
+    for (const o of lines) o.removeFromParent();
     this.carbine = model;
     if (!sight) return;
     // The sight's window is a tinted pane; looking through it the world must stay clear.

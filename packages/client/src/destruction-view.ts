@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { createRng, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type RubbleBox } from '@game/shared';
+import { createRng, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type Platform, type RubbleBox } from '@game/shared';
 
 const GRAVITY = 9.81;
 /** Debris that has moved less than this for SETTLE seconds stops simulating. */
@@ -86,6 +86,8 @@ export class DestructionView {
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private skins = new Set<Skin>();
+  /** The floors towers' upper storeys stand on, which their debris lands on. */
+  private platforms: Platform[];
 
   /** Set by the owner: told, once per batch, where chunks just fell (never the rubble already there when the view first updates). */
   /** Set by the owner: is (x, y, z) over open bay with nothing under it? Debris thrown there splashes in instead of hovering at street level. */
@@ -96,6 +98,7 @@ export class DestructionView {
 
   constructor(private destruction: Destruction, private capacity: number) {
     const chunks = destruction.chunks;
+    this.platforms = [...new Set(chunks.flatMap((c) => c.on ?? []))];
     this.intact = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, chunks.length));
     this.intact.count = chunks.length;
     this.intact.castShadow = this.intact.receiveShadow = true;
@@ -135,7 +138,7 @@ export class DestructionView {
     const before = this.heaps.length;
     this.heaps = this.heaps.filter((h) => {
       if (h.building !== building) return true;
-      this.heapKeys.delete(`${h.x},${h.z},${h.hx},${h.hz}`);
+      this.heapKeys.delete(`${h.x},${h.y},${h.z},${h.hx},${h.hz}`);
       return false;
     });
     if (this.heaps.length !== before) this.heapsDirty = true;
@@ -183,7 +186,7 @@ export class DestructionView {
   private shatter(c: Chunk, movers: readonly Mover[]): void {
     this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(0, 0, 0));
     const heap = rubbleBox(c);
-    const key = `${heap.x},${heap.z},${heap.hx},${heap.hz}`;
+    const key = `${heap.x},${heap.y},${heap.z},${heap.hx},${heap.hz}`;
     if (!this.heapKeys.has(key)) {
       this.heapKeys.add(key);
       this.heaps.push({ ...heap, building: c.building });
@@ -255,7 +258,7 @@ export class DestructionView {
     const e = new THREE.Matrix4().makeRotationFromQuaternion(p.quat).elements;
     // (A little under the box's: the lump's corners are knocked off, so it settles lower than its box would.)
     const reach = (Math.abs(e[1]!) * p.half.x + Math.abs(e[5]!) * p.half.y + Math.abs(e[9]!) * p.half.z) * 0.9;
-    const floor = reach + this.rubbleHeight(p.pos.x, p.pos.z);
+    const floor = reach + this.floorAt(p.pos.x, p.pos.y - reach, p.pos.z);
     if (p.pos.y < floor && p.vel.y < 0 && this.overWater?.(p.pos.x, p.pos.y, p.pos.z)) {
       // Into the bay: it keeps falling, and goes under with a splash.
       if (p.pos.y < WATER_LEVEL) {
@@ -277,12 +280,17 @@ export class DestructionView {
     if (p.still > SETTLE && p.pos.y <= floor + 0.01) p.asleep = true;
   }
 
-  /** Height of the rubble surface at a point: the heaps' sloped sides, flat on top. */
-  private rubbleHeight(x: number, z: number): number {
+  /**
+   * What a piece whose bottom is at height y lands on at (x, z): the ground, a tower's first destructible floor (its
+   * upper storeys come down onto it, not to the street), and the rubble heaps' sloped sides, flat on top.
+   */
+  private floorAt(x: number, y: number, z: number): number {
     let top = 0;
+    for (const p of this.platforms) if (y > p.y - 0.4 && x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) top = Math.max(top, p.y);
     for (const r of this.heaps) {
+      if (y < r.y - 0.4) continue;
       const inset = Math.min(r.hx - Math.abs(x - r.x), r.hz - Math.abs(z - r.z));
-      if (inset > 0) top = Math.max(top, Math.min(RUBBLE_HEIGHT, (RUBBLE_HEIGHT * inset) / (r.hx - rubbleHull(r)[18]!)));
+      if (inset > 0) top = Math.max(top, r.y + Math.min(RUBBLE_HEIGHT, (RUBBLE_HEIGHT * inset) / (r.hx - rubbleHull(r)[18]!)));
     }
     return top;
   }
@@ -295,7 +303,7 @@ export class DestructionView {
     const positions: number[] = [];
     for (const r of this.heaps) {
       const v = rubbleHull(r);
-      const at = (i: number): number[] => [v[i * 3]! + r.x, v[i * 3 + 1]!, v[i * 3 + 2]! + r.z];
+      const at = (i: number): number[] => [v[i * 3]! + r.x, v[i * 3 + 1]! + r.y, v[i * 3 + 2]! + r.z];
       for (const [a, b, c, d] of faces) positions.push(...at(a!), ...at(c!), ...at(b!), ...at(a!), ...at(d!), ...at(c!));
     }
     const geometry = new THREE.BufferGeometry();
