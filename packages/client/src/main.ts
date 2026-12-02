@@ -1088,6 +1088,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // A tyre shot out: the bang from the wheel (the dust and sparks are fx's own).
   fx.onTyrePop = (x, y, z) => audio.tyrePop({ x, y, z });
   fx.onLanding = (x, y, z, impact) => audio.carLanding({ x, y, z }, impact);
+  // What the ground is under a round or a casing, for the sound it makes: the sea, a timber pier or a house floor, a lawn or beach, else paving.
+  audio.setGround((x, y, z) => {
+    if (inSea(x, y, z)) return 'water';
+    if (layout.lands.some((l) => l.piled && x >= l.west && x <= l.east && z >= l.north && z <= l.south) || houseAt(x, z, y)) return 'wood';
+    return tyreSurface(layout, x, z) === 'hard' ? 'concrete' : 'dirt';
+  });
   // Rockets in the air: ours from the moment we fire, others' as the server sends them (with their launch's bang).
   const rocketsView = new RocketsView(fx, () => weapons.rocket, (r) => {
     if (r.kind === RocketKind.Shell) {
@@ -1218,6 +1224,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     (predictor?.state?.vehicle ?? 0) !== 0 && !(predictor?.vehicle && (isTank(predictor.vehicle) || isAircraft(predictor.vehicle))) && !!selfSnap && selfSnap.health > 0 && ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0 && (input.wantsScope || (input.touch.driveBy && input.touch.fire));
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
   let nextLocalShot = 0;
+  let wasFireHeld = false;
   /** The last tick our own flamethrower sprayed (predicted: the fire shows the moment we press). */
   let localFlamed = -Infinity;
   /** Who the server says is spraying fire, and who is on fire, from the latest snapshot. */
@@ -2316,6 +2323,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
       // In the water Fire is the speargun (or nothing): the server's shot draws it.
       const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot && !(predictor.state && inWater(predictor.state));
+      // Pulling the trigger with nothing to fire (reloading or out of rounds) clicks, once per press.
+      const fireHeld = (cmd.buttons & Buttons.Fire) !== 0;
+      if (fireHeld && !wasFireHeld && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !hooping && (weapon.kind === 'gun' || weapon.kind === 'launcher') && (selfSnap.reloading || selfSnap.ammo <= 0) && !stanceBusy(me) && !inWater(me)) audio.dryFire(selfSnap.weapon);
+      wasFireHeld = fireHeld;
       if ((cmd.buttons & Buttons.Fire) !== 0 && me && !me.vehicle && canSpearfish(me) && localTick >= nextLocalSpear) {
         // The speargun fires as the server will (it reloads on the same clock): kick, and a shaft out along the aim.
         nextLocalSpear = localTick + SPEAR_RELOAD_TICKS;
