@@ -1,4 +1,5 @@
 import type * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Where each key's triangles are in an index: runs of `count` indices from `start` (keys are chunk ids, -1 never falls). */
 export interface KeyedRuns {
@@ -133,4 +134,31 @@ export function pieceSpans(pieces: readonly CutPiece[], alongX: boolean, lo: num
   return pieces
     .map((q) => ({ a: Math.max(lo, alongX ? q.box.x0 : q.box.z0), b: Math.min(hi, alongX ? q.box.x1 : q.box.z1), owner: q.owner === -1 ? -2 : q.owner }))
     .filter((sp) => sp.b - sp.a > 0.01);
+}
+
+/**
+ * Merges indexed geometries laid out in key order (each key's triangles one run of the index) and disposes them; `runs`
+ * is null when nothing has a key (nothing to hide).
+ */
+export function mergeKeyed(geos: readonly THREE.BufferGeometry[], keys: readonly number[]): { geometry: THREE.BufferGeometry; runs: KeyedRuns | null } {
+  const order = geos.map((_, i) => i).sort((a, b) => keys[a]! - keys[b]! || a - b);
+  const list = order.map((i) => geos[i]!);
+  const geometry = mergeGeometries(list, false)!;
+  const k: number[] = [];
+  const start: number[] = [];
+  const count: number[] = [];
+  let at = 0;
+  list.forEach((g, i) => {
+    const key = keys[order[i]!]!;
+    const n = g.index!.count;
+    if (k.length && k[k.length - 1] === key) count[count.length - 1]! += n;
+    else {
+      k.push(key);
+      start.push(at);
+      count.push(n);
+    }
+    at += n;
+  });
+  for (const g of geos) g.dispose();
+  return { geometry, runs: k.some((x) => x >= 0) ? { keys: Int32Array.from(k), start: Uint32Array.from(start), count: Uint32Array.from(count) } : null };
 }
