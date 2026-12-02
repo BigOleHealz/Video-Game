@@ -152,7 +152,7 @@ describe('melee', () => {
   });
 
   it('fists are never dropped: dying keeps them, and the guns stay the starting loadout', () => {
-    expect(STARTING_WEAPONS).toBe(weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists));
+    expect(STARTING_WEAPONS).toBe(weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists) | weaponBit(Weapon.C4) | weaponBit(Weapon.Mine));
     const { room, a } = scuffle(1.4, Weapon.Fists);
     room.combat.hurt(a.id, MAX_HEALTH * 2, room.tick);
     for (let i = 0; i < RESPAWN_TICKS + 2; i++) room.step();
@@ -198,6 +198,10 @@ describe('weapon inventory', () => {
     expect(arms.weapon).toBe(Weapon.Launcher);
     send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Flamethrower);
+    send(a.id, Buttons.Switch);
+    expect(arms.weapon).toBe(Weapon.C4);
+    send(a.id, Buttons.Switch);
+    expect(arms.weapon).toBe(Weapon.Mine);
     send(a.id, Buttons.Switch);
     expect(arms.weapon).toBe(Weapon.Carbine);
     send(a.id, Buttons.Switch);
