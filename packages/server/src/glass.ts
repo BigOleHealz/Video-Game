@@ -69,14 +69,23 @@ export class Glass {
    */
   hitAt(x: number, y: number, z: number, damage = 0): boolean {
     const id = this.map.paneAt(x, y, z);
-    if (id === null || this.isBroken(id)) return false;
+    return id !== null && this.hit(id, damage);
+  }
+
+  /** A round (or a blow) into one pane for `damage`: holes, webs or takes it out. True if it was still standing. */
+  hit(id: number, damage = 0): boolean {
+    if (this.isBroken(id)) return false;
     return this.raise(id, damage >= HEAVY_ROUND ? PANE_GONE : this.level(id) + 1);
   }
 
-  /** Whether a point is on a pane that's gone and has a room behind it a round carries on into (the bank's windows). */
-  openAt(x: number, y: number, z: number): boolean {
+  /**
+   * The pane at a point that a round goes through, whole or gone, because there's a real room on its other side (the
+   * bank's windows, a walk-in building's): null where there's no glass (the wall round a window included), or only a kit
+   * building's empty shell behind it.
+   */
+  throughAt(x: number, y: number, z: number): number | null {
     const id = this.map.paneAt(x, y, z);
-    return id !== null && this.isBroken(id) && !this.map.hollow(id);
+    return id !== null && !this.map.hollow(id) && this.map.inOpening(id, x, y, z) ? id : null;
   }
 
   /** Takes out every pane within `r` of a point. Returns how many went. */

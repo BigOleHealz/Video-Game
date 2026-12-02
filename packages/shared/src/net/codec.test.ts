@@ -13,6 +13,7 @@ import { LeafPhase } from '../bridge';
 import { MAX_SALVOS } from '../flares';
 import { MAX_THREATS, ThreatLevel } from '../homing';
 import { MAX_SMOKE } from '../smoke';
+import { ThrownKind } from '../throwables';
 import { ChargeHold, ChargeKind, MAX_CHARGES, type Charge } from '../charges';
 import { DOG_ID_BASE, DogAct, MAX_DOGS_PER_SNAPSHOT } from '../dogs';
 
@@ -332,7 +333,25 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
-    bad[bad.length - 13] = 9; // the glass count (2 bytes), and the rocket, burning, flaming, flare, threat, smoke, charge and dog counts trail the bridges
+    bad[bad.length - 16] = 9; // the glass count (2 bytes), the rocket, burning, flaming, flare, threat, smoke, charge and dog counts, and the thrown, fire and winding counts trail the bridges
+    expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+
+  it('round-trips thrown grenades and bottles, fire pools (one still to catch) and who is winding up a throw', () => {
+    const grenade = { id: 65001, kind: ThrownKind.Grenade, thrower: 7, x: 12.5, y: 0.04500000178813934, z: -40.25, vx: 3.25, vy: -1.5, vz: -12.75, rest: true };
+    const bottle = { id: 2, kind: ThrownKind.Molotov, thrower: 8, x: -1, y: -2.5, z: 4, vx: 0, vy: -0.5, vz: 0, wet: true };
+    const fires = [{ id: 9, x: 1.5, y: 0.25, z: -3.5, radius: 2.1, tick: 4300 }, { id: 10, x: 2.5, y: 0.25, z: -5.5, radius: 1.3, tick: 4325 }];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 4321, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], thrown: [grenade, bottle], fires, winding: [7, 300] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.thrown).toEqual([grenade, bottle]);
+    expect(decoded.fires!.map((f) => f.tick)).toEqual([4300, 4325]);
+    expect(decoded.fires![0]!.radius).toBeCloseTo(2.1, 5);
+    expect(decoded.winding).toEqual([7, 300]);
+    const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(none.type === MessageType.Snapshot && [none.thrown, none.fires, none.winding]).toEqual([[], [], []]);
+    // A kind nobody knows is refused.
+    const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], thrown: [grenade] }));
+    bad[bad.length - 2 - 24 + 2] = 9;
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 

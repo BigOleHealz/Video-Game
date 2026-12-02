@@ -24,13 +24,16 @@ const worst = (r) => Math.max(...hours.map((h) => total(r, h) ?? 0));
 const delta = (a, b) => (b === null || b === undefined ? '' : a - b === 0 ? '±0' : a - b > 0 ? `+${a - b}` : `${a - b}`);
 
 const lines = ['## Draw calls, Low tier at the perf spawn', ''];
-lines.push(`| | noon | night | worst |`, `|---|---:|---:|---:|`);
-lines.push(`| this PR | ${total(current.low, 'noon')} | ${total(current.low, 'night')} | **${worst(current.low)}** |`);
+const world = (r) => r?.worldDraws ?? null;
+const cell = (v) => (v === null || v === undefined ? '–' : v);
+lines.push(`| | noon | night | worst | without traffic |`, `|---|---:|---:|---:|---:|`);
+lines.push(`| this PR | ${total(current.low, 'noon')} | ${total(current.low, 'night')} | **${worst(current.low)}** | ${cell(world(current.low))} |`);
 if (base) {
-  lines.push(`| main | ${total(base, 'noon')} | ${total(base, 'night')} | ${worst(base)} |`);
-  lines.push(`| change | ${delta(total(current.low, 'noon'), total(base, 'noon'))} | ${delta(total(current.low, 'night'), total(base, 'night'))} | ${delta(worst(current.low), worst(base))} |`);
+  lines.push(`| main | ${total(base, 'noon')} | ${total(base, 'night')} | ${worst(base)} | ${cell(world(base))} |`);
+  const wd = world(current.low) !== null && world(base) !== null ? delta(world(current.low), world(base)) : '';
+  lines.push(`| change | ${delta(total(current.low, 'noon'), total(base, 'noon'))} | ${delta(total(current.low, 'night'), total(base, 'night'))} | ${delta(worst(current.low), worst(base))} | ${wd} |`);
 }
-lines.push('', `Budget ${BUDGET}; keep under ${HEADROOM} so there is room for the next feature. Traffic and pedestrians move, so totals vary by about ±10 between runs: look at the groups below for what changed.`, '');
+lines.push('', `Budget ${BUDGET}; keep under ${HEADROOM} so there is room for the next feature. Counted once everything has loaded. Traffic and pedestrians move, so the totals vary by about ±10 between runs; "without traffic" (cars and people hidden) is the same every run, so its change is this PR's own. The groups below say where draws went.`, '');
 
 // Per-group view + shadow draws at night (street lights on, the busier look), with main's for comparison.
 const groups = (r) => r?.groups?.night ?? {};
@@ -51,7 +54,8 @@ if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMM
 else console.log(md);
 
 const w = worst(current.low);
-const msg = `Low draw calls ${w}${base ? ` (main ${worst(base)}, ${delta(w, worst(base))})` : ''}; budget ${BUDGET}, headroom line ${HEADROOM}`;
+const wd = world(current.low);
+const msg = `Low draw calls ${w}${base ? ` (main ${worst(base)}, ${delta(w, worst(base))})` : ''}${wd !== null ? `, ${wd} without traffic${world(base) !== null && base ? ` (${delta(wd, world(base))})` : ''}` : ''}; budget ${BUDGET}, headroom line ${HEADROOM}`;
 if (w >= BUDGET) {
   console.log(`::error title=Draw calls over budget::${msg}`);
   process.exit(1);

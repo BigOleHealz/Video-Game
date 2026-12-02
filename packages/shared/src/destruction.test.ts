@@ -75,9 +75,9 @@ describe('fracture', () => {
         expect(f.x + hx, `${b.id} ${f.kind}`).toBeLessThanOrEqual(inner.x1 + 1e-6);
         expect(f.z - hz, `${b.id} ${f.kind}`).toBeGreaterThanOrEqual(inner.z0 - 1e-6);
         expect(f.z + hz, `${b.id} ${f.kind}`).toBeLessThanOrEqual(inner.z1 + 1e-6);
-        if (f.kind === 'rug') continue;
+        if (f.kind === 'rug' || f.kind === 'stair-sign') continue; // the sign hangs overhead
         const level = b.plan.levels[f.storey]!;
-        const hits = chunks.filter((c) => c.kind === 'partition' && c.storey === f.storey && Math.abs(c.x - f.x) < c.hx + hx - 0.01 && Math.abs(c.z - f.z) < c.hz + hz - 0.01 && c.y - c.hy < level.floor + f.h);
+        const hits = chunks.filter((c) => c.kind === 'partition' && c.storey === f.storey && Math.abs(c.x - f.x) < c.hx + hx - 0.01 && Math.abs(c.z - f.z) < c.hz + hz - 0.01 && c.y - c.hy < level.floor + f.h - 1e-6);
         expect(hits, `${b.id} ${f.kind} in a partition`).toEqual([]);
         for (const door of b.plan.doors) {
           if (f.storey !== 0) continue;
