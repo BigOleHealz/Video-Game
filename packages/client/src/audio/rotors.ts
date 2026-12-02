@@ -26,6 +26,8 @@ export interface RotorSound {
 
 /** The military helicopters' rotor, and the turbine that drives it, loaded the first time one is about. */
 export const MILITARY_ROTOR = 'rotor-military';
+/** How near a police helicopter must be for its rotor recording to be fetched (m). */
+const POLICE_EARSHOT = 700;
 export const HELI_TURBINE = 'heli-turbine';
 
 /** A spooling rotor's level and pitch: it whines up from a slow chop to the full thud. Pure, for tests. */
@@ -206,11 +208,17 @@ export class RotorSounds {
     return this.rotors.size;
   }
 
+  private policeAsked = false;
+
   update(helis: readonly RotorSound[], listener: Listener): void {
     // Every room has the base's helicopters: their recordings download once one is within earshot, not at the spawn.
     if (!this.requested && helis.some((h) => h.military && Math.hypot(h.x - listener.x, h.z - listener.z) < MILITARY_EARSHOT)) {
       this.requested = true;
       void this.bank.load([MILITARY_ROTOR, HELI_TURBINE]);
+    }
+    if (!this.policeAsked && helis.some((h) => !h.military && Math.hypot(h.x - listener.x, h.z - listener.z) < POLICE_EARSHOT)) {
+      this.policeAsked = true;
+      void this.bank.load(['rotor']);
     }
     const police = this.bank.loop('rotor');
     if (!police) return;

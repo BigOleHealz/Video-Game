@@ -751,10 +751,23 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const weapons = new Weapons({ light: profile.tier !== 'low' });
   if (weapons.light) world.scene.add(weapons.light);
   if (haveAssets && assets.has(CARBINE_MODEL)) void Promise.all([assets.instantiate(CARBINE_MODEL), assets.has(CARBINE_SIGHT_MODEL) ? assets.instantiate(CARBINE_SIGHT_MODEL) : Promise.resolve(undefined)]).then(([m, sight]) => weapons.setCarbine(m, sight)).catch((e: unknown) => console.warn('carbine failed to load', e));
-  if (haveAssets && assets.has(SHOTGUN_MODEL)) void assets.instantiate(SHOTGUN_MODEL).then((m) => weapons.setShotgun(m)).catch((e: unknown) => console.warn('shotgun failed to load', e));
-  if (haveAssets && assets.has(LAUNCHER_MODEL)) void assets.instantiate(LAUNCHER_MODEL).then((m) => weapons.setLauncher(m)).catch((e: unknown) => console.warn('rocket launcher failed to load', e));
-  if (haveAssets && assets.has(SNIPER_MODEL)) void assets.instantiate(SNIPER_MODEL).then((m) => weapons.setSniper(m)).catch((e: unknown) => console.warn('sniper rifle failed to load', e));
-  if (haveAssets && assets.has(FLAMETHROWER_MODEL)) void assets.instantiate(FLAMETHROWER_MODEL).then((m) => weapons.setFlamethrower(m)).catch((e: unknown) => console.warn('flamethrower failed to load', e));
+  // The shotgun, launcher, flamethrower and sniper rifle download the first time anyone in view holds one (the stand-in
+  // shows meanwhile), not in the first download.
+  const lateGuns = new Map<number, () => void>();
+  const lateGun = (weapon: number, id: string, set: (m: THREE.Object3D) => void, name: string): void => {
+    if (!(haveAssets && assets.has(id))) return;
+    let asked = false;
+    lateGuns.set(weapon, () => {
+      if (asked) return;
+      asked = true;
+      void assets.instantiate(id).then(set).catch((e: unknown) => console.warn(`${name} failed to load`, e));
+    });
+  };
+  lateGun(Weapon.Shotgun, SHOTGUN_MODEL, (m) => weapons.setShotgun(m), 'shotgun');
+  lateGun(Weapon.Launcher, LAUNCHER_MODEL, (m) => weapons.setLauncher(m), 'rocket launcher');
+  lateGun(Weapon.Rifle, SNIPER_MODEL, (m) => weapons.setSniper(m), 'sniper rifle');
+  lateGun(Weapon.Flamethrower, FLAMETHROWER_MODEL, (m) => weapons.setFlamethrower(m), 'flamethrower');
+  weapons.onWant = (weapon) => lateGuns.get(weapon)?.();
   // The Stinger is only found on the military base, so it downloads once the camera comes near the base (nearBase).
   let stingerAsked = !(haveAssets && hasBase(layout) && assets.has(STINGER_MODEL));
   const approachStinger = (x: number, z: number): void => {
