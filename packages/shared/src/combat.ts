@@ -3,10 +3,11 @@ import { TICK_HZ } from './constants';
 
 /**
  * Guns fire hitscan rounds; melee weapons swing at whoever is in front of you. A launcher fires a rocket the server
- * flies tick by tick (rockets.ts) that bursts as a blast.
+ * flies tick by tick (rockets.ts) that bursts as a blast. Thrown weapons (grenades, Molotovs) are held ready on Fire and
+ * thrown on its release (throwables.ts).
  */
 /** `charge`: C4 or a landmine (charges.ts), thrown or laid rather than fired. */
-export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame' | 'charge';
+export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame' | 'charge' | 'throw';
 
 /** Weapons a player carries. Damage is per hit; headshots multiply it. Times are in ticks. */
 export interface WeaponDef {
@@ -45,6 +46,8 @@ export interface WeaponDef {
   seeker?: boolean;
   /** The mortar: its shell lobs onto a spot picked by the aim's pitch (mortar.ts) instead of flying along the aim. */
   mortar?: boolean;
+  /** Thrown weapons: what leaves the hand (throwables.ts ThrownKind). The magazine is the one in hand; the next comes out over the reload. */
+  throws?: number;
 }
 
 /**
@@ -79,6 +82,8 @@ export const Weapon = {
   Mortar: 10,
   C4: 11,
   Mine: 12,
+  Grenade: 13,
+  Molotov: 14,
 } as const;
 
 /**
@@ -129,16 +134,22 @@ export const WEAPONS: readonly WeaponDef[] = [
   // Landmine (charges.ts): the trigger lays one at your feet; it arms after a moment and goes off under the next foot
   // or wheel. Up to MAX_MINES out at once; laying another past that takes up your oldest.
   { name: 'mine', kind: 'charge', damage: 0, headshot: 1, interval: 24, magazine: 5, reloadTicks: 0, range: 0 },
+  // Frag grenade (an M67): hold Fire to pull the pin and cook it (4 s fuse, throwables.ts GRENADE_FUSE_TICKS), let go to
+  // throw. It bounces and rolls, then goes off as a blast (BLAST_* times GRENADE_POWER). The next one is in hand a second later.
+  { name: 'grenade', kind: 'throw', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: Math.round(1 * TICK_HZ), range: 0, throws: 0 },
+  // Molotov cocktail: hold Fire to light the rag, let go to throw. It breaks on whatever it hits and splashes burning
+  // fuel that spreads across the ground (throwables.ts FirePool), setting people and cars alight.
+  { name: 'molotov', kind: 'throw', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: Math.round(1.2 * TICK_HZ), range: 0, throws: 1 },
 ];
 
 /** Bit per weapon in a player's inventory. */
 export const weaponBit = (weapon: number): number => 1 << weapon;
 /**
  * What everyone starts (and respawns) with: the carbine, the sidearm, the sniper rifle, the shotgun, the rocket
- * launcher, the flamethrower, C4 and landmines (kept for testing), and fists, which are never dropped. The rest are
+ * launcher, the flamethrower, C4, landmines, grenades and Molotovs (kept for testing), and fists, which are never dropped. The rest are
  * picked up.
  */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Rifle) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists) | weaponBit(Weapon.C4) | weaponBit(Weapon.Mine);
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Rifle) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists) | weaponBit(Weapon.C4) | weaponBit(Weapon.Mine) | weaponBit(Weapon.Grenade) | weaponBit(Weapon.Molotov);
 
 /**
  * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the
@@ -157,11 +168,14 @@ export const LOADOUTS: Record<Armory, { owned: number; weapon: number }> = {
 /** The weapon a police officer drops when they go down, under the street armory. */
 export const OFFICER_DROP = Weapon.Sidearm;
 
-/** The next weapon in `owned` after `current`, wrapping round; `current` if it's the only one. */
+/**
+ * The next weapon in `owned` after `current`, wrapping round; `current` if it's the only one. Throwables are left out of
+ * the cycle: they have a key of their own (F), so cycling the guns doesn't stop on a grenade.
+ */
 export function nextWeapon(owned: number, current: number): number {
   for (let i = 1; i <= WEAPONS.length; i++) {
     const w = (current + i) % WEAPONS.length;
-    if (owned & weaponBit(w)) return w;
+    if (owned & weaponBit(w) && WEAPONS[w]!.kind !== 'throw') return w;
   }
   return current;
 }
