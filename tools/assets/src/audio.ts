@@ -101,6 +101,12 @@ export const SOUNDS: Record<string, SoundSource> = {
   /** Herring gulls: everyday calls, and the shriek a flock gives when gunfire scatters it. */
   gull: { files: n('birds', 'gull', 3) },
   'gull-alarm': { files: ['birds/gull-alarm'], gain: 1.2 },
+  /** Dogs (CC0, see CREDITS.md): single barks, growls and a snarling lunge from SpaceJoe's dog-fight takes, whimpers from aunrea, yelps from unfa. */
+  'dog-bark': { files: n('animals', 'dog-bark', 4), gain: 1.1 },
+  'dog-growl': { files: n('animals', 'dog-growl', 2) },
+  'dog-bite': { files: n('animals', 'dog-bite', 1), gain: 1.1 },
+  'dog-whimper': { files: n('animals', 'dog-whimper', 2), gain: 0.8 },
+  'dog-yelp': { files: n('animals', 'dog-yelp', 3), gain: 1.1 },
   /** A swimmer screaming as a shark takes them, and the water bubbling out over it. */
   'drown-scream': { files: n('voice', 'drown-scream', 3) },
   gurgle: { files: n('water', 'gurgle', 2) },

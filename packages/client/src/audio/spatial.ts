@@ -34,6 +34,8 @@ export const PROFILES = {
   voice: { ref: 6, echo: 0.15, delay: false },
   /** A gull's call: loud and carrying, out over the water. */
   bird: { ref: 14, echo: 0.2, delay: true },
+  /** A dog's bark: sharp, carrying down a street. */
+  dog: { ref: 12, echo: 0.35, delay: true },
   music: { ref: 10, echo: 0.25, delay: false },
   rotor: { ref: 40, echo: 0.4, delay: false },
   /** A fighter's engine: louder than anything else in the city, heard right across the bay. */

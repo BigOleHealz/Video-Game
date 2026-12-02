@@ -12,6 +12,9 @@ import { SpearUi } from './spear-ui';
 import { poseLedgeHands, unposeLedgeHands } from './ledge-pose';
 import { poseDockLadder, poseLadder, unposeLadder } from './ladder-pose';
 import { BirdsView } from './birds-view';
+import { DogsView } from './dogs-view';
+import { DogVoices } from './audio/dog-voices';
+import { isDogId, type DogSnapshot } from '@game/shared';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
 import { DrunkUi } from './drunk-ui';
@@ -631,12 +634,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(treasureView.group);
   disposers.push(() => treasureView.dispose());
   /** Where a melee sound plays: someone's drawn position, else their snapshot one. */
-  /** A person's ragdoll key: pedestrians, officers and the infected are drawn as 'n<id>', players as 'p<id>'. */
-  const bodyKey = (id: number, snap: { peds: readonly PedSnapshot[] }): string => (snap.peds.some((p) => p.id === id) ? `n${id}` : `p${id}`);
+  /** A body's ragdoll key: pedestrians, officers and the infected are drawn as 'n<id>', dogs as 'd<id>', players as 'p<id>'. */
+  const bodyKey = (id: number, snap: { peds: readonly PedSnapshot[] }): string => (isDogId(id) ? `d${id}` : snap.peds.some((p) => p.id === id) ? `n${id}` : `p${id}`);
   const whereIs = (id: number, snap: { players: readonly PlayerSnapshot[]; peds: readonly PedSnapshot[]; vehicles: readonly VehicleSnapshot[] }, vehicle = false): { x: number; y: number; z: number } | null => {
     if (vehicle) return snap.vehicles.find((v) => v.id === id) ?? null;
     const avatar = avatars.get(id);
     if (avatar) return { x: avatar.position.x, y: avatar.position.y + 1.1, z: avatar.position.z };
+    if (isDogId(id)) {
+      const d = (snap as { dogs?: readonly DogSnapshot[] }).dogs?.find((o) => o.id === id);
+      return d ? { x: d.x, y: d.y + 0.45, z: d.z } : null;
+    }
     const p = snap.players.find((o) => o.id === id) ?? snap.peds.find((o) => o.id === id);
     return p ? { x: p.x, y: p.y + 1.1, z: p.z } : null;
   };
@@ -817,6 +824,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
   pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
+  // Dogs on their walkers' leashes: the nearest few, the model loading with the first one in range.
+  const dogView = new DogsView(haveAssets ? assets : null, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6, profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60, profile.tier === 'high' ? 0 : 1, profile.tier !== 'low', renderer, world.scene, camera);
+  world.scene.add(dogView.group);
+  const dogVoices = new DogVoices();
   // Officers carry the sidearm, posed like a player's.
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
   /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
@@ -911,6 +922,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     return seat.launch;
   };
   pedView.ragdolls = ragdolls;
+  dogView.ragdolls = ragdolls;
+  dogView.people = (id) => pedView.drawnAs(id)?.root ?? null;
   pedView.launch = (x, z) => (jackThrows.size ? jackThrows.near(x, z, performance.now() / 1000) : null);
   drivers.thrownOut = (id) => jackThrows.taken(id);
   // A car knocking someone down: a thud from the spot, and a jolt through the camera if it's the car we're driving.
@@ -1385,7 +1398,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       snapshotCount++;
       badge.players(snapshot.players.length);
       lastSnapshotAt = performance.now();
-      buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds, snapshot.marine, snapshot.helis ?? []);
+      buffer.push(snapshot.tick, snapshot.players, snapshot.vehicles, snapshot.peds, snapshot.marine, snapshot.helis ?? [], snapshot.dogs ?? []);
       heliSnap = { tick: snapshot.tick, helis: snapshot.helis ?? [] };
       // Traffic that left the map (or a cleared wreck) leaves our prediction's world too.
       if (sim.vehicles.size > snapshot.vehicles.length || snapshot.vehicles.some((v) => !sim.vehicles.has(v.id))) {
@@ -1501,6 +1514,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         else locomotion.get(id)?.flinch();
       };
       for (const s of snapshot.swings ?? []) {
+        // A dog's bite: its snarl and the snap of its jaws on whoever it caught, who flinches.
+        if (isDogId(s.attacker)) {
+          const at = s.kind === 'person' ? whereIs(s.target, snapshot) : null;
+          if (at) audio.dogBite(at);
+          if (s.kind === 'person') flinch(s.target);
+          continue;
+        }
         // A street fighter's punch: the swing as it's thrown (landing after the server's wind-up), the thud as it lands.
         if (snapshot.peds.some((p) => p.id === s.attacker)) {
           if (s.kind === 'swing') pedView.punch(s.attacker, PUNCH_WINDUP * TICK_DT);
@@ -1930,6 +1950,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     vehicles: [] as VehicleSnapshot[],
     peds: [] as PedSnapshot[],
     get pedsDrawn() { return pedView.drawn; },
+    dogs: [] as DogSnapshot[],
+    get dogsDrawn() { return dogView.drawn; },
+    /** A drawn dog's root (screenshots and tests). */
+    dogRoot: (id: number) => dogView.drawnAs(id),
     get driversDrawn() { return drivers.drawn; },
     /** For tests and screenshots: where the head of whoever sits at car `id`'s wheel is, as this client last heard of the car. */
     seatHead(id: number): [number, number, number] | null {
@@ -3350,6 +3374,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       carGlass.group.visible = false;
     }
     pedView.group.visible = !hideTraffic;
+    dogView.group.visible = !hideTraffic;
     // The aircraft first: their pilots are carried with them. Wrecks' broken-off pieces burn where they fly and lie.
     aircraftView.update(aircraftPoses, frameDt * debug.fxSpeed);
     for (const piece of aircraftView.pieces(wreckPieces)) fx.burningPiece(piece, frameDt * debug.fxSpeed);
@@ -3425,6 +3450,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The bank's people are server pedestrians, drawn only while its interior is built (the walls hide them from the street).
     const shown = bankView?.near ? peds : peds.filter((p) => bankPersonIndex(p.id) < 0);
     pedView.update(holdPeople ? [] : extras.length ? [...shown, ...extras] : shown, camera, frameDt, viewTick, (id) => hostagesDown && bankPersonIndex(id) >= 0, (id) => bankAct(id, hostagesDown, managerHanding));
+    // The dogs after their walkers, so each leash runs to the hand as it was just posed.
+    const dogs = buffer.sampleDogs(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
+    debug.dogs = dogs;
+    dogView.update(holdPeople ? [] : dogs, camera, frameDt, viewTick);
+    for (const c of dogVoices.step(dogs, frameDt, camera.position.x, camera.position.z)) audio.dog(c, c.kind);
     // The basketball, once everyone is posed: in its holder's hands as the clips drew them (bouncing on the dribble),
     // or replaying the server's shot.
     const handBall = (id: number): HandBall | null => {
@@ -3636,6 +3666,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     birds.dispose();
     spearUi.dispose();
     pedView.dispose();
+    dogView.dispose();
     pickupsView.dispose();
     ragdolls.dispose();
     weapons.dispose();

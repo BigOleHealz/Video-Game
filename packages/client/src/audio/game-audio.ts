@@ -124,7 +124,7 @@ export interface SnapshotAudio {
   blasts: readonly BlastEvent[];
 }
 
-export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble'];
+export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'engine-outboard', 'engine-inboard', 'jetski-idle', 'jetski-run', 'jetski-hard', 'boat-wash', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'fire', 'bank-robbery', 'ball-net', 'rotor', 'gull', 'gull-alarm', 'drown-scream', 'gurgle', 'bullet-glass', 'plate-glass', 'launch', 'rocket', 'flamethrower', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'engine-tank', 'tank-turbine', 'tank-tracks', 'tank-squeal', 'concrete-break', 'concrete-settle', 'rubble', 'dog-bark', 'dog-growl', 'dog-whimper', 'dog-yelp', 'dog-bite'];
 /**
  * Where the mute setting is kept. A new key: the old one ('audio.muted') was flipped by every press of M (the map),
  * so players who opened the map an odd number of times were left muted with no idea why. Everyone starts with sound.
@@ -457,6 +457,21 @@ export class GameAudio {
 
   gull(at: { x: number; y: number; z: number }, alarm: boolean): void {
     if (this.listener) this.play(alarm ? 'gull-alarm' : 'gull', at, PROFILES.bird, { level: alarm ? 1 : 0.8 });
+  }
+
+  /** A dog's bark, growl, whimper or yelp (see audio/dog-voices.ts for when). */
+  dog(at: { x: number; y: number; z: number }, kind: 'bark' | 'growl' | 'whimper' | 'yelp'): void {
+    if (!this.listener) return;
+    if (kind === 'bark') this.play('dog-bark', at, PROFILES.dog, { level: 1 });
+    else if (kind === 'growl') this.play('dog-growl', at, PROFILES.voice, { level: 0.9 });
+    else if (kind === 'whimper') this.play('dog-whimper', at, PROFILES.voice, { level: 0.7 });
+    else this.play('dog-yelp', at, PROFILES.dog, { level: 1 });
+  }
+
+  /** A dog's jaws closing on someone: the snap and a snarl. */
+  dogBite(at: { x: number; y: number; z: number }): void {
+    if (!this.listener) return;
+    this.play('dog-bite', at, PROFILES.voice, { level: 1 });
   }
 
   /**

@@ -13,6 +13,7 @@ import { LeafPhase } from '../bridge';
 import { MAX_SALVOS } from '../flares';
 import { MAX_THREATS, ThreatLevel } from '../homing';
 import { MAX_SMOKE } from '../smoke';
+import { DOG_ID_BASE, DogAct, MAX_DOGS_PER_SNAPSHOT } from '../dogs';
 
 describe('codec', () => {
   it('gives every message type its own id, so two features merged side by side cannot decode as each other', () => {
@@ -330,7 +331,7 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
-    bad[bad.length - 11] = 9; // the glass count (2 bytes), and the rocket, burning, flaming, flare, threat and smoke counts trail the bridges
+    bad[bad.length - 12] = 9; // the glass count (2 bytes), and the rocket, burning, flaming, flare, threat, smoke and dog counts trail the bridges
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
@@ -365,6 +366,20 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.flares).toEqual([]);
     expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], flares: Array.from({ length: MAX_SALVOS + 1 }, (_, i) => ({ ...salvo, id: i })) })).toThrow(ProtocolError);
+  });
+
+  it('round-trips dogs: pose, gait speed, act, down, coat, health and the owner on the leash', () => {
+    const dog = { id: DOG_ID_BASE + 3, x: -12.5, y: 0.25, z: 40.75, yaw: 2.1, speed: 1.35, act: DogAct.Bark, health: 31, down: true, coat: 5, owner: 1042 };
+    const loose = { ...dog, id: DOG_ID_BASE + 4, act: DogAct.Attack, down: false, coat: 0, owner: 0, health: 0, speed: 7.5 };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], dogs: [dog, loose] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.dogs).toHaveLength(2);
+    expect(decoded.dogs![0]).toMatchObject({ id: dog.id, x: -12.5, y: 0.25, z: 40.75, speed: 1.35, act: DogAct.Bark, health: 31, down: true, coat: 5, owner: 1042 });
+    expect(decoded.dogs![0]!.yaw).toBeCloseTo(2.1, 3);
+    expect(decoded.dogs![1]).toMatchObject({ act: DogAct.Attack, down: false, coat: 0, owner: 0, health: 0, speed: 7.5 });
+    const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(none.type === MessageType.Snapshot && none.dogs).toEqual([]);
+    expect(() => encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], dogs: Array.from({ length: MAX_DOGS_PER_SNAPSHOT + 1 }, (_, i) => ({ ...dog, id: DOG_ID_BASE + i })) })).toThrow(ProtocolError);
   });
 
   it("round-trips threats, smoke screens and a tank's smoke salvos left", () => {

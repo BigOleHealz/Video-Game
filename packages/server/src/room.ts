@@ -89,6 +89,7 @@ import { PATROL_COUNT, Traffic } from './traffic';
 import { BEAT_SHARE, Pedestrians, PUNCH_DAMAGE } from './pedestrians';
 import { Police, POLICE_LOOKS } from './police';
 import { Marine } from './marine';
+import { BITE_DAMAGE, Dogs } from './dogs';
 import { Economy } from './economy';
 import { Marina } from './marina';
 import { Showroom } from './showroom';
@@ -144,6 +145,8 @@ export class Room {
   /** Treasure on the East Quay reef. */
   readonly treasure: ReefTreasure;
   readonly peds: Pedestrians;
+  /** Dogs walked on leashes by some of the pedestrians. */
+  readonly dogs: Dogs;
   readonly casino: Casino;
   /** What this room plays: free roam, or Zombie Survival (free roam with waves of the infected for everyone in the room). */
   readonly mode: GameMode;
@@ -201,7 +204,7 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
@@ -218,11 +221,24 @@ export class Room {
     this.peds.populate();
     // A civilian at a fixed post (end-to-end tests that need someone who stays put to shoot).
     if (options.pedAt) this.peds.post(options.pedAt.x, options.pedAt.z, options.pedAt.yaw, 0);
+    // Dogs on leashes (tests default to none). A bite hurts like a punch and goes out as a swing, for the sound.
+    this.dogs = new Dogs(this.sim, {
+      walker: (id, tick) => this.peds.walker(id, tick),
+      walkers: (tick, out) => this.peds.dogWalkers(tick, out),
+      bite: (dog, player, tick) => {
+        this.combat.hurt(player, BITE_DAMAGE, tick);
+        this.combat.addSwing({ attacker: dog, kind: 'person', target: player });
+      },
+    }, (options.seed ?? 1) + 43, options.dogs ?? 0);
+    this.dogs.populate(0);
+    // A dog tied up at a fixed spot (end-to-end tests that need one that stays put).
+    if (options.dogAt) this.dogs.tie(options.dogAt.x, options.dogAt.z, options.dogAt.yaw, 0);
     this.mode = options.mode ?? 'free';
     // Zombie Survival starts everyone at the plaza its waves were laid out around.
     this.spawn = options.spawn ?? (this.mode === 'zombies' ? { x: ZOMBIE_ZONE.x, z: ZOMBIE_ZONE.z, yaw: 0 } : undefined);
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
     this.combat.armory = options.armory ?? 'testing';
+    this.combat.dogs = this.dogs;
     this.glass = new Glass(layout);
     this.combat.glass = this.glass;
     this.pickups = new WeaponPickups(this.sim, this.combat, this.combat.armory, hasBase(layout));
@@ -582,6 +598,7 @@ export class Room {
     this.traffic.step(this.tick);
     this.bailOut();
     this.peds.step(this.tick);
+    this.dogs.step(this.tick);
     this.shoves();
     this.pursuit.step(this.tick);
     this.patrol.step(this.tick);

@@ -1,4 +1,4 @@
-import type { HeliSnapshot, MarineSnapshot, PedSnapshot, PlayerSnapshot, VehicleSnapshot } from '@game/shared';
+import type { DogSnapshot, HeliSnapshot, MarineSnapshot, PedSnapshot, PlayerSnapshot, VehicleSnapshot } from '@game/shared';
 
 interface Frame {
   /** Server tick of the snapshot. */
@@ -8,6 +8,7 @@ interface Frame {
   peds: Map<number, PedSnapshot>;
   marine: Map<number, MarineSnapshot>;
   helis: Map<number, HeliSnapshot>;
+  dogs: Map<number, DogSnapshot>;
 }
 
 interface Pose {
@@ -27,10 +28,10 @@ export class SnapshotBuffer {
 
   constructor(private readonly capacity = 32) {}
 
-  push(tick: number, players: readonly PlayerSnapshot[], vehicles: readonly VehicleSnapshot[] = [], peds: readonly PedSnapshot[] = [], marine: readonly MarineSnapshot[] = [], helis: readonly HeliSnapshot[] = []): void {
+  push(tick: number, players: readonly PlayerSnapshot[], vehicles: readonly VehicleSnapshot[] = [], peds: readonly PedSnapshot[] = [], marine: readonly MarineSnapshot[] = [], helis: readonly HeliSnapshot[] = [], dogs: readonly DogSnapshot[] = []): void {
     const last = this.frames.at(-1);
     if (last && tick <= last.tick) return;
-    this.frames.push({ tick, players: new Map(players.map((p) => [p.id, p])), vehicles: new Map(vehicles.map((v) => [v.id, v])), peds: new Map(peds.map((p) => [p.id, p])), marine: new Map(marine.map((a) => [a.id, a])), helis: new Map(helis.map((h) => [h.id, h])) });
+    this.frames.push({ tick, players: new Map(players.map((p) => [p.id, p])), vehicles: new Map(vehicles.map((v) => [v.id, v])), peds: new Map(peds.map((p) => [p.id, p])), marine: new Map(marine.map((a) => [a.id, a])), helis: new Map(helis.map((h) => [h.id, h])), dogs: new Map(dogs.map((d) => [d.id, d])) });
     if (this.frames.length > this.capacity) this.frames.shift();
   }
 
@@ -105,6 +106,11 @@ export class SnapshotBuffer {
     return this.sampleOf('peds', renderTick, tickDt, () => ({ x: 0, z: 0 }));
   }
 
+  /** Dogs at a fractional server tick (no extrapolation: a late snapshot holds them where they were). */
+  sampleDogs(renderTick: number, tickDt: number): DogSnapshot[] {
+    return this.sampleOf('dogs', renderTick, tickDt, () => ({ x: 0, z: 0 }));
+  }
+
   /** Sea life at a fractional server tick: position, heading and pitch blend (a dolphin's leap arcs smoothly). */
   sampleMarine(renderTick: number, tickDt: number): MarineSnapshot[] {
     const out = this.sampleOf('marine', renderTick, tickDt, () => ({ x: 0, z: 0 }));
@@ -146,7 +152,7 @@ export class SnapshotBuffer {
     this.frames = [];
   }
 
-  private sampleOf<K extends 'players' | 'vehicles' | 'peds' | 'marine' | 'helis', T extends Pose = Frame[K] extends Map<number, infer V> ? V & Pose : never>(
+  private sampleOf<K extends 'players' | 'vehicles' | 'peds' | 'marine' | 'helis' | 'dogs', T extends Pose = Frame[K] extends Map<number, infer V> ? V & Pose : never>(
     key: K,
     renderTick: number,
     tickDt: number,

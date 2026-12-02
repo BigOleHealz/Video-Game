@@ -160,6 +160,16 @@ removed, its colour map is re-encoded as WebP, and it is scaled, oriented and po
 procedurally in game. The spaniel and shepherd coats recolour the original red and cream
 fur in a shader.
 
+## dog/pitbull
+
+"PitBull" by Joseph.AD
+https://sketchfab.com/3d-models/pitbull-2be37d5b9f754ed4bcc2d8f41b23a1d7
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The dogs walked on leashes by pedestrians. Meshes joined and clips renamed (tools/assets/src/make-dog.ts); scaled,
+recoloured into several coats in a shader and ragdolled in game.
+
 ## dolphin
 
 "Common Dolphin" animation by kenchoo
@@ -650,6 +660,18 @@ The molotov takes layer a bottle smash with a slice of the flamethrower loop cre
 ## Gulls (`birds/`)
 
 Four herring-gull calls cut from one close recording: [Seagull by Vurca](https://freesound.org/people/Vurca/sounds/318092/) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), fetched through the LAION Freesound mirror). `gull-1` to `gull-3` are single calls and `gull-alarm` is a two-second run of agitated calls. Each was trimmed, mixed to mono, high-passed at 350 Hz, level-matched and faded, with an AAC (`.m4a`) copy for browsers that cannot decode Opus. Attribution is not required.
+
+## Dogs (`animals/`)
+
+Barks, growls, a bite, whimpers and yelps for the walked dogs, all [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) Freesound recordings fetched through the LAION Freesound mirror. Each was trimmed, mixed to mono, high-passed at 150 Hz, level-matched and faded, with an AAC (`.m4a`) copy for browsers that cannot decode Opus. Attribution is not required.
+
+| File | Source | Author |
+| --- | --- | --- |
+| `dog-bark-1` to `dog-bark-4` | [Dog Barking Single 1](https://freesound.org/s/483181/), [2](https://freesound.org/s/483180/), [3](https://freesound.org/s/483187/), [4](https://freesound.org/s/483186/) | SpaceJoe |
+| `dog-growl-1`, `dog-growl-2` | [Growling Dog 1](https://freesound.org/s/483188/), [Growling Dog 2](https://freesound.org/s/483190/) | SpaceJoe |
+| `dog-bite-1` | [Aggressive Barking Dog - 1](https://freesound.org/s/483176/) | SpaceJoe |
+| `dog-whimper-1`, `dog-whimper-2` | [Dog Whimper 1](https://freesound.org/s/495656/), [Dog Whimper 2](https://freesound.org/s/495661/) | aunrea |
+| `dog-yelp-1` to `dog-yelp-3` | [Dog's Yelping 5](https://freesound.org/s/160474/), [Dog's Yelping 6](https://freesound.org/s/160477/) | unfa |
 
 ## Shark-kill voices and gurgles (`voice/`, `water/`)
 

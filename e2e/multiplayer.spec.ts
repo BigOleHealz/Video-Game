@@ -383,7 +383,7 @@ async function startPedServer(): Promise<string> {
   });
   const url = `http://127.0.0.1:${port}`;
   // Its own process group, so stopping it takes pnpm, tsx and the server under them together.
-  pedServer = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(port), POLICE_ON: '1', TRAFFIC: '0', PEDS: '12', MARINE: '0', PED_AT: '6.5,30,3.14' }, stdio: 'ignore', detached: true });
+  pedServer = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(port), POLICE_ON: '1', TRAFFIC: '0', PEDS: '12', MARINE: '0', DOGS: '0', PED_AT: '6.5,30,3.14' }, stdio: 'ignore', detached: true });
   await expect.poll(async () => (await fetch(`${url}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
   return url;
 }
