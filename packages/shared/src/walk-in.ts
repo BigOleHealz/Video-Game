@@ -676,3 +676,24 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
     }
   }
 }
+
+/**
+ * The storey of a walk-in building someone at (x, y, z) is standing in (y at the feet), as the camera sees it: its
+ * ceiling, or under the stairwell's opening in the slab above the ceiling of the storey above, so the camera can rise up the shaft. Null
+ * outside every building's walls (or above its roof).
+ */
+export function walkInRoomAt(plans: readonly WalkInPlan[], x: number, z: number, y: number): { ceiling: number } | null {
+  for (const p of plans) {
+    const r = p.inner;
+    if (x < r.x0 || x > r.x1 || z < r.z0 || z > r.z1) continue;
+    for (let i = 0; i < p.levels.length; i++) {
+      const l = p.levels[i]!;
+      if (y < l.floor - 0.5 || y >= l.ceiling) continue;
+      const h = p.stairwell?.hole;
+      const up = p.levels[i + 1];
+      const inShaft = !!h && !!up && x >= h.x0 && x <= h.x1 && z >= h.z0 && z <= h.z1;
+      return { ceiling: inShaft ? up.ceiling : l.ceiling };
+    }
+  }
+  return null;
+}
