@@ -1,4 +1,4 @@
-import { propGround, simulateKnock, TICK_HZ, tumbleLength, tumblePose, type Knock, type Land, type PropPose, type PropStateMessage, type Simulation } from '@game/shared';
+import { propGround, WATER_LEVEL, simulateKnock, TICK_HZ, tumbleLength, tumblePose, type Knock, type Land, type PropPose, type PropStateMessage, type Simulation } from '@game/shared';
 
 /** A knock this client predicted stands this long (ticks, 1 s) before the server must have confirmed it. */
 const PREDICTED_GRACE = TICK_HZ;
@@ -10,10 +10,12 @@ const PREDICTED_GRACE = TICK_HZ;
  */
 export class PropsView {
   /** Tumbles under way or at rest, by prop id. */
-  private readonly tumbles = new Map<number, { knock: Knock; frames: Float32Array; length: number; settled: boolean }>();
+  private readonly tumbles = new Map<number, { knock: Knock; frames: Float32Array; length: number; settled: boolean; wet: boolean }>();
   private latest: PropStateMessage | null = null;
   private recheck = 0;
   private readonly pose: PropPose = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+  /** A prop's tumble carried it into the bay: which prop, and where (the foot as it went under). */
+  onSplash: ((id: number, x: number, z: number) => void) | null = null;
   private readonly ground: (x: number, z: number) => number;
 
   constructor(private readonly sim: Simulation, lands: readonly Land[], private readonly place: (id: number, pose: PropPose | null) => void) {
@@ -38,11 +40,16 @@ export class PropsView {
     }
   }
 
+  /** Knocks prop `id` over now, at (vx, vz) m/s, for tests and screenshots (the server's word would drop it again after a second). */
+  knock(id: number, vx: number, vz: number, now: number): void {
+    this.start(id, { at: now, vx, vz });
+  }
+
   private start(id: number, knock: Knock): void {
     const prop = this.sim.props.props[id];
     if (!prop || this.tumbles.has(id)) return;
     const frames = simulateKnock(prop, knock, this.ground);
-    this.tumbles.set(id, { knock, frames, length: tumbleLength(frames), settled: false });
+    this.tumbles.set(id, { knock, frames, length: tumbleLength(frames), settled: false, wet: false });
   }
 
   /** Poses every tumbling prop at server tick `now`. Settled ones aren't touched again. */
@@ -56,6 +63,11 @@ export class PropsView {
       if (t.settled) continue;
       const seconds = (now - t.knock.at) / TICK_HZ;
       this.place(id, tumblePose(t.frames, seconds, this.pose));
+      // Coming down into open water: one splash as it goes under.
+      if (!t.wet && this.pose.y < WATER_LEVEL) {
+        t.wet = true;
+        this.onSplash?.(id, this.pose.x, this.pose.z);
+      }
       if (seconds >= t.length) t.settled = true;
     }
   }
