@@ -1032,7 +1032,7 @@ export class Combat {
     }
     if (bird) this.birds!.hit(bird.key, tick);
     else if (air) this.aircraft!.damage(air.id, damage, tick, id);
-    else if (animal) this.marine!.damage(animal.id, damage, tick);
+    else if (animal) this.marine!.damage(animal.id, damage, tick, false); // a bullet kills it: it floats and bleeds; only a blast bursts it
     else if (hit && dropped?.has(hit.id)) {
       // Already dropped by an earlier pellet of this shell: it lands in the body, nothing more to take.
       return { shot, t, killed: false };

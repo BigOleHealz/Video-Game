@@ -47,6 +47,10 @@ export interface SeaLifeOptions {
   lod: number;
 }
 
+/** A shot body leaks blood for this many seconds, a puff every BLEED_EVERY (the cloud pool is shared and capped, so this stays cheap). */
+const BLEED_SECONDS = 14;
+const BLEED_EVERY = 0.5;
+
 interface View {
   id: number;
   species: Species;
@@ -74,6 +78,10 @@ interface View {
   /** A frenzied shark: lunging now, and seconds to its next splash at the surface. */
   lunging: boolean;
   churn: number;
+  /** Seconds since it died, while a shot or speared body leaks blood into the water (-1 when alive). */
+  bleed: number;
+  /** Seconds to the next puff of that leak. */
+  bleedNext: number;
 }
 
 const FORWARD = new THREE.Vector3();
@@ -212,7 +220,7 @@ export class SeaLife {
     root.add(body);
     root.rotation.order = 'YXZ';
     this.group.add(root);
-    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false, lunging: false, churn: 0 };
+    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false, lunging: false, churn: 0, bleed: -1, bleedNext: 0 };
     this.views.set(a.id, view);
     const length = SPECIES[a.species].length * marineScale(a.id);
     const look = LOOKS[a.species];
@@ -308,7 +316,21 @@ export class SeaLife {
     if (a.phase !== v.phase) {
       if (a.phase === MarinePhase.Bite || (a.phase === MarinePhase.Feed && v.phase !== MarinePhase.Bite)) this.blood(a, 1);
       if (a.phase === MarinePhase.Feed) this.blood(a, 2.5);
+      if (a.phase === MarinePhase.Dead) {
+        // A body that was shot or speared, not blown apart: a thick cloud where it died, then it keeps bleeding.
+        v.bleed = 0;
+        v.bleedNext = BLEED_EVERY;
+        this.onBlood?.(a.x, Math.min(a.y, WATER_LEVEL - 0.12), a.z, 1.6);
+      } else v.bleed = -1;
       v.phase = a.phase;
+    }
+    if (v.bleed >= 0 && v.bleed < BLEED_SECONDS) {
+      v.bleed += dt;
+      v.bleedNext -= dt;
+      if (v.bleedNext <= 0) {
+        v.bleedNext += BLEED_EVERY;
+        this.onBlood?.(a.x, Math.min(a.y, WATER_LEVEL - 0.12), a.z, 0.7 * (1 - v.bleed / BLEED_SECONDS) + 0.1);
+      }
     }
     // Blown apart: nothing left to draw (sea-gore throws the pieces).
     v.root.visible = a.phase !== MarinePhase.Burst;
