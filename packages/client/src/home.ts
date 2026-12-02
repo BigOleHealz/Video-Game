@@ -1,4 +1,5 @@
 import { loadQualitySetting, saveQualitySetting, type QualitySetting } from './quality';
+import { showCredits } from './credits';
 import { serverOrigin } from './connection';
 import type { GameMode } from '@game/shared';
 import { HOME_MODES, initialMode, lobbyView, MODE_CARDS, noticeText, parseLobby, type HomeNotice, type LobbyState } from './lobby';
@@ -27,6 +28,8 @@ const CSS = `.home{position:fixed;inset:0;z-index:20;overflow-y:auto;-webkit-ove
 .home-row button{padding:8px 16px;background:rgba(255,255,255,.14);color:#f2f4f0;font-weight:600}
 .home-empty{opacity:.6;padding:4px 2px}
 .home-set{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.06)}
+.home-credits{display:block;width:100%;margin-top:8px;padding:12px 14px;text-align:left;background:rgba(255,255,255,.06);color:#f2f4f0}
+.home-credits small{display:block;opacity:.65;font-size:13px}
 .home-set select{font:inherit;color:#f2f4f0;background:#1b2226;border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:6px 8px}`;
 
 const REFRESH_MS = 5000;
@@ -56,12 +59,14 @@ export function showHome(options: HomeOptions): () => void {
     <h2>Rooms</h2><div class="home-rooms"><div class="home-empty">Looking for rooms…</div></div>
     <h2>Settings</h2>
     <label class="home-set">Graphics <select class="home-quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <button type="button" class="home-credits"><b>Credits</b><small>The artists and projects behind the game’s models, sounds and code</small></button>
   </div>`;
   root.querySelector('h1')!.textContent = document.title;
   const play = root.querySelector<HTMLButtonElement>('.home-play')!;
   const list = root.querySelector<HTMLDivElement>('.home-rooms')!;
   const noticeBox = root.querySelector<HTMLDivElement>('.home-notice')!;
   const quality = root.querySelector<HTMLSelectElement>('.home-quality')!;
+  root.querySelector<HTMLButtonElement>('.home-credits')!.addEventListener('click', () => showCredits());
   quality.value = loadQualitySetting();
   quality.addEventListener('change', () => saveQualitySetting(quality.value as QualitySetting));
 

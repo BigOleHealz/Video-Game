@@ -129,6 +129,7 @@ import { showHome } from './home';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
+import { showCredits } from './credits';
 import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
 import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
 import { FrameGuard, type FrameError } from './frame-guard';
@@ -1362,6 +1363,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (on === policeOn) return;
       savePolicePreference(on);
       input.pressPolice();
+    },
+  });
+  settings.addAction({
+    id: 'credits',
+    title: 'Credits',
+    detail: 'The artists and projects behind the game’s models, sounds and code.',
+    onClick: () => {
+      settings.close();
+      showCredits();
     },
   });
   /** Whether the server has the police against us, as the last snapshot showed (they start off). */
