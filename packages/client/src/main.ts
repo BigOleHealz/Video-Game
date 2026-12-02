@@ -66,6 +66,7 @@ import { LanternParkView } from './lantern-park';
 import { Hud, type FlightView } from './hud';
 import { crewOf, gunnerViewYaw, SeatHud, seatFree, seatRows, type SeatRow } from './seat-hud';
 import { CasinoUi } from './casino-ui';
+import { ROULETTE_FELT_Y, rouletteCamera, spotAt, spotPoint } from './casino-roulette';
 import { CASINO_ROOM_FILL, CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
 import { EstateHousesView } from './estate-houses';
@@ -1395,6 +1396,25 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const mortarNdc = new THREE.Vector2();
   const mortarPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const mortarHit = new THREE.Vector3();
+  /** At the roulette rail the pointer is free: the felt box under it lights up, and a click (or tap) puts a chip there. */
+  const feltPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -ROULETTE_FELT_Y);
+  const feltSpot = (e: PointerEvent): number => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    mortarNdc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    mortarRay.setFromCamera(mortarNdc, camera);
+    return mortarRay.ray.intersectPlane(feltPlane, mortarHit) ? spotAt(mortarHit.x, mortarHit.z) : -1;
+  };
+  const onFeltMove = (e: PointerEvent): void => {
+    if (casinoUi.playingRoulette && e.pointerType === 'mouse') casinoRoom?.roulette.hover(feltSpot(e));
+  };
+  const onFeltDown = (e: PointerEvent): void => {
+    if (!casinoUi.playingRoulette || e.button !== 0) return;
+    const spot = feltSpot(e);
+    casinoRoom?.roulette.hover(spot);
+    casinoUi.chip(spot);
+  };
+  renderer.domElement.addEventListener('pointermove', onFeltMove);
+  renderer.domElement.addEventListener('pointerdown', onFeltDown);
   /** The ground a mortar's spot is on: as the server's (combat.ts mortarGround). */
   const mortarGround = (x: number, z: number): number => Math.max(WATER_LEVEL, sim.physics.carGround(x, z).y);
   /** The outward normal of the surface a shell coming down along (dx, dy, dz) meets at `at`; straight up if it's a vehicle or nothing. */
@@ -2261,6 +2281,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Ids of the remote players whose avatars are drawn this frame (same side of the pocket-room walls, on foot). */
     get shownRemotes() { return debug.remotes.filter((p) => avatars.get(p.id)?.visible).map((p) => p.id); },
     casinoAction: (action: number, arg = 0) => connection.sendCasino(action, arg),
+    get roulettePlaying() { return casinoUi.playingRoulette; },
+    /** Steps up to (or away from) the roulette table, as the Use button beside it does. */
+    playRoulette: (on: boolean) => casinoUi.setRoulette(on),
+    /** Where some roulette spots are on screen, in CSS pixels (screenshots click them). */
+    feltPoints: () => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      const named: Record<string, number> = { '0': 0, '17': 17, '36': 36, red: 37, black: 38, odd: 39, dozen2: 44 };
+      return Object.fromEntries(Object.entries(named).map(([k, spot]) => {
+        const [x, z] = spotPoint(spot);
+        const v = new THREE.Vector3(x, ROULETTE_FELT_Y, z).project(camera);
+        return [k, [rect.left + ((v.x + 1) / 2) * rect.width, rect.top + ((1 - v.y) / 2) * rect.height]];
+      }));
+    },
     /** The bank as the server last sent it, whether its interior is built, the prompt where we stand, and its buttons. */
     get bank() { return bank; },
     get bankRoom() { return !!bankView?.near; },
@@ -2889,7 +2922,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (!predictor || !connection.open) continue;
       const raw = drunkInput.bend(input.sample(), drunkShown, localTick, predictor.state?.vehicle !== 0 && !!predictor.state?.vehicle);
       // On the gaming floor nobody fires; at the table you stay put (the server holds the seat too).
-      const seated = casinoUi.seat >= 0;
+      // Playing roulette at the rail holds the player there too: E steps up to the table and away again.
+      const seated = casinoUi.seat >= 0 || casinoUi.playingRoulette;
+      if (casino && casinoUi.seat < 0 && (raw.buttons & Buttons.Use) && (casinoUi.playingRoulette || casinoUi.nearRoulette)) {
+        casinoUi.setRoulette(!casinoUi.playingRoulette);
+        raw.buttons &= ~Buttons.Use;
+      }
       // In the water guns stay quiet; with the head under, Fire is the speargun's (the server decides what it hits).
       const unarmed = predictor.state && inWater(predictor.state) && !canSpearfish(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
       const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | Buttons.Aim | (seated ? Buttons.Sprint : 0)) } : unarmed);
@@ -3355,13 +3393,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
 
     // Third-person orbit camera, further back in a car.
-    const seatedNow = casinoUi.seat >= 0;
+    const atWheel = casinoUi.playingRoulette;
+    const seatedNow = casinoUi.seat >= 0 || atWheel;
     if (seatedNow && !wasSeated) {
-      // Sitting down: face the dealer and let go of the mouse so the buttons can be clicked.
+      // Sitting down (or stepping up to the roulette rail): face the table and let go of the mouse so it can be clicked.
       input.yaw = 0;
       input.pitch = -0.6;
       document.exitPointerLock?.();
     }
+    if (!atWheel) casinoRoom?.roulette.hover(-1);
     wasSeated = seatedNow;
     // The map and a casino seat free the mouse on purpose: a key press after coming back to the window leaves it free.
     input.freeMouse = mapUi.isOpen || seatedNow;
@@ -3554,6 +3594,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const eye = adsEye.set(target.x + Math.cos(input.yaw) * right - Math.sin(input.yaw) * SIGHT_EYE_FORWARD, target.y + SIGHT_EYE_LIFT, target.z - Math.sin(input.yaw) * right - Math.cos(input.yaw) * SIGHT_EYE_FORWARD);
       camera.position.lerp(eye, adsK);
       camera.rotation.set(input.pitch, input.yaw, 0, 'YXZ');
+    }
+    if (atWheel) {
+      // At the roulette rail: leaning over the table, the wheel and the whole felt in view, our own body out of it.
+      const pose = rouletteCamera(camera.aspect, camera.fov);
+      camera.position.set(pose.x, pose.y, pose.z);
+      camera.lookAt(pose.lookX, pose.lookY, pose.lookZ);
+      if (body) body.visible = false;
     }
     if (debug.view) {
       camera.position.fromArray(debug.view);
@@ -4472,6 +4519,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     hud.dispose();
     lockHud.dispose();
     seatHud.dispose();
+    renderer.domElement.removeEventListener('pointermove', onFeltMove);
+    renderer.domElement.removeEventListener('pointerdown', onFeltDown);
     casinoUi.dispose();
     casinoRoom?.dispose();
     towerRoom?.dispose();
