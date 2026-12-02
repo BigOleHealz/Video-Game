@@ -230,6 +230,10 @@ for (const tier of ['low', 'medium'] as const) {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const { bytes, loadMs } = await open(page, tier);
+    // A mesh whose shader is still building in the background isn't drawn, so its draws, triangles and textures went
+    // uncounted (main read 733k triangles on Low where the built view is 815k). Before each count, build every shader
+    // in view at once: what's measured is the view as a player sees it once built.
+    const buildView = () => game<void>(page, 'return g.buildView()');
     const budget = BUDGETS[tier];
     const frames: Record<string, RenderInfo> = {};
     const groups: Record<string, Record<string, { main: number; shadow: number }>> = {};
@@ -237,6 +241,7 @@ for (const tier of ['low', 'medium'] as const) {
     for (const hour of [12, 21]) {
       await game(page, `g.setTime(${hour})`);
       await page.waitForTimeout(300);
+      await buildView();
       frames[hour] = await worstFrame(page);
       // Low only: under SwiftShader a Medium frame takes seconds, and the per-PR report is for the phone tier.
       if (tier === 'low') groups[hour] = await drawGroups(page);
@@ -251,6 +256,7 @@ for (const tier of ['low', 'medium'] as const) {
       for (const hour of [12, 21]) {
         await game(page, `g.setTime(${hour})`);
         await page.waitForTimeout(300);
+        await buildView();
         worldTriangles = Math.max(worldTriangles, (await worstFrame(page)).triangles);
       }
       await game(page, 'g.hideTraffic = false');
@@ -264,6 +270,10 @@ for (const tier of ['low', 'medium'] as const) {
       night: frames[21],
       ...(tier === 'low' ? { groups: { noon: groups[12], night: groups[21] }, worldTriangles, trafficWorst } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
+      // Where the texture memory goes when it's over: the largest textures on the GPU (client/src/texture-ledger.ts).
+      largestTextures: (await game<{ bytes: number; width: number; height: number; label: string; kind: string }[]>(page, 'return g.textures()'))
+        .slice(0, 12)
+        .map((t) => `${(t.bytes / MB).toFixed(1)} MB ${t.width}x${t.height} ${t.kind} ${t.label}`),
       frameMs: await frameTimes(page),
     };
     results[tier] = result;

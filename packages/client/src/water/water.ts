@@ -1,7 +1,5 @@
 import * as THREE from 'three/webgpu';
 import {
-  cameraFar,
-  cameraNear,
   cameraPosition,
   clamp,
   cos,
@@ -12,7 +10,6 @@ import {
   max,
   mix,
   normalize,
-  perspectiveDepthToViewZ,
   positionLocal,
   positionView,
   positionWorld,
@@ -29,10 +26,10 @@ import {
   uniform,
   vec2,
   vec3,
-  viewportDepthTexture,
   viewportSharedTexture,
 } from 'three/tsl';
 import { isScreenOnly } from '../screen-only';
+import { sceneViewZ } from '../scene-depth';
 import type { WaterQuality } from '../quality';
 import { clarity } from '../reef/water-light';
 import { bakeShoreField, type LandRect } from './shore';
@@ -298,7 +295,7 @@ export class BayWater {
       // never onto something in front of the water. Then absorb along the path through the water.
       const waterZ = positionView.z;
       const offsetUv = screenUV.add(normal.xz.mul(float(0.9).div(max(distance, 2))));
-      const zAt = (uv: Vec2Node) => perspectiveDepthToViewZ(viewportDepthTexture(uv).r, cameraNear, cameraFar);
+      const zAt = (uv: Vec2Node) => sceneViewZ(uv);
       const behind = zAt(offsetUv).lessThan(waterZ);
       const uv = select(behind, offsetUv, screenUV);
       const thickness = max(waterZ.sub(zAt(uv)), 0).mul(distance.div(max(waterZ.negate(), 0.01)));

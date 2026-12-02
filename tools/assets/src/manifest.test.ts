@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assetId, lodRatios, lodTextureSize, modelLodRatios, outputName } from './manifest';
+import { assetId, isFlatNormal, lodRatios, lodTextureSize, modelLodRatios, outputName } from './manifest';
 
 describe('asset manifest helpers', () => {
   it('derives ids from the path under assets/models', () => {
@@ -22,5 +22,17 @@ describe('asset manifest helpers', () => {
     expect(lodTextureSize('characters/civilian-1', 1, 2048)).toBe(1024);
     expect(lodTextureSize('characters/civilian-1', 2, 2048)).toBe(512);
     expect(lodTextureSize('cars/x', 2, 2048)).toBe(256);
+  });
+});
+
+describe('isFlatNormal', () => {
+  it('leaves out a normal map whose X and Y never move off 128', () => {
+    expect(isFlatNormal([{ stdev: 0 }, { stdev: 0.02 }, { stdev: 0.06 }])).toBe(true);
+    expect(isFlatNormal([{ stdev: 0.89 }, { stdev: 0.94 }, { stdev: 0.82 }])).toBe(true);
+  });
+  it('keeps any normal map with real relief', () => {
+    expect(isFlatNormal([{ stdev: 7.6 }, { stdev: 7.7 }, { stdev: 8.6 }])).toBe(false);
+    // Relief along one axis only (planks) still counts.
+    expect(isFlatNormal([{ stdev: 0.5 }, { stdev: 12.4 }, { stdev: 4.5 }])).toBe(false);
   });
 });

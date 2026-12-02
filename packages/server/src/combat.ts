@@ -152,6 +152,8 @@ import {
   rocketDirection,
   mortarAim,
   mortarClear,
+  MORTAR_DEPLOY_SLIP,
+  MORTAR_DEPLOY_TICKS,
   isMortar,
   type PlayerState,
   WATER_LEVEL,
@@ -215,6 +217,9 @@ import {
   doorGunRay,
   type DoorGun,
   MINIGUN,
+  ChargeKind,
+  MAX_C4,
+  MAX_MINES,
 } from '@game/shared';
 
 export interface Arms {
@@ -245,10 +250,14 @@ export interface Arms {
   swing: { at: number; lag: number } | null;
   /** Tick a knocked-down player gets up, 0 when standing. */
   downUntil: number;
+  /** Fire was held on the last input: a charge goes out once per press, not one each cooldown while held. */
+  fireHeld?: boolean;
   /** The weapon a reload in progress fills: the one in hand, or the sidearm when it started at the wheel. */
   reloadSlot?: number;
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts). Sent, so others draw it. */
   driveBy?: boolean;
+  /** The mortar set down (Buttons.Sights with it in hand): where it went down and on what tick (MORTAR_DEPLOY_TICKS). */
+  laid?: { x: number; z: number; tick: number } | undefined;
   /** The last tick the flamethrower put out a pulse of fire: sent as spraying while it's this tick or the one before. */
   flamed?: number;
   /** Flying: the tick the next rocket or missile may go, and how many have gone (they take the stations in turn). */
@@ -290,6 +299,7 @@ import type { Zombies } from './zombies';
 import type { Marine } from './marine';
 import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
+import { Charges, type ChargePerson } from './charges';
 import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, type Glass } from './glass';
 
 /** How long a sunk car with nobody aboard stays on the seabed before it's cleared (30 Hz ticks): 20 s. */
@@ -443,8 +453,8 @@ export class Combat {
   onCrime?: (player: number, crime: Crime, tick: number) => void;
   /** A car hit a person at `pace` m/s; (nx, nz) is the contact normal pointing at the car (the hit came from -nx, -nz). For dents. */
   onPersonHit?: (v: VehicleState, pace: number, nx: number, nz: number) => void;
-  /** Someone (player, pedestrian or officer) was just killed: they drop their cash. */
-  onDeath?: (id: number, tick: number) => void;
+  /** Someone (player, pedestrian or officer) was just killed: they drop their cash. `attacker` is the player credited, or 0. */
+  onDeath?: (id: number, tick: number, attacker: number) => void;
   /** The room's windows: shots, blows, blasts and crashes break them. */
   glass?: Glass;
   /** Where guns come from (shared combat.ts): what people start and respawn with, and whether officers drop one. */
@@ -465,6 +475,8 @@ export class Combat {
   /** The burning flares as heat sources, worked out once a tick when a missile needs them. */
   private heatCache: { tick: number; sources: LockTarget[] } | null = null;
   private nextRocket = 1;
+  /** C4 and landmines out in the room (charges.ts). */
+  readonly charges: Charges;
 
   constructor(
     private sim: Simulation,
@@ -472,6 +484,12 @@ export class Combat {
     private clock: () => number = () => 0,
     private peds?: Pedestrians,
   ) {
+    this.charges = new Charges({
+      sim,
+      blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker),
+      damageVehicle: (id, amount, tick, attacker) => this.damageVehicle(id, amount, tick, attacker, 'blast'),
+      people: () => this.chargePeople(),
+    });
     sim.onCrash = (v, incoming, nx, nz) => {
       if (isAircraft(v)) return this.crashAircraft(v, incoming);
       // The hit came from against the contact normal.
@@ -505,6 +523,7 @@ export class Combat {
     for (const v of this.sim.vehicles.values()) if (v.corpse === id) unset(v, 'corpse');
     this.arms.delete(id);
     this.runover.delete(id);
+    this.charges.removeOwner(id);
   }
 
   /** Handles one applied input's combat buttons: select or switch, reload, fire or swing. */
@@ -515,6 +534,10 @@ export class Combat {
     arms.clock = Math.min(arms.clock + 1, tick);
     arms.aim = input.yaw;
     arms.pitch = input.pitch ?? 0;
+    // The detonator works from anywhere, whatever is in hand: on foot, at the wheel, in the air.
+    if (input.buttons & Buttons.Detonate) this.charges.detonate(id, tick);
+    arms.ammo[Weapon.C4] = MAX_C4 - this.charges.count(id, ChargeKind.C4);
+    arms.ammo[Weapon.Mine] = MAX_MINES - this.charges.count(id, ChargeKind.Mine);
     // Flying: the trigger is the aircraft's gun, and Q and R work the jet's nozzle and gear (aircraft.ts), not the hands.
     const flying = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
     if (flying && isAircraft(flying) && flying.driver === id) {
@@ -550,6 +573,10 @@ export class Combat {
     }
     arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
     arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
+    // The mortar is laid while it's sighted: set down where they stand, and packed away again if they leave the spot.
+    if (arms.sights && WEAPONS[arms.weapon]!.mortar && !inWater(p)) {
+      if (!arms.laid || Math.hypot(p.x - arms.laid.x, p.z - arms.laid.z) > MORTAR_DEPLOY_SLIP) arms.laid = { x: p.x, z: p.z, tick };
+    } else arms.laid = undefined;
     // Aiming down a Stinger: its seeker looks for an aircraft or a tank along the aim.
     if (arms.sights && WEAPONS[arms.weapon]!.seeker && !inWater(p) && !arms.reloadUntil) this.shoulderSeek(p, input, tick, arms);
     else arms.lock = null;
@@ -563,13 +590,26 @@ export class Combat {
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
       return;
     }
+    if (weapon.kind === 'charge') {
+      const press = !!(input.buttons & Buttons.Fire) && !arms.fireHeld;
+      arms.fireHeld = !!(input.buttons & Buttons.Fire);
+      if (!press || p.down || stanceBusy(p) || onLedge(p) || inWater(p) || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
+      const placed = slot === Weapon.C4 ? this.charges.throwC4(id, p, input, tick) : this.charges.layMine(id, p, input, tick);
+      if (!placed) return;
+      cool(arms, weapon.interval, tick);
+      arms.ammo[slot] = Math.max(0, arms.ammo[slot]! - 1);
+      // Everyone else sees the arm go (the client's throw or lay), as a melee swing is shown.
+      if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
+      return;
+    }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[slot]! < weapon.magazine) this.reload(arms, slot, tick);
     if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || onLedge(p) || arms.reloadUntil || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
     if (weapon.kind === 'launcher' || weapon.kind === 'flame') {
       // Neither works from a car or in the water.
       if (seat || inWater(p)) return;
-      // A mortar under cover won't fire (its bomb would go off in the crew's faces).
-      if (weapon.mortar && !this.mortarAim(p, input).clear) return;
+      // A mortar fires only once it's set up on the ground (never from the shoulder), and not under cover (its bomb
+      // would go off in the crew's faces).
+      if (weapon.mortar && (!arms.laid || tick - arms.laid.tick < MORTAR_DEPLOY_TICKS || !this.mortarAim(p, input).clear)) return;
       if (arms.ammo[slot]! <= 0) {
         this.reload(arms, slot, tick);
         return;
@@ -1613,7 +1653,7 @@ export class Combat {
       this.peds?.char(id);
       this.police?.char(id);
     }
-    if (killed) this.onDeath?.(id, tick);
+    if (killed) this.onDeath?.(id, tick, attacker);
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
     return killed;
   }
@@ -1757,6 +1797,7 @@ export class Combat {
 
   blast(x: number, y: number, z: number, tick: number, source = 0, attacker = 0, power = 1): void {
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
+    this.charges.caughtIn(x, y, z, tick);
     this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS);
     for (const [id, p] of this.sim.players) {
       if (isDead(p) || p.vehicle) continue;
@@ -2050,6 +2091,7 @@ export class Combat {
   /** Once per tick, after movement: reloads, regeneration, respawns, vehicles, and the rewind history. */
   step(tick: number): void {
     this.flyRockets(tick);
+    this.charges.step(tick);
     this.crushUnderTanks();
     this.stepFlares(tick);
     this.burn(tick);
@@ -2106,6 +2148,15 @@ export class Combat {
       } else v.horn = true;
     }
     if (tick % 300 === 0) for (const vid of this.driverHealth.keys()) if (!this.sim.vehicles.has(vid)) this.driverHealth.delete(vid);
+  }
+
+  /** Everyone alive on foot now, for charges to stick to and mines to go off under. */
+  private *chargePeople(): Iterable<ChargePerson> {
+    for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) yield { id, x: p.x, y: p.y, z: p.z, yaw: p.yaw };
+    for (const list of [this.peds?.targets(), this.police?.targets(), this.zombies?.targets()]) {
+      if (!list) continue;
+      for (const t of list) if (this.alive(t.id)) yield t;
+    }
   }
 
   /** Whether a rewound target can still take a hit: on foot and alive now. */

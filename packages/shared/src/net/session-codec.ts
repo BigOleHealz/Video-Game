@@ -1,4 +1,5 @@
 import { wireDayClock, type DayClock } from '../world/day-clock';
+import { MAX_PLAYER_NAME } from '../accounts';
 
 /**
  * Wire bodies for joining a room: the client's Join and the server's Hello. codec.ts owns the header and
@@ -35,6 +36,10 @@ export const CloseCode = {
   Timeout: 4005,
   /** The same player resumed on another socket; this one is stale. */
   Replaced: 4006,
+  /** The join ticket was bad or expired, or the account was deleted: sign in again (or play as a guest). */
+  Unauthorized: 4007,
+  /** Saved games can't be loaded right now (the database is down): try again, or play as a guest. */
+  Unavailable: 4008,
 } as const;
 export type CloseCode = (typeof CloseCode)[keyof typeof CloseCode];
 
@@ -56,6 +61,10 @@ export interface HelloMessage {
   resumed: boolean;
   /** The room's time of day: every client works the hour out from this and the tick (world/day-clock.ts). */
   day: DayClock;
+  /** The player's name: their username when signed in, else a guest name the server made up ("Guest4821"). */
+  name: string;
+  /** True when the server knows this player's account (their cash and stats are saved). */
+  account: boolean;
 }
 
 /** Client → server, the first message on a socket opened with `?v=`: which room, and who's asking. */
@@ -67,7 +76,7 @@ export interface JoinMessage {
   mode: GameMode;
   /** '' for a fresh join, else the token from an earlier Hello. */
   resume: string;
-  /** '' for a guest. O2: a signed join ticket from the directory. */
+  /** '' for a guest, else a signed join ticket from the directory (POST /api/ticket): who the player is. */
   ticket: string;
 }
 
@@ -118,7 +127,7 @@ function tokenBytes(hex: string): Uint8Array {
 const hexOf = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 export function helloSize(m: HelloMessage): number {
-  return 4 + 4 + 1 + bytesOf(m.room, 32, 'room id').length + 1 + bytesOf(m.roomName, MAX_ROOM_NAME, 'room name').length + 1 + 1 + 1 + tokenBytes(m.resume).length + 1 + 2 + 2;
+  return 4 + 4 + 1 + bytesOf(m.room, 32, 'room id').length + 1 + bytesOf(m.roomName, MAX_ROOM_NAME, 'room name').length + 1 + 1 + 1 + tokenBytes(m.resume).length + 1 + 2 + 2 + 1 + bytesOf(m.name, MAX_PLAYER_NAME, 'name').length + 1;
 }
 
 export function writeHello(m: HelloMessage, view: DataView, start: number): void {
@@ -133,7 +142,9 @@ export function writeHello(m: HelloMessage, view: DataView, start: number): void
   view.setUint8(o++, m.resumed ? 1 : 0);
   const day = wireDayClock(m.day);
   view.setUint16(o, day.length); o += 2;
-  view.setUint16(o, Math.round(day.start * 100));
+  view.setUint16(o, Math.round(day.start * 100)); o += 2;
+  o = writeBytes(view, o, bytesOf(m.name, MAX_PLAYER_NAME, 'name'));
+  view.setUint8(o, m.account ? 1 : 0);
 }
 
 export function readHello(view: DataView, start: number): HelloMessage {
@@ -149,7 +160,9 @@ export function readHello(view: DataView, start: number): HelloMessage {
   const length = r.u16();
   const startHour = r.u16() / 100;
   if (startHour >= 24) throw new SessionCodecError('bad start hour');
-  return { type: HELLO_TYPE, playerId, tick, room, roomName, mode, capacity, resume: hexOf(token), resumed, day: { length, start: startHour } };
+  const name = r.text(MAX_PLAYER_NAME);
+  const account = r.u8() === 1;
+  return { type: HELLO_TYPE, playerId, tick, room, roomName, mode, capacity, resume: hexOf(token), resumed, day: { length, start: startHour }, name, account };
 }
 
 export function joinSize(m: JoinMessage): number {

@@ -46,3 +46,43 @@ export function swingPose(weapon: WeaponDef, age: number): SwingPose {
   }
   return mix(FOLLOW, READY, smooth((age - windup - follow) / (total - windup - follow)));
 }
+
+/** The gun root's turn and drop for a C4 throw or a mine being laid, and whether the charge is still in the hands. */
+export interface ChargePose {
+  pitch: number;
+  yaw: number;
+  drop: number;
+  held: boolean;
+}
+
+const C4_BACK = 0.16;
+const C4_RELEASE = 0.27;
+const MINE_DOWN = 0.36;
+
+/**
+ * `age` seconds into a throw (C4: an underarm lob, the arms swung back and then up and out, letting go on the way up)
+ * or a lay (mine: reaching down to the ground and setting it there), `total` seconds from one to the next. The next
+ * charge comes back into the hands just before the next can go.
+ */
+export function chargePose(mine: boolean, age: number, total: number): ChargePose {
+  const back = total - 0.1;
+  if (!(age >= 0) || age >= total) return { pitch: 0, yaw: 0, drop: 0, held: true };
+  if (mine) {
+    if (age < MINE_DOWN) {
+      const k = smooth(age / MINE_DOWN);
+      return { pitch: -1.15 * k, yaw: 0, drop: -0.3 * k, held: true };
+    }
+    const k = smooth(Math.min(1, (age - MINE_DOWN) / Math.max(0.05, back - MINE_DOWN)));
+    return { pitch: -1.15 * (1 - k), yaw: 0, drop: -0.3 * (1 - k), held: age >= back };
+  }
+  if (age < C4_BACK) {
+    const k = smooth(age / C4_BACK);
+    return { pitch: -1.05 * k, yaw: 0.35 * k, drop: -0.05 * k, held: true };
+  }
+  if (age < C4_RELEASE + 0.08) {
+    const k = Math.min(1, (age - C4_BACK) / (C4_RELEASE + 0.08 - C4_BACK));
+    return { pitch: -1.05 + 1.85 * k * (2 - k), yaw: 0.35 * (1 - k), drop: -0.05 * (1 - k), held: age < C4_RELEASE };
+  }
+  const k = smooth(Math.min(1, (age - C4_RELEASE - 0.08) / Math.max(0.05, back - C4_RELEASE - 0.08)));
+  return { pitch: 0.8 * (1 - k), yaw: 0, drop: 0, held: age >= back };
+}

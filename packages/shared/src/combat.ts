@@ -5,7 +5,8 @@ import { TICK_HZ } from './constants';
  * Guns fire hitscan rounds; melee weapons swing at whoever is in front of you. A launcher fires a rocket the server
  * flies tick by tick (rockets.ts) that bursts as a blast.
  */
-export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame';
+/** `charge`: C4 or a landmine (charges.ts), thrown or laid rather than fired. */
+export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame' | 'charge';
 
 /** Weapons a player carries. Damage is per hit; headshots multiply it. Times are in ticks. */
 export interface WeaponDef {
@@ -56,6 +57,11 @@ export interface WeaponDef {
 export interface AdsDef {
   fov: number;
   view: 'sights' | 'scope' | 'shoulder' | 'mortar';
+  /**
+   * Scopes with a magnification ring: the field of view (degrees) at each step, `fov` first. The mouse wheel (or the
+   * touch ZOOM button) steps through them while looking through the scope. Client only: the server's ray is the aim.
+   */
+  zooms?: readonly number[];
 }
 
 /** Index into WEAPONS for each weapon, so code never relies on the list's order by number. */
@@ -71,6 +77,8 @@ export const Weapon = {
   Flamethrower: 8,
   Stinger: 9,
   Mortar: 10,
+  C4: 11,
+  Mine: 12,
 } as const;
 
 /**
@@ -84,8 +92,11 @@ export const WEAPONS: readonly WeaponDef[] = [
   { name: 'carbine', kind: 'gun', damage: 22, headshot: 2.5, interval: 3, magazine: 30, reloadTicks: Math.round(2.2 * TICK_HZ), range: 250, ads: { fov: 42, view: 'sights' } },
   // Police sidearm: slower and shorter, a little harder hitting.
   { name: 'sidearm', kind: 'gun', damage: 28, headshot: 2.2, interval: 7, magazine: 12, reloadTicks: Math.round(1.5 * TICK_HZ), range: 120, ads: { fov: 50, view: 'sights' } },
-  // Meridian scoped rifle: a round a second, 2 body hits or 1 headshot, a five-round box and a long reload.
-  { name: 'rifle', kind: 'gun', damage: 60, headshot: 2, interval: 30, magazine: 5, reloadTicks: Math.round(3 * TICK_HZ), range: 450, ads: { fov: 16, view: 'scope' } },
+  // Bolt-action sniper rifle (an Accuracy International Arctic Warfare in .308 under a 5-25x scope): 2 body hits or
+  // any headshot (225) to kill, through the zoom steps of its scope out to 900 m, a five-round box and a bolt to work
+  // between shots (1.5 s, SNIPER_BOLT in the client). Its id stays Rifle: it's the scoped rifle the street armory
+  // leaves on the map, and the 3 key.
+  { name: 'sniper', kind: 'gun', damage: 90, headshot: 2.5, interval: 45, magazine: 5, reloadTicks: Math.round(3.4 * TICK_HZ), range: 900, ads: { fov: 14, view: 'scope', zooms: [14, 7, 3.6] } },
   // Baseball bat: 3 hits to drop someone, a slow wind-up you can see coming.
   { name: 'bat', kind: 'melee', damage: 34, headshot: 1, interval: 22, magazine: 0, reloadTicks: 0, range: 1.5, windup: 8, arc: 0.95, vehicleDamage: 10 },
   // Arcade sword: quicker and longer than the bat, 2 hits.
@@ -112,15 +123,22 @@ export const WEAPONS: readonly WeaponDef[] = [
   // aim's pitch picks (mortar.ts). A round dropped down the tube every couple of seconds; the shell bursts as a blast
   // (MORTAR_POWER). Found on the military base (pickups.ts BASE_PICKUP_SPOTS).
   { name: 'mortar', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.2 * TICK_HZ), range: 320, ads: { fov: 50, view: 'mortar' }, mortar: true },
+  // C4 (charges.ts): the trigger lobs a brick that sticks to whatever it meets; the detonator (G) sets off every one
+  // you have out. The magazine is how many you can have out at once (MAX_C4): one comes back with each that goes off.
+  { name: 'c4', kind: 'charge', damage: 0, headshot: 1, interval: 18, magazine: 5, reloadTicks: 0, range: 0 },
+  // Landmine (charges.ts): the trigger lays one at your feet; it arms after a moment and goes off under the next foot
+  // or wheel. Up to MAX_MINES out at once; laying another past that takes up your oldest.
+  { name: 'mine', kind: 'charge', damage: 0, headshot: 1, interval: 24, magazine: 5, reloadTicks: 0, range: 0 },
 ];
 
 /** Bit per weapon in a player's inventory. */
 export const weaponBit = (weapon: number): number => 1 << weapon;
 /**
- * What everyone starts (and respawns) with: the carbine, the sidearm, the shotgun, the rocket launcher and the
- * flamethrower (kept for testing), and fists, which are never dropped. The rest are picked up.
+ * What everyone starts (and respawns) with: the carbine, the sidearm, the sniper rifle, the shotgun, the rocket
+ * launcher, the flamethrower, C4 and landmines (kept for testing), and fists, which are never dropped. The rest are
+ * picked up.
  */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists);
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Rifle) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists) | weaponBit(Weapon.C4) | weaponBit(Weapon.Mine);
 
 /**
  * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the
