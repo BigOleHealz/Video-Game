@@ -12,6 +12,13 @@ const BACK_OUT = 9;
 const MAX_WAIT = 6;
 /** How far short of SWING the bot waits, so it reaches the turn at speed (metres). */
 const STAGE = 16;
+/**
+ * Knocked this far off the run in's line (metres), the bot gives the run up and goes round to SWING for a fresh one: the
+ * soak's bot finished 22 m off the line, out on the cross street at 14 m/s with the café whole (faster-first-join,
+ * 2026-12-02), still steering for a point on the line it never got back to. Wide of the 5-6 m a car is thrown sideways
+ * when it hits the café.
+ */
+const OFF_LINE = 8;
 
 export interface Bot {
   stop(): void;
@@ -39,6 +46,9 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
   let backingSince = -1;
   /** When the bot began waiting short of the run in for traffic to clear it, or -1. */
   let waitingSince = -1;
+  /** Where the driver was each half second over the last 20 s, printed by describe() when a run fails. */
+  const trail: string[] = [];
+  let trailAt = 0;
   ws.on('message', (data: ArrayBuffer) => {
     const m = decode(data);
     if (m.type === MessageType.Hello) id = m.playerId;
@@ -64,8 +74,9 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
       if (phase === 'drive' && leg === 0 && !hold && Math.hypot(me.x - SWING.x, me.z - SWING.z) < 4) leg = 1;
       // On the run in, aim at the point LOOK_AHEAD along the line from wherever the car is, so it settles onto the line.
       const along = (me.x - SWING.x) * RUN_IN.x + (me.z - SWING.z) * RUN_IN.z;
-      // Past the café without breaking it: go round to SWING and start the run in again.
-      if (leg === 1 && backingSince < 0 && along > CAFE_AT + MISSED) leg = 0;
+      // Past the café without breaking it, or knocked well off the line: go round to SWING and start the run in again.
+      const across = Math.abs((me.x - SWING.x) * RUN_IN.z - (me.z - SWING.z) * RUN_IN.x);
+      if (leg === 1 && backingSince < 0 && (along > CAFE_AT + MISSED || across > OFF_LINE)) leg = 0;
       const ahead = { x: SWING.x + RUN_IN.x * (along + LOOK_AHEAD), z: SWING.z + RUN_IN.z * (along + LOOK_AHEAD) };
       const target = phase === 'walk' ? car : leg === 0 ? SWING : ahead;
       const dx = target.x - me.x;
@@ -88,6 +99,11 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
           reverseUntil = t + 1.2;
         }
         const forward = last.vehicles.find((v) => v.id === me.vehicle)?.speed ?? 0;
+        if (t - trailAt >= 0.5) {
+          trailAt = t;
+          trail.push(`${me.x.toFixed(1)},${me.z.toFixed(1)} v${forward.toFixed(0)} leg${leg}${hold ? ' hold' : ''}${backingSince >= 0 ? ' back' : ''}${t < reverseUntil ? ' rev' : ''}`);
+          if (trail.length > 40) trail.shift();
+        }
         const fromSwing = Math.hypot(me.x - SWING.x, me.z - SWING.z);
         if (hold && fromSwing < STAGE) {
           // Wait well short of SWING, so the run in still starts at speed: from a standstill at SWING the car crept into
@@ -116,7 +132,7 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
         const snap = last as SnapshotMessage | null;
         const me = snap?.players.find((p) => p.id === id);
         const cars = (snap?.vehicles ?? []).filter((v) => !me || Math.hypot(v.x - me.x, v.z - me.z) < 20);
-        return JSON.stringify({ phase, leg, me: me && { x: +me.x.toFixed(1), z: +me.z.toFixed(1), vehicle: me.vehicle }, cars: cars.map((v) => ({ id: v.id, x: +v.x.toFixed(1), z: +v.z.toFixed(1), speed: +v.speed.toFixed(1), driver: v.driver, wrecked: v.wrecked })) });
+        return JSON.stringify({ phase, leg, me: me && { x: +me.x.toFixed(1), z: +me.z.toFixed(1), vehicle: me.vehicle }, cars: cars.map((v) => ({ id: v.id, x: +v.x.toFixed(1), z: +v.z.toFixed(1), speed: +v.speed.toFixed(1), driver: v.driver, wrecked: v.wrecked })), trail });
       },
     }));
   });
