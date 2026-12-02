@@ -8,8 +8,10 @@ const car = MAINLAND.vehicles[0]!;
 /** Metres along the run in: how far ahead of itself the car aims, and how far short of the gap it backs out to for another go. */
 const LOOK_AHEAD = 8;
 const BACK_OUT = 9;
-/** Longest the bot waits for the run in to clear before going anyway (seconds). */
-const MAX_WAIT = 25;
+/** Longest the bot waits for the run in to clear before going anyway (seconds): the server perf gives it 20 s in all. */
+const MAX_WAIT = 6;
+/** How far short of SWING the bot waits, so it reaches the turn at speed (metres). */
+const STAGE = 16;
 
 export interface Bot {
   stop(): void;
@@ -86,10 +88,13 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
           reverseUntil = t + 1.2;
         }
         const forward = last.vehicles.find((v) => v.id === me.vehicle)?.speed ?? 0;
-        if (hold && Math.hypot(me.x - SWING.x, me.z - SWING.z) < 12) {
-          // Brake to a stop and wait (moveZ +1 brakes while rolling forward, so ease off before it starts reversing).
+        const fromSwing = Math.hypot(me.x - SWING.x, me.z - SWING.z);
+        if (hold && fromSwing < STAGE) {
+          // Wait well short of SWING, so the run in still starts at speed: from a standstill at SWING the car crept into
+          // the corner signal and stopped against it. Back away (nose still to SWING) to STAGE metres out, then stand.
           movingAt = t;
-          input = { seq: ++seq, moveX: 0, moveZ: forward > 0.5 ? 1 : 0, yaw: 0, buttons: 0 };
+          const back = fromSwing < STAGE - 2;
+          input = { seq: ++seq, moveX: back ? Math.max(-1, Math.min(1, err * 2)) : 0, moveZ: back || forward > 0.5 ? 1 : 0, yaw: 0, buttons: 0 };
         } else if (t < reverseUntil || backingSince >= 0) input = { seq: ++seq, moveX: Math.max(-1, Math.min(1, err * 2)), moveZ: 1, yaw: 0, buttons: 0 };
         else input = { seq: ++seq, moveX: Math.max(-1, Math.min(1, -err * 2)), moveZ: Math.abs(err) > 0.4 ? -0.3 : -1, yaw: 0, buttons: 0 };
       } else {
