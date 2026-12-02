@@ -171,7 +171,7 @@ The estates with safes, the marina and yacht club, the superyacht, the jetty and
 **M5. The military island and carrier**
 The base, guards, the tank, helicopters with the cargo hook, jets with energy-based flight, the carrier deck, the rocket launcher and flamethrower, and fire spreading.
 
-**M5a. Drones** (the owner's ask, 2026-12-02; planned, not built)
+**M5a. Drones** (the owner's ask, 2026-12-02; built in one PR on branch `drones`: camera drone on J, bomb drone on K)
 Two flyable drones and a way to shoot them down. Both are flown from a handheld remote while the pilot's body stays where it is.
 
 1. **Camera drone.** A consumer quadcopter in the style of a DJI Phantom, generic and unbranded (no DJI name, logo or livery). J deploys it from the player's hands and starts flying it; J again or Escape flies the view back to the body (the drone lands where it is and can be picked up, or comes home if the signal is lost). The screen switches to the drone's camera with a simple OSD: altitude, distance from the pilot, battery, signal bars and a horizon line. Range about 300 m (signal fades with grain past 250 m) and about 4 minutes of battery; either running out lands it. Flight is stabilised and easy: W/S/A/D move, mouse yaws and tilts the gimbal, Space climbs, C descends, about 15 m/s top speed. The point is scouting: you see what's around you from above.
