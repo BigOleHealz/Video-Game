@@ -211,6 +211,7 @@ import {
   unset,
   type Fields,
   doorGun,
+  seatKeys,
   doorGunRay,
   type DoorGun,
   MINIGUN,
@@ -447,8 +448,8 @@ export class Combat {
   onCrime?: (player: number, crime: Crime, tick: number) => void;
   /** A car hit a person at `pace` m/s; (nx, nz) is the contact normal pointing at the car (the hit came from -nx, -nz). For dents. */
   onPersonHit?: (v: VehicleState, pace: number, nx: number, nz: number) => void;
-  /** Someone (player, pedestrian or officer) was just killed: they drop their cash. */
-  onDeath?: (id: number, tick: number) => void;
+  /** Someone (player, pedestrian or officer) was just killed: they drop their cash. `attacker` is the player credited, or 0. */
+  onDeath?: (id: number, tick: number, attacker: number) => void;
   /** The room's windows: shots, blows, blasts and crashes break them. */
   glass?: Glass;
   /** Where guns come from (shared combat.ts): what people start and respawn with, and whether officers drop one. */
@@ -540,7 +541,8 @@ export class Combat {
       if (!p.down) this.doorGunFire(id, flying, gun, input, tick, arms);
       return;
     }
-    if (flying && isAircraft(flying) && p.seat && input.buttons & Buttons.Switch && input.select === undefined) return;
+    // In the Black Hawk's cabin Q and the number keys move seats (sim.ts), so they don't switch weapons.
+    if (flying && isAircraft(flying) && p.seat && (input.buttons & Buttons.Switch || (input.select !== undefined && seatKeys(flying)))) return;
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
     else if (input.buttons & Buttons.Switch) this.equip(arms, nextWeapon(arms.owned, arms.weapon), tick);
     // At the wheel the only gun is the sidearm, out of the window while aiming (drive-by.ts).
@@ -1617,7 +1619,7 @@ export class Combat {
       this.peds?.char(id);
       this.police?.char(id);
     }
-    if (killed) this.onDeath?.(id, tick);
+    if (killed) this.onDeath?.(id, tick, attacker);
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
     return killed;
   }

@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
@@ -57,6 +57,7 @@ import { CasinoTerraceView } from './casino-terrace';
 import { EstateGroundsView } from './estate-grounds';
 import { LanternParkView } from './lantern-park';
 import { Hud, type FlightView } from './hud';
+import { crewOf, gunnerViewYaw, SeatHud, seatFree, seatRows, type SeatRow } from './seat-hud';
 import { CasinoUi } from './casino-ui';
 import { CASINO_ROOM_FILL, CasinoRoom } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
@@ -130,6 +131,7 @@ import { rocketDirection, isMortar, mortarAim, mortarClear, mortarFallTime, mort
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
+import { joinTicket, prefetchTicket } from './account';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
@@ -639,6 +641,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** A door gunner's camera rides this far over their gun's pintle (m). */
   const GUNNER_EYE = 0.42;
   const GUNNER_SHOULDER = 0.3;
+  /** The door-gun seat we sat in last frame: a new one turns the view out of its door. */
+  let gunnedSeat: number | undefined;
   /** The cabin a door gunner's camera stays in (Black Hawk frame, m): under the roof, short of the far wall. */
   const GUNNER_CABIN = { min: { x: -1.05, y: 0.9, z: -4.5 }, max: { x: 1.05, y: 2.32, z: 0.5 } };
   const gunnerOffset = new THREE.Vector3();
@@ -988,6 +992,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const hud = new Hud();
   const aircraftPanel = new AircraftPanel(document.body);
   const lockHud = new LockHud();
+  const seatHud = new SeatHud();
+  /** Who sits where in the multi-seat aircraft we're in (seat → player id), as last drawn: number keys take only free seats. */
+  let crew = new Map<number, number>();
   /** The casino table as the server last described it, while we are inside the gaming room. */
   let casino: CasinoStateMessage | null = null;
   let casinoRoom: CasinoRoom | null = null;
@@ -1527,7 +1534,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       roomId = hello.room;
       resume = hello.resume;
       reconnectTries = 0;
-      badge.joined(hello.roomName, hello.capacity);
+      badge.joined(hello.roomName, hello.capacity, hello.name);
       settings.setRoom(hello.roomName);
       // A new player starts with the police off again: the saved choice is carried over once more.
       policeSynced = false;
@@ -1860,6 +1867,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (code === CloseCode.Full) return end({ kind: 'full' });
       if (code === CloseCode.NoRoom) return end({ kind: 'gone' });
       if (code === CloseCode.Replaced) return end({ kind: 'replaced' });
+      if (code === CloseCode.Unauthorized) return end({ kind: 'signin' });
+      if (code === CloseCode.Unavailable) return end({ kind: 'saves' });
       // Anything else is a drop (lost signal, a backgrounded tab): keep trying while the server holds our player.
       if (reconnectTries >= RECONNECT_TRIES) return end({ kind: 'lost' });
       badge.status('Reconnecting…');
@@ -1868,13 +1877,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       holdReconnect = 0;
       reconnectTimer = window.setTimeout(() => {
         if (ended) return;
-        connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
+        connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket });
         connection.connect();
       }, wait);
     },
   };
   // Opened after the first frame (below).
-  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume });
+  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice): void => {
     if (ended) return;
@@ -2230,6 +2239,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return { body: avatar.rotation.y, head: f ? Math.atan2(f.x, f.z) : null };
     },
     remotes: [] as PlayerSnapshot[],
+    /** The seat panel's rows while in a multi-seat aircraft (null otherwise). */
+    seats: null as SeatRow[] | null,
     press: (code: string, down: boolean) => input.press(code, down),
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
     /** The scene, for draw-call profiling in perf scripts. */
@@ -2478,6 +2489,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const estimatedTick = buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT;
     input.viewTick = Math.max(0, Math.round(estimatedTick - INTERP_DELAY_TICKS));
 
+    // A door gunner looks out of their door: the view turns only as far as the gun does (so the camera never swings
+    // round into the cabin), and taking the gun faces it straight out.
+    {
+      const craft = predictor?.vehicle;
+      const seat = predictor?.state?.seat;
+      const gun = craft && seat ? doorGun(craft, seat) : null;
+      if (craft && gun) {
+        const fresh = gunnedSeat !== seat;
+        input.yaw = gunnerViewYaw(craft.yaw, gun, input.yaw, fresh);
+        // Counts as a look, so the ride-along camera doesn't swing it round behind the nose.
+        if (fresh) input.noteLook();
+      }
+      gunnedSeat = gun ? seat : undefined;
+    }
+
     // Fixed-rate input: each sample is one simulation step on both client and server.
     accumulator += frameDt;
     input.touch.driving = (predictor?.state?.vehicle ?? 0) !== 0;
@@ -2507,6 +2533,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // In the water guns stay quiet; with the head under, Fire is the speargun's (the server decides what it hits).
       const unarmed = predictor.state && inWater(predictor.state) && !canSpearfish(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
       const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | Buttons.Aim | (seated ? Buttons.Sprint : 0)) } : unarmed);
+      // In the Black Hawk a number key is a seat: a taken one isn't asked for (we'd predict the move and snap back).
+      const craft = predictor.vehicle;
+      if (cmd.select !== undefined && craft && seatKeys(craft) && !seatFree(crew, cmd.select, playerId)) delete cmd.select;
       previous = predictor.visual;
       previousY = predictor.state?.y ?? 0;
       const body = predictor.vehicle;
@@ -2617,6 +2646,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     const remotes = buffer.sample(estimatedTick - INTERP_DELAY_TICKS, TICK_DT).filter((p) => p.id !== playerId);
     debug.remotes = remotes;
+    // The seat panel: who's where in the aircraft we're in (our own seat as predicted, the pilot from the vehicle).
+    {
+      const craft = predictor?.vehicle;
+      const me = predictor?.state;
+      crew = craft && me && seatKeys(craft) ? crewOf(craft, [...remotes, { id: playerId, vehicle: me.vehicle, seat: me.seat }]) : new Map();
+      const rows = craft && seatKeys(craft) && !craft.wrecked ? seatRows(craft, crew, playerId) : null;
+      seatHud.update(rows);
+      debug.seats = rows;
+    }
     const seen = new Set<number>();
     for (const p of remotes) {
       seen.add(p.id);
@@ -3864,6 +3902,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     aircraftPanel.dispose();
     hud.dispose();
     lockHud.dispose();
+    seatHud.dispose();
     casinoUi.dispose();
     casinoRoom?.dispose();
     towerRoom?.dispose();
@@ -3975,6 +4014,7 @@ function boot(): void {
   const enter = (room: string, mode: GameMode, resume?: string): void => {
     if (starting || session) return;
     starting = true;
+    prefetchTicket();
     hideHome?.();
     hideHome = null;
     void startWorld({
