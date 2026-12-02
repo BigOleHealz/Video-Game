@@ -1,82 +1,45 @@
 import * as THREE from 'three/webgpu';
-import { BLACKJACK_SEATS, BLACKJACK_TABLE, SEAT_COUNT, rankOf, suitOf, type CasinoStateMessage } from '@game/shared';
+import { BLACKJACK_STOOLS, BLACKJACK_TABLE, SEAT_COUNT, STOOL_SEAT, type CasinoStateMessage } from '@game/shared';
 import { disposeObject } from './assets';
+import { BlackjackCards } from './blackjack-cards';
+import { SeatKind, type Seat } from './vehicle-seat';
 import { RouletteView } from './casino-roulette';
 import { CasinoWings } from './casino-wings';
 import { CasinoFloor } from './casino-floor';
 import type { AssetLibrary } from './assets';
 
 const TABLE = BLACKJACK_TABLE;
-/** Larger than a real card (63 × 88 mm) so they read from the seat. */
-const CARD_W = 0.11;
-const CARD_H = 0.155;
-const MAX_CARDS = 8;
 const MAX_CHIPS = 8;
-const FELT_Y = TABLE.height + 0.012;
+
+/** Where a seat's chips stand: on the line from the middle of the dealer's edge out to its stool, nearer the player than the cards. */
+function chipSpot(seat: number): { x: number; z: number } {
+  const stool = BLACKJACK_STOOLS[seat]!;
+  const z0 = TABLE.z - TABLE.hz;
+  return { x: TABLE.x + (stool.x - TABLE.x) * 0.6, z: z0 + (stool.z - z0) * 0.6 };
+}
 
 /**
- * Where a seat's cards (or chips) go on the half-moon felt: on an arc round the dealer's straight edge (north), the
- * seat's offset along the table turned into an angle, `reach` of the way out to the padded rail.
+ * A blackjack stool as a seat (the frame is the stool's: floor at y 0, facing the dealer down -z): the pelvis on the
+ * cushion, feet on the stool's ring, both hands resting on the table's padded rail.
  */
-function seatSpot(dx: number, reach: number): { x: number; z: number } {
-  const angle = (dx / 1.5) * 1.0;
-  const straight = TABLE.z - TABLE.hz;
-  return { x: TABLE.x + Math.sin(angle) * 1.2 * reach, z: straight + Math.cos(angle) * 1.55 * reach };
+export const TABLE_SEAT: Seat = {
+  kind: SeatKind.Wheel,
+  hip: new THREE.Vector3(0, STOOL_SEAT, 0),
+  grip: new THREE.Vector3(0, TABLE.height + 0.03, -0.32),
+  spread: 0.2,
+  tilt: 0,
+  lean: 0.2,
+  footwell: { floor: 0.3, pedals: -0.36 },
+  hands: { left: new THREE.Vector3(-0.2, TABLE.height + 0.02, -0.34), right: new THREE.Vector3(0.2, TABLE.height + 0.02, -0.34) },
+};
+/** Where a seated player's eyes are over their stool: above the cushion, leaning a little in toward the felt. */
+export const SEATED_EYE = { up: 0.68, forward: 0.24 } as const;
+export function stoolEye(stool: { x: number; z: number; yaw: number }): { x: number; y: number; z: number } {
+  return { x: stool.x - Math.sin(stool.yaw) * SEATED_EYE.forward, y: STOOL_SEAT + SEATED_EYE.up, z: stool.z - Math.cos(stool.yaw) * SEATED_EYE.forward };
 }
 
 const std = (color: number, opts: { roughness?: number; metalness?: number; emissive?: number; emissiveIntensity?: number } = {}): THREE.MeshStandardNodeMaterial =>
   new THREE.MeshStandardNodeMaterial({ color, roughness: opts.roughness ?? 0.7, metalness: opts.metalness ?? 0, emissive: opts.emissive ?? 0x000000, emissiveIntensity: opts.emissiveIntensity ?? 1 });
-
-/** 13 ranks × 4 suits, then a row with the card back. */
-function cardAtlas(): THREE.CanvasTexture {
-  const w = 96;
-  const h = 134;
-  const canvas = document.createElement('canvas');
-  canvas.width = w * 13;
-  canvas.height = h * 5;
-  const g = canvas.getContext('2d')!;
-  const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-  const suits = ['♠', '♥', '♦', '♣'];
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  for (let s = 0; s < 4; s++) {
-    for (let r = 0; r < 13; r++) {
-      const x = r * w;
-      const y = s * h;
-      g.fillStyle = '#f7f2e4';
-      g.fillRect(x + 2, y + 2, w - 4, h - 4);
-      g.strokeStyle = '#c9c1a8';
-      g.lineWidth = 2;
-      g.strokeRect(x + 3, y + 3, w - 6, h - 6);
-      g.fillStyle = s === 1 || s === 2 ? '#b3261e' : '#16161a';
-      g.font = 'bold 34px system-ui, sans-serif';
-      g.fillText(ranks[r]!, x + 20, y + 26);
-      g.font = '28px system-ui, sans-serif';
-      g.fillText(suits[s]!, x + 20, y + 54);
-      g.font = '56px system-ui, sans-serif';
-      g.fillText(suits[s]!, x + w / 2, y + h / 2 + 18);
-    }
-  }
-  for (let i = 0; i < 1; i++) {
-    const y = 4 * h;
-    g.fillStyle = '#6f1b27';
-    g.fillRect(2, y + 2, w - 4, h - 4);
-    g.strokeStyle = '#e8c46a';
-    g.lineWidth = 3;
-    g.strokeRect(10, y + 10, w - 20, h - 20);
-    g.beginPath();
-    g.moveTo(w / 2, y + 22);
-    g.lineTo(w - 22, y + h / 2);
-    g.lineTo(w / 2, y + h - 22);
-    g.lineTo(22, y + h / 2);
-    g.closePath();
-    g.stroke();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
 
 const CHIP_COLORS: Record<number, number> = { 0: 0xd8d4c8, 10: 0xe9e6df, 20: 0xc0392b, 50: 0x1f8a4c };
 
@@ -90,10 +53,9 @@ export const CASINO_ROOM_FILL = { sky: 0xffe0b8, ground: 0x3a2418, intensity: 0.
 
 export class CasinoRoom {
   readonly group = new THREE.Group();
-  private readonly cards: THREE.Mesh[] = [];
+  private readonly cards = new BlackjackCards();
   private readonly chips: THREE.Mesh[][] = [];
   private readonly turnRing: THREE.Mesh;
-  private readonly atlas = cardAtlas();
   private readonly roulette = new RouletteView();
   private readonly wings: CasinoWings;
   private readonly floor: CasinoFloor;
@@ -109,15 +71,8 @@ export class CasinoRoom {
     // and sconces, and a soft warm fill (CASINO_ROOM_FILL, through the world's own sky light) so nothing falls to black on
     // tiers without point lights.
 
-    // Card and chip pools, positioned when the table changes.
-    const cardMat = new THREE.MeshStandardNodeMaterial({ map: this.atlas, roughness: 0.6 });
-    for (let i = 0; i < (SEAT_COUNT + 1) * MAX_CARDS; i++) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(CARD_W, CARD_H), cardMat);
-      m.rotation.x = -Math.PI / 2;
-      m.visible = false;
-      g.add(m);
-      this.cards.push(m);
-    }
+    // The cards (dealt out of the shoe) and the chip stacks, laid out when the table changes.
+    g.add(this.cards.group);
     const chipGeometry = new THREE.CylinderGeometry(0.035, 0.035, 0.012, 20);
     const chipMaterials = new Map<number, THREE.Material>(Object.entries(CHIP_COLORS).map(([stake, color]) => [Number(stake), std(color, { roughness: 0.4 })]));
     for (let s = 0; s < SEAT_COUNT; s++) {
@@ -149,6 +104,7 @@ export class CasinoRoom {
   /** Scrolls the waterfall. `dt` is seconds. */
   update(dt: number): void {
     this.roulette.update(dt);
+    this.cards.update(dt);
     // Furniture models arrive after the light: give them its copies too, a couple of times a second.
     this.envCheck -= dt;
     if (this.env && this.envCheck <= 0) {
@@ -187,32 +143,16 @@ export class CasinoRoom {
     });
   }
 
+  get cardStats(): { shown: number; flying: number } {
+    return this.cards.stats;
+  }
+
   /** Lays the cards and chips out the way the server says the table is. */
   showTable(state: CasinoStateMessage): void {
     this.roulette.show(state.roulette);
-    const layout = (slot: number, cards: readonly number[], x: number, z: number): void => {
-      for (let i = 0; i < MAX_CARDS; i++) {
-        const mesh = this.cards[slot * MAX_CARDS + i]!;
-        const card = cards[i];
-        mesh.visible = card !== undefined;
-        if (card === undefined) continue;
-        const col = card < 0 ? 0 : rankOf(card);
-        const row = card < 0 ? 4 : suitOf(card);
-        const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute;
-        const [u0, u1, v1, v0] = [col / 13, (col + 1) / 13, 1 - row / 5, 1 - (row + 1) / 5];
-        uv.setXY(0, u0, v1).setXY(1, u1, v1).setXY(2, u0, v0).setXY(3, u1, v0);
-        uv.needsUpdate = true;
-        // Slightly fanned, newest on top.
-        mesh.position.set(x + (i - (cards.length - 1) / 2) * Math.min(0.125, 0.9 / cards.length), FELT_Y + 0.001 * (i + 1), z + i * 0.004);
-        mesh.rotation.z = (i - (cards.length - 1) / 2) * 0.03;
-      }
-    };
-    layout(0, state.dealer, TABLE.x, TABLE.z - 0.42);
+    this.cards.show([state.dealer, ...state.seats.map((seat) => seat.cards)]);
     let ringAt = -1;
     state.seats.forEach((seat, i) => {
-      const at = BLACKJACK_SEATS[i]!;
-      const spot = seatSpot(at.x - TABLE.x, 0.82);
-      layout(i + 1, seat.cards, spot.x, spot.z);
       const stack = this.chips[i]!;
       const count = seat.player === 0 || (seat.state !== 'bet' && seat.state !== 'playing' && seat.state !== 'stand' && seat.state !== 'bust' && seat.state !== 'blackjack') ? 0 : seat.bet === 0 ? 1 : Math.min(MAX_CHIPS, Math.ceil(seat.bet / 10));
       const base = seat.bet >= 50 ? 50 : seat.bet >= 20 ? 20 : seat.bet > 0 ? 10 : 0;
@@ -220,13 +160,13 @@ export class CasinoRoom {
         chip.visible = k < count;
         if (!chip.visible) return;
         chip.material = this.chipMaterials.get(base)!;
-        const c = seatSpot(at.x - TABLE.x, 0.55);
+        const c = chipSpot(i);
         chip.position.set(c.x, TABLE.height + 0.018 + k * 0.013, c.z);
       });
       if (state.active === i) ringAt = i;
     });
     this.turnRing.visible = ringAt >= 0;
-    if (ringAt >= 0) this.turnRing.position.set(BLACKJACK_SEATS[ringAt]!.x, 0.05, BLACKJACK_SEATS[ringAt]!.z);
+    if (ringAt >= 0) this.turnRing.position.set(BLACKJACK_STOOLS[ringAt]!.x, 0.05, BLACKJACK_STOOLS[ringAt]!.z);
   }
 
   dispose(): void {
@@ -234,7 +174,7 @@ export class CasinoRoom {
     this.wings.dispose();
     this.floor.dispose();
     this.group.traverse(disposeObject);
-    this.atlas.dispose();
+    this.cards.dispose();
     this.roulette.dispose();
     for (const copy of this.envCopySet) copy.dispose();
     this.envCopies.clear();

@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
+  BLACKJACK_STOOLS,
   BLACKJACK_TABLE,
   CASINO_EXIT_PAD,
   CASINO_PARTITION,
@@ -13,6 +14,9 @@ import {
   SLOT_MACHINES,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
+
+/** The blackjack stools' overall height (back included), fitted so the seat sits at about STOOL_SEAT. */
+const STOOL_HEIGHT = 0.8;
 import { cofferedCeiling, glowTexture, inlaidFloor, INTERIOR_HEIGHT, materials, panelWall, sconcePlaces, WING_DOORWAYS, type Palette } from './casino-wings';
 import { carpetTexture, disposeInstances, goldLettering, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, type Placement } from './interior-kit';
 
@@ -256,6 +260,15 @@ export class CasinoFloor {
     add('props/casino/slot-machine', SLOT_MACHINES.map((s) => ({ x: s.x, z: s.z, yaw: s.facing === 1 ? 0 : Math.PI })), { height: 1.7 });
     // The blackjack table: players on its curved side (south), the dealer on the straight side.
     add('props/casino/blackjack-table', [{ x: BLACKJACK_TABLE.x, z: BLACKJACK_TABLE.z }], { height: BLACKJACK_TABLE.height });
+    // Leather stools round its curved front, where seated players are drawn (the far LOD: they're only ever seen up close
+    // from one room, and four copies of the near one would cost more triangles than the table).
+    void instanceModel(assets, 'props/casino/bar-stool-leather', BLACKJACK_STOOLS.map((s) => ({ x: s.x, z: s.z, yaw: s.yaw })), { height: STOOL_HEIGHT }, Math.max(lod, 1))
+      .then((group) => {
+        if (!group) return;
+        if (this.disposed) disposeInstances(group);
+        else this.props.add(group);
+      })
+      .catch((e: unknown) => console.warn('blackjack stools failed to load', e));
     // Chandeliers over the floor's tables and a large one over the lobby's medallion.
     add('props/casino/chandelier-deco', [
       { x: CX - 7, y: H - 0.38 - 1.7, z: NORTH + 4.5 },

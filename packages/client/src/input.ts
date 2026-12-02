@@ -197,6 +197,9 @@ export class InputSampler {
    * Set by the game while the mouse should stay free (the map, a casino seat): coming back then doesn't take it.
    */
   freeMouse = false;
+  /** With the pointer free (seated at a casino table), dragging with a button held looks around. */
+  dragLook = false;
+  private dragging = false;
   /** The click that brings the window back to the front can't capture the pointer (Chrome refuses it): retry once. */
   private retryTimer = 0;
   /** When a click or key press last asked for the pointer (ms), so a refusal right after it is retried once. */
@@ -470,6 +473,8 @@ export class InputSampler {
   private onClick = (e: MouseEvent): void => {
     // Touch screens have no pointer lock (and iOS Safari lacks the API).
     if ((e as PointerEvent).pointerType === 'touch') return;
+    // Seated at a casino table a click on the scene ends a drag-look, and the pointer stays free for the panel's buttons.
+    if (this.dragLook) return;
     this.lock();
   };
   /**
@@ -478,6 +483,8 @@ export class InputSampler {
    * only take the pointer back, and the first click silently did nothing).
    */
   private onMouseDown = (e: MouseEvent): void => {
+    // A drag that starts on the scene, not on a button or panel, turns the view.
+    if (!this.locked && this.dragLook && !(e.target instanceof Element && e.target.closest('button, input, a'))) this.dragging = true;
     if (e.button === 0 && (this.locked || (this.mortarLaid && this.mortarReady))) {
       this.deploy();
       this.keys.add('Mouse0');
@@ -498,6 +505,7 @@ export class InputSampler {
     }
   }
   private onMouseUp = (e: MouseEvent): void => {
+    this.dragging = false;
     if (e.button === 0) this.keys.delete('Mouse0');
     if (e.button === 2) this.aiming = false;
   };
@@ -505,6 +513,11 @@ export class InputSampler {
     if (!this.locked) {
       this.pointer = { x: e.clientX, y: e.clientY };
       this.pointerMoved = true;
+      if (this.dragging && this.dragLook && e.buttons) {
+        this.yaw -= e.movementX * 0.004;
+        this.pitch = clampPitch(this.pitch - e.movementY * 0.004);
+        this.looked = true;
+      } else this.dragging = false;
       return;
     }
     if (this.mortarLaid) {
