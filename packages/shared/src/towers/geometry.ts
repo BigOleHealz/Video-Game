@@ -106,8 +106,8 @@ export const TOWERS: readonly Tower[] = [
     building: 'hero-maravela',
     // The east face (x -9) onto avenue 0's sidewalk.
     door: { x: -9.15, z: -27.75, out: 1 },
-    // Beside the stairwell (the lobby's south-west corner), against the south glass.
-    ...core(-23.46, -18.3),
+    // Beside the stairwell (the lobby's south-west corner), clear of the south door and the wider stair.
+    ...core(-21.5, -21),
     rooms: [
       // A guest floor: a corridor between the room doors (the rooms themselves are behind the walls).
       room('maravela', 18, 'Floor 18', 'corridor', 65, 170, 2.2, 8, 3, []),
@@ -126,8 +126,8 @@ export const TOWERS: readonly Tower[] = [
     building: 'hero-810',
     // The west face (x 9) onto avenue 0's sidewalk.
     door: { x: 9.15, z: -26.25, out: -1 },
-    // In the lobby's south-east corner (the stairwell is in the north-east one), against the glass.
-    ...core(20.14, -18.3),
+    // West of the stairwell in the lobby's south-east corner, clear of the south door and the wider stair.
+    ...core(16.6, -21),
     rooms: [
       room('b810', 12, 'Floor 12', 'office', 65, 192, 9, 6.5, 3.4, desks([-5, 0, 5], [0.5, 3.5])),
       room('b810', 30, 'Floor 30', 'office', 90, 192, 9, 6.5, 3.4, [
