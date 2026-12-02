@@ -26,7 +26,11 @@ async function join(page: Page, server?: string, timeout = 30_000): Promise<numb
 
 test('two players in a room share one time of day from the room clock', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
-  const b = await (await browser.newContext()).newPage();
+  // B gets a browser of its own, as a second player has a machine of their own. Pages of one browser share its GPU
+  // process, and on CI that is a software renderer: B's first frame queued behind every frame A kept drawing, which
+  // took B's join from ~12 s (alone) to 30-33 s and past the 30 s wait. Its own browser joins in ~17 s.
+  const other = await browser.browserType().launch();
+  const b = await (await other.newContext()).newPage();
   // Sequential on purpose: B joins 1.5 s after A, to show a late joiner gets the same clock.
   await join(a);
   await b.waitForTimeout(1500);
@@ -45,7 +49,7 @@ test('two players in a room share one time of day from the room clock', async ({
   expect(hourA).toBeCloseTo(clockA!.length > 0 ? hourA : clockA!.start, 6);
   // Leave the room empty: the next test counts exactly one remote, and open pages keep rendering in the background.
   await a.context().close();
-  await b.context().close();
+  await other.close();
 });
 
 test('two players see each other move, with no snapback for the mover', async ({ browser }) => {
