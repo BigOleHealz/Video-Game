@@ -191,6 +191,22 @@ async function heapWithoutPeople(page: Page, cdp: CDPSession): Promise<number> {
   return mb;
 }
 
+/**
+ * GPU resource counts with every loaded mesh drawn and every shader built, and no people in memory. Shaders met mid-game
+ * build in the background and their meshes count only once drawn, so a mesh first seen in lap 1 whose build finished in
+ * lap 2 read as growth (from #424). And a traffic driver's body is its own copy of a look, so whichever drivers happened
+ * to be in view at a reading moved the counts by a body or two (3 geometries and 3 textures each); people come and go
+ * all through the laps, so a body that isn't freed still shows.
+ */
+async function gpuWithoutPeople(page: Page): Promise<RenderInfo> {
+  await game(page, 'g.holdPeople = true');
+  await expect.poll(() => game<number>(page, 'return g.peopleHeld'), { timeout: 60_000 }).toBe(0);
+  await game(page, 'return g.drawAll()');
+  const info = await worstFrame(page, 300);
+  await game(page, 'g.holdPeople = false');
+  return info;
+}
+
 async function heapMb(cdp: CDPSession): Promise<number> {
   await cdp.send('HeapProfiler.collectGarbage');
   const { usedSize } = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number };
@@ -281,6 +297,11 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
   await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);
   // And the indoor chairs and stools near the spawn (built as the camera nears them).
   await expect.poll(() => game<boolean>(page, 'return g.props.seatsReady'), { timeout: 120_000 }).toBe(true);
+  // No live people while counting: the crowd and traffic wander in and out of view on the server's clock, and each person
+  // in view brought a body's geometry and textures with them, so reloads differed by a body (3 geometries) or two. People
+  // aren't owned by cells; the soak below covers them coming and going.
+  await game(page, 'g.holdPeople = true');
+  await expect.poll(() => game<number>(page, 'return g.peopleHeld'), { timeout: 60_000 }).toBe(0);
   const memory = () => game<RenderInfo>(page, 'return g.renderInfo()');
   const cells = () => game<string[]>(page, 'return g.cells');
   const settle = async (radius: number) => {
@@ -288,6 +309,7 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
     // One frame with frustum culling off, so everything loaded is uploaded and counted whichever way the camera faces
     // (the renderer counts only what it has drawn: a mesh at the edge of the view made reloads differ by 2).
     await game(page, 'return g.drawAll()');
+    expect(await game<number>(page, 'return g.shaderBuilds.pending'), 'shader builds left after drawAll').toBe(0);
     return (await cells()).length;
   };
   // Start from nothing: cells kept inside the unload slack would otherwise make the first count differ.
@@ -314,6 +336,8 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
   const cycles: number[] = [];
   for (let i = 0; i < 3; i++) {
     expect(await settle(180)).toBe(full);
+    // As for the first load: some of a cell's content lands on its own clock after the cell loads.
+    await stable();
     cycles.push((await memory()).geometries);
     expect(await settle(-1)).toBe(0);
     const after = await memory();
@@ -389,7 +413,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await lap();
   mark('lap 1');
   expect(await crashed, 'the crash bot hit the café').toBe(0);
-  const before = await worstFrame(page, 300);
+  const before = await gpuWithoutPeople(page);
   const sceneBefore = await sceneResources(page);
   const heapBefore = await heapWithoutPeople(page, cdp);
   mark('heap before');
@@ -398,7 +422,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await lap();
   mark('lap 3');
   const destroyed = await game<number>(page, 'return g.destroyed');
-  const after = await worstFrame(page, 300);
+  const after = await gpuWithoutPeople(page);
   const heapAfter = await heapWithoutPeople(page, cdp);
   mark('heap after');
   const sceneGained = gained(sceneBefore, await sceneResources(page));

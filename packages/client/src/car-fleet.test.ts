@@ -71,6 +71,22 @@ describe('car fleet', () => {
     expect(parts.every((m) => m.count === 0)).toBe(true);
   });
 
+  it('keeps warming while shader builds wait in the background, since a queued part is not drawn', () => {
+    const model = new THREE.Group();
+    model.add(quantizedBox('Cheetah_Body', 4.4, 1.1, 1.9, new THREE.Vector3(0, 0.75, 0)));
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    let pending = 2;
+    fleet.buildsPending = () => pending;
+    fleet.setModel(model);
+    for (let i = 0; i < 10; i++) fleet.update([]);
+    expect(fleet.warming).toBe(true);
+    expect(fleet.group.visible).toBe(true);
+    pending = 0;
+    for (let i = 0; i < 5; i++) fleet.update([]);
+    expect(fleet.warming).toBe(false);
+    expect(fleet.group.visible).toBe(false);
+  });
+
   it('keeps a quantized car whole when baking it into instanced parts', () => {
     // Body and wheels at different node scales, as in the built Cheetah.
     const model = new THREE.Group();
