@@ -1,36 +1,15 @@
 import { performance } from 'node:perf_hooks';
 import { WebSocket } from 'ws';
-import { Buttons, decode, encode, knockableProps, MessageType, MAINLAND, PropKind, type InputCommand, type SnapshotMessage } from '@game/shared';
+import { Buttons, decode, encode, MessageType, MAINLAND, type InputCommand, type SnapshotMessage } from '@game/shared';
 
-const cafe = MAINLAND.buildings.find((b) => b.id === 'cafe')!;
+import { CAFE_AT, GAP_AT, MISSED, RUN_IN, runInBlocked, SWING } from './run-in';
+
 const car = MAINLAND.vehicles[0]!;
-/**
- * Drive up the avenue towards the cross street, then run in at the café's south face. The turn starts 19 m short of
- * the face: from 11 m the car swung wide at 16 m/s into the traffic signal on the corner, which since signals became
- * solid (#292) folds over and leaves the car 40% of its speed, too slow to break the café (the soak's crash bot failed).
- * Half a metre left of the lane's centre, so the car passes the signal on the near corner of the cross street with a
- * metre and more to spare.
- */
-const SWING = { x: car.x - 0.5, z: cafe.z + cafe.d / 2 + 19 };
-/**
- * The run in crosses the corner sidewalk between the traffic signal and the street lamp by the café's south-west corner.
- * Both are walls to a slow car (a lamp below 4 m/s). Aiming at the café's centre took the car past the lamp with a metre
- * to spare, on a line that wandered 3 m from run to run, so one nudge (a traffic car) left it sat against the lamp, and
- * creeping forward from there never broke the café (the crash bot failed on b9c765f). So the bot follows a fixed line
- * from SWING through the middle of the gap, and backs out along it for a fresh run when it gets stuck near the end.
- */
-const corner = { x: cafe.x - cafe.w / 2, z: cafe.z + cafe.d / 2 };
-const nearest = (kind: PropKind): { x: number; z: number } =>
-  knockableProps(MAINLAND).filter((p) => p.kind === kind).reduce((a, b) => (Math.hypot(a.x - corner.x, a.z - corner.z) < Math.hypot(b.x - corner.x, b.z - corner.z) ? a : b));
-const GAP = ((a, b) => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }))(nearest(PropKind.Signal), nearest(PropKind.LampPost));
-const RUN_IN = ((dx, dz) => ({ x: dx / Math.hypot(dx, dz), z: dz / Math.hypot(dx, dz) }))(GAP.x - SWING.x, GAP.z - SWING.z);
 /** Metres along the run in: how far ahead of itself the car aims, and how far short of the gap it backs out to for another go. */
 const LOOK_AHEAD = 8;
 const BACK_OUT = 9;
-/** Where the run in meets the gap and the café's middle, and how far past the café counts as a miss. */
-const GAP_AT = (GAP.x - SWING.x) * RUN_IN.x + (GAP.z - SWING.z) * RUN_IN.z;
-const CAFE_AT = (cafe.x - SWING.x) * RUN_IN.x + (cafe.z - SWING.z) * RUN_IN.z;
-const MISSED = 6;
+/** Longest the bot waits for the run in to clear before going anyway (seconds). */
+const MAX_WAIT = 25;
 
 export interface Bot {
   stop(): void;
@@ -56,6 +35,8 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
   let reverseUntil = 0;
   /** When the car got stuck on the run in and began backing out for another go, or -1. */
   let backingSince = -1;
+  /** When the bot began waiting short of the run in for traffic to clear it, or -1. */
+  let waitingSince = -1;
   ws.on('message', (data: ArrayBuffer) => {
     const m = decode(data);
     if (m.type === MessageType.Hello) id = m.playerId;
@@ -71,7 +52,14 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
     const t = performance.now() / 1000;
     let input: InputCommand;
     if (role === 'driver') {
-      if (phase === 'drive' && leg === 0 && Math.hypot(me.x - SWING.x, me.z - SWING.z) < 4) leg = 1;
+      const vehicles = last.vehicles;
+      // Wait short of the run in while a car stands in it or drives at the crossing: ramming traffic shoved a car into the
+      // gap by the café, where the bot then sat stuck behind it for the rest of the run (soak and server perf, 2026-12-02).
+      const blocked = phase === 'drive' && leg === 0 && runInBlocked(vehicles, me.vehicle);
+      if (blocked && waitingSince < 0) waitingSince = t;
+      const hold = blocked && t - waitingSince < MAX_WAIT;
+      if (!blocked) waitingSince = -1;
+      if (phase === 'drive' && leg === 0 && !hold && Math.hypot(me.x - SWING.x, me.z - SWING.z) < 4) leg = 1;
       // On the run in, aim at the point LOOK_AHEAD along the line from wherever the car is, so it settles onto the line.
       const along = (me.x - SWING.x) * RUN_IN.x + (me.z - SWING.z) * RUN_IN.z;
       // Past the café without breaking it: go round to SWING and start the run in again.
@@ -97,7 +85,12 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
           // Nose to nose with traffic that is waiting on us, a driver backs off and tries again.
           reverseUntil = t + 1.2;
         }
-        if (t < reverseUntil || backingSince >= 0) input = { seq: ++seq, moveX: Math.max(-1, Math.min(1, err * 2)), moveZ: 1, yaw: 0, buttons: 0 };
+        const forward = last.vehicles.find((v) => v.id === me.vehicle)?.speed ?? 0;
+        if (hold && Math.hypot(me.x - SWING.x, me.z - SWING.z) < 12) {
+          // Brake to a stop and wait (moveZ +1 brakes while rolling forward, so ease off before it starts reversing).
+          movingAt = t;
+          input = { seq: ++seq, moveX: 0, moveZ: forward > 0.5 ? 1 : 0, yaw: 0, buttons: 0 };
+        } else if (t < reverseUntil || backingSince >= 0) input = { seq: ++seq, moveX: Math.max(-1, Math.min(1, err * 2)), moveZ: 1, yaw: 0, buttons: 0 };
         else input = { seq: ++seq, moveX: Math.max(-1, Math.min(1, -err * 2)), moveZ: Math.abs(err) > 0.4 ? -0.3 : -1, yaw: 0, buttons: 0 };
       } else {
         // Use toggles on every input that carries it, so press once and wait for the snapshot.
