@@ -137,8 +137,11 @@ describe('glass view', () => {
   it('ties every pane of a destructible building to the wall chunks it sits in', () => {
     const destruction = new Destruction(CITY);
     const walls = paneWallChunks(map, destruction.chunks);
-    const destructible = new Set(destruction.buildings.map((x) => x.id));
-    const panes = map.ids().filter((id) => destructible.has(map.buildingOf(id)!));
+    const ground = new Map(destruction.buildings.map((x) => [x.id, x.ground]));
+    const all = map.ids().filter((id) => ground.has(map.buildingOf(id)!));
+    // A tower's panes below its destructible floors sit in its solid lower storeys: no chunks.
+    const panes = all.filter((id) => map.rect(id)!.y >= ground.get(map.buildingOf(id)!)! - 0.05);
+    for (const id of all.filter((x) => !panes.includes(x))) expect(walls.get(id), `pane ${id}`).toBeUndefined();
     expect(panes.length).toBeGreaterThan(20);
     for (const id of panes) {
       const chunks = walls.get(id);
@@ -149,7 +152,7 @@ describe('glass view', () => {
       }
     }
     // The kit city's panes have no chunks: they never fall.
-    expect(map.ids().filter((id) => !destructible.has(map.buildingOf(id)!)).some((id) => walls.has(id))).toBe(false);
+    expect(map.ids().filter((id) => !ground.has(map.buildingOf(id)!)).some((id) => walls.has(id))).toBe(false);
   });
 
   it('draws no rim or cracks on a pane whose wall has fallen, and brings them back when the wall stands again', () => {

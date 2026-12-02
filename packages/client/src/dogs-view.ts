@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, float, mix, smoothstep, texture, vec3 } from 'three/tsl';
-import { DOG_CARRY_FORWARD, DOG_CARRY_HEIGHT, DOG_COATS, DOG_K9_COAT, DOG_RUN, DOG_WALK, DogAct, type DogSnapshot } from '@game/shared';
+import { DOG_COATS, DOG_K9_COAT, DOG_RUN, DOG_WALK, DogAct, type DogSnapshot } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
 import { releaseClone } from './release';
@@ -61,11 +61,12 @@ interface View {
 export type PersonBody = (id: number) => THREE.Object3D | null;
 
 /**
- * A carried dog lies across its carrier's forearms: turned a quarter (head to their left), its belly on their arms,
- * legs hanging, and rolled back a little against their chest.
+ * A carried dog sits in its carrier's arms facing the way they face, its rump on their forearms and its back against
+ * their chest (the sit clip, held): lifted this far above their feet, this far in front of them, leaning back a little.
  */
-export const CARRY_TURN = Math.PI / 2;
-const CARRY_ROLL = 0.18;
+export const CARRY_LIFT = 0.72;
+export const CARRY_FORWARD = 0.27;
+const CARRY_LEAN = -0.12;
 /** A thrown dog tumbles end over end this fast (rad/s) while its legs scrabble. */
 const TUMBLE = 4.5;
 /** A swimming dog paddles (the trot, slowed) with its head lifted. */
@@ -232,7 +233,7 @@ export class DogsView {
     // Scrabbling in the air, paddling in the water, squirming in someone's arms.
     if (d.act === DogAct.Thrown) return { clip: 'run', rate: 1.7 };
     if (d.act === DogAct.Swim) return { clip: 'walk', rate: SWIM_RATE * 1.6 };
-    if (d.act === DogAct.Carried) return { clip: 'idle', rate: 1.6 };
+    if (d.act === DogAct.Carried) return { clip: 'sit', rate: 1.4 };
     if (d.speed >= RUN_FROM) return { clip: 'run', rate: Math.max(0.7, Math.min(1.4, d.speed / RUN_CLIP_SPEED)) };
     if (d.speed > DOG_STILL) return { clip: 'walk', rate: Math.max(0.6, Math.min(2.4, d.speed / DOG_WALK)) };
     switch (d.act) {
@@ -364,8 +365,8 @@ export class DogsView {
     const body = this.players?.(d.owner);
     if (!body) return;
     const yaw = body.rotation.y;
-    view.root.position.set(body.position.x - Math.sin(yaw) * DOG_CARRY_FORWARD, body.position.y + DOG_CARRY_HEIGHT, body.position.z - Math.cos(yaw) * DOG_CARRY_FORWARD);
-    view.root.rotation.set(0, yaw + CARRY_TURN, CARRY_ROLL, 'YXZ');
+    view.root.position.set(body.position.x - Math.sin(yaw) * CARRY_FORWARD, body.position.y + CARRY_LIFT, body.position.z - Math.cos(yaw) * CARRY_FORWARD);
+    view.root.rotation.set(CARRY_LEAN, yaw, 0, 'YXZ');
   }
 
   /** The leash from the walker's nearer hand to the collar, sagging by how much slack it has. */

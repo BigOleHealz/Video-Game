@@ -62,9 +62,10 @@ export class Rebuilds {
   /** A person or a vehicle in the footprint, where a wall or a shelf would rise round them. */
   private occupied(b: DestructibleBuilding): boolean {
     const f = b.footprint;
-    const inside = (x: number, z: number, reach: number) => Math.abs(x - f.x) < f.w / 2 + reach && Math.abs(z - f.z) < f.d / 2 + reach;
-    for (const p of this.sim.players.values()) if (inside(p.x, p.z, 1)) return true;
-    for (const v of this.sim.vehicles.values()) if (inside(v.x, v.z, 3)) return true;
+    // A tower's upper floors rise over its own floor, not over the street round its foot.
+    const inside = (x: number, y: number, z: number, reach: number) => y > b.ground - 2 && Math.abs(x - f.x) < f.w / 2 + reach && Math.abs(z - f.z) < f.d / 2 + reach;
+    for (const p of this.sim.players.values()) if (inside(p.x, p.y, p.z, 1)) return true;
+    for (const v of this.sim.vehicles.values()) if (inside(v.x, v.y, v.z, 3)) return true;
     return false;
   }
 

@@ -2,7 +2,7 @@ import { BANK_LAYOUT } from './bank/building';
 import { BANK } from './bank/geometry';
 import { TICK_HZ } from './constants';
 import type { BlockLayout, Footprint } from './world/block';
-import { MODULE, planBuilding, sides, storeys } from './world/kit-plan';
+import { MODULE, planBuilding, sides, storeys, streetWalkIn } from './world/kit-plan';
 
 /**
  * Breakable glass on the kit buildings. Every facade is a grid of cells, one wall module wide and one storey tall
@@ -133,7 +133,7 @@ export class GlassMap {
         base += n;
         return f;
       });
-      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), openings: new Map(), clear: new Set(), hollow: !b.destructible };
+      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), openings: new Map(), clear: new Set(), hollow: !streetWalkIn(b) };
       // A glazed piece's origin is its cell's start corner: find the cell from a point just inside it.
       // Only the kit's own buildings: the military base, the walk-in buildings and the bespoke ones draw their own
       // glass (a kit pane there would break nothing but stamp a hole in the air), and `unbreakableGlass` ones keep theirs whole.

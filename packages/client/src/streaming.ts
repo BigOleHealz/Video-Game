@@ -64,6 +64,26 @@ export class CellStreamer {
     while (this.update(this.at.x, this.at.z));
   }
 
+  /**
+   * Builds a loaded cell again, now, and swaps it in for the old one (which is disposed): its content changed (a tower
+   * was damaged or rebuilt). Nothing happens to a cell that isn't loaded; it builds fresh when it loads.
+   */
+  reload(cx: number, cz: number): void {
+    const key = cellKey(cx, cz);
+    const cell = this.cells.get(key);
+    if (!cell) return;
+    const content = this.build(cx, cz);
+    if (cell.content) {
+      this.group.remove(cell.content.group);
+      cell.content.dispose();
+    }
+    cell.content = content;
+    if (content) {
+      this.group.add(content.group);
+      if (this.at) content.update?.(cellDistance(cx, cz, this.at.x, this.at.z));
+    }
+  }
+
   /** Keys of the cells currently loaded (empty cells included). */
   get loaded(): string[] {
     return [...this.cells.keys()];
