@@ -55,9 +55,9 @@ export interface DroneSpec {
   climb: number;
   /** How quickly it reaches the speed asked for (1/s): low is floaty, high is twitchy. */
   response: number;
-  /** Farthest from its pilot (m): the signal holds it in a sphere this big. */
+  /** Where the link is gone (m from the pilot): past it the drone fails safe (see `droneLinkLost`). */
   range: number;
-  /** From here out the feed breaks up (m). */
+  /** From here out the feed breaks up, worse the further it goes, until nothing is left at `range` (m): 60% of it. */
   fade: number;
   /** Ticks of flight on a charge. */
   battery: number;
@@ -70,9 +70,9 @@ export interface DroneSpec {
 
 export const DRONE_SPECS: Readonly<Record<DroneKind, DroneSpec>> = {
   // About a Phantom's numbers, toned down for a city: 16 m/s (20 sprinting), 4 minutes in the air.
-  [DroneKind.Camera]: { speed: 16, boost: 20, climb: 6, response: 2.4, range: 300, fade: 240, battery: Math.round(240 / TICK_DT), health: 30, radius: 0.38, fov: 78 },
+  [DroneKind.Camera]: { speed: 16, boost: 20, climb: 6, response: 2.4, range: 150, fade: 90, battery: Math.round(240 / TICK_DT), health: 30, radius: 0.38, fov: 78 },
   // A racing FPV quad: 32 m/s (42 sprinting) where its camera looks, and a short battery.
-  [DroneKind.Bomb]: { speed: 32, boost: 42, climb: 12, response: 4.5, range: 400, fade: 320, battery: Math.round(100 / TICK_DT), health: 12, radius: 0.32, fov: 100 },
+  [DroneKind.Bomb]: { speed: 32, boost: 42, climb: 12, response: 4.5, range: 200, fade: 120, battery: Math.round(100 / TICK_DT), health: 12, radius: 0.32, fov: 100 },
 };
 
 /** It leaves the hands this far in front of the pilot (m) and this high over their feet. */
@@ -112,10 +112,11 @@ export function droneLaunch(x: number, y: number, z: number, yaw: number): { x: 
 /**
  * One tick of piloted flight. Pure: the server runs it on the pilot's input, and the pilot's client runs the same to
  * predict. W/S/A/D fly it across (the camera drone level, the bomb drone along where it looks), Space climbs and C
- * descends, and it turns to the camera's heading. The signal keeps it within its range of the pilot at (px, py, pz).
+ * descends, and it turns to the camera's heading. Nothing stops it at the edge of its signal: the feed fades out and, at `range` from the pilot, the link
+ * is lost (`droneLinkLost`), which the server answers by failing the drone safe.
  * Collisions are the server's (drones.ts); the floor here is only the water.
  */
-export function stepDrone(d: Drone, input: InputCommand, dt: number, px: number, py: number, pz: number): void {
+export function stepDrone(d: Drone, input: InputCommand, dt: number): void {
   const spec = DRONE_SPECS[d.kind];
   const length = Math.hypot(input.moveX, input.moveZ);
   const scale = length > 1 ? 1 / length : 1;
@@ -145,7 +146,6 @@ export function stepDrone(d: Drone, input: InputCommand, dt: number, px: number,
   d.x += d.vx * dt;
   d.y += d.vy * dt;
   d.z += d.vz * dt;
-  keepInRange(d, spec.range, px, py, pz);
   if (d.y > DRONE_CEILING) {
     d.y = DRONE_CEILING;
     if (d.vy > 0) d.vy = 0;
@@ -157,27 +157,6 @@ export function stepDrone(d: Drone, input: InputCommand, dt: number, px: number,
   }
   d.battery++;
   snapDrone(d);
-}
-
-/** Holds a drone inside the sphere its signal reaches, sliding along its edge. */
-function keepInRange(d: Drone, range: number, px: number, py: number, pz: number): void {
-  const dx = d.x - px;
-  const dy = d.y - py;
-  const dz = d.z - pz;
-  const r = Math.hypot(dx, dy, dz);
-  if (r <= range) return;
-  const nx = dx / r;
-  const ny = dy / r;
-  const nz = dz / r;
-  d.x = px + nx * range;
-  d.y = py + ny * range;
-  d.z = pz + nz * range;
-  const out = d.vx * nx + d.vy * ny + d.vz * nz;
-  if (out > 0) {
-    d.vx -= out * nx;
-    d.vy -= out * ny;
-    d.vz -= out * nz;
-  }
 }
 
 /** One tick with nobody flying it: let down gently (Landing), or falling out of control and spinning (Falling). */
@@ -199,11 +178,19 @@ export function stepLooseDrone(d: Drone, dt: number): void {
   d.z += d.vz * dt;
 }
 
-/** How far the pilot's link reaches, 1 (full) to 0 (gone), for the feed's signal bars and its break-up. */
+/**
+ * The pilot's link, 1 (clean) to 0 (gone). Clean out to `fade` (60% of the range), then it falls away steadily to nothing
+ * at `range`, so the feed has no cliff: grain creeps in, the picture sinks, and the last stretch is mostly static.
+ */
 export function droneSignal(kind: DroneKind, distance: number): number {
   const spec = DRONE_SPECS[kind];
   if (distance <= spec.fade) return 1;
   return Math.max(0, 1 - (distance - spec.fade) / (spec.range - spec.fade));
+}
+
+/** Whether the link is gone: the drone is at or past the edge of its range from the pilot. */
+export function droneLinkLost(kind: DroneKind, distance: number): boolean {
+  return distance >= DRONE_SPECS[kind].range;
 }
 
 /** Battery left, 1 to 0. */

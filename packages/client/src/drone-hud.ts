@@ -1,4 +1,5 @@
 import { DroneKind } from '@game/shared';
+import { fillStatic, picturePull, staticLevel, STATIC_H, STATIC_W } from './drone-static';
 
 /** What the drone feed's overlay shows. */
 export interface DroneFeed {
@@ -53,7 +54,12 @@ body.drone-feed .hud,body.drone-feed .mm,body.drone-feed .mm-label,body.drone-fe
 .drone-osd .horizon{position:absolute;left:50%;top:50%;width:46vmin;height:0;border-top:2px solid #f4f7f2aa;transform-origin:center}
 .drone-osd .horizon::before,.drone-osd .horizon::after{content:'';position:absolute;top:-6px;width:2px;height:10px;background:#f4f7f2aa}
 .drone-osd .horizon::before{left:0}.drone-osd .horizon::after{right:0}
-.drone-osd .noise{position:absolute;inset:0;background:repeating-linear-gradient(0deg,#fff1 0 1px,#0000 1px 3px);opacity:0;mix-blend-mode:screen}
+.drone-osd .sink{position:absolute;inset:0;background:#05070a;opacity:0}
+.drone-osd .scan{position:absolute;inset:0;background:repeating-linear-gradient(0deg,#0000 0 2px,#0006 2px 3px);opacity:0}
+.drone-osd .snow{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;opacity:0}
+.drone-osd .lost{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:10px 26px;background:#05070aee;border:2px solid #ff5a4f;color:#ff5a4f;font-size:26px;white-space:nowrap;letter-spacing:.2em;opacity:0}
+.drone-osd .lost small{display:block;font-size:12px;letter-spacing:.12em;color:#f4f7f2;text-align:center;margin-top:2px}
+.drone-osd.nosig .row,.drone-osd.nosig .frame,.drone-osd.nosig .center,.drone-osd.nosig .horizon{opacity:.25}
 .drone-osd.fpv{color:#fff;text-shadow:0 0 3px #000,0 0 1px #000}
 .drone-osd.fpv .vignette{position:absolute;inset:0;background:radial-gradient(ellipse at center,#0000 55%,#000a 100%)}
 .drone-osd .warn{position:absolute;top:22%;left:50%;transform:translateX(-50%);color:#ff5a4f;font-size:15px;opacity:0}
@@ -70,6 +76,12 @@ export class DroneHud {
   private el: Record<string, HTMLElement> = {};
   private shown = false;
   private kind: DroneKind | null = null;
+  private snow: ImageData | null = null;
+  private lastNoise = 0;
+  /** The last frame's signal and kind, to hold a dead screen when the link drops and the feed ends. */
+  private lastSignal = 1;
+  private lastKindOf: DroneKind = DroneKind.Camera;
+  private holdUntil = 0;
 
   constructor(parent: HTMLElement = document.body) {
     this.style.textContent = CSS;
@@ -81,7 +93,10 @@ export class DroneHud {
       <div class="frame" data-k="frame"><span></span><span></span><span></span><span></span></div>
       <div class="horizon" data-k="horizon"></div>
       <div class="center"></div>
-      <div class="noise" data-k="noise"></div>
+      <div class="sink" data-k="sink"></div>
+      <canvas class="snow" data-k="snow" width="${STATIC_W}" height="${STATIC_H}"></canvas>
+      <div class="scan" data-k="scan"></div>
+      <div class="lost" data-k="lost">NO SIGNAL<small data-k="lostText"></small></div>
       <div class="row tl"><span class="rec" data-k="rec"><i></i><span data-k="clock">00:00</span></span><span data-k="mode">4K 30</span></div>
       <div class="row tr"><span data-k="signalText">SIGNAL</span><span class="bars" data-k="bars"><b style="height:4px"></b><b style="height:6px"></b><b style="height:8px"></b><b style="height:10px"></b><b style="height:12px"></b></span><span data-k="battWrap"><span class="batt"><s data-k="batt"></s></span> <span data-k="battText">100%</span></span></div>
       <div class="row bl"><span data-k="alt">H 0.0 m</span><span data-k="dist">D 0 m</span></div>
@@ -93,14 +108,24 @@ export class DroneHud {
   }
 
   update(feed: DroneFeed | null): void {
+    const now = performance.now();
     if (!feed) {
+      // The link just dropped (the server let the drone down): hold a dead screen a moment before the body's view.
+      if (this.shown && this.lastSignal < 0.05) this.holdUntil = now + 1600;
+      if (now < this.holdUntil) {
+        this.shown = true;
+        this.drawStatic(1, now, true);
+        return;
+      }
       if (this.shown) {
         this.root.hidden = true;
         document.body.classList.remove('drone-feed');
+        this.drawStatic(0, now, false);
       }
       this.shown = false;
       return;
     }
+    this.holdUntil = 0;
     // The game's own HUD (map, weapons, menu) gives way to the feed's.
     if (!this.shown) {
       this.root.hidden = false;
@@ -130,9 +155,35 @@ export class DroneHud {
     this.el.battWrap!.classList.toggle('low', feed.battery < 0.2);
     const lit = Math.ceil(feed.signal * 5);
     [...this.el.bars!.children].forEach((b, i) => b.classList.toggle('on', i < lit));
-    this.el.noise!.style.opacity = String(Math.min(0.9, (1 - feed.signal) * 1.2 + (fpv ? 0.12 : 0)));
-    this.el.warn!.style.opacity = feed.signal < 0.5 ? '1' : '0';
+    this.lastSignal = feed.signal;
+    this.lastKindOf = feed.kind;
+    this.drawStatic(feed.signal, now, false);
+    this.el.warn!.style.opacity = feed.signal < 0.5 && feed.signal >= 0.05 ? '1' : '0';
+    this.el.warn!.textContent = feed.signal < 0.2 ? 'SIGNAL LOST SOON' : 'WEAK SIGNAL';
     if (fpv) this.el.horizon!.style.transform = `translate(-50%, ${(Math.tan(Math.max(-1.2, Math.min(1.2, feed.pitch))) * 40).toFixed(1)}vmin) rotate(${(-feed.roll * 180) / Math.PI}deg)`;
+  }
+
+  /** The static over the picture for a link this strong (or the dead screen when `lost`): grain, scanlines and a darkening picture. */
+  private drawStatic(signal: number, now: number, lost: boolean): void {
+    const level = lost ? 1 : staticLevel(signal) + (this.kind === DroneKind.Bomb ? 0.02 : 0);
+    const snow = this.el.snow as HTMLCanvasElement;
+    // Redrawn about 24 times a second, which is what makes it flicker rather than shimmer.
+    if (level > 0 && now - this.lastNoise > 40) {
+      this.lastNoise = now;
+      const ctx = snow.getContext('2d');
+      if (ctx) {
+        this.snow ??= ctx.createImageData(STATIC_W, STATIC_H);
+        fillStatic(this.snow.data, STATIC_W, STATIC_H, level, now / 1000, Math.random);
+        ctx.putImageData(this.snow, 0, 0);
+      }
+    }
+    snow.style.opacity = level > 0 ? '1' : '0';
+    this.el.scan!.style.opacity = String(Math.min(1, level * 1.5));
+    this.el.sink!.style.opacity = String(lost ? 1 : picturePull(signal));
+    const out = lost || signal < 0.05;
+    this.el.lost!.style.opacity = out ? (Math.floor(now / 450) % 2 ? '1' : '0.45') : '0';
+    this.el.lostText!.textContent = out ? (this.lastKindOf === DroneKind.Bomb ? 'MOTORS CUT' : 'LANDING WHERE IT IS') : '';
+    this.root.classList.toggle('nosig', out);
   }
 
   dispose(): void {
