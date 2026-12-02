@@ -1,6 +1,15 @@
 # Destructible buildings
 
-Status: **design only** (2026-12-01). Nothing here is built yet beyond what "What exists today" describes. Building starts once the current wave of building work (casino terrace, both Lantern Point mansions, the park, the military base) and the heavy weapons (rockets merged in #278, the tank next) have settled.
+Status: **phase 1 core built** (2026-12-02, branch `destructible-low-rise`). The 16 low-rise kit buildings are walk-in and destructible; see "Phase 1 as built" below. Dust, rubble mounds that block cars, the wanted-level hit, stairs and the tall buildings are still to come.
+
+### Phase 1 as built
+
+- **Every low-rise building is enterable.** Destructible buildings get open doorways (`ground-door-open`, `ground-storefront-door-open`; a building with no street side gets one on its longest side). `shared/walk-in.ts` plans each one from its footprint: floor slabs, rooms about 6 m wide behind partitions with doorways, and furniture by room use (shop shelves and counters, living rooms, kitchens, bedrooms, offices). Furniture collides for people; cars plough through it.
+- **Chunks follow the kit grid** (`fracture()` in `shared/destruction.ts`): one wall panel per facade module per storey, slab and roof tiles, partition panels. Blowing a facade panel off shows the real room behind it.
+- **Guns don't break walls.** Explosions and rammed vehicles do. Unsupported pieces fall, upper floors included.
+- **Rebuild:** `server/src/rebuilds.ts` restores a building 10 minutes after its last damage once no player is within 150 m and nobody is inside, and sends a `Rebuild` message (type 25, protocol 86). Late joiners get only the chunks that are still down.
+- **Server cost:** neighbour lists are per building and lazy, and `near()` uses an 8 m grid: a room with all 16 buildings (1,619 chunks) opens in about 19 ms; collapsing deco-w1 takes 0.3 ms.
+- **Client:** one `ChunkSkin` per streaming cell (`client/src/kit/kit-view.ts`): the kit shell cut along the chunks, interiors (`kit/interior.ts`, untextured `paint` material, no texture memory) drawn only within `INTERIOR_RANGE` (Low 28 m, Medium 48 m, High 72 m), and a box LOD shell for intact buildings far away. Debug hooks: `__game.breakAt(x, y, z, r)`, `__game.rebuild(index)`, `__game.walkIns`.
 
 The first half is for anyone. The engineering appendix at the end is for the threads that build it.
 

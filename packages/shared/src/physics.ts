@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import { rubbleBox, rubbleHull, type Chunk } from './destruction';
+import { rubbleBox, rubbleHull, type Chunk, type ChunkFixture } from './destruction';
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { luceroStatics } from './world/club-interior';
 import { CAFE, cafeStatics } from './world/lantern-cafe';
@@ -152,6 +152,10 @@ export class PhysicsWorld {
   /** Rubble slabs, by handle. Players stand on them; cars drive through (they are below the bumper). */
   private rubble = new Set<number>();
   private rubbleKeys = new Set<string>();
+  /** Each building's rubble heaps, so its rebuild can clear them. */
+  private heapsByBuilding = new Map<string, { key: string; collider: RAPIER.Collider }[]>();
+  /** Walk-in buildings' furniture, by the chunk each stands on (-1: the ground). */
+  private fixturesByOwner = new Map<number, { fixture: ChunkFixture; collider: RAPIER.Collider | null }[]>();
   /** Ground slabs, by handle: vehicles ride on them, so their sweeps ignore them. */
   private ground = new Set<number>();
   /** Holes cut into the ground slabs (the Beach Club's pool): inside one, the lowest floor is its bottom, not 0. */
@@ -574,6 +578,7 @@ export class PhysicsWorld {
     this.chunks.set(chunk.id, collider);
     this.chunkData.set(chunk.id, chunk);
     this.chunkByHandle.set(collider.handle, chunk.id);
+    for (const f of this.fixturesByOwner.get(chunk.id) ?? []) this.raiseFixture(f);
     this.dirty = true;
   }
 
@@ -584,15 +589,59 @@ export class PhysicsWorld {
     const r = chunk && rubbleBox(chunk);
     const key = r && `${r.x},${r.z},${r.hx},${r.hz}`;
     // A column of panels leaves one slab: stacked identical heaps would be wasted contacts.
-    if (r && key && !this.rubbleKeys.has(key)) {
+    if (chunk && r && key && !this.rubbleKeys.has(key)) {
       this.rubbleKeys.add(key);
       const slab = this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(rubbleHull(r)))!.setTranslation(r.x, 0, r.z));
       this.rubble.add(slab.handle);
+      let heaps = this.heapsByBuilding.get(chunk.building);
+      if (!heaps) this.heapsByBuilding.set(chunk.building, (heaps = []));
+      heaps.push({ key, collider: slab });
     }
+    // Furniture standing on it goes with it.
+    for (const f of this.fixturesByOwner.get(id) ?? []) this.dropFixture(f);
     this.chunkByHandle.delete(collider.handle);
     this.world.removeCollider(collider, false);
     this.chunks.delete(id);
     this.chunkData.delete(id);
+    this.dirty = true;
+  }
+
+  /**
+   * A piece of furniture in a walk-in building: people meet it, cars plough through it (like rubble). `owner` is the
+   * chunk it stands on (-1: the ground); it goes when that chunk falls and comes back with it.
+   */
+  addFixture(f: ChunkFixture): void {
+    const entry = { fixture: f, collider: null as RAPIER.Collider | null };
+    let list = this.fixturesByOwner.get(f.owner);
+    if (!list) this.fixturesByOwner.set(f.owner, (list = []));
+    list.push(entry);
+    if (f.owner < 0 || this.chunks.has(f.owner)) this.raiseFixture(entry);
+  }
+
+  private raiseFixture(entry: { fixture: ChunkFixture; collider: RAPIER.Collider | null }): void {
+    if (entry.collider) return;
+    const f = entry.fixture;
+    entry.collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(f.hx, f.hy, f.hz).setTranslation(f.x, f.y, f.z));
+    this.rubble.add(entry.collider.handle);
+    this.dirty = true;
+  }
+
+  private dropFixture(entry: { fixture: ChunkFixture; collider: RAPIER.Collider | null }): void {
+    if (!entry.collider) return;
+    this.rubble.delete(entry.collider.handle);
+    this.world.removeCollider(entry.collider, false);
+    entry.collider = null;
+    this.dirty = true;
+  }
+
+  /** Clears a building's rubble heaps (its rebuild); its chunks come back through addChunk. */
+  clearRubble(building: string): void {
+    for (const h of this.heapsByBuilding.get(building) ?? []) {
+      this.rubble.delete(h.collider.handle);
+      this.rubbleKeys.delete(h.key);
+      this.world.removeCollider(h.collider, false);
+    }
+    this.heapsByBuilding.delete(building);
     this.dirty = true;
   }
 
