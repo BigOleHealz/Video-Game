@@ -94,5 +94,8 @@ test('two players join the same room from the list; a third finds it full and is
   await c.goto(home('&room=bay-1'));
   await expect(c.locator('.home-notice')).toContainText('That room is full', { timeout: 60_000 });
   expect(await debug(c)).toBeNull();
+  // And it stays up when the list refreshes (it was replaced by the list's general "every room is full" once).
+  await c.waitForTimeout(6000);
+  await expect(c.locator('.home-notice')).toContainText('That room is full');
   expect(errors).toEqual([]);
 });

@@ -177,7 +177,9 @@ export function showHome(options: HomeOptions): () => void {
       dot.className = `home-dot${ping > 250 ? ' bad' : ping > 120 ? ' slow' : ''}`;
       server.append(dot, `${ping ? `${ping} ms · ` : ''}${view.load}`);
     }
+    // Why the player was sent back here (a refused join) says more than the list's general note, so it stays up.
     if (view.stale) showNotice(noticeText({ kind: 'version' }), true);
+    else if (initial) showNotice(initial, options.notice?.kind === 'version');
     else if (view.note) showNotice(view.note, false);
     else if (!accountOk) showNotice(accountNote, false);
     else if (unreachable) showNotice('Can’t reach the game server. It may be waking up; Play will keep trying.', false);
