@@ -543,7 +543,13 @@ export class Combat {
     private clock: () => number = () => 0,
     private peds?: Pedestrians,
   ) {
-    this.drones = new Drones({ sim, blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker, DRONE_BLAST_POWER) });
+    this.drones = new Drones({
+      sim,
+      blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker, DRONE_BLAST_POWER),
+      people: () => this.peopleNow(),
+      hurt: (id, amount, tick, attacker) => void this.hurt(id, amount, tick, attacker),
+      damageVehicle: (id, amount, tick, attacker) => this.damageVehicle(id, amount, tick, attacker, 'crash'),
+    });
     this.charges = new Charges({
       sim,
       blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker),

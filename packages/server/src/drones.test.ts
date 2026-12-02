@@ -152,3 +152,58 @@ describe('stepDrone', () => {
     expect(c).toEqual(a);
   });
 });
+
+describe('drones flown into people', () => {
+  /** A at (-2, 10) facing north, B standing 12 m up the street in the drone's path. */
+  function lined() {
+    const f = field();
+    f.room.sim.setPlayer(f.b.id, { x: -2, y: 0, z: -2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    return f;
+  }
+
+  it('a camera drone flown hard into someone hurts them and bounces off, worse for wear', () => {
+    const { room, a, b, send, drones } = lined();
+    send(a.id, 0, { select: Weapon.CameraDrone });
+    send(a.id, Buttons.Sprint, { moveZ: -1 }, 45);
+    expect(room.sim.players.get(b.id)!.health).toBeLessThan(MAX_HEALTH);
+    const d = drones()[0]!;
+    expect(d.health).toBeLessThan(DRONE_SPECS[DroneKind.Camera].health);
+    expect(d.z).toBeGreaterThan(-2);
+  });
+
+  it('a drone flown back through its own pilot passes them by', () => {
+    const { room, a, send, drones } = field();
+    send(a.id, 0, { select: Weapon.CameraDrone });
+    send(a.id, 0, { moveZ: -1 }, 60);
+    send(a.id, Buttons.Sprint, { moveZ: 1 }, 90);
+    expect(room.sim.players.get(a.id)!.health).toBe(MAX_HEALTH);
+    const d = drones()[0]!;
+    expect(d.health).toBe(DRONE_SPECS[DroneKind.Camera].health);
+    expect(d.z).toBeGreaterThan(12);
+  });
+
+  it('a drone launched against someone flies away from them, then bumps them coming back', () => {
+    const { room, a, b, send, drones } = field();
+    // B right where the drone leaves A's hands.
+    room.sim.setPlayer(b.id, { x: -2, y: 0, z: 9.2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    send(a.id, 0, { select: Weapon.CameraDrone });
+    send(a.id, 0, { moveZ: -1, yaw: -Math.PI / 2 }, 30);
+    send(a.id, 0, {}, 20);
+    const away = drones()[0]!;
+    expect(away.x).toBeGreaterThan(0);
+    expect(room.sim.players.get(b.id)!.health).toBe(MAX_HEALTH);
+    send(a.id, Buttons.Sprint, { moveZ: -1, yaw: Math.atan2(-(-2 - away.x), -(9.2 - away.z)) }, 30);
+    expect(room.sim.players.get(b.id)!.health).toBeLessThan(MAX_HEALTH);
+  });
+
+  it('a bomb drone flown into someone goes off on them', () => {
+    const { room, a, b, send, drones } = lined();
+    send(a.id, 0, { select: Weapon.BombDrone });
+    room.combat.takeBlasts();
+    send(a.id, Buttons.Sprint, { moveZ: -1 }, 45);
+    expect(drones()).toHaveLength(0);
+    const blast = room.combat.takeBlasts()[0]!;
+    expect(Math.hypot(blast.x + 2, blast.z + 2)).toBeLessThan(1.2);
+    expect(isDead(room.sim.players.get(b.id)!) || room.sim.players.get(b.id)!.health! < MAX_HEALTH).toBe(true);
+  });
+});
