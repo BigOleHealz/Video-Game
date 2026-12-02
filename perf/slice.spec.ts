@@ -31,7 +31,7 @@ interface RenderInfo {
 const results: Record<string, unknown> = {};
 const game = <T>(page: Page, body: string) => page.evaluate(`(() => { const g = window.__game; ${body} })()`) as Promise<T>;
 
-async function open(page: Page, tier: 'low' | 'medium', extra = ''): Promise<{ cdp: CDPSession; bytes: () => number; loadMs: number }> {
+async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSession; bytes: () => number; loadMs: number }> {
   const cdp = await page.context().newCDPSession(page);
   let bytes = 0;
   await cdp.send('Network.enable');
@@ -40,7 +40,7 @@ async function open(page: Page, tier: 'low' | 'medium', extra = ''): Promise<{ c
   const started = Date.now();
   // Pinned to full night: the room's clock would otherwise put each run at a different hour, and night is the costly
   // end of the day (lamp lights, light pools, headlights).
-  await page.goto(`${ORIGIN}/?play&quality=${tier}&time=21.5${extra ? `&${extra}` : ''}`);
+  await page.goto(`${ORIGIN}/?play&quality=${tier}&time=21.5`);
   await expect.poll(() => game<number>(page, 'return g?.snapshots ?? 0'), { timeout: 60_000 }).toBeGreaterThan(2);
   expect(await game<boolean>(page, 'return g.assets')).toBe(true);
   // Buildings must come from the kit, never the grey-box fallback.
@@ -213,10 +213,12 @@ for (const tier of ['low', 'medium'] as const) {
     if (tier === 'medium') test.setTimeout(360_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    // Shaders build in the frame that meets them (?builds=sync), as before #424: a mesh whose shader is still building in
-    // the background isn't drawn, so its draws, triangles and textures went uncounted (main read 733k triangles on Low
-    // where the built view is 815k). What's measured is the view once every shader in it is built, as a player sees it.
-    const { bytes, loadMs } = await open(page, tier, 'builds=sync');
+    const { bytes, loadMs } = await open(page, tier);
+    // A mesh whose shader is still building in the background isn't drawn, so its draws, triangles and textures went
+    // uncounted (main read 733k triangles on Low where the built view is 815k). Before each count, build every shader
+    // in view at once: what's measured is the view as a player sees it once built. (?builds=sync instead stalled
+    // Medium's first frames past the 60 s join wait on CI.)
+    const buildView = () => game<void>(page, 'return g.buildView()');
     const budget = BUDGETS[tier];
     const frames: Record<string, RenderInfo> = {};
     const groups: Record<string, Record<string, { main: number; shadow: number }>> = {};
@@ -224,6 +226,7 @@ for (const tier of ['low', 'medium'] as const) {
     for (const hour of [12, 21]) {
       await game(page, `g.setTime(${hour})`);
       await page.waitForTimeout(300);
+      await buildView();
       frames[hour] = await worstFrame(page);
       // Low only: under SwiftShader a Medium frame takes seconds, and the per-PR report is for the phone tier.
       if (tier === 'low') groups[hour] = await drawGroups(page);
@@ -238,6 +241,7 @@ for (const tier of ['low', 'medium'] as const) {
       for (const hour of [12, 21]) {
         await game(page, `g.setTime(${hour})`);
         await page.waitForTimeout(300);
+        await buildView();
         worldTriangles = Math.max(worldTriangles, (await worstFrame(page)).triangles);
       }
       await game(page, 'g.hideTraffic = false');

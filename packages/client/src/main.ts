@@ -2051,6 +2051,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         for (const o of culled) o.frustumCulled = true;
       }
     },
+    /** Debug: draws the view once with every shader in it built at once (deferred-builds.ts), so counts taken next see it whole. */
+    buildView: () => shaderBuilds.hurry(() => renderer.renderAsync(world.scene, camera)),
     /** Moves the kit/shell switch distance (metres), e.g. 0 to see every cell as shells. */
     setLodDistance: (d: number) => { lod.distance = d; },
     /** Pins the hour (0..24) for screenshots and tests; null goes back to the room's clock. */
