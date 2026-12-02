@@ -274,6 +274,8 @@ export class Room {
     this.combat.onCrime = (id, crime, tick) => this.police.record(id, crime, tick);
     this.combat.onDriverKilled = (v, attacker) => this.driverKilled(v, attacker);
     this.peds.onCall = (id, x, z, tick) => this.police.report(id, x, z, tick);
+    this.peds.burning = (id) => this.combat.isBurning(id);
+    this.police.burning = (id) => this.combat.isBurning(id);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick) => {
       const player = this.sim.players.get(id);

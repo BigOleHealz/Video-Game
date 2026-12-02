@@ -132,6 +132,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   'dog-yelp': { files: n('animals', 'dog-yelp', 3), gain: 1.1 },
   /** A swimmer screaming as a shark takes them, and the water bubbling out over it. */
   'drown-scream': { files: n('voice', 'drown-scream', 3) },
+  /** People on fire screaming as they run (loaded the first time anyone burns): six men's takes and five women's. */
+  'burn-scream-m': { files: n('voice', 'burn-scream-m', 6) },
+  'burn-scream-f': { files: n('voice', 'burn-scream-f', 5) },
   gurgle: { files: n('water', 'gurgle', 2) },
   /** Water splashes (credited under impacts/): pitched down for big ones. (Bullets landing in the bay plop through the gun-handling set.) */
   splash: { files: n('impacts', 'splash', 2) },

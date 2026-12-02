@@ -90,6 +90,8 @@ import { GunRounds } from './gun-rounds';
 import { CashBags } from './cash-bags';
 import { PickupsView } from './pickups-view';
 import { Effects } from './fx';
+import { Burns, CORPSE_FLAME, type BurnBody } from './burn-view';
+import type { Screamer } from './audio/screams';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
 import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
@@ -1322,8 +1324,31 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Where the fire's sounds are, from the last frame's flames. */
   let flameSounds: RocketSound[] = [];
   let burnSounds: RocketSound[] = [];
+  let screamers: Screamer[] = [];
   const flameNozzle = new THREE.Vector3();
   const flameDir = new THREE.Vector3();
+  /** This frame's flamethrower streams, by sprayer: nozzle, direction and length (bodies in them catch). */
+  const streams = new Map<number, { x: number; y: number; z: number; dx: number; dy: number; dz: number; length: number }>();
+  /** Whether a point is in a stream's fire: along it, and within its widening flame. */
+  const inStream = (s: { x: number; y: number; z: number; dx: number; dy: number; dz: number; length: number }, x: number, y: number, z: number): boolean => {
+    const px = x - s.x;
+    const py = y - s.y;
+    const pz = z - s.z;
+    const along = px * s.dx + py * s.dy + pz * s.dz;
+    if (along < 0 || along > s.length + 0.5) return false;
+    const off = Math.hypot(px - s.dx * along, py - s.dy * along, pz - s.dz * along);
+    return off < 0.5 + along * 0.12;
+  };
+  /** Someone drawn, for the fire on bodies: a player's avatar or a pedestrian's, officer's or zombie's body, and whether they're dead. */
+  const burnBody = (id: number): BurnBody | null => {
+    const avatar = avatars.get(id);
+    if (avatar) return avatar.visible ? { root: avatar, dead: ragdolls.aliveOf(`p${id}`) === false, female: true } : null;
+    const body = pedView.drawnAs(id);
+    if (!body?.root.visible) return null;
+    return { root: body.root, dead: ragdolls.aliveOf(`n${id}`) === false, female: body.female };
+  };
+  const burns = new Burns(fx, burnBody);
+  pedView.burning = (id) => serverBurning.has(id);
   /** Where a person is drawn (their feet), if they're drawn at all: a player's avatar, or a pedestrian's, officer's or zombie's body. */
   const drawnAt = (id: number): THREE.Vector3 | null => {
     const avatar = avatars.get(id);
@@ -1364,8 +1389,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (localTick - localFlamed <= 2 && mine && !mine.vehicle && selfSnap?.weapon === Weapon.Flamethrower) spraying.add(playerId);
     flameSounds = [];
     burnSounds = [];
+    streams.clear();
     for (const id of spraying) {
       const s = stream(id);
+      if (s) streams.set(id, { x: flameNozzle.x, y: flameNozzle.y, z: flameNozzle.z, dx: flameDir.x, dy: flameDir.y, dz: flameDir.z, length: s.length });
       if (!s || flameNozzle.distanceTo(camera.position) > 160) continue;
       fx.flame(id, flameNozzle.x, flameNozzle.y, flameNozzle.z, flameDir.x, flameDir.y, flameDir.z, s.length, s.ground, dt, camera);
       flameSounds.push({ id, x: flameNozzle.x, y: flameNozzle.y, z: flameNozzle.z, dx: 0, dy: 0, dz: 0 });
@@ -1375,8 +1402,29 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const at = drawnAt(id);
       if (!at || at.distanceTo(camera.position) > 120) continue;
       burning.add(id);
+      // Someone who just went down burning: their body's fire (burn-view.ts) takes over from here.
+      if (burnBody(id)?.dead) continue;
       fx.burnBody(id, at.x, at.y, at.z, dt);
       burnSounds.push({ id, x: at.x, y: at.y + 1, z: at.z, dx: 0, dy: 0, dz: 0 });
+    }
+    // A body in a flamethrower's stream catches too.
+    if (spraying.size) {
+      for (const b of ragdolls.bodies()) {
+        const id = Number(b.key.slice(1));
+        if (burns.burning(id)) continue;
+        for (const sprayer of spraying) {
+          const s = streams.get(sprayer);
+          if (s && inStream(s, b.x, b.y, b.z)) {
+            burns.ignite(id);
+            break;
+          }
+        }
+      }
+    }
+    screamers = burns.update(burning, dt);
+    for (const c of burns.bodies) {
+      const at = burnBody(c.id)?.root.position;
+      if (at && c.t < CORPSE_FLAME) burnSounds.push({ id: -1 - c.id, x: at.x, y: at.y + 0.3, z: at.z, dx: 0, dy: 0, dz: 0 });
     }
     fx.keepFlames(spraying, burning);
     debug.flaming = [...spraying];
@@ -1988,6 +2036,26 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Who is spraying fire and who is drawn burning this frame. */
     flaming: [] as number[],
     burning: [] as number[],
+    /** Bodies on the ground burning, smouldering or charred: id, seconds since they caught, how charred (0..1). */
+    get burnt() { return burns.bodies; },
+    /** Sets a dead body alight (as a flamethrower's stream would): for screenshots and tests. */
+    igniteBody: (id: number) => burns.ignite(id),
+    /** Puts a burning body `t` s into its fire (burning, smouldering, cold and charred): for screenshots. */
+    burnAge: (id: number, t: number) => burns.age(id, t),
+    /**
+     * Steps the fire on people for `seconds` in sixtieths (flames on everyone burning, bodies burning and smouldering),
+     * frame-exact: for screenshots with fxSpeed 0, which holds it there.
+     */
+    burnFx: (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        for (const id of serverBurning) {
+          const at = drawnAt(id);
+          if (at && !burnBody(id)?.dead) fx.burnBody(id, at.x, at.y, at.z, 1 / 60);
+        }
+        burns.update(serverBurning, 1 / 60);
+        fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
+      }
+    },
     /**
      * Sprays our flamethrower's fire locally for `seconds` (no damage), stepped in sixtieths, and sets anyone in
      * `burning` alight for the look: for screenshots and tuning. Hold it there with fxSpeed 0.
@@ -3083,7 +3151,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const key of jawHolding) jawHeld.add(key);
     ragdolls.step(frameDt);
     if (gore) {
-      const still = ragdolls.bodies().filter((b) => !b.simulating);
+      // A body that burnt doesn't bleed out on the ground: the fire seared it.
+      const still = ragdolls.bodies().filter((b) => !b.simulating && !burns.has(Number(b.key.slice(1))));
       const bleeding: { key: string; x: number; y: number; z: number }[] = [...still, ...debugBodies];
       if (wounds) {
         wounds.update(frameDt, (key) => ragdolls.aliveOf(key));
@@ -3516,6 +3585,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       rockets: rocketsView.sounds(),
       flames: flameSounds,
       burning: burnSounds,
+      screamers,
       lock: lockHud.state,
       incoming: lockHud.incoming,
       warning: lockHud.warning,
@@ -3840,6 +3910,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seagrass.dispose();
     reefLife.dispose();
     wetness.dispose();
+    burns.dispose();
     policeLights.dispose();
     carLights.dispose();
     heliView.dispose();
