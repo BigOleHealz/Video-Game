@@ -103,6 +103,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   'gull-alarm': { files: ['birds/gull-alarm'], gain: 1.2 },
   /** A swimmer screaming as a shark takes them, and the water bubbling out over it. */
   'drown-scream': { files: n('voice', 'drown-scream', 3) },
+  /** People on fire screaming as they run (loaded the first time anyone burns): six men's takes and five women's. */
+  'burn-scream-m': { files: n('voice', 'burn-scream-m', 6) },
+  'burn-scream-f': { files: n('voice', 'burn-scream-f', 5) },
   gurgle: { files: n('water', 'gurgle', 2) },
 };
 

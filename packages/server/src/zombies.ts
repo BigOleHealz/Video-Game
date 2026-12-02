@@ -276,6 +276,11 @@ export class Zombies {
   }
 
   /** Anyone the zombie game puts on the street: the infected and the officers fighting them. */
+  /** Full health of one of the infected (or an officer on outbreak duty), for how hard fire takes them. */
+  fullHealth(id: number): number {
+    return this.zombies.get(id)?.maxHealth ?? ZOMBIE_ALLY_HEALTH;
+  }
+
   owns(id: number): boolean {
     return this.zombies.has(id) || this.allies.has(id);
   }
