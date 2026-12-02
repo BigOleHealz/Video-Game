@@ -186,7 +186,7 @@ export class CasaLumaView {
           b.slab(this.onyx, p.w, p.bottom, p.top, p.d, p.x, p.z);
           break;
         case 'steel':
-          partBox(M.fire, p);
+          partBox(M.steel, p);
           break;
         case 'teak':
           partBox(M.teak, p);
@@ -250,7 +250,7 @@ export class CasaLumaView {
     // The ground floor's roof terrace: a teak deck right out to the planters (the furnishing is decor, below).
     const UF = CASA_UPPER_FLOOR;
     slabBox(M.teak, G.west + 0.7, U.west - 0.3, G.north + 0.7, G.south - 0.7, UF + 0.02, UF + 0.05);
-    this.decorate(b, M, glass, slabBox);
+    this.decorate(b, M, glass);
 
     // ---- The grounds -----------------------------------------------------------------------------------------------
     const L = CASA_LOT;
@@ -396,7 +396,6 @@ export class CasaLumaView {
     b: MergeBuilder,
     M: Record<string, THREE.Material>,
     glass: THREE.Material,
-    slabBox: (mat: THREE.Material, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number) => void,
   ): void {
     const decor = this.house.decor;
     if (!decor) return;
@@ -458,8 +457,7 @@ export class CasaLumaView {
     b.cyl(M.bronze!, 0.03, 0.03, 2.3, -59.45, D + 0.4, -406.7, 8);
     b.add(M.linen!, metreCylinder(0.05, 2.6, 0.62, 28), -59.45, D + 2.3 + 0.31, -406.7);
     b.add(this.colour(0xb8a37a, false), metreCylinder(2.62, 2.62, 0.05, 28), -59.45, D + 2.3 + 0.03, -406.7);
-    // The fire table's flame glows warmer at night: a hot glass bed.
-    slabBox(M.fire!, -52.95, -52.05, -406.45, -405.55, D + 0.57, D + 0.6);
+    this.addFireTable(D);
     void glass;
   }
 
@@ -523,6 +521,64 @@ export class CasaLumaView {
       far.setMatrixAt([...this.farPanels.keys()].indexOf(key), standing ? this.farPanels.get(key)! : new THREE.Matrix4().makeScale(0, 0, 0));
       far.instanceMatrix.needsUpdate = true;
     }
+  }
+
+  /**
+   * The terrace fire table: a bed of black fire glass with glowing cracks, and low gas flames that flicker, in the steel
+   * trough sunk in the travertine. Crossed quads with an unlit shader, a soft additive glow above the stone: no light, no shadow.
+   */
+  private addFireTable(D: number): void {
+    const cx = -52.5;
+    const cz = -406;
+    const top = D + 0.6;
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, y: number, yaw = 0, order = 0) => {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(cx, y, cz);
+      mesh.rotation.y = yaw;
+      mesh.name = 'casa-luma';
+      mesh.renderOrder = order;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      this.group.add(mesh);
+      this.geometries.push(geo);
+      this.extra.push(mat);
+    };
+    // The bed: black glass chips, a hot orange seen in the gaps under the flame, brighter at night.
+    const bu = uv();
+    const cells = bu.mul(vec3(61, 27, 0).xy);
+    const glint = sin(cells.x.mul(2.7).add(cells.y.mul(1.9))).mul(sin(cells.x.mul(1.3).sub(cells.y.mul(3.1)))).mul(sin(cells.x.mul(0.7).add(cells.y.mul(2.3)))).abs();
+    const heat = float(0.55).add(sin(time.mul(2.3).add(bu.x.mul(14))).mul(0.25));
+    const bed = new THREE.MeshBasicNodeMaterial();
+    bed.colorNode = vec3(0.018, 0.016, 0.016).add(vec3(1.0, 0.32, 0.05).mul(float(1).sub(glint).pow(14).mul(heat).mul(0.8)));
+    const bedGeo = new THREE.PlaneGeometry(1.4, 0.5);
+    bedGeo.rotateX(-Math.PI / 2);
+    add(bedGeo, bed, top + 0.004);
+    // Flames: a row of tongues (wide, narrow, wide), a blue base to an orange tip, on three crossed quads.
+    const u = uv();
+    const x = u.x.mul(2.4);
+    const peak = (f: number, speed: number, phase: number, amp: number) => float(1).sub(sin(x.mul(f).add(time.mul(speed)).add(phase)).abs()).mul(amp);
+    const height = float(0.32).add(peak(6, 2.6, 0, 0.3)).add(peak(11, -3.7, 1.3, 0.16)).add(peak(19, 5.1, 2.1, 0.07));
+    const edge = float(1).sub(u.x.sub(0.5).abs().mul(2).pow(3));
+    const h = height.mul(edge);
+    const body = float(1).sub(smoothstep(h.mul(0.5), h, u.y));
+    const core = float(1).sub(smoothstep(0.0, h.mul(0.75), u.y));
+    const blue = float(1).sub(smoothstep(0.0, 0.12, u.y));
+    const flameCol = mix(vec3(1.0, 0.28, 0.03), vec3(1.0, 0.78, 0.3), core).add(vec3(0.1, 0.25, 0.9).mul(blue.mul(0.5)));
+    const flames = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    flames.colorNode = flameCol.mul(body);
+    flames.opacityNode = body;
+    const fg = new THREE.PlaneGeometry(1.3, 0.45);
+    fg.translate(0, 0.225, 0);
+    add(fg, flames, top + 0.01, 0, 2);
+    add(fg, flames, top + 0.01, Math.PI / 2 - 0.0, 2);
+    // A soft warm glow lifting off the stone round the burner.
+    const gl = uv();
+    const rad = float(1).sub(gl.sub(0.5).length().mul(2).min(1)).pow(2);
+    const glow = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    glow.colorNode = vec3(1.0, 0.45, 0.12).mul(rad.mul(float(0.12).add(this.night.mul(0.1)).add(sin(time.mul(3.3)).mul(0.015))));
+    const glowGeo = new THREE.PlaneGeometry(2.2, 2.2);
+    glowGeo.rotateX(-Math.PI / 2);
+    add(glowGeo, glow, D + 0.552, 0, 3);
   }
 
   /** Animated flames behind a glass front, a faint warm glow on the wall and hearth, and the TV's screen. All cheap unlit shaders: no light, no shadow. */
