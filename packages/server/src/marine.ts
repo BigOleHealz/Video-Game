@@ -885,6 +885,13 @@ export class Marine {
     return true;
   }
 
+  /** Distance (m) from (x, z) to the nearest shark in a feeding frenzy, or Infinity: a thrown dog in the bay reads it. */
+  frenzyDistance(x: number, z: number): number {
+    let best = Infinity;
+    for (const a of this.animals) if (a.species === Species.Shark && a.phase === MarinePhase.Frenzy && alive(a)) best = Math.min(best, Math.hypot(a.x - x, a.z - z));
+    return best;
+  }
+
   /** Blood in the water at (x, y, z) for `seconds`: sharks come for it (recruit), and a shark that was killed draws others. */
   chum(x: number, y: number, z: number, tick: number, seconds: number): void {
     // Blood close to blood already in the water keeps that frenzy going rather than splitting the sharks.

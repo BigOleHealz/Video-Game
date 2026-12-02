@@ -68,6 +68,8 @@ import {
   hasGear,
   K9_STARS,
   starsFor,
+  openWater,
+  WATER_LEVEL,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -131,6 +133,9 @@ export interface RoomPlayer {
 const CLUB_ALARM_RADIUS = 12;
 /** Taking someone's dog off them scares them and those about them this far (m). */
 const STOLEN_DOG_SCARE = 6;
+/** Seconds sharks keep coming for blood where a thrown dog landed in the bay, and after one is killed there. */
+const DOG_SPLASH_FRENZY = 22;
+const DOG_KILL_FRENZY = 30;
 /** A K9's take-down pulls its suspect over toward it this fast (m/s). */
 const K9_PULL = 1.6;
 /** A K9 comes out with an officer within this of their suspect (m). */
@@ -273,6 +278,12 @@ export class Room {
       hurt: (dog, amount, thrower, tick) => {
         this.combat.hurt(dog, amount, tick, thrower);
       },
+      // A dog in open water bleeds into it (the splash of landing, then its death): sharks come to the blood.
+      bleeding: (dog, x, z, tick, killed) => {
+        if (!openWater(this.sim.layout.lands, x, z, 2, 3)) return;
+        this.marine.chum(x, WATER_LEVEL - 1, z, tick, killed ? DOG_KILL_FRENZY : DOG_SPLASH_FRENZY);
+      },
+      sharkDistance: (x, z) => this.marine.frenzyDistance(x, z),
     }, (options.seed ?? 1) + 43, options.dogs ?? 0);
     this.dogs.populate(0);
     // A dog tied up at a fixed spot (end-to-end tests that need one that stays put).
