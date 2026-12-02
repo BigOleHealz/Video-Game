@@ -490,17 +490,15 @@ describe('carFootprintExit', () => {
 });
 
 describe('breaking through a building panel', () => {
-  it('costs a light car more speed than a heavy one, and a tank almost none', () => {
-    const cheetah = breakThroughKeep(CHEETAH.mass, 30);
+  it('stops a normal car almost dead, the Humvee keeps more, and a tank ploughs on', () => {
+    const cheetah = breakThroughKeep(CHEETAH.mass, 55);
     const humvee = breakThroughKeep(2700, 30);
-    const tank = breakThroughKeep(60000, 8);
-    expect(cheetah).toBeGreaterThan(0.5);
-    expect(cheetah).toBeLessThan(0.7);
-    expect(humvee).toBeGreaterThan(cheetah + 0.1);
-    expect(tank).toBeGreaterThan(0.9);
+    expect(cheetah).toBeLessThan(0.35);
+    expect(breakThroughKeep(CHEETAH.mass, 30)).toBeLessThan(0.1);
+    expect(humvee).toBeGreaterThan(breakThroughKeep(CHEETAH.mass, 30) + 0.2);
+    expect(breakThroughKeep(60000, 8)).toBeGreaterThan(0.8);
   });
-  it('costs more the slower it goes, never stops it dead', () => {
-    expect(breakThroughKeep(CHEETAH.mass, 8)).toBeLessThan(breakThroughKeep(CHEETAH.mass, 30));
-    expect(breakThroughKeep(CHEETAH.mass, 6)).toBeGreaterThan(0);
+  it('costs more the slower it goes', () => {
+    expect(breakThroughKeep(2700, 10)).toBeLessThan(breakThroughKeep(2700, 30));
   });
 });

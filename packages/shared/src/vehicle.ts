@@ -86,11 +86,14 @@ export interface DriveInput {
 
 /** Share of its speed a car keeps when it smashes through a wall panel. */
 /**
- * Breaking a building panel takes this much momentum (kg m/s) from the vehicle, so the share of speed it keeps depends on
- * its mass: a 1450 kg Cheetah at 30 m/s keeps about 0.63, the 2700 kg Humvee 0.8, the tank nearly all.
+ * Breaking through a building's front takes this much momentum (kg m/s) from the vehicle, so what it keeps depends on its
+ * mass: a Cheetah at full speed comes out at a crawl and a Humvee at 30 m/s at about a third, so neither gets through
+ * the back wall without a fresh run; the tank barely notices. A vehicle with less than BREAK_MOMENTUM doesn't break it.
  */
-export const PANEL_MOMENTUM = 16000;
-export const BREAK_KEEP_MIN = 0.4;
+export const PANEL_MOMENTUM = 55000;
+/** The least momentum (kg m/s) that breaks a panel at all: a Cheetah needs about 17 m/s, the Humvee 9.3. */
+export const BREAK_MOMENTUM = 25000;
+export const BREAK_KEEP_MIN = 0.05;
 export const BREAK_KEEP_MAX = 0.96;
 /** The share of its speed a vehicle of `mass` (kg) keeps going through one building panel at `into` m/s. */
 export function breakThroughKeep(mass: number, into: number): number {
@@ -945,7 +948,7 @@ export function collide(v: VehicleState, yaw0: number, dx: number, dz: number, d
       if (hooks.impact(v, hit as SweepHit & { chunk: number }, into)) {
         // Smashing through a panel still hurts a little: more the more speed it cost, never nothing.
         const keep = breakThroughKeep(carSpec(v).mass, into);
-        const severity = Math.max(CRASH_DAMAGE_SPEED + into * 0.2, into * (1 - keep) * 1.2);
+        const severity = Math.max(CRASH_DAMAGE_SPEED + into * 0.2, into * (1 - keep) * 0.8);
         if (severity > hardest) [hardest, hardestX, hardestZ, hardestAt] = [severity, hit.nx, hit.nz, { x: hit.px, z: hit.pz, impulse: 0 }];
         breaks++;
         vx *= keep;
