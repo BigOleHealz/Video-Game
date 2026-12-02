@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
-import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
+import { BARS, CAFE, ownDrawn, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
@@ -508,7 +508,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       const buildings = inCell.filter((b) => !b.destructible || walkInBase(b) > 0);
       // Every walk-in building has rooms in the cell's skin; an intact tower's walls are the kit city's (only its rooms are here).
-      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !b.house);
+      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !ownDrawn(b));
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
@@ -629,11 +629,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   glassView.attach(clubLucero.group);
   disposers.push(() => { glassView.detach(clubLucero.group); clubLucero.dispose(); });
   // Caffè Lanterna on Lantern Point (shared world/lantern-cafe.ts), where the layout has it.
-  const lanternCafe = layout.buildings.some((b) => b.id === CAFE.id && b.open) ? new LanternCafeView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1) : null;
+  const lanternCafe = layout.buildings.some((b) => b.id === CAFE.id && b.open) ? new LanternCafeView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1, sim.destruction) : null;
   if (lanternCafe) {
     world.scene.add(lanternCafe.group);
     glassView.attach(lanternCafe.group);
-    disposers.push(() => { glassView.detach(lanternCafe.group); lanternCafe.dispose(); });
+    const skin = { refresh: () => lanternCafe.refresh() };
+    destructionView.addSkin(skin);
+    disposers.push(() => { destructionView.removeSkin(skin); glassView.detach(lanternCafe.group); lanternCafe.dispose(); });
   }
   // Inside the club (where the layout has it walk-in): the room, its dancers and patrons, built as you come near.
   const clubInterior = layout.buildings.some((b) => b.id === LUCERO.id && b.open)
@@ -2232,6 +2234,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The mansions as destructible buildings: chunks down, and the share of each house's own meshes still drawn. */
     get mansions() {
       return sim.destruction.buildings.filter((b) => b.house).map((b) => ({ id: b.house!, down: sim.destruction.downIn(b), chunks: b.count, drawn: b.house === 'palazzo' ? palazzo?.drawn ?? 1 : casaView?.drawn ?? 1 }));
+    },
+    /** Caffè Lanterna as a destructible building: its index (for rebuild), chunks down, and the share of its meshes drawn. */
+    get cafe() {
+      const b = sim.destruction.buildings.find((x) => x.bespoke === 'cafe');
+      return b ? { index: b.index, down: sim.destruction.downIn(b), chunks: b.count, drawn: lanternCafe?.drawn ?? 1 } : null;
     },
     get estateDoors() { return estateHouses.doorsOpen(); },
     get estates() { return estateUi.latest; },

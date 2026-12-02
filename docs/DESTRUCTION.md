@@ -18,6 +18,16 @@ Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo M
 
 ![Casa Luma after its ground floor was knocked out: the whole house down, the pool's glass fence standing](../reference/destruction/casa-collapse.png)
 
+### Caffè Lanterna as built
+
+- **Cut like a mansion** (`shared/world/lantern-cafe.ts` `cafeChunks`): its walls, roof slab and glass are the café's own boxes cut into panels and tiles by the mansions' `cutPiece` (76 chunks, after the mansions). It is a bespoke building (`DestructibleBuilding.bespoke`), held up by the mansions' support rule (`ownDrawn`). Its counters, bar, banquette and tables are fixtures that go with the roof over them (`cafeFixtures`, `cafeOwner`); the terrace's tables and planters never fall.
+- **Glass:** a pane per glass chunk (`cafeGlass`), so a pane breaks on its own and goes with its chunk.
+- **Drawing:** the view's six meshes are keyed (`mergeKeyed`, `KeyedIndex`): every box is cut where the chunks meet and goes with the one it is on, the awning in lengths with the front wall it hangs from, plants per instance. No extra draws.
+
+![Caffè Lanterna: a blast at the west bays, the roof over the room still standing (Low, headless)](../reference/destruction/lantern-cafe-blast.png)
+
+![Through the breach: the room behind it, the rubble on the terrazzo](../reference/destruction/lantern-cafe-room.png)
+
 ### Phase 4 as built: towers' lobbies and lower floors
 
 - **Every tower is walk-in from the street.** The eight towers' storeys below `walkInBase` (their lobbies and lower floors) used to be one solid block. `walkInPlan` now plans every storey of a tower: open street doors (one per street front, in the middle, so the corners stay clear for the stair), an open lobby on the street floor (reception desk, sofas round low tables, armchairs, plants; more seating in a bigger lobby), rooms on every floor above it, and one switchback stairwell from the lobby to the top floor. Owner's rule kept: **the lower storeys never break**.
