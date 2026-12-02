@@ -177,7 +177,7 @@ Phase 1 can start once the current building threads have merged (including both 
 3. **Rebuild 10 minutes after the last damage**, only when no player is within about 150 m.
 4. **The casino and the military base are protected** (scars and glass only) until phase 4. **The mansions are not protected**: they become fully destructible in phase 2b, after their current rebuilds land.
 5. **Demolition raises the wanted level** when the player has police on: a breach about like wrecking a car, a collapse about like a bank job. Zombie rooms keep their rule (zombie kills never draw police; demolition still does).
-6. **One HIMARS rocket blows a big hole, never a whole building** (2026-12-02). Its blast reaches `HIMARS_REACH` (1.6x) an RPG's chunk radius at `HIMARS_POWER` (2.5x), taking roughly 10-25% of a low-rise walk-in's chunks; a full six-rocket salvo on one spot can take a corner down. The weakened building should then be easier to bring down once demolition (collapse) lands. `server/src/himars.test.ts` checks every destructible building.
+6. **The HIMARS blows buildings up, but not with one rocket** (2026-12-02). One rocket blows a big hole (at most about 60% of the smallest building, under half of most) and never takes the last wall down; a six-rocket salvo on a small building brings its floors and roof down; two salvos level the bigger low-rise ones (the three-storey deco blocks). Its blast reaches `HIMARS_REACH` (1.4x) an RPG's at `HIMARS_POWER` (2.5x), and coming down through a roof its delay fuse also guts the two storeys under the hole (`himarsBurst`). Protected buildings stay protected. `server/src/himars.test.ts` checks every destructible building.
 
 ---
 

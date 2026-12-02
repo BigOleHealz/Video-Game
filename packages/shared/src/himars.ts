@@ -207,7 +207,7 @@ export const SALVO_RIPPLE_TICKS = 9;
 export const HIMARS_RELOAD_TICKS = Math.round(20 / TICK_DT);
 /** A HIMARS warhead's blast against an RPG's: it hits harder and reaches further (server combat.ts blast). */
 export const HIMARS_POWER = 2.5;
-export const HIMARS_REACH = 1.6;
+export const HIMARS_REACH = 1.4;
 /**
  * Where each rocket of a salvo is aimed around the marked spot (m: across the line of fire, then along it), so six
  * land as a tight group: the spot itself, then a ring about four metres out. Fixed, so the server and the marker agree.

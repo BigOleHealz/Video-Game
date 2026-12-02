@@ -321,6 +321,9 @@ export const COAX: WeaponDef = { name: 'coax', kind: 'gun', damage: 22, headshot
 export const SHELL_HIT_DAMAGE = 200;
 /** A rocket that plunges into the sea goes off after this much flight under water (m), if nothing sets it off first. */
 const PLUNGE_RUN = 9;
+/** How many storeys a HIMARS warhead's delay fuse carries it down through a roof or floor, and a storey's height (m). */
+const HIMARS_PENETRATION = 2;
+const PENETRATION_STOREY = 3.4;
 
 /** A shell's blast is this much stronger than a rocket's (people and vehicles alike). */
 export const SHELL_POWER = 1.5;
@@ -1692,8 +1695,24 @@ export class Combat {
   }
 
   private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
-    if (isHimarsRocket(r.kind)) this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, HIMARS_POWER, HIMARS_REACH);
+    if (isHimarsRocket(r.kind)) this.himarsBurst(at, tick, this.sim.players.has(r.shooter) ? r.shooter : 0);
     else this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isMortar(r.kind) ? MORTAR_POWER : 1);
+  }
+
+  /**
+   * A HIMARS warhead going off at `at`: the big blast, and, coming down through a roof or a floor, its delay fuse
+   * carries it a storey further first, so it guts the storeys under the hole too (HIMARS_PENETRATION). A salvo on a
+   * small building brings it down; a bigger one takes two.
+   */
+  himarsBurst(at: { x: number; y: number; z: number }, tick: number, attacker: number): void {
+    this.blast(at.x, at.y, at.z, tick, 0, attacker, HIMARS_POWER, HIMARS_REACH);
+    for (let k = 1; k <= HIMARS_PENETRATION; k++) {
+      const y = at.y - k * PENETRATION_STOREY;
+      // Not into the street: only through a building's floors (the destructible ones stand on the mainland's y 0).
+      if (y < 1) break;
+      const chunks = this.sim.destruction.near(at.x, y, at.z, BLAST_CHUNK_RADIUS * HIMARS_REACH);
+      if (chunks.length) this.sim.breakChunks(chunks, attacker);
+    }
   }
 
   /** Rockets in the air, for the snapshot. */

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
-  BOAT_ID_BASE, Buttons, CITY, CITY_WITH_BASE, HIMARS_POWER, HIMARS_REACH, HIMARS_RELOAD_TICKS, himarsSpot, initPhysics, isDead, isHimars, isHimarsRocket, isHumvee, MAX_HEALTH,
-  POD_CLEAR, SALVO_RIPPLE_TICKS, SALVO_ROCKETS, VehicleModel, WATER_LEVEL, type InputCommand,
+  BOAT_ID_BASE, Buttons, CITY, CITY_WITH_BASE, HIMARS_RELOAD_TICKS, himarsSpot, initPhysics, isDead, isHimars, isHimarsRocket, isHumvee, MAX_HEALTH,
+  POD_CLEAR, SALVO_PATTERN, SALVO_RIPPLE_TICKS, SALVO_ROCKETS, VehicleModel, WATER_LEVEL, type InputCommand,
 } from '@game/shared';
 import { Room } from './room';
 
@@ -142,16 +142,48 @@ describe('HIMARS', () => {
     expect(killed).toBe(true);
   });
 
-  it('blows a big hole in a destructible building with one rocket but never levels it', () => {
-    const room = new Room(CITY, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false });
-    const d = room.sim.destruction;
-    for (const bld of d.buildings) {
+  // The owner's rule (2026-12-02): one rocket does a lot of damage but doesn't level a building; the HIMARS is still
+  // for blowing buildings up, so a salvo brings a small one down and two salvos level the bigger low-rise ones.
+  const quiet = () => new Room(CITY, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false });
+  const standing = (room: Room, b: { first: number; count: number }, kinds: string[]) => {
+    let n = 0;
+    for (let id = b.first; id < b.first + b.count; id++) if (room.sim.destruction.isAlive(id) && kinds.includes(room.sim.destruction.chunks[id]!.kind)) n++;
+    return n;
+  };
+
+  it('blows a big hole in a destructible building with one rocket, on its roof or a wall, but never levels it', () => {
+    for (const where of ['roof', 'wall'] as const) {
+      const room = quiet();
+      const d = room.sim.destruction;
+      for (const bld of d.buildings) {
+        const f = bld.footprint;
+        room.combat.himarsBurst(where === 'roof' ? { x: f.x, y: f.h + 0.2, z: f.z } : { x: f.x, y: 1, z: f.z + f.d / 2 + 0.3 }, room.tick, 0);
+        const down = d.downIn(bld);
+        expect(down, `${where} ${bld.id}`).toBeGreaterThanOrEqual(5);
+        expect(down / bld.count, `${where} ${bld.id}`).toBeLessThan(0.65);
+        expect(standing(room, bld, ['wall']), `${where} ${bld.id}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('brings a small building down with one salvo, and levels the bigger low-rise ones with two', () => {
+    const one = quiet();
+    for (const bld of one.sim.destruction.buildings) {
       const f = bld.footprint;
-      // On the middle of its south wall, a metre up.
-      room.combat.blast(f.x, 1, f.z + f.d / 2 + 0.3, room.tick, 0, 0, HIMARS_POWER, HIMARS_REACH);
-      const down = d.downIn(bld);
-      expect(down, bld.id).toBeGreaterThanOrEqual(5);
-      expect(down / bld.count, bld.id).toBeLessThan(0.5);
+      if (f.w * f.d > 170 || f.h > 8) continue;
+      for (const p of SALVO_PATTERN) one.combat.himarsBurst({ x: f.x + p.across, y: f.h + 0.2, z: f.z + p.along }, one.tick, 0);
+      // Its floors and roof are down: only stubs of wall stand.
+      expect(standing(one, bld, ['roof', 'slab']), bld.id).toBe(0);
+    }
+    const two = quiet();
+    for (const bld of two.sim.destruction.buildings) {
+      const f = bld.footprint;
+      const long = f.d > f.w;
+      for (const side of [-1, 1]) {
+        const off = (side * (long ? f.d : f.w)) / 4;
+        for (const p of SALVO_PATTERN) two.combat.himarsBurst({ x: f.x + p.across + (long ? 0 : off), y: f.h + 0.2, z: f.z + p.along + (long ? off : 0) }, two.tick, 0);
+      }
+      expect(two.sim.destruction.downIn(bld) / bld.count, bld.id).toBeGreaterThan(0.9);
     }
   });
 });
