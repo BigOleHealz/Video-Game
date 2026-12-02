@@ -1,4 +1,4 @@
-import { BAY_BOUNDS, BEACH_REACH, beachGround, SEAWALL_THICKNESS, WATER_LEVEL, type Land } from '@game/shared';
+import { BAY_BOUNDS, beachGround, SEAWALL_THICKNESS, WATER_LEVEL, type Land } from '@game/shared';
 
 /**
  * Where a dog in the bay can get out, and the way there by water. A dog can't haul itself up a seawall, a pier's edge
@@ -13,6 +13,8 @@ const CELL = 2;
 const CLEARANCE = 0.6;
 /** Water this shallow (m) a dog stands in: it walks the rest of the way out. */
 export const DOG_WADE_DEPTH = 0.35;
+/** How far up the sand (m) the dog makes for before it's out. */
+const BEACH_INSET = 2.5;
 /** How many cells down the field a swimmer looks for the point it makes for (smooths the stair steps). */
 const LOOK_AHEAD = 4;
 
@@ -31,11 +33,20 @@ const STEPS: readonly (readonly [number, number, number])[] = [
   [-1, -1, Math.SQRT2],
 ];
 
-/** Shallow enough at (x, z) for a dog to stand: a beach's slope, near its waterline. */
+/** Shallow enough at (x, z) for a dog to stand: a beach's slope near its waterline, or the sand itself. */
 export function dogCanWade(lands: readonly Land[], x: number, z: number): boolean {
+  if (onSand(lands, x, z)) return true;
   const g = beachGround(lands, x, z);
   return g !== undefined && g >= WATER_LEVEL - DOG_WADE_DEPTH;
 }
+
+/** On a beach's sand, at least `inset` in from its edges. */
+export function onSand(lands: readonly Land[], x: number, z: number, inset = 0): boolean {
+  return lands.some((l) => l.kind === 'sand' && x >= l.west + inset && x <= l.east - inset && z >= l.north + inset && z <= l.south - inset);
+}
+
+/** Up out of the water onto the beach: far enough up the sand to be out. */
+export const dogOutOnBeach = (lands: readonly Land[], x: number, z: number): boolean => onSand(lands, x, z, BEACH_INSET - CELL);
 
 /**
  * The field for a world's lands. It depends on nothing but the lands, which never change, so every room on them shares
@@ -71,13 +82,16 @@ export class DogSwimField {
         if (x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad) water[i] = 0;
       });
     }
+    // Up the beach: its sand is walkable, and the goal is a little way up it, clear of the waterline.
     for (const l of lands) {
       if (l.kind !== 'sand') continue;
-      span(l, BEACH_REACH, (i, x, z) => {
-        if (water[i] && this.dist[i] !== 0 && dogCanWade(lands, x, z)) {
-          this.dist[i] = 0;
-          heap.push(i, 0);
-        }
+      span(l, 0, (i, x, z) => {
+        if (x < l.west || x > l.east || z < l.north || z > l.south) return;
+        water[i] = 1;
+        if (x - l.west < BEACH_INSET || l.east - x < BEACH_INSET || z - l.north < BEACH_INSET || l.south - z < BEACH_INSET) return;
+        // Sand that meets other land along an edge is the promenade's side, not the waterline: still fine to stand on.
+        this.dist[i] = 0;
+        heap.push(i, 0);
       });
     }
     // Dijkstra over the water cells, eight ways.

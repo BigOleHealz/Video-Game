@@ -37,7 +37,7 @@ import {
   type Simulation,
   type Target,
 } from '@game/shared';
-import { dogCanWade, dogSwimField, type DogSwimField } from './dog-swim';
+import { dogCanWade, dogOutOnBeach, dogSwimField, type DogSwimField } from './dog-swim';
 import { slide } from './knockback';
 import type { DogOwner } from './pedestrians';
 
@@ -97,6 +97,8 @@ const FLY_TICKS = 8 * 30;
 const LAND_DOWN = 40;
 /** A swimming dog paddles this fast (m/s); with no beach to reach, it looks this far for a seawall and scrambles over once this close. */
 const SWIM_SPEED = 1.1;
+/** Wading up out of the shallows (m/s). */
+const WADE_SPEED = 1.6;
 const SHORE_LOOK = 120;
 const SHORE_REACH = 0.6;
 /** A swimmer with a frenzy about it thrashes where it is (share of its paddling left), the sharks within which it's in it, and what takes it. */
@@ -1083,21 +1085,29 @@ export class Dogs {
       this.record(d, tick, true);
       return;
     }
+    // Its feet on the bottom (a beach's shallows, then the sand): it walks the rest of the way out.
+    const wading = !!way && dogCanWade(lands, d.x, d.z);
     if (dist > 0.05) {
-      const step = Math.min(dist, SWIM_SPEED * (shark < FRENZY_NEAR ? PANIC_SPEED : 1) * TICK_DT);
+      const speed = wading ? WADE_SPEED : SWIM_SPEED * (shark < FRENZY_NEAR ? PANIC_SPEED : 1);
+      const step = Math.min(dist, speed * TICK_DT);
       d.x += (dx / dist) * step;
       d.z += (dz / dist) * step;
-      d.yaw = turn(d.yaw, Math.atan2(-dx, -dz), 0.1);
+      d.yaw = turn(d.yaw, Math.atan2(-dx, -dz), wading ? 0.25 : 0.1);
     }
-    if ((!way && dist <= SHORE_REACH) || dogCanWade(lands, d.x, d.z) || lands.some((l) => l.kind === 'sand' && d.x >= l.west && d.x <= l.east && d.z >= l.north && d.z <= l.south)) {
-      // Its feet on the beach's slope: it walks up out of the shallows.
+    if (way ? dogOutOnBeach(lands, d.x, d.z) : dist <= SHORE_REACH) {
+      // Up out of the water: it shakes itself off and goes back to its walker (or waits).
       if (!way) {
         d.x = d.shoreX;
         d.z = d.shoreZ;
       }
-      d.y = Math.max(this.sim.physics.roadAt(d.x, d.z), WATER_LEVEL - DOG_SWIM_DRAFT);
+      d.y = this.sim.physics.roadAt(d.x, d.z);
       this.loose(d, tick);
       this.record(d, tick, true);
+      return;
+    }
+    if (wading) {
+      d.act = DogAct.Move;
+      d.y = Math.max(this.sim.physics.roadAt(d.x, d.z), WATER_LEVEL - DOG_SWIM_DRAFT);
       return;
     }
     d.y = WATER_LEVEL - DOG_SWIM_DRAFT;

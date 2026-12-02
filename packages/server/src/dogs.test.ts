@@ -414,20 +414,21 @@ describe('kicking, carrying and throwing dogs', () => {
       send(0);
       if (d.mode === 'swim') {
         swam = true;
-        // Paddling: down in the water, never on the deck.
-        expect(d.y).toBeLessThan(WATER_LEVEL);
+        // Paddling down in the water (then wading up the beach), never up on the deck.
+        expect(d.y).toBeLessThan(0.05);
+        if (room.dogs.snapshot().find((s) => s.id === id)!.act === DogAct.Swim) expect(d.y).toBeLessThan(WATER_LEVEL);
       }
     }
     expect(swam).toBe(true);
     expect(d.mode).not.toBe('swim');
     expect(d.health).toBe(DOG_HEALTH);
-    // Out on the Harbor Key beach (x 38 to 76), at the water's edge, not up on the causeway (x -10 to 10).
-    expect(d.x).toBeGreaterThan(30);
-    expect(d.y).toBeLessThan(0);
-    expect(d.y).toBeGreaterThan(WATER_LEVEL - 0.5);
+    // Up on the Harbor Key beach's sand (x 38 to 76, z -280 to -152), not up on the causeway (x -10 to 10).
+    expect(d.x).toBeGreaterThan(38);
+    expect(d.z).toBeLessThan(-150);
+    expect(d.y).toBeCloseTo(0, 1);
     // Its walker is across the water: it doesn't walk back over the bay to them.
     for (let i = 0; i < 60; i++) send(0);
-    expect(d.x).toBeGreaterThan(30);
+    expect(d.x).toBeGreaterThan(38);
   });
 
   it('a bare-handed swing at a dog is a kick: it yelps, goes sprawling and gets up whimpering', () => {
