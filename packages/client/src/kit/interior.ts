@@ -114,6 +114,20 @@ const WORLD = new Frame(0, 0, 0, 0);
 const WHITE = [1, 1, 1] as const;
 const lin = (hex: number): readonly number[] => hexToLinear(hex);
 
+/** Room wall paints (warm whites, sand, sage, blush, lilac), one per building storey: bare white read as an unfinished model. */
+const WALL_PAINTS = [0xf0e4cf, 0xe3d0b2, 0xd5ddd0, 0xebd3c3, 0xd9d2e3, 0xe8dcbf].map(lin);
+/** Floors: a stone tile on shop floors, warm wood tones (on the tile's grain) in homes and offices. */
+const SHOP_FLOOR = lin(0xcfc8bb);
+const WOOD_FLOORS = [0xa77c56, 0x8f6a4b, 0xb98f63].map(lin);
+const CEILING = lin(0xe6e1d8);
+const SHOP_USES = new Set(['shop', 'workshop', 'stock']);
+
+function idHash(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return h;
+}
+
 /**
  * Builds a set of walk-in buildings' interiors: the street floor, the slabs' floors and ceilings, the roof deck's
  * ceiling, partition faces, and the furniture, each keyed by its chunk. Pure array maths (no GPU), so it can be tested.
@@ -124,20 +138,23 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const ALWAYS = fixedKey(index);
     const id = plan.building.id;
     const mine = chunks.filter((c) => c.building === id);
+    const h = idHash(id);
+    const wall = (storey: number) => WALL_PAINTS[(h + storey * 3) % WALL_PAINTS.length]!;
+    const floor = (storey: number) => (plan.rooms.some((r) => r.storey === storey && SHOP_USES.has(r.use)) ? SHOP_FLOOR : WOOD_FLOORS[(h + storey) % WOOD_FLOORS.length]!);
     // The street floor, just above the ground.
     const { x0, x1, z0, z1 } = plan.inner;
-    if (plan.building.kind !== 'cafe') soup.quad('tile', ALWAYS, [[x0, 0.015, z1], [x1, 0.015, z1], [x1, 0.015, z0], [x0, 0.015, z0]], [0, 1, 0], WHITE);
+    if (plan.building.kind !== 'cafe') soup.quad('tile', ALWAYS, [[x0, 0.015, z1], [x1, 0.015, z1], [x1, 0.015, z0], [x0, 0.015, z0]], [0, 1, 0], floor(0));
     for (const c of mine) {
       const [cx0, cx1, cy0, cy1, cz0, cz1] = [c.x - c.hx, c.x + c.hx, c.y - c.hy, c.y + c.hy, c.z - c.hz, c.z + c.hz];
       if (c.kind === 'slab') {
         // Tiled floor on top, plaster ceiling under.
-        soup.quad('tile', c.id, [[cx0, cy1, cz1], [cx1, cy1, cz1], [cx1, cy1, cz0], [cx0, cy1, cz0]], [0, 1, 0], WHITE);
-        soup.quad('plaster', c.id, [[cx0, cy0, cz0], [cx1, cy0, cz0], [cx1, cy0, cz1], [cx0, cy0, cz1]], [0, -1, 0], WHITE);
+        soup.quad('tile', c.id, [[cx0, cy1, cz1], [cx1, cy1, cz1], [cx1, cy1, cz0], [cx0, cy1, cz0]], [0, 1, 0], floor(c.storey));
+        soup.quad('plaster', c.id, [[cx0, cy0, cz0], [cx1, cy0, cz0], [cx1, cy0, cz1], [cx0, cy0, cz1]], [0, -1, 0], CEILING);
       } else if (c.kind === 'roof') {
-        soup.quad('plaster', c.id, [[cx0, cy0, cz0], [cx1, cy0, cz0], [cx1, cy0, cz1], [cx0, cy0, cz1]], [0, -1, 0], WHITE);
+        soup.quad('plaster', c.id, [[cx0, cy0, cz0], [cx1, cy0, cz0], [cx1, cy0, cz1], [cx0, cy0, cz1]], [0, -1, 0], CEILING);
       } else if (c.kind === 'partition') {
         // Plaster all round (the top and bottom meet a slab); a skirting along the foot of each face.
-        soup.box('plaster', c.id, WORLD, cx0, cy0, cz0, cx1, cy1, cz1, WHITE, 'pyny');
+        soup.box('plaster', c.id, WORLD, cx0, cy0, cz0, cx1, cy1, cz1, wall(c.storey), 'pyny');
         const t = PARTITION_THICKNESS / 2 + 0.012;
         const skirt = lin(0xe9e4da);
         if (c.y - c.hy < plan.levels[c.storey]!.floor + 0.05) {

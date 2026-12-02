@@ -11,6 +11,10 @@ Status: **phase 1 core built** (2026-12-02, branch `destructible-low-rise`). The
 - **Server cost:** neighbour lists are per building and lazy, and `near()` uses an 8 m grid: a room with all 16 buildings (1,619 chunks) opens in about 19 ms; collapsing deco-w1 takes 0.3 ms.
 - **Client:** one `ChunkSkin` per streaming cell (`client/src/kit/kit-view.ts`): the kit shell cut along the chunks, interiors (`kit/interior.ts`, untextured `paint` material, no texture memory) drawn only within `INTERIOR_RANGE` (Low 28 m, Medium 48 m, High 72 m), and a box LOD shell for intact buildings far away. Debug hooks: `__game.breakAt(x, y, z, r)`, `__game.rebuild(index)`, `__game.walkIns`.
 
+![A three-storey Deco building (deco-w1) breached by two blasts (Medium, headless)](../reference/destruction/walk-in-breach.png)
+
+![Inside the breach: slabs, partitions, a bedroom and the shop floor below](../reference/destruction/walk-in-rooms.png)
+
 The first half is for anyone. The engineering appendix at the end is for the threads that build it.
 
 ## The short version

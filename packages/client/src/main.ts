@@ -414,7 +414,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const byCell = buildingsByCell(layout);
     // Walk-in, destructible buildings stream by cell too, as a ChunkSkin each cell (their kit cut into chunks, and their rooms).
     const destructibleById = new Map(sim.destruction.buildings.map((b) => [b.id, b]));
-    destructionView.useKit(kit.debrisMaterial(0xe8dccb), kit.material('concrete'));
+    destructionView.useKit(kit.debrisMaterial(0xb9ad9c), kit.material('concrete'));
     streamer = new CellStreamer((cx, cz) => {
       const inCell = byCell.get(cellKey(cx, cz)) ?? [];
       const buildings = inCell.filter((b) => !b.destructible);

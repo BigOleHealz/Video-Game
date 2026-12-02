@@ -193,6 +193,22 @@ export class Kit {
     return m;
   }
 
+  /**
+   * A kit surface with vertex colours on, for the walk-in interiors' painted walls and wood-toned floors: the same
+   * textures (no new texture memory), one more shader. Disposed with the kit.
+   */
+  roomMaterial(name: 'plaster' | 'tile'): THREE.Material {
+    const key = `room-${name}`;
+    let m = this.materials.get(key);
+    if (!m) {
+      m = (this.material(name) as THREE.MeshStandardNodeMaterial).clone();
+      m.vertexColors = true;
+      m.name = key;
+      this.materials.set(key, m);
+    }
+    return m;
+  }
+
   /** Stucco tinted to a building's colour, for debris and rubble from it. */
   debrisMaterial(tint: number): THREE.Material {
     const base = this.materials.get('stucco') as THREE.MeshStandardNodeMaterial;
@@ -365,7 +381,7 @@ export class ChunkSkin {
     // Fixed dressing (the café's counter and tables) never falls.
     const inside = assemble(kit.pieces, placements.filter((p) => p.interior));
     meshes(this.group, kit, inside, this.geometries);
-    for (const [name, part] of buildInteriors(buildings, chunks)) this.interior.push(this.add(kit.material(name), part, `room-${name}`, true));
+    for (const [name, part] of buildInteriors(buildings, chunks)) this.interior.push(this.add(name === 'plaster' || name === 'tile' ? kit.roomMaterial(name) : kit.material(name), part, `room-${name}`, true));
     this.caps = buildCaps(chunks.filter((c) => c.kind !== 'partition'));
     // Only faces that are real cuts (something touches across them) need a core cap.
     const keep = this.caps.part.keys.map((k) => (this.caps.across.get(k)?.length ?? 0) > 0);
