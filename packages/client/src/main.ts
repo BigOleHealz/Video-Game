@@ -404,6 +404,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   destructionView.addSkin({ refresh: () => glassView.wallsChanged() });
   // The hour follows the room's clock (its Hello) on the server tick, so everyone in a room shares one sky. ?time= pins
   // it for testing and screenshots, and ?cycle runs a fast local day (an hour every 10 s).
+  /** Screenshots only: turns the camera round the player without turning them (radians, 0 = behind). */
+  let photoYaw = 0;
   let pinnedHour: number | null = params.has('time') ? Number(params.get('time')) : null;
   let dayClock: DayClock | null = null;
   let hour = pinnedHour ?? FROZEN_DAY_HOUR;
@@ -2612,6 +2614,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get envBakes() { return world.envBakes; },
     get renderer() { return renderer; },
     get dayClock() { return dayClock; },
+    /** Screenshots only (with swingSpeed 0): freezes every melee swing at this many seconds in. */
+    set swingAge(a: number) { for (const id of avatars.keys()) weapons.swingTo(id, a); },
+    set photoYaw(a: number) { photoYaw = a; },
     setYaw: (yaw: number) => { input.yaw = yaw; input.noteLook(); },
     /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
     get yaw() { return input.yaw; },
@@ -3498,7 +3503,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else camTarget.copy(target);
     if (!onFootCam) cameraCollision.reset();
     shoulderCam = false;
-    const orbit = orbitPosition(camTarget, input.yaw, input.pitch, distance, lowest, ceiling, gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
+    const orbit = orbitPosition(camTarget, input.yaw + photoYaw, input.pitch, distance, lowest, ceiling, gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? 3 : 0);
     camera.position.set(orbit.x, orbit.y, orbit.z);
     // On foot, indoors or out, a ball swept from the aim point pulls the camera in short of any wall, slab, window or
     // piece of furniture behind, and lets it back out smoothly once clear.
