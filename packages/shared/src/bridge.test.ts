@@ -497,6 +497,36 @@ describe('the drawbridge', () => {
     sim.dispose();
   });
 
+  it('lets a walker jump from one raised leaf\'s tip over the gap onto the other, and down it, without a knockdown', () => {
+    const sim = new Simulation(CITY);
+    sim.bridgeStates[0] = { phase: LeafPhase.Open, since: 0 };
+    sim.setBridgeTick(1000);
+    sim.setPlayer(1, { x: 3, y: BRIDGE_RISE, z: causeway.openSouth + 1, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    // Up to the tip: held there (no stepping into the gap), standing still against it.
+    for (let i = 1; i < 30 * 10; i++) sim.applyInput(1, { seq: i, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 }, TICK_DT);
+    const tip = causeway.openSouth - LEAF_LENGTH * Math.cos(LEAF_OPEN);
+    const farTip = causeway.openNorth + LEAF_LENGTH * Math.cos(LEAF_OPEN);
+    expect(sim.players.get(1)!.z).toBeGreaterThan(tip);
+    // Jump (the stick still pushed at the gap): over it, onto the north leaf, then on down the road.
+    let across = false;
+    for (let i = 0; i < 30 * 8; i++) {
+      sim.applyInput(1, { seq: 1000 + i, moveX: 0, moveZ: -1, yaw: 0, buttons: i === 0 ? Buttons.Jump : 0 }, TICK_DT);
+      const p = sim.players.get(1)!;
+      expect(p.down).toBeFalsy();
+      if (p.z < farTip && !p.mode) across = true;
+      // Never left standing in the gap, and never below the road once down.
+      if (!p.mode) expect(overBridge(causeway, p.x, p.z) ? p.y : 99).toBeGreaterThanOrEqual((deckAt(causeway, p.z, LEAF_OPEN)?.h ?? 0) - 0.01);
+    }
+    expect(across).toBe(true);
+    expect(sim.players.get(1)!.z).toBeLessThan(causeway.openNorth - 2);
+    // A hop with no push at the gap stays on its own leaf.
+    sim.setPlayer(2, { x: -3, y: BRIDGE_RISE, z: causeway.openSouth + 1, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    for (let i = 1; i < 30 * 10; i++) sim.applyInput(2, { seq: i, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 }, TICK_DT);
+    for (let i = 0; i < 60; i++) sim.applyInput(2, { seq: 1000 + i, moveX: 0, moveZ: 0, yaw: 0, buttons: i === 0 ? Buttons.Jump : 0 }, TICK_DT);
+    expect(sim.players.get(2)!.z).toBeGreaterThan(tip - 0.1);
+    sim.dispose();
+  });
+
   it('lets the cruiser through the middle of the opening when the leaves are up', () => {
     const sim = new Simulation(CITY);
     sim.bridgeStates[0] = { phase: LeafPhase.Open, since: 0 };

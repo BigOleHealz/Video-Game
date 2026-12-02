@@ -2,6 +2,7 @@ import { unset } from './shape';
 import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
+import { STEP_DOWN } from './fall';
 import { grabInAir } from './ledge';
 import { startVault, stick } from './swim';
 import { nearestShore } from './water';
@@ -98,17 +99,25 @@ export function stepJump(pid: number, p: PlayerState, lands: readonly Land[], ph
       return;
     }
   }
-  const resolved = physics.moveCharacter(pid, p.vx * dt, p.vz * dt);
+  const resolved = physics.moveCharacter(pid, p.vx * dt, p.vz * dt, undefined, true);
   p.vx = (resolved.x - p.x) / dt;
   p.vz = (resolved.z - p.z) / dt;
   p.x = resolved.x;
   p.z = resolved.z;
   if (tick >= JUMP_TICKS) {
-    // Down at take-off height: the walk's ground snap takes it from here.
+    // Down at take-off height: the walk's ground snap takes it from here. Over a bridge's deck that falls away below (the
+    // far leaf, across the gap) they drop onto it instead of popping down.
     p.y = ground;
-    unset(p, 'mode');
-    unset(p, 'move');
-    unset(p, 'side');
+    const deck = physics.slopeAt(p.x, p.z);
+    if (deck !== undefined && deck < ground - STEP_DOWN) {
+      p.mode = MoveMode.Fall;
+      p.move = 0;
+      p.side = 0;
+    } else {
+      unset(p, 'mode');
+      unset(p, 'move');
+      unset(p, 'side');
+    }
   } else {
     p.y = ground + jumpArc(tick);
     p.move = tick;

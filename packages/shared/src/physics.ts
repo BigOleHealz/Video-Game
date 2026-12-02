@@ -467,10 +467,11 @@ export class PhysicsWorld {
    * exactly) matches the server. Returns the resolved feet position.
    */
   /** `height`: how tall they stand (m; less crouched or prone), for ducking under an aircraft's wing (clearOfHulls). */
-  moveCharacter(id: number, dx: number, dz: number, height = STANDING_HEIGHT): { x: number; y: number; z: number } {
+  /** `leaping`: in a jump's arc (jump.ts), which may carry them over the gap between raised leaves; on foot the gap is an edge. */
+  moveCharacter(id: number, dx: number, dz: number, height = STANDING_HEIGHT, leaping = false): { x: number; y: number; z: number } {
     let t = this.character(id);
-    // Left in the gap as the leaves lifted: onto the nearer leaf's tip.
-    for (let i = 0; i < this.bridges.length; i++) {
+    // Left in the gap as the leaves lifted: onto the nearer leaf's tip (not while a jump is carrying them across it).
+    for (let i = 0; i < this.bridges.length && !leaping; i++) {
       const b = this.bridges[i]!;
       if (!overBridge(b, t.x, t.z) || deckHeight([b], t.x, t.z, [this.bridgeAngles[i]!]) !== null) continue;
       const [lx, lz] = toLocal(b, t.x, t.z);
@@ -484,8 +485,8 @@ export class PhysicsWorld {
       const move = this.sweep(this.swimController, t, dx, dz, (other) => !this.ground.has(other.handle) && !this.vehicleWalls.has(other.handle));
       let x = t.x + move.x;
       let z = t.z + move.z;
-      // Not off a raised leaf's end into the gap.
-      if (deckHeight(this.bridges, x, z, this.bridgeAngles) === null) [x, z] = [t.x, t.z];
+      // Not off a raised leaf's end into the gap, unless leaping: the jump clears it (a jump that falls short is put on the tip next move).
+      if (!leaping && deckHeight(this.bridges, x, z, this.bridgeAngles) === null) [x, z] = [t.x, t.z];
       const feet = Math.fround(this.slopeAt(x, z) ?? 0);
       const next = centre(x, feet, z);
       this.characters.set(id, next);
@@ -582,6 +583,16 @@ export class PhysicsWorld {
     const deck = deckHeight(this.bridges, x, z, this.bridgeAngles);
     // The gap between raised leaves has no ground of its own: what stands there is the leaf's tip (barred() keeps people off).
     return deck === undefined ? beachGround(this.lands, x, z) : deck ?? undefined;
+  }
+
+  /**
+   * Whether the gap between a bridge's raised leaves lies just ahead of someone standing on a leaf at (x, z), heading
+   * (dx, dz): the walk holds them at the tip, and a jump from there is what carries them across (sim.ts).
+   */
+  gapAhead(x: number, z: number, dx: number, dz: number): boolean {
+    if (!this.bridges.length || deckHeight(this.bridges, x, z, this.bridgeAngles) == null) return false;
+    for (const reach of [0.3, 0.6, 0.9]) if (deckHeight(this.bridges, x + dx * reach, z + dz * reach, this.bridgeAngles) === null) return true;
+    return false;
   }
 
   /** Where a car's wheels (or a pedestrian's feet) stand at (x, z): a bridge's deck, a beach, else the street. */
