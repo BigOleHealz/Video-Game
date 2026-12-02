@@ -53,7 +53,10 @@ describe('fracture', () => {
       const slab = chunks.filter((c) => c.kind === 'slab' && c.storey === f);
       const area = slab.reduce((a, c) => a + 4 * c.hx * c.hz, 0);
       const inner = deco.plan.inner;
-      expect(area).toBeCloseTo((inner.x1 - inner.x0) * (inner.z1 - inner.z0), 3);
+      // Wall to wall, less the stairwell's opening.
+      const hole = deco.plan.stairwell!.hole;
+      expect(area).toBeCloseTo((inner.x1 - inner.x0) * (inner.z1 - inner.z0) - (hole.x1 - hole.x0) * (hole.z1 - hole.z0), 3);
+      for (const c of slab) expect(Math.abs(c.x - (hole.x0 + hole.x1) / 2) < c.hx + (hole.x1 - hole.x0) / 2 - 0.01 && Math.abs(c.z - (hole.z0 + hole.z1) / 2) < c.hz + (hole.z1 - hole.z0) / 2 - 0.01).toBe(false);
       for (const c of slab) expect(c.y + c.hy).toBeCloseTo(deco.plan.levels[f]!.floor, 6);
     }
     expect(chunks.some((c) => c.kind === 'partition')).toBe(true);

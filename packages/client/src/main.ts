@@ -157,6 +157,7 @@ import { ChaseYaw, JetCamera } from './chase-camera';
 import { loadQualitySetting, resolveQuality, type DeviceHints } from './quality';
 import { World } from './world';
 import { createFrame } from './post';
+import { CollapseView } from './collapse-view';
 import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
@@ -373,12 +374,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   await initPhysics();
   const sim = new Simulation(layout);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
+  /** Collapsed buildings' rubble mounds and dust (collapse-view.ts); made once the effects are (below). */
+  let collapseView: CollapseView | null = null;
   /** A destructible building stood up again (the server's rebuild, or the debug hook). */
   const rebuild = (index: number): void => {
     const b = sim.destruction.buildings[index];
     if (!b) return;
     const { ids, remap } = sim.restoreBuilding(index);
     if (ids.length) destructionView.restore(b.id, ids, remap);
+    collapseView?.restore(index);
   };
   destructionView.group.name = 'destruction';
   destructionView.onFall = (at, chunks) => audio.masonryBreak(at, Math.ceil(chunks / 3), 0.6);
@@ -1149,6 +1153,22 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28, debug: params.has('audio'), touch: touchUi, footsteps: params.has('footsteps') });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low', profile.water.refraction);
+  const moundMaterial = kit ? kit.debrisMaterial(0x8e867a) : new THREE.MeshStandardNodeMaterial({ color: 0x8e867a, roughness: 1 });
+  // Each face of the heap its own shade (collapse-view.ts moundGeometry).
+  moundMaterial.vertexColors = true;
+  collapseView = new CollapseView(sim.destruction, moundMaterial, {
+    dust: (x0, x1, z0, z1, top) => {
+      fx.collapseDust(x0, x1, z0, z1, top, sim.physics.carGround((x0 + x1) / 2, (z0 + z1) / 2).y);
+      // The ground shakes for anyone close enough to feel it.
+      const near = Math.hypot(camera.position.x - (x0 + x1) / 2, camera.position.z - (z0 + z1) / 2);
+      if (near < 90) fx.jolt(0.5 * (1 - near / 90));
+    },
+  });
+  world.scene.add(collapseView.group);
+  disposers.push(() => {
+    collapseView?.dispose();
+    moundMaterial.dispose();
+  });
   // A tyre shot out: the bang from the wheel (the dust and sparks are fx's own).
   fx.onTyrePop = (x, y, z) => audio.tyrePop({ x, y, z });
   fx.onLanding = (x, y, z, impact) => audio.carLanding({ x, y, z }, impact);
@@ -1572,7 +1592,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         for (const id of [...sim.vehicles.keys()]) if (!live.has(id)) sim.removeVehicle(id);
       }
       // Chunk losses first, so replaying our inputs sees the same walls the server did.
-      sim.applyDestroyed(snapshot.chunks);
+      const fell = sim.applyDestroyed(snapshot.chunks);
+      // Joining late catches up on old damage: mounds, but no dust for floors that fell before we came.
+      if (fell.length) collapseView?.fell(fell, snapshotCount > 5);
       // The first few snapshots catch a joiner up on windows broken before they came: no shards or sound for those.
       // Rounds that stopped in a window hole it where they hit; then the panes' levels (holed, webbed, gone, mended).
       glassView.shots(snapshot.shots);
@@ -2205,7 +2227,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get glass() { return { broken: glassView.brokenCount, shards: glassView.liveShards, panes: glassMap.count, ...glassView.drawn }; },
     /** Breaks panes on this client only (screenshots): every pane within `r` of a point. `level` 1 holes, 2 webs, 0 mends. */
     /** For screenshots: breaks this client's chunks within `r` of a point, as a blast would (the server never hears of it). */
-    breakAt(x: number, y: number, z: number, r = 3.2) { return sim.breakChunks(sim.destruction.near(x, y, z, r)).length; },
+    breakAt(x: number, y: number, z: number, r = 3.2) {
+      const fell = sim.breakChunks(sim.destruction.near(x, y, z, r));
+      collapseView?.fell(fell, true);
+      return fell.length;
+    },
+    get mounds() { return collapseView?.count ?? 0; },
     /** For screenshots: stands a destructible building up again here, as its rebuild does. */
     rebuild(index: number) { rebuild(index); },
     /** The walk-in buildings: where they stand, their doors, rooms and how much of each is down. */

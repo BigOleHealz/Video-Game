@@ -25,6 +25,10 @@ export const HEAT_POINTS = {
   bank: 6,
   /** Cracking an estate's safe (the silent alarm reports it). */
   burglary: 3,
+  /** Blowing or ramming a hole in a building (owner's rule: about like wrecking a car). */
+  demolition: 2,
+  /** Bringing a building's floors down (owner's rule: about like a bank job). */
+  collapse: 6,
 } as const;
 export type Crime = keyof typeof HEAT_POINTS;
 

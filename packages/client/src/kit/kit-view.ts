@@ -518,9 +518,16 @@ export class ChunkSkin {
 
   private writeInterior(): void {
     const d = this.destruction;
+    const buried = new Map<number, boolean>();
+    const isBuried = (index: number): boolean => {
+      let b = buried.get(index);
+      if (b === undefined) buried.set(index, (b = d.mound(d.buildings[index]!) !== null));
+      return b;
+    };
     const visible = (key: number) => {
       // Negative keys: a building's fixed street floor (-1 - its index); otherwise the chunk the surface belongs to.
-      if (key < 0) return this.inside.has(-1 - key);
+      // Buried under its collapse mound once the floors above have come down on it.
+      if (key < 0) return this.inside.has(-1 - key) && !isBuried(-1 - key);
       return d.isAlive(key) && this.inside.has(d.buildingOf(key).index);
     };
     for (const p of this.interior) this.write(p, visible);
