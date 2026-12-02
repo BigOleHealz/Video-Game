@@ -84,3 +84,18 @@ test('C4 thrown onto a car and a mine laid are seen by both players, and the det
   }
   expect(errors).toEqual([]);
 });
+
+test('right-click with C4 in hand sets off every C4 we have out, and shows the hint', async ({ page }) => {
+  test.setTimeout(180_000);
+  await join(page);
+  await tap(page, 'Equal');
+  await expect.poll(() => game(page, (g) => g.weapon)).toBe(11);
+  await game(page, (g) => g.aim(-2, 1.0, 3.0));
+  await page.waitForTimeout(500);
+  await tap(page, 'Mouse0');
+  await expect.poll(() => game(page, (g) => g.charges.filter((c) => c.kind === 0).length)).toBe(1);
+  await expect(page.locator('.hud-c4')).toBeVisible();
+  await page.screenshot({ path: '/tmp/c4-hint.png' });
+  await tap(page, 'Mouse2');
+  await expect.poll(() => game(page, (g) => g.charges.filter((c) => c.kind === 0).length)).toBe(0);
+});
