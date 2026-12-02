@@ -13,9 +13,18 @@ export interface DeferredBuilds {
    * they render once and must come out whole.
    */
   enable(scene: THREE.Object3D): void;
+  /**
+   * Runs `draw` with every build at once, as before the deferral, then finishes whatever is still queued without a frame
+   * budget. For tests and perf checks that count what is on the GPU: a deferred mesh isn't drawn (or counted) until its
+   * build is done, so a count taken while builds wait read a late first draw as growth (the memory checks after #424).
+   */
+  hurry: Hurry;
   /** Puts the renderer's synchronous builds back. */
   dispose(): void;
 }
+
+/** {@link DeferredBuilds.hurry}, for code that draws something once and needs it really drawn. */
+export type Hurry = <T>(draw: () => Promise<T>) => Promise<T>;
 
 /** Main-thread milliseconds a frame may spend on background shader builds before the rest waits for the next frame. */
 export const BUILD_BUDGET_MS = 4;
@@ -117,7 +126,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   const state = { pending: 0, scene: null as unknown };
   const original = r._renderObjectDirect;
   const { _objects: objects, _nodes: nodes, _bindings: bindings, _geometries: geometries } = r;
-  const none: DeferredBuilds = { get pending() { return 0; }, log, enable: () => {}, dispose: () => {} };
+  const none: DeferredBuilds = { get pending() { return 0; }, log, enable: () => {}, hurry: (draw) => draw(), dispose: () => {} };
   if (
     THREE_REVISION !== '187' || typeof original !== 'function' || !objects || typeof objects.get !== 'function' || !nodes || typeof nodes.getForRender !== 'function' || !(nodes.nodeBuilderCache instanceof Map) || !bindings || typeof bindings.deleteForRender !== 'function' ||
     !geometries || typeof geometries.deleteNodeAttributes !== 'function'
@@ -133,6 +142,8 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   let frame = -1;
   let frameNo = 0;
   let raf = 0;
+  /** Inside {@link DeferredBuilds.hurry}: nothing is deferred and queued builds don't wait for frames. */
+  let hurried = 0;
   const tickFrames = (): void => {
     frameNo++;
     raf = requestAnimationFrame(tickFrames);
@@ -141,6 +152,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
   /** Between complete shaders: carry on while the frame's budget lasts, else wait for the next frame. */
   const yieldFn = async (): Promise<void> => {
+    if (hurried > 0) return;
     if (frame !== frameNo) {
       frame = frameNo;
       sliceStart = performance.now();
@@ -231,7 +243,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
    */
   const wrapped: DrawFn = function (object, material, scene, camera, lightsNode, group, clippingContext, passId) {
     const renderObject = objects.get(object, material, scene, camera, lightsNode, rr._currentRenderContext, clippingContext, passId) as RenderObjectLike & Record<string, unknown>;
-    if (scene === state.scene && !object.isQuadMesh && !built.has(renderObject)) {
+    if (scene === state.scene && hurried === 0 && !object.isQuadMesh && !built.has(renderObject)) {
       if (unbuilt(renderObject) && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey)) {
         if (!passes.has(renderObject)) {
           passes.set(renderObject, { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext });
@@ -275,6 +287,17 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     get pending() { return state.pending; },
     log,
     enable: (scene) => { state.scene = scene; },
+    hurry: async (draw) => {
+      hurried++;
+      try {
+        const out = await draw();
+        // A build already waiting for its next frame finishes that wait, then runs the rest of the queue straight through.
+        while (running || queue.length) await new Promise((resolve) => setTimeout(resolve, 0));
+        return out;
+      } finally {
+        hurried--;
+      }
+    },
     dispose: () => {
       r._renderObjectDirect = original;
       bindings.deleteForRender = deleteForRender;

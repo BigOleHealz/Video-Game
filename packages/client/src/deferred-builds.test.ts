@@ -272,4 +272,22 @@ describe('deferShaderBuilds', () => {
     expect(r.backend.draw).toHaveBeenCalledTimes(1);
     builds.dispose();
   });
+
+  it('hurry draws every mesh at once and finishes the queue, then deferral resumes', async () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    draw(r, mesh('queued'), { name: 'stucco', side: 0 });
+    expect(builds.pending).toBe(1);
+    const done = builds.hurry(async () => { draw(r, mesh('b'), { name: 'marble', side: 0 }); });
+    // Less than a frame: nothing waits for one.
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    expect(builds.pending).toBe(0);
+    draw(r, mesh('c'), { name: 'glass', side: 0 });
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    expect(builds.pending).toBe(1);
+    builds.dispose();
+  });
 });

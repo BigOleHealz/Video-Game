@@ -6,6 +6,7 @@ import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
 import { setCasting, ViewShadowTest } from './shadow-casters';
 import { releaseClone } from './release';
+import type { Hurry } from './deferred-builds';
 import { PELVIS_ON_SEAT, partyClip, partySpotAt, personal, SWIMMER_ROOT_Y } from './party-pose';
 
 type ClipSet = NonNullable<Awaited<ReturnType<AssetLibrary['clipSet']>>>;
@@ -147,7 +148,8 @@ export class PedestrianView {
   }
 
   /** Loads the tier's cast and clip sets and compiles them against `scene`, ahead of the first person. */
-  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+  /** `hurry` draws its frames with every shader built at once (deferred-builds.ts), so the background build queue can't skip the cast. */
+  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, hurry: Hurry = (draw) => draw()): Promise<void> {
     const assets = this.assets;
     if (!assets) return;
     const cast = [...PED_CAST.slice(0, this.castSize), ...POLICE_CAST].filter((c) => assets.has(c.model));
@@ -167,7 +169,9 @@ export class PedestrianView {
     if (!this.disposed) {
       holder.position.y = -1000;
       scene.add(holder);
-      await framesDrawn(renderer, 2);
+      // A body skipped while its shader built in the background would upload nothing (seen as one texture of
+      // "growth" in the soak when that look first walked by): these frames build everything at once.
+      await hurry(() => framesDrawn(renderer, 2));
       scene.remove(holder);
     }
     releaseClone(holder);

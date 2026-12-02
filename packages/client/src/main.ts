@@ -737,6 +737,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
   const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low'));
+  for (const fleet of fleets) fleet.buildsPending = () => shaderBuilds.pending;
   const fleet = fleets[0]!;
   /** The patrol sedan's fleet (the last): police cruisers ride in it, and the light bar sits on its roof. */
   const policeFleet = fleets[fleets.length - 1]!;
@@ -858,7 +859,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
   /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
   let pedsWarm = !haveAssets;
-  if (haveAssets) void pedView.warm(renderer, world.scene, camera).then(() => weapons.warm(renderer, world.scene, camera)).finally(() => { pedsWarm = true; });
+  if (haveAssets) void pedView.warm(renderer, world.scene, camera, shaderBuilds.hurry).then(() => weapons.warm(renderer, world.scene, camera, shaderBuilds.hurry)).finally(() => { pedsWarm = true; });
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
   const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
   const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
@@ -2095,7 +2096,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         }
       });
       try {
-        await renderer.renderAsync(world.scene, camera);
+        // A shader met mid-game builds in the background and its mesh skips drawing (and isn't counted) until it's done
+        // (deferred-builds.ts): build everything this frame meets at once, so every loaded mesh is on the GPU when this
+        // returns. Counting while builds waited read a late first draw as a leak.
+        await shaderBuilds.hurry(() => renderer.renderAsync(world.scene, camera));
       } finally {
         for (const o of culled) o.frustumCulled = true;
       }

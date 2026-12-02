@@ -112,6 +112,8 @@ const heap = (): number => { gc?.(); return process.memoryUsage().heapUsed; };
 await new Promise((r) => setTimeout(r, 3000));
 const heapStart = heap();
 await new Promise((r) => setTimeout(r, SECONDS * 1000));
+/** Where the driver bot ended up, printed if it never broke the café (to tell a missed run from a stuck car). */
+const driverAtEnd = bots[0]!.describe();
 for (const b of bots) b.stop();
 const heapEnd = heap();
 const rssEnd = process.memoryUsage().rss;
@@ -144,7 +146,7 @@ if (gc && result.heapGrowthMb > HEAP_GROWTH_MB) failures.push(`heap grew ${resul
 if (result.marineStepMs > MARINE_BUDGET_MS) failures.push(`sea life ${result.marineStepMs} ms a tick > ${MARINE_BUDGET_MS} ms`);
 if (result.outbreakStepMs > OUTBREAK_BUDGET_MS) failures.push(`zombie outbreak ${result.outbreakStepMs} ms a tick > ${OUTBREAK_BUDGET_MS} ms`);
 if (result.outbreakAlive < 10) failures.push(`only ${result.outbreakAlive} infected alive in the outbreak check: it did not load the server`);
-if (result.chunksDestroyed === 0) failures.push('the driver bot never hit the café, so the run did not include destruction');
+if (result.chunksDestroyed === 0) failures.push(`the driver bot never hit the café, so the run did not include destruction (driver at the end: ${driverAtEnd})`);
 if (failures.length) {
   console.error('Server perf over budget:\n- ' + failures.join('\n- '));
   process.exit(1);

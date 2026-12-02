@@ -299,21 +299,26 @@ export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number
   for (const p of parts.values()) triangles += p.index.length / 3;
   // The far level: one box per building, built up front (it is tiny) and swapped in by distance.
   const sg = shellGeometry(layout, buildings);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(sg.position, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(sg.normal, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(sg.uv, 2));
-  g.setAttribute('color', new THREE.BufferAttribute(sg.color, 3));
-  g.setAttribute('shell', new THREE.BufferAttribute(sg.shell, 4));
-  g.setIndex(new THREE.BufferAttribute(sg.index, 1));
-  g.computeBoundingSphere();
-  geometries.push(g);
-  const shell = new THREE.Mesh(g, kit.shellMaterial());
-  shell.name = 'kit-city:shell';
-  shell.castShadow = true;
-  shell.receiveShadow = true;
-  shell.visible = false;
-  group.add(shell);
+  // A cell with no such building has no far level: an empty mesh would still count as a geometry once drawn, and whether
+  // it was drawn at a given moment made the streaming memory check's reloads differ by one per empty cell.
+  let shell: THREE.Mesh | null = null;
+  if (sg.index.length > 0) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(sg.position, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(sg.normal, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(sg.uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(sg.color, 3));
+    g.setAttribute('shell', new THREE.BufferAttribute(sg.shell, 4));
+    g.setIndex(new THREE.BufferAttribute(sg.index, 1));
+    g.computeBoundingSphere();
+    geometries.push(g);
+    shell = new THREE.Mesh(g, kit.shellMaterial());
+    shell.name = 'kit-city:shell';
+    shell.castShadow = true;
+    shell.receiveShadow = true;
+    shell.visible = false;
+    group.add(shell);
+  }
   let level: 0 | 1 = 0;
   return {
     group,
@@ -322,7 +327,7 @@ export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number
     update(distance: number) {
       level = lodLevel(level, distance, lod.distance);
       full.visible = level === 0;
-      shell.visible = level === 1;
+      if (shell) shell.visible = level === 1;
     },
   };
 }
