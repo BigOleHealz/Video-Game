@@ -320,13 +320,13 @@ export class DronesView {
     }
   }
 
-  /** Each drone's position for its sounds (flying or falling ones only). */
-  sounding(): { id: number; x: number; y: number; z: number; kind: DroneKind; speed: number }[] {
-    const out: { id: number; x: number; y: number; z: number; kind: DroneKind; speed: number }[] = [];
+  /** Each flying or falling drone for its buzz (drone-buzz.ts); `own` is the one we fly. */
+  sounding(own?: number): { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; kind: DroneKind; falling: boolean; own: boolean }[] {
+    const out: { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; kind: DroneKind; falling: boolean; own: boolean }[] = [];
     for (const [id, v] of this.views) {
       const d = v.drone;
       if (d.state !== DroneState.Flying && d.state !== DroneState.Landing && d.state !== DroneState.Falling) continue;
-      out.push({ id, x: v.x, y: v.y, z: v.z, kind: d.kind, speed: Math.hypot(d.vx, d.vy, d.vz) });
+      out.push({ id, x: v.x, y: v.y, z: v.z, vx: d.vx, vy: d.vy, vz: d.vz, kind: d.kind, falling: d.state === DroneState.Falling, own: id === own });
     }
     return out;
   }
