@@ -1,14 +1,19 @@
 import type { StaticBox } from '../casino/geometry';
-import { LUCERO, LUCERO_DOOR } from './club-lucero';
+import { LUCERO, LUCERO_DOOR, LUCERO_TURN, luceroPlan, luceroWorld } from './club-lucero';
 
 /**
- * Club Lucero inside: you walk in off the red carpet through the north door (no prompt, no teleport). A low black
+ * Club Lucero inside: you walk in off the red carpet through the front door (no prompt, no teleport). A low black
  * vestibule with the host stand turns you through a curtained arch into the main room: a mirrored main stage along the
  * south wall with two chrome poles, a runway down the middle to a round pole platform, low tub chairs along the tip
  * rail, a long backlit bar down the east wall, velvet booths down the west wall, a roped-off VIP lounge on a step up in
  * the south-west corner, and a DJ booth in the south-east corner. Everything solid here is a collider (luceroStatics),
  * so the server, prediction, bullets and the camera agree on it; the client draws the same parts (club-interior.ts) and
  * puts the dancers, the bartender and the patrons (scenery, not people the server knows about) where this file says.
+ *
+ * The plan is laid out as the club was first built, with its door on the north face: "north" below means the front, the
+ * door's side. The club then turned half round to face the casino (club-lucero.ts), so the plan's constants here are in
+ * that frame and LUCERO_INTERIOR is the plan turned into the world (luceroWorld). The client draws LUCERO_PLAN in a group
+ * turned the same way.
  *
  * The upper storey is a closed volume over the ceiling. Every part is a plain box, so the destruction work can cut the
  * walls into chunks later the way it cuts kit buildings.
@@ -161,8 +166,9 @@ function build(): LuceroInterior {
 
   // Outer walls, inside the footprint, to the ceiling (the closed storey above is one solid block). The north wall has
   // the front door in it.
-  const d0 = LUCERO_DOOR.x - LUCERO_DOOR.halfWidth;
-  const d1 = LUCERO_DOOR.x + LUCERO_DOOR.halfWidth;
+  const doorX = luceroPlan(LUCERO_DOOR).x;
+  const d0 = doorX - LUCERO_DOOR.halfWidth;
+  const d1 = doorX + LUCERO_DOOR.halfWidth;
   add(box('wall', OW, d0, ON, N, 0, C));
   add(box('wall', d1, OE, ON, N, 0, C));
   add(box('wall', d0, d1, ON, N, LUCERO_DOOR_HEIGHT, C));
@@ -289,7 +295,37 @@ function build(): LuceroInterior {
   };
 }
 
-export const LUCERO_INTERIOR: LuceroInterior = build();
+/** The interior in the plan's frame (door north), for drawing in a group turned into place. */
+export const LUCERO_PLAN: LuceroInterior = build();
+
+/** The plan turned into the world: half a turn about the footprint's centre (boxes stay boxes, headings turn by pi). */
+function turn(plan: LuceroInterior): LuceroInterior {
+  const at = <T extends { x: number; z: number }>(p: T): T => ({ ...p, ...luceroWorld(p) });
+  const faced = <T extends { x: number; z: number; yaw: number }>(p: T): T => ({ ...at(p), yaw: p.yaw + LUCERO_TURN });
+  return {
+    parts: plan.parts.map(at),
+    poles: plan.poles.map(at),
+    dancers: plan.dancers.map(faced),
+    seats: plan.seats.map(faced),
+    props: plan.props.map(faced),
+    bartender: faced(plan.bartender),
+    standing: plan.standing.map(faced),
+    lights: plan.lights.map(at),
+  };
+}
+
+/** The interior where it stands in the world: what the colliders, the loose seats and the tests use. */
+export const LUCERO_INTERIOR: LuceroInterior = turn(LUCERO_PLAN);
+
+/** The bar's guest side where you order, and where a glass goes on the counter, in the world. */
+export const LUCERO_BAR_SERVICE = ((): { zone: { x0: number; x1: number; z0: number; z1: number }; counter: { x: number; y: number; z: number } } => {
+  const b = LUCERO_BAR;
+  const [a, c] = [luceroWorld({ x: b.front - 2.2, z: b.north - 0.2 }), luceroWorld({ x: b.front, z: b.south + 0.2 })];
+  return {
+    zone: { x0: Math.min(a.x, c.x), x1: Math.max(a.x, c.x), z0: Math.min(a.z, c.z), z1: Math.max(a.z, c.z) },
+    counter: { ...luceroWorld({ x: b.front + 0.3, z: (b.north + b.south) / 2 }), y: b.height },
+  };
+})();
 
 /** The seats that knock over: the bar stools and the tub chairs nobody sits in (a patron's chair stays put under them). */
 export const LUCERO_LOOSE: readonly ClubProp[] = LUCERO_INTERIOR.props.filter((p) => p.loose);
@@ -301,10 +337,12 @@ export function luceroStatics(): StaticBox[] {
 
 /** Inside the club's walls (the vestibule too). */
 export function inLucero(x: number, z: number): boolean {
+  ({ x, z } = luceroPlan({ x, z }));
   return x > LUCERO_IN.west && x < LUCERO_IN.east && z > LUCERO_IN.north && z < LUCERO_IN.south;
 }
 
 /** The room the point is in (for the camera's ceiling), or null outside. */
 export function luceroRoomAt(x: number, z: number): (typeof LUCERO_ROOMS)[number] | null {
+  ({ x, z } = luceroPlan({ x, z }));
   return LUCERO_ROOMS.find((r) => x > r.west && x < r.east && z > r.north && z < r.south) ?? null;
 }

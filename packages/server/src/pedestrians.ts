@@ -17,6 +17,8 @@ import {
   PED_ID_BASE,
   PED_RUN_SPEED,
   PED_WALK_SPEED,
+  PANIC_SPEED,
+  CHARRED_BODY_TICKS,
   signalLight,
   barred,
   KNOCKDOWN_TICKS,
@@ -31,6 +33,7 @@ import {
 } from '@game/shared';
 
 import { slide } from './knockback';
+import { panicStep } from './panic';
 import { POLICE_LOOKS } from './police';
 
 /** A car's half width, for reaching its door. */
@@ -198,13 +201,17 @@ interface Ped {
   act?: number | undefined;
   fixedY?: number | undefined;
   stance?: number | undefined;
+  /** On fire and running about blindly (panic.ts), off the sidewalk graph and deaf to everything else. */
+  panic?: boolean | undefined;
+  /** Burnt to death: the body lies this long instead of BODY_TICKS. */
+  bodyTicks?: number | undefined;
 }
 
 /**
  * The fields a person only gets later (posted, an errand, a call to the police...), present from the start so every
  * person has the same shape: added one by one as each needed them, the hot loops ended up reading many shapes.
  */
-const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined } as const;
+const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined } as const;
 
 /**
  * Server-side pedestrians: people walking the sidewalk graph, waiting at crosswalks for the traffic
@@ -225,6 +232,8 @@ export class Pedestrians {
   private reported = new Map<number, number>();
   /** A witness got through to the police about `shooter`, who was last seen at (x, z). */
   onCall?: (shooter: number, x: number, z: number, tick: number) => void;
+  /** Whether someone is on fire (Combat): they run about blindly until it kills them or goes out. */
+  burning?: (id: number) => boolean;
 
   /** Shopfronts and the like on the sidewalk graph, where people go on errands and linger. */
   readonly spots: ErrandSpot[];
@@ -325,7 +334,7 @@ export class Pedestrians {
     const at = this.partierScratch;
     at.x = p.x;
     at.z = p.z;
-    at.free = !p.downUntil && !p.knockAt && !p.cowerUntil;
+    at.free = !p.downUntil && !p.knockAt && !p.cowerUntil && !p.panic;
     return at;
   }
   private readonly partierScratch = { x: 0, z: 0, free: true };
@@ -491,6 +500,40 @@ export class Pedestrians {
     p.x = a.x + (b.x - a.x) * t - dz * p.lane + p.ox;
     p.z = a.z + (b.z - a.z) * t + dx * p.lane + p.oz;
     p.yaw = Math.atan2(-dx, -dz);
+  }
+
+  /**
+   * One tick of someone on fire: they drop whatever they were doing (an errand, a call, cowering, the party) and run
+   * about blindly, screaming (the client), until the fire kills them or goes out.
+   */
+  private panic(p: Ped, tick: number): void {
+    if (!p.panic) {
+      p.panic = true;
+      p.cowerUntil = p.pauseUntil = 0;
+      p.calling = p.errand = p.route = p.dwellUntil = undefined;
+      p.act = p.stance = 0;
+    }
+    p.speed = PANIC_SPEED * (0.85 + (p.id % 7) * 0.05);
+    panicStep(this.sim, p, p.id, tick, p.speed, p.fixedY !== undefined);
+  }
+
+  /** The fire went out with them still alive: back to their path from wherever they ran to (the offset fades as they walk). */
+  private calmDown(p: Ped): void {
+    p.panic = false;
+    const x = p.x;
+    const z = p.z;
+    p.ox = p.oz = 0;
+    this.place(p);
+    p.ox = x - p.x;
+    p.oz = z - p.z;
+    p.x = x;
+    p.z = z;
+  }
+
+  /** Someone burnt to death: their charred body lies longer (CHARRED_BODY_TICKS). */
+  char(id: number): void {
+    const p = this.peds.get(id);
+    if (p) p.bodyTicks = CHARRED_BODY_TICKS;
   }
 
   /** Living people as hit targets (live objects, not copies: read them, don't keep them). Someone killed this tick stays listed until the next step; damage ignores the dead. */
@@ -680,7 +723,7 @@ export class Pedestrians {
     const seconds = tick * TICK_DT;
     for (const p of this.peds.values()) {
       if (p.health <= 0) {
-        if (tick - p.diedAt >= BODY_TICKS) {
+        if (tick - p.diedAt >= (p.bodyTicks ?? BODY_TICKS)) {
           this.peds.delete(p.id);
           if (p.posted) this.posts--;
         }
@@ -717,6 +760,11 @@ export class Pedestrians {
           p.speed = 0;
         } else this.scare(p, p.x, p.z, tick, false);
       }
+      if (this.burning?.(p.id)) {
+        this.panic(p, tick);
+        continue;
+      }
+      if (p.panic) this.calmDown(p);
       if (p.calling && tick >= p.calling.at) {
         const shooter = this.sim.players.get(p.calling.shooter);
         if (shooter && !isDead(shooter)) this.onCall?.(p.calling.shooter, shooter.x, shooter.z, tick);
