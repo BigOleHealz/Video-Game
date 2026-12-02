@@ -10,7 +10,10 @@ import {
   LUCERO_DOOR,
   LUCERO_DOOR_HEIGHT,
   LUCERO_IN,
-  LUCERO_INTERIOR,
+  LUCERO_PLAN,
+  LUCERO_TURN,
+  luceroPlan,
+  luceroWorld,
   LUCERO_PARTITION,
   LUCERO_POLES,
   LUCERO_ROUND,
@@ -29,6 +32,9 @@ import { releaseClone } from './release';
 
 /**
  * Club Lucero's interior (shared world/club-interior.ts), drawn where it stands behind the street front (club-lucero.ts).
+ * Everything is built from the shared plan, which is laid out with the door on the north face, inside a group turned into
+ * place the way the club turned (half round, so the door faces south toward the casino): only positions handed in from
+ * the world (the camera, the people at the door) are turned back into the plan.
  * Black lacquer and wine velvet walls, a black marble floor, a mirrored main stage edged in pink LED with two chrome
  * poles, the runway and its round pole platform, a backlit onyx bar with bottles on glowing shelves, plum velvet booths,
  * the VIP lounge on red carpet behind a gold rope, a DJ booth, a mirror ball, coloured light cones on the poles, and a
@@ -149,6 +155,10 @@ export class ClubInteriorView {
     private readonly opts: ClubInteriorOptions,
   ) {
     this.group.name = 'club-interior';
+    // The plan's origin lands where the turn takes it; the group turns with the club.
+    const origin = luceroWorld({ x: 0, z: 0 });
+    this.group.position.set(origin.x, 0, origin.z);
+    this.group.rotation.y = LUCERO_TURN;
     this.buildDoors();
   }
 
@@ -158,6 +168,7 @@ export class ClubInteriorView {
     this.leafMats.push(mat);
     const width = LUCERO_DOOR.halfWidth;
     const h = LUCERO_DOOR_HEIGHT - 0.02;
+    const door = luceroPlan(LUCERO_DOOR);
     const paint = (g: THREE.BufferGeometry, color: number): THREE.BufferGeometry => {
       const c = new THREE.Color(color);
       const n = g.getAttribute('position').count;
@@ -169,7 +180,7 @@ export class ClubInteriorView {
     for (const half of [-1, 1] as const) {
       const pivot = new THREE.Group();
       // Hinged at the jamb: the leaf runs from the hinge toward the door's centre line.
-      pivot.position.set(LUCERO_DOOR.x + half * width, 0, LUCERO_DOOR.z + LUCERO_WALL - 0.06);
+      pivot.position.set(door.x + half * width, 0, door.z + LUCERO_WALL - 0.06);
       const parts = [
         paint(new THREE.BoxGeometry(width - 0.02, h, 0.06).translate((-half * width) / 2, h / 2, 0), 0x0b090d),
         paint(new THREE.BoxGeometry(0.035, 1.25, 0.035).translate(-half * (width - 0.22), 1.42, -0.09), 0xc8cad0),
@@ -188,20 +199,29 @@ export class ClubInteriorView {
     }
   }
 
-  /** Whether a point is inside the club's walls (for lighting and the camera). */
+  /** Whether a world point is inside the club's walls (for lighting and the camera). */
   static inside(x: number, z: number): boolean {
+    ({ x, z } = luceroPlan({ x, z }));
     return x > W && x < E && z > N - 0.05 && z < S;
   }
 
   /** Each frame: builds or frees the interior, swings the doors for the people near them, runs the dancers. */
-  update(dt: number, camera: THREE.Vector3, people: readonly { x: number; z: number }[]): void {
+  update(dt: number, eye: THREE.Vector3, people: readonly { x: number; z: number }[]): void {
     this.time += dt;
+    const camera = luceroPlan(eye);
+    const door = luceroPlan(LUCERO_DOOR);
     const away = Math.hypot(Math.max(W - camera.x, 0, camera.x - E), Math.max(N - camera.z, 0, camera.z - S));
     if (away < INTERIOR_NEAR && !this.interior && !this.building) void this.build();
     else if (away > INTERIOR_FAR && this.interior) this.free();
     this.near = !!this.interior;
     for (const leaf of this.leaves) {
-      const target = people.some((p) => Math.hypot(p.x - LUCERO_DOOR.x, p.z - (LUCERO_DOOR.z + 0.2)) < DOOR_REACH) ? 1 : 0;
+      // Just inside the door's line (people come in world positions; the door's plan is turned back out to meet them).
+      const target = people.some((p) => {
+        const q = luceroPlan(p);
+        return Math.hypot(q.x - door.x, q.z - (door.z + 0.2)) < DOOR_REACH;
+      })
+        ? 1
+        : 0;
       if (leaf.open !== target) leaf.open += Math.sign(target - leaf.open) * Math.min(Math.abs(target - leaf.open), dt * DOOR_RATE);
       const t = 1 - (1 - leaf.open) * (1 - leaf.open);
       // Swing in (toward +Z): the west leaf turns clockwise seen from above, the east one the other way.
@@ -219,7 +239,7 @@ export class ClubInteriorView {
     // From outside, with the doors shut, none of the room can be seen: don't draw it (about 80 draws on Medium from the
     // sidewalk). It stays drawn for a moment once loaded, so its shaders are built before anyone walks in.
     if (i.loaded && i.warm < WARM_FRAMES) i.warm++;
-    i.group.visible = i.warm < WARM_FRAMES || ClubInteriorView.inside(camera.x, camera.z) || this.leaves.some((l) => l.open > 0);
+    i.group.visible = i.warm < WARM_FRAMES || ClubInteriorView.inside(eye.x, eye.z) || this.leaves.some((l) => l.open > 0);
     i.ball.rotation.y += dt * 0.35;
     for (const p of i.people) {
       const r = p.routine;
@@ -259,8 +279,8 @@ export class ClubInteriorView {
     }
     const assets = this.assets;
     // Props and people load in the background; the room shows at once without them.
-    const kinds = new Map<string, typeof LUCERO_INTERIOR.props[number][]>();
-    for (const p of LUCERO_INTERIOR.props) if (PROPS[p.kind] && !p.loose) kinds.set(p.kind, [...(kinds.get(p.kind) ?? []), p]);
+    const kinds = new Map<string, typeof LUCERO_PLAN.props[number][]>();
+    for (const p of LUCERO_PLAN.props) if (PROPS[p.kind] && !p.loose) kinds.set(p.kind, [...(kinds.get(p.kind) ?? []), p]);
     const props = [...kinds].map(async ([kind, list]) => {
       const spec = PROPS[kind]!;
       const g = await instanceModel(assets, spec.id, list.map((p) => ({ x: p.x, y: p.y, z: p.z, yaw: p.yaw })), spec.fit).catch(() => null);
@@ -317,7 +337,7 @@ export class ClubInteriorView {
     const jobs: Promise<void>[] = [];
 
     // Dancers.
-    LUCERO_INTERIOR.dancers.forEach((d, i) => {
+    LUCERO_PLAN.dancers.forEach((d, i) => {
       if (d.tier > tier || !club) return;
       jobs.push(
         add(DANCER_BODIES[i % DANCER_BODIES.length]!, (root, mixer) => {
@@ -360,14 +380,14 @@ export class ClubInteriorView {
       root.rotation.y = at.yaw + FACE;
       return { root, mixer, actions: new Map([['idle', action]]) };
     };
-    jobs.push(add(BARTENDER, idle(female, LUCERO_INTERIOR.bartender, 0.2)));
-    LUCERO_INTERIOR.standing.forEach((p, i) => {
+    jobs.push(add(BARTENDER, idle(female, LUCERO_PLAN.bartender, 0.2)));
+    LUCERO_PLAN.standing.forEach((p, i) => {
       if (p.tier <= tier) jobs.push(add(STANDING[i % STANDING.length]!, idle(male, p, 0.4 + i * 0.3)));
     });
 
     // Seated patrons: the sit pose, the pelvis put on the seat.
     let n = 0;
-    for (const seat of LUCERO_INTERIOR.seats) {
+    for (const seat of LUCERO_PLAN.seats) {
       if (seat.tier === null || seat.tier > tier || !seated) continue;
       const model = MALE_PATRONS[n++ % MALE_PATRONS.length]!;
       jobs.push(
@@ -542,7 +562,7 @@ function buildRoom(assets: AssetLibrary | null, opts: ClubInteriorOptions): Inte
 
   // --- Architecture -------------------------------------------------------------------------------------------------
   // Walls: the parts as drawn boxes, velvet above a black lacquer dado (the dado a skin a hair proud of the room faces).
-  for (const p of LUCERO_INTERIOR.parts) drawPart(b, p, { velvet, lacquer, matte, floor, stage, mirror, walnut, plum, brass, carpet });
+  for (const p of LUCERO_PLAN.parts) drawPart(b, p, { velvet, lacquer, matte, floor, stage, mirror, walnut, plum, brass, carpet });
   const dado = 1.1;
   const skin = 0.015;
   const lines: [number, number, number, number, number][] = [
@@ -708,7 +728,7 @@ function buildRoom(assets: AssetLibrary | null, opts: ClubInteriorOptions): Inte
   }
 
   // Cocktail tables: black gloss tops on brass stems.
-  for (const t of LUCERO_INTERIOR.props) {
+  for (const t of LUCERO_PLAN.props) {
     if (t.kind !== 'cocktail-table') continue;
     b.add(stage, metreCylinder(0.36, 0.36, 0.035, 28), t.x, t.y + 0.72, t.z);
     b.add(brass, metreCylinder(0.035, 0.035, 0.7, 10), t.x, t.y + 0.36, t.z);
@@ -759,7 +779,7 @@ function buildRoom(assets: AssetLibrary | null, opts: ClubInteriorOptions): Inte
   geometries.push(ball.geometry);
 
   const lights: THREE.PointLight[] = [];
-  for (const l of LUCERO_INTERIOR.lights.slice(0, opts.lights)) {
+  for (const l of LUCERO_PLAN.lights.slice(0, opts.lights)) {
     const light = new THREE.PointLight(l.color, 18, 12, 1.6);
     light.position.set(l.x, l.y, l.z);
     light.castShadow = false;

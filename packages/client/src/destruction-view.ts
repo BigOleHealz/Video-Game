@@ -5,6 +5,40 @@ const GRAVITY = 9.81;
 /** Debris that has moved less than this for SETTLE seconds stops simulating. */
 const REST_SPEED = 0.25;
 const SETTLE = 0.6;
+/** A chunk breaks into pieces about this big, m. */
+const PIECE = 0.75;
+
+/**
+ * A lump of broken masonry, 1 m across: a box with its corners knocked off and its faces dented at random, faceted
+ * (flat normals) so the breaks catch the light. One shape for every piece; their sizes, turns and the stucco's UVs make
+ * each look its own.
+ */
+export function brokenBlock(seed = 4127): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const box = new THREE.BoxGeometry(1, 1, 1, 2, 2, 2);
+  const pos = box.getAttribute('position') as THREE.BufferAttribute;
+  // Shared corners and edges move together (the box's faces have their own copies), so the lump stays closed.
+  const moved = new Map<string, [number, number, number]>();
+  for (let i = 0; i < pos.count; i++) {
+    const p = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    const key = p.map((v) => v.toFixed(3)).join(',');
+    let to = moved.get(key);
+    if (!to) {
+      const outer = p.filter((v) => Math.abs(v) > 0.49).length;
+      // Corners knocked well in, edges chipped, face middles dented or bulged a little.
+      const pull = outer === 3 ? 0.18 + rng.next() * 0.2 : outer === 2 ? 0.04 + rng.next() * 0.14 : -0.04 + rng.next() * 0.1;
+      const len = Math.hypot(p[0]!, p[1]!, p[2]!) || 1;
+      to = p.map((v) => v - (v / len) * pull * Math.sqrt(outer) * 0.5 + (rng.next() - 0.5) * 0.06) as [number, number, number];
+      moved.set(key, to);
+    }
+    pos.setXYZ(i, to[0], to[1], to[2]);
+  }
+  const g = box.toNonIndexed();
+  box.dispose();
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
 
 interface Piece {
   pos: THREE.Vector3;
@@ -17,10 +51,8 @@ interface Piece {
   born: number;
 }
 
-/** Kit geometry drawn over the chunks (kit/kit-view.ts ChunkSkin). */
+/** Kit geometry drawn over the chunks (kit/kit-view.ts ChunkSkin, one per streaming cell). */
 export interface Skin {
-  readonly debris: THREE.Material;
-  readonly rubble: THREE.Material;
   refresh(): void;
 }
 
@@ -41,18 +73,19 @@ export class DestructionView {
   private intact: THREE.InstancedMesh;
   private debris: THREE.InstancedMesh;
   private geometry = new THREE.BoxGeometry(1, 1, 1);
+  private chunkGeometry = brokenBlock();
   private material = new THREE.MeshStandardNodeMaterial({ color: 0xb9b2a6, roughness: 0.85 });
   private pieces: Piece[] = [];
   /** The heaps fallen chunks leave, the same shapes the simulation collides with. */
   private rubble: THREE.Mesh;
-  private heaps: RubbleBox[] = [];
+  private heaps: (RubbleBox & { building: string })[] = [];
   private heapKeys = new Set<string>();
   private heapsDirty = false;
   private cursor = 0;
   private clock = 0;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
-  private skin: Skin | null = null;
+  private skins = new Set<Skin>();
 
   /** Set by the owner: told, once per batch, where chunks just fell (never the rubble already there when the view first updates). */
   /** Set by the owner: is (x, y, z) over open bay with nothing under it? Debris thrown there splashes in instead of hovering at street level. */
@@ -67,7 +100,7 @@ export class DestructionView {
     this.intact.count = chunks.length;
     this.intact.castShadow = this.intact.receiveShadow = true;
     for (const c of chunks) this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(c.hx * 2, c.hy * 2, c.hz * 2));
-    this.debris = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
+    this.debris = new THREE.InstancedMesh(this.chunkGeometry, this.material, Math.max(1, capacity));
     this.debris.count = 0;
     this.debris.castShadow = this.debris.receiveShadow = true;
     this.debris.frustumCulled = false;
@@ -77,13 +110,41 @@ export class DestructionView {
     this.group.add(this.intact, this.debris, this.rubble);
   }
 
-  /** Draws the chunks with kit geometry instead of plain boxes; debris takes the building's material. */
-  useSkin(skin: Skin): void {
-    this.skin = skin;
+  /** Draws the chunks with kit geometry instead of plain boxes (the skins come and go with their cells); debris and rubble take kit materials. */
+  useKit(debris: THREE.Material, rubble: THREE.Material): void {
     this.intact.visible = false;
-    this.debris.material = skin.debris;
-    this.rubble.material = skin.rubble;
+    this.debris.material = debris;
+    this.rubble.material = rubble;
+  }
+
+  addSkin(skin: Skin): void {
+    this.skins.add(skin);
     skin.refresh();
+  }
+
+  removeSkin(skin: Skin): void {
+    this.skins.delete(skin);
+  }
+
+  /**
+   * A building stood up again (its rebuild): its chunks are back in the destruction state already. `remap` moves the
+   * read cursor to the same place in the shortened destruction log. Its rubble goes; debris already flying is left to settle.
+   */
+  restore(building: string, ids: readonly number[], remap: (cursor: number) => number): void {
+    this.cursor = remap(this.cursor);
+    const before = this.heaps.length;
+    this.heaps = this.heaps.filter((h) => {
+      if (h.building !== building) return true;
+      this.heapKeys.delete(`${h.x},${h.z},${h.hx},${h.hz}`);
+      return false;
+    });
+    if (this.heaps.length !== before) this.heapsDirty = true;
+    for (const id of ids) {
+      const c = this.destruction.chunks[id]!;
+      this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(c.hx * 2, c.hy * 2, c.hz * 2));
+    }
+    this.intact.instanceMatrix.needsUpdate = true;
+    for (const skin of this.skins) skin.refresh();
   }
 
   get debrisCount(): number {
@@ -107,7 +168,7 @@ export class DestructionView {
       }
       if (!first) for (const f of fresh) this.onFall?.(f, f.chunks);
       this.intact.instanceMatrix.needsUpdate = true;
-      this.skin?.refresh();
+      for (const skin of this.skins) skin.refresh();
     }
     if (this.heapsDirty) this.rebuildRubble();
     if (this.pieces.length === 0) return;
@@ -125,7 +186,7 @@ export class DestructionView {
     const key = `${heap.x},${heap.z},${heap.hx},${heap.hz}`;
     if (!this.heapKeys.has(key)) {
       this.heapKeys.add(key);
-      this.heaps.push(heap);
+      this.heaps.push({ ...heap, building: c.building });
       this.heapsDirty = true;
     }
     if (this.capacity === 0) return;
@@ -140,22 +201,30 @@ export class DestructionView {
         push = new THREE.Vector3(m.vx, 0, m.vz).multiplyScalar(0.55);
       }
     }
-    // Split along the two longest axes into four pieces.
+    // Split along the two longest axes into pieces about a metre across (two to three each way), each a little
+    // different in size, so a wall panel breaks up into rubble rather than a few flat slabs.
     const axes = (['x', 'y', 'z'] as const).map((a) => ({ a, h: a === 'x' ? c.hx : a === 'y' ? c.hy : c.hz })).sort((p, q) => q.h - p.h);
-    const [u, v] = [axes[0]!.a, axes[1]!.a];
-    for (const su of [-0.5, 0.5]) {
-      for (const sv of [-0.5, 0.5]) {
+    const [u, v] = [axes[0]!, axes[1]!];
+    // Pieces about PIECE across: up to four each way where the pool is big enough to hold a blast's worth, three on Low.
+    const most = this.capacity >= 200 ? 4 : 3;
+    const nu = Math.min(most, Math.max(2, Math.round((u.h * 2) / PIECE)));
+    const nv = Math.min(most, Math.max(2, Math.round((v.h * 2) / PIECE)));
+    for (let i = 0; i < nu; i++) {
+      for (let k = 0; k < nv; k++) {
         const half = new THREE.Vector3(c.hx, c.hy, c.hz);
-        half[u] /= 2;
-        half[v] /= 2;
+        half[u.a] = (u.h / nu) * (0.7 + rng.next() * 0.4);
+        half[v.a] = (v.h / nv) * (0.6 + rng.next() * 0.4);
+        // Thin panels thicken as they crumble, so pieces read as lumps of masonry, not cards or slabs.
+        const thin = axes[2]!.a;
+        half[thin] = Math.max(half[thin], Math.min(half[u.a], half[v.a]) * (0.45 + rng.next() * 0.3), 0.12);
         const pos = new THREE.Vector3(c.x, c.y, c.z);
-        pos[u] += su * (u === 'x' ? c.hx : u === 'y' ? c.hy : c.hz);
-        pos[v] += sv * (v === 'x' ? c.hx : v === 'y' ? c.hy : c.hz);
+        pos[u.a] += -u.h + (u.h * 2 * (i + 0.5)) / nu;
+        pos[v.a] += -v.h + (v.h * 2 * (k + 0.5)) / nv;
         const jitter = new THREE.Vector3(rng.next() - 0.5, rng.next() * 0.6, rng.next() - 0.5).multiplyScalar(2.2);
         this.add({
           pos,
           vel: push.clone().add(jitter),
-          quat: new THREE.Quaternion(),
+          quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(rng.next() * 0.4, rng.next() * 6.28, rng.next() * 0.4)),
           spin: new THREE.Vector3(rng.next() - 0.5, rng.next() - 0.5, rng.next() - 0.5).multiplyScalar(6),
           half,
           still: 0,
@@ -184,7 +253,8 @@ export class DestructionView {
     if (angle > 1e-6) p.quat.premultiply(this.q.setFromAxisAngle(p.spin.clone().normalize(), angle)).normalize();
     // Lowest point of the rotated box.
     const e = new THREE.Matrix4().makeRotationFromQuaternion(p.quat).elements;
-    const reach = Math.abs(e[1]!) * p.half.x + Math.abs(e[5]!) * p.half.y + Math.abs(e[9]!) * p.half.z;
+    // (A little under the box's: the lump's corners are knocked off, so it settles lower than its box would.)
+    const reach = (Math.abs(e[1]!) * p.half.x + Math.abs(e[5]!) * p.half.y + Math.abs(e[9]!) * p.half.z) * 0.9;
     const floor = reach + this.rubbleHeight(p.pos.x, p.pos.z);
     if (p.pos.y < floor && p.vel.y < 0 && this.overWater?.(p.pos.x, p.pos.y, p.pos.z)) {
       // Into the bay: it keeps falling, and goes under with a splash.
@@ -244,6 +314,7 @@ export class DestructionView {
 
   dispose(): void {
     this.geometry.dispose();
+    this.chunkGeometry.dispose();
     this.material.dispose();
     this.intact.dispose();
     this.debris.dispose();

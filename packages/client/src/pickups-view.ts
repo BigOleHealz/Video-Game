@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import type { WeaponPickup } from '@game/shared';
+import { WATER_LEVEL, type WeaponPickup } from '@game/shared';
 
 /** Something that builds a weapon's meshes (the Weapons cache), so pickups share geometry with the guns in hand. */
 export interface WeaponModels {
@@ -24,6 +24,9 @@ export class PickupsView {
   private ring = new THREE.RingGeometry(0.55, 0.7, 40).rotateX(-Math.PI / 2);
   private ringMaterial = new THREE.MeshBasicNodeMaterial({ color: 0xffe3a8, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
   private time = 0;
+
+  /** A weapon that arrived under the surface (lost over the bay): where it went in. */
+  onSplash: ((x: number, z: number) => void) | null = null;
 
   constructor(private models: WeaponModels) {
     this.group.name = 'weapon-pickups';
@@ -55,6 +58,7 @@ export class PickupsView {
         this.group.add(root);
         item = { root, weapon: k.weapon, model };
         this.items.set(k.id, item);
+        if (k.y < WATER_LEVEL) this.onSplash?.(k.x, k.z);
       }
       if (item.model.children.length === 0) {
         // The gun model may not have loaded yet (no children): add() with nothing logs an error every snapshot.

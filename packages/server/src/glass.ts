@@ -86,6 +86,17 @@ export class Glass {
     return n;
   }
 
+  /** Mends every damaged pane of one building (its rebuild). Returns how many. */
+  mendBuilding(building: string): number {
+    let n = 0;
+    for (const id of [...this.panes.keys()]) {
+      if (this.map.buildingOf(id) !== building) continue;
+      this.set(id, 0);
+      n++;
+    }
+    return n;
+  }
+
   /** Mends glass whose last hit was GLASS_REPAIR_TICKS ago, where nobody is near enough to see it come back. */
   step(tick: number, players: Iterable<{ x: number; z: number }>): void {
     this.now = tick;

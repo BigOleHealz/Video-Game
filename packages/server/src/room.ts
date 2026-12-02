@@ -72,6 +72,7 @@ import { Volleyball } from './volleyball';
 import { SkatePark } from './skate-park';
 import { BeachClub } from './beach-club';
 import { Casino, type CasinoOptions } from './casino';
+import { Rebuilds } from './rebuilds';
 import { Towers } from './towers';
 import { Estates } from './estates';
 import { Sprint } from './sprint';
@@ -198,18 +199,26 @@ export class Room {
   readonly glass: Glass;
   /** How far into the destruction log glass has been broken for. */
   private fallenSeen = 0;
+  /** Destructible buildings standing up again ten minutes after their last damage. */
+  readonly rebuilds: Rebuilds;
   tick = 0;
   /** The room's time of day (every client reads the hour from this and the tick). */
   readonly day: DayClock;
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
     this.walls = new Walls(this.sim);
+    this.rebuilds = new Rebuilds(this.sim, (remap, building) => {
+      this.fallenSeen = remap(this.fallenSeen);
+      // It stands up with every window whole.
+      this.glass.mendBuilding(building.id);
+      for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
+    }, options.rebuildAfter);
     this.sim.spawnVehicles();
     if (options.carAt) {
       const v = this.sim.vehicles.get(this.sim.parkVehicle(options.carAt))!;
@@ -631,6 +640,7 @@ export class Room {
     this.showroom.step(this.tick);
     this.treasure.step(this.tick);
     this.breakFallenGlass();
+    this.rebuilds.step(this.tick);
     this.glass.step(this.tick, this.sim.players.values());
   }
 

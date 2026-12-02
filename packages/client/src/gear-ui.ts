@@ -32,7 +32,7 @@ export function deskPanel(state: GearStateMessage | null, x: number, z: number, 
 export function scubaToggle(state: GearStateMessage | null, touch: boolean): GearButton | null {
   if (!state || !hasGear(state.owned, 'scuba')) return null;
   const on = hasGear(state.worn, 'scuba');
-  return { label: `Scuba ${on ? 'on' : 'off'}${touch ? '' : ' (U)'}`, action: on ? GearActionCode.TakeOff : GearActionCode.Wear };
+  return { label: `Scuba ${on ? 'auto' : 'off'}${touch ? '' : ' (U)'}`, action: on ? GearActionCode.TakeOff : GearActionCode.Wear };
 }
 
 /** Gear on screen: the dive desk's offer, the scuba switch, and the reply to the last action. Plain DOM; buttons for touch, U on a keyboard. */

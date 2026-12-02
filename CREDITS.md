@@ -106,6 +106,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 The model is used as the Field carbine in Goy Theft Auto. Its in-game orientation and size are adjusted at load time.
 
+## holo-sight
+
+"Holographic Sight (Game Model)" by Michael Makivic
+https://sketchfab.com/3d-models/holographic-sight-game-model-cc0295f767894ac8a12e443ac59836f5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The model was scaled and re-oriented, and mounted on the carbine in Goy Theft Auto. The reticle is drawn in code.
+
 ## shotgun-870
 
 "Remington 870 (PBR|GR)" by tris09 (tris.blend)
@@ -418,6 +427,8 @@ Pinewatch fitted these assets to its pedestrian animation rig for real-time rend
 The tank's engine is [WAR-TANK-ENGINE AND CRAWLERS-Crawlers rattling and engine sounds-0004 by JoniHeinonen](https://freesound.org/people/JoniHeinonen/sounds/161894/) (a Leopard 2A4 recorded in Tampere, Finland), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Edit: an 8-second steady stretch (24.4 to 33.0 s), its ends crossfaded into a seamless loop, high-passed at 30 Hz and level-matched, as `assets/audio/sfx/vehicles/tank-engine.ogg` (Opus) and `.m4a` (AAC). The game changes its playback speed and volume as the tank idles, drives and turns.
 
 A car crushed under the tank plays [chieftanRunCrush1 by nicStage](https://freesound.org/people/nicStage/sounds/368667/) (a Chieftain Mk10 crushing a car), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Edit: the 2.5 seconds from 65.9 s (the loudest crunch), faded in and out and normalized, as `assets/audio/sfx/vehicles/tank-crush.ogg` and `.m4a`. Over it plays steel folding and scraping, mixed in-house (slowed, low-passed and layered) as `assets/audio/sfx/vehicles/car-crush-metal.ogg` and `.m4a` from [big metal side impact 3 scraping by Halleck](https://freesound.org/people/Halleck/sounds/121623/) and [Metal Creaks Groans by Cell31_Sound_Productions](https://freesound.org/people/Cell31_Sound_Productions/sounds/380403/), both licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and [Long Metal Creak by LoafDV](https://freesound.org/people/LoafDV/sounds/238289/) (CC0). The Leopard and Chieftain recordings were fetched through the LAION Freesound mirror.
+
+The mortar's firing is [M224 Mortar Firing Close 03 by Nanashi](https://freesound.org/people/Nanashi/sounds/426161/) (a 60 mm M224 recorded close by), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Edit: trimmed to the shot and its tail, mixed to mono, high-passed and normalized, as `assets/audio/sfx/weapons/mortar-1.ogg` and `.m4a` (`tools/audio/mortar-sounds.py`). The incoming whistle, `weapons/mortar-incoming-1`, layers the first shell of [R18-04-Artillery Shells Fly Overhead by craigsmith](https://freesound.org/people/craigsmith/sounds/486035/) (CC0), reversed so it closes in, over a descending whistle synthesized by the same script. Both recordings were fetched through the LAION Freesound mirror.
 
 Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shuffle:
 
