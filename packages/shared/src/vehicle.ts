@@ -85,7 +85,17 @@ export interface DriveInput {
 }
 
 /** Share of its speed a car keeps when it smashes through a wall panel. */
-export const BREAK_THROUGH_KEEP = 0.8;
+/**
+ * Breaking a building panel takes this much momentum (kg m/s) from the vehicle, so the share of speed it keeps depends on
+ * its mass: a 1450 kg Cheetah at 30 m/s keeps about 0.63, the 2700 kg Humvee 0.8, the tank nearly all.
+ */
+export const PANEL_MOMENTUM = 16000;
+export const BREAK_KEEP_MIN = 0.4;
+export const BREAK_KEEP_MAX = 0.96;
+/** The share of its speed a vehicle of `mass` (kg) keeps going through one building panel at `into` m/s. */
+export function breakThroughKeep(mass: number, into: number): number {
+  return Math.min(BREAK_KEEP_MAX, Math.max(BREAK_KEEP_MIN, 1 - PANEL_MOMENTUM / (mass * Math.max(into, 1e-3))));
+}
 
 /**
  * A car: a single-track (bicycle) chassis with yaw inertia, slip-angle tyres on each axle, a
@@ -933,13 +943,15 @@ export function collide(v: VehicleState, yaw0: number, dx: number, dz: number, d
     }
     if (hit.chunk !== undefined && hooks?.impact && breaks < 3) {
       if (hooks.impact(v, hit as SweepHit & { chunk: number }, into)) {
-        // Smashing through a panel still hurts, but less than stopping dead against it.
-        if (into * 0.6 > hardest) [hardest, hardestX, hardestZ, hardestAt] = [into * 0.6, hit.nx, hit.nz, { x: hit.px, z: hit.pz, impulse: 0 }];
+        // Smashing through a panel still hurts a little: more the more speed it cost, never nothing.
+        const keep = breakThroughKeep(carSpec(v).mass, into);
+        const severity = Math.max(into * 0.45, into * (1 - keep) * 1.2);
+        if (severity > hardest) [hardest, hardestX, hardestZ, hardestAt] = [severity, hit.nx, hit.nz, { x: hit.px, z: hit.pz, impulse: 0 }];
         breaks++;
-        vx *= BREAK_THROUGH_KEEP;
-        vz *= BREAK_THROUGH_KEEP;
-        mx *= BREAK_THROUGH_KEEP;
-        mz *= BREAK_THROUGH_KEEP;
+        vx *= keep;
+        vz *= keep;
+        mx *= keep;
+        mz *= keep;
         continue;
       }
     }

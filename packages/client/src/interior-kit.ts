@@ -231,6 +231,11 @@ export class MergeBuilder {
   key = -1;
   /** Picks the key of a piece added with no key of its own (`key` -1), from its bounds. */
   autoKey: ((box: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }) => number) | null = null;
+  /**
+   * Cuts an unturned box into pieces with their keys (where destructible chunks meet), when set: each piece is added on
+   * its own, so a long trim goes piece by piece with the walls it is on.
+   */
+  cut: ((box: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }) => { box: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }; owner: number }[]) | null = null;
   private keyed = false;
   /** Each built geometry's key runs (when keyed). */
   readonly runs = new Map<THREE.BufferGeometry, KeyedRuns>();
@@ -267,6 +272,15 @@ export class MergeBuilder {
 
   /** A box centred at (x, y, z), turned `yaw` about its centre. */
   box(material: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, yaw = 0): void {
+    if (this.cut && !yaw && this.key === -1) {
+      for (const { box: b, owner } of this.cut({ x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1: y + h / 2, z0: z - d / 2, z1: z + d / 2 })) {
+        this.key = owner;
+        this.add(material, metreBox(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0), (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2);
+      }
+      this.key = -1;
+      this.keyed = true;
+      return;
+    }
     this.add(material, metreBox(w, h, d), x, y, z, yaw);
   }
 

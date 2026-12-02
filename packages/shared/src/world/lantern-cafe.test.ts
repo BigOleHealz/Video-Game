@@ -3,7 +3,8 @@ import { initPhysics } from '../physics';
 import { Simulation } from '../sim';
 import { TICK_DT } from '../constants';
 import { CITY } from './city';
-import { CAFE, CAFE_BAYS, CAFE_COUNTER, CAFE_DOOR, CAFE_EAST, CAFE_NORTH, CAFE_SOUTH, CAFE_STAFF, CAFE_STOOLS, CAFE_TABLES, CAFE_TERRACE_TABLES, CAFE_WEST, cafeStatics, wallSpans } from './lantern-cafe';
+import { Destruction } from '../destruction';
+import { CAFE, cafeChunks, cafeGlass, CAFE_BAYS, CAFE_COUNTER, CAFE_DOOR, CAFE_EAST, CAFE_NORTH, CAFE_SOUTH, CAFE_STAFF, CAFE_STOOLS, CAFE_TABLES, CAFE_TERRACE_TABLES, CAFE_WEST, cafeStatics, wallSpans } from './lantern-cafe';
 
 beforeAll(() => initPhysics());
 
@@ -99,5 +100,49 @@ describe('Caffè Lanterna', () => {
     // Over the counter from the room.
     const counter = walk(sim, { x: 30, z: CAFE_COUNTER.z + 2 }, [{ x: 30, z: CAFE_COUNTER.z - 1.5 }], 6);
     expect(counter.z).toBeGreaterThan(CAFE_COUNTER.z);
+  });
+
+  it('is destructible: walls, glass and roof are chunks after the mansions, a pane per glass chunk', () => {
+    const d = new Destruction(CITY);
+    const b = d.buildings.find((x) => x.id === CAFE.id)!;
+    expect(b.bespoke).toBe('cafe');
+    expect(b.first).toBe(Math.max(...d.buildings.filter((x) => x.house).map((x) => x.first + x.count)));
+    const chunks = d.chunks.slice(b.first, b.first + b.count);
+    expect(chunks.filter((c) => c.kind === 'slab').length).toBeGreaterThanOrEqual(20);
+    const { glass } = cafeChunks(b.first);
+    expect(cafeGlass()).toHaveLength(glass.flat().length);
+    // The room's counters, bar, banquette and tables are fixtures that go with a chunk; nothing in the room is left
+    // standing on its own.
+    expect(b.fixtures.length).toBe(10);
+    for (const f of b.fixtures) expect(f.owner).toBeGreaterThanOrEqual(b.first);
+  });
+
+  it('takes a blast at the front without losing its roof, and comes down when its walls go', () => {
+    const d = new Destruction(CITY);
+    const b = d.buildings.find((x) => x.id === CAFE.id)!;
+    const roof = (): number => d.chunks.slice(b.first, b.first + b.count).filter((c) => c.kind === 'slab' && d.isAlive(c.id)).length;
+    const whole = roof();
+    const fallen = d.destroy(d.near(CAFE_BAYS[0]![0] + 2, 1.5, CAFE_SOUTH, 2.5));
+    expect(fallen.length).toBeGreaterThan(0);
+    expect(roof()).toBeGreaterThan(whole * 0.7);
+    // Every wall out: nothing holds the roof up.
+    const walls = d.chunks.slice(b.first, b.first + b.count).filter((c) => c.kind === 'wall' && c.y < 3).map((c) => c.id);
+    d.destroy(walls);
+    expect(roof()).toBe(0);
+    expect(d.downIn(b)).toBe(b.count);
+    d.restore(b.index);
+    expect(roof()).toBe(whole);
+  });
+
+  it('keeps its walls solid to walkers until they fall, then lets them through the gap', () => {
+    const sim = new Simulation(CITY);
+    const b = sim.destruction.buildings.find((x) => x.id === CAFE.id)!;
+    const x = 22;
+    const wall = walk(sim, { x, z: CAFE_NORTH - 3 }, [{ x, z: CAFE_NORTH + 2 }], 6);
+    expect(wall.z).toBeLessThan(CAFE_NORTH);
+    const ids = sim.destruction.chunks.slice(b.first, b.first + b.count).filter((c) => c.kind === 'wall' && Math.abs(c.z - (CAFE_NORTH + 0.15)) < 0.2 && Math.abs(c.x - x) < c.hx + 0.6).map((c) => c.id);
+    sim.breakChunks(ids, 0);
+    const through = walk(sim, { x, z: CAFE_NORTH - 3 }, [{ x, z: CAFE_NORTH + 2 }], 6);
+    expect(through.z).toBeGreaterThan(CAFE_NORTH + 1);
   });
 });

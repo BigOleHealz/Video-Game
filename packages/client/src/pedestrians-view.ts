@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { deepWater, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
+import { deepWater, LUCERO_BODIES, LUCERO_INDOOR_BODY, LUCERO_LOOK, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
 import { dropBurnPose, poseBurning, unposeBurning } from './burn-pose';
 import { GAITS, groundIdleClip, Locomotion, type HoopPose } from './locomotion';
@@ -8,6 +8,7 @@ import type { Ragdolls } from './ragdoll/ragdolls';
 import { castCharacterShadows, setCasting, ViewShadowTest } from './shadow-casters';
 import { releaseClone } from './release';
 import type { Hurry } from './deferred-builds';
+import { lightCopies } from './venue-light';
 import { PELVIS_ON_SEAT, partyClip, partySpotAt, personal, SWIMMER_ROOT_Y } from './party-pose';
 
 type ClipSet = NonNullable<Awaited<ReturnType<AssetLibrary['clipSet']>>>;
@@ -42,16 +43,12 @@ export const POLICE_CAST: readonly { model: string; clips: 'rocketbox/female' | 
   { model: 'characters/civilian-7', clips: 'rocketbox/female' },
 ];
 
-/**
- * Client-only staff and extras (never on the wire): a negative `look` -1, -2... indexes this. Club Lucero's bouncer
- * (security), valet (suit) and the two in its queue.
- */
-export const STAFF_CAST: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[] = [
-  { model: 'characters/civilian-25', clips: 'rocketbox/male' },
-  { model: 'characters/civilian-9', clips: 'rocketbox/male' },
-  { model: 'characters/civilian-24', clips: 'rocketbox/female' },
-  { model: 'characters/civilian-17', clips: 'rocketbox/male' },
-];
+/** Club Lucero's people (the server's `look` from LUCERO_LOOK up to POLICE_LOOK): their body and the clip set for its skeleton. */
+const isClubLook = (look: number): boolean => look >= LUCERO_LOOK && look < POLICE_LOOK;
+const clubCast = (look: number): { model: string; clips: 'rocketbox/female' | 'rocketbox/male' } => {
+  const b = LUCERO_BODIES[(look - LUCERO_LOOK) % LUCERO_BODIES.length]!;
+  return { model: b.model, clips: b.female ? 'rocketbox/female' : 'rocketbox/male' };
+};
 
 /** Officers wear a POLICE_LOOK body and carry a gun; the infected (ZOMBIE_LOOK and up) are neither. */
 const isOfficer = (look: number): boolean => look >= POLICE_LOOK && look < ZOMBIE_LOOK;
@@ -86,6 +83,8 @@ interface View {
   casters: THREE.Object3D[];
   /** The loaded body (unset while loading, or for a dev capsule). */
   model?: THREE.Object3D;
+  /** Material copies carrying a venue's light (freed with the body). */
+  lit?: THREE.Material[];
 }
 
 /**
@@ -103,6 +102,11 @@ export type PedAct = 'handsUp' | 'cower' | 'handOver';
 
 export class PedestrianView {
   readonly group = new THREE.Group();
+  /**
+   * The hall light for people standing inside Club Lucero: a copy of each of their materials carries the room's image-based
+   * light (the scene's own light is the night street's, and they stood in it as black silhouettes). Set by the world.
+   */
+  venueLight: (() => Promise<{ env: THREE.Texture | null; intensity: number }>) | null = null;
   private views = new Map<number, View>();
   private clipSets = new Map<string, Promise<{ clips: ClipSet; info: GaitInfo } | null>>();
   private capsule = new THREE.CapsuleGeometry(0.28, 1.15, 4, 8).translate(0, 0.86, 0);
@@ -214,7 +218,7 @@ export class PedestrianView {
     const body = isInfected(look) ? zombieBody(look) : -1;
     const cast = isInfected(look)
       ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : PED_CAST[body % this.castSize]!
-      : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : look < 0 ? STAFF_CAST[(-look - 1) % STAFF_CAST.length]! : PED_CAST[look % this.castSize]!;
+      : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : isClubLook(look) ? clubCast(look) : PED_CAST[look % this.castSize]!;
     const view: View = { root, loco: null, look, loading: true, clips: cast.clips, casters: [] };
     this.views.set(id, view);
     this.group.add(root);
@@ -225,6 +229,13 @@ export class PedestrianView {
           castCharacterShadows(model, this.cardShadows);
           view.model = model;
           if (isInfected(look)) this.infectView(id, view, model);
+          else if (isClubLook(look) && look - LUCERO_LOOK >= LUCERO_INDOOR_BODY && this.venueLight) {
+            void this.venueLight().then(({ env, intensity }) => {
+              if (this.views.get(id) !== view || this.disposed) return;
+              view.lit = [];
+              lightCopies(model, env, intensity, view.lit);
+            });
+          }
           model.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.castShadow) view.casters.push(o); });
           root.add(model);
           if (set) view.loco = new Locomotion(model, set.clips.clips, set.info);
@@ -300,8 +311,15 @@ export class PedestrianView {
       p = (this.assets?.clipSet(id) ?? Promise.resolve(null)).then((set) => set?.clips ?? null).catch(() => null);
       this.partySets.set(id, p);
     }
-    void p.then((clips) => {
-      if (clips && view.loco && !this.disposed) view.loco.addPartyClips(clips);
+    // Club Lucero's dancers also have the club set's pole, sway and pose (the women's skeleton only).
+    const club = view.clips === 'rocketbox/female' && isClubLook(view.look) ? `${view.clips}-club` : null;
+    let c = club ? this.partySets.get(club) : undefined;
+    if (club && !c) {
+      c = (this.assets?.clipSet(club) ?? Promise.resolve(null)).then((set) => set?.clips ?? null).catch(() => null);
+      this.partySets.set(club, c);
+    }
+    void Promise.all([p, c ?? Promise.resolve(null)]).then(([clips, extra]) => {
+      if (clips && view.loco && !this.disposed) view.loco.addPartyClips(extra ? new Map([...clips, ...extra]) : clips);
     });
   }
 
@@ -363,6 +381,7 @@ export class PedestrianView {
     view.loco?.dispose();
     this.ragdolls?.forget(`n${id}`);
     releaseClone(view.root);
+    for (const m of view.lit ?? []) m.dispose();
     this.views.delete(id);
   }
 
@@ -437,7 +456,7 @@ export class PedestrianView {
         if (lift) view.root.position.set(p.x + lift.x, p.y + lift.y, p.z + lift.z);
         if (partier) {
           if (p.act && !view.loco.hasParty) this.addParty(view);
-          view.loco.party = p.act ? partyClip(p.act, p.id, this.seconds) : null;
+          view.loco.party = p.act ? partyClip(p.act, p.id, this.seconds, p.x, p.z) : null;
           view.loco.partyOffset = personal(p.id, 7) * 10;
           view.loco.partyRate = 0.92 + personal(p.id, 13) * 0.16;
         }
