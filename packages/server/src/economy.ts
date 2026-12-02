@@ -29,7 +29,8 @@ export interface LedgerEntry {
 }
 
 /**
- * Server-side cash: one wallet per player (in memory: accounts come later), and bags of cash on
+ * Server-side cash: one wallet per player, in memory while they play (a signed-in player's is restored on joining and saved by the
+ * game server's write-behind saver, accounts/sessions.ts), and bags of cash on
  * the ground. It has the casino's Wallet shape (`cash`, `pay`, `give`), so anything that charges
  * or pays talks to it the same way.
  */
@@ -70,6 +71,13 @@ export class Economy {
   /** A new player: their starting cash. */
   join(id: number): void {
     this.give(id, this.startingCash, 'starting cash');
+  }
+
+  /** A signed-in player's saved cash, on joining: replaces the starting cash. */
+  restore(id: number, amount: number): void {
+    const cash = Math.max(0, Math.floor(amount));
+    this.balances.set(id, cash);
+    this.log(id, cash, 'saved cash');
   }
 
   /** Forget a player who left (their cash goes with them until accounts keep it). */
