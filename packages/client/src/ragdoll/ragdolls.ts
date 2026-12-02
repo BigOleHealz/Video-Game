@@ -685,9 +685,9 @@ export class Ragdolls {
       scales.push(tmp.s.clone());
     }
     if (lying) {
-      // Tip the standing pose onto its back about the feet, a little off the ground, and let it settle.
-      const right = new THREE.Vector3(Math.cos(s.yaw), 0, -Math.sin(s.yaw));
-      const tip = new THREE.Quaternion().setFromAxisAngle(right, Math.PI / 2);
+      // Tip the standing pose onto its back about the feet (a dog onto its side), a little off the ground, and let it settle.
+      const axis = rig.spec.lie === 'side' ? new THREE.Vector3(-Math.sin(s.yaw), 0, -Math.cos(s.yaw)) : new THREE.Vector3(Math.cos(s.yaw), 0, -Math.sin(s.yaw));
+      const tip = new THREE.Quaternion().setFromAxisAngle(axis, Math.PI / 2);
       const feet = new THREE.Vector3(s.x, s.y, s.z);
       for (const pose of poses) {
         pose.p.sub(feet).applyQuaternion(tip).add(feet);
@@ -796,7 +796,8 @@ export class Ragdolls {
     const axis = out.clone().applyQuaternion(parent.getWorldQuaternion(tmp.q)).normalize();
     let cap: THREE.Object3D | null = null;
     if (this.stumps) {
-      cap = this.stumps(stumpRadius(part, rigPart.def.radius), part);
+      // Rig sizes are in model units: the dog's model is scaled down, a person's isn't.
+      cap = this.stumps(stumpRadius(part, rigPart.def.radius * rig.model.getWorldScale(tmp.s2).x), part);
       // At the joint; the neck's a little lower down it, so the wound plugs the collar rather than floating above it.
       cap.position.copy(bone.position).multiplyScalar(part === 'head' ? 0.65 : 1);
       cap.quaternion.setFromUnitVectors(tmp.v.set(0, 1, 0), out);

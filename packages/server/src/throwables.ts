@@ -26,10 +26,14 @@ import {
   type Thrown,
   type ThrowWorld,
 } from '@game/shared';
+import { isDogId } from '@game/shared';
 import { pastWindows, type Glass } from './glass';
 
 /** A throwable smashes a whole window it meets on a ray flatter than this (|dy|): flown into it, not dropped onto it. */
 const THROWN_SMASH_DY = 0.9;
+
+/** How high a dog stands, for a bottle meeting it (m). */
+const DOG_TOP = 0.7;
 
 /** What the thrown weapons need from combat: the blast, setting people alight, hurting people and cars. */
 export interface ThrowHost {
@@ -37,7 +41,7 @@ export interface ThrowHost {
   ignite(id: number, tick: number, attacker: number): void;
   hurt(id: number, amount: number, tick: number, attacker: number): boolean;
   damageVehicle(id: number, amount: number, tick: number, attacker: number): void;
-  /** Everyone on foot and alive now (players, pedestrians, officers, the infected). */
+  /** Everyone on foot and alive now (players, pedestrians, officers, the infected, dogs). */
   people(): readonly Target[];
   /** Scares the street round (x, z) out to `radius`. */
   alarm(x: number, z: number, radius: number, tick: number): void;
@@ -150,7 +154,8 @@ export class Throwables {
       const cz = z0 + mz * s - p.z;
       if (cx * cx + cz * cz > BOTTLE_HIT * BOTTLE_HIT) continue;
       const y = y0 + my * s;
-      if (y < p.y || y > p.y + HEAD_Y + 0.15) continue;
+      // A dog only stops a bottle that comes in low (knee high).
+      if (y < p.y || y > p.y + (isDogId(p.id) ? DOG_TOP : HEAD_Y + 0.15)) continue;
       if (!best || s < best.s) best = { id: p.id, x: x0 + mx * s, y, z: z0 + mz * s, s };
     }
     return best;

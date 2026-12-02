@@ -51,6 +51,7 @@ import { MAX_THREATS, type Threat } from '../homing';
 import { MAX_SMOKE, type SmokeSalvo } from '../smoke';
 import { decodeThrows, encodeThrows, throwBytes, type ThrowSnapshot } from './throw-codec';
 import { MAX_CHARGES, ChargeHold, type Charge, type ChargeKind } from '../charges';
+import { DOG_COATS, MAX_DOGS_PER_SNAPSHOT, type DogAct, type DogSnapshot } from '../dogs';
 import { isBoat, VehicleModel } from '../boat';
 import { HELI_HEALTH, MAX_HELIS, type HeliSnapshot } from '../heli';
 import { MAX_TREASURES_PER_SNAPSHOT, type Treasure } from '../reef';
@@ -330,6 +331,8 @@ export interface SnapshotMessage {
   winding?: ThrowSnapshot['winding'];
   /** C4 and landmines out in the room (charges.ts). Left out means none. */
   charges?: readonly Charge[];
+  /** Dogs (dogs.ts), every one in the room: there are few. Left out means none. */
+  dogs?: readonly DogSnapshot[];
 }
 
 export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage;
@@ -419,6 +422,8 @@ const CHARGE_BYTES = 2 + 2 + 1 + 2 + 4 * 3 + 2 * 3 + 3 + 2;
 const CHARGE_ARMED = 0x10;
 const int16 = (n: number): number => Math.max(-32768, Math.min(32767, Math.round(n)));
 const int8 = (n: number): number => Math.max(-127, Math.min(127, Math.round(n * 127)));
+/** id, x, z, y (cm), yaw, speed (1/20 m/s), act + down + coat, health, owner. */
+const DOG_BYTES = 2 + 4 + 4 + 2 + 2 + 1 + 1 + 1 + 2;
 export const MAX_BRIDGES = 8;
 const PED_BYTES = 2 + 4 + 4 + 2 + 1 + 1 + 1;
 export const MAX_PEDS_PER_SNAPSHOT = 255;
@@ -548,7 +553,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.Rebuild) size += rebuildSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
   else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message);
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES;
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -876,6 +881,21 @@ export function encode(message: Message): ArrayBuffer {
       view.setInt8(o++, int8(c.ny));
       view.setInt8(o++, int8(c.nz));
       view.setUint16(o, Math.max(0, Math.min(0xffff, message.tick - c.tick))); o += 2;
+    }
+    const dogs = message.dogs ?? [];
+    if (dogs.length > MAX_DOGS_PER_SNAPSHOT) throw new ProtocolError('too many dogs in one snapshot');
+    view.setUint8(o++, dogs.length);
+    for (const d of dogs) {
+      view.setUint16(o, d.id & 0xffff); o += 2;
+      view.setFloat32(o, d.x); o += 4;
+      view.setFloat32(o, d.z); o += 4;
+      view.setInt16(o, Math.round(Math.max(-327, Math.min(327, d.y)) * 100)); o += 2;
+      view.setUint16(o, quantYaw(d.yaw)); o += 2;
+      view.setUint8(o++, Math.max(0, Math.min(255, Math.round(d.speed * 20))));
+      // The act in the low nibble, down in bit 4, the coat above.
+      view.setUint8(o++, (d.act & 15) | (d.down ? 16 : 0) | ((d.coat % DOG_COATS) << 5));
+      view.setUint8(o++, Math.max(0, Math.min(255, Math.ceil(d.health))));
+      view.setUint16(o, d.owner & 0xffff); o += 2;
     }
     try {
       encodeThrows(view, o, message, message.tick);
@@ -1346,13 +1366,33 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         tick: tick - age, armed: (flags & CHARGE_ARMED) !== 0,
       });
     }
+    const dogs: DogSnapshot[] = [];
+    {
+      need(1);
+      const dogCount = view.getUint8(o++);
+      if (dogCount > MAX_DOGS_PER_SNAPSHOT) throw new ProtocolError('too many dogs in one snapshot');
+      need(dogCount * DOG_BYTES);
+      for (let i = 0; i < dogCount; i++) {
+        const id = view.getUint16(o); o += 2;
+        const x = view.getFloat32(o); o += 4;
+        const z = view.getFloat32(o); o += 4;
+        const y = view.getInt16(o) / 100; o += 2;
+        const yaw = yawFrom(view.getUint16(o)); o += 2;
+        const speed = view.getUint8(o++) / 20;
+        const bits = view.getUint8(o++);
+        const health = view.getUint8(o++);
+        const owner = view.getUint16(o); o += 2;
+        if (!Number.isFinite(x) || !Number.isFinite(z)) throw new ProtocolError('bad dog position');
+        dogs.push({ id, x, y, z, yaw, speed, act: (bits & 15) as DogAct, down: !!(bits & 16), coat: bits >> 5, health, owner });
+      }
+    }
     let throws: ReturnType<typeof decodeThrows>;
     try {
       throws = decodeThrows(view, o, tick, need);
     } catch (e) {
       throw e instanceof ProtocolError ? e : new ProtocolError(e instanceof Error ? e.message : String(e));
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets, burning, flaming, flares, threats, smoke, charges, thrown: throws.thrown, fires: throws.fires, winding: throws.winding };
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets, burning, flaming, flares, threats, smoke, charges, dogs, thrown: throws.thrown, fires: throws.fires, winding: throws.winding };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {
