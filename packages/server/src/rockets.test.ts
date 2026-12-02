@@ -387,7 +387,9 @@ describe('a rocket into a car', () => {
       expect(first[face] ?? 0, summary).toBeGreaterThan(2);
       expect(final[face] ?? 0, summary).toBeGreaterThan(3);
     }
-  });
+    // 60 whole rooms stepped for up to 20 s of game time each: about 10 s on a quiet machine, over the default 20 s when
+    // the runner is busy. The checks above are unchanged; only the time allowed is.
+  }, 120_000);
 });
 
 describe('rockets at the waterline', () => {
