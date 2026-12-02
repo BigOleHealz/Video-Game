@@ -51,6 +51,31 @@ export function houseLevels(house: House): number[] {
 
 const near = (a: StaticBox, b: StaticBox, gap: number): boolean => Math.abs(a.x - b.x) <= a.hx + b.hx + gap && Math.abs(a.y - b.y) <= a.hy + b.hy + gap && Math.abs(a.z - b.z) <= a.hz + b.hz + gap;
 
+/** Adds a chunk from its corners; returns its id. */
+export type AddChunk = (kind: ChunkKind, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => number;
+
+/**
+ * Cuts one solid box into chunks: a floor or roof slab (thin, wide, off the ground) into TILE squares, a wall or a run
+ * of glass along its length into PANEL-wide panels, and a piece drawn as one shape (`whole`) kept whole.
+ */
+export function cutPiece(b: StaticBox, whole: boolean, add: AddChunk): number[] {
+  const [x0, x1, y0, y1, z0, z1] = [b.x - b.hx, b.x + b.hx, b.y - b.hy, b.y + b.hy, b.z - b.hz, b.z + b.hz];
+  const slab = y1 - y0 <= SLAB_THICK && x1 - x0 >= SLAB_SPAN && z1 - z0 >= SLAB_SPAN && y0 > 0.5;
+  const kind: ChunkKind = slab ? 'slab' : 'wall';
+  if (whole) return [add(kind, x0, x1, y0, y1, z0, z1)];
+  const cuts = (lo: number, hi: number, size: number): number[] => {
+    const n = hi - lo > (slab ? TILE * 1.2 : CUT_OVER) ? Math.max(1, Math.round((hi - lo) / size)) : 1;
+    return Array.from({ length: n + 1 }, (_, i) => lo + ((hi - lo) * i) / n);
+  };
+  // A slab in tiles both ways; a wall along its length only.
+  const alongX = x1 - x0 >= z1 - z0;
+  const xs = slab || alongX ? cuts(x0, x1, slab ? TILE : PANEL) : [x0, x1];
+  const zs = slab || !alongX ? cuts(z0, z1, slab ? TILE : PANEL) : [z0, z1];
+  const ids: number[] = [];
+  for (let i = 0; i + 1 < xs.length; i++) for (let k = 0; k + 1 < zs.length; k++) ids.push(add(kind, xs[i]!, xs[i + 1]!, y0, y1, zs[k]!, zs[k + 1]!));
+  return ids;
+}
+
 export function houseChunks(house: House, firstId: number): HouseChunking {
   const chunks: Chunk[] = [];
   const statics: StaticBox[] = [];
@@ -69,21 +94,7 @@ export function houseChunks(house: House, firstId: number): HouseChunking {
       statics.push(b);
       return [];
     }
-    const [x0, x1, y0, y1, z0, z1] = [b.x - b.hx, b.x + b.hx, b.y - b.hy, b.y + b.hy, b.z - b.hz, b.z + b.hz];
-    const slab = y1 - y0 <= SLAB_THICK && x1 - x0 >= SLAB_SPAN && z1 - z0 >= SLAB_SPAN && y0 > 0.5;
-    const kind: ChunkKind = slab ? 'slab' : 'wall';
-    if (p.whole) return [add(kind, x0, x1, y0, y1, z0, z1)];
-    const cuts = (lo: number, hi: number, size: number): number[] => {
-      const n = hi - lo > (slab ? TILE * 1.2 : CUT_OVER) ? Math.max(1, Math.round((hi - lo) / size)) : 1;
-      return Array.from({ length: n + 1 }, (_, i) => lo + ((hi - lo) * i) / n);
-    };
-    // A slab in tiles both ways; a wall along its length only.
-    const alongX = x1 - x0 >= z1 - z0;
-    const xs = slab || alongX ? cuts(x0, x1, slab ? TILE : PANEL) : [x0, x1];
-    const zs = slab || !alongX ? cuts(z0, z1, slab ? TILE : PANEL) : [z0, z1];
-    const ids: number[] = [];
-    for (let i = 0; i + 1 < xs.length; i++) for (let k = 0; k + 1 < zs.length; k++) ids.push(add(kind, xs[i]!, xs[i + 1]!, y0, y1, zs[k]!, zs[k + 1]!));
-    return ids;
+    return cutPiece(b, !!p.whole, add);
   });
   // Footed: standing on (or against, low down) a piece that never falls.
   for (const c of chunks) {

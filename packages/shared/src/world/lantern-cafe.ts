@@ -1,4 +1,6 @@
 import type { StaticBox } from '../casino/geometry';
+import type { Chunk, ChunkFixture, ChunkKind } from '../destruction';
+import { ceilingOwner, cutPiece, dressOwner, type Box } from '../estates/house-chunks';
 import type { Footprint } from './block';
 
 /**
@@ -9,6 +11,9 @@ import type { Footprint } from './block';
  * a window bar with stools), and the barista, a scooper and a customer are real pedestrians. Everything solid is a
  * collider (cafeStatics), so the server, prediction, bullets and the camera agree on it; the client draws the same parts
  * (client lantern-cafe.ts).
+ *
+ * Destructible (cafeChunks): its walls, glass and roof are chunks like a mansion's, and its counters, bar, banquette
+ * and tables go down with the roof over them (cafeFixtures). Only the terrace's tables and planters never fall.
  *
  * Plan (metres, x east, z south): the footprint is x 13..37, z -418..-408; walls are 0.3 thick; the front (the south
  * face) is the street side.
@@ -107,8 +112,8 @@ export function cafeWalls(): CafeBox[] {
   return out;
 }
 
-/** The glazing: a thin pane in each bay and each end window (solid to bullets and bodies, like the casino's glass). */
-export function cafeGlass(): CafeBox[] {
+/** The glazing, whole: a thin pane in each bay and each end window. */
+function glassRuns(): CafeBox[] {
   const t = 0.05;
   const out: CafeBox[] = [];
   const zf = CAFE_SOUTH - CAFE_WALL / 2;
@@ -208,11 +213,73 @@ export const CAFE_STAFF: readonly CafeStaff[] = [
 const piece = (p: CafePiece): StaticBox => ({ x: p.x, y: p.top / 2, z: p.z, hx: p.w / 2, hy: p.top / 2, hz: p.d / 2 });
 const fromBox = (b: CafeBox): StaticBox => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, z: (b.z0 + b.z1) / 2, hx: (b.x1 - b.x0) / 2, hy: (b.y1 - b.y0) / 2, hz: (b.z1 - b.z0) / 2 });
 
-/** Every solid part of the café: walls, glass, roof, the counters, bar, banquette, tables and planters. */
+/** Every solid part of the café, whole: walls, glass, roof, the counters, bar, banquette, tables and planters. */
 export function cafeStatics(): StaticBox[] {
-  const out = [...cafeWalls(), ...cafeGlass()].map(fromBox);
+  const out = [...cafeWalls(), ...glassRuns()].map(fromBox);
   out.push(piece(CAFE_COUNTER), piece(CAFE_BACK_COUNTER), piece(CAFE_WINDOW_BAR), piece(CAFE_BANQUETTE));
   for (const t of [...CAFE_TABLES, ...CAFE_TERRACE_TABLES]) out.push({ x: t.x, y: 0.375, z: t.z, hx: 0.3, hy: 0.375, hz: 0.3 });
   for (const p of CAFE_PLANTERS) out.push({ x: p.x, y: 0.4, z: p.z, hx: p.w / 2, hy: 0.4, hz: p.d / 2 });
   return out;
+}
+
+/** Every solid part of the café that never falls: the terrace's tables and planters (the rest is chunks and fixtures). */
+export function cafeFixedStatics(): StaticBox[] {
+  const out: StaticBox[] = [];
+  for (const t of CAFE_TERRACE_TABLES) out.push({ x: t.x, y: 0.375, z: t.z, hx: 0.3, hy: 0.375, hz: 0.3 });
+  for (const p of CAFE_PLANTERS) out.push({ x: p.x, y: 0.4, z: p.z, hx: p.w / 2, hy: 0.4, hz: p.d / 2 });
+  return out;
+}
+
+export interface CafeChunking {
+  chunks: Chunk[];
+  /** The chunks each wall and roof box (cafeWalls, in order) was cut into. */
+  walls: number[][];
+  /** The chunks each run of glass was cut into: one pane each. */
+  glass: number[][];
+}
+
+/**
+ * The café as a destructible building: its walls and roof slab, then its glass, cut into panels and tiles like a
+ * mansion's parts (cutPiece). Deterministic: the same chunks in the same order every time (chunk ids are network ids).
+ */
+export function cafeChunks(firstId: number): CafeChunking {
+  const chunks: Chunk[] = [];
+  const add = (kind: ChunkKind, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): number => {
+    const id = firstId + chunks.length;
+    chunks.push({ id, building: CAFE.id, x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2, kind, storey: 0 });
+    return id;
+  };
+  const walls = cafeWalls().map((b) => cutPiece(fromBox(b), false, add));
+  const glass = glassRuns().map((b) => cutPiece(fromBox(b), false, add));
+  return { chunks, walls, glass };
+}
+
+/** The glazing as panes, one per glass chunk (solid to bullets and bodies until it breaks; it comes down with its chunk). */
+export function cafeGlass(): CafeBox[] {
+  const { chunks, glass } = cafeChunks(0);
+  return glass.flat().map((id) => {
+    const c = chunks[id]!;
+    return { x0: c.x - c.hx, x1: c.x + c.hx, y0: c.y - c.hy, y1: c.y + c.hy, z0: c.z - c.hz, z1: c.z + c.hz };
+  });
+}
+
+/**
+ * The chunk a drawn piece of the café goes with (its view and its furniture alike): the wall or roof it is on or
+ * against; indoors, failing that, the roof over it (so the room's furniture is buried when the roof comes down on it);
+ * outdoors on the ground nothing (-1).
+ */
+export function cafeOwner(chunks: readonly Chunk[], box: Box): number {
+  const on = dressOwner(chunks, box);
+  if (on >= 0) return on;
+  const x = (box.x0 + box.x1) / 2;
+  const z = (box.z0 + box.z1) / 2;
+  const inside = x > CAFE_WEST && x < CAFE_EAST && z > CAFE_NORTH && z < CAFE_SOUTH;
+  return inside && box.y1 > 0.3 ? ceilingOwner(chunks, x, Math.min(box.y1, CAFE_CEILING - 0.1), z, 6) : -1;
+}
+
+/** The room's counters, bar, banquette and tables as fixtures, each going with its chunk (cafeOwner). */
+export function cafeFixtures(chunks: readonly Chunk[]): ChunkFixture[] {
+  const boxes: StaticBox[] = [piece(CAFE_COUNTER), piece(CAFE_BACK_COUNTER), piece(CAFE_WINDOW_BAR), piece(CAFE_BANQUETTE)];
+  for (const t of CAFE_TABLES) boxes.push({ x: t.x, y: 0.375, z: t.z, hx: 0.3, hy: 0.375, hz: 0.3 });
+  return boxes.map((b) => ({ owner: cafeOwner(chunks, { x0: b.x - b.hx, x1: b.x + b.hx, y0: b.y - b.hy, y1: b.y + b.hy, z0: b.z - b.hz, z1: b.z + b.hz }), building: CAFE.id, ...b }));
 }
