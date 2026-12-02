@@ -42,3 +42,10 @@ export class SplashBudget {
     return true;
   }
 }
+
+/** About how heavy a knocked prop is (kg), for the size of the splash it makes going into the bay. */
+export function propMass(kind: number): number {
+  // PropKind: Lounger 0, Umbrella 1, LampPost 2, Hoop 3, VolleyNet 4, Stool 5, ClubTable 6, Sofa 7, Daybed 8, Bin 9, Hydrant 10, Bench 11, Meter 12, CafeTable 13, CafeChair 14, Signal 15, Palm 16, ...
+  const heavy: Record<number, number> = { 2: 120, 3: 150, 6: 25, 7: 60, 8: 50, 9: 25, 10: 90, 11: 50, 12: 40, 15: 100, 16: 200, 17: 80, 18: 80, 19: 70, 20: 30, 21: 60 };
+  return heavy[kind] ?? 6;
+}
