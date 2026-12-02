@@ -1,4 +1,4 @@
-import { LUCERO_CARS } from './club-lucero';
+import { clearOfLuceroDoor, LUCERO_CARS } from './club-lucero';
 import { CAFE } from './lantern-cafe';
 import { boatSpec, JET_SKI, VehicleModel } from '../boat';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
@@ -137,21 +137,21 @@ const HARBOR_ROADS: Road[] = [
  */
 const HARBOR_BUILDINGS: Footprint[] = [
   // North-west: Pelican Fuel's shop with its forecourt on the north shore street, and two timber houses.
-  { id: 'pelican-fuel', kind: 'fuel', name: 'Pelican Fuel', x: -40, z: -258, w: 10, d: 8, h: 6 },
-  { id: 'house-1', kind: 'house', x: -38, z: -233, w: 12, d: 10, h: 7 },
-  { id: 'house-2', kind: 'house', x: -21, z: -233, w: 12, d: 10, h: 7 },
+  { id: 'pelican-fuel', kind: 'fuel', name: 'Pelican Fuel', x: -40, z: -258, w: 10, d: 8, h: 6, destructible: true },
+  { id: 'house-1', kind: 'house', x: -38, z: -233, w: 12, d: 10, h: 7, destructible: true },
+  { id: 'house-2', kind: 'house', x: -21, z: -233, w: 12, d: 10, h: 7, destructible: true },
   // South-west: two more houses, and the Deco stretch along the avenue's west side.
-  { id: 'house-3', kind: 'house', x: -38, z: -197, w: 12, d: 12, h: 7 },
-  { id: 'house-4', kind: 'house', x: -38, z: -178, w: 12, d: 12, h: 7 },
-  { id: 'deco-w1', kind: 'storefront', name: 'Ocean Deco', x: -17, z: -198, w: 16, d: 18, h: 12 },
+  { id: 'house-3', kind: 'house', x: -38, z: -197, w: 12, d: 12, h: 7, destructible: true },
+  { id: 'house-4', kind: 'house', x: -38, z: -178, w: 12, d: 12, h: 7, destructible: true },
+  { id: 'deco-w1', kind: 'storefront', name: 'Ocean Deco', x: -17, z: -198, w: 16, d: 18, h: 12, destructible: true },
   // Biscayne Mutual's Harbor Key branch on the corner off the causeway: walk-in (`open`), bank/building.ts has its walls,
   // rooms and furniture, and the bank heist happens inside it.
   { id: 'bank', kind: 'bank', name: 'Biscayne Mutual Bank', x: -18.5, z: -177.5, w: 19, d: 17, h: 12.2, open: true },
   // East of the avenue: Deco shops to the north, the market halls to the south.
-  { id: 'deco-e1', kind: 'storefront', x: 15, z: -253, w: 14, d: 18, h: 12 },
-  { id: 'deco-e2', kind: 'storefront', x: 15, z: -233, w: 14, d: 14, h: 10 },
-  { id: 'market-1', kind: 'market', name: 'Harbor Key Market', x: 15, z: -198, w: 14, d: 18, h: 8 },
-  { id: 'market-2', kind: 'market', x: 15, z: -177, w: 14, d: 16, h: 8 },
+  { id: 'deco-e1', kind: 'storefront', x: 15, z: -253, w: 14, d: 18, h: 12, destructible: true },
+  { id: 'deco-e2', kind: 'storefront', x: 15, z: -233, w: 14, d: 14, h: 10, destructible: true },
+  { id: 'market-1', kind: 'market', name: 'Harbor Key Market', x: 15, z: -198, w: 14, d: 18, h: 8, destructible: true },
+  { id: 'market-2', kind: 'market', x: 15, z: -177, w: 14, d: 16, h: 8, destructible: true },
 ];
 
 /**
@@ -189,7 +189,7 @@ export const LANTERN_BUILDINGS: Footprint[] = [
   { id: 'estate-casa-luma', kind: 'hero', name: 'Casa Luma', x: -43.5, z: -402, w: 37, d: 36, h: 8, open: true },
   // Caffè Lanterna, the walk-in espresso and gelato café on the east block (world/lantern-cafe.ts has the whole building).
   CAFE,
-  { id: 'lantern-service', kind: 'garage', name: 'Lantern Yacht Club Service', x: 61.5, z: -410, w: 8, d: 10, h: 6 },
+  { id: 'lantern-service', kind: 'garage', name: 'Lantern Yacht Club Service', x: 61.5, z: -410, w: 8, d: 10, h: 6, destructible: true },
 ];
 
 /** Avenue 0 runs unbroken from Lantern Point's north street, over both bridges, to the mainland's south street. */
@@ -223,5 +223,5 @@ export const CITY: BlockLayout = {
     // Palazzo Mare's boats at its private dock (MARE_BERTHS): ids BOAT_ID_BASE + 11 on.
     ...MARE_BERTHS,
   ],
-  lamps: curbLamps(ROADS, BUILDINGS),
+  lamps: clearOfLuceroDoor(curbLamps(ROADS, BUILDINGS)),
 };

@@ -1,4 +1,8 @@
+import { INNER_DOOR_HEIGHT, facadeRect, PARTITION_THICKNESS, SLAB_THICKNESS, walkInPlan, OUTER_WALL, type WalkInPlan } from './walk-in';
 import type { BlockLayout, Footprint } from './world/block';
+import { sides } from './world/kit-plan';
+
+export type ChunkKind = 'wall' | 'slab' | 'roof' | 'partition';
 
 /** One pre-fractured piece of a destructible building: an axis-aligned box. */
 export interface Chunk {
@@ -11,52 +15,137 @@ export interface Chunk {
   hx: number;
   hy: number;
   hz: number;
+  /** An exterior wall panel, a floor slab tile, a roof tile or an interior partition panel. */
+  kind: ChunkKind;
+  /** The storey it belongs to (0 is the street floor). A slab tile is the floor of its storey; the roof is the top storey's ceiling. */
+  storey: number;
 }
 
-const WALL = 0.3;
-const PANEL = 2;
-const ROOF_TILE = 3.5;
+/** WalkInPartition panels are cut about this wide. */
+const PANEL = 2.6;
+/** Slab and roof tiles, m. */
+const TILE = 3;
 const TOUCH = 0.05;
 
 /**
- * Splits a building into wall panels (about 2 m square, 0.3 m thick) and roof tiles.
- * Deterministic: the same footprint always gives the same chunks in the same order.
+ * Splits a walk-in building into chunks along its kit grid: an exterior wall panel per facade module per storey (the
+ * street floor in two rows, so a doorway leaves a lintel and its jambs), the parapet, a floor slab tile grid under
+ * every upper storey, the roof deck, and the partition walls between rooms (cut into panels, a lintel over each
+ * doorway). Deterministic: the same footprint always gives the same chunks in the same order.
  */
-export function fracture(b: Footprint, firstId: number): Chunk[] {
+export function fracture(b: Footprint, firstId: number, layout: BlockLayout, plan: WalkInPlan = walkInPlan(b, layout)): Chunk[] {
   const chunks: Chunk[] = [];
-  const add = (x: number, y: number, z: number, hx: number, hy: number, hz: number): void => {
-    chunks.push({ id: firstId + chunks.length, building: b.id, x, y, z, hx, hy, hz });
+  const add = (kind: ChunkKind, storey: number, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void => {
+    if (x1 - x0 < 0.04 || y1 - y0 < 0.04 || z1 - z0 < 0.04) return;
+    chunks.push({ id: firstId + chunks.length, building: b.id, x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2, kind, storey });
   };
-  const rows = Math.max(1, Math.round((b.h - WALL) / PANEL));
-  const rowH = (b.h - WALL) / rows;
-  // North and south walls span the full width; east and west fit between them.
-  const along = (length: number): { n: number; size: number } => {
-    const n = Math.max(1, Math.round(length / PANEL));
-    return { n, size: length / n };
-  };
-  for (let r = 0; r < rows; r++) {
-    const y = rowH * (r + 0.5);
-    const x0 = b.x - b.w / 2;
-    const ns = along(b.w);
-    for (const z of [b.z - b.d / 2 + WALL / 2, b.z + b.d / 2 - WALL / 2]) {
-      for (let i = 0; i < ns.n; i++) add(x0 + ns.size * (i + 0.5), y, z, ns.size / 2, rowH / 2, WALL / 2);
-    }
-    const z0 = b.z - b.d / 2 + WALL;
-    const ew = along(b.d - 2 * WALL);
-    for (const x of [b.x - b.w / 2 + WALL / 2, b.x + b.w / 2 - WALL / 2]) {
-      for (let i = 0; i < ew.n; i++) add(x, y, z0 + ew.size * (i + 0.5), WALL / 2, rowH / 2, ew.size / 2);
-    }
+  const s = plan.storeys;
+  const lv = plan.levels;
+  // One row per storey, like the kit's pieces (so its triangles need few cuts); a doorway leaves its jambs and a lintel.
+  const rows: { y0: number; y1: number; storey: number; doors: boolean }[] = [{ y0: 0, y1: s.ground, storey: 0, doors: true }];
+  for (let f = 0; f < s.floors; f++) rows.push({ y0: s.ground + f * s.floorHeight, y1: s.ground + (f + 1) * s.floorHeight, storey: f + 1, doors: false });
+  if (b.h - s.roof > 0.05) rows.push({ y0: s.roof, y1: b.h, storey: s.floors, doors: false });
+  const faces = sides(b, layout);
+  for (const row of rows) {
+    faces.forEach((side, k) => {
+      const n = Math.max(1, Math.round(side.length / 3));
+      const size = side.length / n;
+      // East and west walls fit between the north and south ones.
+      const trim = k % 2 === 1;
+      for (let i = 0; i < n; i++) {
+        const a0 = i * size + (trim && i === 0 ? OUTER_WALL : 0);
+        const a1 = (i + 1) * size - (trim && i === n - 1 ? OUTER_WALL : 0);
+        const box = (from: number, to: number, y0: number, y1: number): void => {
+          const r = facadeRect(side, from, to, OUTER_WALL);
+          add('wall', row.storey, r.x0, r.x1, y0, y1, r.z0, r.z1);
+        };
+        const gaps = row.doors ? plan.doors.filter((d) => d.side === k && d.a1 > a0 && d.a0 < a1) : [];
+        let at = a0;
+        for (const d of gaps.sort((p, q) => p.a0 - q.a0)) {
+          box(at, Math.max(at, d.a0), row.y0, row.y1);
+          box(Math.max(a0, d.a0), Math.min(a1, d.a1), d.top, row.y1);
+          at = Math.min(a1, d.a1);
+        }
+        box(at, a1, row.y0, row.y1);
+      }
+    });
   }
-  const tilesX = Math.max(1, Math.round(b.w / ROOF_TILE));
-  const tilesZ = Math.max(1, Math.round(b.d / ROOF_TILE));
-  for (let i = 0; i < tilesX; i++) {
-    for (let k = 0; k < tilesZ; k++) {
-      const sx = b.w / tilesX;
-      const sz = b.d / tilesZ;
-      add(b.x - b.w / 2 + sx * (i + 0.5), b.h - WALL / 2, b.z - b.d / 2 + sz * (k + 0.5), sx / 2, WALL / 2, sz / 2);
+  const { x0, x1, z0, z1 } = plan.inner;
+  // Slab and roof tiles on the kit's roof grid (module seams from the footprint's corner), clipped to inside the walls.
+  const seams = (lo: number, length: number): number[] => {
+    const n = Math.max(1, Math.round(length / TILE));
+    return Array.from({ length: n + 1 }, (_, i) => lo + (length * i) / n);
+  };
+  const xs = seams(b.x - b.w / 2, b.w);
+  const zs = seams(b.z - b.d / 2, b.d);
+  const tiles = (storey: number, top: number, kind: ChunkKind): void => {
+    for (let i = 0; i + 1 < xs.length; i++) {
+      for (let k = 0; k + 1 < zs.length; k++) add(kind, storey, Math.max(x0, xs[i]!), Math.min(x1, xs[i + 1]!), top - SLAB_THICKNESS, top, Math.max(z0, zs[k]!), Math.min(z1, zs[k + 1]!));
+    }
+  };
+  for (let f = 1; f < lv.length; f++) tiles(f, lv[f]!.floor, 'slab');
+  tiles(lv.length - 1, s.roof, 'roof');
+  const half = PARTITION_THICKNESS / 2;
+  for (const p of plan.partitions) {
+    const { floor, ceiling } = lv[p.storey]!;
+    const panel = (a: number, c: number, y0: number, y1: number): void => {
+      if (p.axis === 'x') add('partition', p.storey, a, c, y0, y1, p.at - half, p.at + half);
+      else add('partition', p.storey, p.at - half, p.at + half, y0, y1, a, c);
+    };
+    const run = (a: number, c: number): void => {
+      const n = Math.max(1, Math.round((c - a) / PANEL));
+      for (let i = 0; i < n; i++) panel(a + ((c - a) * i) / n, a + ((c - a) * (i + 1)) / n, floor, ceiling);
+    };
+    if (!p.door) run(p.from, p.to);
+    else {
+      run(p.from, p.door[0]);
+      panel(p.door[0], p.door[1], floor + INNER_DOOR_HEIGHT, ceiling);
+      run(p.door[1], p.to);
     }
   }
   return chunks;
+}
+
+/** A solid piece of furniture's collision box, and the chunk it stands on (-1: the ground), whose fall takes it away. */
+export interface ChunkFixture {
+  owner: number;
+  building: string;
+  x: number;
+  y: number;
+  z: number;
+  hx: number;
+  hy: number;
+  hz: number;
+}
+
+/** The chunk each piece of a plan's furniture stands on: the slab tile under it, or -1 on the street floor. */
+export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): number[] {
+  return plan.furniture.map((f) => {
+    if (f.storey === 0) return -1;
+    let best = -1;
+    let bestD = Infinity;
+    for (const c of chunks) {
+      if (c.kind !== 'slab' || c.storey !== f.storey) continue;
+      const d = Math.max(0, Math.abs(f.x - c.x) - c.hx) + Math.max(0, Math.abs(f.z - c.z) - c.hz) + Math.hypot(f.x - c.x, f.z - c.z) * 1e-3;
+      if (d < bestD) {
+        bestD = d;
+        best = c.id;
+      }
+    }
+    return best;
+  });
+}
+
+/** The solid furniture of a walk-in building as collision boxes. */
+export function fixtures(plan: WalkInPlan, chunks: readonly Chunk[]): ChunkFixture[] {
+  const owners = furnitureOwners(plan, chunks);
+  const out: ChunkFixture[] = [];
+  plan.furniture.forEach((f, i) => {
+    if (!f.solid) return;
+    const turned = Math.abs(Math.sin(f.yaw)) > 0.5;
+    out.push({ owner: owners[i]!, building: plan.building.id, x: f.x, y: f.y + f.h / 2, z: f.z, hx: (turned ? f.d : f.w) / 2, hy: f.h / 2, hz: (turned ? f.w : f.d) / 2 });
+  });
+  return out;
 }
 
 /** Rubble is a low heap with sloped sides, so a player walks up onto it without catching an edge. */
@@ -75,7 +164,7 @@ export interface RubbleBox {
 
 /**
  * The coarse rubble a fallen chunk leaves: a slab RUBBLE_HEIGHT tall under the chunk's footprint,
- * spread outward so a thin wall panel leaves a strip a player can stand on. Shared, so the server's
+ * spread facadeOutward so a thin wall panel leaves a strip a player can stand on. Shared, so the server's
  * collision, the client's prediction and the drawn rubble all agree.
  */
 export function rubbleBox(c: Chunk): RubbleBox {
@@ -100,22 +189,60 @@ function touching(a: Chunk, b: Chunk): boolean {
   return Math.abs(a.x - b.x) <= a.hx + b.hx + TOUCH && Math.abs(a.y - b.y) <= a.hy + b.hy + TOUCH && Math.abs(a.z - b.z) <= a.hz + b.hz + TOUCH;
 }
 
+/** One destructible building: its plan and its run of chunk ids. */
+export interface DestructibleBuilding {
+  id: string;
+  /** Its place among the layout's destructible buildings: the id restore events carry. */
+  index: number;
+  footprint: Footprint;
+  plan: WalkInPlan;
+  first: number;
+  count: number;
+  fixtures: ChunkFixture[];
+}
+
+/** Chunks are found through a grid of this cell size, m. */
+const GRID = 8;
+
 /**
- * Which chunks of the destructible buildings still stand. Chunks only ever go from standing
- * to destroyed. After damage, anything no longer connected to the ground through standing
- * chunks collapses too. Runs identically on the server and in the client's prediction.
+ * Which chunks of the destructible buildings still stand. After damage, anything no longer connected to the ground
+ * through standing chunks collapses too. A building can be restored whole (its rebuild). Runs identically on the server
+ * and in the client's prediction.
  */
 export class Destruction {
   readonly chunks: Chunk[] = [];
+  readonly buildings: DestructibleBuilding[] = [];
   private alive: Uint8Array;
-  private neighbours: number[][];
-  /** Every destroyed chunk id, in the order it fell. The server streams this to clients. */
+  /** Each chunk's building, by index into `buildings`. */
+  private owner: Uint16Array;
+  /** Neighbours per chunk, worked out per building on its first damage. */
+  private neighbours: (number[] | undefined)[] = [];
+  private grid = new Map<number, number[]>();
+  /** Every destroyed chunk id still down, in the order it fell. The server streams this to clients; a restore takes a building's ids out. */
   readonly order: number[] = [];
 
   constructor(layout: BlockLayout) {
-    for (const b of layout.buildings) if (b.destructible) this.chunks.push(...fracture(b, this.chunks.length));
+    for (const b of layout.buildings) {
+      if (!b.destructible) continue;
+      const plan = walkInPlan(b, layout);
+      const first = this.chunks.length;
+      const chunks = fracture(b, first, layout, plan);
+      this.chunks.push(...chunks);
+      this.buildings.push({ id: b.id, index: this.buildings.length, footprint: b, plan, first, count: chunks.length, fixtures: fixtures(plan, chunks) });
+    }
     this.alive = new Uint8Array(this.chunks.length).fill(1);
-    this.neighbours = this.chunks.map((a) => this.chunks.filter((b) => b !== a && b.building === a.building && touching(a, b)).map((b) => b.id));
+    this.owner = new Uint16Array(this.chunks.length);
+    for (const b of this.buildings) this.owner.fill(b.index, b.first, b.first + b.count);
+    for (const c of this.chunks) {
+      for (let gx = Math.floor((c.x - c.hx) / GRID); gx <= Math.floor((c.x + c.hx) / GRID); gx++) {
+        for (let gz = Math.floor((c.z - c.hz) / GRID); gz <= Math.floor((c.z + c.hz) / GRID); gz++) {
+          const key = gx * 65536 + gz;
+          const list = this.grid.get(key);
+          if (list) list.push(c.id);
+          else this.grid.set(key, [c.id]);
+        }
+      }
+    }
   }
 
   isAlive(id: number): boolean {
@@ -126,48 +253,114 @@ export class Destruction {
     return this.order.length;
   }
 
+  /** The building a chunk belongs to. */
+  buildingOf(id: number): DestructibleBuilding {
+    return this.buildings[this.owner[id]!]!;
+  }
+
+  /** How many of a building's chunks are down. */
+  downIn(building: DestructibleBuilding): number {
+    let n = 0;
+    for (let id = building.first; id < building.first + building.count; id++) if (!this.alive[id]) n++;
+    return n;
+  }
+
   /** Standing chunks whose box comes within `radius` of a point. */
   near(x: number, y: number, z: number, radius: number): number[] {
-    const out: number[] = [];
-    for (const c of this.chunks) {
-      if (!this.alive[c.id]) continue;
-      const dx = Math.max(0, Math.abs(x - c.x) - c.hx);
-      const dy = Math.max(0, Math.abs(y - c.y) - c.hy);
-      const dz = Math.max(0, Math.abs(z - c.z) - c.hz);
-      if (dx * dx + dy * dy + dz * dz <= radius * radius) out.push(c.id);
+    const out = new Set<number>();
+    for (let gx = Math.floor((x - radius) / GRID); gx <= Math.floor((x + radius) / GRID); gx++) {
+      for (let gz = Math.floor((z - radius) / GRID); gz <= Math.floor((z + radius) / GRID); gz++) {
+        for (const id of this.grid.get(gx * 65536 + gz) ?? []) {
+          if (!this.alive[id] || out.has(id)) continue;
+          const c = this.chunks[id]!;
+          const dx = Math.max(0, Math.abs(x - c.x) - c.hx);
+          const dy = Math.max(0, Math.abs(y - c.y) - c.hy);
+          const dz = Math.max(0, Math.abs(z - c.z) - c.hz);
+          if (dx * dx + dy * dy + dz * dz <= radius * radius) out.add(id);
+        }
+      }
     }
-    return out;
+    return [...out].sort((a, b) => a - b);
+  }
+
+  private neighboursOf(id: number): number[] {
+    let list = this.neighbours[id];
+    if (list) return list;
+    // First damage to this building: work out every neighbour list in it at once.
+    const b = this.buildingOf(id);
+    for (let i = b.first; i < b.first + b.count; i++) this.neighbours[i] = [];
+    for (let i = b.first; i < b.first + b.count; i++) {
+      const a = this.chunks[i]!;
+      for (let k = i + 1; k < b.first + b.count; k++) {
+        if (!touching(a, this.chunks[k]!)) continue;
+        this.neighbours[i]!.push(k);
+        this.neighbours[k]!.push(i);
+      }
+    }
+    list = this.neighbours[id]!;
+    return list;
   }
 
   /** Breaks chunks, then collapses whatever lost its support. Returns every newly destroyed id. */
   destroy(ids: readonly number[]): number[] {
     const fallen = this.mark(ids);
     if (fallen.length === 0) return fallen;
-    const buildings = new Set(fallen.map((id) => this.chunks[id]!.building));
-    const supported = new Uint8Array(this.chunks.length);
-    const queue: number[] = [];
-    for (const c of this.chunks) {
-      if (this.alive[c.id] && buildings.has(c.building) && c.y - c.hy <= TOUCH) {
-        supported[c.id] = 1;
-        queue.push(c.id);
-      }
-    }
-    while (queue.length) {
-      const id = queue.pop()!;
-      for (const n of this.neighbours[id]!) {
-        if (this.alive[n] && !supported[n]) {
-          supported[n] = 1;
-          queue.push(n);
+    const buildings = new Set(fallen.map((id) => this.buildingOf(id)));
+    const unsupported: number[] = [];
+    for (const b of buildings) {
+      const supported = new Uint8Array(b.count);
+      const queue: number[] = [];
+      for (let id = b.first; id < b.first + b.count; id++) {
+        const c = this.chunks[id]!;
+        if (this.alive[id] && c.y - c.hy <= TOUCH) {
+          supported[id - b.first] = 1;
+          queue.push(id);
         }
       }
+      while (queue.length) {
+        const id = queue.pop()!;
+        for (const n of this.neighboursOf(id)) {
+          if (this.alive[n] && !supported[n - b.first]) {
+            supported[n - b.first] = 1;
+            queue.push(n);
+          }
+        }
+      }
+      for (let id = b.first; id < b.first + b.count; id++) if (this.alive[id] && !supported[id - b.first]) unsupported.push(id);
     }
-    const unsupported = this.chunks.filter((c) => this.alive[c.id] && buildings.has(c.building) && !supported[c.id]).map((c) => c.id);
     return fallen.concat(this.mark(unsupported));
   }
 
   /** Applies destruction the server already resolved (collapse included). Returns ids that were still standing. */
   apply(ids: readonly number[]): number[] {
     return this.mark(ids);
+  }
+
+  /**
+   * Stands a whole building up again (its rebuild). Its ids leave `order`; `remap` turns a cursor into the old `order`
+   * (how far a reader had got) into the same place in the new one. Returns the ids that were down.
+   */
+  restore(index: number): { ids: number[]; remap: (cursor: number) => number } {
+    const b = this.buildings[index];
+    if (!b) return { ids: [], remap: (c) => c };
+    const ids: number[] = [];
+    for (let id = b.first; id < b.first + b.count; id++) {
+      if (this.alive[id]) continue;
+      this.alive[id] = 1;
+      ids.push(id);
+    }
+    if (ids.length === 0) return { ids, remap: (c) => c };
+    // kept[i]: how many of the first i entries of the old order stay.
+    const kept = new Uint32Array(this.order.length + 1);
+    let w = 0;
+    for (let i = 0; i < this.order.length; i++) {
+      const id = this.order[i]!;
+      const stays = id < b.first || id >= b.first + b.count;
+      kept[i + 1] = kept[i]! + (stays ? 1 : 0);
+      if (stays) this.order[w++] = id;
+    }
+    this.order.length = w;
+    return { ids, remap: (cursor) => kept[Math.max(0, Math.min(cursor, kept.length - 1))]! };
   }
 
   private mark(ids: readonly number[]): number[] {

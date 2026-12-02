@@ -39,7 +39,7 @@ export const entryLevel = (entry: number): number => Math.floor(entry / 0x400000
 /** Kit pieces with glazing (the kit's `windows: 1` pieces, tools/assets/src/kit.ts). */
 export const GLASS_PIECES: ReadonlySet<string> = new Set([
   'wall-window', 'wall-window-wide', 'wall-window-eyebrow', 'wall-porthole', 'wall-balcony', 'wall-curtain',
-  'ground-storefront', 'ground-storefront-door', 'ground-door', 'ground-window',
+  'ground-storefront', 'ground-storefront-door', 'ground-storefront-door-open', 'ground-door', 'ground-window',
 ]);
 
 /** How far off a facade's plane (m) a point may be and still be on it: a bullet stops at the wall's collider, a little proud of the glass. */
@@ -92,6 +92,8 @@ interface Building {
   floorHeight: number;
   /** Local cell indices that hold glass. */
   glass: Set<number>;
+  /** Of those, the cells whose glass you see through (the storefronts' clear shop glass, not the mirrored windows). */
+  clear: Set<number>;
 }
 
 export class GlassMap {
@@ -108,7 +110,7 @@ export class GlassMap {
         base += n;
         return f;
       });
-      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), hollow: !b.destructible };
+      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), clear: new Set(), hollow: !b.destructible };
       // A glazed piece's origin is its cell's start corner: find the cell from a point just inside it.
       // Only the kit's own buildings: the military base, the walk-in buildings and the bespoke ones draw their own
       // glass (a kit pane there would break nothing but stamp a hole in the air), and `unbreakableGlass` ones keep theirs whole.
@@ -122,7 +124,9 @@ export class GlassMap {
         if (!GLASS_PIECES.has(p.piece)) continue;
         const along = 0.5;
         const local = this.cellOf(building, p.x + Math.cos(p.yaw) * along, p.y + 1, p.z - Math.sin(p.yaw) * along);
-        if (local !== null) building.glass.add(local);
+        if (local === null) continue;
+        building.glass.add(local);
+        if (p.piece.startsWith('ground-storefront')) building.clear.add(local);
       }
       this.buildings.push(building);
       const [x0, x1, z0, z1] = [b.x - b.w / 2 - 1, b.x + b.w / 2 + 1, b.z - b.d / 2 - 1, b.z + b.d / 2 + 1];
@@ -232,6 +236,16 @@ export class GlassMap {
   /** Whether a pane has an empty kit shell behind it (true), or a real room (a walk-in building, or a destructible one's floors). */
   hollow(id: number): boolean {
     return this.buildings[paneBuilding(id)]?.hollow ?? false;
+  }
+
+  /** Whether a pane is clear shop glass you see into (a storefront's), rather than a mirrored window. */
+  clear(id: number): boolean {
+    return this.buildings[paneBuilding(id)]?.clear.has(paneLocal(id)) ?? false;
+  }
+
+  /** The kind of building a pane belongs to (its layout footprint's `kind`). */
+  kindOf(id: number): string | null {
+    return this.buildings[paneBuilding(id)]?.footprint.kind ?? null;
   }
 
   /** How deep the building goes behind a pane (m), straight in from its facade. */
