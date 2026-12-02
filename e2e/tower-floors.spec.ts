@@ -85,5 +85,8 @@ test("a blast takes a hole out of a tower's upper floors, for the player there a
   await expect.poll(async () => (await tower(b)).down).toBe(down);
   await expect.poll(async () => (await tower(b)).chunked).toBe(true);
   // The towers nobody touched stay in the kit city.
-  for (const p of [a, b]) expect((await game(p, (g) => g.towers.list)).filter((t) => t.id !== 'tower-c2').every((t) => t.down === 0 && !t.chunked)).toBe(true);
+  for (const p of [a, b]) {
+    const others = (await game(p, (g) => g.towers.list)).filter((t) => t.id !== 'tower-c2');
+    expect(others.filter((t) => t.down !== 0 || t.chunked)).toEqual([]);
+  }
 });
