@@ -2,7 +2,9 @@ import { aircraftSpec, isAircraft } from './aircraft';
 import { boatSpec, isBoat } from './boat';
 import { isHumvee, isTank } from './armor';
 import { isHimars } from './himars';
-import { AIM_HEIGHT, aimRay, type Ray, Weapon } from './combat';
+import { carCabin, fromCarFrame } from './car-glass';
+import { AIM_HEIGHT, aimRay, type Ray, Weapon, weaponBit } from './combat';
+import { THROW_FORWARD } from './throwables';
 import type { VehicleState } from './vehicle';
 import { WATER_LEVEL } from './water';
 
@@ -11,6 +13,18 @@ import { WATER_LEVEL } from './water';
  * sidearm out of the window, and the trigger fires it. Only the sidearm: a long gun doesn't come out of a car window.
  */
 export const DRIVE_BY_WEAPON = Weapon.Sidearm;
+
+/**
+ * What comes out of a window: the sidearm, and the two throwables (a grenade or Molotov lobbed from the sill). Whatever
+ * of these is in hand when aiming at the wheel; anything else (a long gun, a bat) falls back to the sidearm.
+ */
+export const DRIVE_BY_WEAPONS: readonly number[] = [Weapon.Sidearm, Weapon.Grenade, Weapon.Molotov];
+
+/** The weapon a driver aiming out of the window holds: the one in hand if it's one-handed, else the sidearm; null with none to hand. */
+export function driveByWeapon(inHand: number, owned: number): number | null {
+  if (DRIVE_BY_WEAPONS.includes(inHand) && owned & weaponBit(inHand)) return inHand;
+  return owned & weaponBit(DRIVE_BY_WEAPON) ? DRIVE_BY_WEAPON : null;
+}
 
 /**
  * The cone straight ahead (either side of the bow or bonnet, rad) a driver can't shoot into: that's their own
@@ -47,4 +61,28 @@ export const driveByClear = (vehicleYaw: number, aimYaw: number): boolean => Mat
 export function driveByRay(x: number, y: number, z: number, v: Pick<VehicleState, 'model' | 'yaw'>, yaw: number, pitch: number): Ray | null {
   if (!driveByClear(v.yaw, yaw)) return null;
   return aimRay(x, y + vehicleEye(v) - AIM_HEIGHT, z, yaw, pitch);
+}
+
+/** Cars whose window is the sill the arm rests on; boats, Humvees and the rest throw from the shoulder. */
+const hasWindow = (v: Pick<VehicleState, 'model'>): boolean => !isBoat(v) && !isAircraft(v) && !isTank(v) && !isHumvee(v) && !isHimars(v);
+
+/** Which side of the car an aim `yaw` points out of: 1 the left window, -1 the right (the driver's own is the car-style's seat side). */
+export const driveBySide = (vehicleYaw: number, aimYaw: number): 1 | -1 => (wrap(aimYaw - vehicleYaw) > 0 ? 1 : -1);
+
+/**
+ * Where a throw leaves the hand from a vehicle: out over the sill of the side window the aim points out of (the arm
+ * resting on the door, just past the body), a little way along the aim. Null inside the windscreen's blind cone. Boats
+ * and the like have no window: the hand's usual point over the shoulder.
+ */
+export function driveByThrowFrom(
+  x: number, y: number, z: number, v: Pick<VehicleState, 'id' | 'police' | 'model' | 'yaw' | 'x' | 'y' | 'z'>, yaw: number, pitch: number,
+): { x: number; y: number; z: number } | null {
+  const ray = driveByRay(x, y, z, v, yaw, pitch);
+  if (!ray) return null;
+  if (!hasWindow(v)) return { x: ray.ox + ray.dx * THROW_FORWARD, y: ray.oy + ray.dy * THROW_FORWARD, z: ray.oz + ray.dz * THROW_FORWARD };
+  const c = carCabin(v);
+  const side = driveBySide(v.yaw, yaw);
+  // Car frame: -x is the left. The hand is a hand's width past the door, on the sill; a low cabin (the Cheetah) puts it low.
+  const [wx, wy, wz] = fromCarFrame(v, -side * (c.bodyHalfWidth + 0.14), c.belt + 0.12, c.seat[2] - 0.3);
+  return { x: wx + ray.dx * 0.3, y: wy + Math.max(0, ray.dy) * 0.3, z: wz + ray.dz * 0.3 };
 }
