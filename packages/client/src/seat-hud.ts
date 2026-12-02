@@ -52,7 +52,7 @@ export function seatFree(crew: ReadonlyMap<number, number>, seat: number, me: nu
 }
 
 const CSS = `
-.seat-hud{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 110px);z-index:5;pointer-events:none;font:600 12px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7);display:none;min-width:168px}
+.seat-hud{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 178px);z-index:5;pointer-events:none;font:600 12px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7);display:none;min-width:168px}
 .seat-hud.on{display:block}
 .seat-hud h4{margin:0 0 4px;font-size:10px;letter-spacing:.12em;opacity:.7;font-weight:600}
 .seat-hud div{display:flex;align-items:center;gap:7px;padding:2px 6px;margin-bottom:2px;border-radius:3px;background:rgba(0,0,0,.35)}
