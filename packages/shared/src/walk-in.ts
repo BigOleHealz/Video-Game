@@ -20,6 +20,8 @@ export const PARTITION_THICKNESS = 0.14;
 export const INNER_DOOR_WIDTH = 1.0;
 export const INNER_DOOR_HEIGHT = 2.2;
 /** Stairs: the tallest riser (the character steps up 0.3 m), the tread, each flight's width and the landings' depth. */
+/** Stock racks along a shop's outside walls: tall enough to cover the street windows' heads. */
+export const STOCK_RACK_HEIGHT = 3.1;
 export const STAIR_RISE = 0.19;
 export const STAIR_TREAD = 0.27;
 export const STAIR_LANE = 1.5;
@@ -719,6 +721,25 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
     const it = g.items[0]!;
     if (blocked.some((t) => overlaps(t, footprint(cx, cz, it.w, it.d, yaw)))) continue;
     emit(g, cx, cz, yaw);
+  }
+  // A shop reads as a shop, not a glass box: stock racks up to the window heads along its street-less outside walls (the
+  // back and sides, where the kit has windows), so you can't look straight through the building to the street behind.
+  if (room.use === 'shop' && room.storey === 0) {
+    for (const e of edges) {
+      if (e.partition) continue;
+      const strip = footprint((e.ax + e.dx * e.length / 2) + e.ix * 0.2, (e.az + e.dz * e.length / 2) + e.iz * 0.2, Math.abs(e.dx) * e.length + 0.4, Math.abs(e.dz) * e.length + 0.4, 0);
+      if (doors.some((d) => overlaps(d, strip, 0.3))) continue;
+      const w = 1.8;
+      const yaw = Math.atan2(e.ix, e.iz);
+      for (let a = 0.05 + w / 2; a <= e.length - w / 2 - 0.05 + 1e-6; a += w) {
+        const cx = e.ax + e.dx * a + e.ix * (0.45 / 2 + 0.03);
+        const cz = e.az + e.dz * a + e.iz * (0.45 / 2 + 0.03);
+        const f = footprint(cx, cz, w, 0.45, yaw);
+        if (!inside(f) || taken.some((t) => overlaps(t, f, 0.05))) continue;
+        taken.push(f);
+        emit({ w, d: 0.45, items: [{ kind: 'shelf', w, d: 0.45, h: STOCK_RACK_HEIGHT, solid: true, tint: 0xd8dde0, ox: 0, oz: 0 }] }, cx, cz, yaw);
+      }
+    }
   }
   // Against the walls: tall pieces on partitions first, then everything else wherever it fits.
   for (const g of groups.filter((x) => !x.free && x.items[0]!.kind !== 'rug')) {
