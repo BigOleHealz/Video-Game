@@ -91,6 +91,7 @@ import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
 import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
+import { surfaceCrossing } from './water-impact';
 import { Gibs, KillDirector } from './shark-kill';
 import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
@@ -1229,6 +1230,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Anything thrown off a dock or shore by a blast comes down on the water, not on air at street level.
   const overOpenWater = (x: number, y: number, z: number): boolean => !onLandOrWall(layout.lands, x, z) && sim.physics.raycast(x, y + 0.3, z, 0, -1, 0, 60) === null;
   fx.setOverWater(overOpenWater);
+  // Splashes (everything that comes down in the bay, from a pellet to a body) make their sound where they land.
+  fx.onSplashSound = (x, z, size) => audio.splash({ x, z }, size);
+  ragdolls.onSplash = (x, z, mass, speed) => fx.waterImpact(x, z, mass, speed);
+  const shotSplash = (from: readonly number[], to: readonly number[]): void => {
+    const hit = surfaceCrossing(from, to, WATER_LEVEL);
+    if (hit && !onLandOrWall(layout.lands, hit.x, hit.z)) fx.waterImpact(hit.x, hit.z, 0.01, 300);
+  };
   destructionView.overWater = overOpenWater;
   destructionView.onSplash = (x, z) => fx.splash(x, z, 0.3);
   // Dismemberment (full gore only): the server says which part a killing round or sword cut took; the limb flies, a
@@ -1519,6 +1527,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const slen = Math.hypot(sdx, sdy, sdz) || 1;
         const dir = [sdx / slen, sdy / slen, sdz / slen] as const;
         const flat = Math.hypot(dir[0], dir[2]) || 1;
+        // A round that comes down on the bay (not into a person or a car): a small spout and a plop where it meets the surface.
+        if (!shot.target && !shot.seated && shot.car === undefined) shotSplash(shot.from, shot.to);
         if (gore && shot.target) {
           fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
           gore.hit(shot.to, dir, shot.head);
@@ -1987,6 +1997,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return local.count;
     },
     /** Plays an explosion effect locally (no damage): for screenshots and tuning. */
+    /** Drops something of `mass` kg at `speed` m/s onto the bay at (x, z): the same splash and sound a falling body or a shot makes. */
+    splash: (x: number, z: number, mass: number, speed: number) => fx.waterImpact(x, z, mass, speed),
     blastFx: (x: number, y: number, z: number) => fx.blast(x, y, z, camera, sim.physics.carGround(x, z).y),
     /** Slows effects down (e.g. 0.05) so a slow headless renderer can catch a fireball. */
     fxSpeed: 1,
