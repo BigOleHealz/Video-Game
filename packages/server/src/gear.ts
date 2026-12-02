@@ -1,4 +1,4 @@
-import { atGearDesk, unset, GEAR, GEAR_INFO, GEAR_STATE_TYPE, GearActionCode, gearBit, gearNotice, isDead, type GearItem, type GearNotice, type GearStateMessage, type Simulation } from '@game/shared';
+import { atGearDesk, inWater, unset, GEAR, GEAR_INFO, GEAR_STATE_TYPE, GearActionCode, gearBit, gearNotice, isDead, type GearItem, type GearNotice, type GearStateMessage, type Simulation } from '@game/shared';
 
 /**
  * What each player owns. Ownership is an unlock that should outlive a session, so it lives behind this one
@@ -81,17 +81,17 @@ export class Gear {
       this.locker.grant(id, item);
       kit.worn |= bit;
       this.apply(id, kit);
-      return this.reply(kit, 'Bought it. You’re wearing it.');
+      return this.reply(kit, 'Bought it. It goes on when you enter the water.');
     }
     if (code === GearActionCode.Wear || code === GearActionCode.TakeOff) {
       if (!owned) return this.reply(kit, 'You don’t own that.');
       kit.worn = code === GearActionCode.Wear ? kit.worn | bit : kit.worn & ~bit;
       this.apply(id, kit);
-      return this.reply(kit, code === GearActionCode.Wear ? 'Put it on.' : 'Took it off.');
+      return this.reply(kit, code === GearActionCode.Wear ? 'Scuba on. It goes on in the water.' : 'Scuba off. Stowed in your kit.');
     }
   }
 
-  /** Keeps each wearer's scuba flag on their state (a respawn starts a fresh one). */
+  /** Keeps each wearer's scuba flag on their state: set in the water, cleared on land, and rebuilt after a respawn. */
   step(): void {
     for (const [id, kit] of this.kits) if (kit.worn) this.apply(id, kit);
   }
@@ -108,7 +108,9 @@ export class Gear {
   private apply(id: number, kit: Kit): void {
     const p = this.sim.players.get(id);
     if (!p) return;
-    if (kit.worn & gearBit('scuba')) p.scuba = true;
+    // Worn is the wearer's choice; the set itself is only on in the water. On land it's stowed, and it goes
+    // back on by itself the moment they swim, climb out via a ladder, or dive in (a respawn starts a fresh state).
+    if (kit.worn & gearBit('scuba') && inWater(p) && !isDead(p)) p.scuba = true;
     else unset(p, 'scuba');
   }
 

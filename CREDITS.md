@@ -674,7 +674,7 @@ Asset: Freesound's high-quality MP3 preview of the same recording, unmodified.
 
 ## traffic-sedan
 
-"80 American Sedan - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+"Negotiator '80 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
 https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
@@ -703,7 +703,7 @@ maps only (512 px WebP) with plain material factors.
 
 ## traffic-wagon
 
-"'80s Generic USA Station wagon - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+"Fairheaven SW '84 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
 https://sketchfab.com/3d-models/aa0becb6e854422596cac6b21bf79787
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
@@ -717,7 +717,7 @@ plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only 
 
 ## traffic-taxi
 
-"Old Taxicab - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+"Canyon '75 Taxi - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
 https://sketchfab.com/3d-models/9e8f92a215784f3d8aaaaeab1bef54c4
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
@@ -731,7 +731,7 @@ plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only 
 
 ## traffic-compact
 
-"Japanese sedan '86 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+"Kiri '86 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
 https://sketchfab.com/3d-models/5c17c582ef9549798f694b660feea42a
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
@@ -745,7 +745,7 @@ plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only 
 
 ## traffic-pickup
 
-"Lightbody Pickup '85 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+"Lightbody Lifted '85 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
 https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
@@ -1407,7 +1407,7 @@ https://creativecommons.org/licenses/by/4.0/
 The wooden wreck east of the reefs. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
 ## props/garden/rose-cards
 
-"Rose bush" (Sketchfab model 3f97dc47b0fd4b1382f169d2f1d3b309)
+"Rose bush" by RosticOstafi
 https://sketchfab.com/3d-models/rose-bush-3f97dc47b0fd4b1382f169d2f1d3b309
 Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 

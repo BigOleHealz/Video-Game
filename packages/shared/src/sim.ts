@@ -241,6 +241,7 @@ export class Simulation {
     this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
+    for (const b of this.destruction.buildings) for (const f of b.fixtures) this.physics.addFixture(f);
     this.props = new PropField(layout);
     for (const p of this.props.props) {
       this.physics.addProp(p.id, propColliders(p));
@@ -460,6 +461,19 @@ export class Simulation {
     return fallen;
   }
 
+  /**
+   * Stands a destructible building up again (its rebuild): its chunks and furniture come back and its rubble goes.
+   * `remap` moves a cursor into the old destruction order to the same place in the new one.
+   */
+  restoreBuilding(index: number): { ids: number[]; remap: (cursor: number) => number } {
+    const restored = this.destruction.restore(index);
+    const b = this.destruction.buildings[index];
+    if (!b || restored.ids.length === 0) return restored;
+    this.physics.clearRubble(b.id);
+    for (const id of restored.ids) this.physics.addChunk(this.destruction.chunks[id]!);
+    return restored;
+  }
+
   /** Applies chunk losses the server already resolved. Returns the ones that were still standing here. */
   applyDestroyed(ids: readonly number[]): number[] {
     const fallen = this.destruction.apply(ids);
@@ -574,6 +588,8 @@ export class Simulation {
       unset(existing, 'seat');
       clearStance(existing);
       unset(existing, 'ledge');
+      // The wire carries the scuba flag only when set, so a snapshot of someone out of the water must clear it.
+      unset(existing, 'scuba');
       Object.assign(existing, state);
     } else {
       this.players.set(id, shaped(PLAYER_FIELDS, state));

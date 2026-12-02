@@ -5,7 +5,7 @@ A browser-based, open-world multiplayer crime sandbox in a fictional Miami bay, 
 - **Design and features:** `docs/HANDOFF.md`
 - **Stack, architecture, milestones, budgets and risks:** `docs/PLAN.md`
 - **Online game (rooms, accounts, friends, player feature requests):** `docs/ONLINE.md`
-- **Destructible buildings (design, not built yet):** `docs/DESTRUCTION.md`
+- **Destructible buildings (phase 1 built: low-rise walk-ins, rebuild):** `docs/DESTRUCTION.md`
 - **Old game (reference implementation):** https://github.com/BigOleHealz/crowd-sourced-game. Read it for exact gameplay and sync behaviour. Don't copy its rendering. Its Claude-made systems are copied to `reference/claude-systems/`, and the map sketch is in `reference/map/`.
 
 ## Status
@@ -21,6 +21,7 @@ pnpm lint              # ESLint, including the determinism rules for shared
 pnpm test              # Vitest: shared + server
 pnpm test -- <file>    # one test file
 pnpm assets            # build assets/models into dist-assets/ (meshopt, LODs, WebP or KTX2 textures, manifest). Cached; ~30 s cold.
+pnpm assets:credits    # regenerate the in-game credits list (packages/client/src/credits-data.json) from CREDITS.md
 pnpm assets:audit      # size, triangles and textures per source model
 pnpm dev               # server on :8787 and client on :5173 (Vite proxies /ws). Run `pnpm assets` first or players are dev capsules.
 pnpm e2e --trace off   # Playwright: two real browser clients join and move
@@ -41,7 +42,7 @@ Rooms: each room plays one mode (`GAME_MODES` in `shared/net/session-codec.ts`: 
 
 ## CI
 
-Three workflows. **`ci.yml` is the merge gate**: one job, `CI passed`, runs typecheck, lint and unit tests side by side on every PR and every push to `main` (about 30 s of work). Branch protection on `main` requires it; don't add jobs to that workflow without a reason, since each one queues again when runners are busy. **`full-suite.yml`** runs e2e (two test-by-test shards of the default specs, plus the heavy specs in three groups, see `E2E_HEAVY_GROUP` in `playwright.config.ts`), perf (server + low tier + streaming, medium tier, the soak) and the production image at Render's 0.5 CPU / 512 MB, all at once. It runs on `main` once 10 or more merges have landed since the `ci-full-green` tag and at least 60 minutes have passed since the last full run started (both are settings at the top of the file), daily if `main` changed, on demand (Actions > Full suite > Run workflow, any branch), and on a PR labelled `full-ci`. A labelled PR's push that only brings in main carries the last green verdict over instead of re-running, and closing the PR cancels its run. Green moves `ci-full-green`; red leaves it, so the next push re-runs the full suite, and opens or updates the "Full CI failing on main" issue with the failed tests and the merges since the last green run. **A red full run on `main` is a top-priority fix.** Render deploys a commit once its checks pass, so a commit that triggers the full suite deploys only after it is green. Never merge with CI red, and never skip, disable or loosen a test to get it green.
+Three workflows. **`ci.yml` is the merge gate**: one job, `CI passed`, runs typecheck, lint and unit tests side by side on every PR and every push to `main` (about 30 s of work). Branch protection on `main` requires it; don't add jobs to that workflow without a reason, since each one queues again when runners are busy. **`full-suite.yml`** runs e2e (two test-by-test shards of the default specs, plus the heavy specs in four groups, see `E2E_HEAVY_GROUP` in `playwright.config.ts`), perf (server + low tier + streaming, medium tier, the soak) and the production image at Render's 0.5 CPU / 512 MB, all at once. It runs on `main` once 10 or more merges have landed since the `ci-full-green` tag and at least 60 minutes have passed since the last full run started (both are settings at the top of the file), daily if `main` changed, on demand (Actions > Full suite > Run workflow, any branch), and on a PR labelled `full-ci`. A labelled PR's push that only brings in main carries the last green verdict over instead of re-running, and closing the PR cancels its run. Green moves `ci-full-green`; red leaves it, so the next push re-runs the full suite, and opens or updates the "Full CI failing on main" issue with the failed tests and the merges since the last green run. **A red full run on `main` is a top-priority fix.** Render deploys a commit once its checks pass, so a commit that triggers the full suite deploys only after it is green. Never merge with CI red, and never skip, disable or loosen a test to get it green.
 
 **`draw-calls.yml`** runs on PRs that change the client, world layout or assets (one runner, about four minutes, not part of the gate): it measures Low-tier draw calls at the perf spawn and reports them against main's, by scene group, in the job summary. It fails only over the 300 budget; keep main under 270 (see Budgets in `docs/PLAN.md`).
 
@@ -71,7 +72,7 @@ assets/           source assets (models, audio, materials). Never edit in place;
 
 ## Rules
 
-1. **Reuse the existing assets** in `assets/`. Don't swap in new versions of things we have (palms, cars, characters) unless asked. For anything missing, prefer free assets from online (CC0, then CC BY). Record each new asset's source and license in `CREDITS.md`. No Megascans or Fab assets (engine-only licenses). No stylised low-poly packs in shipped art.
+1. **Reuse the existing assets** in `assets/`. Don't swap in new versions of things we have (palms, cars, characters) unless asked. For anything missing, prefer free assets from online (CC0, then CC BY). Record each new asset's source and license in `CREDITS.md`, then run `pnpm assets:credits` to update the in-game credits screen (a test fails when it is stale). No Megascans or Fab assets (engine-only licenses). No stylised low-poly packs in shipped art.
 2. **The server is authoritative.** No rubber-banding or visible snapbacks. Port the old game's sync closely. Its heists, mini games, police heat and economy rules are the starting point.
 3. **Performance is a feature.** Hit the budgets in `docs/PLAN.md` with quality tiers. No memory leaks: everything that loads must unload. The production server is 0.5 CPU / 512 MB, so per-tick server cost is a hard budget. Measure it, don't guess.
 4. **Tests.** Simulation and server logic get Vitest tests. Multiplayer sync gets a Playwright test with real clients. Every bug fix comes with a regression test. The slice has a frame-time and memory check.

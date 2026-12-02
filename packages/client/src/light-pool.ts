@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { Loop, getDistanceAttenuation, positionView, renderGroup, uniform, uniformArray, vec3 } from 'three/tsl';
 
 /** Seconds a slot takes to fade a newly assigned light in, so a light swapping into the pool doesn't pop. */
 const FADE_IN = 0.25;
@@ -21,6 +22,92 @@ interface RenderListLike {
 /** Renders of a list before its light set counts as settled (the world's first frames add the always-there lights). */
 const SETTLE_RENDERS = 30;
 
+const viewPos = new THREE.Vector3();
+
+/**
+ * The renderer's side of the pool: one light standing for every slot. Its shader loops over the slots that hold a light
+ * this frame, so an idle slot costs nothing, on any GPU or in the software renderer, and the shader key never changes.
+ *
+ * The slots used to be real point lights, always in the scene, and every lit shader shaded all of them on every pixel,
+ * lit or not: four idle slots made Low ~45% slower to draw (PR #437 slowed every e2e spec 1.6x). A branch on the slot's
+ * intensity didn't help in the software renderer, which runs both sides of a branch; a loop's trip count it can't skip.
+ * Modelled on three's PointLightDataNode (examples/jsm/tsl/lighting/data).
+ */
+class PoolLights extends THREE.Light {
+  readonly isPoolLights = true;
+  /** The slots: point lights the pool sets up but the renderer never collects (they stay invisible). */
+  constructor(readonly slots: readonly THREE.PointLight[]) {
+    super(0xffffff, 1);
+    (this as { type: string }).type = 'PoolLights';
+  }
+}
+
+class PoolLightsNode extends THREE.AnalyticLightNode<THREE.Light> {
+  private readonly colors: THREE.Color[] = [];
+  private readonly places: THREE.Vector4[] = [];
+  private readonly decays: THREE.Vector4[] = [];
+  private readonly colorsNode;
+  private readonly placesNode;
+  private readonly decaysNode;
+  private readonly countNode;
+
+  constructor(light: THREE.Light | null = null) {
+    super(light);
+    const size = Math.max(1, (light as PoolLights | null)?.slots.length ?? 1);
+    for (let i = 0; i < size; i++) {
+      this.colors.push(new THREE.Color());
+      this.places.push(new THREE.Vector4());
+      this.decays.push(new THREE.Vector4());
+    }
+    this.colorsNode = uniformArray(this.colors, 'color').setGroup(renderGroup);
+    this.placesNode = uniformArray(this.places, 'vec4').setGroup(renderGroup);
+    this.decaysNode = uniformArray(this.decays, 'vec4').setGroup(renderGroup);
+    this.countNode = uniform(0, 'int').setGroup(renderGroup);
+    // Per render, not per frame: positions are in view space, and the water reflection renders with a camera of its own.
+    this.updateType = THREE.NodeUpdateType.RENDER;
+  }
+
+  override update(frame: THREE.NodeFrame): boolean | undefined {
+    const slots = (this.light as PoolLights).slots;
+    const camera = frame.camera!;
+    let n = 0;
+    for (const slot of slots) {
+      if (slot.intensity <= 0 || n >= this.colors.length) continue;
+      this.colors[n]!.copy(slot.color).multiplyScalar(slot.intensity);
+      // The pool's group sits at the scene's origin untransformed, so a slot's position is its world position.
+      viewPos.copy(slot.position).applyMatrix4(camera.matrixWorldInverse);
+      this.places[n]!.set(viewPos.x, viewPos.y, viewPos.z, slot.distance);
+      this.decays[n]!.x = slot.decay;
+      n++;
+    }
+    this.countNode.value = n;
+    return undefined;
+  }
+
+  override setup(builder: THREE.NodeBuilder): null {
+    const context = (builder as unknown as { context: { positionView?: THREE.Node<'vec3'>; lightingModel: { direct(input: object, builder: THREE.NodeBuilder): void }; reflectedLight: { directDiffuse: THREE.Node<'vec3'>; directSpecular: THREE.Node<'vec3'> } } }).context;
+    const surface = context.positionView ?? positionView;
+    const { lightingModel, reflectedLight } = context;
+    const diffuse = vec3(0).toVar('poolDiffuse');
+    const specular = vec3(0).toVar('poolSpecular');
+    Loop(this.countNode, ({ i }: { i: THREE.Node<'int'> }) => {
+      const place = this.placesNode.element(i) as unknown as THREE.Node<'vec4'>;
+      const toLight = place.xyz.sub(surface).toVar();
+      const attenuation = getDistanceAttenuation({ lightDistance: toLight.length(), cutoffDistance: place.w, decayExponent: (this.decaysNode.element(i) as unknown as THREE.Node<'vec4'>).x });
+      lightingModel.direct({
+        lightDirection: toLight.normalize().toVar(),
+        lightColor: (this.colorsNode.element(i) as unknown as THREE.Node<'vec3'>).mul(attenuation).toVar(),
+        lightNode: { light: {}, shadowNode: null },
+        reflectedLight: { directDiffuse: diffuse, directSpecular: specular },
+      }, builder);
+    });
+    reflectedLight.directDiffuse.addAssign(diffuse);
+    reflectedLight.directSpecular.addAssign(specular);
+    return null;
+  }
+}
+PoolLights.registerNode(PoolLightsNode);
+
 /**
  * A fixed set of real point lights for the world scene, handed each frame to the point lights nearest the camera.
  *
@@ -41,6 +128,8 @@ const SETTLE_RENDERS = 30;
 export class PointLightPool {
   readonly group = new THREE.Group();
   private readonly slots: Slot[] = [];
+  /** The slots' lights, which hold what each slot draws this frame (for tests). */
+  readonly slotLights: readonly THREE.PointLight[];
   /** Point lights the renderer met in the world scene since the last update (visible, on the camera's layers). */
   private met = new Set<THREE.PointLight>();
   private readonly restore: () => void;
@@ -59,11 +148,14 @@ export class PointLightPool {
       const light = new THREE.PointLight(0xffffff, 0, 1, 2);
       light.castShadow = false;
       light.name = `pool-${i}`;
+      // Never collected: PoolLights draws them.
+      light.visible = false;
       this.group.add(light);
       this.slots.push({ light, source: null, fade: 0 });
     }
+    this.slotLights = this.slots.map((s) => s.light);
+    if (size > 0) this.group.add(new PoolLights(this.slotLights));
     scene.add(this.group);
-    const own = new Set<THREE.Object3D>(this.slots.map((s) => s.light));
     const met = (): Set<THREE.PointLight> => this.met;
     // The render list class isn't exported: reach its prototype through the world scene's list.
     const lists = (renderer as unknown as { _renderLists?: { get(scene: unknown, camera: unknown, lighting: unknown): RenderListLike } })._renderLists;
@@ -80,7 +172,7 @@ export class PointLightPool {
     let warned = false;
     const changed = (): void => { this.keyChanges++; };
     proto.pushLight = function (this: RenderListLike, light: THREE.Light) {
-      if (this.scene === scene && (light as THREE.PointLight).isPointLight && !own.has(light)) {
+      if (this.scene === scene && (light as THREE.PointLight).isPointLight) {
         met().add(light as THREE.PointLight);
         return;
       }

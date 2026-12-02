@@ -39,7 +39,7 @@ export const entryLevel = (entry: number): number => Math.floor(entry / 0x400000
 /** Kit pieces with glazing (the kit's `windows: 1` pieces, tools/assets/src/kit.ts). */
 export const GLASS_PIECES: ReadonlySet<string> = new Set([
   'wall-window', 'wall-window-wide', 'wall-window-eyebrow', 'wall-porthole', 'wall-balcony', 'wall-curtain',
-  'ground-storefront', 'ground-storefront-door', 'ground-door', 'ground-window',
+  'ground-storefront', 'ground-storefront-door', 'ground-storefront-door-open', 'ground-door', 'ground-window',
 ]);
 
 /** How far off a facade's plane (m) a point may be and still be on it: a bullet stops at the wall's collider, a little proud of the glass. */

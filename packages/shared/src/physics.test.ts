@@ -81,7 +81,7 @@ describe('refreshing the query structures', () => {
     expect(down(30, -216)?.vehicle).toBeUndefined();
     expect(down(30, -260)?.vehicle).toBe(v.id);
     // A wall chunk added is hit; removed, it's gone.
-    physics.addChunk({ id: 9_999_001, building: 'test', x: 30, y: 1, z: -230, hx: 2, hy: 1, hz: 0.2 });
+    physics.addChunk({ id: 9_999_001, building: 'test', x: 30, y: 1, z: -230, hx: 2, hy: 1, hz: 0.2, kind: 'wall' as const, storey: 0 });
     expect(physics.raycast(30, 0.6, -220, 0, 0, -1, 20)?.chunk).toBe(9_999_001);
     physics.removeChunk(9_999_001);
     expect(physics.raycast(30, 0.6, -220, 0, 0, -1, 20)?.chunk).toBeUndefined();
@@ -130,7 +130,7 @@ describe('surfaceRay', () => {
     const open = physics.surfaceRay(30, 3, -260, 0, -1, 0, 5)!;
     expect(down.t).toBeCloseTo(open.t, 2);
     expect(down.ny).toBeGreaterThan(0.9);
-    physics.addChunk({ id: 9_999_002, building: 'test', x: 30, y: 1, z: -240, hx: 2, hy: 1, hz: 0.5 });
+    physics.addChunk({ id: 9_999_002, building: 'test', x: 30, y: 1, z: -240, hx: 2, hy: 1, hz: 0.5, kind: 'wall' as const, storey: 0 });
     expect(physics.surfaceRay(30, 1, -240, 0, -1, 0, 5)?.t).toBe(0);
     sim.dispose();
   });

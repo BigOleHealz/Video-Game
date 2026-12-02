@@ -43,7 +43,6 @@ import {
   carSubmerged,
   aircraftSubmerged,
   Buttons,
-  CHUNK_HEALTH,
   MAX_HEALTH,
   MAX_REWIND_TICKS,
   MAX_SHOTS_PER_SNAPSHOT,
@@ -397,7 +396,6 @@ export class Combat {
   private slumpHorn = new Map<number, number>();
   /** A traffic driver was shot dead at the wheel (the room sends a cruiser's crew out, and so on). */
   onDriverKilled?: (v: VehicleState, attacker: number, tick: number) => void;
-  private chunkDamage = new Map<number, number>();
   private blasts: BlastEvent[] = [];
   /** Burning vehicles: the tick each one explodes. */
   readonly burning = new Map<number, number>();
@@ -786,13 +784,8 @@ export class Combat {
       this.shootTyre(wall.vehicle, to);
     } else if (wall && this.glass?.hitAt(...to, damage)) {
       // Through the glass: the pane takes the round.
-    } else if (wall?.chunk !== undefined) {
-      const total = (this.chunkDamage.get(wall.chunk) ?? 0) + damage;
-      if (total >= CHUNK_HEALTH) {
-        this.chunkDamage.delete(wall.chunk);
-        this.sim.breakChunks([wall.chunk]);
-      } else this.chunkDamage.set(wall.chunk, total);
     }
+    // A round into a building's wall only scars it: guns don't break walls (explosives and vehicles do).
     return { shot, t, killed: false };
   }
 
