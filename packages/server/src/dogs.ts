@@ -199,8 +199,6 @@ export interface DogHooks {
   hurt?(dog: number, amount: number, thrower: number, tick: number): void;
   /** A dog in the bay (it just landed there, or sharks have just killed it): blood for the sharks (the room chums the water). */
   bleeding?(dog: number, x: number, z: number, tick: number, killed: boolean): void;
-  /** A dog paddling in open water is at (x, z): the blood it's leaving goes with it, so the sharks follow the dog. */
-  swimming?(dog: number, x: number, z: number, tick: number): void;
   /** Distance to the nearest shark in a feeding frenzy (Infinity if none). */
   sharkDistance?(x: number, z: number): number;
 }
@@ -1053,7 +1051,6 @@ export class Dogs {
     // Sharks come for a dog in open water: it thrashes about where it is, and they tear it apart.
     const shark = this.hooks.sharkDistance?.(d.x, d.z) ?? Infinity;
     const age = tick - d.lostAt;
-    this.hooks.swimming?.(d.id, d.x, d.z, tick);
     if ((shark < MAUL_RANGE && age >= MAUL_AFTER) || (shark < MAUL_LATE_RANGE && age >= MAUL_LATE_AFTER)) {
       this.hooks.hurt?.(d.id, d.health + 1, d.carrier, tick);
       if (d.health > 0) this.damage(d.id, d.health, tick, 0);
