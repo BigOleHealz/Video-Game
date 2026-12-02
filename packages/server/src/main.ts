@@ -3,6 +3,7 @@ import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
 import { accountsFromEnv } from './accounts/setup';
+import { WARM_UP_TICKS } from './warmup';
 
 const port = Number(process.env.PORT ?? 8787);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -48,10 +49,14 @@ const dayLength = !cycleOn ? 0 : dayMinutes !== undefined && Number.isFinite(day
 const dayStart = process.env.DAY_START_HOUR === undefined ? undefined : Number(process.env.DAY_START_HOUR);
 const dayStartHour = dayStart !== undefined && Number.isFinite(dayStart) ? dayStart : cycleOn ? undefined : FROZEN_DAY_HOUR;
 
+// A throwaway room played before taking players (warmup.ts), so a fresh deploy's first chase isn't run by V8's slow
+// tiers. On in production; WARMUP_TICKS sets the ticks (0 turns it off).
+const warmUpTicks = process.env.WARMUP_TICKS !== undefined ? Number(process.env.WARMUP_TICKS) || 0 : process.env.NODE_ENV === 'production' ? WARM_UP_TICKS : 0;
+
 // Accounts (O2): Google sign-in through Supabase, saved progress in Postgres. Off unless configured (accounts/setup.ts).
 const accounts = await accountsFromEnv(process.env);
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, marine, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, warmUpTicks });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

@@ -6,6 +6,7 @@
  *
  *   pnpm --filter @game/server perf            # 20 s
  *   PERF_SECONDS=120 pnpm --filter @game/server perf
+ *   PERF_WARMUP_TICKS=0 pnpm --filter @game/server perf   # without production's warm-up room (warmup.ts), to see cold JIT
  *
  * Budgets (docs/PLAN.md) are for Render's 0.5 CPU. Unthrottled CI runs about twice as fast,
  * so the gate here is half the budget: mean tick under 2 ms and p99 under 4 ms.
@@ -22,6 +23,7 @@ import { PED_COUNT } from '../src/pedestrians';
 import { CITY, createRng, initPhysics, MAX_HEALTH, ZOMBIE_ZONE } from '@game/shared';
 import { Marine } from '../src/marine';
 import { Room } from '../src/room';
+import { WARM_UP_TICKS } from '../src/warmup';
 
 const SECONDS = Number(process.env.PERF_SECONDS ?? 20);
 const BOTS = 16;
@@ -91,8 +93,9 @@ function outbreakStepMs(): { ms: number; alive: number } {
 }
 const outbreak = outbreakStepMs();
 
-// One room holding every bot: this measures a full room's tick, not the room manager's spread.
-const server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: Number(process.env.PEDS ?? PED_COUNT), police: true, marine: true, roomCapacity: BOTS, roomReserve: 0, maxRooms: 1 });
+// One room holding every bot: this measures a full room's tick, not the room manager's spread. It warms up first as
+// production does (main.ts), so the run measures the tick, not V8 compiling it.
+const server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: TRAFFIC_COUNT, peds: Number(process.env.PEDS ?? PED_COUNT), police: true, marine: true, roomCapacity: BOTS, roomReserve: 0, maxRooms: 1, warmUpTicks: Number(process.env.PERF_WARMUP_TICKS ?? WARM_UP_TICKS) });
 const samples: number[] = [];
 const step = server.room.step.bind(server.room);
 server.room.step = () => {
