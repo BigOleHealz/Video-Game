@@ -4,6 +4,7 @@ import { TICK_DT } from './constants';
 import type { SimPlayer, Simulation } from './sim';
 import type { VehicleState } from './vehicle';
 import type { BridgeState } from './bridge';
+import { DroneState, stepDrone, type Drone } from './drones';
 
 /**
  * Client-side prediction for the local player (and the car they drive).
@@ -17,6 +18,8 @@ export class Predictor {
   private errorX = 0;
   private errorZ = 0;
   private errorYaw = 0;
+  /** The drone this player is flying (drones.ts), predicted from their inputs like their body; null when not flying. */
+  drone: Drone | null = null;
 
   constructor(private readonly sim: Simulation, readonly localId: number, private readonly correctionHalfLife = 0.06) {}
 
@@ -50,10 +53,16 @@ export class Predictor {
   private step(input: InputCommand): void {
     this.sim.setBridgeTick(this.sim.bridgeTick + 1);
     this.sim.applyInput(this.localId, input, TICK_DT);
+    const p = this.state;
+    if (this.drone && p?.pilot === this.drone.id) stepDrone(this.drone, input, TICK_DT, p.x, p.y, p.z);
   }
 
   /** Resets to the server's state (and, given, the bridges' at the snapshot's tick), then replays what it hasn't applied. */
-  reconcile(self: SimPlayer, vehicles: readonly VehicleState[], ack: number, bridges?: { states: readonly BridgeState[]; tick: number }): void {
+  reconcile(self: SimPlayer, vehicles: readonly VehicleState[], ack: number, bridges?: { states: readonly BridgeState[]; tick: number }, drones?: readonly Drone[]): void {
+    // Flying a drone: the body holds still and the replay steps the drone from the server's state.
+    const flying = drones?.find((d) => d.owner === this.localId && d.state === DroneState.Flying);
+    this.drone = flying ? { ...flying } : null;
+    if (flying) self.pilot = flying.id;
     const hadState = !!this.state;
     const before = this.visual;
     const wasDriving = this.state?.vehicle ?? 0;

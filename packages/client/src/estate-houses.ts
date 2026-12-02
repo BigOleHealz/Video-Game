@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { dressOwner, furnitureExtent, houseFurnitureOwners, type Destruction, type Estate, type House, type HouseDoor, type HousePart, type HouseSurface, type SafeView } from '@game/shared';
+import { buildEstateSafe } from './estate-safe';
+import { furnitureExtent, houseFurnitureOwners, type Destruction, type Estate, type House, type HouseDoor, type HousePart, type HouseSurface, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import type { Kit } from './kit/kit-view';
 import { CasaLumaView } from './casa-luma-view';
@@ -434,7 +435,7 @@ export class EstateHousesView {
     const group = new THREE.Group();
     group.name = `estate-interior:${estate.id}`;
     const disposables: (THREE.Material | THREE.BufferGeometry)[] = [];
-    const safe = buildSafe(estate, disposables);
+    const safe = buildEstateSafe(estate, disposables);
     group.add(safe.group);
     const lights = estate.house.lights.slice(0, this.opts.lights);
     for (const l of lights) {
@@ -445,8 +446,7 @@ export class EstateHousesView {
     const building = this.opts.destruction?.buildings.find((b) => b.house === estate.house.id);
     const chunks = building ? this.opts.destruction!.chunks.slice(building.first, building.first + building.count) : [];
     const owners = building ? houseFurnitureOwners(estate.house, chunks) : [];
-    const s = estate.safe;
-    const safeOwner = building ? dressOwner(chunks, { x0: s.x - 0.25, x1: s.x + 0.25, y0: 1.35, y1: 1.45, z0: s.z - 0.25, z1: s.z + 0.25 }, 0.4) : -1;
+    const safeOwner = -1;
     const interior: Interior = { group, safe: null, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, disposables, models: [], safeOwner, safeGroup: safe.group };
     this.showSafe(interior, this.safes[estate.index]);
     if (this.assets) {
@@ -550,55 +550,4 @@ function boundsDistance(house: House, x: number, z: number): number {
   const dx = Math.max(b.west - x, 0, x - b.east);
   const dz = Math.max(b.north - z, 0, z - b.south);
   return Math.hypot(dx, dz);
-}
-
-/**
- * The wall safe: a steel box set into the wall, its door hinged on the left, behind a gilt-framed painting hinged the
- * same way, with cash inside. Built in the safe's own frame (+Z out of the wall) and turned to face the room.
- */
-function buildSafe(estate: Estate, disposables: (THREE.Material | THREE.BufferGeometry)[]): { group: THREE.Group; door: THREE.Object3D; painting: THREE.Object3D; cash: THREE.Object3D[] } {
-  const palazzo = estate.id === 'palazzo';
-  const std = (color: number, roughness: number, metalness = 0) => {
-    const m = new THREE.MeshStandardNodeMaterial({ color, roughness, metalness });
-    disposables.push(m);
-    return m;
-  };
-  const group = new THREE.Group();
-  group.name = `estate-safe:${estate.id}`;
-  group.position.set(estate.safe.x, 0, estate.safe.z);
-  group.rotation.y = estate.safe.facing;
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, parent: THREE.Object3D = group) => {
-    const g = new THREE.BoxGeometry(w, h, d);
-    disposables.push(g);
-    const mesh = new THREE.Mesh(g, mat);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = false;
-    mesh.receiveShadow = true;
-    parent.add(mesh);
-    return mesh;
-  };
-  const steel = std(0x3a3d41, 0.35, 0.85);
-  const trim = palazzo ? std(0xc9a55a, 0.3, 0.9) : std(0x1c1d1f, 0.4, 0.6);
-  // The dark recess, the cash on its shelf, then the door hinged at its left edge.
-  box(0.8, 0.8, 0.02, 0, 1.4, 0.012, std(0x15161a, 0.6, 0.5));
-  const cash: THREE.Object3D[] = [];
-  const notes = std(0x6f8f5c, 0.8);
-  for (let i = 0; i < 3; i++) cash.push(box(0.3, 0.08, 0.16, -0.15 + (i % 2) * 0.25, 1.08 + i * 0.09, 0.1, notes));
-  const door = new THREE.Group();
-  door.position.set(-0.4, 1.4, 0.05);
-  group.add(door);
-  box(0.76, 0.76, 0.06, 0.38, 0, 0, steel, door);
-  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 24), std(0xc8ccd0, 0.25, 0.95));
-  disposables.push(dial.geometry);
-  dial.rotation.x = Math.PI / 2;
-  dial.position.set(0.46, 0.08, 0.05);
-  door.add(dial);
-  box(0.22, 0.05, 0.03, 0.46, -0.16, 0.04, steel, door);
-  // The painting over it, hinged on the same side.
-  const painting = new THREE.Group();
-  painting.position.set(-0.62, 1.45, 0.11);
-  group.add(painting);
-  box(1.24, 1.1, 0.06, 0.62, 0, 0, trim, painting);
-  box(1.1, 0.96, 0.02, 0.62, 0, 0.03, std(palazzo ? 0x4f6b5a : 0x2f5d8a, 0.8), painting);
-  return { group, door, painting, cash };
 }

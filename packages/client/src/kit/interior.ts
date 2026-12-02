@@ -190,7 +190,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
       const panel = (a: number, c: number, y0: number, y1: number): void => {
         if (c - a < 0.02) return;
         const [bx0, bx1, bz0, bz1] = p.axis === 'x' ? [a, c, p.at - half, p.at + half] : [p.at - half, p.at + half, a, c];
-        soup.box('plaster', fixed(p.storey), WORLD, bx0, y0, bz0, bx1, y1, bz1, wall(p.storey), 'pyny');
+        soup.box('plaster', fixed(p.storey), WORLD, bx0, y0 - SEAM, bz0, bx1, y1 + SEAM, bz1, wall(p.storey), 'pyny');
         if (y0 > fy + 0.05) return;
         if (p.axis === 'x') soup.box('paint', fixed(p.storey), WORLD, a, fy, p.at - t, c, fy + 0.1, p.at + t, skirt, 'pxnxny');
         else soup.box('paint', fixed(p.storey), WORLD, p.at - t, fy, a, p.at + t, fy + 0.1, c, skirt, 'pznzny');
@@ -232,7 +232,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
           soup.box('plaster', c.id, WORLD, cx0, cy0, cz0, cx1, cy1, cz1, BULKHEAD_PAINT, 'ny');
         } else {
           // Plaster all round (the top and bottom meet a slab); a skirting along the foot of each face.
-          soup.box('plaster', c.id, WORLD, cx0, cy0, cz0, cx1, cy1, cz1, wall(c.storey), 'pyny');
+          soup.box('plaster', c.id, WORLD, cx0, cy0 - SEAM, cz0, cx1, cy1 + SEAM, cz1, wall(c.storey), 'pyny');
           const t = PARTITION_THICKNESS / 2 + 0.012;
           const skirt = lin(0xe9e4da);
           if (c.y - c.hy < plan.levels[c.storey]!.floor + 0.05) {
@@ -248,6 +248,9 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
   }
   return soup.build();
 }
+
+/** Interior walls run this far into the slab above and the floor below, so no daylight shows at the joint. */
+const SEAM = 0.06;
 
 const PRODUCTS = [0xd94f3d, 0xf2c14e, 0x3d7dd9, 0x5aa65a, 0xf0efe9, 0xe58a3a, 0x8b4fb0, 0x2f2f2f];
 

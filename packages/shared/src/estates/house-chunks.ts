@@ -26,8 +26,6 @@ const SLAB_SPAN = 1;
 const STATIC_TOP = 0.5;
 /** A piece whose foot is this close to the ground (m) stands on it (on a lawn's or a terrace's finish). */
 const GROUND = 0.35;
-/** The middle of a wall safe's door above the floor (m): the client draws it there. */
-export const SAFE_HEIGHT = 1.4;
 /** How close two boxes come to count as touching (m): the houses are hand-built, with small gaps between pieces. */
 export const HOUSE_TOUCH = 0.25;
 
@@ -105,14 +103,6 @@ export function houseChunks(house: House, firstId: number): HouseChunking {
       continue;
     }
     if (c.y - c.hy <= STATIC_TOP + HOUSE_TOUCH && statics.some((s) => s.y + s.hy <= c.y - c.hy + HOUSE_TOUCH && near(c, s, HOUSE_TOUCH))) c.footed = true;
-  }
-  // The safe never falls (owner's rule), nor the wall panel it is set in: it stands alone in the rubble, still a safe.
-  const s = house.safe;
-  for (const c of chunks) {
-    if (c.kind === 'wall' && Math.abs(s.x - c.x) <= c.hx + 0.1 && Math.abs(s.z - c.z) <= c.hz + 0.1 && Math.abs(SAFE_HEIGHT - c.y) <= c.hy) {
-      c.fixed = true;
-      c.footed = true;
-    }
   }
   return { chunks, parts, statics };
 }

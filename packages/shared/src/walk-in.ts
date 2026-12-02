@@ -20,12 +20,14 @@ export const PARTITION_THICKNESS = 0.14;
 export const INNER_DOOR_WIDTH = 1.0;
 export const INNER_DOOR_HEIGHT = 2.2;
 /** Stairs: the tallest riser (the character steps up 0.3 m), the tread, each flight's width and the landings' depth. */
+/** Stock racks along a shop's outside walls: tall enough to cover the street windows' heads. */
+export const STOCK_RACK_HEIGHT = 3.1;
 export const STAIR_RISE = 0.19;
 export const STAIR_TREAD = 0.27;
-export const STAIR_LANE = 1.0;
+export const STAIR_LANE = 1.5;
 /** The thin wall between the up and down flights. */
 export const STAIR_GAP = 0.12;
-export const STAIR_LANDING = 1.1;
+export const STAIR_LANDING = 1.7;
 /** A tread or landing is a block this thick under its top (the flights stack, so they can't run solid to the floor). */
 export const STAIR_THICKNESS = 0.3;
 /** The balustrade round the flights: bars in a thin frame, so the stairs show from the room. */
@@ -382,7 +384,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     stairwell = {
       shaft: rect(end, end + dir * (length + hw), back, back + out * (width + hw)),
       landing: rect(end, end + dir * T, back, back + out * width),
-      hole: rect(end + dir * T, end + dir * length, back, back + out * width),
+      hole: rect(end + dir * T, end + dir * (length - hw), back, back + out * width),
       bulkheadTop: s.roof + BULKHEAD_HEIGHT,
       roof: base === 0,
     };
@@ -719,6 +721,27 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
     const it = g.items[0]!;
     if (blocked.some((t) => overlaps(t, footprint(cx, cz, it.w, it.d, yaw)))) continue;
     emit(g, cx, cz, yaw);
+  }
+  // A shop reads as a shop, not a glass box: stock racks up to the window heads along its back wall (the outside wall
+  // opposite its street doors), so you can't look straight through the building to the street behind. Street-facing
+  // windows stay clear, so a shot-out front can be climbed through.
+  if (room.use === 'shop' && room.storey === 0) {
+    const edgeStrip = (e: Edge): PlanRect => footprint(e.ax + (e.dx * e.length) / 2 + e.ix * 0.2, e.az + (e.dz * e.length) / 2 + e.iz * 0.2, Math.abs(e.dx) * e.length + 0.4, Math.abs(e.dz) * e.length + 0.4, 0);
+    const front = edges.find((e) => !e.partition && doors.some((d) => overlaps(d, edgeStrip(e), 0.3)));
+    const back = front && edges.find((e) => !e.partition && e.ix === -front.ix && e.iz === -front.iz && !doors.some((d) => overlaps(d, edgeStrip(e), 0.3)));
+    if (back) {
+      const e = back;
+      const w = 1.8;
+      const yaw = Math.atan2(e.ix, e.iz);
+      for (let a = 0.05 + w / 2; a <= e.length - w / 2 - 0.05 + 1e-6; a += w) {
+        const cx = e.ax + e.dx * a + e.ix * (0.45 / 2 + 0.03);
+        const cz = e.az + e.dz * a + e.iz * (0.45 / 2 + 0.03);
+        const f = footprint(cx, cz, w, 0.45, yaw);
+        if (!inside(f) || taken.some((t) => overlaps(t, f, 0.05))) continue;
+        taken.push(f);
+        emit({ w, d: 0.45, items: [{ kind: 'shelf', w, d: 0.45, h: STOCK_RACK_HEIGHT, solid: true, tint: 0xd8dde0, ox: 0, oz: 0 }] }, cx, cz, yaw);
+      }
+    }
   }
   // Against the walls: tall pieces on partitions first, then everything else wherever it fits.
   for (const g of groups.filter((x) => !x.free && x.items[0]!.kind !== 'rug')) {

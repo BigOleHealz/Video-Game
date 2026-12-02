@@ -734,6 +734,20 @@ describe('loose chairs and stools', () => {
     expect(sim.props.isStanding(chair.id)).toBe(false);
   });
 
+  it('a knocked seat indoors stays on its room\'s floor: the casino wings\' chairs never drop into the bay below', () => {
+    const seats = knockableProps(CITY_WITH_BASE).filter((p) => isSeatKind(p.kind) && p.seat?.room);
+    expect(seats.filter((p) => p.seat!.pocket)).toHaveLength(12 + 8);
+    for (const seat of seats) {
+      for (const [vx, vz] of [[6, 0], [-6, 0], [0, 6], [0, -6], [2, 1]] as const) {
+        const frames = simulateKnock(seat, { at: 3, vx, vz }, ground);
+        let low = Infinity;
+        for (let i = 0; i < frames.length; i += 7) low = Math.min(low, frames[i + 1]!);
+        expect(frames[1], `seat ${seat.id} starts on the floor`).toBeCloseTo(0, 3);
+        expect(low, `seat ${seat.id} knocked (${vx}, ${vz})`).toBeGreaterThan(-0.05);
+      }
+    }
+  });
+
   it('a seat sent flying stops at its room\'s wall', () => {
     const chair = knockableProps(CITY).find((p) => isSeatKind(p.kind) && p.seat?.model === 'props/casino/bar-stool-leather' && p.seat.h === 1.0)!;
     const room = chair.seat!.room!;
