@@ -418,7 +418,8 @@ export class CasaLumaView {
       const mat = mesh.material as THREE.Material;
       const g = mesh.geometry;
       const thin = mat === glass || mat === water || mat === M.lawn || mat === M.paving || mat === M.cove || mat === M.lamp || mat === M.rug || mat === M.rugEdge || mat === M.rugInset || mat === M.warm || mat === M.fruit || mat === M.bottle || mat === M.brass || this.flat.has(mat);
-      mesh.name = 'casa-luma';
+      // The glass's name lets glass-view find its panes and take out the ones that are shot.
+      mesh.name = mat === glass ? 'casa-luma:glass' : 'casa-luma';
       mesh.receiveShadow = mat !== glass && mat !== water;
       mesh.castShadow = false;
       if (mat === glass || mat === water) mesh.renderOrder = 1;

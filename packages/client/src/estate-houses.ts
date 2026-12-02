@@ -282,7 +282,7 @@ export class EstateHousesView {
       const g = geo.geometry();
       this.owned.push(g);
       const mesh = new THREE.Mesh(g, material(bucket));
-      mesh.name = `estate-houses:${bucket}`;
+      mesh.name = bucket === 'pane' || bucket === 'window' ? 'estate-houses:glass' : `estate-houses:${bucket}`;
       mesh.castShadow = false;
       mesh.receiveShadow = bucket !== 'pane';
       if (bucket === 'pane') mesh.renderOrder = 1;
@@ -375,6 +375,14 @@ export class EstateHousesView {
     return [...this.interiors.keys()].map((e) => e.id);
   }
 
+  /** Whether a door's glass has been shot out (set by the world: glass-view knows). */
+  private glassGone: ((d: HouseDoor) => boolean) | null = null;
+  /** The doors' glass follows the world's glass: a door whose pane is gone draws its frame only. */
+  setDoorGlass(gone: (d: HouseDoor) => boolean): void {
+    this.glassGone = gone;
+    this.placeLeaves();
+  }
+
   private placeLeaves(): void {
     this.leaves.forEach((leaf, i) => {
       const { door, half } = leaf;
@@ -408,6 +416,12 @@ export class EstateHousesView {
       this.s.set(door.alongX ? width - inset * 2 : 0.07, height - inset * 2.4, door.alongX ? 0.07 : width - inset * 2);
       this.p.set(centre.x, base + height / 2 + (door.kind === 'swing' ? 0.1 : 0), centre.z);
       this.glass.setMatrixAt(i, this.m.compose(this.p, this.q, this.s));
+      if (this.glassGone?.(door)) {
+        const none = new THREE.Matrix4().makeScale(0, 0, 0);
+        this.glass.setMatrixAt(i, none);
+        // A swinging leaf is a solid slab under its glass: it goes too. A sliding one is a slim frame: it stays.
+        if (door.kind === 'swing') this.frames.setMatrixAt(i, none);
+      }
     });
     this.frames.instanceMatrix.needsUpdate = true;
     this.glass.instanceMatrix.needsUpdate = true;

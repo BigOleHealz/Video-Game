@@ -361,7 +361,7 @@ export class GlassView {
     const targets: Target[] = [];
     group.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || !/:(shop)?glass$/.test(mesh.name)) return;
+      if (!mesh.isMesh || !/:(shop|upper)?glass$/i.test(mesh.name)) return;
       const g = mesh.geometry;
       const pos = g.getAttribute('position') as THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
       const interleaved = (pos as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute;

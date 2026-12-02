@@ -13,7 +13,7 @@ import type { Footprint } from './block';
  * Plan (metres, x east, z south): the footprint is x 13..37, z -418..-408; walls are 0.3 thick; the front (the south
  * face) is the street side.
  */
-export const CAFE: Footprint = { id: 'lantern-cafe', kind: 'cafe', name: 'Caffè Lanterna', x: 25, z: -413, w: 24, d: 10, h: 5, open: true, bespoke: true, unbreakableGlass: true, front: 's' };
+export const CAFE: Footprint = { id: 'lantern-cafe', kind: 'cafe', name: 'Caffè Lanterna', x: 25, z: -413, w: 24, d: 10, h: 5, open: true, bespoke: true, front: 's' };
 
 export const CAFE_WEST = CAFE.x - CAFE.w / 2;
 export const CAFE_EAST = CAFE.x + CAFE.w / 2;
