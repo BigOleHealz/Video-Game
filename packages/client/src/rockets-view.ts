@@ -4,12 +4,14 @@ import type { RocketSound } from './audio/rockets';
 import { WATER_LEVEL, aimHeight, aimRay, ballisticVelocity, isMortar, ROCKET_START, RocketKind, rocketAt, rocketDirection, rocketSpeed, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
 import type { Effects } from './fx';
 import { missileIncoming } from './lock-hud';
-import { STINGER_MISSILE_TAIL } from './weapons';
+import { STINGER_LENGTH, STINGER_MISSILE_TAIL } from './weapons';
 
 /** How long our own predicted rocket waits for the server's (s) before it's taken as never fired. */
 const PREDICT_WAIT = 0.6;
 /** Where the tube's back end is behind the muzzle (m), for the backblast. */
 const TUBE_LENGTH = 0.95;
+/** The Stinger's backblast leaves its aft end, the whole 1.52 m tube behind the muzzle. */
+const tubeBehind = (kind: number | undefined): number => (kind === RocketKind.Stinger ? STINGER_LENGTH : TUBE_LENGTH);
 /** The warhead's middle along the launcher model's bore (z), and its length (m); the motor behind it. */
 const WARHEAD_Z = -0.45;
 const WARHEAD_LENGTH = 0.42;
@@ -117,7 +119,7 @@ export class RocketsView {
     if (this.predicted) this.drop(this.predicted);
     this.predicted = { rocket, mesh: this.mesh(kind), last: null, age: 0 };
     // Our own launch is heard through the local shot.
-    this.fx.launch(rocket.x, rocket.y, rocket.z, rocket.dx, rocket.dy, rocket.dz, TUBE_LENGTH);
+    this.fx.launch(rocket.x, rocket.y, rocket.z, rocket.dx, rocket.dy, rocket.dz, tubeBehind(kind));
   }
 
   /** We fired the mortar: its bomb leaves the tube now on the launch the server will work out from the same aim (mortar.ts mortarAim). */
@@ -166,7 +168,7 @@ export class RocketsView {
       // An aircraft's rockets aren't predicted, so our own launch flashes here too.
       if (r.shooter !== self || r.kind === RocketKind.Hydra || r.kind === RocketKind.Missile) {
         if (r.kind === RocketKind.Shell) this.fx.cannon(r.x, r.y, r.z, r.dx, r.dy, r.dz);
-        else if (!isMortar(r.kind)) this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, TUBE_LENGTH);
+        else if (!isMortar(r.kind)) this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, tubeBehind(r.kind));
         this.onLaunch(r);
       }
     }
