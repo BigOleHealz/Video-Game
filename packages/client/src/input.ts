@@ -237,9 +237,10 @@ export class InputSampler {
         this.policePressed = true;
         this.onPolice?.();
       }
-      // 1 to 9 pick the first nine weapons, and 0 the tenth.
+      // 1 to 9 pick the first nine weapons, 0 the tenth, and the minus key the eleventh (the mortar).
       const digit = /^Digit([0-9])$/.exec(code);
       if (digit) this.select = (Number(digit[1]) + 9) % 10;
+      if (code === 'Minus') this.select = 10;
     }
     if (down) this.keys.add(code);
     else this.keys.delete(code);
