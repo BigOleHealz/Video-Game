@@ -49,6 +49,7 @@ import {
   type Target,
   type VehicleState,
 } from '@game/shared';
+import { pastWindows, type Glass } from './glass';
 
 /**
  * Someone a charge can stick to or a mine can go off under: where their feet are, and which way they face. A dog is
@@ -64,6 +65,8 @@ export interface ChargeHost {
   damageVehicle(id: number, amount: number, tick: number, attacker: number): void;
   /** Everyone alive on foot this tick: players, pedestrians, officers, the infected. */
   people(): Iterable<ChargePerson>;
+  /** The room's breakable building glass, where it has any: a charge flies on through a window that's gone. */
+  glass?(): Glass | undefined;
 }
 
 /** Ticks a charge's thrower is left out of its flight, so it doesn't stick to the hand that threw it. */
@@ -208,7 +211,8 @@ export class Charges {
     dz /= length;
     let reach = length;
     let what: 'wall' | 'ground' | 'person' | 'sea' | null = null;
-    const wall = physics.raycast(from.x, from.y, from.z, dx, dy, dz, reach);
+    const glass = this.host.glass?.();
+    const wall = pastWindows(glass, (x, y, z, m) => physics.raycast(x, y, z, dx, dy, dz, m), from.x, from.y, from.z, dx, dy, dz, reach, (pane) => glass!.isBroken(pane));
     if (wall) {
       reach = wall.t;
       what = 'wall';
