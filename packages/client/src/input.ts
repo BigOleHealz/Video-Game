@@ -319,8 +319,6 @@ export class InputSampler {
         else this.usePressed = true;
       }
       if (code === 'Mouse0') this.deploy();
-      // The right mouse button's toggle (the sights, or a HIMARS's pod).
-      if (code === 'Mouse2' && (!this.touch.driving || this.layingPod) && this.sightsAllowed) this.sightsOn = !this.sightsOn;
       if (code === 'Space') this.jumpPressed = true;
       if (code === 'KeyC') this.crouchPressed = true;
       if (code === 'KeyZ') this.pronePressed = true;
