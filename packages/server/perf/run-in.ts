@@ -1,4 +1,4 @@
-import { knockableProps, MAINLAND, PropKind } from '@game/shared';
+import { knockableProps, MAINLAND, PropKind, VehicleModel } from '@game/shared';
 
 /**
  * The crash bot's run at the café (perf/bots.ts): where it turns in, the gap it aims through, and when traffic is in
@@ -10,10 +10,17 @@ const car = MAINLAND.vehicles[0]!;
  * Drive up the avenue towards the cross street, then run in at the café's south face. The turn starts 19 m short of
  * the face: from 11 m the car swung wide at 16 m/s into the traffic signal on the corner, which since signals became
  * solid (#292) folds over and leaves the car 40% of its speed, too slow to break the café (the soak's crash bot failed).
- * Half a metre left of the lane's centre, so the car passes the signal on the near corner of the cross street with a
- * metre and more to spare.
+ * 1.7 m left of the lane's centre (the Humvee is 2.3 m wide), so it passes the signal on the near corner of the cross
+ * street with half a metre to spare.
  */
-export const SWING = { x: car.x - 0.5, z: cafe.z + cafe.d / 2 + 19 };
+/**
+ * The crash bot drives a Humvee, parked on the lane just behind SWING (the perf servers park it: startGameServer's carAt,
+ * CAR_AT). A building front takes momentum from a car since #514: a 1450 kg car must hit the café at about 17 m/s square
+ * on to break it and the bot's slanted run only reaches 13 to 17, so it stopped dead at the wall about half the time; the
+ * 2700 kg Humvee breaks it from about 9 m/s and always has that. The perf measures the tick and the collapse, not the walls.
+ */
+export const CRASH_CAR = { x: car.x - 1.7, z: cafe.z + cafe.d / 2 + 22, yaw: 0, model: VehicleModel.Humvee };
+export const SWING = { x: car.x - 1.7, z: cafe.z + cafe.d / 2 + 19 };
 /**
  * The run in crosses the corner sidewalk between the traffic signal and the street lamp by the café's south-west corner.
  * Both are walls to a slow car (a lamp below 4 m/s). Aiming at the café's centre took the car past the lamp with a metre

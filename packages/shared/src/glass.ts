@@ -121,7 +121,7 @@ interface Building {
   /** Local cell indices that hold glass. */
   glass: Set<number>;
   /** Where each kit pane's glass is in its cell, by local index: along the facade (m from the facade's start) and up (m). */
-  openings: Map<number, { a0: number; a1: number; y0: number; y1: number }>;
+  openings: Map<number, { a0: number; a1: number; y0: number; y1: number; piece: string; start: number; sx: number; py: number; sy: number }>;
   /** Of those, the cells whose glass you see through (the storefronts' clear shop glass, not the mirrored windows). */
   clear: Set<number>;
   /** Where its glass is (x0, x1, z0, z1): the footprint, or for hand-placed panes the panes themselves (a mansion's glass runs out into its grounds). */
@@ -185,7 +185,7 @@ export class GlassMap {
         const f = facades.find((side) => Math.abs(side.dx - Math.cos(p.yaw)) < 1e-6 && Math.abs(side.dz + Math.sin(p.yaw)) < 1e-6);
         if (o && f) {
           const start = (p.x - f.ox) * f.dx + (p.z - f.oz) * f.dz;
-          building.openings.set(local, { a0: start + o.x0 * p.sx, a1: start + o.x1 * p.sx, y0: p.y + o.y0 * p.sy, y1: p.y + o.y1 * p.sy });
+          building.openings.set(local, { a0: start + o.x0 * p.sx, a1: start + o.x1 * p.sx, y0: p.y + o.y0 * p.sy, y1: p.y + o.y1 * p.sy, piece: p.piece, start, sx: p.sx, py: p.y, sy: p.sy });
         }
       }
       this.buildings.push(building);
@@ -287,6 +287,26 @@ export class GlassMap {
     const f = b.facades.find((s) => column >= s.base && column < s.base + s.n)!;
     const along = (x - f.ox) * f.dx + (z - f.oz) * f.dz;
     return along >= o.a0 - OPENING_MARGIN && along <= o.a1 + OPENING_MARGIN;
+  }
+
+  /**
+   * A kit pane's glass hole in world space: the axis its facade runs along, the hole's span on it, its heights and the
+   * kit piece. Null for hand-placed panes and panes without a kit opening.
+   */
+  opening(id: number, rect?: { x0: number; x1: number; y0: number; y1: number }): { axis: 'x' | 'z'; a0: number; a1: number; y0: number; y1: number; piece: string } | null {
+    const b = this.buildings[paneBuilding(id)];
+    if (!b || b.custom || !b.glass.has(paneLocal(id))) return null;
+    const o = b.openings.get(paneLocal(id));
+    if (!o) return null;
+    const column = Math.floor(paneLocal(id) / (b.floors + 1));
+    const f = b.facades.find((s) => column >= s.base && column < s.base + s.n);
+    if (!f) return null;
+    const alongX = Math.abs(f.dx) > 0.5;
+    const [o0, d] = alongX ? [f.ox, f.dx] : [f.oz, f.dz];
+    // `rect`: another part of the piece than its glass, in the piece's own frame (m along it from its start, m up).
+    const [a0, a1, y0, y1] = rect ? [o.start + rect.x0 * o.sx, o.start + rect.x1 * o.sx, o.py + rect.y0 * o.sy, o.py + rect.y1 * o.sy] : [o.a0, o.a1, o.y0, o.y1];
+    const [p, q] = [o0 + d * a0, o0 + d * a1];
+    return { axis: alongX ? 'x' : 'z', a0: Math.min(p, q), a1: Math.max(p, q), y0, y1, piece: o.piece };
   }
 
   /** Every pane with its middle within `r` of a point (a blast, or something falling past). */

@@ -415,8 +415,8 @@ export const SEAT_CLIPS = ['drive', 'sit'] as const;
 export type SeatClip = (typeof SEAT_CLIPS)[number];
 /** Easing into and out of the seated clip, s (the time constant). */
 const SEAT_FADE = 0.08;
-/** The Beach Club party's clips (CMU mocap: dances, cheering, a drink, talking; and the sit), from their own set fetched near the club. */
-export const PARTY_CLIPS = ['twist', 'salsa', 'charleston', 'cheer', 'drink', 'chat', 'sit'] as const;
+/** The Beach Club party's clips (CMU mocap: dances, cheering, a drink, talking; and the sit), from their own set fetched near the club; Club Lucero's dancers add the pole, sway and pose of the female club set. */
+export const PARTY_CLIPS = ['twist', 'salsa', 'charleston', 'cheer', 'drink', 'chat', 'sit', 'pole', 'sway', 'pose'] as const;
 export type PartyClip = (typeof PARTY_CLIPS)[number];
 /** Crossfade between party clips, and into and out of them, s (the time constant). */
 const PARTY_FADE = 0.25;

@@ -206,7 +206,7 @@ export class CasinoUi {
   }
 
   /** Each frame: where the player is (for prompts and for whether to show the table), and the server tick for the countdowns. */
-  frame(x: number, z: number, serverTick: number): void {
+  frame(x: number, z: number, serverTick: number, y = 0): void {
     this.tickNow = serverTick;
     this.self = { x, z };
     // Rebuild the panel only when it should appear or go, not on every step (that would eat taps on its buttons).
@@ -214,7 +214,7 @@ export class CasinoUi {
     const changed = near !== this.wasNear;
     this.wasNear = near;
     const taken = this.state?.seats.map((s) => s.player !== 0) ?? [];
-    const line = casinoPrompt({ x, z, inside: this.inside, seated: this.seat >= 0, taken, touch: this.touch }) ?? (this.inside ? null : towerPrompt(x, z, this.touch));
+    const line = casinoPrompt({ x, z, inside: this.inside, seated: this.seat >= 0, taken, touch: this.touch }) ?? (this.inside ? null : towerPrompt(x, z, this.touch, y));
     this.hint.style.display = line ? 'block' : 'none';
     if (line) this.hint.textContent = line;
     if (this.state && changed) this.render();

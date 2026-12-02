@@ -28,6 +28,16 @@ describe('swingPose', () => {
     }
   });
 
+  it('keeps the hands at the right shoulder at rest and out in front at contact, with the hips leading', () => {
+    expect(READY.at[0]).toBeGreaterThan(0.1);
+    expect(READY.pitch).toBeGreaterThan(Math.PI / 2);
+    const windup = bat.windup! * TICK_DT;
+    const strike = swingPose(bat, windup - 1e-6);
+    expect(strike.at[2]).toBeLessThan(READY.at[2] - 0.15);
+    expect(swingPose(bat, windup * 0.6).twist).toBeLessThan(-0.5);
+    expect(swingPose(bat, windup + 0.15).twist).toBeGreaterThan(0.5);
+  });
+
   it('moves smoothly: no jump between frames at 60 Hz bigger than the whip itself', () => {
     let prev = swingPose(bat, 0);
     for (let t = 1 / 60; t < bat.interval * TICK_DT; t += 1 / 60) {

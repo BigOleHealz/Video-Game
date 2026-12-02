@@ -5,7 +5,7 @@ import { initPhysics } from './physics';
 import { Buttons } from './movement';
 import { createRng } from './rng';
 import { Simulation } from './sim';
-import { CAR_CLASSES, CHEETAH, CRASH_DAMAGE_PER_MS, CRASH_DAMAGE_SPEED, POLICE_CAR, VEHICLE_HEALTH, TRAFFIC_SHARES, carClassIndex, carFootprintExit, carHitSeverity, PERSON_RADIUS, carSpec, coastSpeed, hitPerson, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
+import { CAR_CLASSES, CHEETAH, CRASH_DAMAGE_PER_MS, CRASH_DAMAGE_SPEED, POLICE_CAR, VEHICLE_HEALTH, TRAFFIC_SHARES, carClassIndex, carFootprintExit, carHitSeverity, PERSON_RADIUS, carSpec, breakThroughKeep, coastSpeed, hitPerson, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
 import { MAINLAND } from './world/mainland';
 
 beforeAll(() => initPhysics());
@@ -486,5 +486,19 @@ describe('carFootprintExit', () => {
     expect(side.z).toBeCloseTo(0, 6);
     // Standing still, either end will do.
     expect(carFootprintExit({ ...car, speed: 0 }, 0, CHEETAH.halfLength - 0.2, PERSON_RADIUS, true)!.z).toBeGreaterThan(0);
+  });
+});
+
+describe('breaking through a building panel', () => {
+  it('stops a normal car almost dead, the Humvee keeps more, and a tank ploughs on', () => {
+    const cheetah = breakThroughKeep(CHEETAH.mass, 55);
+    const humvee = breakThroughKeep(2700, 30);
+    expect(cheetah).toBeLessThan(0.35);
+    expect(breakThroughKeep(CHEETAH.mass, 30)).toBeLessThan(0.1);
+    expect(humvee).toBeGreaterThan(breakThroughKeep(CHEETAH.mass, 30) + 0.2);
+    expect(breakThroughKeep(60000, 8)).toBeGreaterThan(0.8);
+  });
+  it('costs more the slower it goes', () => {
+    expect(breakThroughKeep(2700, 10)).toBeLessThan(breakThroughKeep(2700, 30));
   });
 });

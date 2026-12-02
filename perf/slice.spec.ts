@@ -88,9 +88,10 @@ async function worstFrame(page: Page, ms = 1500): Promise<RenderInfo> {
  * Draws in one frame by top-level scene group, split into the view and shadow passes, so a report
  * can say where draws went (perf/draw-report.mjs). Counts each render item as three issues it.
  */
-async function drawGroups(page: Page): Promise<Record<string, { main: number; shadow: number }>> {
+async function drawGroups(page: Page): Promise<Record<string, { main: number; shadow: number; triangles: number }>> {
   return page.evaluate(async () => {
-    type Obj = { name: string; type: string; parent: Obj | null; isMesh?: boolean; onBeforeRender: (...a: unknown[]) => void };
+    type Geo = { index: { count: number } | null; attributes: { position?: { count: number } }; drawRange: { start: number; count: number } };
+    type Obj = { name: string; type: string; parent: Obj | null; isMesh?: boolean; geometry?: Geo; count?: number; onBeforeRender: (...a: unknown[]) => void };
     const scene = (window as unknown as { __game: { scene: Obj & { traverse(f: (o: Obj) => void): void } } }).__game.scene;
     let proto: Record<string, unknown> | null = null;
     scene.traverse((o) => {
@@ -99,7 +100,7 @@ async function drawGroups(page: Page): Promise<Record<string, { main: number; sh
       while (p && !Object.prototype.hasOwnProperty.call(p, 'onBeforeRender')) p = Object.getPrototypeOf(p) as Record<string, unknown> | null;
       proto = p;
     });
-    const counts: Record<string, { main: number; shadow: number }> = {};
+    const counts: Record<string, { main: number; shadow: number; triangles: number }> = {};
     if (!proto) return counts;
     const topOf = (o: Obj): Obj => {
       let top = o;
@@ -113,10 +114,15 @@ async function drawGroups(page: Page): Promise<Record<string, { main: number; sh
       if (!on) return;
       const top = topOf(this);
       const key = top.name || top.type;
-      const c = (counts[key] ??= { main: 0, shadow: 0 });
+      const c = (counts[key] ??= { main: 0, shadow: 0, triangles: 0 });
       // The sun's shadow camera is the only orthographic one in the world.
       if (camera.isOrthographicCamera) c.shadow++;
-      else c.main++;
+      else {
+        c.main++;
+        // What this draw submits: the index (or vertices) inside its draw range, times the instances.
+        const g = this.geometry;
+        if (g) c.triangles += Math.round((Math.min(g.drawRange.count, (g.index?.count ?? g.attributes.position?.count ?? 0) - g.drawRange.start) / 3) * (this.count ?? 1));
+      }
     };
     try {
       await new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -258,7 +264,7 @@ for (const tier of ['low', 'medium'] as const) {
     // counts what has landed by now: under SwiftShader its warm-ups take minutes, and its budgets aren't close on draws.
     const lowFirstDownload = tier === 'low' ? await settle(page, bytes) : null;
     const frames: Record<string, RenderInfo> = {};
-    const groups: Record<string, Record<string, { main: number; shadow: number }>> = {};
+    const groups: Record<string, Record<string, { main: number; shadow: number; triangles: number }>> = {};
     // Noon (sun shadows) and night (street lights on) are the two expensive looks.
     for (const hour of [12, 21]) {
       await game(page, `g.setTime(${hour})`);

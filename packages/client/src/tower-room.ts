@@ -1,16 +1,13 @@
 import * as THREE from 'three/webgpu';
-import { MAINLAND, TOWERS, towerAction, type RoomKind, type TowerRoom } from '@game/shared';
+import { LOBBY_CEILING, MAINLAND, TOWERS, towerAction, type RoomKind, type TowerRoom } from '@game/shared';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { disposeObject } from './assets';
 
 /** What Use does here at a hero tower, as a line for the player; null when nothing. Pure, so it is unit-tested. */
-export function towerPrompt(x: number, z: number, touch: boolean): string | null {
-  const action = towerAction(x, z);
+export function towerPrompt(x: number, z: number, touch: boolean, y = 0): string | null {
+  const action = towerAction(x, z, y);
   if (!action) return null;
-  const key = touch ? 'Tap ENTER' : 'Press E';
-  if (action.kind === 'enter') return `${key} to enter ${action.tower.name}`;
-  if (action.kind === 'leave') return `${key} to go out to the street`;
-  return `${key} to take the lift to ${action.to.floor === 0 ? 'the lobby' : action.to.label}`;
+  return `${touch ? 'Tap ENTER' : 'Press E'} to take the lift to ${action.kind === 'down' ? 'the lobby' : action.to.label}`;
 }
 
 const std = (color: number, roughness = 0.7, metalness = 0, emissive = 0x000000, emissiveIntensity = 1): THREE.MeshStandardNodeMaterial =>
@@ -28,13 +25,8 @@ interface Palette {
   column: THREE.Material;
 }
 
-function palette(kind: RoomKind, tower: string): Palette {
-  const hotel = tower === 'maravela';
+function palette(kind: RoomKind): Palette {
   switch (kind) {
-    case 'lobby':
-      return hotel
-        ? { floor: std(0xe9e2d3, 0.18), wall: std(0xd9cdb6, 0.8), ceiling: std(0xf2ede4, 0.9), low: std(0x3d5a57, 0.95), high: std(0x6b4a2e, 0.45), column: std(0xf0ebe0, 0.25) }
-        : { floor: std(0x4a4d52, 0.2), wall: std(0xb9bcc0, 0.6, 0.1), ceiling: std(0xdfe2e5, 0.9), low: std(0x2f4a33, 0.9), high: std(0x1d1f22, 0.3, 0.5), column: std(0x9aa0a6, 0.3, 0.6) };
     case 'corridor':
       return { floor: std(0x5a2f34, 0.95), wall: std(0xcbbd9f, 0.85), ceiling: std(0xefe9dc, 0.9), low: std(0x5a3a22, 0.5), high: std(0x5a3a22, 0.5), column: std(0xcbbd9f, 0.85) };
     case 'suite':
@@ -58,7 +50,7 @@ export class TowerRoomView {
   constructor(readonly room: TowerRoom, lights: boolean, view?: THREE.Texture) {
     const { x: CX, z: CZ, hx: HX, hz: HZ, height: H, kind } = room;
     const tower = TOWERS.find((t) => t.id === room.tower)!;
-    const p = palette(kind, room.tower);
+    const p = palette(kind);
     const g = this.group;
     const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, shadow = false): THREE.Mesh => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -74,15 +66,14 @@ export class TowerRoomView {
     box(0.3, H, HZ * 2, CX - HX - 0.15, H / 2, CZ, p.wall);
     box(0.3, H, HZ * 2, CX + HX + 0.15, H / 2, CZ, p.wall);
     const southWindows = kind === 'suite' || kind === 'office';
-    const southGlass = kind === 'lobby';
-    if (!southWindows && !southGlass) box(HX * 2, H, 0.3, CX, H / 2, CZ + HZ + 0.15, p.wall);
+    if (!southWindows) box(HX * 2, H, 0.3, CX, H / 2, CZ + HZ + 0.15, p.wall);
     const skirting = std(0x2a2522, 0.6);
     for (const s of [-1, 1]) box(0.04, 0.12, HZ * 2, CX + s * (HX - 0.02), 0.06, CZ, skirting);
     box(HX * 2, 0.12, 0.04, CX, 0.06, CZ - HZ + 0.02, skirting);
 
-    // The south side: a lit window wall behind blinds or curtains, or the lobby's glass front with its doors.
-    if (southWindows || southGlass) {
-      if (view && southWindows) {
+    // The south side: a lit window wall behind blinds or curtains.
+    if (southWindows) {
+      if (view) {
         // The captured view, unlit: it already holds the outside's light.
         // A render target samples upside down on a plane's UVs (three keeps this the same on both backends), so flip V.
         const paneGeometry = new THREE.PlaneGeometry(HX * 2, H);
@@ -92,12 +83,12 @@ export class TowerRoomView {
         pane.position.set(CX, H / 2, CZ + HZ + 0.15);
         pane.rotation.y = Math.PI;
         g.add(pane);
-      } else box(HX * 2, H, 0.1, CX, H / 2, CZ + HZ + 0.2, std(0xf3f1ea, 0.9, 0, 0xfff6e2, southGlass ? 1.6 : 1.1));
+      } else box(HX * 2, H, 0.1, CX, H / 2, CZ + HZ + 0.2, std(0xf3f1ea, 0.9, 0, 0xfff6e2, 1.1));
       const mullion = std(0x1c1d1f, 0.4, 0.6);
       const bays = Math.max(2, Math.round((HX * 2) / 2.4));
       for (let i = 0; i <= bays; i++) box(0.08, H, 0.12, CX - HX + (i * HX * 2) / bays, H / 2, CZ + HZ + 0.08, mullion);
       box(HX * 2, 0.1, 0.14, CX, H - 0.05, CZ + HZ + 0.08, mullion);
-      if (view && southWindows) {
+      if (view) {
         // Blinds pulled right up, or curtains gathered at the ends, so the view shows.
         const cloth = std(kind === 'office' ? 0xe7e4dc : 0xf2ece0, 0.95);
         if (kind === 'office') box(HX * 2 - 0.2, 0.3, 0.06, CX, H - 0.3, CZ + HZ - 0.05, cloth);
@@ -114,7 +105,7 @@ export class TowerRoomView {
         const merged = mergeGeometries(slats)!;
         for (const s of slats) s.dispose();
         g.add(new THREE.Mesh(merged, std(0xe7e4dc, 0.6, 0, 0xffffff, 0.12)));
-      } else if (kind === 'suite') {
+      } else {
         // Sheer curtains, gathered at the ends of each bay.
         const sheer = new THREE.MeshStandardNodeMaterial({ color: 0xf6f1e6, roughness: 1, transparent: true, opacity: 0.55, emissive: 0xfff3dc, emissiveIntensity: 0.35, side: THREE.DoubleSide });
         const w = HX * 2;
@@ -126,14 +117,6 @@ export class TowerRoomView {
         curtain.position.set(CX, (H - 0.2) / 2 + 0.05, CZ + HZ - 0.12);
         curtain.rotation.y = Math.PI;
         g.add(curtain);
-      } else {
-        // Lobby: brass-framed double doors in the middle of the glass, under an EXIT sign.
-        const exit = room.exit!;
-        const brass = std(0xc8a35a, 0.3, 0.9);
-        box(3.2, 2.8, 0.14, exit.x, 1.4, CZ + HZ + 0.05, std(0x2a2b2d, 0.2, 0.2));
-        box(3.4, 0.12, 0.16, exit.x, 2.86, CZ + HZ + 0.03, brass);
-        box(0.06, 2.8, 0.16, exit.x, 1.4, CZ + HZ + 0.02, brass);
-        this.sign(['EXIT'], '#9fe6a0', exit.x, 3.25, CZ + HZ - 0.06, 1.4, 0.35, Math.PI);
       }
     }
 
@@ -142,11 +125,10 @@ export class TowerRoomView {
     box(2.2, 2.5, 0.08, room.lift.x, 1.25, CZ - HZ + 0.04, steel);
     box(0.04, 2.5, 0.1, room.lift.x, 1.25, CZ - HZ + 0.05, std(0x2a2b2d, 0.3, 0.5));
     box(2.6, 0.14, 0.12, room.lift.x, 2.57, CZ - HZ + 0.06, std(0x3a3532, 0.4, 0.4));
-    const next = tower.rooms[(tower.rooms.indexOf(room) + 1) % tower.rooms.length]!;
-    this.sign([room.floor === 0 ? 'L' : String(room.floor), `▲ ${next.floor === 0 ? 'L' : next.floor}`], '#ffb347', room.lift.x, 2.9, CZ - HZ + 0.02, 0.8, 0.4, 0);
+    const next = tower.rooms[tower.rooms.indexOf(room) + 1];
+    this.sign([String(room.floor), next ? `▲ ${next.floor}` : '▼ L'], '#ffb347', room.lift.x, 2.9, CZ - HZ + 0.02, 0.8, 0.4, 0);
 
-    // Room dressing by kind: the room name on the wall, corridor doors, office ceiling grid.
-    if (kind === 'lobby') this.sign([tower.name.toUpperCase()], room.tower === 'maravela' ? '#b48a4a' : '#d0d4d8', CX - HX + 0.02, H * 0.62, CZ, Math.min(HZ * 1.6, 9), 1, Math.PI / 2);
+    // Room dressing by kind: corridor doors, office ceiling grid.
     if (kind === 'corridor') {
       const door = std(0x4a2f1c, 0.5);
       const plate = std(0xc8a35a, 0.3, 0.9);
@@ -179,7 +161,7 @@ export class TowerRoomView {
     if (lights) {
       const n = Math.max(1, Math.round(HZ * HX / 40));
       for (let i = 0; i < n; i++) {
-        const light = new THREE.PointLight(kind === 'office' ? 0xf4f6ff : 0xffe2b8, kind === 'lobby' ? 70 : 35, Math.max(HX, HZ) * 2, 2);
+        const light = new THREE.PointLight(kind === 'office' ? 0xf4f6ff : 0xffe2b8, 35, Math.max(HX, HZ) * 2, 2);
         light.position.set(CX - HX + ((i + 0.5) * HX * 2) / n, H - 0.6, CZ);
         g.add(light);
       }
@@ -217,54 +199,86 @@ export class TowerRoomView {
 }
 
 /**
- * The street doors on the hero towers' sidewalk faces: a lit glass doorway with the tower's name over it, so
- * players can see where to press Use. Always loaded (they sit at the spawn block), so every tower's doors are merged
- * into three draws: the glass, the frames and canopies, and the name signs (one canvas, a row per tower).
+ * The hero towers' street fronts and lift cores: a canopy with the tower's name over each street doorway (the walk-in
+ * lobby's own, open), and in each lobby the lift core players ride up from: clad in stone, brushed-steel doors on its
+ * north face and the floors it serves over them. Always loaded (they sit at the spawn block), so every tower's pieces
+ * are merged into two draws: the solid parts (vertex-coloured) and the signs (one canvas, two rows per tower).
  */
 export function towerDoors(): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
-  const glass = std(0x9fb4bf, 0.1, 0.2, 0xffe9c4, 0.9);
-  const frame = std(0x1c1d1f, 0.4, 0.7);
-  const parts: Record<'glass' | 'frame' | 'sign', THREE.BufferGeometry[]> = { glass: [], frame: [], sign: [] };
+  const solids: THREE.BufferGeometry[] = [];
+  const signs: THREE.BufferGeometry[] = [];
   const rowHeight = 96;
+  const rows = TOWERS.length * 2;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
-  canvas.height = rowHeight * TOWERS.length;
+  canvas.height = rowHeight * rows;
   const c = canvas.getContext('2d')!;
-  c.font = '600 56px system-ui, sans-serif';
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   const place = new THREE.Matrix4();
   const turn = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
-  TOWERS.forEach((t, row) => {
-    // The face is 2 m behind the door spot, on the side away from the sidewalk.
-    const out = Math.sign(t.doorExit.x - t.door.x) || 1;
-    const fx = t.door.x - out * 2 + out * 0.04;
-    turn.setFromAxisAngle(up, out > 0 ? Math.PI / 2 : -Math.PI / 2);
-    const add = (part: keyof typeof parts, geo: THREE.BufferGeometry, y: number, d = 0): void => {
-      place.compose(new THREE.Vector3(fx + out * d, y, t.door.z), turn, new THREE.Vector3(1, 1, 1));
-      parts[part].push(geo.applyMatrix4(place));
-    };
-    add('glass', new THREE.BoxGeometry(3, 2.8, 0.06), 1.4);
-    add('frame', new THREE.BoxGeometry(3.3, 0.16, 0.12), 2.88, 0.03);
-    add('frame', new THREE.BoxGeometry(0.06, 2.8, 0.1), 1.4, 0.03);
-    // A canopy over the door.
-    add('frame', new THREE.BoxGeometry(4.2, 0.12, 1.6), 3.3, 0.8);
-    c.fillStyle = t.id === 'maravela' ? '#e2c27a' : '#e6eaee';
-    c.fillText(t.name.toUpperCase(), 256, row * rowHeight + 50);
-    // This tower's row of the shared canvas (canvas rows run down from the top; uv v runs up).
-    const sign = new THREE.PlaneGeometry(4, 0.75);
-    const uv = sign.getAttribute('uv');
-    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / TOWERS.length);
-    add('sign', sign, 3.85, 0.02);
+  const tint = new THREE.Color();
+  const solid = (geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, yaw: number): void => {
+    turn.setFromAxisAngle(up, yaw);
+    place.compose(new THREE.Vector3(x, y, z), turn, new THREE.Vector3(1, 1, 1));
+    geo.applyMatrix4(place);
+    tint.setHex(color, THREE.SRGBColorSpace);
+    const n = geo.getAttribute('position').count;
+    const colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) colors.set([tint.r, tint.g, tint.b], i * 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    solids.push(geo);
+  };
+  /** Row `row` of the shared canvas on a w x h plane (canvas rows run down from the top; uv v runs up). */
+  const sign = (row: number, w: number, h: number, x: number, y: number, z: number, yaw: number): void => {
+    const geo = new THREE.PlaneGeometry(w, h);
+    const uv = geo.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / rows);
+    turn.setFromAxisAngle(up, yaw);
+    place.compose(new THREE.Vector3(x, y, z), turn, new THREE.Vector3(1, 1, 1));
+    signs.push(geo.applyMatrix4(place));
+  };
+  TOWERS.forEach((t, i) => {
+    const { door, core } = t;
+    const gold = t.id === 'maravela';
+    // The street front: a canopy over the doorway and the name above it, on the face (a plane facing out of it).
+    const face = door.x + door.out * 0.17;
+    const outward = door.out > 0 ? Math.PI / 2 : -Math.PI / 2;
+    solid(new THREE.BoxGeometry(4.2, 0.12, 1.6), 0x1c1d1f, face + door.out * 0.8, 3.35, door.z, outward);
+    solid(new THREE.BoxGeometry(4.3, 0.08, 0.06), gold ? 0xc8a35a : 0x9aa0a6, face + door.out * 1.6, 3.35, door.z, outward);
+    c.font = '600 56px system-ui, sans-serif';
+    c.fillStyle = gold ? '#e2c27a' : '#e6eaee';
+    c.fillText(t.name.toUpperCase(), 256, i * 2 * rowHeight + 50);
+    sign(i * 2, 4, 0.75, face + door.out * 0.02, 3.9, door.z, outward);
+
+    // The lift core, floor to ceiling, and on its north face the doors, their surround and the floors over them.
+    const w = core.x1 - core.x0;
+    const d = core.z1 - core.z0;
+    const x = (core.x0 + core.x1) / 2;
+    const n = core.z0;
+    solid(new THREE.BoxGeometry(w, LOBBY_CEILING, d), gold ? 0xd9cdb6 : 0xb9bcc0, x, LOBBY_CEILING / 2, (core.z0 + core.z1) / 2, 0);
+    solid(new THREE.BoxGeometry(1.7, 2.45, 0.1), gold ? 0x6b4a2e : 0x2a2b2d, x, 1.225, n - 0.04, 0);
+    for (const s of [-0.43, 0.43]) solid(new THREE.BoxGeometry(0.84, 2.25, 0.04), 0xb8bcc0, x + s, 1.125, n - 0.1, 0);
+    solid(new THREE.BoxGeometry(0.02, 2.25, 0.05), 0x2a2b2d, x, 1.125, n - 0.11, 0);
+    // The call button beside the doors.
+    solid(new THREE.BoxGeometry(0.12, 0.22, 0.03), 0x2a2b2d, x + 1.1, 1.15, n - 0.02, 0);
+    solid(new THREE.BoxGeometry(0.05, 0.05, 0.02), 0xffb347, x + 1.1, 1.18, n - 0.045, 0);
+    c.font = '700 84px system-ui, sans-serif';
+    c.fillStyle = '#ffb347';
+    c.fillText(`▲  ${t.rooms.map((r) => r.floor).join(' · ')}`, 256, (i * 2 + 1) * rowHeight + 50);
+    sign(i * 2 + 1, 1.4, 0.26, x, 2.75, n - 0.02, Math.PI);
   });
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const signs = new THREE.MeshBasicNodeMaterial({ map: tex, transparent: true });
-  for (const [name, mat] of [['glass', glass], ['frame', frame], ['sign', signs]] as const) {
-    const merged = mergeGeometries(parts[name]);
-    for (const g of parts[name]) g.dispose();
+  const parts = [
+    ['solid', solids, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.45 })],
+    ['sign', signs, new THREE.MeshBasicNodeMaterial({ map: tex, transparent: true })],
+  ] as const;
+  for (const [name, geos, mat] of parts) {
+    const merged = mergeGeometries(geos as THREE.BufferGeometry[]);
+    for (const g of geos) g.dispose();
     const mesh = new THREE.Mesh(merged, mat);
     mesh.name = `tower-doors:${name}`;
     group.add(mesh);

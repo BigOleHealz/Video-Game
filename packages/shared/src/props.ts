@@ -347,6 +347,9 @@ export interface SeatRoom {
   south: number;
 }
 
+/** Every walled room a loose seat stands in has its floor at street level. */
+const roomFloor = (): number => 0;
+
 /** A knocked prop: the tick it was hit and the horizontal push it took (m/s). */
 export interface Knock {
   at: number;
@@ -800,6 +803,9 @@ export function simulateTumble(prop: KnockableProp, knock: Knock, ground: (x: nu
  * thing pushed gently bends over at its foot; anything else, or one hit hard enough to snap, tumbles.
  */
 export function simulateKnock(prop: KnockableProp, knock: Knock, ground: (x: number, z: number) => number): Float32Array {
+  // A seat in a room lands on that room's floor, not on whatever the map has under it: the casino's pocket room stands
+  // over open bay, where the map's ground is the seabed, so its chairs used to drop through the floor with a splash.
+  if (prop.seat?.room) ground = roomFloor;
   const hinge = PROP_KINDS[prop.kind].hinge;
   if (hinge && Math.hypot(knock.vx, knock.vz) < hinge.snap) return simulateBend(prop, knock, ground);
   return simulateTumble(prop, knock, ground);

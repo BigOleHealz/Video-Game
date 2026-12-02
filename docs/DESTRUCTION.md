@@ -10,7 +10,8 @@ Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo M
 - **Drawing, no extra draw calls:** each house is still a few merged meshes. `MergeBuilder` keys every piece with its chunk and lays each mesh out in key order; `KeyedIndex` (`client/keyed-mesh.ts`) packs the index with only the standing chunks' runs, so a fallen piece vanishes without rebuilding geometry, and the rebuild puts it back. The shadow proxy is keyed the same way (`concatRuns`), and instanced furniture, paintings and balusters hide per instance (`hideFallenInstances`). Walls and slabs are drawn cut where their chunks meet, with world-space UVs so the texture runs on; trim, a floor's finish and anything not a collider go with the chunk they overlap most (`dressOwner`, `dressPieces`), a drawn roof with its own roof strips, and a piece that touches no chunk with what it sits on (`marePieces`).
 - **Everything else is shared with the kit buildings:** debris, dust, rubble and mounds, crush damage, the wanted-level hit, the 10-minute rebuild.
 - **Cost:** `new Destruction` about 26 ms in the container with both houses (28 ms before, within noise); a house's first damage works out its neighbours and its intact reach once (about 10 to 20 ms in the container, cold), and each later break costs 1 to 8 ms.
-- **Not yet:** the safe heist doesn't react when the safe's room comes down (the safe is just hidden until the rebuild); a mansion's first-damage setup isn't in the server warm-up.
+- **The safes never fall** (owner's rule, 2026-12-02): the wall panel each safe is set in is a `fixed` chunk (`Destruction` never marks it; it holds up what stands on it like the ground), so the safe stands alone in the rubble and is cracked as before. The collapse heap stops short of the safe's pad (`SAFE_CLEAR` plus half the heap's slope), so you work it standing on the floor. Server tests bring each house down and crack its safe.
+- **Not yet:** a mansion's first-damage setup isn't in the server warm-up; client debris lumps can land in front of a safe (they're only for show and don't block it).
 
 ![Palazzo Mare: a rocket's hole in the portico, the hall behind it (Low, headless)](../reference/destruction/mansion-hole.png)
 
@@ -18,10 +19,44 @@ Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo M
 
 ![Casa Luma after its ground floor was knocked out: the whole house down, the pool's glass fence standing](../reference/destruction/casa-collapse.png)
 
+### Caffè Lanterna as built
+
+- **Cut like a mansion** (`shared/world/lantern-cafe.ts` `cafeChunks`): its walls, roof slab and glass are the café's own boxes cut into panels and tiles by the mansions' `cutPiece` (76 chunks, after the mansions). It is a bespoke building (`DestructibleBuilding.bespoke`), held up by the mansions' support rule (`ownDrawn`). Its counters, bar, banquette and tables are fixtures that go with the roof over them (`cafeFixtures`, `cafeOwner`); the terrace's tables and planters never fall.
+- **Glass:** a pane per glass chunk (`cafeGlass`), so a pane breaks on its own and goes with its chunk.
+- **Drawing:** the view's six meshes are keyed (`mergeKeyed`, `KeyedIndex`): every box is cut where the chunks meet and goes with the one it is on, the awning in lengths with the front wall it hangs from, plants per instance. No extra draws.
+
+![Caffè Lanterna: a blast at the west bays, the roof over the room still standing (Low, headless)](../reference/destruction/lantern-cafe-blast.png)
+
+![Through the breach: the room behind it, the rubble on the terrazzo](../reference/destruction/lantern-cafe-room.png)
+
+### The bank as built (the vault never falls)
+
+- **Chunks** (`shared/bank/chunks.ts` `bankChunks`): the bank's parts (`BANK_LAYOUT.parts`) cut by `cutPiece`, appended after the café (265 chunks). Everything in the vault's block (`VAULT_BLOCK`: the vault's walls, the outer walls round it, the bore's collar, the deposit-box walls, carts, bullion table, the mezzanine and the floor slab over it) stays plain colliders; a part that runs out of the block (the north and west walls, the floor slab) is split where it leaves it. Chunks standing on the block are footed.
+- **The upper storey is hollow** (it was one closed plaster volume, `isUpperVolume`): a breach shows an empty room under the roof, not a solid block.
+- **The heist keeps working:** the collapse heap is kept south of `BACK_WALL_Z + 3`, a clear lane in front of the vault's door, and a test knocks the whole ground storey out, then blows the vault, walks in and bags a cart.
+- **Drawing:** `MergeBuilder.cut` cuts every unturned box where chunks meet and keys each piece (`bankPieces`; -1 in the vault's block); turned pieces are keyed by bounds (`bankOwner`, which on the roof falls back to what a piece rests on). Shell, interior, furniture instances, lettering and door leaves all go with their chunk. No extra draws.
+- **Known:** roof tiles next to the vault's block can stay up as an overhang (the mansions' support rule lets slabs keep the reach they had when whole).
+
+![The bank: a rocket's hole in the avenue front, the hall behind it (Low, headless)](../reference/destruction/bank-hole.png)
+
+![The ground storey knocked out: the vault's door and wall standing, a clear lane to it, the heap in the hall](../reference/destruction/bank-vault-standing.png)
+
 ### Phase 4 as built: towers' lobbies and lower floors
 
 - **Every tower is walk-in from the street.** The eight towers' storeys below `walkInBase` (their lobbies and lower floors) used to be one solid block. `walkInPlan` now plans every storey of a tower: open street doors (one per street front, in the middle, so the corners stay clear for the stair), an open lobby on the street floor (reception desk, sofas round low tables, armchairs, plants; more seating in a bigger lobby), rooms on every floor above it, and one switchback stairwell from the lobby to the top floor. Owner's rule kept: **the lower storeys never break**.
 - **Fixed, not chunks** (`fixedParts` in `shared/destruction.ts`, `DestructibleBuilding.statics`): the lower storeys' exterior walls (gaps at the doors, a lintel over each), the slabs under every storey up to and including the floor the destructible part stands on (the stair's opening cut out), and the partitions are static colliders the simulation adds (`physics.addStatic`). Their furniture and stair treads are ordinary fixtures held by the ground. `fracture()` still cuts only the storeys from `walkInBase` up, so chunk counts and the blast/collapse rules are unchanged.
+- **The hero towers' lobbies are the walk-ins (2026-12-02).** Hotel Maravela's and 810 Brickell's street doors used to be a Use prompt that teleported you to a pocket lobby south of the map, in front of the real walk-in doorway. Now you walk in through the open doors, and a lift core in the lobby (`Tower.core` in `shared/towers`, a static box beside the stairwell, steel doors on its north face, the floors over them) takes you up to the pocket upper floors with Use; the top floor's lift brings you back down to the core's doors. The pocket lobbies are gone. The street front keeps its canopy and the tower's name over the doorway.
+
+![Hotel Maravela's lobby: the lift core beside the stair](../reference/destruction/tower-lift-maravela.png)
+
+- **Biscayne Mutual Tower is a walk-in (2026-12-02).** The last solid kit block on the mainland (`biscayne-tower`, four storeys of offices, `kind: 'bank'`) is `destructible`. It isn't a tower in the owner's sense (`walkInBase` is 0 for its kind), so it is a street walk-in like the shops: an open door, office rooms and a stair on every storey, and it can come all the way down. Two HIMARS salvos take it to its ground floor. Its chunks sit in layout order, so the chunk ids after it moved (protocol 97).
+
+![Biscayne Mutual Tower breached: offices behind the hole](../reference/destruction/biscayne-breach.png)
+
+- **Far breaches (checked 2026-12-02, nothing built).** Past `INTERIOR_RANGE` a breached walk-in still draws its chunks (walls, partitions, slabs, ceilings), so a hole shows the room's shell and the windows on its far side; only the furniture and room paint are left out. At 36 m on Low (below, enlarged 3x) that reads as a real room, so a fake-room stand-in would add a shader for almost nothing visible. Revisit only if a far breach is seen showing the sky through a building.
+
+![A shop breached, seen from 36 m on the water (Low, enlarged)](../reference/destruction/far-breach.png)
+
 - **Cars see the old block.** A road vehicle meets a car-only box over the tower's footprint (`only: 'cars'`, 3 m tall) and passes the thin fixed walls (`only: 'people'`), so cars scrape along a lobby facade exactly as they did along the solid block and never catch a door jamb. People, shots and aircraft meet the real walls.
 - **Falling rubble** from the upper floors lands on that floor or the fixed walls' tops round it, not inside the lobby (`rubble.ts` and `DestructionView.floorAt` count the walls' thickness as part of the floor).
 - **Drawing.** An intact tower is still drawn whole in its cell's merged kit city (now with open doors). Its rooms are in the cell's `ChunkSkin` (every tower in the cell, intact or not; only damaged ones have their walls cut there). Fixed surfaces are keyed per storey (`fixedKey(building, storey)` in `kit/interior.ts`), and a tower draws only the storeys round the camera's when the camera is inside it (its own, one up and one down, for the stair), or only the lobby when the camera is within `INTERIOR_RANGE` outside. An intact tower's upper floors draw their rooms the same way when you walk up into them.

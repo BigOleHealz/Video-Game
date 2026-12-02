@@ -8,6 +8,7 @@ import { speargunPose } from './speargun';
 import { SHADOW_ONLY_LAYER } from './shadow-casters';
 import { chargePose, READY, swingPose } from './swing';
 import { c4Geometry, chargeMaterial, mineGeometry } from './charges-view';
+import { remoteGeometry } from './drones-view';
 import { releaseClone } from './release';
 import { ThrowModels } from './throw-models';
 import { THROW_WIND_TIME, throwHands } from './throw-pose';
@@ -110,10 +111,10 @@ export interface Hold {
 }
 
 /** Where the handle sits ahead of the melee pivot: halfway between the hands. */
-const MELEE_GRIP = -0.39;
+const MELEE_GRIP = -0.13;
 
 function MELEE_HOLD(tip: number): Hold {
-  return { pivot: [0.04, 1.22, -0.02], right: [0, 0, MELEE_GRIP - 0.05], left: [0, 0, MELEE_GRIP + 0.04], muzzle: [0, 0, MELEE_GRIP + tip], grip: [[-0.25, -1, 0], [0, 0.3, -1], [0.25, -1, 0], [0, 0.3, -1]], curl: [1.15, 1.15], flash: 0 };
+  return { pivot: [0.04, 1.22, -0.02], right: [0, 0, MELEE_GRIP - 0.08], left: [0, 0, MELEE_GRIP + 0.04], muzzle: [0, 0, MELEE_GRIP + tip], grip: [[-0.25, -1, 0], [0, 0.3, -1], [0.25, -1, 0], [0, 0.3, -1]], curl: [1.15, 1.15], flash: 0 };
 }
 
 /**
@@ -141,6 +142,11 @@ const MORTAR_AXIS = 0.06;
 const MORTAR_BACK = 0.32;
 /** The carried mortar's slope (rad, muzzle up): it doesn't follow the aim, which picks its range. */
 const MORTAR_CARRY_PITCH = 0.12;
+
+/** The remote in the hands: its middle at REMOTE_AT, the grips under the fingers either side. */
+const REMOTE_HOLD: Hold = { pivot: [0.16, 1.2, 0.02], right: [0.0, -0.03, -0.3], left: [-0.17, -0.03, -0.3], muzzle: [-0.085, 0, -0.32], grip: [[-0.6, -0.2, -0.75], [0, 1, 0], [0.6, -0.2, -0.75], [0, 1, 0]], curl: [1.1, 1.1], flash: 0 };
+/** How far the remote is tipped toward the pilot (rad): they look down at the screen on it. */
+const REMOTE_TILT = 0.35;
 
 export const HOLDS: readonly Hold[] = [
   // Carbine: stock in the right shoulder pocket, barrel level, left hand forward on the handguard.
@@ -185,6 +191,13 @@ export const HOLDS: readonly Hold[] = [
   { pivot: [0.16, 1.24, 0.02], right: [0.0, -0.02, -0.3], left: [-0.17, -0.02, -0.3], muzzle: [-0.085, 0, -0.32], grip: [[-0.6, -0.2, -0.75], [0, 1, 0], [0.6, -0.2, -0.75], [0, 1, 0]], curl: [1.1, 1.1], flash: 0 },
   // Landmine: the disc held flat in front of the waist in both hands, one on either side of its rim.
   { pivot: [0.16, 1.2, 0.02], right: [0.03, -0.06, -0.33], left: [-0.31, -0.06, -0.33], muzzle: [-0.14, 0, -0.36], grip: [[-0.85, -0.3, -0.4], [0, 1, 0], [0.85, -0.3, -0.4], [0, 1, 0]], curl: [1.0, 1.0], flash: 0 },
+  // Grenade and Molotov: thrown from the hand (throwPose), not held in a hold.
+  MELEE_HOLD(-0.75),
+  MELEE_HOLD(-0.75),
+  // A drone's remote (both kinds): held level in front of the chest in both hands, thumbs on the sticks, the phone on
+  // top tipped back toward the eyes (REMOTE_TILT).
+  REMOTE_HOLD,
+  REMOTE_HOLD,
 ];
 
 /** A throw's arms pivot from the right shoulder, like a gun's. */
@@ -198,6 +211,7 @@ const THROW_TWIST = 0.45;
 /** The C4 brick between the hands (its middle at the muzzle point, its base under the fingers), and the mine likewise. */
 const C4_AT: [number, number, number] = [-0.085, -0.045, -0.3];
 const MINE_AT: [number, number, number] = [-0.14, -0.1, -0.33];
+const REMOTE_AT: [number, number, number] = [-0.085, -0.02, -0.3];
 
 /**
  * A plain copy of a mesh's geometry for merging: unindexed, float positions and normals (whatever the asset pipeline
@@ -237,7 +251,7 @@ export function flatGeometry(source: THREE.BufferGeometry, color: THREE.Color): 
 const PISTOL_AT: [number, number, number] = [HOLDS[1]!.right[0] - 0.03, HOLDS[1]!.right[1] + 0.05, HOLDS[1]!.right[2] - 0.05];
 
 /** Where each gun's model sits in the gun root in its usual hold (the carbine and rifle at the root itself). */
-const GUN_AT: readonly (readonly [number, number, number] | null)[] = [[0, 0, 0], PISTOL_AT, [0, 0, 0], null, null, null, [0, 0, 0], null, null, null, C4_AT, MINE_AT];
+const GUN_AT: readonly (readonly [number, number, number] | null)[] = [[0, 0, 0], PISTOL_AT, [0, 0, 0], null, null, null, [0, 0, 0], null, null, null, C4_AT, MINE_AT, null, null, REMOTE_AT, REMOTE_AT];
 
 /** Seconds to bring the gun up to the eye (or back down): quick, as a trained shooter does. */
 export const ADS_TIME = 0.18;
@@ -280,7 +294,7 @@ export function aimedHold(hold: Hold, k: number, eye: THREE.Vector3, out: Hold, 
  * the driver's window, as a real drive-by goes; to the other side the right hand across the cabin. Same grip and curl
  * as the two-handed hold, mirrored for the left hand.
  */
-export const DRIVE_BY_HOLD: Hold = { ...HOLDS[1]!, pivot: [0, 0, 0], right: [0, -0.03, -0.52], left: [0, -0.03, -0.52], muzzle: [-0.03, 0.05, -0.76] };
+export const DRIVE_BY_HOLD: Hold = { ...HOLDS[1]!, pivot: [0, 0, 0], right: [0, -0.03, -0.6], left: [0, -0.03, -0.6], muzzle: [-0.03, 0.05, -0.84] };
 const mirror = (v: readonly number[]): [number, number, number] => [-v[0]!, v[1]!, v[2]!];
 const DRIVE_BY_LEFT: Hold = { ...DRIVE_BY_HOLD, muzzle: mirror(DRIVE_BY_HOLD.muzzle), grip: [DRIVE_BY_HOLD.grip[0], DRIVE_BY_HOLD.grip[1], mirror(DRIVE_BY_HOLD.grip[0]), mirror(DRIVE_BY_HOLD.grip[1])], curl: [DRIVE_BY_HOLD.curl[0], DRIVE_BY_HOLD.curl[0]] };
 /** The pistol in the right palm, or mirrored into the left. */
@@ -289,8 +303,8 @@ const DRIVE_BY_PISTOL_LEFT = mirror(DRIVE_BY_PISTOL);
 /** The hand a driver shoots with for an aim `turn` rad from the bonnet (+ to the left): the left out of their own window. */
 export const driveByHand = (turn: number): 1 | -1 => (turn > 0 ? -1 : 1);
 /** Share of the aim's turn from the bonnet the seated chest twists with (the arm does the rest), and the most it twists (rad). */
-export const DRIVE_BY_TWIST = 0.35;
-export const DRIVE_BY_TWIST_MAX = 0.6;
+export const DRIVE_BY_TWIST = 0.55;
+export const DRIVE_BY_TWIST_MAX = 0.9;
 
 const LAUNCHER_OFFSET = new THREE.Matrix4().makeTranslation(0, LAUNCHER_AXIS - 0.026, -0.2);
 /** The model turned about its tube's axis (its +Z end to the front), the tube's middle STINGER_LENGTH / 2 behind the front end. */
@@ -470,6 +484,9 @@ interface View {
   avatar: THREE.Object3D;
   /** The upper spine, twisted into a swing (null on a rig without one). */
   spine: THREE.Bone | null | undefined;
+  /** The lower back, twisted with the chest into a melee swing (the hips lead). */
+  waist?: THREE.Bone | null;
+  waistBend: BoneBend;
   /** The spine's bend state (bendBone). */
   bend: BoneBend;
   /** Seconds since this avatar's last melee swing started. */
@@ -513,6 +530,8 @@ interface View {
   /** A throw: how far the arm is cocked back (0..1), whether Fire is held to cock it, and seconds since the last throw. */
   wind?: number;
   winding?: boolean;
+  /** The weapon out of the car window (driveBy). */
+  driveWeapon?: number;
   throwAge?: number;
   /** The sniper's bolt (null if the model has none), and where it sits home along the bore. */
   bolt?: THREE.Object3D | null | undefined;
@@ -533,6 +552,8 @@ const SPEARGUN_SLOT = -2;
 
 /** A view's weapon slot while shooting out of a car window (not a WEAPONS index), so the next standing pose re-shows its gun. */
 const DRIVE_BY_SLOT = -3;
+/** Seconds after a throw the arm stays thrust out past the sill. */
+const THROW_FOLLOW_OUT = 0.18;
 const driveByMatrix = new THREE.Matrix4();
 
 const tmp = {
@@ -628,7 +649,9 @@ const FLASH_LIFE = 0.05;
 /** A fired launcher shows an empty tube at least this long (s), before the server's reload state arrives. */
 const LAUNCH_HIDE = 0.4;
 /** How much of a swing the upper body turns with: the arms do the rest. */
-const SPINE_TWIST = 0.4;
+const SPINE_TWIST = 0.6;
+/** And the lower back's share: the hips lead the shoulders into a swing. */
+const WAIST_TWIST = 0.5;
 /** Share of a gun's aim pitch the chest takes (leaning back to aim up, hunching over to aim down), so the arms still reach a steep gun. */
 export const SPINE_AIM = 0.45;
 /** The most the chest leans to aim (rad, about 35 degrees); the arms and gun do the rest. */
@@ -715,6 +738,9 @@ export class Weapons {
   private c4Geometry = c4Geometry();
   private mineGeometry = mineGeometry();
   private chargeMaterial = chargeMaterial();
+  /** A drone's remote (drones-view.ts builds it). */
+  private remoteGeometry = remoteGeometry();
+  private remoteMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
   /** Polished blade steel, and the dark leather grip. */
   private blade = new THREE.MeshStandardNodeMaterial({ color: 0xc8ccd0, roughness: 0.22, metalness: 1 });
   private leather = new THREE.MeshStandardNodeMaterial({ color: 0x2b1d14, roughness: 0.8, metalness: 0 });
@@ -940,6 +966,7 @@ export class Weapons {
     } else if (weapon === Weapon.Bat) mesh(this.bat, this.ash);
     else if (weapon === Weapon.C4) mesh(this.c4Geometry, this.chargeMaterial);
     else if (weapon === Weapon.Mine) mesh(this.mineGeometry, this.chargeMaterial);
+    else if (weapon === Weapon.CameraDrone || weapon === Weapon.BombDrone) mesh(this.remoteGeometry, this.remoteMaterial);
     else if (weapon === Weapon.Sword) {
       mesh(this.sword.blade, this.blade);
       mesh(this.sword.hilt, this.steel);
@@ -966,11 +993,11 @@ export class Weapons {
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
     // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
-    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar), this.model(Weapon.C4), this.model(Weapon.Mine), this.model(Weapon.Grenade), this.model(Weapon.Molotov)];
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar), this.model(Weapon.C4), this.model(Weapon.Mine), this.model(Weapon.Grenade), this.model(Weapon.Molotov), this.model(Weapon.CameraDrone), this.model(Weapon.BombDrone)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
-    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, bend: boneBend(), swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0, ads: 0, aimed: null, headBend: boneBend(), shotAge: Infinity };
+    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, bend: boneBend(), waistBend: boneBend(), swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0, ads: 0, aimed: null, headBend: boneBend(), shotAge: Infinity };
     this.views.set(id, v);
     return v;
   }
@@ -1030,6 +1057,7 @@ export class Weapons {
     // Bare fists: nothing in hand and no arm IK; the jab and cross clips pose the arms. Likewise beside a laid mortar.
     if (weapon === Weapon.Fists || (weapon === Weapon.Mortar && aim?.laid)) {
       v.flash.visible = false;
+      if (v.waist) bendBone(v.waist, v.waistBend, tmp.v0.set(0, 1, 0), 0);
       // Let go of a lean the gun left, or it stays when the fists' clips don't key the spine.
       if (v.spine) bendBone(v.spine, v.bend, tmp.v0.set(1, 0, 0), 0);
       return;
@@ -1057,7 +1085,10 @@ export class Weapons {
     v.root.position.set(...hold.pivot);
     v.swingAge += dt * this.timeScale;
     const swing = melee ? swingPose(def, v.swingAge) : READY;
-    if (melee) v.root.rotation.set(swing.pitch, swing.yaw, swing.roll, 'YXZ');
+    if (melee) {
+      v.root.position.set(...swing.at);
+      v.root.rotation.set(swing.pitch, swing.yaw, swing.roll, 'YXZ');
+    }
     else if (def?.kind === 'charge') {
       // A throw (C4) or a lay (mine): the arms swing it out and it's gone from the hands until the next is ready.
       const t = chargePose(weapon === Weapon.Mine, v.swingAge, def.interval * TICK_DT);
@@ -1066,7 +1097,8 @@ export class Weapons {
       for (const c of v.guns[weapon]!.children) c.visible = t.held;
     }
     // Reloading tips the muzzle down and in, like a magazine change.
-    if (!melee && def?.kind !== 'charge') v.root.rotation.set(reloading ? -0.7 : pitch, reloading ? 0.35 : 0, 0, 'YXZ');
+    if (def?.kind === 'drone') v.root.rotation.set(-REMOTE_TILT, 0, 0, 'YXZ');
+    else if (!melee && def?.kind !== 'charge') v.root.rotation.set(reloading ? -0.7 : pitch, reloading ? 0.35 : 0, 0, 'YXZ');
     if (weapon === Weapon.Launcher) {
       // The rocket sits in the tube until it's fired, and is back once the reload is done.
       v.shotAge += dt * this.timeScale;
@@ -1089,11 +1121,13 @@ export class Weapons {
     if (!v.arms) return;
     avatar.updateMatrixWorld(true);
     v.spine ??= (avatar.getObjectByName('Bip01_Spine1') as THREE.Bone | undefined) ?? null;
+    if (melee) v.waist ??= (avatar.getObjectByName('Bip01_Spine') as THREE.Bone | undefined) ?? null;
     if (v.spine) {
       avatar.getWorldQuaternion(tmp.pq);
       // A swing twists the chest about the body's up axis. A gun leans it about the body's right
       // axis (+X; forward is -Z, so a positive turn tips the chest up to aim high).
-      if (melee) bendBone(v.spine, v.bend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), (swing.yaw - READY.yaw) * SPINE_TWIST);
+      if (melee) bendBone(v.spine, v.bend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), swing.twist * SPINE_TWIST);
+      if (v.waist) bendBone(v.waist, v.waistBend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), swing.twist * WAIST_TWIST);
       else {
         const lean = reloading ? 0 : Math.max(-SPINE_AIM_MAX, Math.min(SPINE_AIM_MAX, pitch * SPINE_AIM));
         if (weapon === Weapon.Shotgun) {
@@ -1105,6 +1139,7 @@ export class Weapons {
           const k = Math.sin(angle / 2) || 1;
           bendBone(v.spine, v.bend, tmp.v0.set((tmp.wq.x * sign) / k, (tmp.wq.y * sign) / k, (tmp.wq.z * sign) / k), angle);
         } else bendBone(v.spine, v.bend, tmp.v0.set(1, 0, 0).applyQuaternion(tmp.pq), lean);
+        if (v.waist) bendBone(v.waist, v.waistBend, tmp.v0.set(0, 1, 0), 0);
       }
     }
     // The shoulder, in the avatar's frame: remembered standing, and the gun follows it down into a crouch or onto the belly.
@@ -1115,7 +1150,7 @@ export class Weapons {
     if (!low) (v.standShoulder ??= new THREE.Vector3()).copy(tmp.v0);
     else if (v.standShoulder) {
       // Down the sights the gun is at the eye, which already sits at the stance's aim height.
-      v.root.position.set(...hold.pivot).addScaledVector(tmp.v0.sub(v.standShoulder), 1 - k);
+      v.root.position.set(...(melee ? swing.at : hold.pivot)).addScaledVector(tmp.v0.sub(v.standShoulder), 1 - k);
       v.root.updateMatrixWorld(true);
     }
     if (weapon === Weapon.Rifle) {
@@ -1200,7 +1235,7 @@ export class Weapons {
   litRags(): [number, THREE.Vector3][] {
     const out: [number, THREE.Vector3][] = [];
     for (const [id, v] of this.views) {
-      if (v.weapon !== Weapon.Molotov || !v.winding || !v.avatar.visible) continue;
+      if ((v.weapon === DRIVE_BY_SLOT ? v.driveWeapon : v.weapon) !== Weapon.Molotov || !v.winding || !v.avatar.visible) continue;
       const item = v.guns[Weapon.Molotov]!;
       if (!item.visible) continue;
       item.updateWorldMatrix(true, false);
@@ -1332,11 +1367,13 @@ export class Weapons {
    * up), the chest twisted part of the way toward it. Call after seatAvatar, which put the hands on the wheel; this
    * takes the right one off it.
    */
-  driveBy(id: number, avatar: THREE.Object3D, yaw: number, pitch: number, dt: number): void {
+  driveBy(id: number, avatar: THREE.Object3D, yaw: number, pitch: number, dt: number, weapon: number = Weapon.Sidearm, reloading = false): void {
     const v = this.view(id, avatar);
-    if (v.weapon !== DRIVE_BY_SLOT) {
+    const throwing = weapon === Weapon.Grenade || weapon === Weapon.Molotov;
+    if (v.weapon !== DRIVE_BY_SLOT || v.driveWeapon !== weapon) {
       v.weapon = DRIVE_BY_SLOT;
-      v.guns.forEach((g, i) => (g.visible = i === Weapon.Sidearm));
+      v.driveWeapon = weapon;
+      v.guns.forEach((g, i) => (g.visible = i === weapon));
       if (v.spear) v.spear.gun.visible = false;
     }
     // Which hand: from the aim in the avatar's own frame (it's turned, tipped and scaled with the vehicle).
@@ -1347,10 +1384,23 @@ export class Weapons {
     const side = driveByHand(turn);
     const hold = side === 1 ? DRIVE_BY_HOLD : DRIVE_BY_LEFT;
     v.driveBySide = side;
-    v.guns[Weapon.Sidearm]!.position.set(...(side === 1 ? DRIVE_BY_PISTOL : DRIVE_BY_PISTOL_LEFT));
-    v.flash.position.set(...hold.muzzle);
+    // A throw: the arm cocks back in toward the shoulder while Fire is held and whips out along the aim on the release.
+    let reach: Vec3 | null = null;
+    if (throwing) {
+      v.flash.visible = false;
+      v.wind = Math.max(0, Math.min(1, (v.wind ?? 0) + ((v.winding && !reloading ? dt : -dt) * this.timeScale) / THROW_WIND_TIME));
+      v.throwAge = (v.throwAge ?? Infinity) + dt * this.timeScale;
+      const w = v.wind * v.wind * (3 - 2 * v.wind);
+      const out = v.throwAge < THROW_FOLLOW_OUT ? 0.12 : 0;
+      reach = [0, -0.03 + 0.2 * w, -0.6 + 0.46 * w - out];
+      const item = v.guns[weapon]!;
+      item.visible = throwHands(v.wind, v.throwAge).holding && !reloading && avatar.visible;
+      item.position.set(reach[0] - 0.02, reach[1] + 0.02, reach[2] - 0.05);
+      item.rotation.set(weapon === Weapon.Molotov ? 0.5 : 0.2, 0, weapon === Weapon.Molotov ? -0.25 : 0);
+    } else v.guns[Weapon.Sidearm]!.position.set(...(side === 1 ? DRIVE_BY_PISTOL : DRIVE_BY_PISTOL_LEFT));
+    if (!throwing) v.flash.position.set(...hold.muzzle);
     v.flashAge += dt;
-    v.flash.visible = v.flashAge < FLASH_LIFE && avatar.visible;
+    v.flash.visible = !throwing && v.flashAge < FLASH_LIFE && avatar.visible;
     if (v.flash.visible) {
       const k = DRIVE_BY_HOLD.flash * (1 - v.flashAge / FLASH_LIFE * 0.5);
       v.flash.scale.set(k, k, k * 1.4);
@@ -1368,7 +1418,7 @@ export class Weapons {
     driveByMatrix.lookAt(tmp.s.set(0, 0, 0), tmp.g, tmp.h.set(0, 1, 0));
     v.root.quaternion.setFromRotationMatrix(driveByMatrix);
     v.root.updateMatrixWorld(true);
-    this.reachArms(v, avatar, hold, side);
+    this.reachArms(v, avatar, reach ? { ...hold, right: reach, left: reach } : hold, side);
   }
 
   /** Two-bone IK for the arms onto `hold` (in the gun root's frame); `only` limits it to one side. */
@@ -1532,6 +1582,12 @@ export class Weapons {
     return out.set(0, 0, -1).transformDirection(v.root.matrixWorld);
   }
 
+  /** Debug: puts a swing `age` seconds in. */
+  swingTo(id: number, age: number): void {
+    const v = this.views.get(id);
+    if (v) v.swingAge = age;
+  }
+
   /** A melee swing starting: the wind-up, the whip through and the follow-through play from now. */
   swing(id: number): void {
     const v = this.views.get(id);
@@ -1598,6 +1654,8 @@ export class Weapons {
     this.c4Geometry.dispose();
     this.mineGeometry.dispose();
     this.chargeMaterial.dispose();
+    this.remoteGeometry.dispose();
+    this.remoteMaterial.dispose();
     this.sword.blade.dispose();
     this.sword.hilt.dispose();
     this.sword.grip.dispose();

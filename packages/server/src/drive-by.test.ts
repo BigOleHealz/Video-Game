@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, DRIVE_BY_WEAPON, driveByRay, initPhysics, MAINLAND, MAX_HEALTH, VEHICLE_HEALTH, Weapon, WEAPONS, type InputCommand } from '@game/shared';
+import { Buttons, DRIVE_BY_WEAPON, driveByRay, initPhysics, MAINLAND, MAX_HEALTH, ThrownKind, VEHICLE_HEALTH, Weapon, WEAPONS, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -85,5 +85,42 @@ describe('drive-by', () => {
     send({ moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }, w.reloadTicks + 1);
     expect(arms.ammo[DRIVE_BY_WEAPON]).toBe(w.magazine);
     expect(arms.weapon).toBe(Weapon.Carbine);
+  });
+
+  it('lobs a grenade or Molotov out of the window the aim points out of, never the windscreen, and the car never catches it', () => {
+    for (const [weapon, kind] of [[Weapon.Grenade, ThrownKind.Grenade], [Weapon.Molotov, ThrownKind.Molotov]] as const) {
+      const { room, a, send } = scene(-9);
+      const car = room.sim.vehicles.get(1)!;
+      send({ moveX: 0, moveZ: 0, yaw: 1.5, pitch: 0, buttons: 0, select: weapon });
+      // Held ready while aiming and Fire, not thrown yet; the driver's snapshot shows what's out.
+      send({ moveX: 0, moveZ: 0, yaw: 1.5, pitch: 0, buttons: Buttons.Aim | Buttons.Fire }, 12);
+      expect(room.combat.windingList()).toEqual([a.id]);
+      expect(room.snapshotPlayers().find((p) => p.id === a.id)!.weapon).toBe(weapon);
+      send({ moveX: 0, moveZ: 0, yaw: 1.5, pitch: 0, buttons: Buttons.Aim });
+      const [t] = room.combat.throwables.thrownList();
+      expect(t).toBeDefined();
+      expect(t!.kind).toBe(kind);
+      expect(t!.clear).toBe(1);
+      // It left the left window (the aim, yaw 1.5, points to -X) and flies away from the car, which is never hit.
+      expect(t!.x).toBeLessThan(car.x - 0.8);
+      expect(t!.vx).toBeLessThan(-5);
+      send({ moveX: 0, moveZ: 0, yaw: 1.5, pitch: 0, buttons: Buttons.Aim }, 30);
+      expect(car.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+    }
+  });
+
+  it('puts a held-ready throw away rather than throwing it into the windscreen', () => {
+    const { room, a, send } = scene(-9);
+    send({ moveX: 0, moveZ: 0, yaw: 0.1, pitch: 0, buttons: 0, select: Weapon.Grenade });
+    send({ moveX: 0, moveZ: 0, yaw: 0.1, pitch: 0, buttons: Buttons.Aim | Buttons.Fire }, 12);
+    expect(room.combat.windingList()).toEqual([]);
+    expect(room.combat.arms.get(a.id)!.cook).toBeUndefined();
+    expect(room.combat.throwables.thrownList()).toHaveLength(0);
+  });
+
+  it('a long gun in hand still fires the sidearm out of the window', () => {
+    const { room, a, send } = scene(-9);
+    send({ moveX: 0, moveZ: 0, yaw: 1.5, pitch: 0, buttons: Buttons.Aim });
+    expect(room.snapshotPlayers().find((p) => p.id === a.id)!.weapon).toBe(DRIVE_BY_WEAPON);
   });
 });

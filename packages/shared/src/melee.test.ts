@@ -64,8 +64,8 @@ describe('weapon switching', () => {
         expect(w.magazine).toBe(0);
       } else expect(w.magazine).toBeGreaterThan(0);
     }
-    // Every weapon fits in the snapshot's 16-bit inventory.
-    expect(WEAPONS.length).toBeLessThanOrEqual(16);
+    // Every weapon fits in the snapshot's 32-bit inventory.
+    expect(WEAPONS.length).toBeLessThanOrEqual(32);
   });
 });
 

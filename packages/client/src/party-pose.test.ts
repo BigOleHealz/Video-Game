@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PartyAct, PARTY_SPOTS } from '@game/shared';
+import { LUCERO_PEOPLE, luceroPoleAt, PartyAct, PARTY_SPOTS } from '@game/shared';
 import { PARTY_CLIPS } from './locomotion';
 import { partyClip, partySpotAt } from './party-pose';
 
@@ -32,5 +32,25 @@ describe('party poses', () => {
     expect(seated.length).toBeGreaterThan(0);
     for (const s of seated) expect(partySpotAt(s.x + 0.01, s.z - 0.01)?.seat).toBe(s.seat);
     expect(partySpotAt(0, 0)).toBeUndefined();
+  });
+
+  it("works Club Lucero's poles where a dancer stands at one, and sways where she doesn't", () => {
+    const dancers = LUCERO_PEOPLE.filter((p) => p.role === 'dancer');
+    const clips = (at: { x: number; z: number }) => new Set(Array.from({ length: 120 }, (_, s) => partyClip(PartyAct.Pole, 1100, s, at.x, at.z)));
+    for (const d of dancers) {
+      const seen = clips(d);
+      for (const c of seen) expect(PARTY_CLIPS).toContain(c);
+      // Never the dance floor's moves; the pole ones only at a pole.
+      expect(seen.has('twist')).toBe(false);
+      const onPole = luceroPoleAt(d.x, d.z) !== null;
+      expect(seen.has('pole')).toBe(onPole);
+      expect(seen.has('sway')).toBe(!onPole);
+    }
+    expect(dancers.some((d) => clips(d).has('pole'))).toBe(true);
+    expect(dancers.some((d) => clips(d).has('sway'))).toBe(true);
+  });
+
+  it("finds a Club Lucero patron's seat from where they sit", () => {
+    for (const p of LUCERO_PEOPLE.filter((q) => q.role === 'patron')) expect(partySpotAt(p.x, p.z)?.seat).toBe(p.seat);
   });
 });

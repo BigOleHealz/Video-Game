@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { CRASH_CAR } from './packages/server/perf/run-in';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
@@ -18,7 +19,7 @@ export default defineConfig({
   webServer: {
     command: 'pnpm --filter @game/server exec tsx src/main.ts',
     url: `http://127.0.0.1:${PERF_PORT}/healthz`,
-    env: { PORT: String(PERF_PORT), DAY_START_HOUR: '21.5', DAY_MINUTES: '0', STATIC_DIR: resolve(import.meta.dirname, 'packages/client/dist') },
+    env: { PORT: String(PERF_PORT), CAR_AT: `${CRASH_CAR.x},${CRASH_CAR.z},${CRASH_CAR.yaw},${CRASH_CAR.model}`, DAY_START_HOUR: '21.5', DAY_MINUTES: '0', STATIC_DIR: resolve(import.meta.dirname, 'packages/client/dist') },
     reuseExistingServer: false,
     stdout: 'pipe',
     timeout: 120_000,

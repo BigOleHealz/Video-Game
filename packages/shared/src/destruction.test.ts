@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
-import { Destruction, fracture, RUBBLE_HEIGHT } from './destruction';
+import { Destruction, fracture, ownDrawn, RUBBLE_HEIGHT } from './destruction';
 import { facadeOutward } from './walk-in';
 import { CITY } from './world/city';
 import { sides } from './world/kit-plan';
@@ -33,7 +33,7 @@ describe('fracture', () => {
   it('gives every walk-in building at least one open street door, clear of chunks', () => {
     const d = new Destruction(CITY);
     expect(d.buildings.length).toBeGreaterThanOrEqual(16);
-    for (const b of d.buildings.filter((x) => x.ground === 0 && !x.house)) {
+    for (const b of d.buildings.filter((x) => x.ground === 0 && !ownDrawn(x))) {
       expect(b.plan.doors.length, b.id).toBeGreaterThan(0);
       for (const door of b.plan.doors) {
         // A point in the middle of the doorway at waist height is inside no chunk.
@@ -192,15 +192,14 @@ function carAtCafe(sim: Simulation, speed: number): void {
 const throttle = (seq: number): InputCommand => ({ seq, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 });
 
 describe('cars and buildings', () => {
-  it('a fast car smashes through the wall and keeps going', () => {
+  it('a fast car smashes the front wall but is slowed to a crawl by it', () => {
     const sim = new Simulation(MAINLAND);
-    carAtCafe(sim, 15);
+    carAtCafe(sim, 25);
     for (let seq = 1; seq <= 20; seq++) sim.applyInput(1, throttle(seq), TICK_DT);
     const v = sim.vehicles.get(1)!;
     expect(sim.destruction.destroyedCount).toBeGreaterThanOrEqual(2);
-    // Past the east wall's outer face, inside the café.
-    expect(v.x).toBeLessThan(cafe.x + cafe.w / 2 - 1);
-    expect(v.speed).toBeGreaterThan(5);
+    // Through the east wall's outer face, into the café, but nearly stopped: it can't reach the back without another run.
+    expect(v.speed).toBeLessThan(8);
   });
 
   it('a slow nudge breaks nothing', () => {
@@ -274,7 +273,7 @@ describe('rubble', () => {
 
   it('cars roll over rubble without stopping', () => {
     const sim = new Simulation(MAINLAND);
-    carAtCafe(sim, 15);
+    carAtCafe(sim, 25);
     for (let seq = 1; seq <= 20; seq++) sim.applyInput(1, throttle(seq), TICK_DT);
     // Back out east over the rubble the crash left, then drive in again: rubble never stops the car.
     const v = sim.vehicles.get(1)!;

@@ -1,21 +1,21 @@
 import type { StaticBox } from '../casino/geometry';
 
 /**
- * The hero towers' interiors: Hotel Maravela and 810 Brickell. Like the casino, each tower's street
- * door leads to pocket rooms south of the map (x 20..120, z 160..200), one per floor, joined by the
- * lifts: the lobby, and a couple of floors up. Only the room a player is in is drawn, so a phone
- * pays for one room at a time. Everything is in metres; the rooms sit at street level (y 0) and
- * the client dresses each as the floor it stands for.
+ * The hero towers' upper floors: Hotel Maravela and 810 Brickell. Each tower's lobby is its real walk-in ground
+ * floor (walkInPlan), entered through its open street doors; a lift core in the lobby takes you up to pocket rooms
+ * south of the map (x 60..100, z 160..200), one per floor, and the lift on the top one brings you back down to the
+ * lobby. Only the room a player is in is drawn, so a phone pays for one room at a time. Everything is in metres; the
+ * rooms sit at street level (y 0) and the client dresses each as the floor it stands for.
  */
 
 export type TowerId = 'maravela' | 'b810';
-export type RoomKind = 'lobby' | 'corridor' | 'suite' | 'office';
+export type RoomKind = 'corridor' | 'suite' | 'office';
 
 export interface TowerRoom {
   /** Unique across all towers, e.g. "maravela:18". */
   key: string;
   tower: TowerId;
-  /** The floor number the lift shows (0 is the lobby). */
+  /** The floor number the lift shows (the lobby, 0, is the walk-in ground floor). */
   floor: number;
   label: string;
   kind: RoomKind;
@@ -24,14 +24,10 @@ export interface TowerRoom {
   hx: number;
   hz: number;
   height: number;
-  /** Where the lift (or, for a lobby, the street door) leaves you, facing into the room. */
-  arrive: { x: number; z: number; yaw: number };
   /** Where a lift ride leaves you: just out of the lift doors, facing into the room. */
   fromLift: { x: number; z: number; yaw: number };
   /** Stand here and Use to ride the lift to the next floor up (from the top, back down to the lobby). */
   lift: { x: number; z: number; radius: number };
-  /** Lobbies only: the front doors back to the street. */
-  exit?: { x: number; z: number; radius: number };
   /** Furniture and fittings that block walking, in room-local metres from the centre (x right, z south). */
   props: readonly LocalBox[];
 }
@@ -50,19 +46,29 @@ export interface Tower {
   name: string;
   /** The building in the layout this is the inside of. */
   building: string;
-  /** Use within `radius` of this street spot to go in. */
-  door: { x: number; z: number; radius: number };
-  /** Where you're left on the sidewalk coming out, facing away from the doors. */
-  doorExit: { x: number; z: number; yaw: number };
+  /**
+   * The middle of its street doorway on the sidewalk face (a walk-in plan doorway: towers.test checks it), and `out`,
+   * the way out of it along x. Police wait for a player upstairs here.
+   */
+  door: { x: number; z: number; out: 1 | -1 };
+  /** The lift core in the walk-in lobby: a closed box from the floor to the lobby's ceiling, its doors on the north face. */
+  core: { x0: number; x1: number; z0: number; z1: number };
+  /** Stand here in the lobby and Use to ride up to the first of `rooms`. */
+  lift: { x: number; z: number; radius: number };
+  /** Where the lift down leaves you in the lobby: out of the core's doors, facing away from them. */
+  liftOut: { x: number; z: number; yaw: number };
   rooms: readonly TowerRoom[];
 }
+
+/** The lobby's ceiling (walkInLevels: the street storey of a tower); the lift core fills the lobby floor to it. */
+export const LOBBY_CEILING = 4.2;
 
 /** Facing +Z, -X and so on (yaw 0 faces -Z). */
 const SOUTH = Math.PI;
 const NORTH = 0;
 
 /** Every room's lift is in the middle of its north wall; you arrive just in front of it, facing into the room. */
-function room(tower: TowerId, floor: number, label: string, kind: RoomKind, x: number, z: number, hx: number, hz: number, height: number, props: LocalBox[], exitSouth = false): TowerRoom {
+function room(tower: TowerId, floor: number, label: string, kind: RoomKind, x: number, z: number, hx: number, hz: number, height: number, props: LocalBox[]): TowerRoom {
   return {
     key: `${tower}:${floor}`,
     tower,
@@ -74,12 +80,18 @@ function room(tower: TowerId, floor: number, label: string, kind: RoomKind, x: n
     hx,
     hz,
     height,
-    arrive: exitSouth ? { x, z: z + hz - 2, yaw: NORTH } : { x, z: z - hz + 2.2, yaw: SOUTH },
     fromLift: { x, z: z - hz + 2.2, yaw: SOUTH },
     lift: { x, z: z - hz + 1.1, radius: 1.5 },
-    ...(exitSouth ? { exit: { x, z: z + hz - 0.9, radius: 2.2 } } : {}),
     props,
   };
+}
+
+/** A lift core 2.56 m wide and 2.26 m deep against a lobby's south wall (z1), its doors facing north into the lobby. */
+function core(x0: number, z1: number): Pick<Tower, 'core' | 'lift' | 'liftOut'> {
+  const x1 = x0 + 2.56;
+  const z0 = z1 - 2.26;
+  const x = (x0 + x1) / 2;
+  return { core: { x0, x1, z0, z1 }, lift: { x, z: z0 - 0.7, radius: 1.4 }, liftOut: { x, z: z0 - 1, yaw: NORTH } };
 }
 
 /** A row of desks in an open-plan office: pairs facing each other. */
@@ -93,20 +105,10 @@ export const TOWERS: readonly Tower[] = [
     name: 'Hotel Maravela',
     building: 'hero-maravela',
     // The east face (x -9) onto avenue 0's sidewalk.
-    door: { x: -7, z: -27, radius: 2.5 },
-    doorExit: { x: -6.3, z: -27, yaw: -Math.PI / 2 },
+    door: { x: -9.15, z: -27.75, out: 1 },
+    // Beside the stairwell (the lobby's south-west corner), clear of the south door and the wider stair.
+    ...core(-21.5, -21),
     rooms: [
-      room('maravela', 0, 'Lobby', 'lobby', 40, 170, 10, 8, 7, [
-        // Reception desk across the west side, two sofas and a low table in the lounge, four columns.
-        { x: -6.5, z: -1, hx: 0.8, hz: 3, h: 1.1 },
-        { x: 4.5, z: 0.5, hx: 1.3, hz: 0.45, h: 0.8 },
-        { x: 4.5, z: 3.5, hx: 1.3, hz: 0.45, h: 0.8 },
-        { x: 4.5, z: 2, hx: 0.6, hz: 0.6, h: 0.45 },
-        { x: -3, z: -3.5, hx: 0.35, hz: 0.35, h: 7 },
-        { x: 3, z: -3.5, hx: 0.35, hz: 0.35, h: 7 },
-        { x: -3, z: 4, hx: 0.35, hz: 0.35, h: 7 },
-        { x: 3, z: 4, hx: 0.35, hz: 0.35, h: 7 },
-      ], true),
       // A guest floor: a corridor between the room doors (the rooms themselves are behind the walls).
       room('maravela', 18, 'Floor 18', 'corridor', 65, 170, 2.2, 8, 3, []),
       // The penthouse suite: lounge, dining table, bed, with the windows all down the south side.
@@ -123,15 +125,10 @@ export const TOWERS: readonly Tower[] = [
     name: '810 Brickell',
     building: 'hero-810',
     // The west face (x 9) onto avenue 0's sidewalk.
-    door: { x: 7, z: -27, radius: 2.5 },
-    doorExit: { x: 6.3, z: -27, yaw: Math.PI / 2 },
+    door: { x: 9.15, z: -26.25, out: -1 },
+    // West of the stairwell in the lobby's south-east corner, clear of the south door and the wider stair.
+    ...core(16.6, -21),
     rooms: [
-      room('b810', 0, 'Lobby', 'lobby', 40, 192, 8, 6.5, 6, [
-        // Security desk, turnstile planters either side of the way through.
-        { x: 0, z: -1.5, hx: 2, hz: 0.6, h: 1.05 },
-        { x: -5, z: 1.5, hx: 1.2, hz: 0.5, h: 0.7 },
-        { x: 5, z: 1.5, hx: 1.2, hz: 0.5, h: 0.7 },
-      ], true),
       room('b810', 12, 'Floor 12', 'office', 65, 192, 9, 6.5, 3.4, desks([-5, 0, 5], [0.5, 3.5])),
       room('b810', 30, 'Floor 30', 'office', 90, 192, 9, 6.5, 3.4, [
         // The executive floor: a boardroom table and a reception counter.
@@ -151,28 +148,32 @@ export function towerRoomAt(x: number, z: number): TowerRoom | null {
 }
 
 export type TowerAction =
-  | { kind: 'enter'; tower: Tower; to: TowerRoom }
+  /** Up a floor, from the lobby or a room. */
   | { kind: 'lift'; tower: Tower; to: TowerRoom }
-  | { kind: 'leave'; tower: Tower };
+  /** From the top room back down to the lobby. */
+  | { kind: 'down'; tower: Tower };
 
-/** What the Use button does at (x, z): go in at a tower's door, ride a lift, or leave by a lobby's doors. Null when nothing. */
-export function towerAction(x: number, z: number): TowerAction | null {
+/** Standing on the lobby floor (not a storey above it, which has no lift). */
+const ON_LOBBY_FLOOR = 2;
+
+/** What the Use button does at (x, y, z): call a lift, in a lobby or a room. Null when nothing. */
+export function towerAction(x: number, z: number, y = 0): TowerAction | null {
   const inside = towerRoomAt(x, z);
   if (!inside) {
-    for (const t of TOWERS) if (Math.hypot(x - t.door.x, z - t.door.z) <= t.door.radius) return { kind: 'enter', tower: t, to: t.rooms[0]! };
+    if (y > ON_LOBBY_FLOOR) return null;
+    for (const t of TOWERS) if (Math.hypot(x - t.lift.x, z - t.lift.z) <= t.lift.radius) return { kind: 'lift', tower: t, to: t.rooms[0]! };
     return null;
   }
   const tower = TOWERS.find((t) => t.id === inside.tower)!;
-  if (inside.exit && Math.hypot(x - inside.exit.x, z - inside.exit.z) <= inside.exit.radius) return { kind: 'leave', tower };
-  if (Math.hypot(x - inside.lift.x, z - inside.lift.z) <= inside.lift.radius) {
-    const i = tower.rooms.indexOf(inside);
-    return { kind: 'lift', tower, to: tower.rooms[(i + 1) % tower.rooms.length]! };
-  }
-  return null;
+  if (Math.hypot(x - inside.lift.x, z - inside.lift.z) > inside.lift.radius) return null;
+  const next = tower.rooms[tower.rooms.indexOf(inside) + 1];
+  return next ? { kind: 'lift', tower, to: next } : { kind: 'down', tower };
 }
 
-/** Collision for every tower room: floor, four walls and the furniture. Added to every physics world. */
-export const TOWER_STATICS: readonly StaticBox[] = TOWER_ROOMS.flatMap((r) => {
+/** Collision for every tower room (floor, four walls and the furniture) and the lobbies' lift cores. Added to every physics world. */
+export const TOWER_STATICS: readonly StaticBox[] = [
+  ...TOWERS.map(({ core: c }) => ({ x: (c.x0 + c.x1) / 2, y: LOBBY_CEILING / 2, z: (c.z0 + c.z1) / 2, hx: (c.x1 - c.x0) / 2, hy: LOBBY_CEILING / 2, hz: (c.z1 - c.z0) / 2 })),
+  ...TOWER_ROOMS.flatMap((r) => {
   const wall = 0.5;
   const { x, z, hx, hz, height } = r;
   return [
@@ -183,4 +184,5 @@ export const TOWER_STATICS: readonly StaticBox[] = TOWER_ROOMS.flatMap((r) => {
     { x, y: height / 2, z: z + hz + wall / 2, hx: hx + wall, hy: height / 2, hz: wall / 2 },
     ...r.props.map((p) => ({ x: x + p.x, y: p.h / 2, z: z + p.z, hx: p.hx, hy: p.h / 2, hz: p.hz })),
   ];
-});
+}),
+];

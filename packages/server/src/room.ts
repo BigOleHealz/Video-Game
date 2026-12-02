@@ -20,7 +20,7 @@ import {
   CITY_WITH_BASE,
   MAX_HEALTH,
   LOADOUTS,
-  DRIVE_BY_WEAPON,
+  driveByWeapon,
   type Armory,
   createRng,
   inWater,
@@ -68,10 +68,14 @@ import {
   hasGear,
   K9_STARS,
   starsFor,
+  openWater,
+  WATER_LEVEL,
+  PANE_GONE,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
 import { LanternCafe } from './lantern-cafe';
+import { LuceroCrowd } from './club-lucero';
 import { Basketball } from './basketball';
 import { Volleyball } from './volleyball';
 import { SkatePark } from './skate-park';
@@ -131,6 +135,9 @@ export interface RoomPlayer {
 const CLUB_ALARM_RADIUS = 12;
 /** Taking someone's dog off them scares them and those about them this far (m). */
 const STOLEN_DOG_SCARE = 6;
+/** Seconds sharks keep coming for blood where a thrown dog landed in the bay, and after one is killed there. */
+const DOG_SPLASH_FRENZY = 22;
+const DOG_KILL_FRENZY = 30;
 /** A K9's take-down pulls its suspect over toward it this fast (m/s). */
 const K9_PULL = 1.6;
 /** A K9 comes out with an officer within this of their suspect (m). */
@@ -165,7 +172,7 @@ export class Room {
   /** What this room plays: free roam, or Zombie Survival (free roam with waves of the infected for everyone in the room). */
   readonly mode: GameMode;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
-  private readonly spawn: { x: number; z: number; yaw: number } | undefined;
+  private readonly spawn: { x: number; z: number; yaw: number; y?: number } | undefined;
   /** Harbor Key's basketball court, where the layout has the beach. */
   readonly basketball: Basketball | null;
   /** Harbor Key's beach volleyball court, alongside it. */
@@ -204,6 +211,7 @@ export class Room {
   readonly market: Market;
   /** Caffè Lanterna's barista, scooper and customer. */
   readonly cafe: LanternCafe;
+  readonly luceroCrowd: LuceroCrowd;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
   /** Kills and deaths per player this session (tallyOf). */
@@ -225,7 +233,7 @@ export class Room {
   /** An e2e server's one scheduled blast (BLAST_AT), at a tick. */
   private blastAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; k9s?: boolean } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
@@ -273,6 +281,12 @@ export class Room {
       hurt: (dog, amount, thrower, tick) => {
         this.combat.hurt(dog, amount, tick, thrower);
       },
+      // A dog in open water bleeds into it (the splash of landing, then its death): sharks come to the blood.
+      bleeding: (dog, x, z, tick, killed) => {
+        if (!openWater(this.sim.layout.lands, x, z, 2, 3)) return;
+        this.marine.chum(x, WATER_LEVEL - 1, z, tick, killed ? DOG_KILL_FRENZY : DOG_SPLASH_FRENZY);
+      },
+      sharkDistance: (x, z) => this.marine.frenzyDistance(x, z),
     }, (options.seed ?? 1) + 43, options.dogs ?? 0);
     this.dogs.populate(0);
     // A dog tied up at a fixed spot (end-to-end tests that need one that stays put).
@@ -285,6 +299,10 @@ export class Room {
     this.combat.dogs = this.dogs;
     this.glass = new Glass(layout);
     this.combat.glass = this.glass;
+    // A shot-out window's hole is cut out of its wall, so people climb through it (window-holes.ts).
+    this.sim.useGlass(this.glass.map);
+    this.glass.onChange = (id, level) => this.sim.setPaneGone(id, level === PANE_GONE);
+    if (options.glassAt) this.glass.breakNear(options.glassAt.x, options.glassAt.y, options.glassAt.z, options.glassAt.r);
     this.pickups = new WeaponPickups(this.sim, this.combat, this.combat.armory, hasBase(layout));
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds, options.police && (options.cruisers ?? true) ? Math.min(PATROL_COUNT, Math.floor((options.traffic ?? 0) / 4)) : 0);
     this.traffic.populate();
@@ -435,6 +453,15 @@ export class Room {
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
     });
     this.cafe = new LanternCafe(this.sim, { post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look), isAlive: (id) => this.peds.isAlive(id) });
+    this.luceroCrowd = new LuceroCrowd(this.sim, {
+      postPartier: (x, z, yaw, look, y) => this.peds.postPartier(x, z, yaw, look, y),
+      stage: (id, x, z, yaw, speed, act, y, stance) => this.peds.stage(id, x, z, yaw, speed, act, y, stance),
+      hunker: (id, tick, ticks) => this.peds.hunker(id, tick, ticks),
+      fright: (id, tick) => this.peds.fright(id, tick),
+      where: (id) => this.peds.partierAt(id),
+      isAlive: (id) => this.peds.isAlive(id),
+      players: () => this.sim.players.values(),
+    });
     this.economy.onItems = (id, items) => this.market.give(id, items);
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
@@ -500,7 +527,7 @@ export class Room {
   addPlayer(start?: { x: number; z: number; yaw: number }): RoomPlayer {
     const id = this.nextId++;
     const at = start ? { x: start.x, z: start.z + ((id - 1) % 8) * 1.2, yaw: start.yaw } : this.spawnPoint(id);
-    this.sim.setPlayer(id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0 });
+    this.sim.setPlayer(id, { x: at.x, y: (!start && this.spawn?.y) || 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0 });
     this.combat.add(id);
     this.police.join(id, this.policeDefault);
     this.economy.join(id);
@@ -637,6 +664,12 @@ export class Room {
         const input = player.queue.shift()!;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
+        // Flying a drone: the input is the drone's (the body stood still in applyInput), and nothing else.
+        if (this.combat.drones.pilotOf(player.id)) {
+          this.combat.droneInput(player.id, input, this.tick);
+          player.ack = input.seq;
+          continue;
+        }
         const after = this.sim.players.get(player.id)?.vehicle ?? 0;
         // On foot, the use key picks up the dog in front of them (or puts down the one they're carrying). Getting into a
         // car with one in their arms lets it go at the door (Dogs.carry).
@@ -707,6 +740,7 @@ export class Room {
     this.basketball?.step(this.tick);
     this.volleyball?.step(this.tick);
     this.beachClub?.step(this.tick);
+    this.luceroCrowd.step(this.tick);
     this.skatePark?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
@@ -904,7 +938,7 @@ export class Room {
       const arms = this.combat.arms.get(id);
       // Shooting out of a car window: the sidearm is what they hold, and others are told where it points.
       const driveBy = !!arms?.driveBy && !!s.vehicle;
-      const weapon = driveBy ? DRIVE_BY_WEAPON : arms?.weapon ?? 0;
+      const weapon = (driveBy ? driveByWeapon(arms!.weapon, arms!.owned) : null) ?? arms?.weapon ?? 0;
       const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned, ...(arms?.pitch ? { aim: arms.pitch } : {}) };
       if (driveBy) snap.driveBy = arms!.aim;
       if (s.seat) snap.seat = s.seat;

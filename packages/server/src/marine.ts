@@ -867,8 +867,8 @@ export class Marine {
   }
 
   /**
-   * Damage from a gun, a blast or a spear. Returns true when it killed. A gun or a blast blows the animal apart (`burst`);
-   * a spear leaves the body to float up. Either way the blood brings the sharks.
+   * Damage from a gun, a blast or a spear. Returns true when it killed. A blast blows the animal apart (`burst`, the default);
+   * a bullet or a spear leaves the body to float up. Either way the blood brings the sharks.
    */
   damage(id: number, amount: number, tick: number, burst = true): boolean {
     const a = this.animals.find((x) => x.id === id);
@@ -883,6 +883,13 @@ export class Marine {
     a.gone = tick + toTicks(burst ? BURST_SHOWN : DEAD_SHOWN);
     this.chum(a.x, a.y, a.z, tick, burst ? FRENZY_BURST : FRENZY_BODY);
     return true;
+  }
+
+  /** Distance (m) from (x, z) to the nearest shark in a feeding frenzy, or Infinity: a thrown dog in the bay reads it. */
+  frenzyDistance(x: number, z: number): number {
+    let best = Infinity;
+    for (const a of this.animals) if (a.species === Species.Shark && a.phase === MarinePhase.Frenzy && alive(a)) best = Math.min(best, Math.hypot(a.x - x, a.z - z));
+    return best;
   }
 
   /** Blood in the water at (x, y, z) for `seconds`: sharks come for it (recruit), and a shark that was killed draws others. */

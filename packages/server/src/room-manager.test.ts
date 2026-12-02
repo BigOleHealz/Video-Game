@@ -75,6 +75,21 @@ describe('RoomManager', () => {
     expect(rooms.quick()?.id).toBe('bay-2');
   });
 
+  it('names the room a Create would open in each mode, and none once the process runs its maximum', () => {
+    const { rooms } = setup();
+    expect(rooms.nextId('free')).toBe('bay-2');
+    expect(rooms.nextId('zombies')).toBe('zombies-1');
+    // The base is a free-roam quick join, not a mode of its own.
+    expect(rooms.nextId('military')).toBe('bay-2');
+    // Joining that id creates it, and the next one moves on.
+    expect(typeof rooms.named(rooms.nextId('free')!)).toBe('object');
+    expect(rooms.nextId('free')).toBe('bay-3');
+    rooms.named('zombies-1');
+    expect(rooms.slots.size).toBe(3);
+    expect(rooms.nextId('free')).toBeNull();
+    expect(rooms.nextId('zombies')).toBeNull();
+  });
+
   it('disposes a room that stayed empty for the idle time, but never the first', () => {
     const { rooms, fill, empty, advance } = setup();
     fill('bay-1', 3);
