@@ -707,8 +707,20 @@ export class GameAudio {
     if (l) this.gunshot(0, { x: l.x, y: l.y + 1.4, z: l.z }, true, 'coax');
   }
 
+  /**
+   * C4 and landmines (charges.ts), from the sounds we have: the whoosh of a throw (or the scrape of a mine set down),
+   * a brick slapping onto what it hit, and the click of a mine going live.
+   */
+  charge(kind: 'throw' | 'stick' | 'arm', at: { x: number; y: number; z: number }, own = false): void {
+    if (!this.listener) return;
+    if (kind === 'throw') this.play('bat-swing', at, PROFILES.melee, { own, level: 0.45, rate: 1.35 });
+    else if (kind === 'stick') this.play('metal-hit', at, PROFILES.melee, { level: 0.3, rate: 0.7 });
+    else this.play('metal-hit', at, PROFILES.melee, { level: 0.22, rate: 2.6 });
+  }
+
   /** A melee weapon whooshing through the air: ours at once, others' as their swing arrives. */
   swing(weapon: number, at: { x: number; y: number; z: number }, own: boolean): void {
+    if (WEAPONS[weapon]?.kind === 'charge') return this.charge('throw', at, own);
     const name = WEAPONS[weapon]?.name;
     if (name && this.listener) this.play(`${name}-swing`, at, PROFILES.melee, { own, level: 0.8 });
   }

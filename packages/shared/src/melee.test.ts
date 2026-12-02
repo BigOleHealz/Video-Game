@@ -44,7 +44,9 @@ describe('weapon switching', () => {
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Fists)).toBe(Weapon.Shotgun);
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Shotgun)).toBe(Weapon.Launcher);
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Launcher)).toBe(Weapon.Flamethrower);
-    expect(nextWeapon(STARTING_WEAPONS, Weapon.Flamethrower)).toBe(Weapon.Carbine);
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.Flamethrower)).toBe(Weapon.C4);
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.C4)).toBe(Weapon.Mine);
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.Mine)).toBe(Weapon.Carbine);
     const all = STARTING_WEAPONS | weaponBit(Weapon.Bat);
     expect(nextWeapon(all, Weapon.Rifle)).toBe(Weapon.Bat);
     expect(nextWeapon(all, Weapon.Bat)).toBe(Weapon.Fists);

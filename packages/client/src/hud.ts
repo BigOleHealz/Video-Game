@@ -114,9 +114,9 @@ export interface HudState {
   mortar?: { range: number; flight: number; blocked?: boolean } | undefined;
 }
 
-/** The key that picks weapon `i` (input.ts): 1 to 9, then 0, then the minus key. */
+/** The key that picks weapon `i` (input.ts): 1 to 9, then 0, minus, equals and the right bracket. */
 export function slotKey(i: number): string {
-  return i < 9 ? String(i + 1) : i === 9 ? '0' : i === 10 ? '-' : '';
+  return i < 9 ? String(i + 1) : (['0', '-', '=', ']'][i - 9] ?? '');
 }
 
 /** The mortar's readout: range and time of flight. Pure, for tests. */
