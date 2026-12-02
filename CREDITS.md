@@ -418,6 +418,8 @@ The tank's engine is [WAR-TANK-ENGINE AND CRAWLERS-Crawlers rattling and engine 
 
 A car crushed under the tank plays [chieftanRunCrush1 by nicStage](https://freesound.org/people/nicStage/sounds/368667/) (a Chieftain Mk10 crushing a car), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Edit: the 2.5 seconds from 65.9 s (the loudest crunch), faded in and out and normalized, as `assets/audio/sfx/vehicles/tank-crush.ogg` and `.m4a`. Over it plays steel folding and scraping, mixed in-house (slowed, low-passed and layered) as `assets/audio/sfx/vehicles/car-crush-metal.ogg` and `.m4a` from [big metal side impact 3 scraping by Halleck](https://freesound.org/people/Halleck/sounds/121623/) and [Metal Creaks Groans by Cell31_Sound_Productions](https://freesound.org/people/Cell31_Sound_Productions/sounds/380403/), both licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and [Long Metal Creak by LoafDV](https://freesound.org/people/LoafDV/sounds/238289/) (CC0). The Leopard and Chieftain recordings were fetched through the LAION Freesound mirror.
 
+The mortar's firing is [M224 Mortar Firing Close 03 by Nanashi](https://freesound.org/people/Nanashi/sounds/426161/) (a 60 mm M224 recorded close by), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Edit: trimmed to the shot and its tail, mixed to mono, high-passed and normalized, as `assets/audio/sfx/weapons/mortar-1.ogg` and `.m4a` (`tools/audio/mortar-sounds.py`). The incoming whistle, `weapons/mortar-incoming-1`, layers the first shell of [R18-04-Artillery Shells Fly Overhead by craigsmith](https://freesound.org/people/craigsmith/sounds/486035/) (CC0), reversed so it closes in, over a descending whistle synthesized by the same script. Both recordings were fetched through the LAION Freesound mirror.
+
 Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shuffle:
 
 - Big Ole Healz Greatest Rhymes Ever
@@ -670,6 +672,20 @@ All four sources are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0
 | `voice/drown-scream-3` | [muffled angry screaming by Reitanna](https://freesound.org/people/Reitanna/sounds/343900/) | The whole take, with the same underwater filtering. |
 | `water/gurgle-1` | [Drowning by sarson](https://freesound.org/people/sarson/sounds/144201/) | The opening 2.6 s, high-passed at 80 Hz. |
 | `water/gurgle-2` | [Bubbles Short 1 by SilentStrikeZ](https://freesound.org/people/SilentStrikeZ/sounds/389626/) | 2.2 s of blown bubbles, high-passed at 80 Hz. |
+
+## Burning screams (`voice/burn-scream-*`)
+
+People on fire scream these as they run. All sources are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) Freesound recordings, fetched through the LAION Freesound mirror. Attribution is not required. Each clip was cut to one scream, high-passed at 90 Hz, mixed to mono, loudness-matched (-17 LUFS) and faded, with an AAC (`.m4a`) copy for browsers that cannot decode Opus.
+
+| Clip | Source | Processing |
+| --- | --- | --- |
+| `voice/burn-scream-m-1` | [Male Scream 2 by tonsil5](https://freesound.org/people/tonsil5/sounds/416536/) | The whole take. |
+| `voice/burn-scream-m-2`, `burn-scream-m-3` | [human male scream 4](https://freesound.org/people/JohnsonBrandEditing/sounds/243380/) and [human male scream 3](https://freesound.org/people/JohnsonBrandEditing/sounds/243381/) by JohnsonBrandEditing | The whole takes. |
+| `voice/burn-scream-m-4`, `burn-scream-m-5` | [Man screaming by Archeos](https://freesound.org/people/Archeos/sounds/325548/) | Two separate screams (4.6 s and 19.1 s in). |
+| `voice/burn-scream-m-6` | [Man screams in pain by stuxer](https://freesound.org/people/stuxer/sounds/401210/) | The whole take. |
+| `voice/burn-scream-f-1` to `burn-scream-f-3` | [WOMAN SCREAM](https://freesound.org/people/queen_westeros/sounds/222584/), [WOMAN SCREAM](https://freesound.org/people/queen_westeros/sounds/222541/) and [WOMAN SCREAM](https://freesound.org/people/queen_westeros/sounds/222544/) by queen_westeros | The whole takes (the first cut to 3.6 s). |
+| `voice/burn-scream-f-4` | [Girl Screams Raw File by Volonda](https://freesound.org/people/Volonda/sounds/439518/) | One scream, 16.2 s in. |
+| `voice/burn-scream-f-5` | [screams2 by Reitanna](https://freesound.org/people/Reitanna/sounds/215391/) | One scream, 16.7 s in. |
 
 ## tire-squeal
 

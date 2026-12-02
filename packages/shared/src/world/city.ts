@@ -1,4 +1,4 @@
-import { LUCERO_CARS } from './club-lucero';
+import { clearOfLuceroDoor, LUCERO_CARS } from './club-lucero';
 import { CAFE } from './lantern-cafe';
 import { boatSpec, JET_SKI, VehicleModel } from '../boat';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
@@ -223,5 +223,5 @@ export const CITY: BlockLayout = {
     // Palazzo Mare's boats at its private dock (MARE_BERTHS): ids BOAT_ID_BASE + 11 on.
     ...MARE_BERTHS,
   ],
-  lamps: curbLamps(ROADS, BUILDINGS),
+  lamps: clearOfLuceroDoor(curbLamps(ROADS, BUILDINGS)),
 };

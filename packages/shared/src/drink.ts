@@ -1,6 +1,6 @@
 import { TICK_HZ } from './constants';
 import { BAR_FRONT } from './leisure/beach-club';
-import { LUCERO_BAR } from './world/club-interior';
+import { LUCERO_BAR_SERVICE } from './world/club-interior';
 
 /**
  * Drinks at the bar. Walk up to a bar, press E, and the bartender serves you a drink; each one builds drunkenness,
@@ -49,8 +49,7 @@ export const BARS: readonly Bar[] = [
   },
   {
     name: 'Club Lucero bar',
-    zone: { x0: LUCERO_BAR.front - 2.2, x1: LUCERO_BAR.front, z0: LUCERO_BAR.north - 0.2, z1: LUCERO_BAR.south + 0.2 },
-    counter: { x: LUCERO_BAR.front + 0.3, y: LUCERO_BAR.height, z: (LUCERO_BAR.north + LUCERO_BAR.south) / 2 },
+    ...LUCERO_BAR_SERVICE,
   },
 ];
 

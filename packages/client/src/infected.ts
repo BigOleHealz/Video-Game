@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import type { Node } from 'three/webgpu';
 import { aimBone, turnBone } from './seated-pose';
 import { solveElbow } from './weapons';
-import { color, dot, float, floor, fract, mix, positionWorld, sin, smoothstep, texture, uv, vec3 } from 'three/tsl';
+import { color, dot, float, floor, fract, materialColor, mix, positionWorld, sin, smoothstep, texture, uv, vec3 } from 'three/tsl';
 
 /** Smooth value noise in 0..1 over 3-D space, from a hash of the lattice corners (no textures; its range is known). */
 function vnoise(p: Node<'vec3'>) {
@@ -35,7 +35,9 @@ export function infectedMaterial(source: THREE.Material): THREE.Material {
   if (hit) return hit;
   const src = source as THREE.MeshStandardMaterial;
   const m = new THREE.MeshStandardNodeMaterial({ map: src.map, normalMap: src.normalMap, roughness: src.roughness, metalness: src.metalness, side: src.side, transparent: src.transparent, alphaTest: src.alphaTest });
-  m.color = src.color.clone();
+  // The material's own colour is a tint over the whole skin, white unless something darkens it (a body charring:
+  // burn-view.ts gives it a copy with a darker colour, the same shader).
+  m.color = new THREE.Color(1, 1, 1);
   const base = src.map ? texture(src.map).rgb.mul(color(src.color)) : vec3(src.color.r, src.color.g, src.color.b);
   // Drained: pull the colour towards its grey, then into green-grey, and darken it.
   const grey = dot(base, vec3(0.3, 0.59, 0.11));
@@ -58,7 +60,7 @@ export function infectedMaterial(source: THREE.Material): THREE.Material {
   let out = mix(drained, vec3(0.66, 0.7, 0.6), rip.mul(0.7));
   out = mix(out, vec3(0.16, 0.12, 0.08), dirt.mul(0.7));
   out = mix(out, vec3(0.42, 0.02, 0.025), blood.mul(0.92));
-  m.colorNode = out;
+  m.colorNode = out.mul(materialColor.rgb);
   // Wet and dull where it is bloody: lower the roughness a little there.
   m.roughnessNode = float(0.85).sub(blood.mul(0.3));
   cache.set(source, m);

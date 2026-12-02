@@ -55,11 +55,16 @@ export const STREET_GUN_SPOTS: readonly Omit<WeaponPickup, 'id'>[] = [
 
 /**
  * The military base's weapons (rooms with the island only, under either armory: nobody starts with them). Two Stinger
- * lock-on launchers: one at the motor pool's south-east corner by the tank, one on the helipad apron between the pads.
+ * lock-on launchers: one at the motor pool's south-east corner by the tank, one on the helipad apron between the pads;
+ * and a mortar beside each.
  */
 export const BASE_PICKUP_SPOTS: readonly Omit<WeaponPickup, 'id'>[] = [
   { weapon: Weapon.Stinger, x: MOTOR_POOL.east - 2, y: 0, z: MOTOR_POOL.south - 2 },
   { weapon: Weapon.Stinger, x: HELIPADS[0]!.x + 9, y: 0, z: (HELIPADS[0]!.z + HELIPADS[1]!.z) / 2 },
+  // Two portable mortars out in the open (a mortar won't fire under cover, and every bearing must be clear from where
+  // it lies: server mortar.test.ts): east of the motor pool's canopy, and west of the helipads, behind the Apache.
+  { weapon: Weapon.Mortar, x: MOTOR_POOL.east + 6, y: 0, z: (MOTOR_POOL.north + MOTOR_POOL.south) / 2 },
+  { weapon: Weapon.Mortar, x: HELIPADS[0]!.x - 8, y: 0, z: (HELIPADS[0]!.z + HELIPADS[1]!.z) / 2 },
 ];
 
 /**

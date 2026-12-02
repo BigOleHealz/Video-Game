@@ -10,6 +10,8 @@ import {
   KNOCKDOWN_TICKS,
   MAX_OFFICERS,
   OFFICER_BODY_TICKS,
+  CHARRED_BODY_TICKS,
+  PANIC_SPEED,
   OFFICER_FIRE_RANGE,
   OFFICER_FIRST_SHOT_TICKS,
   ARMOURED_HEALTH_FACTOR,
@@ -42,6 +44,7 @@ import {
 } from '@game/shared';
 
 import { slide } from './knockback';
+import { panicStep } from './panic';
 
 /** How many bodies the client's police cast has. */
 export const POLICE_LOOKS = 2;
@@ -98,6 +101,8 @@ interface Officer {
   flankAngle: number | null;
   /** One of the infected close by that they deal with before their suspect (a zombie room), or null. */
   threat: (Target & { health: number }) | null;
+  /** Burnt to death: the body lies this long instead of OFFICER_BODY_TICKS. */
+  bodyTicks?: number;
 }
 
 /**
@@ -124,6 +129,8 @@ export class Police {
    * against officersFor(stars) with the officers on foot, so the dispatcher sends fewer to the corner.
    */
   seated?: (target: number) => number;
+  /** Whether someone is on fire (Combat): an officer on fire forgets the suspect and runs about blindly. */
+  burning?: (id: number) => boolean;
   /**
    * In a zombie room: the nearest of the infected an officer at (x, y, z) can see within ZOMBIE_THREAT_RANGE, which they
    * shoot before going on after their suspect. Unset elsewhere.
@@ -240,7 +247,7 @@ export class Police {
   step(tick: number): void {
     for (const o of [...this.officers.values()]) {
       if (o.health <= 0) {
-        if (tick - o.diedAt >= OFFICER_BODY_TICKS) this.officers.delete(o.id);
+        if (tick - o.diedAt >= (o.bodyTicks ?? OFFICER_BODY_TICKS)) this.officers.delete(o.id);
         continue;
       }
       const s = this.sessions.get(o.target);
@@ -255,6 +262,11 @@ export class Police {
           continue;
         }
         o.downUntil = 0;
+      }
+      if (this.burning?.(o.id)) {
+        o.speed = PANIC_SPEED * (0.9 + (o.id % 5) * 0.05);
+        panicStep(this.sim, o, o.id, tick, o.speed);
+        continue;
       }
       this.act(o, s, tick);
     }
@@ -293,6 +305,12 @@ export class Police {
       o.y = this.sim.physics.roadAt(o.x, o.z);
       if (o.health > 0) this.alive.push(o);
     }
+  }
+
+  /** An officer burnt to death: the charred body lies longer (CHARRED_BODY_TICKS). */
+  char(id: number): void {
+    const o = this.officers.get(id);
+    if (o) o.bodyTicks = CHARRED_BODY_TICKS;
   }
 
   snapshot(): PedSnapshot[] {

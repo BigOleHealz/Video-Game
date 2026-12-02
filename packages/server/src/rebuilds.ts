@@ -20,10 +20,10 @@ export class Rebuilds {
   private seen = 0;
   private pending: number[] = [];
 
-  /** `onRestore` moves every reader of the destruction log to the same place in the shortened log. */
+  /** `onRestore` moves every reader of the destruction log to the same place in the shortened log (and mends the building's glass). */
   constructor(
     private readonly sim: Simulation,
-    private readonly onRestore: (remap: (cursor: number) => number) => void,
+    private readonly onRestore: (remap: (cursor: number) => number, building: DestructibleBuilding) => void,
     private readonly after = BUILDING_REBUILD_TICKS,
   ) {
     this.lastHit = new Int32Array(sim.destruction.buildings.length).fill(-1);
@@ -43,7 +43,7 @@ export class Rebuilds {
       if (hit < 0 || tick - hit < this.after || this.watched(b) || this.occupied(b)) continue;
       const { remap } = this.sim.restoreBuilding(b.index);
       this.seen = remap(this.seen);
-      this.onRestore(remap);
+      this.onRestore(remap, b);
       this.lastHit[b.index] = -1;
       this.pending.push(b.index);
     }
