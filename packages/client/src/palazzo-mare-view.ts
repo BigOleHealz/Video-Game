@@ -889,6 +889,14 @@ export class PalazzoMareView {
     return !!this.interior;
   }
 
+  /** Whether a door's glass has been shot out (set by the world: glass-view knows). */
+  private glassGone: ((d: HouseDoor) => boolean) | null = null;
+  /** The doors' glass follows the world's glass: a door whose pane is gone draws its frame only. */
+  setDoorGlass(gone: (d: HouseDoor) => boolean): void {
+    this.glassGone = gone;
+    this.placeLeaves();
+  }
+
   private placeLeaves(): void {
     this.leaves.forEach((leaf, i) => {
       const { door, half } = leaf;
@@ -912,6 +920,11 @@ export class PalazzoMareView {
       this.s.set(door.alongX ? width - inset * 2 : 0.075, leaf.interior ? 0.001 : height - inset * 2.6, door.alongX ? 0.075 : width - inset * 2);
       this.p.set(centre.x, y0 + height / 2 + 0.06, centre.z);
       this.glass.setMatrixAt(i, this.m.compose(this.p, this.q, this.s));
+      // Shot out: the leaf is a solid slab under its glass, so the whole leaf goes (the rim of broken glass stays in the frame).
+      if (!leaf.interior && this.glassGone?.(door)) {
+        this.glass.setMatrixAt(i, this.zero);
+        this.frames.setMatrixAt(i, this.zero);
+      }
       if (leaf.owner >= 0 && !this.alive(leaf.owner)) {
         this.frames.setMatrixAt(i, this.zero);
         this.glass.setMatrixAt(i, this.zero);

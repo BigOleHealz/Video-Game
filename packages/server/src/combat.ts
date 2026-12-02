@@ -952,6 +952,10 @@ export class Combat {
       if (!panes.some((p) => p.id === id)) panes.push({ id, t });
       return true;
     });
+    // A mansion's glass doors stand in doorways with no collider: the round meets them by their own ray test.
+    for (const d of this.glass?.map.doorsAlong(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, wall ? wall.t : weapon.range) ?? []) {
+      if (!this.glass!.isBroken(d.id) && !panes.some((q) => q.id === d.id)) panes.push(d);
+    }
     const open = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
     const view = this.viewTick(input, tick);

@@ -1,6 +1,9 @@
 import { BANK_LAYOUT } from './bank/building';
 import { BANK } from './bank/geometry';
 import { TICK_HZ } from './constants';
+import { bespokeGlass, boxPanes, doorGlassBox, glazedDoors, overlookGlass } from './glass-sources';
+import { OVERLOOK } from './world/lantern-park';
+import { HOUSES } from './estates/houses';
 import type { BlockLayout, Footprint } from './world/block';
 import { MODULE, planBuilding, sides, storeys, walkInFloor } from './world/kit-plan';
 
@@ -121,11 +124,15 @@ interface Building {
   openings: Map<number, { a0: number; a1: number; y0: number; y1: number }>;
   /** Of those, the cells whose glass you see through (the storefronts' clear shop glass, not the mirrored windows). */
   clear: Set<number>;
+  /** Where its glass is (x0, x1, z0, z1): the footprint, or for hand-placed panes the panes themselves (a mansion's glass runs out into its grounds). */
+  bounds: [number, number, number, number];
 }
 
 export class GlassMap {
   private buildings: Building[] = [];
   private grid = new Map<string, Building[]>();
+  /** Panes with no collider behind them (a mansion's glass doors, the overlook's balustrade): rounds meet them by ray test. */
+  private free: { id: number; rect: PaneRect }[] = [];
 
   constructor(layout: BlockLayout) {
     layout.buildings.forEach((b, index) => {
@@ -137,7 +144,7 @@ export class GlassMap {
         base += n;
         return f;
       });
-      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), openings: new Map(), clear: new Set(), hollowFrom: !b.destructible ? 0 : walkInFloor(b, s) || Infinity };
+      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), openings: new Map(), clear: new Set(), hollowFrom: !b.destructible ? 0 : walkInFloor(b, s) || Infinity, bounds: [b.x - b.w / 2 - 1, b.x + b.w / 2 + 1, b.z - b.d / 2 - 1, b.z + b.d / 2 + 1] };
       // A glazed piece's origin is its cell's start corner: find the cell from a point just inside it.
       // Only the kit's own buildings: the military base, the walk-in buildings and the bespoke ones draw their own
       // glass (a kit pane there would break nothing but stamp a hole in the air), and `unbreakableGlass` ones keep theirs whole.
@@ -145,6 +152,26 @@ export class GlassMap {
       if (b.id === 'bank' && !b.unbreakableGlass && Math.abs(b.x - (BANK.west + BANK.east) / 2) < 0.5) {
         building.custom = bankPanes();
         building.hollowFrom = Infinity;
+        for (const local of building.custom.keys()) building.glass.add(local);
+      }
+      // The mansions, the club and the café draw their own glass: hand-placed panes, with real rooms behind them.
+      const own = bespokeGlass(b);
+      if (own) {
+        building.custom = new Map();
+        // The mansions' and the club's have real rooms behind them; the base's buildings are solid blocks.
+        building.hollowFrom = b.kind === 'base' ? 0 : Infinity;
+        for (const g of own) {
+          const rect = boxPanes(g, { x: b.x, z: b.z });
+          if (rect) building.custom.set(building.custom.size, rect);
+        }
+        // A mansion's glazed doors: a pane each, hit by their own ray test (a doorway has no collider for a round to meet).
+        const house = HOUSES.find((h) => h.buildings[0] === b.id);
+        for (const d of house ? glazedDoors(house) : []) {
+          const rect = boxPanes(doorGlassBox(d), { x: b.x, z: b.z });
+          if (!rect) continue;
+          this.free.push({ id: paneId(index, building.custom.size), rect });
+          building.custom.set(building.custom.size, rect);
+        }
         for (const local of building.custom.keys()) building.glass.add(local);
       }
       for (const p of kitDrawn ? planBuilding(b, layout) : []) {
@@ -162,16 +189,41 @@ export class GlassMap {
         }
       }
       this.buildings.push(building);
-      const [x0, x1, z0, z1] = [b.x - b.w / 2 - 1, b.x + b.w / 2 + 1, b.z - b.d / 2 - 1, b.z + b.d / 2 + 1];
-      for (let gx = Math.floor(x0 / GRID); gx <= Math.floor(x1 / GRID); gx++) {
-        for (let gz = Math.floor(z0 / GRID); gz <= Math.floor(z1 / GRID); gz++) {
-          const key = `${gx},${gz}`;
-          let list = this.grid.get(key);
-          if (!list) this.grid.set(key, (list = []));
-          list.push(building);
-        }
-      }
+      this.register(building, !!own);
     });
+    // Lantern Point's overlook: a glass balustrade on the seawall, its panes hit by their own ray test.
+    if (layout.buildings.some((b) => b.id === 'estate-palazzo-mare')) {
+      const centre = { x: (OVERLOOK.west + OVERLOOK.east) / 2, z: (OVERLOOK.north + OVERLOOK.south) / 2 };
+      const footprint: Footprint = { id: 'lantern-overlook', kind: 'house', x: centre.x, z: centre.z, w: OVERLOOK.east - OVERLOOK.west, d: OVERLOOK.south - OVERLOOK.north, h: 1 };
+      const building: Building = { index: this.buildings.length, footprint, facades: [], ground: 0, floors: 0, floorHeight: 3, glass: new Set(), openings: new Map(), clear: new Set(), hollowFrom: Infinity, bounds: [0, 0, 0, 0], custom: new Map() };
+      for (const g of overlookGlass()) {
+        const rect = boxPanes(g, centre);
+        if (!rect) continue;
+        this.free.push({ id: paneId(building.index, building.custom!.size), rect });
+        building.custom!.set(building.custom!.size, rect);
+      }
+      for (const local of building.custom!.keys()) building.glass.add(local);
+      this.buildings.push(building);
+      this.register(building, true);
+    }
+  }
+
+  /** Files a building in the grid by where its glass is: its footprint, or for hand-placed panes the panes themselves (a mansion's glass runs out into its grounds). */
+  private register(building: Building, hand: boolean): void {
+    if (building.custom?.size && hand) {
+      const xs = [...building.custom.values()].flatMap((r) => [r.x, r.x + r.dx * r.width]);
+      const zs = [...building.custom.values()].flatMap((r) => [r.z, r.z + r.dz * r.width]);
+      building.bounds = [Math.min(...xs) - 1, Math.max(...xs) + 1, Math.min(...zs) - 1, Math.max(...zs) + 1];
+    }
+    const [x0, x1, z0, z1] = building.bounds;
+    for (let gx = Math.floor(x0 / GRID); gx <= Math.floor(x1 / GRID); gx++) {
+      for (let gz = Math.floor(z0 / GRID); gz <= Math.floor(z1 / GRID); gz++) {
+        const key = `${gx},${gz}`;
+        let list = this.grid.get(key);
+        if (!list) this.grid.set(key, (list = []));
+        list.push(building);
+      }
+    }
   }
 
   /** Panes in the whole layout. */
@@ -246,10 +298,10 @@ export class GlassMap {
         for (const b of this.grid.get(`${gx},${gz}`) ?? []) {
           if (seen.has(b)) continue;
           seen.add(b);
-          const fp = b.footprint;
-          // Too far from the whole building: skip its panes.
-          const ex = Math.max(0, Math.abs(x - fp.x) - fp.w / 2);
-          const ez = Math.max(0, Math.abs(z - fp.z) - fp.d / 2);
+          // Too far from the whole building (or its glass): skip its panes.
+          const [bx0, bx1, bz0, bz1] = b.bounds;
+          const ex = Math.max(0, bx0 - x, x - bx1);
+          const ez = Math.max(0, bz0 - z, z - bz1);
           if (Math.hypot(ex, ez) > r) continue;
           for (const local of b.glass) {
             const p = this.rectOf(b, local);
@@ -262,6 +314,24 @@ export class GlassMap {
       }
     }
     return out.sort((a, b) => a - b);
+  }
+
+  /**
+   * The doors' glass a ray (a unit direction from a point) meets within `max` m, nearest first. A doorway has no
+   * collider, so a round meets its glass here rather than in the physics world.
+   */
+  doorsAlong(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): { id: number; t: number }[] {
+    const out: { id: number; t: number }[] = [];
+    for (const { id, rect: r } of this.free) {
+      const den = dx * r.nx + dz * r.nz;
+      if (Math.abs(den) < 1e-6) continue;
+      const t = ((r.x - ox) * r.nx + (r.z - oz) * r.nz) / den;
+      if (t < 0 || t > max) continue;
+      const along = (ox + dx * t - r.x) * r.dx + (oz + dz * t - r.z) * r.dz;
+      const y = oy + dy * t;
+      if (along >= 0 && along <= r.width && y >= r.y && y <= r.y + r.height) out.push({ id, t });
+    }
+    return out.sort((a, b) => a.t - b.t);
   }
 
   /** Every pane id in the layout, ascending. */
@@ -295,7 +365,9 @@ export class GlassMap {
    * shows a painted room like a hollow building's (client shop-rooms.ts).
    */
   farRoom(id: number): boolean {
-    return !!this.buildings[paneBuilding(id)]?.footprint.destructible && !this.hollow(id);
+    const b = this.buildings[paneBuilding(id)];
+    // The kit's walk-ins only: hand-placed glass (a mansion's) has its own rooms drawn whenever the house is.
+    return !!b && !b.custom && !!b.footprint.destructible && !this.hollow(id);
   }
 
   /** Whether a pane is clear shop glass you see into (a storefront's), rather than a mirrored window. */
