@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
@@ -66,7 +66,7 @@ import { LanternParkView } from './lantern-park';
 import { Hud, type FlightView } from './hud';
 import { crewOf, gunnerViewYaw, SeatHud, seatFree, seatRows, type SeatRow } from './seat-hud';
 import { CasinoUi } from './casino-ui';
-import { CASINO_ROOM_FILL, CasinoRoom } from './casino-room';
+import { CASINO_ROOM_FILL, CasinoRoom, stoolEye, TABLE_SEAT } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
 import { EstateHousesView } from './estate-houses';
 import { PalazzoMareView } from './palazzo-mare-view';
@@ -228,6 +228,13 @@ const KICK_CLIPS = 'rocketbox/female-kick';
 const DOG_THROW_PUSH = 0.4;
 /** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
 const DEALER_ID = -1;
+/** Seated at the blackjack table, how far the view turns either way from facing the dealer, rad. */
+const SEATED_LOOK = 1.75;
+/** Shows or shrinks away an avatar's head (from inside it, the camera would see the inside of the face). */
+function setHeadShown(avatar: THREE.Object3D, shown: boolean): void {
+  const head = avatar.getObjectByName('Bip01_Head');
+  if (head) head.scale.setScalar(shown ? 1 : 0.001);
+}
 
 /** People on foot, who open the estates' doors as they come to them: the local player and everyone else in view. */
 const estatePeople = (self: { x: number; y?: number; z: number; vehicle: number } | null | undefined, remotes: readonly { x: number; y?: number; z: number; vehicle: number }[]): { x: number; y?: number; z: number }[] => {
@@ -2222,6 +2229,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The casino table state while inside the gaming room, else null; and a way to press its buttons. */
     get casino() { return casino; },
     get casinoRoom() { return !!casinoRoom; },
+    /** The blackjack table as drawn: cards on the felt (and how many are still being dealt), and our seat. */
+    get blackjack() { return casinoRoom ? { cards: casinoRoom.cardStats, seat: casinoUi.seat } : null; },
     /** The key of the tower room being drawn ("maravela:18"), or null. */
     get towerRoom() { return towerRoom?.room.key ?? null; },
     /** The estate house the local player stands in, the interiors built, the doors' openness, the safes as last sent, and the prompt showing. */
@@ -3347,13 +3356,26 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
 
     // Third-person orbit camera, further back in a car.
     const seatedNow = casinoUi.seat >= 0;
+    const stoolNow = seatedNow ? BLACKJACK_STOOLS[casinoUi.seat] : undefined;
     if (seatedNow && !wasSeated) {
-      // Sitting down: face the dealer and let go of the mouse so the buttons can be clicked.
-      input.yaw = 0;
-      input.pitch = -0.6;
+      // Sitting down: looking at the felt in front of you, and the mouse let go so the buttons can be clicked (drag to look).
+      input.yaw = stoolNow?.yaw ?? 0;
+      input.pitch = -0.78;
       document.exitPointerLock?.();
     }
+    if (!seatedNow && wasSeated) {
+      const own = avatars.get(playerId);
+      if (own) setHeadShown(own, true);
+      input.yaw = 0;
+      input.pitch = -0.2;
+    }
+    if (stoolNow) {
+      // Seated, the head turns about as far as a head turns: round to the next seats, not to the wall behind.
+      const off = Math.atan2(Math.sin(input.yaw - stoolNow.yaw), Math.cos(input.yaw - stoolNow.yaw));
+      input.yaw = stoolNow.yaw + Math.max(-SEATED_LOOK, Math.min(SEATED_LOOK, off));
+    }
     wasSeated = seatedNow;
+    input.dragLook = seatedNow;
     // The map and a casino seat free the mouse on purpose: a key press after coming back to the window leaves it free.
     input.freeMouse = mapUi.isOpen || seatedNow;
     const onBoat = !!inside && !!predictor?.vehicle && isBoat(predictor.vehicle);
@@ -3451,7 +3473,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       camera.updateProjectionMatrix();
     }
     // At the eye the gun's rear sight is a hand's width away: the near plane comes in so it isn't clipped.
-    const near = atEye && adsK > 0 ? 0.03 : 0.1;
+    const near = (atEye && adsK > 0) || seatedNow ? 0.03 : 0.1;
     if (camera.near !== near) {
       camera.near = near;
       camera.updateProjectionMatrix();
@@ -3545,6 +3567,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const eye = adsEye.set(target.x + Math.cos(input.yaw) * right - Math.sin(input.yaw) * SIGHT_EYE_FORWARD, target.y + SIGHT_EYE_LIFT, target.z - Math.sin(input.yaw) * right - Math.cos(input.yaw) * SIGHT_EYE_FORWARD);
       camera.position.lerp(eye, adsK);
       camera.rotation.set(input.pitch, input.yaw, 0, 'YXZ');
+    }
+    if (stoolNow && casinoRoom) {
+      // Seated at the blackjack table: first person, from the eyes over the stool, looking where the mouse or finger turns.
+      const eye = stoolEye(stoolNow);
+      camera.position.set(eye.x, eye.y, eye.z);
+      camera.rotation.set(input.pitch, input.yaw, 0, 'YXZ');
+      if (body) body.visible = true;
     }
     if (debug.view) {
       camera.position.fromArray(debug.view);
@@ -3785,7 +3814,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }).catch((e: unknown) => console.warn('drink clips failed to load', e));
     }
     // Who is at the controls of what, this frame: their seat in the vehicle as it's drawn, the helm, and the roof to clear.
-    const seatings = new Map<number, { boat: boolean; armor?: boolean; car?: CarPose; air?: boolean; vid: number; seat: Seat; steer: number; roof: number; dead?: boolean; gunner?: number }>();
+    const seatings = new Map<number, { boat: boolean; armor?: boolean; car?: CarPose; air?: boolean; stool?: number; vid: number; seat: Seat; steer: number; roof: number; dead?: boolean; gunner?: number }>();
     const seatIn = (id: number, vid: number, dead = false, seatNo = 0): void => {
       const car = carPoses.find((c) => c.id === vid);
       const steer = (vid === driving ? sim.vehicles.get(vid)?.steer : undefined) ?? vehicles.find((v) => v.id === vid)?.steer ?? 0;
@@ -3823,8 +3852,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Someone killed at the wheel of a car stays in the seat, slumped over it, until the body is taken out.
     for (const p of remotes) if (p.vehicle && avatars.get(p.id)?.visible) seatIn(p.id, p.vehicle, p.health <= 0, p.seat ?? 0);
     if (inside && avatars.get(playerId)?.visible) seatIn(playerId, inside, !!selfSnap && selfSnap.health <= 0, predictor?.state?.seat ?? 0);
+    // At the blackjack table: everyone with a seat is drawn on its stool, hands on the padded rail.
+    if (casinoRoom && casino) casino.seats.forEach((s, i) => {
+      if (s.player && avatars.get(s.player)?.visible && !seatings.has(s.player)) seatings.set(s.player, { boat: false, stool: i, vid: 0, seat: TABLE_SEAT, steer: 0, roof: Infinity });
+    });
     // The seated clips: with the jump clips, or as soon as anyone takes the controls of a vehicle.
-    if (haveAssets && !seatAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || !!predictor?.state?.vehicle || remotes.some((p) => p.vehicle !== 0) || jackClock.size > 0)) {
+    if (haveAssets && !seatAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || !!casinoRoom || !!predictor?.state?.vehicle || remotes.some((p) => p.vehicle !== 0) || jackClock.size > 0)) {
       seatAnimsRequested = true;
       void assets.clipSet(SEAT_CLIPS).then((set) => {
         if (!set) return;
@@ -4230,7 +4263,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const [id, st] of seatings) {
       const avatar = avatars.get(id);
       if (!avatar) continue;
-      const m = st.armor ? armorView.seatFrame(st.vid, seatMatrix) : st.car ? fleet.bodyMatrix(st.car, seatMatrix) : st.air ? aircraftView.matrixOf(st.vid, seatMatrix) : marine.matrixOf(st.vid, seatMatrix);
+      const stool = st.stool !== undefined ? BLACKJACK_STOOLS[st.stool] : undefined;
+      const m = stool ? seatMatrix.makeRotationY(stool.yaw).setPosition(stool.x, 0, stool.z) : st.armor ? armorView.seatFrame(st.vid, seatMatrix) : st.car ? fleet.bodyMatrix(st.car, seatMatrix) : st.air ? aircraftView.matrixOf(st.vid, seatMatrix) : marine.matrixOf(st.vid, seatMatrix);
       if (!m) continue;
       // A door gunner turns on the bench with their gun, about their hip, hands on its grips.
       const manning = st.gunner ? aircraftView.doorGunner(st.vid, st.gunner) : null;
@@ -4241,6 +4275,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         st.seat = gunnerSeat(hip, unturn(manning.left), unturn(manning.right));
       }
       seatAvatar(avatar, st.seat, m, st.steer, st.roof, st.dead);
+      // Our own head is shrunk away at the table: the camera is in it.
+      if (stool && id === playerId) setHeadShown(avatar, false);
       // Still dropping into the seat of a car they've just pulled the driver out of.
       const sitting = jackers.get(id);
       if (sitting !== undefined && sitting !== null) entryBlend.blend(avatar, sitting);

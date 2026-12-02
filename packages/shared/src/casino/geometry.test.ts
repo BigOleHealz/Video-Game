@@ -178,3 +178,18 @@ describe('casino gardens', () => {
     }
   });
 });
+
+describe('blackjack stools', () => {
+  it('stand round the curved front, clear of the table box, each facing the dealer', async () => {
+    const { BLACKJACK_STOOLS, BLACKJACK_TABLE: t, BLACKJACK_DEALER: d, SEAT_COUNT } = await import('./geometry');
+    expect(BLACKJACK_STOOLS).toHaveLength(SEAT_COUNT);
+    for (const s of BLACKJACK_STOOLS) {
+      const inside = Math.abs(s.x - t.x) < t.hx && Math.abs(s.z - t.z) < t.hz;
+      expect(inside).toBe(false);
+      // Forward (-z turned by yaw) points at the dealer.
+      const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
+      const len = Math.hypot(d.x - s.x, d.z - s.z);
+      expect(fx * (d.x - s.x) / len + fz * (d.z - s.z) / len).toBeCloseTo(1);
+    }
+  });
+});

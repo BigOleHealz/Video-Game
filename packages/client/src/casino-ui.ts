@@ -42,9 +42,11 @@ const CSS = `
 .cj-cards{display:flex;gap:3px;flex-wrap:wrap;min-height:34px}
 .cj-card{background:#faf6ea;color:#1b1b1b;border-radius:4px;padding:0 4px;min-width:26px;height:34px;display:inline-flex;align-items:center;justify-content:center;font:700 14px system-ui,sans-serif;text-shadow:none;box-shadow:0 1px 2px rgba(0,0,0,.5)}
 .cj-card.red{color:#b3261e}.cj-card.back{background:repeating-linear-gradient(45deg,#7a1f2b,#7a1f2b 3px,#5c1620 3px,#5c1620 6px);color:transparent}
+.cj-panel.seated{width:min(560px,calc(100vw - 24px));background:rgba(16,14,10,.62)}
+.cj-totals{font-size:16px;margin:4px 0 6px;letter-spacing:.02em}
 .cj-msg{min-height:16px;font-size:12px;opacity:.95;margin-top:4px}
 @media (max-height:460px){.cj-card{min-width:22px;height:28px;font-size:12px}.cj-cards{min-height:28px}.cj-seat{min-height:62px;padding:3px 5px}.cj button{min-height:36px;padding:5px 10px}.cj-panel{padding:5px 8px}}
-body.casino-seated .tc-btn{display:none!important}
+body.casino-seated .tc-btn,body.casino-seated .hud-cross,body.casino-seated .hud-slots,body.casino-seated .hud-ammo,body.casino-seated .hud-health{display:none!important}
 .cj-slot{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 8px);transform:translateX(-50%);width:min(340px,calc(100vw - 24px));background:rgba(16,22,20,.86);border:1px solid rgba(232,196,106,.55);border-radius:12px;padding:8px 10px;display:none;box-sizing:border-box;text-align:center}
 .cj-slot .cj-top{justify-content:space-between}
 .cj-reels{display:flex;justify-content:center;gap:6px;margin:8px 0}
@@ -492,7 +494,21 @@ export class CasinoUi {
     msg.className = 'cj-msg';
     const mine = me >= 0 ? s.seats[me] : undefined;
     msg.textContent = this.notice || (mine && s.phase === 'result' ? resultLine(mine) : me < 0 ? 'Walk up to the table and press E, or tap Sit. Walk to the door at the back to leave.' : '');
-    p.append(top, dealer, seats, controls, msg);
+    // Seated, the cards are on the felt in front of you: the panel shrinks to the totals and the buttons, out of the view.
+    p.classList.toggle('seated', me >= 0);
+    if (me >= 0) {
+      const totals = document.createElement('div');
+      totals.className = 'cj-totals';
+      const others = s.seats.filter((seat, i) => i !== me && seat.player !== 0 && seat.cards.length).length;
+      const own = s.seats[me]!;
+      totals.textContent = [
+        s.dealer.length ? `Dealer ${totalText(s.dealer)}` : '',
+        own.cards.length ? `You ${totalText(own.cards)}${own.doubled ? ' · doubled' : ''}` : own.state === 'bet' ? (own.bet ? `$${own.bet} bet` : 'practice hand') : '',
+        others ? `${others} other ${others === 1 ? 'hand' : 'hands'}` : '',
+      ].filter(Boolean).join('   ·   ');
+      if (!msg.textContent) msg.textContent = this.touch ? 'Drag to look around the table.' : 'Drag with the mouse to look around · H hit · S stand · D double · L stand up';
+      p.append(top, totals, controls, msg);
+    } else p.append(top, dealer, seats, controls, msg);
   }
 }
 
