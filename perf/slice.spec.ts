@@ -295,10 +295,6 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
   // Late loads (street furniture, lamps, a pedestrian body first drawn) land on their own clock, not the cells': count
   // only once the GPU's geometry count has stopped moving, or one that lands after the baseline reads as a leak.
   const stable = async () => {
-    // A mesh is first counted when it is first drawn, and a mesh whose shader is still building in the background
-    // (deferred-builds.ts) isn't drawn: under SwiftShader the queue can sit for more than 3 s without the count moving,
-    // and what it held then landed mid-cycle and read as a leak. Wait for it to drain first.
-    await expect.poll(() => game<number>(page, 'return g.shaderBuilds.pending'), { timeout: 120_000, intervals: [500] }).toBe(0);
     let last = -1;
     let since = Date.now();
     await expect.poll(async () => {
