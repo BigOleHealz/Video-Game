@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AssetLibrary } from './assets';
+import type { KeyedRuns } from './keyed-mesh';
 
 /**
  * Shared pieces for the casino's interiors: PBR materials from the asset build's texture sets (loaded only when a room
@@ -180,6 +181,24 @@ export function metreBox(w: number, h: number, d: number): THREE.BufferGeometry 
   return g;
 }
 
+/**
+ * A box from (x0, y0, z0) to (x1, y1, z1) with UVs in world metres on every face, so boxes cut from one long wall (a
+ * destructible house's panels) carry its texture across their seams.
+ */
+export function worldUvBox(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  for (let k = 0; k < pos.count; k++) {
+    const f = Math.floor(k / 4);
+    const [x, y, z] = [pos.getX(k), pos.getY(k), pos.getZ(k)];
+    if (f < 2) uv.setXY(k, f === 0 ? -z : z, y);
+    else if (f < 4) uv.setXY(k, x, f === 2 ? -z : z);
+    else uv.setXY(k, f === 4 ? x : -x, y);
+  }
+  return g;
+}
+
 /** Cylinder UVs in metres: around the circumference and up the height. */
 export function metreCylinder(r0: number, r1: number, h: number, segments: number, open = false): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(r0, r1, h, segments, 1, open);
@@ -204,6 +223,17 @@ export function metreCylinder(r0: number, r1: number, h: number, segments: numbe
  */
 export class MergeBuilder {
   private readonly buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  private readonly keys = new Map<THREE.Material, number[]>();
+  /**
+   * What the next pieces belong to (a destructible chunk's id; -1: nothing that falls). Once any piece has a key, each
+   * merged mesh is laid out in key order and `runs` says where each key's triangles are (keyed-mesh.ts hides them).
+   */
+  key = -1;
+  /** Picks the key of a piece added with no key of its own (`key` -1), from its bounds. */
+  autoKey: ((box: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }) => number) | null = null;
+  private keyed = false;
+  /** Each built geometry's key runs (when keyed). */
+  readonly runs = new Map<THREE.BufferGeometry, KeyedRuns>();
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
@@ -223,6 +253,16 @@ export class MergeBuilder {
     const list = this.buckets.get(material) ?? [];
     list.push(geometry);
     this.buckets.set(material, list);
+    let key = this.key;
+    if (key === -1 && this.autoKey) {
+      geometry.computeBoundingBox();
+      const b = geometry.boundingBox!;
+      key = this.autoKey({ x0: b.min.x, x1: b.max.x, y0: b.min.y, y1: b.max.y, z0: b.min.z, z1: b.max.z });
+    }
+    const keys = this.keys.get(material) ?? [];
+    keys.push(key);
+    this.keys.set(material, keys);
+    if (key !== -1 || this.autoKey) this.keyed = true;
   }
 
   /** A box centred at (x, y, z), turned `yaw` about its centre. */
@@ -243,10 +283,34 @@ export class MergeBuilder {
   /** Builds one mesh per material into `group`; returns the merged geometries for the owner to free. */
   build(group: THREE.Group): THREE.BufferGeometry[] {
     const out: THREE.BufferGeometry[] = [];
-    for (const [material, list] of this.buckets) {
+    for (const [material, unsorted] of this.buckets) {
+      const keys = this.keys.get(material)!;
+      // Keyed: in key order, all indexed, so each key's triangles are one run of the index.
+      const order = unsorted.map((_, i) => i);
+      if (this.keyed) order.sort((a, b) => keys[a]! - keys[b]! || a - b);
+      const list = order.map((i) => unsorted[i]!);
+      if (this.keyed) for (const g of list) if (!g.index) g.setIndex([...Array(g.getAttribute('position').count).keys()]);
       // mergeGeometries needs all indexed or none.
       const parts = list.every((g) => g.index) ? list : list.map((g) => (g.index ? g.toNonIndexed() : g));
       const merged = mergeGeometries(parts, false);
+      if (merged && this.keyed) {
+        const k: number[] = [];
+        const start: number[] = [];
+        const count: number[] = [];
+        let at = 0;
+        list.forEach((g, i) => {
+          const key = keys[order[i]!]!;
+          const n = g.index!.count;
+          if (k.length && k[k.length - 1] === key) count[count.length - 1]! += n;
+          else {
+            k.push(key);
+            start.push(at);
+            count.push(n);
+          }
+          at += n;
+        });
+        this.runs.set(merged, { keys: Int32Array.from(k), start: Uint32Array.from(start), count: Uint32Array.from(count) });
+      }
       for (const g of list) g.dispose();
       for (const g of parts) g.dispose();
       if (!merged) continue;
@@ -256,6 +320,7 @@ export class MergeBuilder {
       out.push(merged);
     }
     this.buckets.clear();
+    this.keys.clear();
     return out;
   }
 }
