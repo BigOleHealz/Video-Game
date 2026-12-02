@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DogAct, type DogSnapshot } from '@game/shared';
+import { DOG_K9_COAT, DogAct, type DogSnapshot } from '@game/shared';
 import { dogPrompt } from './dog-prompt';
 
 const dog = (o: Partial<DogSnapshot>): DogSnapshot => ({ id: 0xe880, x: 0, y: 0, z: -1, yaw: 0, speed: 0, act: DogAct.Move, health: 45, down: false, coat: 0, owner: 0, ...o });
@@ -20,5 +20,11 @@ describe('dog prompt', () => {
     expect(dogPrompt(me, [dog({ act: DogAct.Carried, owner: 1 })], 1, true)).toBe('Tap FIRE to throw the dog · ENTER to put it down');
     // Someone else's armful isn't ours to pick up.
     expect(dogPrompt(me, [dog({ act: DogAct.Carried, owner: 2 })], 1, false)).toBeNull();
+  });
+
+  it('never for a police K9, or while you are dead or knocked down', () => {
+    expect(dogPrompt(me, [dog({ coat: DOG_K9_COAT })], 1, false)).toBeNull();
+    expect(dogPrompt({ ...me, health: 0 }, [dog({})], 1, false)).toBeNull();
+    expect(dogPrompt({ ...me, down: true }, [dog({})], 1, false)).toBeNull();
   });
 });

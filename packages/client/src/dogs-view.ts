@@ -33,7 +33,7 @@ const COATS: readonly (readonly [number, number, number] | null)[] = [
   [0.8, 0.74, 0.62],
   [0.2, 0.13, 0.08],
   // The police K9 (DOG_K9_COAT): a shepherd's tan, under its vest.
-  [0.62, 0.38, 0.16],
+  [0.3, 0.16, 0.05],
 ];
 /** The model's dark fur, in linear brightness. */
 const DARK_FUR = 0.024;
