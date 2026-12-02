@@ -1,0 +1,173 @@
+import postgres from 'postgres';
+import { isRole, type Role } from '@game/shared';
+import { EMPTY_PROGRESS, type Account, type Progress, type Store } from './store';
+
+/**
+ * Schema changes, oldest first. Each runs once, in a transaction, recorded in `game_migrations`. Append only: never
+ * edit one that has shipped. Row-level security is on with no policies, so Supabase's public (anon) key can't read or
+ * write any of it; only the server's own connection can.
+ */
+export const MIGRATIONS: readonly string[] = [
+  `create table accounts (
+     id uuid primary key,
+     username text,
+     username_changed_at timestamptz,
+     role text not null default 'player' check (role in ('player', 'tester', 'admin', 'owner')),
+     free_requests_per_month integer,
+     created_at timestamptz not null default now()
+   );
+   create unique index accounts_username_lower on accounts (lower(username));
+   create table progress (
+     account_id uuid primary key references accounts (id) on delete cascade,
+     cash bigint not null default 0 check (cash >= 0),
+     kills integer not null default 0,
+     deaths integer not null default 0,
+     seconds_played integer not null default 0,
+     unlocks text[] not null default '{}',
+     version integer not null default 0,
+     updated_at timestamptz not null default now()
+   );
+   create table role_audit (
+     id bigserial primary key,
+     by_account text not null,
+     account uuid not null,
+     from_role text not null,
+     to_role text not null,
+     at timestamptz not null default now()
+   );
+   alter table accounts enable row level security;
+   alter table progress enable row level security;
+   alter table role_audit enable row level security;`,
+];
+
+interface AccountRow {
+  id: string;
+  username: string | null;
+  username_changed_at: Date | null;
+  role: string;
+  free_requests_per_month: number | null;
+  created_at: Date;
+}
+
+const toAccount = (row: AccountRow): Account => ({
+  id: row.id,
+  username: row.username,
+  usernameChangedAt: row.username_changed_at ? row.username_changed_at.getTime() : null,
+  role: isRole(row.role) ? row.role : 'player',
+  freeRequestsPerMonth: row.free_requests_per_month,
+  createdAt: row.created_at.getTime(),
+});
+
+/** A Postgres error code for a unique-index clash. */
+const UNIQUE_VIOLATION = '23505';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The store over Postgres (Supabase's pooled connection string in production: DATABASE_URL). Never called from the
+ * tick: joins, leaves, the HTTP API and the write-behind saver call it.
+ */
+export class PostgresStore implements Store {
+  private constructor(private readonly sql: postgres.Sql) {}
+
+  /** Connects and brings the schema up to date. */
+  static async connect(url: string): Promise<PostgresStore> {
+    const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url) || url.includes('host=/');
+    // `prepare: false` works through Supabase's transaction pooler as well as the session pooler and a direct connection.
+    const sql = postgres(url, { max: 4, prepare: false, idle_timeout: 60, connect_timeout: 10, ssl: local ? false : 'require', onnotice: () => {} });
+    const store = new PostgresStore(sql);
+    await store.migrate();
+    return store;
+  }
+
+  private async migrate(): Promise<void> {
+    await this.sql`create table if not exists game_migrations (version integer primary key, applied_at timestamptz not null default now())`;
+    await this.sql.begin(async (tx) => {
+      // One server migrates at a time (two instances booting together during a deploy).
+      await tx`select pg_advisory_xact_lock(7224001)`;
+      const done = new Set((await tx<{ version: number }[]>`select version from game_migrations`).map((r) => r.version));
+      for (let i = 0; i < MIGRATIONS.length; i++) {
+        if (done.has(i + 1)) continue;
+        await tx.unsafe(MIGRATIONS[i]!);
+        await tx`insert into game_migrations (version) values (${i + 1})`;
+      }
+    });
+  }
+
+  async account(id: string): Promise<Account | null> {
+    if (!UUID.test(id)) return null;
+    const [row] = await this.sql<AccountRow[]>`select * from accounts where id = ${id}`;
+    return row ? toAccount(row) : null;
+  }
+
+  async ensureAccount(id: string, now: number): Promise<Account> {
+    if (!UUID.test(id)) throw new Error('account ids are UUIDs');
+    const [row] = await this.sql<AccountRow[]>`
+      insert into accounts (id, created_at) values (${id}, ${new Date(now)})
+      on conflict (id) do update set id = excluded.id
+      returning *`;
+    return toAccount(row!);
+  }
+
+  async accountByUsername(username: string): Promise<Account | null> {
+    const [row] = await this.sql<AccountRow[]>`select * from accounts where lower(username) = lower(${username})`;
+    return row ? toAccount(row) : null;
+  }
+
+  async setUsername(id: string, username: string, now: number): Promise<'ok' | 'taken'> {
+    try {
+      const rows = await this.sql`update accounts set username = ${username}, username_changed_at = ${new Date(now)} where id = ${id}`;
+      if (rows.count === 0) throw new Error('no such account');
+      return 'ok';
+    } catch (error) {
+      if ((error as { code?: string }).code === UNIQUE_VIOLATION) return 'taken';
+      throw error;
+    }
+  }
+
+  async setRole(id: string, role: Role, by: string, now: number): Promise<void> {
+    await this.sql.begin(async (tx) => {
+      const [row] = await tx<{ role: string }[]>`select role from accounts where id = ${id} for update`;
+      if (!row || row.role === role) return;
+      await tx`update accounts set role = ${role} where id = ${id}`;
+      await tx`insert into role_audit (by_account, account, from_role, to_role, at) values (${by}, ${id}, ${row.role}, ${role}, ${new Date(now)})`;
+    });
+  }
+
+  async progress(id: string): Promise<Progress> {
+    const [row] = await this.sql<{ cash: string; kills: number; deaths: number; seconds_played: number; unlocks: string[]; version: number }[]>`
+      select cash, kills, deaths, seconds_played, unlocks, version from progress where account_id = ${id}`;
+    if (!row) return { ...EMPTY_PROGRESS, unlocks: [] };
+    return { cash: Number(row.cash), kills: row.kills, deaths: row.deaths, secondsPlayed: row.seconds_played, unlocks: row.unlocks, version: row.version };
+  }
+
+  async saveProgress(id: string, p: Progress, now: number): Promise<number | null> {
+    const unlocks = [...p.unlocks].sort();
+    const at = new Date(now);
+    const cash = Math.max(0, Math.floor(p.cash));
+    if (p.version === 0) {
+      // The first save makes the row; a clash means another session saved first.
+      const rows = await this.sql<{ version: number }[]>`
+        insert into progress (account_id, cash, kills, deaths, seconds_played, unlocks, version, updated_at)
+        select ${id}, ${cash}, ${p.kills}, ${p.deaths}, ${p.secondsPlayed}, ${unlocks}, 1, ${at}
+        where exists (select 1 from accounts where id = ${id})
+        on conflict (account_id) do nothing
+        returning version`;
+      return rows[0]?.version ?? null;
+    }
+    const rows = await this.sql<{ version: number }[]>`
+      update progress set cash = ${cash}, kills = ${p.kills}, deaths = ${p.deaths}, seconds_played = ${p.secondsPlayed},
+        unlocks = ${unlocks}, version = version + 1, updated_at = ${at}
+      where account_id = ${id} and version = ${p.version}
+      returning version`;
+    return rows[0]?.version ?? null;
+  }
+
+  async deleteAccount(id: string): Promise<void> {
+    if (!UUID.test(id)) return;
+    await this.sql`delete from accounts where id = ${id}`;
+  }
+
+  async close(): Promise<void> {
+    await this.sql.end({ timeout: 5 });
+  }
+}

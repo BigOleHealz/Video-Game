@@ -431,8 +431,8 @@ export class Combat {
   onCrime?: (player: number, crime: Crime, tick: number) => void;
   /** A car hit a person at `pace` m/s; (nx, nz) is the contact normal pointing at the car (the hit came from -nx, -nz). For dents. */
   onPersonHit?: (v: VehicleState, pace: number, nx: number, nz: number) => void;
-  /** Someone (player, pedestrian or officer) was just killed: they drop their cash. */
-  onDeath?: (id: number, tick: number) => void;
+  /** Someone (player, pedestrian or officer) was just killed: they drop their cash. `attacker` is the player credited, or 0. */
+  onDeath?: (id: number, tick: number, attacker: number) => void;
   /** The room's windows: shots, blows, blasts and crashes break them. */
   glass?: Glass;
   /** Where guns come from (shared combat.ts): what people start and respawn with, and whether officers drop one. */
@@ -1526,7 +1526,7 @@ export class Combat {
       // Under the street armory, an officer who goes down drops their sidearm: the way to a gun is through the police.
       if (killed && at && this.armory === 'street') this.onDrop?.(OFFICER_DROP, at.x, 0, at.z, tick);
     } else killed = this.damage(id, amount, tick);
-    if (killed) this.onDeath?.(id, tick);
+    if (killed) this.onDeath?.(id, tick, attacker);
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
     return killed;
   }

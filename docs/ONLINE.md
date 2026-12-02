@@ -6,6 +6,26 @@ As of 2026-11-30. This turns the single shared world into an online game: a home
 
 O1 has landed. On the server, a room manager (`server/src/room-manager.ts`) runs up to `MAX_ROOMS` rooms (default 2, from the multi-room perf job `server/perf/rooms.ts`) of `ROOM_CAPACITY` in one process on one scheduler. It has quick join, named rooms, `GET /api/rooms`, a 30 s reconnect grace with resume tokens, a deploy drain on `SIGTERM`, and `Room.dispose()` with a leak test. The client has a home screen (Play, room browser, graphics setting; `client/src/home.ts`) and a menu button that leaves to it without a reload. It reconnects with the resume token after drops, reloads into the same room after a deploy or a new build (`client/src/rejoin.ts`, per-tab session storage), and shows a version prompt.
 
+O2 (accounts) is built and runs behind config: with no `SUPABASE_URL` the server has accounts off and everyone plays as a guest, exactly as before. The pieces, all in `server/src/accounts/`:
+
+- `store.ts`: the `Store` interface and `MemoryStore`; `postgres-store.ts` is the same contract over Supabase Postgres (`DATABASE_URL`), with its schema as append-only migrations run at boot and row-level security on every table. `store.test.ts` runs both against one contract (`TEST_DATABASE_URL` for the Postgres run).
+- `auth.ts`: checks Supabase access tokens (locally against the project's published keys, or by asking `/auth/v1/user` for legacy shared-secret projects), plus dev tokens (`AUTH_DEV_SECRET`, dev and e2e only, refused alongside `SUPABASE_URL`).
+- `service.ts` and `http.ts`: `/api/config`, `/api/me` (GET, DELETE), `/api/username` (check, pick or change: 3 to 16 letters, digits, `_`, unique ignoring case, filtered by `names.ts`, once per 30 days), `/api/ticket`, `/api/admin/role` (owner only, audited) and `/api/dev/sign-in` (dev only). `OWNER_USER_ID` pins the owner; a database `owner` row without it counts as admin.
+- `tickets.ts`: HMAC join tickets (`JOIN_SECRET`), 60 s, single use, sent in the Join message. A bad ticket closes with `CloseCode.Unauthorized`; no ticket joins as a guest with a "Guest1234" name.
+- `sessions.ts`: one live session per account per server (a second sign-in moves you and the old socket closes with `Replaced`), and the write-behind saver: about 10 s after a change, on leave and on shutdown, versioned so a stale save is refused, never in the tick. A brand-new account starts with the starting cash; after that, saved cash and unlocks (`gear:scuba`) replace it. Kills, deaths and time played add up across sessions.
+
+The Hello carries the player's name and whether they're signed in; the room badge shows the name. The client (`client/src/account.ts`, `account-panel.ts`) loads Supabase's library only when the server has accounts on, and the home screen has the account box: sign in with Google, pick a username (Play waits for it), then cash and stats, change name, sign out and delete account. `/privacy.html` and `/terms.html` are linked from the home screen. `e2e/accounts.spec.ts` drives all of it with dev sign-in.
+
+Not done yet: one session per account across several game servers (needs the directory's presence, O3/O4), a name filter for languages other than English, and rate limits (O4).
+
+### Setting up sign-in (the owner's steps)
+
+1. **Supabase**: create a project in the region nearest the Render service. From the project's API settings copy the Project URL, the anon (publishable) key and the service-role (secret) key. From **Connect**, copy the **Session pooler** connection string and put the database password in it (Render can't reach Supabase's IPv6-only direct connection).
+2. **Google Cloud**: create a project, then in Google Auth Platform set up the consent screen (app name, user support email, External audience), and create an OAuth client of type **Web application** with authorized JavaScript origin `https://goy-theft-auto.onrender.com` (plus `http://localhost:5173` for local dev) and authorized redirect URI `https://<project-ref>.supabase.co/auth/v1/callback` (Supabase shows it on its Google provider page). Basic scopes only, so no sensitive-scope review.
+3. **Supabase Auth**: enable the Google provider with that client id and secret. In URL Configuration set the Site URL to `https://goy-theft-auto.onrender.com` and add redirect URLs `https://goy-theft-auto.onrender.com/**` and `http://localhost:5173/**`.
+4. **Render** (game-server's Environment): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, `JOIN_SECRET` (any long random string). The deploy creates the tables.
+5. Sign in on the live game, pick a username, then copy your user id from Supabase (Authentication, Users) into `OWNER_USER_ID` on Render.
+
 Rooms have a game mode (`GAME_MODES` in `shared/net/session-codec.ts`): Free Roam (`bay-N`) or Zombie Survival (`zombies-N`). The home screen picks the mode, quick join keeps to it and the room list filters by it. A zombie room plays waves for everyone in it, with no police, traffic or pedestrians; there is no map marker. All modes share `MAX_ROOMS`.
 
 ## Where the server was before O1

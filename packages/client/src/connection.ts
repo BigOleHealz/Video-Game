@@ -36,7 +36,7 @@ export class Connection {
    * can answer at once (the server gives a silent socket `joinTimeoutMs`, and a slow device's first frame can block
    * the page for longer than that while it compiles shaders).
    */
-  constructor(private readonly url: string, private readonly events: ConnectionEvents, private readonly join: { room?: string; mode?: GameMode; resume?: string } = {}) {}
+  constructor(private readonly url: string, private readonly events: ConnectionEvents, private readonly join: { room?: string; mode?: GameMode; resume?: string; ticket?: () => Promise<string> } = {}) {}
 
   /** Opens the socket and joins. Once only. */
   connect(): void {
@@ -45,7 +45,13 @@ export class Connection {
     this.ws = ws;
     ws.binaryType = 'arraybuffer';
     // The first message says where we're going; the server answers with Hello or a close code saying why not.
-    ws.addEventListener('open', () => ws.send(encode({ type: MessageType.Join, room: this.join.room ?? '', mode: this.join.mode ?? 'free', resume: this.join.resume ?? '', ticket: '' })), { once: true });
+    // A signed-in player's ticket is fetched now, not earlier: it lasts a minute and a slow device can take longer than
+    // that to build the world. Without one (a guest, or the ticket couldn't be had) the server makes us a guest.
+    ws.addEventListener('open', () => {
+      void (this.join.ticket?.() ?? Promise.resolve('')).catch(() => '').then((ticket) => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(encode({ type: MessageType.Join, room: this.join.room ?? '', mode: this.join.mode ?? 'free', resume: this.join.resume ?? '', ticket }));
+      });
+    }, { once: true });
     ws.addEventListener('message', this.onMessage);
     ws.addEventListener('close', this.onCloseEvent);
   }
