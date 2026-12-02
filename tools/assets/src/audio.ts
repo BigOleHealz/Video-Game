@@ -63,6 +63,8 @@ export const SOUNDS: Record<string, SoundSource> = {
   /** Where a round lands: in dirt or concrete, and in a body. */
   'bullet-ground': { files: n('impacts', 'bullet-ground', 6), gain: 1.4 },
   'bullet-body': { files: n('impacts', 'bullet-body', 4), gain: 1.3 },
+  /** Someone crushed under falling rubble: a wet bone crunch over a flesh thud and a splat (three takes mixed from CC0 recordings, see CREDITS.md). */
+  'body-crush': { files: n('impacts', 'body-crush', 3), gain: 1.5 },
   'bullet-flyby': { files: n('impacts', 'bullet-flyby', 6) },
   'bullet-metal': { files: n('impacts', 'bullet-metal', 4) },
   'bullet-glass': { files: n('impacts', 'bullet-glass', 3), gain: 1.2 },

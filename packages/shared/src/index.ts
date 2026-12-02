@@ -19,6 +19,7 @@ export * from './runover';
 export * from './sim';
 export * from './carjack';
 export * from './destruction';
+export * from './rubble-fall';
 export * from './walk-in';
 export * from './glass';
 export * from './car-glass';

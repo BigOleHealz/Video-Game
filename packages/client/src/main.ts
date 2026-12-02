@@ -98,6 +98,7 @@ import { Burns, CORPSE_FLAME, type BurnBody } from './burn-view';
 import type { Screamer } from './audio/screams';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
+import { crushGore } from './crush-gore';
 import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { propMass, surfaceCrossing } from './water-impact';
@@ -398,7 +399,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     collapseView?.restore(index);
   };
   destructionView.group.name = 'destruction';
-  destructionView.onFall = (at, chunks) => audio.masonryBreak(at, Math.ceil(chunks / 3), 0.6);
+  destructionView.onFall = (at, chunks) => {
+    audio.masonryBreak(at, Math.ceil(chunks / 3), 0.6);
+    // Whoever its rubble lands on dies with a crunch: have the takes ready before the first piece comes down.
+    audio.wantCrush();
+  };
   world.scene.add(destructionView.group);
   // Broken windows: the server's list of panes, drawn into every kit mesh that has them.
   const glassMap = new GlassMap(layout);
@@ -1461,6 +1466,22 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       for (const part of blastParts(key, tick, b.strength)) dismember.cut(ragdolls, key, part, [dir.x, dir.y, dir.z], 1.2 + b.strength);
     };
   }
+  // Crushed under falling rubble (the server's word, snapshot `squashed`): the head bursts, limbs tear off and fly out
+  // from under the weight, blood blows out all round and pools, chunks scatter, and what's left is flattened
+  // (ragdolls). With gore off they just fall.
+  ragdolls.onCrushDeath = (key) => {
+    if (!gore) return;
+    const at = ragdolls.pelvis(key, new THREE.Vector3());
+    if (!at) return;
+    const ground = gore.ground(at.x, at.y + 0.4, at.z, 3)?.y ?? at.y - 0.15;
+    crushGore(key, at.x, at.y, at.z, ground, {
+      burst: (x, y, z, dx, dz, amount, floor) => fx.burst(x, y, z, dx, dz, amount * gore.profile.spray, floor),
+      splat: (x, y, z, size) => gore.mark(x, y, z, 0, 1, 0, size),
+      bleedOut: () => gore.bleedOut(key),
+      ...(dismember ? { cut: (part: string, dir: readonly [number, number, number], force: number) => dismember.cut(ragdolls, key, part, dir, force) } : {}),
+      ...(gibs ? { chunks: (x: number, y: number, z: number, count: number, size: number) => gibs.burst(x, y, z, count, size) } : {}),
+    }, profile.tier === 'low');
+  };
   // Shark kills: blood pulses, limbs torn off and gibs drifting down (full gore), the same on every client.
   const kills = new KillDirector(goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full');
   // (Room enough for a sea animal blown apart too: its guts float up and lie at the surface.)
@@ -1872,6 +1893,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         // A HIMARS warhead (one of its rockets came down here): the bigger blast on top.
         if (rocketsView.landed.some((l) => Math.hypot(l.x - b.x, l.z - b.z) < 12)) fx.heavyBlast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
+      }
+      for (const id of snapshot.squashed ?? []) {
+        if (gore) ragdolls.crush(id, snapshot.tick);
+        const at = whereIs(id, snapshot);
+        if (at) audio.bodyCrush(at);
       }
       bags.set(snapshot.drops ?? []);
       pickupsView.sync(snapshot.pickups ?? []);

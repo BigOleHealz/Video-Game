@@ -1,4 +1,8 @@
 import {
+  BODY_HEIGHTS,
+  isDogId,
+  PERSON_RADIUS,
+  Stance,
   DOG_HEALTH,
   bailDamage,
   fallDamage,
@@ -339,6 +343,7 @@ import type { Dogs } from './dogs';
 import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
 import { Throwables } from './throwables';
+import { FallingRubble, type RubbleTarget } from './rubble';
 import { Charges, type ChargePerson } from './charges';
 import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, pastWindows, type Glass } from './glass';
 
@@ -454,6 +459,9 @@ export class Combat {
   /** A traffic driver was shot dead at the wheel (the room sends a cruiser's crew out, and so on). */
   onDriverKilled?: (v: VehicleState, attacker: number, tick: number) => void;
   private blasts: BlastEvent[] = [];
+  /** Building collapses' falling lumps, which crush whoever they land on. */
+  readonly rubble = new FallingRubble();
+  private squashed: number[] = [];
   /** Burning vehicles: the tick each one explodes. */
   readonly burning = new Map<number, number>();
   /** People on fire, by id. */
@@ -2150,22 +2158,42 @@ export class Combat {
     const attacker = by && this.sim.players.has(by) ? by : 0;
     // Demolition is a crime in every room with the police on, zombie rooms included: a hole, or a building's floors.
     if (attacker) this.onCrime?.(attacker, floors ? 'collapse' : 'demolition', tick);
+    // Every piece breaks into lumps that fall on their own arcs (the ones the clients draw): whoever one comes down on
+    // is crushed as it arrives, not when the building starts to go (rubble.ts).
+    const pushers = [];
+    for (const v of this.sim.vehicles.values()) if (Math.abs(v.speed) > 2) pushers.push({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed });
+    this.rubble.add(fallen.map((id) => chunks[id]!), pushers, attacker, tick);
     if (!overhead.length) return;
     // A tower's upper floors come down onto the floor they stand on (c.on), not the street far below.
     const under = (x: number, y: number, z: number, reach: number): boolean =>
       overhead.some((c) => y < c.y - c.hy && (!c.on || y > c.on.y - 1) && Math.abs(x - c.x) < c.hx + reach && Math.abs(z - c.z) < c.hz + reach);
-    for (const [id, p] of this.sim.players) {
-      if (isDead(p) || p.vehicle) continue;
-      if (under(p.x, p.y, p.z, CRUSH_MARGIN)) this.hurt(id, CRUSH_DAMAGE, tick, attacker);
-    }
-    // Copied first: a death changes the live lists.
-    const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? [])];
-    for (const t of people) if (under(t.x, 0, t.z, CRUSH_MARGIN)) this.hurt(t.id, CRUSH_DAMAGE, tick, attacker);
     for (const v of this.sim.vehicles.values()) {
       if (v.wrecked || isAircraft(v) || isBoat(v)) continue;
       // The car's middle, reached by a piece over any part of its roof.
       if (under(v.x, v.y, v.z, CRUSH_MARGIN + landShape(v).halfWidth)) this.damageVehicle(v.id, CRUSH_DAMAGE, tick, attacker, 'crush');
     }
+  }
+
+  /** People on foot under falling rubble: each one a lump lands on dies crushed, and everyone sees how (squashedList). */
+  private stepRubble(tick: number): void {
+    this.rubble.step(tick, () => {
+      const out: RubbleTarget[] = [];
+      for (const t of this.peopleNow()) {
+        const dog = isDogId(t.id);
+        out.push({ id: t.id, x: t.x, y: t.y, z: t.z, height: dog ? 0.7 : (BODY_HEIGHTS[t.stance ?? 0] ?? BODY_HEIGHTS[0]), radius: dog || t.stance === Stance.Prone ? 0.6 : PERSON_RADIUS });
+      }
+      return out;
+    }, (id, by) => {
+      const attacker = by && this.sim.players.has(by) ? by : 0;
+      if (this.hurt(id, CRUSH_DAMAGE, tick, attacker) && this.squashed.length < 255) this.squashed.push(id);
+    });
+  }
+
+  /** Who falling rubble crushed since the last snapshot (by id), for the gore. */
+  takeSquashed(): number[] {
+    const out = this.squashed;
+    this.squashed = [];
+    return out;
   }
 
   private explode(v: VehicleState, tick: number): void {
@@ -2402,6 +2430,7 @@ export class Combat {
     this.throwables.step(tick);
     this.charges.step(tick);
     this.crushUnderTanks();
+    this.stepRubble(tick);
     this.stepFlares(tick);
     this.burn(tick);
     this.runOver(tick);
