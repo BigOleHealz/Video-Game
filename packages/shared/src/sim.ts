@@ -113,10 +113,15 @@ export interface SimPlayer extends PlayerState {
    */
   jack?: number;
   jackTicks?: number;
+  /**
+   * Flying a drone (drones.ts): its id. Its inputs steer the drone and the body stands still with the remote in its
+   * hands. Server-owned; the pilot's client sets it from the snapshot's drones before replaying.
+   */
+  pilot?: number;
 }
 
 /** Every SimPlayer field, in one order: the simulation's players start from this so they share one shape (shape.ts). */
-export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined };
+export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined, pilot: undefined };
 
 /** Longest walk round to the driver's door (2 s) before the carjack is called off (blocked, or the car got away). */
 export const JACK_APPROACH_TICKS = 60;
@@ -661,6 +666,7 @@ export class Simulation {
       unset(existing, 'ledge');
       // The wire carries the scuba flag only when set, so a snapshot of someone out of the water must clear it.
       unset(existing, 'scuba');
+      unset(existing, 'pilot');
       Object.assign(existing, state);
     } else {
       this.players.set(id, shaped(PLAYER_FIELDS, state));
@@ -687,6 +693,8 @@ export class Simulation {
   }
 
   private step(id: number, p: SimPlayer, input: InputCommand, dt: number): void {
+    // Flying a drone: the inputs are the drone's (drones.ts), and the body stands where it is, facing the way it was.
+    if (p.pilot) input = { seq: input.seq, moveX: 0, moveZ: 0, yaw: p.yaw, pitch: 0, buttons: 0 };
     // Knocked down or killed on a ride: it's dropped where they fell.
     if (isRiding(p) && (isDead(p) || p.down)) dismountRide(p, this.rides);
     // Only plain walking keeps a crouch or prone: a car, a ride, the water, the air or a knockdown stands them up.
