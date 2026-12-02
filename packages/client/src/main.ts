@@ -431,6 +431,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => interiorLight.dispose());
   /** The loaded cells' walk-in building skins. */
   const skins = new Set<ChunkSkin>();
+  /** Walk-in buildings whose real rooms are drawn this frame (their storefronts' painted rooms hide). */
+  const nearWalkIns = new Set<string>();
   let props: StreetProps | null = null;
   let signs: Signs | null = null;
   let resortLights: ResortLights | null = null;
@@ -502,11 +504,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         } else chunkedTowers.delete(t.index);
       }
       const buildings = inCell.filter((b) => !b.destructible || walkInBase(b) > 0);
-      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !b.house && (b.ground === 0 || damaged.has(b.id)));
+      // Every walk-in building has rooms in the cell's skin; an intact tower's walls are the kit city's (only its rooms are here).
+      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !b.house);
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
-      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier]) : null;
+      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id)) : null;
       if (city) group.add(city.group);
       if (chunked) {
         group.add(chunked.group);
@@ -3586,6 +3589,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else if (mortarAimer.laid) streamer?.update((target.x + mortarAimer.spot.x) / 2, (target.z + mortarAimer.spot.z) / 2);
     else streamer?.update(target.x, target.z);
     for (const s of skins) s.view(camera.position.x, camera.position.y, camera.position.z);
+    {
+      nearWalkIns.clear();
+      for (const s of skins) s.nearIds(nearWalkIns);
+      glassView.setNear(nearWalkIns);
+    }
     {
       const was = hour;
       if (params.has('cycle')) hour = (hour + frameDt / 10) % 24;

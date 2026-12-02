@@ -64,7 +64,7 @@ export interface WalkInPartition {
   y1?: number;
 }
 
-export type RoomUse = 'shop' | 'stock' | 'cafe' | 'workshop' | 'living' | 'kitchen' | 'bedroom' | 'office';
+export type RoomUse = 'shop' | 'stock' | 'cafe' | 'workshop' | 'living' | 'kitchen' | 'bedroom' | 'office' | 'lobby';
 
 export interface WalkInRoom extends PlanRect {
   storey: number;
@@ -132,8 +132,9 @@ export interface WalkInPlan {
   building: Footprint;
   storeys: Storeys;
   /**
-   * The first walk-in storey (kit-plan walkInBase): 0 for a building you enter from the street; a tower's upper floors
-   * start higher, on a floor (levels[base].floor) that is part of the solid block below and never falls.
+   * The first destructible storey (kit-plan walkInBase): 0 for a low-rise building. A tower's destructible upper floors
+   * start higher, on a floor (levels[base].floor) that never falls. Every storey has rooms: a tower's storeys below
+   * `base` (its lobby and lower floors) are planned like the rest, but they are fixed (`fixedParts`): no chunks.
    */
   base: number;
   /** Inside the exterior walls. */
@@ -290,8 +291,8 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
   const base = walkInBase(b, s);
   const faces = sides(b, layout);
   const inner: PlanRect = { x0: b.x - b.w / 2 + OUTER_WALL, x1: b.x + b.w / 2 - OUTER_WALL, z0: b.z - b.d / 2 + OUTER_WALL, z1: b.z + b.d / 2 - OUTER_WALL };
-  // A tower's upper floors have no street doors.
-  const doors = base === 0 ? doorways(b, layout) : [];
+  // Every walk-in building has open street doors, towers included (their lobbies never fall).
+  const doors = doorways(b, layout);
   const rng = createRng(hash(b.id + ':inside'));
   const alongX = b.w >= b.d;
   // The long axis runs along x when the building is wider than deep.
@@ -310,7 +311,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
   const rect = (a0: number, a1: number, c0: number, c1: number): PlanRect => (alongX
     ? { x0: Math.min(a0, a1), x1: Math.max(a0, a1), z0: Math.min(c0, c1), z1: Math.max(c0, c1) }
     : { x0: Math.min(c0, c1), x1: Math.max(c0, c1), z0: Math.min(a0, a1), z1: Math.max(a0, a1) });
-  const shaft = lv.length - base > 1 ? placeShaft(lv.slice(base), doors, [l0, l1], [s0, s1], frontSign, rect) : null;
+  const shaft = lv.length > 1 ? placeShaft(lv, doors, [l0, l1], [s0, s1], frontSign, rect) : null;
   // A room cut close to the shaft's wall across the long axis moves onto it, so that wall is the room's (no sliver between).
   const shaftWall = !shaft ? 0 : shaft.axis === (alongX ? 'x' : 'z') ? shaft.end + shaft.dir * shaft.length : shaft.back + shaft.out * shaft.width;
   const snap = (cs: number[]): number[] => (shaft ? cs.map((c) => (Math.abs(c - shaftWall) < 1.3 ? shaftWall : c)) : cs);
@@ -321,7 +322,12 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     partitions.push({ storey, axis, at, from, to, door: door && to - from > INNER_DOOR_WIDTH + 0.6 ? [mid - INNER_DOOR_WIDTH / 2, mid + INNER_DOOR_WIDTH / 2] : null });
   };
 
-  for (let storey = base; storey < lv.length; storey++) {
+  for (let storey = 0; storey < lv.length; storey++) {
+    if (base > 0 && storey === 0) {
+      // A tower's street floor: one open lobby.
+      rooms.push({ ...rect(l0, l1, s0, s1), storey, use: 'lobby' });
+      continue;
+    }
     const shopFloor = storey === 0 && (SHOPS.has(b.kind) || b.kind === 'garage' || b.kind === 'cafe');
     const depth = s1 - s0;
     const length = l1 - l0;
@@ -408,7 +414,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     const longAxis = shaft.axis;
     const crossAxis: 'x' | 'z' = longAxis === 'x' ? 'z' : 'x';
     const span = (a: number, c: number): [number, number] => [Math.min(a, c), Math.max(a, c)];
-    for (let storey = base; storey < lv.length; storey++) {
+    for (let storey = 0; storey < lv.length; storey++) {
       // Only the far end is walled; the room side is a balustrade (furniture), so the stairs show from the room.
       const [c0, c1] = span(back, back + out * (width - hw));
       partitions.push({ storey, axis: crossAxis, at: end + dir * length, from: c0, to: c1, door: null });
@@ -416,7 +422,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     // The street floor's way in: a partition across the front of the stair (a stock room's) opens along the whole shaft.
     const zone = shaft.frame(end, end + dir * length, back + out * (width - 0.2), back + out * (width + 1.6));
     for (const p of partitions) {
-      if (p.storey !== base || !p.door) continue;
+      if (p.storey !== 0 || !p.door) continue;
       const [lo, hi] = p.axis === 'x' ? [zone.z0, zone.z1] : [zone.x0, zone.x1];
       const [r0, r1] = p.axis === 'x' ? [sr.x0, sr.x1] : [sr.z0, sr.z1];
       if (p.at <= lo || p.at >= hi || p.to <= r0 || p.from >= r1) continue;
@@ -428,7 +434,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     const anchor = { x: (l.x0 + l.x1) / 2, z: (l.z0 + l.z1) / 2 };
     // One more level above the top floor: the roof deck, which the last flight climbs to.
     const up: WalkInLevel[] = stairwell.roof ? [...lv, { floor: s.roof, ceiling: s.roof + BULKHEAD_HEIGHT }] : lv;
-    for (let f = base; f + 1 < up.length; f++) furniture.push(...flights(shaft, f, up, anchor));
+    for (let f = 0; f + 1 < up.length; f++) furniture.push(...flights(shaft, f, up, anchor));
     // The bulkhead on the roof over the shaft: walls all round, a door off the landing, a knee wall across the top flight's far lane.
     const wall = (axis: 'x' | 'z', at: number, a: number, c: number, y1: number, door: [number, number] | null = null): void => {
       const [from, to] = span(a, c);
@@ -514,6 +520,8 @@ interface Group {
   tall?: boolean;
   /** Stands free in the room rather than against a wall. */
   free?: boolean;
+  /** Free groups of this kind spread out in a row across the middle of the room instead of packing from one end. */
+  spread?: boolean;
 }
 
 const one = (item: Item, tall = item.h > 1.2): Group => ({ w: item.w, d: item.d, items: [{ ...item, ox: 0, oz: 0 }], tall });
@@ -552,6 +560,22 @@ function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }): Group
       ];
     case 'cafe':
       return [];
+    case 'lobby': {
+      // A reception desk against a wall, facing sofas round low tables out in the room, armchairs and plants.
+      const out: Group[] = [one({ kind: 'counter', w: 3.0, d: 0.8, h: 1.1, solid: true, tint: wood }, false)];
+      // A big lobby gets more of everything (about one seating group per 110 m²).
+      const area = roomW * roomD;
+      for (let i = 0; i < Math.max(2, Math.round(area / 110)); i++) {
+        out.push({ w: 2.4, d: 3.2, free: true, spread: true, items: [
+          { kind: 'sofa', w: 2.1, d: 0.9, h: 0.8, solid: true, tint: fabric, ox: 0, oz: -1.15 },
+          { kind: 'coffee-table', w: 1.2, d: 0.6, h: 0.4, solid: true, tint: wood, ox: 0, oz: 0 },
+          { kind: 'sofa', w: 2.1, d: 0.9, h: 0.8, solid: true, tint: fabric, ox: 0, oz: 1.15, turn: 2 },
+        ] });
+      }
+      for (let i = 0; i < 2; i++) out.push(one({ kind: 'armchair', w: 0.9, d: 0.85, h: 0.85, solid: true, tint: pick(rng, FABRIC) }, false));
+      for (let i = 0; i < 2 + Math.round(area / 90); i++) out.push(one({ kind: 'plant', w: 0.6, d: 0.6, h: 1.6, solid: false, tint: 0x4f7a3c }, false));
+      return out;
+    }
     case 'living': {
       const out: Group[] = [
         // A sofa with a coffee table in front of it.
@@ -726,6 +750,22 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
     const [c0, c1] = alongX ? [r.z0, r.z1] : [r.x0, r.x1];
     const aisle = 1.4;
     const unit = free[0]!;
+    if (unit.spread) {
+      // Spread out in one row across the middle of the room, a walk's width between them (a lobby's seating).
+      const step = unit.w + 2.2;
+      const n = free.length;
+      const c = (c0 + c1) / 2;
+      for (let i = 0; i < n; i++) {
+        const a = (a0 + a1) / 2 + (i - (n - 1) / 2) * step;
+        const g = free[0]!;
+        const [cx, cz] = alongX ? [a, c] : [c, a];
+        const f = footprint(cx, cz, g.w, g.d, yaw);
+        if (!inside(f) || taken.some((t) => overlaps(t, f, 0.05))) break;
+        taken.push(f);
+        emit(g, cx, cz, yaw);
+        free.shift();
+      }
+    }
     for (let c = c0 + 0.6 + aisle + unit.d / 2; c <= c1 - 0.6 - aisle - unit.d / 2 + 1e-6 && free.length; c += unit.d + aisle) {
       for (let a = a0 + aisle + unit.w / 2; a <= a1 - aisle - unit.w / 2 + 1e-6 && free.length; a += unit.w + 0.1) {
         const g = free[0]!;

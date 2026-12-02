@@ -15,7 +15,8 @@ function clearPane(room: Room, back: number): { id: number; x: number; z: number
   const map = room.glass.map;
   for (const id of map.ids()) {
     const r = map.rect(id)!;
-    if (r.y !== 0) continue;
+    // A street-level pane of a solid kit building (a walk-in's or a tower lobby's lets rounds on into the room).
+    if (r.y !== 0 || !map.hollow(id)) continue;
     const target = middle(r);
     target[1] = 1.4;
     const x = target[0] + r.nx * back;
