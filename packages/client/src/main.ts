@@ -7,6 +7,7 @@ import { climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder,
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
+import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { poseLedgeHands, unposeLedgeHands } from './ledge-pose';
@@ -114,6 +115,7 @@ import { PoliceLights } from './police-lights';
 import { CarLights } from './car-lights';
 import { ADS_TIME, CARBINE_MODEL, CARBINE_SIGHT_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, STINGER_MODEL, Weapons } from './weapons';
 import { RocketsView } from './rockets-view';
+import { ThrowablesView } from './throwables-view';
 import { FlaresView } from './flares-view';
 import { SmokeView } from './smoke-view';
 import { shoulderFrame, shoulderTargets, SHOULDER_LOCK_RANGE, SHOULDER_LOCK_TICKS, smokeBlocks, ThreatLevel, type LockTarget, type SmokeSalvo, type Threat } from '@game/shared';
@@ -1142,6 +1144,26 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     weapons.fire(r.shooter);
   });
   world.scene.add(rocketsView.group);
+  // Grenades and Molotovs in the air, the fire on the ground, and the aim preview while a throw is held ready.
+  const throwablesView = new ThrowablesView(fx, {
+    raycast: (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max),
+    surfaceRay: (ox, oy, oz, dx, dy, dz, max) => sim.physics.surfaceRay(ox, oy, oz, dx, dy, dz, max),
+    seabed: (x, z) => seabedY(layout.lands, x, z),
+  }, weapons.throwModels);
+  throwablesView.onBreak = (x, y, z) => audio.carGlass({ x, y: y + 0.3, z }, true);
+  world.scene.add(throwablesView.group);
+  // F takes out a throw weapon: the grenade, then the Molotov, then round again.
+  input.nextThrowable = () => {
+    const owned = selfSnap?.owned ?? 0;
+    const throws = WEAPONS.map((w, i) => (w.kind === 'throw' && owned & (1 << i) ? i : -1)).filter((i) => i >= 0);
+    if (!throws.length) return undefined;
+    const at = throws.indexOf(selfSnap?.weapon ?? -1);
+    return throws[(at + 1) % throws.length];
+  };
+  /** Players the server says are winding up a throw, last snapshot: one that stops has thrown (their arm whips through). */
+  let windingNow = new Set<number>();
+  /** Our own throw held ready: the local tick Fire went down (a grenade's fuse is running from then), and which weapon. */
+  let localCook: { at: number; weapon: number } | null = null;
   // Countermeasure flares: salvos the server sends, each with the dispensers' pops where it left the aircraft.
   const flaresView = new FlaresView(fx, (s) => audio.flares({ x: s.x, y: s.y, z: s.z }));
   rocketsView.missileModel = () => weapons.missile;
@@ -1327,6 +1349,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       fx.burnBody(id, at.x, at.y, at.z, dt);
       burnSounds.push({ id, x: at.x, y: at.y + 1, z: at.z, dx: 0, dy: 0, dz: 0 });
     }
+    for (const f of throwablesView.fireSounds(buffer.latestTick)) if (Math.hypot(f.x - camera.position.x, f.z - camera.position.z) < 60) burnSounds.push({ ...f, dx: 0, dy: 0, dz: 0 });
     fx.keepFlames(spraying, burning);
     debug.flaming = [...spraying];
     debug.burning = [...burning];
@@ -1537,6 +1560,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         }
       }
       rocketsView.sync(snapshot.rockets ?? [], playerId);
+      // Screenshots can pin what's thrown and burning (a fire held at one age), so a slow renderer can frame it.
+      const pinned = debug.throwPin;
+      throwablesView.sync(pinned ? pinned.thrown : snapshot.thrown ?? [], pinned ? pinned.fires.map((f) => ({ ...f, tick: snapshot.tick - f.age })) : snapshot.fires ?? [], playerId, snapshot.tick);
+      {
+        const winding = new Set(snapshot.winding ?? []);
+        for (const id of winding) if (id !== playerId && !windingNow.has(id)) weapons.windUp(id, true);
+        for (const id of windingNow) if (id !== playerId && !winding.has(id)) weapons.threw(id);
+        windingNow = winding;
+      }
       flaresView.sync(snapshot.flares ?? [], snapshot.tick);
       smokeView.sync(snapshot.smoke ?? [], snapshot.tick);
       threats = snapshot.threats ?? [];
@@ -1919,6 +1951,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Camera shake, 0..1 (fx.ts shakeCamera). */
     get trauma() { return fx.trauma; },
     get rockets() { return rocketsView.count; },
+    get thrown() { return throwablesView.positions(); },
+    get thrownServed() { return throwablesView.served; },
+    get fires() { return throwablesView.fireCount; },
+    /** For screenshots: draw these thrown things and fires (each held at `age` ticks) instead of the server's, or null. */
+    throwPin: null as { thrown: Thrown[]; fires: (Omit<FirePool, 'tick'> & { age: number })[] } | null,
+    get fireSpots() { return throwablesView.fireSpots(); },
+    get bottlesBroken() { return throwablesView.breaks; },
+    get cooking() { return localCook ? localTick - localCook.at : null; },
     get rocketsServed() { return rocketsView.served; },
     get flaresServed() { return flaresView.served; },
     get flaresBurning() { return flaresView.count; },
@@ -1956,6 +1996,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
       }
       return local.count;
+    },
+    /** Steps the fires on the ground (throwPin's, held at their ages) and the effects on by `seconds` in sixtieths: frame-exact screenshots with fxSpeed 0. */
+    fireFx: (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        throwablesView.update(buffer.latestTick, 0, 1 / 60, camera);
+        fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
+      }
     },
     /** Plays an explosion effect locally (no damage): for screenshots and tuning. */
     blastFx: (x: number, y: number, z: number) => fx.blast(x, y, z, camera, sim.physics.carGround(x, z).y),
@@ -2425,6 +2472,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         // Nothing: the ball's flight comes from the server.
       } else if (me?.ride) {
         // On a board Fire is the kickflip; nobody shoots from a ride.
+      } else if (weapon.kind === 'throw' && me && selfSnap) {
+        // A throw: Fire held gets it ready (the arm cocks back), let go throws it, as the server does; ours flies at once.
+        const fire = (cmd.buttons & Buttons.Fire) !== 0;
+        const able = selfSnap.health > 0 && !selfSnap.down && !me.vehicle && !inWater(me);
+        if (localCook && (!able || localCook.weapon !== selfSnap.weapon)) {
+          localCook = null;
+          weapons.windUp(playerId, false);
+        } else if (!localCook && fire && able && localTick >= nextLocalShot && !stanceBusy(me) && !onLedge(me) && !selfSnap.reloading && selfSnap.ammo > 0) {
+          localCook = { at: localTick, weapon: selfSnap.weapon };
+          weapons.windUp(playerId, true);
+        } else if (localCook && !fire) {
+          const kind = (WEAPONS[localCook.weapon]!.throws ?? 0) as ThrownKind;
+          const pitch = cmd.pitch ?? 0;
+          throwablesView.predict({ kind, thrower: playerId, ...throwOrigin(me.x, me.y, me.z, cmd.yaw, pitch, aimHeight(me)), ...throwVelocity(kind, cmd.yaw, pitch, me.vx, me.vz) }, localTick);
+          weapons.threw(playerId);
+          nextLocalShot = localTick + WEAPONS[localCook.weapon]!.interval;
+          localCook = null;
+        } else if (localCook && WEAPONS[localCook.weapon]!.throws === ThrownKind.Grenade && localTick - localCook.at >= GRENADE_FUSE_TICKS) {
+          // Held too long: it goes off in the hand (the server's blast shows it).
+          localCook = null;
+          weapons.windUp(playerId, false);
+        }
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'melee') {
         // The swing starts at once; the server lands it after the same wind-up.
         nextLocalShot = localTick + weapon.interval;
@@ -3246,6 +3315,17 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     gunRounds.update(frameDt * debug.fxSpeed, camera);
     rocketsView.timeScale = debug.fxSpeed;
     rocketsView.update(estimatedTick, frameDt);
+    throwablesView.update(estimatedTick, Math.max(0, localTick - estimatedTick), frameDt * debug.fxSpeed, camera);
+    {
+      // The aim preview while our throw is held ready: from the hand along the aim the throw would take now.
+      const me = predictor?.state;
+      if (localCook && me && !me.vehicle) {
+        const kind = (WEAPONS[localCook.weapon]!.throws ?? 0) as ThrownKind;
+        throwablesView.preview({ kind, from: throwOrigin(me.x, me.y, me.z, input.yaw, input.pitch, aimHeight(me)), v: throwVelocity(kind, input.yaw, input.pitch, me.vx, me.vz) }, camera);
+      } else throwablesView.preview(null);
+      // A lit Molotov in the hand: its rag burns.
+      for (const [id, tip] of weapons.litRags()) fx.ragFlame(0x8000 + (id & 0x7fff), tip.x, tip.y, tip.z, frameDt);
+    }
     flaresView.update(estimatedTick);
     smokeView.update(estimatedTick, frameDt);
     // The missile seekers (the server runs the same lock): the F-35's, or a Stinger aimed down on foot. A Stinger's
@@ -3682,6 +3762,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     gunRounds.dispose();
     spears.dispose();
     rocketsView.dispose();
+    throwablesView.dispose();
     flaresView.dispose();
     smokeView.dispose();
     bags.dispose();

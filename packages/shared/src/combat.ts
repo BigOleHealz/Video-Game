@@ -3,9 +3,10 @@ import { TICK_HZ } from './constants';
 
 /**
  * Guns fire hitscan rounds; melee weapons swing at whoever is in front of you. A launcher fires a rocket the server
- * flies tick by tick (rockets.ts) that bursts as a blast.
+ * flies tick by tick (rockets.ts) that bursts as a blast. Thrown weapons (grenades, Molotovs) are held ready on Fire and
+ * thrown on its release (throwables.ts).
  */
-export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame';
+export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame' | 'throw';
 
 /** Weapons a player carries. Damage is per hit; headshots multiply it. Times are in ticks. */
 export interface WeaponDef {
@@ -42,6 +43,8 @@ export interface WeaponDef {
    * short hold, and a missile fired with a lock homes (homing.ts). Fired with no lock it flies straight.
    */
   seeker?: boolean;
+  /** Thrown weapons: what leaves the hand (throwables.ts ThrownKind). The magazine is the one in hand; the next comes out over the reload. */
+  throws?: number;
 }
 
 /**
@@ -67,6 +70,8 @@ export const Weapon = {
   Launcher: 7,
   Flamethrower: 8,
   Stinger: 9,
+  Grenade: 10,
+  Molotov: 11,
 } as const;
 
 /**
@@ -103,15 +108,21 @@ export const WEAPONS: readonly WeaponDef[] = [
   // seeker's tone goes steady, then fire a homing missile (homing.ts SHOULDER_*). One missile, then a long reload.
   // Found on the military base, not carried from the start (pickups.ts BASE_PICKUP_SPOTS).
   { name: 'stinger', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(3.5 * TICK_HZ), range: 1600, ads: { fov: 34, view: 'shoulder' }, seeker: true },
+  // Frag grenade (an M67): hold Fire to pull the pin and cook it (4 s fuse, throwables.ts GRENADE_FUSE_TICKS), let go to
+  // throw. It bounces and rolls, then goes off as a blast (BLAST_* times GRENADE_POWER). The next one is in hand a second later.
+  { name: 'grenade', kind: 'throw', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: Math.round(1 * TICK_HZ), range: 0, throws: 0 },
+  // Molotov cocktail: hold Fire to light the rag, let go to throw. It breaks on whatever it hits and splashes burning
+  // fuel that spreads across the ground (throwables.ts FirePool), setting people and cars alight.
+  { name: 'molotov', kind: 'throw', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: Math.round(1.2 * TICK_HZ), range: 0, throws: 1 },
 ];
 
 /** Bit per weapon in a player's inventory. */
 export const weaponBit = (weapon: number): number => 1 << weapon;
 /**
- * What everyone starts (and respawns) with: the carbine, the sidearm, the shotgun, the rocket launcher and the
- * flamethrower (kept for testing), and fists, which are never dropped. The rest are picked up.
+ * What everyone starts (and respawns) with: the carbine, the sidearm, the shotgun, the rocket launcher, the
+ * flamethrower, grenades and Molotovs (kept for testing), and fists, which are never dropped. The rest are picked up.
  */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists);
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Grenade) | weaponBit(Weapon.Molotov) | weaponBit(Weapon.Fists);
 
 /**
  * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the

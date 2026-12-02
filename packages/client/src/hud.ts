@@ -301,7 +301,7 @@ export class Hud {
     const key = hidden ? '' : `${owned}:${weapon}`;
     if (key === this.slotsKey) return;
     this.slotsKey = key;
-    this.slots.innerHTML = hidden ? '' : WEAPONS.map((w, i) => (owned & weaponBit(i) ? `<span class="${i === weapon ? 'on' : ''}">${i + 1} ${w.name.toUpperCase()}</span>` : '')).join('');
+    this.slots.innerHTML = hidden ? '' : WEAPONS.map((w, i) => (owned & weaponBit(i) ? `<span class="${i === weapon ? 'on' : ''}">${w.kind === 'throw' ? 'F' : i + 1} ${w.name.toUpperCase()}</span>` : '')).join('');
   }
 
   /** Stars top right while wanted: flashing in a pursuit, steady with a countdown while the police search. */
