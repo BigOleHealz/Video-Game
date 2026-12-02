@@ -6,7 +6,8 @@ import { TICK_HZ } from './constants';
  * flies tick by tick (rockets.ts) that bursts as a blast. Thrown weapons (grenades, Molotovs) are held ready on Fire and
  * thrown on its release (throwables.ts).
  */
-export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame' | 'throw';
+/** `charge`: C4 or a landmine (charges.ts), thrown or laid rather than fired. */
+export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame' | 'charge' | 'throw';
 
 /** Weapons a player carries. Damage is per hit; headshots multiply it. Times are in ticks. */
 export interface WeaponDef {
@@ -74,8 +75,10 @@ export const Weapon = {
   Flamethrower: 8,
   Stinger: 9,
   Mortar: 10,
-  Grenade: 11,
-  Molotov: 12,
+  C4: 11,
+  Mine: 12,
+  Grenade: 13,
+  Molotov: 14,
 } as const;
 
 /**
@@ -117,6 +120,12 @@ export const WEAPONS: readonly WeaponDef[] = [
   // aim's pitch picks (mortar.ts). A round dropped down the tube every couple of seconds; the shell bursts as a blast
   // (MORTAR_POWER). Found on the military base (pickups.ts BASE_PICKUP_SPOTS).
   { name: 'mortar', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.2 * TICK_HZ), range: 320, ads: { fov: 50, view: 'mortar' }, mortar: true },
+  // C4 (charges.ts): the trigger lobs a brick that sticks to whatever it meets; the detonator (G) sets off every one
+  // you have out. The magazine is how many you can have out at once (MAX_C4): one comes back with each that goes off.
+  { name: 'c4', kind: 'charge', damage: 0, headshot: 1, interval: 18, magazine: 5, reloadTicks: 0, range: 0 },
+  // Landmine (charges.ts): the trigger lays one at your feet; it arms after a moment and goes off under the next foot
+  // or wheel. Up to MAX_MINES out at once; laying another past that takes up your oldest.
+  { name: 'mine', kind: 'charge', damage: 0, headshot: 1, interval: 24, magazine: 5, reloadTicks: 0, range: 0 },
   // Frag grenade (an M67): hold Fire to pull the pin and cook it (4 s fuse, throwables.ts GRENADE_FUSE_TICKS), let go to
   // throw. It bounces and rolls, then goes off as a blast (BLAST_* times GRENADE_POWER). The next one is in hand a second later.
   { name: 'grenade', kind: 'throw', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: Math.round(1 * TICK_HZ), range: 0, throws: 0 },
@@ -129,9 +138,9 @@ export const WEAPONS: readonly WeaponDef[] = [
 export const weaponBit = (weapon: number): number => 1 << weapon;
 /**
  * What everyone starts (and respawns) with: the carbine, the sidearm, the shotgun, the rocket launcher, the
- * flamethrower, grenades and Molotovs (kept for testing), and fists, which are never dropped. The rest are picked up.
+ * flamethrower, C4, landmines, grenades and Molotovs (kept for testing), and fists, which are never dropped. The rest are picked up.
  */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Grenade) | weaponBit(Weapon.Molotov) | weaponBit(Weapon.Fists);
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists) | weaponBit(Weapon.C4) | weaponBit(Weapon.Mine) | weaponBit(Weapon.Grenade) | weaponBit(Weapon.Molotov);
 
 /**
  * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the
