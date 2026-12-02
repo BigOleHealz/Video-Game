@@ -12,6 +12,8 @@ import {
   MORTAR_PITCH_FAR,
   MORTAR_PITCH_NEAR,
   mortarAim,
+  mortarAimAt,
+  clampMortarTarget,
   mortarPitchFor,
   mortarRange,
   mortarShot,
@@ -116,5 +118,30 @@ describe('mortar shells on the rockets wire', () => {
     const a = rocketAt(r, t);
     const b = rocketAt(back, t);
     expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeLessThan(0.5);
+  });
+
+  it('mortarAimAt is the inverse of mortarAim: any spot in reach, in any direction, comes back out as itself', () => {
+    for (let i = 0; i < 16; i++) {
+      for (const d of [MORTAR_MIN_RANGE + 1, 80, 200, MORTAR_MAX_RANGE]) {
+        const bearing = (i / 16) * Math.PI * 2 - Math.PI;
+        const tx = 7 - Math.sin(bearing) * d;
+        const tz = -3 - Math.cos(bearing) * d;
+        const a = mortarAimAt(7, -3, tx, tz);
+        // As the wire carries it (codec: 1/10000 rad).
+        const s = mortarAim(7, 0, -3, a.yaw, Math.round(a.pitch * 10000) / 10000, () => 0).spot;
+        expect(Math.hypot(s.x - tx, s.z - tz)).toBeLessThan(0.15);
+      }
+    }
+  });
+
+  it('a spot out of reach is pulled in along its bearing to the edge (no dead zone past the ends)', () => {
+    const far = clampMortarTarget(0, 0, 0, -1000);
+    expect(far.x).toBeCloseTo(0, 6);
+    expect(-far.z).toBeCloseTo(MORTAR_MAX_RANGE + 0.75, 3);
+    const near = clampMortarTarget(0, 0, 3, 0);
+    expect(Math.hypot(near.x, near.z)).toBeCloseTo(MORTAR_MIN_RANGE + 0.75, 3);
+    expect(near.z).toBeCloseTo(0, 6);
+    // Moving back in from past the edge moves the ring at once.
+    expect(clampMortarTarget(0, 0, 0, -300).z).toBeCloseTo(-300, 6);
   });
 });

@@ -35,6 +35,9 @@ export const readyHold = (left: number, firing: boolean): number => (firing ? RE
 /** Keys that never take the mouse back after leaving the window: letting go, the map, and the modifiers themselves. */
 const NO_RELOCK = new Set(['Escape', 'KeyM', 'MetaLeft', 'MetaRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'Tab']);
 
+/** The most a single mouse event moves (px) that's taken as the hand's while aiming the mortar: larger is a glitch. */
+export const MAX_MOVEMENT = 250;
+
 /** Keyboard and mouse state. Sampled into an InputCommand at the fixed tick rate. */
 export class InputSampler {
   private keys = new Set<string>();
@@ -84,6 +87,61 @@ export class InputSampler {
   /** Aiming down the sights this frame. */
   get wantsSights(): boolean {
     return this.sightsAllowed && (this.sightsOn || this.touch.scope);
+  }
+  /**
+   * Set by the game each frame: the mortar is in hand on foot. It never fires from the shoulder: the trigger sets it
+   * down instead (sights on, which the server reads as laid), and the right button leaves it alone. Laid, the mouse
+   * (or a touch drag) moves the landing spot across the ground (takePan) instead of turning the view, and E, or
+   * walking off, picks it back up. Losing it (another weapon, a car) packs it away.
+   */
+  get mortarMode(): boolean {
+    return this.mortarHeld;
+  }
+  set mortarMode(on: boolean) {
+    if (this.mortarHeld && !on) this.packUp();
+    this.mortarHeld = on;
+  }
+  private mortarHeld = false;
+  /** Set by the game each frame: the laid mortar has finished setting up, so the trigger fires it. */
+  mortarReady = false;
+  /** The press that set the mortar down: its trigger counts only once it has been let go. */
+  private fireLatch = false;
+  /** Mouse or touch movement (rad, right and down positive) since takePan(), while the mortar is laid. */
+  private panX = 0;
+  private panY = 0;
+  /** Where the free mouse cursor is (client px), for aiming the mortar while the pointer isn't captured. */
+  pointer: { x: number; y: number } | null = null;
+  private pointerMoved = false;
+  /** The mortar is laid (set down, setting up or ready). */
+  get mortarLaid(): boolean {
+    return this.mortarHeld && this.wantsSights;
+  }
+  /** Picks the laid mortar back up. */
+  packUp(): void {
+    this.sightsOn = this.touch.scope = false;
+    this.fireLatch = false;
+  }
+  /** Sets the carried mortar down (the trigger's press with it on the shoulder). */
+  private deploy(): void {
+    if (!this.mortarHeld || !this.sightsAllowed || this.mortarLaid) return;
+    this.sightsOn = true;
+    this.fireLatch = true;
+  }
+  /** The mortar's pan since the last call. */
+  takePan(): { dx: number; dy: number } {
+    const pan = { dx: this.panX, dy: this.panY };
+    this.panX = this.panY = 0;
+    return pan;
+  }
+  /** Whether the free cursor moved since the last call (clears it). */
+  takePointerMoved(): boolean {
+    const moved = this.pointerMoved;
+    this.pointerMoved = false;
+    return moved;
+  }
+  /** Whether the pointer is captured (mouse look). */
+  get captured(): boolean {
+    return this.locked;
   }
   /** Shift held: through a sniper scope it holds the breath to steady the reticle (scope.ts). On foot it's otherwise the sprint. */
   get holdingBreath(): boolean {
@@ -167,6 +225,16 @@ export class InputSampler {
     const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
     const moveX = clamp((k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + t.moveX);
     const moveZ = clamp((k.has('KeyS') ? 1 : 0) - (k.has('KeyW') ? 1 : 0) + t.moveZ);
+    // The mortar: the touch fire button sets it down too; walking off, jumping or Use picks it up.
+    const triggerHeld = k.has('Mouse0') || this.touch.fire;
+    if (this.mortarHeld) {
+      if (!this.mortarLaid && this.touch.fire) this.deploy();
+      else if (this.mortarLaid && (moveX !== 0 || moveZ !== 0 || this.jumpPressed || this.touch.jumpPressed || this.usePressed || this.touch.usePressed)) {
+        this.packUp();
+        this.usePressed = this.touch.usePressed = false;
+      }
+    }
+    if (!triggerHeld) this.fireLatch = false;
     let buttons =
       (k.has('ShiftLeft') ? Buttons.Sprint : 0) |
       (k.has('AltLeft') ? Buttons.Walk : 0) |
@@ -188,6 +256,10 @@ export class InputSampler {
       (this.pronePressed || this.touch.pronePressed ? Buttons.Prone : 0);
     // Down the sights you walk: no sprinting (a sprint would also stand you up out of a crouch).
     if (buttons & Buttons.Sights) buttons &= ~Buttons.Sprint;
+    // The mortar fires only laid and set up, and not on the press that set it down.
+    if (this.mortarHeld && (!this.mortarLaid || !this.mortarReady || this.fireLatch)) buttons &= ~Buttons.Fire;
+    // Laid, the crew kneels by the tube: no crouch or prone toggles.
+    if (this.mortarLaid) buttons &= ~(Buttons.Crouch | Buttons.Prone | Buttons.Sprint);
     // On foot only: at the wheel Aim brings the sidearm out of the window, so a click there must not hold it out.
     this.ready = this.touch.driving ? 0 : readyHold(this.ready, (buttons & Buttons.Fire) !== 0);
     if (this.ready > 0) buttons |= Buttons.Aim;
@@ -196,6 +268,12 @@ export class InputSampler {
     this.select = undefined;
     this.touch.usePressed = this.touch.reloadPressed = this.touch.switchPressed = this.touch.flarePressed = this.touch.detonatePressed = this.touch.jumpPressed = this.touch.crouchPressed = this.touch.pronePressed = false;
     const look = this.touch.takeLook();
+    if (this.mortarLaid) {
+      // A drag moves the mortar's landing spot, not the view.
+      this.panX += look.dx;
+      this.panY += look.dy;
+      look.dx = look.dy = 0;
+    }
     if (look.dx !== 0 || (look.dy !== 0 && !this.stickMode)) this.looked = true;
     this.yaw -= look.dx * this.lookScale;
     if (this.stickMode) this.stickUp -= look.dy * this.lookScale;
@@ -231,7 +309,12 @@ export class InputSampler {
   /** For tests: hold a key without a real keyboard. 'Mouse0' is the trigger. */
   press(code: string, down: boolean): void {
     if (down && !this.keys.has(code)) {
-      if (code === 'KeyE') this.usePressed = true;
+      if (code === 'KeyE') {
+        // E with the mortar laid picks it up (and doesn't also get into a car beside it).
+        if (this.mortarLaid) this.packUp();
+        else this.usePressed = true;
+      }
+      if (code === 'Mouse0') this.deploy();
       if (code === 'Space') this.jumpPressed = true;
       if (code === 'KeyC') this.crouchPressed = true;
       if (code === 'KeyZ') this.pronePressed = true;
@@ -375,8 +458,13 @@ export class InputSampler {
   };
   /** The trigger only works with the pointer locked, so the click that locks it doesn't also fire. */
   private onMouseDown = (e: MouseEvent): void => {
-    if (e.button === 0 && this.locked) this.keys.add('Mouse0');
-    if (e.button === 2 && this.locked) {
+    if (e.button === 0 && this.locked) {
+      this.deploy();
+      this.keys.add('Mouse0');
+    }
+    // The mortar's right button does nothing: the trigger sets it down and E picks it up.
+    if (e.button === 2 && this.locked && this.mortarHeld && !this.touch.driving) this.aiming = true;
+    else if (e.button === 2 && this.locked) {
       this.aiming = true;
       // On foot a right-click toggles aiming down the sights; at the wheel holding it is the drive-by.
       if (!this.touch.driving && this.sightsAllowed) this.sightsOn = !this.sightsOn;
@@ -387,7 +475,20 @@ export class InputSampler {
     if (e.button === 2) this.aiming = false;
   };
   private onMouseMove = (e: MouseEvent): void => {
-    if (!this.locked) return;
+    if (!this.locked) {
+      this.pointer = { x: e.clientX, y: e.clientY };
+      this.pointerMoved = true;
+      return;
+    }
+    if (this.mortarLaid) {
+      // Laid, the mouse moves the landing spot across the ground; the view follows it (main.ts). A single event that
+      // jumps hundreds of pixels is the browser's, not the hand's (Chrome sends one as the pointer is captured, and
+      // on some clicks): it would throw the spot to the far end of its reach, so it's dropped.
+      if (Math.abs(e.movementX) > MAX_MOVEMENT || Math.abs(e.movementY) > MAX_MOVEMENT) return;
+      this.panX += e.movementX * 0.0025;
+      this.panY += e.movementY * 0.0025;
+      return;
+    }
     if (e.movementX !== 0 || (e.movementY !== 0 && !this.stickMode)) this.looked = true;
     this.yaw -= e.movementX * 0.0025 * this.lookScale;
     if (this.stickMode) this.stickUp -= e.movementY * 0.0025 * this.lookScale;

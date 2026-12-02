@@ -58,9 +58,9 @@ export class MortarView {
 
   /**
    * Lays player `id`'s mortar for this frame: they stand at (x, y, z) (feet) facing `yaw`, the tube at `elevation`.
-   * Call each frame for each player set up; anyone not called for before end() packs it away.
+   * `set` is how far it's been set down (0 at the shoulder .. 1 on the ground). Call each frame for each player set up; anyone not called for before end() packs it away.
    */
-  lay(id: number, x: number, y: number, z: number, yaw: number, elevation: number): void {
+  lay(id: number, x: number, y: number, z: number, yaw: number, elevation: number, set = 1): void {
     let m = this.laid.get(id);
     if (!m) {
       m = new LaidMortar(this.parts);
@@ -68,7 +68,7 @@ export class MortarView {
       this.group.add(m.group);
     }
     this.seen.add(id);
-    m.place(x - Math.sin(yaw) * BASEPLATE_FORWARD, y, z - Math.cos(yaw) * BASEPLATE_FORWARD, yaw, elevation);
+    m.place(x - Math.sin(yaw) * BASEPLATE_FORWARD, y, z - Math.cos(yaw) * BASEPLATE_FORWARD, yaw, elevation, set);
   }
 
   /** Where player `id`'s laid tube's mouth is (null if it isn't laid this frame). */

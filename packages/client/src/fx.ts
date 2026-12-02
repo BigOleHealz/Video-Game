@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { cameraFar, cameraNear, clamp, floor, instancedDynamicBufferAttribute, max, mod, perspectiveDepthToViewZ, positionView, screenUV, texture, uv, vec2, vec3, viewportDepthTexture } from 'three/tsl';
+import { clamp, floor, instancedDynamicBufferAttribute, max, mod, positionView, screenUV, texture, uv, vec2, vec3 } from 'three/tsl';
+import { sceneViewZ } from './scene-depth';
+import { screenOnly } from './screen-only';
 import { CAR_ROOF, createRng, SMOKE_HEALTH, WATER_LEVEL } from '@game/shared';
 import { CHURN_TIME, DitchTracker } from './ditch-fx';
 import { BULLET_MASS, splashSize, SplashBudget } from './water-impact';
@@ -96,7 +98,7 @@ class PuffLayer {
     // Flames are denser than their soft texture: solid tongues with crisp edges, not a haze.
     let opacity = hot ? clamp(density.mul(1.6), 0, 1) : density;
     if (soft) {
-      const behind = perspectiveDepthToViewZ(viewportDepthTexture(screenUV).r, cameraNear, cameraFar);
+      const behind = sceneViewZ(screenUV);
       opacity = opacity.mul(clamp(positionView.z.sub(behind).div(SOFT_DEPTH), 0, 1));
     }
     this.material.opacityNode = opacity.mul(inst.x);
@@ -106,6 +108,10 @@ class PuffLayer {
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = front ? 3 : 2;
+    // A soft puff reads the frame's depth. Smoke rising past the reflection's cut-off height drew in the water's reflection
+    // too, and that pass made its own depth copy (one more texture and shader the first time smoke rose high enough, which
+    // made the soak's leak check fail on some runs). Keep it to the main camera, like heat shimmer.
+    if (soft) screenOnly(this.mesh);
   }
 
   get active(): number {
@@ -1012,6 +1018,54 @@ export class Effects {
       const v = 4 + this.r() * 8;
       this.sparks.spawn(x, y + 0.3, z, Math.cos(a) * v, 2 + this.r() * 5, Math.sin(a) * v, 0.3 + this.r() * 0.5, y + 0.02);
     }
+  }
+
+  /**
+   * A building's floors coming down over the rectangle (x0..x1, z0..z1) from as high as `top`: a thick cloud of grey
+   * dust boils up off the heap and a skirt of it rolls out along the street on every side, settling over several
+   * seconds. Puffs share the smoke layer's budget, so a collapse never starves the fires.
+   */
+  collapseDust(x0: number, x1: number, z0: number, z1: number, top: number, ground = 0): void {
+    const w = x1 - x0;
+    const d = z1 - z0;
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+    const k = Math.min(1.6, Math.sqrt(w * d) / 10);
+    // The cloud over the heap: big slow puffs rising to about the old roofline and spreading.
+    for (let i = 0, n = this.count(26 * k + 6); i < n; i++) {
+      const px = x0 + this.r() * w;
+      const pz = z0 + this.r() * d;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: px, y: ground + 0.6 + this.r() * Math.max(1, top * 0.4), z: pz,
+        vx: (px - cx) * 0.25 + (this.r() - 0.5), vy: 1.2 + this.r() * 1.6, vz: (pz - cz) * 0.25 + (this.r() - 0.5),
+        life: 5 + this.r() * 3, s0: 2.2, s1: 7 + this.r() * 4, alpha: 0.7, lift: 0.1, drag: 1.1, spin: 0, floor: ground + 0.4, e0: 0, e1: 0.4,
+      });
+      s.rot = (this.r() - 0.5) * 0.4;
+      s.age = -this.r() * 0.6;
+      s.c0.set(0x8a8378);
+      s.c1.set(0xbdb6aa);
+    }
+    // The skirt: low puffs thrown out from the heap's edges, along the ground.
+    const perimeter = 2 * (w + d);
+    for (let i = 0, n = this.count(20 * k + 6); i < n; i++) {
+      let t = this.r() * perimeter;
+      let px: number, pz: number, nx: number, nz: number;
+      if (t < w) [px, pz, nx, nz] = [x0 + t, z0, 0, -1];
+      else if ((t -= w) < d) [px, pz, nx, nz] = [x1, z0 + t, 1, 0];
+      else if ((t -= d) < w) [px, pz, nx, nz] = [x1 - t, z1, 0, 1];
+      else [px, pz, nx, nz] = [x0, z1 - (t - w), -1, 0];
+      const speed = 6 + this.r() * 6;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: px, y: ground + 0.5, z: pz, vx: nx * speed + (this.r() - 0.5) * 2, vy: 0.3 + this.r() * 0.4, vz: nz * speed + (this.r() - 0.5) * 2,
+        life: 3.5 + this.r() * 2, s0: 1.4, s1: 5 + this.r() * 2.5, alpha: 0.65, lift: 0.08, drag: 1.6, spin: 0, floor: ground + 0.3, e0: 0, e1: 0.45,
+      });
+      s.rot = (this.r() - 0.5) * 0.5;
+      s.c0.set(0x857e74);
+      s.c1.set(0xb1aa9f);
+    }
+
   }
 
   /** Forgets a piece's emission (it's gone). */

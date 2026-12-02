@@ -152,6 +152,8 @@ import {
   rocketDirection,
   mortarAim,
   mortarClear,
+  MORTAR_DEPLOY_SLIP,
+  MORTAR_DEPLOY_TICKS,
   isMortar,
   type PlayerState,
   WATER_LEVEL,
@@ -219,6 +221,11 @@ import {
   ThrownKind,
   throwOrigin,
   throwVelocity,
+  CRUSH_DAMAGE,
+  CRUSH_MARGIN,
+  CRUSH_MIN_BASE,
+  landShape,
+  type Chunk,
   ChargeKind,
   MAX_C4,
   MAX_MINES,
@@ -258,6 +265,8 @@ export interface Arms {
   reloadSlot?: number;
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts). Sent, so others draw it. */
   driveBy?: boolean;
+  /** The mortar set down (Buttons.Sights with it in hand): where it went down and on what tick (MORTAR_DEPLOY_TICKS). */
+  laid?: { x: number; z: number; tick: number } | undefined;
   /** The last tick the flamethrower put out a pulse of fire: sent as spraying while it's this tick or the one before. */
   flamed?: number;
   /** Flying: the tick the next rocket or missile may go, and how many have gone (they take the stations in turn). */
@@ -530,6 +539,7 @@ export class Combat {
       dentVehicle(v, c * corner.x + s * corner.z, -s * corner.x + c * corner.z, amount * (corner.y > 0 ? 0.4 : 1));
       if (speed > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (speed - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock(), 0, 'crash');
     };
+    sim.onChunksFallen = (fallen, broken, by) => this.collapse(fallen, broken, by, this.clock());
   }
 
   add(id: number): void {
@@ -594,6 +604,10 @@ export class Combat {
     }
     arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
     arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
+    // The mortar is laid while it's sighted: set down where they stand, and packed away again if they leave the spot.
+    if (arms.sights && WEAPONS[arms.weapon]!.mortar && !inWater(p)) {
+      if (!arms.laid || Math.hypot(p.x - arms.laid.x, p.z - arms.laid.z) > MORTAR_DEPLOY_SLIP) arms.laid = { x: p.x, z: p.z, tick };
+    } else arms.laid = undefined;
     // Aiming down a Stinger: its seeker looks for an aircraft or a tank along the aim.
     if (arms.sights && WEAPONS[arms.weapon]!.seeker && !inWater(p) && !arms.reloadUntil) this.shoulderSeek(p, input, tick, arms);
     else arms.lock = null;
@@ -628,8 +642,9 @@ export class Combat {
     if (weapon.kind === 'launcher' || weapon.kind === 'flame') {
       // Neither works from a car or in the water.
       if (seat || inWater(p)) return;
-      // A mortar under cover won't fire (its bomb would go off in the crew's faces).
-      if (weapon.mortar && !this.mortarAim(p, input).clear) return;
+      // A mortar fires only once it's set up on the ground (never from the shoulder), and not under cover (its bomb
+      // would go off in the crew's faces).
+      if (weapon.mortar && (!arms.laid || tick - arms.laid.tick < MORTAR_DEPLOY_TICKS || !this.mortarAim(p, input).clear)) return;
       if (arms.ammo[slot]! <= 0) {
         this.reload(arms, slot, tick);
         return;
@@ -1963,7 +1978,42 @@ export class Combat {
     // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
     this.sim.blastWalls(x, y, z, power);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS);
-    if (chunks.length) this.sim.breakChunks(chunks);
+    if (chunks.length) this.sim.breakChunks(chunks, attacker);
+  }
+
+  /**
+   * Chunks fell (a blast or a car broke `broken`, the rest lost their support). The pieces that came down from above
+   * land on whoever and whatever is under them: CRUSH_DAMAGE each, once, whatever number of pieces (owner's rule: it
+   * kills a person and wrecks a car, the tank shrugs most of it off). Whoever did it is wanted for it.
+   */
+  collapse(fallen: readonly number[], broken: readonly number[], by: number, tick: number): void {
+    const chunks = this.sim.destruction.chunks;
+    const hit = new Set(broken);
+    const overhead: Chunk[] = [];
+    let floors = false;
+    for (const id of fallen) {
+      const c = chunks[id]!;
+      if (c.kind === 'slab' || c.kind === 'roof') floors = true;
+      if (!hit.has(id) && c.y - c.hy > CRUSH_MIN_BASE) overhead.push(c);
+    }
+    const attacker = by && this.sim.players.has(by) ? by : 0;
+    // Demolition is a crime in every room with the police on, zombie rooms included: a hole, or a building's floors.
+    if (attacker) this.onCrime?.(attacker, floors ? 'collapse' : 'demolition', tick);
+    if (!overhead.length) return;
+    const under = (x: number, y: number, z: number, reach: number): boolean =>
+      overhead.some((c) => y < c.y - c.hy && Math.abs(x - c.x) < c.hx + reach && Math.abs(z - c.z) < c.hz + reach);
+    for (const [id, p] of this.sim.players) {
+      if (isDead(p) || p.vehicle) continue;
+      if (under(p.x, p.y, p.z, CRUSH_MARGIN)) this.hurt(id, CRUSH_DAMAGE, tick, attacker);
+    }
+    // Copied first: a death changes the live lists.
+    const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? [])];
+    for (const t of people) if (under(t.x, 0, t.z, CRUSH_MARGIN)) this.hurt(t.id, CRUSH_DAMAGE, tick, attacker);
+    for (const v of this.sim.vehicles.values()) {
+      if (v.wrecked || isAircraft(v) || isBoat(v)) continue;
+      // The car's middle, reached by a piece over any part of its roof.
+      if (under(v.x, v.y, v.z, CRUSH_MARGIN + landShape(v).halfWidth)) this.damageVehicle(v.id, CRUSH_DAMAGE, tick, attacker, 'crush');
+    }
   }
 
   private explode(v: VehicleState, tick: number): void {

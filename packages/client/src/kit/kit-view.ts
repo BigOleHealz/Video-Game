@@ -44,6 +44,8 @@ export class Kit {
   /** What shadow-only proxies wear: the shadow pass draws them with its own depth material, so this one is never shaded. */
   readonly shadowCasterMaterial = new THREE.MeshBasicNodeMaterial();
   private textures: THREE.Texture[] = [];
+  /** Where the texture-set maps came from (shared there, so given back on dispose). */
+  private assets: AssetLibrary | null = null;
   /** Lazy surfaces' texture loads, run once by `wake`. */
   private deferred = new Map<string, () => Promise<void>>();
   private woken = new Map<string, Promise<void>>();
@@ -74,8 +76,8 @@ export class Kit {
   }
 
   private async loadMaterials(assets: AssetLibrary, profile: QualityProfile): Promise<void> {
-    const loader = new THREE.TextureLoader();
     const size = profile.kitTextureSize;
+    this.assets = assets;
     await Promise.all(
       Object.entries(SURFACES).map(async ([name, s]) => {
         const set = assets.material(name);
@@ -83,14 +85,11 @@ export class Kit {
         material.name = name;
         if (s.offset) Object.assign(material, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
         if (set) {
-          const maps = set.sizes[size];
-          const load = async (file: string, srgb: boolean) => {
-            const t = await loader.loadAsync(assets.url(file));
-            t.wrapS = t.wrapT = THREE.RepeatWrapping;
-            t.repeat.setScalar(1 / set.tile);
-            t.anisotropy = profile.tier === 'low' ? 2 : 8;
-            if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-            if (this.disposed) t.dispose();
+          const maps = assets.setMaps(set, size);
+          const load = async (file: string | undefined, srgb: boolean): Promise<THREE.Texture | null> => {
+            if (!file) return null;
+            const t = await assets.setTexture(file, { srgb, tile: set.tile, anisotropy: profile.tier === 'low' ? 2 : 8 });
+            if (this.disposed) assets.releaseTexture(t);
             else this.textures.push(t);
             return t;
           };
@@ -223,7 +222,7 @@ export class Kit {
 
   dispose(): void {
     this.disposed = true;
-    for (const t of this.textures) t.dispose();
+    for (const t of this.textures) this.assets?.releaseTexture(t);
     for (const m of this.materials.values()) m.dispose();
     this.shadowCasterMaterial.dispose();
   }
@@ -519,9 +518,16 @@ export class ChunkSkin {
 
   private writeInterior(): void {
     const d = this.destruction;
+    const buried = new Map<number, boolean>();
+    const isBuried = (index: number): boolean => {
+      let b = buried.get(index);
+      if (b === undefined) buried.set(index, (b = d.mound(d.buildings[index]!) !== null));
+      return b;
+    };
     const visible = (key: number) => {
       // Negative keys: a building's fixed street floor (-1 - its index); otherwise the chunk the surface belongs to.
-      if (key < 0) return this.inside.has(-1 - key);
+      // Buried under its collapse mound once the floors above have come down on it.
+      if (key < 0) return this.inside.has(-1 - key) && !isBuried(-1 - key);
       return d.isAlive(key) && this.inside.has(d.buildingOf(key).index);
     };
     for (const p of this.interior) this.write(p, visible);
