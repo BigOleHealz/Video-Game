@@ -27,7 +27,7 @@ import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
 import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/causeway';
 import { heightAt } from './water/waves';
-import { buildCity, ChunkSkin, Kit } from './kit/kit-view';
+import { buildCity, ChunkSkin, INTERIOR_RANGE, Kit } from './kit/kit-view';
 import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
 import { GlassView } from './glass-view';
 import { CarGlassView } from './car-glass-view';
@@ -360,6 +360,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   await initPhysics();
   const sim = new Simulation(layout);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
+  /** A destructible building stood up again (the server's rebuild, or the debug hook). */
+  const rebuild = (index: number): void => {
+    const b = sim.destruction.buildings[index];
+    if (!b) return;
+    const { ids, remap } = sim.restoreBuilding(index);
+    if (ids.length) destructionView.restore(b.id, ids, remap);
+  };
   destructionView.group.name = 'destruction';
   destructionView.onFall = (at, chunks) => audio.masonryBreak(at, Math.ceil(chunks / 3), 0.6);
   world.scene.add(destructionView.group);
@@ -383,7 +390,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => fade.dispose());
   const interiorLight = new InteriorLight(renderer, world.pmrem, haveAssets ? assets : null);
   disposers.push(() => interiorLight.dispose());
-  let skin: ChunkSkin | null = null;
+  /** The loaded cells' walk-in building skins. */
+  const skins = new Set<ChunkSkin>();
   let props: StreetProps | null = null;
   let signs: Signs | null = null;
   let resortLights: ResortLights | null = null;
@@ -406,22 +414,50 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   if (kit) {
     // Non-destructible buildings stream by cell; each cell's merged meshes go through its own dispose().
     const byCell = buildingsByCell(layout);
+    // Walk-in, destructible buildings stream by cell too, as a ChunkSkin each cell (their kit cut into chunks, and their rooms).
+    const destructibleById = new Map(sim.destruction.buildings.map((b) => [b.id, b]));
+    destructionView.useKit(kit.debrisMaterial(0xb9ad9c), kit.material('concrete'));
     streamer = new CellStreamer((cx, cz) => {
-      const buildings = byCell.get(cellKey(cx, cz))?.filter((b) => !b.destructible);
-      if (!buildings?.length) return null;
-      const city = buildCity(kit, { ...layout, buildings }, lod);
-      glassView.attach(city.group);
-      return { ...city, dispose: () => { glassView.detach(city.group); city.dispose(); } };
+      const inCell = byCell.get(cellKey(cx, cz)) ?? [];
+      const buildings = inCell.filter((b) => !b.destructible);
+      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []);
+      if (!buildings.length && !walkIns.length) return null;
+      const group = new THREE.Group();
+      const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod) : null;
+      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier]) : null;
+      if (city) group.add(city.group);
+      if (chunked) {
+        group.add(chunked.group);
+        skins.add(chunked);
+        destructionView.addSkin(chunked);
+      }
+      glassView.attach(group);
+      return {
+        group,
+        triangles: city?.triangles ?? 0,
+        update: (distance: number) => {
+          city?.update(distance);
+          chunked?.update(distance);
+        },
+        dispose: () => {
+          glassView.detach(group);
+          city?.dispose();
+          if (chunked) {
+            skins.delete(chunked);
+            destructionView.removeSkin(chunked);
+            chunked.dispose();
+          }
+        },
+      };
     }, profile.drawDistance);
     // Everything in range of the spawn is built before the first frame, so nothing pops in.
     streamer.update(layout.spawn.x, layout.spawn.z);
     streamer.settle();
     world.scene.add(streamer.group);
     const streets = buildStreets(layout, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass') });
-    skin = new ChunkSkin(kit, layout, sim.destruction);
     // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
     const docks = buildDocks(layout, { deck: kit.material('deck'), timber: kit.material('piling') });
-    world.scene.add(streets.group, skin.group, docks.group);
+    world.scene.add(streets.group, docks.group);
     // Their textures and fittings (cleats, ladders) download once the camera comes within drawing range of any deck.
     dockWake = {
       decks: layout.lands.filter((l) => l.piled),
@@ -444,6 +480,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.add(props.group);
     signs = new Signs(signPoses(layout));
     world.scene.add(signs.group);
+    // A destructible building's sign comes down while it is damaged and goes back up with its rebuild.
+    const signed = signs;
+    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) signed.setHidden(b.id, sim.destruction.downIn(b) > 0); } });
     resortLights = new ResortLights();
     world.scene.add(resortLights.group);
     resortTower = new ResortTower();
@@ -457,9 +496,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Its models download as the camera comes near (view.approach, each frame).
       disposers.push(() => view.dispose());
     }
-    destructionView.useSkin(skin);
-    glassView.attach(skin.group);
-    disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => docks.dispose(), () => skin?.dispose(), () => props?.dispose(), () => signs?.dispose(), () => resortLights?.dispose(), () => resortTower?.dispose(), () => kit.dispose());
+    disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => docks.dispose(), () => props?.dispose(), () => signs?.dispose(), () => resortLights?.dispose(), () => resortTower?.dispose(), () => kit.dispose());
   } else {
     const block = buildBlockGreybox(layout);
     world.scene.add(block.group);
@@ -1091,6 +1128,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // A tyre shot out: the bang from the wheel (the dust and sparks are fx's own).
   fx.onTyrePop = (x, y, z) => audio.tyrePop({ x, y, z });
   fx.onLanding = (x, y, z, impact) => audio.carLanding({ x, y, z }, impact);
+  // What the ground is under a round or a casing, for the sound it makes: the sea, a timber pier or a house floor, a lawn or beach, else paving.
+  audio.setGround((x, y, z) => {
+    if (inSea(x, y, z)) return 'water';
+    if (layout.lands.some((l) => l.piled && x >= l.west && x <= l.east && z >= l.north && z <= l.south) || houseAt(x, z, y)) return 'wood';
+    return tyreSurface(layout, x, z) === 'hard' ? 'concrete' : 'dirt';
+  });
   // Rockets in the air: ours from the moment we fire, others' as the server sends them (with their launch's bang).
   const rocketsView = new RocketsView(fx, () => weapons.rocket, (r) => {
     if (r.kind === RocketKind.Shell) {
@@ -1221,6 +1264,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     (predictor?.state?.vehicle ?? 0) !== 0 && !(predictor?.vehicle && (isTank(predictor.vehicle) || isAircraft(predictor.vehicle))) && !!selfSnap && selfSnap.health > 0 && ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0 && (input.wantsScope || (input.touch.driveBy && input.touch.fire));
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
   let nextLocalShot = 0;
+  let wasFireHeld = false;
   /** The last tick our own flamethrower sprayed (predicted: the fire shows the moment we press). */
   let localFlamed = -Infinity;
   /** Who the server says is spraying fire, and who is on fire, from the latest snapshot. */
@@ -1657,6 +1701,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       latestWalls = state;
       sim.applyWalls(state.broken, serverTick(), WALL_GRACE);
     },
+    onRebuild(message) {
+      // Buildings standing whole again: chunks, collision and furniture back, rubble gone.
+      for (const index of message.buildings) rebuild(index);
+    },
     onSpear(state) {
       spearUi.update(state);
       for (const shot of state.shots) {
@@ -1995,6 +2043,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Broken windows, live shards. */
     get glass() { return { broken: glassView.brokenCount, shards: glassView.liveShards, panes: glassMap.count, ...glassView.drawn }; },
     /** Breaks panes on this client only (screenshots): every pane within `r` of a point. `level` 1 holes, 2 webs, 0 mends. */
+    /** For screenshots: breaks this client's chunks within `r` of a point, as a blast would (the server never hears of it). */
+    breakAt(x: number, y: number, z: number, r = 3.2) { return sim.breakChunks(sim.destruction.near(x, y, z, r)).length; },
+    /** For screenshots: stands a destructible building up again here, as its rebuild does. */
+    rebuild(index: number) { rebuild(index); },
+    /** The walk-in buildings: where they stand, their doors, rooms and how much of each is down. */
+    get walkIns() { return sim.destruction.buildings.map((b) => ({ id: b.id, index: b.index, x: b.footprint.x, z: b.footprint.z, w: b.footprint.w, d: b.footprint.d, h: b.footprint.h, doors: b.plan.doors, rooms: b.plan.rooms.length, furniture: b.plan.furniture.length, chunks: b.count, down: sim.destruction.downIn(b) })); },
+    get skins() { return skins.size; },
     breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); return ids.length; },
     /** A round landing at a point, on this client only (screenshots): a hole if it's on a standing pane. */
     shootGlass(x: number, y: number, z: number) { return glassView.shots([{ to: [x, y, z], target: 0 }]); },
@@ -2332,6 +2387,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
       // In the water Fire is the speargun (or nothing): the server's shot draws it.
       const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot && !(predictor.state && inWater(predictor.state));
+      // Pulling the trigger with nothing to fire (reloading or out of rounds) clicks, once per press.
+      const fireHeld = (cmd.buttons & Buttons.Fire) !== 0;
+      if (fireHeld && !wasFireHeld && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !hooping && (weapon.kind === 'gun' || weapon.kind === 'launcher') && (selfSnap.reloading || selfSnap.ammo <= 0) && !stanceBusy(me) && !inWater(me)) audio.dryFire(selfSnap.weapon);
+      wasFireHeld = fireHeld;
       if ((cmd.buttons & Buttons.Fire) !== 0 && me && !me.vehicle && canSpearfish(me) && localTick >= nextLocalSpear) {
         // The speargun fires as the server will (it reloads on the same clock): kick, and a shaft out along the aim.
         nextLocalSpear = localTick + SPEAR_RELOAD_TICKS;
@@ -2883,6 +2942,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The screenshot camera streams in the cells round what it looks at.
     if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
     else streamer?.update(target.x, target.z);
+    for (const s of skins) s.view(camera.position.x, camera.position.z);
     {
       const was = hour;
       if (params.has('cycle')) hour = (hour + frameDt / 10) % 24;
@@ -3490,7 +3550,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     estateHouses.setNight(world.night);
     palazzo?.setNight(world.night);
     lanternPark?.setNight(world.night);
-    skin?.setNight(world.night);
+    for (const s of skins) s.setNight(world.night);
     skyline.setNight(world.night);
     bankView?.setNight(world.night);
     baseView?.approach(camera.position.x, camera.position.z);

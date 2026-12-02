@@ -45,7 +45,21 @@ test('a second player\'s gunfire is heard after the first tap', async ({ browser
     const played = (await audio(b))?.played ?? {};
     return (played.carbine ?? 0) + (played['carbine-far'] ?? 0);
   }, { timeout: 60_000 }).toBeGreaterThan(0);
+  // The gun-handling set is fetched the first time a gun is heard, and what it plays: a casing tinkling, the round landing.
+  await expect.poll(async () => (await audio(b))?.loaded ?? [], { timeout: 60_000 }).toEqual(expect.arrayContaining(['reload-carbine', 'casing-hard', 'bullet-concrete']));
+  await expect.poll(async () => {
+    const played = (await audio(b))?.played ?? {};
+    return Object.entries(played).filter(([k]) => k.startsWith('casing-')).reduce((n, [, v]) => n + v, 0);
+  }, { timeout: 60_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => {
+    const played = (await audio(b))?.played ?? {};
+    return (played['bullet-concrete'] ?? 0) + (played['bullet-dirt'] ?? 0) + (played['bullet-wood'] ?? 0) + (played['bullet-body'] ?? 0) + (played['water-pop'] ?? 0);
+  }, { timeout: 60_000 }).toBeGreaterThan(0);
   await a.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', false));
+  // A reloads: B hears it, fitted to the weapon's reload time.
+  await a.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('KeyR', true));
+  await expect.poll(async () => (await audio(b))?.played['reload-carbine'] ?? 0, { timeout: 60_000 }).toBeGreaterThan(0);
+  await a.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('KeyR', false));
 
   // M opens the map and must leave the sound alone (it used to mute too, and the mute stuck across reloads).
   await b.keyboard.press('KeyM');

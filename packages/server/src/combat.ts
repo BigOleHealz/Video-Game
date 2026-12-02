@@ -43,7 +43,6 @@ import {
   carSubmerged,
   aircraftSubmerged,
   Buttons,
-  CHUNK_HEALTH,
   MAX_HEALTH,
   MAX_REWIND_TICKS,
   MAX_SHOTS_PER_SNAPSHOT,
@@ -390,7 +389,6 @@ export class Combat {
   private slumpHorn = new Map<number, number>();
   /** A traffic driver was shot dead at the wheel (the room sends a cruiser's crew out, and so on). */
   onDriverKilled?: (v: VehicleState, attacker: number, tick: number) => void;
-  private chunkDamage = new Map<number, number>();
   private blasts: BlastEvent[] = [];
   /** Burning vehicles: the tick each one explodes. */
   readonly burning = new Map<number, number>();
@@ -777,13 +775,8 @@ export class Combat {
       this.shootTyre(wall.vehicle, to);
     } else if (wall && this.glass?.hitAt(...to, damage)) {
       // Through the glass: the pane takes the round.
-    } else if (wall?.chunk !== undefined) {
-      const total = (this.chunkDamage.get(wall.chunk) ?? 0) + damage;
-      if (total >= CHUNK_HEALTH) {
-        this.chunkDamage.delete(wall.chunk);
-        this.sim.breakChunks([wall.chunk]);
-      } else this.chunkDamage.set(wall.chunk, total);
     }
+    // A round into a building's wall only scars it: guns don't break walls (explosives and vehicles do).
     return { shot, t, killed: false };
   }
 
@@ -1910,17 +1903,9 @@ export class Combat {
       for (const o of this.sim.vehicles.values()) if (o.id !== id && Math.hypot(o.x - pose.x, o.z - pose.z) < CHEETAH.halfLength * 2 + 0.5) clear = false;
       if (!clear) continue;
       this.wrecks.delete(id);
-      this.sim.setVehicle({ ...(this.sim.respawnVehicle(id) ?? createVehicle(id, pose.x, pose.z, pose.yaw)), health: VEHICLE_HEALTH, wrecked: false });
-      // A fresh car: no crumple, no flat tyres (setVehicle only overwrites what it's given).
-      const fresh = this.sim.vehicles.get(id);
-      if (fresh) {
-        unset(fresh, 'dents');
-        unset(fresh, 'flats');
-        unset(fresh, 'glass');
-        unset(fresh, 'slumped');
-        unset(fresh, 'crushed');
-        unset(fresh, 'crush');
-      }
+      // A fresh vehicle in its place: no crumple, flat tyres or glass, and no sinking, lean or fall left over from a
+      // ditching (replaceVehicle keeps nothing the old one had).
+      this.sim.replaceVehicle({ ...(this.sim.respawnVehicle(id) ?? createVehicle(id, pose.x, pose.z, pose.yaw)), health: VEHICLE_HEALTH, wrecked: false });
     }
   }
 

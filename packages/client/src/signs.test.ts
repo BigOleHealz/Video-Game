@@ -5,10 +5,11 @@ import { signPoses } from './signs';
 describe('signPoses', () => {
   const poses = signPoses(MAINLAND);
 
-  it('signs every named building except destructible ones and Club Lucero (which has its own neon)', () => {
-    const named = MAINLAND.buildings.filter((b) => b.name && !b.destructible && b.kind !== 'club').map((b) => b.id);
+  it('signs every named building except Club Lucero (which has its own neon), destructible ones included', () => {
+    const named = MAINLAND.buildings.filter((b) => b.name && b.kind !== 'club').map((b) => b.id);
     expect(new Set(poses.map((p) => p.id))).toEqual(new Set(named));
-    expect(poses.some((p) => p.id === 'cafe')).toBe(false);
+    // A walk-in building's sign comes down while it is damaged (Signs.setHidden), so it can carry one.
+    expect(poses.some((p) => p.id === 'cafe')).toBe(true);
   });
 
   it('puts a blade on the Deco hotel and roof letters on the glass tower', () => {

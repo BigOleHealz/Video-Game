@@ -244,4 +244,13 @@ describe('swimming', () => {
     server.sim.dispose();
     client.dispose();
   });
+
+  it('drops the scuba flag when a state without it overwrites the player (a snapshot of someone out of the water)', () => {
+    const { sim } = world();
+    sim.setPlayer(1, { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, scuba: true });
+    expect(sim.players.get(1)!.scuba).toBe(true);
+    sim.setPlayer(1, { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    expect(sim.players.get(1)!.scuba).toBeUndefined();
+    sim.dispose();
+  });
 });

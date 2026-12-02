@@ -241,6 +241,7 @@ export class Simulation {
     this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
+    for (const b of this.destruction.buildings) for (const f of b.fixtures) this.physics.addFixture(f);
     this.props = new PropField(layout);
     for (const p of this.props.props) {
       this.physics.addProp(p.id, propColliders(p));
@@ -460,6 +461,19 @@ export class Simulation {
     return fallen;
   }
 
+  /**
+   * Stands a destructible building up again (its rebuild): its chunks and furniture come back and its rubble goes.
+   * `remap` moves a cursor into the old destruction order to the same place in the new one.
+   */
+  restoreBuilding(index: number): { ids: number[]; remap: (cursor: number) => number } {
+    const restored = this.destruction.restore(index);
+    const b = this.destruction.buildings[index];
+    if (!b || restored.ids.length === 0) return restored;
+    this.physics.clearRubble(b.id);
+    for (const id of restored.ids) this.physics.addChunk(this.destruction.chunks[id]!);
+    return restored;
+  }
+
   /** Applies chunk losses the server already resolved. Returns the ones that were still standing here. */
   applyDestroyed(ids: readonly number[]): number[] {
     const fallen = this.destruction.apply(ids);
@@ -539,6 +553,25 @@ export class Simulation {
     this.syncFlat(this.vehicles.get(v.id)!);
   }
 
+  /**
+   * Puts `v` in place of a vehicle's whole state: a respawn at its spot. Unlike setVehicle (which only overwrites what
+   * it's given, as a snapshot does), nothing the old one had is kept: not a ditched aircraft's sinking (which went on
+   * sinking it into its pad, nose down and listing, and read as airborne so nobody could board it), its lean, a box
+   * lift, damage or glass.
+   */
+  replaceVehicle(v: VehicleState): void {
+    const existing = this.vehicles.get(v.id);
+    if (!existing) {
+      this.setVehicle(v);
+      return;
+    }
+    Object.assign(existing, VEHICLE_FIELDS, v);
+    this.physics.setBoxLift(v.id, 0);
+    // On a bridge or a beach: on its deck or the sand, as when it first spawned.
+    if (!isAircraft(existing) && !isBoat(existing)) existing.y = Math.fround(this.physics.carGround(existing.x, existing.z).y);
+    this.setVehicle(existing);
+  }
+
   /** A tank rolls over cars crushed flat (its box passes over theirs); call after `crushed` changes. */
   syncFlat(v: VehicleState): void {
     this.physics.setBoxRoller(v.id, isTank(v));
@@ -574,6 +607,8 @@ export class Simulation {
       unset(existing, 'seat');
       clearStance(existing);
       unset(existing, 'ledge');
+      // The wire carries the scuba flag only when set, so a snapshot of someone out of the water must clear it.
+      unset(existing, 'scuba');
       Object.assign(existing, state);
     } else {
       this.players.set(id, shaped(PLAYER_FIELDS, state));

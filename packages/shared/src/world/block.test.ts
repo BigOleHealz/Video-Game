@@ -56,9 +56,13 @@ describe('mainland layout', () => {
     expect(new Set(buildings.map((b) => b.id)).size).toBe(buildings.length);
   });
 
-  it('has the landmarks from the map, and only the café is destructible for now', () => {
+  it('has the landmarks from the map, and only its low-rise kit buildings are destructible (phase 1)', () => {
     for (const kind of ['hero', 'bank', 'club', 'garage', 'cafe'] as const) expect(buildings.some((b) => b.kind === kind), kind).toBe(true);
-    expect(buildings.filter((b) => b.destructible).map((b) => b.id)).toEqual(['cafe']);
+    for (const b of buildings.filter((x) => x.destructible)) {
+      expect(b.h, b.id).toBeLessThanOrEqual(12);
+      expect(b.open || b.bespoke, b.id).toBeFalsy();
+    }
+    expect(buildings.filter((b) => b.destructible).map((b) => b.id)).toEqual(['shops-c1', 'cafe', 'shops-s2', 'shops-s1', 'garage']);
   });
 
   it('spawns players on a sidewalk and parks the car on a road, both clear of buildings', () => {

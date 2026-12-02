@@ -14,8 +14,9 @@ import { Radio } from './radio';
 import { SirenSounds } from './sirens';
 import { HornSounds } from './horns';
 import { AUDIO_BASE, loadAudioManifest, SoundBank } from './sound-bank';
-import { distantBlend, nearestApproach, outdoorImpulse, PROFILES, placement, unit, type Listener, type Profile } from './spatial';
+import { distantBlend, nearestApproach, outdoorImpulse, roomImpulse, PROFILES, placement, unit, type Listener, type Profile } from './spatial';
 import { hasAudioSession, SilentKeepAlive } from './keep-alive';
+import { casingSound, handlingFor, HandlingTracker, impactLevel, impactSound, rings, shotLanded, shotSurface, type GroundProbe, type Surface } from './gun-handling';
 
 export interface AudioOptions {
   /** Outdoor reverb costs a convolver, so the Low tier goes without it. */
@@ -29,6 +30,15 @@ export interface AudioOptions {
   /** Footstep sounds, for everyone walking. Off unless asked for (`?footsteps`): the owner found them annoying. */
   footsteps?: boolean;
 }
+
+/**
+ * The gun-handling set (reloads, dry clicks, draws, casings, and the landings by surface). Not in SOUND_NAMES: it is
+ * fetched the first time a gun is heard or handled, so a player who never meets a gun never downloads it.
+ */
+export const HANDLING_SOUNDS = ['reload-carbine', 'reload-sidearm', 'reload-shotgun', 'reload-rifle', 'dry-sidearm', 'dry-carbine', 'dry-shotgun', 'dry-rifle', 'draw', 'casing-hard', 'casing-metal', 'casing-wood', 'casing-soft', 'water-pop', 'bullet-concrete', 'bullet-dirt', 'bullet-wood', 'ricochet'];
+
+/** Share of a gunshot or blast sent to the room reverb while the listener is inside a building. */
+const ROOM_SEND = 0.5;
 
 /** Low-pass cutoff (Hz) for a sound heard through water. */
 const UNDERWATER_CUTOFF = 800;
@@ -180,6 +190,12 @@ export class GameAudio {
   private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private listener: Listener | null = null;
   private indoors = false;
+  private handling = new HandlingTracker();
+  private ground: GroundProbe = () => 'concrete';
+  private handlingLoading = false;
+  /** Seconds (audio clock) a casing last landed, so a full-auto burst tinkles instead of roaring. */
+  private lastCasing = -1;
+  private impactsThisSnapshot = 0;
   private steps = new StepTracker();
   private muted = readMuted();
   private button = document.createElement('button');
@@ -235,7 +251,17 @@ export class GameAudio {
       convolver.connect(this.master);
       reverb = convolver;
     }
-    this.bus = { ctx, dry: this.master, reverb };
+    // Inside a building gunfire and blasts also feed a short room reverb (every tier: it is a small impulse).
+    const [rl, rr] = roomImpulse(ctx.sampleRate, options.reverb ? 0.7 : 0.4);
+    const roomImpulseBuffer = ctx.createBuffer(2, rl.length, ctx.sampleRate);
+    roomImpulseBuffer.copyToChannel(rl as Float32Array<ArrayBuffer>, 0);
+    roomImpulseBuffer.copyToChannel(rr as Float32Array<ArrayBuffer>, 1);
+    const room = ctx.createConvolver();
+    room.buffer = roomImpulseBuffer;
+    const roomOut = ctx.createGain();
+    roomOut.gain.value = 0.9;
+    room.connect(roomOut).connect(this.master);
+    this.bus = { ctx, dry: this.master, reverb, room };
     ctx.addEventListener('statechange', () => this.refreshButton());
     this.mountButton();
     for (const e of this.unlockEvents) window.addEventListener(e, this.onGesture, { capture: true, passive: true });
@@ -379,7 +405,7 @@ export class GameAudio {
   }
 
   /** One positional sound. Returns false when it was skipped (not loaded, too many voices, out of earshot). */
-  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean; muffle?: number; after?: number } = {}): boolean {
+  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean; muffle?: number; after?: number; fit?: number } = {}): boolean {
     const bank = this.bank;
     const bus = this.bus;
     const listener = this.listener;
@@ -393,12 +419,17 @@ export class GameAudio {
     if (opts.muffle) p.air = Math.min(p.air, opts.muffle);
     const level = (opts.level ?? 1) * bank.gain(name);
     if (level * p.gain < 0.004) return false;
-    const chain = new Chain(bus, profile.echo);
+    // Indoors a shot's report rings in the room; the outdoor tail it would otherwise send is mostly gone.
+    const inRoom = this.indoors && (profile === PROFILES.gun || profile === PROFILES.blast);
+    if (inRoom) p.wet *= 0.4;
+    const chain = new Chain(bus, profile.echo, inRoom ? ROOM_SEND : 0);
     chain.place(p, level);
     const src = bus.ctx.createBufferSource();
     src.buffer = buffer;
+    // A reload is fitted to the time the weapon takes (a little faster or slower), whatever the take's length.
+    const fit = opts.fit ? Math.max(0.85, Math.min(1.3, buffer.duration / opts.fit)) : 1;
     // A small random pitch keeps repeated takes from sounding cloned. A voice keeps its own.
-    src.playbackRate.value = (opts.rate ?? 1) * (1 + (profile === PROFILES.voice ? 0 : 0.045) * (2 * unit(seed) - 1));
+    src.playbackRate.value = (opts.rate ?? 1) * fit * (1 + (profile === PROFILES.voice ? 0 : 0.045) * (2 * unit(seed) - 1));
     src.connect(chain.input);
     this.active++;
     src.onended = () => {
@@ -418,6 +449,8 @@ export class GameAudio {
     const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
     // The close recording fades into the far one with range.
     const far = distantBlend(d);
+    this.wantHandling();
+    if (!sound && d < 40) this.eject(weapon, from, own);
     if (name === 'rpg' || name === 'stinger') {
       this.launch(from, own, name === 'stinger');
       return;
@@ -549,6 +582,82 @@ export class GameAudio {
   localShot(weapon: number): void {
     const l = this.listener;
     if (l) this.gunshot(weapon, { x: l.x, y: l.y + 1.4, z: l.z }, true);
+  }
+
+
+  /** Fetches the gun-handling sounds, once, the first time a gun is heard or handled. */
+  private wantHandling(): void {
+    if (this.handlingLoading || !this.bank) return;
+    this.handlingLoading = true;
+    void this.bank.load(HANDLING_SOUNDS);
+  }
+
+  /**
+   * Tells the audio what the ground is made of at a point (the client wires this to the layout once). Casings and
+   * landing rounds use it. Any new weapon that wants surface-aware sound can call `impact` and `casing` below.
+   */
+  setGround(probe: GroundProbe): void {
+    this.ground = probe;
+  }
+
+  /** A casing hits the ground a moment after a shot (a pump or bolt gun drops it when the action is worked). */
+  private eject(weapon: number, from: { x: number; y: number; z: number }, own: boolean): void {
+    const h = handlingFor(weapon);
+    if (!h.casing) return;
+    this.casing({ x: from.x, y: from.y - 1.35, z: from.z }, own, typeof h.casing === 'object' ? h.casing.rack : 0.32 + 0.1 * unit(this.counter * 13 + 5));
+  }
+
+  /**
+   * One casing landing at `at` (the shooter's feet), `delay` seconds from now, with the sound of what it lands on.
+   * At most one per 80 ms: a full-auto burst tinkles rather than roars.
+   */
+  casing(at: { x: number; y: number; z: number }, own: boolean, delay = 0.35): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.listener) return;
+    const when = ctx.currentTime + delay;
+    if (when - this.lastCasing < 0.08) return;
+    this.lastCasing = when;
+    const c = casingSound(this.ground(at.x, at.y, at.z));
+    // A casing lands a stride from the shooter's feet, to one side; your own is right beside you.
+    const spot = own ? { x: this.listener.x + 0.5, y: this.listener.y, z: this.listener.z + 0.3 } : at;
+    this.play(c.name, spot, PROFILES.step, { level: 0.55 * c.level, rate: c.rate * (0.92 + 0.16 * unit(this.counter * 3 + 1)), own: false, after: delay });
+  }
+
+  /** A weapon's reload sound, fitted to the time it takes. `weapon` is a WEAPONS index or a weapon name. */
+  reload(weapon: number | string, at: { x: number; y: number; z: number }, own: boolean): void {
+    const h = handlingFor(weapon);
+    const def = typeof weapon === 'number' ? WEAPONS[weapon] : WEAPONS.find((w) => w.name === weapon);
+    this.wantHandling();
+    if (h.reload) this.play(h.reload, at, PROFILES.melee, { own, level: own ? 0.9 : 0.8, ...(def?.reloadTicks ? { fit: def.reloadTicks * TICK_DT } : {}) });
+  }
+
+  /** The empty click when the trigger is pulled with nothing to fire (our own gun only: nobody else's trigger is seen). */
+  dryFire(weapon: number | string): void {
+    const h = handlingFor(weapon);
+    const l = this.listener;
+    this.wantHandling();
+    if (l && h.dry) this.play(h.dry, { x: l.x, y: l.y + 1.2, z: l.z }, PROFILES.melee, { own: true, level: 0.9 });
+  }
+
+  /** A weapon coming out: holster leather and metal, heavier for a long gun. */
+  draw(weapon: number | string, at: { x: number; y: number; z: number }, own: boolean): void {
+    const h = handlingFor(weapon);
+    this.wantHandling();
+    if (h.draw) this.play('draw', at, PROFILES.melee, { own, level: h.draw.level, rate: h.draw.rate });
+  }
+
+  /**
+   * A round (or a shard, a dropped grenade) landing on a surface at `at`. Hard surfaces now and then throw a
+   * ricochet. At most a handful a snapshot, so a shotgun's nine pellets or a burst never become a wall of noise.
+   */
+  impact(surface: Surface, at: { x: number; y?: number; z: number }, level = 1): void {
+    if (!this.listener || this.impactsThisSnapshot >= 6) return;
+    this.wantHandling();
+    this.impactsThisSnapshot++;
+    this.roundHits++;
+    if (this.play(impactSound(surface), at, PROFILES.impact, { level: level * impactLevel(surface) }) && rings(surface) && this.roundHits % 5 === 0) {
+      this.play('ricochet', at, PROFILES.impact, { level: 0.55 * level, after: 0.03 });
+    }
   }
 
   /** The tank's coax machine gun, the moment we fire it. */
@@ -738,7 +847,25 @@ export class GameAudio {
     this.selfId = selfId;
     const listener = this.listener;
     if (!listener || !this.running) return;
+    // A player holding a gun fetches the handling sounds up front, so the first reload or switch is not lost to the download.
+    if (!this.handlingLoading) {
+      const mine = snap.players.find((p) => p.id === selfId);
+      if (mine && WEAPONS[mine.weapon]?.kind !== 'melee') this.wantHandling();
+    }
+    // Reloads starting and weapons coming out, for everyone in the snapshot.
+    for (const e of this.handling.update(snap.players)) {
+      const p = snap.players.find((q) => q.id === e.id);
+      if (!p) continue;
+      const own = e.id === selfId;
+      const at = { x: p.x, y: p.y + 1.1, z: p.z };
+      if (own || Math.hypot(at.x - listener.x, at.z - listener.z) < 30) {
+        if (e.kind === 'reload') this.reload(e.weapon, at, own);
+        else this.draw(e.weapon, at, own);
+      }
+    }
+    this.impactsThisSnapshot = 0;
     let lastShooter = -1;
+    let pellets = 0;
     for (const shot of snap.shots) {
       const gunner = snap.gunners?.get(shot.shooter);
       if (gunner) {
@@ -752,8 +879,15 @@ export class GameAudio {
         }
         continue;
       }
-      if (shot.shooter === selfId) continue;
       const weapon = snap.players.find((p) => p.id === shot.shooter)?.weapon ?? 0;
+      // Where the round landed: concrete, dirt, wood, metal, water or flesh (a miss into the open air makes no sound).
+      // A shotgun's pellets arrive as a run of shots: the first three are heard.
+      const pelletRun = !!WEAPONS[weapon]?.pellets;
+      if (WEAPONS[weapon]?.kind === 'gun' && shotLanded(shot.from, shot.to, WEAPONS[weapon]!.range) && (!pelletRun || ++pellets <= 3)) {
+        const surface = shotSurface(shot, this.ground);
+        this.impact(surface, { x: shot.to[0], y: shot.to[1], z: shot.to[2] });
+      }
+      if (shot.shooter === selfId) continue;
       const from = { x: shot.from[0], y: shot.from[1], z: shot.from[2] };
       // A shotgun's pellets arrive as a run of shots from one shooter: one bang for them all.
       const pellet = !!WEAPONS[weapon]?.pellets && shot.shooter === lastShooter;
@@ -832,7 +966,7 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; jets: number; rockets: number; flames: number; burning: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; jets: number; rockets: number; flames: number; burning: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null; indoors: boolean } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
@@ -851,6 +985,7 @@ export class GameAudio {
       radio: this.radio?.playing ?? false,
       club: this.club?.current ?? '',
       keepAlive: this.keepAlive ? this.keepAlive.playing : null,
+      indoors: this.indoors,
     };
   }
 
@@ -888,6 +1023,7 @@ export class GameAudio {
     void this.ctx?.close().catch(() => undefined);
     this.ctx = null;
     this.steps.reset();
+    this.handling.reset();
     this.health.clear();
     delete (window as unknown as { __audio?: unknown }).__audio;
   }

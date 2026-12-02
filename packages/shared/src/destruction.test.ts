@@ -1,6 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
 import { Destruction, fracture, RUBBLE_HEIGHT } from './destruction';
+import { facadeOutward } from './walk-in';
+import { CITY } from './world/city';
+import { sides } from './world/kit-plan';
 import { initPhysics } from './physics';
 import { Predictor } from './prediction';
 import { Simulation } from './sim';
@@ -13,8 +16,9 @@ const cafe = MAINLAND.buildings.find((b) => b.id === 'cafe')!;
 
 describe('fracture', () => {
   it('splits the café into wall panels and roof tiles that stay inside its footprint', () => {
-    const chunks = fracture(cafe, 0);
-    expect(chunks.length).toBeGreaterThan(60);
+    const chunks = fracture(cafe, 0, MAINLAND);
+    // One panel per kit facade module per storey (about 2.5 m), plus the roof tiles.
+    expect(chunks.length).toBeGreaterThanOrEqual(50);
     for (const c of chunks) {
       expect(c.x - c.hx).toBeGreaterThanOrEqual(cafe.x - cafe.w / 2 - 1e-9);
       expect(c.x + c.hx).toBeLessThanOrEqual(cafe.x + cafe.w / 2 + 1e-9);
@@ -23,16 +27,71 @@ describe('fracture', () => {
       expect(c.y + c.hy).toBeLessThanOrEqual(cafe.h + 1e-9);
     }
     // Same input, same chunks: the ids are the network ids.
-    expect(fracture(cafe, 0)).toEqual(chunks);
+    expect(fracture(cafe, 0, MAINLAND)).toEqual(chunks);
+  });
+
+  it('gives every walk-in building at least one open street door, clear of chunks', () => {
+    const d = new Destruction(CITY);
+    expect(d.buildings.length).toBeGreaterThanOrEqual(16);
+    for (const b of d.buildings) {
+      expect(b.plan.doors.length, b.id).toBeGreaterThan(0);
+      for (const door of b.plan.doors) {
+        // A point in the middle of the doorway at waist height is inside no chunk.
+        const [x, z] = [(door.x0 + door.x1) / 2, (door.z0 + door.z1) / 2];
+        const blocked = d.chunks.filter((c) => c.building === b.id && Math.abs(c.x - x) < c.hx && Math.abs(c.y - 1) < c.hy && Math.abs(c.z - z) < c.hz);
+        expect(blocked, `${b.id} door`).toEqual([]);
+      }
+    }
+  });
+
+  it('puts a floor slab under every upper storey and partitions between rooms', () => {
+    const d = new Destruction(CITY);
+    const deco = d.buildings.find((b) => b.id === 'deco-w1')!;
+    const chunks = d.chunks.slice(deco.first, deco.first + deco.count);
+    expect(deco.plan.levels.length).toBe(3);
+    for (let f = 1; f < deco.plan.levels.length; f++) {
+      const slab = chunks.filter((c) => c.kind === 'slab' && c.storey === f);
+      const area = slab.reduce((a, c) => a + 4 * c.hx * c.hz, 0);
+      const inner = deco.plan.inner;
+      expect(area).toBeCloseTo((inner.x1 - inner.x0) * (inner.z1 - inner.z0), 3);
+      for (const c of slab) expect(c.y + c.hy).toBeCloseTo(deco.plan.levels[f]!.floor, 6);
+    }
+    expect(chunks.some((c) => c.kind === 'partition')).toBe(true);
+    expect(deco.plan.rooms.filter((r) => r.storey === 1).length).toBeGreaterThan(1);
+  });
+
+  it('keeps furniture inside its room, clear of the partitions and off the doorways', () => {
+    for (const b of new Destruction(CITY).buildings) {
+      const chunks = fracture(b.footprint, 0, CITY, b.plan);
+      for (const f of b.plan.furniture) {
+        const turned = Math.abs(Math.sin(f.yaw)) > 0.5;
+        const hx = (turned ? f.d : f.w) / 2;
+        const hz = (turned ? f.w : f.d) / 2;
+        const inner = b.plan.inner;
+        expect(f.x - hx, `${b.id} ${f.kind}`).toBeGreaterThanOrEqual(inner.x0 - 1e-6);
+        expect(f.x + hx, `${b.id} ${f.kind}`).toBeLessThanOrEqual(inner.x1 + 1e-6);
+        expect(f.z - hz, `${b.id} ${f.kind}`).toBeGreaterThanOrEqual(inner.z0 - 1e-6);
+        expect(f.z + hz, `${b.id} ${f.kind}`).toBeLessThanOrEqual(inner.z1 + 1e-6);
+        if (f.kind === 'rug') continue;
+        const level = b.plan.levels[f.storey]!;
+        const hits = chunks.filter((c) => c.kind === 'partition' && c.storey === f.storey && Math.abs(c.x - f.x) < c.hx + hx - 0.01 && Math.abs(c.z - f.z) < c.hz + hz - 0.01 && c.y - c.hy < level.floor + f.h);
+        expect(hits, `${b.id} ${f.kind} in a partition`).toEqual([]);
+        for (const door of b.plan.doors) {
+          if (f.storey !== 0) continue;
+          const clear = !(f.x - hx < door.x1 + 0.5 && f.x + hx > door.x0 - 0.5 && f.z - hz < door.z1 + 0.5 && f.z + hz > door.z0 - 0.5);
+          expect(clear, `${b.id} ${f.kind} in a doorway`).toBe(true);
+        }
+      }
+    }
   });
 });
 
 describe('Destruction', () => {
   it('keeps panels that are still held up from the side', () => {
     const d = new Destruction(MAINLAND);
-    const ground = d.chunks.filter((c) => c.y - c.hy < 0.01 && c.hz < 0.2);
-    const fallen = d.destroy([ground[0]!.id]);
-    expect(fallen).toEqual([ground[0]!.id]);
+    const ground = d.chunks.filter((c) => c.building === 'cafe' && c.y - c.hy < 0.01 && c.kind === 'wall' && c.hz < 0.2 && c.hx > 1);
+    const fallen = d.destroy([ground[1]!.id]);
+    expect(fallen).toEqual([ground[1]!.id]);
   });
 
   it('collapses everything once nothing touches the ground', () => {
@@ -43,11 +102,79 @@ describe('Destruction', () => {
     expect(d.chunks.every((c) => !d.isAlive(c.id))).toBe(true);
   });
 
+  it('brings an upper floor down with the walls and partitions that held it', () => {
+    const d = new Destruction(CITY);
+    const deco = d.buildings.find((b) => b.id === 'deco-w1')!;
+    const mine = d.chunks.slice(deco.first, deco.first + deco.count);
+    // Every street-floor chunk (walls, partitions) goes: everything above loses its support.
+    const fallen = d.destroy(mine.filter((c) => c.storey === 0 && c.y - c.hy < 0.01).map((c) => c.id));
+    expect(fallen.length).toBe(deco.count);
+    // Other buildings are untouched.
+    expect(d.chunks.filter((c) => c.building !== 'deco-w1').every((c) => d.isAlive(c.id))).toBe(true);
+  });
+
   it('applies a server list idempotently', () => {
     const d = new Destruction(MAINLAND);
     expect(d.apply([3, 4, 3])).toEqual([3, 4]);
     expect(d.apply([4, 9999])).toEqual([]);
     expect(d.order).toEqual([3, 4]);
+  });
+
+  it('restores a building whole and moves log readers to the same place in the shorter log', () => {
+    const d = new Destruction(CITY);
+    const [a, b] = d.buildings;
+    d.apply([a!.first, b!.first, a!.first + 1, b!.first + 1, b!.first + 2]);
+    // A reader that had read the first three entries (a, b, a) has read one of b's in the new log.
+    const { ids, remap } = d.restore(a!.index);
+    expect(ids.sort()).toEqual([a!.first, a!.first + 1]);
+    expect(d.order).toEqual([b!.first, b!.first + 1, b!.first + 2]);
+    expect(remap(3)).toBe(1);
+    expect(remap(5)).toBe(3);
+    expect(remap(0)).toBe(0);
+    expect(d.isAlive(a!.first)).toBe(true);
+    expect(d.isAlive(b!.first)).toBe(false);
+  });
+
+  it('finds the same chunks near a point as a scan of every chunk', () => {
+    const d = new Destruction(CITY);
+    for (const [x, y, z, r] of [[16, 1, 13, 3.2], [-17, 5, -198, 4.5], [15, 1, -253, 2], [0, 0, 0, 3]] as const) {
+      const scan = d.chunks.filter((c) => Math.hypot(Math.max(0, Math.abs(x - c.x) - c.hx), Math.max(0, Math.abs(y - c.y) - c.hy), Math.max(0, Math.abs(z - c.z) - c.hz)) <= r).map((c) => c.id);
+      expect(d.near(x, y, z, r)).toEqual(scan);
+    }
+  });
+});
+
+describe('walk-in buildings', () => {
+  it('lets a player walk in through a street door', () => {
+    const sim = new Simulation(CITY);
+    const b = sim.destruction.buildings.find((x) => x.id === 'house-1')!;
+    const door = b.plan.doors[0]!;
+    const side = sides(b.footprint, CITY)[door.side]!;
+    const [nx, nz] = facadeOutward(side);
+    const [x, z] = [(door.x0 + door.x1) / 2, (door.z0 + door.z1) / 2];
+    // Start 3 m out from the door, facing in.
+    const yaw = Math.atan2(nx, nz);
+    sim.setPlayer(1, { x: x + nx * 3, y: 0, z: z + nz * 3, vx: 0, vz: 0, yaw, vehicle: 0 });
+    for (let seq = 1; seq <= 60; seq++) sim.applyInput(1, { seq, moveX: 0, moveZ: -1, yaw, buttons: 0 }, TICK_DT);
+    const p = sim.players.get(1)!;
+    const f = b.footprint;
+    expect(Math.abs(p.x - f.x) < f.w / 2 - 0.5 && Math.abs(p.z - f.z) < f.d / 2 - 0.5, `ended at ${p.x.toFixed(2)}, ${p.z.toFixed(2)}`).toBe(true);
+  });
+
+  it('rebuilds collision: walls stand, rubble and furniture come back with the building', () => {
+    const sim = new Simulation(CITY);
+    const b = sim.destruction.buildings.find((x) => x.id === 'deco-e2')!;
+    const all = Array.from({ length: b.count }, (_, i) => b.first + i);
+    sim.breakChunks(all);
+    expect(sim.destruction.downIn(b)).toBe(b.count);
+    const { ids } = sim.restoreBuilding(b.index);
+    expect(ids.length).toBe(b.count);
+    expect(sim.destruction.downIn(b)).toBe(0);
+    // A wall panel's collider is back: a ray at it hits it.
+    const wall = sim.destruction.chunks.find((c) => c.building === b.id && c.kind === 'wall' && c.storey === 1 && c.hz < 0.2)!;
+    const from = wall.z < b.footprint.z ? -1 : 1;
+    const hit = sim.physics.raycast(wall.x, wall.y, wall.z + from * 1.5, 0, 0, -from, 3);
+    expect(hit?.chunk).toBe(wall.id);
   });
 });
 
@@ -66,7 +193,7 @@ describe('cars and buildings', () => {
     carAtCafe(sim, 15);
     for (let seq = 1; seq <= 20; seq++) sim.applyInput(1, throttle(seq), TICK_DT);
     const v = sim.vehicles.get(1)!;
-    expect(sim.destruction.destroyedCount).toBeGreaterThan(2);
+    expect(sim.destruction.destroyedCount).toBeGreaterThanOrEqual(2);
     // Past the east wall's outer face, inside the café.
     expect(v.x).toBeLessThan(cafe.x + cafe.w / 2 - 1);
     expect(v.speed).toBeGreaterThan(5);
@@ -112,7 +239,7 @@ describe('cars and buildings', () => {
 describe('rubble', () => {
   /** The ground-row panel in the middle of the café's east wall. */
   const eastPanel = (sim: Simulation) =>
-    sim.destruction.chunks.find((c) => c.hx < c.hz && c.x > cafe.x && c.y - c.hy < 0.1 && Math.abs(c.z - cafe.z) < c.hz)!;
+    sim.destruction.chunks.find((c) => c.hx < c.hz && c.x > cafe.x && c.y - c.hy < 0.1 && Math.abs(c.z - cafe.z) <= c.hz + 1e-6)!;
   const walkWest = (seq: number): InputCommand => ({ seq, moveX: 0, moveZ: -1, yaw: Math.PI / 2, buttons: 0 });
 
   it('a player walks up onto the rubble a fallen wall leaves', () => {
