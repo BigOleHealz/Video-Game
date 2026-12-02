@@ -149,16 +149,22 @@ export function paneMiddle(p: PaneRect): { x: number; y: number; z: number } {
 }
 
 /**
- * The wall chunks each pane of a destructible building sits in (its middle and four inset corners, just inside the
- * facade line). When any of them falls, the pane's glass has gone with it: no rim, holes or web hang in the air.
+ * The chunks each pane of a destructible building goes with: the wall chunks it sits in (its middle and four inset
+ * corners, just inside the facade line), or, for glass in an opening no chunk covers (a mansion's glazed doors), the
+ * chunks framing that opening: the floor under it, its jambs and lintel. When any of them falls, the pane's glass has
+ * gone with it: no rim, holes or web hang in the air.
  */
 export function paneWallChunks(map: GlassMap, chunks: readonly Chunk[]): Map<number, number[]> {
   const walls = new Map<string, Chunk[]>();
+  const frames = new Map<string, Chunk[]>();
   for (const c of chunks) {
-    if (c.kind !== 'wall') continue;
-    const list = walls.get(c.building);
-    if (list) list.push(c);
-    else walls.set(c.building, [c]);
+    if (c.kind === 'partition') continue;
+    const into = c.kind === 'wall' ? [walls, frames] : [frames];
+    for (const m of into) {
+      const list = m.get(c.building);
+      if (list) list.push(c);
+      else m.set(c.building, [c]);
+    }
   }
   const out = new Map<number, number[]>();
   for (const id of map.ids()) {
@@ -185,9 +191,27 @@ export function paneWallChunks(map: GlassMap, chunks: readonly Chunk[]): Map<num
       }
       if (best) found.add(best.id);
     }
+    if (!found.size && map.exact(id)) for (const c of frames.get(building!) ?? []) if (openingGap(r, c) <= FRAME_REACH) found.add(c.id);
     if (found.size) out.set(id, [...found].sort((p, q) => p - q));
   }
   return out;
+}
+
+/** How near (m) a chunk must come to a pane in an opening to frame it: the slab under a door, its jambs and lintel. */
+const FRAME_REACH = 0.35;
+
+/** The gap (m) between a chunk's box and a pane's glass (taken 0.1 m either side of its plane). */
+function openingGap(r: PaneRect, c: Chunk): number {
+  const [ax, bx] = [r.x, r.x + r.dx * r.width];
+  const [az, bz] = [r.z, r.z + r.dz * r.width];
+  const x0 = Math.min(ax, bx) - Math.abs(r.nx) * 0.1;
+  const x1 = Math.max(ax, bx) + Math.abs(r.nx) * 0.1;
+  const z0 = Math.min(az, bz) - Math.abs(r.nz) * 0.1;
+  const z1 = Math.max(az, bz) + Math.abs(r.nz) * 0.1;
+  const gx = Math.max(0, x0 - (c.x + c.hx), c.x - c.hx - x1);
+  const gy = Math.max(0, r.y - (c.y + c.hy), c.y - c.hy - (r.y + r.height));
+  const gz = Math.max(0, z0 - (c.z + c.hz), c.z - c.hz - z1);
+  return Math.hypot(gx, gy, gz);
 }
 
 /** Panes broken together, grouped into the spots a sound plays at. */
