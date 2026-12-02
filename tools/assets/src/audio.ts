@@ -104,6 +104,9 @@ export const SOUNDS: Record<string, SoundSource> = {
   /** A swimmer screaming as a shark takes them, and the water bubbling out over it. */
   'drown-scream': { files: n('voice', 'drown-scream', 3) },
   gurgle: { files: n('water', 'gurgle', 2) },
+  /** Water splashes (credited under impacts/): pitched down for big ones. A bullet landing in the bay plops instead. */
+  splash: { files: n('impacts', 'splash', 2) },
+  'water-pop': { files: n('impacts', 'water-pop', 2) },
 };
 
 /** Recordings that exist in one format only (MP3 plays everywhere). Paths under assets/audio. */
