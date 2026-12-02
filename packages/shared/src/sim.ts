@@ -13,7 +13,7 @@ import { dockLadders } from './world/dock-ladders';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
-import { Destruction } from './destruction';
+import { Destruction, type Mound } from './destruction';
 import { PhysicsWorld, PLAYER_RADIUS } from './physics';
 import { shaped, unset, type Fields } from './shape';
 import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
@@ -462,21 +462,26 @@ export class Simulation {
    */
   breakChunks(ids: readonly number[], by = 0): number[] {
     const fallen = this.destruction.destroy(ids);
-    for (const id of fallen) this.physics.removeChunk(id);
-    this.updateMounds(fallen);
+    this.chunksFell(fallen);
     if (fallen.length) this.onChunksFallen?.(fallen, ids, by);
     return fallen;
   }
 
-  /** The collapse mounds of the buildings `ids` belong to follow what has come down (destruction.ts moundOf). */
-  private updateMounds(ids: readonly number[]): void {
-    const seen = new Set<number>();
-    for (const id of ids) {
+  /**
+   * Takes fallen chunks out of the physics and sets their buildings' collapse mounds (destruction.ts moundOf). A
+   * piece that lands inside a mound's base leaves no rubble slab of its own: the mound covers it.
+   */
+  private chunksFell(fallen: readonly number[]): void {
+    const mounds = new Map<number, Mound | null>();
+    for (const id of fallen) {
       const b = this.destruction.buildingOf(id);
-      if (seen.has(b.index)) continue;
-      seen.add(b.index);
-      this.physics.setMound(b.id, this.destruction.mound(b));
+      let m = mounds.get(b.index);
+      if (m === undefined) mounds.set(b.index, (m = this.destruction.mound(b)));
+      const c = this.destruction.chunks[id]!;
+      const buried = !!m && Math.abs(c.x - m.x) + c.hx <= m.hx + m.spread && Math.abs(c.z - m.z) + c.hz <= m.hz + m.spread;
+      this.physics.removeChunk(id, !buried);
     }
+    for (const [index, m] of mounds) this.physics.setMound(this.destruction.buildings[index]!.id, m);
   }
 
   /**
@@ -496,8 +501,7 @@ export class Simulation {
   /** Applies chunk losses the server already resolved. Returns the ones that were still standing here. */
   applyDestroyed(ids: readonly number[]): number[] {
     const fallen = this.destruction.apply(ids);
-    for (const id of fallen) this.physics.removeChunk(id);
-    this.updateMounds(fallen);
+    this.chunksFell(fallen);
     return fallen;
   }
 

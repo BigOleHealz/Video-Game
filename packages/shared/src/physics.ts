@@ -584,11 +584,12 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  removeChunk(id: number): void {
+  /** `rubble`: leave a rubble slab where it fell (not under a collapse mound, which covers it). */
+  removeChunk(id: number, rubble = true): void {
     const collider = this.chunks.get(id);
     if (!collider) return;
     const chunk = this.chunkData.get(id);
-    const r = chunk && rubbleBox(chunk);
+    const r = rubble && chunk && rubbleBox(chunk);
     const key = r && `${r.x},${r.z},${r.hx},${r.hz}`;
     // A column of panels leaves one slab: stacked identical heaps would be wasted contacts.
     if (chunk && r && key && !this.rubbleKeys.has(key)) {
