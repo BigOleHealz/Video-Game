@@ -481,12 +481,56 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       break;
     }
     case 'plant': {
+      // A fiddle-leaf fig: a tapered ceramic pot, soil, a thin trunk and a spiral of broad kite leaves, drawn double
+      // sided in vertex colour. About 80 triangles, so it reads as a plant across the room without costing a texture.
       const r = Math.min(w, d);
-      soup.prism('paint', key, fr, 0, 0, r * 0.7, 0, 0.4, lin(0xa0573a), 8);
+      const pot = rng.next() < 0.5 ? lin(0xd8d2c6) : lin(0x3d4044);
+      const potTop = 0.3;
+      const rb = r * 0.5;
+      const rt = r * 0.72;
+      for (let i = 0; i < 8; i++) {
+        const a0 = (i / 8) * Math.PI * 2;
+        const a1 = ((i + 1) / 8) * Math.PI * 2;
+        const am = (a0 + a1) / 2;
+        soup.quad('paint', key, [fr.point(Math.cos(a1) * rb, 0, Math.sin(a1) * rb), fr.point(Math.cos(a0) * rb, 0, Math.sin(a0) * rb), fr.point(Math.cos(a0) * rt, potTop, Math.sin(a0) * rt), fr.point(Math.cos(a1) * rt, potTop, Math.sin(a1) * rt)], fr.normal(Math.cos(am) * 0.95, 0.3, Math.sin(am) * 0.95), pot);
+      }
+      const soil = lin(0x3a2b20);
+      const lid = fr.normal(0, 1, 0);
+      for (let i = 0; i < 8; i++) {
+        const a0 = (i / 8) * Math.PI * 2;
+        const a1 = ((i + 1) / 8) * Math.PI * 2;
+        soup.quad('paint', key, [fr.point(0, potTop - 0.02, 0), fr.point(Math.cos(a1) * rt, potTop - 0.02, Math.sin(a1) * rt), fr.point(Math.cos(a0) * rt, potTop - 0.02, Math.sin(a0) * rt), fr.point(0, potTop - 0.02, 0)], lid, soil);
+      }
+      const trunkTop = h * 0.78;
+      const bark = lin(0x6b5640);
+      soup.prism('paint', key, fr, 0, 0, 0.02, potTop - 0.02, trunkTop, bark, 3, false);
       const leaf = lin(f.tint);
-      for (let i = 0; i < 4; i++) {
-        const y = 0.4 + i * ((h - 0.4) / 4);
-        soup.prism('paint', key, fr, (rng.next() - 0.5) * 0.12, (rng.next() - 0.5) * 0.12, r * (1 - Math.abs(i - 1.5) * 0.22), y, y + (h - 0.4) / 4 + 0.05, leaf, 6);
+      const LEAVES = 14;
+      for (let i = 0; i < LEAVES; i++) {
+        const t = i / (LEAVES - 1);
+        const y = 0.5 + t * (h - 0.5 - 0.12);
+        const yaw = i * 2.399 + rng.next() * 0.5;
+        const pitch = 0.5 + (1 - t) * -0.2 + t * 0.55;
+        const len = (0.46 - t * 0.14) * (r / 0.25 > 1.4 ? 1.25 : 1);
+        const wid = len * 0.52;
+        const shade = 0.78 + rng.next() * 0.4;
+        const rgb = [leaf[0]! * shade, leaf[1]! * shade, leaf[2]! * shade];
+        const cp = Math.cos(pitch);
+        const dir = [Math.cos(yaw) * cp, Math.sin(pitch), Math.sin(yaw) * cp];
+        const side = [-Math.sin(yaw), 0, Math.cos(yaw)];
+        const stem = r * 0.06 * (1 - t);
+        const base = [Math.cos(yaw) * stem, y, Math.sin(yaw) * stem];
+        const at = (k: number, sk: number, lift = 0): number[] => [base[0]! + dir[0]! * len * k + side[0]! * wid * sk, base[1]! + dir[1]! * len * k + lift, base[2]! + dir[2]! * len * k + side[2]! * wid * sk];
+        const pts = [at(0, 0), at(0.5, 0.5, 0.015), at(1, 0, -0.04), at(0.5, -0.5, 0.015)];
+        const u = [pts[1]![0]! - pts[0]![0]!, pts[1]![1]! - pts[0]![1]!, pts[1]![2]! - pts[0]![2]!];
+        const v = [pts[2]![0]! - pts[0]![0]!, pts[2]![1]! - pts[0]![1]!, pts[2]![2]! - pts[0]![2]!];
+        let n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+        const nl = Math.hypot(n[0]!, n[1]!, n[2]!) || 1;
+        n = n.map((c) => c / nl);
+        const wp = pts.map((q) => fr.point(q[0]!, q[1]!, q[2]!));
+        const wn = fr.normal(n[0]!, n[1]!, n[2]!);
+        soup.quad('paint', key, wp, wn, rgb);
+        soup.quad('paint', key, [wp[0]!, wp[3]!, wp[2]!, wp[1]!], wn.map((c) => -c), rgb.map((c) => c * 0.85));
       }
       break;
     }
