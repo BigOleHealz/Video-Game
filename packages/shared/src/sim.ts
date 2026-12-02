@@ -28,7 +28,7 @@ import { isArmor, isTank } from './armor';
 import { himarsElevation, isHimars, podUp, stepPod } from './himars';
 import { stepTank } from './tank';
 import type { SlamHandler } from './tumble';
-import { carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, landShape, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type WallHandler, type VehicleState, VEHICLE_FIELDS } from './vehicle';
+import { BREAK_MOMENTUM, carSpec, carSubmerged, CHEETAH, createVehicle, exitPoint, landShape, stepVehicle, vehicleActive, type BumpHandler, type CrashHandler, type ImpactHandler, type KnockHandler, type VehicleHooks, type WallHandler, type VehicleState, VEHICLE_FIELDS } from './vehicle';
 import { bailVelocity } from './bail';
 import { JACK_EJECT_TICKS, JACK_SPOTS, JACK_TICKS, jackSpot } from './carjack';
 import { WallField, wallBreak, type WallBreak } from './breakable-walls';
@@ -321,7 +321,7 @@ export class Simulation {
   /** A car hitting a wall fast enough breaks the panels around the impact (and whatever they held up). */
   private impact: ImpactHandler = (v, hit, incoming) => {
     // A tank rolls through walls at a walking pace.
-    if (incoming < (isTank(v) ? TANK_BREAK_SPEED : BREAK_SPEED)) return false;
+    if (isTank(v) ? incoming < TANK_BREAK_SPEED : incoming < BREAK_SPEED || incoming * carSpec(v).mass < BREAK_MOMENTUM) return false;
     const reach = landShape(v).halfLength * 0.9;
     const radius = 0.8 + incoming * 0.06;
     const near = this.destruction.near(v.x - hit.nx * reach, 0.9, v.z - hit.nz * reach, radius);
