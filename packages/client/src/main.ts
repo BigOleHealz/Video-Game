@@ -1225,6 +1225,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     (predictor?.state?.vehicle ?? 0) !== 0 && !(predictor?.vehicle && (isTank(predictor.vehicle) || isAircraft(predictor.vehicle))) && !!selfSnap && selfSnap.health > 0 && ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0 && (input.wantsScope || (input.touch.driveBy && input.touch.fire));
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
   let nextLocalShot = 0;
+  // Fire held on the last step: a charge goes out once per press, as the server's does.
+  let fireWasDown = false;
   /** The last tick our own flamethrower sprayed (predicted: the fire shows the moment we press). */
   let localFlamed = -Infinity;
   /** Who the server says is spraying fire, and who is on fire, from the latest snapshot. */
@@ -2336,6 +2338,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
       // In the water Fire is the speargun (or nothing): the server's shot draws it.
       const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot && !(predictor.state && inWater(predictor.state));
+      const firePress = (cmd.buttons & Buttons.Fire) !== 0 && !fireWasDown;
+      fireWasDown = (cmd.buttons & Buttons.Fire) !== 0;
       if ((cmd.buttons & Buttons.Fire) !== 0 && me && !me.vehicle && canSpearfish(me) && localTick >= nextLocalSpear) {
         // The speargun fires as the server will (it reloads on the same clock): kick, and a shaft out along the aim.
         nextLocalSpear = localTick + SPEAR_RELOAD_TICKS;
@@ -2385,7 +2389,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && weapon.kind === 'charge') {
         // The throw (or the lay) starts at once; the server's charge arrives a round trip later. C4 waits for a free
         // one (MAX_C4 out); a mine always goes (the oldest is taken up).
-        if (!stanceBusy(me) && !onLedge(me) && !inWater(me) && (selfSnap.weapon === Weapon.Mine || selfSnap.ammo > 0)) {
+        if (firePress && !stanceBusy(me) && !onLedge(me) && !inWater(me) && (selfSnap.weapon === Weapon.Mine || selfSnap.ammo > 0)) {
           nextLocalShot = localTick + weapon.interval;
           weapons.swing(playerId);
           audio.charge('throw', { x: me.x, y: me.y + 1.2, z: me.z }, true);

@@ -239,6 +239,8 @@ export interface Arms {
   swing: { at: number; lag: number } | null;
   /** Tick a knocked-down player gets up, 0 when standing. */
   downUntil: number;
+  /** Fire was held on the last input: a charge goes out once per press, not one each cooldown while held. */
+  fireHeld?: boolean;
   /** The weapon a reload in progress fills: the one in hand, or the sidearm when it started at the wheel. */
   reloadSlot?: number;
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts). Sent, so others draw it. */
@@ -568,7 +570,9 @@ export class Combat {
       return;
     }
     if (weapon.kind === 'charge') {
-      if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || onLedge(p) || inWater(p) || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
+      const press = !!(input.buttons & Buttons.Fire) && !arms.fireHeld;
+      arms.fireHeld = !!(input.buttons & Buttons.Fire);
+      if (!press || p.down || stanceBusy(p) || onLedge(p) || inWater(p) || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
       const placed = slot === Weapon.C4 ? this.charges.throwC4(id, p, input, tick) : this.charges.layMine(id, p, input, tick);
       if (!placed) return;
       cool(arms, weapon.interval, tick);

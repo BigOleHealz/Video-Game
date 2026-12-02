@@ -10,7 +10,6 @@ import {
   MAX_MINES,
   MINE_ARM_TICKS,
   MINE_CAR_LIFT,
-  VEHICLE_HEALTH,
   Weapon,
   createVehicle,
   initPhysics,
@@ -91,8 +90,17 @@ describe('C4', () => {
 
   it('holds at most MAX_C4 out at once', () => {
     const { a, send, charges } = field(Weapon.C4);
-    for (let i = 0; i < MAX_C4 + 2; i++) send(a.id, Buttons.Fire, { pitch: 0.3 }, 20);
+    for (let i = 0; i < MAX_C4 + 2; i++) {
+      send(a.id, Buttons.Fire, { pitch: 0.3 });
+      send(a.id, 0, { pitch: 0.3 }, 20);
+    }
     expect(charges()).toHaveLength(MAX_C4);
+  });
+
+  it('goes out once a press: holding Fire throws one, not one each cooldown', () => {
+    const { a, send, charges } = field(Weapon.C4);
+    send(a.id, Buttons.Fire, { pitch: 0.3 }, 90);
+    expect(charges()).toHaveLength(1);
   });
 
   it('sticks to a car it hits and rides along on it; going off, it wrecks the car', () => {
@@ -201,7 +209,8 @@ describe('landmines', () => {
     const first: number[] = [];
     for (let i = 0; i < MAX_MINES + 1; i++) {
       room.sim.setPlayer(a.id, { ...room.state(a.id)!, x: -2 + i * 0.0, z: 10 - i * 3 });
-      send(a.id, Buttons.Fire, {}, 30);
+      send(a.id, Buttons.Fire);
+      send(a.id, 0, {}, 30);
       if (i === 0) first.push(charges()[0]!.id);
     }
     expect(charges()).toHaveLength(MAX_MINES);
