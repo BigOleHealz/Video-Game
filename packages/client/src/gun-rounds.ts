@@ -7,6 +7,18 @@ const SPEED = 650;
 const LENGTH = 20;
 const MIN_WIDTH = 0.35;
 
+/**
+ * Where a round's streak is along its path `age` seconds after it left: the head flies at SPEED and stops where the
+ * round lands, the tail follows LENGTH behind it and keeps going until it reaches the landing point too, so the streak
+ * shrinks into the impact and is gone. `done` once the tail is there. Pure, for tests.
+ */
+export function roundSpan(age: number, dist: number): { head: number; tail: number; done: boolean } {
+  const flown = Math.max(0, age) * SPEED;
+  const head = Math.min(dist, flown);
+  const tail = Math.min(dist, Math.max(0, flown - LENGTH));
+  return { head, tail, done: age >= 0 && flown - LENGTH >= dist };
+}
+
 interface Round {
   from: THREE.Vector3;
   dir: THREE.Vector3;
@@ -68,12 +80,19 @@ export class GunRounds {
 
   /** A round from `from` to `to`, leaving `delay` seconds from now. */
   add(from: readonly number[], to: readonly number[], delay = 0): void {
-    const r = this.rounds[this.next]!;
+    const i = this.next;
+    const r = this.rounds[i]!;
     this.next = (this.next + 1) % MAX;
     r.from.set(from[0]!, from[1]!, from[2]!);
     r.dir.set(to[0]! - from[0]!, to[1]! - from[1]!, to[2]! - from[2]!);
     r.dist = r.dir.length();
-    if (r.dist < 0.5) return;
+    // Too short to draw (or not a number): nothing flies. The slot's old round, if any, is over too.
+    if (!(r.dist >= 0.5) || !Number.isFinite(r.dist)) {
+      r.live = false;
+      this.mesh.setMatrixAt(i, this.zero);
+      this.mesh.instanceMatrix.needsUpdate = true;
+      return;
+    }
     r.dir.divideScalar(r.dist);
     r.age = -delay;
     r.live = true;
@@ -91,17 +110,15 @@ export class GunRounds {
       const r = this.rounds[i]!;
       if (!r.live) continue;
       r.age += dt;
-      const head = Math.min(r.dist, Math.max(0, r.age) * SPEED);
+      const { head, tail, done } = roundSpan(r.age, r.dist);
       if (!r.fired && r.age >= 0 && head >= r.dist) {
         r.fired = true;
         this.onLand?.(r.from.x + r.dir.x * r.dist, r.from.y + r.dir.y * r.dist, r.from.z + r.dir.z * r.dist, r.dir.x, r.dir.y, r.dir.z);
       }
-      const tail = Math.max(0, head - LENGTH);
-      if (r.age < 0 || tail >= r.dist) {
-        if (r.age >= 0) {
-          r.live = false;
-          this.mesh.setMatrixAt(i, this.zero);
-        } else this.mesh.setMatrixAt(i, this.zero);
+      // Still waiting its turn in the burst, or all of it has reached where it landed: nothing to draw.
+      if (r.age < 0 || done) {
+        if (done) r.live = false;
+        this.mesh.setMatrixAt(i, this.zero);
         continue;
       }
       const len = Math.max(0.01, head - tail);

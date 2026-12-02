@@ -5,6 +5,8 @@ export interface Bus {
   ctx: AudioContext;
   dry: AudioNode;
   reverb: AudioNode | null;
+  /** A short, dense room reverb for sounds made inside a building (gunfire, blasts). Optional: only GameAudio makes one. */
+  room?: AudioNode | null;
 }
 
 /** gain → low-pass (air) → pan, with a send to the reverb. One per playing positional sound. */
@@ -15,7 +17,8 @@ export class Chain {
   private send: GainNode | null = null;
   private nodes: AudioNode[];
 
-  constructor(private bus: Bus, echo: number) {
+  /** `room` is the share of this sound sent to the indoor room reverb (0 for none). */
+  constructor(private bus: Bus, echo: number, room = 0) {
     const ctx = bus.ctx;
     this.input = ctx.createGain();
     this.lowpass = ctx.createBiquadFilter();
@@ -28,6 +31,12 @@ export class Chain {
       this.pan.connect(this.send).connect(bus.reverb);
       this.nodes.push(this.send);
       this.echo = echo;
+    }
+    if (bus.room && room > 0) {
+      const send = ctx.createGain();
+      send.gain.value = room;
+      this.pan.connect(send).connect(bus.room);
+      this.nodes.push(send);
     }
   }
 
