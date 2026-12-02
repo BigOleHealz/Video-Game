@@ -82,8 +82,14 @@ export const AIRFRAMES: Record<number, Airframe> = {
       { cut: { min: [1.1, 0.85, -2.95], max: [1.8, 2.5, -0.95] }, by: [0.1, 0, 1.85] },
     ],
     // The external fuel tanks off the stub wings: an armed Black Hawk carries Hellfire racks there instead (drawn by
-    // door-gun-view.ts), and the tanks hid the doorways and blocked the gunners' view.
-    strip: [{ min: [2.6, 0.8, -5], max: [3.7, 2.0, 0.5] }, { min: [-3.7, 0.8, -5], max: [-2.6, 2.0, 0.5] }],
+    // door-gun-view.ts), and the tanks hid the doorways and blocked the gunners' view. Also the twelve cabin seats
+    // (three rows of four, backs and frames) beside the doorways: they filled the gunner's view whenever he swung the
+    // gun aft or inboard.
+    strip: [
+      { min: [2.6, 0.8, -5], max: [3.7, 2.0, 0.5] },
+      { min: [-3.7, 0.8, -5], max: [-2.6, 2.0, 0.5] },
+      { min: [-1.05, 0.83, -2.85], max: [1.02, 2.35, -0.55] },
+    ],
     arms: true,
     breakup: [
       { rotors: [0] },
