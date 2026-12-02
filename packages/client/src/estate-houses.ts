@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { furnitureExtent, type Estate, type House, type HouseDoor, type HousePart, type HouseSurface, type SafeView } from '@game/shared';
+import { dressOwner, furnitureExtent, houseFurnitureOwners, type Destruction, type Estate, type House, type HouseDoor, type HousePart, type HouseSurface, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import type { Kit } from './kit/kit-view';
 import { CasaLumaView } from './casa-luma-view';
@@ -203,6 +203,10 @@ interface DoorLeaf {
 
 interface Interior {
   group: THREE.Group;
+  /** Furniture models with the chunk each goes with (upstairs: the floor under it), and the safe's. */
+  models: { object: THREE.Object3D; owner: number }[];
+  safeOwner: number;
+  safeGroup: THREE.Object3D;
   safe: SafeView['phase'] | null;
   safeDoor: THREE.Object3D;
   painting: THREE.Object3D;
@@ -234,14 +238,14 @@ export class EstateHousesView {
     private readonly estates: readonly Estate[],
     kit: Kit | null,
     private readonly assets: AssetLibrary | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; tier: 'low' | 'medium' | 'high' },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; tier: 'low' | 'medium' | 'high'; destruction?: Destruction },
   ) {
     this.group.name = 'estate-houses';
     this.shell.name = 'estate-houses:shell';
     this.group.add(this.shell);
     const casa = estates.find((e) => e.house.id === 'casa');
     if (casa) {
-      this.casa = new CasaLumaView(casa.house, kit, assets, { tier: opts.tier });
+      this.casa = new CasaLumaView(casa.house, kit, assets, { tier: opts.tier, ...(opts.destruction && { destruction: opts.destruction }) });
       this.shell.add(this.casa.group);
     }
     const buckets = Object.fromEntries((['stucco', 'plaster', 'floor', 'worktop', 'wood', 'metal', 'pane', 'window', 'linen'] as Bucket[]).map((b) => [b, new Geo()])) as Record<Bucket, Geo>;
@@ -424,11 +428,16 @@ export class EstateHousesView {
       light.position.set(l.x, l.y, l.z);
       group.add(light);
     }
-    const interior: Interior = { group, safe: null, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, disposables };
+    const building = this.opts.destruction?.buildings.find((b) => b.house === estate.house.id);
+    const chunks = building ? this.opts.destruction!.chunks.slice(building.first, building.first + building.count) : [];
+    const owners = building ? houseFurnitureOwners(estate.house, chunks) : [];
+    const s = estate.safe;
+    const safeOwner = building ? dressOwner(chunks, { x0: s.x - 0.25, x1: s.x + 0.25, y0: 1.35, y1: 1.45, z0: s.z - 0.25, z1: s.z + 0.25 }, 0.4) : -1;
+    const interior: Interior = { group, safe: null, safeDoor: safe.door, painting: safe.painting, cash: safe.cash, open: 0, target: 0, disposables, models: [], safeOwner, safeGroup: safe.group };
     this.showSafe(interior, this.safes[estate.index]);
     if (this.assets) {
       const models = await Promise.all(
-        estate.house.furniture.map(async (f) => {
+        estate.house.furniture.map(async (f, i) => {
           if (f.view) return null;
           const id = modelOf(f.kind);
           if (!id || !this.assets!.has(id)) return null;
@@ -439,6 +448,7 @@ export class EstateHousesView {
           if (size.y > 0.01) model.scale.setScalar(f.h / size.y);
           model.position.set(f.x, f.y, f.z);
           model.rotation.y = f.yaw;
+          interior.models.push({ object: model, owner: owners[i] ?? -1 });
           model.traverse((o) => {
             const mesh = o as THREE.Mesh;
             if (mesh.isMesh) {
@@ -471,6 +481,20 @@ export class EstateHousesView {
     }
     this.interiors.set(estate, interior);
     this.group.add(group);
+    this.hideFallen(interior);
+  }
+
+  /** A mansion's chunks changed: Casa Luma hides its fallen pieces, and each interior what went with them. */
+  refresh(): void {
+    this.casa?.refresh();
+    for (const interior of this.interiors.values()) this.hideFallen(interior);
+  }
+
+  private hideFallen(interior: Interior): void {
+    const d = this.opts.destruction;
+    if (!d) return;
+    for (const m of interior.models) m.object.visible = m.owner < 0 || d.isAlive(m.owner);
+    interior.safeGroup.visible = interior.safeOwner < 0 || d.isAlive(interior.safeOwner);
   }
 
   /** Where the camera was at the last update: an interior that finishes loading after it moved away is freed at once. */

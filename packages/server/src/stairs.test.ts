@@ -26,7 +26,8 @@ function frame(landing: PlanRect, hole: PlanRect, inner: PlanRect) {
 describe('stairs in the walk-in buildings', () => {
   it('every building with upper floors has a stairwell, and only those', () => {
     const r = room();
-    for (const b of r.sim.destruction.buildings) expect(!!b.plan.stairwell, b.id).toBe(b.plan.storeys.floors > 0);
+    // (A mansion's stairs are its own: estates/*.ts.)
+    for (const b of r.sim.destruction.buildings.filter((x) => !x.house)) expect(!!b.plan.stairwell, b.id).toBe(b.plan.storeys.floors > 0);
     expect(r.sim.destruction.buildings.filter((b) => b.plan.stairwell).length).toBeGreaterThanOrEqual(4);
   });
 
