@@ -66,7 +66,7 @@ for (const p of prims) {
     const a = p.getAttribute(s);
     if (!a) throw new Error(`primitive missing ${s}`);
     sizes[s] = a.getElementSize();
-    (merged[s] ??= []).push(...(a.getArray() as ArrayLike<number>));
+    (merged[s] ??= []).push(...Array.from(a.getArray() as ArrayLike<number>));
   }
   const ix = p.getIndices()!.getArray()!;
   for (let i = 0; i < ix.length; i++) index.push(ix[i]! + base);
