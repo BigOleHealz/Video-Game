@@ -610,6 +610,12 @@ export class CarFleet {
   private parts: Part[] = [];
   /** Frames left drawing one copy out of sight after the model loads (see update). */
   private warmFrames = 0;
+  /**
+   * Shader builds still waiting in the background (deferred-builds.ts). A part whose shader is queued isn't drawn, so the
+   * warm-up's frames don't count until the queue is empty: three skipped frames left the style to upload with its first
+   * car in view after all (seen as 9 geometries of "growth" in the streaming memory check).
+   */
+  buildsPending: () => number = () => 0;
   private placeholder: THREE.InstancedMesh;
   private placeholderGeometry = new THREE.BoxGeometry(CHEETAH.halfWidth * 2, 1.2, CHEETAH.halfLength * 2).translate(0, 0.6, 0);
   private owned: { dispose(): void }[] = [];
@@ -1023,7 +1029,7 @@ export class CarFleet {
     // arrived with the first patrol). Compiling alone uploads nothing.
     let shown = n;
     if (this.warmFrames > 0 && this.parts.length) {
-      this.warmFrames--;
+      if (this.buildsPending() === 0) this.warmFrames--;
       if (n === 0) {
         this.m.makeTranslation(0, WARM_DEPTH, 0);
         for (const part of meshes) part.mesh.setMatrixAt(0, this.m);

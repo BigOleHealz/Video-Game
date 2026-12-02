@@ -41,8 +41,7 @@ interface RenderObjectLike {
 interface NodeManagerLike {
   get(renderObject: RenderObjectLike): { nodeBuilderState?: unknown };
   nodeBuilderCache: Map<unknown, unknown>;
-  getForRenderAsync(renderObject: RenderObjectLike, yieldFn?: () => Promise<void>): Promise<unknown>;
-  _createNodeBuilder(renderObject: RenderObjectLike, material: unknown): { renderer: unknown };
+  getForRender(renderObject: RenderObjectLike): unknown;
 }
 
 interface BindingsLike {
@@ -96,13 +95,14 @@ type DrawFn = (object: THREE.Object3D & { isQuadMesh?: boolean }, material: THRE
  * the first time it draws a mesh whose material, geometry layout, lights and pass make a new combination. That is plain
  * JavaScript on the main thread, 5 to 15 ms per material on an M2 Pro, and walking over the causeway onto Harbor Key
  * brought dozens at once into view: frames of 0.4 to 1.2 s. Here, a mesh in the world scene whose build isn't cached
- * yet skips drawing while its build runs through the renderer's own async path (`getForRenderAsync`, the one
- * `compileAsync` uses), which yields between its stages; this queue runs one build at a time and stops for the next frame
- * once {@link BUILD_BUDGET_MS} is spent. The mesh appears a few frames later.
+ * yet skips drawing while it waits in a budgeted queue. Each shader builds atomically with the originating pass's
+ * state installed on the real renderer. The queue yields BETWEEN shaders once BUILD_BUDGET_MS is spent; an individual
+ * build can exceed that budget. GPU pipeline compilation remains asynchronous (async-pipelines.ts).
  *
- * A build reads the renderer's render target, MRT outputs and render context. A deferred build runs later, outside the
- * pass, so its node builder gets a view of the renderer that answers with the state of the pass that met the mesh,
- * instead of the renderer's live state being swapped (other async work, like compileAsync, interleaves with ours).
+ * Never give a builder a renderer clone or yield halfway through a build. Backend utilities still read their real
+ * renderer, and nodes cache resources by renderer identity. The old partial view could disagree about the pass's
+ * depth-texture samples and output state: crossing Lantern Bridge then left the world black or missing objects.
+ * Restore all pass state in finally before yielding, including on a failed build.
  *
  * Disposing a render object normally asks for its bindings and attributes so it can free them, and asking builds the
  * shader if it never was: a mesh that unloads before its turn (or one replaced when the lights change) would build in
@@ -111,7 +111,7 @@ type DrawFn = (object: THREE.Object3D & { isQuadMesh?: boolean }, material: THRE
  * Full-screen passes (QuadMesh) always build at once: skipping one would blank the frame.
  *
  * This replaces the renderer's private `_renderObjectDirect` with a copy of its three r187 body and wraps
- * `_nodes._createNodeBuilder`, `_bindings.deleteForRender` and `_geometries.deleteNodeAttributes`. On any other three
+ * `_bindings.deleteForRender` and `_geometries.deleteNodeAttributes`. On any other three
  * revision it logs once and does nothing, so drawing stays as it was: re-check the copy after an upgrade.
  */
 export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuilds {
@@ -128,8 +128,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   const { _objects: objects, _nodes: nodes, _bindings: bindings, _geometries: geometries } = r;
   const none: DeferredBuilds = { get pending() { return 0; }, log, enable: () => {}, hurry: (draw) => draw(), dispose: () => {} };
   if (
-    THREE_REVISION !== '187' || typeof original !== 'function' || !objects || typeof objects.get !== 'function' || !nodes || typeof nodes.getForRenderAsync !== 'function' ||
-    typeof nodes._createNodeBuilder !== 'function' || !(nodes.nodeBuilderCache instanceof Map) || !bindings || typeof bindings.deleteForRender !== 'function' ||
+    THREE_REVISION !== '187' || typeof original !== 'function' || !objects || typeof objects.get !== 'function' || !nodes || typeof nodes.getForRender !== 'function' || !(nodes.nodeBuilderCache instanceof Map) || !bindings || typeof bindings.deleteForRender !== 'function' ||
     !geometries || typeof geometries.deleteNodeAttributes !== 'function'
   ) {
     console.warn('deferred shader builds: renderer internals changed, shaders build synchronously');
@@ -151,7 +150,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   };
   raf = requestAnimationFrame(tickFrames);
   const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
-  /** Between a build's stages: carry on while the frame's budget lasts, else wait for the next frame. */
+  /** Between complete shaders: carry on while the frame's budget lasts, else wait for the next frame. */
   const yieldFn = async (): Promise<void> => {
     if (hurried > 0) return;
     if (frame !== frameNo) {
@@ -165,7 +164,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     sliceStart = performance.now();
   };
 
-  /** The pass each queued render object was met in; its node builder sees the renderer as it was then. */
+  /** The pass each queued render object was met in; restored only during its atomic build. */
   const passes = new WeakMap<RenderObjectLike, PassState>();
   /** Render objects disposed before their build: nothing to build any more. */
   const dropped = new WeakSet<RenderObjectLike>();
@@ -173,26 +172,6 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   const built = new WeakSet<RenderObjectLike>();
   const queue: { ro: RenderObjectLike; side: number }[] = [];
 
-  /** A view of the renderer for one node builder: the pass's target, MRT and render context, everything else live. */
-  const viewFor = (pass: PassState): unknown => {
-    const view = Object.create(renderer) as Omit<Internals, '_bindings'> & { _bindings: BindingsLike };
-    view._renderTarget = pass.target;
-    view._activeCubeFace = pass.face;
-    view._activeMipmapLevel = pass.mip;
-    view._mrt = pass.mrt;
-    view._currentRenderContext = pass.context;
-    const shared = Object.create(bindings) as BindingsLike;
-    shared.getSharedBindGroup = (bindGroup, renderContext = null) => bindings.getSharedBindGroup(bindGroup, renderContext ?? pass.context);
-    view._bindings = shared;
-    return view;
-  };
-  const createNodeBuilder = nodes._createNodeBuilder;
-  nodes._createNodeBuilder = function (this: unknown, ro, material) {
-    const builder = createNodeBuilder.call(this, ro, material);
-    const pass = passes.get(ro);
-    if (pass) builder.renderer = viewFor(pass);
-    return builder;
-  };
   const deleteForRender = bindings.deleteForRender;
   // A deferred render object can be disposed before it was ever drawn: never built, or built in the background but
   // replaced before its first draw. three's dispose asks it for its bindings, which builds an unbuilt one at once and,
@@ -209,6 +188,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     if (ro.attributes != null) deleteNodeAttributes.call(this, ro);
   };
 
+  let disposed = false;
   let running = false;
   const pump = async (): Promise<void> => {
     if (running) return;
@@ -216,37 +196,38 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     while (queue.length) {
       const { ro, side } = queue.shift()!;
       await yieldFn();
+      if (disposed) break;
       if (dropped.has(ro) || !unbuilt(ro)) {
         passes.delete(ro);
         state.pending--;
         continue;
       }
-      let spent = 0;
-      let t = 0;
-      let realSide = side;
-      // The material's side is the one piece of state read from the material, not the renderer: a double-sided
-      // transparent mesh draws a back pass and a front pass with it changed. It's set only for each synchronous slice.
-      const begin = (): void => {
-        realSide = ro.material.side;
-        ro.material.side = side;
-        t = performance.now();
-      };
-      const end = (): void => {
-        spent += performance.now() - t;
-        ro.material.side = realSide;
-      };
-      const between = async (): Promise<void> => {
-        end();
-        await yieldFn();
-        begin();
-      };
-      begin();
+      const pass = passes.get(ro)!;
+      // Build one complete shader with the REAL renderer and its originating pass. No await is
+      // allowed while this state is installed: backend utilities and renderer-keyed node caches
+      // must see the same renderer as the builder, and no other frame may inherit this pass.
+      const saved = { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext };
+      const realSide = ro.material.side;
+      rr._renderTarget = pass.target;
+      rr._activeCubeFace = pass.face;
+      rr._activeMipmapLevel = pass.mip;
+      rr._mrt = pass.mrt;
+      rr._currentRenderContext = pass.context;
+      ro.material.side = side;
+      const start = performance.now();
       try {
-        await nodes.getForRenderAsync(ro, between);
+        nodes.getForRender(ro);
       } catch (e) {
         console.warn('deferred shader build failed', e);
+      } finally {
+        rr._renderTarget = saved.target;
+        rr._activeCubeFace = saved.face;
+        rr._activeMipmapLevel = saved.mip;
+        rr._mrt = saved.mrt;
+        rr._currentRenderContext = saved.context;
+        ro.material.side = realSide;
       }
-      end();
+      const spent = performance.now() - start;
       passes.delete(ro);
       state.pending--;
       log.push({ material: ro.material.name || ro.material.type || '?', object: ro.object.name || ro.object.parent?.name || '', ms: Math.round(spent * 10) / 10, at: Math.round(performance.now()) });
@@ -319,11 +300,12 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     },
     dispose: () => {
       r._renderObjectDirect = original;
-      nodes._createNodeBuilder = createNodeBuilder;
       bindings.deleteForRender = deleteForRender;
       geometries.deleteNodeAttributes = deleteNodeAttributes;
       cancelAnimationFrame(raf);
+      disposed = true;
       queue.length = 0;
+      state.pending = 0;
     },
   };
 }

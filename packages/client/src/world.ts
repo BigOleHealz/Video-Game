@@ -50,9 +50,8 @@ export class World {
   /** In a pocket interior (the casino): the room lights itself, so no sun, sky light or night exposure gets in. */
   private indoors = false;
   private hour = 12;
-  /** The interior's own image-based light while indoors (a prefiltered HDR of a lit hall), and how strong it is. */
-  private interiorEnv: THREE.Texture | null = null;
-  private interiorIntensity = 1;
+  /** The sky fill while indoors (the room's own soft warm fill), or null for none. */
+  private indoorFill: { sky: number; ground: number; intensity: number } | null = null;
 
   constructor(private readonly renderer: THREE.WebGPURenderer, profile: QualityProfile) {
     this.sky.scale.setScalar(4500);
@@ -131,10 +130,16 @@ export class World {
     // Open the exposure at night, as an eye or a camera would.
     this.renderer.toneMappingExposure = 0.75 + NIGHT_EXPOSURE * this.night;
     if (this.indoors) {
+      // The room brings its own image light on its own materials: the scene's environment is never swapped, as that is
+      // part of every lit shader's key and would rebuild (and black out) everything in view at the door.
       this.sun.intensity = 0;
-      this.scene.environmentIntensity = this.interiorEnv ? this.interiorIntensity : 0.03;
-      if (this.interiorEnv) this.scene.environment = this.interiorEnv;
-      this.hemi.intensity = 0;
+      this.scene.environmentIntensity = 0.03;
+      const fill = this.indoorFill;
+      this.hemi.intensity = fill?.intensity ?? 0;
+      if (fill) {
+        this.hemi.color.set(fill.sky);
+        this.hemi.groundColor.set(fill.ground);
+      }
       this.renderer.toneMappingExposure = 0.95;
     }
     // The sun's shadow map has nothing to light indoors: stop re-rendering it (the whole city's casters) until we're out.
@@ -153,7 +158,7 @@ export class World {
       if (settle || jump || !this.skyLight.texture) this.skyLight.bakeNow();
       else this.skyLight.request();
       const texture = this.skyLight.texture;
-      if (texture && !(this.indoors && this.interiorEnv)) this.scene.environment = texture;
+      if (texture) this.scene.environment = texture;
     } else if (settle && this.skyLight.baking) {
       this.skyLight.bakeNow();
     }
@@ -168,11 +173,9 @@ export class World {
   setIndoors(indoors: boolean): void {
     if (indoors === this.indoors) return;
     this.indoors = indoors;
-    if (!indoors && this.skyLight.texture) this.scene.environment = this.skyLight.texture;
     this.setTimeOfDay(this.hour);
   }
 
-  /** The image-based light to use while indoors (owned by the caller), or null for the dim default. */
   /** Runs `draw` (an extra view such as a reflection capture) without re-rendering the sun's shadow map for it. */
   withoutShadowUpdate<T>(draw: () => T): T {
     const was = this.sun.shadow.autoUpdate;
@@ -184,10 +187,13 @@ export class World {
     }
   }
 
-  setInteriorEnvironment(texture: THREE.Texture | null, intensity = 1): void {
-    this.interiorEnv = texture;
-    this.interiorIntensity = intensity;
-    if (!texture && this.skyLight.texture) this.scene.environment = this.skyLight.texture;
+  /**
+   * The sky fill to use while indoors (a pocket room's soft warm light, so nothing falls to black on tiers without point
+   * lights), or null for none. It drives the world's own hemisphere light: a room adding a light of its own would change
+   * every lit shader's key.
+   */
+  setIndoorFill(fill: { sky: number; ground: number; intensity: number } | null): void {
+    this.indoorFill = fill;
     this.setTimeOfDay(this.hour);
   }
 

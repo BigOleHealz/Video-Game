@@ -191,6 +191,22 @@ async function heapWithoutPeople(page: Page, cdp: CDPSession): Promise<number> {
   return mb;
 }
 
+/**
+ * GPU resource counts with every loaded mesh drawn and every shader built, and no people in memory. Shaders met mid-game
+ * build in the background and their meshes count only once drawn, so a mesh first seen in lap 1 whose build finished in
+ * lap 2 read as growth (from #424). And a traffic driver's body is its own copy of a look, so whichever drivers happened
+ * to be in view at a reading moved the counts by a body or two (3 geometries and 3 textures each); people come and go
+ * all through the laps, so a body that isn't freed still shows.
+ */
+async function gpuWithoutPeople(page: Page): Promise<RenderInfo> {
+  await game(page, 'g.holdPeople = true');
+  await expect.poll(() => game<number>(page, 'return g.peopleHeld'), { timeout: 60_000 }).toBe(0);
+  await game(page, 'return g.drawAll()');
+  const info = await worstFrame(page, 300);
+  await game(page, 'g.holdPeople = false');
+  return info;
+}
+
 async function heapMb(cdp: CDPSession): Promise<number> {
   await cdp.send('HeapProfiler.collectGarbage');
   const { usedSize } = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number };
@@ -214,11 +230,6 @@ for (const tier of ['low', 'medium'] as const) {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const { bytes, loadMs } = await open(page, tier);
-    // A mesh whose shader is still building in the background isn't drawn, so its draws, triangles and textures went
-    // uncounted (main read 733k triangles on Low where the built view is 815k). Before each count, build every shader
-    // in view at once: what's measured is the view as a player sees it once built. (?builds=sync instead stalled
-    // Medium's first frames past the 60 s join wait on CI.)
-    const buildView = () => game<void>(page, 'return g.buildView()');
     const budget = BUDGETS[tier];
     const frames: Record<string, RenderInfo> = {};
     const groups: Record<string, Record<string, { main: number; shadow: number }>> = {};
@@ -226,7 +237,6 @@ for (const tier of ['low', 'medium'] as const) {
     for (const hour of [12, 21]) {
       await game(page, `g.setTime(${hour})`);
       await page.waitForTimeout(300);
-      await buildView();
       frames[hour] = await worstFrame(page);
       // Low only: under SwiftShader a Medium frame takes seconds, and the per-PR report is for the phone tier.
       if (tier === 'low') groups[hour] = await drawGroups(page);
@@ -241,7 +251,6 @@ for (const tier of ['low', 'medium'] as const) {
       for (const hour of [12, 21]) {
         await game(page, `g.setTime(${hour})`);
         await page.waitForTimeout(300);
-        await buildView();
         worldTriangles = Math.max(worldTriangles, (await worstFrame(page)).triangles);
       }
       await game(page, 'g.hideTraffic = false');
@@ -327,6 +336,8 @@ test('low: unloading every streaming cell returns GPU resources to baseline, eve
   const cycles: number[] = [];
   for (let i = 0; i < 3; i++) {
     expect(await settle(180)).toBe(full);
+    // As for the first load: some of a cell's content lands on its own clock after the cell loads.
+    await stable();
     cycles.push((await memory()).geometries);
     expect(await settle(-1)).toBe(0);
     const after = await memory();
@@ -402,10 +413,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await lap();
   mark('lap 1');
   expect(await crashed, 'the crash bot hit the café').toBe(0);
-  // Shaders met mid-game build in the background, and their meshes are counted only once drawn: a mesh first seen in
-  // lap 1 whose build finished in lap 2 read as growth. Draw everything loaded, with every build done, before each count.
-  await game(page, 'return g.drawAll()');
-  const before = await worstFrame(page, 300);
+  const before = await gpuWithoutPeople(page);
   const sceneBefore = await sceneResources(page);
   const heapBefore = await heapWithoutPeople(page, cdp);
   mark('heap before');
@@ -414,8 +422,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await lap();
   mark('lap 3');
   const destroyed = await game<number>(page, 'return g.destroyed');
-  await game(page, 'return g.drawAll()');
-  const after = await worstFrame(page, 300);
+  const after = await gpuWithoutPeople(page);
   const heapAfter = await heapWithoutPeople(page, cdp);
   mark('heap after');
   const sceneGained = gained(sceneBefore, await sceneResources(page));
