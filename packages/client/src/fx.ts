@@ -315,6 +315,8 @@ export interface SlickFx {
   age: number;
 }
 
+/** Emission keys for burning fuel on the ground (a Molotov's pools) and lit rags in flight, below the slicks'. */
+const GROUND_FIRE_KEY = -5_000_000;
 /** Emission keys for boat wrecks' deck fires and slicks, below the pieces' (PIECE_KEY) in the shared emit maps. */
 const DECK_KEY = -3_000_000;
 const SLICK_KEY = -4_000_000;
@@ -2400,6 +2402,130 @@ export class Effects {
       }
     }
     this.burnEmit.set(key, acc);
+  }
+
+  /**
+   * A Molotov breaking at (x, y, z), travelling along (vx, vz): glass shards skittering on, a burst of fuel catching
+   * in a ball of flame that rolls up off the splash, and a scorch where it burns.
+   */
+  molotovBurst(x: number, y: number, z: number, vx: number, vz: number): void {
+    const sp = Math.hypot(vx, vz);
+    const fx = sp > 0.5 ? vx / sp : 0;
+    const fz = sp > 0.5 ? vz / sp : 0;
+    for (let i = 0, n = this.count(10); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const s = 1.5 + this.r() * 3;
+      this.debris.spawn(x, y + 0.05, z, Math.cos(a) * s + fx * 3, 1 + this.r() * 2.5, Math.sin(a) * s + fz * 3, 0.025 + this.r() * 0.025, 1.2 + this.r(), y, this.debrisSeed++);
+    }
+    for (let i = 0, n = this.count(26); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const d = this.r() * 1.6;
+      const f = this.fire.spawn();
+      Object.assign(f, {
+        x: x + Math.cos(a) * d * 0.4 + fx * d, y: y + 0.15 + this.r() * 0.3, z: z + Math.sin(a) * d * 0.4 + fz * d,
+        vx: Math.cos(a) * 1.8 + fx * 2.5, vy: 2.5 + this.r() * 3, vz: Math.sin(a) * 1.8 + fz * 2.5,
+        life: 0.5 + this.r() * 0.4, s0: 0.6 + this.r() * 0.5, s1: 1.6 + this.r() * 0.9, alpha: 1, lift: 2.5, drag: 1.6, spin: (this.r() - 0.5) * 3,
+        floor: y + 0.05, e0: 0, e1: 0.45,
+      });
+      f.c0.setRGB(1.2, 0.3, 0.02);
+      f.c1.setRGB(0.32, 0.035, 0);
+    }
+    this.scorch.spawn(x, y + 0.02, z, 0, 3.2 + this.r(), 60, 0.75, true, this.r() * Math.PI * 2);
+    this.glow = Math.max(this.glow, 0.55);
+    this.light?.position.set(x, y + 1, z);
+  }
+
+  /**
+   * A patch of burning fuel on the ground at (x, y, z), spread to `radius`: low flames licking up all over it, thicker
+   * round the middle, and dirty smoke off it. `heat` (0..1.3) is how fiercely it burns. Call every frame while it does.
+   */
+  groundFire(key: number, x: number, y: number, z: number, radius: number, heat: number, dt: number, camera: THREE.Camera): void {
+    if (radius <= 0.05 || heat <= 0) return;
+    const k = GROUND_FIRE_KEY - key;
+    const fierce = Math.min(1.3, heat);
+    let lick = (this.airFlames.get(k) ?? 0) + (12 + 10 * radius) * fierce * Math.max(0.65, this.detail) * dt;
+    while (lick >= 1) {
+      lick -= 1;
+      const a = this.r() * Math.PI * 2;
+      const d = radius * Math.sqrt(this.r());
+      const edge = d / radius;
+      // Tongues of flame off the fuel: quick and narrow so they stack up into licking columns, tallest over the middle
+      // of the pool, low and ragged at its edge.
+      // The flames themselves are fire-sheets.ts; out of them rise embers, quick and small.
+      const f = this.fire.spawn();
+      const size = 0.05 + this.r() * 0.05;
+      Object.assign(f, {
+        x: x + Math.cos(a) * d, y: y + 0.5 + this.r() * 0.8 * (1.2 - edge * 0.5), z: z + Math.sin(a) * d, vx: (this.r() - 0.5) * 0.8, vy: 2.5 + this.r() * 2.5, vz: (this.r() - 0.5) * 0.8,
+        life: 0.5 + this.r() * 0.6, s0: size, s1: size * 0.4, alpha: 1, lift: 1.5, drag: 0.6, spin: 0,
+        floor: y + 0.05, e0: 0, e1: 0.3,
+      });
+      // AgX pulls fire toward peach: the inputs are far redder than what shows.
+      f.c0.setRGB(1.6, this.r() < 0.4 ? 0.6 : 0.35, 0.02);
+      f.c1.setRGB(0.6, 0.06, 0);
+      // The base of the fire over the fuel: a low glowing sheet, and white-hot flickers where it's fiercest.
+      if (this.r() < 0.45) {
+        const b = this.fire.spawn();
+        const ba = this.r() * Math.PI * 2;
+        const bd = radius * 0.8 * Math.sqrt(this.r());
+        Object.assign(b, {
+          x: x + Math.cos(ba) * bd, y: y + 0.05, z: z + Math.sin(ba) * bd, vx: 0, vy: 0.3, vz: 0,
+          life: 0.3 + this.r() * 0.2, s0: 0.7 + radius * 0.3, s1: 0.5 + radius * 0.2, alpha: 0.4, lift: 0.3, drag: 1, spin: (this.r() - 0.5),
+          floor: y + 0.02, e0: 0.1, e1: 0.5,
+        });
+        b.c0.setRGB(0.95, 0.22, 0.01);
+        b.c1.setRGB(0.45, 0.05, 0);
+      }
+      if (this.r() < 0.3 * fierce) {
+        const h = this.fire.spawn();
+        const ha = this.r() * Math.PI * 2;
+        const hd = radius * 0.6 * Math.sqrt(this.r());
+        Object.assign(h, { x: x + Math.cos(ha) * hd, y: y + 0.12, z: z + Math.sin(ha) * hd, vx: 0, vy: 1.2, vz: 0, life: 0.14 + this.r() * 0.08, s0: 0.32, s1: 0.18, alpha: 1, lift: 1, drag: 0, spin: 0, floor: y });
+        h.c0.setRGB(1.4, 0.75, 0.22);
+        h.c1.setRGB(1.2, 0.35, 0.02);
+      }
+    }
+    this.airFlames.set(k, lick);
+    let acc = (this.emit.get(k) ?? 0) + (1.2 + 1.6 * radius) * Math.min(1, heat) * this.detail * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const a = this.r() * Math.PI * 2;
+      const d = radius * 0.7 * Math.sqrt(this.r());
+      const sm = this.smoke.spawn();
+      Object.assign(sm, {
+        x: x + Math.cos(a) * d, y: y + 1.2, z: z + Math.sin(a) * d, vx: (this.r() - 0.5) * 0.5, vy: 1.3 + this.r() * 1.1, vz: (this.r() - 0.5) * 0.5,
+        life: 3 + this.r() * 2.5, s0: 0.7, s1: 2.6 + this.r() * 1.6, alpha: 0.6, lift: 0.5, drag: 0.5, spin: (this.r() - 0.5) * 0.5,
+        floor: y + 0.3, e0: 0, e1: 0.5,
+      });
+      sm.rot = (this.r() - 0.5) * 0.8;
+      sm.c0.set(0x1c1916);
+      sm.c1.set(0x5e5952);
+    }
+    this.emit.set(k, acc);
+    // The shared fire light flickers over the nearest fire.
+    const dc = camera.position.distanceTo(this.v.set(x, y, z));
+    if (!this.flameLight || dc < this.flameLight.d) this.flameLight = { x, y: y + 0.9, z, d: dc };
+  }
+
+  /** A Molotov's lit rag at (x, y, z): a small flame streaming off it, and a wisp of smoke. Call every frame it burns. */
+  ragFlame(key: number, x: number, y: number, z: number, dt: number): void {
+    const k = GROUND_FIRE_KEY - 0x20000 - key;
+    let acc = (this.airFlames.get(k) ?? 0) + 40 * Math.max(0.6, this.detail) * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const f = this.fire.spawn();
+      Object.assign(f, { x: x + (this.r() - 0.5) * 0.04, y, z: z + (this.r() - 0.5) * 0.04, vx: 0, vy: 0.6 + this.r() * 0.5, vz: 0, life: 0.14 + this.r() * 0.1, s0: 0.13, s1: 0.04, alpha: 1, lift: 1.5, drag: 0, spin: (this.r() - 0.5) * 4, floor: -30, e0: 0, e1: 0.3 });
+      f.c0.setRGB(1.2, 0.4, 0.04);
+      f.c1.setRGB(0.4, 0.05, 0);
+    }
+    this.airFlames.set(k, acc);
+  }
+
+  /** Forgets a ground fire's (or a rag's) leftover emission. */
+  forgetFire(key: number): void {
+    for (const k of [GROUND_FIRE_KEY - key, GROUND_FIRE_KEY - 0x20000 - key]) {
+      this.airFlames.delete(k);
+      this.emit.delete(k);
+    }
   }
 
   /**

@@ -85,6 +85,7 @@ export * from './door-guns';
 export * from './homing';
 export * from './flares';
 export * from './smoke';
+export * from './throwables';
 export * from './bridge';
 export * from './props';
 export * from './breakable-walls';
