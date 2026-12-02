@@ -167,6 +167,16 @@ export function nextWeapon(owned: number, current: number): number {
 }
 
 export const MAX_HEALTH = 100;
+
+/**
+ * What a collapsing building does to anyone and anything it lands on (owner's rule): it kills a person, wrecks a car
+ * at full health (VEHICLE_HEALTH), and the tank's armour takes most of it (armorFactor 'crush').
+ */
+export const CRUSH_DAMAGE = 250;
+/** Only pieces that fall from above crush: a wall panel standing on the street isn't a weight overhead (m, its base). */
+export const CRUSH_MIN_BASE = 0.5;
+/** How far outside a falling piece's footprint someone is still caught (m); a vehicle adds its half width. */
+export const CRUSH_MARGIN = 0.3;
 /** Health comes back after this long without being hit, at REGEN_PER_SECOND. */
 export const REGEN_DELAY_TICKS = 5 * TICK_HZ;
 export const REGEN_PER_SECOND = 12;
