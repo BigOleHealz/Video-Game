@@ -1850,6 +1850,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get fov() { return camera.fov; },
     /** Slows melee swings (e.g. 0.05) so a slow headless renderer can catch one mid-swing. */
     set swingSpeed(k: number) { weapons.timeScale = k; },
+    /** For tests and screenshots: a scope with no sway, so a long shot lands where it was aimed at a frame a second. */
+    set steadyScope(on: boolean) { scope.steady = on; },
     /** Holds the right mouse button down (at the wheel, the drive-by's aim). */
     set aiming(on: boolean) { input.aiming = on; },
     /** Aims down the sights of the gun in hand, as a right-click toggles on foot. */

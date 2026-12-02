@@ -41,7 +41,7 @@ const CSS = `
 .hud-scope i{position:absolute;left:50%;top:50%;background:rgba(0,0,0,.85)}
 .hud-scope i:nth-child(1){width:1px;height:66vmin;margin:-33vmin 0 0 0}.hud-scope i:nth-child(2){height:1px;width:66vmin;margin:0 0 0 -33vmin}
 .hud-scope i:nth-child(3){width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:#c0261c}
-.hud-scope.on~.hud-cross{display:none}
+.hud-scope.on~.hud-cross,.hud-scope.on~.hud-slots{display:none}
 .hud-scope u,.hud-scope s{position:absolute;left:50%;top:50%;pointer-events:none}
 .hud-scope u{width:40vmin;height:4px;margin:-2px 0 0 -20vmin;background:radial-gradient(circle,rgba(0,0,0,.9) 1.3px,transparent 1.8px) center/4vmin 4px repeat-x}
 .hud-scope s{width:4px;height:40vmin;margin:-20vmin 0 0 -2px;background:radial-gradient(circle,rgba(0,0,0,.9) 1.3px,transparent 1.8px) center/4px 4vmin repeat-y}

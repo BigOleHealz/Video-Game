@@ -74,6 +74,8 @@ export class Scope {
   breath = BREATH_HOLD;
   /** Seconds of shake left after the breath ran out. */
   winded = 0;
+  /** Tests and screenshots: no sway at all (the kick still plays). */
+  steady = false;
   /** Holding the breath this frame. */
   holding = false;
   /** Sway time: only runs while looking through the scope. */
@@ -129,7 +131,7 @@ export class Scope {
     this.blend = on ? Math.min(1, this.blend + dt / 0.35) : 0;
     if (on) {
       this.t += dt;
-      const sway = swayAt(this.t, SWAY_RADIUS * this.blend * swayScale(s, this.holding, this.winded > 0));
+      const sway = swayAt(this.t, (this.steady ? 0 : SWAY_RADIUS) * this.blend * swayScale(s, this.holding, this.winded > 0));
       yaw = sway.yaw;
       pitch = sway.pitch + kickAt(this.sinceShot);
     } else {
