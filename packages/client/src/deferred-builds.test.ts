@@ -105,6 +105,29 @@ describe('deferShaderBuilds', () => {
     vi.unstubAllGlobals();
   });
 
+  it('reports only submitted draws, never deferred shaders or unfinished pipelines', async () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const observer = vi.fn();
+    const stop = builds.observeDraws(observer)!;
+    const object = mesh('warm');
+    const material = { name: 'warm', side: 0 };
+    draw(r, object, material);
+    expect(observer).not.toHaveBeenCalled();
+    await frames(20);
+    r._pipelines.isReady = () => false;
+    draw(r, object, material);
+    expect(observer).not.toHaveBeenCalled();
+    r._pipelines.isReady = () => true;
+    draw(r, object, material);
+    expect(observer).toHaveBeenCalledWith(object, material, expect.any(Object));
+    stop();
+    draw(r, object, material);
+    expect(observer).toHaveBeenCalledOnce();
+    builds.dispose();
+  });
+
   it('draws as before until enabled', () => {
     const { r, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);

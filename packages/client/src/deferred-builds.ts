@@ -1,6 +1,8 @@
 import { REVISION as THREE_REVISION } from 'three/webgpu';
 import type * as THREE from 'three/webgpu';
 
+export type DrawObserver = (object: THREE.Object3D, material: THREE.Material, camera: unknown) => void;
+
 /** Shader builds started in the background since the page loaded, and the ones still waiting or running. */
 export interface DeferredBuilds {
   /** Builds queued or running. */
@@ -15,6 +17,8 @@ export interface DeferredBuilds {
   enable(scene: THREE.Object3D): void;
   /** Build immediately during an explicit one-off draw (debug resource warm-up), restoring deferral even on failure. */
   synchronously(draw: () => void): void;
+  /** Observe submitted draws, excluding deferred shaders and unfinished pipelines. Null when unsupported. */
+  observeDraws(observer: DrawObserver): (() => void) | null;
   /** Puts the renderer's synchronous builds back. */
   dispose(): void;
 }
@@ -116,10 +120,11 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     _geometries?: GeometriesLike;
   };
   const log: { material: string; object: string; ms: number; at: number }[] = [];
+  const observers = new Set<DrawObserver>();
   const state = { pending: 0, sync: 0, scene: null as unknown };
   const original = r._renderObjectDirect;
   const { _objects: objects, _nodes: nodes, _bindings: bindings, _geometries: geometries } = r;
-  const none: DeferredBuilds = { get pending() { return 0; }, log, enable: () => {}, synchronously: (draw) => draw(), dispose: () => {} };
+  const none: DeferredBuilds = { get pending() { return 0; }, log, enable: () => {}, synchronously: (draw) => draw(), observeDraws: () => null, dispose: () => {} };
   if (
     THREE_REVISION !== '187' || typeof original !== 'function' || !objects || typeof objects.get !== 'function' || !nodes || typeof nodes.getForRender !== 'function' || !(nodes.nodeBuilderCache instanceof Map) || !bindings || typeof bindings.deleteForRender !== 'function' ||
     !geometries || typeof geometries.deleteNodeAttributes !== 'function'
@@ -266,6 +271,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     rr._pipelines.updateForRender(renderObject);
     if (rr._pipelines.isReady(renderObject)) {
       rr.backend.draw(renderObject, rr.info);
+      for (const observer of observers) observer(object, material, camera);
       if (refreshType !== REFRESH_NONE) rr._nodes.updateAfter(renderObject);
     } else if (rr._currentRenderBundle !== null) {
       (rr.backend.get(rr._currentRenderBundle) as { version: number }).version = -1;
@@ -281,7 +287,12 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
       state.sync++;
       try { draw(); } finally { state.sync--; }
     },
+    observeDraws: (observer) => {
+      observers.add(observer);
+      return () => { observers.delete(observer); };
+    },
     dispose: () => {
+      observers.clear();
       r._renderObjectDirect = original;
       bindings.deleteForRender = deleteForRender;
       geometries.deleteNodeAttributes = deleteNodeAttributes;

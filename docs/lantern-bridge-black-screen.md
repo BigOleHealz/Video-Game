@@ -12,7 +12,7 @@ The car reached z=-433.55. The HUD remained visible and both network snapshots a
 The original investigation identified two problems:
 
 1. PR #424's deferred node builder used a partial renderer clone and yielded between shader-building stages. Some Three.js backend helpers still read the real renderer, and node resources are cached by renderer identity. The builder and backend could therefore disagree about render-pass state. Building each shader atomically against the real renderer, temporarily restoring its originating pass state, removes that inconsistency. State is restored in `finally` before yielding. Shader jobs remain queued across frames, and GPU pipeline compilation remains asynchronous. One shader can exceed the nominal 4 ms queue budget.
-2. Loading Casa Luma and Palazzo Mare interiors added point lights to the world's global lighting list. That invalidated shaders throughout the scene, causing hundreds of simultaneous rebuilds and temporarily removing almost all world geometry. Scope those lamps to each mansion's materials, keeping outdoor sunlight and giving shared asset materials private copies. Loading the interiors then rebuilds their own materials instead of the whole world. The decorative fixtures and room illumination remain present.
+2. Loading Casa Luma and Palazzo Mare interiors added point lights to the world's global lighting list. That invalidated shaders throughout the scene, causing hundreds of simultaneous rebuilds and temporarily removing almost all world geometry. The initial prototype scoped lamps to mansion materials; current main instead uses a fixed global light pool (see integration below). Both approaches avoid changing the global light list when interiors load. The decorative fixtures and room illumination remain present.
 
 Controls support both findings. On the same local route, the unchanged baseline lost the sky and car body, and rendered as few as 18 triangles (fullscreen passes). Synchronous shader builds restored the image. The atomic-builder-only change restored the final image but still allowed a transient 18-triangle frame. Adding scoped room lights kept millions of world triangles visible during the tested crossing. PR #432's car vertex-buffer fix remains intact; these reproductions occurred with it already present.
 
@@ -50,11 +50,11 @@ Screenshots, frame traces and CPU profiles are written under `perf-results/lante
 
 ## Validation and limits
 
-Release validation found two warm-up defects: fixed renderer-counter waits could finish while shader work was still pending, and the sidearm warm-up was frustum-culled underneath the world. Warm-up now waits for rendered opportunities after shader queues settle, and the warm-up sidearm remains drawable.
+Release validation found two warm-up defects: fixed renderer-counter waits could finish while shader work was still pending, and the sidearm warm-up was frustum-culled underneath the world. Warm-up now observes each model's actual submitted color draws, then keeps a short frame grace period. Shadow/reflection draws and unfinished pipelines do not count. This avoids waiting for unrelated scenery queues to empty. The warm-up sidearm remains drawable.
 
 The Medium soak's additional 20 geometries were traced to first uploads of already-loaded resort glass, signs, fountain details, terrace effects and a chair. Scene membership alone had misleadingly suggested pedestrians: an object can already be present without ever reaching the GPU. The debug `drawAll` explicitly bypasses shader deferral for one complete draw before both soak readings; keeping the entire city uncullable across many software-rendered frames is prohibitively expensive. This establishes a fully uploaded baseline while retaining the existing no-growth assertions. Full-CI validation is required before release.
 
-A subsequent texture trace identified six late Riverside car maps: a three-frame warm-up could finish after only shadow geometry had uploaded. Car warm-up now also waits for node and GPU-pipeline queues to settle, so it does not report readiness before color textures can upload.
+A subsequent texture trace identified six late Riverside car maps: a three-frame warm-up could finish after only shadow geometry had uploaded. Car warm-up now observes the main-camera draw of every part with its original material, so shadow-only uploads cannot report color-texture readiness.
 
 The actual crossing also exposed `Object3D.add()` being called without children while weapon pickups loaded. Pickups now wait quietly for model children; a regression test covers their eventual appearance.
 
@@ -69,7 +69,7 @@ The actual crossing also exposed `Object3D.add()` being called without children 
 - Existing Medium resource soak failed twice before joining: zero snapshots at its unchanged 60-second startup deadline. A separate diagnostic using the same pinned Chromium/WebGL2 showed startup progressing after roughly 79 seconds, then normal snapshots with no recorded frame errors. This explains the observed deadline failure but does **not** establish that its later resource-growth checks pass.
 - The same Medium crash/collapse/three-lap resource test **passed in installed Chrome**, using a temporary config that changed only `use.channel` to `chrome`. Its resource assertions and limits were unchanged. This is useful hardware-browser coverage, not a substitute for the pinned software-renderer CI check. Log: `/private/tmp/lantern-soak-chrome.log`.
 - The historical full-CI failures at PR #432 were actual counter failures: Low textures 158 vs expected 156; Medium geometries 458 vs allowed 439. They are not the same as this local startup timeout. Those assertions and budgets remain unchanged; no claim is made that all historical resource failures are resolved.
-- Await Matt's own Chrome test before calling the original experience resolved. Normal moving-drawbridge timing, other hardware and sustained repeated mansion streaming remain additional coverage beyond this fixture.
+- Matt reported that the game runs substantially better, but not perfectly. Normal moving-drawbridge timing, other hardware and sustained repeated mansion streaming remain additional coverage beyond this fixture.
 
 ## Lamps shown to Matt
 
@@ -78,3 +78,11 @@ These are interior light sources, not bridge street lamps. Casa Luma's lights il
 Screenshots are in `/private/tmp/lantern-lamps/`: `casa-on.png`, `casa-off.png`, `palazzo-on.png`, `palazzo-off.png`. They show the fixed local game at night, with only those point-light intensities disabled for the comparison images.
 
 The main checkout's unrelated untracked files and `/private/tmp/gore-reimagining` were left untouched.
+
+## Follow-up validation checkpoint
+
+Full CI on the first follow-up commit caught a real warm-up starvation bug: waiting for the entire world shader queue prevented pedestrian readiness within 180 seconds. The revised implementation observes only the warm-up meshes. The existing deadline remains unchanged.
+
+The server benchmark also failed (CI mean 1.897 ms, p99 4.734 ms; budgets 2/4 ms). Unmodified main at `b771fd0d` reproduced a local failure, mean 2.040 ms / p99 4.315 ms. The follow-up has no server, shared-simulation or lockfile changes. This establishes that the failure is not unique to the patch, not that it is harmless; it remains an outstanding gate.
+
+A repeat High crossing on the earlier follow-up had a 199.9 ms worst frame; the unmodified-main control had 133.3 ms. Hiding fine foliage gave 166.7 ms, with the same 33.4 ms p95. None repeated the 17-second stall. These runs do not establish foliage as its cause. The revised per-model warm-up crossing retained the picture with zero browser/GPU/frame errors and zero light-key changes (p95 66.7 ms, worst 200.1 ms).

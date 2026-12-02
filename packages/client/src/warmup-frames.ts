@@ -1,8 +1,8 @@
 /**
- * Keep off-screen warm-up meshes alive until they have had n rendered frames after shader work
- * settles. A frame can skip an unbuilt mesh; counting frames alone can remove the warm-up clone
- * before its geometry and textures are uploaded. Renderer counters can also advance during compilation, so a jump in renderer.info.frame counts as
- * one opportunity to draw, not many.
+ * Keep off-screen warm-up meshes alive for n rendered frames after their own draws are ready.
+ * A frame can skip an unbuilt mesh; counting frames alone can remove the clone before its buffers
+ * and textures upload. Renderer counters also advance during compilation, so a counter jump counts
+ * as one opportunity to draw, not many. The readiness predicate must not wait on unrelated scenery.
  */
 export function warmupFrames(renderer: { info: { frame: number } }, n: number, ready: () => boolean): Promise<void> {
   let last = renderer.info.frame;

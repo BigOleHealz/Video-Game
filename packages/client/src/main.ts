@@ -39,6 +39,7 @@ import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
 import { CellStreamer } from './streaming';
 import { deferShaderBuilds } from './deferred-builds';
+import { WarmupDraws } from './warmup-draws';
 import { PointLightPool } from './light-pool';
 import { FuelView } from './fuel-view';
 import { pedFloor } from './ped-height';
@@ -821,7 +822,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
   /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
   let pedsWarm = !haveAssets;
-  const warmupReady = (): boolean => shaderBuilds.pending === 0 && backgroundPipelines.pending === 0;
+  const warmupDraws = new WarmupDraws(shaderBuilds, camera);
+  disposers.push(() => warmupDraws.dispose());
+  const warmupReady = (root: THREE.Object3D): boolean => warmupDraws.ready(root);
   for (const f of fleets) f.warmupReady = warmupReady;
   if (haveAssets) void pedView.warm(renderer, world.scene, camera, warmupReady).then(() => weapons.warm(renderer, world.scene, camera, warmupReady)).finally(() => { pedsWarm = true; });
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */

@@ -148,7 +148,7 @@ export class PedestrianView {
   }
 
   /** Loads the tier's cast and clip sets and compiles them against `scene`, ahead of the first person. */
-  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, ready: () => boolean = () => true): Promise<void> {
+  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, ready: (root: THREE.Object3D) => boolean = () => true): Promise<void> {
     const assets = this.assets;
     if (!assets) return;
     const cast = [...PED_CAST.slice(0, this.castSize), ...POLICE_CAST].filter((c) => assets.has(c.model));
@@ -168,7 +168,7 @@ export class PedestrianView {
     if (!this.disposed) {
       holder.position.y = -1000;
       scene.add(holder);
-      await warmupFrames(renderer, 2, ready);
+      await warmupFrames(renderer, 2, () => ready(holder));
       scene.remove(holder);
     }
     releaseClone(holder);

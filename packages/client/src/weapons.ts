@@ -1134,7 +1134,7 @@ export class Weapons {
    * Draws the sidearm once, far under the world, so its geometry is on the GPU before the first officer carries it. Officers
    * walk the streets from the start now, and a first draw mid-game reads as a hitch and as GPU memory that seems to grow.
    */
-  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, ready: () => boolean = () => true): Promise<void> {
+  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, ready: (root: THREE.Object3D) => boolean = () => true): Promise<void> {
     const holder = new THREE.Group();
     holder.position.y = -1000;
     const id = -1;
@@ -1143,7 +1143,7 @@ export class Weapons {
     holder.traverse((o) => { o.frustumCulled = false; });
     scene.add(holder);
     await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('weapon warm-up failed', e));
-    await warmupFrames(renderer, 2, ready);
+    await warmupFrames(renderer, 2, () => ready(holder));
     scene.remove(holder);
     this.remove(id);
   }
