@@ -1,4 +1,5 @@
 import {
+  HEAVY_ROUND,
   BODY_RADIUS,
   CHEETAH,
   FIRE_DAMAGE,
@@ -25,6 +26,10 @@ import {
   type Thrown,
   type ThrowWorld,
 } from '@game/shared';
+import { pastWindows, type Glass } from './glass';
+
+/** A throwable smashes a whole window it meets on a ray flatter than this (|dy|): flown into it, not dropped onto it. */
+const THROWN_SMASH_DY = 0.9;
 
 /** What the thrown weapons need from combat: the blast, setting people alight, hurting people and cars. */
 export interface ThrowHost {
@@ -38,6 +43,8 @@ export interface ThrowHost {
   alarm(x: number, z: number, radius: number, tick: number): void;
   /** Whether `id` is still a player in the room (so their fire's kills are theirs). */
   isPlayer(id: number): boolean;
+  /** The room's breakable building glass, where it has any. */
+  glass?(): Glass | undefined;
 }
 
 /** People this close to a bottle's flight (body radius plus the bottle's) take it in the chest and it breaks on them. */
@@ -64,8 +71,18 @@ export class Throwables {
     const physics = sim.physics;
     const lands = sim.layout.lands;
     this.world = {
-      raycast: (ox, oy, oz, dx, dy, dz, max) => physics.raycast(ox, oy, oz, dx, dy, dz, max),
-      surfaceRay: (ox, oy, oz, dx, dy, dz, max) => physics.surfaceRay(ox, oy, oz, dx, dy, dz, max),
+      // Through a window that's gone, and through a whole one it's thrown into (it smashes; not one it rests or rolls
+      // against, which the straight-down probes are), into the room behind it or out of one. A kit building's empty
+      // shell, or the wall round the glass, it bounces off as before.
+      raycast: (ox, oy, oz, dx, dy, dz, max) => {
+        const glass = host.glass?.();
+        return pastWindows(glass, (x, y, z, m) => physics.raycast(x, y, z, dx, dy, dz, m), ox, oy, oz, dx, dy, dz, max,
+          (pane) => glass!.isBroken(pane) || (Math.abs(dy) < THROWN_SMASH_DY && glass!.hit(pane, HEAVY_ROUND)));
+      },
+      surfaceRay: (ox, oy, oz, dx, dy, dz, max) => {
+        const glass = host.glass?.();
+        return pastWindows(glass, (x, y, z, m) => physics.surfaceRay(x, y, z, dx, dy, dz, m), ox, oy, oz, dx, dy, dz, max, (pane) => glass!.isBroken(pane));
+      },
       seabed: (x, z) => seabedY(lands, x, z),
     };
   }
