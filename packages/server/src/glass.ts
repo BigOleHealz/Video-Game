@@ -11,6 +11,34 @@ export const CAR_GLASS_HEIGHT = 1.2;
 export const FALL_GLASS_MARGIN = 2.5;
 /** How often (ticks) the room looks for damaged glass it can mend. */
 const REPAIR_CHECK_TICKS = TICK_HZ;
+/** How far past a window's hit point a trace is started again (m): a step into the frame's collider, repeated. */
+const PAST_PANE = 0.15;
+/** At most this many PAST_PANE steps through a window's wall: well past the thickest frame, even slanting. */
+const PANE_STEPS = 8;
+
+/**
+ * The first thing along a unit ray (by `cast`, from a point for a length), carrying on through the windows `pass`
+ * lets it (given the pane and how far along it met it): a bullet through any window of a real room, a rocket through
+ * one that's gone. A window of a kit building's empty shell, the wall round a window, or no glass stops it as before.
+ * A trace that starts inside the wall's collider meets it again at once, so it steps on through the wall's whole
+ * thickness (a walk-in's facade is 0.3 m, more along a slanting ray).
+ */
+export function pastWindows<H extends { t: number; vehicle?: number }>(
+  glass: Glass | undefined, cast: (ox: number, oy: number, oz: number, max: number) => H | null,
+  ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number,
+  pass: (pane: number, t: number) => boolean,
+): H | null {
+  let hit = cast(ox, oy, oz, max);
+  for (let k = 0; k < PANE_STEPS && glass && hit && hit.vehicle === undefined; k++) {
+    const pane = glass.throughAt(ox + dx * hit.t, oy + dy * hit.t, oz + dz * hit.t);
+    if (pane === null || !pass(pane, hit.t)) break;
+    const skip = hit.t + PAST_PANE;
+    if (skip >= max) return null;
+    const on = cast(ox + dx * skip, oy + dy * skip, oz + dz * skip, max - skip);
+    hit = on ? { ...on, t: on.t + skip } : null;
+  }
+  return hit;
+}
 
 /**
  * The room's glass: how damaged each pane is (shared glass.ts levels: holed, webbed, gone), as changes each player is
@@ -69,14 +97,23 @@ export class Glass {
    */
   hitAt(x: number, y: number, z: number, damage = 0): boolean {
     const id = this.map.paneAt(x, y, z);
-    if (id === null || this.isBroken(id)) return false;
+    return id !== null && this.hit(id, damage);
+  }
+
+  /** A round (or a blow) into one pane for `damage`: holes, webs or takes it out. True if it was still standing. */
+  hit(id: number, damage = 0): boolean {
+    if (this.isBroken(id)) return false;
     return this.raise(id, damage >= HEAVY_ROUND ? PANE_GONE : this.level(id) + 1);
   }
 
-  /** Whether a point is on a pane that's gone and has a room behind it a round carries on into (the bank's windows). */
-  openAt(x: number, y: number, z: number): boolean {
+  /**
+   * The pane at a point that a round goes through, whole or gone, because there's a real room on its other side (the
+   * bank's windows, a walk-in building's): null where there's no glass (the wall round a window included), or only a kit
+   * building's empty shell behind it.
+   */
+  throughAt(x: number, y: number, z: number): number | null {
     const id = this.map.paneAt(x, y, z);
-    return id !== null && this.isBroken(id) && !this.map.hollow(id);
+    return id !== null && !this.map.hollow(id) && this.map.inOpening(id, x, y, z) ? id : null;
   }
 
   /** Takes out every pane within `r` of a point. Returns how many went. */
