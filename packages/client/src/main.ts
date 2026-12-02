@@ -29,7 +29,7 @@ import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/ca
 import { heightAt } from './water/waves';
 import { buildCity, ChunkSkin, INTERIOR_RANGE, Kit } from './kit/kit-view';
 import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
-import { GlassView } from './glass-view';
+import { GlassView, paneWallChunks } from './glass-view';
 import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
@@ -373,6 +373,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const glassMap = new GlassMap(layout);
   const glassView = new GlassView(glassMap, profile.tier);
   world.scene.add(glassView.group);
+  // A pane on a destructible building goes with the wall it sits in: no rim or cracks left hanging where the wall fell.
+  const paneWalls = paneWallChunks(glassMap, sim.destruction.chunks);
+  glassView.setStanding((id) => (paneWalls.get(id) ?? []).every((c) => sim.destruction.isAlive(c)));
+  destructionView.addSkin({ refresh: () => glassView.wallsChanged() });
   // The hour follows the room's clock (its Hello) on the server tick, so everyone in a room shares one sky. ?time= pins
   // it for testing and screenshots, and ?cycle runs a fast local day (an hour every 10 s).
   let pinnedHour: number | null = params.has('time') ? Number(params.get('time')) : null;

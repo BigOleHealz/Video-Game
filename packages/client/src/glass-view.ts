@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { createRng, entryLevel, entryPane, PANE_GONE, PANE_WEBBED, type GlassMap, type PaneRect, type ShotEvent } from '@game/shared';
+import { createRng, entryLevel, entryPane, PANE_GONE, PANE_WEBBED, type Chunk, type GlassMap, type PaneRect, type ShotEvent } from '@game/shared';
 import { crackTexture } from './car-glass-view';
 import type { QualityTier } from './quality';
 
@@ -153,6 +153,48 @@ export function paneMiddle(p: PaneRect): { x: number; y: number; z: number } {
   return { x: p.x + (p.dx * p.width) / 2, y: p.y + p.height / 2, z: p.z + (p.dz * p.width) / 2 };
 }
 
+/**
+ * The wall chunks each pane of a destructible building sits in (its middle and four inset corners, just inside the
+ * facade line). When any of them falls, the pane's glass has gone with it: no rim, holes or web hang in the air.
+ */
+export function paneWallChunks(map: GlassMap, chunks: readonly Chunk[]): Map<number, number[]> {
+  const walls = new Map<string, Chunk[]>();
+  for (const c of chunks) {
+    if (c.kind !== 'wall') continue;
+    const list = walls.get(c.building);
+    if (list) list.push(c);
+    else walls.set(c.building, [c]);
+  }
+  const out = new Map<number, number[]>();
+  for (const id of map.ids()) {
+    const building = map.buildingOf(id);
+    const list = building ? walls.get(building) : undefined;
+    const r = map.rect(id);
+    if (!list || !r) continue;
+    const found = new Set<number>();
+    for (const [a, h] of [[0.5, 0.5], [0.2, 0.25], [0.8, 0.25], [0.2, 0.75], [0.8, 0.75]] as const) {
+      const x = r.x + r.dx * r.width * a - r.nx * 0.05;
+      const y = r.y + r.height * h;
+      const z = r.z + r.dz * r.width * a - r.nz * 0.05;
+      let best: Chunk | null = null;
+      let bestD = 0.2 ** 2;
+      for (const c of list) {
+        const dx = Math.max(0, Math.abs(x - c.x) - c.hx);
+        const dy = Math.max(0, Math.abs(y - c.y) - c.hy);
+        const dz = Math.max(0, Math.abs(z - c.z) - c.hz);
+        const d = dx * dx + dy * dy + dz * dz;
+        if (d <= bestD) {
+          bestD = d;
+          best = c;
+        }
+      }
+      if (best) found.add(best.id);
+    }
+    if (found.size) out.set(id, [...found].sort((p, q) => p - q));
+  }
+  return out;
+}
+
 /** Panes broken together, grouped into the spots a sound plays at. */
 export function glassSpots(map: GlassMap, ids: readonly number[]): { x: number; y: number; z: number; panes: number }[] {
   const spots: { x: number; y: number; z: number; panes: number }[] = [];
@@ -281,6 +323,8 @@ export class GlassView {
   private colour = new THREE.Color();
   private owned: { dispose(): void }[] = [];
   private warmed = false;
+  /** Whether the wall a pane sits in still stands (set by the owner for destructible buildings). Missing: always. */
+  private standing: ((id: number) => boolean) | null = null;
 
   constructor(private map: GlassMap, tier: QualityTier) {
     this.group.name = 'glass';
@@ -350,7 +394,10 @@ export class GlassView {
 
   /** For tests and screenshots: what's drawn. */
   get drawn(): { holes: number; webs: number; rims: number; rooms: number } {
-    return { holes: this.marks.filter((m) => !m.web).length, webs: this.marks.filter((m) => m.web).length, rims: this.brokenCount, rooms: this.rooms.count };
+    const marks = this.marks.filter((m) => this.stands(m.pane));
+    let rims = 0;
+    for (const [id, l] of this.levels) if (l === PANE_GONE && this.stands(id)) rims++;
+    return { holes: marks.filter((m) => !m.web).length, webs: marks.filter((m) => m.web).length, rims, rooms: this.rooms.count };
   }
 
   /**
@@ -401,6 +448,23 @@ export class GlassView {
   private hide(t: Target, id: number, v: Uint32Array): void {
     if (!t.saved.has(id)) t.saved.set(id, savePositions(t.array, t.stride, t.offset, v));
     collapse(t.array, t.stride, t.offset, v);
+  }
+
+  /**
+   * Ties panes to the walls they sit in: a pane whose wall is down draws no rim, holes or web (its glass fell with the
+   * wall). Call `wallsChanged` whenever chunks fall or a building stands up again.
+   */
+  setStanding(standing: (id: number) => boolean): void {
+    this.standing = standing;
+    this.wallsChanged();
+  }
+
+  wallsChanged(): void {
+    this.goneDirty = this.marksDirty = true;
+  }
+
+  private stands(id: number): boolean {
+    return !this.standing || this.standing(id);
   }
 
   /** A pane's glass, measured from its mesh when one has been seen. */
@@ -539,7 +603,7 @@ export class GlassView {
     let rooms = 0;
     let rims = 0;
     for (const [id, level] of this.levels) {
-      if (level !== PANE_GONE) continue;
+      if (level !== PANE_GONE || !this.stands(id)) continue;
       const r = this.map.rect(id)!;
       const b = this.glassOf(id)!;
       const face = Math.atan2(r.nx, r.nz);
@@ -573,6 +637,7 @@ export class GlassView {
     let holes = 0;
     let webs = 0;
     for (const m of this.marks) {
+      if (!this.stands(m.pane)) continue;
       if (m.web) this.webs.setMatrixAt(webs++, m.matrix);
       else this.holes.setMatrixAt(holes++, m.matrix);
     }
