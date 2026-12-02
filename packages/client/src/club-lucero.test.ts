@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { LUCERO, LUCERO_DOOR, LUCERO_DOOR_HEIGHT } from '@game/shared';
+import { clubGlass, LUCERO, LUCERO_DOOR, LUCERO_DOOR_HEIGHT } from '@game/shared';
 import { clubPlan } from './club-lucero';
 
 describe('clubPlan', () => {
   const plan = clubPlan();
   const near = (x: number, z: number, pad: number) =>
     x > LUCERO.x - LUCERO.w / 2 - pad && x < LUCERO.x + LUCERO.w / 2 + pad && z > LUCERO.z - LUCERO.d / 2 - pad && z < LUCERO.z + LUCERO.d / 2 + pad;
+
+  it('draws its blacked-out glass where the server breaks it (shared clubGlass)', () => {
+    const drawn = plan.glass.map(([w, h, d, x, y, z]) => [x - w / 2, x + w / 2, y - h / 2, y + h / 2, z - d / 2, z + d / 2].map((n) => Math.round(n * 1000) / 1000));
+    const shared = clubGlass().map((g) => [g.x0, g.x1, g.y0, g.y1, g.z0, g.z1].map((n) => Math.round(n * 1000) / 1000));
+    expect(drawn).toEqual(shared);
+  });
 
   it('leaves the walk-in club\'s doorway open (nothing solid across it below the door head)', () => {
     expect(LUCERO.open).toBe(true);

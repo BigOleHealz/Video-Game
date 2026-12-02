@@ -12,6 +12,7 @@ import {
   LANTERN_TOP,
   MAST_RADIUS,
   OVERLOOK,
+  overlookGlass,
   OVERLOOK_APPROACH,
   OVERLOOK_BENCHES,
   OVERLOOK_PLANTERS,
@@ -442,12 +443,13 @@ export class LanternParkView {
         [o.west - wallOut, o.north - wallOut, o.east, o.north - wallOut],
         [o.west - wallOut, o.south + wallOut, o.east, o.south + wallOut],
       ];
+      // The glass, in the panes the server breaks (shared overlookGlass).
+      for (const g of overlookGlass()) G.glass.push(mbox(g.x1 - g.x0, g.y1 - g.y0, g.z1 - g.z0, (g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2, (g.z0 + g.z1) / 2));
       for (const [x0, z0, x1, z1] of runs) {
         const len = Math.hypot(x1 - x0, z1 - z0);
         const alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0);
         const cx = (x0 + x1) / 2;
         const cz = (z0 + z1) / 2;
-        G.glass.push(mbox(alongX ? len : 0.02, railH - 0.08, alongX ? 0.02 : len, cx, top + (railH - 0.08) / 2, cz));
         G.bronze.push(mbox(alongX ? len + 0.06 : 0.07, 0.06, alongX ? 0.07 : len + 0.06, cx, top + railH - 0.03, cz));
         G.marble.push(mbox(alongX ? len + 0.5 : 0.56, 0.05, alongX ? 0.56 : len + 0.5, cx, top + 0.025, cz));
         const posts = Math.max(1, Math.round(len / 1.6));
@@ -496,6 +498,7 @@ export class LanternParkView {
       const merged = mergeAll(geos, mat === paintedMat);
       if (!merged) continue;
       const mesh = new THREE.Mesh(merged, mat);
+      if (mat === glassMat) mesh.name = 'lantern-park:glass';
       mesh.castShadow = shadows && casts;
       mesh.receiveShadow = !(mat === glowMat || mat === lanternGlassMat || mat === glassMat);
       this.group.add(mesh);

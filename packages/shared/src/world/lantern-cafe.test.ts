@@ -33,8 +33,6 @@ describe('Caffè Lanterna', () => {
     const b = CITY.buildings.find((q) => q.id === CAFE.id);
     expect(b?.open).toBe(true);
     expect(b?.kind).toBe('cafe');
-    // Its glass is its own (the kit's windows would be shot out of an empty box).
-    expect(b?.unbreakableGlass).toBe(true);
     expect(CITY.buildings.some((q) => q.id === 'lantern-yacht-club')).toBe(false);
   });
 

@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
@@ -588,6 +588,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange, profile.baseDetailRange);
       baseView = view;
       world.scene.add(view.group);
+      // Its windows are shot out like any others (shared world/base-glass.ts).
+      glassView.attach(view.group);
+      disposers.push(() => glassView.detach(view.group));
       // Its models download as the camera comes near (view.approach, each frame).
       disposers.push(() => view.dispose());
     }
@@ -617,12 +620,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => forecourt.dispose());
   const clubLucero = new ClubLuceroView(profile.tier !== 'low');
   world.scene.add(clubLucero.group);
-  disposers.push(() => clubLucero.dispose());
+  // Every window in the world breaks but the casino's: the club's front glass is shot out like the kit's.
+  glassView.attach(clubLucero.group);
+  disposers.push(() => { glassView.detach(clubLucero.group); clubLucero.dispose(); });
   // Caffè Lanterna on Lantern Point (shared world/lantern-cafe.ts), where the layout has it.
   const lanternCafe = layout.buildings.some((b) => b.id === CAFE.id && b.open) ? new LanternCafeView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1) : null;
   if (lanternCafe) {
     world.scene.add(lanternCafe.group);
-    disposers.push(() => lanternCafe.dispose());
+    glassView.attach(lanternCafe.group);
+    disposers.push(() => { glassView.detach(lanternCafe.group); lanternCafe.dispose(); });
   }
   // Inside the club (where the layout has it walk-in): the room, its dancers and patrons, built as you come near.
   const clubInterior = layout.buildings.some((b) => b.id === LUCERO.id && b.open)
@@ -656,7 +662,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     : null;
   if (lanternPark) {
     world.scene.add(lanternPark.group);
-    disposers.push(() => lanternPark.dispose());
+    // The overlook's glass balustrade breaks like any other glass.
+    glassView.attach(lanternPark.group);
+    disposers.push(() => { glassView.detach(lanternPark.group); lanternPark.dispose(); });
   }
   // Lantern Point's walk-in mansions: the architecture where they stand, interiors built as you come near.
   const housesHere = housesIn(layout.buildings);
@@ -667,7 +675,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier, destruction: sim.destruction },
   );
   world.scene.add(estateHouses.group);
-  disposers.push(() => estateHouses.dispose());
+  glassView.attach(estateHouses.group);
+  disposers.push(() => { glassView.detach(estateHouses.group); estateHouses.dispose(); });
   {
     const skin = { refresh: () => estateHouses.refresh() };
     destructionView.addSkin(skin);
@@ -689,12 +698,22 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     : null;
   if (palazzo) {
     world.scene.add(palazzo.group);
-    disposers.push(() => palazzo.dispose());
+    glassView.attach(palazzo.group);
+    disposers.push(() => { glassView.detach(palazzo.group); palazzo.dispose(); });
     // Mansions are destructible: the house hides its fallen chunks' triangles (and what stood on them).
     const skin = { refresh: () => palazzo.refresh() };
     destructionView.addSkin(skin);
     disposers.push(() => destructionView.removeSkin(skin));
   }
+  // A mansion door whose glass is shot out draws its frame only (the door's pane is found at its middle).
+  const doorGone = (d: HouseDoor): boolean => {
+    const id = glassMap.paneAt(d.x, (d.bottom ?? 0) + d.height / 2, d.z);
+    return id !== null && glassView.isBroken(id);
+  };
+  const refreshDoorGlass = (): void => {
+    estateHouses.setDoorGlass(doorGone);
+    palazzo?.setDoorGlass(doorGone);
+  };
   // The mansions' street walls and hedges, which vehicles smash through (shared/breakable-walls.ts): drawn in each
   // house's own materials, inside its group so they cull with it.
   const wallBlocks = profile.tier === 'low' ? 48 : profile.tier === 'medium' ? 120 : 200;
@@ -1803,6 +1822,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       glassView.shots(snapshot.shots);
       if (snapshot.glass?.length) {
         const heard = glassView.apply(snapshot.glass, snapshotCount > 5);
+        if (snapshot.glass.length) refreshDoorGlass();
         audio.glass(heard.breaks);
         for (const at of heard.cracks.slice(0, 3)) audio.glassHit(at);
       }
@@ -2496,7 +2516,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get skins() { return skins.size; },
     /** The towers (destructible upper floors): how much of each is down, and whether its cell draws it chunked. */
     get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms }; },
-    breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); return ids.length; },
+    breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); refreshDoorGlass(); return ids.length; },
     /** A round landing at a point, on this client only (screenshots): a hole if it's on a standing pane. */
     shootGlass(x: number, y: number, z: number) { return glassView.shots([{ to: [x, y, z], target: 0 }]); },
     /** Panes with their middle within `r` of a point, with where they sit and which are broken (tests aim at them). */
