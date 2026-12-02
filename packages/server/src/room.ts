@@ -284,8 +284,11 @@ export class Room {
       // A dog in open water bleeds into it (the splash of landing, then its death): sharks come to the blood.
       bleeding: (dog, x, z, tick, killed) => {
         if (!openWater(this.sim.layout.lands, x, z, 2, 3)) return;
-        this.marine.chum(x, WATER_LEVEL - 1, z, tick, killed ? DOG_KILL_FRENZY : DOG_SPLASH_FRENZY);
+        // The splash's blood trails the dog while it swims; once it's taken it stays where the body is.
+        if (killed) this.marine.release(dog);
+        this.marine.chum(x, WATER_LEVEL - 1, z, tick, killed ? DOG_KILL_FRENZY : DOG_SPLASH_FRENZY, killed ? 0 : dog);
       },
+      swimming: (dog, x, z, tick) => this.marine.follow(dog, x, z, tick),
       sharkDistance: (x, z) => this.marine.frenzyDistance(x, z),
     }, (options.seed ?? 1) + 43, options.dogs ?? 0);
     this.dogs.populate(0);
