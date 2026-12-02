@@ -3992,7 +3992,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       divePromptLine.show(dive);
       const clearance = me && isFalling(me) && !me.side ? sim.physics.groundBelow(playerId, CHUTE_LOOK) : null;
       chuteLine.show(me ? chutePrompt(me, clearance, touchUi) : null);
-      dogLine.show(dive ? null : dogPrompt(me, debug.dogs, playerId, touchUi));
+      // Not while dead or knocked down (the snapshot knows; the predicted state doesn't).
+      dogLine.show(dive || !selfSnap || selfSnap.health <= 0 || selfSnap.down ? null : dogPrompt(me, debug.dogs, playerId, touchUi));
       jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !inside, touchUi, layout.lands, beenInWater) : null);
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);

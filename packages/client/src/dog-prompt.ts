@@ -1,4 +1,4 @@
-import { DOG_PICKUP_REACH, DogAct, type DogSnapshot } from '@game/shared';
+import { DOG_K9_COAT, DOG_PICKUP_REACH, DogAct, type DogSnapshot } from '@game/shared';
 
 interface Walker {
   x: number;
@@ -6,6 +6,8 @@ interface Walker {
   z: number;
   yaw: number;
   vehicle: number;
+  health?: number;
+  down?: boolean;
 }
 
 /**
@@ -13,14 +15,15 @@ interface Walker {
  * uses, Dogs.pickUp), and with one in their arms, how to throw it or put it down. Pure, for tests.
  */
 export function dogPrompt(me: Walker | null | undefined, dogs: readonly DogSnapshot[], self: number, touch: boolean): string | null {
-  if (!me || me.vehicle) return null;
+  if (!me || me.vehicle || me.down || (me.health !== undefined && me.health <= 0)) return null;
   const fire = touch ? 'Tap FIRE' : 'Click';
   const use = touch ? 'ENTER' : 'E';
   if (dogs.some((d) => d.act === DogAct.Carried && d.owner === self && d.health > 0)) return `${fire} to throw the dog · ${use} to put it down`;
   const fx = -Math.sin(me.yaw);
   const fz = -Math.cos(me.yaw);
   for (const d of dogs) {
-    if (d.health <= 0 || d.down || d.act === DogAct.Carried || d.act === DogAct.Thrown || d.act === DogAct.Swim) continue;
+    // A police K9 isn't anyone's to pick up (Dogs.pickUp skips them).
+    if (d.coat === DOG_K9_COAT || d.health <= 0 || d.down || d.act === DogAct.Carried || d.act === DogAct.Thrown || d.act === DogAct.Swim) continue;
     if (Math.abs(d.y - (me.y ?? 0)) > 1) continue;
     const dx = d.x - me.x;
     const dz = d.z - me.z;
