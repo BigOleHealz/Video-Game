@@ -106,7 +106,7 @@ describe('Caffè Lanterna', () => {
     const d = new Destruction(CITY);
     const b = d.buildings.find((x) => x.id === CAFE.id)!;
     expect(b.bespoke).toBe('cafe');
-    expect(b.first).toBe(Math.max(...d.buildings.filter((x) => x !== b).map((x) => x.first + x.count)));
+    expect(b.first).toBe(Math.max(...d.buildings.filter((x) => x.house).map((x) => x.first + x.count)));
     const chunks = d.chunks.slice(b.first, b.first + b.count);
     expect(chunks.filter((c) => c.kind === 'slab').length).toBeGreaterThanOrEqual(20);
     const { glass } = cafeChunks(b.first);
