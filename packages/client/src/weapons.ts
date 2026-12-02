@@ -66,6 +66,14 @@ export const FLAMETHROWER_MODEL = 'flamethrower';
  * the tube, come back with the reload, and fly. Loaded only in rooms with the military base, where it's found.
  */
 export const STINGER_MODEL = 'military/fim-92-stinger';
+/**
+ * The sniper rifle: "Accuracy International Arctic Warfare (Low-Poly)" by GoldbergR (CC BY, see CREDITS.md), 1.17 m,
+ * muzzle along -Z, centred on its bounds, colour-only materials. Its bolt (and firing pin) are their own meshes, so the
+ * bolt can be worked after each shot (SNIPER_BOLT). Until it loads the rifle is the code-authored one (rifleGeometry).
+ */
+export const SNIPER_MODEL = 'sniper-rifle';
+/** The sniper model's bolt meshes: the bolt body and handle ("Bolt 1", "Bolt 2") and the firing pin. */
+const SNIPER_BOLT_PART = /Bolt|Firing Pin/;
 /** The Stinger model's missile meshes, and where the missile's middle sits along the bore (z, model frame). */
 const STINGER_MISSILE = /Missile/;
 export const STINGER_MISSILE_TAIL = 0.704;
@@ -141,9 +149,11 @@ export const HOLDS: readonly Hold[] = [
   // The wrists sit behind and either side of the grip; the left hand wraps over the right's fingers.
   // Down the sights the arms push it out to about 28 cm from the eye (as far as the arms reach), the tops of the notch and the front post level.
   { pivot: [0.13, 1.4, 0.02], right: [-0.08, -0.12, -0.38], left: [-0.15, -0.14, -0.38], muzzle: [-0.11, -0.04, -0.62], grip: [[-0.35, -0.35, -0.87], [0, 1, 0], [0.45, -0.3, -0.84], [0, 0.9, -0.3]], curl: [0.95, 0.85], flash: 0.12, sight: { at: [-0.11, -0.041, -0.418], relief: 0.28 } },
-  // Rifle: shouldered like the carbine, the left hand further out under the longer forend.
-  // Through the scope: the eye 8 cm behind its eyepiece, on the tube's axis.
-  { pivot: [0.13, 1.4, 0.02], right: [0, -0.08, -0.29], left: [-0.01, -0.045, -0.56], muzzle: [0, 0, -1.06], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.26, sight: { at: [0, 0.058, -0.2], relief: 0.08 } },
+  // Sniper rifle: shouldered like the carbine (the butt pad at the shoulder, SNIPER_OFFSET), the right hand on the
+  // thumbhole stock's pistol grip behind the trigger and the left out under the forend. Through the scope: the eye 9 cm
+  // behind its eyepiece (the rear glass, measured off the model), on the tube's axis 62 mm over the bore. The right
+  // hand leaves the grip to work the bolt after each shot (SNIPER_BOLT).
+  { pivot: [0.13, 1.4, 0.02], right: [0, -0.085, -0.255], left: [-0.01, -0.065, -0.6], muzzle: [0, 0, -1.107], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.3, sight: { at: [0, 0.062, -0.2575], relief: 0.09 } },
   // Bat and sword: both hands on the handle, the left nearest the knob, fingers wrapped under it and thumbs along it.
   MELEE_HOLD(-0.75),
   MELEE_HOLD(-0.93),
@@ -185,6 +195,40 @@ const THROW_TWIST = 0.45;
 /** The C4 brick between the hands (its middle at the muzzle point, its base under the fingers), and the mine likewise. */
 const C4_AT: [number, number, number] = [-0.085, -0.045, -0.3];
 const MINE_AT: [number, number, number] = [-0.14, -0.1, -0.33];
+
+/**
+ * A plain copy of a mesh's geometry for merging: unindexed, float positions and normals (whatever the asset pipeline
+ * quantised them to), and `color` on every vertex. Texture coordinates are dropped (the sniper's materials are flat colours).
+ */
+export function flatGeometry(source: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
+  const src = source.index ? source.toNonIndexed() : source;
+  const pos = src.getAttribute('position');
+  const nor = src.getAttribute('normal');
+  const n = pos.count;
+  const p = new Float32Array(n * 3);
+  const q = new Float32Array(n * 3);
+  const c = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    p[i * 3] = pos.getX(i);
+    p[i * 3 + 1] = pos.getY(i);
+    p[i * 3 + 2] = pos.getZ(i);
+    if (nor) {
+      q[i * 3] = nor.getX(i);
+      q[i * 3 + 1] = nor.getY(i);
+      q[i * 3 + 2] = nor.getZ(i);
+    }
+    c[i * 3] = color.r;
+    c[i * 3 + 1] = color.g;
+    c[i * 3 + 2] = color.b;
+  }
+  if (src !== source) src.dispose();
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(q, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  if (!nor) out.computeVertexNormals();
+  return out;
+}
 
 /** Where the pistol sits in the standing two-handed hold: in the right palm (left of the wrist, ahead of it, its top above it). */
 const PISTOL_AT: [number, number, number] = [HOLDS[1]!.right[0] - 0.03, HOLDS[1]!.right[1] + 0.05, HOLDS[1]!.right[2] - 0.05];
@@ -247,6 +291,39 @@ export const DRIVE_BY_TWIST_MAX = 0.6;
 
 const LAUNCHER_OFFSET = new THREE.Matrix4().makeTranslation(0, LAUNCHER_AXIS - 0.026, -0.2);
 const STINGER_OFFSET = new THREE.Matrix4().makeTranslation(-0.013, LAUNCHER_AXIS + 0.0225, -(STINGER_LENGTH / 2 - STINGER_BACK));
+/**
+ * The sniper model into the hold. Its bounds are centred, so (measured off the model) the bore sits 9 mm up and 7 mm
+ * left of the origin and the butt pad 0.5835 m back: the bore comes onto the root's -Z and the pad to z +0.06.
+ */
+const SNIPER_OFFSET = new THREE.Matrix4().makeTranslation(0.007, -0.009, -0.5235);
+/** The bore's axis in the sniper model's own frame (y, x), which the bolt turns about. */
+const SNIPER_BORE_Y = 0.009;
+const SNIPER_BORE_X = -0.007;
+/**
+ * Working the bolt after a sniper shot, in seconds from the shot: the handle turns up `lift` rad from `up` to
+ * `upEnd`, draws back `stroke` m by `back`, runs home by `home` and turns down by `end`. The right hand leaves the grip
+ * for the handle at `reach` and is back on the grip at `done`. All inside the gun's 1.5 s between shots.
+ */
+export const SNIPER_BOLT = { reach: 0.32, up: 0.42, upEnd: 0.52, back: 0.68, home: 0.9, end: 1.04, done: 1.2, lift: 1.05, stroke: 0.095 } as const;
+/** Where the bolt is `t` s after a shot: how far it has turned up (rad) and drawn back (m), and how much of the way the hand is on it (0..1). */
+export function boltPose(t: number): { turn: number; back: number; hand: number } {
+  const b = SNIPER_BOLT;
+  const ease = (k: number): number => {
+    const c = Math.max(0, Math.min(1, k));
+    return c * c * (3 - 2 * c);
+  };
+  if (t <= b.reach || t >= b.done) return { turn: 0, back: 0, hand: 0 };
+  const hand = t < b.up ? ease((t - b.reach) / (b.up - b.reach)) : t > b.end ? 1 - ease((t - b.end) / (b.done - b.end)) : 1;
+  let turn = 0;
+  let back = 0;
+  if (t > b.up && t < b.end) {
+    turn = t < b.upEnd ? ease((t - b.up) / (b.upEnd - b.up)) : t < b.home ? 1 : 1 - ease((t - b.home) / (b.end - b.home));
+    back = t < b.upEnd ? 0 : t < b.back ? ease((t - b.upEnd) / (b.back - b.upEnd)) : t < b.home ? 1 - ease((t - b.back) / (b.home - b.back)) : 0;
+  }
+  return { turn: turn * b.lift, back: back * b.stroke, hand };
+}
+/** The bolt handle's knob in the hold (measured off the model, the bolt home and turned down): where the right hand takes it. */
+const SNIPER_KNOB: Vec3 = [0.06, -0.015, -0.3];
 /** The flamethrower model's barrel axis on the root's -Z, its butt 0.1 m behind the pivot. */
 const FLAMER_OFFSET = new THREE.Matrix4().makeTranslation(0, -0.1, -0.4);
 
@@ -429,6 +506,9 @@ interface View {
   wind?: number;
   winding?: boolean;
   throwAge?: number;
+  /** The sniper's bolt (null if the model has none), and where it sits home along the bore. */
+  bolt?: THREE.Object3D | null | undefined;
+  boltHome?: number;
 }
 
 /** What pose() needs to aim a gun down its sights: whether to, the stance's aim height, and whether this is the view from the eye. */
@@ -586,6 +666,9 @@ export class Weapons {
   private launcher: THREE.Object3D | null = null;
   private flamer: THREE.Object3D | null = null;
   private stinger: THREE.Object3D | null = null;
+  /** The sniper rifle, merged to one mesh (vertex colours), and its bolt to another (bolt frame: SNIPER_BORE_*). */
+  private sniper: { body: THREE.BufferGeometry; bolt: THREE.BufferGeometry | null } | null = null;
+  private sniperMaterial: THREE.MeshStandardNodeMaterial | null = null;
   /** The Stinger's missile, in the launcher model's frame: shown in the tube when loaded, and flown (rockets-view.ts). */
   missile: THREE.Group | null = null;
   /** The launcher's rocket (warhead and fuse), in the launcher model's frame: shown in the tube when loaded, and flown. */
@@ -721,6 +804,39 @@ export class Weapons {
     this.stinger = model;
   }
 
+  /**
+   * The sniper rifle model, once loaded. It comes as 37 small meshes over 14 flat colours: they're merged into one mesh
+   * with the colours as vertex colours (one draw per rifle), and the bolt into a second that turns and slides.
+   */
+  setSniper(model: THREE.Object3D): void {
+    model.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
+    const body: THREE.BufferGeometry[] = [];
+    const bolt: THREE.BufferGeometry[] = [];
+    const boltFrame = new THREE.Matrix4().makeTranslation(-SNIPER_BORE_X, -SNIPER_BORE_Y, 0);
+    const local = new THREE.Matrix4();
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial | undefined;
+      // The scope's lenses are near-clear glass: left out (the scope is seen from behind only as a dark eyepiece).
+      if (mat && mat.transparent && mat.opacity < 0.5) return;
+      const g = flatGeometry(m.geometry, mat?.color ?? new THREE.Color(0x222222));
+      local.multiplyMatrices(inv, m.matrixWorld);
+      const isBolt = SNIPER_BOLT_PART.test(m.name);
+      if (isBolt) local.premultiply(boltFrame);
+      g.applyMatrix4(local);
+      (isBolt ? bolt : body).push(g);
+    });
+    const merged = body.length ? mergeGeometries(body) : null;
+    const boltGeo = bolt.length ? mergeGeometries(bolt) : null;
+    for (const g of [...body, ...bolt]) g.dispose();
+    if (!merged) return;
+    // Parkerised steel and a polymer stock: a little sheen, not the source's chalky matte.
+    this.sniperMaterial ??= new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
+    this.sniper = { body: merged, bolt: boltGeo };
+  }
+
   /** A fresh mesh group for one weapon, sharing geometry and materials (no carbine until it has loaded). */
   model(weapon: number): THREE.Group {
     const g = new THREE.Group();
@@ -779,6 +895,16 @@ export class Weapons {
     } else if (weapon === Weapon.Sidearm) {
       mesh(this.pistol.frame, this.polymer);
       mesh(this.pistol.slide, this.steel);
+    } else if (weapon === Weapon.Rifle && this.sniper && this.sniperMaterial) {
+      const body = mesh(this.sniper.body, this.sniperMaterial);
+      body.applyMatrix4(SNIPER_OFFSET);
+      if (this.sniper.bolt) {
+        const bolt = mesh(this.sniper.bolt, this.sniperMaterial);
+        bolt.name = 'sniper-bolt';
+        // On the bore's axis, so turning it about Z lifts the handle and moving it along Z works the action.
+        bolt.applyMatrix4(new THREE.Matrix4().makeTranslation(SNIPER_BORE_X, SNIPER_BORE_Y, 0).premultiply(SNIPER_OFFSET));
+      }
+      g.userData.sniper = true;
     } else if (weapon === Weapon.Rifle) {
       mesh(this.rifle.stock, this.composite);
       mesh(this.rifle.metal, this.steel);
@@ -861,6 +987,8 @@ export class Weapons {
     if (v.weapon !== weapon) {
       v.weapon = weapon;
       v.swingAge = Infinity;
+      // A shot from the last gun doesn't rack or work this one's action.
+      v.shotAge = Infinity;
       v.guns.forEach((g, i) => (g.visible = i === weapon));
       if (v.spear) v.spear.gun.visible = false;
     }
@@ -882,6 +1010,16 @@ export class Weapons {
     if (this.launcher && v.guns[Weapon.Launcher]!.children.length === 0) v.guns[Weapon.Launcher]!.add(...this.model(Weapon.Launcher).children);
     if (this.flamer && v.guns[Weapon.Flamethrower]!.children.length === 0) v.guns[Weapon.Flamethrower]!.add(...this.model(Weapon.Flamethrower).children);
     if (this.stinger && v.guns[Weapon.Stinger]!.children.length === 0) v.guns[Weapon.Stinger]!.add(...this.model(Weapon.Stinger).children);
+    if (this.sniper && !v.guns[Weapon.Rifle]!.userData.sniper) {
+      // The real rifle is in: it takes the stand-in's place.
+      const rifle = v.guns[Weapon.Rifle]!;
+      const stand = [...rifle.children];
+      rifle.clear();
+      for (const o of stand) releaseClone(o);
+      rifle.add(...this.model(Weapon.Rifle).children);
+      rifle.userData.sniper = true;
+      v.bolt = undefined;
+    }
     if (def?.kind === 'throw') {
       this.throwPose(v, avatar, weapon, pitch, reloading, dt);
       return;
@@ -949,6 +1087,31 @@ export class Weapons {
       // Down the sights the gun is at the eye, which already sits at the stance's aim height.
       v.root.position.set(...hold.pivot).addScaledVector(tmp.v0.sub(v.standShoulder), 1 - k);
       v.root.updateMatrixWorld(true);
+    }
+    if (weapon === Weapon.Rifle) {
+      // Working the bolt: the handle turns up, draws back and runs home, and the right hand leaves the grip to ride it.
+      v.shotAge += dt * this.timeScale;
+      const pose = boltPose(v.shotAge);
+      const bolt = (v.bolt ??= v.guns[Weapon.Rifle]!.getObjectByName('sniper-bolt') ?? null);
+      if (bolt) {
+        v.boltHome ??= bolt.position.z;
+        bolt.position.z = v.boltHome + pose.back;
+        // The handle is on the right (+X): turning about +Z lifts it.
+        bolt.rotation.z = pose.turn;
+      }
+      if (pose.hand > 0) {
+        const r = Math.hypot(SNIPER_KNOB[0], SNIPER_KNOB[1]);
+        const a = Math.atan2(SNIPER_KNOB[1], SNIPER_KNOB[0]) + pose.turn;
+        const knob: Vec3 = [r * Math.cos(a), r * Math.sin(a), SNIPER_KNOB[2] + pose.back];
+        // The knob is where the gun's bolt sits now (ADS shifts the whole gun; the knob goes with it).
+        const shift = hold === base ? [0, 0, 0] : [hold.right[0] - base.right[0], hold.right[1] - base.right[1], hold.right[2] - base.right[2]];
+        const h = pose.hand;
+        const right: Vec3 = [hold.right[0] + (knob[0] + shift[0]! - hold.right[0]) * h, hold.right[1] + (knob[1] + shift[1]! - hold.right[1]) * h, hold.right[2] + (knob[2] + shift[2]! - hold.right[2]) * h];
+        this.reachArms(v, avatar, { ...hold, right });
+        return;
+      }
+      this.reachArms(v, avatar, hold);
+      return;
     }
     if (weapon === Weapon.Shotgun) {
       // The rack: the pump slides back along the bore and home again, and the left hand rides it.
@@ -1364,6 +1527,9 @@ export class Weapons {
     this.pistol.slide.dispose();
     this.rifle.stock.dispose();
     this.rifle.metal.dispose();
+    this.sniper?.body.dispose();
+    this.sniper?.bolt?.dispose();
+    this.sniperMaterial?.dispose();
     this.bat.dispose();
     this.c4Geometry.dispose();
     this.mineGeometry.dispose();

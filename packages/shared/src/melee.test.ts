@@ -39,7 +39,8 @@ describe('weapon switching', () => {
   it('cycles through what you carry only, wrapping round', () => {
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Carbine)).toBe(Weapon.Sidearm);
     // Fists are always carried: the unarmed slot comes round after the guns.
-    expect(nextWeapon(STARTING_WEAPONS, Weapon.Sidearm)).toBe(Weapon.Fists);
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.Sidearm)).toBe(Weapon.Rifle);
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.Rifle)).toBe(Weapon.Fists);
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Fists)).toBe(Weapon.Shotgun);
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Shotgun)).toBe(Weapon.Launcher);
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Launcher)).toBe(Weapon.Flamethrower);
@@ -47,7 +48,7 @@ describe('weapon switching', () => {
     expect(nextWeapon(STARTING_WEAPONS, Weapon.C4)).toBe(Weapon.Mine);
     expect(nextWeapon(STARTING_WEAPONS, Weapon.Mine)).toBe(Weapon.Carbine);
     const all = STARTING_WEAPONS | weaponBit(Weapon.Bat);
-    expect(nextWeapon(all, Weapon.Sidearm)).toBe(Weapon.Bat);
+    expect(nextWeapon(all, Weapon.Rifle)).toBe(Weapon.Bat);
     expect(nextWeapon(all, Weapon.Bat)).toBe(Weapon.Fists);
     expect(nextWeapon(weaponBit(Weapon.Sword), Weapon.Sword)).toBe(Weapon.Sword);
     // Throwables have their own key: cycling skips them, and from one goes on to the next gun.
