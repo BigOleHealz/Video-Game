@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { MORTAR_MAX_ELEVATION, MORTAR_MIN_ELEVATION, mortarTube, Weapon } from '@game/shared';
 import { BASEPLATE_FORWARD, LaidMortar, MortarParts } from './mortar-model';
+import { MortarView } from './mortar-view';
 import { mortarLine, slotKey } from './hud';
 
 describe('the laid mortar', () => {
@@ -55,5 +56,33 @@ describe('mortar HUD', () => {
     // Carried level the mouth points ahead at shoulder height; set down it points up at the elevation.
     expect(down.y - 0).toBeGreaterThan(0.6);
     expect(up.y).toBeGreaterThan(1);
+  });
+});
+
+describe('the landing marker', () => {
+  const aim = { tube: { x: 0, y: 0.85, z: 0 }, spot: { x: 0, y: 0, z: -60 }, kind: 5, pitch: 1.2, flight: 5 };
+
+  it('lies flat on the ground at the spot when nothing is in the way', () => {
+    const v = new MortarView(new MortarParts());
+    for (let i = 0; i < 4; i++) v.aim(null);
+    v.aim(aim);
+    const m = v.marker()!;
+    expect(m.z).toBeCloseTo(-60, 5);
+    expect(m.normal.y).toBeCloseTo(1, 5);
+    expect(m.warn).toBe(false);
+    v.dispose();
+  });
+
+  it("stands up against a wall the arc meets, just off its face, and turns red when it won't fire", () => {
+    const v = new MortarView(new MortarParts());
+    for (let i = 0; i < 4; i++) v.aim(null);
+    v.aim({ ...aim, land: { x: 0, y: 6, z: -40, t: 3, struck: true, normal: { x: 0, y: 0, z: 1 } }, warn: true });
+    const m = v.marker()!;
+    expect(m.y).toBeCloseTo(6, 5);
+    expect(m.z).toBeGreaterThan(-40);
+    expect(m.z).toBeLessThan(-39.8);
+    expect(m.normal.z).toBeCloseTo(1, 5);
+    expect(m.warn).toBe(true);
+    v.dispose();
   });
 });

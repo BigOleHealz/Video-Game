@@ -304,10 +304,10 @@ export interface Arms {
   cannonClock?: number;
   coaxNext?: number;
   coaxClock?: number;
-  /** At a HIMARS's wheel: the tick the pod is reloaded, and the salvo going out (its spot, the next rocket's tick and tube). */
+  /** At a HIMARS's wheel: the tick the pod may loose its next rocket (or, once empty, is reloaded), and the rockets left in its tubes (unset: full). */
   salvoReady?: number;
   salvoClock?: number;
-  salvo?: { truck: number; spot: { x: number; y: number; z: number }; next: number; tube: number } | undefined;
+  podRounds?: number | undefined;
   /** On foot, aiming down the sights of a gun that has them (Buttons.Sights). Sent, so others draw the gun at the eye. */
   sights?: boolean;
   /**
@@ -641,11 +641,8 @@ export class Combat {
       arms.driveBy = false;
       arms.lock = null;
       if (!p.down && !seat.wrecked) this.himarsFire(id, arms, seat, input, tick);
-      else arms.salvo = undefined;
       return;
     }
-    // Out of the cab (or dead) mid-salvo: the rest of it stays in the tubes.
-    arms.salvo = undefined;
     arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
     arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
     // The mortar is laid while it's sighted: set down where they stand, and packed away again if they leave the spot.
@@ -1570,36 +1567,27 @@ export class Combat {
   }
 
   /**
-   * A HIMARS's trigger: with the pod laid where the driver aims, its first second of flight clear and the pod loaded,
-   * it ripples six rockets onto the spot the aim picks (shared himars.ts), one every SALVO_RIPPLE_TICKS, then reloads.
+   * A HIMARS's trigger: each press looses one rocket, the next tube's, onto the spot the aim picks (shared himars.ts),
+   * once the pod is laid and that rocket's first second of flight is clear. Holding it ripples the rest, one every
+   * SALVO_RIPPLE_TICKS. The pod keeps its count of rockets (leaving the cab doesn't reload it); empty, it reloads in full.
    */
   private himarsFire(id: number, arms: Arms, truck: VehicleState, input: InputCommand, tick: number): void {
-    if (!arms.salvo && input.buttons & Buttons.Fire && input.buttons & Buttons.Sights && ready(arms, arms.salvoReady, arms.salvoClock, tick)) {
-      const pitch = input.pitch ?? 0;
-      if (!podLaid(truck, input.yaw, himarsElevation(pitch))) return;
-      const spot = himarsSpot(truck, input.yaw, pitch, (x, z) => this.mortarGround(x, z));
-      if (!this.salvoClear(truck, spot)) return;
-      arms.salvoReady = tick + HIMARS_RELOAD_TICKS;
-      arms.salvoClock = arms.clock + HIMARS_RELOAD_TICKS;
-      arms.salvo = { truck: truck.id, spot: { x: spot.x, y: spot.y, z: spot.z }, next: tick, tube: 0 };
-    }
-    const salvo = arms.salvo;
-    if (!salvo || salvo.truck !== truck.id || tick < salvo.next) return;
-    const r = salvoRocket(truck, salvo.tube, salvo.spot);
+    if (!(input.buttons & Buttons.Fire && input.buttons & Buttons.Sights) || !ready(arms, arms.salvoReady, arms.salvoClock, tick)) return;
+    // Empty and past its reload: a full pod.
+    const left = arms.podRounds || SALVO_ROCKETS;
+    const pitch = input.pitch ?? 0;
+    if (!podLaid(truck, input.yaw, himarsElevation(pitch))) return;
+    const spot = himarsSpot(truck, input.yaw, pitch, (x, z) => this.mortarGround(x, z));
+    const tube = SALVO_ROCKETS - left;
+    const r = salvoRocket(truck, tube, spot);
+    if (!salvoClear(r, rocketSpeed(r), (ox, oy, oz, dx, dy, dz, length) => this.sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id) !== null)) return;
     this.putRocket({ id: 0, shooter: id, x: r.x, y: r.y, z: r.z, dx: r.dx, dy: r.dy, dz: r.dz, tick, kind: r.kind }, truck.x, truck.z, tick);
     this.peds?.alarm(truck.x, truck.z, GUNFIRE_SCARE * 3, tick);
-    salvo.tube++;
-    salvo.next = tick + SALVO_RIPPLE_TICKS;
-    if (salvo.tube >= SALVO_ROCKETS) arms.salvo = undefined;
-  }
-
-  /** Whether every rocket of a salvo on `spot` from this truck's pod clears the cover over it (its own truck aside). */
-  private salvoClear(truck: VehicleState, spot: { x: number; y: number; z: number }): boolean {
-    for (let i = 0; i < SALVO_ROCKETS; i++) {
-      const r = salvoRocket(truck, i, spot);
-      if (!salvoClear(r, rocketSpeed(r), (ox, oy, oz, dx, dy, dz, length) => this.sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id) !== null)) return false;
-    }
-    return true;
+    arms.podRounds = left - 1;
+    // Next rocket after the cycle delay; the last one starts the reload.
+    const wait = left - 1 > 0 ? SALVO_RIPPLE_TICKS : HIMARS_RELOAD_TICKS;
+    arms.salvoReady = tick + wait;
+    arms.salvoClock = arms.clock + wait;
   }
 
   /** Puts a rocket (or shell) in the air with the next id; the oldest goes off early when the room is full. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MORTAR_MAX_RANGE, MORTAR_MIN_RANGE, MORTAR_TUBE_FORWARD, mortarAim, mortarAimAt } from '@game/shared';
-import { MORTAR_FIRST_RANGE, MORTAR_PACK_TIME, MORTAR_SET_TIME, MortarAimer, panSpot, spotterCamera } from './mortar-aim';
+import { MORTAR_FIRST_RANGE, MORTAR_PACK_TIME, MORTAR_SET_TIME, MortarAimer, mortarEdge, panSpot, spotterCamera } from './mortar-aim';
 import { mortarReadout } from './hud';
 
 describe('aiming the laid mortar', () => {
@@ -73,5 +73,33 @@ describe('aiming the laid mortar', () => {
     expect(laid.line).toBe('RANGE 120 m · 6.2 s');
     expect(laid.hint).toContain('E: PICK UP');
     expect(mortarReadout({ range: 120, flight: 6, ready: true, blocked: true }).line).toContain('UNDER COVER');
+  });
+
+  it('pushed past its reach the spot stops dead at the edge, and the readout says MAX or MIN RANGE (regression: it looked like it kept going and the click did nothing)', () => {
+    const m = new MortarAimer();
+    m.update(true, 0, 0, 0, 0, 0);
+    expect(m.edge(0, 0)).toBeNull();
+    // Shove it far past the farthest: it sits on the edge and stays there however much more it's pushed.
+    for (let i = 0; i < 50; i++) m.pan(0, 0, 0, -1);
+    const held = { ...m.spot };
+    expect(Math.hypot(held.x, held.z) - MORTAR_TUBE_FORWARD).toBeCloseTo(MORTAR_MAX_RANGE, 3);
+    m.pan(0, 0, 0, -1);
+    expect(m.spot.x).toBeCloseTo(held.x, 6);
+    expect(m.spot.z).toBeCloseTo(held.z, 6);
+    expect(m.edge(0, 0)).toBe('far');
+    const at = mortarAimAt(0, 0, m.spot.x, m.spot.z);
+    expect(mortarReadout({ range: at.range, flight: 10.3, ready: true, edge: m.edge(0, 0) }).line).toBe(`MAX RANGE ${MORTAR_MAX_RANGE} m · 10.3 s`);
+    // And pulled back past the closest.
+    for (let i = 0; i < 500; i++) m.pan(0, 0, 0, 0.01);
+    expect(m.edge(0, 0)).toBe('near');
+    expect(mortarEdge(0, 0, 0, -100)).toBeNull();
+  });
+
+  it("the readout turns red when it won't fire: under cover, or a click that couldn't (still loading)", () => {
+    expect(mortarReadout({ range: 120, flight: 6, ready: true }).warn).toBe(false);
+    expect(mortarReadout({ range: 120, flight: 6, ready: true, blocked: true }).warn).toBe(true);
+    const loading = mortarReadout({ range: 120, flight: 6, ready: true, reloading: true, refused: true });
+    expect(loading.line).toContain('LOADING');
+    expect(loading.warn).toBe(true);
   });
 });
