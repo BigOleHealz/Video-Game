@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { color, instancedBufferAttribute, mix, uniform } from 'three/tsl';
+import { attribute, color, instancedBufferAttribute, mix, step, uniform, vec3 } from 'three/tsl';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { palmTrees, signalLight, signalPoses, type BlockLayout, type PropPose as FallPose } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
@@ -86,8 +87,21 @@ export class StreetProps {
       this.signals.lit = lit;
       const up = new THREE.Vector3(0, 1, 0);
       this.signals.rest = signals.map((s) => new THREE.Matrix4().compose(new THREE.Vector3(s.x, 0, s.z), new THREE.Quaternion().setFromAxisAngle(up, s.yaw), new THREE.Vector3(1, 1, 1)));
-      const lamp: Record<string, [number, 'x' | 'y' | 'z']> = { 'signal-red': [0xff2a12, 'x'], 'signal-amber': [0xffa21a, 'y'], 'signal-green': [0x2bff8a, 'z'] };
+      // The three lamps share one mesh (one draw, not three): each vertex knows its lamp (0 red, 1 amber, 2 green).
+      const lamps = ['signal-red', 'signal-amber', 'signal-green'];
       const state = instancedBufferAttribute(lit, 'vec2' as const);
+      const lampParts: THREE.BufferGeometry[] = [];
+      const add = (g: THREE.BufferGeometry, material: THREE.Material, name: string, shadows: boolean): void => {
+        const mesh = new THREE.InstancedMesh(g, material, signals.length);
+        this.signals.rest.forEach((m, i) => mesh.setMatrixAt(i, m));
+        mesh.name = `signals:${name}`;
+        mesh.castShadow = shadows;
+        mesh.receiveShadow = true;
+        mesh.computeBoundingSphere();
+        this.signals.meshes.push(mesh);
+        this.disposables.push(mesh);
+        this.group.add(mesh);
+      };
       for (const [name, part] of assemble(kit.pieces, one)) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.BufferAttribute(part.position, 3));
@@ -95,28 +109,27 @@ export class StreetProps {
         g.setAttribute('uv', new THREE.BufferAttribute(part.uv, 2));
         g.setAttribute('color', new THREE.BufferAttribute(part.color, 3));
         g.setIndex(new THREE.BufferAttribute(part.index, 1));
-        this.disposables.push(g);
-        let material: THREE.Material;
-        const spec = lamp[name];
-        if (spec) {
-          const m = new THREE.MeshStandardNodeMaterial({ color: 0x111111, roughness: 0.2 });
-          // This instance's group picks its lamp state; a signal without power shows nothing.
-          const on = mix(this.phase[0]![spec[1]], this.phase[1]![spec[1]], state.x).mul(state.y);
-          m.emissiveNode = color(spec[0]).mul(on).mul(4);
-          this.disposables.push(m);
-          material = m;
-        } else {
-          material = kit.material(name);
+        const which = lamps.indexOf(name);
+        if (which >= 0) {
+          g.setAttribute('signalLamp', new THREE.BufferAttribute(new Float32Array(part.position.length / 3).fill(which), 1));
+          lampParts.push(g);
+          continue;
         }
-        const mesh = new THREE.InstancedMesh(g, material, signals.length);
-        this.signals.rest.forEach((m, i) => mesh.setMatrixAt(i, m));
-        mesh.name = `signals:${name}`;
-        mesh.castShadow = !spec && quality.propShadows;
-        mesh.receiveShadow = true;
-        mesh.computeBoundingSphere();
-        this.signals.meshes.push(mesh);
-        this.disposables.push(mesh);
-        this.group.add(mesh);
+        this.disposables.push(g);
+        add(g, kit.material(name), name, quality.propShadows);
+      }
+      if (lampParts.length) {
+        const g = mergeGeometries(lampParts);
+        for (const p of lampParts) p.dispose();
+        this.disposables.push(g);
+        const m = new THREE.MeshStandardNodeMaterial({ color: 0x111111, roughness: 0.2 });
+        // This instance's group picks its lamp state (a one-hot red, amber, green); a signal without power shows nothing.
+        const id = attribute<'float'>('signalLamp', 'float');
+        const which = vec3(step(id, 0.5), step(0.5, id).mul(step(id, 1.5)), step(1.5, id));
+        const on = mix(this.phase[0]!, this.phase[1]!, state.x).mul(which).mul(state.y);
+        m.emissiveNode = color(0xff2a12).mul(on.x).add(color(0xffa21a).mul(on.y)).add(color(0x2bff8a).mul(on.z)).mul(4);
+        this.disposables.push(m);
+        add(g, m, 'lamps', false);
       }
     }
   }

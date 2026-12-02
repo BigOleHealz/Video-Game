@@ -4,7 +4,7 @@ import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infect
 import { GAITS, groundIdleClip, Locomotion, type HoopPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
-import { setCasting, ViewShadowTest } from './shadow-casters';
+import { castCharacterShadows, setCasting, ViewShadowTest } from './shadow-casters';
 import { releaseClone } from './release';
 import type { Hurry } from './deferred-builds';
 import { PELVIS_ON_SEAT, partyClip, partySpotAt, personal, SWIMMER_ROOT_Y } from './party-pose';
@@ -142,6 +142,8 @@ export class PedestrianView {
     private crowdLimit = 0,
     /** Whether partiers cast sun shadows (off on Low). */
     private crowdShadows = true,
+    /** Whether a person's alpha-card mesh (lashes, fringes) casts a sun shadow (off on Low: castCharacterShadows). */
+    private cardShadows = true,
   ) {
     this.group.name = 'pedestrians';
     this.castSize = Math.max(1, Math.min(PED_CAST.length, castSize));
@@ -217,7 +219,7 @@ export class PedestrianView {
       void Promise.all([this.assets.instantiate(cast.model, this.lod), this.clips(cast.clips)])
         .then(([model, set]) => {
           if (this.views.get(id) !== view) return;
-          model.traverse((o) => { o.castShadow = true; });
+          castCharacterShadows(model, this.cardShadows);
           view.model = model;
           if (isInfected(look)) this.infectView(id, view, model);
           model.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.castShadow) view.casters.push(o); });

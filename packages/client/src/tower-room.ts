@@ -218,48 +218,62 @@ export class TowerRoomView {
 
 /**
  * The street doors on the hero towers' sidewalk faces: a lit glass doorway with the tower's name over it, so
- * players can see where to press Use. A handful of meshes, always loaded (they sit at the spawn block).
+ * players can see where to press Use. Always loaded (they sit at the spawn block), so every tower's doors are merged
+ * into three draws: the glass, the frames and canopies, and the name signs (one canvas, a row per tower).
  */
 export function towerDoors(): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
-  const textures: THREE.Texture[] = [];
   const glass = std(0x9fb4bf, 0.1, 0.2, 0xffe9c4, 0.9);
   const frame = std(0x1c1d1f, 0.4, 0.7);
-  for (const t of TOWERS) {
+  const parts: Record<'glass' | 'frame' | 'sign', THREE.BufferGeometry[]> = { glass: [], frame: [], sign: [] };
+  const rowHeight = 96;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = rowHeight * TOWERS.length;
+  const c = canvas.getContext('2d')!;
+  c.font = '600 56px system-ui, sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  const place = new THREE.Matrix4();
+  const turn = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  TOWERS.forEach((t, row) => {
     // The face is 2 m behind the door spot, on the side away from the sidewalk.
     const out = Math.sign(t.doorExit.x - t.door.x) || 1;
     const fx = t.door.x - out * 2 + out * 0.04;
-    const yaw = out > 0 ? Math.PI / 2 : -Math.PI / 2;
-    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, y: number, d = 0): void => {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(fx + out * d, y, t.door.z);
-      m.rotation.y = yaw;
-      group.add(m);
+    turn.setFromAxisAngle(up, out > 0 ? Math.PI / 2 : -Math.PI / 2);
+    const add = (part: keyof typeof parts, geo: THREE.BufferGeometry, y: number, d = 0): void => {
+      place.compose(new THREE.Vector3(fx + out * d, y, t.door.z), turn, new THREE.Vector3(1, 1, 1));
+      parts[part].push(geo.applyMatrix4(place));
     };
-    add(new THREE.BoxGeometry(3, 2.8, 0.06), glass, 1.4);
-    add(new THREE.BoxGeometry(3.3, 0.16, 0.12), frame, 2.88, 0.03);
-    add(new THREE.BoxGeometry(0.06, 2.8, 0.1), frame, 1.4, 0.03);
+    add('glass', new THREE.BoxGeometry(3, 2.8, 0.06), 1.4);
+    add('frame', new THREE.BoxGeometry(3.3, 0.16, 0.12), 2.88, 0.03);
+    add('frame', new THREE.BoxGeometry(0.06, 2.8, 0.1), 1.4, 0.03);
     // A canopy over the door.
-    add(new THREE.BoxGeometry(4.2, 0.12, 1.6), frame, 3.3, 0.8);
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 96;
-    const c = canvas.getContext('2d')!;
+    add('frame', new THREE.BoxGeometry(4.2, 0.12, 1.6), 3.3, 0.8);
     c.fillStyle = t.id === 'maravela' ? '#e2c27a' : '#e6eaee';
-    c.font = '600 56px system-ui, sans-serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText(t.name.toUpperCase(), 256, 50);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    textures.push(tex);
-    add(new THREE.PlaneGeometry(4, 0.75), new THREE.MeshBasicNodeMaterial({ map: tex, transparent: true }), 3.85, 0.02);
+    c.fillText(t.name.toUpperCase(), 256, row * rowHeight + 50);
+    // This tower's row of the shared canvas (canvas rows run down from the top; uv v runs up).
+    const sign = new THREE.PlaneGeometry(4, 0.75);
+    const uv = sign.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / TOWERS.length);
+    add('sign', sign, 3.85, 0.02);
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const signs = new THREE.MeshBasicNodeMaterial({ map: tex, transparent: true });
+  for (const [name, mat] of [['glass', glass], ['frame', frame], ['sign', signs]] as const) {
+    const merged = mergeGeometries(parts[name]);
+    for (const g of parts[name]) g.dispose();
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.name = `tower-doors:${name}`;
+    group.add(mesh);
   }
   return {
     group,
     dispose() {
       group.traverse(disposeObject);
-      for (const t of textures) t.dispose();
+      tex.dispose();
       group.removeFromParent();
     },
   };
