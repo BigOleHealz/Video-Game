@@ -95,6 +95,13 @@ export const FRENZY_KILL = 14;
 /** A swimmer this close to the blood (m) is charged by a frenzied shark. */
 export const FRENZY_BITE_RANGE = 14;
 const FRENZY_ARRIVE = 38;
+/** A frenzied shark goes for prey this close to it (m), and keeps the blood it left fresh this long while it does (s). */
+export const FRENZY_PREY_RANGE = 45;
+const PREY_KEEPS_BLOOD = 3;
+/** Speed of a frenzied shark running prey down (m/s): faster than a charge at a swimmer. */
+const PREY_SPEED = 7;
+/** Sharks this close to new blood (m) leave the frenzy they're in for it: the kill they were just at. */
+const FRENZY_JOIN = 30;
 /** Circling radius about the blood (m, varied per shark), and seconds between one shark's lunges (at random in the range). */
 const FRENZY_RADIUS: readonly [number, number] = [3.5, 7];
 const LUNGE_EVERY: readonly [number, number] = [1.4, 3.6];
@@ -209,6 +216,11 @@ export class Marine {
   private exposure = new Map<number, number>();
   /** Blood in the water drawing sharks into a frenzy. */
   readonly blood: Blood[] = [];
+  /**
+   * Animals in the water a frenzy goes after (a dog thrown into the bay, Room wires it): a frenzied shark with one
+   * within FRENZY_PREY_RANGE leaves the blood and runs it down, and whatever owns it decides when it's taken.
+   */
+  prey: () => readonly { x: number; z: number }[] = () => [];
 
   constructor(
     private sim: Simulation,
@@ -403,12 +415,13 @@ export class Marine {
   }
 
   /** Open water `distance` from (x, z), on bearing `yaw` if possible (in front of a swimmer, so they see the fin coming). */
-  private arrival(x: number, z: number, yaw: number, distance = ARRIVE_DISTANCE): { x: number; z: number } | null {
+  private arrival(x: number, z: number, yaw: number, distance = ARRIVE_DISTANCE, clear = false): { x: number; z: number } | null {
     for (let j = 0; j < 12; j++) {
       const a = yaw + (j % 2 ? 1 : -1) * Math.ceil(j / 2) * (TAU / 12);
       const ex = x - Math.sin(a) * distance;
       const ez = z - Math.cos(a) * distance;
-      if (openWater(this.lands, ex, ez, 5, 4)) return { x: ex, z: ez };
+      // (A frenzy's sharks come in from where they can swim straight to the blood: not across a bridge or a beach.)
+      if (openWater(this.lands, ex, ez, 5, 4) && (!clear || this.clearRun(ex, ez, x, z))) return { x: ex, z: ez };
     }
     return null;
   }
@@ -862,6 +875,18 @@ export class Marine {
   }
 
   /** Open water `look` metres ahead of an animal on `heading` (a method, not a closure made every tick). */
+  /**
+   * Whether a hunting shark can swim straight from (ax, az) to (bx, bz): deep, open water the whole way (not over a
+   * beach's shallows, round an island or under a bridge, which it won't go), up to `stop` short of the far end.
+   */
+  private clearRun(ax: number, az: number, bx: number, bz: number, stop = 4): boolean {
+    const len = Math.hypot(bx - ax, bz - az);
+    for (let t = 0; t < len - stop; t += 2) {
+      if (!openWater(this.lands, ax + ((bx - ax) * t) / len, az + ((bz - az) * t) / len, 1.6, 1.5)) return false;
+    }
+    return true;
+  }
+
   private openAhead(a: Animal, heading: number, look: number, minDepth: number, pad: number): boolean {
     return openWater(this.lands, a.x - Math.sin(heading) * look, a.z - Math.cos(heading) * look, minDepth, pad);
   }
@@ -901,7 +926,10 @@ export class Marine {
       return;
     }
     if (this.blood.length >= MAX_BLOOD) this.blood.shift();
-    this.blood.push({ x, y: Math.min(y, WATER_LEVEL - 0.5), z, until: tick + toTicks(seconds) });
+    const b = { x, y: Math.min(y, WATER_LEVEL - 0.5), z, until: tick + toTicks(seconds) };
+    this.blood.push(b);
+    // Sharks already in a frenzy close by (the ones that just ran the prey down) feed on it here, not back where they were.
+    for (const s of this.animals) if (s.species === Species.Shark && s.phase === MarinePhase.Frenzy && alive(s) && Math.hypot(s.x - x, s.z - z) < FRENZY_JOIN) this.frenzy(s, b, tick);
     this.recruit(tick);
   }
 
@@ -915,7 +943,7 @@ export class Marine {
       // Cruising sharks within range come; a hunt or a kill already under way carries on.
       for (const s of sharks) {
         if (joined >= FRENZY_SHARKS && at(s) > FRENZY_RANGE * 0.5) break;
-        if (s.phase !== MarinePhase.Cruise || at(s) > FRENZY_RANGE) continue;
+        if (s.phase !== MarinePhase.Cruise || at(s) > FRENZY_RANGE || !this.clearRun(s.x, s.z, b.x, b.z)) continue;
         this.frenzy(s, b, tick);
         joined++;
       }
@@ -923,7 +951,7 @@ export class Marine {
       for (const s of sharks) {
         if (joined >= FRENZY_SHARKS) break;
         if (s.phase !== MarinePhase.Cruise || !this.unseen(s.x, s.z)) continue;
-        const entry = this.arrival(b.x, b.z, s.id * 2.1 + tick * 0.01, FRENZY_ARRIVE);
+        const entry = this.arrival(b.x, b.z, s.id * 2.1 + tick * 0.01, FRENZY_ARRIVE, true);
         if (!entry) continue;
         s.x = entry.x;
         s.z = entry.z;
@@ -963,6 +991,23 @@ export class Marine {
       s.target = id;
       s.lunging = false;
       s.until = tick + toTicks(CHARGE_TIMEOUT);
+      return;
+    }
+    // Prey in the water near: straight at it, fin up, and the frenzy doesn't end while it's at it.
+    let prey: { x: number; z: number } | null = null;
+    let preyD = FRENZY_PREY_RANGE;
+    for (const q of this.prey()) {
+      const pd = Math.hypot(q.x - s.x, q.z - s.z);
+      if (pd < preyD) {
+        preyD = pd;
+        prey = q;
+      }
+    }
+    if (prey) {
+      s.lunging = false;
+      b.until = Math.max(b.until, tick + toTicks(PREY_KEEPS_BLOOD));
+      s.until = b.until;
+      this.swim(s, prey.x, prey.z, preyD > 6 ? PREY_SPEED : 3, preyD > 12 ? 0.6 : 0.2, 2.6, 10, true);
       return;
     }
     const d = Math.hypot(s.x - b.x, s.z - b.z);
