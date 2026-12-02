@@ -665,13 +665,19 @@ Four herring-gull calls cut from one close recording: [Seagull by Vurca](https:/
 
 Barks, growls, a bite, whimpers and yelps for the walked dogs, all [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) Freesound recordings fetched through the LAION Freesound mirror. Each was trimmed, mixed to mono, high-passed at 150 Hz, level-matched and faded, with an AAC (`.m4a`) copy for browsers that cannot decode Opus. Attribution is not required.
 
-| File | Source | Author |
-| --- | --- | --- |
-| `dog-bark-1` to `dog-bark-4` | [Dog Barking Single 1](https://freesound.org/s/483181/), [2](https://freesound.org/s/483180/), [3](https://freesound.org/s/483187/), [4](https://freesound.org/s/483186/) | SpaceJoe |
-| `dog-growl-1`, `dog-growl-2` | [Growling Dog 1](https://freesound.org/s/483188/), [Growling Dog 2](https://freesound.org/s/483190/) | SpaceJoe |
-| `dog-bite-1` | [Aggressive Barking Dog - 1](https://freesound.org/s/483176/) | SpaceJoe |
-| `dog-whimper-1`, `dog-whimper-2` | [Dog Whimper 1](https://freesound.org/s/495656/), [Dog Whimper 2](https://freesound.org/s/495661/) | aunrea |
-| `dog-yelp-1` to `dog-yelp-3` | [Dog's Yelping 5](https://freesound.org/s/160474/), [Dog's Yelping 6](https://freesound.org/s/160477/) | unfa |
+| Recording (file) | Author |
+| --- | --- |
+| [Dog Barking Single 1](https://freesound.org/people/SpaceJoe/sounds/483181/) (`dog-bark-1`) | SpaceJoe |
+| [Dog Barking Single 2](https://freesound.org/people/SpaceJoe/sounds/483180/) (`dog-bark-2`) | SpaceJoe |
+| [Dog Barking Single 3](https://freesound.org/people/SpaceJoe/sounds/483187/) (`dog-bark-3`) | SpaceJoe |
+| [Dog Barking Single 4](https://freesound.org/people/SpaceJoe/sounds/483186/) (`dog-bark-4`) | SpaceJoe |
+| [Growling Dog 1](https://freesound.org/people/SpaceJoe/sounds/483188/) (`dog-growl-1`) | SpaceJoe |
+| [Growling Dog 2](https://freesound.org/people/SpaceJoe/sounds/483190/) (`dog-growl-2`) | SpaceJoe |
+| [Aggressive Barking Dog - 1](https://freesound.org/people/SpaceJoe/sounds/483176/) (`dog-bite-1`) | SpaceJoe |
+| [Dog Whimper 1](https://freesound.org/people/aunrea/sounds/495656/) (`dog-whimper-1`) | aunrea |
+| [Dog Whimper 2](https://freesound.org/people/aunrea/sounds/495661/) (`dog-whimper-2`) | aunrea |
+| [Dog's Yelping 5](https://freesound.org/people/unfa/sounds/160474/) (`dog-yelp-1, dog-yelp-2`) | unfa |
+| [Dog's Yelping 6](https://freesound.org/people/unfa/sounds/160477/) (`dog-yelp-3`) | unfa |
 
 ## Shark-kill voices and gurgles (`voice/`, `water/`)
 
