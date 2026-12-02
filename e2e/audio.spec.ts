@@ -32,8 +32,11 @@ test('a second player\'s gunfire is heard after the first tap', async ({ browser
   await Promise.all([join(a), join(b)]);
 
   await expect.poll(async () => (await audio(b))?.loaded.length ?? 0, { timeout: 60_000 }).toBeGreaterThanOrEqual(15);
-  // The gunfire's indoor tails and the tank's turbine, tracks and squeal decode with the rest.
-  await expect.poll(async () => (await audio(b))?.loaded ?? [], { timeout: 60_000 }).toEqual(expect.arrayContaining(['carbine-room', 'sidearm-room', 'tank-turbine', 'tank-tracks', 'tank-squeal']));
+  // The gunfire's indoor tails and the tyre squeal decode with the rest. The tank's, the boats' and the jets' recordings
+  // do not: they are fetched when one is heard, to keep them out of the first download.
+  await expect.poll(async () => (await audio(b))?.loaded ?? [], { timeout: 60_000 }).toEqual(expect.arrayContaining(['carbine-room', 'sidearm-room', 'tire-squeal']));
+  expect((await audio(b))?.loaded).not.toEqual(expect.arrayContaining(['tank-turbine']));
+  expect((await audio(b))?.loaded).not.toEqual(expect.arrayContaining(['jetski-run']));
   // Tap to unlock (a click on the page, as on a phone). Real browsers keep the context suspended until then.
   await b.mouse.click(480, 270);
   await expect.poll(async () => (await audio(b))?.state, { timeout: 30_000 }).toBe('running');
