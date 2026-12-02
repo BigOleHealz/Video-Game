@@ -8,6 +8,8 @@ import {
   pickupSpots,
   type Armory,
   type Simulation,
+  TICK_HZ,
+  WATER_LEVEL,
   type WeaponPickup,
 } from '@game/shared';
 import type { Combat } from './combat';
@@ -16,6 +18,10 @@ interface Placed extends WeaponPickup {
   /** The tick a taken pickup comes back, 0 while it's lying there. */
   back: number;
 }
+
+/** A weapon lost over open water sinks to this depth under the surface (m) and is shown for this long (ticks). */
+export const SUNK_DEPTH = 1.2;
+export const SUNK_TICKS = 3 * TICK_HZ;
 
 interface Dropped extends WeaponPickup {
   until: number;
@@ -46,7 +52,11 @@ export class WeaponPickups {
 
   drop(weapon: number, x: number, y: number, z: number, tick: number): void {
     if (this.dropped.length >= this.maxDropped) this.dropped.shift();
-    this.dropped.push({ id: this.nextDropId, weapon, x, y, z, until: tick + DROPPED_PICKUP_TICKS });
+    // Let go over open water, it goes under (clients splash as it appears) and is gone in a few seconds: nothing to pick up.
+    const sea = y < WATER_LEVEL + 0.5 && this.sim.physics.carGround(x, z).y < WATER_LEVEL;
+    if (sea) {
+      this.dropped.push({ id: this.nextDropId, weapon, x, y: WATER_LEVEL - SUNK_DEPTH, z, until: tick + SUNK_TICKS });
+    } else this.dropped.push({ id: this.nextDropId, weapon, x, y, z, until: tick + DROPPED_PICKUP_TICKS });
     this.nextDropId = this.nextDropId >= 0xffff ? DROPPED_PICKUP_BASE : this.nextDropId + 1;
   }
 
@@ -58,6 +68,7 @@ export class WeaponPickups {
       for (const k of this.placed) if (!k.back && near(p, k) && this.combat.give(id, k.weapon, tick)) k.back = tick + PICKUP_RESPAWN_TICKS;
       for (let i = this.dropped.length - 1; i >= 0; i--) {
         const k = this.dropped[i]!;
+        if (k.y < WATER_LEVEL) continue;
         if (near(p, k) && this.combat.give(id, k.weapon, tick)) this.dropped.splice(i, 1);
       }
     }

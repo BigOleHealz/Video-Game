@@ -183,6 +183,8 @@ export class GameAudio {
   private handling = new HandlingTracker();
   private ground: GroundProbe = () => 'concrete';
   private handlingLoading = false;
+  /** A casing that fell into the bay at (x, z), told as it lands (the picture of the splash; its sound is the casing's own). */
+  onCasingWater: ((x: number, z: number) => void) | null = null;
   /** Seconds (audio clock) a casing last landed, so a full-auto burst tinkles instead of roaring. */
   private lastCasing = -1;
   private impactsThisSnapshot = 0;
@@ -609,7 +611,15 @@ export class GameAudio {
     const when = ctx.currentTime + delay;
     if (when - this.lastCasing < 0.08) return;
     this.lastCasing = when;
-    const c = casingSound(this.ground(at.x, at.y, at.z));
+    const ground = this.ground(at.x, at.y, at.z);
+    const c = casingSound(ground);
+    // Dropped into the bay: a plink and a small ring where it lands (the shooter's feet, a stride to one side).
+    if (ground === 'water' && this.onCasingWater) {
+      const fall = this.onCasingWater;
+      const x = at.x + 0.4;
+      const z = at.z + 0.3;
+      setTimeout(() => { if (!this.disposed) fall(x, z); }, delay * 1000);
+    }
     // A casing lands a stride from the shooter's feet, to one side; your own is right beside you.
     const spot = own ? { x: this.listener.x + 0.5, y: this.listener.y, z: this.listener.z + 0.3 } : at;
     this.play(c.name, spot, PROFILES.step, { level: 0.55 * c.level, rate: c.rate * (0.92 + 0.16 * unit(this.counter * 3 + 1)), own: false, after: delay });
