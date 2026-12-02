@@ -139,7 +139,7 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarImpact, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock, isHimars, podUp, isHimarsRocket, himarsSpot, salvoRocket, salvoClear, podLaid, himarsElevation, HIMARS_RELOAD_TICKS, SALVO_ROCKETS, rocketSpeed } from '@game/shared';
+import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarImpact, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock, isHimars, podUp, isHimarsRocket, himarsSpot, salvoRocket, salvoClear, podLaid, himarsElevation, HIMARS_RELOAD_TICKS, SALVO_ROCKETS, SALVO_RIPPLE_TICKS, rocketSpeed } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
@@ -1356,6 +1356,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let himarsAimNow: (MortarAimView & { range: number; clear: boolean; laid: boolean }) | null = null;
   /** The local tick our HIMARS's pod is loaded again after a salvo (the server's reload, mirrored). */
   let salvoLoaded = 0;
+  /** Rockets left in our HIMARS's pod (the server's count, mirrored). */
+  let podRounds = SALVO_ROCKETS;
   /** Our own mortar's set-up and the spot it's aimed at (picked on the ground with the mouse or a drag). */
   const mortarAimer = new MortarAimer();
   /** When each other player's mortar was last set down or picked up (ms), for the set-up animation. */
@@ -2883,7 +2885,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       } else if (myTank && isHimars(myTank) && myTank.driver === playerId) {
         // A HIMARS's trigger: the server looses the salvo (its rockets aren't predicted); we mirror its reload for the readout.
         const pitch = cmd.pitch ?? 0;
-        if ((cmd.buttons & Buttons.Fire) !== 0 && (cmd.buttons & Buttons.Sights) !== 0 && !myTank.wrecked && localTick >= salvoLoaded && himarsAimNow?.clear && podLaid(myTank, cmd.yaw, himarsElevation(pitch))) salvoLoaded = localTick + HIMARS_RELOAD_TICKS;
+        if ((cmd.buttons & Buttons.Fire) !== 0 && (cmd.buttons & Buttons.Sights) !== 0 && !myTank.wrecked && localTick >= salvoLoaded && himarsAimNow?.clear && podLaid(myTank, cmd.yaw, himarsElevation(pitch))) {
+          const left = podRounds || SALVO_ROCKETS;
+          podRounds = left - 1;
+          salvoLoaded = localTick + (left > 1 ? SALVO_RIPPLE_TICKS : HIMARS_RELOAD_TICKS);
+        }
       } else if (myAircraft && doorGun(myAircraft, me?.seat) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && !selfSnap.down && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
         // A door gunner's minigun: its burst is heard at once; the rounds come with the server's word.
         nextLocalShot = localTick + MINIGUN.interval;
@@ -3356,12 +3362,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const truck = laying && input.wantsSights ? predictor!.vehicle! : null;
     if (truck && podUp(truck)) {
       const spot = himarsSpot(truck, input.yaw, input.pitch, mortarGround);
-      const r0 = salvoRocket(truck, 0, spot);
-      let clear = true;
-      for (let i = 0; i < SALVO_ROCKETS && clear; i++) {
-        const r = salvoRocket(truck, i, spot);
-        clear = salvoClear(r, rocketSpeed(r), (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id) !== null);
-      }
+      // The tube that fires next: its flight must be clear, and its arc is the one marked.
+      const r0 = salvoRocket(truck, SALVO_ROCKETS - (podRounds || SALVO_ROCKETS), spot);
+      const clear = salvoClear(r0, rocketSpeed(r0), (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id) !== null);
       const r0pitch = Math.asin(Math.max(-1, Math.min(1, r0.dy)));
       // Where the middle rocket really comes down: up a wall or on a roof the salvo's arc meets first, as the mortar's.
       const land = mortarImpact(r0, Math.atan2(-r0.dx, -r0.dz), r0.kind, r0pitch, r0.flight, spot, (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id)?.t ?? null, rocketSpeed(r0));
@@ -4038,7 +4041,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, load: 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
