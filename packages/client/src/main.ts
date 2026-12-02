@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
 import { climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
-import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroRoomAt } from '@game/shared';
+import { BARS, CAFE, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -29,7 +29,7 @@ import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/ca
 import { heightAt } from './water/waves';
 import { buildCity, ChunkSkin, INTERIOR_RANGE, Kit } from './kit/kit-view';
 import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
-import { GlassView } from './glass-view';
+import { GlassView, paneWallChunks } from './glass-view';
 import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
@@ -91,6 +91,7 @@ import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
 import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
+import { surfaceCrossing } from './water-impact';
 import { Gibs, KillDirector } from './shark-kill';
 import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
@@ -375,6 +376,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const glassMap = new GlassMap(layout);
   const glassView = new GlassView(glassMap, profile.tier);
   world.scene.add(glassView.group);
+  // A pane on a destructible building goes with the wall it sits in: no rim or cracks left hanging where the wall fell.
+  const paneWalls = paneWallChunks(glassMap, sim.destruction.chunks);
+  glassView.setStanding((id) => (paneWalls.get(id) ?? []).every((c) => sim.destruction.isAlive(c)));
+  destructionView.addSkin({ refresh: () => glassView.wallsChanged() });
   // The hour follows the room's clock (its Hello) on the server tick, so everyone in a room shares one sky. ?time= pins
   // it for testing and screenshots, and ?cycle runs a fast local day (an hour every 10 s).
   let pinnedHour: number | null = params.has('time') ? Number(params.get('time')) : null;
@@ -1227,6 +1232,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Anything thrown off a dock or shore by a blast comes down on the water, not on air at street level.
   const overOpenWater = (x: number, y: number, z: number): boolean => !onLandOrWall(layout.lands, x, z) && sim.physics.raycast(x, y + 0.3, z, 0, -1, 0, 60) === null;
   fx.setOverWater(overOpenWater);
+  // Splashes (everything that comes down in the bay, from a pellet to a body) make their sound where they land.
+  fx.onSplashSound = (x, z, size) => audio.splash({ x, z }, size);
+  ragdolls.onSplash = (x, z, mass, speed) => fx.waterImpact(x, z, mass, speed);
+  const shotSplash = (from: readonly number[], to: readonly number[]): void => {
+    const hit = surfaceCrossing(from, to, WATER_LEVEL);
+    if (hit && !onLandOrWall(layout.lands, hit.x, hit.z)) fx.waterImpact(hit.x, hit.z, 0.01, 300);
+  };
   destructionView.overWater = overOpenWater;
   destructionView.onSplash = (x, z) => fx.splash(x, z, 0.3);
   // Dismemberment (full gore only): the server says which part a killing round or sword cut took; the limb flies, a
@@ -1517,6 +1529,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const slen = Math.hypot(sdx, sdy, sdz) || 1;
         const dir = [sdx / slen, sdy / slen, sdz / slen] as const;
         const flat = Math.hypot(dir[0], dir[2]) || 1;
+        // A round that comes down on the bay (not into a person or a car): a small spout and a plop where it meets the surface.
+        if (!shot.target && !shot.seated && shot.car === undefined) shotSplash(shot.from, shot.to);
         if (gore && shot.target) {
           fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
           gore.hit(shot.to, dir, shot.head);
@@ -1987,6 +2001,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return local.count;
     },
     /** Plays an explosion effect locally (no damage): for screenshots and tuning. */
+    /** Drops something of `mass` kg at `speed` m/s onto the bay at (x, z): the same splash and sound a falling body or a shot makes. */
+    splash: (x: number, z: number, mass: number, speed: number) => fx.waterImpact(x, z, mass, speed),
     blastFx: (x: number, y: number, z: number) => fx.blast(x, y, z, camera, sim.physics.carGround(x, z).y),
     /** Slows effects down (e.g. 0.05) so a slow headless renderer can catch a fireball. */
     fxSpeed: 1,
@@ -2966,7 +2982,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
     // In the club nothing outside can be seen past the vestibule, and nothing at all from the main room, where the
     // partition hides the door: the far plane comes in to the room's size so the city round it isn't drawn behind its walls.
-    const clubFar = inClub ? (camera.position.z > LUCERO_PARTITION.z ? CLUB_ROOM_FAR : CLUB_FAR) : 0;
+    const clubFar = inClub ? (luceroPlan(camera.position).z > LUCERO_PARTITION.z ? CLUB_ROOM_FAR : CLUB_FAR) : 0;
     const far = underwater.submerged ? underwater.sight : casinoRoom ? 80 : clubFar || profile.drawDistance * 4;
     if (Math.abs(camera.far - far) > 1) {
       camera.far = far;
