@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CITY, Destruction, glassEntry, GlassMap, PANE_GONE, PANE_HOLED, PANE_WEBBED } from '@game/shared';
+import { CITY, Destruction, glassEntry, glazedDoors, HOUSES, GlassMap, PANE_GONE, PANE_HOLED, PANE_WEBBED } from '@game/shared';
 import { collapse, GLASS_FX, GlassView, glassSpots, measurePane, paneMiddle, paneVertices, paneWallChunks, restorePositions, savePositions } from './glass-view';
 
 const map = new GlassMap(CITY);
@@ -179,8 +179,30 @@ describe('glass view', () => {
     }
     // A mansion's glass walls are chunks themselves: their panes sit in them.
     expect(map.ids().filter((id) => map.buildingOf(id) === 'estate-casa-luma' && walls.has(id)).length).toBeGreaterThan(10);
+    // Hand-placed glass too (mansion doors, the bank, the cafés): every pane at or above a building's ground goes with
+    // some chunk of its own building, so none is left hanging when the storey round it falls.
+    for (const id of map.ids().filter((x) => ground.has(map.buildingOf(x)!) && map.exact(x) && map.rect(x)!.y >= ground.get(map.buildingOf(x)!)! - 0.05)) {
+      const chunks = walls.get(id);
+      expect(chunks?.length, `pane ${id} of ${map.buildingOf(id)}`).toBeGreaterThan(0);
+      for (const c of chunks!) expect(destruction.chunks[c]!.building).toBe(map.buildingOf(id));
+    }
     // The kit city's panes have no chunks: they never fall.
     expect(map.ids().filter((id) => !ground.has(map.buildingOf(id)!)).some((id) => walls.has(id))).toBe(false);
+  });
+
+  it('ties a mansion’s upstairs glass doors to the floor under them (regression: rims floated over Palazzo Mare)', () => {
+    const destruction = new Destruction(CITY);
+    const walls = paneWallChunks(map, destruction.chunks);
+    // Palazzo Mare's upstairs glazed doors, in openings no chunk covers (found at their middles, as main.ts does).
+    const house = HOUSES.find((h) => h.id === 'palazzo')!;
+    const doors = glazedDoors(house)
+      .filter((d) => (d.bottom ?? 0) > 3)
+      .map((d) => map.paneAt(d.x, (d.bottom ?? 0) + d.height / 2, d.z)!);
+    expect(doors.length).toBeGreaterThan(0);
+    for (const id of doors) {
+      const kinds = (walls.get(id) ?? []).map((c) => destruction.chunks[c]!.kind);
+      expect(kinds, `door pane ${id}`).toContain('slab');
+    }
   });
 
   it('draws no rim or cracks on a pane whose wall has fallen, and brings them back when the wall stands again', () => {
