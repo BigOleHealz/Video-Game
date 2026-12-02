@@ -363,6 +363,14 @@ export class Pedestrians {
     return { until: p.fleeUntil, x: p.fleeX, z: p.fleeZ };
   }
 
+  /** Makes a frightened partier crouch where they are for `ticks` (Club Lucero's people hit the floor rather than run). */
+  hunker(id: number, tick: number, ticks: number): void {
+    const p = this.peds.get(id);
+    if (!p?.party || p.health <= 0 || p.downUntil || p.knockAt || p.cowerUntil) return;
+    p.cowerUntil = tick + ticks;
+    p.speed = 0;
+  }
+
   /** Share of thrown-out drivers who fight (FIGHT_CHANCE; tests pin it to 0 or 1). */
   fightChance = FIGHT_CHANCE;
   /** Share who beg (BEG_CHANCE; tests pin it). */

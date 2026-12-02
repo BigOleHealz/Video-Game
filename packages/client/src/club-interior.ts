@@ -23,12 +23,11 @@ import {
   LUCERO_VIP_GAP,
   LUCERO_WALL,
   type ClubPart,
-  type ClubSeat,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { carpetTexture, disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreCylinder } from './interior-kit';
 import { neonText } from './club-lucero';
-import { releaseClone } from './release';
+import { lightCopies } from './venue-light';
 
 /**
  * Club Lucero's interior (shared world/club-interior.ts), drawn where it stands behind the street front (club-lucero.ts).
@@ -42,8 +41,8 @@ import { releaseClone } from './release';
  *
  * The front doors (black lacquer leaves that swing in for anyone near) are always there; everything else is built when
  * you come near and freed when you leave, so it costs nothing on the first download or anywhere else in the city. The
- * dancers, bartender and patrons are scenery (nobody the server knows about), Rocketbox bodies playing CMU mocap: the
- * dancers' clip set and the seated pose load with the room.
+ * dancers, bartender and patrons are real pedestrians (server/club-lucero.ts), drawn by the pedestrian view while the
+ * room is built.
  */
 
 /** The interior builds inside this distance of the building and frees beyond the second (m). */
@@ -59,23 +58,6 @@ const AMBER = 0xffa050;
 
 const { west: W, east: E, north: N, south: S } = LUCERO_IN;
 const C = LUCERO_CEILING;
-
-/** Who plays whom: dancers wear the party dresses, patrons and the bartender the street cast. */
-const DANCER_BODIES = ['characters/civilian-26', 'characters/civilian-24', 'characters/civilian-20', 'characters/civilian-26', 'characters/civilian-24'];
-const MALE_PATRONS = ['characters/civilian-9', 'characters/civilian-13', 'characters/civilian-17', 'characters/civilian-18', 'characters/civilian-2', 'characters/civilian-4'];
-const BARTENDER = 'characters/civilian-23';
-const STANDING = ['characters/civilian-18', 'characters/civilian-13'];
-
-/** The bodies face -Z at rest, and the shared layout's yaw 0 faces +Z: a person's turn is the layout's plus this. */
-const FACE = Math.PI;
-
-/** Seat heights (m) and how far behind its front edge a sitter's pelvis is. */
-const SEATS: Record<ClubSeat['seat'], { height: number; back: number }> = {
-  tub: { height: 0.44, back: 0.02 },
-  banquette: { height: 0.47, back: 0.27 },
-  sofa: { height: 0.44, back: 0.3 },
-  stool: { height: 0.76, back: 0.05 },
-};
 
 /** Model ids for the props (CC0, Poly Haven: see CREDITS.md) and the size each is fitted to. */
 /** Frames the room is drawn after loading even when it can't be seen, so its shaders are compiled. */
@@ -93,20 +75,11 @@ interface Leaf {
   open: number;
 }
 
-interface Person {
-  root: THREE.Object3D;
-  mixer: THREE.AnimationMixer;
-  actions: Map<string, THREE.AnimationAction>;
-  /** For dancers: the order of clips she works through, which one she's on, and seconds left on it. */
-  routine?: { clips: string[]; at: number; left: number };
-}
-
 interface Interior {
   group: THREE.Group;
   mats: InteriorMaterials;
   geometries: THREE.BufferGeometry[];
   instances: THREE.Group[];
-  people: Person[];
   ball: THREE.Object3D;
   cones: THREE.Mesh;
   lights: THREE.PointLight[];
@@ -123,14 +96,10 @@ interface Interior {
 export interface ClubInteriorOptions {
   /** Real lights inside (none on Low, 3 above). */
   lights: number;
-  /** 0 Low, 1 Medium, 2 High: which of the shared layout's people are drawn. */
-  tier: 0 | 1 | 2;
   textureSize: 512 | 1024;
-  /** Body LOD (Low draws the lighter meshes). */
-  lod: number;
   /**
    * The room's image-based light (a prefiltered HDR of a lit hall) and its strength. It goes on the room's own materials
-   * and its people's copies, never on the scene: swapping the scene's environment at the door rebuilt every shader in
+   * (and its props' copies), never on the scene: swapping the scene's environment at the door rebuilt every shader in
    * the city, a multi-second hitch on a weak GPU.
    */
   environment?: { load: () => Promise<THREE.Texture | null>; intensity: number };
@@ -205,6 +174,11 @@ export class ClubInteriorView {
     return x > W && x < E && z > N - 0.05 && z < S;
   }
 
+  /** The room is drawn this frame (from inside, through an open door, or while its shaders warm up): its people are drawn too. */
+  get shown(): boolean {
+    return !!this.interior?.group.visible;
+  }
+
   /** Each frame: builds or frees the interior, swings the doors for the people near them, runs the dancers. */
   update(dt: number, eye: THREE.Vector3, people: readonly { x: number; z: number }[]): void {
     this.time += dt;
@@ -241,21 +215,6 @@ export class ClubInteriorView {
     if (i.loaded && i.warm < WARM_FRAMES) i.warm++;
     i.group.visible = i.warm < WARM_FRAMES || ClubInteriorView.inside(eye.x, eye.z) || this.leaves.some((l) => l.open > 0);
     i.ball.rotation.y += dt * 0.35;
-    for (const p of i.people) {
-      const r = p.routine;
-      if (r) {
-        r.left -= dt;
-        if (r.left <= 0) {
-          const from = p.actions.get(r.clips[r.at]!)!;
-          r.at = (r.at + 1) % r.clips.length;
-          const to = p.actions.get(r.clips[r.at]!)!;
-          to.reset().play();
-          from.crossFadeTo(to, 0.8, false);
-          r.left = to.getClip().duration * (r.clips[r.at] === 'pose' ? 1 : 2);
-        }
-      }
-      p.mixer.update(dt);
-    }
     // The stage lights breathe a little, as if on a slow chase.
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 1.3);
     if (i.lights[0]) i.lights[0].intensity = 14 + 6 * pulse;
@@ -294,145 +253,15 @@ export class ClubInteriorView {
       interior.instances.push(g);
       interior.group.add(g);
     });
-    await Promise.all([...props, this.cast(interior, env)]).finally(() => {
+    await Promise.all(props).finally(() => {
       interior.loaded = true;
     });
-  }
-
-  /** The dancers, the bartender and the patrons for this tier. */
-  private async cast(interior: Interior, env: Promise<THREE.Texture | null>): Promise<void> {
-    const assets = this.assets!;
-    const tier = this.opts.tier;
-    const set = (id: string) =>
-      assets
-        .clipSet(id)
-        .then((c) => {
-          this.stage += ` ${id}`;
-          return c;
-        })
-        .catch(() => null);
-    const [club, female, male, seated] = await Promise.all([set('rocketbox/female-club'), set('rocketbox/female'), set('rocketbox/male'), set('rocketbox/male-club')]);
-    this.stage += ` clips ${[club, female, male, seated].map((c) => (c ? 1 : 0)).join('')}`;
-    if (this.disposed || this.interior !== interior) return;
-    const add = async (model: string, place: (root: THREE.Object3D, mixer: THREE.AnimationMixer) => Person | null): Promise<void> => {
-      if (!assets.has(model)) return;
-      const root = await assets.instantiate(model, this.opts.lod).catch((e: unknown) => {
-        console.warn(`club: ${model} failed to load`, e);
-        return null;
-      });
-      if (!root) return;
-      if (this.disposed || this.interior !== interior) return releaseClone(root);
-      root.traverse((o) => {
-        o.frustumCulled = false;
-        o.castShadow = false;
-      });
-      lightCopies(root, await env, this.opts.environment?.intensity ?? 0, interior.ownMaterials);
-      if (this.disposed || this.interior !== interior) return releaseClone(root);
-      const mixer = new THREE.AnimationMixer(root);
-      const person = place(root, mixer);
-      if (!person) return releaseClone(root);
-      interior.people.push(person);
-      interior.group.add(root);
-    };
-    const jobs: Promise<void>[] = [];
-
-    // Dancers.
-    LUCERO_PLAN.dancers.forEach((d, i) => {
-      if (d.tier > tier || !club) return;
-      jobs.push(
-        add(DANCER_BODIES[i % DANCER_BODIES.length]!, (root, mixer) => {
-          const actions = new Map<string, THREE.AnimationAction>();
-          for (const name of ['pole', 'sway', 'pose']) {
-            const clip = club.clips.get(name);
-            if (clip) actions.set(name, mixer.clipAction(clip));
-          }
-          if (!actions.has('sway')) return null;
-          const clips = d.pole !== null && actions.has('pole') ? ['pole', 'pole', 'pose'] : ['sway', 'pose', 'sway'];
-          root.rotation.y = d.yaw + FACE;
-          root.position.set(d.x, d.y, d.z);
-          if (d.pole !== null && actions.has('pole')) {
-            // Stand her so her raised hand is on the pole: where the hand is on average through the clip, in her own frame.
-            const hand = averageBone(root, mixer, actions.get('pole')!, 'Bip01_L_Hand');
-            if (hand) {
-              const pole = LUCERO_POLES[d.pole]!;
-              const c = Math.cos(d.yaw + FACE);
-              const s = Math.sin(d.yaw + FACE);
-              root.position.set(pole.x - (hand.x * c + hand.z * s), d.y, pole.z - (-hand.x * s + hand.z * c));
-            }
-          }
-          const start = (i * 0.37) % 1;
-          const first = actions.get(clips[0]!)!;
-          first.play();
-          first.time = start * first.getClip().duration;
-          return { root, mixer, actions, routine: { clips, at: 0, left: first.getClip().duration * 2 - first.time } };
-        }),
-      );
-    });
-
-    // The bartender and the people standing at the bar play the street idle.
-    const idle = (clips: typeof female, at: { x: number; z: number; yaw: number }, phase: number) => (root: THREE.Object3D, mixer: THREE.AnimationMixer): Person | null => {
-      const clip = clips?.clips.get('idle');
-      if (!clip) return null;
-      const action = mixer.clipAction(clip);
-      action.play();
-      action.time = phase * clip.duration;
-      root.position.set(at.x, 0, at.z);
-      root.rotation.y = at.yaw + FACE;
-      return { root, mixer, actions: new Map([['idle', action]]) };
-    };
-    jobs.push(add(BARTENDER, idle(female, LUCERO_PLAN.bartender, 0.2)));
-    LUCERO_PLAN.standing.forEach((p, i) => {
-      if (p.tier <= tier) jobs.push(add(STANDING[i % STANDING.length]!, idle(male, p, 0.4 + i * 0.3)));
-    });
-
-    // Seated patrons: the sit pose, the pelvis put on the seat.
-    let n = 0;
-    for (const seat of LUCERO_PLAN.seats) {
-      if (seat.tier === null || seat.tier > tier || !seated) continue;
-      const model = MALE_PATRONS[n++ % MALE_PATRONS.length]!;
-      jobs.push(
-        add(model, (root, mixer) => {
-          const clip = seated.clips.get('sit');
-          if (!clip) return null;
-          const action = mixer.clipAction(clip);
-          action.play();
-          action.time = (n * 0.29) % 1 * clip.duration;
-          root.rotation.y = seat.yaw + FACE;
-          mixer.update(0);
-          root.position.set(0, 0, 0);
-          root.updateMatrixWorld(true);
-          const pelvis = root.getObjectByName('Bip01_Pelvis');
-          const at = pelvis ? root.worldToLocal(pelvis.getWorldPosition(new THREE.Vector3())) : new THREE.Vector3(0, 0.95, 0);
-          const s = SEATS[seat.seat];
-          // The pelvis goes `back` behind the seat's front edge, a little above the cushion.
-          const fx = Math.sin(seat.yaw);
-          const fz = Math.cos(seat.yaw);
-          const px = seat.x - fx * s.back;
-          const pz = seat.z - fz * s.back;
-          const c = Math.cos(seat.yaw + FACE);
-          const sn = Math.sin(seat.yaw + FACE);
-          const ox = at.x * c + at.z * sn;
-          const oz = -at.x * sn + at.z * c;
-          const floor = seat.seat === 'sofa' ? LUCERO_VIP.top : 0;
-          root.position.set(px - ox, floor + s.height + 0.1 - at.y, pz - oz);
-          return { root, mixer, actions: new Map([['sit', action]]) };
-        }),
-      );
-    }
-    this.stage += ` jobs ${jobs.length}`;
-    await Promise.all(jobs);
-    this.stage += ' done';
   }
 
   private free(): void {
     const i = this.interior;
     if (!i) return;
     this.interior = null;
-    for (const p of i.people) {
-      p.mixer.stopAllAction();
-      p.mixer.uncacheRoot(p.root);
-      releaseClone(p.root);
-    }
     for (const g of i.instances) disposeInstances(g);
     for (const g of i.geometries) g.dispose();
     for (const l of i.lights) l.dispose();
@@ -450,8 +279,8 @@ export class ClubInteriorView {
   }
 
   /** Debug and tests: what's built and how far open the doors are. */
-  get debug(): { built: boolean; people: number; doors: number[]; stage: string } {
-    return { built: !!this.interior, people: this.interior?.people.length ?? 0, doors: this.leaves.map((l) => l.open), stage: this.stage };
+  get debug(): { built: boolean; doors: number[]; stage: string } {
+    return { built: !!this.interior, doors: this.leaves.map((l) => l.open), stage: this.stage };
   }
 }
 
@@ -466,56 +295,6 @@ function lightRoom(group: THREE.Object3D, env: THREE.Texture, intensity: number)
     mat.envMapIntensity = intensity;
     mat.needsUpdate = true;
   });
-}
-
-/**
- * Gives a loaded model (shared materials) the hall's light on copies of its materials, kept in `own` to free with the
- * room. Polished metal is satined on the way: chair and stool feet caught the hall's lamps as clusters of hot dots.
- */
-function lightCopies(root: THREE.Object3D, env: THREE.Texture | null, intensity: number, own: THREE.Material[]): void {
-  const copies = new Map<THREE.Material, THREE.Material>();
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
-    if (!mesh.isMesh || !mat || Array.isArray(mat) || !mat.isMeshStandardMaterial) return;
-    const satin = mat.metalness > 0.5 && mat.roughness < 0.45;
-    if (!env && !satin) return;
-    let copy = copies.get(mat) as THREE.MeshStandardMaterial | undefined;
-    if (!copy) {
-      copy = mat.clone();
-      if (satin) copy.roughness = 0.55;
-      if (env) {
-        copy.envMap = env;
-        copy.envMapIntensity = intensity;
-      }
-      copies.set(mat, copy);
-      own.push(copy);
-    }
-    mesh.material = copy;
-  });
-}
-
-/** Where a bone is on average over a clip, in the body's own frame (the root's local space). */
-function averageBone(root: THREE.Object3D, mixer: THREE.AnimationMixer, action: THREE.AnimationAction, name: string): THREE.Vector3 | null {
-  const bone = root.getObjectByName(name);
-  if (!bone) return null;
-  const saved = { p: root.position.clone(), r: root.rotation.y };
-  root.position.set(0, 0, 0);
-  root.rotation.y = 0;
-  action.play();
-  const sum = new THREE.Vector3();
-  const v = new THREE.Vector3();
-  const steps = 12;
-  for (let k = 0; k < steps; k++) {
-    action.time = (k / steps) * action.getClip().duration;
-    mixer.update(0);
-    root.updateMatrixWorld(true);
-    sum.add(bone.getWorldPosition(v));
-  }
-  action.stop();
-  root.position.copy(saved.p);
-  root.rotation.y = saved.r;
-  return sum.divideScalar(steps);
 }
 
 /** A neon sign on a canvas: text lettered in tubes on black, used as an emissive map. */
@@ -791,7 +570,7 @@ function buildRoom(assets: AssetLibrary | null, opts: ClubInteriorOptions): Inte
       o.receiveShadow = false;
     }
   });
-  return { group, mats: m, geometries, instances: [], people: [], ball, cones, lights, lit: false, loaded: false, ownMaterials: [], warm: 0 };
+  return { group, mats: m, geometries, instances: [], ball, cones, lights, lit: false, loaded: false, ownMaterials: [], warm: 0 };
 }
 
 function mergeAll(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
