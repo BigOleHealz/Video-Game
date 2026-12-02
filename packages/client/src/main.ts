@@ -2567,6 +2567,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     marineTick: 0,
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
+    /** Ids of the people drawn now: the nearest few, with the infected first. */
+    drawnPeople: () => pedView.drawnIds(),
     get seaWarm() { return !haveAssets || seaLife.allWarm; },
     /** Warms sea life up now (tests that count GPU resources), resolving once it's done. */
     warmSea: () => warmSea(),
@@ -2692,6 +2694,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
     get yaw() { return input.yaw; },
     setPitch: (pitch: number) => { input.pitch = pitch; },
+    /** For screenshots: where a world point is drawn now, in CSS pixels from the canvas's top left (null behind the camera). */
+    screenOf: (x: number, y: number, z: number): { x: number; y: number } | null => {
+      const p = new THREE.Vector3(x, y, z).project(camera);
+      if (p.z > 1) return null;
+      const r = renderer.domElement.getBoundingClientRect();
+      return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
+    },
     /** Where the camera is and the point it orbits (after walls and ceilings pull it in), for tests and screenshots. */
     get camera() { return { x: camera.position.x, y: camera.position.y, z: camera.position.z, tx: camTarget.x, ty: camTarget.y, tz: camTarget.z }; },
     /** For tests and screenshots: hold the jet's stick at this deflection (-1 push .. 1 pull), or null to let the mouse have it. */

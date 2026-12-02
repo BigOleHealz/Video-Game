@@ -10,6 +10,7 @@ import { releaseClone } from './release';
 import type { Hurry } from './deferred-builds';
 import { lightCopies } from './venue-light';
 import { PELVIS_ON_SEAT, partyClip, partySpotAt, personal, SWIMMER_ROOT_Y } from './party-pose';
+import { drawRank } from './people-rank';
 
 type ClipSet = NonNullable<Awaited<ReturnType<AssetLibrary['clipSet']>>>;
 type GaitInfo = Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>;
@@ -54,8 +55,6 @@ const clubCast = (look: number): { model: string; clips: 'rocketbox/female' | 'r
 const isOfficer = (look: number): boolean => look >= POLICE_LOOK && look < ZOMBIE_LOOK;
 const isInfected = (look: number): boolean => look >= ZOMBIE_LOOK;
 
-/** Dancers are drawn ahead of other partiers this much further away (m). */
-const DANCER_PRIORITY = 6;
 
 /** Metres round a person kept in view for their shadow: a body's height plus a long evening shadow. */
 const SHADOW_MARGIN = 6;
@@ -108,6 +107,8 @@ export class PedestrianView {
    */
   venueLight: (() => Promise<{ env: THREE.Texture | null; intensity: number }>) | null = null;
   private views = new Map<number, View>();
+  /** Ids of the people drawn now (debug and tests). */
+  drawnIds(): number[] { return [...this.views.keys()]; }
   private clipSets = new Map<string, Promise<{ clips: ClipSet; info: GaitInfo } | null>>();
   private capsule = new THREE.CapsuleGeometry(0.28, 1.15, 4, 8).translate(0, 0.86, 0);
   private camPos = new THREE.Vector3();
@@ -403,8 +404,9 @@ export class PedestrianView {
     for (const id of this.partiers) if (!this.seen.has(id)) this.partiers.delete(id);
     let crowd = 0;
     let others = 0;
-    // The dance floor is the party: when the crowd's allowance runs short (a phone), the dancers are drawn first.
-    const rank = (p: PedSnapshot, d: number): number => (p.act === PartyAct.Dance || p.act === PartyAct.Cheer ? d - DANCER_PRIORITY : d);
+    // The dance floor is the party: when the crowd's allowance runs short (a phone), the dancers are drawn first, and
+    // in an outbreak the infected come ahead of everyone (drawRank).
+    const rank = drawRank;
     const near = peds
       .map((p) => ({ p, d: Math.hypot(p.x - this.camPos.x, p.z - this.camPos.z) }))
       .filter((e) => e.d < this.range)
