@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { cameraFar, cameraNear, clamp, floor, instancedDynamicBufferAttribute, max, mod, perspectiveDepthToViewZ, positionView, screenUV, texture, uv, vec2, vec3, viewportDepthTexture } from 'three/tsl';
 import { CAR_ROOF, createRng, SMOKE_HEALTH, WATER_LEVEL } from '@game/shared';
 import { CHURN_TIME, DitchTracker } from './ditch-fx';
+import { BULLET_MASS, splashSize, SplashBudget } from './water-impact';
 import { tyreLevel } from './audio/vehicle-sound';
 import { LandingWatch } from './car-landing';
 import { DebrisLayer, fireRamp, MarkLayer, SparkLayer } from './explosion-fx';
@@ -379,6 +380,10 @@ export class Effects {
   /** Aircraft going into the bay (Effects.ditch), and each one's emitter remainders for churn and bubbles. */
   private ditches = new DitchTracker();
   private ditchEmit = new Map<number, number>();
+  /** How many splashes may be drawn: a shotgun's nine pellets or a body's worth of parts mustn't flood the pools. */
+  private splashes: SplashBudget;
+  /** Told of each splash drawn (bullets' spouts excepted), for its sound: where, and its size. */
+  onSplashSound: ((x: number, z: number, size: number) => void) | null = null;
   private tyreEmit = new Map<number, number>();
   private flatsSeen = new Map<number, number>();
   private sparkEmit = new Map<number, number>();
@@ -402,6 +407,7 @@ export class Effects {
     this.smoke = new PuffLayer(this.geometry, this.map, Math.round(400 * detail), false, false, soft);
     this.trails = new PuffLayer(this.geometry, this.map, Math.round(640 * detail), false, false, soft);
     this.sparks = new SparkLayer(Math.round(140 * detail));
+    this.splashes = new SplashBudget(24 * detail, 10 * detail);
     this.debris = new DebrisLayer(Math.round(56 * detail));
     this.shock = new MarkLayer('shock', 8);
     this.scorch = new MarkLayer('scorch', 16);
@@ -1030,7 +1036,36 @@ export class Effects {
 
   /** A piece of wreckage hitting the water: a column of white water, `size` its scale. */
   splash(x: number, z: number, size: number): void {
+    if (!this.splashes.take(Math.max(1, size * 3))) return;
     this.waterColumn(x, z, size);
+    this.onSplashSound?.(x, z, size);
+  }
+
+  /**
+   * Something hitting the bay's surface at (x, z): `mass` kg at `speed` m/s. A bullet (under BULLET_MASS) throws up a
+   * thin spout and a small ring; anything heavier a column of white water sized to it (splashSize), with a ring that
+   * spreads wider the harder it came down. The one call for guns, thrown things and anything else that falls in.
+   */
+  waterImpact(x: number, z: number, mass: number, speed: number): void {
+    if (mass >= BULLET_MASS) {
+      this.splash(x, z, splashSize(mass, speed));
+      return;
+    }
+    if (!this.splashes.take(0.6)) return;
+    for (let i = 0, n = this.count(5); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const out = this.r() * 0.5;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + Math.cos(a) * 0.04, y: WATER_LEVEL + 0.05, z: z + Math.sin(a) * 0.04,
+        vx: Math.cos(a) * out, vy: 4 + this.r() * 4, vz: Math.sin(a) * out,
+        life: 0.55 + this.r() * 0.35, s0: 0.14, s1: 0.55 + this.r() * 0.25, alpha: 0.9, lift: -9.8, drag: 0.7, spin: 0, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+      });
+      s.c0.setRGB(1.9, 1.95, 2);
+      s.c1.setRGB(1.5, 1.6, 1.65);
+    }
+    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.15, 1.4, 0.7, 0.4, true, this.r() * Math.PI * 2);
+    // No sound here: the gun-handling set plays the round's plop (GameAudio.impact).
   }
 
   /**
@@ -2044,6 +2079,7 @@ export class Effects {
   /** `tint` darkens unlit smoke at night (0..1). */
   update(dt: number, camera: THREE.Camera, tint: number, night = 0): void {
     this.time += dt;
+    this.splashes.refill(dt);
     this.ditches.sweep();
     if (this.ditchEmit.size > 64) this.ditchEmit.clear();
     // Flames are HDR-bright so they read against a sunlit street and catch the bloom.

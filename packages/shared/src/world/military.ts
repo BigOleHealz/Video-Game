@@ -2,6 +2,7 @@ import type { StaticBox } from '../casino/geometry';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Road } from './block';
 import { VehicleModel } from '../boat';
 import { CITY, HARBOR_KEY, HARBOR_STREETS_Z } from './city';
+import { clearOfLuceroDoor } from './club-lucero';
 import { ROAD_WIDTH } from './mainland';
 
 /**
@@ -381,5 +382,5 @@ export const CITY_WITH_BASE: BlockLayout = {
   aircraft: [...BASE_AIRCRAFT],
   // The city's lamps, and the street lamps along the base road's new length and the spine road (curbLamps keeps
   // them off the bridges and building fronts).
-  lamps: [...CITY.lamps, ...curbLamps(ROADS, BUILDINGS).filter((l) => l.x < HARBOR_KEY.west - 2 && !CITY.lamps.some((c) => Math.hypot(c.x - l.x, c.z - l.z) < 1))],
+  lamps: [...CITY.lamps, ...clearOfLuceroDoor(curbLamps(ROADS, BUILDINGS)).filter((l) => l.x < HARBOR_KEY.west - 2 && !CITY.lamps.some((c) => Math.hypot(c.x - l.x, c.z - l.z) < 1))],
 };
