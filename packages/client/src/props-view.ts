@@ -40,6 +40,11 @@ export class PropsView {
     }
   }
 
+  /** Knocks prop `id` over now, at (vx, vz) m/s, for tests and screenshots (the server's word would drop it again after a second). */
+  knock(id: number, vx: number, vz: number, now: number): void {
+    this.start(id, { at: now, vx, vz });
+  }
+
   private start(id: number, knock: Knock): void {
     const prop = this.sim.props.props[id];
     if (!prop || this.tumbles.has(id)) return;
