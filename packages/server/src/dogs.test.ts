@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, ChargeHold, DOG_BODY_Y, DOG_CARRY_FORWARD, DOG_CARRY_HEIGHT, DOG_KICK_DAMAGE, DOG_HEALTH, MINE_ARM_TICKS, TICK_HZ, Weapon, DOG_HEAD, DOG_HEAD_Y, DogAct, HitZone, initPhysics, isDogId, MAINLAND, MAX_HEALTH, traceDog, dogZone, WEAPONS, type InputCommand } from '@game/shared';
+import { Buttons, ChargeHold, DOG_BODY_Y, DOG_CARRY_FORWARD, DOG_CARRY_HEIGHT, DOG_KICK_DAMAGE, DOG_HEALTH, MINE_ARM_TICKS, TICK_HZ, Weapon, DOG_HEAD, DOG_HEAD_Y, DogAct, HitZone, initPhysics, isDogId, MAINLAND, MAX_HEALTH, CITY_WITH_BASE, WATER_LEVEL, traceDog, dogZone, WEAPONS, type InputCommand } from '@game/shared';
 import { BITE_DAMAGE, LEASH } from './dogs';
 import { DOG_K9_COAT } from '@game/shared';
 import { Room } from './room';
@@ -386,6 +386,48 @@ describe('kicking, carrying and throwing dogs', () => {
     expect(d.x).toBeLessThanOrEqual(43.5);
     expect(d.y).toBeCloseTo(0, 1);
     expect(a.id).toBeGreaterThan(0);
+  });
+
+  it('thrown off the causeway it paddles round to the beach and walks out, never popping up onto the bridge', () => {
+    const room = new Room(CITY_WITH_BASE, { drawbridges: false });
+    const a = room.addPlayer();
+    const at = { x: 7.5, z: -100, yaw: -Math.PI / 2 };
+    const deck = room.sim.physics.roadAt(at.x, at.z);
+    expect(deck).toBeGreaterThan(-0.5);
+    room.sim.setPlayer(a.id, { x: at.x, y: deck, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0, health: MAX_HEALTH });
+    const id = room.dogs.tie(at.x + 0.9, at.z, 0, room.tick);
+    room.dogs.dogs.get(id)!.y = deck;
+    room.step();
+    let seq = 0;
+    // Aimed up a little, as a player lobs it over the railing.
+    const send = (buttons: number) => {
+      room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: at.yaw, pitch: 0.4, view: room.tick, buttons }]);
+      room.step();
+    };
+    send(Buttons.Use);
+    expect(room.dogs.carrying(a.id)).toBe(id);
+    send(0);
+    send(Buttons.Fire);
+    let swam = false;
+    const d = room.dogs.dogs.get(id)!;
+    for (let i = 0; i < 30 * 150 && !(swam && d.mode !== 'swim'); i++) {
+      send(0);
+      if (d.mode === 'swim') {
+        swam = true;
+        // Paddling: down in the water, never on the deck.
+        expect(d.y).toBeLessThan(WATER_LEVEL);
+      }
+    }
+    expect(swam).toBe(true);
+    expect(d.mode).not.toBe('swim');
+    expect(d.health).toBe(DOG_HEALTH);
+    // Out on the Harbor Key beach (x 38 to 76), at the water's edge, not up on the causeway (x -10 to 10).
+    expect(d.x).toBeGreaterThan(30);
+    expect(d.y).toBeLessThan(0);
+    expect(d.y).toBeGreaterThan(WATER_LEVEL - 0.5);
+    // Its walker is across the water: it doesn't walk back over the bay to them.
+    for (let i = 0; i < 60; i++) send(0);
+    expect(d.x).toBeGreaterThan(30);
   });
 
   it('a bare-handed swing at a dog is a kick: it yelps, goes sprawling and gets up whimpering', () => {

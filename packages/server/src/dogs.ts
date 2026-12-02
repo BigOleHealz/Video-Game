@@ -37,6 +37,7 @@ import {
   type Simulation,
   type Target,
 } from '@game/shared';
+import { dogCanWade, dogSwimField, type DogSwimField } from './dog-swim';
 import { slide } from './knockback';
 import type { DogOwner } from './pedestrians';
 
@@ -94,8 +95,10 @@ const FLY_RADIUS = 0.22;
 const FLY_TICKS = 8 * 30;
 /** Landing knocks it flat this long (it ragdolls on the clients), longer from higher. */
 const LAND_DOWN = 40;
-/** A swimming dog paddles this fast (m/s), looks this far for the nearest shore, and scrambles out once it's this close. */
+/** A swimming dog paddles this fast (m/s); with no beach to reach, it looks this far for a seawall and scrambles over once this close. */
 const SWIM_SPEED = 1.1;
+const SHORE_LOOK = 120;
+const SHORE_REACH = 0.6;
 /** A swimmer with a frenzy about it thrashes where it is (share of its paddling left), the sharks within which it's in it, and what takes it. */
 const PANIC_SPEED = 0.12;
 const FRENZY_NEAR = 16;
@@ -103,8 +106,6 @@ const MAUL_RANGE = 3.2;
 const MAUL_AFTER = 2 * 30;
 const MAUL_LATE_RANGE = 8;
 const MAUL_LATE_AFTER = 6 * 30;
-const SHORE_LOOK = 120;
-const SHORE_REACH = 0.6;
 /** How far behind its walker a dog that got loose still runs back to them, rather than getting lost. */
 const RETURN_RANGE = 70;
 /**
@@ -222,6 +223,8 @@ export class Dogs {
   private readonly rng: Rng;
   private readonly alive: Dog[] = [];
   private readonly free: number[] = [];
+  /** The way out of the bay by water (built with the room, not in the tick). */
+  private readonly swimField: DogSwimField;
 
   constructor(
     private readonly sim: Simulation,
@@ -230,6 +233,7 @@ export class Dogs {
     readonly count: number,
   ) {
     this.rng = createRng(seed);
+    this.swimField = dogSwimField(sim.layout.lands);
   }
 
   /** Gives the first walkers their dogs, wherever the players are (the room's start). */
@@ -930,7 +934,7 @@ export class Dogs {
   /** Back on its feet after being carried or thrown: back to its walker if they're about, else lost where it is. */
   private loose(d: Dog, tick: number): void {
     const w = d.owner ? this.hooks.walker(d.owner, tick) : null;
-    if (w?.alive && !d.tied && Math.hypot(w.x - d.x, w.z - d.z) < RETURN_RANGE) d.mode = 'leash';
+    if (w?.alive && !d.tied && Math.hypot(w.x - d.x, w.z - d.z) < RETURN_RANGE && this.overLand(d.x, d.z, w.x, w.z)) d.mode = 'leash';
     else {
       d.mode = 'lost';
       if (!d.tied) {
@@ -942,6 +946,18 @@ export class Dogs {
     d.carrier = 0;
     d.act = DogAct.Whimper;
     d.actUntil = tick + SHAKEN_TICKS;
+  }
+
+  /** Whether a dog can walk from one point to the other without crossing the bay (it doesn't walk on water). */
+  private overLand(x0: number, z0: number, x1: number, z1: number): boolean {
+    const layout = this.sim.layout;
+    const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 2);
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + ((x1 - x0) * i) / Math.max(1, n);
+      const z = z0 + ((z1 - z0) * i) / Math.max(1, n);
+      if (!onLand(layout, x, z) && !dogCanWade(layout.lands, x, z)) return false;
+    }
+    return true;
   }
 
   /** Thrown: a ballistic arc, stopped by walls, coming down on the street, a roof or a deck, or into the bay. */
@@ -1014,7 +1030,7 @@ export class Dogs {
     this.record(d, tick, true);
   }
 
-  /** Into the bay: it paddles for the nearest shore it can find (looking round in sixteen directions). */
+  /** Into the bay: it paddles round to the nearest beach it can reach by water (it can't climb a seawall or a bridge). */
   private intoWater(d: Dog, tick: number): void {
     d.mode = 'swim';
     d.y = WATER_LEVEL - DOG_SWIM_DRAFT;
@@ -1022,28 +1038,36 @@ export class Dogs {
     d.actUntil = 0;
     d.downUntil = 0;
     d.lostAt = tick;
-    let best = Infinity;
-    d.shoreX = d.x;
-    d.shoreZ = d.z;
-    const layout = this.sim.layout;
-    for (let r = 2; r <= SHORE_LOOK && best === Infinity; r += 2) {
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2;
-        const x = d.x + Math.cos(a) * r;
-        const z = d.z + Math.sin(a) * r;
-        if (!onLand(layout, x, z) && this.sim.physics.roadAt(x, z) < WATER_LEVEL) continue;
-        best = r;
-        d.shoreX = x;
-        d.shoreZ = z;
-        break;
+    const way = this.swimField.next(d.x, d.z);
+    d.shoreX = way?.x ?? d.x;
+    d.shoreZ = way?.z ?? d.z;
+    // A world with no beach it can reach (a test map): it makes for the nearest seawall and scrambles over (never a bridge).
+    if (!way) {
+      const lands = this.sim.layout.lands.filter((l) => l.kind !== 'bridge');
+      for (let r = 2, found = false; r <= SHORE_LOOK && !found; r += 2) {
+        for (let i = 0; i < 16 && !found; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          const x = d.x + Math.cos(a) * r;
+          const z = d.z + Math.sin(a) * r;
+          if (!onLand({ lands }, x, z)) continue;
+          found = true;
+          d.shoreX = x;
+          d.shoreZ = z;
+        }
       }
     }
     this.hooks.bleeding?.(d.id, d.x, d.z, tick, false);
     this.record(d, tick, true);
   }
 
-  /** Paddling for the shore: once there it scrambles out, shakes itself off and goes back to its walker (or waits). */
+  /** Paddling for a beach: in the shallows it walks out, shakes itself off and goes back to its walker (or waits). */
   private swim(d: Dog, tick: number): void {
+    const lands = this.sim.layout.lands;
+    const way = this.swimField.next(d.x, d.z);
+    if (way) {
+      d.shoreX = way.x;
+      d.shoreZ = way.z;
+    }
     const dx = d.shoreX - d.x;
     const dz = d.shoreZ - d.z;
     const dist = Math.hypot(dx, dz);
@@ -1059,20 +1083,19 @@ export class Dogs {
       this.record(d, tick, true);
       return;
     }
-    if (dist > SHORE_REACH) {
+    if (dist > 0.05) {
       const step = Math.min(dist, SWIM_SPEED * (shark < FRENZY_NEAR ? PANIC_SPEED : 1) * TICK_DT);
       d.x += (dx / dist) * step;
       d.z += (dz / dist) * step;
       d.yaw = turn(d.yaw, Math.atan2(-dx, -dz), 0.1);
     }
-    const ground = this.sim.physics.roadAt(d.x, d.z);
-    if (dist <= SHORE_REACH || ground >= WATER_LEVEL - 0.05) {
-      // Up onto the land (a beach it walks out of; a seawall or a pier's edge it scrambles up).
-      if (ground < WATER_LEVEL) {
+    if ((!way && dist <= SHORE_REACH) || dogCanWade(lands, d.x, d.z) || lands.some((l) => l.kind === 'sand' && d.x >= l.west && d.x <= l.east && d.z >= l.north && d.z <= l.south)) {
+      // Its feet on the beach's slope: it walks up out of the shallows.
+      if (!way) {
         d.x = d.shoreX;
         d.z = d.shoreZ;
       }
-      d.y = this.sim.physics.roadAt(d.x, d.z);
+      d.y = Math.max(this.sim.physics.roadAt(d.x, d.z), WATER_LEVEL - DOG_SWIM_DRAFT);
       this.loose(d, tick);
       this.record(d, tick, true);
       return;
