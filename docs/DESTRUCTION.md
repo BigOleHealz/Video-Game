@@ -28,6 +28,18 @@ Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo M
 
 ![Through the breach: the room behind it, the rubble on the terrazzo](../reference/destruction/lantern-cafe-room.png)
 
+### The bank as built (the vault never falls)
+
+- **Chunks** (`shared/bank/chunks.ts` `bankChunks`): the bank's parts (`BANK_LAYOUT.parts`) cut by `cutPiece`, appended after the café (265 chunks). Everything in the vault's block (`VAULT_BLOCK`: the vault's walls, the outer walls round it, the bore's collar, the deposit-box walls, carts, bullion table, the mezzanine and the floor slab over it) stays plain colliders; a part that runs out of the block (the north and west walls, the floor slab) is split where it leaves it. Chunks standing on the block are footed.
+- **The upper storey is hollow** (it was one closed plaster volume, `isUpperVolume`): a breach shows an empty room under the roof, not a solid block.
+- **The heist keeps working:** the collapse heap is kept south of `BACK_WALL_Z + 3`, a clear lane in front of the vault's door, and a test knocks the whole ground storey out, then blows the vault, walks in and bags a cart.
+- **Drawing:** `MergeBuilder.cut` cuts every unturned box where chunks meet and keys each piece (`bankPieces`; -1 in the vault's block); turned pieces are keyed by bounds (`bankOwner`, which on the roof falls back to what a piece rests on). Shell, interior, furniture instances, lettering and door leaves all go with their chunk. No extra draws.
+- **Known:** roof tiles next to the vault's block can stay up as an overhang (the mansions' support rule lets slabs keep the reach they had when whole).
+
+![The bank: a rocket's hole in the avenue front, the hall behind it (Low, headless)](../reference/destruction/bank-hole.png)
+
+![The ground storey knocked out: the vault's door and wall standing, a clear lane to it, the heap in the hall](../reference/destruction/bank-vault-standing.png)
+
 ### Phase 4 as built: towers' lobbies and lower floors
 
 - **Every tower is walk-in from the street.** The eight towers' storeys below `walkInBase` (their lobbies and lower floors) used to be one solid block. `walkInPlan` now plans every storey of a tower: open street doors (one per street front, in the middle, so the corners stay clear for the stair), an open lobby on the street floor (reception desk, sofas round low tables, armchairs, plants; more seating in a bigger lobby), rooms on every floor above it, and one switchback stairwell from the lobby to the top floor. Owner's rule kept: **the lower storeys never break**.

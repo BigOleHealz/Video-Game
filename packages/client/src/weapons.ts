@@ -280,7 +280,7 @@ export function aimedHold(hold: Hold, k: number, eye: THREE.Vector3, out: Hold, 
  * the driver's window, as a real drive-by goes; to the other side the right hand across the cabin. Same grip and curl
  * as the two-handed hold, mirrored for the left hand.
  */
-export const DRIVE_BY_HOLD: Hold = { ...HOLDS[1]!, pivot: [0, 0, 0], right: [0, -0.03, -0.52], left: [0, -0.03, -0.52], muzzle: [-0.03, 0.05, -0.76] };
+export const DRIVE_BY_HOLD: Hold = { ...HOLDS[1]!, pivot: [0, 0, 0], right: [0, -0.03, -0.6], left: [0, -0.03, -0.6], muzzle: [-0.03, 0.05, -0.84] };
 const mirror = (v: readonly number[]): [number, number, number] => [-v[0]!, v[1]!, v[2]!];
 const DRIVE_BY_LEFT: Hold = { ...DRIVE_BY_HOLD, muzzle: mirror(DRIVE_BY_HOLD.muzzle), grip: [DRIVE_BY_HOLD.grip[0], DRIVE_BY_HOLD.grip[1], mirror(DRIVE_BY_HOLD.grip[0]), mirror(DRIVE_BY_HOLD.grip[1])], curl: [DRIVE_BY_HOLD.curl[0], DRIVE_BY_HOLD.curl[0]] };
 /** The pistol in the right palm, or mirrored into the left. */
@@ -289,8 +289,8 @@ const DRIVE_BY_PISTOL_LEFT = mirror(DRIVE_BY_PISTOL);
 /** The hand a driver shoots with for an aim `turn` rad from the bonnet (+ to the left): the left out of their own window. */
 export const driveByHand = (turn: number): 1 | -1 => (turn > 0 ? -1 : 1);
 /** Share of the aim's turn from the bonnet the seated chest twists with (the arm does the rest), and the most it twists (rad). */
-export const DRIVE_BY_TWIST = 0.35;
-export const DRIVE_BY_TWIST_MAX = 0.6;
+export const DRIVE_BY_TWIST = 0.55;
+export const DRIVE_BY_TWIST_MAX = 0.9;
 
 const LAUNCHER_OFFSET = new THREE.Matrix4().makeTranslation(0, LAUNCHER_AXIS - 0.026, -0.2);
 /** The model turned about its tube's axis (its +Z end to the front), the tube's middle STINGER_LENGTH / 2 behind the front end. */
@@ -516,6 +516,8 @@ interface View {
   /** A throw: how far the arm is cocked back (0..1), whether Fire is held to cock it, and seconds since the last throw. */
   wind?: number;
   winding?: boolean;
+  /** The weapon out of the car window (driveBy). */
+  driveWeapon?: number;
   throwAge?: number;
   /** The sniper's bolt (null if the model has none), and where it sits home along the bore. */
   bolt?: THREE.Object3D | null | undefined;
@@ -536,6 +538,8 @@ const SPEARGUN_SLOT = -2;
 
 /** A view's weapon slot while shooting out of a car window (not a WEAPONS index), so the next standing pose re-shows its gun. */
 const DRIVE_BY_SLOT = -3;
+/** Seconds after a throw the arm stays thrust out past the sill. */
+const THROW_FOLLOW_OUT = 0.18;
 const driveByMatrix = new THREE.Matrix4();
 
 const tmp = {
@@ -1212,7 +1216,7 @@ export class Weapons {
   litRags(): [number, THREE.Vector3][] {
     const out: [number, THREE.Vector3][] = [];
     for (const [id, v] of this.views) {
-      if (v.weapon !== Weapon.Molotov || !v.winding || !v.avatar.visible) continue;
+      if ((v.weapon === DRIVE_BY_SLOT ? v.driveWeapon : v.weapon) !== Weapon.Molotov || !v.winding || !v.avatar.visible) continue;
       const item = v.guns[Weapon.Molotov]!;
       if (!item.visible) continue;
       item.updateWorldMatrix(true, false);
@@ -1344,11 +1348,13 @@ export class Weapons {
    * up), the chest twisted part of the way toward it. Call after seatAvatar, which put the hands on the wheel; this
    * takes the right one off it.
    */
-  driveBy(id: number, avatar: THREE.Object3D, yaw: number, pitch: number, dt: number): void {
+  driveBy(id: number, avatar: THREE.Object3D, yaw: number, pitch: number, dt: number, weapon: number = Weapon.Sidearm, reloading = false): void {
     const v = this.view(id, avatar);
-    if (v.weapon !== DRIVE_BY_SLOT) {
+    const throwing = weapon === Weapon.Grenade || weapon === Weapon.Molotov;
+    if (v.weapon !== DRIVE_BY_SLOT || v.driveWeapon !== weapon) {
       v.weapon = DRIVE_BY_SLOT;
-      v.guns.forEach((g, i) => (g.visible = i === Weapon.Sidearm));
+      v.driveWeapon = weapon;
+      v.guns.forEach((g, i) => (g.visible = i === weapon));
       if (v.spear) v.spear.gun.visible = false;
     }
     // Which hand: from the aim in the avatar's own frame (it's turned, tipped and scaled with the vehicle).
@@ -1359,10 +1365,23 @@ export class Weapons {
     const side = driveByHand(turn);
     const hold = side === 1 ? DRIVE_BY_HOLD : DRIVE_BY_LEFT;
     v.driveBySide = side;
-    v.guns[Weapon.Sidearm]!.position.set(...(side === 1 ? DRIVE_BY_PISTOL : DRIVE_BY_PISTOL_LEFT));
-    v.flash.position.set(...hold.muzzle);
+    // A throw: the arm cocks back in toward the shoulder while Fire is held and whips out along the aim on the release.
+    let reach: Vec3 | null = null;
+    if (throwing) {
+      v.flash.visible = false;
+      v.wind = Math.max(0, Math.min(1, (v.wind ?? 0) + ((v.winding && !reloading ? dt : -dt) * this.timeScale) / THROW_WIND_TIME));
+      v.throwAge = (v.throwAge ?? Infinity) + dt * this.timeScale;
+      const w = v.wind * v.wind * (3 - 2 * v.wind);
+      const out = v.throwAge < THROW_FOLLOW_OUT ? 0.12 : 0;
+      reach = [0, -0.03 + 0.2 * w, -0.6 + 0.46 * w - out];
+      const item = v.guns[weapon]!;
+      item.visible = throwHands(v.wind, v.throwAge).holding && !reloading && avatar.visible;
+      item.position.set(reach[0] - 0.02, reach[1] + 0.02, reach[2] - 0.05);
+      item.rotation.set(weapon === Weapon.Molotov ? 0.5 : 0.2, 0, weapon === Weapon.Molotov ? -0.25 : 0);
+    } else v.guns[Weapon.Sidearm]!.position.set(...(side === 1 ? DRIVE_BY_PISTOL : DRIVE_BY_PISTOL_LEFT));
+    if (!throwing) v.flash.position.set(...hold.muzzle);
     v.flashAge += dt;
-    v.flash.visible = v.flashAge < FLASH_LIFE && avatar.visible;
+    v.flash.visible = !throwing && v.flashAge < FLASH_LIFE && avatar.visible;
     if (v.flash.visible) {
       const k = DRIVE_BY_HOLD.flash * (1 - v.flashAge / FLASH_LIFE * 0.5);
       v.flash.scale.set(k, k, k * 1.4);
@@ -1380,7 +1399,7 @@ export class Weapons {
     driveByMatrix.lookAt(tmp.s.set(0, 0, 0), tmp.g, tmp.h.set(0, 1, 0));
     v.root.quaternion.setFromRotationMatrix(driveByMatrix);
     v.root.updateMatrixWorld(true);
-    this.reachArms(v, avatar, hold, side);
+    this.reachArms(v, avatar, reach ? { ...hold, right: reach, left: reach } : hold, side);
   }
 
   /** Two-bone IK for the arms onto `hold` (in the gun root's frame); `only` limits it to one side. */

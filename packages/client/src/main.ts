@@ -2,9 +2,9 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
-import { BARS, CAFE, ownDrawn, LUCERO, LUCERO_DOOR, LUCERO_PARTITION, LUCERO_STAFF, luceroPlan, luceroRoomAt } from '@game/shared';
+import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
@@ -254,18 +254,6 @@ function bankAct(id: number, down: boolean, handingOver: boolean): PedAct | null
   if (i < 0 || !down) return null;
   if (i === BANK_MANAGER_INDEX && handingOver) return 'handOver';
   return BANK_PEOPLE[i]!.role === 'customer' ? 'cower' : 'handsUp';
-}
-
-/** Club Lucero's bouncer, valet and queue are drawn by the pedestrian view under these ids (client-only, never on the wire). */
-const CLUB_CAST_ID = -30;
-/** How close (m) the camera comes to the club's door before its people are drawn (and their bodies load). */
-const CLUB_CAST_RANGE = 55;
-
-function clubCast(withQueue: boolean): PedSnapshot[] {
-  const at = (id: number, p: { x: number; z: number; yaw: number }, look: number): PedSnapshot => ({ id, x: p.x, y: 0, z: p.z, yaw: p.yaw, health: 100, running: false, down: false, look });
-  const cast = [at(CLUB_CAST_ID, LUCERO_STAFF.bouncer, -1), at(CLUB_CAST_ID - 1, LUCERO_STAFF.valet, -2)];
-  if (withQueue) LUCERO_STAFF.queue.forEach((p, i) => cast.push(at(CLUB_CAST_ID - 2 - i, p, -3 - i)));
-  return cast;
 }
 
 /** Club Lucero's room as the camera sees it (as the bank's). */
@@ -639,7 +627,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   }
   // Inside the club (where the layout has it walk-in): the room, its dancers and patrons, built as you come near.
   const clubInterior = layout.buildings.some((b) => b.id === LUCERO.id && b.open)
-    ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 0 : 3, tier: profile.tier === 'low' ? 0 : profile.tier === 'medium' ? 1 : 2, textureSize: profile.kitTextureSize, lod: profile.tier === 'low' ? 2 : 0, environment: { load: () => interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV } })
+    ? new ClubInteriorView(haveAssets ? assets : null, { lights: profile.tier === 'low' ? 0 : 3, textureSize: profile.kitTextureSize, environment: { load: () => interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV } })
     : null;
   if (clubInterior) {
     world.scene.add(clubInterior.group);
@@ -1014,6 +1002,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
   const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
   const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low', profile.cardShadows);
+  pedView.venueLight = async () => ({ env: await interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV });
   pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Dogs on their walkers' leashes: the nearest few, the model loading with the first one in range.
@@ -1171,13 +1160,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
   let bank: BankStateMessage | null = null;
   const bankView = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)
-    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, outdoor: world.outdoorLights })
+    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, outdoor: world.outdoorLights, destruction: sim.destruction })
     : null;
   if (bankView) {
     world.scene.add(bankView.group);
     // Its street windows break like any others (shared glass.ts gives the bank its own panes).
     glassView.attach(bankView.group);
-    disposers.push(() => { glassView.detach(bankView.group); bankView.dispose(); });
+    const bankSkin = { refresh: () => bankView.refresh() };
+    destructionView.addSkin(bankSkin);
+    disposers.push(() => { destructionView.removeSkin(bankSkin); glassView.detach(bankView.group); bankView.dispose(); });
   }
   const bankUi = new BankUi((action, item) => connection.sendBank(action, item), detectTouch(location.search), (strength, found) => audio.dialTick({ x: VAULT_DOOR.x, y: 1.2, z: VAULT_DOOR.z + 0.4 }, strength, found));
   const heistBags = new HeistBags();
@@ -1557,7 +1548,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** At the wheel, aiming the sidearm out of the window (drive-by.ts): right mouse held, or SHOOT held on touch. */
   // Not from an aircraft: its pilot's right mouse button fires its rockets.
   const drivingBy = (): boolean =>
-    (predictor?.state?.vehicle ?? 0) !== 0 && !(predictor?.vehicle && (isTank(predictor.vehicle) || isAircraft(predictor.vehicle))) && !!selfSnap && selfSnap.health > 0 && ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0 && (input.wantsScope || (input.touch.driveBy && input.touch.fire));
+    (predictor?.state?.vehicle ?? 0) !== 0 && !(predictor?.vehicle && (isTank(predictor.vehicle) || isAircraft(predictor.vehicle))) && !!selfSnap && selfSnap.health > 0 && driveByWeapon(selfSnap.weapon, selfSnap.owned ?? 0) !== null && (input.wantsScope || (input.touch.driveBy && input.touch.fire));
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
   let nextLocalShot = 0;
   // Fire held on the last step: a charge goes out once per press, as the server's does.
@@ -2240,6 +2231,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const b = sim.destruction.buildings.find((x) => x.bespoke === 'cafe');
       return b ? { index: b.index, down: sim.destruction.downIn(b), chunks: b.count, drawn: lanternCafe?.drawn ?? 1 } : null;
     },
+    get bankChunks() {
+      const b = sim.destruction.buildings.find((x) => x.bespoke === 'bank');
+      return b ? { index: b.index, down: sim.destruction.downIn(b), chunks: b.count, drawn: bankView?.drawn ?? 1 } : null;
+    },
     get estateDoors() { return estateHouses.doorsOpen(); },
     get estates() { return estateUi.latest; },
     get estatePrompt() { return estateUi.prompting; },
@@ -2883,7 +2878,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     input.touch.himars = input.touch.driving && !!predictor?.vehicle && isHimars(predictor.vehicle);
     // A Black Hawk's door gunner fires the minigun with the same SHOOT button.
     const touchGunner = !!predictor?.vehicle && !!doorGun(predictor.vehicle, predictor.state?.seat);
-    input.touch.driveBy = input.touch.driving && !input.touch.tank && !input.touch.himars && !!selfSnap && (touchGunner || ((selfSnap.owned ?? 0) & (1 << DRIVE_BY_WEAPON)) !== 0);
+    input.touch.driveBy = input.touch.driving && !input.touch.tank && !input.touch.himars && !!selfSnap && (touchGunner || driveByWeapon(selfSnap.weapon, selfSnap.owned ?? 0) !== null);
     input.touch.swimming = !!predictor?.state && inWater(predictor.state);
     input.touch.stance = predictor?.state ? stanceOf(predictor.state) : 0;
     const myRide = predictor?.state?.ride ? sim.rides.get(predictor.state.ride) : undefined;
@@ -2978,7 +2973,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       } else if (weapon.kind === 'throw' && me && selfSnap) {
         // A throw: Fire held gets it ready (the arm cocks back), let go throws it, as the server does; ours flies at once.
         const fire = (cmd.buttons & Buttons.Fire) !== 0;
-        const able = selfSnap.health > 0 && !selfSnap.down && !me.vehicle && !inWater(me);
+        const seated = me.vehicle ? sim.vehicles.get(me.vehicle) : undefined;
+        // At the wheel only while aiming out of the window, and never through the windscreen.
+        const able = selfSnap.health > 0 && !selfSnap.down && !inWater(me) && (!me.vehicle || (!!seated && selfSnap.driveBy !== undefined && (cmd.buttons & Buttons.Aim) !== 0 && driveByThrowFrom(me.x, me.y, me.z, seated, cmd.yaw, cmd.pitch ?? 0) !== null));
         if (localCook && (!able || localCook.weapon !== selfSnap.weapon)) {
           localCook = null;
           weapons.windUp(playerId, false);
@@ -2988,7 +2985,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         } else if (localCook && !fire) {
           const kind = (WEAPONS[localCook.weapon]!.throws ?? 0) as ThrownKind;
           const pitch = cmd.pitch ?? 0;
-          throwablesView.predict({ kind, thrower: playerId, ...throwOrigin(me.x, me.y, me.z, cmd.yaw, pitch, aimHeight(me)), ...throwVelocity(kind, cmd.yaw, pitch, me.vx, me.vz) }, localTick);
+          throwablesView.predict({ kind, thrower: playerId, ...((seated && driveByThrowFrom(me.x, me.y, me.z, seated, cmd.yaw, pitch)) || throwOrigin(me.x, me.y, me.z, cmd.yaw, pitch, aimHeight(me))), ...throwVelocity(kind, cmd.yaw, pitch, me.vx, me.vz), ...(seated ? { clear: seated.id } : {}) }, localTick);
           weapons.threw(playerId);
           nextLocalShot = localTick + WEAPONS[localCook.weapon]!.interval;
           localCook = null;
@@ -3051,10 +3048,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const car = sim.vehicles.get(me.vehicle);
         const ray = car ? driveByRay(me.x, me.y, me.z, car, cmd.yaw, cmd.pitch ?? 0) : null;
         if (ray) {
-          nextLocalShot = localTick + WEAPONS[DRIVE_BY_WEAPON]!.interval;
-          const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, WEAPONS[DRIVE_BY_WEAPON]!.range, me.vehicle)?.t ?? WEAPONS[DRIVE_BY_WEAPON]!.range;
+          nextLocalShot = localTick + weapon.interval;
+          const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, me.vehicle)?.t ?? weapon.range;
           weapons.fire(playerId);
-          audio.localShot(DRIVE_BY_WEAPON);
+          audio.localShot(selfSnap.weapon);
           tracers.add(tracerFrom(playerId, [ray.ox, ray.oy, ray.oz]), [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
         }
       }
@@ -4025,9 +4022,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     {
       // The aim preview while our throw is held ready: from the hand along the aim the throw would take now.
       const me = predictor?.state;
-      if (localCook && me && !me.vehicle) {
+      if (localCook && me) {
+        const seated = me.vehicle ? sim.vehicles.get(me.vehicle) : undefined;
         const kind = (WEAPONS[localCook.weapon]!.throws ?? 0) as ThrownKind;
-        throwablesView.preview({ kind, from: throwOrigin(me.x, me.y, me.z, input.yaw, input.pitch, aimHeight(me)), v: throwVelocity(kind, input.yaw, input.pitch, me.vx, me.vz) }, camera);
+        throwablesView.preview({ kind, from: (seated && driveByThrowFrom(me.x, me.y, me.z, seated, input.yaw, input.pitch)) || throwOrigin(me.x, me.y, me.z, input.yaw, input.pitch, aimHeight(me)), v: throwVelocity(kind, input.yaw, input.pitch, me.vx, me.vz) }, camera);
       } else throwablesView.preview(null);
       // A lit Molotov in the hand: its rag burns.
       for (const [id, tip] of weapons.litRags()) fx.ragFlame(0x8000 + (id & 0x7fff), tip.x, tip.y, tip.z, frameDt);
@@ -4265,11 +4263,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       // The sidearm out of the window, over the hands on the wheel.
       if (id === playerId) {
-        if (drivingBy()) weapons.driveBy(id, avatar, input.yaw, input.pitch, frameDt);
+        if (drivingBy()) weapons.driveBy(id, avatar, input.yaw, input.pitch, frameDt, driveByWeapon(selfSnap!.weapon, selfSnap!.owned ?? 0) ?? DRIVE_BY_WEAPON, !!selfSnap!.reloading);
         else weapons.remove(id);
       } else {
         const p = remotes.find((r) => r.id === id);
-        if (p?.driveBy !== undefined) weapons.driveBy(id, avatar, p.driveBy, p.aim ?? 0, frameDt);
+        if (p?.driveBy !== undefined) weapons.driveBy(id, avatar, p.driveBy, p.aim ?? 0, frameDt, p.weapon, !!p.reloading);
         else weapons.remove(id);
       }
     }
@@ -4305,11 +4303,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.seconds = (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT;
-    const nearClub = selfSpace === '' && Math.hypot(camera.position.x - LUCERO_DOOR.x, camera.position.z - LUCERO_DOOR.z) < CLUB_CAST_RANGE;
-    const extras = nearClub ? clubCast(profile.tier !== 'low') : [];
-    // The bank's people are server pedestrians, drawn only while its interior is built (the walls hide them from the street).
-    const shown = bankView?.near ? peds : peds.filter((p) => bankPersonIndex(p.id) < 0);
-    pedView.update(holdPeople ? [] : extras.length ? [...shown, ...extras] : shown, camera, frameDt, viewTick, (id) => hostagesDown && bankPersonIndex(id) >= 0, (id) => bankAct(id, hostagesDown, managerHanding));
+    // The bank's people are server pedestrians, drawn only while its interior is built (the walls hide them from the street);
+    // the club's dancers and patrons likewise.
+    const inBank = bankView?.near ? peds : peds.filter((p) => bankPersonIndex(p.id) < 0);
+    const shown = clubInterior?.shown ? inBank : inBank.filter((p) => !inLucero(p.x, p.z));
+    pedView.update(holdPeople ? [] : shown, camera, frameDt, viewTick, (id) => hostagesDown && bankPersonIndex(id) >= 0, (id) => bankAct(id, hostagesDown, managerHanding));
     // The dogs after their walkers, so each leash runs to the hand as it was just posed.
     debug.dogs = dogs;
     dogView.update(holdPeople ? [] : dogs, camera, frameDt, viewTick);

@@ -32,10 +32,17 @@ import {
   VAULT_EAST_X,
   VAULT_LOOT,
   VAULT_WALL,
+  bankOwner,
+  bankPieces,
+  isUpperVolume,
   type BankStateMessage,
+  type Box,
+  type Chunk,
+  type Destruction,
   type HouseDoor,
   type HouseSurface,
 } from '@game/shared';
+import { hideFallenInstances, KeyedIndex } from './keyed-mesh';
 import type { AssetLibrary } from './assets';
 import { lights } from 'three/tsl';
 import { disposeInstances, goldLettering, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './interior-kit';
@@ -101,7 +108,25 @@ interface Interior {
   panelMats: { armed: THREE.Material; cut: THREE.Material; tripped: THREE.Material };
   loot: THREE.Object3D[];
   strobe: THREE.PointLight | null;
+  /** Its merged meshes' chunk runs: fallen pieces are left out of the index. */
+  keyed: KeyedIndex[];
+  /** Planes shown or hidden whole with one chunk (the lettering). */
+  hung: { object: THREE.Object3D; owner: number }[];
 }
+
+/** Has a merged builder cut and key every piece by the bank's chunks (no chunks: nothing falls, nothing keyed). */
+function keyBy(b: MergeBuilder, chunks: readonly Chunk[]): void {
+  if (!chunks.length) return;
+  b.cut = (box) => bankPieces(chunks, box);
+  b.autoKey = (box) => bankOwner(chunks, box);
+}
+
+/** The keyed meshes a builder built. */
+function keyedOf(b: MergeBuilder): KeyedIndex[] {
+  return [...b.runs].map(([g, runs]) => new KeyedIndex(g, runs));
+}
+
+const around = (x: number, y: number, z: number, r = 0.15): Box => ({ x0: x - r, x1: x + r, y0: y - r, y1: y + r, z0: z - r, z1: z + r });
 
 export class BankBuildingView {
   readonly group = new THREE.Group();
@@ -126,10 +151,21 @@ export class BankBuildingView {
   /** The shell's materials (built before the room's lamps exist), rebuilt when the room's lights change. */
   private litShell = new Set<THREE.Material>();
 
+  /** The bank's chunks (none without a Destruction: nothing falls). */
+  private readonly chunks: readonly Chunk[];
+  private readonly keyed: KeyedIndex[] = [];
+  /** Things shown or hidden whole with one chunk: the lettering, the door leaves. */
+  private readonly hung: { object: THREE.Object3D; owner: number }[] = [];
+  private readonly alive: (id: number) => boolean;
+
   constructor(
     private readonly assets: AssetLibrary | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; textureSize: 512 | 1024; outdoor?: readonly THREE.Light[] },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; textureSize: 512 | 1024; outdoor?: readonly THREE.Light[]; destruction?: Destruction },
   ) {
+    const d = opts.destruction;
+    const building = d?.buildings.find((x) => x.bespoke === 'bank');
+    this.chunks = building ? d!.chunks.slice(building.first, building.first + building.count) : [];
+    this.alive = (id) => !d || d.isAlive(id);
     this.group.name = 'bank';
     this.shell.name = 'bank:shell';
     this.group.add(this.shell);
@@ -146,6 +182,7 @@ export class BankBuildingView {
     const lamps = m.plain(0xfff1d8, { roughness: 0.5, emissive: 0xffd7a0, emissiveIntensity: 0 });
     this.night = { lamps, upper };
     const b = new MergeBuilder();
+    keyBy(b, this.chunks);
     const surface: Partial<Record<HouseSurface, THREE.Material | null>> = {
       stone: travertine,
       slab: travertine,
@@ -160,12 +197,14 @@ export class BankBuildingView {
       worktop: granite,
       floor: marble,
     };
-    for (const p of BANK_LAYOUT.parts) {
+    for (const [i, p] of BANK_LAYOUT.parts.entries()) {
       const mat = surface[p.surface];
-      if (mat) b.slab(mat, p.w, p.bottom, p.top, p.d, p.x, p.z);
+      // The upper storey is hollow (it was one closed volume): a breach shows the room inside its walls.
+      if (mat && !isUpperVolume(i)) b.slab(mat, p.w, p.bottom, p.top, p.d, p.x, p.z);
     }
     facade(b, { travertine, granite, bronze, glass, lamps });
     this.shellGeometries.push(...b.build(this.shell));
+    this.keyed.push(...keyedOf(b));
     for (const mesh of this.shell.children as THREE.Mesh[]) {
       mesh.castShadow = opts.shadows && mesh.material !== glass;
       mesh.receiveShadow = true;
@@ -186,6 +225,8 @@ export class BankBuildingView {
       mesh.rotation.y = yaw;
       mesh.name = 'bank:lettering';
       this.shell.add(mesh);
+      // It goes with the wall behind it.
+      if (this.chunks.length) this.hung.push({ object: mesh, owner: bankOwner(this.chunks, around(x - Math.sin(yaw) * 0.2, y, z - Math.cos(yaw) * 0.2)) });
     };
     sign(letterMat, 10.5, 0.98, E + 0.03, GROUND_TOP + 0.45, (N + S) / 2, Math.PI / 2);
     sign(letterMat, 12, 1.12, (W + E) / 2, GROUND_TOP + 0.45, S + 0.03, 0);
@@ -244,6 +285,8 @@ export class BankBuildingView {
         pivot.position.set(door.x + across.x * half * (door.width / 2), 0, door.z + across.z * half * (door.width / 2));
         this.shell.add(pivot);
         this.leaves.push({ door, half, pivot, open: 0 });
+        // A leaf goes with the wall over its doorway.
+        if (this.chunks.length) this.hung.push({ object: pivot, owner: bankOwner(this.chunks, around(door.x, door.height + 0.4, door.z)) });
       }
     }
     this.roomLights.setLights([...(this.opts.outdoor ?? [])]);
@@ -335,7 +378,7 @@ export class BankBuildingView {
 
   private async build(): Promise<void> {
     this.building = true;
-    const interior = buildInterior(this.assets, this.opts);
+    const interior = buildInterior(this.assets, this.opts, this.chunks);
     if (this.state) applyState(interior, this.state);
     // Furniture models load in the background; the room shows at once without them.
     this.interior = interior;
@@ -352,6 +395,7 @@ export class BankBuildingView {
       for (const m of Object.values(interior.panelMats)) (m as THREE.NodeMaterial).lightsNode = this.roomLights;
     }
     this.building = false;
+    this.refresh();
     if (!this.assets) return;
     const kinds = new Map<string, typeof BANK_LAYOUT.furniture[number][]>();
     for (const f of BANK_LAYOUT.furniture) kinds.set(f.kind, [...(kinds.get(f.kind) ?? []), f]);
@@ -363,13 +407,16 @@ export class BankBuildingView {
           disposeInstances(g);
           return;
         }
+        const owners = list.map((f) => (this.chunks.length ? bankOwner(this.chunks, around(f.x, f.y + Math.min(f.h, 1) / 2, f.z, 0.3)) : -1));
         g.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (mesh.isMesh) {
             mesh.castShadow = false;
             mesh.receiveShadow = true;
           }
+          if ((o as THREE.InstancedMesh).isInstancedMesh) o.userData.owners = owners;
         });
+        hideFallenInstances(g, this.alive);
         this.lightWith(g, true);
         interior.instances.push(g);
         interior.group.add(g);
@@ -391,6 +438,29 @@ export class BankBuildingView {
     for (const m of this.furnitureMats) m.dispose();
     this.furnitureMats = [];
     if (this.opts.outdoor) this.setRoomLights([...this.opts.outdoor]);
+  }
+
+  /** The bank's chunks changed (some fell, or it was rebuilt): hide what went with the fallen ones. */
+  refresh(): void {
+    if (!this.chunks.length) return;
+    for (const k of this.keyed) k.write(this.alive);
+    for (const h of this.hung) h.object.visible = h.owner < 0 || this.alive(h.owner);
+    const i = this.interior;
+    if (!i) return;
+    for (const k of i.keyed) k.write(this.alive);
+    for (const h of i.hung) h.object.visible = h.owner < 0 || this.alive(h.owner);
+    for (const g of i.instances) hideFallenInstances(g, this.alive);
+  }
+
+  /** How much of its shell is drawn: the share of its keyed triangles left standing (1 when whole). */
+  get drawn(): number {
+    let a = 0;
+    let t = 0;
+    for (const k of this.keyed) {
+      a += k.drawn;
+      t += k.total;
+    }
+    return t ? a / t : 1;
   }
 
   dispose(): void {
@@ -575,7 +645,7 @@ function bronzeLettering(text: string, width: number, height: number, size: numb
 }
 
 /** The interior finish, built near and freed with it. */
-function buildInterior(assets: AssetLibrary | null, opts: { lights: number; textureSize: 512 | 1024 }): Interior {
+function buildInterior(assets: AssetLibrary | null, opts: { lights: number; textureSize: 512 | 1024 }, chunks: readonly Chunk[]): Interior {
   const group = new THREE.Group();
   group.name = 'bank:interior';
   const mats = new InteriorMaterials(assets, opts.textureSize, opts.textureSize === 512 ? 2 : 8);
@@ -602,6 +672,7 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
   const screen = mats.plain(0x0c1418, { roughness: 0.2, emissive: 0x2c5868, emissiveIntensity: 0.7 });
   const panelLight = mats.plain(0xeef4ff, { roughness: 0.5, emissive: 0xe4eeff, emissiveIntensity: 1.6 });
   const b = new MergeBuilder();
+  keyBy(b, chunks);
   const backFace = BACK_WALL_Z + PARTITION / 2;
   const vaultFace = BACK_WALL_Z + VAULT_WALL / 2;
 
@@ -903,6 +974,7 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
   b.slab(brass, 0.05, 2.22, 3.58, 7.0, W + T + 0.025, TELLER_COUNTER.z);
   b.slab(walnut, 0.07, 2.28, 3.52, 6.88, W + T + 0.035, TELLER_COUNTER.z);
   const geometries = b.build(group);
+  const keyed = keyedOf(b);
   for (const mesh of group.children as THREE.Mesh[]) mesh.receiveShadow = true;
   const name = mats.own(goldLettering('BISCAYNE MUTUAL', 2048, 192, 132));
   const nameGeo = new THREE.PlaneGeometry(6.4, 0.6);
@@ -921,6 +993,14 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
   const hallName = new THREE.Mesh(nameGeo, nameMesh.material);
   hallName.position.set(-15.0, 4.9, bz + 0.06);
   group.add(hallName);
+  // The lettering goes with the wall behind it.
+  const hung = chunks.length
+    ? [
+        { object: nameMesh as THREE.Object3D, owner: bankOwner(chunks, around(W + T - 0.15, 3.1, TELLER_COUNTER.z)) },
+        { object: estMesh, owner: bankOwner(chunks, around(W + T - 0.15, 2.6, TELLER_COUNTER.z)) },
+        { object: hallName, owner: bankOwner(chunks, around(-15.0, 4.9, bz - 0.1)) },
+      ]
+    : [];
 
   // Deposit boxes: brass doors on a grid, one instanced draw.
   {
@@ -1085,7 +1165,7 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
   group.add(strobe);
   drill.visible = false;
   charge.visible = false;
-  return { group, mats, geometries, instances: [], vaultDoor, drill, drillBit, charge, chargeLight, panelLamp, panelMats, loot, strobe };
+  return { group, mats, geometries, instances: [], vaultDoor, drill, drillBit, charge, chargeLight, panelLamp, panelMats, loot, strobe, keyed, hung };
 }
 
 function applyState(i: Interior, state: BankStateMessage): void {
