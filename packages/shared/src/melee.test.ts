@@ -51,6 +51,9 @@ describe('weapon switching', () => {
     expect(nextWeapon(all, Weapon.Rifle)).toBe(Weapon.Bat);
     expect(nextWeapon(all, Weapon.Bat)).toBe(Weapon.Fists);
     expect(nextWeapon(weaponBit(Weapon.Sword), Weapon.Sword)).toBe(Weapon.Sword);
+    // Throwables have their own key: cycling skips them, and from one goes on to the next gun.
+    expect(nextWeapon(STARTING_WEAPONS, Weapon.Grenade)).toBe(Weapon.Carbine);
+    expect(nextWeapon(weaponBit(Weapon.Grenade) | weaponBit(Weapon.Sidearm), Weapon.Sidearm)).toBe(Weapon.Sidearm);
   });
 
   it('defines melee weapons with a wind-up shorter than their swing, and guns with ammo', () => {
