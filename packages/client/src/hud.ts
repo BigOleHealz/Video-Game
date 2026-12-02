@@ -150,16 +150,20 @@ export interface HimarsView {
   state: 'stowed' | 'laying' | 'blocked' | 'ready';
   range?: number | undefined;
   flight?: number | undefined;
+  /** The bar: the pod's reload while it's empty, else how many rockets it holds (0..1). */
   load: number;
+  /** Rockets left in the pod (0..6). */
+  rounds: number;
 }
 
 /** The HIMARS readout's top line. Pure, for tests. */
 export function himarsLine(h: HimarsView): string {
-  if (h.load < 1 && h.state !== 'stowed') return 'RELOADING POD';
-  if (h.state === 'stowed') return h.load < 1 ? 'RELOADING POD' : 'SALVO READY · RIGHT-CLICK: RAISE THE POD';
+  const rockets = `${h.rounds} ROCKET${h.rounds === 1 ? '' : 'S'}`;
+  if (h.rounds === 0) return 'RELOADING POD';
+  if (h.state === 'stowed') return `${rockets} READY · RIGHT-CLICK: RAISE THE POD`;
   if (h.state === 'blocked') return 'NO CLEAR SHOT · MOVE INTO THE OPEN';
   const at = h.range !== undefined && h.flight !== undefined ? `RANGE ${Math.round(h.range)} m · ${h.flight.toFixed(1)} s` : '';
-  return h.state === 'laying' ? `LAYING POD${at ? ` · ${at}` : ''}` : `${at} · SALVO READY`;
+  return h.state === 'laying' ? `LAYING POD${at ? ` · ${at}` : ''}` : `${at} · ${rockets} READY`;
 }
 
 /** The mortar's readout: range and time of flight, or why it won't fire. Pure, for tests. */
@@ -283,7 +287,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i><u></u><s></s><b></b><b></b><b></b><em></em></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-c4">RIGHT-CLICK / G: DETONATE</div><div class="hud-himars"><span></span><b><i></i></b><small>RIGHT-CLICK: LAY POD · MOUSE: AIM · FIRE: SALVO</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-c4">RIGHT-CLICK / G: DETONATE</div><div class="hud-himars"><span></span><b><i></i></b><small>RIGHT-CLICK: LAY POD · MOUSE: AIM · FIRE: ROCKET (HOLD TO RIPPLE)</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');

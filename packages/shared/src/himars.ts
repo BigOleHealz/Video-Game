@@ -201,9 +201,9 @@ export function himarsShot(mouthY: number, range: number, targetY: number): { mo
 /** The pod's elevation for a view pitch on level ground: what the pod lays to while the driver aims. */
 export const himarsElevation = (pitch: number): number => himarsShot(0, himarsRange(pitch), 0).pitch;
 
-/** Rockets in a salvo, the ticks between them (a ripple, 0.3 s), and the reload after a salvo starts (20 s). */
+/** Rockets in the pod, the ticks between one rocket and the next (0.4 s, so a tap looses one and holding ripples), and the reload once the pod is empty (20 s). */
 export const SALVO_ROCKETS = POD_TUBES.length;
-export const SALVO_RIPPLE_TICKS = 9;
+export const SALVO_RIPPLE_TICKS = 12;
 export const HIMARS_RELOAD_TICKS = Math.round(20 / TICK_DT);
 /** A HIMARS warhead's blast against an RPG's: it hits harder and reaches further (server combat.ts blast). */
 export const HIMARS_POWER = 2.5;

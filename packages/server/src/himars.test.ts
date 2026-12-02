@@ -101,8 +101,8 @@ describe('HIMARS', () => {
     const { room, a, truck, send, aim, pitch } = laid(0.6, 0);
     const spot = himarsSpot(truck, aim, pitch, (x, z) => room.combat.mortarGround(x, z));
     const fired = room.tick;
-    send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch });
-    for (let i = 0; i < SALVO_ROCKETS * SALVO_RIPPLE_TICKS; i++) send({ buttons: Buttons.Sights, yaw: aim, pitch });
+    // Holding the trigger ripples the whole pod.
+    for (let i = 0; i < SALVO_ROCKETS * SALVO_RIPPLE_TICKS; i++) send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch });
     const out = room.combat.rocketList().filter((r) => isHimarsRocket(r.kind));
     expect(out.length).toBeGreaterThanOrEqual(SALVO_ROCKETS - 1);
     expect(out.every((r) => r.shooter === a.id)).toBe(true);
@@ -137,6 +137,34 @@ describe('HIMARS', () => {
     }
     const nearest = Math.min(...blasts.map((b) => Math.hypot(b.x - land.x, b.y - land.y, b.z - land.z)));
     expect(nearest).toBeLessThan(1.5);
+  });
+
+  it('looses one rocket per tap, keeps the count, and reloads only once the pod is empty', () => {
+    const { room, send, aim, pitch } = laid(0.6, 0);
+    const out = () => room.combat.rocketList().filter((r) => isHimarsRocket(r.kind));
+    send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch });
+    send({ buttons: Buttons.Sights, yaw: aim, pitch }, SALVO_RIPPLE_TICKS);
+    expect(out()).toHaveLength(1);
+    // A second tap after the cycle delay looses a second, not the rest.
+    send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch });
+    send({ buttons: Buttons.Sights, yaw: aim, pitch }, SALVO_RIPPLE_TICKS);
+    expect(out()).toHaveLength(2);
+    // Taps inside the cycle delay do nothing extra.
+    send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch });
+    send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch });
+    expect(out()).toHaveLength(3);
+    // Empty the pod: the sixth starts the reload.
+    for (let i = 0; i < 3; i++) {
+      send({ buttons: Buttons.Sights, yaw: aim, pitch }, SALVO_RIPPLE_TICKS);
+      send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch });
+    }
+    send({ buttons: Buttons.Sights, yaw: aim, pitch }, SALVO_RIPPLE_TICKS);
+    send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch });
+    expect(out().length).toBeGreaterThanOrEqual(6);
+    const before = out().length;
+    send({ buttons: Buttons.Sights | Buttons.Fire, yaw: aim, pitch }, 30 * 5);
+    expect(out().length).toBeLessThanOrEqual(before);
+    expect(room.combat.rocketList().filter((r) => isHimarsRocket(r.kind) && r.tick > room.tick - 30 * 5)).toHaveLength(0);
   });
 
   it('kills a player caught at the spot, not the crew', () => {
