@@ -46,12 +46,12 @@ interface Door {
   drop?: number;
 }
 
-const AIRFRAMES: Record<number, Airframe> = {
+export const AIRFRAMES: Record<number, Airframe> = {
   [VehicleModel.Apache]: {
     asset: 'military/ah-64-apache',
     rotors: [
-      { cut: { hub: [0, 3.447, -1.861], axis: 'y', radius: 7.3, band: 0.358, core: 1.789, hubFloor: -0.143 }, rev: 4.2 },
-      { cut: { hub: [-0.737, 3.089, 7.372], axis: 'x', radius: 1.789, band: 0.179 }, rev: 11 },
+      { cut: { hub: [0, 3.447, -1.92], axis: 'y', radius: 7.3, band: 0.358, core: 1.789, hubFloor: -0.143 }, rev: 4.2 },
+      { cut: { hub: [-0.737, 3.003, 7.58], axis: 'x', radius: 1.789, band: 0.179 }, rev: 11 },
     ],
     gear: [],
     doors: [],
@@ -70,8 +70,8 @@ const AIRFRAMES: Record<number, Airframe> = {
   [VehicleModel.BlackHawk]: {
     asset: 'military/uh-60-black-hawk',
     rotors: [
-      { cut: { hub: [0, 3.908, -1.747], axis: 'y', radius: 8.45, band: 0.4 }, rev: 4 },
-      { cut: { hub: [0.294, 3.868, 8.704], axis: 'x', radius: 1.549, band: 0.23, exclude: { min: [0.04, 2.478, 7.465], max: [0.159, 3.471, 8.617] } }, rev: 11 },
+      { cut: { hub: [0, 3.908, -1.894], axis: 'y', radius: 8.45, band: 0.4 }, rev: 4 },
+      { cut: { hub: [0.294, 3.916, 8.561], axis: 'x', radius: 1.549, band: 0.23, exclude: { min: [0.04, 2.478, 7.465], max: [0.159, 3.471, 8.617] } }, rev: 11 },
     ],
     gear: [],
     doors: [],
