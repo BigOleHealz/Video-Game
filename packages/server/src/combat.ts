@@ -1819,8 +1819,8 @@ export class Combat {
     let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
     else if (this.dogs?.owns(id)) {
-      // Killing a dog isn't a crime the police come for (the gunfire is, through witnesses).
-      crime = null;
+      // Killing a dog isn't a crime the police come for (the gunfire is, through witnesses), unless it's a police K9.
+      crime = this.dogs.isK9(id) ? 'officer' : null;
       killed = this.dogs.damage(id, amount, tick, attacker);
     } else if (this.zombies?.owns(id)) {
       // Killing one of the infected is no crime; killing an officer on outbreak duty is, like any officer.

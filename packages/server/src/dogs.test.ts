@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, ChargeHold, DOG_BODY_Y, DOG_CARRY_FORWARD, DOG_CARRY_HEIGHT, DOG_KICK_DAMAGE, DOG_HEALTH, MINE_ARM_TICKS, TICK_HZ, Weapon, DOG_HEAD, DOG_HEAD_Y, DogAct, HitZone, initPhysics, isDogId, MAINLAND, MAX_HEALTH, traceDog, dogZone, WEAPONS, type InputCommand } from '@game/shared';
 import { BITE_DAMAGE, LEASH } from './dogs';
+import { DOG_K9_COAT } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -420,5 +421,78 @@ describe('kicking, carrying and throwing dogs', () => {
     }
     expect(burnt).toBe(true);
     expect(room.dogs.carrying(a.id)).toBe(0);
+  });
+});
+
+describe('police K9s', () => {
+  /** A suspect at three stars in the avenue with police on, held there (startingHeat keeps them wanted). */
+  function wanted() {
+    const room = new Room(MAINLAND, { police: true, policeOn: true, cruisers: false, startingHeat: 6 });
+    const a = room.addPlayer();
+    room.sim.setPlayer(a.id, { x: -2, y: 0, z: 10, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    return { room, a };
+  }
+
+  it('an officer after a wanted suspect brings a K9, which is let off the leash at them and bites', () => {
+    const { room, a } = wanted();
+    let k9 = 0;
+    let unleashed = false;
+    let bitten = false;
+    const health = () => room.state(a.id)!.health;
+    for (let i = 0; i < 30 * 40 && !bitten; i++) {
+      // Kept alive so the chase goes on (the officers shoot too).
+      const before = health();
+      room.step();
+      k9 ||= [...room.dogs.dogs.values()].find((d) => d.k9)?.id ?? 0;
+      if (k9 && room.dogs.attackers().get(k9) === a.id) unleashed = true;
+      if (unleashed && room.combat.takeSwings().some((s) => s.attacker === k9 && s.target === a.id)) bitten = true;
+      if (health() < before || health() < 50) room.sim.players.get(a.id)!.health = MAX_HEALTH;
+    }
+    expect(k9).not.toBe(0);
+    const d = room.dogs.dogs.get(k9)!;
+    expect(room.police.isOfficer(d.owner)).toBe(true);
+    expect(d.coat).toBe(DOG_K9_COAT);
+    expect(unleashed).toBe(true);
+    expect(bitten).toBe(true);
+    // Only one for this suspect, and a K9 can't be picked up.
+    expect([...room.dogs.dogs.values()].filter((x) => x.k9).length).toBe(1);
+  });
+
+  it('no K9s for someone with police off, or below two stars', () => {
+    const room = new Room(MAINLAND, { police: true, policeOn: false, cruisers: false, startingHeat: 6 });
+    room.addPlayer();
+    for (let i = 0; i < 30 * 10; i++) room.step();
+    expect(room.dogs.k9s()).toBe(0);
+    const low = new Room(MAINLAND, { police: true, policeOn: true, cruisers: false, startingHeat: 1 });
+    low.addPlayer();
+    for (let i = 0; i < 30 * 10; i++) low.step();
+    expect(low.dogs.k9s()).toBe(0);
+  });
+
+  it('killing a K9 is killing an officer: it raises your heat', () => {
+    const { room, a } = wanted();
+    let k9 = 0;
+    for (let i = 0; i < 30 * 20 && !k9; i++) {
+      room.step();
+      k9 = [...room.dogs.dogs.values()].find((d) => d.k9)?.id ?? 0;
+    }
+    expect(k9).not.toBe(0);
+    const before = room.police.heat(a.id);
+    room.combat.hurt(k9, 999, room.tick, a.id);
+    expect(room.dogs.isAlive(k9)).toBe(false);
+    expect(room.police.heat(a.id)).toBeGreaterThan(before);
+  });
+
+  it('the K9 goes home with its handler when the police stand down', () => {
+    const { room } = wanted();
+    let k9 = 0;
+    for (let i = 0; i < 30 * 20 && !k9; i++) {
+      room.step();
+      k9 = [...room.dogs.dogs.values()].find((d) => d.k9)?.id ?? 0;
+    }
+    const handler = room.dogs.dogs.get(k9)!.owner;
+    room.police.remove(handler);
+    for (let i = 0; i < 3; i++) room.step();
+    expect(room.dogs.owns(k9)).toBe(false);
   });
 });

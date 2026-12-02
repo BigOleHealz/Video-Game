@@ -11,8 +11,13 @@ export const isDogId = (id: number): boolean => id >= DOG_ID_BASE && id < DOG_ID
 
 /** A dog takes about two pistol rounds, a carbine burst, one shotgun shell. */
 export const DOG_HEALTH = 45;
-/** Coats (colourings of the one breed's fur) the client draws; `coat` indexes them. */
-export const DOG_COATS = 6;
+/** Coats (colourings of the one breed's fur) the client draws; `coat` indexes them. The last is the police K9's. */
+export const DOG_COATS = 7;
+/** Coats a pet can have (the first DOG_PET_COATS); a police K9 always wears DOG_K9_COAT, black and tan. */
+export const DOG_PET_COATS = 6;
+export const DOG_K9_COAT = 6;
+/** A police K9 comes out with an officer once a suspect has this many stars (with police on for them). */
+export const K9_STARS = 2;
 /** The most dogs one snapshot carries. */
 export const MAX_DOGS_PER_SNAPSHOT = 32;
 

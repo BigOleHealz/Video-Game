@@ -3,8 +3,9 @@ import {
   createRng,
   DOG_CARRY_FORWARD,
   DOG_CARRY_HEIGHT,
-  DOG_COATS,
   DOG_HEALTH,
+  DOG_K9_COAT,
+  DOG_PET_COATS,
   DOG_KICK_DAMAGE,
   DOG_KICK_SPEED,
   DOG_KICK_TICKS,
@@ -99,6 +100,16 @@ const SHORE_LOOK = 120;
 const SHORE_REACH = 0.6;
 /** How far behind its walker a dog that got loose still runs back to them, rather than getting lost. */
 const RETURN_RANGE = 70;
+/**
+ * Police K9s: the most out in a room at once, how close (with a clear view) a handler's dog has to be to its suspect to
+ * be let off the leash, how long it keeps after them and how far it chases before it comes back to heel. Every
+ * K9_TAKEDOWN-th bite drags them to the ground.
+ */
+export const K9_MAX = 2;
+export const K9_RELEASE = 22;
+const K9_ATTACK_TICKS = 30 * 30;
+const K9_GIVE_UP = 60;
+export const K9_TAKEDOWN = 3;
 /** How long (ticks) a dog put down or landing whimpers before it goes back to what it was doing. */
 const SHAKEN_TICKS = 60;
 
@@ -142,6 +153,11 @@ interface Dog {
   lostAt: number;
   /** Tied up at a post (outside a shop, or an e2e test's): waits at home for good, never wandering off. */
   tied: boolean;
+  /** A police K9: its owner is an officer, and it's let off the leash at `suspect` (a player) when they're in reach. */
+  k9: boolean;
+  suspect: number;
+  /** Bites landed this attack (every K9_TAKEDOWN-th from a K9 takes them down). */
+  bites: number;
   /** The player carrying it ('carried'), or who threw it ('thrown', 'swim': they get the blame for what it lands on). */
   carrier: number;
   /** Flight velocity while thrown (m/s), and the tick it left the arms. */
@@ -166,8 +182,8 @@ export interface DogHooks {
   walker(id: number, tick: number): DogOwner | null;
   /** Living calm walkers who could be out with a dog. */
   walkers(tick: number, out: number[]): void;
-  /** A bite lands on a player (the room hurts them). */
-  bite(dog: number, player: number, tick: number): void;
+  /** A bite lands on a player (the room hurts them; `takedown`: a K9's, which drags them down too). */
+  bite(dog: number, player: number, tick: number, takedown?: boolean): void;
   /** Whether a dog is on fire (combat's burning state): it slips its leash and bolts until it goes out or drops. */
   burning?(dog: number): boolean;
   /** A player picked up someone's dog (its walker, `owner`, sees it go: the room scares them). */
@@ -208,10 +224,44 @@ export class Dogs {
   /** Gives the first walkers their dogs, wherever the players are (the room's start). */
   populate(tick: number): void {
     this.hooks.walkers(tick, this.free);
-    for (let tries = 0; this.dogs.size < this.count && tries < this.count * 4 && this.free.length; tries++) {
+    for (let tries = 0; this.pets() < this.count && tries < this.count * 4 && this.free.length; tries++) {
       const pick = this.free.splice(this.rng.int(0, this.free.length), 1)[0]!;
       if (!this.walkedBy(pick)) this.spawn(pick, tick);
     }
+  }
+
+  /** Dogs that aren't police K9s (the room's `count` is of these). */
+  private pets(): number {
+    let n = 0;
+    for (const d of this.dogs.values()) if (!d.k9) n++;
+    return n;
+  }
+
+  /**
+   * A police K9 for officer `handler` (a walker the hooks know), after player `suspect`: at the officer's side on a
+   * leash, let off it to go for the suspect once they're in reach. Returns its id, or 0 when the handler is gone.
+   */
+  k9(handler: number, suspect: number, tick: number): number {
+    const id = this.spawn(handler, tick);
+    const d = this.dogs.get(id);
+    if (!d) return 0;
+    d.k9 = true;
+    d.brave = true;
+    d.suspect = suspect;
+    d.coat = DOG_K9_COAT;
+    return id;
+  }
+
+  /** Whether a dog is a police K9 (killing one is killing a police officer, as far as the law goes). */
+  isK9(id: number): boolean {
+    return !!this.dogs.get(id)?.k9;
+  }
+
+  /** Living K9s: all of them, or those after one suspect. */
+  k9s(suspect?: number): number {
+    let n = 0;
+    for (const d of this.dogs.values()) if (d.k9 && d.health > 0 && (suspect === undefined || d.suspect === suspect)) n++;
+    return n;
   }
 
   private walkedBy(owner: number): boolean {
@@ -229,10 +279,10 @@ export class Dogs {
     this.nextId = id + 1 >= DOG_ID_END ? DOG_ID_BASE : id + 1;
     const side = this.rng.next() < 0.5 ? -1 : 1;
     const dog: Dog = {
-      id, x: w.x, y: w.y, z: w.z, yaw: w.yaw, speed: 0, health: DOG_HEALTH, coat: this.rng.int(0, DOG_COATS), owner, mode: 'leash', act: DogAct.Move,
+      id, x: w.x, y: w.y, z: w.z, yaw: w.yaw, speed: 0, health: DOG_HEALTH, coat: this.rng.int(0, DOG_PET_COATS), owner, mode: 'leash', act: DogAct.Move,
       actUntil: 0, brave: this.rng.next() < BRAVE_SHARE, angle: side * 0.6, reach: 1.1, nextWander: tick, stillSince: tick, culprit: 0, alarmAt: -1e9,
       target: 0, attackUntil: 0, nextBite: 0, biteAt: 0, downUntil: 0, kvx: 0, kvz: 0, diedAt: 0, homeX: 0, homeZ: 0, lostAt: 0, tied: false,
-      carrier: 0, vx: 0, vy: 0, vz: 0, thrownAt: 0, shoreX: 0, shoreZ: 0,
+      carrier: 0, vx: 0, vy: 0, vz: 0, thrownAt: 0, shoreX: 0, shoreZ: 0, k9: false, suspect: 0, bites: 0,
       hx: new Float32Array(REWIND), hz: new Float32Array(REWIND), hyaw: new Float32Array(REWIND),
     };
     // At the walker's side from the first tick, not inside them.
@@ -262,10 +312,10 @@ export class Dogs {
     for (let i = 0; this.dogs.has(id) && i < DOG_ID_END - DOG_ID_BASE; i++) id = id + 1 >= DOG_ID_END ? DOG_ID_BASE : id + 1;
     this.nextId = id + 1 >= DOG_ID_END ? DOG_ID_BASE : id + 1;
     const dog: Dog = {
-      id, x, y: this.sim.physics.roadAt(x, z), z, yaw, speed: 0, health: DOG_HEALTH, coat: coat % DOG_COATS, owner: 0, mode: 'lost', act: DogAct.Move,
+      id, x, y: this.sim.physics.roadAt(x, z), z, yaw, speed: 0, health: DOG_HEALTH, coat: coat % DOG_PET_COATS, owner: 0, mode: 'lost', act: DogAct.Move,
       actUntil: 0, brave: false, angle: 0, reach: 1, nextWander: tick, stillSince: tick, culprit: 0, alarmAt: -1e9,
       target: 0, attackUntil: 0, nextBite: 0, biteAt: 0, downUntil: 0, kvx: 0, kvz: 0, diedAt: 0, homeX: x, homeZ: z, lostAt: tick, tied: false,
-      carrier: 0, vx: 0, vy: 0, vz: 0, thrownAt: 0, shoreX: x, shoreZ: z,
+      carrier: 0, vx: 0, vy: 0, vz: 0, thrownAt: 0, shoreX: x, shoreZ: z, k9: false, suspect: 0, bites: 0,
       hx: new Float32Array(REWIND), hz: new Float32Array(REWIND), hyaw: new Float32Array(REWIND),
     };
     this.record(dog, tick, true);
@@ -389,7 +439,8 @@ export class Dogs {
   private attack(d: Dog, player: number, tick: number): void {
     d.mode = 'attack';
     d.target = player;
-    d.attackUntil = tick + ATTACK_TICKS;
+    d.attackUntil = tick + (d.k9 ? K9_ATTACK_TICKS : ATTACK_TICKS);
+    d.bites = 0;
     d.nextBite = tick;
     d.biteAt = 0;
     d.act = DogAct.Attack;
@@ -454,7 +505,7 @@ export class Dogs {
       if (d.mode !== 'swim') d.y = this.sim.physics.roadAt(d.x, d.z);
       if (d.health > 0) this.alive.push(d);
     }
-    if (this.dogs.size < this.count && tick % 30 === 15) this.top(tick);
+    if (tick % 30 === 15 && this.pets() < this.count) this.top(tick);
   }
 
   /** A new dog for a walker nobody can see from where they stand (as new people appear out of sight). */
@@ -487,6 +538,7 @@ export class Dogs {
         return;
       }
     }
+    if (d.k9 && this.unleash(d, tick)) return;
     const fx = -Math.sin(w.yaw);
     const fz = -Math.cos(w.yaw);
     const moving = w.speed > 0.2;
@@ -577,6 +629,22 @@ export class Dogs {
     if (d.act === DogAct.Move && tick % 15 === d.id % 15) this.barkAtRunners(d, tick);
   }
 
+  /**
+   * A K9 at heel: let off the leash at its suspect once they're on foot within K9_RELEASE with nothing in the way; until
+   * then it barks at them whenever its handler has them in sight. True when it's gone for them.
+   */
+  private unleash(d: Dog, tick: number): boolean {
+    const p = this.sim.players.get(d.suspect);
+    if (!p || isDead(p) || p.vehicle || inWater(p)) return false;
+    const dx = p.x - d.x;
+    const dz = p.z - d.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > K9_RELEASE || tick % 5 !== d.id % 5) return false;
+    if (dist > 0.5 && this.sim.physics.raycast(d.x, PROBE_Y + 0.4, d.z, dx / dist, 0, dz / dist, dist - 0.4)) return false;
+    this.attack(d, d.suspect, tick);
+    return true;
+  }
+
   /** Someone sprinting close past a dog gets barked at. */
   private barkAtRunners(d: Dog, tick: number): void {
     for (const p of this.sim.players.values()) {
@@ -597,7 +665,7 @@ export class Dogs {
     const dx = tx - d.x;
     const dz = tz - d.z;
     const dist = Math.hypot(dx, dz);
-    if (!t || isDead(t) || dist > ATTACK_GIVE_UP || tick >= d.attackUntil || (car && Math.abs(car.speed) > ESCAPE_SPEED) || car && (isBoat(car) || isAircraft(car))) {
+    if (!t || isDead(t) || dist > (d.k9 ? K9_GIVE_UP : ATTACK_GIVE_UP) || tick >= d.attackUntil || (car && Math.abs(car.speed) > ESCAPE_SPEED) || car && (isBoat(car) || isAircraft(car))) {
       // Back to its walker (or its post, or where it lost them).
       d.mode = d.owner ? 'leash' : 'lost';
       d.target = 0;
@@ -610,7 +678,11 @@ export class Dogs {
     const reach = car ? 1.6 : BITE_REACH;
     if (d.biteAt && tick >= d.biteAt) {
       d.biteAt = 0;
-      if (!car && dist <= reach * 1.3) this.hooks.bite(d.id, d.target, tick);
+      // A K9 holds back from someone already down (it stands over them, snarling) and drags them down every few bites.
+      if (!car && dist <= reach * 1.3 && !(d.k9 && t.down)) {
+        d.bites++;
+        this.hooks.bite(d.id, d.target, tick, d.k9 && d.bites % K9_TAKEDOWN === 1);
+      }
     }
     if (d.biteAt) {
       d.act = DogAct.Bite;
@@ -663,6 +735,15 @@ export class Dogs {
 
   /** Its walker is gone: it waits where they fell, whimpering, and goes once nobody's near enough to see it leave. */
   private lose(d: Dog, w: DogOwner | null, tick: number): void {
+    // A K9 whose handler went back to the car goes with them; one whose handler was killed goes for the suspect.
+    if (d.k9 && !w) {
+      this.dogs.delete(d.id);
+      return;
+    }
+    if (d.k9) {
+      d.culprit = d.suspect;
+      d.alarmAt = tick;
+    }
     d.mode = 'lost';
     d.homeX = w ? w.x : d.x;
     d.homeZ = w ? w.z : d.z;
@@ -734,7 +815,8 @@ export class Dogs {
     let best: Dog | null = null;
     let bestDist = DOG_PICKUP_REACH;
     for (const d of this.alive) {
-      if (d.downUntil || d.mode === 'swim' || Math.abs(d.y - p.y) > 1) continue;
+      // A police K9 won't be picked up.
+      if (d.downUntil || d.k9 || d.mode === 'swim' || Math.abs(d.y - p.y) > 1) continue;
       const dx = d.x - p.x;
       const dz = d.z - p.z;
       const dist = Math.hypot(dx, dz);
