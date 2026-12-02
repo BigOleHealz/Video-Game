@@ -103,7 +103,7 @@ import { propMass, surfaceCrossing } from './water-impact';
 import { Gibs, KillDirector } from './shark-kill';
 import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
-import { ViewShadowTest } from './shadow-casters';
+import { castCharacterShadows, ViewShadowTest } from './shadow-casters';
 import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
 import { CameraCollision, HIDE_BODY_WITHIN, type SphereCast } from './camera-collision';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
@@ -517,7 +517,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     void props.addPalms(assets, layout).catch((e: unknown) => console.warn('palms failed to load', e));
     if (hasBase(layout)) {
       // The military island (every room has it).
-      const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange);
+      const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange, profile.baseDetailRange);
       baseView = view;
       world.scene.add(view.group);
       // Its models download as the camera comes near (view.approach, each frame).
@@ -726,7 +726,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const holder = avatar;
     if (haveAssets && assets.has(PLAYER_MODEL)) {
       void assets.instantiate(PLAYER_MODEL, profile.tier === 'low' ? 2 : 0).then((model) => {
-        model.traverse((o) => { o.castShadow = true; });
+        castCharacterShadows(model, profile.cardShadows);
         if (avatars.get(id) !== holder) return;
         holder.add(model);
         if (anims && gaitInfo) {
@@ -773,7 +773,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
-  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low'));
+  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low'));
   for (const fleet of fleets) fleet.buildsPending = () => shaderBuilds.pending;
   const fleet = fleets[0]!;
   /** The patrol sedan's fleet (the last): police cruisers ride in it, and the light bar sits on its roof. */
@@ -889,7 +889,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
   // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
   const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
-  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low');
+  const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low', profile.cardShadows);
   pedView.infectedShadows = profile.tier !== 'low';
   world.scene.add(pedView.group);
   // Dogs on their walkers' leashes: the nearest few, the model loading with the first one in range.

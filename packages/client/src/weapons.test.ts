@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CARBINE_SIGHT_MODEL, aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, solveElbow } from './weapons';
+import { CARBINE_SIGHT_MODEL, Weapons, aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, solveElbow } from './weapons';
 import { WEAPONS } from '@game/shared';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -131,5 +131,17 @@ describe('aiming down the sights', () => {
       aimedHold(hold, 0.5, eye, half);
       expect(half.pivot[1]).toBeCloseTo((hold.pivot[1] + eye.y) / 2, 9);
     });
+  });
+});
+
+describe('carbine model', () => {
+  it('drops the scan\'s stray edge lines, which cost a draw in each pass and show nothing', () => {
+    const weapons = new Weapons({ light: false });
+    const model = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    const edges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial());
+    model.add(body, edges);
+    weapons.setCarbine(model);
+    expect(model.children).toEqual([body]);
   });
 });
