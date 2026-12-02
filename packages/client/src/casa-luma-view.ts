@@ -1,4 +1,3 @@
-import type { RoomLights } from './room-lights';
 import * as THREE from 'three/webgpu';
 import { color, float, mix, sin, smoothstep, time, uniform, uv, vec3 } from 'three/tsl';
 import {
@@ -87,8 +86,6 @@ export class CasaLumaView {
   private readonly foliage: FoliageView;
   /** The boxwood of each breakable hedge panel (hedgeKey), hidden while the panel is down. */
   private readonly hedgePieces = new Map<string, FoliagePiece>();
-  /** Room-specific copies of loaded furniture materials. */
-  private readonly lightingMaterials: { dispose(): void }[] = [];
   /** Each hedge panel as a box (hedgeKey to its matrix), drawn instead of the boxwood beyond HEDGE_DETAIL. */
   private readonly farPanels = new Map<string, THREE.Matrix4>();
   private farHedges: THREE.InstancedMesh | null = null;
@@ -97,7 +94,7 @@ export class CasaLumaView {
     private readonly house: House,
     kit: Kit | null,
     private readonly assets: AssetLibrary | null,
-    private readonly opts: { tier: 'low' | 'medium' | 'high'; roomLights?: RoomLights | null },
+    private readonly opts: { tier: 'low' | 'medium' | 'high' },
   ) {
     this.group.name = 'casa-luma';
     const low = opts.tier === 'low';
@@ -652,7 +649,6 @@ export class CasaLumaView {
             o.castShadow = this.opts.tier === 'high';
             o.receiveShadow = true;
           });
-          this.opts.roomLights?.shared(inst, this.lightingMaterials);
           this.group.add(inst);
           this.instances.push(inst);
         })
@@ -668,7 +664,6 @@ export class CasaLumaView {
 
   dispose(): void {
     this.disposed = true;
-    for (const material of this.lightingMaterials) material.dispose();
     for (const inst of this.instances) {
       inst.removeFromParent();
       disposeInstances(inst);

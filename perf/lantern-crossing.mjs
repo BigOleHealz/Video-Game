@@ -30,6 +30,9 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('pageerror', (e) => errors.push(e.stack));
+  page.on('response', (r) => {
+    if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) errors.push(`HTTP ${r.status()}: ${r.url()}`);
+  });
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().includes('404')) errors.push(m.text());
   });
@@ -85,13 +88,13 @@ try {
   }, png.toString('base64'));
   const data = await page.evaluate(() => {
     window.lanternTrace.stop = true;
-    return { ...window.lanternTrace, builds: window.__game.shaderBuilds, self: window.__game.self, errors: window.__game.frameErrors, deviceLost: window.__game.deviceLost };
+    return { ...window.lanternTrace, builds: window.__game.shaderBuilds, self: window.__game.self, errors: window.__game.frameErrors, deviceLost: window.__game.deviceLost, lightKeyChanges: window.__game.lightKeyChanges };
   });
   const { profile } = await cdp.send('Profiler.stop');
   await writeFile(`${out}/cpu.json`, JSON.stringify({ profileStart, profile }));
   const crossing = data.frames.filter((f) => f.z < -280 && f.z > -425);
   const times = crossing.map((f) => f.dt).sort((a, b) => a - b);
-  const summary = { tier, pixels, end: data.self, frames: crossing.length, p95Ms: times[Math.floor(times.length * 0.95)], worstMs: Math.max(...times), maxPending: Math.max(...crossing.map((f) => f.builds)), minTriangles: Math.min(...crossing.map((f) => f.triangles)), errors, gpuErrors: data.gpu, frameErrors: data.errors };
+  const summary = { tier, pixels, end: data.self, frames: crossing.length, p95Ms: times[Math.floor(times.length * 0.95)], worstMs: Math.max(...times), maxPending: Math.max(...crossing.map((f) => f.builds)), minTriangles: Math.min(...crossing.map((f) => f.triangles)), errors, gpuErrors: data.gpu, frameErrors: data.errors, lightKeyChanges: data.lightKeyChanges };
   await writeFile(`${out}/trace.json`, JSON.stringify({ summary, data }));
   console.log(JSON.stringify(summary, null, 2));
   assert(crossing.some((f) => f.z > -300 && Math.abs(f.x) < 10 && f.vehicle > 0), 'drives onto Lantern Bridge');
@@ -102,6 +105,7 @@ try {
   assert.deepEqual(data.gpu, []);
   assert.deepEqual(data.errors, []);
   assert.equal(data.deviceLost, null);
+  assert.equal(data.lightKeyChanges, 0, 'crossing never changes the global lighting shader key');
 } finally {
   await browser?.close();
   server.kill('SIGTERM');

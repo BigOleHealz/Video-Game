@@ -524,7 +524,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     ESTATES.filter((e) => housesHere.includes(e.house) && e.id !== 'palazzo'),
     kit,
     haveAssets ? assets : null,
-    { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier, outdoor: world.outdoorLights },
+    { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier },
   );
   world.scene.add(estateHouses.group);
   disposers.push(() => estateHouses.dispose());
@@ -539,7 +539,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         textureSize: profile.tier === 'high' ? 1024 : 512,
         lod: profile.tier === 'high' ? 0 : 1,
         lean: profile.tier === 'low',
-        outdoor: world.outdoorLights,
       })
     : null;
   if (palazzo) {

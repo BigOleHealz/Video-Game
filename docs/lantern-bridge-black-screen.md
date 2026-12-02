@@ -9,12 +9,18 @@ The baseline production build generated `index--YPY1E5z.js`, matching the deploy
 
 The car reached z=-433.55. The HUD remained visible and both network snapshots and drawn-frame counters continued advancing. There were no recorded game-frame exceptions or device loss. Chrome reported an asynchronous WebGPU render-pipeline failure: a texture binding's multisampling flag disagreed with its shader layout. The world remained black after queued shader builds completed. Evidence: `/private/tmp/lantern-live/data.json` and `/private/tmp/lantern-live/end.png`.
 
-Two changes are needed:
+The original investigation identified two problems:
 
 1. PR #424's deferred node builder used a partial renderer clone and yielded between shader-building stages. Some Three.js backend helpers still read the real renderer, and node resources are cached by renderer identity. The builder and backend could therefore disagree about render-pass state. Building each shader atomically against the real renderer, temporarily restoring its originating pass state, removes that inconsistency. State is restored in `finally` before yielding. Shader jobs remain queued across frames, and GPU pipeline compilation remains asynchronous. One shader can exceed the nominal 4 ms queue budget.
 2. Loading Casa Luma and Palazzo Mare interiors added point lights to the world's global lighting list. That invalidated shaders throughout the scene, causing hundreds of simultaneous rebuilds and temporarily removing almost all world geometry. Scope those lamps to each mansion's materials, keeping outdoor sunlight and giving shared asset materials private copies. Loading the interiors then rebuilds their own materials instead of the whole world. The decorative fixtures and room illumination remain present.
 
 Controls support both findings. On the same local route, the unchanged baseline lost the sky and car body, and rendered as few as 18 triangles (fullscreen passes). Synchronous shader builds restored the image. The atomic-builder-only change restored the final image but still allowed a transient 18-triangle frame. Adding scoped room lights kept millions of world triangles visible during the tested crossing. PR #432's car vertex-buffer fix remains intact; these reproductions occurred with it already present.
+
+## Integration with current main
+
+PR #437 subsequently landed the atomic shader-builder fix and a fixed global point-light pool. The final branch retains that pool for mansion lights too; the earlier room-specific-lighting prototype is not part of the final diff. It also retains the Palazzo parterre (#440), nearby-only base razor wire (#441), and casino seating visibility (#439).
+
+The remaining changes finish GPU warm-up correctly, make the resource soak start from fully uploaded scenery, and add an actual Lantern Point driving regression. Mansion fixtures remain present.
 
 ## Try the fixed build locally
 
@@ -52,10 +58,12 @@ A subsequent texture trace identified six late Riverside car maps: a three-frame
 
 The actual crossing also exposed `Object3D.add()` being called without children while weapon pickups loaded. Pickups now wait quietly for model children; a regression test covers their eventual appearance.
 
-- Full Node 22 unit suite after rebasing onto PR #440: **291 files, 2,122 tests passed**, including shader-state restoration, queued-build disposal and room-light ownership regression tests.
+- Full Node 22 unit suite after integrating PRs #437, #439, #440 and #441: **293 files, 2,129 tests passed**, including shader-state restoration, queued-build disposal, warm-up readiness and pickup loading regression tests.
 - Typecheck, lint and `git diff --check` passed. Production baseline build and fixed client builds passed.
 - Real Google Chrome/WebGPU crossing: High passed twice; Medium passed. No black final image, GPU errors, game-frame errors or device loss in those fixed runs.
-- Final combined build (including PR #440): both Chrome High and Medium crossings kept the world visible and reported no browser, GPU or frame errors. High p95 was 33.4 ms but had a **17,665.9 ms stall**; Medium p95 was 33.4 ms with a 750 ms outlier. The High gap was mostly idle main-thread CPU while snapshots continued, so it is not explained by a long JavaScript shader build. Its remaining graphics/compositor cause is under investigation.
+- Latest shared-light-pool integration: Chrome High and Medium both retained the world, reported no browser/GPU/frame errors and recorded **zero global light-key changes**. Medium p95 33.4 ms, worst 66.6 ms; High p95 33.4 ms with a **16,882.6 ms stall**. This remaining High graphics/compositor stall is not fixed by this warm-up change and is being compared against current main.
+- A pinned Chromium/WebGL2 diagnostic with a longer initial-join deadline (180 s locally instead of the committed 60 s) passed the otherwise unchanged Medium crash/collapse/lap resource assertions after the warm-up fix: **497 → 497 geometries, 276 → 276 textures, 22 → 22 render targets**. The committed tests retain their original deadlines and limits; full CI is the merge gate.
+- Earlier combined build on PR #440, before the global pool in PR #437: both Chrome High and Medium crossings kept the world visible and reported no browser, GPU or frame errors. High p95 was 33.4 ms but had a **17,665.9 ms stall**; Medium p95 was 33.4 ms with a 750 ms outlier. The High gap was mostly idle main-thread CPU while snapshots continued, so it is not explained by a long JavaScript shader build. Its remaining graphics/compositor cause is under investigation.
 - Earlier High repeat: p95 33.4 ms, worst 66.7 ms. Medium: p95 33.2 ms, worst 50 ms. An earlier High run had a **1,133 ms outlier** despite retaining the image; its cause has not been established. This does not prove every crossing hitch is eliminated.
 - Existing Low unload/reload resource test passed with its assertions unchanged.
 - Existing Medium resource soak failed twice before joining: zero snapshots at its unchanged 60-second startup deadline. A separate diagnostic using the same pinned Chromium/WebGL2 showed startup progressing after roughly 79 seconds, then normal snapshots with no recorded frame errors. This explains the observed deadline failure but does **not** establish that its later resource-growth checks pass.

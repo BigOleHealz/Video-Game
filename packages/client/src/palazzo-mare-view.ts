@@ -1,4 +1,3 @@
-import { RoomLights } from './room-lights';
 import * as THREE from 'three/webgpu';
 import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floor as tslFloor } from 'three/tsl';
 import { houseAt, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
@@ -346,15 +345,12 @@ export class PalazzoMareView {
   private readonly p = new THREE.Vector3();
   private readonly lastCamera = { x: 0, z: 0 };
 
-  private readonly roomLights: RoomLights | null;
-
   constructor(
     private readonly estate: Estate,
     private readonly assets: AssetLibrary | null,
     shadowMaterial: THREE.Material | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; balusters: boolean; textureSize: 512 | 1024; lod: number; lean: boolean; outdoor?: readonly THREE.Light[] },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; balusters: boolean; textureSize: 512 | 1024; lod: number; lean: boolean },
   ) {
-    this.roomLights = opts.outdoor ? new RoomLights(opts.outdoor) : null;
     this.group.name = 'palazzo-mare';
     this.shell.name = 'palazzo-mare:shell';
     this.group.add(this.shell);
@@ -433,7 +429,6 @@ export class PalazzoMareView {
     this.shell.add(this.frames, this.glass);
     this.owned.push(this.frames, this.glass);
     this.placeLeaves();
-    this.roomLights?.own(this.shell);
   }
 
   /** A door between two rooms of the house (walnut), rather than one to the outside (bronze and glass). */
@@ -894,7 +889,6 @@ export class PalazzoMareView {
             mesh.receiveShadow = true;
           }
         });
-        this.roomLights?.shared(g, owned);
         it.instances.push(g);
         group.add(g);
       }
@@ -905,8 +899,6 @@ export class PalazzoMareView {
       this.free(it);
       return;
     }
-    this.roomLights?.setRoom(lights);
-    this.roomLights?.own(group);
     this.interior = it;
     this.group.add(group);
   }
@@ -921,7 +913,6 @@ export class PalazzoMareView {
 
   private free(it: Interior): void {
     it.group.removeFromParent();
-    if (this.interior === it) this.roomLights?.setRoom([]);
     for (const g of it.instances) disposeInstances(g);
     for (const d of it.owned) d.dispose();
   }
