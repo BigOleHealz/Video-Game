@@ -28,6 +28,26 @@ Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo M
 
 ![Through the breach: the room behind it, the rubble on the terrazzo](../reference/destruction/lantern-cafe-room.png)
 
+### Phase 4 as built: towers' lobbies and lower floors
+
+- **Every tower is walk-in from the street.** The eight towers' storeys below `walkInBase` (their lobbies and lower floors) used to be one solid block. `walkInPlan` now plans every storey of a tower: open street doors (one per street front, in the middle, so the corners stay clear for the stair), an open lobby on the street floor (reception desk, sofas round low tables, armchairs, plants; more seating in a bigger lobby), rooms on every floor above it, and one switchback stairwell from the lobby to the top floor. Owner's rule kept: **the lower storeys never break**.
+- **Fixed, not chunks** (`fixedParts` in `shared/destruction.ts`, `DestructibleBuilding.statics`): the lower storeys' exterior walls (gaps at the doors, a lintel over each), the slabs under every storey up to and including the floor the destructible part stands on (the stair's opening cut out), and the partitions are static colliders the simulation adds (`physics.addStatic`). Their furniture and stair treads are ordinary fixtures held by the ground. `fracture()` still cuts only the storeys from `walkInBase` up, so chunk counts and the blast/collapse rules are unchanged.
+- **Cars see the old block.** A road vehicle meets a car-only box over the tower's footprint (`only: 'cars'`, 3 m tall) and passes the thin fixed walls (`only: 'people'`), so cars scrape along a lobby facade exactly as they did along the solid block and never catch a door jamb. People, shots and aircraft meet the real walls.
+- **Falling rubble** from the upper floors lands on that floor or the fixed walls' tops round it, not inside the lobby (`rubble.ts` and `DestructionView.floorAt` count the walls' thickness as part of the floor).
+- **Drawing.** An intact tower is still drawn whole in its cell's merged kit city (now with open doors). Its rooms are in the cell's `ChunkSkin` (every tower in the cell, intact or not; only damaged ones have their walls cut there). Fixed surfaces are keyed per storey (`fixedKey(building, storey)` in `kit/interior.ts`), and a tower draws only the storeys round the camera's when the camera is inside it (its own, one up and one down, for the stair), or only the lobby when the camera is within `INTERIOR_RANGE` outside. An intact tower's upper floors draw their rooms the same way when you walk up into them.
+- **Far away**, a walk-in building's storefront shows a painted room again (`shop-rooms.ts`, `GlassMap.farRoom`), swapped for the real rooms inside `INTERIOR_RANGE` (`GlassView.setNear`, fed by `ChunkSkin.nearIds`). This covers the low-rise walk-ins too, whose shop windows used to look into an undrawn shell from afar. A tower's broken upper windows still show painted offices until it is damaged.
+- **Glass:** a tower's lobby and lower-floor panes are no longer hollow (`GlassMap.hollowFrom`): a round through the lobby glass flies on into the lobby.
+
+![tower-c2 from the street: open lobby doors, the real lobby behind the glass (Low, headless)](../reference/destruction/tower-lobby-street.png)
+
+![Hotel Maravela's lobby: seating across the middle, the stairwell in the corner](../reference/destruction/tower-lobby-maravela.png)
+
+![tower-c2's lobby from its corner: the stair up, reception and seating](../reference/destruction/tower-lobby-stairs.png)
+
+![A lower floor up the stair (fixed rooms)](../reference/destruction/tower-lower-floor.png)
+
+![A blast on the upper floors breaks them as before; the lobby below stays whole](../reference/destruction/tower-lobby-breach-above.png)
+
 ### Towers as built (upper floors only)
 
 - **Which:** the eight mainland towers and apartment blocks (`tower-w1`, `tower-w2`, `apartments-w`, `hero-maravela`, `apartments-c1`, `tower-c1`, `hero-810`, `tower-c2`) are `destructible`. `walkInBase` (`shared/world/kit-plan.ts`) gives the first destructible storey: the top third of a tower's storeys, two to four of them (owner's rule: towers lose upper floors only). Everything below stays one solid kit block (its collider is the footprint up to `walkInFloor`), so a tower never comes down to the street. The bank tower, the casino and the base stay as they were.

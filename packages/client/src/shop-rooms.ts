@@ -63,14 +63,14 @@ export interface RoomQuad {
 }
 
 /**
- * Every hollow building's storefront rooms. Clear glass panes on one facade of one building, side by side, form a run;
+ * Every hollow building's storefront rooms, and walk-in buildings' for when their real rooms are too far away to draw. Clear glass panes on one facade of one building, side by side, form a run;
  * each run splits into shops of two or three bays (seeded by its first pane), a lone bay left over joining the shop
  * before it. Hero towers' ground floors are lobbies: one room per run.
  */
 export function planShopRooms(map: GlassMap): RoomQuad[] {
   const runs = new Map<string, { id: number; along: number }[]>();
   for (const id of map.ids()) {
-    if (!map.hollow(id) || !map.clear(id)) continue;
+    if (!map.clear(id) || !(map.hollow(id) || map.farRoom(id))) continue;
     const r = map.rect(id)!;
     // The facade: its building, direction, and line (offset along the normal).
     const line = r.x * r.nx + r.z * r.nz;
@@ -97,7 +97,9 @@ export function planShopRooms(map: GlassMap): RoomQuad[] {
     }
     if (current.length) groups.push(current);
     for (const group of groups) {
-      const lobby = map.kindOf(group[0]!) === 'hero';
+      const kind = map.kindOf(group[0]!);
+      // A tower's street floor is its lobby (a walk-in tower's, drawn for real near the camera, is one too).
+      const lobby = kind === 'hero' || (map.farRoom(group[0]!) && (kind === 'tower' || kind === 'apartments'));
       for (const shop of lobby ? [group] : splitShops(group)) out.push(...shopQuads(map, shop, lobby ? RoomKind.Lobby : RoomKind.Shop));
     }
   }

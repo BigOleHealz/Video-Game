@@ -5,7 +5,7 @@ import { bespokeGlass, boxPanes, doorGlassBox, glazedDoors, overlookGlass } from
 import { OVERLOOK } from './world/lantern-park';
 import { HOUSES } from './estates/houses';
 import type { BlockLayout, Footprint } from './world/block';
-import { MODULE, planBuilding, sides, storeys, streetWalkIn } from './world/kit-plan';
+import { MODULE, planBuilding, sides, storeys, walkInFloor } from './world/kit-plan';
 
 /**
  * Breakable glass on the kit buildings. Every facade is a grid of cells, one wall module wide and one storey tall
@@ -107,8 +107,12 @@ interface Building {
   index: number;
   /** Panes placed by hand (the bank's), by local index, instead of the kit's grid. */
   custom?: Map<number, PaneRect>;
-  /** The kit's buildings are hollow behind their glass; walk-in ones have a real room there. */
-  hollow: boolean;
+  /**
+   * The kit's buildings are hollow behind their glass; walk-in ones have a real room there. Panes from this height up
+   * are hollow: 0 for a kit shell, never for a low-rise walk-in, and a tower's upper floors only (its lobby and lower
+   * floors are walk-in rooms; its upper floors' rooms are drawn only once it is damaged).
+   */
+  hollowFrom: number;
   footprint: Footprint;
   facades: Facade[];
   ground: number;
@@ -140,14 +144,14 @@ export class GlassMap {
         base += n;
         return f;
       });
-      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), openings: new Map(), clear: new Set(), hollow: !streetWalkIn(b), bounds: [b.x - b.w / 2 - 1, b.x + b.w / 2 + 1, b.z - b.d / 2 - 1, b.z + b.d / 2 + 1] };
+      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), openings: new Map(), clear: new Set(), hollowFrom: !b.destructible ? 0 : walkInFloor(b, s) || Infinity, bounds: [b.x - b.w / 2 - 1, b.x + b.w / 2 + 1, b.z - b.d / 2 - 1, b.z + b.d / 2 + 1] };
       // A glazed piece's origin is its cell's start corner: find the cell from a point just inside it.
       // Only the kit's own buildings: the military base, the walk-in buildings and the bespoke ones draw their own
       // glass (a kit pane there would break nothing but stamp a hole in the air), and `unbreakableGlass` ones keep theirs whole.
       const kitDrawn = b.kind !== 'base' && !b.unbreakableGlass && !b.open && !b.bespoke;
       if (b.id === 'bank' && !b.unbreakableGlass && Math.abs(b.x - (BANK.west + BANK.east) / 2) < 0.5) {
         building.custom = bankPanes();
-        building.hollow = false;
+        building.hollowFrom = Infinity;
         for (const local of building.custom.keys()) building.glass.add(local);
       }
       // The mansions, the club and the café draw their own glass: hand-placed panes, with real rooms behind them.
@@ -155,7 +159,7 @@ export class GlassMap {
       if (own) {
         building.custom = new Map();
         // The mansions' and the club's have real rooms behind them; the base's buildings are solid blocks.
-        building.hollow = b.kind === 'base';
+        building.hollowFrom = b.kind === 'base' ? 0 : Infinity;
         for (const g of own) {
           const rect = boxPanes(g, { x: b.x, z: b.z });
           if (rect) building.custom.set(building.custom.size, rect);
@@ -191,7 +195,7 @@ export class GlassMap {
     if (layout.buildings.some((b) => b.id === 'estate-palazzo-mare')) {
       const centre = { x: (OVERLOOK.west + OVERLOOK.east) / 2, z: (OVERLOOK.north + OVERLOOK.south) / 2 };
       const footprint: Footprint = { id: 'lantern-overlook', kind: 'house', x: centre.x, z: centre.z, w: OVERLOOK.east - OVERLOOK.west, d: OVERLOOK.south - OVERLOOK.north, h: 1 };
-      const building: Building = { index: this.buildings.length, footprint, facades: [], ground: 0, floors: 0, floorHeight: 3, glass: new Set(), openings: new Map(), clear: new Set(), hollow: false, bounds: [0, 0, 0, 0], custom: new Map() };
+      const building: Building = { index: this.buildings.length, footprint, facades: [], ground: 0, floors: 0, floorHeight: 3, glass: new Set(), openings: new Map(), clear: new Set(), hollowFrom: Infinity, bounds: [0, 0, 0, 0], custom: new Map() };
       for (const g of overlookGlass()) {
         const rect = boxPanes(g, centre);
         if (!rect) continue;
@@ -351,7 +355,19 @@ export class GlassMap {
 
   /** Whether a pane has an empty kit shell behind it (true), or a real room (a walk-in building, or a destructible one's floors). */
   hollow(id: number): boolean {
-    return this.buildings[paneBuilding(id)]?.hollow ?? false;
+    const b = this.buildings[paneBuilding(id)];
+    if (!b || b.hollowFrom === Infinity) return false;
+    return b.hollowFrom === 0 || (this.rect(id)?.y ?? 0) >= b.hollowFrom - 0.05;
+  }
+
+  /**
+   * Whether a pane has a walk-in building's real rooms behind it, which are drawn only near the camera: far away it
+   * shows a painted room like a hollow building's (client shop-rooms.ts).
+   */
+  farRoom(id: number): boolean {
+    const b = this.buildings[paneBuilding(id)];
+    // The kit's walk-ins only: hand-placed glass (a mansion's) has its own rooms drawn whenever the house is.
+    return !!b && !b.custom && !!b.footprint.destructible && !this.hollow(id);
   }
 
   /** Whether a pane is clear shop glass you see into (a storefront's), rather than a mirrored window. */

@@ -17,6 +17,8 @@ function clearPane(room: Room, back: number, building?: string): { id: number; x
     const r = map.rect(id)!;
     if (building ? r.y > 0.6 : r.y !== 0) continue;
     if (building && map.buildingOf(id) !== building) continue;
+    // Without a building named: a street-level pane of a solid kit building (a walk-in's or a tower lobby's lets rounds on into the room).
+    if (!building && !map.hollow(id)) continue;
     const target = middle(r);
     target[1] = 1.4;
     const x = target[0] + r.nx * back;
@@ -133,6 +135,22 @@ describe('breakable glass', () => {
     send({ yaw: pane.yaw, pitch: pane.pitch, select: Weapon.Rifle }, 40);
     send({ yaw: pane.yaw, pitch: pane.pitch, select: Weapon.Rifle, buttons: Buttons.Fire });
     expect(room.glass.isBroken(pane.id)).toBe(true);
+  });
+
+  it("a tower lobby's storefront breaks like any other, and rounds then fly on into the lobby", () => {
+    const room = new Room();
+    const { a, send } = shooter(room);
+    const pane = clearPane(room, 6, 'tower-c2');
+    expect(room.glass.map.hollow(pane.id)).toBe(false);
+    room.sim.setPlayer(a.id, { x: pane.x, y: 0, z: pane.z, vx: 0, vz: 0, yaw: pane.yaw, vehicle: 0, health: MAX_HEALTH });
+    room.step();
+    send({ yaw: pane.yaw, pitch: pane.pitch, buttons: Buttons.Fire }, WEAPONS[0]!.interval * 6);
+    expect(room.glass.isBroken(pane.id)).toBe(true);
+    const shots = room.combat.takeShots();
+    const last = shots[shots.length - 1]!;
+    const f = room.sim.destruction.buildings.find((b) => b.id === 'tower-c2')!.footprint;
+    // The last round ended inside the tower's walls, past the broken pane.
+    expect(Math.abs(last.to[0] - f.x) < f.w / 2 - 0.2 && Math.abs(last.to[2] - f.z) < f.d / 2 - 0.2).toBe(true);
   });
 
   it('rounds after the pane is gone carry on to the wall behind', () => {
