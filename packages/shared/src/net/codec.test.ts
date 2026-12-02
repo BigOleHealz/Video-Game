@@ -5,7 +5,7 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -740,6 +740,16 @@ describe('wall state', () => {
     expect(decode(encode({ ...m, broken: [] }))).toEqual({ ...m, broken: [] });
     const bytes = new Uint8Array(encode(m));
     expect(() => decode(bytes.slice(0, bytes.length - 3).buffer)).toThrow(ProtocolError);
+  });
+});
+
+describe('rebuild', () => {
+  it('round-trips the buildings that stand again, and refuses a truncated list', () => {
+    const m: RebuildMessage = { type: MessageType.Rebuild, buildings: [0, 7, 15] };
+    expect(decode(encode(m))).toEqual(m);
+    expect(decode(encode({ ...m, buildings: [] }))).toEqual({ ...m, buildings: [] });
+    const bytes = new Uint8Array(encode(m));
+    expect(() => decode(bytes.slice(0, bytes.length - 1).buffer)).toThrow(ProtocolError);
   });
 });
 

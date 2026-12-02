@@ -47,15 +47,15 @@ export const MAINLAND_BUILDINGS: Footprint[] = [
   { id: 'apartments-c1', kind: 'apartments', x: -25, z: 9, w: 10, d: 18, h: 24 },
   { id: 'tower-c1', kind: 'tower', x: -13, z: 9, w: 10, d: 18, h: 30 },
   { id: 'biscayne-tower', kind: 'bank', name: 'Biscayne Mutual Tower', x: -19, z: 40.5, w: 18, d: 11, h: 16 },
-  { id: 'shops-c1', kind: 'storefront', x: -19, z: 50, w: 20, d: 6, h: 8 },
+  { id: 'shops-c1', kind: 'storefront', x: -19, z: 50, w: 20, d: 6, h: 8, destructible: true },
   // Between avenues 0 and 32. The café stands on its corner with a plaza to the north.
   { id: 'hero-810', kind: 'hero', name: '810 Brickell', x: 16, z: -27, w: 14, d: 18, h: 38 },
   { id: 'cafe', kind: 'cafe', name: 'Mangle Café', x: 16, z: 13, w: 14, d: 12, h: 6, destructible: true },
   { id: 'tower-c2', kind: 'tower', x: 16, z: 44, w: 16, d: 16, h: 20 },
   // South strip, along the water.
-  { id: 'shops-s2', kind: 'storefront', x: -58, z: 72.5, w: 20, d: 7, h: 9 },
-  { id: 'shops-s1', kind: 'storefront', x: -19, z: 72.5, w: 20, d: 7, h: 8 },
-  { id: 'garage', kind: 'garage', name: 'Bayfront Motor Works', x: 17, z: 72.5, w: 14, d: 7, h: 7 },
+  { id: 'shops-s2', kind: 'storefront', x: -58, z: 72.5, w: 20, d: 7, h: 9, destructible: true },
+  { id: 'shops-s1', kind: 'storefront', x: -19, z: 72.5, w: 20, d: 7, h: 8, destructible: true },
+  { id: 'garage', kind: 'garage', name: 'Bayfront Motor Works', x: 17, z: 72.5, w: 14, d: 7, h: 7, destructible: true },
 ];
 
 export const MAINLAND_LAND: Land = { name: 'Brickell mainland', kind: 'land', ...MAINLAND_BOUNDS };
