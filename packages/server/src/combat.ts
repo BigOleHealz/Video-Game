@@ -1,4 +1,8 @@
 import {
+  BODY_HEIGHTS,
+  isDogId,
+  PERSON_RADIUS,
+  Stance,
   DOG_HEALTH,
   bailDamage,
   fallDamage,
@@ -300,10 +304,10 @@ export interface Arms {
   cannonClock?: number;
   coaxNext?: number;
   coaxClock?: number;
-  /** At a HIMARS's wheel: the tick the pod is reloaded, and the salvo going out (its spot, the next rocket's tick and tube). */
+  /** At a HIMARS's wheel: the tick the pod may loose its next rocket (or, once empty, is reloaded), and the rockets left in its tubes (unset: full). */
   salvoReady?: number;
   salvoClock?: number;
-  salvo?: { truck: number; spot: { x: number; y: number; z: number }; next: number; tube: number } | undefined;
+  podRounds?: number | undefined;
   /** On foot, aiming down the sights of a gun that has them (Buttons.Sights). Sent, so others draw the gun at the eye. */
   sights?: boolean;
   /**
@@ -339,6 +343,7 @@ import type { Dogs } from './dogs';
 import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
 import { Throwables } from './throwables';
+import { FallingRubble, type RubbleTarget } from './rubble';
 import { Charges, type ChargePerson } from './charges';
 import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, pastWindows, type Glass } from './glass';
 
@@ -454,6 +459,9 @@ export class Combat {
   /** A traffic driver was shot dead at the wheel (the room sends a cruiser's crew out, and so on). */
   onDriverKilled?: (v: VehicleState, attacker: number, tick: number) => void;
   private blasts: BlastEvent[] = [];
+  /** Building collapses' falling lumps, which crush whoever they land on. */
+  readonly rubble = new FallingRubble();
+  private squashed: number[] = [];
   /** Burning vehicles: the tick each one explodes. */
   readonly burning = new Map<number, number>();
   /** People on fire, by id. */
@@ -633,11 +641,8 @@ export class Combat {
       arms.driveBy = false;
       arms.lock = null;
       if (!p.down && !seat.wrecked) this.himarsFire(id, arms, seat, input, tick);
-      else arms.salvo = undefined;
       return;
     }
-    // Out of the cab (or dead) mid-salvo: the rest of it stays in the tubes.
-    arms.salvo = undefined;
     arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && (arms.owned & weaponBit(DRIVE_BY_WEAPON)) !== 0;
     arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
     // The mortar is laid while it's sighted: set down where they stand, and packed away again if they leave the spot.
@@ -947,6 +952,10 @@ export class Combat {
       if (!panes.some((p) => p.id === id)) panes.push({ id, t });
       return true;
     });
+    // A mansion's glass doors stand in doorways with no collider: the round meets them by their own ray test.
+    for (const d of this.glass?.map.doorsAlong(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, wall ? wall.t : weapon.range) ?? []) {
+      if (!this.glass!.isBroken(d.id) && !panes.some((q) => q.id === d.id)) panes.push(d);
+    }
     const open = wall ? wall.t : weapon.range;
     // Others as this shooter saw them: rewound to the tick their client was drawing.
     const view = this.viewTick(input, tick);
@@ -1562,36 +1571,27 @@ export class Combat {
   }
 
   /**
-   * A HIMARS's trigger: with the pod laid where the driver aims, its first second of flight clear and the pod loaded,
-   * it ripples six rockets onto the spot the aim picks (shared himars.ts), one every SALVO_RIPPLE_TICKS, then reloads.
+   * A HIMARS's trigger: each press looses one rocket, the next tube's, onto the spot the aim picks (shared himars.ts),
+   * once the pod is laid and that rocket's first second of flight is clear. Holding it ripples the rest, one every
+   * SALVO_RIPPLE_TICKS. The pod keeps its count of rockets (leaving the cab doesn't reload it); empty, it reloads in full.
    */
   private himarsFire(id: number, arms: Arms, truck: VehicleState, input: InputCommand, tick: number): void {
-    if (!arms.salvo && input.buttons & Buttons.Fire && input.buttons & Buttons.Sights && ready(arms, arms.salvoReady, arms.salvoClock, tick)) {
-      const pitch = input.pitch ?? 0;
-      if (!podLaid(truck, input.yaw, himarsElevation(pitch))) return;
-      const spot = himarsSpot(truck, input.yaw, pitch, (x, z) => this.mortarGround(x, z));
-      if (!this.salvoClear(truck, spot)) return;
-      arms.salvoReady = tick + HIMARS_RELOAD_TICKS;
-      arms.salvoClock = arms.clock + HIMARS_RELOAD_TICKS;
-      arms.salvo = { truck: truck.id, spot: { x: spot.x, y: spot.y, z: spot.z }, next: tick, tube: 0 };
-    }
-    const salvo = arms.salvo;
-    if (!salvo || salvo.truck !== truck.id || tick < salvo.next) return;
-    const r = salvoRocket(truck, salvo.tube, salvo.spot);
+    if (!(input.buttons & Buttons.Fire && input.buttons & Buttons.Sights) || !ready(arms, arms.salvoReady, arms.salvoClock, tick)) return;
+    // Empty and past its reload: a full pod.
+    const left = arms.podRounds || SALVO_ROCKETS;
+    const pitch = input.pitch ?? 0;
+    if (!podLaid(truck, input.yaw, himarsElevation(pitch))) return;
+    const spot = himarsSpot(truck, input.yaw, pitch, (x, z) => this.mortarGround(x, z));
+    const tube = SALVO_ROCKETS - left;
+    const r = salvoRocket(truck, tube, spot);
+    if (!salvoClear(r, rocketSpeed(r), (ox, oy, oz, dx, dy, dz, length) => this.sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id) !== null)) return;
     this.putRocket({ id: 0, shooter: id, x: r.x, y: r.y, z: r.z, dx: r.dx, dy: r.dy, dz: r.dz, tick, kind: r.kind }, truck.x, truck.z, tick);
     this.peds?.alarm(truck.x, truck.z, GUNFIRE_SCARE * 3, tick);
-    salvo.tube++;
-    salvo.next = tick + SALVO_RIPPLE_TICKS;
-    if (salvo.tube >= SALVO_ROCKETS) arms.salvo = undefined;
-  }
-
-  /** Whether every rocket of a salvo on `spot` from this truck's pod clears the cover over it (its own truck aside). */
-  private salvoClear(truck: VehicleState, spot: { x: number; y: number; z: number }): boolean {
-    for (let i = 0; i < SALVO_ROCKETS; i++) {
-      const r = salvoRocket(truck, i, spot);
-      if (!salvoClear(r, rocketSpeed(r), (ox, oy, oz, dx, dy, dz, length) => this.sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id) !== null)) return false;
-    }
-    return true;
+    arms.podRounds = left - 1;
+    // Next rocket after the cycle delay; the last one starts the reload.
+    const wait = left - 1 > 0 ? SALVO_RIPPLE_TICKS : HIMARS_RELOAD_TICKS;
+    arms.salvoReady = tick + wait;
+    arms.salvoClock = arms.clock + wait;
   }
 
   /** Puts a rocket (or shell) in the air with the next id; the oldest goes off early when the room is full. */
@@ -2150,22 +2150,42 @@ export class Combat {
     const attacker = by && this.sim.players.has(by) ? by : 0;
     // Demolition is a crime in every room with the police on, zombie rooms included: a hole, or a building's floors.
     if (attacker) this.onCrime?.(attacker, floors ? 'collapse' : 'demolition', tick);
+    // Every piece breaks into lumps that fall on their own arcs (the ones the clients draw): whoever one comes down on
+    // is crushed as it arrives, not when the building starts to go (rubble.ts).
+    const pushers = [];
+    for (const v of this.sim.vehicles.values()) if (Math.abs(v.speed) > 2) pushers.push({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed });
+    this.rubble.add(fallen.map((id) => chunks[id]!), pushers, attacker, tick);
     if (!overhead.length) return;
     // A tower's upper floors come down onto the floor they stand on (c.on), not the street far below.
     const under = (x: number, y: number, z: number, reach: number): boolean =>
       overhead.some((c) => y < c.y - c.hy && (!c.on || y > c.on.y - 1) && Math.abs(x - c.x) < c.hx + reach && Math.abs(z - c.z) < c.hz + reach);
-    for (const [id, p] of this.sim.players) {
-      if (isDead(p) || p.vehicle) continue;
-      if (under(p.x, p.y, p.z, CRUSH_MARGIN)) this.hurt(id, CRUSH_DAMAGE, tick, attacker);
-    }
-    // Copied first: a death changes the live lists.
-    const people = [...(this.peds?.targets() ?? []), ...(this.police?.targets() ?? []), ...(this.zombies?.targets() ?? [])];
-    for (const t of people) if (under(t.x, 0, t.z, CRUSH_MARGIN)) this.hurt(t.id, CRUSH_DAMAGE, tick, attacker);
     for (const v of this.sim.vehicles.values()) {
       if (v.wrecked || isAircraft(v) || isBoat(v)) continue;
       // The car's middle, reached by a piece over any part of its roof.
       if (under(v.x, v.y, v.z, CRUSH_MARGIN + landShape(v).halfWidth)) this.damageVehicle(v.id, CRUSH_DAMAGE, tick, attacker, 'crush');
     }
+  }
+
+  /** People on foot under falling rubble: each one a lump lands on dies crushed, and everyone sees how (squashedList). */
+  private stepRubble(tick: number): void {
+    this.rubble.step(tick, () => {
+      const out: RubbleTarget[] = [];
+      for (const t of this.peopleNow()) {
+        const dog = isDogId(t.id);
+        out.push({ id: t.id, x: t.x, y: t.y, z: t.z, height: dog ? 0.7 : (BODY_HEIGHTS[t.stance ?? 0] ?? BODY_HEIGHTS[0]), radius: dog || t.stance === Stance.Prone ? 0.6 : PERSON_RADIUS });
+      }
+      return out;
+    }, (id, by) => {
+      const attacker = by && this.sim.players.has(by) ? by : 0;
+      if (this.hurt(id, CRUSH_DAMAGE, tick, attacker) && this.squashed.length < 255) this.squashed.push(id);
+    });
+  }
+
+  /** Who falling rubble crushed since the last snapshot (by id), for the gore. */
+  takeSquashed(): number[] {
+    const out = this.squashed;
+    this.squashed = [];
+    return out;
   }
 
   private explode(v: VehicleState, tick: number): void {
@@ -2402,6 +2422,7 @@ export class Combat {
     this.throwables.step(tick);
     this.charges.step(tick);
     this.crushUnderTanks();
+    this.stepRubble(tick);
     this.stepFlares(tick);
     this.burn(tick);
     this.runOver(tick);

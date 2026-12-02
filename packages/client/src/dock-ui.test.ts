@@ -11,7 +11,7 @@ describe('rental dock prompt', () => {
   });
 
   it('offers the hire on the pier beside a moored boat, and says when you can’t afford it', () => {
-    const pier = { x: moored.x, z: -424.9 };
+    const pier = { x: moored.x, z: -423.4 };
     expect(dockPrompt(pier.x, pier.z, 0, 500, [moored], false)).toContain(`$${RENTAL_FEE + RENTAL_DEPOSIT}`);
     expect(dockPrompt(pier.x, pier.z, 0, 10, [moored], true)).toContain('you have $10');
     // Not from the far end of the jetty, and not for a boat that's away from its berth.

@@ -173,6 +173,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     // Shots are cosmetic (tracers, hit markers): a client that skips this snapshot misses them.
     const shots = room.combat.takeShots();
     const blasts = room.combat.takeBlasts();
+    const squashed = room.combat.takeSquashed();
     const peds = room.snapshotPeds();
     const dogs = room.dogs.snapshot();
     // The Beach Club's party and Club Lucero's people go only to players near enough to see them: the rest get the snapshot without them.
@@ -213,7 +214,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     for (const [id, ws] of sockets) {
       if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) continue;
       const ack = room.players.get(id)?.ack ?? 0;
-      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds: pedsFor(id), drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id), helis, treasures: room.treasuresFor(id), bridges: room.sim.bridgeStates, glass: room.takeGlass(id), rockets: room.combat.rocketList(), flares: room.combat.flareList(), burning, flaming, threats: room.combat.threatList(room.tick), smoke: room.combat.smokeList(), charges: room.combat.charges.snapshot(), thrown: room.combat.throwables.thrownList(), fires: room.combat.throwables.fireList(), winding: room.combat.windingList(), dogs }));
+      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds: pedsFor(id), drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id), helis, treasures: room.treasuresFor(id), bridges: room.sim.bridgeStates, glass: room.takeGlass(id), rockets: room.combat.rocketList(), flares: room.combat.flareList(), burning, flaming, squashed, threats: room.combat.threatList(room.tick), smoke: room.combat.smokeList(), charges: room.combat.charges.snapshot(), thrown: room.combat.throwables.thrownList(), fires: room.combat.throwables.fireList(), winding: room.combat.windingList(), dogs }));
     }
   };
 

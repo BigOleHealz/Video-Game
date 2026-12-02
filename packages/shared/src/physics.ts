@@ -3,7 +3,7 @@ import { moundHull, rubbleBox, rubbleHull, type Chunk, type ChunkFixture, type M
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { luceroStatics } from './world/club-interior';
 import { CAFE, cafeStatics } from './world/lantern-cafe';
-import { walkInFloor } from './world/kit-plan';
+import { rentalShackStatics } from './world/rental-shack';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
 import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
@@ -185,6 +185,10 @@ export class PhysicsWorld {
   private rails = new Set<number>();
   /** Walls only boats meet, by handle: a beach's shallows. Cars, people, swimmers and shots pass. */
   private vehicleWalls = new Set<number>();
+  /** Of those, towers' footprints: they stop road vehicles too (only people and shots pass). */
+  private carBlocks = new Set<number>();
+  /** Towers' fixed walls, which road vehicles pass (they meet the footprint's block instead). */
+  private carSkips = new Set<number>();
   /** Whether the layout has the Beach Club (Harbor Key's beach), whose deck cars drive onto. */
   private club = false;
   readonly lands: readonly Land[];
@@ -285,10 +289,10 @@ export class PhysicsWorld {
     }
     for (const b of layout.buildings) {
       if (b.open || b.kind === 'base') continue; // walk-in (below), or the base's own solids (BASE_STATICS)
-      // A destructible building is built from chunks by addChunk; a tower's lower storeys, which never fall, stay one block.
-      const h = b.destructible ? walkInFloor(b) : b.h;
-      if (h <= 0) continue;
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, h / 2, b.d / 2).setTranslation(b.x, h / 2, b.z));
+      // A destructible building is built from chunks by addChunk, and a tower's lower storeys (which never fall) from
+      // its fixed walls, slabs and partitions by addStatic.
+      if (b.destructible) continue;
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
     }
     // The casino's pocket room, south of the map: floor, walls and the blackjack table.
     // The hero towers' pocket rooms beside it: a lobby and floors each.
@@ -365,6 +369,8 @@ export class PhysicsWorld {
     // The East Quay fuel dock's pump, where the layout has the jetty head.
     if (layout.lands.some((l) => l.name === 'East Quay jetty head')) {
       for (const b of DOCK_PUMP_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      // ...and the rental shack at the head's east end (world/rental-shack.ts).
+      for (const b of rentalShackStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     }
     this.probe = this.world.createCollider(RAPIER.ColliderDesc.capsule(PLAYER_HALF_HEIGHT, PLAYER_RADIUS).setTranslation(PROBE_PARK.x, PROBE_PARK.y, PROBE_PARK.z));
     this.controller = this.world.createCharacterController(CONTROLLER_OFFSET);
@@ -625,6 +631,17 @@ export class PhysicsWorld {
     this.world.removeCollider(collider, false);
     this.chunks.delete(id);
     this.chunkData.delete(id);
+    this.dirty = true;
+  }
+
+  /** A box that never moves or falls: a tower's fixed lower storeys (destruction fixedParts). */
+  addStatic(b: { x: number; y: number; z: number; hx: number; hy: number; hz: number; only?: 'cars' | 'people' }): void {
+    const c = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // A tower's footprint, solid to road vehicles only; its walls, solid to everything else (destruction FixedBox).
+    if (b.only === 'cars') {
+      this.vehicleWalls.add(c.handle);
+      this.carBlocks.add(c.handle);
+    } else if (b.only === 'people') this.carSkips.add(c.handle);
     this.dirty = true;
   }
 
@@ -1058,7 +1075,7 @@ export class PhysicsWorld {
         undefined,
         own,
         undefined,
-        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)) && !(this.flat.has(other.handle) && this.rollers.has(id)),
+        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)),
       );
       if (!hit) return null;
       // World.castShape gives normal1 on the hit collider, in world space: it faces back at us.
@@ -1106,7 +1123,7 @@ export class PhysicsWorld {
       const lz = b * e.z;
       const px = x + lx * c + lz * s;
       const pz = z - lx * s + lz * c;
-      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)) && !(this.flat.has(other.handle) && this.rollers.has(id)));
+      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)));
       if (!hit || !hit.isInside) continue;
       const dx = hit.point.x - px;
       const dz = hit.point.z - pz;
@@ -1140,7 +1157,7 @@ export class PhysicsWorld {
       undefined,
       own,
       undefined,
-      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && this.vehicleWalls.has(other.handle)) && !(this.flat.has(other.handle) && this.rollers.has(id)),
+      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)),
     );
     return found !== null;
   }

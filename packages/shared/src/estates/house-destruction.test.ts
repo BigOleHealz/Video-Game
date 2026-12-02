@@ -164,4 +164,26 @@ describe('hanging lamps', () => {
       }
     }
   });
+
+  it('no wall or pane is left hanging in the air after salvos (regression: glass floating over a blown-up Casa Luma)', () => {
+    // Two HIMARS salvos from different angles: 6 warheads each, on the roof and through the two storeys below.
+    const pattern = [[0, 0], [3.5, 1.5], [-3.5, 1.5], [2, -3.5], [-2, -3.5], [0, 4]] as const;
+    for (const id of ['casa', 'palazzo'] as const) {
+      const d = fresh();
+      const [cx, cz] = id === 'casa' ? [-45, -400] : [31, -466];
+      for (const [dx, dz, bearing] of [[-5, 0, 1], [10, 2, 2.3]] as const) {
+        for (const [a, l] of pattern) {
+          const x = cx + dx + Math.cos(bearing) * a - Math.sin(bearing) * l;
+          const z = cz + dz - Math.sin(bearing) * a - Math.cos(bearing) * l;
+          for (const y of [8.7, 5.3, 1.9]) d.destroy(d.near(x, y, z, 4.48));
+        }
+      }
+      const stand = mine(d, id).filter((c) => d.isAlive(c.id));
+      expect(stand.length, id).toBeGreaterThan(0);
+      const under = (c: (typeof stand)[number]) => stand.some((o) => o !== c && Math.abs(o.y + o.hy - (c.y - c.hy)) < 0.35 && Math.abs(o.x - c.x) < o.hx + c.hx + 0.15 && Math.abs(o.z - c.z) < o.hz + c.hz + 0.15);
+      // A wall that stood on something when whole needs something under it now (lintels over doorways stood on nothing).
+      const hanging = stand.filter((c) => c.kind === 'wall' && !c.footed && c.y - c.hy > 0.6 && !under(c) && d.chunks.some((o) => o !== c && o.y < c.y - c.hy + 0.01 && Math.abs(o.y + o.hy - (c.y - c.hy)) < 0.35 && Math.abs(o.x - c.x) < o.hx + c.hx + 0.15 && Math.abs(o.z - c.z) < o.hz + c.hz + 0.15));
+      expect(hanging.map((c) => `${c.x.toFixed(1)},${(c.y - c.hy).toFixed(1)},${c.z.toFixed(1)}`), id).toEqual([]);
+    }
+  });
 });

@@ -165,7 +165,7 @@ export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-ro
  * Sounds fetched the first time they are played (`play` loads them, then plays once they land) rather than in the first
  * download: one-shots most sessions hear late or never. A heist alarm, a collapse, a mortar. Each is a few kB to ~150 kB.
  */
-export const LATE_SOUNDS = ['bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle'];
+export const LATE_SOUNDS = ['bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle', 'body-crush'];
 
 /** Loops fetched when their source first appears (rotors, rockets, flames, fires); see RocketSounds, FireSounds, RotorSounds. */
 export const LOOP_SOUNDS = ['rotor', 'rocket', 'flamethrower', 'fire'];
@@ -216,6 +216,7 @@ export class GameAudio {
   private ground: GroundProbe = () => 'concrete';
   private handlingLoading = false;
   private dogsLoading = false;
+  private crushLoading = false;
   private lateAsked = new Set<string>();
   /** A casing that fell into the bay at (x, z), told as it lands (the picture of the splash; its sound is the casing's own). */
   onCasingWater: ((x: number, z: number) => void) | null = null;
@@ -867,6 +868,26 @@ export class GameAudio {
     const hard = Math.max(0, Math.min(1, speed / 20));
     this.play('bat-hit', at, PROFILES.impact, { level: 0.6 + 0.6 * hard, rate: 0.7 });
     this.play('metal-hit', at, PROFILES.impact, { level: 0.2 + 0.3 * hard, rate: 0.8 });
+  }
+
+  /** Fetches the body-crush takes ahead of need: called as a building starts coming down, before any rubble lands. */
+  wantCrush(): void {
+    if (this.crushLoading || !this.bank) return;
+    this.crushLoading = true;
+    void this.bank.load(['body-crush']);
+  }
+
+  /**
+   * Someone crushed under falling rubble: the wet crunch of bone giving way and flesh bursting (three takes, built from
+   * CC0 recordings, see sfx/CREDITS.md), under a heavy masonry thud and a second, lower crunch a beat later as the rest
+   * of the weight settles on them.
+   */
+  bodyCrush(at: { x: number; y?: number; z: number }): void {
+    this.wantCrush();
+    if (!this.listener) return;
+    this.play('body-crush', at, PROFILES.impact, { level: 1.5 });
+    this.play('body-crush', at, PROFILES.impact, { level: 0.7, rate: 0.72, after: 0.16 });
+    this.play('bat-hit', at, PROFILES.impact, { level: 0.9, rate: 0.45 });
   }
 
   /**

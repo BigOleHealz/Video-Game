@@ -130,7 +130,9 @@ describe('combat', () => {
     expect(room.state(b.id)!.health).toBe(MAX_HEALTH);
     const [shot] = room.combat.takeShots();
     expect(shot!.target).toBe(0);
-    expect(shot!.to[0]).toBeCloseTo(tower.x - tower.w / 2, 1);
+    // Through the lobby's glass and into the lobby (it is walk-in), but never out of the far side.
+    expect(shot!.to[0]).toBeGreaterThan(tower.x - tower.w / 2 - 0.1);
+    expect(shot!.to[0]).toBeLessThan(tower.x + tower.w / 2 - 0.2);
   });
 
   it('rewinds the target to the tick the shooter saw (lag compensation)', () => {

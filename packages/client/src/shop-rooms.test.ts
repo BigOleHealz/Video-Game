@@ -7,14 +7,16 @@ const map = new GlassMap(CITY_WITH_BASE);
 describe('shop rooms', () => {
   const quads = planShopRooms(map);
 
-  it('puts a room behind every clear storefront pane of a hollow building, and none behind walk-in or mirrored glass', () => {
-    const panes = map.ids().filter((id) => map.hollow(id) && map.clear(id));
+  it('puts a room behind every clear storefront pane of a hollow building or a walk-in (for far away), and none behind mirrored glass', () => {
+    const panes = map.ids().filter((id) => (map.hollow(id) || map.farRoom(id)) && map.clear(id));
     expect(panes.length).toBeGreaterThan(0);
     expect(quads.map((q) => q.pane).sort((x, y) => x - y)).toEqual(panes);
     for (const q of quads) {
-      expect(map.hollow(q.pane)).toBe(true);
+      expect(map.hollow(q.pane) || map.farRoom(q.pane)).toBe(true);
       expect(map.clear(q.pane)).toBe(true);
     }
+    // A tower's lobby is walk-in now: its storefront has a far room, not a hollow one.
+    expect(quads.some((q) => map.buildingOf(q.pane) === 'hero-maravela' && map.farRoom(q.pane) && q.kind === RoomKind.Lobby)).toBe(true);
   });
 
   it('shares one room across a shop of side-by-side bays, the quads tiling it without gaps', () => {
@@ -53,7 +55,8 @@ describe('shop rooms', () => {
   });
 
   it('gives hero towers lobbies and broken mirrored windows offices', () => {
-    for (const q of quads) expect(q.kind).toBe(map.kindOf(q.pane) === 'hero' ? RoomKind.Lobby : RoomKind.Shop);
+    const lobby = (id: number) => map.kindOf(id) === 'hero' || (map.farRoom(id) && ['tower', 'apartments'].includes(map.kindOf(id)!));
+    for (const q of quads) expect(q.kind).toBe(lobby(q.pane) ? RoomKind.Lobby : RoomKind.Shop);
     const upstairs = map.ids().find((id) => map.hollow(id) && map.rect(id)!.y > 3);
     expect(windowRoom(map, upstairs!)?.kind).toBe(RoomKind.Office);
     const walkIn = map.ids().find((id) => !map.hollow(id));

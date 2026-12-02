@@ -1,12 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { createRng, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type Platform, type RubbleBox } from '@game/shared';
+import { chunkLumps, createRng, LUMP_GRAVITY, LUMP_SPLIT, OUTER_WALL, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type Platform, type RubbleBox } from '@game/shared';
 
-const GRAVITY = 9.81;
+/** The server's, so a lump is where the server has it when it lands on someone. */
+const GRAVITY = LUMP_GRAVITY;
 /** Debris that has moved less than this for SETTLE seconds stops simulating. */
 const REST_SPEED = 0.25;
 const SETTLE = 0.6;
-/** A chunk breaks into pieces about this big, m. */
-const PIECE = 0.75;
 
 /**
  * A lump of broken masonry, 1 m across: a box with its corners knocked off and its faces dented at random, faceted
@@ -202,48 +201,19 @@ export class DestructionView {
       this.heapsDirty = true;
     }
     if (this.capacity === 0) return;
-    const rng = createRng(0x9e3779b1 ^ (c.id * 2654435761));
-    // A car that just hit it throws the pieces along its path; otherwise they slump outward.
-    let push = new THREE.Vector3();
-    let best = 64;
-    for (const m of movers) {
-      const d = (m.x - c.x) ** 2 + (m.z - c.z) ** 2;
-      if (d < best && Math.hypot(m.vx, m.vz) > 2) {
-        best = d;
-        push = new THREE.Vector3(m.vx, 0, m.vz).multiplyScalar(0.55);
-      }
-    }
-    // Split along the two longest axes into pieces about a metre across (two to three each way), each a little
-    // different in size, so a wall panel breaks up into rubble rather than a few flat slabs.
-    const axes = (['x', 'y', 'z'] as const).map((a) => ({ a, h: a === 'x' ? c.hx : a === 'y' ? c.hy : c.hz })).sort((p, q) => q.h - p.h);
-    const [u, v] = [axes[0]!, axes[1]!];
-    // Pieces about PIECE across: up to four each way where the pool is big enough to hold a blast's worth, three on Low.
-    const most = this.capacity >= 200 ? 4 : 3;
-    const nu = Math.min(most, Math.max(2, Math.round((u.h * 2) / PIECE)));
-    const nv = Math.min(most, Math.max(2, Math.round((v.h * 2) / PIECE)));
-    for (let i = 0; i < nu; i++) {
-      for (let k = 0; k < nv; k++) {
-        const half = new THREE.Vector3(c.hx, c.hy, c.hz);
-        half[u.a] = (u.h / nu) * (0.7 + rng.next() * 0.4);
-        half[v.a] = (v.h / nv) * (0.6 + rng.next() * 0.4);
-        // Thin panels thicken as they crumble, so pieces read as lumps of masonry, not cards or slabs.
-        const thin = axes[2]!.a;
-        half[thin] = Math.max(half[thin], Math.min(half[u.a], half[v.a]) * (0.45 + rng.next() * 0.3), 0.12);
-        const pos = new THREE.Vector3(c.x, c.y, c.z);
-        pos[u.a] += -u.h + (u.h * 2 * (i + 0.5)) / nu;
-        pos[v.a] += -v.h + (v.h * 2 * (k + 0.5)) / nv;
-        const jitter = new THREE.Vector3(rng.next() - 0.5, rng.next() * 0.6, rng.next() - 0.5).multiplyScalar(2.2);
-        this.add({
-          pos,
-          vel: push.clone().add(jitter),
-          quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(rng.next() * 0.4, rng.next() * 6.28, rng.next() * 0.4)),
-          spin: new THREE.Vector3(rng.next() - 0.5, rng.next() - 0.5, rng.next() - 0.5).multiplyScalar(6),
-          half,
-          still: 0,
-          asleep: false,
-          born: this.clock,
-        });
-      }
+    // The same lumps the server follows down (shared chunkLumps): the one that lands on someone here is the one that
+    // killed them there. Low splits big panels a little coarser (three each way, not four) to spare its smaller pool.
+    for (const l of chunkLumps(c, movers, this.capacity >= 200 ? LUMP_SPLIT : 3)) {
+      this.add({
+        pos: new THREE.Vector3(l.x, l.y, l.z),
+        vel: new THREE.Vector3(l.vx, l.vy, l.vz),
+        quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(l.rx, l.ry, l.rz)),
+        spin: new THREE.Vector3(l.sx, l.sy, l.sz),
+        half: new THREE.Vector3(l.hx, l.hy, l.hz),
+        still: 0,
+        asleep: false,
+        born: this.clock,
+      });
     }
   }
 
@@ -295,7 +265,8 @@ export class DestructionView {
    */
   private floorAt(x: number, y: number, z: number): number {
     let top = 0;
-    for (const p of this.platforms) if (y > p.y - 0.4 && x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) top = Math.max(top, p.y);
+    // (Its fixed walls' tops round it too, which the server's falling rubble counts as that floor: rubble.ts.)
+    for (const p of this.platforms) if (y > p.y - 0.4 && x > p.x0 - OUTER_WALL && x < p.x1 + OUTER_WALL && z > p.z0 - OUTER_WALL && z < p.z1 + OUTER_WALL) top = Math.max(top, p.y);
     for (const r of this.heaps) {
       if (y < r.y - 0.4) continue;
       const inset = Math.min(r.hx - Math.abs(x - r.x), r.hz - Math.abs(z - r.z));

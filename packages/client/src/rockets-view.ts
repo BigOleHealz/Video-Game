@@ -10,7 +10,7 @@ import { STINGER_LENGTH, STINGER_MISSILE_TAIL } from './weapons';
 const PREDICT_WAIT = 0.6;
 /** Where the tube's back end is behind the muzzle (m), for the backblast. */
 const TUBE_LENGTH = 0.95;
-/** The Stinger's backblast leaves its aft end, the whole 1.52 m tube behind the muzzle. */
+/** The Stinger's backblast leaves its rear end, over the shoulder, the whole 1.52 m tube behind the muzzle (its front end). */
 const tubeBehind = (kind: number | undefined): number => (kind === RocketKind.Stinger ? STINGER_LENGTH : TUBE_LENGTH);
 /** The warhead's middle along the launcher model's bore (z), and its length (m); the motor behind it. */
 const WARHEAD_Z = -0.45;

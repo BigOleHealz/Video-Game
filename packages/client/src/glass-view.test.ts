@@ -76,6 +76,31 @@ describe('glass view', () => {
     expect([...positions]).toEqual([...original]);
   });
 
+  it("shows a walk-in's painted storefront rooms only while its real rooms are too far away to draw", () => {
+    const view = new GlassView(map, 'medium');
+    // A tower's lobby storefront (walk-in now) in the kit city's merged mesh.
+    const panes = map.ids().filter((id) => map.buildingOf(id) === 'hero-maravela' && map.clear(id));
+    expect(panes.length).toBeGreaterThan(1);
+    expect(panes.every((id) => map.farRoom(id) && !map.hollow(id))).toBe(true);
+    const group = new THREE.Group();
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(panes.flatMap(quad)), 3));
+    geometry.setIndex(panes.flatMap((_, i) => [0, 1, 2, 0, 2, 3].map((k) => k + i * 4)));
+    const mesh = new THREE.Mesh(geometry);
+    mesh.name = 'kit:shopglass';
+    group.add(mesh);
+    view.attach(group);
+    view.update(0.016);
+    const far = view.drawn.rooms;
+    expect(far).toBeGreaterThan(0);
+    view.setNear(new Set(['hero-maravela']));
+    view.update(0.016);
+    expect(view.drawn.rooms).toBe(0);
+    view.setNear(new Set());
+    view.update(0.016);
+    expect(view.drawn.rooms).toBe(far);
+  });
+
   it('holes a pane where rounds land, webs it, drops its marks when it goes, and puts it back when mended', () => {
     const view = new GlassView(map, 'medium');
     const group = new THREE.Group();
@@ -138,7 +163,8 @@ describe('glass view', () => {
     const destruction = new Destruction(CITY);
     const walls = paneWallChunks(map, destruction.chunks);
     const ground = new Map(destruction.buildings.map((x) => [x.id, x.ground]));
-    const all = map.ids().filter((id) => ground.has(map.buildingOf(id)!));
+    // The kit's panes (hand-placed ones, the mansions' doors among them, stand in doorways or in chunks of their own).
+    const all = map.ids().filter((id) => ground.has(map.buildingOf(id)!) && !map.exact(id));
     // A tower's panes below its destructible floors sit in its solid lower storeys: no chunks.
     const panes = all.filter((id) => map.rect(id)!.y >= ground.get(map.buildingOf(id)!)! - 0.05);
     for (const id of all.filter((x) => !panes.includes(x))) expect(walls.get(id), `pane ${id}`).toBeUndefined();
@@ -151,6 +177,8 @@ describe('glass view', () => {
         expect(destruction.chunks[c]!.building).toBe(map.buildingOf(id));
       }
     }
+    // A mansion's glass walls are chunks themselves: their panes sit in them.
+    expect(map.ids().filter((id) => map.buildingOf(id) === 'estate-casa-luma' && walls.has(id)).length).toBeGreaterThan(10);
     // The kit city's panes have no chunks: they never fall.
     expect(map.ids().filter((id) => !ground.has(map.buildingOf(id)!)).some((id) => walls.has(id))).toBe(false);
   });

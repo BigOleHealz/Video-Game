@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, Buttons, glassEntry, GLASS_REPAIR_CLEAR, GLASS_REPAIR_TICKS, initPhysics, MAX_GLASS_PER_SNAPSHOT, MAX_HEALTH, PANE_GONE, PANE_HOLED, PANE_WEBBED, Weapon, WEAPONS, type InputCommand, type PaneRect } from '@game/shared';
+import { glazedDoors, HOUSES, aimRay, Buttons, glassEntry, GLASS_REPAIR_CLEAR, GLASS_REPAIR_TICKS, initPhysics, MAX_GLASS_PER_SNAPSHOT, MAX_HEALTH, PANE_GONE, PANE_HOLED, PANE_WEBBED, Weapon, WEAPONS, type InputCommand, type PaneRect } from '@game/shared';
 import { Room } from './room';
 import { BLAST_GLASS_RADIUS } from './glass';
 
@@ -11,11 +11,14 @@ const middle = (p: PaneRect): [number, number, number] => [p.x + (p.dx * p.width
  * A ground-floor pane a player can stand `back` metres out from and shoot square on with nothing in the way: the
  * aim ray from there reaches the facade (within the wall's thickness) and nothing nearer stops it.
  */
-function clearPane(room: Room, back: number): { id: number; x: number; z: number; yaw: number; pitch: number; target: [number, number, number] } {
+function clearPane(room: Room, back: number, building?: string): { id: number; x: number; z: number; yaw: number; pitch: number; target: [number, number, number] } {
   const map = room.glass.map;
   for (const id of map.ids()) {
     const r = map.rect(id)!;
-    if (r.y !== 0) continue;
+    if (building ? r.y > 0.6 : r.y !== 0) continue;
+    if (building && map.buildingOf(id) !== building) continue;
+    // Without a building named: a street-level pane of a solid kit building (a walk-in's or a tower lobby's lets rounds on into the room).
+    if (!building && !map.hollow(id)) continue;
     const target = middle(r);
     target[1] = 1.4;
     const x = target[0] + r.nx * back;
@@ -81,6 +84,48 @@ describe('breakable glass', () => {
     expect(room.takeGlass(late.id)).toEqual([glassEntry(pane.id, PANE_GONE)]);
   });
 
+  it('shoots out the mansions\' glass, and the rounds carry on into the house through it', () => {
+    for (const house of ['estate-casa-luma', 'estate-palazzo-mare']) {
+      const room = new Room();
+      const { a, send } = shooter(room);
+      const pane = clearPane(room, 5, house);
+      room.sim.setPlayer(a.id, { x: pane.x, y: 0, z: pane.z, vx: 0, vz: 0, yaw: pane.yaw, vehicle: 0, health: MAX_HEALTH });
+      room.step();
+      send({ yaw: pane.yaw, pitch: pane.pitch, buttons: Buttons.Fire }, WEAPONS[0]!.interval * 6);
+      expect(room.glass.isBroken(pane.id), house).toBe(true);
+      expect(room.glass.map.buildingOf(pane.id)).toBe(house);
+    }
+  });
+
+  it('shoots out the glass of a mansion door, which has no collider for the round to meet', () => {
+    const room = new Room();
+    const { a, send } = shooter(room);
+    const house = HOUSES.find((h) => h.id === 'casa')!;
+    // A door with nothing in the way outside it.
+    for (const d of glazedDoors(house)) {
+      const out = d.alongX ? { x: 0, z: d.side } : { x: d.side, z: 0 };
+      const x = d.x + out.x * 4;
+      const z = d.z + out.z * 4;
+      const target: [number, number, number] = [d.x, (d.bottom ?? 0) + 1.3, d.z];
+      let yaw = Math.atan2(-(target[0] - x), -(target[2] - z));
+      let pitch = 0;
+      for (let i = 0; i < 3; i++) {
+        const o = aimRay(x, (d.bottom ?? 0), z, yaw, 0);
+        yaw = Math.atan2(-(target[0] - o.ox), -(target[2] - o.oz));
+        pitch = Math.atan2(target[1] - o.oy, Math.hypot(target[0] - o.ox, target[2] - o.oz));
+      }
+      const ray = aimRay(x, d.bottom ?? 0, z, yaw, pitch);
+      const hits = room.glass.map.doorsAlong(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, 6);
+      if (!hits.length) continue;
+      room.sim.setPlayer(a.id, { x, y: d.bottom ?? 0, z, vx: 0, vz: 0, yaw, vehicle: 0, health: MAX_HEALTH });
+      room.step();
+      send({ yaw, pitch, buttons: Buttons.Fire }, WEAPONS[0]!.interval * 6);
+      expect(room.glass.isBroken(hits[0]!.id)).toBe(true);
+      return;
+    }
+    throw new Error('no door to shoot');
+  });
+
   it('one heavy round (the rifle) takes a pane out at once', () => {
     const room = new Room();
     const { a, send } = shooter(room);
@@ -90,6 +135,22 @@ describe('breakable glass', () => {
     send({ yaw: pane.yaw, pitch: pane.pitch, select: Weapon.Rifle }, 40);
     send({ yaw: pane.yaw, pitch: pane.pitch, select: Weapon.Rifle, buttons: Buttons.Fire });
     expect(room.glass.isBroken(pane.id)).toBe(true);
+  });
+
+  it("a tower lobby's storefront breaks like any other, and rounds then fly on into the lobby", () => {
+    const room = new Room();
+    const { a, send } = shooter(room);
+    const pane = clearPane(room, 6, 'tower-c2');
+    expect(room.glass.map.hollow(pane.id)).toBe(false);
+    room.sim.setPlayer(a.id, { x: pane.x, y: 0, z: pane.z, vx: 0, vz: 0, yaw: pane.yaw, vehicle: 0, health: MAX_HEALTH });
+    room.step();
+    send({ yaw: pane.yaw, pitch: pane.pitch, buttons: Buttons.Fire }, WEAPONS[0]!.interval * 6);
+    expect(room.glass.isBroken(pane.id)).toBe(true);
+    const shots = room.combat.takeShots();
+    const last = shots[shots.length - 1]!;
+    const f = room.sim.destruction.buildings.find((b) => b.id === 'tower-c2')!.footprint;
+    // The last round ended inside the tower's walls, past the broken pane.
+    expect(Math.abs(last.to[0] - f.x) < f.w / 2 - 0.2 && Math.abs(last.to[2] - f.z) < f.d / 2 - 0.2).toBe(true);
   });
 
   it('rounds after the pane is gone carry on to the wall behind', () => {

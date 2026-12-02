@@ -244,7 +244,10 @@ export class Simulation {
     this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
-    for (const b of this.destruction.buildings) for (const f of b.fixtures) this.physics.addFixture(f);
+    for (const b of this.destruction.buildings) {
+      for (const f of b.fixtures) this.physics.addFixture(f);
+      for (const box of b.statics) this.physics.addStatic(box);
+    }
     this.props = new PropField(layout);
     for (const p of this.props.props) {
       this.physics.addProp(p.id, propColliders(p));

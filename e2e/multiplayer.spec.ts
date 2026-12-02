@@ -95,10 +95,12 @@ test('two players see each other move, with no snapback for the mover', async ({
   await b.context().close();
 });
 
-// Runs while the Cheetah is still parked behind the spawn, so the shot is short and the line of fire
-// crosses one lane instead of running up a busy avenue. It leaves a wreck for 30 s; the drive test
-// runs last, long after the car is back.
+// On a server of its own with no traffic, people or police, so the Cheetah is parked behind the spawn and the line of
+// fire is clear every run. On the shared server it was wherever an earlier test left it: after the drive-by test (one
+// shard runs it first) it stood 54 m off up the avenue, behind traffic and passers-by, and the rounds never reached it.
 test('a player shoots the Cheetah until it burns and explodes, and both players see the blast', async ({ browser }) => {
+  // A fresh server's first joins take longer than the warm shared one's, then the shooting, the burn and the blast.
+  test.setTimeout(180_000);
   type Car = { id: number; x: number; z: number; health: number; wrecked: boolean };
   type Debug = GameDebug & { vehicles: Car[]; blasts: number; puffs: number; ammo: number; setYaw(v: number): void; setPitch(v: number): void };
   const a = await (await browser.newContext()).newPage();
@@ -107,7 +109,8 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   // Both load at once: on a slow runner two joins one after the other took most of the 60 s, leaving too little for the
   // shooting, the four-second burn and the blast (the car was taking hits when the clock ran out).
-  await Promise.all([join(a), join(b)]);
+  const server = await startOwnServer({ TRAFFIC: '0', PEDS: '0', DOGS: '0', MARINE: '0' });
+  await Promise.all([join(a, server, 90_000), join(b, server, 90_000)]);
   const car = () => game(a, (g) => (g as unknown as Debug).vehicles.find((v) => v.id === 1)!);
   await expect.poll(async () => (await car())?.wrecked).toBe(false);
 
@@ -381,11 +384,13 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
   await b.context().close();
 });
 
-// The ped-kill test's own server: police on, no traffic, and a civilian at a fixed post (PED_AT) 6 m up the sidewalk
-// from the spawn, so the shot is the same every run whatever earlier tests did to the shared server's streets.
-let pedServer: ChildProcess | undefined;
-/** Starts the server on a free port (a fresh one each run, so a server left from an earlier run can't answer) and returns its URL. */
-async function startPedServer(): Promise<string> {
+// A test's own server, for a setup that is the same every run whatever earlier tests did to the shared server's streets.
+let ownServer: ChildProcess | undefined;
+/**
+ * Starts a server with these env settings on a free port (a fresh one each run, so a server left from an earlier run
+ * can't answer) and returns its URL. afterEach stops it.
+ */
+async function startOwnServer(env: Record<string, string>): Promise<string> {
   const port = await new Promise<number>((resolve) => {
     const probe = createServer().listen(0, '127.0.0.1', () => {
       const address = probe.address();
@@ -394,19 +399,19 @@ async function startPedServer(): Promise<string> {
   });
   const url = `http://127.0.0.1:${port}`;
   // Its own process group, so stopping it takes pnpm, tsx and the server under them together.
-  pedServer = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(port), POLICE_ON: '1', TRAFFIC: '0', PEDS: '12', MARINE: '0', DOGS: '0', PED_AT: '6.5,30,3.14' }, stdio: 'ignore', detached: true });
+  ownServer = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(port), ...env }, stdio: 'ignore', detached: true });
   await expect.poll(async () => (await fetch(`${url}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
   return url;
 }
 test.afterEach(() => {
-  if (pedServer?.pid) {
+  if (ownServer?.pid) {
     try {
-      process.kill(-pedServer.pid, 'SIGKILL');
+      process.kill(-ownServer.pid, 'SIGKILL');
     } catch {
       // Already gone.
     }
   }
-  pedServer = undefined;
+  ownServer = undefined;
 });
 
 test('killing a pedestrian brings a wanted star, an officer and a bag of cash both players see', async ({ browser }) => {
@@ -423,7 +428,8 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   // Both join, and B has finished loading, before A goes hunting. B used to join once the officers were on A, but a
   // software-rendered join can take 20 s or more, and the officers shoot a suspect who stands still: A was shot dead
   // while B loaded (dying clears the stars and stands the police down), leaving A 'clear' with no officers for B to see.
-  const server = await startPedServer();
+  // Police on, no traffic, and a civilian at a fixed post (PED_AT) 6 m up the sidewalk from the spawn.
+  const server = await startOwnServer({ POLICE_ON: '1', TRAFFIC: '0', PEDS: '12', MARINE: '0', DOGS: '0', PED_AT: '6.5,30,3.14' });
   // A server of its own: a page's first join to it can take longer than to the warm shared one.
   // One after the other, on purpose: the first to join takes the first spawn slot, and this test aims A's shot from it. Joined
   // together, B could take that slot and stand in A's line to the civilian (the shot never had a clear line).

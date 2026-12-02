@@ -1,8 +1,21 @@
-import { clampMortarTarget, MORTAR_DEPLOY_TICKS, TICK_DT } from '@game/shared';
+import { clampMortarTarget, MORTAR_DEPLOY_TICKS, MORTAR_MAX_RANGE, MORTAR_MIN_RANGE, MORTAR_TUBE_FORWARD, TICK_DT } from '@game/shared';
 
 /** Seconds to set the mortar down (as the server's MORTAR_DEPLOY_TICKS) and to pick it back up (a look only). */
 export const MORTAR_SET_TIME = MORTAR_DEPLOY_TICKS * TICK_DT;
 export const MORTAR_PACK_TIME = 0.45;
+/** How long the ring and readout flash red after a click that couldn't fire (s). */
+export const MORTAR_REFUSED_FLASH = 1.2;
+/** The spot within this much (m) of the tube's reach counts as at the edge: the readout says MAX or MIN RANGE. */
+export const MORTAR_EDGE_SLACK = 0.5;
+/** At the edge of the tube's reach: past the farthest or inside the closest it can drop a shell. */
+export type MortarEdge = 'far' | 'near' | null;
+
+/** Whether a spot at (sx, sz) is on the edge of the reach of someone standing at (x, z). Pure, for tests. */
+export function mortarEdge(x: number, z: number, sx: number, sz: number): MortarEdge {
+  const r = Math.hypot(sx - x, sz - z) - MORTAR_TUBE_FORWARD;
+  return r >= MORTAR_MAX_RANGE - MORTAR_EDGE_SLACK ? 'far' : r <= MORTAR_MIN_RANGE + MORTAR_EDGE_SLACK ? 'near' : null;
+}
+
 /** Where the landing spot starts when it's set down: this far ahead (m). */
 export const MORTAR_FIRST_RANGE = 60;
 /** The spotter camera: how far from the spot it looks down (m) at zoom 1, and how steeply (rad above the ground). */
@@ -101,6 +114,11 @@ export class MortarAimer {
     const s = clampMortarTarget(x, z, tx, tz, this.heading);
     this.spot.x = s.x;
     this.spot.z = s.z;
+  }
+
+  /** Whether the spot is held at the edge of the tube's reach for someone standing at (x, z). */
+  edge(x: number, z: number): MortarEdge {
+    return mortarEdge(x, z, this.spot.x, this.spot.z);
   }
 
   /** The spotter camera's distance from what it looks at (m). */

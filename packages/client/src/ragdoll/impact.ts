@@ -9,6 +9,8 @@ export type Impact =
       /** Rounds from that shooter that hit them on that tick (a shotgun's pellets), and how far away it was fired from (m). */
       pellets?: number; range?: number;
     }
+  /** Crushed under falling rubble (the server says so: snapshot `squashed`): driven down and flattened where they stand. */
+  | { kind: 'crush' }
   | { kind: 'none' };
 
 export interface ShotRecord { tick: number; target: number; from: readonly [number, number, number]; to: readonly [number, number, number]; head: boolean }

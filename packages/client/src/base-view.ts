@@ -20,13 +20,18 @@ import {
   archY,
   CONTROL_TOWER_SCALE,
   CONTROL_TOWER_YAW,
+  HANGAR_CLERESTORY,
   HANGAR_EAVE,
+  HANGAR_PANE,
   HELI_APRON,
   HELIPADS,
   MILITARY_ISLAND,
   MOTOR_CANOPY,
   MOTOR_POOL,
   RADIO_MAST,
+  windowRuns,
+  windowSpots,
+  type WindowRun,
   ROAD_WIDTH,
   RUNWAY,
   RUNWAY_DISPLACED,
@@ -361,7 +366,13 @@ function hangar(b: Footprint, number: string, parts: Record<Part, THREE.BufferGe
   // Long walls (north and south), with a clerestory glazing band and the frame's columns proud of the cladding.
   for (const [za, zb, out] of [[z0, z0 + 0.25, -1], [z1 - 0.25, z1, 1]] as const) {
     parts.cladding.push(box(x0, x1, 0.5, 6.2, za, zb, CLAD_WALL));
-    parts.glass.push(box(x0 + 0.6, x1 - 0.6, 6.2, 7.3, za + 0.05, zb - 0.05, 0x000000, 0));
+    // The clerestory glass in panes (shared/world/base-glass.ts), so a shot breaks one bay of it.
+    {
+      const c = HANGAR_CLERESTORY;
+      const [a, e] = [x0 + c.inset, x1 - c.inset];
+      const n = Math.max(1, Math.round((e - a) / HANGAR_PANE));
+      for (let k = 0; k < n; k++) parts.glass.push(box(a + ((e - a) * k) / n, a + ((e - a) * (k + 1)) / n, c.bottom, c.top, za + c.inner, zb - c.inner, 0x000000, 0));
+    }
     parts.cladding.push(box(x0, x1, 7.3, eave, za, zb, CLAD_WALL));
     for (let x = x0; x <= x1 + 1e-6; x += b.w / 3) parts.metal.push(box(x - 0.18, x + 0.18, 0.5, eave + 0.1, out < 0 ? za - 0.25 : zb, out < 0 ? za : zb + 0.25, FRAME));
     // Gutter along the eave.
@@ -425,33 +436,22 @@ function hangar(b: Footprint, number: string, parts: Record<Part, THREE.BufferGe
 }
 
 /** Punched windows in a facade facing `normal` (±x or ±z): `cols` per storey along it, each `w` by `h`, sill at `sill`. */
-function windows(parts: Record<Part, THREE.BufferGeometry[]>, b: Footprint, side: 'w' | 'e' | 'n' | 's', storeys: number, storey: number, base: number, w: number, h: number, sill: number, spacing: number, seed: number, skip?: (u: number) => boolean): void {
-  const alongX = side === 'n' || side === 's';
-  const length = alongX ? b.w : b.d;
-  const n = Math.max(1, Math.floor((length - 2) / spacing));
-  const start = -((n - 1) * spacing) / 2;
-  const face = side === 'w' ? b.x - b.w / 2 : side === 'e' ? b.x + b.w / 2 : side === 'n' ? b.z - b.d / 2 : b.z + b.d / 2;
-  const out = side === 'w' || side === 'n' ? -1 : 1;
-  for (let f = 0; f < storeys; f++) {
-    for (let i = 0; i < n; i++) {
-      const u = start + i * spacing;
-      if (skip?.(u) && f === 0) continue;
-      const y0 = base + f * storey + sill;
-      const lit = litLevel(seed + f * 31 + i * 7, 0.45);
-      const c = alongX ? b.x + u : b.z + u;
-      const [a0, a1] = [c - w / 2, c + w / 2];
-      // Glass set just proud of the wall (the wall stays a solid box for the collider's sake), framed, with a sill.
-      const glass = (d0: number, d1: number) => (alongX ? box(a0, a1, y0, y0 + h, d0, d1, 0, lit) : box(d0, d1, y0, y0 + h, a0, a1, 0, lit));
-      const frame = (e0: number, e1: number, y0b: number, y1b: number, d0: number, d1: number, hex: number) => (alongX ? box(e0, e1, y0b, y1b, d0, d1, hex) : box(d0, d1, y0b, y1b, e0, e1, hex));
-      const [g0, g1] = out < 0 ? [face - 0.04, face - 0.01] : [face + 0.01, face + 0.04];
-      parts.glass.push(glass(g0, g1));
-      const [f0, f1] = out < 0 ? [face - 0.09, face - 0.01] : [face + 0.01, face + 0.09];
-      parts.metal.push(frame(a0 - 0.06, a0, y0, y0 + h, f0, f1, FRAME), frame(a1, a1 + 0.06, y0, y0 + h, f0, f1, FRAME), frame(a0 - 0.06, a1 + 0.06, y0 + h, y0 + h + 0.06, f0, f1, FRAME));
-      // A mullion down the middle.
-      parts.metal.push(frame(c - 0.03, c + 0.03, y0, y0 + h, f0, f1, FRAME));
-      const [s0, s1] = out < 0 ? [face - 0.16, face] : [face, face + 0.16];
-      parts.concrete.push(frame(a0 - 0.12, a1 + 0.12, y0 - 0.1, y0, s0, s1, 0xffffff));
-    }
+function windows(parts: Record<Part, THREE.BufferGeometry[]>, b: Footprint, run: WindowRun, seed: number): void {
+  // Where the panes are comes from the shared run (shared/world/base-glass.ts), so the glass the server breaks is this glass.
+  for (const s of windowSpots(b, run)) {
+    const { a0, a1, y0, c, alongX, out, face } = s;
+    const h = run.h;
+    const lit = litLevel(seed + s.f * 31 + s.i * 7, 0.45);
+    // Glass set just proud of the wall (the wall stays a solid box for the collider's sake), framed, with a sill.
+    const glass = (d0: number, d1: number) => (alongX ? box(a0, a1, y0, y0 + h, d0, d1, 0, lit) : box(d0, d1, y0, y0 + h, a0, a1, 0, lit));
+    const frame = (e0: number, e1: number, y0b: number, y1b: number, d0: number, d1: number, hex: number) => (alongX ? box(e0, e1, y0b, y1b, d0, d1, hex) : box(d0, d1, y0b, y1b, e0, e1, hex));
+    parts.glass.push(glass(s.d0, s.d1));
+    const [f0, f1] = out < 0 ? [face - 0.09, face - 0.01] : [face + 0.01, face + 0.09];
+    parts.metal.push(frame(a0 - 0.06, a0, y0, y0 + h, f0, f1, FRAME), frame(a1, a1 + 0.06, y0, y0 + h, f0, f1, FRAME), frame(a0 - 0.06, a1 + 0.06, y0 + h, y0 + h + 0.06, f0, f1, FRAME));
+    // A mullion down the middle.
+    parts.metal.push(frame(c - 0.03, c + 0.03, y0, y0 + h, f0, f1, FRAME));
+    const [s0, s1] = out < 0 ? [face - 0.16, face] : [face, face + 0.16];
+    parts.concrete.push(frame(a0 - 0.12, a1 + 0.12, y0 - 0.1, y0, s0, s1, 0xffffff));
   }
 }
 
@@ -847,18 +847,12 @@ export class BaseView {
       else if (b.id.startsWith('base-barracks')) {
         block(b, parts, SAND, 3, 3.3);
         const seed = b.id.endsWith('a') ? 11 : 53;
-        windows(parts, b, 'w', 3, 3.3, 0.45, 1.5, 1.45, 0.95, 3, seed, (u) => Math.abs(u) < 2.5);
-        windows(parts, b, 'e', 3, 3.3, 0.45, 1.5, 1.45, 0.95, 3, seed + 100);
-        windows(parts, b, 'n', 3, 3.3, 0.45, 1.2, 1.45, 0.95, 4, seed + 200);
-        windows(parts, b, 's', 3, 3.3, 0.45, 1.2, 1.45, 0.95, 4, seed + 300);
+        windowRuns(b).forEach((run, k) => windows(parts, b, run, seed + k * 100));
         entrance(b, parts, 3.2, 3.0, 2.4);
       } else if (b.id === 'base-hq') {
         block(b, parts, HQ_STUCCO, 2, 3.4);
         // Ribbon windows on every face, and a full-height glazed entrance under a portico.
-        windows(parts, b, 'w', 2, 3.4, 0.45, 2.2, 1.6, 0.9, 2.6, 77, (u) => Math.abs(u) < 4);
-        windows(parts, b, 'e', 2, 3.4, 0.45, 2.2, 1.6, 0.9, 2.6, 177);
-        windows(parts, b, 'n', 2, 3.4, 0.45, 2.2, 1.6, 0.9, 2.6, 277);
-        windows(parts, b, 's', 2, 3.4, 0.45, 2.2, 1.6, 0.9, 2.6, 377);
+        windowRuns(b).forEach((run, k) => windows(parts, b, run, 77 + k * 100));
         const x0 = b.x - b.w / 2;
         parts.glass.push(box(x0 - 0.05, x0 - 0.01, 0.45, 6.6, b.z - 3.2, b.z + 3.2, 0, 0.95));
         for (let z = b.z - 3.2; z <= b.z + 3.2 + 1e-6; z += 1.6) parts.metal.push(box(x0 - 0.12, x0 - 0.01, 0.45, 6.6, z - 0.05, z + 0.05, FRAME));
@@ -870,7 +864,11 @@ export class BaseView {
         // The operations block at the tower's foot: a single storey with a band of glass; the model's shaft rises out of it.
         parts.concrete.push(box(b.x - 4.5, b.x + 4.5, 0, 0.35, b.z - 4.5, b.z + 4.5));
         parts.stucco.push(box(b.x - 4.2, b.x + 4.2, 0.35, 3.8, b.z - 4.2, b.z + 4.2, 0xd8d4ca));
-        parts.glass.push(box(b.x - 4.25, b.x + 4.25, 1.3, 2.6, b.z - 4.25, b.z + 4.25, 0, 0.7));
+        // The band is a pane on each face (shared baseGlass), so a shot takes out one side of it.
+        const h = 4.25;
+        for (const [x0g, x1g, z0g, z1g] of [[-h, h, -h - 0.03, -h + 0.03], [-h, h, h - 0.03, h + 0.03], [-h - 0.03, -h + 0.03, -h, h], [h - 0.03, h + 0.03, -h, h]] as const) {
+          parts.glass.push(box(b.x + x0g, b.x + x1g, 1.3, 2.6, b.z + z0g, b.z + z1g, 0, 0.7));
+        }
         parts.concrete.push(box(b.x - 4.4, b.x + 4.4, 3.8, 4.1, b.z - 4.4, b.z + 4.4));
       } else if (b.id === 'base-radome') {
         // A white geodesic ball on a concrete drum, with its equipment shelter.

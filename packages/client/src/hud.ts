@@ -65,6 +65,7 @@ const CSS = `
 .hud-mortar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .hud-c4{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:12px;letter-spacing:.08em;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .hud-mortar small{display:block;opacity:.7;font-size:11px;margin-top:3px}
+.hud-mortar.warn span{color:#ff4a3a;font-weight:600}
 .hud-himars{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .hud-himars b{display:block;width:160px;height:4px;margin:5px auto 0;background:rgba(255,255,255,.2)}.hud-himars b i{display:block;height:100%;background:#fff}
 .hud-himars small{display:block;opacity:.7;font-size:11px;margin-top:4px}
@@ -117,7 +118,7 @@ export interface HudState {
   /** With the mortar out: the range its aim is set to (m) and the shell's time of flight (s). */
   /** C4 in hand with charges out: the hint to set them off (touch has the BOOM button instead). */
   detonate?: boolean | undefined;
-  mortar?: { range: number; flight: number; blocked?: boolean; ready?: boolean; carried?: boolean; touch?: boolean } | undefined;
+  mortar?: (MortarReadoutState & { touch?: boolean }) | undefined;
   /** At a HIMARS's wheel: the pod's state, the salvo's range and flight time once laid, and how loaded the pod is (0..1). */
   himars?: HimarsView | undefined;
 }
@@ -127,35 +128,60 @@ export function slotKey(i: number): string {
   return i < 9 ? String(i + 1) : (['0', '-', '=', ']'][i - 9] ?? '');
 }
 
+/** What the mortar's readout is given: carried, setting up or laid, and why it won't fire. */
+export interface MortarReadoutState {
+  range: number;
+  flight: number;
+  /** Under cover: the first stretch of the arc is blocked, so the tube won't fire. */
+  blocked?: boolean;
+  ready?: boolean;
+  carried?: boolean;
+  /** The next round is going down the tube. */
+  reloading?: boolean;
+  /** The spot is held at the edge of the tube's reach (mortar-aim.ts mortarEdge). */
+  edge?: 'far' | 'near' | null;
+  /** A click just failed to fire: the line flashes red. */
+  refused?: boolean;
+}
+
 /** What the HIMARS readout shows. */
 export interface HimarsView {
   /** stowed: pod down; laying: coming onto the aim; blocked: something over the first second of flight; ready: laid and loaded. */
   state: 'stowed' | 'laying' | 'blocked' | 'ready';
   range?: number | undefined;
   flight?: number | undefined;
+  /** The bar: the pod's reload while it's empty, else how many rockets it holds (0..1). */
   load: number;
+  /** Rockets left in the pod (0..6). */
+  rounds: number;
 }
 
 /** The HIMARS readout's top line. Pure, for tests. */
 export function himarsLine(h: HimarsView): string {
-  if (h.load < 1 && h.state !== 'stowed') return 'RELOADING POD';
-  if (h.state === 'stowed') return h.load < 1 ? 'RELOADING POD' : 'SALVO READY · RIGHT-CLICK: RAISE THE POD';
+  const rockets = `${h.rounds} ROCKET${h.rounds === 1 ? '' : 'S'}`;
+  if (h.rounds === 0) return 'RELOADING POD';
+  if (h.state === 'stowed') return `${rockets} READY · RIGHT-CLICK: RAISE THE POD`;
   if (h.state === 'blocked') return 'NO CLEAR SHOT · MOVE INTO THE OPEN';
   const at = h.range !== undefined && h.flight !== undefined ? `RANGE ${Math.round(h.range)} m · ${h.flight.toFixed(1)} s` : '';
-  return h.state === 'laying' ? `LAYING POD${at ? ` · ${at}` : ''}` : `${at} · SALVO READY`;
+  return h.state === 'laying' ? `LAYING POD${at ? ` · ${at}` : ''}` : `${at} · ${rockets} READY`;
 }
 
-/** The mortar's readout: range and time of flight. Pure, for tests. */
-export function mortarLine(range: number, flight: number, blocked = false): string {
-  return blocked ? 'UNDER COVER · MOVE INTO THE OPEN' : `RANGE ${Math.round(range)} m · ${flight.toFixed(1)} s`;
+/** The mortar's readout: range and time of flight, or why it won't fire. Pure, for tests. */
+export function mortarLine(range: number, flight: number, blocked = false, edge: 'far' | 'near' | null = null): string {
+  if (blocked) return 'UNDER COVER · MOVE INTO THE OPEN';
+  const label = edge === 'far' ? 'MAX RANGE' : edge === 'near' ? 'MIN RANGE' : 'RANGE';
+  return `${label} ${Math.round(range)} m · ${flight.toFixed(1)} s`;
 }
 
-/** The mortar's readout and the hint under it, carried, setting up or laid. Pure, for tests. */
-export function mortarReadout(m: { range: number; flight: number; blocked?: boolean; ready?: boolean; carried?: boolean }, touch = false): { line: string; hint: string } {
-  if (m.carried) return { line: 'MORTAR', hint: touch ? 'FIRE: SET IT DOWN' : 'LEFT-CLICK: SET IT DOWN' };
+/** The mortar's readout and the hint under it, carried, setting up or laid, and whether it shows red. Pure, for tests. */
+export function mortarReadout(m: MortarReadoutState, touch = false): { line: string; hint: string; warn: boolean } {
+  if (m.carried) return { line: 'MORTAR', hint: touch ? 'FIRE: SET IT DOWN' : 'LEFT-CLICK: SET IT DOWN', warn: false };
   const hint = touch ? 'DRAG: MOVE TARGET · FIRE · USE: PICK UP' : 'MOUSE: MOVE TARGET · LEFT-CLICK: FIRE · E: PICK UP';
-  if (!m.ready) return { line: `SETTING UP… · ${mortarLine(m.range, m.flight, m.blocked)}`, hint };
-  return { line: mortarLine(m.range, m.flight, m.blocked), hint };
+  const line = mortarLine(m.range, m.flight, m.blocked, m.edge);
+  const warn = !!m.blocked || !!m.refused;
+  if (!m.ready) return { line: `SETTING UP… · ${line}`, hint, warn };
+  if (m.reloading && !m.blocked) return { line: `LOADING… · ${line}`, hint, warn };
+  return { line, hint, warn };
 }
 
 /** What the flight readout shows. */
@@ -261,7 +287,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i><u></u><s></s><b></b><b></b><b></b><em></em></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-c4">RIGHT-CLICK / G: DETONATE</div><div class="hud-himars"><span></span><b><i></i></b><small>RIGHT-CLICK: LAY POD · MOUSE: AIM · FIRE: SALVO</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-c4">RIGHT-CLICK / G: DETONATE</div><div class="hud-himars"><span></span><b><i></i></b><small>RIGHT-CLICK: LAY POD · MOUSE: AIM · FIRE: ROCKET (HOLD TO RIPPLE)</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -371,6 +397,7 @@ export class Hud {
       const r = mortarReadout(s.mortar!, !!s.mortar!.touch);
       if (this.mortarText.textContent !== r.line) this.mortarText.textContent = r.line;
       if (this.mortarHint.textContent !== r.hint) this.mortarHint.textContent = r.hint;
+      this.mortar.classList.toggle('warn', r.warn);
     }
     const himars = !!s.himars && !dead;
     this.himars.style.display = himars ? 'block' : 'none';

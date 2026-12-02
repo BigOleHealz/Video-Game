@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, inLucero, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
@@ -47,6 +47,7 @@ import { trackTextures } from './texture-ledger';
 import { deferShaderBuilds } from './deferred-builds';
 import { PointLightPool } from './light-pool';
 import { FuelView } from './fuel-view';
+import { RentalShackView } from './rental-shack-view';
 import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
@@ -98,6 +99,7 @@ import { Burns, CORPSE_FLAME, type BurnBody } from './burn-view';
 import type { Screamer } from './audio/screams';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
+import { crushGore } from './crush-gore';
 import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { propMass, surfaceCrossing } from './water-impact';
@@ -128,7 +130,7 @@ import { ADS_TIME, CARBINE_MODEL, CARBINE_SIGHT_MODEL, FLAMETHROWER_MODEL, LAUNC
 import { RocketsView } from './rockets-view';
 import { ThrowablesView } from './throwables-view';
 import { MortarView, type MortarAimView } from './mortar-view';
-import { MortarAimer, MORTAR_PACK_TIME, MORTAR_SET_TIME, spotterCamera } from './mortar-aim';
+import { MortarAimer, MORTAR_PACK_TIME, MORTAR_REFUSED_FLASH, MORTAR_SET_TIME, spotterCamera, type MortarEdge } from './mortar-aim';
 import { FlaresView } from './flares-view';
 import { SmokeView } from './smoke-view';
 import { ChargesView, type DrawnPerson } from './charges-view';
@@ -139,7 +141,7 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock, isHimars, podUp, isHimarsRocket, himarsSpot, salvoRocket, salvoClear, podLaid, himarsElevation, HIMARS_RELOAD_TICKS, SALVO_ROCKETS, rocketSpeed } from '@game/shared';
+import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarImpact, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock, isHimars, podUp, isHimarsRocket, himarsSpot, salvoRocket, salvoClear, podLaid, himarsElevation, HIMARS_RELOAD_TICKS, SALVO_ROCKETS, SALVO_RIPPLE_TICKS, rocketSpeed } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
@@ -386,7 +388,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     collapseView?.restore(index);
   };
   destructionView.group.name = 'destruction';
-  destructionView.onFall = (at, chunks) => audio.masonryBreak(at, Math.ceil(chunks / 3), 0.6);
+  destructionView.onFall = (at, chunks) => {
+    audio.masonryBreak(at, Math.ceil(chunks / 3), 0.6);
+    // Whoever its rubble lands on dies with a crunch: have the takes ready before the first piece comes down.
+    audio.wantCrush();
+  };
   world.scene.add(destructionView.group);
   // Broken windows: the server's list of panes, drawn into every kit mesh that has them.
   const glassMap = new GlassMap(layout);
@@ -414,6 +420,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => interiorLight.dispose());
   /** The loaded cells' walk-in building skins. */
   const skins = new Set<ChunkSkin>();
+  /** Walk-in buildings whose real rooms are drawn this frame (their storefronts' painted rooms hide). */
+  const nearWalkIns = new Set<string>();
   let props: StreetProps | null = null;
   let signs: Signs | null = null;
   let resortLights: ResortLights | null = null;
@@ -485,11 +493,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         } else chunkedTowers.delete(t.index);
       }
       const buildings = inCell.filter((b) => !b.destructible || walkInBase(b) > 0);
-      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !b.house && (b.ground === 0 || damaged.has(b.id)));
+      // Every walk-in building has rooms in the cell's skin; an intact tower's walls are the kit city's (only its rooms are here).
+      const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !b.house);
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
-      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier]) : null;
+      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id)) : null;
       if (city) group.add(city.group);
       if (chunked) {
         group.add(chunked.group);
@@ -570,6 +579,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange, profile.baseDetailRange);
       baseView = view;
       world.scene.add(view.group);
+      // Its windows are shot out like any others (shared world/base-glass.ts).
+      glassView.attach(view.group);
+      disposers.push(() => glassView.detach(view.group));
       // Its models download as the camera comes near (view.approach, each frame).
       disposers.push(() => view.dispose());
     }
@@ -582,6 +594,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const fuelView = new FuelView(profile.tier !== 'low');
   world.scene.add(fuelView.group);
   disposers.push(() => fuelView.dispose());
+  // The East Quay rental shack on the jetty head (shared world/rental-shack.ts), where the layout has the head.
+  const rentalShack = layout.lands.some((l) => l.name === 'East Quay jetty head') ? new RentalShackView(profile.tier !== 'low') : null;
+  if (rentalShack) {
+    world.scene.add(rentalShack.group);
+    disposers.push(() => rentalShack.dispose());
+  }
   // The East Quay high-dive, and its climb and jump prompt.
   const diveView = new DiveView(profile.tier !== 'low', profile.drawDistance);
   world.scene.add(diveView.group);
@@ -593,12 +611,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => forecourt.dispose());
   const clubLucero = new ClubLuceroView(profile.tier !== 'low');
   world.scene.add(clubLucero.group);
-  disposers.push(() => clubLucero.dispose());
+  // Every window in the world breaks but the casino's: the club's front glass is shot out like the kit's.
+  glassView.attach(clubLucero.group);
+  disposers.push(() => { glassView.detach(clubLucero.group); clubLucero.dispose(); });
   // Caffè Lanterna on Lantern Point (shared world/lantern-cafe.ts), where the layout has it.
   const lanternCafe = layout.buildings.some((b) => b.id === CAFE.id && b.open) ? new LanternCafeView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1) : null;
   if (lanternCafe) {
     world.scene.add(lanternCafe.group);
-    disposers.push(() => lanternCafe.dispose());
+    glassView.attach(lanternCafe.group);
+    disposers.push(() => { glassView.detach(lanternCafe.group); lanternCafe.dispose(); });
   }
   // Inside the club (where the layout has it walk-in): the room, its dancers and patrons, built as you come near.
   const clubInterior = layout.buildings.some((b) => b.id === LUCERO.id && b.open)
@@ -632,7 +653,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     : null;
   if (lanternPark) {
     world.scene.add(lanternPark.group);
-    disposers.push(() => lanternPark.dispose());
+    // The overlook's glass balustrade breaks like any other glass.
+    glassView.attach(lanternPark.group);
+    disposers.push(() => { glassView.detach(lanternPark.group); lanternPark.dispose(); });
   }
   // Lantern Point's walk-in mansions: the architecture where they stand, interiors built as you come near.
   const housesHere = housesIn(layout.buildings);
@@ -643,7 +666,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier, destruction: sim.destruction },
   );
   world.scene.add(estateHouses.group);
-  disposers.push(() => estateHouses.dispose());
+  glassView.attach(estateHouses.group);
+  disposers.push(() => { glassView.detach(estateHouses.group); estateHouses.dispose(); });
   {
     const skin = { refresh: () => estateHouses.refresh() };
     destructionView.addSkin(skin);
@@ -665,12 +689,22 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     : null;
   if (palazzo) {
     world.scene.add(palazzo.group);
-    disposers.push(() => palazzo.dispose());
+    glassView.attach(palazzo.group);
+    disposers.push(() => { glassView.detach(palazzo.group); palazzo.dispose(); });
     // Mansions are destructible: the house hides its fallen chunks' triangles (and what stood on them).
     const skin = { refresh: () => palazzo.refresh() };
     destructionView.addSkin(skin);
     disposers.push(() => destructionView.removeSkin(skin));
   }
+  // A mansion door whose glass is shot out draws its frame only (the door's pane is found at its middle).
+  const doorGone = (d: HouseDoor): boolean => {
+    const id = glassMap.paneAt(d.x, (d.bottom ?? 0) + d.height / 2, d.z);
+    return id !== null && glassView.isBroken(id);
+  };
+  const refreshDoorGlass = (): void => {
+    estateHouses.setDoorGlass(doorGone);
+    palazzo?.setDoorGlass(doorGone);
+  };
   // The mansions' street walls and hedges, which vehicles smash through (shared/breakable-walls.ts): drawn in each
   // house's own materials, inside its group so they cull with it.
   const wallBlocks = profile.tier === 'low' ? 48 : profile.tier === 'medium' ? 120 : 200;
@@ -1338,11 +1372,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Mortar bombs whose incoming whistle has started (by rocket id). */
   const mortarWhistled = new Set<number>();
   /** Our own mortar's aim this frame (null without one out). */
-  let mortarAimNow: (MortarAimView & { range: number; clear: boolean }) | null = null;
+  let mortarAimNow: (MortarAimView & { range: number; clear: boolean; edge: MortarEdge }) | null = null;
+  /** When the trigger last went with the mortar laid but it couldn't fire (s): the readout flashes why. */
+  let mortarRefused = -Infinity;
   /** A HIMARS's laid pod this frame: the salvo's spot, whether its first second of flight is clear and the pod on its lay. */
   let himarsAimNow: (MortarAimView & { range: number; clear: boolean; laid: boolean }) | null = null;
   /** The local tick our HIMARS's pod is loaded again after a salvo (the server's reload, mirrored). */
   let salvoLoaded = 0;
+  /** Rockets left in our HIMARS's pod (the server's count, mirrored). */
+  let podRounds = SALVO_ROCKETS;
   /** Our own mortar's set-up and the spot it's aimed at (picked on the ground with the mouse or a drag). */
   const mortarAimer = new MortarAimer();
   /** When each other player's mortar was last set down or picked up (ms), for the set-up animation. */
@@ -1353,6 +1391,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const mortarHit = new THREE.Vector3();
   /** The ground a mortar's spot is on: as the server's (combat.ts mortarGround). */
   const mortarGround = (x: number, z: number): number => Math.max(WATER_LEVEL, sim.physics.carGround(x, z).y);
+  /** The outward normal of the surface a shell coming down along (dx, dy, dz) meets at `at`; straight up if it's a vehicle or nothing. */
+  const mortarFace = (at: { x: number; y: number; z: number; dx: number; dy: number; dz: number }): { x: number; y: number; z: number } => {
+    const h = sim.physics.surfaceRay(at.x - at.dx, at.y - at.dy, at.z - at.dz, at.dx, at.dy, at.dz, 1.5);
+    return h && h.t > 0 && h.t < 1.3 ? { x: h.nx, y: h.ny, z: h.nz } : { x: 0, y: 1, z: 0 };
+  };
   // Countermeasure flares: salvos the server sends, each with the dispensers' pops where it left the aircraft.
   const flaresView = new FlaresView(fx, (s) => audio.flares({ x: s.x, y: s.y, z: s.z }));
   rocketsView.missileModel = () => weapons.missile;
@@ -1450,6 +1493,22 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       for (const part of blastParts(key, tick, b.strength)) dismember.cut(ragdolls, key, part, [dir.x, dir.y, dir.z], 1.2 + b.strength);
     };
   }
+  // Crushed under falling rubble (the server's word, snapshot `squashed`): the head bursts, limbs tear off and fly out
+  // from under the weight, blood blows out all round and pools, chunks scatter, and what's left is flattened
+  // (ragdolls). With gore off they just fall.
+  ragdolls.onCrushDeath = (key) => {
+    if (!gore) return;
+    const at = ragdolls.pelvis(key, new THREE.Vector3());
+    if (!at) return;
+    const ground = gore.ground(at.x, at.y + 0.4, at.z, 3)?.y ?? at.y - 0.15;
+    crushGore(key, at.x, at.y, at.z, ground, {
+      burst: (x, y, z, dx, dz, amount, floor) => fx.burst(x, y, z, dx, dz, amount * gore.profile.spray, floor),
+      splat: (x, y, z, size) => gore.mark(x, y, z, 0, 1, 0, size),
+      bleedOut: () => gore.bleedOut(key),
+      ...(dismember ? { cut: (part: string, dir: readonly [number, number, number], force: number) => dismember.cut(ragdolls, key, part, dir, force) } : {}),
+      ...(gibs ? { chunks: (x: number, y: number, z: number, count: number, size: number) => gibs.burst(x, y, z, count, size) } : {}),
+    }, profile.tier === 'low');
+  };
   // Shark kills: blood pulses, limbs torn off and gibs drifting down (full gore), the same on every client.
   const kills = new KillDirector(goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full');
   // (Room enough for a sea animal blown apart too: its guts float up and lie at the surface.)
@@ -1755,6 +1814,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       glassView.shots(snapshot.shots);
       if (snapshot.glass?.length) {
         const heard = glassView.apply(snapshot.glass, snapshotCount > 5);
+        if (snapshot.glass.length) refreshDoorGlass();
         audio.glass(heard.breaks);
         for (const at of heard.cracks.slice(0, 3)) audio.glassHit(at);
       }
@@ -1862,8 +1922,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (rocketsView.landed.some((l) => Math.hypot(l.x - b.x, l.z - b.z) < 12)) fx.heavyBlast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
       }
+      for (const id of snapshot.squashed ?? []) {
+        if (gore) ragdolls.crush(id, snapshot.tick);
+        const at = whereIs(id, snapshot);
+        if (at) audio.bodyCrush(at);
+      }
       bags.set(snapshot.drops ?? []);
-      pickupsView.sync(snapshot.pickups ?? []);
+      pickupsView.sync(snapshot.pickups ?? [], snapshot.players.find((q) => q.id === playerId)?.owned ?? 0);
       treasureView.sync(snapshot.treasures ?? []);
       // Whoever a punch or a melee blow lands on flinches: a player through their clips, a pedestrian through theirs.
       const flinch = (id: number) => {
@@ -2443,7 +2508,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get skins() { return skins.size; },
     /** The towers (destructible upper floors): how much of each is down, and whether its cell draws it chunked. */
     get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms }; },
-    breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); return ids.length; },
+    breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); refreshDoorGlass(); return ids.length; },
     /** A round landing at a point, on this client only (screenshots): a hole if it's on a standing pane. */
     shootGlass(x: number, y: number, z: number) { return glassView.shots([{ to: [x, y, z], target: 0 }]); },
     /** Panes with their middle within `r` of a point, with where they sit and which are broken (tests aim at them). */
@@ -2829,6 +2894,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot && !(predictor.state && inWater(predictor.state));
       const firePress = (cmd.buttons & Buttons.Fire) !== 0 && !fireWasDown;
       fireWasDown = (cmd.buttons & Buttons.Fire) !== 0;
+      // A click on the laid mortar that can't fire (under cover, the last round just gone, the next still loading):
+      // the ring and the readout flash red with why, so it never just does nothing.
+      if (firePress && weapon.mortar && mortarAimNow && (!mortarAimNow.clear || localTick < nextLocalShot || !!selfSnap?.reloading || (selfSnap?.ammo ?? 0) <= 0)) mortarRefused = performance.now() / 1000;
       // Pulling the trigger with nothing to fire (reloading or out of rounds) clicks, once per press.
       const fireHeld = (cmd.buttons & Buttons.Fire) !== 0;
       if (fireHeld && !wasFireHeld && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !hooping && (weapon.kind === 'gun' || weapon.kind === 'launcher') && (selfSnap.reloading || selfSnap.ammo <= 0) && !stanceBusy(me) && !inWater(me)) audio.dryFire(selfSnap.weapon);
@@ -2862,7 +2930,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       } else if (myTank && isHimars(myTank) && myTank.driver === playerId) {
         // A HIMARS's trigger: the server looses the salvo (its rockets aren't predicted); we mirror its reload for the readout.
         const pitch = cmd.pitch ?? 0;
-        if ((cmd.buttons & Buttons.Fire) !== 0 && (cmd.buttons & Buttons.Sights) !== 0 && !myTank.wrecked && localTick >= salvoLoaded && himarsAimNow?.clear && podLaid(myTank, cmd.yaw, himarsElevation(pitch))) salvoLoaded = localTick + HIMARS_RELOAD_TICKS;
+        if ((cmd.buttons & Buttons.Fire) !== 0 && (cmd.buttons & Buttons.Sights) !== 0 && !myTank.wrecked && localTick >= salvoLoaded && himarsAimNow?.clear && podLaid(myTank, cmd.yaw, himarsElevation(pitch))) {
+          const left = podRounds || SALVO_ROCKETS;
+          podRounds = left - 1;
+          salvoLoaded = localTick + (left > 1 ? SALVO_RIPPLE_TICKS : HIMARS_RELOAD_TICKS);
+        }
       } else if (myAircraft && doorGun(myAircraft, me?.seat) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && !selfSnap.down && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
         // A door gunner's minigun: its burst is heard at once; the rounds come with the server's word.
         nextLocalShot = localTick + MINIGUN.interval;
@@ -2925,8 +2997,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           nextLocalShot = localTick + weapon.interval;
           localFlamed = localTick;
         }
-      } else if (armed && me && !me.vehicle && weapon.mortar && !mortarAimNow?.clear) {
-        // Under cover the tube won't fire (the server refuses too): no sound, no flash, and the readout says why.
+      } else if (armed && me && !me.vehicle && weapon.mortar && (!mortarAimNow?.clear || !!selfSnap?.reloading || (selfSnap?.ammo ?? 0) <= 0)) {
+        // Under cover, or the next round not yet down the tube, it won't fire (the server refuses too): no sound and no
+        // muzzle flash (the readout says why, above).
       } else if (armed && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !stanceBusy(me) && !onLedge(me) && !selfSnap.reloading && selfSnap.ammo > 0) {
         nextLocalShot = localTick + weapon.interval;
         const aim = aimRay(me.x, me.y, me.z, cmd.yaw, cmd.pitch ?? 0, aimHeight(me), (cmd.buttons & Buttons.Sights) !== 0 && sightsAtEye(selfSnap.weapon));
@@ -3318,7 +3391,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       input.yaw = at.yaw;
       input.pitch = at.pitch;
       const aim = mortarAim(self.x, self.y, self.z, at.yaw, at.pitch, mortarGround);
-      mortarAimNow = { ...aim, clear: mortarClear(aim.tube, at.yaw, aim.kind, aim.pitch, (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length) !== null) };
+      const clear = mortarClear(aim.tube, at.yaw, aim.kind, aim.pitch, (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length) !== null);
+      // Where the shell really comes down: the first wall, roof or vehicle its arc meets, else the spot (the server's
+      // shells stop at the same raycast). The marker sits there, flat against what it hits.
+      const land = mortarImpact(aim.tube, at.yaw, aim.kind, aim.pitch, aim.flight, aim.spot, (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length)?.t ?? null);
+      const face = land.struck ? mortarFace(land) : null;
+      const refused = mortarNow - mortarRefused < MORTAR_REFUSED_FLASH;
+      mortarAimNow = { ...aim, clear, land: { ...land, normal: face }, edge: mortarAimer.edge(self.x, self.z), warn: !clear || refused };
     } else {
       input.takePan();
       mortarAimNow = null;
@@ -3328,13 +3407,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const truck = laying && input.wantsSights ? predictor!.vehicle! : null;
     if (truck && podUp(truck)) {
       const spot = himarsSpot(truck, input.yaw, input.pitch, mortarGround);
-      const r0 = salvoRocket(truck, 0, spot);
-      let clear = true;
-      for (let i = 0; i < SALVO_ROCKETS && clear; i++) {
-        const r = salvoRocket(truck, i, spot);
-        clear = salvoClear(r, rocketSpeed(r), (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id) !== null);
-      }
-      himarsAimNow = { tube: { x: r0.x, y: r0.y, z: r0.z }, spot, kind: r0.kind, pitch: Math.asin(Math.max(-1, Math.min(1, r0.dy))), flight: r0.flight, scale: HIMARS_RING_SCALE, range: spot.range, clear, laid: podLaid(truck, input.yaw, himarsElevation(input.pitch)) };
+      // The tube that fires next: its flight must be clear, and its arc is the one marked.
+      const r0 = salvoRocket(truck, SALVO_ROCKETS - (podRounds || SALVO_ROCKETS), spot);
+      const clear = salvoClear(r0, rocketSpeed(r0), (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id) !== null);
+      const r0pitch = Math.asin(Math.max(-1, Math.min(1, r0.dy)));
+      // Where the middle rocket really comes down: up a wall or on a roof the salvo's arc meets first, as the mortar's.
+      const land = mortarImpact(r0, Math.atan2(-r0.dx, -r0.dz), r0.kind, r0pitch, r0.flight, spot, (ox, oy, oz, dx, dy, dz, length) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, length, truck.id)?.t ?? null, rocketSpeed(r0));
+      himarsAimNow = { tube: { x: r0.x, y: r0.y, z: r0.z }, spot, kind: r0.kind, pitch: r0pitch, flight: r0.flight, land: { ...land, normal: land.struck ? mortarFace(land) : null }, warn: !clear, scale: HIMARS_RING_SCALE, range: spot.range, clear, laid: podLaid(truck, input.yaw, himarsElevation(input.pitch)) };
     }
     mortarView.aim(mortarAimNow ?? himarsAimNow);
     const scoped = ads?.view === 'scope' && adsK > 0.9;
@@ -3527,6 +3606,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else streamer?.update(target.x, target.z);
     for (const s of skins) s.view(camera.position.x, camera.position.y, camera.position.z);
     {
+      nearWalkIns.clear();
+      for (const s of skins) s.nearIds(nearWalkIns);
+      glassView.setNear(nearWalkIns);
+    }
+    {
       const was = hour;
       if (params.has('cycle')) hour = (hour + frameDt / 10) % 24;
       else if (pinnedHour !== null) hour = pinnedHour;
@@ -3538,6 +3622,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     ragdolls.setCars(carPoses.map((c) => ({ id: c.id, x: c.x, y: c.y, z: c.z, yaw: c.yaw, wrecked: c.wrecked, speed: c.id === driving ? (sim.vehicles.get(driving)?.speed ?? 0) : (c.speed ?? 0) })));
     lanternPark?.update(camera.position);
     lanternCafe?.update(camera.position);
+    rentalShack?.update(performance.now() / 1000);
     terrace.update(frameDt, camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
@@ -4007,7 +4092,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, load: 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);

@@ -361,7 +361,7 @@ export class GlassView {
     const targets: Target[] = [];
     group.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || !/:(shop)?glass$/.test(mesh.name)) return;
+      if (!mesh.isMesh || !/:(shop|upper)?glass$/i.test(mesh.name)) return;
       const g = mesh.geometry;
       const pos = g.getAttribute('position') as THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
       const interleaved = (pos as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute;
@@ -399,11 +399,32 @@ export class GlassView {
     if (this.targets.delete(group)) this.showRooms();
   }
 
+  /** Walk-in buildings whose real rooms are drawn now (by layout id): their painted rooms hide. */
+  private near = new Set<string>();
+
+  /** Which walk-in buildings draw their real rooms now (ChunkSkin.nearIds). Cheap when nothing changed. */
+  setNear(ids: ReadonlySet<string>): void {
+    if (ids.size === this.near.size && [...ids].every((id) => this.near.has(id))) return;
+    this.near = new Set(ids);
+    this.showRooms();
+  }
+
   /** Rooms show behind the panes whose glass is drawn now. */
   private showRooms(): void {
     const shown = new Set<number>();
-    // Not where the group draws real rooms behind its glass (a damaged tower's upper floors, drawn by a ChunkSkin).
-    for (const [group, list] of this.targets) if (!group.userData.realRooms) for (const t of list) for (const id of t.panes.keys()) shown.add(id);
+    const map = this.map;
+    // Not where the group draws real rooms behind its glass (a ChunkSkin's walk-ins), except a walk-in's storefronts
+    // while its rooms are too far away to draw; and never where a walk-in's real rooms are drawn now.
+    for (const [group, list] of this.targets) {
+      for (const t of list) {
+        for (const id of t.panes.keys()) {
+          const far = map.farRoom(id);
+          if (group.userData.realRooms && !far) continue;
+          if (far && this.near.has(map.buildingOf(id)!)) continue;
+          shown.add(id);
+        }
+      }
+    }
     this.rooms.setShown(shown);
   }
 

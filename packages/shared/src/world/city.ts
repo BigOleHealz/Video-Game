@@ -48,7 +48,7 @@ export const EAST_QUAY: Land[] = [
     return { name: `East Quay finger ${id}`, kind: 'land', piled: true, west: 74, east: 89, north: z - 1.2, south: z + 1.2 };
   }),
   { name: 'East Quay jetty', kind: 'land', piled: true, west: 67, east: 85, north: -427.5, south: -424.5 },
-  { name: 'East Quay jetty head', kind: 'land', piled: true, west: 85, east: 90, north: -428, south: -423 },
+  { name: 'East Quay jetty head', kind: 'land', piled: true, west: 85, east: 97.5, north: -428, south: -423 },
 ];
 /** Palazzo Mare's private dock off the north lawn: a timber walk out from the gap in its balustrade to a T-head. */
 export const MARE_DOCK_LANDS: Land[] = [
@@ -91,14 +91,14 @@ export const MARINA_BERTHS: Mooring[] = (
 export const DOCKMASTER: Pose = { x: 72, z: -432, yaw: Math.atan2(-10, 19) };
 
 /**
- * The rental dock: two jet skis port side to the jetty's south face (z -424.5) and the head's (z -423),
- * so the rider steps off onto the stone, both bow east. Boarding one pays the hire and a deposit; the
- * deposit comes back when the hirer brings it in to the same berth. The attendant stands on the head
- * between them.
+ * The rental dock: two jet skis port side to the jetty head's south face (z -423), south of the rental shack
+ * (world/rental-shack.ts), so the rider steps off onto the deck, both bow east. Boarding one pays the hire and a deposit; the
+ * deposit comes back when the hirer brings it in to the same berth. The attendant stands in the shack's service
+ * window.
  */
 export const RENTAL_BERTHS: Mooring[] = [
-  { x: 73.6, z: -424.5 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
-  { x: 87.8, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
+  { x: 87.9, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
+  { x: 91.8, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
 ];
 /** Casa Luma's boat at its dock head (CASA_DOCK). */
 export const CASA_BERTH: Mooring = { x: -88 - BERTH_GAP - boatSpec({ model: VehicleModel.Paloma }).halfWidth, z: -402, yaw: Math.PI, model: VehicleModel.Paloma };
@@ -118,7 +118,8 @@ export const RENTAL_FEE = 50;
 export const RENTAL_DEPOSIT = 150;
 /** The boat counts as brought in this close to its berth (centre to centre). */
 export const RENTAL_RETURN_RADIUS = 6;
-export const RENTAL_DESK: Pose = { x: 86.2, z: -423.7, yaw: Math.PI };
+/** The service window inside the rental shack (world/rental-shack.ts), looking west down the jetty. */
+export const RENTAL_DESK: Pose = { x: 93, z: -426.1, yaw: -Math.PI / 2 };
 
 export const LANTERN_STREETS_Z = [-484, -437, -388];
 export const LANTERN_AVENUES_X = [-49, 49];
