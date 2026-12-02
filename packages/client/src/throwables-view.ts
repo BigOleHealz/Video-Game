@@ -82,6 +82,7 @@ export class ThrowablesView {
     this.group.name = 'throwables';
     this.arcDots = new THREE.InstancedMesh(this.dotGeometry, this.arcMaterial, ARC_DOTS);
     this.arcDots.count = 0;
+    this.arcDots.visible = false;
     this.arcDots.frustumCulled = false;
     this.arcDots.renderOrder = 10;
     this.arcRing = new THREE.Mesh(this.ringGeometry, this.ringMaterial);
@@ -236,7 +237,9 @@ export class ThrowablesView {
    */
   preview(p: { kind: ThrownKind; from: { x: number; y: number; z: number }; v: { vx: number; vy: number; vz: number } } | null, camera?: THREE.Camera): void {
     if (!p) {
+      // Hidden, not just empty: an instanced mesh with no instances still costs a draw call.
       this.arcDots.count = 0;
+      this.arcDots.visible = false;
       this.arcRing.visible = false;
       return;
     }
@@ -256,6 +259,7 @@ export class ThrowablesView {
       this.arcDots.setMatrixAt(i, this.m);
     }
     this.arcDots.count = n;
+    this.arcDots.visible = n > 0;
     this.arcDots.instanceMatrix.needsUpdate = true;
     if (arc.land) {
       this.arcRing.visible = true;
