@@ -1,0 +1,79 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { BOAT_ID_BASE, Buttons, CITY, CITY_WITH_BASE, initPhysics, isHimars, isHumvee, POD_CLEAR, VehicleModel, type InputCommand } from '@game/shared';
+import { Room } from './room';
+
+beforeAll(() => initPhysics());
+
+/** A military room with nobody else about, one player at the wheel of the motor pool's HIMARS. */
+function inHimars() {
+  const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false });
+  const a = room.addPlayer();
+  room.step();
+  const truck = [...room.sim.vehicles.values()].find(isHimars)!;
+  let seq = 0;
+  const send = (input: Partial<InputCommand> = {}, ticks = 1): void => {
+    for (let i = 0; i < ticks; i++) {
+      room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: truck.yaw, view: room.tick, buttons: 0, ...input }]);
+      room.step();
+    }
+  };
+  // Beside the cab (its left, the driver's door), then in.
+  room.sim.setPlayer(a.id, { x: truck.x + Math.cos(truck.yaw) * -2, y: truck.y, z: truck.z - Math.sin(truck.yaw) * -2, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100 });
+  send({ buttons: Buttons.Use });
+  send({}, 3);
+  return { room, a, truck, send };
+}
+
+describe('HIMARS', () => {
+  it('parks in the motor pool of rooms with the base only, between the Humvees, clear of them', () => {
+    const base = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0, police: false, cruisers: false });
+    const parked = [...base.sim.vehicles.values()];
+    const trucks = parked.filter(isHimars);
+    expect(trucks).toHaveLength(1);
+    expect(trucks[0]!.id).toBeLessThan(BOAT_ID_BASE);
+    expect(trucks[0]!.model).toBe(VehicleModel.Himars);
+    for (const h of parked.filter(isHumvee)) expect(Math.abs(h.z - trucks[0]!.z)).toBeGreaterThan(3.5);
+    const city = new Room(CITY, { traffic: 0, peds: 0, police: false, cruisers: false });
+    expect([...city.sim.vehicles.values()].some(isHimars)).toBe(false);
+  });
+
+  it('can be boarded and driven out of the motor pool onto the spine road', () => {
+    const { room, a, truck, send } = inHimars();
+    expect(room.sim.players.get(a.id)!.vehicle).toBe(truck.id);
+    const x0 = truck.x;
+    // Nose east to the road: drive out between the Humvees.
+    send({ moveZ: -1, yaw: truck.yaw }, 100);
+    expect(truck.x).toBeGreaterThan(x0 + 12);
+    expect(truck.speed).toBeGreaterThan(4);
+    expect(truck.wrecked).toBeFalsy();
+  });
+
+  it('raises and lays its pod on the sights, sits on its brakes meanwhile, and sends the pod in the snapshot', () => {
+    const { room, truck, send } = inHimars();
+    const aim = truck.yaw + 1.2;
+    send({ buttons: Buttons.Sights, yaw: aim, pitch: 0 }, 30 * 14);
+    expect(truck.gun!).toBeGreaterThan(POD_CLEAR);
+    expect(truck.turret!).toBeCloseTo(1.2, 2);
+    // Throttle does nothing with the pod up.
+    const x0 = truck.x;
+    const z0 = truck.z;
+    send({ buttons: Buttons.Sights, moveZ: -1, yaw: aim, pitch: 0 }, 60);
+    expect(Math.hypot(truck.x - x0, truck.z - z0)).toBeLessThan(0.05);
+    const wire = room.snapshotVehicles().find((v) => v.id === truck.id)!;
+    expect(wire.turret).toBeCloseTo(truck.turret!, 6);
+    expect(wire.gun).toBeCloseTo(truck.gun!, 6);
+  });
+
+  it('stows the pod when the driver lets go of the sights, or gets out', () => {
+    const { a, room, truck, send } = inHimars();
+    send({ buttons: Buttons.Sights, yaw: truck.yaw - 0.8, pitch: 0.2 }, 30 * 14);
+    expect(truck.gun!).toBeGreaterThan(0.5);
+    // Out of the cab: the pod comes home and down by itself.
+    send({ buttons: Buttons.Use });
+    send({}, 3);
+    expect(room.sim.players.get(a.id)!.vehicle).toBe(0);
+    for (let i = 0; i < 30 * 30; i++) room.step();
+    expect(truck.gun).toBe(0);
+    expect(truck.turret).toBe(0);
+  });
+});

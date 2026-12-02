@@ -409,6 +409,18 @@ describe('codec', () => {
     expect(h!.turret).toBeUndefined();
   });
 
+  it('round-trips a HIMARS\'s pod traverse and elevation in the turret bytes, and the vehicles after it', () => {
+    const base = { id: 3, x: 5, y: 0, z: 6, yaw: 1, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 2, shift: 0, health: 600, wrecked: false, occupant: 0, police: false, siren: false, fuel: 50 };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 100, ack: 1, players: [], vehicles: [{ ...base, model: VehicleModel.Himars, turret: 1.2, gun: 1.05 }, { ...base, id: 4, model: VehicleModel.Humvee, x: -7 }], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const [t, h] = decoded.vehicles;
+    expect(t!.model).toBe(VehicleModel.Himars);
+    expect(t!.turret).toBeCloseTo(1.2, 3);
+    expect(t!.gun).toBeCloseTo(1.05, 3);
+    expect(h!.turret).toBeUndefined();
+    expect(h!.x).toBeCloseTo(-7, 2);
+  });
+
   it('carries a 16-bit inventory, so weapons past the eighth reach the HUD', () => {
     const player = { id: 3, x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 6, ammo: 5, reloading: false, down: false, owned: 0x81ff };
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [player], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));

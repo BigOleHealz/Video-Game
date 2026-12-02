@@ -122,7 +122,7 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
+import { isArmor, isTank, isHimars, podUp, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
@@ -2696,7 +2696,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // looks around it), and looks along its nose up and down (the mouse's vertical is the stick).
       const jetChase = ownAir >= 0 && input.stickMode && hull ? jetCamera.update(hull, frameDt) : null;
       if (!jetChase) jetCamera.reset();
-      const hullTurns = driving && (ownAir < 0 || !!jetChase) && !(predictor.vehicle && isTank(predictor.vehicle));
+      // A HIMARS laying its pod holds the view where it's aimed, as a tank's.
+      const hullTurns = driving && (ownAir < 0 || !!jetChase) && !(predictor.vehicle && (isTank(predictor.vehicle) || (isHimars(predictor.vehicle) && (input.wantsSights || podUp(predictor.vehicle)))));
       input.yaw = chaseYaw.update(input.yaw, hullTurns ? (jetChase?.heading ?? visual.yaw) : carried && !("model" in carried && isTank(carried)) ? carried.yaw : null, input.takeLooked(), frameDt);
       if (jetChase) input.pitch = jetChase.pitch;
     }
@@ -2770,8 +2771,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // the scope picture fills the screen; over iron sights the body stays and only the head is shrunk away (weapons.ts).
     // A gun with nothing to look through comes in tighter over the shoulder instead.
     const held = WEAPONS[selfSnap?.weapon ?? 0];
-    const ads = held?.ads;
-    input.canSight = !!ads && !inside && !casino && !seatedNow && !(self && inWater(self)) && !self?.ride && (selfSnap?.health ?? 0) > 0 && !selfSnap?.down;
+    // At the wheel of a HIMARS, right-click lays its launcher pod (shared himars.ts) instead of raising a gun.
+    const laying = !!inside && !!predictor?.vehicle && isHimars(predictor.vehicle) && predictor.vehicle.driver === playerId && !predictor.vehicle.wrecked && (selfSnap?.health ?? 0) > 0;
+    const ads = laying ? undefined : held?.ads;
+    input.canSight = laying || (!!ads && !inside && !casino && !seatedNow && !(self && inWater(self)) && !self?.ride && (selfSnap?.health ?? 0) > 0 && !selfSnap?.down);
     const sightsUp = input.wantsSights && !selfSnap?.reloading;
     adsCam = Math.max(0, Math.min(1, adsCam + (sightsUp ? frameDt : -frameDt) / ADS_TIME));
     if (!ads) adsCam = 0;

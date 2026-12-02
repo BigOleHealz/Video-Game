@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { getBounds } from '@gltf-transform/functions';
 import { describe, expect, it } from 'vitest';
+import { HIMARS, POD_HINGE, POD_LENGTH } from '../../../packages/shared/src/himars';
 import { BASE_BUILDINGS, CONTROL_TOWER_SCALE, GUARD_BOOTH, towerBoxes, WATCHTOWER_HEIGHT, WATCHTOWER_LEGS, WATCHTOWERS, BASE_STATICS } from '../../../packages/shared/src/world/military';
 
 const model = async (name: string) => new NodeIO().read(fileURLToPath(new URL(`../../../assets/models/military/${name}.glb`, import.meta.url)));
@@ -54,5 +55,23 @@ describe('the military base models are collided where they are drawn', () => {
     expect(b.max[0] - b.min[0]).toBeCloseTo(GUARD_BOOTH.w, 0);
     expect(b.max[2] - b.min[2]).toBeCloseTo(GUARD_BOOTH.d, 0);
     expect(b.max[1]).toBeCloseTo(GUARD_BOOTH.h, 0);
+  });
+
+  it('the HIMARS\'s pod hinge, pod length, wheels and size are the shared truck\'s', async () => {
+    const doc = await model('m142-himars');
+    const nodes = doc.getRoot().listNodes();
+    const pod = nodes.find((n) => n.getName() === 'Pod')!;
+    expect(pod).toBeDefined();
+    const [, y, z] = pod.getTranslation();
+    expect(y).toBeCloseTo(POD_HINGE.y, 2);
+    expect(z).toBeCloseTo(POD_HINGE.z, 2);
+    // The pod's meshes reach forward from the hinge its length.
+    const b = getBounds(pod);
+    expect(b.max[2] - b.min[2]).toBeCloseTo(POD_LENGTH, 1);
+    expect(nodes.filter((n) => /^Wh_(FL|FR|ML|MR|RL|RR)$/.test(n.getName()))).toHaveLength(6);
+    const all = getBounds(doc.getRoot().listScenes()[0]!);
+    expect((all.max[2] - all.min[2]) / 2).toBeCloseTo(HIMARS.halfLength, 1);
+    expect((all.max[0] - all.min[0]) / 2).toBeCloseTo(HIMARS.halfWidth, 1);
+    expect(all.max[1] / 2).toBeCloseTo(HIMARS.halfHeight, 1);
   });
 });
