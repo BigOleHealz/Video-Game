@@ -4,6 +4,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type PedSnapshot, type Role } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
+import { warmUp } from './warmup';
 import { Room } from './room';
 import { BeachClub } from './beach-club';
 import { DEFAULT_ROOM_OPTIONS, RoomManager, type RoomSlot } from './room-manager';
@@ -50,6 +51,8 @@ export interface GameServerOptions {
   dogs?: number;
   /** One dog tied up there (e2e). */
   dogAt?: { x: number; z: number; yaw: number } | undefined;
+  /** Ticks of a throwaway room played before taking players, so the tick's code is compiled (warmup.ts; default none, main.ts turns it on in production). */
+  warmUpTicks?: number;
   /** False holds the drawbridges down (BRIDGES=0). */
   drawbridges?: boolean;
   /** Cash each new player starts with (default $0; the e2e server gives a stake for the casino test). */
@@ -121,6 +124,12 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const dayLength = options.dayLength ?? DAY_LENGTH_S;
   // Server-side, at room creation only (never in the tick): a room made now picks up where the shared sky is.
   const dayClockNow = (): DayClock => wireDayClock({ length: dayLength, start: options.dayStartHour ?? hourOfEpoch(Date.now(), dayLength) });
+  // Before the first room: V8 compiles the tick's code (a chase, a crash, gunfire) on a room nobody is in.
+  if (options.warmUpTicks) {
+    const start = performance.now();
+    const w = warmUp((extra) => new Room(CITY_WITH_BASE, { ...roomOptions, ...extra, mode: 'free', day: dayClockNow() }), options.warmUpTicks);
+    console.log(`Warmed up: ${w.ticks} ticks in ${Math.round(performance.now() - start)} ms (${w.cruisers} cruisers, ${w.officers} officers, ${w.chunks} chunks down)`);
+  }
   const rooms = new RoomManager(
     // Every room plays the whole world, the military island included. Zombie Survival is the same living city
     // (pedestrians, traffic, police) with an outbreak on top.
