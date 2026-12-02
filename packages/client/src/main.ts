@@ -105,6 +105,7 @@ import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { propMass, surfaceCrossing } from './water-impact';
 import { Gibs, KillDirector } from './shark-kill';
+import { MaulDirector } from './dog-maul';
 import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { castCharacterShadows, ViewShadowTest } from './shadow-casters';
@@ -1537,6 +1538,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }, profile.tier === 'low');
   };
   // Shark kills: blood pulses, limbs torn off and gibs drifting down (full gore), the same on every client.
+  // A dog thrown to the sharks: its body held in a frenzied shark's jaws, torn apart, the blood spreading.
+  const maul = new MaulDirector(goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full');
   const kills = new KillDirector(goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full');
   // (Room enough for a sea animal blown apart too: its guts float up and lie at the surface.)
   const gibs = goreSetting === 'full' ? new Gibs(profile.tier === 'low' ? 36 : 90, (x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT)) : null;
@@ -3726,6 +3729,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       jawHolding.add(key);
       ragdolls.hold(key, jaw);
     }
+    // The dogs the sharks are at (decided last frame, from the dogs sampled below).
+    for (const [dog, shark] of maul.holds) {
+      if (!seaLife.jaws(shark, jaw)) continue;
+      const key = `d${dog}`;
+      jawHolding.add(key);
+      ragdolls.hold(key, jaw);
+    }
     for (const key of jawHeld) if (!jawHolding.has(key)) ragdolls.hold(key, null);
     for (const e of kills.step(frameDt, animals)) {
       const mouth = seaLife.jaws(e.shark, killAt);
@@ -3996,6 +4006,26 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const court = hoops.latest;
     // Who has a dog in their arms (and who just threw one: their arms follow it out).
     const dogs = buffer.sampleDogs(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
+    for (const e of maul.step(frameDt, dogs, drawnAnimals)) {
+      const d = dogs.find((x) => x.id === e.dog);
+      if (!d) continue;
+      const lowTier = profile.tier === 'low';
+      if (e.kind === 'start') {
+        gibs?.burst(d.x, WATER_LEVEL - 0.3, d.z, lowTier ? 4 : 8, 1.4);
+        fx.blood(d.x, WATER_LEVEL - 0.4, d.z, 2.6, BAY_CURRENT);
+        fx.thrash(d.x, d.z, 1.2);
+      } else if (e.kind === 'pulse') {
+        // A spreading cloud: more with each pulse the longer it goes, a little off the body each time.
+        fx.blood(d.x + (Math.random() - 0.5) * 0.8, WATER_LEVEL - 0.35, d.z + (Math.random() - 0.5) * 0.8, e.amount * 1.6, BAY_CURRENT);
+        if (Math.random() < 0.35) fx.thrash(d.x, d.z, 0.9);
+      } else {
+        const at = ragdolls.tear(`d${e.dog}`, e.part, tornAt) ?? tornAt.set(d.x, WATER_LEVEL - 0.3, d.z);
+        gibs?.burst(at.x, at.y, at.z, lowTier ? 3 : 6, 1.2, { float: true });
+        gibs?.burst(at.x, at.y, at.z, lowTier ? 1 : 3, 1.0);
+        fx.blood(at.x, at.y, at.z, 2.2, BAY_CURRENT);
+        fx.splash(at.x, at.z, 0.8);
+      }
+    }
     dogCarriers.clear();
     for (const d of dogs) {
       const was = dogHeldBy.get(d.id);
