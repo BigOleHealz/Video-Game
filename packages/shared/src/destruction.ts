@@ -1,6 +1,8 @@
-import { INNER_DOOR_HEIGHT, facadeRect, PARTITION_THICKNESS, SLAB_THICKNESS, walkInPlan, OUTER_WALL, type WalkInPlan } from './walk-in';
+import { INNER_DOOR_HEIGHT, facadeRect, PARTITION_THICKNESS, SLAB_THICKNESS, walkInPlan, OUTER_WALL, type PlanRect, type WalkInPlan } from './walk-in';
 import type { BlockLayout, Footprint } from './world/block';
 import { sides } from './world/kit-plan';
+import { HOUSE_TOUCH, houseChunks, houseFixtures, houseLevels } from './estates/house-chunks';
+import { housesIn, type House, type HouseId } from './estates/houses';
 
 export type ChunkKind = 'wall' | 'slab' | 'roof' | 'partition';
 
@@ -19,6 +21,22 @@ export interface Chunk {
   kind: ChunkKind;
   /** The storey it belongs to (0 is the street floor). A slab tile is the floor of its storey; the roof is the top storey's ceiling. */
   storey: number;
+  /**
+   * A tower's upper floors stand on the solid block below them, not the ground: that floor (its height and the area
+   * inside its walls), where their rubble lands. Missing: the ground.
+   */
+  on?: Platform;
+  /** Stands on something that never falls (a mansion's static plinth or steps): grounded like one on the ground. */
+  footed?: true;
+}
+
+/** The floor a tower's destructible upper storeys stand on: y, and the area inside its walls. */
+export interface Platform {
+  y: number;
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
 }
 
 /** WalkInPartition panels are cut about this wide. */
@@ -26,6 +44,10 @@ const PANEL = 2.6;
 /** Slab and roof tiles, m. */
 const TILE = 3;
 const TOUCH = 0.05;
+/** A mansion's piece holds on this many pieces out sideways from what stands on something (unsupportedHouse). */
+const HOUSE_REACH = 1;
+/** A mansion's piece bigger than this in plan (m²) needs holding up under three of its quarters (houseReach). */
+const HOUSE_HEAVY = 30;
 /** The bulkhead cap's thickness, m. */
 export const BULKHEAD_CAP = 0.2;
 
@@ -37,15 +59,18 @@ export const BULKHEAD_CAP = 0.2;
  */
 export function fracture(b: Footprint, firstId: number, layout: BlockLayout, plan: WalkInPlan = walkInPlan(b, layout)): Chunk[] {
   const chunks: Chunk[] = [];
+  const on: Platform | undefined = plan.base > 0 ? { y: plan.levels[plan.base]!.floor, ...plan.inner } : undefined;
   const add = (kind: ChunkKind, storey: number, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void => {
     if (x1 - x0 < 0.04 || y1 - y0 < 0.04 || z1 - z0 < 0.04) return;
-    chunks.push({ id: firstId + chunks.length, building: b.id, x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2, kind, storey });
+    chunks.push({ id: firstId + chunks.length, building: b.id, x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2, kind, storey, ...(on && { on }) });
   };
   const s = plan.storeys;
   const lv = plan.levels;
+  const base = plan.base;
   // One row per storey, like the kit's pieces (so its triangles need few cuts); a doorway leaves its jambs and a lintel.
-  const rows: { y0: number; y1: number; storey: number; doors: boolean }[] = [{ y0: 0, y1: s.ground, storey: 0, doors: true }];
-  for (let f = 0; f < s.floors; f++) rows.push({ y0: s.ground + f * s.floorHeight, y1: s.ground + (f + 1) * s.floorHeight, storey: f + 1, doors: false });
+  // A tower's rows start at its first destructible storey: everything below is the solid block they stand on.
+  const rows: { y0: number; y1: number; storey: number; doors: boolean }[] = base === 0 ? [{ y0: 0, y1: s.ground, storey: 0, doors: true }] : [];
+  for (let f = Math.max(0, base - 1); f < s.floors; f++) rows.push({ y0: s.ground + f * s.floorHeight, y1: s.ground + (f + 1) * s.floorHeight, storey: f + 1, doors: false });
   if (b.h - s.roof > 0.05) rows.push({ y0: s.roof, y1: b.h, storey: s.floors, doors: false });
   const faces = sides(b, layout);
   for (const row of rows) {
@@ -80,8 +105,7 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
   };
   const xs = seams(b.x - b.w / 2, b.w);
   const zs = seams(b.z - b.d / 2, b.d);
-  const hole = plan.stairwell?.hole;
-  const tiles = (storey: number, top: number, kind: ChunkKind): void => {
+  const tiles = (storey: number, top: number, kind: ChunkKind, hole: PlanRect | null = plan.stairwell?.hole ?? null): void => {
     for (let i = 0; i + 1 < xs.length; i++) {
       for (let k = 0; k + 1 < zs.length; k++) {
         const [tx0, tx1, tz0, tz1] = [Math.max(x0, xs[i]!), Math.min(x1, xs[i + 1]!), Math.max(z0, zs[k]!), Math.min(z1, zs[k + 1]!)];
@@ -98,8 +122,8 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
       }
     }
   };
-  for (let f = 1; f < lv.length; f++) tiles(f, lv[f]!.floor, 'slab');
-  tiles(lv.length - 1, s.roof, 'roof');
+  for (let f = Math.max(1, base + 1); f < lv.length; f++) tiles(f, lv[f]!.floor, 'slab');
+  tiles(lv.length - 1, s.roof, 'roof', plan.stairwell?.roof ? plan.stairwell.hole : null);
   const half = PARTITION_THICKNESS / 2;
   for (const p of plan.partitions) {
     const { floor, ceiling } = p.y0 !== undefined ? { floor: p.y0, ceiling: p.y1! } : lv[p.storey]!;
@@ -120,9 +144,12 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
   }
   // The roof bulkhead's cap, over the whole shaft.
   const w = plan.stairwell;
-  if (w) add('partition', s.floors, w.shaft.x0, w.shaft.x1, w.bulkheadTop, w.bulkheadTop + BULKHEAD_CAP, w.shaft.z0, w.shaft.z1);
+  if (w?.roof) add('partition', s.floors, w.shaft.x0, w.shaft.x1, w.bulkheadTop, w.bulkheadTop + BULKHEAD_CAP, w.shaft.z0, w.shaft.z1);
   return chunks;
 }
+
+/** Where a building's destructible part stands: 0 (the ground), or a tower's first destructible floor. */
+export const groundOf = (plan: WalkInPlan): number => plan.levels[plan.base]!.floor;
 
 /** A solid piece of furniture's collision box, and the chunk it stands on (-1: the ground), whose fall takes it away. */
 export interface ChunkFixture {
@@ -139,7 +166,7 @@ export interface ChunkFixture {
 /** The chunk each piece of a plan's furniture stands on: the slab tile under it, or -1 on the street floor. */
 export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): number[] {
   return plan.furniture.map((f) => {
-    if (f.storey === 0) return -1;
+    if (f.storey <= plan.base) return -1;
     let best = -1;
     let bestD = Infinity;
     const { x, z } = f.anchor ?? f;
@@ -173,9 +200,10 @@ const RUBBLE_SPREAD = 0.6;
 /** How far each side slopes in from the base to the top: about 35 degrees. */
 const RUBBLE_SLOPE = 0.35;
 
-/** A ground footprint, centred at (x, z) with half extents (hx, hz). */
+/** A ground footprint, centred at (x, z) with half extents (hx, hz), standing at height y (0, or a tower's floor). */
 export interface RubbleBox {
   x: number;
+  y: number;
   z: number;
   hx: number;
   hz: number;
@@ -187,7 +215,20 @@ export interface RubbleBox {
  * collision, the client's prediction and the drawn rubble all agree.
  */
 export function rubbleBox(c: Chunk): RubbleBox {
-  return { x: c.x, z: c.z, hx: Math.max(c.hx, RUBBLE_SPREAD), hz: Math.max(c.hz, RUBBLE_SPREAD) };
+  const hx = Math.max(c.hx, RUBBLE_SPREAD);
+  const hz = Math.max(c.hz, RUBBLE_SPREAD);
+  const p = c.on;
+  if (!p) return { x: c.x, y: 0, z: c.z, hx, hz };
+  // On a tower's floor: kept inside its walls (no ledge of rubble hanging out over the street).
+  const r = (n: number): number => Math.round(n * 1000) / 1000;
+  const x0 = Math.max(p.x0, c.x - hx);
+  const x1 = Math.min(p.x1, c.x + hx);
+  const z0 = Math.max(p.z0, c.z - hz);
+  const z1 = Math.min(p.z1, c.z + hz);
+  const bx = Math.max(RUBBLE_SPREAD, (x1 - x0) / 2);
+  const bz = Math.max(RUBBLE_SPREAD, (z1 - z0) / 2);
+  const inside = (c: number, h: number, lo: number, hi: number): number => Math.min(hi - h, Math.max(lo + h, c));
+  return { x: r(inside((x0 + x1) / 2, bx, p.x0, p.x1)), y: p.y, z: r(inside((z0 + z1) / 2, bz, p.z0, p.z1)), hx: r(bx), hz: r(bz) };
 }
 
 /**
@@ -204,8 +245,8 @@ export function rubbleHull(r: RubbleBox): number[] {
   ];
 }
 
-function touching(a: Chunk, b: Chunk): boolean {
-  return Math.abs(a.x - b.x) <= a.hx + b.hx + TOUCH && Math.abs(a.y - b.y) <= a.hy + b.hy + TOUCH && Math.abs(a.z - b.z) <= a.hz + b.hz + TOUCH;
+function touching(a: Chunk, b: Chunk, touch = TOUCH): boolean {
+  return Math.abs(a.x - b.x) <= a.hx + b.hx + touch && Math.abs(a.y - b.y) <= a.hy + b.hy + touch && Math.abs(a.z - b.z) <= a.hz + b.hz + touch;
 }
 
 /**
@@ -216,6 +257,8 @@ function touching(a: Chunk, b: Chunk): boolean {
  */
 export interface Mound {
   x: number;
+  /** What it stands on: the ground (0), or a tower's first destructible floor. */
+  y: number;
   z: number;
   /** Half extents of its flat top. */
   hx: number;
@@ -243,9 +286,10 @@ export function moundOf(b: DestructibleBuilding, chunks: readonly Chunk[], down:
   let x1 = -Infinity;
   let z0 = Infinity;
   let z1 = -Infinity;
+  const ground = groundOf(b.plan);
   for (let id = b.first; id < b.first + b.count; id++) {
     const c = chunks[id]!;
-    if (c.y - c.hy < 0.5) continue;
+    if (c.y - c.hy < ground + 0.5) continue;
     const v = c.hx * c.hy * c.hz;
     total += v;
     if (!down(id)) continue;
@@ -256,7 +300,7 @@ export function moundOf(b: DestructibleBuilding, chunks: readonly Chunk[], down:
     z1 = Math.max(z1, c.z + c.hz);
   }
   if (!total || !fallen) return null;
-  const max = Math.min(MOUND_CAP, MOUND_PER_STOREY * b.plan.storeys.floors + 0.5);
+  const max = Math.min(MOUND_CAP, MOUND_PER_STOREY * (b.plan.storeys.floors - b.plan.base) + 0.5);
   const h = Math.floor(((max * fallen) / total) / MOUND_STEP) * MOUND_STEP;
   if (h < MOUND_MIN) return null;
   // Over where the fallen pieces stood, inside the building's walls (a heap against a standing wall, not through it).
@@ -268,10 +312,10 @@ export function moundOf(b: DestructibleBuilding, chunks: readonly Chunk[], down:
   const spread = h * MOUND_SLOPE;
   // The top sits in from the outline by half the spread; the foot spreads out by the other half (rounded to cm).
   const r = (n: number): number => Math.round(n * 100) / 100;
-  return { x: r((x0 + x1) / 2), z: r((z0 + z1) / 2), hx: r(Math.max(0.5, (x1 - x0) / 2 - spread / 2)), hz: r(Math.max(0.5, (z1 - z0) / 2 - spread / 2)), h: r(h), spread: r(spread) };
+  return { x: r((x0 + x1) / 2), y: r(ground), z: r((z0 + z1) / 2), hx: r(Math.max(0.5, (x1 - x0) / 2 - spread / 2)), hz: r(Math.max(0.5, (z1 - z0) / 2 - spread / 2)), h: r(h), spread: r(spread) };
 }
 
-/** The mound's eight corners, relative to (m.x, 0, m.z), as flat xyz triples (its foot, then its top). */
+/** The mound's eight corners, relative to (m.x, m.y, m.z), as flat xyz triples (its foot, then its top). */
 export function moundHull(m: Mound): number[] {
   const bx = m.hx + m.spread;
   const bz = m.hz + m.spread;
@@ -288,6 +332,34 @@ export interface DestructibleBuilding {
   first: number;
   count: number;
   fixtures: ChunkFixture[];
+  /** What its destructible part stands on: 0, or a tower's first destructible floor (groundOf). */
+  ground: number;
+  /**
+   * One of Lantern Point's mansions (estates/house-chunks.ts): its chunks are the house's own boxes and its views draw
+   * it, not the kit; its plan is a bare outline (no doors, rooms or furniture of the kit's kind).
+   */
+  house?: HouseId;
+  /** A mansion's chunks by index into its `House.parts` (houseChunks): what each solid part was cut into. */
+  houseParts?: number[][];
+}
+
+/** A mansion's plan as the kit's walk-in code sees it: its outline and storeys, nothing to draw or furnish. */
+function housePlan(house: House, b: Footprint): WalkInPlan {
+  const levels = houseLevels(house);
+  const top = house.bounds.top;
+  const lv = levels.map((floor, i) => ({ floor, ceiling: levels[i + 1] ?? top }));
+  return {
+    building: b,
+    storeys: { ground: levels[1] ?? top, floors: levels.length - 1, floorHeight: levels.length > 1 ? levels[1]! : top, parapet: 0, roof: top },
+    base: 0,
+    inner: { x0: b.x - b.w / 2, x1: b.x + b.w / 2, z0: b.z - b.d / 2, z1: b.z + b.d / 2 },
+    levels: lv,
+    doors: [],
+    partitions: [],
+    rooms: [],
+    furniture: [],
+    stairwell: null,
+  };
 }
 
 /** Chunks are found through a grid of this cell size, m. */
@@ -307,6 +379,9 @@ export class Destruction {
   /** Neighbours per chunk, worked out per building on its first damage. */
   private neighbours: (number[] | undefined)[] = [];
   private grid = new Map<number, number[]>();
+  /** Each mansion's pieces' reach when whole (houseReach), by building index, worked out on its first damage. */
+  private houseSlack = new Map<number, Uint8Array>();
+  private unders = new Map<number, number>();
   /** Every destroyed chunk id still down, in the order it fell. The server streams this to clients; a restore takes a building's ids out. */
   readonly order: number[] = [];
 
@@ -317,7 +392,15 @@ export class Destruction {
       const first = this.chunks.length;
       const chunks = fracture(b, first, layout, plan);
       this.chunks.push(...chunks);
-      this.buildings.push({ id: b.id, index: this.buildings.length, footprint: b, plan, first, count: chunks.length, fixtures: fixtures(plan, chunks) });
+      this.buildings.push({ id: b.id, index: this.buildings.length, footprint: b, plan, first, count: chunks.length, fixtures: fixtures(plan, chunks), ground: groundOf(plan) });
+    }
+    // The mansions, after the kit's buildings (so adding them moved no other chunk's id).
+    for (const house of housesIn(layout.buildings)) {
+      const b = layout.buildings.find((x) => x.id === house.buildings[0])!;
+      const first = this.chunks.length;
+      const { chunks, parts } = houseChunks(house, first);
+      this.chunks.push(...chunks);
+      this.buildings.push({ id: b.id, index: this.buildings.length, footprint: b, plan: housePlan(house, b), first, count: chunks.length, fixtures: houseFixtures(house, chunks), ground: 0, house: house.id, houseParts: parts });
     }
     this.alive = new Uint8Array(this.chunks.length).fill(1);
     this.owner = new Uint16Array(this.chunks.length);
@@ -383,10 +466,11 @@ export class Destruction {
     // First damage to this building: work out every neighbour list in it at once.
     const b = this.buildingOf(id);
     for (let i = b.first; i < b.first + b.count; i++) this.neighbours[i] = [];
+    const touch = b.house ? HOUSE_TOUCH : TOUCH;
     for (let i = b.first; i < b.first + b.count; i++) {
       const a = this.chunks[i]!;
       for (let k = i + 1; k < b.first + b.count; k++) {
-        if (!touching(a, this.chunks[k]!)) continue;
+        if (!touching(a, this.chunks[k]!, touch)) continue;
         this.neighbours[i]!.push(k);
         this.neighbours[k]!.push(i);
       }
@@ -402,17 +486,25 @@ export class Destruction {
     const buildings = new Set(fallen.map((id) => this.buildingOf(id)));
     const unsupported: number[] = [];
     for (const b of buildings) {
+      if (b.house) {
+        this.unsupportedHouse(b, unsupported);
+        continue;
+      }
       const supported = new Uint8Array(b.count);
       const queue: number[] = [];
       for (let id = b.first; id < b.first + b.count; id++) {
         const c = this.chunks[id]!;
-        if (this.alive[id] && c.y - c.hy <= TOUCH) {
+        if (this.alive[id] && c.y - c.hy <= b.ground + TOUCH) {
           supported[id - b.first] = 1;
           queue.push(id);
         }
       }
+      // A tower's partitions are light interior walls: they stand while something holds them, but they hold up nothing
+      // (its facade carries the floors, so knocking out a storey's walls all round brings down everything above it).
+      const light = b.ground > 0;
       while (queue.length) {
         const id = queue.pop()!;
+        if (light && this.chunks[id]!.kind === 'partition') continue;
         for (const n of this.neighboursOf(id)) {
           if (this.alive[n] && !supported[n - b.first]) {
             supported[n - b.first] = 1;
@@ -423,6 +515,102 @@ export class Destruction {
       for (let id = b.first; id < b.first + b.count; id++) if (this.alive[id] && !supported[id - b.first]) unsupported.push(id);
     }
     return fallen.concat(this.mark(unsupported));
+  }
+
+  /**
+   * A mansion's standing chunks that lost their support. Its pieces are hand-built and joined every way, so plain
+   * connection would let one wing hold up the whole house: here a piece is held by what it stands on (or the ground,
+   * or a piece that never falls), and only HOUSE_REACH pieces out sideways from that, never hanging under anything. Knock out the walls
+   * of a storey and what's over them comes down, bar the ends that still reach a standing wall.
+   */
+  private unsupportedHouse(b: DestructibleBuilding, out: number[]): void {
+    // How far out each piece reaches when the house is whole: a cantilever (Casa Luma's upper level over the pool)
+    // holds on as long as its own support does.
+    if (!this.houseSlack.has(b.index)) this.houseSlack.set(b.index, this.houseReach(b, () => true, 254));
+    const slack = this.houseSlack.get(b.index)!;
+    const reach = this.houseReach(b, (id) => this.alive[id] === 1, HOUSE_REACH, slack);
+    // A roof's colliders are strips side by side under one drawn roof: when one goes they all go.
+    const heavy = (c: Chunk): boolean => 4 * c.hx * c.hz > HOUSE_HEAVY;
+    const queue: number[] = [];
+    for (let id = b.first; id < b.first + b.count; id++) if (heavy(this.chunks[id]!) && (!this.alive[id] || reach[id - b.first] === 255)) queue.push(id);
+    while (queue.length) {
+      const c = this.chunks[queue.pop()!]!;
+      for (const n of this.neighboursOf(c.id)) {
+        const o = this.chunks[n]!;
+        if (!this.alive[n] || reach[n - b.first] === 255 || !heavy(o) || Math.abs(o.y - c.y) > 0.05 || Math.abs(o.hy - c.hy) > 0.05) continue;
+        reach[n - b.first] = 255;
+        queue.push(n);
+      }
+    }
+    for (let id = b.first; id < b.first + b.count; id++) if (this.alive[id] && reach[id - b.first] === 255) out.push(id);
+  }
+
+  /**
+   * How many pieces out sideways each of a mansion's standing pieces is from something it stands on (255: held by
+   * nothing), up to `limit` (or the piece's own `slack`, if more). A 0-1 search: standing on a held piece costs nothing,
+   * beside it one, and nothing hangs from what's over it.
+   */
+  private houseReach(b: DestructibleBuilding, standing: (id: number) => boolean, limit: number, slack?: Uint8Array): Uint8Array {
+    const reach = new Uint8Array(b.count).fill(255);
+    const deque: number[] = [];
+    for (let id = b.first; id < b.first + b.count; id++) {
+      const c = this.chunks[id]!;
+      if (standing(id) && (c.y - c.hy <= b.ground + TOUCH || c.footed)) {
+        reach[id - b.first] = 0;
+        deque.push(id);
+      }
+    }
+    let head = 0;
+    const front: number[] = [];
+    // A big piece (a hip roof drawn as one) stands only on something under at least three of its quarters, and any
+    // piece only on at least half of what it stands on when whole (props: what holds it up so far).
+    const quarters = new Map<number, number>();
+    const props = new Map<number, Set<number>>();
+    while (front.length || head < deque.length) {
+      const id = front.length ? front.pop()! : deque[head++]!;
+      const c = this.chunks[id]!;
+      const r = reach[id - b.first]!;
+      for (const n of this.neighboursOf(id)) {
+        if (!standing(n)) continue;
+        const o = this.chunks[n]!;
+        // On it: its middle over this one's top. Under it: its middle below this one's foot. Else beside it.
+        const on = o.y > c.y + c.hy;
+        // Nothing hangs from what's over it (a roof over every wall would otherwise hold them all up).
+        if (!on && o.y < c.y - c.hy) continue;
+        const heavy = 4 * o.hx * o.hz > HOUSE_HEAVY;
+        // Nor is a big piece held up from the side.
+        if (heavy && !on) continue;
+        if (on) {
+          // Standing on half of what it stood on when whole, at least: an upper wall whose storey below is gone isn't
+          // held up by the edge of a wing's roof slab tucked in under its foot.
+          let held = props.get(n);
+          if (!held) props.set(n, (held = new Set()));
+          held.add(id);
+          if (held.size * 2 < this.underCount(n)) continue;
+        }
+        if (heavy) {
+          const q = (quarters.get(n) ?? 0) | (1 << ((c.x > o.x ? 1 : 0) + (c.z > o.z ? 2 : 0)));
+          quarters.set(n, q);
+          if (((q & 1) + ((q >> 1) & 1) + ((q >> 2) & 1) + ((q >> 3) & 1)) < 3) continue;
+        }
+        const next = on ? r : r + 1;
+        if (next > Math.max(limit, slack?.[n - b.first] ?? 0) || next >= reach[n - b.first]!) continue;
+        reach[n - b.first] = next;
+        if (on) front.push(n);
+        else deque.push(n);
+      }
+    }
+    return reach;
+  }
+
+  /** How many pieces a chunk stands on when its building is whole (worked out once). */
+  private underCount(id: number): number {
+    let n = this.unders.get(id);
+    if (n !== undefined) return n;
+    const o = this.chunks[id]!;
+    n = this.neighboursOf(id).filter((k) => o.y > this.chunks[k]!.y + this.chunks[k]!.hy).length;
+    this.unders.set(id, n);
+    return n;
   }
 
   /** Applies destruction the server already resolved (collapse included). Returns ids that were still standing. */

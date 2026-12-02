@@ -38,20 +38,20 @@ export const MAINLAND_ROADS: Road[] = [
  */
 export const MAINLAND_BUILDINGS: Footprint[] = [
   // West column.
-  { id: 'tower-w1', kind: 'tower', x: -67, z: -27, w: 14, d: 18, h: 22 },
-  { id: 'tower-w2', kind: 'tower', x: -52, z: -27, w: 12, d: 18, h: 28 },
+  { id: 'tower-w1', kind: 'tower', x: -67, z: -27, w: 14, d: 18, h: 22, destructible: true },
+  { id: 'tower-w2', kind: 'tower', x: -52, z: -27, w: 12, d: 18, h: 28, destructible: true },
   { id: 'club', kind: 'club', name: 'Club Lucero', x: -67, z: 10, w: 14, d: 16, h: 10, open: true, unbreakableGlass: true },
-  { id: 'apartments-w', kind: 'apartments', x: -52, z: 9, w: 12, d: 18, h: 18 },
+  { id: 'apartments-w', kind: 'apartments', x: -52, z: 9, w: 12, d: 18, h: 18, destructible: true },
   // Between avenues -38 and 0.
-  { id: 'hero-maravela', kind: 'hero', name: 'Hotel Maravela', x: -19, z: -27, w: 20, d: 18, h: 42 },
-  { id: 'apartments-c1', kind: 'apartments', x: -25, z: 9, w: 10, d: 18, h: 24 },
-  { id: 'tower-c1', kind: 'tower', x: -13, z: 9, w: 10, d: 18, h: 30 },
+  { id: 'hero-maravela', kind: 'hero', name: 'Hotel Maravela', x: -19, z: -27, w: 20, d: 18, h: 42, destructible: true },
+  { id: 'apartments-c1', kind: 'apartments', x: -25, z: 9, w: 10, d: 18, h: 24, destructible: true },
+  { id: 'tower-c1', kind: 'tower', x: -13, z: 9, w: 10, d: 18, h: 30, destructible: true },
   { id: 'biscayne-tower', kind: 'bank', name: 'Biscayne Mutual Tower', x: -19, z: 40.5, w: 18, d: 11, h: 16 },
   { id: 'shops-c1', kind: 'storefront', x: -19, z: 50, w: 20, d: 6, h: 8, destructible: true },
   // Between avenues 0 and 32. The café stands on its corner with a plaza to the north.
-  { id: 'hero-810', kind: 'hero', name: '810 Brickell', x: 16, z: -27, w: 14, d: 18, h: 38 },
+  { id: 'hero-810', kind: 'hero', name: '810 Brickell', x: 16, z: -27, w: 14, d: 18, h: 38, destructible: true },
   { id: 'cafe', kind: 'cafe', name: 'Mangle Café', x: 16, z: 13, w: 14, d: 12, h: 6, destructible: true },
-  { id: 'tower-c2', kind: 'tower', x: 16, z: 44, w: 16, d: 16, h: 20 },
+  { id: 'tower-c2', kind: 'tower', x: 16, z: 44, w: 16, d: 16, h: 20, destructible: true },
   // South strip, along the water.
   { id: 'shops-s2', kind: 'storefront', x: -58, z: 72.5, w: 20, d: 7, h: 9, destructible: true },
   { id: 'shops-s1', kind: 'storefront', x: -19, z: 72.5, w: 20, d: 7, h: 8, destructible: true },

@@ -17,6 +17,12 @@ import {
   ROAD_WIDTH,
   SIDEWALK,
   casaPoolBands,
+  ceilingOwner,
+  dressOwner,
+  dressPieces,
+  houseFurnitureOwners,
+  type Box,
+  type Destruction,
   type House,
   type HousePart,
   wallPanels,
@@ -26,7 +32,8 @@ import {
 /** A breakable hedge panel's key: its run (by where it stands) and its place along it. */
 const hedgeKey = (run: WallRun, index: number): string => `${run.alongX ? 'x' : 'z'}:${run.line}:${run.from}:${index}`;
 import type { AssetLibrary } from './assets';
-import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './interior-kit';
+import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, worldUvBox } from './interior-kit';
+import { concatRuns, drawnShare, hideFallenInstances, KeyedIndex, type KeyedRuns } from './keyed-mesh';
 import { drawKitchen } from './casa-luma-kitchen';
 import type { Kit } from './kit/kit-view';
 import { shadowProxy, type CasterPart } from './shadow-casters';
@@ -94,7 +101,7 @@ export class CasaLumaView {
     private readonly house: House,
     kit: Kit | null,
     private readonly assets: AssetLibrary | null,
-    private readonly opts: { tier: 'low' | 'medium' | 'high' },
+    private readonly opts: { tier: 'low' | 'medium' | 'high'; destruction?: Destruction },
   ) {
     this.group.name = 'casa-luma';
     const low = opts.tier === 'low';
@@ -154,11 +161,67 @@ export class CasaLumaView {
     const basinWater = m.plain(0x203a40, { roughness: 0.02, metalness: 0.4 });
 
     const b = new MergeBuilder();
-    const slabBox = (mat: THREE.Material, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number) => b.slab(mat, Math.abs(x1 - x0), y0, y1, Math.abs(z1 - z0), (x0 + x1) / 2, (z0 + z1) / 2);
-    const partBox = (mat: THREE.Material, p: HousePart) => b.slab(mat, p.w, p.bottom, p.top, p.d, p.x, p.z);
+    // Destructible: every piece's triangles go with the chunk they are or stand on (keyed-mesh.ts hides fallen ones).
+    // Walls and slabs cut into chunks are drawn cut the same way; anything else goes with the chunk under most of it,
+    // and what stands on the ground floor stays.
+    const building = opts.destruction?.buildings.find((x) => x.house === 'casa');
+    const chunks = building ? opts.destruction!.chunks.slice(building.first, building.first + building.count) : [];
+    this.destruction = building ? opts.destruction! : null;
+    // Dressing up off the floor goes with the chunk it's on or by (failing that the nearest within 3 m: books on a
+    // shelf, string lights over the roof terrace, so nothing hangs in the air over a fallen house). On the ground floor
+    // (the kitchen, lamps) it is buried with the ceiling over it; the floor's own finish and anything outdoors stays.
+    if (building) {
+      b.autoKey = (box) => {
+        if (box.y0 >= 0.3) {
+          const on = dressOwner(chunks, box);
+          return on >= 0 ? on : dressOwner(chunks, box, 3);
+        }
+        return box.y1 < 0.1 ? -1 : ceilingOwner(chunks, (box.x0 + box.x1) / 2, box.y1, (box.z0 + box.z1) / 2, 6);
+      };
+    }
+    /** A box, cut where the chunks it covers meet (each piece drawn with world UVs so the texture runs on). */
+    const cutBox = (mat: THREE.Material, pieces: readonly { box: Box; owner: number }[]): void => {
+      const main = b.key;
+      for (const { box: q, owner } of pieces) {
+        b.key = owner;
+        b.add(mat, worldUvBox(q.x0, q.y0, q.z0, q.x1, q.y1, q.z1));
+      }
+      b.key = main;
+    };
+    const boxOf = (x0: number, x1: number, z0: number, z1: number, y0: number, y1: number): Box => ({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0, y1, z0: Math.min(z0, z1), z1: Math.max(z0, z1) });
+    const slabBox = (mat: THREE.Material, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number) => {
+      const pieces = building && y0 >= 0.3 ? dressPieces(chunks, boxOf(x0, x1, z0, z1, y0, y1)) : [];
+      if (pieces.length > 1) cutBox(mat, pieces);
+      else b.slab(mat, Math.abs(x1 - x0), y0, y1, Math.abs(z1 - z0), (x0 + x1) / 2, (z0 + z1) / 2);
+    };
+    let pieces: { box: Box; owner: number }[] = [];
+    const partBox = (mat: THREE.Material, p: HousePart) => {
+      if (pieces.length > 1) cutBox(mat, pieces);
+      else b.slab(mat, p.w, p.bottom, p.top, p.d, p.x, p.z);
+    };
 
     // ---- The parts, by surface ----------------------------------------------------------------------------------
-    for (const p of house.parts) {
+    for (const [i, p] of house.parts.entries()) {
+      if (building) {
+        const box = boxOf(p.x - p.w / 2, p.x + p.w / 2, p.z - p.d / 2, p.z + p.d / 2, p.bottom, p.top);
+        const ids = p.solid ? building.houseParts![i]! : null;
+        pieces = ids
+          ? ids.map((id) => {
+              const c = chunks[id - building.first]!;
+              return { box: { ...box, x0: Math.max(box.x0, c.x - c.hx), x1: Math.min(box.x1, c.x + c.hx), z0: Math.max(box.z0, c.z - c.hz), z1: Math.min(box.z1, c.z + c.hz) }, owner: id };
+            })
+          : dressPieces(chunks, box);
+        if (!pieces.length) pieces = [{ box, owner: -1 }];
+        // Up off the ground and touching no chunk (a pergola's slats, a shelf off its wall): the nearest chunk, so it
+        // never hangs in the air over a house that fell.
+        if (p.bottom >= 0.5 && pieces.every((q) => q.owner < 0)) pieces = [{ box, owner: dressOwner(chunks, box, 3) }];
+        // Not a collider, on the ground floor, indoors (the onyx bar, the island): buried with the ceiling over it.
+        else if (!p.solid && p.top - p.bottom > 0.05 && pieces.every((q) => q.owner < 0)) pieces = [{ box, owner: ceilingOwner(chunks, p.x, p.top, p.z, 6) }];
+        // Its trim (fins, mullions) goes with the chunk holding most of it.
+        b.key = pieces.reduce((a, q) => ((q.box.x1 - q.box.x0) * (q.box.z1 - q.box.z0) > (a.box.x1 - a.box.x0) * (a.box.z1 - a.box.z0) ? q : a)).owner;
+        // A static part stays put even when trim is near a chunk.
+        if (b.key === -1 && building) b.key = -2;
+      }
       switch (p.surface) {
         case 'travertine':
           // Floors (thin, at the ground or the upper floor) are polished; walls and benches honed.
@@ -216,6 +279,8 @@ export class CasaLumaView {
           partBox(M.travertine, p);
       }
     }
+    b.key = -1;
+    pieces = [];
 
     // ---- The kitchen's counters, appliances, shelves, pendants and stools -------------------------------------------------
     drawKitchen(b, { walnut: M.walnut, marble: M.marble, frame: M.frame, linen: M.linen, leather: M.leather, hedge: M.hedge, glass, brass: M.brass, steel: M.brushed, bottle: M.bottle, fruit: M.fruit, warm: M.warm }, CASA_CEILING);
@@ -341,7 +406,13 @@ export class CasaLumaView {
 
     foliage.build();
     const casters: CasterPart[] = [];
-    this.geometries.push(...b.build(this.group));
+    const casterRuns: { runs: KeyedRuns | undefined; indices: number }[] = [];
+    const built = b.build(this.group);
+    this.geometries.push(...built);
+    if (building) for (const g of built) {
+      const runs = b.runs.get(g);
+      if (runs) this.keyed.push(new KeyedIndex(g, runs));
+    }
     for (const child of this.group.children) {
       const mesh = child as THREE.Mesh;
       const mat = mesh.material as THREE.Material;
@@ -351,7 +422,10 @@ export class CasaLumaView {
       mesh.receiveShadow = mat !== glass && mat !== water;
       mesh.castShadow = false;
       if (mat === glass || mat === water) mesh.renderOrder = 1;
-      if (!thin) casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? (g.index.array as Uint32Array) : [...Array(g.getAttribute('position').count).keys()] });
+      if (!thin) {
+        casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? (g.index.array as Uint32Array) : [...Array(g.getAttribute('position').count).keys()] });
+        casterRuns.push({ runs: b.runs.get(g), indices: g.index ? g.index.count : g.getAttribute('position').count });
+      }
     }
     this.group.add(foliage.group);
     if (this.farPanels.size) {
@@ -368,9 +442,27 @@ export class CasaLumaView {
       const proxy = shadowProxy(casters, kit.shadowCasterMaterial);
       this.geometries.push(proxy.geometry);
       this.group.add(proxy);
+      if (building) this.keyed.push(new KeyedIndex(proxy.geometry, concatRuns(casterRuns)));
     } else {
       for (const c of this.group.children) (c as THREE.Mesh).castShadow = true;
     }
+  }
+
+  /** The merged meshes (and the shadow proxy) whose triangles go with the house's chunks, when it is destructible. */
+  private readonly keyed: KeyedIndex[] = [];
+
+  /** The share of the house's own meshes still drawn (1 whole; debug and e2e). */
+  get drawn(): number {
+    return drawnShare(this.keyed);
+  }
+  private readonly destruction: Destruction | null;
+  private readonly alive = (id: number): boolean => this.destruction?.isAlive(id) ?? true;
+
+  /** The house's chunks changed: hide the fallen ones' triangles and the furnishings that went with them. */
+  refresh(): void {
+    if (!this.destruction) return;
+    for (const k of this.keyed) k.write(this.alive);
+    for (const inst of this.instances) hideFallenInstances(inst, this.alive);
   }
 
   /** Rugs and other flat things: no shadows cast. */
@@ -682,15 +774,18 @@ export class CasaLumaView {
     if (this.dressed || !this.assets) return;
     this.dressed = true;
     const low = this.opts.tier === 'low';
-    const groups = new Map<string, { id: string; h: number; at: { x: number; y: number; z: number; yaw: number }[] }>();
+    const groups = new Map<string, { id: string; h: number; at: { x: number; y: number; z: number; yaw: number }[]; owners: number[] }>();
+    const building = this.destruction?.buildings.find((x) => x.house === 'casa');
+    const owners = building ? houseFurnitureOwners(this.house, this.destruction!.chunks.slice(building.first, building.first + building.count)) : [];
     let thinning = 0;
-    for (const f of this.house.furniture) {
+    for (const [i, f] of this.house.furniture.entries()) {
       if (!f.view) continue;
       // Low keeps every other shrub in the planters.
       if (low && f.kind === 'park/ixora' && thinning++ % 2) continue;
       const key = `${f.kind}|${f.h}`;
-      const g = groups.get(key) ?? { id: `props/${f.kind}`, h: f.h, at: [] };
+      const g = groups.get(key) ?? { id: `props/${f.kind}`, h: f.h, at: [], owners: [] };
       g.at.push({ x: f.x, y: f.y, z: f.z, yaw: f.yaw });
+      g.owners.push(owners[i] ?? -1);
       groups.set(key, g);
     }
     for (const g of groups.values()) {
@@ -704,9 +799,11 @@ export class CasaLumaView {
           inst.traverse((o) => {
             o.castShadow = this.opts.tier === 'high';
             o.receiveShadow = true;
+            if ((o as THREE.InstancedMesh).isInstancedMesh) o.userData.owners = g.owners;
           });
           this.group.add(inst);
           this.instances.push(inst);
+          if (this.destruction) hideFallenInstances(inst, this.alive);
         })
         .catch((e: unknown) => console.warn(`${g.id} failed to load`, e));
     }

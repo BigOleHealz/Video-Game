@@ -1,6 +1,38 @@
 # Destructible buildings
 
-Status: **phase 2 built** (2026-12-02, branch `destruction-phase-2`): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. The tall buildings and the mansions are still to come. Phase 1 (walk-ins, rebuild) is described below it.
+Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo Mare and Casa Luma break, lose storeys and come down. **Towers built** (2026-12-02): every mainland tower and apartment block loses its upper floors. Phase 2 (2026-12-02): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. Phase 1 (walk-ins, rebuild) is described below.
+
+### Mansions as built
+
+- **Chunks from the houses' own boxes** (`shared/estates/house-chunks.ts`): a house is already a list of solid boxes (`House.parts`), so its chunks are those boxes. Long walls and glass runs are cut into panels about 2.6 m wide, floor slabs into 3 m tiles, and a piece drawn as one shape (an arch, a column, a hip roof: `HousePart.whole`) stays whole. Low pieces on the ground (steps, kerbs, the pool's coping) never fall and stay plain colliders; a chunk standing on one is `footed` (grounded). Palazzo Mare has 802 chunks, Casa Luma 407, appended after every kit building so no other chunk id moved.
+- **Support** (`Destruction.unsupportedHouse`): plain connection would let one wing hold up the whole house, so a house uses its own rule. A piece is held by what it stands on (or the ground, or a footed piece), and at most one piece out sideways from that (more if it reached further when whole: Casa Luma's cantilever over the pool). Nothing hangs from what's over it. A piece needs at least half of what it stood on when whole, so an upper wall whose storey is gone isn't held up by the edge of a wing's roof slab. Big pieces (over 30 m² in plan: the roofs' strips) need support under three of their four quarters, are never held from the side, and side-by-side strips under one drawn roof fall together. The result: one rocket blows a hole (about 15 chunks at the portico), and knocking out the ground storey brings the upper floor and the roof down, bar the ends that still reach a standing wing.
+- **Furniture:** upstairs it goes with the slab under it; a hanging lamp with the ceiling over it; downstairs, indoors, it is buried with the ceiling over it; outdoors it stays. Solid pieces are fixtures, so their colliders go too.
+- **Drawing, no extra draw calls:** each house is still a few merged meshes. `MergeBuilder` keys every piece with its chunk and lays each mesh out in key order; `KeyedIndex` (`client/keyed-mesh.ts`) packs the index with only the standing chunks' runs, so a fallen piece vanishes without rebuilding geometry, and the rebuild puts it back. The shadow proxy is keyed the same way (`concatRuns`), and instanced furniture, paintings and balusters hide per instance (`hideFallenInstances`). Walls and slabs are drawn cut where their chunks meet, with world-space UVs so the texture runs on; trim, a floor's finish and anything not a collider go with the chunk they overlap most (`dressOwner`, `dressPieces`), a drawn roof with its own roof strips, and a piece that touches no chunk with what it sits on (`marePieces`).
+- **Everything else is shared with the kit buildings:** debris, dust, rubble and mounds, crush damage, the wanted-level hit, the 10-minute rebuild.
+- **Cost:** `new Destruction` about 26 ms in the container with both houses (28 ms before, within noise); a house's first damage works out its neighbours and its intact reach once (about 10 to 20 ms in the container, cold), and each later break costs 1 to 8 ms.
+- **Not yet:** the safe heist doesn't react when the safe's room comes down (the safe is just hidden until the rebuild); a mansion's first-damage setup isn't in the server warm-up.
+
+![Palazzo Mare: a rocket's hole in the portico, the hall behind it (Low, headless)](../reference/destruction/mansion-hole.png)
+
+![Palazzo Mare after its ground storey was knocked out: the main block down, the wings standing](../reference/destruction/mansion-collapse.png)
+
+![Casa Luma after its ground floor was knocked out: the whole house down, the pool's glass fence standing](../reference/destruction/casa-collapse.png)
+
+### Towers as built (upper floors only)
+
+- **Which:** the eight mainland towers and apartment blocks (`tower-w1`, `tower-w2`, `apartments-w`, `hero-maravela`, `apartments-c1`, `tower-c1`, `hero-810`, `tower-c2`) are `destructible`. `walkInBase` (`shared/world/kit-plan.ts`) gives the first destructible storey: the top third of a tower's storeys, two to four of them (owner's rule: towers lose upper floors only). Everything below stays one solid kit block (its collider is the footprint up to `walkInFloor`), so a tower never comes down to the street. The bank tower, the casino and the base stay as they were.
+- **Real rooms behind every upper wall:** `walkInPlan` plans the upper storeys like any walk-in (`plan.base`): rooms, partitions, furniture and a stairwell between them, but no street doors. Hotel Maravela's floors are guest rooms and suites; the glass towers are offices with break rooms and lounges; the others are flats. `fracture()` cuts only those storeys; their chunks carry `on` (the floor they stand on), and that floor counts as the ground for support.
+- **Coming down:** a tower's partitions are light walls that hold nothing up, so a rocket only blows a hole, but knocking out a storey's facade all round brings everything above it down onto that floor. The rubble and the mound (`Mound.y`) land on the tower's floor, inside its walls; debris lands there too (`DestructionView` platforms). Crush damage hits whoever is on that floor under the falling floors, not the street far below. The rebuild waits for nobody standing on the floor (players at the tower's foot don't count). Heat and the 10-minute rebuild work as for any building.
+- **Drawing (no draw calls while intact):** an intact tower is drawn whole in its cell's merged kit city, exactly as before. When it first takes damage, the client builds its cell again (`CellStreamer.reload`): the kit city draws the tower only up to its destructible floors (`buildCity`'s `lower`, a sliced far shell), and the cell's `ChunkSkin` draws the upper floors cut into chunks, with their rooms (drawn within `INTERIOR_RANGE` of the camera, height included). The rebuild swaps back. Broken windows on an intact tower still show the painted shop rooms; on a damaged one, the real rooms (`realRooms` on the skin's group).
+- **Cost:** 3,039 chunks in all (1,619 before); `new Destruction` about 28 ms in the container. Rebuilding a damaged tower's cell on the main thread took 39 to 118 ms in the headless software renderer (it re-cuts the cell's walk-ins too); the same follow-up as phase 1 applies (cut chunks in a worker).
+- **Debug:** `__game.towers` (each tower's fallen chunk count and whether it is drawn chunked, plus cell rebuilds and their last cost). An e2e server can set off a blast with `BLAST_AT=x,y,z,seconds` (`e2e/tower-floors.spec.ts`).
+- **Not yet:** a way up to the upper floors other than a breach or the air (roof access from the stair head-house), the hero towers' pocket rooms reacting when their storey fails, and full tower collapse (phase 5).
+
+![Hotel Maravela breached: hotel rooms behind the hole (Low, headless)](../reference/destruction/tower-breach-rooms.png)
+
+![A hole in tower-c2's upper floors](../reference/destruction/tower-breach.png)
+
+![tower-c2 after its upper floors came down: the mound on the floor they stood on](../reference/destruction/tower-top-collapse.png)
 
 ### Phase 2 as built
 
@@ -258,7 +290,7 @@ Chunk ids are `uint16`; the whole city fits with room to spare even after adding
 
 ### Phase 2b notes (mansions)
 
-- The mansions are `open` footprints whose collision comes from `houseStatics()` in the estate modules, not `fracture()`. Give each static wall, slab and column box a chunk id (subdividing long walls into about 2 m panels) from the estate's own file, so `Destruction` can index estate chunks alongside kit chunks. The client already builds them from the same boxes, so the art can be cut the same way `chunk-skin.ts` cuts kit shells.
+- Built: see "Mansions as built" at the top.
 - Safe rooms: if the room holding a safe collapses mid-heist, the heist fails and the safe resets with the rebuild.
 
 ### Phase 2 notes (floors)

@@ -1245,7 +1245,7 @@ export const MARE_PIECES: readonly MarePiece[] = builder.pieces;
 /** The house as the estates' systems know it: colliders, doorways, furniture, rooms, the safe and lights. */
 export function palazzoMare(): HouseDraft {
   const parts: HousePart[] = MARE_PIECES.filter((p) => p.solid).map((p) => {
-    const part: HousePart = { surface: 'stone', x: p.x, z: p.z, w: p.w, d: p.d, bottom: p.bottom, top: p.top, solid: true };
+    const part: HousePart = { surface: 'stone', x: p.x, z: p.z, w: p.w, d: p.d, bottom: p.bottom, top: p.top, solid: true, ...(p.shape !== 'box' && { whole: true as const }) };
     // Glass is drawn thin; give its collider a face so it is made at least 12 cm thick.
     if ((p.mat === 'glass' || p.mat === 'upperGlass') && p.alongX !== undefined) part.face = { alongX: p.alongX, side: p.side ?? 1 };
     return part;
