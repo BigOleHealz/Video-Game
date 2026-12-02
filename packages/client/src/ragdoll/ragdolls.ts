@@ -215,6 +215,8 @@ export class Ragdolls {
   private marks = new Map<string, { parts: string[]; at: number }>();
   /** Told when a blast kills someone drawn, as they go limp: their key, the blast (where, how close) and the tick. */
   onBlastDeath?: (key: string, blast: { x: number; y: number; z: number; strength: number }, tick: number) => void;
+  /** A body coming down into the bay: where, its weight (kg) and how fast it was falling (m/s). One call per body per fall. */
+  onSplash?: (x: number, z: number, mass: number, speed: number) => void;
   /** Draws the wound on each stump (gore); unset, a cut part just shrinks away. */
   stumps?: StumpFactory;
   /** Someone's model was made whole again or handed to someone else (respawned, reused, no longer drawn): what was stuck on it goes. */
@@ -364,7 +366,8 @@ export class Ragdolls {
         c.body.setNextKinematicRotation(yawQuat(yaw));
       }
       for (const p of active) {
-        water(p.limp!.bodies!, RAGDOLL_STEP);
+        const fell = water(p.limp!.bodies!, RAGDOLL_STEP);
+        if (fell && this.onSplash) this.onSplash(fell.x, fell.z, fell.mass, fell.speed);
         if (p.hold) pull(p.limp!.bodies![0]!, p.hold, a, RAGDOLL_STEP);
       }
       this.world.step();
@@ -1115,12 +1118,29 @@ function loosen(bodies: RAPIER.RigidBody[]): void {
   }
 }
 
-/** Buoyancy and drag on every part under the surface: impulses for one step of `dt`. */
-function water(bodies: RAPIER.RigidBody[], dt: number): void {
+/** Parts of bodies last seen above the surface, to tell when one goes in (a part can only splash once per fall). */
+const dry = new WeakSet<RAPIER.RigidBody>();
+/** A fall into the water this fast (m/s) or slower is a wade, not a splash. */
+const SPLASH_SPEED = 2;
+
+/**
+ * Buoyancy and drag on every part under the surface: impulses for one step of `dt`. Returns the body's entry if any
+ * part went in this step hard enough to splash (the summed weight of those parts, the fastest fall, where).
+ */
+function water(bodies: RAPIER.RigidBody[], dt: number): { x: number; z: number; mass: number; speed: number } | null {
   const drag = 1 - Math.exp(-WATER_DRAG * dt);
   const spin = 1 - Math.exp(-WATER_SPIN_DRAG * dt);
+  let fell: { x: number; z: number; mass: number; speed: number } | null = null;
   for (const b of bodies) {
     const t = b.translation();
+    if (t.y > WATER_LEVEL + 0.1) {
+      dry.add(b);
+      continue;
+    }
+    if (dry.delete(b) && b.linvel().y < -SPLASH_SPEED) {
+      const v = b.linvel();
+      fell = fell ? { x: fell.x, z: fell.z, mass: fell.mass + b.mass(), speed: Math.max(fell.speed, -v.y) } : { x: t.x, z: t.z, mass: b.mass(), speed: -v.y };
+    }
     // How far under (0 at the surface, 1 a few centimetres down): a part breaks the surface gradually.
     const f = Math.max(0, Math.min(1, (WATER_LEVEL + 0.08 - t.y) / 0.16));
     if (f === 0) continue;
@@ -1131,6 +1151,7 @@ function water(bodies: RAPIER.RigidBody[], dt: number): void {
     const k = 1 - f * spin;
     b.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true);
   }
+  return fell;
 }
 
 /** The holder's pull on the pelvis, its target eased from last frame's to this frame's over the frame's steps. */
