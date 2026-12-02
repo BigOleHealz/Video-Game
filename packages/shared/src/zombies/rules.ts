@@ -1,6 +1,6 @@
 import { TICK_HZ } from '../constants';
 import { KNOCKDOWN_TICKS } from '../combat';
-import { POLICE_LOOK } from '../net/codec';
+import { LUCERO_LOOK, POLICE_LOOK } from '../net/codec';
 
 /**
  * Zombie Survival: co-op waves in a living city. Pure and deterministic (the clock is the server tick), so the server
@@ -36,7 +36,7 @@ export const zombieLook = (body: number): number => ZOMBIE_LOOK + Math.max(0, Ma
 /** The body of an infected look (see zombieLook). */
 export const zombieBody = (look: number): number => look - ZOMBIE_LOOK;
 /** The infected body for someone who wore `look` (a pedestrian's street body, or POLICE_LOOK and up for an officer). */
-export const bodyFromLook = (look: number): number => (look >= POLICE_LOOK ? ZOMBIE_POLICE_BODY + (look - POLICE_LOOK) : look);
+export const bodyFromLook = (look: number): number => (look >= POLICE_LOOK ? ZOMBIE_POLICE_BODY + (look - POLICE_LOOK) : look >= LUCERO_LOOK ? look - LUCERO_LOOK : look);
 
 /** The start marker, on the plaza crossing of Harbor Key's east avenue and middle street. */
 export const ZOMBIE_ZONE = { x: 30, z: -216, radius: 4 } as const;

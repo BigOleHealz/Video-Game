@@ -7,6 +7,7 @@ import { seededDecks, seededRandom } from './casino';
 import { warmUp } from './warmup';
 import { Room } from './room';
 import { BeachClub } from './beach-club';
+import { LuceroCrowd } from './club-lucero';
 import { DEFAULT_ROOM_OPTIONS, RoomManager, type RoomSlot } from './room-manager';
 import { createStaticHandler } from './static';
 import type { AccountService } from './accounts/service';
@@ -175,13 +176,18 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const squashed = room.combat.takeSquashed();
     const peds = room.snapshotPeds();
     const dogs = room.dogs.snapshot();
-    // The Beach Club's party goes only to players near enough to see it: the rest get the snapshot without them.
+    // The Beach Club's party and Club Lucero's people go only to players near enough to see them: the rest get the snapshot without them.
     const party = room.beachClub ? new Set(room.beachClub.partiers().map((p) => p.id)) : null;
-    let pedsAway: PedSnapshot[] | null = null;
+    const lucero = new Set(room.luceroCrowd.present());
+    const pedsAway: Record<string, PedSnapshot[]> = {};
     const pedsFor = (id: number): PedSnapshot[] => {
       const p = room.sim.players.get(id);
-      if (!party || !p || BeachClub.seesParty(p.x, p.z)) return peds;
-      return (pedsAway ??= peds.filter((q) => !party.has(q.id)));
+      if (!p) return peds;
+      const noParty = !!party && !BeachClub.seesParty(p.x, p.z);
+      const noLucero = lucero.size > 0 && !LuceroCrowd.sees(p.x, p.z);
+      if (!noParty && !noLucero) return peds;
+      const key = `${noParty ? 1 : 0}${noLucero ? 1 : 0}`;
+      return (pedsAway[key] ??= peds.filter((q) => !(noParty && party!.has(q.id)) && !(noLucero && lucero.has(q.id))));
     };
     const swings = room.combat.takeSwings();
     const pickups = room.pickups.list();

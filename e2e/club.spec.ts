@@ -48,7 +48,8 @@ interface GameDebug {
   status: string;
   self: { x: number; y: number; z: number } | null;
   remotes: { id: number; x: number; z: number }[];
-  clubInterior: { built: boolean; people: number; doors: number[]; inside: boolean } | null;
+  clubInterior: { built: boolean; doors: number[]; inside: boolean } | null;
+  peds: { x: number; z: number; health: number }[];
   press(code: string, down: boolean): void;
   setYaw(yaw: number): void;
 }
@@ -119,13 +120,11 @@ test('two players walk into Club Lucero through the front door and see each othe
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   await Promise.all([join(a), join(b)]);
 
-  // The room builds round the carpet (it's within 40 m): let its people load before walking, so their first draws (and
-  // Medium's one-time light rebuild) don't land mid-walk on a software renderer.
-  // CI's e2e jobs run without built assets (players are capsules), and then the room has no people: only check them
-  // where the models are there.
+  // The room builds round the carpet (it's within 40 m). Its dancers, bartender and patrons are server pedestrians, sent to
+  // anyone near the club: they're in the snapshot whether or not the models are built.
   for (const page of [a, b]) {
     await expect.poll(() => game(page, (g) => g.clubInterior?.built ?? false), { timeout: 60_000 }).toBe(true);
-    if (await game(page, (g) => g.assets)) await expect.poll(() => game(page, (g) => g.clubInterior?.people ?? 0), { timeout: 150_000 }).toBeGreaterThanOrEqual(4);
+    await expect.poll(() => game(page, (g) => g.peds.filter((p) => p.health > 0 && p.x > -74 && p.x < -60 && p.z > 2 && p.z < 18).length), { timeout: 60_000 }).toBeGreaterThanOrEqual(10);
   }
 
   // Straight in through the doors (x -67, z 18) and the arch (z 14.8) to either side of the walk in from the arch. One after the

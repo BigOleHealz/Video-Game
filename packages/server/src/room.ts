@@ -20,7 +20,7 @@ import {
   CITY_WITH_BASE,
   MAX_HEALTH,
   LOADOUTS,
-  DRIVE_BY_WEAPON,
+  driveByWeapon,
   type Armory,
   createRng,
   inWater,
@@ -72,6 +72,7 @@ import {
 import { Bank } from './bank';
 import { Market } from './market';
 import { LanternCafe } from './lantern-cafe';
+import { LuceroCrowd } from './club-lucero';
 import { Basketball } from './basketball';
 import { Volleyball } from './volleyball';
 import { SkatePark } from './skate-park';
@@ -204,6 +205,7 @@ export class Room {
   readonly market: Market;
   /** Caffè Lanterna's barista, scooper and customer. */
   readonly cafe: LanternCafe;
+  readonly luceroCrowd: LuceroCrowd;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
   /** Kills and deaths per player this session (tallyOf). */
@@ -435,6 +437,15 @@ export class Room {
       pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
     });
     this.cafe = new LanternCafe(this.sim, { post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look), isAlive: (id) => this.peds.isAlive(id) });
+    this.luceroCrowd = new LuceroCrowd(this.sim, {
+      postPartier: (x, z, yaw, look, y) => this.peds.postPartier(x, z, yaw, look, y),
+      stage: (id, x, z, yaw, speed, act, y, stance) => this.peds.stage(id, x, z, yaw, speed, act, y, stance),
+      hunker: (id, tick, ticks) => this.peds.hunker(id, tick, ticks),
+      fright: (id, tick) => this.peds.fright(id, tick),
+      where: (id) => this.peds.partierAt(id),
+      isAlive: (id) => this.peds.isAlive(id),
+      players: () => this.sim.players.values(),
+    });
     this.economy.onItems = (id, items) => this.market.give(id, items);
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
@@ -707,6 +718,7 @@ export class Room {
     this.basketball?.step(this.tick);
     this.volleyball?.step(this.tick);
     this.beachClub?.step(this.tick);
+    this.luceroCrowd.step(this.tick);
     this.skatePark?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);
@@ -904,7 +916,7 @@ export class Room {
       const arms = this.combat.arms.get(id);
       // Shooting out of a car window: the sidearm is what they hold, and others are told where it points.
       const driveBy = !!arms?.driveBy && !!s.vehicle;
-      const weapon = driveBy ? DRIVE_BY_WEAPON : arms?.weapon ?? 0;
+      const weapon = (driveBy ? driveByWeapon(arms!.weapon, arms!.owned) : null) ?? arms?.weapon ?? 0;
       const snap: PlayerSnapshot = { id, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: s.vehicle, health: s.health ?? MAX_HEALTH, weapon, ammo: arms?.ammo[weapon] ?? 0, reloading: !!arms?.reloadUntil, down: isDown(s), wanted: this.police.view(id, this.tick), cash: this.economy.cash(id), owned: arms?.owned ?? LOADOUTS[this.combat.armory].owned, ...(arms?.pitch ? { aim: arms.pitch } : {}) };
       if (driveBy) snap.driveBy = arms!.aim;
       if (s.seat) snap.seat = s.seat;
