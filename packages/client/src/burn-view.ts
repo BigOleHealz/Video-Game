@@ -27,16 +27,20 @@ export interface CorpseFire {
 }
 
 /** A body burns this long (s) where it lies: full flames, then dying down over the last CORPSE_FADE. */
-export const CORPSE_FLAME = 13;
-const CORPSE_FADE = 5;
+export const CORPSE_FLAME = 14;
+const CORPSE_FADE = 4;
 /** Then smoulders (embers and smoke) until this long after it caught (s). */
 export const CORPSE_SMOULDER = 45;
 /** Charred through this long after it caught (s). */
 export const CHAR_SECONDS = 7;
 /** A charred body's albedo: this share of what it was (almost black). */
-const CHAR_DARK = 0.045;
-/** The glow of the burning body through its emissive (linear), fading as the fire dies. */
-const GLOW = new THREE.Color(0.9, 0.2, 0.03);
+const CHAR_DARK = 0.012;
+/**
+ * The glow of the burning body through its emissive (linear): a dull red heat under the flames, not a lamp (a strong
+ * glow over the whole body read as an orange statue, and any left once the flames die tints the black wine-red).
+ * Only while it flames; the embers after are particles.
+ */
+const GLOW = new THREE.Color(0.12, 0.018, 0.001);
 /** Someone seen burning within this long (s) before they're seen dead died burning. */
 const DIED_BURNING = 1.5;
 /** Bodies burning at once, at most (the oldest go out first). */
@@ -63,11 +67,10 @@ export function charAmount(t: number): number {
   return k * k * (3 - 2 * k);
 }
 
-/** The glow through a burning body (0..1): hot while it flames, gone a while after. */
+/** The glow through a burning body (0..1): only while it flames. */
 export function corpseGlow(t: number): number {
   if (t < 0) return 0;
-  const on = Math.min(1, t / 1.5);
-  return on * Math.max(0, 1 - Math.max(0, t - (CORPSE_FLAME - CORPSE_FADE)) / (CORPSE_FADE + 10));
+  return corpseFlame(t) * Math.min(1, t / 1.5);
 }
 
 interface Swap {
@@ -103,8 +106,8 @@ export class Burns {
   constructor(private fx: CorpseFire, private body: (id: number) => BurnBody | null) {}
 
   /** Bodies burning or charred, by id, and how long since each caught (s). */
-  get bodies(): { id: number; t: number; char: number }[] {
-    return [...this.corpses].map(([id, c]) => ({ id, t: c.t, char: charAmount(c.t) }));
+  get bodies(): { id: number; t: number; char: number; bones: number; at: number[] }[] {
+    return [...this.corpses].map(([id, c]) => ({ id, t: c.t, char: charAmount(c.t), bones: c.bones.length, at: c.points[0] ? [c.points[0].x, c.points[0].y, c.points[0].z] : [] }));
   }
 
   /**
@@ -165,6 +168,11 @@ export class Burns {
   age(id: number, t: number): void {
     const c = this.corpses.get(id);
     if (c) c.t = t;
+  }
+
+  /** Whether a body is burning, smouldering or charred (it doesn't bleed). */
+  has(id: number): boolean {
+    return this.corpses.has(id);
   }
 
   /** Whether a body is burning now (flames, not only smouldering). */
@@ -230,8 +238,8 @@ export class Burns {
     for (const s of c.swaps) {
       s.copy.color.copy(s.color).multiplyScalar(1 - (1 - CHAR_DARK) * char);
       // A little warmth left in the black: charred, not painted.
-      s.copy.color.r += 0.006 * char;
-      s.copy.roughness = s.roughness + (0.95 - s.roughness) * char;
+      s.copy.color.r += 0.003 * char;
+      s.copy.roughness = s.roughness + (1 - s.roughness) * char;
       s.copy.emissive.copy(s.emissive).lerp(GLOW, Math.min(1, glow * flicker));
     }
   }

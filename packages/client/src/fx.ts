@@ -2120,10 +2120,10 @@ export class Effects {
 
   /** Someone on fire, standing at (x, y, z) (their feet): flames licking up the body, and smoke. Call every frame. */
   burnBody(key: number, x: number, y: number, z: number, dt: number): void {
-    let acc = (this.burnEmit.get(key) ?? 0) + 34 * this.detail * dt;
+    let acc = (this.burnEmit.get(key) ?? 0) + 56 * Math.max(0.6, this.detail) * dt;
     while (acc >= 1) {
       acc -= 1;
-      const h = 0.15 + this.r() * 1.4;
+      const h = 0.15 + this.r() * 1.45;
       const f = this.fire.spawn();
       Object.assign(f, {
         x: x + (this.r() - 0.5) * 0.45, y: y + h, z: z + (this.r() - 0.5) * 0.45,
@@ -2151,14 +2151,14 @@ export class Effects {
   burnCorpse(key: number, points: readonly THREE.Vector3[], flame: number, smoulder: number, dt: number): void {
     if (!points.length) return;
     const ground = points.reduce((m, p) => Math.min(m, p.y), Infinity) - 0.15;
-    let acc = (this.corpseEmit.get(key) ?? 0) + (46 * flame + 9 * smoulder) * Math.max(0.5, this.detail) * dt;
+    let acc = (this.corpseEmit.get(key) ?? 0) + (75 * flame + 18 * smoulder) * Math.max(0.6, this.detail) * dt;
     while (acc >= 1) {
       acc -= 1;
       const p = points[Math.floor(this.r() * points.length)]!;
       const ember = this.r() * (flame + smoulder) >= flame;
       if (!ember) {
         const f = this.fire.spawn();
-        const size = 0.32 + this.r() * 0.22;
+        const size = 0.4 + this.r() * 0.28;
         Object.assign(f, {
           x: p.x + (this.r() - 0.5) * 0.22, y: p.y + this.r() * 0.08, z: p.z + (this.r() - 0.5) * 0.22,
           vx: (this.r() - 0.5) * 0.3, vy: 1.1 + this.r() * 1.2, vz: (this.r() - 0.5) * 0.3,
@@ -2179,14 +2179,14 @@ export class Effects {
         Object.assign(e, {
           x: p.x + (this.r() - 0.5) * 0.3, y: p.y + this.r() * 0.05, z: p.z + (this.r() - 0.5) * 0.3,
           vx: (this.r() - 0.5) * 0.25, vy: 0.25 + this.r() * 0.5, vz: (this.r() - 0.5) * 0.25,
-          life: 0.7 + this.r() * 0.9, s0: 0.045 + this.r() * 0.035, s1: 0.02, alpha: 1, lift: 0.6, drag: 0.4, spin: 0, floor: ground,
+          life: 0.7 + this.r() * 0.9, s0: 0.06 + this.r() * 0.05, s1: 0.025, alpha: 1, lift: 0.6, drag: 0.4, spin: 0, floor: ground,
           e0: 0, e1: 0.15,
         });
         e.c0.setRGB(1.3, 0.42, 0.04);
         e.c1.setRGB(0.5, 0.05, 0);
-        if (this.r() < 0.35) {
+        if (this.r() < 0.5) {
           const sm = this.smoke.spawn();
-          Object.assign(sm, { x: p.x + (this.r() - 0.5) * 0.2, y: p.y + 0.15, z: p.z + (this.r() - 0.5) * 0.2, vx: (this.r() - 0.5) * 0.2, vy: 0.45 + this.r() * 0.35, vz: (this.r() - 0.5) * 0.2, life: 2.6 + this.r() * 1.5, s0: 0.18, s1: 1.1, alpha: 0.32 * Math.max(0.4, smoulder), lift: 0.25, drag: 0.5, spin: (this.r() - 0.5) * 0.6, floor: ground, e0: 0.1, e1: 0.5 });
+          Object.assign(sm, { x: p.x + (this.r() - 0.5) * 0.2, y: p.y + 0.15, z: p.z + (this.r() - 0.5) * 0.2, vx: (this.r() - 0.5) * 0.2, vy: 0.45 + this.r() * 0.35, vz: (this.r() - 0.5) * 0.2, life: 2.6 + this.r() * 1.5, s0: 0.22, s1: 1.4, alpha: 0.42 * Math.max(0.4, smoulder), lift: 0.25, drag: 0.5, spin: (this.r() - 0.5) * 0.6, floor: ground, e0: 0.1, e1: 0.5 });
           sm.c0.set(0x3a3734);
           sm.c1.set(0x77726c);
         }

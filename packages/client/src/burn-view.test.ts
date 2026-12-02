@@ -74,7 +74,7 @@ describe('burning people', () => {
     const charred = a.mesh.material as THREE.MeshStandardMaterial;
     expect(charred).not.toBe(a.shared);
     expect(Math.max(charred.color.r, charred.color.g, charred.color.b)).toBeLessThan(0.04);
-    expect(charred.emissive.r).toBeGreaterThan(0.2);
+    expect(charred.emissive.r).toBeGreaterThan(0.05);
     // The shared material is untouched.
     expect(a.shared.color.getHex()).toBe(0xc08060);
     run([], CORPSE_FLAME);

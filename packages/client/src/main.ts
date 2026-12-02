@@ -1933,6 +1933,20 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Puts a burning body `t` s into its fire (burning, smouldering, cold and charred): for screenshots. */
     burnAge: (id: number, t: number) => burns.age(id, t),
     /**
+     * Steps the fire on people for `seconds` in sixtieths (flames on everyone burning, bodies burning and smouldering),
+     * frame-exact: for screenshots with fxSpeed 0, which holds it there.
+     */
+    burnFx: (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        for (const id of serverBurning) {
+          const at = drawnAt(id);
+          if (at && !burnBody(id)?.dead) fx.burnBody(id, at.x, at.y, at.z, 1 / 60);
+        }
+        burns.update(serverBurning, 1 / 60);
+        fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
+      }
+    },
+    /**
      * Sprays our flamethrower's fire locally for `seconds` (no damage), stepped in sixtieths, and sets anyone in
      * `burning` alight for the look: for screenshots and tuning. Hold it there with fxSpeed 0.
      */
@@ -2976,7 +2990,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const key of jawHolding) jawHeld.add(key);
     ragdolls.step(frameDt);
     if (gore) {
-      const still = ragdolls.bodies().filter((b) => !b.simulating);
+      // A body that burnt doesn't bleed out on the ground: the fire seared it.
+      const still = ragdolls.bodies().filter((b) => !b.simulating && !burns.has(Number(b.key.slice(1))));
       const bleeding: { key: string; x: number; y: number; z: number }[] = [...still, ...debugBodies];
       if (wounds) {
         wounds.update(frameDt, (key) => ragdolls.aliveOf(key));
