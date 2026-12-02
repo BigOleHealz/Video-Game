@@ -50,6 +50,7 @@ interface Tower {
 }
 interface GameDebug {
   snapshots: number;
+  kit: boolean;
   skins: number;
   towers: { list: Tower[]; reloads: number; reloadMs: number };
 }
@@ -68,12 +69,14 @@ test("a blast takes a hole out of a tower's upper floors, for the player there a
   const viewport = { width: 480, height: 270 };
   const a = await (await browser.newContext({ viewport })).newPage();
   await join(a);
+  // CI's e2e runs without the built assets: no kit, every chunk a plain box. The drawing checks need the kit.
+  const kit = await game(a, (g) => g.kit);
   // Whole until the blast: drawn with the kit city, like any building.
   const before = await tower(a);
   if (before.down === 0) expect(before.chunked).toBe(false);
   await expect.poll(async () => (await tower(a)).down, { timeout: 90_000 }).toBeGreaterThan(0);
   // Its cell now draws the upper floors chunked (rooms behind the hole), the storeys below still whole.
-  await expect.poll(async () => (await tower(a)).chunked).toBe(true);
+  if (kit) await expect.poll(async () => (await tower(a)).chunked).toBe(true);
   const down = (await tower(a)).down;
   const towers = await game(a, (g) => g.towers);
   test.info().annotations.push({ type: 'reload', description: `${towers.reloads} cell rebuilds, last ${towers.reloadMs.toFixed(1)} ms` });
@@ -83,7 +86,7 @@ test("a blast takes a hole out of a tower's upper floors, for the player there a
   const b = await (await browser.newContext({ viewport })).newPage();
   await join(b);
   await expect.poll(async () => (await tower(b)).down).toBe(down);
-  await expect.poll(async () => (await tower(b)).chunked).toBe(true);
+  if (kit) await expect.poll(async () => (await tower(b)).chunked).toBe(true);
   // The towers nobody touched stay in the kit city.
   for (const p of [a, b]) {
     const others = (await game(p, (g) => g.towers.list)).filter((t) => t.id !== 'tower-c2');

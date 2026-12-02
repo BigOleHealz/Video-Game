@@ -431,7 +431,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let reloadCells = (): void => {};
   /** For tests: how many tower cells were rebuilt, and how long the last batch took (ms, on the main thread). */
   const towerReloads = { count: 0, ms: 0 };
-  let towerState = (): { id: string; index: number; down: number; chunked: boolean }[] => [];
+  // Without the kit (dev capsules, e2e without built assets) every chunk is a plain box: nothing is chunked.
+  let towerState = (): { id: string; index: number; down: number; chunked: boolean }[] =>
+    sim.destruction.buildings.filter((b) => b.ground > 0).map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: false }));
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
   let baseView: BaseView | null = null;
