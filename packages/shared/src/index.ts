@@ -38,6 +38,7 @@ export * from './world/day-clock';
 export * from './world/route';
 export * from './combat';
 export * from './rockets';
+export * from './mortar';
 export * from './pickups';
 export * from './world/lanes';
 export * from './casino';

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RocketSound } from './audio/rockets';
-import { WATER_LEVEL, aimHeight, aimRay, ROCKET_START, RocketKind, rocketAt, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
+import { WATER_LEVEL, aimHeight, aimRay, ballisticVelocity, isMortar, ROCKET_START, RocketKind, rocketAt, rocketDirection, rocketSpeed, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
 import type { Effects } from './fx';
 import { missileIncoming } from './lock-hud';
 import { STINGER_MISSILE_TAIL } from './weapons';
@@ -59,6 +60,10 @@ export class RocketsView {
   /** A 120 mm shell: 0.12 m across, 0.7 m long, its tracer glowing at the base. */
   private shellGeometry = new THREE.CylinderGeometry(0.045, 0.06, 0.7, 10).rotateX(Math.PI / 2);
   private shellMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x2b2a26, roughness: 0.45, metalness: 0.7, emissive: 0x3a1a00 });
+  /** A 60 mm mortar bomb along -Z: the teardrop body (nose forward), the tail boom and its fins. Olive with a yellow band. */
+  private bombGeometry = mortarBombGeometry();
+  private bombMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x4d5238, roughness: 0.55, metalness: 0.3 });
+  private v = { x: 0, y: 0, z: 0 };
 
   /** The Stinger's missile (its launcher's model, weapons.ts), once loaded; till then its missile draws as an RPG rocket. */
   missileModel: () => THREE.Group | null = () => null;
@@ -74,6 +79,12 @@ export class RocketsView {
 
   /** The warhead (in the launcher model's frame, its middle WARHEAD_Z down the bore) centred on the rocket, and its motor behind. */
   private mesh(kind: number = RocketKind.Rpg): THREE.Object3D {
+    if (isMortar(kind)) {
+      const bomb = new THREE.Mesh(this.bombGeometry, this.bombMaterial);
+      bomb.castShadow = true;
+      this.group.add(bomb);
+      return bomb;
+    }
     if (kind === RocketKind.Shell) {
       const shell = new THREE.Mesh(this.shellGeometry, this.shellMaterial);
       this.group.add(shell);
@@ -109,6 +120,20 @@ export class RocketsView {
     this.fx.launch(rocket.x, rocket.y, rocket.z, rocket.dx, rocket.dy, rocket.dz, TUBE_LENGTH);
   }
 
+  /** We fired the mortar: its bomb leaves the tube now on the launch the server will work out from the same aim (mortar.ts mortarAim). */
+  predictMortar(shooter: number, tube: { x: number; y: number; z: number }, yaw: number, pitch: number, kind: number, tick: number): void {
+    const rocket: Rocket = { id: -1, shooter, x: tube.x, y: tube.y, z: tube.z, ...rocketDirection(yaw, pitch), tick, kind };
+    if (this.predicted) this.drop(this.predicted);
+    this.predicted = { rocket, mesh: this.mesh(kind), last: null, age: 0 };
+  }
+
+  /** Mortar bombs in the air (ours predicted included), each with where it was drawn this frame. */
+  mortars(): { id: number; rocket: Rocket; at: THREE.Vector3 }[] {
+    const out: { id: number; rocket: Rocket; at: THREE.Vector3 }[] = [];
+    for (const [id, f] of this.flying) if (isMortar(f.rocket.kind) && f.last) out.push({ id, rocket: f.rocket, at: f.mesh.position });
+    return out;
+  }
+
   /** We fired the tank's gun: the shell leaves the muzzle now, along the barrel as the server will fire it. */
   predictShell(shooter: number, tank: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'turret' | 'gun'>, tick: number): void {
     const m = tankMuzzle(tank);
@@ -141,7 +166,7 @@ export class RocketsView {
       // An aircraft's rockets aren't predicted, so our own launch flashes here too.
       if (r.shooter !== self || r.kind === RocketKind.Hydra || r.kind === RocketKind.Missile) {
         if (r.kind === RocketKind.Shell) this.fx.cannon(r.x, r.y, r.z, r.dx, r.dy, r.dz);
-        else this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, TUBE_LENGTH);
+        else if (!isMortar(r.kind)) this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, TUBE_LENGTH);
         this.onLaunch(r);
       }
     }
@@ -158,7 +183,7 @@ export class RocketsView {
     const out: RocketSound[] = [];
     const add = (id: number, f: Flying) => {
       // A tank shell has no motor to roar.
-      if (f.rocket.kind === RocketKind.Shell) return;
+      if (f.rocket.kind === RocketKind.Shell || isMortar(f.rocket.kind)) return;
       const p = f.mesh.position;
       out.push({ id, x: p.x, y: p.y, z: p.z, dx: f.rocket.dx, dy: f.rocket.dy, dz: f.rocket.dz });
     };
@@ -217,13 +242,18 @@ export class RocketsView {
     if (under && f.last && f.last.y >= WATER_LEVEL) this.fx.splash(at.x, at.z, 0.8);
     f.mesh.visible = !under;
     f.mesh.position.set(at.x, at.y, at.z);
-    f.mesh.quaternion.copy(this.q.setFromUnitVectors(this.forward, this.p.set(r.dx, r.dy, r.dz)));
+    // A mortar bomb noses over along its arc; everything else flies straight.
+    if (isMortar(r.kind)) {
+      const v = ballisticVelocity(r.dx, r.dy, r.dz, rocketSpeed(r), (Math.max(r.tick, tick) - r.tick) * TICK_DT, this.v);
+      f.mesh.quaternion.copy(this.q.setFromUnitVectors(this.forward, this.p.set(v.x, v.y, v.z).normalize()));
+    } else f.mesh.quaternion.copy(this.q.setFromUnitVectors(this.forward, this.p.set(r.dx, r.dy, r.dz)));
     const from = f.last ?? { x: r.x, y: r.y, z: r.z };
     if (under) {
       f.last = at;
       return;
     }
     if (r.kind === RocketKind.Shell) this.fx.shellTrail(from.x, from.y, from.z, at.x, at.y, at.z);
+    else if (isMortar(r.kind)) this.fx.mortarTrail(from.x, from.y, from.z, at.x, at.y, at.z);
     else this.fx.rocketTrail(from.x, from.y, from.z, at.x, at.y, at.z, r.dx, r.dy, r.dz);
     f.last = at;
   }
@@ -241,6 +271,31 @@ export class RocketsView {
     this.motorMaterial.dispose();
     this.shellGeometry.dispose();
     this.shellMaterial.dispose();
+    this.bombGeometry.dispose();
+    this.bombMaterial.dispose();
     this.group.removeFromParent();
   }
+}
+
+/** A 60 mm mortar bomb, about 35 cm long, nose along -Z, its middle at the origin: a teardrop body and a finned tail boom. */
+function mortarBombGeometry(): THREE.BufferGeometry {
+  // The body's profile, nose (y 0.17) to the tail's root (y -0.03), turned about Y and then laid along -Z.
+  const profile = [
+    [0, 0.17],
+    [0.012, 0.165],
+    [0.022, 0.15],
+    [0.028, 0.12],
+    [0.03, 0.08],
+    [0.03, 0.04],
+    [0.026, 0.0],
+    [0.016, -0.03],
+    [0, -0.03],
+  ].map(([r, y]) => new THREE.Vector2(r, y));
+  const body = new THREE.LatheGeometry(profile, 14);
+  const boom = new THREE.CylinderGeometry(0.008, 0.008, 0.13, 8).translate(0, -0.095, 0);
+  const fins = [0, 1, 2, 3].map((i) => new THREE.BoxGeometry(0.05, 0.05, 0.002).translate(0, -0.14, 0).rotateY((i * Math.PI) / 4));
+  const parts = [body, boom, ...fins].map((g) => g.toNonIndexed());
+  const merged = mergeGeometries(parts)!;
+  for (const g of [body, boom, ...fins, ...parts]) g.dispose();
+  return merged.rotateX(-Math.PI / 2);
 }

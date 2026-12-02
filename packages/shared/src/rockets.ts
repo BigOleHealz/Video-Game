@@ -1,5 +1,6 @@
 import { TICK_DT } from './constants';
 import { aimRay, BODY_RADIUS, HEAD_Y, type Target } from './combat';
+import { ballisticAt, isMortar, MORTAR_CHARGES, MORTAR_KIND, MORTAR_LIFE_TICKS } from './mortar';
 
 /**
  * Rockets, shared so the server's flight and the client's drawing of it agree.
@@ -23,9 +24,11 @@ export const ROCKET_HIT_RADIUS = BODY_RADIUS + 0.1;
 
 /**
  * What flew: an RPG rocket, a tank's main-gun shell (tank.ts), the Apache's Hydra rockets, the F-35's missiles
- * (aircraft.ts; homing when locked) or the shoulder-fired Stinger's missile (homing.ts). One byte on the wire.
+ * (aircraft.ts; homing when locked), the shoulder-fired Stinger's missile (homing.ts) or a mortar shell (mortar.ts: Mortar
+ * is its lightest charge, and the heavier charges take the next kinds; a shell falls on a ballistic arc). One byte on
+ * the wire.
  */
-export const RocketKind = { Rpg: 0, Shell: 1, Hydra: 2, Missile: 3, Stinger: 4 } as const;
+export const RocketKind = { Rpg: 0, Shell: 1, Hydra: 2, Missile: 3, Stinger: 4, Mortar: MORTAR_KIND } as const;
 /** The Stinger's missile (m/s): well over the F-35's top speed (125), so a jet can't simply outrun one. */
 export const STINGER_SPEED = 190;
 /** A tank shell's speed (m/s): far quicker than a rocket (a real one does 1,700), slow enough to see the tracer go. */
@@ -69,6 +72,8 @@ const KINDS: readonly { speed: number; life: number }[] = [
   { speed: 260, life: Math.round(1000 / 260 / TICK_DT) },
   // The Stinger's missile: about 8 s of motor, 1,500 m.
   { speed: STINGER_SPEED, life: Math.round(1500 / STINGER_SPEED / TICK_DT) },
+  // Mortar shells, one per charge: their muzzle speed (they fall on an arc, mortarAt).
+  ...MORTAR_CHARGES.map((speed) => ({ speed, life: MORTAR_LIFE_TICKS })),
 ];
 const kindOf = (r: Pick<Rocket, 'kind'>) => KINDS[r.kind ?? 0] ?? KINDS[0]!;
 export const rocketSpeed = (r: Pick<Rocket, 'kind'>): number => kindOf(r).speed;
@@ -85,6 +90,8 @@ export const rocketDistance = (ticks: number, speed = ROCKET_SPEED): number => M
 
 /** Where a rocket is at `tick` (fractional for drawing). */
 export function rocketAt(r: Rocket, tick: number, out: { x: number; y: number; z: number } = { x: 0, y: 0, z: 0 }): { x: number; y: number; z: number } {
+  // A mortar shell falls as it goes.
+  if (isMortar(r.kind)) return ballisticAt(r.x, r.y, r.z, r.dx, r.dy, r.dz, rocketSpeed(r), (tick - r.tick) * TICK_DT, out);
   const d = rocketDistance(tick - r.tick, rocketSpeed(r));
   out.x = r.x + r.dx * d;
   out.y = r.y + r.dy * d;

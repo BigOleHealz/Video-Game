@@ -90,14 +90,15 @@ describe('the Stinger', () => {
     expect(LOADOUTS.street.owned & weaponBit(Weapon.Stinger)).toBe(0);
     const room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0 });
     const base = room.pickups.list().filter((k) => k.weapon === Weapon.Stinger);
-    expect(base).toHaveLength(BASE_PICKUP_SPOTS.length);
+    const stingers = BASE_PICKUP_SPOTS.filter((k) => k.weapon === Weapon.Stinger).length;
+    expect(base).toHaveLength(stingers);
     expect(new Room(CITY).pickups.list().some((k) => k.weapon === Weapon.Stinger)).toBe(false);
     const a = room.addPlayer();
     room.sim.setPlayer(a.id, { x: base[0]!.x, y: 0, z: base[0]!.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     room.step();
     room.step();
     expect((room.snapshotPlayers().find((p) => p.id === a.id)!.owned ?? 0) & weaponBit(Weapon.Stinger)).not.toBe(0);
-    expect(room.pickups.list().filter((k) => k.weapon === Weapon.Stinger)).toHaveLength(BASE_PICKUP_SPOTS.length - 1);
+    expect(room.pickups.list().filter((k) => k.weapon === Weapon.Stinger)).toHaveLength(stingers - 1);
   });
 
   it('aimed down at a helicopter it seeks, then locks after the hold, and the crew are warned of each', () => {
