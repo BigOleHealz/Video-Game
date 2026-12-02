@@ -588,6 +588,8 @@ export class Simulation {
       unset(existing, 'seat');
       clearStance(existing);
       unset(existing, 'ledge');
+      // The wire carries the scuba flag only when set, so a snapshot of someone out of the water must clear it.
+      unset(existing, 'scuba');
       Object.assign(existing, state);
     } else {
       this.players.set(id, shaped(PLAYER_FIELDS, state));

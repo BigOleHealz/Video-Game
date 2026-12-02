@@ -756,7 +756,7 @@ describe('rebuild', () => {
 describe('gear', () => {
   it('round-trips an action and a state', () => {
     expect(decode(encode({ type: MessageType.GearAction, action: GearActionCode.Buy, item: 0 }))).toEqual({ type: MessageType.GearAction, action: GearActionCode.Buy, item: 0 });
-    const state = { type: MessageType.GearState, owned: 1, worn: 1, notice: gearNotice('Put it on.'), noticeSeq: 300 & 0xff } as const;
+    const state = { type: MessageType.GearState, owned: 1, worn: 1, notice: gearNotice('Scuba on. It goes on in the water.'), noticeSeq: 300 & 0xff } as const;
     expect(decode(encode(state))).toEqual(state);
   });
   it('rejects gear it does not know and a bad notice', () => {
