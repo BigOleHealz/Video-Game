@@ -87,3 +87,10 @@ for t in 013/13_10 077/77_09 080/80_06; do curl -LO https://raw.githubuserconten
 ```
 
 The male set is the same on `Male_Adult_09.fbx`.
+
+The player's kick (`female-kick.glb`, fetched the first time a dog is drawn) is a CMU soccer kick: the low right-footed kick that boots a dog.
+
+```
+curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/010/10_02.bvh
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-kick.glb kick=10_02.bvh@2.5-3.75
+```

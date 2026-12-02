@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, float, mix, smoothstep, texture, vec3 } from 'three/tsl';
-import { DOG_COATS, DOG_RUN, DOG_WALK, DogAct, type DogSnapshot } from '@game/shared';
+import { DOG_COATS, DOG_K9_COAT, DOG_RUN, DOG_WALK, DogAct, type DogSnapshot } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
 import { releaseClone } from './release';
@@ -32,6 +32,8 @@ const COATS: readonly (readonly [number, number, number] | null)[] = [
   [0.3, 0.32, 0.35],
   [0.8, 0.74, 0.62],
   [0.2, 0.13, 0.08],
+  // The police K9 (DOG_K9_COAT): a shepherd's tan, under its vest.
+  [0.3, 0.16, 0.05],
 ];
 /** The model's dark fur, in linear brightness. */
 const DARK_FUR = 0.024;
@@ -48,12 +50,33 @@ interface View {
   coat: number;
   /** The collar (the neck bone), for the leash. */
   neck: THREE.Object3D | null;
+  /** A K9's chest bone and the POLICE vest that rides on it. */
+  chest: THREE.Object3D | null;
+  vest: THREE.Mesh | null;
   leash: Leash | null;
   loading: boolean;
 }
 
 /** What the view needs from the rest of the client: a drawn person's body, to tie the leash to their hand. */
 export type PersonBody = (id: number) => THREE.Object3D | null;
+
+/**
+ * A carried dog sits in its carrier's arms facing the way they face, its rump on their forearms and its back against
+ * their chest (the sit clip, held): lifted this far above their feet, this far in front of them, leaning back a little.
+ */
+export const CARRY_LIFT = 0.72;
+export const CARRY_FORWARD = 0.27;
+const CARRY_LEAN = -0.12;
+/** A thrown dog tumbles end over end this fast (rad/s) while its legs scrabble. */
+const TUMBLE = 4.5;
+/** A swimming dog paddles (the trot, slowed) with its head lifted. */
+const SWIM_RATE = 0.75;
+const SWIM_LIFT = -0.22;
+/** The K9's vest: round the chest (m), how long, and how far below and behind the chest bone its middle sits. */
+const VEST_RADIUS = 0.15;
+const VEST_LENGTH = 0.3;
+const VEST_DROP = 0.02;
+const VEST_BACK = 0.06;
 
 /**
  * Draws the server's dogs: the nearest `limit` within `range`, each a clone of the one model in its coat, with its own
@@ -73,6 +96,12 @@ export class DogsView {
   ragdolls?: Ragdolls;
   /** The drawn body of a dog's walker. */
   people?: PersonBody;
+  /** The drawn body of a player (to put a dog they carry in their arms, where they're drawn now). */
+  players?: PersonBody;
+  /** Fired the moment a dog goes into the water (the splash), and when it comes down on land from a throw. */
+  onSplash?: (x: number, z: number) => void;
+  private lastAct = new Map<number, number>();
+  private tumble = new Map<number, number>();
 
   constructor(
     private assets: AssetLibrary | null,
@@ -102,6 +131,10 @@ export class DogsView {
           m.traverse((o) => { o.frustumCulled = false; });
           holder.add(m);
         }
+        // The K9's vest too, so the first K9 out doesn't stall on its shader.
+        const vest = new THREE.Mesh(this.vestGeometry(), this.vestMaterial());
+        vest.frustumCulled = false;
+        holder.add(vest);
         await this.renderer.compileAsync(holder, this.camera, this.scene).catch((e: unknown) => console.warn('dog warm-up failed', e));
         releaseClone(holder);
         holder.clear();
@@ -135,7 +168,7 @@ export class DogsView {
   private create(d: DogSnapshot): View {
     const root = new THREE.Group();
     this.group.add(root);
-    const view: View = { root, model: null, mixer: null, actions: new Map(), playing: null, coat: d.coat, neck: null, leash: null, loading: true };
+    const view: View = { root, model: null, mixer: null, actions: new Map(), playing: null, coat: d.coat, neck: null, chest: null, vest: null, leash: null, loading: true };
     this.views.set(d.id, view);
     void this.load()
       .then(async (t) => {
@@ -156,6 +189,13 @@ export class DogsView {
         root.add(model);
         view.model = model;
         view.neck = model.getObjectByName('Neck_M_022') ?? null;
+        if (d.coat === DOG_K9_COAT) {
+          view.chest = model.getObjectByName('Chest_M_016') ?? null;
+          view.vest = new THREE.Mesh(this.vestGeometry(), this.vestMaterial());
+          view.vest.castShadow = this.shadows;
+          view.vest.name = 'k9-vest';
+          root.add(view.vest);
+        }
         const mixer = new THREE.AnimationMixer(model);
         for (const name of CLIPS) {
           const clip = t.clips.find((c) => c.name === name);
@@ -181,6 +221,8 @@ export class DogsView {
     view.mixer?.stopAllAction();
     if (view.model) view.mixer?.uncacheRoot(view.model);
     this.ragdolls?.forget(`d${id}`);
+    this.lastAct.delete(id);
+    this.tumble.delete(id);
     view.leash?.dispose();
     releaseClone(view.root);
     this.views.delete(id);
@@ -188,6 +230,10 @@ export class DogsView {
 
   /** The clip for what a dog is doing and how fast it goes, and the rate to play it at. */
   static clipFor(d: Pick<DogSnapshot, 'act' | 'speed'>): { clip: Clip; rate: number } {
+    // Scrabbling in the air, paddling in the water, squirming in someone's arms.
+    if (d.act === DogAct.Thrown) return { clip: 'run', rate: 1.7 };
+    if (d.act === DogAct.Swim) return { clip: 'walk', rate: SWIM_RATE * 1.6 };
+    if (d.act === DogAct.Carried) return { clip: 'sit', rate: 1.4 };
     if (d.speed >= RUN_FROM) return { clip: 'run', rate: Math.max(0.7, Math.min(1.4, d.speed / RUN_CLIP_SPEED)) };
     if (d.speed > DOG_STILL) return { clip: 'walk', rate: Math.max(0.6, Math.min(2.4, d.speed / DOG_WALK)) };
     switch (d.act) {
@@ -221,8 +267,21 @@ export class DogsView {
       const view = this.views.get(d.id) ?? this.create(d);
       view.root.position.set(d.x, d.y, d.z);
       view.root.rotation.set(0, d.yaw, 0);
+      const was = this.lastAct.get(d.id);
+      this.lastAct.set(d.id, d.act);
+      if (d.act === DogAct.Swim && was !== undefined && was !== DogAct.Swim) this.onSplash?.(d.x, d.z);
+      if (d.act === DogAct.Carried) this.inArms(view, d);
+      else if (d.act === DogAct.Thrown) {
+        // End over end through the air, nose first.
+        const spin = (this.tumble.get(d.id) ?? 0) + dt * TUMBLE;
+        this.tumble.set(d.id, spin);
+        view.root.rotation.set(-Math.sin(spin) * 0.9, d.yaw, Math.sin(spin * 0.7) * 0.5, 'YXZ');
+      } else {
+        this.tumble.delete(d.id);
+        if (d.act === DogAct.Swim) view.root.rotation.set(SWIM_LIFT, d.yaw, 0, 'YXZ');
+      }
       const key = `d${d.id}`;
-      const mode = this.ragdolls && view.model ? this.ragdolls.track(key, view.root, { id: d.id, x: d.x, y: d.y, z: d.z, yaw: d.yaw, alive: d.health > 0, down: d.down, tick }, dt) : 'anim';
+      const mode = this.ragdolls && view.model && d.act !== DogAct.Carried && d.act !== DogAct.Thrown ? this.ragdolls.track(key, view.root, { id: d.id, x: d.x, y: d.y, z: d.z, yaw: d.yaw, alive: d.health > 0, down: d.down, tick }, dt) : 'anim';
       if (mode !== 'limp' && view.mixer) {
         const { clip, rate } = DogsView.clipFor(d);
         this.play(view, clip, rate, d.id);
@@ -230,6 +289,7 @@ export class DogsView {
         this.ragdolls?.afterAnimation(key);
       }
       this.tie(view, d);
+      if (view.vest) this.dressVest(view);
     }
     this.drawn = near.length;
   }
@@ -248,9 +308,70 @@ export class DogsView {
     view.playing = clip;
   }
 
+  /** The K9's vest round its chest, where the clip has the chest this frame (in the dog's own frame). */
+  private dressVest(view: View): void {
+    if (!view.chest || !view.vest) return;
+    view.root.updateMatrixWorld(true);
+    view.chest.getWorldPosition(this.collar);
+    view.root.worldToLocal(this.collar);
+    view.vest.position.set(this.collar.x, this.collar.y - VEST_DROP, this.collar.z + VEST_BACK);
+  }
+
+  private vestGeo: THREE.BufferGeometry | null = null;
+  private vestMat: THREE.MeshStandardNodeMaterial | null = null;
+  private vestTexture: THREE.CanvasTexture | null = null;
+
+  /** A short open tube round the chest, a little wider than the body, lying along the dog. */
+  private vestGeometry(): THREE.BufferGeometry {
+    if (!this.vestGeo) {
+      this.vestGeo = new THREE.CylinderGeometry(VEST_RADIUS, VEST_RADIUS * 1.06, VEST_LENGTH, 14, 1, true);
+      // Along the dog (its length is Z), with the seam under the belly so the lettering lands on the flanks.
+      this.vestGeo.rotateX(Math.PI / 2);
+      this.vestGeo.scale(1, 0.92, 1);
+    }
+    return this.vestGeo;
+  }
+
+  /** Navy nylon with POLICE K9 across each flank. */
+  private vestMaterial(): THREE.Material {
+    if (this.vestMat) return this.vestMat;
+    const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    if (canvas) {
+      canvas.width = 512;
+      canvas.height = 64;
+      const c = canvas.getContext('2d');
+      if (c) {
+        c.fillStyle = '#141b2c';
+        c.fillRect(0, 0, 512, 64);
+        c.fillStyle = '#e8e6df';
+        c.font = 'bold 34px Arial, sans-serif';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        // The two flanks, a quarter and three quarters of the way round.
+        for (const u of [0.25, 0.75]) {
+          c.fillText('POLICE', u * 512, 33);
+        }
+      }
+      this.vestTexture = new THREE.CanvasTexture(canvas);
+      this.vestTexture.colorSpace = THREE.SRGBColorSpace;
+      this.vestTexture.anisotropy = 4;
+    }
+    this.vestMat = new THREE.MeshStandardNodeMaterial({ color: this.vestTexture ? 0xffffff : 0x141b2c, map: this.vestTexture, roughness: 0.75, side: THREE.DoubleSide });
+    return this.vestMat;
+  }
+
+  /** In its carrier's arms, where they're drawn this frame (not where the snapshot had them a moment ago). */
+  private inArms(view: View, d: DogSnapshot): void {
+    const body = this.players?.(d.owner);
+    if (!body) return;
+    const yaw = body.rotation.y;
+    view.root.position.set(body.position.x - Math.sin(yaw) * CARRY_FORWARD, body.position.y + CARRY_LIFT, body.position.z - Math.cos(yaw) * CARRY_FORWARD);
+    view.root.rotation.set(CARRY_LEAN, yaw, 0, 'YXZ');
+  }
+
   /** The leash from the walker's nearer hand to the collar, sagging by how much slack it has. */
   private tie(view: View, d: DogSnapshot): void {
-    const body = d.owner && d.health > 0 ? this.people?.(d.owner) : null;
+    const body = d.owner && d.health > 0 && d.act !== DogAct.Carried ? this.people?.(d.owner) : null;
     if (!body || !view.neck) {
       if (view.leash) view.leash.mesh.visible = false;
       return;
@@ -281,6 +402,9 @@ export class DogsView {
     for (const id of [...this.views.keys()]) this.remove(id);
     for (const list of this.coats.values()) for (const m of list) m?.dispose();
     this.coats.clear();
+    this.vestGeo?.dispose();
+    this.vestMat?.dispose();
+    this.vestTexture?.dispose();
     this.leashMaterial.dispose();
   }
 }

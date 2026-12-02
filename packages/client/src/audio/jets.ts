@@ -164,8 +164,8 @@ export class JetSounds {
   }
 
   update(jets: readonly JetSound[], listener: Listener): void {
-    // Loaded the first time a jet is about: only the military base has one.
-    if (jets.length && !this.requested) {
+    // Loaded the first time a running jet is within earshot: only the military base has one, parked with its engine off.
+    if (!this.requested && jets.some((j) => j.running && Math.hypot(j.x - listener.x, j.z - listener.z) < RANGE)) {
       this.requested = true;
       void this.bank.load(JET_SOUNDS);
     }

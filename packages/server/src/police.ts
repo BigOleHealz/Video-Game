@@ -44,6 +44,7 @@ import {
 } from '@game/shared';
 
 import { slide } from './knockback';
+import type { DogOwner } from './pedestrians';
 import { panicStep } from './panic';
 
 /** How many bodies the client's police cast has. */
@@ -585,6 +586,42 @@ export class Police {
     if (!o || o.health <= 0) return null;
     this.remove(id);
     return { x: o.x, y: o.y, z: o.z, yaw: o.yaw, look: POLICE_LOOK + o.look };
+  }
+
+  /**
+   * An officer as their K9 sees them (one answer object reused: read it at once), or null once they're off the street.
+   * A dead officer still answers, as dead.
+   */
+  walker(id: number): DogOwner | null {
+    const o = this.officers.get(id);
+    if (!o) return null;
+    const w = this.walkerScratch;
+    w.x = o.x;
+    w.y = o.y;
+    w.z = o.z;
+    w.yaw = o.yaw;
+    w.alive = o.health > 0;
+    w.down = o.health > 0 && o.downUntil > 0;
+    w.speed = w.down ? 0 : o.speed;
+    w.fleeing = false;
+    w.cowering = false;
+    return w;
+  }
+  private readonly walkerScratch: DogOwner = { x: 0, y: 0, z: 0, yaw: 0, speed: 0, alive: true, down: false, fleeing: false, cowering: false, fleeX: 0, fleeZ: 0 };
+
+  /** A living officer on their feet after `target`, nearest (x, z) within `range`: a K9's handler. 0 for none. */
+  handler(target: number, x: number, z: number, range: number): number {
+    let best = 0;
+    let bd = range;
+    for (const o of this.alive) {
+      if (o.target !== target || o.downUntil || o.health <= 0) continue;
+      const d = Math.hypot(o.x - x, o.z - z);
+      if (d < bd) {
+        bd = d;
+        best = o.id;
+      }
+    }
+    return best;
   }
 
   /** Where a living officer stands, or null (dead or gone). */

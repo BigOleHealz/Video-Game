@@ -11,8 +11,13 @@ export const isDogId = (id: number): boolean => id >= DOG_ID_BASE && id < DOG_ID
 
 /** A dog takes about two pistol rounds, a carbine burst, one shotgun shell. */
 export const DOG_HEALTH = 45;
-/** Coats (colourings of the one breed's fur) the client draws; `coat` indexes them. */
-export const DOG_COATS = 6;
+/** Coats (colourings of the one breed's fur) the client draws; `coat` indexes them. The last is the police K9's. */
+export const DOG_COATS = 7;
+/** Coats a pet can have (the first DOG_PET_COATS); a police K9 always wears DOG_K9_COAT, black and tan. */
+export const DOG_PET_COATS = 6;
+export const DOG_K9_COAT = 6;
+/** A police K9 comes out with an officer once a suspect has this many stars (with police on for them). */
+export const K9_STARS = 2;
 /** The most dogs one snapshot carries. */
 export const MAX_DOGS_PER_SNAPSHOT = 32;
 
@@ -35,6 +40,12 @@ export const DogAct = {
   Bite: 5,
   /** Hurt or lost: whining, head low. */
   Whimper: 6,
+  /** In a player's arms (`owner` is the player carrying it): squirming, whining. Drawn across their chest. */
+  Carried: 7,
+  /** Flying through the air, thrown by a player: legs scrabbling, yelping. */
+  Thrown: 8,
+  /** Paddling in the bay (thrown off a bridge or a quay), head up, making for the shore. */
+  Swim: 9,
 } as const;
 export type DogAct = (typeof DogAct)[keyof typeof DogAct];
 
@@ -135,6 +146,27 @@ export function dogZone(d: DogPose, x: number, y: number, z: number, head: boole
   if (front) return upper ? (right ? HitZone.RUpperArm : HitZone.LUpperArm) : right ? HitZone.RForearm : HitZone.LForearm;
   return upper ? (right ? HitZone.RThigh : HitZone.LThigh) : right ? HitZone.RCalf : HitZone.LCalf;
 }
+
+/**
+ * Carrying a dog: how close in front of a player one has to be for the use key to pick it up, and where it rides in
+ * their arms (forward of their feet, and the height of its feet above theirs: its belly in the crook of the arms).
+ */
+export const DOG_PICKUP_REACH = 1.5;
+export const DOG_CARRY_FORWARD = 0.34;
+export const DOG_CARRY_HEIGHT = 0.62;
+/**
+ * A thrown dog: the speed it leaves the arms at along the aim (m/s), the loft added to the aim's pitch (rad) and the
+ * height it leaves from above the thrower's feet. About seven metres on the flat; off a bridge it goes well out.
+ */
+export const DOG_THROW_SPEED = 8;
+export const DOG_THROW_LOFT = 0.45;
+export const DOG_THROW_HEIGHT = 1.05;
+/** A kicked dog: what it takes from a kick, how hard it's sent (m/s) and how long it lies before it's up (ticks). */
+export const DOG_KICK_DAMAGE = 12;
+export const DOG_KICK_SPEED = 4.5;
+export const DOG_KICK_TICKS = 24;
+/** How far below the water's surface a swimming dog's feet hang: just its head and back above the water. */
+export const DOG_SWIM_DRAFT = 0.42;
 
 /** Ground speeds (m/s) for the clips: a walk, a trot and a run. */
 export const DOG_WALK = 1.35;

@@ -624,7 +624,9 @@ export class Combat {
       if (!(input.buttons & Buttons.Fire) || p.vehicle || p.down || stanceBusy(p) || onLedge(p) || arms.swing || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
       cool(arms, weapon.interval, tick);
       arms.swing = { at: tick + (weapon.windup ?? 0), lag: tick - this.viewTick(input, tick) };
-      if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: 0 });
+      // Bare-handed at a dog, it's a kick (everyone sees the kick, not a punch, from the swing's target).
+      const dog = arms.weapon === Weapon.Fists ? this.kickable(p, arms.aim, weapon) : 0;
+      if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'swing', target: dog });
       return;
     }
     if (weapon.kind === 'throw') {
@@ -820,6 +822,11 @@ export class Combat {
         if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push(swing);
         this.peds?.alarm(p.x, p.z, MELEE_SCARE, tick);
         this.dogs?.alarm(p.x, p.z, MELEE_SCARE, tick, id);
+        // A dog met bare-handed is kicked: sent sprawling and whimpering rather than punched.
+        if (arms.weapon === Weapon.Fists && this.dogs?.owns(hit.id)) {
+          this.dogs.kick(hit.id, id, arms.aim, tick, (dog, amount) => this.hurt(dog, amount, tick, id));
+          return;
+        }
         // A killing sword cut takes a head or a limb off.
         if (this.hurt(hit.id, weapon.damage, tick, id) && arms.weapon === Weapon.Sword) swing.sever = swordCut(id, hit.id, tick);
         return;
@@ -832,6 +839,13 @@ export class Combat {
       if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'vehicle', target: wall.vehicle });
       this.damageVehicle(wall.vehicle, weapon.vehicleDamage ?? 0, tick, id, 'melee');
     } else if (wall) this.glass?.hitAt(p.x + fx * wall.t, y, p.z + fz * wall.t, weapon.damage >= SMASHING_BLOW ? HEAVY_ROUND : 0);
+  }
+
+  /** The dog a bare-handed swing from `p` facing `aim` would meet (0 for none): it'll be a kick. */
+  private kickable(p: PlayerState, aim: number, weapon: WeaponDef): number {
+    const dogs = this.dogs?.targets();
+    if (!dogs?.length) return 0;
+    return meleeTarget(p.x, p.y, p.z, aim, weapon, dogs)?.id ?? 0;
   }
 
   /** A shot along `ray`: one round, or a shotgun's spread of pellets. `own` is the vehicle it's fired from, which it leaves through the window. */
@@ -1805,8 +1819,8 @@ export class Combat {
     let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
     else if (this.dogs?.owns(id)) {
-      // Killing a dog isn't a crime the police come for (the gunfire is, through witnesses).
-      crime = null;
+      // Killing a dog isn't a crime the police come for (the gunfire is, through witnesses), unless it's a police K9.
+      crime = this.dogs.isK9(id) ? 'officer' : null;
       killed = this.dogs.damage(id, amount, tick, attacker);
     } else if (this.zombies?.owns(id)) {
       // Killing one of the infected is no crime; killing an officer on outbreak duty is, like any officer.
