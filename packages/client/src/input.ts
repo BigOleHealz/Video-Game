@@ -251,7 +251,8 @@ export class InputSampler {
       (this.wantsSights ? Buttons.Sights : 0) |
       (k.has('Space') ? Buttons.Handbrake : 0) |
       // Shift and C both go down: in the water and in aircraft (Dive is their descend); on foot Shift is still the sprint.
-      (k.has('KeyC') || k.has('ShiftLeft') ? Buttons.Dive : 0) |
+      // Flying a drone, Shift is only its boost (C still lets it down).
+      (k.has('KeyC') || (k.has('ShiftLeft') && this.droneKey === null) ? Buttons.Dive : 0) |
       (this.reloadPressed || this.touch.reloadPressed ? Buttons.Reload : 0) |
       (this.switchPressed || this.touch.switchPressed ? Buttons.Switch : 0) |
       (this.flarePressed || this.touch.flarePressed ? Buttons.Flare : 0) |
