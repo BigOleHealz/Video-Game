@@ -5,7 +5,8 @@ import { TICK_HZ } from './constants';
  * Guns fire hitscan rounds; melee weapons swing at whoever is in front of you. A launcher fires a rocket the server
  * flies tick by tick (rockets.ts) that bursts as a blast.
  */
-export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame';
+/** `charge`: C4 or a landmine (charges.ts), thrown or laid rather than fired. */
+export type WeaponKind = 'gun' | 'melee' | 'launcher' | 'flame' | 'charge';
 
 /** Weapons a player carries. Damage is per hit; headshots multiply it. Times are in ticks. */
 export interface WeaponDef {
@@ -71,6 +72,8 @@ export const Weapon = {
   Flamethrower: 8,
   Stinger: 9,
   Mortar: 10,
+  C4: 11,
+  Mine: 12,
 } as const;
 
 /**
@@ -112,15 +115,21 @@ export const WEAPONS: readonly WeaponDef[] = [
   // aim's pitch picks (mortar.ts). A round dropped down the tube every couple of seconds; the shell bursts as a blast
   // (MORTAR_POWER). Found on the military base (pickups.ts BASE_PICKUP_SPOTS).
   { name: 'mortar', kind: 'launcher', damage: 0, headshot: 1, interval: 20, magazine: 1, reloadTicks: Math.round(2.2 * TICK_HZ), range: 320, ads: { fov: 50, view: 'mortar' }, mortar: true },
+  // C4 (charges.ts): the trigger lobs a brick that sticks to whatever it meets; the detonator (G) sets off every one
+  // you have out. The magazine is how many you can have out at once (MAX_C4): one comes back with each that goes off.
+  { name: 'c4', kind: 'charge', damage: 0, headshot: 1, interval: 18, magazine: 5, reloadTicks: 0, range: 0 },
+  // Landmine (charges.ts): the trigger lays one at your feet; it arms after a moment and goes off under the next foot
+  // or wheel. Up to MAX_MINES out at once; laying another past that takes up your oldest.
+  { name: 'mine', kind: 'charge', damage: 0, headshot: 1, interval: 24, magazine: 5, reloadTicks: 0, range: 0 },
 ];
 
 /** Bit per weapon in a player's inventory. */
 export const weaponBit = (weapon: number): number => 1 << weapon;
 /**
- * What everyone starts (and respawns) with: the carbine, the sidearm, the shotgun, the rocket launcher and the
- * flamethrower (kept for testing), and fists, which are never dropped. The rest are picked up.
+ * What everyone starts (and respawns) with: the carbine, the sidearm, the shotgun, the rocket launcher, the
+ * flamethrower, C4 and landmines (kept for testing), and fists, which are never dropped. The rest are picked up.
  */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists);
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists) | weaponBit(Weapon.C4) | weaponBit(Weapon.Mine);
 
 /**
  * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the
