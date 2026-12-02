@@ -126,6 +126,8 @@ export class ChargesView {
     this.group.name = 'charges';
     for (const mesh of [this.c4, this.mines, this.soil, this.lights]) {
       mesh.count = 0;
+      // An empty instanced mesh still costs a draw (and a shadow draw): hidden until it has something to show.
+      mesh.visible = false;
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.group.add(mesh);
@@ -231,7 +233,10 @@ export class ChargesView {
     this.mines.count = mines;
     this.soil.count = mines;
     this.lights.count = lights;
-    for (const mesh of [this.c4, this.mines, this.soil, this.lights]) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.c4, this.mines, this.soil, this.lights]) {
+      mesh.visible = mesh.count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
     if (this.lights.instanceColor) this.lights.instanceColor.needsUpdate = true;
   }
 
