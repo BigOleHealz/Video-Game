@@ -121,7 +121,7 @@ describe('dogs', () => {
     let bitten = false;
     for (let i = 0; i < 150 && !bitten; i++) {
       room.step();
-      bitten = room.state(a.id)!.health < MAX_HEALTH - BITE_DAMAGE / 2;
+      bitten = (room.state(a.id)?.health ?? MAX_HEALTH) < MAX_HEALTH - BITE_DAMAGE / 2;
     }
     expect(bitten).toBe(true);
     // A bite goes out as a swing from the dog (its sound on the clients).
