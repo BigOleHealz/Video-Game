@@ -65,6 +65,8 @@ import {
   type DayClock,
   GEAR,
   hasGear,
+  K9_STARS,
+  starsFor,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -92,7 +94,7 @@ import { PATROL_COUNT, Traffic } from './traffic';
 import { BEAT_SHARE, Pedestrians, PUNCH_DAMAGE } from './pedestrians';
 import { Police, POLICE_LOOKS } from './police';
 import { Marine } from './marine';
-import { BITE_DAMAGE, Dogs } from './dogs';
+import { BITE_DAMAGE, Dogs, K9_MAX } from './dogs';
 import { Economy } from './economy';
 import { Marina } from './marina';
 import { Showroom } from './showroom';
@@ -128,6 +130,10 @@ export interface RoomPlayer {
 const CLUB_ALARM_RADIUS = 12;
 /** Taking someone's dog off them scares them and those about them this far (m). */
 const STOLEN_DOG_SCARE = 6;
+/** A K9's take-down pulls its suspect over toward it this fast (m/s). */
+const K9_PULL = 1.6;
+/** A K9 comes out with an officer within this of their suspect (m). */
+const K9_HANDLER_RANGE = 70;
 
 export class Room {
   readonly players = new Map<number, RoomPlayer>();
@@ -142,6 +148,8 @@ export class Room {
   readonly patrol: PatrolBoats;
   /** Police heat every player is kept at, at least (an e2e knob; 0 in play). */
   private startingHeat: number;
+  /** Whether the police bring K9s (on unless a test or the warm-up turns them off). */
+  private readonly k9sOn: boolean;
   readonly helis: PoliceHelis;
   /** The East Quay marina's dockmaster and the boats' moorings. */
   readonly marina: Marina;
@@ -216,7 +224,7 @@ export class Room {
   /** An e2e server's one scheduled blast (BLAST_AT), at a tick. */
   private blastAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number } } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; k9s?: boolean } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     this.sim.clock = () => this.tick;
@@ -242,10 +250,17 @@ export class Room {
     this.blastAt = options.blastAt ?? null;
     // Dogs on leashes (tests default to none). A bite hurts like a punch and goes out as a swing, for the sound.
     this.dogs = new Dogs(this.sim, {
-      walker: (id, tick) => this.peds.walker(id, tick),
+      // A K9's handler is an officer; everyone else's dog is walked by a pedestrian.
+      walker: (id, tick) => (this.police?.isOfficer(id) ? this.police.walker(id) : this.peds.walker(id, tick)),
       walkers: (tick, out) => this.peds.dogWalkers(tick, out),
-      bite: (dog, player, tick) => {
-        this.combat.hurt(player, BITE_DAMAGE, tick);
+      bite: (dog, player, tick, takedown) => {
+        // A K9 drags them to the ground, the way it pulled.
+        const d = takedown ? this.dogs.dogs.get(dog) : undefined;
+        const p = this.sim.players.get(player);
+        if (d && p) {
+          const len = Math.hypot(d.x - p.x, d.z - p.z) || 1;
+          this.combat.knockDown(player, BITE_DAMAGE, tick, ((d.x - p.x) / len) * K9_PULL, ((d.z - p.z) / len) * K9_PULL);
+        } else this.combat.hurt(player, BITE_DAMAGE, tick);
         this.combat.addSwing({ attacker: dog, kind: 'person', target: player });
       },
       burning: (dog) => this.combat.isBurning(dog),
@@ -275,6 +290,7 @@ export class Room {
     this.police = new Police(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 11));
     this.policeDefault = options.policeOn ?? options.police ?? false;
     this.startingHeat = options.startingHeat ?? 0;
+    this.k9sOn = options.k9s ?? true;
     this.combat.police = this.police;
     this.pursuit = new Pursuit(this.sim, this.police, this.traffic.lanes, (options.seed ?? 1) + 17);
     this.pursuit.people = this.peds;
@@ -523,6 +539,18 @@ export class Room {
     return { cash: this.economy.cash(id), unlocks: GEAR.filter((item) => hasGear(owned, item)).map((item) => `gear:${item}`), kills: t?.kills ?? 0, deaths: t?.deaths ?? 0 };
   }
 
+  /** A K9 for each wanted suspect who hasn't one, with the nearest officer after them on their feet. */
+  private sendK9s(): void {
+    if (this.dogs.k9s() >= K9_MAX) return;
+    for (const [id, s] of this.police.sessions) {
+      if (!s.enabled || starsFor(s.heat) < K9_STARS || this.dogs.k9s(id)) continue;
+      const p = this.sim.players.get(id);
+      if (!p) continue;
+      const handler = this.police.handler(id, p.x, p.z, K9_HANDLER_RANGE);
+      if (handler && this.dogs.k9(handler, id, this.tick) && this.dogs.k9s() >= K9_MAX) return;
+    }
+  }
+
   removePlayer(id: number): void {
     this.dogs.leave(id, this.tick);
     this.players.delete(id);
@@ -660,6 +688,8 @@ export class Room {
     this.traffic.step(this.tick);
     this.bailOut();
     this.peds.step(this.tick);
+    // Police K9s: a dog with an officer after each suspect at K9_STARS or more (a few in the room at most).
+    if (this.k9sOn && this.tick % 30 === 7) this.sendK9s();
     this.dogs.step(this.tick);
     this.shoves();
     this.pursuit.step(this.tick);

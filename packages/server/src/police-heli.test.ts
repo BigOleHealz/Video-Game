@@ -10,7 +10,7 @@ beforeAll(() => initPhysics());
 
 /** A suspect standing in the open avenue at `stars`, police on. */
 function suspect(stars: number) {
-  const room = new Room(CITY, { police: true, traffic: 0, peds: 0 });
+  const room = new Room(CITY, { police: true, traffic: 0, peds: 0, k9s: false });
   const p = room.addPlayer();
   room.sim.setPlayer(p.id, { x: SX, y: 0, z: SZ, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
   room.step();
