@@ -127,8 +127,8 @@ jobs:
   # Multiplayer end-to-end tests with real browser clients. The default project is
   # sharded test by test (every shard starts its own game server and Vite). The heavy
   # specs (the `casino` project: each walks the map for minutes on a game server of its
-  # own) are split into three groups of about four minutes (E2E_HEAVY_GROUP, see
-  # playwright.config.ts); run on one runner they took 11 to 12 minutes. One worker per
+  # own) are split into four groups of under ten minutes (E2E_HEAVY_GROUP, see
+  # playwright.config.ts); the last is a catch-all. One worker per
   # runner: the default specs share their shard's game server and count its players.
   e2e:
     name: End-to-end (${{ matrix.name }})
@@ -150,9 +150,12 @@ jobs:
           - name: water police, bank, helicopter
             args: --project=casino --no-deps --workers=1
             heavy: 2
-          - name: other heavy specs
+          - name: estates, towers, stinger, bar
             args: --project=casino --no-deps --workers=1
             heavy: 3
+          - name: other heavy specs
+            args: --project=casino --no-deps --workers=1
+            heavy: 4
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4

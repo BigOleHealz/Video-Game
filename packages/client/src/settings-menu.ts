@@ -101,6 +101,28 @@ export class SettingsMenu {
     this.title.textContent = name;
   }
 
+  /** A plain row that does something when tapped (opens a screen), shown after the toggles. */
+  addAction(spec: { id: string; title: string; detail: string; onClick(): void }): void {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'sm-row';
+    row.dataset.setting = spec.id;
+    const text = document.createElement('span');
+    text.className = 'sm-text';
+    const b = document.createElement('b');
+    b.textContent = spec.title;
+    const small = document.createElement('small');
+    small.textContent = spec.detail;
+    text.append(b, small);
+    const chev = document.createElement('span');
+    chev.className = 'sm-key';
+    chev.textContent = '›';
+    chev.style.display = 'block';
+    row.append(text, chev);
+    row.addEventListener('click', spec.onClick);
+    this.rows.append(row);
+  }
+
   addToggle(spec: ToggleSpec): ToggleHandle {
     const row = document.createElement('button');
     row.type = 'button';
