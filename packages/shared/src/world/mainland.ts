@@ -46,7 +46,7 @@ export const MAINLAND_BUILDINGS: Footprint[] = [
   { id: 'hero-maravela', kind: 'hero', name: 'Hotel Maravela', x: -19, z: -27, w: 20, d: 18, h: 42, destructible: true },
   { id: 'apartments-c1', kind: 'apartments', x: -25, z: 9, w: 10, d: 18, h: 24, destructible: true },
   { id: 'tower-c1', kind: 'tower', x: -13, z: 9, w: 10, d: 18, h: 30, destructible: true },
-  { id: 'biscayne-tower', kind: 'bank', name: 'Biscayne Mutual Tower', x: -19, z: 40.5, w: 18, d: 11, h: 16 },
+  { id: 'biscayne-tower', kind: 'bank', name: 'Biscayne Mutual Tower', x: -19, z: 40.5, w: 18, d: 11, h: 16, destructible: true },
   { id: 'shops-c1', kind: 'storefront', x: -19, z: 50, w: 20, d: 6, h: 8, destructible: true },
   // Between avenues 0 and 32. The café stands on its corner with a plaza to the north.
   { id: 'hero-810', kind: 'hero', name: '810 Brickell', x: 16, z: -27, w: 14, d: 18, h: 38, destructible: true },

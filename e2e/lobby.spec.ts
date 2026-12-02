@@ -119,8 +119,9 @@ test('picking Zombie Survival on the home screen joins a zombie room, where the 
   await page.locator('.home-mode[data-mode="zombies"]').click();
   await expect(page.locator('.home-mode[data-mode="zombies"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.home-play')).toHaveText('Play Zombie Survival');
-  // Only Zombie Survival rooms are listed now: the always-open free-roam room isn't.
-  await expect(page.locator('.home-row[data-room="bay-1"]')).toHaveCount(0);
+  // Every room is listed, the picked mode's first: the always-open free-roam room drops below, marked as another mode.
+  await expect(page.locator('.home-row[data-room="bay-1"]')).toHaveClass(/other/);
+  await expect(page.locator('.home-row[data-room="bay-1"]')).toContainText('Free Roam');
   await page.locator('.home-play').click();
   await expect.poll(async () => (await debug(page))?.snapshots ?? 0, { timeout: 30_000 }).toBeGreaterThan(2);
   expect((await debug(page))!.room).toMatch(/^zombies-\d+$/);

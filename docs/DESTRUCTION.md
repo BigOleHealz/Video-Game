@@ -49,6 +49,14 @@ Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo M
 
 ![Hotel Maravela's lobby: the lift core beside the stair](../reference/destruction/tower-lift-maravela.png)
 
+- **Biscayne Mutual Tower is a walk-in (2026-12-02).** The last solid kit block on the mainland (`biscayne-tower`, four storeys of offices, `kind: 'bank'`) is `destructible`. It isn't a tower in the owner's sense (`walkInBase` is 0 for its kind), so it is a street walk-in like the shops: an open door, office rooms and a stair on every storey, and it can come all the way down. Two HIMARS salvos take it to its ground floor. Its chunks sit in layout order, so the chunk ids after it moved (protocol 97).
+
+![Biscayne Mutual Tower breached: offices behind the hole](../reference/destruction/biscayne-breach.png)
+
+- **Far breaches (checked 2026-12-02, nothing built).** Past `INTERIOR_RANGE` a breached walk-in still draws its chunks (walls, partitions, slabs, ceilings), so a hole shows the room's shell and the windows on its far side; only the furniture and room paint are left out. At 36 m on Low (below, enlarged 3x) that reads as a real room, so a fake-room stand-in would add a shader for almost nothing visible. Revisit only if a far breach is seen showing the sky through a building.
+
+![A shop breached, seen from 36 m on the water (Low, enlarged)](../reference/destruction/far-breach.png)
+
 - **Cars see the old block.** A road vehicle meets a car-only box over the tower's footprint (`only: 'cars'`, 3 m tall) and passes the thin fixed walls (`only: 'people'`), so cars scrape along a lobby facade exactly as they did along the solid block and never catch a door jamb. People, shots and aircraft meet the real walls.
 - **Falling rubble** from the upper floors lands on that floor or the fixed walls' tops round it, not inside the lobby (`rubble.ts` and `DestructionView.floorAt` count the walls' thickness as part of the floor).
 - **Drawing.** An intact tower is still drawn whole in its cell's merged kit city (now with open doors). Its rooms are in the cell's `ChunkSkin` (every tower in the cell, intact or not; only damaged ones have their walls cut there). Fixed surfaces are keyed per storey (`fixedKey(building, storey)` in `kit/interior.ts`), and a tower draws only the storeys round the camera's when the camera is inside it (its own, one up and one down, for the stair), or only the lobby when the camera is within `INTERIOR_RANGE` outside. An intact tower's upper floors draw their rooms the same way when you walk up into them.
