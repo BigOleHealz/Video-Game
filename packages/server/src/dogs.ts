@@ -225,6 +225,7 @@ export class Dogs {
   private readonly rng: Rng;
   private readonly alive: Dog[] = [];
   private readonly free: number[] = [];
+  private readonly paddling: Dog[] = [];
   /** The way out of the bay by water (built with the room, not in the tick). */
   private readonly swimField: DogSwimField;
 
@@ -417,6 +418,13 @@ export class Dogs {
       d.actUntil = tick + WHIMPER_TICKS;
     }
     return false;
+  }
+
+  /** Living dogs swimming in the bay, not yet wading out (what a shark frenzy goes after). */
+  swimmers(): { x: number; z: number }[] {
+    this.paddling.length = 0;
+    for (const d of this.dogs.values()) if (d.mode === 'swim' && d.health > 0 && d.act === DogAct.Swim) this.paddling.push(d);
+    return this.paddling;
   }
 
   /** Knocks a living dog off its feet for `ticks`, sliding at (vx, vz) (a car, a blast). */

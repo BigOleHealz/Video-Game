@@ -388,6 +388,8 @@ export class Room {
     const sea = options.marine ? {} : { sharks: 0, pods: 0, manateeGroups: 0 };
     this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
     this.combat.marine = this.marine;
+    // A dog thrown into the bay is what a frenzy goes for.
+    this.marine.prey = () => this.dogs.swimmers();
     this.combat.birds = this.birds;
     this.spearfish = new Spearfishing(this.sim, {
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
