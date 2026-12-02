@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import { rubbleBox, rubbleHull, type Chunk, type ChunkFixture } from './destruction';
+import { moundHull, rubbleBox, rubbleHull, type Chunk, type ChunkFixture, type Mound } from './destruction';
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { luceroStatics } from './world/club-interior';
 import { CAFE, cafeStatics } from './world/lantern-cafe';
@@ -154,6 +154,8 @@ export class PhysicsWorld {
   private rubbleKeys = new Set<string>();
   /** Each building's rubble heaps, so its rebuild can clear them. */
   private heapsByBuilding = new Map<string, { key: string; collider: RAPIER.Collider }[]>();
+  /** Each collapsed building's mound (destruction.ts moundOf): solid to cars, unlike the rubble slabs. */
+  private mounds = new Map<string, { key: string; collider: RAPIER.Collider; buried: { fixture: ChunkFixture; collider: RAPIER.Collider | null }[] }>();
   /** Walk-in buildings' furniture, by the chunk each stands on (-1: the ground). */
   private fixturesByOwner = new Map<number, { fixture: ChunkFixture; collider: RAPIER.Collider | null }[]>();
   /** Ground slabs, by handle: vehicles ride on them, so their sweeps ignore them. */
@@ -582,11 +584,12 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  removeChunk(id: number): void {
+  /** `rubble`: leave a rubble slab where it fell (not under a collapse mound, which covers it). */
+  removeChunk(id: number, rubble = true): void {
     const collider = this.chunks.get(id);
     if (!collider) return;
     const chunk = this.chunkData.get(id);
-    const r = chunk && rubbleBox(chunk);
+    const r = rubble && chunk && rubbleBox(chunk);
     const key = r && `${r.x},${r.z},${r.hx},${r.hz}`;
     // A column of panels leaves one slab: stacked identical heaps would be wasted contacts.
     if (chunk && r && key && !this.rubbleKeys.has(key)) {
@@ -631,6 +634,26 @@ export class PhysicsWorld {
     this.rubble.delete(entry.collider.handle);
     this.world.removeCollider(entry.collider, false);
     entry.collider = null;
+    this.dirty = true;
+  }
+
+  /** Sets (or with null, clears) a building's collapse mound. Unchanged shapes cost nothing. */
+  setMound(building: string, m: Mound | null): void {
+    const key = m ? `${m.x},${m.z},${m.hx},${m.hz},${m.h},${m.spread}` : '';
+    const had = this.mounds.get(building);
+    if ((had?.key ?? '') === key) return;
+    if (had) {
+      this.world.removeCollider(had.collider, false);
+      // The street floor's furniture it buried stands again (its rebuild); a bigger mound buries it again below.
+      for (const f of had.buried) this.raiseFixture(f);
+    }
+    this.mounds.delete(building);
+    if (m) {
+      // Street-floor furniture under it is buried: a shelf poking out of the heap would be an invisible wall.
+      const buried = (this.fixturesByOwner.get(-1) ?? []).filter((e) => Math.abs(e.fixture.x - m.x) < m.hx + m.spread && Math.abs(e.fixture.z - m.z) < m.hz + m.spread);
+      for (const f of buried) this.dropFixture(f);
+      this.mounds.set(building, { key, collider: this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(moundHull(m)))!.setTranslation(m.x, 0, m.z)), buried });
+    }
     this.dirty = true;
   }
 

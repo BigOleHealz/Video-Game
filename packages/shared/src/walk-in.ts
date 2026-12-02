@@ -19,6 +19,15 @@ export const PARTITION_THICKNESS = 0.14;
 /** Doorways through partitions. */
 export const INNER_DOOR_WIDTH = 1.0;
 export const INNER_DOOR_HEIGHT = 2.2;
+/** Stairs: the tallest riser (the character steps up 0.3 m), the tread, each flight's width and the landings' depth. */
+export const STAIR_RISE = 0.19;
+export const STAIR_TREAD = 0.27;
+export const STAIR_LANE = 1.0;
+/** The thin wall between the up and down flights. */
+export const STAIR_GAP = 0.12;
+export const STAIR_LANDING = 1.1;
+/** A tread or landing is a block this thick under its top (the flights stack, so they can't run solid to the floor). */
+export const STAIR_THICKNESS = 0.3;
 
 export interface PlanRect {
   x0: number;
@@ -57,7 +66,8 @@ export interface WalkInRoom extends PlanRect {
 export type FurnitureKind =
   | 'counter' | 'shelf' | 'shelf-double' | 'pallet' | 'bench' | 'cabinet' | 'drums' | 'tyres'
   | 'sofa' | 'armchair' | 'tv' | 'coffee-table' | 'rug' | 'kitchen' | 'fridge' | 'dining' | 'chair'
-  | 'bed' | 'nightstand' | 'wardrobe' | 'desk' | 'filing' | 'plant';
+  | 'bed' | 'nightstand' | 'wardrobe' | 'desk' | 'filing' | 'plant'
+  | 'stair' | 'stair-wall';
 
 /**
  * One piece of furniture: a box `w` wide (its local x), `d` deep (local z, +z is its front) and `h` tall, standing on
@@ -77,6 +87,23 @@ export interface Furniture {
   solid: boolean;
   /** sRGB colour for its painted or upholstered surfaces. */
   tint: number;
+  /** Where it is held up, if not under itself: the stairs hang off the landing they start from (destruction furnitureOwners). */
+  anchor?: { x: number; z: number };
+}
+
+/**
+ * The stairwell of a building with upper floors: a switchback stair against the back wall, the same place on every
+ * storey. From each floor's landing (in the corner, open to the room) the up flight climbs along the back wall to a
+ * half landing at the far end, and the down flight beside it comes back to the next floor's landing. `hole` is cut out
+ * of every upper slab; walls close the shaft's room side and far end.
+ */
+export interface Stairwell {
+  /** The whole shaft, the floor landing included. */
+  shaft: PlanRect;
+  /** The floor landing in the corner, where you step on and off. */
+  landing: PlanRect;
+  /** The opening in each upper floor's slab: the shaft less the landing. */
+  hole: PlanRect;
 }
 
 export interface WalkInLevel {
@@ -96,6 +123,7 @@ export interface WalkInPlan {
   partitions: WalkInPartition[];
   rooms: WalkInRoom[];
   furniture: Furniture[];
+  stairwell: Stairwell | null;
 }
 
 function hash(s: string): number {
@@ -176,6 +204,53 @@ function cuts(lo: number, hi: number, n: number, seams: number[]): number[] {
   return out;
 }
 
+/** Risers between two floors `rise` apart: an even number (one flight each way), none taller than STAIR_RISE. */
+export const stairRisers = (rise: number): number => 2 * Math.ceil(rise / STAIR_RISE / 2);
+
+/**
+ * The shaft in the building's own frame: `along` is distance from the end it starts at (the landing, 0 to
+ * STAIR_LANDING), `across` distance in from the back wall's inner face (the up flight's lane first).
+ */
+interface Shaft {
+  /** Plan box from along (a0..a1) and across (c0..c1) coordinates; the flights run along `axis`. */
+  frame: (a0: number, a1: number, c0: number, c1: number) => PlanRect;
+  axis: 'x' | 'z';
+  end: number;
+  dir: number;
+  back: number;
+  out: number;
+  length: number;
+  width: number;
+}
+
+/** The stair from storey `f`'s floor to the next: treads and the half landing (solid blocks) and the wall between the flights. */
+function flights(sh: Shaft, f: number, lv: WalkInLevel[], anchor: { x: number; z: number }): Furniture[] {
+  const at = sh.frame;
+  const floor = lv[f]!.floor;
+  const rise = lv[f + 1]!.floor - floor;
+  const n = stairRisers(rise);
+  const step = rise / n;
+  const half = n / 2;
+  const out: Furniture[] = [];
+  const tint = 0xbdb5a8;
+  const put = (kind: FurnitureKind, t0: number, t1: number, c0: number, c1: number, y0: number, y1: number, solid = true, colour = tint): void => {
+    const r = at(sh.end + sh.dir * t0, sh.end + sh.dir * t1, sh.back + sh.out * c0, sh.back + sh.out * c1);
+    out.push({ kind, x: (r.x0 + r.x1) / 2, y: y0, z: (r.z0 + r.z1) / 2, yaw: 0, w: r.x1 - r.x0, d: r.z1 - r.z0, h: y1 - y0, storey: f, solid, tint: colour, anchor });
+  };
+  const block = (top: number): [number, number] => [Math.max(floor, top - STAIR_THICKNESS), top];
+  const T = STAIR_LANDING;
+  const laneB0 = STAIR_LANE + STAIR_GAP;
+  // Up along the back wall: treads 1 .. half-1, the half-th riser onto the half landing.
+  for (let k = 1; k < half; k++) put('stair', T + (k - 1) * STAIR_TREAD, T + k * STAIR_TREAD, 0, STAIR_LANE, ...block(floor + k * step));
+  const turn = T + (half - 1) * STAIR_TREAD;
+  put('stair', turn, sh.length - PARTITION_THICKNESS / 2, 0, sh.width - PARTITION_THICKNESS / 2, ...block(floor + half * step));
+  // Back down the room side to the next floor's landing.
+  for (let j = 1; j < half; j++) put('stair', turn - j * STAIR_TREAD, turn - (j - 1) * STAIR_TREAD, laneB0, sh.width - PARTITION_THICKNESS / 2, ...block(floor + (half + j) * step));
+  // The wall between the flights, floor to floor.
+  put('stair-wall', T, turn, STAIR_LANE, laneB0, floor, floor + rise, true, 0xe9e4da);
+  return out;
+}
+
 export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
   const s = storeys(b.h);
   const lv = walkInLevels(s);
@@ -197,7 +272,13 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
 
   const partitions: WalkInPartition[] = [];
   const rooms: WalkInRoom[] = [];
-  const rect = (a0: number, a1: number, c0: number, c1: number): PlanRect => (alongX ? { x0: a0, x1: a1, z0: c0, z1: c1 } : { x0: c0, x1: c1, z0: a0, z1: a1 });
+  const rect = (a0: number, a1: number, c0: number, c1: number): PlanRect => (alongX
+    ? { x0: Math.min(a0, a1), x1: Math.max(a0, a1), z0: Math.min(c0, c1), z1: Math.max(c0, c1) }
+    : { x0: Math.min(c0, c1), x1: Math.max(c0, c1), z0: Math.min(a0, a1), z1: Math.max(a0, a1) });
+  const shaft = s.floors > 0 ? placeShaft(lv, doors, [l0, l1], [s0, s1], frontSign, rect) : null;
+  // A room cut close to the shaft's wall across the long axis moves onto it, so that wall is the room's (no sliver between).
+  const shaftWall = !shaft ? 0 : shaft.axis === (alongX ? 'x' : 'z') ? shaft.end + shaft.dir * shaft.length : shaft.back + shaft.out * shaft.width;
+  const snap = (cs: number[]): number[] => (shaft ? cs.map((c) => (Math.abs(c - shaftWall) < 1.3 ? shaftWall : c)) : cs);
   const run = (storey: number, along: boolean, at: number, from: number, to: number, door: boolean): void => {
     // `along`: the run follows the long axis.
     const axis: 'x' | 'z' = along === alongX ? 'x' : 'z';
@@ -226,7 +307,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     }
     // Rooms in a row along the long axis, two rows deep when the building is deep enough for it.
     const k = Math.max(1, Math.round(length / 6));
-    const across = cuts(l0, l1, k, seams);
+    const across = snap(cuts(l0, l1, k, seams));
     const twoRows = depth >= 10.5;
     const split = twoRows ? (frontSign > 0 ? s0 + depth * 0.45 : s1 - depth * 0.45) : null;
     if (split !== null) {
@@ -251,8 +332,92 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
   }
 
   const furniture: Furniture[] = [];
-  for (const room of rooms) furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture);
-  return { building: b, storeys: s, inner, levels: lv, doors, partitions, rooms, furniture };
+  let stairwell: Stairwell | null = null;
+  const blocked: PlanRect[] = [];
+  if (shaft) {
+    const { end, dir, back, out, length, width, frame: rect } = shaft;
+    const T = STAIR_LANDING;
+    const hw = PARTITION_THICKNESS / 2;
+    stairwell = {
+      shaft: rect(end, end + dir * (length + hw), back, back + out * (width + hw)),
+      landing: rect(end, end + dir * T, back, back + out * width),
+      hole: rect(end + dir * T, end + dir * length, back, back + out * width),
+    };
+    // Partitions crossing the shaft stop at its walls; a doorway that fell inside moves to the longest piece left.
+    const sr = stairwell.shaft;
+    const cut: WalkInPartition[] = [];
+    for (const p of partitions) {
+      const [lo, hi] = p.axis === 'x' ? [sr.z0, sr.z1] : [sr.x0, sr.x1];
+      const [r0, r1] = p.axis === 'x' ? [sr.x0, sr.x1] : [sr.z0, sr.z1];
+      if (p.at < lo - 0.08 || p.at > hi + 0.08 || p.to <= r0 || p.from >= r1) {
+        cut.push(p);
+        continue;
+      }
+      const pieces = [[p.from, Math.min(p.to, r0)], [Math.max(p.from, r1), p.to]].filter(([a, c]) => c! - a! > 0.3) as [number, number][];
+      const keeps = (q: [number, number]) => p.door && p.door[0] >= q[0] && p.door[1] <= q[1];
+      const longest = pieces.reduce<[number, number] | null>((m, q) => (!m || q[1] - q[0] > m[1] - m[0] ? q : m), null);
+      for (const q of pieces) {
+        let door: [number, number] | null = keeps(q) ? p.door : null;
+        if (p.door && !pieces.some(keeps) && q === longest && q[1] - q[0] > INNER_DOOR_WIDTH + 0.6) {
+          const mid = (q[0] + q[1]) / 2;
+          door = [mid - INNER_DOOR_WIDTH / 2, mid + INNER_DOOR_WIDTH / 2];
+        }
+        cut.push({ ...p, from: q[0], to: q[1], door });
+      }
+    }
+    partitions.length = 0;
+    partitions.push(...cut);
+    // The shaft's walls on every storey: along its room side past the landing, and across its far end.
+    const longAxis = shaft.axis;
+    const crossAxis: 'x' | 'z' = longAxis === 'x' ? 'z' : 'x';
+    const span = (a: number, c: number): [number, number] => [Math.min(a, c), Math.max(a, c)];
+    for (let storey = 0; storey < lv.length; storey++) {
+      const [a0, a1] = span(end + dir * T, end + dir * (length + hw));
+      partitions.push({ storey, axis: longAxis, at: back + out * width, from: a0, to: a1, door: null });
+      const [c0, c1] = span(back, back + out * (width - hw));
+      partitions.push({ storey, axis: crossAxis, at: end + dir * length, from: c0, to: c1, door: null });
+    }
+    const l = stairwell.landing;
+    const anchor = { x: (l.x0 + l.x1) / 2, z: (l.z0 + l.z1) / 2 };
+    for (let f = 0; f + 1 < lv.length; f++) furniture.push(...flights(shaft, f, lv, anchor));
+    // Keep furniture out of the shaft and off the floor in front of its landing.
+    blocked.push(sr, rect(end, end + dir * (T + 0.4), back, back + out * (width + 1.4)));
+  }
+  for (const room of rooms) furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked);
+  return { building: b, storeys: s, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
+}
+
+/**
+ * Where the stairwell goes: in a corner, its flights along one wall, keeping clear of the street doors. Against the
+ * back wall along the long axis if it can, otherwise along whichever wall leaves the doors clear, long enough for the
+ * tallest storey's flights.
+ */
+function placeShaft(lv: WalkInLevel[], doors: Doorway[], [l0, l1]: number[], [s0, s1]: number[], frontSign: number, rect: (a0: number, a1: number, c0: number, c1: number) => PlanRect): Shaft {
+  let flight = 0;
+  for (let f = 0; f + 1 < lv.length; f++) flight = Math.max(flight, (stairRisers(lv[f + 1]!.floor - lv[f]!.floor) / 2 - 1) * STAIR_TREAD);
+  const length = STAIR_LANDING + flight + STAIR_LANDING;
+  const width = 2 * STAIR_LANE + STAIR_GAP + PARTITION_THICKNESS / 2;
+  const longAxis: 'x' | 'z' = rect(0, 1, 0, 0).x1 > 0 ? 'x' : 'z';
+  const options: { shaft: Shaft; cost: number }[] = [];
+  for (const alongLong of [true, false]) {
+    // Along the long axis the shaft's along runs over [l0, l1] and its across from a long wall; along the short axis, swapped.
+    const [e0, e1] = alongLong ? [l0!, l1!] : [s0!, s1!];
+    const [b0, b1] = alongLong ? [s0!, s1!] : [l0!, l1!];
+    if (length > e1 - e0 - 1 || width > b1 - b0 - 2) continue;
+    const frame = alongLong ? rect : (a0: number, a1: number, c0: number, c1: number) => rect(c0, c1, a0, a1);
+    const axis: 'x' | 'z' = alongLong ? longAxis : longAxis === 'x' ? 'z' : 'x';
+    // The back wall (away from the front doors) first.
+    const backs = !alongLong ? [[b0, 1], [b1, -1]] : frontSign > 0 ? [[b0, 1], [b1, -1]] : [[b1, -1], [b0, 1]];
+    backs.forEach(([back, out], i) => {
+      for (const [end, dir] of [[e0, 1], [e1, -1]]) {
+        const shaft: Shaft = { frame, axis, end: end!, dir: dir!, back: back!, out: out!, length, width };
+        const r = frame(shaft.end, shaft.end + shaft.dir * length, shaft.back, shaft.back + shaft.out * width);
+        const clash = doors.filter((d) => overlaps(d, r, 1.2)).length;
+        options.push({ shaft, cost: clash * 10 + (alongLong ? 0 : 2) + (alongLong && i > 0 ? 1 : 0) });
+      }
+    });
+  }
+  return options.reduce((best, o) => (o.cost < best.cost ? o : best)).shaft;
 }
 
 // ---- Furniture ----
@@ -415,7 +580,7 @@ function edgesOf(r: PlanRect, inner: PlanRect): Edge[] {
 }
 
 /** Places a room's furniture against its walls (and, for free-standing pieces, in rows down the middle), clear of doors. */
-function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[], doors: Doorway[], inner: PlanRect, rng: { next(): number }, out: Furniture[]): void {
+function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[], doors: Doorway[], inner: PlanRect, rng: { next(): number }, out: Furniture[], blocked: PlanRect[] = []): void {
   // The room inside its partitions' faces.
   const half = PARTITION_THICKNESS / 2;
   const r: PlanRect = {
@@ -436,7 +601,7 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
     const [a0, a1] = p.door;
     keepOut.push(p.axis === 'x' ? { x0: a0 - 0.3, x1: a1 + 0.3, z0: p.at - clear, z1: p.at + clear } : { x0: p.at - clear, x1: p.at + clear, z0: a0 - 0.3, z1: a1 + 0.3 });
   }
-  const taken: PlanRect[] = [...keepOut];
+  const taken: PlanRect[] = [...keepOut, ...blocked];
   const edges = edgesOf(r, inner);
   const emit = (g: Group, cx: number, cz: number, yaw: number): void => {
     const c = Math.cos(yaw);
@@ -463,7 +628,10 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
   for (const g of groups.filter((x) => x.items[0]!.kind === 'rug')) {
     const cx = (r.x0 + r.x1) / 2;
     const cz = (r.z0 + r.z1) / 2;
-    emit(g, cx, cz, (r.x1 - r.x0 >= r.z1 - r.z0) ? 0 : Math.PI / 2);
+    const yaw = r.x1 - r.x0 >= r.z1 - r.z0 ? 0 : Math.PI / 2;
+    const it = g.items[0]!;
+    if (blocked.some((t) => overlaps(t, footprint(cx, cz, it.w, it.d, yaw)))) continue;
+    emit(g, cx, cz, yaw);
   }
   // Against the walls: tall pieces on partitions first, then everything else wherever it fits.
   for (const g of groups.filter((x) => !x.free && x.items[0]!.kind !== 'rug')) {
