@@ -64,6 +64,8 @@ export class InputSampler {
   private policePressed = false;
   /** Called when the player presses P (not for the menu's own press). */
   onPolice: (() => void) | null = null;
+  /** F: which throw weapon to take out next (the one after the one in hand), or undefined for none carried. */
+  nextThrowable: (() => number | undefined) | null = null;
   /** 1-5: straight to that weapon (sent once). */
   private select: number | undefined;
   /** Right mouse held. At the wheel it holds the sidearm out of the window (drive-by); on foot the body faces the aim. */
@@ -100,6 +102,8 @@ export class InputSampler {
     this.mortarHeld = on;
   }
   private mortarHeld = false;
+  /** Set by the game each frame: C4 is in hand on foot. The right button then sets off every charge we have out (G still does). */
+  detonateMode = false;
   /** Set by the game each frame: the laid mortar has finished setting up, so the trigger fires it. */
   mortarReady = false;
   /** The press that set the mortar down: its trigger counts only once it has been let go. */
@@ -320,9 +324,15 @@ export class InputSampler {
       if (code === 'KeyQ') this.switchPressed = true;
       if (code === 'KeyX') this.flarePressed = true;
       if (code === 'KeyG') this.detonatePressed = true;
+      if (code === 'Mouse2') this.rightDown();
       if (code === 'KeyP') {
         this.policePressed = true;
         this.onPolice?.();
+      }
+      // F: a throw weapon, the grenade first, then the Molotov (the game says which comes next).
+      if (code === 'KeyF') {
+        const next = this.nextThrowable?.();
+        if (next !== undefined) this.select = next;
       }
       // 1 to 9 pick the first nine weapons and 0 the tenth.
       const digit = /^Digit([0-9])$/.exec(code);
@@ -333,6 +343,7 @@ export class InputSampler {
       if (code === 'Equal') this.select = 11;
       if (code === 'BracketRight') this.select = 12;
     }
+    if (!down && code === 'Mouse2') this.aiming = false;
     if (down) this.keys.add(code);
     else this.keys.delete(code);
   }
@@ -455,14 +466,20 @@ export class InputSampler {
       this.deploy();
       this.keys.add('Mouse0');
     }
+    if (e.button === 2 && this.locked) this.rightDown();
+  };
+  /** The right button (also `press('Mouse2')` for tests). */
+  private rightDown(): void {
+    // C4 in hand: it sets off every charge we have out, and doesn't raise the sights.
+    if (this.detonateMode && !this.touch.driving) this.detonatePressed = true;
     // The mortar's right button does nothing: the trigger sets it down and E picks it up.
-    if (e.button === 2 && this.locked && this.mortarHeld && !this.touch.driving) this.aiming = true;
-    else if (e.button === 2 && this.locked) {
+    else if (this.mortarHeld && !this.touch.driving) this.aiming = true;
+    else {
       this.aiming = true;
       // On foot a right-click toggles aiming down the sights; at the wheel holding it is the drive-by.
       if (!this.touch.driving && this.sightsAllowed) this.sightsOn = !this.sightsOn;
     }
-  };
+  }
   private onMouseUp = (e: MouseEvent): void => {
     if (e.button === 0) this.keys.delete('Mouse0');
     if (e.button === 2) this.aiming = false;
