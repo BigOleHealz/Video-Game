@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { WATER_LEVEL, type WeaponPickup } from '@game/shared';
+import { WATER_LEVEL, weaponBit, type WeaponPickup } from '@game/shared';
 
 /** Something that builds a weapon's meshes (the Weapons cache), so pickups share geometry with the guns in hand. */
 export interface WeaponModels {
@@ -32,10 +32,14 @@ export class PickupsView {
     this.group.name = 'weapon-pickups';
   }
 
-  /** Matches the drawn set to the server's list. */
-  sync(pickups: readonly WeaponPickup[]): void {
+  /**
+   * Matches the drawn set to the server's list. Weapons the player already carries (`owned`, the snapshot's bit set) aren't
+   * drawn: walking over one does nothing, and a launcher lying there that you can't take reads as a bug.
+   */
+  sync(pickups: readonly WeaponPickup[], owned = 0): void {
     const live = new Set<number>();
     for (const k of pickups) {
+      if (owned & weaponBit(k.weapon)) continue;
       live.add(k.id);
       let item = this.items.get(k.id);
       if (item && item.weapon !== k.weapon) {

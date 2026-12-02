@@ -1916,7 +1916,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (at) audio.bodyCrush(at);
       }
       bags.set(snapshot.drops ?? []);
-      pickupsView.sync(snapshot.pickups ?? []);
+      pickupsView.sync(snapshot.pickups ?? [], snapshot.players.find((q) => q.id === playerId)?.owned ?? 0);
       treasureView.sync(snapshot.treasures ?? []);
       // Whoever a punch or a melee blow lands on flinches: a player through their clips, a pedestrian through theirs.
       const flinch = (id: number) => {
