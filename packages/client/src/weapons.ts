@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { framesDrawn } from './pedestrians-view';
+import { warmupFrames } from './warmup-frames';
 import { AIM_HEIGHT, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, Weapon, WEAPONS } from '@game/shared';
 import { batGeometry, rifleGeometry, SPEARGUN, speargunGeometry, swordGeometry } from './weapon-models';
 import { speargunPose } from './speargun';
@@ -1134,15 +1134,16 @@ export class Weapons {
    * Draws the sidearm once, far under the world, so its geometry is on the GPU before the first officer carries it. Officers
    * walk the streets from the start now, and a first draw mid-game reads as a hitch and as GPU memory that seems to grow.
    */
-  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, ready: () => boolean = () => true): Promise<void> {
     const holder = new THREE.Group();
     holder.position.y = -1000;
     const id = -1;
     const v = this.view(id, holder);
     v.guns[Weapon.Sidearm]!.visible = true;
+    holder.traverse((o) => { o.frustumCulled = false; });
     scene.add(holder);
     await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('weapon warm-up failed', e));
-    await framesDrawn(renderer, 2);
+    await warmupFrames(renderer, 2, ready);
     scene.remove(holder);
     this.remove(id);
   }

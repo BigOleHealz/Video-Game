@@ -13,6 +13,8 @@ export interface DeferredBuilds {
    * they render once and must come out whole.
    */
   enable(scene: THREE.Object3D): void;
+  /** Build immediately during an explicit one-off draw (debug resource warm-up), restoring deferral even on failure. */
+  synchronously(draw: () => void): void;
   /** Puts the renderer's synchronous builds back. */
   dispose(): void;
 }
@@ -114,10 +116,10 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     _geometries?: GeometriesLike;
   };
   const log: { material: string; object: string; ms: number; at: number }[] = [];
-  const state = { pending: 0, scene: null as unknown };
+  const state = { pending: 0, sync: 0, scene: null as unknown };
   const original = r._renderObjectDirect;
   const { _objects: objects, _nodes: nodes, _bindings: bindings, _geometries: geometries } = r;
-  const none: DeferredBuilds = { get pending() { return 0; }, log, enable: () => {}, dispose: () => {} };
+  const none: DeferredBuilds = { get pending() { return 0; }, log, enable: () => {}, synchronously: (draw) => draw(), dispose: () => {} };
   if (
     THREE_REVISION !== '187' || typeof original !== 'function' || !objects || typeof objects.get !== 'function' || !nodes || typeof nodes.getForRender !== 'function' || !(nodes.nodeBuilderCache instanceof Map) || !bindings || typeof bindings.deleteForRender !== 'function' ||
     !geometries || typeof geometries.deleteNodeAttributes !== 'function'
@@ -231,7 +233,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
    */
   const wrapped: DrawFn = function (object, material, scene, camera, lightsNode, group, clippingContext, passId) {
     const renderObject = objects.get(object, material, scene, camera, lightsNode, rr._currentRenderContext, clippingContext, passId) as RenderObjectLike & Record<string, unknown>;
-    if (scene === state.scene && !object.isQuadMesh && !built.has(renderObject)) {
+    if (state.sync === 0 && scene === state.scene && !object.isQuadMesh && !built.has(renderObject)) {
       if (unbuilt(renderObject) && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey)) {
         if (!passes.has(renderObject)) {
           passes.set(renderObject, { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext });
@@ -275,6 +277,10 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     get pending() { return state.pending; },
     log,
     enable: (scene) => { state.scene = scene; },
+    synchronously: (draw) => {
+      state.sync++;
+      try { draw(); } finally { state.sync--; }
+    },
     dispose: () => {
       r._renderObjectDirect = original;
       bindings.deleteForRender = deleteForRender;
