@@ -21,7 +21,7 @@ describe('codec', () => {
   });
 
   it('round-trips a hello with its room, mode, resume token and day clock', () => {
-    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', mode: 'free', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true, day: { length: 2880, start: 19.25 } } as const;
+    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', mode: 'free', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true, day: { length: 2880, start: 19.25 }, name: 'Bay_Runner', account: true } as const;
     expect(decode(encode(hello))).toEqual(hello);
     const zombies = { ...hello, room: 'zombies-1', roomName: 'Zombies 1', mode: 'zombies' } as const;
     expect(decode(encode(zombies))).toEqual(zombies);

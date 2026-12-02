@@ -62,6 +62,13 @@ export class Gear {
     return this.locker.owned(id);
   }
 
+  /** A signed-in player's saved unlock, on joining. */
+  restore(id: number, item: GearItem): void {
+    this.locker.grant(id, item);
+    const kit = this.kits.get(id);
+    if (kit) kit.dirty = true;
+  }
+
   worn(id: number): number {
     return this.kits.get(id)?.worn ?? 0;
   }
