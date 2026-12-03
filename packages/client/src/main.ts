@@ -51,7 +51,7 @@ import { GlassView, paneWallChunks } from './glass-view';
 import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
-import { Skyline, skylineAnchor } from './skyline';
+import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
@@ -477,7 +477,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let towerOutSince = 0;
   let towerRecaptured = false;
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
-  const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
+  const skyline = new Skyline({ rows: profile.skylineRows, fill: profile.skylineFill });
   world.scene.add(skyline.mesh);
   disposers.push(() => skyline.dispose(), () => smallCull.dispose());
   let streamer: CellStreamer | null = null;
@@ -4048,10 +4048,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       dockWake.wake();
       dockWake = null;
     }
-    // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
-    // The screenshot camera takes it along too, or a shot far from the player lands inside the ring.
-    const skyAt = skylineAnchor(target, debug.view);
-    skyline.mesh.position.set(skyAt.x, 0, skyAt.z);
     // Its haze shader ignores the fog: under water it would hang in the murk as dark slabs.
     skyline.mesh.visible = !underwater.submerged;
     // The screenshot camera streams in the cells round what it looks at.
