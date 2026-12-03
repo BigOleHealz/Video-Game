@@ -70,7 +70,11 @@ const tapUse = async (page: Page): Promise<void> => {
 };
 
 test('a player goes into Hotel Maravela, rides the lift, and comes back down; the other cannot see them upstairs', async ({ browser }) => {
-  test.setTimeout(180_000);
+  // CI's software-rendered runners take 3-4x what a laptop does on this walk (3.0 min against 0.9), so the budget is 6 minutes;
+  // the laps below show where the time went if it still runs out.
+  test.setTimeout(360_000);
+  const t0 = Date.now();
+  const lap = (what: string) => console.log(`[towers +${Math.round((Date.now() - t0) / 1000)}s] ${what}`);
   const viewport = { width: 480, height: 270 };
   for (let i = 0; i < 2; i++) contexts.push(await browser.newContext({ viewport }));
   const a = await contexts[0]!.newPage();
@@ -101,7 +105,9 @@ test('a player goes into Hotel Maravela, rides the lift, and comes back down; th
   // that face. Stopping within 1 m of the lift-out spot (1 m out) let a lagging page overrun past the core's corner and
   // down its side, and the walk at the doors then pushed on the side wall (CI: stuck at (-21.82, -22.26), beside the
   // west wall, for 90 s).
+  lap('in the lobby');
   await walkTo(a, hotel.lift.x, hotel.core.z0 - 1.6, 0.6);
+  lap('square to the core');
   // Then walk at a point inside the core, just behind its doors, and let its wall stop us on the lift's spot. Stopping on
   // an open-floor target overshot: each check waits on a software-rendered frame (about a second on CI), so a player
   // released "within 0.5 m" had walked on to 1.5 m. Walking into the wall slides along it to the doors and can't overshoot.
@@ -109,6 +115,7 @@ test('a player goes into Hotel Maravela, rides the lift, and comes back down; th
   await expect.poll(async () => { const s = (await game(a, (g) => g.self))!; return Math.hypot(s.x - hotel.lift.x, s.z - hotel.lift.z); }).toBeLessThan(hotel.lift.radius);
   await tapUse(a);
   await expect.poll(() => game(a, (g) => g.towerRoom)).toBe('maravela:18');
+  lap('on floor 18');
   await expect.poll(() => game(b, (g) => g.shownRemotes)).not.toContain(idA);
 
   // Two more rides (you step out in front of the lift): the penthouse, then back down to the lobby.

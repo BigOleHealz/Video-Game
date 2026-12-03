@@ -14,6 +14,7 @@ import { JetWingSounds, type JetWingSound } from './jet-wing-sound';
 import { JetpackSounds, type JetpackSound } from './jetpack-roar';
 import { JetSounds, type JetSound } from './jets';
 import { LockTone } from './lock-tone';
+import { ballHitBuffer, crowdBuffer, sandThudBuffer, whistleBuffer } from './volley-sounds';
 import { EngineSounds, type CarSound } from './engines';
 import { StepTracker, type Walker } from './footsteps';
 import { Radio } from './radio';
@@ -871,12 +872,41 @@ export class GameAudio {
     else this.play('step/concrete', at, PROFILES.step, { level: contact === 'backboard' ? 1.2 : 1.6, rate: 0.8 });
   }
 
-  /** A volleyball being hit, spiked or landing in the sand. Placeholders from the existing bank until a recording. */
-  volley(kind: 'hit' | 'spike' | 'land', at: { x: number; y: number; z: number }): void {
-    if (!this.listener) return;
-    if (kind === 'land') this.play('step/concrete', at, PROFILES.step, { level: 1.3, rate: 0.6 });
-    else this.play('bat-hit', at, PROFILES.melee, { level: kind === 'spike' ? 0.8 : 0.4, rate: kind === 'spike' ? 1.25 : 1.6 });
+  /**
+   * Beach volleyball: a touch on the ball (soft forearm bump to an open-hand spike), the ball into the sand, the
+   * referee's whistle, and the crowd's reaction to a point (`big` for an ace, a kill, a stuff block or a long rally).
+   * All rendered (volley-sounds.ts): we have no recordings of these.
+   */
+  volley(kind: VolleySoundKind, at: { x: number; y: number; z: number }): void {
+    const bus = this.bus;
+    if (!bus) return;
+    const v = (this.volleyBuffers ??= {});
+    const make = (key: string, render: () => AudioBuffer): AudioBuffer => (v[key] ??= render());
+    switch (kind) {
+      case 'bump':
+        return this.playBuffer(make('bump', () => ballHitBuffer(bus.ctx, 0.1)), at, PROFILES.melee, 0.7);
+      case 'set':
+        return this.playBuffer(make('set', () => ballHitBuffer(bus.ctx, 0.35)), at, PROFILES.melee, 0.6);
+      case 'serve':
+        return this.playBuffer(make('serve', () => ballHitBuffer(bus.ctx, 0.7)), at, PROFILES.melee, 0.85);
+      case 'spike':
+        return this.playBuffer(make('spike', () => ballHitBuffer(bus.ctx, 1)), at, PROFILES.impact, 1);
+      case 'block':
+        return this.playBuffer(make('block', () => ballHitBuffer(bus.ctx, 0.85)), at, PROFILES.impact, 0.9);
+      case 'land':
+        return this.playBuffer(make('land', () => sandThudBuffer(bus.ctx)), at, PROFILES.step, 1.4);
+      case 'whistle':
+        return this.playBuffer(make('whistle', () => whistleBuffer(bus.ctx)), at, PROFILES.bird, 0.5);
+      case 'final':
+        return this.playBuffer(make('final', () => whistleBuffer(bus.ctx, 2)), at, PROFILES.bird, 0.55);
+      case 'clap':
+        return this.playBuffer(make('clap', () => crowdBuffer(bus.ctx, 9, 0)), at, PROFILES.fire, 0.8);
+      case 'cheer':
+        return this.playBuffer(make('cheer', () => crowdBuffer(bus.ctx, 22, 0.8)), at, PROFILES.fire, 1);
+    }
   }
+
+  private volleyBuffers: Record<string, AudioBuffer> | undefined;
 
   /** A skateboard's or bike's wheels coming down (the old game's skate-touchdown.js clack), louder for a bigger drop. */
   rideLanding(bike: boolean, at: { x: number; y: number; z: number }, impact: number): void {
@@ -1264,6 +1294,8 @@ export class GameAudio {
     delete (window as unknown as { __audio?: unknown }).__audio;
   }
 }
+
+export type VolleySoundKind = 'bump' | 'set' | 'serve' | 'spike' | 'block' | 'land' | 'whistle' | 'final' | 'clap' | 'cheer';
 
 /**
  * A flare salvo, rendered once: FLARES_PER_SALVO cartridge pops FLARE_RIPPLE_TICKS apart (a sharp crack over a low

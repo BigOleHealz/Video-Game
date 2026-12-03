@@ -1,12 +1,12 @@
 {
   "name": "Goy Theft Auto",
   "short_name": "Goy Theft Auto",
-  "description": "Drive it. Fly it. Blow it up. A free multiplayer crime sandbox in your browser. No download.",
+  "description": "Oy vey, the building fell over. Free multiplayer mayhem in New Gretna.",
   "start_url": "/",
   "display": "fullscreen",
   "orientation": "landscape",
-  "background_color": "#0a1a30",
-  "theme_color": "#0a1a30",
+  "background_color": "#14061c",
+  "theme_color": "#14061c",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
