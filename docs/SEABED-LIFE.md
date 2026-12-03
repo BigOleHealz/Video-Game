@@ -65,7 +65,7 @@ footprint, and each can be reached from the next in a straight line. Nothing is 
 - **Bolt:** a diver within 2.1 m sends it off with a hard tail sweep at 1.9 m/s to the station farthest from them. It
   stays wary (no curiosity) for 14 s.
 
-The body is the spearfishing grouper's scan (`fish/grouper`), scaled up, its head broadened and repainted in the shader:
-olive-brown mottling, faint oblique bars on the flank, small dark spots on the head and fins, over the scan's own shading.
-One instanced draw. Tiers draw the nearest 1 (Low, 24 m), 2 (Medium, 32 m) or 4 (High, 42 m). `__game.groupers` has
+The body is the reef fish's smooth body built in code (`fishGeometry('round')` in `reef/ambient-fish.ts`: a grouper's
+rounded tail instead of the fork), olive-brown and spotted all over, with the reef fish's touch of self-light. The user
+preferred this to the repainted grouper scan, which read noisy. Nothing is downloaded. One instanced draw. Tiers draw the nearest 1 (Low, 24 m), 2 (Medium, 32 m) or 4 (High, 42 m). `__game.groupers` has
 `stateOf`, `place` and `freeze` for screenshots. The wreck's low-poly ambient "goliaths" were dropped for these.

@@ -64,7 +64,7 @@ describe('goliath grouper behaviour', () => {
 
 describe('goliath view', () => {
   it('draws at most the tier allows, near the wreck and under water, and tears down', () => {
-    const view = new GoliathView(lands, null, goliathQuality('low', false));
+    const view = new GoliathView(lands, goliathQuality('low', false));
     const camera = new THREE.PerspectiveCamera();
     const s = all[0]!.stations[0]!;
     camera.position.set(s.x + 3, s.y, s.z);

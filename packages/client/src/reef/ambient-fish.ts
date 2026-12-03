@@ -72,7 +72,7 @@ interface School {
  * the `fin` attribute is 1 on the fins (they take the species' fin colour) and 0 on the body. The fins are single
  * sheets, so the material draws both faces.
  */
-function fishGeometry(): THREE.BufferGeometry {
+export function fishGeometry(tail: 'fork' | 'round' = 'fork'): THREE.BufferGeometry {
   const rings = 10;
   const sides = 8;
   const positions: number[] = [];
@@ -108,8 +108,20 @@ function fishGeometry(): THREE.BufferGeometry {
     });
     for (const t of tris) index.push(base + t[0]!, base + t[1]!, base + t[2]!);
   };
-  // Tail: a deep fork from the stalk (z 0.28) to the tips (z 0.52).
-  add([[0, 0.03, 0.27], [0, -0.03, 0.27], [0, 0.46, 0.55], [0, 0.04, 0.44], [0, -0.46, 0.55]], [[0, 2, 3], [0, 3, 1], [1, 3, 4]], [0.7, 0.3, 0.9, 0.5, 0.1]);
+  // Tail: a deep fork (or rounded, for a grouper) from the stalk (z 0.28) to the tips (z 0.52).
+  if (tail === 'fork') add([[0, 0.03, 0.27], [0, -0.03, 0.27], [0, 0.46, 0.55], [0, 0.04, 0.44], [0, -0.46, 0.55]], [[0, 2, 3], [0, 3, 1], [1, 3, 4]], [0.7, 0.3, 0.9, 0.5, 0.1]);
+  else {
+    // A grouper's broad rounded tail: a fan from the stalk out to an arc.
+    const fan: number[][] = [[0, 0, 0.27]];
+    const shades = [0.5];
+    const n = 7;
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n - 0.5) * 1.9;
+      fan.push([0, Math.sin(a) * 0.3, 0.27 + Math.cos(a) * 0.24]);
+      shades.push(0.5 + Math.sin(a) * 0.4);
+    }
+    add(fan, Array.from({ length: n }, (_, i) => [0, i + 1, i + 2]), shades);
+  }
   // Dorsal: long, swept back, tallest near the front.
   add([[0, 0.3, -0.22], [0, 0.31, 0.1], [0, 0.62, -0.02], [0, 0.46, -0.16]], [[0, 3, 2], [0, 2, 1]], [1, 1, 1, 1]);
   // Anal fin and a small pelvic fin under the belly.
