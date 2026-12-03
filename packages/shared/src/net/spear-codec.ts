@@ -14,6 +14,21 @@ export interface SpearShot {
   from: [number, number, number];
   to: [number, number, number];
   hit: SpearHit;
+  /** What it hit: the animal's id (SpearHit.Animal) or the fish's key (SpearHit.Fish); 0 for a miss. */
+  target: number;
+  /** A shark was charging and the spear landed in the parry window: it flinches and drops that pass. */
+  parry: boolean;
+}
+
+/** A spear that stays in a sea animal, riding with it until the body is gone. Offsets are in the animal's body frame (x right, y up, z back). */
+export interface SpearStuck {
+  /** Unique per spear for the room's life, so a client tells a new one from one it already shows. */
+  serial: number;
+  animal: number;
+  /** Where the tip is, from the animal's centre (metres, in 3 cm steps). */
+  at: [number, number, number];
+  /** The way the spear points (unit, in 1/127 steps), from the shooter towards the tip. */
+  dir: [number, number, number];
 }
 
 /** A diver's own spearfishing: their last catch (with a sequence so a repeat still shows), totals and bests. */
@@ -40,13 +55,21 @@ export interface SpearStateMessage {
   startles: (Startle | null)[];
   speared: { key: number; until: number }[];
   shots: SpearShot[];
+  /** Every spear lodged in a living animal now. */
+  stuck: SpearStuck[];
   you: SpearTally;
 }
 
 export const MAX_SPEAR_SHOTS = 16;
+/** Most spears stuck in animals at once (the oldest drops out), and in any one animal. */
+export const MAX_STUCK = 24;
+export const MAX_STUCK_PER_ANIMAL = 6;
+/** Stuck offsets go over the wire in steps of this many metres. */
+export const STUCK_STEP = 0.03;
+const STUCK_BYTES = 2 + 1 + 3 + 3;
 const STARTLE_BYTES = 4 + 4 + 4;
 const SPEARED_BYTES = 1 + 4;
-const SHOT_BYTES = 2 + 4 + 6 * 4 + 1;
+const SHOT_BYTES = 2 + 4 + 6 * 4 + 1 + 1 + 1;
 const CATCH_BYTES = 1 + 1 + 1 + 2 + 2 + 1 + 1;
 const TALLY_BYTES = 1 + CATCH_BYTES + 4 + 2 + 1 + FISH.length;
 const CATCH_TROPHY = 1;
@@ -57,7 +80,7 @@ const CATCH_SOME = 0x80;
 export class SpearCodecError extends Error {}
 
 export function spearSize(m: SpearStateMessage): number {
-  return 4 + 1 + SCHOOLS.length * STARTLE_BYTES + 1 + Math.min(m.speared.length, FISH_TOTAL) * SPEARED_BYTES + 1 + Math.min(m.shots.length, MAX_SPEAR_SHOTS) * SHOT_BYTES + TALLY_BYTES;
+  return 4 + 1 + SCHOOLS.length * STARTLE_BYTES + 1 + Math.min(m.speared.length, FISH_TOTAL) * SPEARED_BYTES + 1 + Math.min(m.shots.length, MAX_SPEAR_SHOTS) * SHOT_BYTES + 1 + Math.min(m.stuck.length, MAX_STUCK) * STUCK_BYTES + TALLY_BYTES;
 }
 
 const u8 = (n: number): number => Math.max(0, Math.min(255, Math.round(n)));
@@ -87,6 +110,16 @@ export function writeSpear(m: SpearStateMessage, view: DataView, start: number):
     view.setUint32(o, s.tick >>> 0); o += 4;
     for (const v of [...s.from, ...s.to]) { view.setFloat32(o, v); o += 4; }
     view.setUint8(o++, s.hit);
+    view.setUint8(o++, s.target & 0xff);
+    view.setUint8(o++, s.parry ? 1 : 0);
+  }
+  const stuck = m.stuck.slice(0, MAX_STUCK);
+  view.setUint8(o++, stuck.length);
+  for (const k of stuck) {
+    view.setUint16(o, k.serial & 0xffff); o += 2;
+    view.setUint8(o++, k.animal & 0xff);
+    for (const v of k.at) view.setInt8(o++, Math.max(-127, Math.min(127, Math.round(v / STUCK_STEP))));
+    for (const v of k.dir) view.setInt8(o++, Math.max(-127, Math.min(127, Math.round(v * 127))));
   }
   const y = m.you;
   view.setUint8(o++, y.seq & 0xff);
@@ -133,7 +166,7 @@ export function readSpear(view: DataView, start: number, need: (bytes: number) =
   }
   const shotCount = view.getUint8(o++);
   if (shotCount > MAX_SPEAR_SHOTS) throw new SpearCodecError('bad shot count');
-  left(shotCount * SHOT_BYTES + TALLY_BYTES);
+  left(shotCount * SHOT_BYTES + 1);
   const shots: SpearShot[] = [];
   for (let i = 0; i < shotCount; i++) {
     const shooter = view.getUint16(o); o += 2;
@@ -142,7 +175,22 @@ export function readSpear(view: DataView, start: number, need: (bytes: number) =
     for (let k = 0; k < 6; k++) { v.push(view.getFloat32(o)); o += 4; }
     const hit = view.getUint8(o++);
     if (hit > SpearHit.Animal) throw new SpearCodecError('bad spear hit');
-    shots.push({ shooter, tick, from: [v[0]!, v[1]!, v[2]!], to: [v[3]!, v[4]!, v[5]!], hit: hit as SpearHit });
+    const target = view.getUint8(o++);
+    const parry = view.getUint8(o++) !== 0;
+    shots.push({ shooter, tick, from: [v[0]!, v[1]!, v[2]!], to: [v[3]!, v[4]!, v[5]!], hit: hit as SpearHit, target, parry });
+  }
+  const stuckCount = view.getUint8(o++);
+  if (stuckCount > MAX_STUCK) throw new SpearCodecError('bad stuck count');
+  left(stuckCount * STUCK_BYTES + TALLY_BYTES);
+  const stuck: SpearStuck[] = [];
+  for (let i = 0; i < stuckCount; i++) {
+    const serial = view.getUint16(o); o += 2;
+    const animal = view.getUint8(o++);
+    const at: number[] = [];
+    for (let k = 0; k < 3; k++) at.push(view.getInt8(o++) * STUCK_STEP);
+    const dir: number[] = [];
+    for (let k = 0; k < 3; k++) dir.push(view.getInt8(o++) / 127);
+    stuck.push({ serial, animal, at: at as [number, number, number], dir: dir as [number, number, number] });
   }
   const seq = view.getUint8(o++);
   const kind = view.getUint8(o++);
@@ -159,5 +207,5 @@ export function readSpear(view: DataView, start: number, need: (bytes: number) =
   const run = view.getUint8(o++);
   const best: number[] = [];
   for (let k = 0; k < FISH.length; k++) best.push(view.getUint8(o++));
-  return { type: SPEAR_STATE_TYPE, revision, startles, speared, shots, you: { seq, last, points: total, catches, streak: run, best } };
+  return { type: SPEAR_STATE_TYPE, revision, startles, speared, shots, stuck, you: { seq, last, points: total, catches, streak: run, best } };
 }

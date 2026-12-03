@@ -5,7 +5,7 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -808,12 +808,13 @@ describe('spear state', () => {
       { key: 0, until: 100 },
       { key: FISH_TOTAL - 1, until: 123456 },
     ],
-    shots: [{ shooter: 3, tick: 8999, from: [110, -1.5, -438], to: [114.5, -1.75, -444], hit: SpearHit.Fish }],
+    shots: [{ shooter: 3, tick: 8999, from: [110, -1.5, -438], to: [114.5, -1.75, -444], hit: SpearHit.Fish, target: 5, parry: false }, { shooter: 4, tick: 9000, from: [1, -2, 3], to: [2, -2, 4], hit: SpearHit.Animal, target: 12, parry: true }],
+    stuck: [{ serial: 513, animal: 12, at: [10 * STUCK_STEP, -30 * STUCK_STEP, 60 * STUCK_STEP], dir: [64 / 127, 0, -1] }],
     you: { seq: 9, last: { kind: FishKind.Barracuda, lengthCm: 127, points: 1117, cash: 112, trophy: true, bounty: false, best: true, streak: 3 }, points: 4321, catches: 12, streak: 3, best: [55, 0, 127] },
   });
   it('round-trips startles, speared fish, shots and your tally, and rejects bad bytes', () => {
     expect(decode(encode(msg()))).toEqual(msg());
-    const none = { ...msg(), shots: [], speared: [], you: { seq: 0, last: null, points: 0, catches: 0, streak: 0, best: [0, 0, 0] } };
+    const none = { ...msg(), shots: [], stuck: [], speared: [], you: { seq: 0, last: null, points: 0, catches: 0, streak: 0, best: [0, 0, 0] } };
     expect(decode(encode(none))).toEqual(none);
     const bytes = new Uint8Array(encode(msg()));
     expect(() => decode(bytes.slice(0, bytes.length - 1))).toThrow(ProtocolError);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
 import { MoveMode, SPEAR_DEPTH, SWIM_REST_Y } from '@game/shared';
-import { holdsSpeargun, SPEAR_RELOAD_SECONDS, SPEAR_SPEED, speargunPose, spearTravel } from './speargun';
+import { holdsSpeargun, newMount, SPEAR_RELOAD_SECONDS, SPEAR_SPEED, speargunPose, Spears, spearTravel } from './speargun';
 
 describe('holdsSpeargun', () => {
   const diver = { y: SWIM_REST_Y - SPEAR_DEPTH - 0.3, mode: MoveMode.Swim };
@@ -55,5 +56,69 @@ describe('spearTravel', () => {
     expect(spearTravel(6, 0.1)).toBeCloseTo(SPEAR_SPEED * 0.1);
     expect(spearTravel(6, 6 / SPEAR_SPEED + 0.5)).toBe(6);
     expect(spearTravel(6, 6 / SPEAR_SPEED + 5)).toBeNull();
+  });
+});
+
+describe('a shaft that ends in a body', () => {
+  it('is gone the moment it lands when a stuck one takes over', () => {
+    expect(spearTravel(6, 6 / SPEAR_SPEED - 0.01, 0)).toBeCloseTo(6 - 0.01 * SPEAR_SPEED);
+    expect(spearTravel(6, 6 / SPEAR_SPEED + 0.01, 0)).toBeNull();
+  });
+});
+
+describe('spears stuck in animals', () => {
+  const stuck = (serial: number, animal = 5) => ({ serial, animal, at: [0, 0, 0.5] as [number, number, number], dir: [0, 0, -1] as [number, number, number] });
+  /** The world position of the first drawn shaft's tip. */
+  const tip = (spears: Spears): THREE.Vector3 => new THREE.Vector3().setFromMatrixPosition((() => { const m = new THREE.Matrix4(); spears.mesh.getMatrixAt(0, m); return m; })());
+
+  it('shows after the flight, rides the animal wherever it goes, and goes when the server drops it or the animal is not drawn', () => {
+    const spears = new Spears();
+    const mount = newMount();
+    mount.live = true;
+    let drawn: typeof mount | null = mount;
+    spears.mountOf = () => drawn;
+    spears.syncLodged([stuck(1)], () => 0.5);
+    spears.update(0.2);
+    expect(spears.mesh.count).toBe(0);
+    spears.update(0.4);
+    expect(spears.mesh.count).toBe(1);
+    expect(tip(spears).z).toBeCloseTo(0.5);
+    // The animal swims off 3 m and turns: the spear goes with it.
+    mount.matrix.compose(new THREE.Vector3(10, -2, 3), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), new THREE.Vector3(1, 1, 1));
+    spears.update(0.1);
+    expect(tip(spears).toArray()).toEqual([expect.closeTo(10), expect.closeTo(-2), expect.closeTo(2.5)]);
+    // The same spear listed again is not a new one (it doesn't wait out another delay).
+    spears.syncLodged([stuck(1)], () => 9);
+    spears.update(0.1);
+    expect(spears.mesh.count).toBe(1);
+    expect(spears.stuck).toBe(1);
+    // Out of draw range the spear isn't drawn, but it is kept for when the animal is back.
+    drawn = null;
+    spears.update(0.1);
+    expect(spears.mesh.count).toBe(0);
+    expect(spears.stuck).toBe(1);
+    drawn = mount;
+    spears.update(0.1);
+    expect(spears.mesh.count).toBe(1);
+    // The server drops it (the body is gone).
+    spears.syncLodged([], () => 0);
+    spears.update(0.1);
+    expect(spears.mesh.count).toBe(0);
+    expect(spears.stuck).toBe(0);
+    spears.dispose();
+  });
+
+  it('draws a shaft through a carcass until its time is up', () => {
+    const spears = new Spears();
+    const mount = newMount();
+    mount.live = true;
+    spears.carry(mount, [0, 0, 0.3], [0, 0, -1], 0, 2);
+    spears.update(0.5);
+    expect(spears.mesh.count).toBe(1);
+    expect(spears.stuck).toBe(1);
+    spears.update(2);
+    expect(spears.mesh.count).toBe(0);
+    expect(spears.stuck).toBe(0);
+    spears.dispose();
   });
 });
