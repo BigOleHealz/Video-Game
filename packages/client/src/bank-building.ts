@@ -136,9 +136,6 @@ export class BankBuildingView {
   /** The shell's indoor finishes (counters, panelling, the marble floor): seen only through the windows, so their textures
    * download once the camera comes within FINISH_WAKE metres instead of at the spawn. */
   private readonly finishMats: InteriorMaterials;
-  /** The shell's materials whose textures wait for FINISH_WAKE, and whether that wake has come. */
-  private readonly finishes: Set<THREE.Material>;
-  private woke = false;
   private readonly shellGeometries: THREE.BufferGeometry[] = [];
   private readonly leaves: Leaf[] = [];
   private readonly leafGeometries: THREE.BufferGeometry[] = [];
@@ -161,7 +158,7 @@ export class BankBuildingView {
 
   constructor(
     private readonly assets: AssetLibrary | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; textureSize: 512 | 1024; destruction?: Destruction; urgent?: (mesh: THREE.Object3D) => void },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; textureSize: 512 | 1024; destruction?: Destruction },
   ) {
     const d = opts.destruction;
     const building = d?.buildings.find((x) => x.bespoke === 'bank');
@@ -181,7 +178,6 @@ export class BankBuildingView {
     const plaster = m.plain(0xeee4d0, { roughness: 0.86 });
     const walnut = f.surface('walnut', 0x4a2c1a, { color: 0xd8b090, roughness: 0.42 });
     const marble = f.surface('marble-white', 0xe8e2d8, { roughness: 0.12 });
-    this.finishes = new Set([granite, walnut, marble]);
     const lamps = m.plain(0xfff1d8, { roughness: 0.5, emissive: 0xffd7a0, emissiveIntensity: 0 });
     this.night = { lamps, upper };
     const b = new MergeBuilder();
@@ -304,7 +300,7 @@ export class BankBuildingView {
     this.time += dt;
     const away = Math.hypot(Math.max(W - camera.x, 0, camera.x - E), Math.max(N - camera.z, 0, camera.z - S));
     this.shell.visible = away < this.opts.drawDistance;
-    if (away < FINISH_WAKE && !this.woke) this.wake();
+    if (away < FINISH_WAKE) this.finishMats.wake();
     if (away < INTERIOR_NEAR && !this.interior && !this.building) void this.build();
     else if (away > INTERIOR_FAR && this.interior) this.free();
     this.near = !!this.interior;
@@ -335,20 +331,6 @@ export class BankBuildingView {
     if (i.strobe) i.strobe.intensity = loud ? 40 * Math.max(0, Math.sin(this.time * 9)) : 0;
     if (loud) i.panelLamp.visible = Math.floor(this.time * 3) % 2 === 0;
     else i.panelLamp.visible = true;
-  }
-
-  /**
-   * Starts the indoor finishes' downloads. Each material re-keys its shader when its maps arrive, and a mesh whose shader
-   * is rebuilding skips drawing (deferred-builds.ts): the granite plinth round the bank's foot blinked out on the
-   * causeway. The meshes wearing them build at once instead, one material a frame as each texture set lands.
-   */
-  private wake(): void {
-    this.woke = true;
-    this.shell.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (mesh.isMesh && !Array.isArray(mesh.material) && this.finishes.has(mesh.material)) this.opts.urgent?.(mesh);
-    });
-    this.finishMats.wake();
   }
 
   private async build(): Promise<void> {

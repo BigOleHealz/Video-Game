@@ -41,17 +41,4 @@ describe("BankBuildingView interior", () => {
     for (const [m, v] of mats) expect(m.version).toBe(v);
     view.dispose();
   });
-
-  it('builds the shell meshes wearing the late-loading finishes at once, so the granite plinth never blinks out', () => {
-    const urgent: THREE.Object3D[] = [];
-    const view = new BankBuildingView(null, { drawDistance: 400, lights: 1, shadows: false, textureSize: 512, urgent: (m) => urgent.push(m) });
-    view.update(0.016, new THREE.Vector3(0, 2, 40), []);
-    expect(urgent).toHaveLength(0);
-    view.update(0.016, new THREE.Vector3(0, 2, -100), []);
-    expect(urgent.length).toBeGreaterThan(0);
-    const n = urgent.length;
-    view.update(0.016, new THREE.Vector3(0, 2, -100), []);
-    expect(urgent).toHaveLength(n);
-    view.dispose();
-  });
 });

@@ -31,7 +31,7 @@ for (const z of steps) {
   const info = await page.evaluate((before) => {
     const g = window.__game;
     const log = g.shaderBuilds.log.filter((e) => e.at >= before);
-    return { pending: g.shaderBuilds.pending, shellBuilds: log.filter((e) => e.object === 'bank:shell').length, bankBuilds: log.filter((e) => /bank/.test(e.object)).length, builds: log.length };
+    return { lightKeyChanges: g.lightKeyChanges, redraws: g.shaderBuilds.redraws, pending: g.shaderBuilds.pending, shellBuilds: log.filter((e) => e.object === 'bank:shell').length, bankBuilds: log.filter((e) => /bank/.test(e.object)).length, builds: log.length };
   }, before);
   const away = Math.hypot(Math.max(-28 - 2, 0, 2 - -9), Math.max(-186 - z, 0, z - -169));
   rows.push({ z, away: Math.round(away), ...info });
