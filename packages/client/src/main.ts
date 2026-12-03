@@ -16,7 +16,7 @@ import { BirdsView } from './birds-view';
 import { DogsView } from './dogs-view';
 import { DogVoices } from './audio/dog-voices';
 import { DogAct, isDogId, meleeTarget, type DogSnapshot } from '@game/shared';
-import { DRONE_SPECS, DroneKind, droneBattery, droneSignal } from '@game/shared';
+import { DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
 import { dogPrompt } from './dog-prompt';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
@@ -141,6 +141,7 @@ import { FlaresView } from './flares-view';
 import { SmokeView } from './smoke-view';
 import { ChargesView, type DrawnPerson } from './charges-view';
 import { DronesView } from './drones-view';
+import { RobotsView } from './robots-view';
 import { DroneHud } from './drone-hud';
 import { shoulderFrame, shoulderTargets, SHOULDER_LOCK_RANGE, SHOULDER_LOCK_TICKS, smokeBlocks, ThreatLevel, type LockTarget, type SmokeSalvo, type Threat } from '@game/shared';
 import type { BodyPose } from '@game/shared';
@@ -1305,7 +1306,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   const burstIndex = new Map<number, number>();
   /** Where a pilot's gun muzzle is on the aircraft as drawn now (null if they aren't flying a gunship). */
-  const gunshipOf = (shooter: number, snapshot: { players: readonly { id: number; vehicle?: number; seat?: number }[] }): { muzzle: [number, number, number]; interval: number } | null => {
+  const gunshipOf = (shooter: number, snapshot: { players: readonly { id: number; vehicle?: number; seat?: number }[]; drones?: readonly Drone[] }): { muzzle: [number, number, number]; interval: number } | null => {
+    // Walking a robot dog: from the muzzle of its machine gun as it's drawn.
+    const robot = snapshot.drones?.find((d) => d.owner === shooter && d.kind === DroneKind.Robot && d.state === DroneState.Flying);
+    if (robot && robotsView.muzzle(robot.id, robotMuzzle)) return { muzzle: [robotMuzzle.x, robotMuzzle.y, robotMuzzle.z], interval: ROBOT_GUN.interval };
     const who = snapshot.players.find((p) => p.id === shooter);
     const vid = who?.vehicle;
     const pose = vid ? aircraftPoses.find((a) => a.id === vid) : undefined;
@@ -1467,6 +1471,24 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   dronesView.onSmoke = (x, y, z) => fx.flareSmoke(x, y, z, 0, 0.6, 0);
   dronesView.onCrash = (x, y, z) => fx.pieceImpact(x, y, z, 0.6);
   dronesView.onHit = (x, y, z) => fx.gunImpact(x, y, z, 0, 1, 0, y - 1, true);
+  // Robot dogs (robot.ts): their legs find the ground with the same ray the feet of everything else use.
+  const robotsView = new RobotsView();
+  world.scene.add(robotsView.group);
+  robotsView.ground = (x, z, near) => {
+    const hit = sim.physics.raycast(x, near + 0.7, z, 0, -1, 0, 2.6, -1);
+    return hit ? near + 0.7 - hit.t : near;
+  };
+  robotsView.onSmoke = (x, y, z) => fx.flareSmoke(x, y, z, 0, 0.5, 0);
+  robotsView.onHit = (x, y, z) => fx.gunImpact(x, y, z, 0, 1, 0, y - 1, true);
+  robotsView.onCrash = (x, y, z) => {
+    // Its batteries go up: a burst of sparks and debris, then it smokes where it lies.
+    fx.pieceImpact(x, y, z, 1.3);
+    for (let k = 0; k < 6; k++) fx.gunImpact(x, y + 0.2, z, Math.sin(k * 2.1), 0.8, Math.cos(k * 2.1), y - 0.5, true);
+    for (let k = 0; k < 4; k++) fx.flareSmoke(x, y + 0.2, z, Math.sin(k * 1.7) * 0.6, 1.2, Math.cos(k * 1.7) * 0.6);
+    fx.jolt(Math.max(0, 0.4 - Math.hypot(x - camera.position.x, z - camera.position.z) * 0.02));
+  };
+  const robotMuzzle = new THREE.Vector3();
+  const robotEye = new THREE.Vector3();
   /** Our drone's predicted position one tick back, to blend between steps like the body. */
   let previousDrone: { x: number; y: number; z: number } | null = null;
   /** Our drone this frame while we fly it: where the camera is (null on foot). */
@@ -1987,6 +2009,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       smokeView.sync(snapshot.smoke ?? [], snapshot.tick);
       chargesView.sync(snapshot.charges ?? []);
       dronesView.sync(snapshot.drones ?? []);
+      robotsView.sync(snapshot.drones ?? []);
       threats = snapshot.threats ?? [];
       smokeScreens = snapshot.smoke ?? [];
       serverFlaming = new Set(snapshot.flaming ?? []);
@@ -2067,6 +2090,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           (gunners ??= new Map()).set(shot.shooter, { id: shot.shooter, gun: door ? 'minigun' : isJet(craft) ? 'cannon' : 'chain', vx: vel.x, vy: vel.y, vz: vel.z });
         }
       }
+      // Robot dogs' pilots firing its gun: a machine gun's sound from the robot, and ours the moment it's confirmed.
+      let robotGunners: Set<number> | undefined;
+      for (const shot of snapshot.shots) {
+        if (gunners?.has(shot.shooter) || robotGunners?.has(shot.shooter)) continue;
+        if (!snapshot.drones?.some((d) => d.owner === shot.shooter && d.kind === DroneKind.Robot && d.state === DroneState.Flying)) continue;
+        (robotGunners ??= new Set()).add(shot.shooter);
+      }
+      if (robotGunners?.has(playerId)) for (const shot of snapshot.shots) if (shot.shooter === playerId) audio.localCoax();
       // Tank crews firing the coax keep its own machine-gun sound, not the carbine's.
       let coaxGunners: Set<number> | undefined;
       for (const shot of snapshot.shots) {
@@ -2075,7 +2106,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const car = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
         if (car && isTank(car)) (coaxGunners ??= new Set()).add(shot.shooter);
       }
-      audio.snapshot(gunners || coaxGunners ? { ...snapshot, ...(gunners && { gunners }), ...(coaxGunners && { coaxGunners }) } : snapshot, playerId);
+      audio.snapshot(gunners || coaxGunners || robotGunners ? { ...snapshot, ...(gunners && { gunners }), ...(coaxGunners && { coaxGunners }), ...(robotGunners && { robotGunners }) } : snapshot, playerId);
       const self = snapshot.players.find((p) => p.id === playerId);
       if (!self) return;
       selfSnap = self;
@@ -2246,6 +2277,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Drones as drawn (shared drones.ts fields plus where each is drawn), and ours while we fly it (null on foot). */
     get drones() { return dronesView.list().map((d) => ({ ...d, drawn: dronesView.drawn(d.id) })); },
     get flyingDrone() { return droneNow ? { ...droneNow } : null; },
+    /** Robot dogs as drawn (robots-view.ts): body, turret, feet and gait phase, by drone id. */
+    get robots() { return robotsView.list().map((d) => ({ ...d, drawn: robotsView.drawn(d.id) })); },
     /** Our mortar's aim as drawn: the landing ring's place and visibility, the readout's numbers (null when not aiming one). */
     get mortarMarker() { return mortarView.marker(); },
     /** Our mortar: laid, ready, and the spot it's aimed at. Setting `spot` puts it there (pulled into reach), as the mouse would. */
@@ -2989,7 +3022,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const myRide = predictor?.state?.ride ? sim.rides.get(predictor.state.ride) : undefined;
     input.touch.riding = !!predictor?.state?.ride;
     input.touch.board = (myRide?.kind ?? RideKind.Board) === RideKind.Board;
-    input.touch.drone = droneNow ? (droneNow.kind === DroneKind.Bomb ? 2 : 1) : 0;
+    input.touch.drone = droneNow ? (droneNow.kind === DroneKind.Robot ? 3 : droneNow.kind === DroneKind.Bomb ? 2 : 1) : 0;
     input.touch.jetpack = !!predictor?.state?.jetpack && !input.touch.driving;
     while (accumulator >= TICK_DT) {
       accumulator -= TICK_DT;
@@ -3008,6 +3041,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // In the Black Hawk a number key is a seat: a taken one isn't asked for (we'd predict the move and snap back).
       const craft = predictor.vehicle;
       if (cmd.select !== undefined && craft && seatKeys(craft) && !seatFree(crew, cmd.select, playerId)) delete cmd.select;
+      // At a casino table L leaves it (casino-ui.ts): it doesn't also walk the robot dog out.
+      if (seated && cmd.select === Weapon.RobotDog) delete cmd.select;
       previous = predictor.visual;
       previousY = predictor.state?.y ?? 0;
       const body = predictor.vehicle;
@@ -3315,13 +3350,17 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const x = from.x + (flyingDrone.x - from.x) * t;
       const y = from.y + (flyingDrone.y - from.y) * t;
       const z = from.z + (flyingDrone.z - from.z) * t;
-      dronesView.setOwn({ id: flyingDrone.id, x, y, z, yaw: input.yaw, vx: flyingDrone.vx, vz: flyingDrone.vz });
+      if (flyingDrone.kind === DroneKind.Robot) {
+        const heading = flyingDrone.heading ?? flyingDrone.yaw;
+        robotsView.setOwn({ id: flyingDrone.id, x, y, z, heading, yaw: input.yaw, aim: Math.max(ROBOT_PITCH_MIN, Math.min(ROBOT_PITCH_MAX, input.pitch)), vx: flyingDrone.vx, vz: flyingDrone.vz });
+      } else dronesView.setOwn({ id: flyingDrone.id, x, y, z, yaw: input.yaw, vx: flyingDrone.vx, vz: flyingDrone.vz });
       droneNow = { id: flyingDrone.id, kind: flyingDrone.kind, x, y, z, yaw: input.yaw, roll: dronesView.drawn(flyingDrone.id)?.roll ?? 0, battery: flyingDrone.battery, tick: flyingDrone.tick };
     } else {
       dronesView.setOwn(null);
+      robotsView.setOwn(null);
       droneNow = null;
     }
-    input.droneKey = flyingDrone ? (flyingDrone.kind === DroneKind.Bomb ? Weapon.BombDrone : Weapon.CameraDrone) : null;
+    input.droneKey = flyingDrone ? DRONE_REMOTES[flyingDrone.kind]! : null;
 
     // Local player: prediction plus smoothed correction.
     const self = predictor?.state;
@@ -3598,7 +3637,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     input.pitch += scopeNow.dPitch;
     if (scoped) zoomAsked = 1;
     const adsFov = ads?.view === 'scope' && ads.zooms ? scopeNow.fov : (ads?.fov ?? 60);
-    const fov = droneNow ? DRONE_SPECS[droneNow.kind].fov : ads ? 60 + (adsFov - 60) * adsK : 60;
+    // Walking the robot dog, right mouse (or AIM) looks through its gun camera, zoomed.
+    const robotSights = droneNow?.kind === DroneKind.Robot && input.wantsScope;
+    const fov = robotSights ? 32 : droneNow ? DRONE_SPECS[droneNow.kind].fov : ads ? 60 + (adsFov - 60) * adsK : 60;
     if (Math.abs(camera.fov - fov) > 0.01) {
       // Easing back from a zoom when the gun changes or the camera leaves the eye; following the raise exactly otherwise.
       camera.fov = adsK > 0 ? fov : camera.fov + (fov - camera.fov) * Math.min(1, frameDt * 18);
@@ -3724,7 +3765,34 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       camera.rotation.set(input.pitch, input.yaw, 0, 'YXZ');
       if (body) body.visible = true;
     }
-    if (droneNow) {
+    if (droneNow?.kind === DroneKind.Robot) {
+      // Walking the robot dog: over its back, behind the turret and looking where it aims (so the walk can be seen), or
+      // through the gun camera on its sensor head with right mouse.
+      const pitch = Math.max(-1.2, Math.min(1.1, input.pitch));
+      const cp = Math.cos(pitch);
+      const dx = -Math.sin(input.yaw) * cp;
+      const dy = Math.sin(pitch);
+      const dz = -Math.cos(input.yaw) * cp;
+      if (robotSights && robotsView.sensor(droneNow.id, robotEye)) {
+        camera.position.copy(robotEye);
+      } else if (robotsView.trunnion(droneNow.id, robotEye)) {
+        // Back along the aim and up a little; pulled in short of a wall behind.
+        const up = 0.42;
+        const back = 2.3;
+        const ox = robotEye.x;
+        const oy = robotEye.y + up;
+        const oz = robotEye.z;
+        const room = sim.physics.sphereCast(ox, oy, oz, -dx, -dy, -dz, back, 0.18);
+        camera.position.set(ox - dx * room, Math.max(oy - dy * room, robotEye.y - 0.3), oz - dz * room);
+      }
+      camera.rotation.set(pitch, input.yaw, 0, 'YXZ');
+      // Our own body, standing with the remote, would fill the view when the camera is just behind or in it: not drawn for us then.
+      if (body) body.visible = Math.hypot(camera.position.x - body.position.x, camera.position.z - body.position.z) > 1.8 || camera.position.y > body.position.y + 2.6;
+      if (camera.near !== 0.05) {
+        camera.near = 0.05;
+        camera.updateProjectionMatrix();
+      }
+    } else if (droneNow) {
       // Flying a drone: the one camera is the drone's (no second view). The camera drone's hangs on a gimbal under its
       // nose and tilts with the mouse; the FPV quad's is fixed to the frame, tipped up, and rolls with it.
       const bomb = droneNow.kind === DroneKind.Bomb;
@@ -4274,11 +4342,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     smokeView.update(estimatedTick, frameDt);
     chargesView.update(estimatedTick, now / 1000, chargeVehicle, chargePerson);
     dronesView.update(frameDt, !!droneNow);
+    robotsView.update(frameDt);
     if (droneNow && predictor?.state) {
       const me = predictor.state;
       const d = predictor.drone!;
       droneSignalNow = droneSignal(droneNow.kind, Math.hypot(droneNow.x - me.x, droneNow.y - me.y, droneNow.z - me.z));
-      droneHud.update({ kind: droneNow.kind, altitude: Math.max(0, droneNow.y - groundUnder(droneNow.x, droneNow.y, droneNow.z, -1) - 0.12), distance: Math.hypot(droneNow.x - me.x, droneNow.y - me.y, droneNow.z - me.z), speed: Math.hypot(d.vx, d.vz), battery: droneBattery(d), signal: droneSignalNow, seconds: d.battery * TICK_DT, pitch: input.pitch, roll: droneNow.roll, touch: !!touchUi });
+      const served = droneNow.kind === DroneKind.Robot ? robotsView.list().find((r) => r.id === droneNow!.id) : undefined;
+      droneHud.update({ kind: droneNow.kind, altitude: Math.max(0, droneNow.y - groundUnder(droneNow.x, droneNow.y, droneNow.z, -1) - 0.12), distance: Math.hypot(droneNow.x - me.x, droneNow.y - me.y, droneNow.z - me.z), speed: Math.hypot(d.vx, d.vz), battery: droneBattery(d), signal: droneSignalNow, seconds: d.battery * TICK_DT, pitch: droneNow.kind === DroneKind.Robot ? Math.max(ROBOT_PITCH_MIN, Math.min(ROBOT_PITCH_MAX, input.pitch)) : input.pitch, roll: droneNow.roll, touch: !!touchUi, ...(served ? { ammo: served.ammo ?? 0, health: served.health / DRONE_SPECS[DroneKind.Robot].health } : {}) });
     } else droneHud.update(null);
     // The missile seekers (the server runs the same lock): the F-35's, or a Stinger aimed down on foot. A Stinger's
     // seeker needs a clear view: no wall and no smoke screen between.
@@ -4747,6 +4817,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     smokeView.dispose();
     chargesView.dispose();
     dronesView.dispose();
+    robotsView.dispose();
     droneHud.dispose();
     bags.dispose();
     fx.dispose();

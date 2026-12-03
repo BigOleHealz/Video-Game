@@ -246,6 +246,8 @@ import {
   doorGunRay,
   type DoorGun,
   MINIGUN,
+  DRONE_REMOTES,
+  ROBOT_GUN,
   GRENADE_FUSE_TICKS,
   ThrownKind,
   throwOrigin,
@@ -546,8 +548,10 @@ export class Combat {
   readonly throwables: Throwables;
   /** C4 and landmines out in the room (charges.ts). */
   readonly charges: Charges;
-  /** Camera and bomb drones (drones.ts). */
+  /** Camera and bomb drones and robot dogs (drones.ts). */
   readonly drones: Drones;
+  /** The robot dog whose gun fired the round being traced (left out of the trace), or 0. */
+  private ownDrone = 0;
 
   constructor(
     private sim: Simulation,
@@ -561,6 +565,15 @@ export class Combat {
       people: () => this.peopleNow(),
       hurt: (id, amount, tick, attacker) => void this.hurt(id, amount, tick, attacker),
       damageVehicle: (id, amount, tick, attacker) => this.damageVehicle(id, amount, tick, attacker, 'crash'),
+      fire: (owner, robot, ray, input, tick) => {
+        // The robot's own hit ball is left out of its rounds' trace (they leave from inside it).
+        this.ownDrone = robot;
+        try {
+          this.round(owner, input, tick, ROBOT_GUN, ray, undefined, true);
+        } finally {
+          this.ownDrone = 0;
+        }
+      },
     });
     this.charges = new Charges({
       sim,
@@ -664,7 +677,7 @@ export class Combat {
       if (p.vehicle || p.down || inWater(p)) return;
       if (input.select !== arms.weapon) this.equip(arms, input.select, tick);
       arms.fireHeld = true;
-      this.drones.launch(id, input.select === Weapon.BombDrone ? DroneKind.Bomb : DroneKind.Camera, tick);
+      this.drones.launch(id, DRONE_REMOTES.indexOf(input.select) as DroneKind, tick);
       return;
     }
     if (input.select !== undefined && input.select !== arms.weapon && arms.owned & weaponBit(input.select)) this.equip(arms, input.select, tick);
@@ -718,7 +731,7 @@ export class Combat {
       // The remote in hand: the trigger flies the drone too.
       const press = !!(input.buttons & Buttons.Fire) && !arms.fireHeld;
       arms.fireHeld = !!(input.buttons & Buttons.Fire);
-      if (press && !p.down && !inWater(p)) this.drones.launch(id, slot === Weapon.BombDrone ? DroneKind.Bomb : DroneKind.Camera, tick);
+      if (press && !p.down && !inWater(p)) this.drones.launch(id, DRONE_REMOTES.indexOf(slot) as DroneKind, tick);
       return;
     }
     if (weapon.kind === 'charge') {
@@ -1038,7 +1051,7 @@ export class Combat {
     // A bird in the line of fire takes the round before anything behind it.
     const bird0 = this.birds?.trace(ray, air ? air.t : animal ? animal.t : person ? person.t : reach, view) ?? null;
     // So does a drone.
-    const drone = this.drones.trace(ray, bird0 ? bird0.t : air ? air.t : animal ? animal.t : person ? person.t : reach, view);
+    const drone = this.drones.trace(ray, bird0 ? bird0.t : air ? air.t : animal ? animal.t : person ? person.t : reach, view, this.ownDrone);
     const bird = drone ? null : bird0;
     const hit = drone || bird || air || animal ? null : person;
     const t = drone ? drone.t : bird ? bird.t : air ? air.t : animal ? animal.t : hit ? hit.t : reach;

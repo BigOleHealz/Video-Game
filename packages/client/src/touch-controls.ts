@@ -58,7 +58,7 @@ export class TouchState {
   tank = false;
   /** True at a HIMARS's wheel: LAY (the scope button) toggles laying its pod and FIRE looses the salvo. Set by the game each frame. */
   himars = false;
-  /** Flying a drone (1 camera, 2 bomb; 0 not): the stick flies it, RISE and DESCEND climb, BOOST speeds it, FIRE drops the bomb. Set by the game each frame. */
+  /** Flying a drone (1 camera, 2 bomb, 3 robot dog; 0 not): the stick flies it, RISE and DESCEND climb, BOOST speeds it, FIRE drops the bomb. Set by the game each frame. */
   drone = 0;
   /** Set by the game each frame: something in reach that ENTER does (a car to get into, a bench, a counter). The button shows only then. */
   usable = false;
@@ -137,7 +137,7 @@ export class TouchState {
       if (this.drone) {
         if (this.rise) buttons |= Buttons.Rise;
         if (this.dive) buttons |= Buttons.Dive;
-        if (this.drone === 2 && this.fire) buttons |= Buttons.Fire;
+        if (this.drone >= 2 && this.fire) buttons |= Buttons.Fire;
       } else if (this.riding) {
         if (this.rise) buttons |= Buttons.Rise;
         if (this.board && this.dive) buttons |= Buttons.Dive;

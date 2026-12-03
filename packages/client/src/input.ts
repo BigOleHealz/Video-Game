@@ -34,7 +34,7 @@ export const readyHold = (left: number, firing: boolean): number => (firing ? RE
 
 /** Keys that never take the mouse back after leaving the window: letting go, the map, and the modifiers themselves. */
 /** The remotes' weapon slots (shared combat.ts Weapon.CameraDrone and BombDrone). */
-const DRONE_KEYS = { camera: Weapon.CameraDrone, bomb: Weapon.BombDrone } as const;
+const DRONE_KEYS = { camera: Weapon.CameraDrone, bomb: Weapon.BombDrone, robot: Weapon.RobotDog } as const;
 const NO_RELOCK = new Set(['Escape', 'KeyM', 'MetaLeft', 'MetaRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'Tab']);
 
 /** The most a single mouse event moves (px) that's taken as the hand's while aiming the mortar: larger is a glitch. */
@@ -364,6 +364,8 @@ export class InputSampler {
       // J and K: the camera drone and the bomb drone (up from the remote, and back to the body on the same key).
       if (code === 'KeyJ') this.select = DRONE_KEYS.camera;
       if (code === 'KeyK') this.select = DRONE_KEYS.bomb;
+      // L: the robot dog (walked out from the remote, and back to the body on the same key).
+      if (code === 'KeyL') this.select = DRONE_KEYS.robot;
       // Escape while flying one comes back to the body too.
       if (code === 'Escape' && this.droneKey !== null) this.select = this.droneKey;
     }

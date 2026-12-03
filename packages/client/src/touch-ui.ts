@@ -254,6 +254,7 @@ export function mountTouchControls(state: TouchState): () => void {
   chip(actions, 'GRENADE', 'F', () => state.taps.push('KeyF'));
   chip(actions, 'DRONE', 'J', () => state.taps.push('KeyJ'));
   chip(actions, 'BOMB DRONE', 'K', () => state.taps.push('KeyK'));
+  chip(actions, 'ROBOT DOG', 'L', () => state.taps.push('KeyL'));
   let slotKey = '';
   const renderSlots = (): void => {
     const key = state.slots.map((x) => `${x.slot}${x.on ? '*' : ''}`).join(',');
@@ -324,11 +325,11 @@ export function mountTouchControls(state: TouchState): () => void {
     const scopeLabel = state.driving && state.tank ? 'MG' : state.driving && state.himars ? 'LAY' : 'AIM';
     if (scope.textContent !== scopeLabel) scope.textContent = scopeLabel;
     scope.classList.toggle('on', state.scope);
-    const fireLabel = state.fireLabel || (state.driving && state.tank ? 'CANNON' : state.driving && state.himars ? 'SALVO' : state.driving ? 'SHOOT' : state.drone ? 'DROP' : w.melee ? 'SWING' : 'FIRE');
+    const fireLabel = state.fireLabel || (state.driving && state.tank ? 'CANNON' : state.driving && state.himars ? 'SALVO' : state.driving ? 'SHOOT' : state.drone === 3 ? 'FIRE' : state.drone ? 'DROP' : w.melee ? 'SWING' : 'FIRE');
     fire.textContent = fire2.textContent = fireLabel;
     const again = state.flying ? 'GEAR' : state.reloadLabel || 'RELOAD';
     if (reload.textContent !== again) reload.textContent = again;
-    const sprintLabel = state.drone ? 'BOOST' : state.jet ? 'MISSILE' : 'ROCKETS';
+    const sprintLabel = state.drone === 3 ? 'TROT' : state.drone ? 'BOOST' : state.jet ? 'MISSILE' : 'ROCKETS';
     if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
     const counter = state.driving && state.tank && !state.flying ? 'SMOKE' : 'FLARE';
     if (flare.textContent !== counter) flare.textContent = counter;

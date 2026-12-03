@@ -29,6 +29,14 @@ describe('feature request switches', () => {
     expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', GOOGLE_CLIENT_ID: 'x', FR_FAKE_BUILDS: '1' }, accounts(), quiet)).toThrow();
   });
 
+  it('takes Stripe only with both keys, and not alongside the fake', () => {
+    const stripe = featureRequestsFromEnv({ FEATURE_REQUESTS: '1', STRIPE_SECRET_KEY: 'sk_test_abc', STRIPE_WEBHOOK_SECRET: 'whsec_abc' }, accounts(), quiet)!;
+    expect(stripe.payments?.name).toBe('stripe (test)');
+    expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', STRIPE_SECRET_KEY: 'sk_test_abc' }, accounts(), quiet)).toThrow('both');
+    expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', STRIPE_SECRET_KEY: 'pk_test_abc', STRIPE_WEBHOOK_SECRET: 'whsec_abc' }, accounts(), quiet)).toThrow('sk_test_');
+    expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', FR_FAKE_PAYMENTS: '1', STRIPE_SECRET_KEY: 'sk_test_abc', STRIPE_WEBHOOK_SECRET: 'whsec_abc' }, accounts(), quiet)).toThrow('not both');
+  });
+
   it('reads FR_CONFIG, keeping known keys of the right type', () => {
     const logs: string[] = [];
     const config = parseConfig(JSON.stringify({ maxOpen: 5, prices: { small: 700 }, bogus: 1, currency: 3 }), (m) => logs.push(m));

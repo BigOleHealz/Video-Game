@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { texture, uniform, uv, vertexColor } from 'three/tsl';
-import type { BlockLayout } from '@game/shared';
+import { venueOf, type BlockLayout } from '@game/shared';
 import { GROUND, MODULE, sides, storeys, styleFor, type Style } from './kit/plan';
 
 /**
@@ -52,9 +52,13 @@ export function signPoses(layout: BlockLayout): SignPose[] {
     // The resort (bespoke casino buildings) carries its own lettering; a generic blade on its gold glass looks cheap. The
     // military base's buildings carry their own plates (base-view.ts), not shop signs. Club Lucero has its own neon (club-lucero.ts).
     // The walk-in bank carries its own bronze lettering (bank-building.ts).
-    if (!b.name || b.bespoke || b.kind === 'base' || b.kind === 'club' || (b.kind === 'bank' && b.open)) continue;
+    // A venue's sign carries the venue's name (venues.ts), not the building's.
+    const name = (b.destructible && venueOf(b.id)?.name) || b.name;
+    const openSide = b.destructible ? venueOf(b.id)?.openFront : undefined;
+    if (!name || b.bespoke || b.kind === 'base' || b.kind === 'club' || (b.kind === 'bank' && b.open)) continue;
     const style = styleFor(b);
-    const look = LOOK[style] ?? { paint: 0xf2f2ee, glow: 2 };
+    const venue = b.destructible ? venueOf(b.id) : null;
+    const look: { paint: number; glow: number; size?: number } = venue?.sign ?? LOOK[style] ?? { paint: 0xf2f2ee, glow: 2 };
     const street = sides(b, layout).filter((s) => s.street);
     if (!street.length) continue;
     const s = storeys(b.h);
@@ -72,18 +76,23 @@ export function signPoses(layout: BlockLayout): SignPose[] {
         if (side !== longest) continue;
         const along = (Math.floor(n / 2) + 0.5) * (side.length / n);
         const h = Math.min(14, s.roof * 0.4);
-        out.push({ kind: 'blade', id: b.id, text: b.name.replace(/^Hotel\s+/i, ''), x: side.ox + side.dx * along + nx * 0.82, y: s.roof - 0.6 - h / 2, z: side.oz + side.dz * along + nz * 0.82, yaw, w: 1.3, h, paint: look.paint, glow: look.glow });
+        out.push({ kind: 'blade', id: b.id, text: name.replace(/^Hotel\s+/i, ''), x: side.ox + side.dx * along + nx * 0.82, y: s.roof - 0.6 - h / 2, z: side.oz + side.dz * along + nz * 0.82, yaw, w: 1.3, h, paint: look.paint, glow: look.glow });
         continue;
       }
       // On a tall building, standing on the roof just behind the parapet's face; otherwise on the sign band over the ground floor.
-      const h = tall ? Math.min(3.2, Math.max(1.8, b.h * 0.06)) : 0.62 * gsy * (look.size ?? 1);
-      const off = tall ? -0.2 : 0.16;
+      // A shop front's awning (kit-plan, 'shops' style) reaches 0.7 m up the wall from 3.45 m (scaled): the sign goes
+      // between its top and the top of the ground storey, not behind it.
+      const awningTop = style === 'shops' && !tall ? 3.45 * gsy + 0.75 : 0;
+      const h = tall ? Math.min(3.2, Math.max(1.8, b.h * 0.06)) : Math.min(0.62 * gsy * (look.size ?? 1), awningTop ? s.ground - awningTop - 0.08 : Infinity);
+      // Clear of the roll-up shutter boxes on a venue's open front.
+      const facing = nz < 0 ? 'n' : nz > 0 ? 's' : nx > 0 ? 'e' : 'w';
+      const off = tall ? -0.2 : openSide === facing ? 0.4 : 0.16;
       out.push({
         kind: 'face',
         id: b.id,
-        text: b.name,
+        text: name,
         x: side.ox + side.dx * (side.length / 2) + nx * off,
-        y: tall ? b.h + h / 2 + 0.05 : Math.max(3.82 * gsy, 3.5 * gsy + h / 2),
+        y: tall ? b.h + h / 2 + 0.05 : Math.max(3.82 * gsy, 3.5 * gsy + h / 2, awningTop + h / 2),
         z: side.oz + side.dz * (side.length / 2) + nz * off,
         yaw,
         w: Math.min(side.length - 2, tall ? side.length * 0.8 : 12),

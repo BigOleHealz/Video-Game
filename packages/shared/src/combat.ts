@@ -86,6 +86,7 @@ export const Weapon = {
   Molotov: 14,
   CameraDrone: 15,
   BombDrone: 16,
+  RobotDog: 17,
 } as const;
 
 /**
@@ -146,7 +147,12 @@ export const WEAPONS: readonly WeaponDef[] = [
   { name: 'camera drone', kind: 'drone', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: 0, range: 0 },
   // Bomb drone (drones.ts): K launches it; Fire sets its charge off, and so does flying it into something.
   { name: 'bomb drone', kind: 'drone', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: 0, range: 0 },
+  // Robot dog (robot.ts): L walks it out from the remote; Fire works its machine gun, L or Escape comes back.
+  { name: 'robot dog', kind: 'drone', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: 0, range: 0 },
 ];
+
+/** Each remote's weapon slot, by drone kind (drones.ts DroneKind: camera, bomb, robot). */
+export const DRONE_REMOTES: readonly number[] = [Weapon.CameraDrone, Weapon.BombDrone, Weapon.RobotDog];
 
 /** Bit per weapon in a player's inventory. */
 export const weaponBit = (weapon: number): number => 1 << weapon;
@@ -155,7 +161,7 @@ export const weaponBit = (weapon: number): number => 1 << weapon;
  * launcher, the flamethrower, C4, landmines, grenades and Molotovs (kept for testing), and fists, which are never dropped. The rest are
  * picked up.
  */
-export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Rifle) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists) | weaponBit(Weapon.C4) | weaponBit(Weapon.Mine) | weaponBit(Weapon.Grenade) | weaponBit(Weapon.Molotov) | weaponBit(Weapon.CameraDrone) | weaponBit(Weapon.BombDrone);
+export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Rifle) | weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Launcher) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Fists) | weaponBit(Weapon.C4) | weaponBit(Weapon.Mine) | weaponBit(Weapon.Grenade) | weaponBit(Weapon.Molotov) | weaponBit(Weapon.CameraDrone) | weaponBit(Weapon.BombDrone) | weaponBit(Weapon.RobotDog);
 
 /**
  * Where guns come from. `testing` (the default, and what the live game runs) starts everyone with the carbine and the

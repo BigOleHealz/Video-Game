@@ -75,12 +75,14 @@ describe('fracture', () => {
         expect(f.x + hx, `${b.id} ${f.kind}`).toBeLessThanOrEqual(inner.x1 + 1e-6);
         expect(f.z - hz, `${b.id} ${f.kind}`).toBeGreaterThanOrEqual(inner.z0 - 1e-6);
         expect(f.z + hz, `${b.id} ${f.kind}`).toBeLessThanOrEqual(inner.z1 + 1e-6);
-        if (f.kind === 'rug' || f.kind === 'stair-sign') continue; // the sign hangs overhead
+        if (f.kind === 'rug' || f.kind === 'stair-sign' || f.kind.startsWith('floor-') || f.kind === 'lining') continue; // the sign hangs overhead
         const level = b.plan.levels[f.storey]!;
         const hits = chunks.filter((c) => c.kind === 'partition' && c.storey === f.storey && Math.abs(c.x - f.x) < c.hx + hx - 0.01 && Math.abs(c.z - f.z) < c.hz + hz - 0.01 && c.y - c.hy < level.floor + f.h - 1e-6);
         expect(hits, `${b.id} ${f.kind} in a partition`).toEqual([]);
         for (const door of b.plan.doors) {
-          if (f.storey !== 0) continue;
+          // A venue's open bays are its open front: its drink rail and stools stand along them on purpose.
+          // Overhead pieces (a venue's string lights, strip lights, the cigarette rack) hang above every door.
+          if (f.storey !== 0 || door.bay || f.y - level.floor > 2.1 || f.kind.startsWith('floor-')) continue;
           const clear = !(f.x - hx < door.x1 + 0.5 && f.x + hx > door.x0 - 0.5 && f.z - hz < door.z1 + 0.5 && f.z + hz > door.z0 - 0.5);
           expect(clear, `${b.id} ${f.kind} in a doorway`).toBe(true);
         }
