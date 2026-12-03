@@ -4,7 +4,7 @@ interface GameDebug {
   snapshots: number;
   self: { x: number; z: number; vx: number; vz: number } | null;
   boardable: number;
-  vehicles: { id: number; x: number; z: number; wrecked: boolean; driver: number; speed: number }[];
+  vehicles: { id: number; x: number; y: number; z: number; wrecked: boolean; driver: number; occupant: number; speed: number }[];
   setYaw(yaw: number): void;
   press(code: string, down: boolean): void;
   touch: { driving: boolean; stance: number };
@@ -126,10 +126,11 @@ test('phone: ENTER shows beside a car, tapping it swaps to the driving buttons, 
 
   // Walk to the Cheetah (the stick would do it, but the page's own keys are steadier on a slow runner). On a shared
   // shard server an earlier spec may have driven it off up the avenue, so steer at where it is now, sprint while far
-  // off and walk the last metres (a sprint's momentum circles a car), and stop as soon as the Cheetah itself can be
-  // boarded: that is what this test is about. Any car would do for ENTER, but traffic passing on the way is boardable
-  // too, and a tap then starts a carjack on a car that drives on. Time for the distance at a conservative 4 m/s, on
-  // top of 20 s.
+  // off and walk the last metres (a sprint's momentum circles a car), and stop as soon as an empty car can be boarded:
+  // that is what this test is about. Usually that's the Cheetah, but where it was left beside another parked car that
+  // one may be nearer, and either does. Traffic passing on the way is boardable too, but a tap on it starts a carjack
+  // on a car that drives on, so keep walking past cars with someone in them. Time for the distance at a conservative
+  // 4 m/s, on top of 20 s.
   await expect.poll(() => game((g) => g.vehicles.find((c) => c.id === 1)?.wrecked ?? true), { timeout: 45_000 }).toBe(false);
   const start = await game((g) => {
     const v = g.vehicles.find((c) => c.id === 1)!;
@@ -147,11 +148,17 @@ test('phone: ENTER shows beside a car, tapping it swaps to the driving buttons, 
           g.setYaw(Math.atan2(-(v.x - s.x), -(v.z - s.z)));
           g.press('ShiftLeft', d > 14);
           g.press('AltLeft', d < 7);
-          return g.boardable === 1;
+          const b = g.vehicles.find((c) => c.id === g.boardable);
+          (window as unknown as { diag: string }).diag = `Cheetah ${d.toFixed(1)} m off at y ${v.y.toFixed(1)}, boardable ${g.boardable}${b ? ` (driver ${b.driver}, occupant ${b.occupant})` : ''}`;
+          return !!b && b.driver === 0 && b.occupant === 0;
         }),
-      { timeout: 20_000 + Math.min(45_000, (start / 4) * 1000), intervals: [200], message: `never got beside the Cheetah (${start.toFixed(0)} m off at the start)` },
+      { timeout: 20_000 + Math.min(45_000, (start / 4) * 1000), intervals: [200] },
     )
-    .toBe(true);
+    .toBe(true)
+    .catch(async (e: Error) => {
+      const last = await page.evaluate(() => (window as unknown as { diag?: string }).diag);
+      throw new Error(`never got beside an empty car (the Cheetah was ${start.toFixed(0)} m off at the start; last: ${last})\n${e.message}`);
+    });
   await game((g) => {
     g.press('KeyW', false);
     g.press('ShiftLeft', false);
@@ -162,8 +169,8 @@ test('phone: ENTER shows beside a car, tapping it swaps to the driving buttons, 
   await expect(page.locator('.tc-use')).toHaveText('ENTER');
   // What the tap is about to board, so a failure says why it didn't take.
   const before = await game((g) => {
-    const v = g.vehicles.find((c) => c.id === 1)!;
-    return `boardable ${g.boardable}, Cheetah ${Math.hypot(v.x - g.self!.x, v.z - g.self!.z).toFixed(1)} m off, driver ${v.driver}, speed ${v.speed.toFixed(1)}`;
+    const v = g.vehicles.find((c) => c.id === g.boardable);
+    return v ? `car ${v.id} ${Math.hypot(v.x - g.self!.x, v.z - g.self!.z).toFixed(1)} m off, driver ${v.driver}, occupant ${v.occupant}, speed ${v.speed.toFixed(1)}` : `nothing boardable`;
   });
   await page.locator('.tc-use').tap();
   await expect.poll(() => game((g) => g.touch.driving), { timeout: 15_000, message: `never got in (${before})` }).toBe(true);
