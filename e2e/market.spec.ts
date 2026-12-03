@@ -71,7 +71,11 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
         },
         { timeout: 120_000, intervals: [100] },
       )
-      .toBeLessThan(last ? reach : Math.max(reach, 1.5));
+      .toBeLessThan(last ? reach : Math.max(reach, 1.5))
+      .catch(async (e: Error) => {
+        const s = (await game(page, (g) => g.self))!;
+        throw new Error(`stuck at (${s.x.toFixed(2)}, ${s.z.toFixed(2)}) on the way to (${x}, ${z})\n${e.message}`);
+      });
   }
   await game(page, (g) => g.press('KeyW', false));
   if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
@@ -96,22 +100,20 @@ test('a shopper walks over the causeway to Harbor Key Market and buys a snack, a
 
   // North up avenue 0's east sidewalk, over the causeway onto Harbor Key, and into the alley between the market halls
   // to the counter on its south side (stall 2, Nora's).
-  // The last few metres at a walk: a sprint overshoots the counter while a slow software-rendered page answers.
-  // Keep to the south half of the alley (z -186.6): at its middle (-187) Nora's and Isabel's counter fronts are
-  // nearly equally far, and a few centimetres of drift north handed the shopper to Isabel's (CI: stall 0, not 2).
-  await walk(a, [[6.5, -150], [6.5, -186.6]], 2.5, true);
-  // Into the alley, north of Nora's counter front (z -186.25), before turning for it. The sprint leg can stop up to 2.5 m
-  // short, south of that line (z -185.x), and from there the straight line to the counter stays south of its front and
-  // runs into the counter's west end (x 10.4), where the shopper stood pressing on it, 1.4 m from the point and never
-  // served (CI: 1.51 m for two minutes).
-  await walk(a, [[9, -186.8]], 0.6);
-  // The last step aims into Nora's counter (its customer edge is z -186.25), so the counter stops the shopper with their
-  // back to Isabel's: at the counter (z about -186.55) Nora's front is 0.3 m away and Isabel's 1.2 m. Aiming at a point
-  // in the open alley let a 0.6 m reach end up to z -187.2, past the middle, where Isabel's counter is nearer.
-  // The walk ends when the game serves the shopper at Nora's counter (stall 2), not at a distance from one point: the
-  // counter is 2.2 m wide, and a slow runner steering with a few hundred ms of lag rode past x 11.5 by a metre (CI: 0.92
-  // to 1.09 m from the point, a metre from Nora's counter front the whole time).
-  await walk(a, [[11.5, -186.2]], 0.6, false, (g) => g.marketPanel?.stall === 2);
+  // Sprint up the sidewalk to just short of the alley's mouth, walk the last metres to the alley's line, then walk
+  // straight in along z -186.7 until the game serves the shopper at Nora's counter (stall 2).
+  // - That line keeps clear of both halls' corners (x 8, z -185 and -189), and runs 0.45 m in front of Nora's counter
+  //   front (z -186.25), so nothing on it can lead round the counter's ends. A leg aimed into the counter from the
+  //   side let a lagging page slip past the counter's end into the gap behind it (0.75 m to the wall), where it pushed
+  //   on the counter's back from the keeper's side and was never served (at 6x CPU throttling, stuck at (11.50, -185.43);
+  //   CI's two-minute failures 1.51 m and 1.12 m short were most likely this or the halls' corners).
+  // - On it, Nora's front is 0.45 m off and Isabel's (z -187.75) 1.05 m, so Nora serves; drift north toward Isabel's
+  //   just isn't "arrived", and the walk steers back.
+  // - The walk ends when the game serves the shopper, not at a distance from a point: a slow runner steering with a few
+  //   hundred ms of lag rides on past any point by a metre, but stays in front of a 2.2 m counter.
+  await walk(a, [[6.5, -150], [6.5, -183]], 2.5, true);
+  await walk(a, [[6.5, -186.7]], 0.6);
+  await walk(a, [[11.5, -186.7]], 0.6, false, (g) => g.marketPanel?.stall === 2);
   await expect.poll(() => game(a, (g) => g.marketPanel?.stall)).toBe(2);
   const title = await game(a, (g) => g.marketPanel!.title);
   expect(title).toContain('Nora');
