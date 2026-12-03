@@ -240,7 +240,13 @@ jobs:
       - name: Start it with Render's CPU and memory limits
         run: |
           docker run -d --name game --cpus=0.5 --memory=512m -e PORT="$PORT" -p 127.0.0.1:$PORT:$PORT game-under-test
-          curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 "http://127.0.0.1:$PORT/" -o /dev/null
+          # The server plays its warm-up room (server/src/warmup.ts) before it listens: 12 to 15 s on Render's half CPU and
+          # 15 to 19 s in this container, which ran out the 20 s this step used to give it (main at c422b92). Allow 60 s and
+          # print how long it took, so a slower boot shows here before it does on a deploy.
+          start=$(date +%s)
+          curl --fail --silent --show-error --retry 60 --retry-all-errors --retry-delay 1 "http://127.0.0.1:$PORT/healthz" -o /dev/null
+          echo "Serving after $(( $(date +%s) - start )) s"
+          curl --fail --silent --show-error "http://127.0.0.1:$PORT/" -o /dev/null
       - name: Check the container is still up
         run: test "$(docker inspect -f '{{.State.Running}}' game)" = true
       - if: failure()

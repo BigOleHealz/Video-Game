@@ -46,22 +46,69 @@ export interface Look {
   body: number;
   /** 0 = the body's own head; later 1 + a head from another body (C5). */
   head: number;
-  /** 0 = as scanned; later 1 + an outfit colour (C3). */
+  /** 0 = as scanned; else 1 + an index into OUTFIT_COLOURS for the outfit's main colour. */
   outfit: number;
-  /** 0 = as scanned; later 1 + a hair colour (C3). */
+  /** 0 = as scanned; else 1 + an index into HAIR_COLOURS. */
   hair: number;
-  /** 0 = none; later 1 + a hat (C4). */
+  /** 0 = none; else 1 + an index into HATS. */
   hat: number;
-  /** 0 = none; later 1 + eyewear (C4). */
+  /** 0 = none; else 1 + an index into EYEWEAR. */
   eyes: number;
-  /** Bit mask of extras (C4). */
+  /** Bit mask over EXTRAS. */
   extras: number;
+  /** 0 = as scanned; else 1 + an index into OUTFIT_COLOURS for the outfit's second colour. */
+  outfit2: number;
 }
 
-export const DEFAULT_LOOK: Readonly<Look> = Object.freeze({ body: 0, head: 0, outfit: 0, hair: 0, hat: 0, eyes: 0, extras: 0 });
+/** Dyes for the outfit (sRGB hex). Append only: a saved look is an index into this list. */
+export const OUTFIT_COLOURS: readonly string[] = [
+  '#1b1b1d', '#f2f0ea', '#7c7f84', '#1d2a4a', '#2456c8', '#79b6e8', '#13756f', '#2f7a3a',
+  '#6b6b3a', '#b3262b', '#5e1a24', '#e0742a', '#e8c547', '#e889b0', '#6a3a9a', '#b89a74',
+];
+
+/** Hair colours (sRGB hex): natural shades, then a few loud ones. Append only. */
+export const HAIR_COLOURS: readonly string[] = [
+  '#141110', '#3b2a1e', '#6a4a30', '#7a3520', '#b0562b', '#a8885a', '#dcc28e', '#ece6d6', '#8f8f8f',
+  '#e0559a', '#3a6fe0', '#2fa36b',
+];
+
+/** One accessory: what the editor calls it, and the kind of thing the client draws (its shape and material). */
+export interface Accessory {
+  name: string;
+  kind: string;
+}
+
+/** Hats (C4). Append only: a saved look is an index into this list. */
+export const HATS: readonly Accessory[] = [
+  { name: 'Black cap', kind: 'cap-black' },
+  { name: 'Red cap', kind: 'cap-red' },
+  { name: 'Navy cap', kind: 'cap-navy' },
+  { name: 'White cap', kind: 'cap-white' },
+  { name: 'Black beanie', kind: 'beanie-black' },
+  { name: 'Grey beanie', kind: 'beanie-grey' },
+  { name: 'Khaki bucket hat', kind: 'bucket-khaki' },
+  { name: 'Straw fedora', kind: 'fedora-straw' },
+  { name: 'Black fedora', kind: 'fedora-black' },
+];
+
+/** Eyewear (C4). Append only. */
+export const EYEWEAR: readonly Accessory[] = [
+  { name: 'Sunglasses', kind: 'shades' },
+  { name: 'Aviators', kind: 'aviators' },
+  { name: 'Round glasses', kind: 'round' },
+  { name: 'Tortoiseshell glasses', kind: 'tortoise' },
+];
+
+/** Extras (C4), each one bit of `extras`. Append only, at most 8. */
+export const EXTRAS: readonly Accessory[] = [
+  { name: 'Gold chain', kind: 'chain' },
+  { name: 'Watch', kind: 'watch' },
+];
+
+export const DEFAULT_LOOK: Readonly<Look> = Object.freeze({ body: 0, head: 0, outfit: 0, hair: 0, hat: 0, eyes: 0, extras: 0, outfit2: 0 });
 
 /** How many choices each later field has today (0 extras = none). Grows as each phase lands. */
-export const LOOK_CHOICES = { head: 0, outfit: 0, hair: 0, hat: 0, eyes: 0, extras: 0 } as const;
+export const LOOK_CHOICES = { head: 0, outfit: OUTFIT_COLOURS.length, hair: HAIR_COLOURS.length, hat: HATS.length, eyes: EYEWEAR.length, extras: EXTRAS.length } as const;
 
 const pick = (v: number, choices: number): number => (Number.isInteger(v) && v >= 0 && v <= choices ? v : 0);
 
@@ -77,11 +124,12 @@ export function normalizeLook(look: Partial<Look> | null | undefined): Look {
     hat: pick(l.hat ?? 0, LOOK_CHOICES.hat),
     eyes: pick(l.eyes ?? 0, LOOK_CHOICES.eyes),
     extras: Number.isInteger(l.extras) ? l.extras! & ((1 << LOOK_CHOICES.extras) - 1) : 0,
+    outfit2: pick(l.outfit2 ?? 0, LOOK_CHOICES.outfit),
   };
 }
 
 export const sameLook = (a: Look, b: Look): boolean =>
-  a.body === b.body && a.head === b.head && a.outfit === b.outfit && a.hair === b.hair && a.hat === b.hat && a.eyes === b.eyes && a.extras === b.extras;
+  a.body === b.body && a.head === b.head && a.outfit === b.outfit && a.hair === b.hair && a.hat === b.hat && a.eyes === b.eyes && a.extras === b.extras && a.outfit2 === b.outfit2;
 
 export function writeLook(look: Look, view: DataView, o: number): void {
   view.setUint8(o, look.body);
@@ -91,12 +139,12 @@ export function writeLook(look: Look, view: DataView, o: number): void {
   view.setUint8(o + 4, look.hat);
   view.setUint8(o + 5, look.eyes);
   view.setUint8(o + 6, look.extras);
-  view.setUint8(o + 7, 0);
+  view.setUint8(o + 7, look.outfit2);
 }
 
 /** Read raw: the caller normalizes (the wire may come from a newer client with more choices). */
 export function readLook(view: DataView, o: number): Look {
-  return { body: view.getUint8(o), head: view.getUint8(o + 1), outfit: view.getUint8(o + 2), hair: view.getUint8(o + 3), hat: view.getUint8(o + 4), eyes: view.getUint8(o + 5), extras: view.getUint8(o + 6) };
+  return { body: view.getUint8(o), head: view.getUint8(o + 1), outfit: view.getUint8(o + 2), hair: view.getUint8(o + 3), hat: view.getUint8(o + 4), eyes: view.getUint8(o + 5), extras: view.getUint8(o + 6), outfit2: view.getUint8(o + 7) };
 }
 
 /** A look as 16 hex characters, for localStorage and the account save. */

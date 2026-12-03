@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
 import { boatSpec, type BoatSpec, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
+import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-casters';
 import type { HullFootprint } from './water/hull-mask';
 import { chop, chopReach, hopPitch, newHop, stepHop, type Hop } from './jetski-hop';
 import { launchPiece, newFlight, stepPiece, sunk, type PieceFlight, type StepEvent } from './aircraft-breakup';
@@ -537,6 +538,9 @@ export class Marine {
   private boats = new Map<number, BoatView>();
   /** Each hull's loaded model, fetched the first time a boat of that kind is seen; null while it loads or if it failed. */
   private models = new Map<number, THREE.Object3D | null>();
+  /** What a hull's merged shadow mesh casts with, and the geometry of each (see mergeHullShadows). */
+  private readonly shadowMaterial = new THREE.MeshBasicNodeMaterial();
+  private readonly shadowGeometries: THREE.BufferGeometry[] = [];
   private foam = foamMaterial();
   private bowGeometry = bowWaveGeometry();
   private placeholder = new THREE.BoxGeometry(1, 1, 1);
@@ -641,9 +645,44 @@ export class Marine {
         }
         this.models.set(model, m);
         this.split(model, m);
+        if (this.shadows) this.mergeHullShadows(m);
         for (const b of this.boats.values()) if (b.model === model) this.dress(b);
       })
       .catch((e: unknown) => console.warn('boat failed to load', hull.asset, e));
+  }
+
+  /**
+   * A hull is a dozen meshes (hull, deck, glass, rails, seats), each a draw in the sun's shadow pass: a marina of them
+   * was over 60 night draws. The shadow pass uses one depth material, so one merged position-only mesh on the
+   * shadow-only layer casts for all of them, and they stop casting. Runs after the wreck split has read the meshes.
+   */
+  private mergeHullShadows(m: THREE.Object3D): void {
+    m.updateMatrixWorld(true);
+    const toModel = new THREE.Matrix4().copy(m.matrixWorld).invert();
+    const rel = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    const parts: CasterPart[] = [];
+    m.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.castShadow) return;
+      const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+      if (!pos) return;
+      rel.multiplyMatrices(toModel, mesh.matrixWorld);
+      const position = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(rel);
+        position.set([v.x, v.y, v.z], i * 3);
+      }
+      const ix = mesh.geometry.index;
+      const index = ix ? Array.from(ix.array) : Array.from({ length: pos.count }, (_, i) => i);
+      parts.push({ position, index });
+      mesh.castShadow = false;
+    });
+    if (!parts.length) return;
+    const proxy = shadowProxy(parts, this.shadowMaterial);
+    proxy.layers.set(SHADOW_ONLY_LAYER);
+    this.shadowGeometries.push(proxy.geometry);
+    m.add(proxy);
   }
 
   private dress(b: BoatView): void {
@@ -961,6 +1000,8 @@ export class Marine {
     this.foam.dispose();
     this.warm?.geometry.dispose();
     this.wreckMaterial.dispose();
+    this.shadowMaterial.dispose();
+    for (const g of this.shadowGeometries) g.dispose();
     for (const split of this.splits.values()) split?.dispose();
     this.splits.clear();
     this.bowGeometry.dispose();
