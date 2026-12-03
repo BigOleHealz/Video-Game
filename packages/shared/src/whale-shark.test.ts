@@ -7,6 +7,11 @@ import { onLandOrWall, WATER_LEVEL } from './water';
 const lands = CITY_WITH_BASE.lands;
 
 describe('whale shark', () => {
+  it('is a life-size adult: 10 to 12 m, longer than a bus', () => {
+    expect(WHALE_SHARK.length).toBeGreaterThanOrEqual(10);
+    expect(WHALE_SHARK.length).toBeLessThanOrEqual(12);
+  });
+
   it('cruises its whole circuit in deep open water: under the surface, well over the floor, clear of the wreck and the land', () => {
     expect(whaleSharkClearance(lands)).toBeGreaterThan(8);
     for (let t = 0; t < 1200; t += 1) {

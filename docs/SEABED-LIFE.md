@@ -38,7 +38,7 @@ Moon jelly blooms and Atlantic sea nettles, in the same pure style: `packages/sh
 
 ## Whale shark
 
-One whale shark (9.5 m) cruising a long ellipse through the deep water north of the plateau, past the drop-off and over the big wreck, 6-13 m down: `packages/shared/src/whale-shark.ts` (`whaleSharkPose(seconds)`, pure, no sim or wire). A lap takes about 16 minutes, so meeting it is luck. Harmless and not spearable.
+One whale shark (12 m, a big adult) cruising a long ellipse through the deep water north of the plateau, past the drop-off and over the big wreck, 6.5-13.5 m down: `packages/shared/src/whale-shark.ts` (`whaleSharkPose(seconds)`, pure, no sim or wire). A lap takes about 16 minutes, so meeting it is luck. Harmless and not spearable.
 
 - **Client:** `packages/client/src/sea-life/whale-shark.ts`, built in code: a lofted body (broad flat head, ridges down the back), first and second dorsal, anal and crescent tail fins, long swept pectorals, two remoras under the belly. The vertex stage sends a sideways wave down the body to the tail; the skin is shaded from body coordinates (the checkerboard of pale spots, bars and lines, denser spots on the head, white belly, five gill slits, the wide mouth line). One draw, only when a diver is within 60/85/110 m (`whaleSharkRange`).
 - **Debug:** `__game.whaleShark` (`drawn`, `where`, `freeze(t)`).
