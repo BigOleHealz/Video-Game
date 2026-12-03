@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { bodyPitch, WING_OPEN_TICKS } from '@game/shared';
+import { bodyPitch, JET_WING_PARAMS, WING_OPEN_TICKS } from '@game/shared';
 import { aimBone } from './seated-pose';
 
 /**
@@ -21,6 +21,9 @@ const LEG_V = 6;
 /** How far each arm spreads from the body's long axis (rad), and each leg. */
 const ARM_SPREAD = 2.0;
 const LEG_SPREAD = 0.3;
+/** Flying the jet wing (jet-wing-view.ts draws it): no fabric, arms back along the sides gripping the harness, legs together, as its pilots fly. */
+const JET_ARM_SPREAD = 2.72;
+const JET_LEG_SPREAD = 0.07;
 /** The hips' height above the feet standing, which the body turns about. */
 const HIP = 0.95;
 /** How much the fabric billows out (m) at full pressure, and how far its trailing edge flaps at a fast glide. */
@@ -43,6 +46,8 @@ export interface WingFlight {
   wingBank: number;
   /** Ticks since it was spread. */
   move: number;
+  /** The jet wing rather than the suit (shared/jet-wing.ts): its own pose and coefficients, and no fabric. */
+  jet?: boolean;
 }
 
 interface Bones {
@@ -65,6 +70,7 @@ interface Rig {
   pitch: number;
   bank: number;
   flying: boolean;
+  jet: boolean;
   time: number;
 }
 
@@ -178,6 +184,7 @@ export class WingsuitView {
     if (!rig) return;
     const on = !!flight && !limp;
     rig.flying = on;
+    if (flight) rig.jet = !!flight.jet;
     rig.time += dt;
     rig.lay = on ? Math.min(1, rig.lay + dt / SPREAD_S) : Math.max(0, rig.lay - dt / STAND_S);
     if (rig.lay <= 0 || limp) {
@@ -189,9 +196,9 @@ export class WingsuitView {
     const lay = rig.lay * rig.lay * (3 - 2 * rig.lay);
     if (flight) {
       // The body's angle against the horizon (path + angle of attack) and its bank, eased so a snapshot's step doesn't jolt.
-      const pitch = Math.max(-1.2, Math.min(0.9, bodyPitch(flight)));
+      const pitch = Math.max(-1.2, Math.min(0.9, flight.jet ? bodyPitch(flight, JET_WING_PARAMS) : bodyPitch(flight)));
       rig.pitch += (pitch - rig.pitch) * Math.min(1, dt * 6);
-      rig.bank += (flight.wingBank * Math.min(1, flight.move / WING_OPEN_TICKS) - rig.bank) * Math.min(1, dt * 8);
+      rig.bank += (flight.wingBank * Math.min(1, flight.move / (flight.jet ? JET_WING_PARAMS.openTicks : WING_OPEN_TICKS)) - rig.bank) * Math.min(1, dt * 8);
     }
     // Belly down: pitched forward a quarter turn less the body's angle, banked about the flight direction, turned to the heading.
     const yaw = avatar.rotation.y;
@@ -231,15 +238,17 @@ export class WingsuitView {
     if (bones.spine && bones.neck) aimAlong(bones.spine, bones.neck, 0, 1, 0.05);
     bones.arms.forEach(([upper, fore, hand], i) => {
       const s = i === 0 ? -1 : 1;
-      const x = s * Math.sin(ARM_SPREAD);
-      const y = Math.cos(ARM_SPREAD);
+      const spread = rig.jet ? JET_ARM_SPREAD : ARM_SPREAD;
+      const x = s * Math.sin(spread);
+      const y = Math.cos(spread);
       aimAlong(upper, fore, x, y, 0.12);
       aimAlong(fore, hand, x, y, 0.08);
     });
     bones.legs.forEach(([thigh, calf, foot], i) => {
       const s = i === 0 ? -1 : 1;
-      aimAlong(thigh, calf, s * Math.sin(LEG_SPREAD), -Math.cos(LEG_SPREAD), 0.06);
-      aimAlong(calf, foot, s * Math.sin(LEG_SPREAD), -Math.cos(LEG_SPREAD), 0.1);
+      const legs = rig.jet ? JET_LEG_SPREAD : LEG_SPREAD;
+      aimAlong(thigh, calf, s * Math.sin(legs), -Math.cos(legs), 0.06);
+      aimAlong(calf, foot, s * Math.sin(legs), -Math.cos(legs), 0.1);
     });
   }
 
@@ -327,13 +336,13 @@ export class WingsuitView {
     attr.needsUpdate = true;
     rig.mesh.geometry.computeVertexNormals();
     rig.mesh.geometry.computeBoundingSphere();
-    rig.mesh.visible = bones.arms.length === 2;
+    rig.mesh.visible = bones.arms.length === 2 && !rig.jet;
     // The container between the shoulder blades, on the back.
     if (bones.spine) {
       bones.spine.getWorldPosition(v.a);
       rig.pack.position.copy(v.a).addScaledVector(v.back, 0.17);
       rig.pack.quaternion.copy(avatar.quaternion);
-      rig.pack.visible = true;
+      rig.pack.visible = !rig.jet;
     } else rig.pack.visible = false;
   }
 
@@ -362,7 +371,7 @@ export class WingsuitView {
     pack.castShadow = true;
     this.scene.add(mesh);
     this.scene.add(pack);
-    const rig: Rig = { avatar, bones: bonesOf(avatar), posed: [], base: [], mesh, pack, lay: 0, pitch: 0, bank: 0, flying: false, time: id * 0.37 };
+    const rig: Rig = { avatar, bones: bonesOf(avatar), posed: [], base: [], mesh, pack, lay: 0, pitch: 0, bank: 0, flying: false, jet: false, time: id * 0.37 };
     this.rigs.set(id, rig);
     return rig;
   }

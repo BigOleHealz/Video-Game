@@ -7,7 +7,7 @@ process.env.DAY_START_HOUR ??= '17.5';
 process.env.DAY_MINUTES ??= '0';
 
 
-const HEAVY = /(passengers|tower-floors|mansions|black-hawk-seats|casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball|spearfish|skatepark|birds|zombies|knockable-props|breakable-walls|club|bar|stinger|light-pool|charges|dogs|dog-carry|room-caps|friends|robot-dog|jetpack|wingsuit)\.spec/;
+const HEAVY = /(passengers|tower-floors|mansions|black-hawk-seats|casino|bank|market|towers|marine|water-police|basketball|estates|helicopter|volleyball|spearfish|skatepark|birds|zombies|knockable-props|breakable-walls|club|bar|stinger|light-pool|charges|dogs|dog-carry|room-caps|friends|robot-dog|jetpack|wingsuit|jet-wing)\.spec/;
 
 // CI splits the heavy specs across runners (each spec has a server of its own, so they don't interfere). E2E_HEAVY_GROUP=1
 // to 4 pick the longest specs, grouped to under ten minutes a runner; 5 takes every other heavy spec, so a new one always

@@ -49,6 +49,9 @@ export interface PlayerState {
   /** Flying a wingsuit (wingsuit.ts): the body's held pitch and bank, -1..1. Missing otherwise (its sink rate is `vy`). */
   wingPitch?: number;
   wingBank?: number;
+  /** Flying the jet wing (jet-wing.ts): the turbines' throttle in spool steps, and the fuel left in ticks of cruise. Missing otherwise. */
+  wingThrottle?: number;
+  wingFuel?: number;
   /** Wearing the jetpack (jetpack.ts, gear.ts): Jump lights it. Set by the server from the wearer's gear. */
   jetpack?: boolean;
   /** The pack's fuel in units (JET_FUEL_FULL). Missing means full. */

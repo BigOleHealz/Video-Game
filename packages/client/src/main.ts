@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
@@ -36,6 +36,7 @@ import { JetpackHud, jetGauge } from './jetpack-hud';
 import { ChuteView } from './chute-view';
 import type { WindSound } from './audio/wind-rush';
 import { WingsuitView } from './wingsuit-view';
+import { JetWingView } from './jet-wing-view';
 import { chutePrompt, underCanopy, flared } from './chute-prompt';
 import { buildDocks } from './dock-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
@@ -950,6 +951,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (avatar) return avatar;
     avatar = new THREE.Group();
     avatar.name = id === playerId ? 'player' : 'remote-player';
+    // Players' bodies (and what they carry or wear, like the jet wing) build their shaders at once when first drawn:
+    // queued behind the street, a body vanished for seconds when it changed pose or came into view.
+    shaderBuilds.urgent(avatar);
     avatars.set(id, avatar);
     world.scene.add(avatar);
     const holder = avatar;
@@ -988,6 +992,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     jetPose.remove(id);
     chuteView.remove(id);
     wingsuitView.remove(id);
+    jetWingView.remove(id);
+    jetFlyers.delete(id);
+    jetSmokeAt.delete(id);
     wetness.remove(id);
     // The rig is a clone of the shared player model: without this the renderer kept every player who ever left (and
     // our own old body after a frozen page came back as a new player), skeleton and all.
@@ -1315,13 +1322,49 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const dogThrows = new Map<number, number>();
   /** The trigger went to a dog throw: held since, it fires nothing until let go (the server's Dogs.fireInput). */
   let dogTriggerHeld = false;
+  // Canopies and wingsuit fabric open in the air in front of the camera: their shaders build at once when first met, so
+  // they never wait seconds in the background queue (deferred-builds.ts) behind whatever else came into view.
+  const flightGear = new THREE.Group();
+  flightGear.name = 'flight-gear';
+  world.scene.add(flightGear);
+  shaderBuilds.urgent(flightGear);
+  disposers.push(() => { world.scene.remove(flightGear); });
   /** Parachutes: the canopy and lines on whoever is under one. */
-  const chuteView = new ChuteView(world.scene);
+  const chuteView = new ChuteView(flightGear);
   /** Wingsuits: the flying pose and the fabric on whoever has one spread. */
-  const wingsuitView = new WingsuitView(world.scene);
+  const wingsuitView = new WingsuitView(flightGear);
   /** What the wingsuit view needs of someone flying one, or null when they aren't. */
   const wingFlight = (p: PlayerState | PlayerSnapshot | null | undefined) =>
-    p && isWing(p) ? { vx: p.vx, vy: p.vy ?? 0, vz: p.vz, wingPitch: p.wingPitch ?? 0, wingBank: p.wingBank ?? 0, move: p.move ?? 0 } : null;
+    p && isWing(p) ? { vx: p.vx, vy: p.vy ?? 0, vz: p.vz, wingPitch: p.wingPitch ?? 0, wingBank: p.wingBank ?? 0, move: p.move ?? 0, jet: isJetWing(p) } : null;
+  // The jet wing on anyone flying one (and still on their back under the canopy after), built on first sight.
+  const jetWingView = new JetWingView(profile.water.refraction);
+  /** Who has flown the jet wing this fall: it stays on their back under the canopy until they're on the ground. */
+  const jetFlyers = new Set<number>();
+  /** Where each flyer last laid display smoke, so it goes down every few metres whatever the frame rate. */
+  const jetSmokeAt = new Map<number, THREE.Vector3>();
+  const jetTipL = new THREE.Vector3();
+  const jetTipR = new THREE.Vector3();
+  let jetWingSounds: { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; throttle: number; own?: boolean }[] = [];
+  /** The jet wing, its sound and its boost smoke on one player (`jumper` is their drawn state; `posed` while clips drive the body, not a ragdoll). */
+  const jetWingFor = (id: number, avatar: THREE.Object3D | undefined, jumper: PlayerState | PlayerSnapshot | null | undefined, posed: boolean): void => {
+    if (jumper && isJetWing(jumper)) jetFlyers.add(id);
+    else if (!jumper || !isFalling(jumper)) jetFlyers.delete(id);
+    const jetting = !!jumper && isJetWing(jumper);
+    const throttle = jetting ? throttleShare(jumper.wingThrottle ?? 0) : 0;
+    if (avatar) jetWingView.update(id, avatar, jetFlyers.has(id) && posed, { running: jetting && (jumper.wingFuel ?? 0) > 0, throttle });
+    if (jetting && avatar) {
+      jetWingSounds.push({ id, x: avatar.position.x, y: avatar.position.y + 1, z: avatar.position.z, vx: jumper.vx, vy: jumper.vy ?? 0, vz: jumper.vz, throttle, ...(id === playerId ? { own: true } : {}) });
+      // Boosting: display smoke streams off both tips, a puff every few metres.
+      if ((jumper.wingThrottle ?? 0) > CRUISE_THROTTLE && (jumper.wingFuel ?? 0) > 0 && jetWingView.tips(id, jetTipL, jetTipR)) {
+        const last = jetSmokeAt.get(id);
+        if (!last || last.distanceTo(jetTipL) > fx.jetWingSmokeStep) {
+          fx.jetWingSmoke(jetTipL.x, jetTipL.y, jetTipL.z);
+          fx.jetWingSmoke(jetTipR.x, jetTipR.y, jetTipR.z);
+          jetSmokeAt.set(id, (last ?? new THREE.Vector3()).copy(jetTipL));
+        }
+      } else jetSmokeAt.delete(id);
+    }
+  };
   const chuteLine = new PromptLine();
   disposers.push(() => chuteLine.dispose());
   /** Picking up, throwing and putting down a dog. */
@@ -2508,6 +2551,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const me = predictor?.state;
       return { flying: wingsuitView.flying, own: me && isWing(me) ? { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy ?? 0, vz: me.vz, pitch: me.wingPitch ?? 0, bank: me.wingBank ?? 0 } : null };
     },
+    /** Jet wings drawn (on anyone), and our own flight: throttle steps, fuel ticks, height and speed. */
+    get jetWings() {
+      const me = predictor?.state;
+      return { drawn: jetWingView.wearers, sounding: jetWingSounds.length, own: me && isJetWing(me) ? { y: me.y, vy: me.vy ?? 0, speed: Math.hypot(me.vx, me.vz), throttle: me.wingThrottle ?? 0, fuel: me.wingFuel ?? 0 } : null };
+    },
     get dogPrompt() { return dogLine.text; },
     get dogsThrownSeen() { return [...dogsThrownSeen]; },
     /** Zombie Survival: the room's and our own state, the buy offer showing, and the reply to the last buy. */
@@ -3143,6 +3191,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const myRide = predictor?.state?.ride ? sim.rides.get(predictor.state.ride) : undefined;
     input.touch.riding = !!predictor?.state?.ride;
     input.touch.gliding = !!predictor?.state && isWing(predictor.state);
+    input.touch.jetWing = !predictor?.state ? 0 : isJetWing(predictor.state) ? 2 : wantsJetWing(predictor.state, { buttons: Buttons.Flare }) ? 1 : 0;
     input.touch.board = (myRide?.kind ?? RideKind.Board) === RideKind.Board;
     input.touch.drone = droneNow ? (droneNow.kind === DroneKind.Robot ? 3 : droneNow.kind === DroneKind.Bomb ? 2 : 1) : 0;
     input.touch.jetpack = !!predictor?.state?.jetpack && !input.touch.driving;
@@ -4277,6 +4326,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     for (const id of mortarSetAt.keys()) if (!remotes.some((p) => p.id === id)) mortarSetAt.delete(id);
     if (predictor?.state && selfSnap && selfSnap.health > 0 && !selfSnap.down) layMortar(playerId, selfSnap.weapon, predictor.state, mortarAimer.set(performance.now() / 1000), input.yaw, input.pitch);
+    jetWingSounds = [];
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
       loco.hoop = hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
@@ -4335,6 +4385,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
       // Flying a wingsuit: laid out belly down, arms and legs spread, the fabric strung between them.
       wingsuitView.update(id, avatar, wingFlight(jumper), (modes.get(id) ?? 'anim') !== 'anim', frameDt);
+      // The jet wing on the back of the posed body, its turbines lit by the throttle; kept on under the canopy after.
+      jetWingFor(id, avatar, jumper, (modes.get(id) ?? 'anim') === 'anim');
       if (modes.has(id)) ragdolls.afterAnimation(`p${id}`);
       const rider = riderFrames.get(id);
       if (avatar && rider && (modes.get(id) ?? 'anim') === 'anim') poseRider(avatar, rider);
@@ -4342,7 +4394,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Avatars with no clips (dev capsules before the models load) still spread a suit.
     for (const [id, avatar] of avatars) {
       if (locomotion.has(id)) continue;
-      wingsuitView.update(id, avatar, wingFlight(id === playerId ? predictor?.state : remotes.find((p) => p.id === id)), (modes.get(id) ?? 'anim') !== 'anim', frameDt);
+      const flyer = id === playerId ? predictor?.state : remotes.find((p) => p.id === id);
+      wingsuitView.update(id, avatar, wingFlight(flyer), (modes.get(id) ?? 'anim') !== 'anim', frameDt);
+      jetWingFor(id, avatar, flyer, (modes.get(id) ?? 'anim') === 'anim');
     }
     // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else. Nobody holds one while down or getting up.
     // A basketball player holds the ball, not a gun: two hands on it while it's theirs, guns away while they play.
@@ -4503,7 +4557,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     let seekTargets: LockTarget[] = [];
     if (seekerJet) {
       seeker = { ...seekerFrame(seekerJet, input.yaw, input.pitch), skip: seekerJet.id };
-      seekTargets = lockTargets(vehicles.filter((v) => v.id !== seekerJet.id), helis);
+      seekTargets = [...lockTargets(vehicles.filter((v) => v.id !== seekerJet.id), helis), ...flyerTargets(remotes.map((p) => [p.id, p] as const))];
     } else if (shoulder) {
       const frame = shoulderFrame(shoulder.x, shoulder.y, shoulder.z, input.yaw, input.pitch, aimHeight(shoulder));
       const clear = (t: LockTarget): boolean => {
@@ -4512,7 +4566,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         return d < 1 || !sim.physics.raycast(frame.origin.x, frame.origin.y, frame.origin.z, (t.x - frame.origin.x) / d, (t.y - frame.origin.y) / d, (t.z - frame.origin.z) / d, d - 2, () => true, true);
       };
       seeker = { ...frame, skip: -1, spec: { range: SHOULDER_LOCK_RANGE, ticks: SHOULDER_LOCK_TICKS, clear } };
-      seekTargets = shoulderTargets(vehicles, helis);
+      // Jet wing flyers with their turbines burning lock too, as on the server.
+      seekTargets = [...shoulderTargets(vehicles, helis), ...flyerTargets(remotes.map((p) => [p.id, p] as const))];
     }
     // Manning a Black Hawk's door gun (its pipper, its controls card).
     let gunnerIn: AircraftPose | undefined;
@@ -4611,6 +4666,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       listener: droneNow ? { x: droneNow.x, y: droneNow.y, z: droneNow.z, yaw: input.yaw } : { x: target.x, y: self?.y ?? 0, z: target.z, yaw: input.yaw },
       drones: dronesView.sounding(droneNow?.id, droneSignalNow),
       wind: windOf(self),
+      jetWings: jetWingSounds,
       jetpacks: [...remotes, ...(self ? [{ ...self, id: playerId }] : [])].filter((p) => isJetting(p) && (p.jetThrust ?? 0) > 0).map((p) => {
         const at = avatars.get(p.id)?.position ?? p;
         return { id: p.id, x: at.x, y: at.y, z: at.z, vx: p.vx, vz: p.vz, thrust: p.jetThrust ?? 0 };
@@ -5005,6 +5061,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     jetpackHud.dispose();
     chuteView.dispose();
     wingsuitView.dispose();
+    jetWingView.dispose();
     gearUi.dispose();
     drunkUi.dispose();
     drinkView.dispose();

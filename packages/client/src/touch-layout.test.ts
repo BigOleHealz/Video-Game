@@ -7,6 +7,7 @@ const s = (o: Partial<LayoutState>): LayoutState => ({ ...base, ...o });
 /** Every state a player can be in, with its extras on, for the overlap checks. */
 const STATES: [string, LayoutState][] = [
   ['foot', s({ usable: true, charges: true })],
+  ['foot, falling with the jet wing to light', s({ usable: true, charges: true, jetWing: 1 })],
   ['foot, bat', s({ melee: true, sights: false, usable: true })],
   ['foot, court', s({ reloadLabel: 'PASS', melee: true, useLabel: 'PLAY' })],
   ['swim', s({ swimming: true, usable: true, charges: true })],

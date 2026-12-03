@@ -10,6 +10,7 @@ import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
 import { LeafPhase } from '../bridge';
+import { WING } from '../wingsuit';
 import { MAX_SALVOS } from '../flares';
 import { MAX_THREATS, ThreatLevel } from '../homing';
 import { MAX_SMOKE } from '../smoke';
@@ -176,6 +177,20 @@ describe('codec', () => {
     expect(decoded.players[0]).toMatchObject({ jack: 312, jackTicks: 104 });
     expect(decoded.players[1]?.jack).toBeUndefined();
     expect(decoded.players[1]?.jackTicks).toBeUndefined();
+  });
+
+  it('round-trips a jet wing flight (the wing block, throttle and fuel) between a wingsuit flyer and a walker', () => {
+    const base = { x: 1, y: 80, z: 2, vx: 20, vz: -5, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
+    const jet = { ...base, id: 3, mode: 6, side: WING, move: 40, vy: -1.25, wingPitch: 0.5, wingBank: -1, wingThrottle: 19, wingFuel: 2345 };
+    const suit = { ...base, id: 4, mode: 6, side: WING, move: 40, vy: -14.5, wingPitch: 0, wingBank: 0 };
+    const walker = { ...base, id: 5, y: 0 };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [jet, suit, walker], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.players[0]).toMatchObject({ side: WING, vy: -1.25, wingPitch: 64 / 127, wingBank: -1, wingThrottle: 19, wingFuel: 2345 });
+    expect(decoded.players[1]).toMatchObject({ side: WING, vy: -14.5 });
+    expect(decoded.players[1]?.wingFuel).toBeUndefined();
+    expect(decoded.players[2]?.wingThrottle).toBeUndefined();
+    expect(decoded.players[2]?.id).toBe(5);
   });
 
   it('round-trips a dented car\'s crumple zones between plain cars, and leaves them off an untouched one', () => {

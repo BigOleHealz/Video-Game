@@ -8,7 +8,8 @@ import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
 import { canDeploy, deployChute, isChute } from './chute';
 import { canIgnite, cutToFall, ignite, isJetting, refillJet, stepJet } from './jetpack';
 import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
-import { foldWing, isWing, spreadWing, wantsWing, WING_MIN_CLEARANCE } from './wingsuit';
+import { foldWing, isWing, spreadWing, wantsWing, WING, WING_MIN_CLEARANCE } from './wingsuit';
+import { lightJetWing, wantsJetWing } from './jet-wing';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, stick, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
 import { poolSurfaceAt } from './pools';
@@ -123,7 +124,7 @@ export interface SimPlayer extends PlayerState {
 }
 
 /** Every SimPlayer field, in one order: the simulation's players start from this so they share one shape (shape.ts). */
-export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, jetpack: undefined, jetFuel: undefined, jetCut: undefined, jetThrust: undefined, wingPitch: undefined, wingBank: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined, pilot: undefined };
+export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, jetpack: undefined, jetFuel: undefined, jetCut: undefined, jetThrust: undefined, wingPitch: undefined, wingBank: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined, pilot: undefined, wingThrottle: undefined, wingFuel: undefined };
 
 /** Longest walk round to the driver's door (2 s) before the carjack is called off (blocked, or the car got away). */
 export const JACK_APPROACH_TICKS = 60;
@@ -984,6 +985,8 @@ export class Simulation {
     // Jump in a fall opens the parachute (chute.ts); Sprint with room below spreads the wingsuit (wingsuit.ts).
     if (input && canDeploy(p, input)) deployChute(p);
     else if (input && wantsWing(p, input) && this.roomToFly(id, p)) spreadWing(p);
+    // X lights the jet wing (jet-wing.ts): out of a free fall with the same room below, or straight out of a wingsuit glide.
+    else if (input && wantsJetWing(p, input) && (p.side === WING || this.roomToFly(id, p))) lightJetWing(p);
     const landing = stepFall(id, p, this.physics, dt, input);
     if (landing?.crash !== undefined) {
       p.down = true;

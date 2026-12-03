@@ -179,6 +179,8 @@ import {
   WATER_LEVEL,
   closestApproach,
   HELI_TARGET,
+  FLYER_TARGET,
+  flyerTargets,
   JET_CUT_TICKS,
   JET_FIRE_FUEL,
   JET_TARGET,
@@ -1645,7 +1647,7 @@ export class Combat {
    */
   private shoulderSeek(p: SimPlayer, input: InputCommand, tick: number, arms: Arms): void {
     const frame = shoulderFrame(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
-    if (this.shoulderCache?.tick !== tick) this.shoulderCache = { tick, targets: [...shoulderTargets(this.sim.vehicles.values(), this.aircraft?.snapshot?.() ?? []), ...jetTargets(this.sim.players)] };
+    if (this.shoulderCache?.tick !== tick) this.shoulderCache = { tick, targets: [...shoulderTargets(this.sim.vehicles.values(), this.aircraft?.snapshot?.() ?? []), ...jetTargets(this.sim.players), ...flyerTargets(this.sim.players)] };
     arms.lock = updateLock(arms.lock ?? null, frame.origin, frame.aim, frame.nose, this.shoulderCache.targets, p.vehicle || -1, tick, { range: SHOULDER_LOCK_RANGE, clear: (t) => this.clearView(frame.origin, t, tick) });
     arms.lockTicks = SHOULDER_LOCK_TICKS;
   }
@@ -1666,7 +1668,7 @@ export class Combat {
 
   /** Everything a missile can lock this tick (worked out once a tick, and only when someone needs it). */
   private lockables(tick: number): readonly LockTarget[] {
-    if (this.lockCache?.tick !== tick) this.lockCache = { tick, targets: [...lockTargets(this.sim.vehicles.values(), this.aircraft?.snapshot?.() ?? []), ...jetTargets(this.sim.players)] };
+    if (this.lockCache?.tick !== tick) this.lockCache = { tick, targets: [...lockTargets(this.sim.vehicles.values(), this.aircraft?.snapshot?.() ?? []), ...jetTargets(this.sim.players), ...flyerTargets(this.sim.players)] };
     return this.lockCache.targets;
   }
 
@@ -1854,7 +1856,7 @@ export class Combat {
       const fused = !!near && near.distance < MISSILE_FUSE;
       if (fused) {
         reach = near!.t;
-        if (target!.id >= HELI_TARGET && target!.id < FLARE_TARGET) air = { id: target!.id - HELI_TARGET, t: reach };
+        if (target!.id >= HELI_TARGET && target!.id < FLYER_TARGET) air = { id: target!.id - HELI_TARGET, t: reach };
       }
       const hit = air || person || animal || wall || fused || reach < step - 1e-6;
       if (!hit && tick - (r.born ?? r.tick) < rocketLife(r)) {
