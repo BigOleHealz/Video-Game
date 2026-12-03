@@ -64,6 +64,7 @@ async function tones(file: string): Promise<Tones> {
   const finger = new Set(joints.flatMap((n, i) => (/finger/i.test(n) ? [i] : [])));
   let body: Primitive | null = null;
   let cards: Primitive | null = null;
+  let cardBox: { min: number[]; max: number[] } | null = null;
   let headTop = 0;
   let headBottom = 0;
   let faceZ = 1;
@@ -72,7 +73,7 @@ async function tones(file: string): Promise<Tones> {
   for (const m of doc.getRoot().listMeshes()) for (const p of m.listPrimitives()) {
     const name = p.getMaterial()?.getName() ?? '';
     if (name.endsWith('_body')) body = p;
-    if (name.endsWith('_opacity')) { cards = p; cardPts.push(...points(p)); }
+    if (name.endsWith('_opacity')) { cards = p; cardPts.push(...points(p)); cardBox = { min: p.getAttribute('POSITION')!.getMin([]), max: p.getAttribute('POSITION')!.getMax([]) }; }
     if (name.endsWith('_head')) {
       headPts.push(...points(p));
       headTop = p.getAttribute('POSITION')!.getMax([])[1]!;
@@ -130,8 +131,17 @@ async function tones(file: string): Promise<Tones> {
   const outfit = kmeans(cloth, 4).map((k) => k.centre.map(round));
   const joint = (re: RegExp): number[] => skin.listJoints().find((j) => re.test(j.getName()))!.getWorldTranslation();
   const bodyPts = points(body);
-  const fit = { ...fitOf(headPts, cardPts, headTop, faceZ, joint(/ Head$/), joint(/ LEye$/), joint(/ REye$/)), chain: chainOf(bodyPts, joint(/ Neck$/), faceZ), watch: watchOf(bodyPts, joint(/ L Forearm$/), joint(/ L Hand$/), joint(/ L Finger0$/)) };
-  return { skin: hex(skinRgb), skinYcc: skinYcc.map(round), hair, headTop: round(headTop), headBottom: round(headBottom), faceZ, outfit, fit };
+  // Which body vertices are bare skin (the watch keeps off sleeves).
+  const bodySkin = bodyPts.map((_, i) => {
+    uv.getElement(i, t2);
+    const x = Math.min(tex.w - 1, Math.max(0, Math.floor((t2[0]! - Math.floor(t2[0]!)) * tex.w)));
+    const y = Math.min(tex.h - 1, Math.max(0, Math.floor((t2[1]! - Math.floor(t2[1]!)) * tex.h)));
+    const o = (y * tex.w + x) * 4;
+    return skinness(ycc(tex.data[o]! / 255, tex.data[o + 1]! / 255, tex.data[o + 2]! / 255), skinYcc) > 0.5;
+  });
+  const bodyPos = body.getAttribute('POSITION')!;
+  const fit = { ...fitOf(headPts, cardPts, headTop, faceZ, joint(/ Head$/), joint(/ LEye$/), joint(/ REye$/)), chain: chainOf(bodyPts, joint(/ Neck$/), faceZ), watch: watchOf(bodyPts, joint(/ L Forearm$/), joint(/ L Hand$/), joint(/ L Finger0$/), bodySkin) };
+  return { skin: hex(skinRgb), skinYcc: skinYcc.map(round), hair, headTop: round(headTop), headBottom: round(headBottom), bodyBottom: round(bodyPos.getMin([])[1]!), bodyTop: round(bodyPos.getMax([])[1]!), cards: cardBox && { min: cardBox.min.map(round), max: cardBox.max.map(round) }, ankle: round(joint(/ L Foot$/)[1]!), faceZ, outfit, fit };
 }
 
 function points(p: Primitive): number[][] {
@@ -145,7 +155,11 @@ function points(p: Primitive): number[][] {
  */
 export function fitOf(head: number[][], cards: number[][], top: number, faceZ: number, headJoint: number[], leftEye: number[], rightEye: number[]): Fit {
   const round = (v: number) => Math.round(v * 1000) / 1000;
-  const band = top - 0.07;
+  // The eyes from the rig's eye joints (the eyeballs' centres); the lenses go in front of the brow above them.
+  const eyeY = (leftEye[1]! + rightEye[1]!) / 2;
+  // The band 7 cm under the top of the head, and never over 5.5 cm above the eyes: hair modelled up off the scalp (an
+  // afro) would lift it off the forehead.
+  const band = Math.min(top - 0.07, eyeY + 0.055);
   const at = (pts: number[][], y: number, dy: number) => pts.filter((v) => Math.abs(v[1]! - y) < dy);
   const ring = at(head, band, 0.012);
   const hairRing = at(cards, band, 0.012);
@@ -173,12 +187,13 @@ export function fitOf(head: number[][], cards: number[][], top: number, faceZ: n
   const bun = Math.min(1.8, Math.max(1, (Math.max(...behind) + 0.012) / rz));
   const over = [...head, ...cards].filter((v) => v[1]! > band && Math.hypot((v[0]! - cx) / rx, (v[2]! - cz) / rz) < 0.8);
   const crown = Math.max(top, ...over.map((v) => v[1]!));
-  // The eyes from the rig's eye joints (the eyeballs' centres); the lenses go in front of the brow above them.
-  const eyeY = (leftEye[1]! + rightEye[1]!) / 2;
+  // The head mesh's own crown (the skull, or hair modelled close on it): a hat sits on this, and hair cards above the
+  // band are hidden under it (a big afro or dreadlocks would otherwise lift it off the head).
+  const scalpTop = Math.max(top, ...head.filter((v) => v[1]! > band && Math.hypot((v[0]! - cx) / skullX, (v[2]! - cz) / skullZ) < 0.8).map((v) => v[1]!));
   const eyeRing = at(head, eyeY, 0.01);
   const temple = Math.max(...eyeRing.map((v) => Math.abs(v[0]! - cx)));
   const brow = Math.max(...head.filter((v) => Math.abs(v[0]! - cx) < 0.05 && Math.abs(v[1]! - (eyeY + 0.01)) < 0.006).map((v) => v[2]! * faceZ)) * faceZ;
-  return { cx: round(cx), cz: round(cz), band: round(band), rx: round(rx), rz: round(rz), bun: round(bun), crown: round(crown), eyeY: round(eyeY), eyeZ: round(brow), temple: round(temple) };
+  return { cx: round(cx), cz: round(cz), band: round(band), rx: round(rx), rz: round(rz), bun: round(bun), crown: round(crown), skullX: round(skullX), skullZ: round(skullZ), scalpTop: round(scalpTop), eyeY: round(eyeY), eyeZ: round(brow), temple: round(temple) };
 }
 
 /**
@@ -224,26 +239,45 @@ export function chainOf(bodyPts: number[][], neck: number[], faceZ: number): num
  * Where the watch goes (C4): the wrist 2.5 cm up the forearm from the hand joint, the forearm's direction, and the
  * wrist's cross-section as an ellipse (a wrist is flatter than it is deep): its long axis and both half widths.
  */
-export function watchOf(bodyPts: number[][], forearm: number[], hand: number[], thumb: number[]): Watch {
+export function watchOf(bodyPts: number[][], forearm: number[], hand: number[], thumb: number[], skin?: readonly boolean[]): Watch {
   const round = (v: number) => Math.round(v * 1000) / 1000;
   const sub = (p: number[], q: number[]) => [0, 1, 2].map((k) => p[k]! - q[k]!);
   const dot = (p: number[], q: number[]) => p[0]! * q[0]! + p[1]! * q[1]! + p[2]! * q[2]!;
   const len = Math.hypot(...sub(hand, forearm));
   const dir = sub(hand, forearm).map((v) => v / len);
-  const at = [0, 1, 2].map((k) => hand[k]! - dir[k]! * 0.025);
   // Two axes across the forearm.
   const helper = Math.abs(dir[1]!) < 0.9 ? [0, 1, 0] : [1, 0, 0];
   const u0 = sub(helper, dir.map((v) => v * dot(helper, dir)));
   const ul = Math.hypot(...u0);
   const u = u0.map((v) => v / ul);
   const w = [dir[1]! * u[2]! - dir[2]! * u[1]!, dir[2]! * u[0]! - dir[0]! * u[2]!, dir[0]! * u[1]! - dir[1]! * u[0]!];
-  const ring: [number, number][] = [];
-  for (const v of bodyPts) {
-    const d = sub(v, at);
-    if (Math.abs(dot(d, dir)) > 0.015) continue;
-    const p: [number, number] = [dot(d, u), dot(d, w)];
-    if (Math.hypot(...p) < 0.07) ring.push(p);
-  }
+  // The wrist `up` metres from the hand joint (±1.2 cm), as points across the forearm, and the share of them that is
+  // bare skin. `bareOnly` keeps just the skin.
+  const slice = (up: number, bareOnly = false): { at: number[]; ring: [number, number][]; bare: number } => {
+    const at = [0, 1, 2].map((k) => hand[k]! - dir[k]! * up);
+    const ring: [number, number][] = [];
+    let bare = 0, all = 0;
+    bodyPts.forEach((v, i) => {
+      const d = sub(v, at);
+      if (Math.abs(dot(d, dir)) > 0.012) return;
+      const p: [number, number] = [dot(d, u), dot(d, w)];
+      if (Math.hypot(...p) >= 0.07) return;
+      all++;
+      const isBare = !skin || skin[i]!;
+      if (isBare) bare++;
+      if (isBare || !bareOnly) ring.push(p);
+    });
+    return { at, ring, bare: all ? bare / all : 0 };
+  };
+  // 2.5 cm up the forearm on a bare arm. A long sleeve reaches the hand on these models, so there the watch goes on
+  // the bare wrist just out of the cuff, sized to the skin: the cuff's edge overlaps the strap, the way a watch peeks
+  // out of a sleeve, instead of a strap stretched round the cloth.
+  // 2.5 cm up the forearm on a bare arm. A long sleeve reaches the hand on these models, so there the watch goes just
+  // out of the cuff on a wrist of ordinary size round the bones' line: the cuff's edge overlaps the strap, the way a
+  // watch peeks out of a sleeve, instead of a strap stretched round the cloth.
+  const wrist = slice(0.025);
+  const sleeved = wrist.bare <= 0.9;
+  const { at, ring } = sleeved ? slice(0.004) : wrist;
   // The back of the hand (where the face goes): for a left hand, the thumb crossed with the way the fingers point.
   const th = sub(thumb, hand);
   const b0 = [th[1]! * dir[2]! - th[2]! * dir[1]!, th[2]! * dir[0]! - th[0]! * dir[2]!, th[0]! * dir[1]! - th[1]! * dir[0]!];
@@ -257,10 +291,16 @@ export function watchOf(bodyPts: number[][], forearm: number[], hand: number[], 
   for (const p of ring) { sxx += (p[0] - m[0]!) ** 2; syy += (p[1] - m[1]!) ** 2; sxy += (p[0] - m[0]!) * (p[1] - m[1]!); }
   const t = 0.5 * Math.atan2(2 * sxy, sxx - syy);
   const e1 = [Math.cos(t), Math.sin(t)], e2 = [-Math.sin(t), Math.cos(t)];
+  const axis = [0, 1, 2].map((k) => u[k]! * e1[0]! + w[k]! * e1[1]!);
+  if (sleeved) {
+    const [ea, eb] = [0.031, 0.022];
+    const c = bp[0] * e1[0]! + bp[1] * e1[1]!, s2 = bp[0] * e2[0]! + bp[1] * e2[1]!;
+    const rb = (ea * eb) / Math.hypot(eb * c, ea * s2);
+    return { at: at.map(round), dir: dir.map(round), axis: axis.map(round), a: ea, b: eb, back: back.map(round), rb: round(rb) };
+  }
   const a = Math.max(...ring.map((p) => Math.abs((p[0] - m[0]!) * e1[0]! + (p[1] - m[1]!) * e1[1]!)));
   const b = Math.max(...ring.map((p) => Math.abs((p[0] - m[0]!) * e2[0]! + (p[1] - m[1]!) * e2[1]!)));
   const centre = [0, 1, 2].map((k) => at[k]! + u[k]! * m[0]! + w[k]! * m[1]!);
-  const axis = [0, 1, 2].map((k) => u[k]! * e1[0]! + w[k]! * e1[1]!);
   const rb = Math.max(...ring.map((p) => (p[0] - m[0]!) * bp[0] + (p[1] - m[1]!) * bp[1]));
   return { at: centre.map(round), dir: dir.map(round), axis: axis.map(round), a: round(a), b: round(b), back: back.map(round), rb: round(rb) };
 }
@@ -269,10 +309,10 @@ export function watchOf(bodyPts: number[][], forearm: number[], hand: number[], 
 export interface Watch { at: number[]; dir: number[]; axis: number[]; a: number; b: number; back: number[]; rb: number }
 
 /** Accessory fit (see fitOf): hat band centre, height and radii, crown height, and the eyes' height, front (z) and the head's half width there. */
-export interface Fit { cx: number; cz: number; band: number; rx: number; rz: number; bun: number; crown: number; eyeY: number; eyeZ: number; temple: number }
+export interface Fit { cx: number; cz: number; band: number; rx: number; rz: number; bun: number; crown: number; skullX: number; skullZ: number; scalpTop: number; eyeY: number; eyeZ: number; temple: number }
 
-/** `headTop`, `headBottom`: the head mesh's height range in the bind pose (m), and `faceZ` the way the face looks (±Z), so the hair dye keeps off the eyes. */
-interface Tones { skin: string; skinYcc: number[]; hair: string | null; headTop: number; headBottom: number; faceZ: number; outfit: number[][]; fit: Fit & { chain: number[][]; watch: Watch } }
+/** `bodyBottom`, `bodyTop`: the body mesh's height range, and `ankle` the foot joint's height (the outfit dye fades out over the shoes). `headTop`, `headBottom`: the head mesh's height range in the bind pose (m), and `faceZ` the way the face looks (±Z), so the hair dye keeps off the eyes. */
+interface Tones { skin: string; skinYcc: number[]; hair: string | null; headTop: number; headBottom: number; bodyBottom: number; bodyTop: number; cards: { min: number[]; max: number[] } | null; ankle: number; faceZ: number; outfit: number[][]; fit: Fit & { chain: number[][]; watch: Watch } }
 
 const look = readFileSync(join(root, 'packages/shared/src/look.ts'), 'utf8');
 const models = [...look.matchAll(/model: '(characters\/civilian-\d+)'/g)].map((m) => m[1]!);
