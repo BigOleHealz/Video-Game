@@ -1,4 +1,4 @@
-import { USERNAME_CHANGE_DAYS, type Role } from '@game/shared';
+import { lookFromHex, lookToHex, USERNAME_CHANGE_DAYS, type Role } from '@game/shared';
 import type { GoogleIdentity, SessionTokens } from './auth';
 import { usernameProblem } from './names';
 import type { Account, Progress, Store } from './store';
@@ -131,8 +131,25 @@ export class AccountService {
 
   async view(account: Account, token?: string): Promise<AccountView> {
     const saved = this.live.liveProgress?.(account.id) ?? (await this.store.progress(account.id));
-    const progress = { cash: saved.cash, kills: saved.kills, deaths: saved.deaths, secondsPlayed: saved.secondsPlayed, unlocks: saved.unlocks };
+    const progress = { cash: saved.cash, kills: saved.kills, deaths: saved.deaths, secondsPlayed: saved.secondsPlayed, unlocks: saved.unlocks, look: saved.look ?? null };
     return { id: account.id, username: account.username, role: this.effectiveRole(account), renameAt: this.renameAt(account), progress, ...(token ? { token } : {}) };
+  }
+
+  /**
+   * Saves the character's look from the home screen (16 hex characters, normalized). A player in a room saves theirs
+   * through the room instead, so this is refused while they play.
+   */
+  async saveLook(account: Account, hex: unknown): Promise<string> {
+    const look = typeof hex === 'string' ? lookFromHex(hex) : null;
+    if (!look) throw new AccountError(400, 'That look isn’t valid');
+    if (this.live.liveProgress?.(account.id)) throw new AccountError(409, 'Change your look from the home screen once you leave the room');
+    const normalized = lookToHex(look);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const saved = await this.store.progress(account.id);
+      if ((saved.look ?? null) === normalized) return normalized;
+      if ((await this.store.saveProgress(account.id, { ...saved, look: normalized }, this.now())) !== null) return normalized;
+    }
+    throw new AccountError(409, 'Your progress is being saved; try again');
   }
 
   /** When `account` may next change its username (0: now). */

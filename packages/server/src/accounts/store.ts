@@ -29,6 +29,8 @@ export interface Progress {
   secondsPlayed: number;
   /** Unlock ids (gear owned and the like), sorted. */
   unlocks: string[];
+  /** The character's look as 16 hex characters (shared/look.ts), or null until one is chosen. */
+  look?: string | null;
   /** Bumped by every save; a save from an older version is refused, so two sessions can't both write. */
   version: number;
 }

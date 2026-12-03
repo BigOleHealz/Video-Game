@@ -5,7 +5,7 @@ import { isRole } from '@game/shared';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 import { AccountError, type AccountService } from './service';
 
-const ROUTES = new Set(['/api/config', '/api/me', '/api/username', '/api/ticket', '/api/admin/role', '/api/dev/sign-in', '/api/auth/google', '/api/friends', '/api/friends/accept', '/api/friends/remove', '/api/friends/block', '/api/friends/unblock', '/api/invite', '/api/invite/dismiss']);
+const ROUTES = new Set(['/api/config', '/api/me', '/api/look', '/api/username', '/api/ticket', '/api/admin/role', '/api/dev/sign-in', '/api/auth/google', '/api/friends', '/api/friends/accept', '/api/friends/remove', '/api/friends/block', '/api/friends/unblock', '/api/invite', '/api/invite/dismiss']);
 
 /** An account id from a request body, or a 400. */
 const idOf = (body: Record<string, unknown>): string => {
@@ -44,6 +44,7 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
  * - `GET /api/me`: the signed-in account, its role and saved progress (made on first sight).
  * - `GET /api/username?name=`: whether a name is free and allowed.
  * - `POST /api/username {username}`: pick or change your username.
+ * - `POST /api/look {look}`: save the character's look (16 hex characters) from the home screen.
  * - `POST /api/ticket`: a signed join ticket for the Join message.
  * - `DELETE /api/me`: delete your account and everything saved with it.
  * - `POST /api/admin/role {username, role}`: owner only.
@@ -107,6 +108,10 @@ export function createAccountRoutes(service: AccountService | null, headers: (re
         const body = await readJson(req);
         const name = typeof body.username === 'string' ? body.username.trim() : '';
         return send(200, await service.view(await service.setUsername(account, name)));
+      }
+      if (path === '/api/look' && method === 'POST') {
+        const body = await readJson(req);
+        return send(200, { look: await service.saveLook(account, body.look) });
       }
       if (path === '/api/ticket' && method === 'POST') return send(200, { ticket: service.ticket(account), name: account.username });
       const friends = service.friends;

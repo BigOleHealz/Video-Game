@@ -4,6 +4,9 @@ import { serverOrigin } from './connection';
 import type { GameMode } from '@game/shared';
 import { ACCOUNT_CSS, mountAccountPanel } from './account-panel';
 import { mountFriendsPanel } from './friends-panel';
+import { accounts } from './account';
+import { loadLook, lookLabel, saveLook } from './player-look';
+import { lookToHex } from '@game/shared';
 import { friendsByRoom, hereText, onlineCount, type FriendsState } from './friends';
 import { HOME_MODES, initialMode, lobbyView, MODE_CARDS, nameOfNewRoom, noticeText, parseLobby, type HomeNotice, type LobbyState } from './lobby';
 
@@ -55,6 +58,9 @@ const CSS = `.home{position:fixed;inset:0;z-index:20;overflow-y:auto;-webkit-ove
 .home-hint{margin:8px 2px 0;font-size:12px;opacity:.55}
 .home-empty{opacity:.6;padding:4px 2px}
 .home-set{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.06)}
+.home .home-look{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:12px;padding:12px 14px;text-align:left;background:rgba(255,255,255,.06);color:#f2f4f0}
+.home-look b{display:block}.home-look small{display:block;opacity:.65;font-size:13px}
+.home-look i{font-style:normal;font-weight:600;padding:6px 14px;border-radius:10px;background:rgba(255,255,255,.12)}
 .home-credits{display:block;width:100%;margin-top:8px;padding:12px 14px;text-align:left;background:rgba(255,255,255,.06);color:#f2f4f0}
 .home-credits small{display:block;opacity:.65;font-size:13px}
 .home-set select{font:inherit;color:#f2f4f0;background:#1b2226;border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:6px 8px}
@@ -87,6 +93,7 @@ export function showHome(options: HomeOptions): () => void {
     <div class="home-modes" role="group" aria-label="Game mode"></div>
     <div class="home-actions"><button type="button" class="home-play">Play</button><button type="button" class="home-new">New room</button></div>
     <p class="home-as"></p>
+    <button type="button" class="home-look"><span><b>Character</b><small class="home-look-name"></small></span><i>Edit</i></button>
     <div class="home-head"><h2>Rooms</h2><span class="home-server"></span></div>
     <div class="home-rooms"><div class="home-empty">Looking for rooms…</div></div>
     <p class="home-hint">Play puts you in the busiest room with space. New room opens one of your own.</p>
@@ -106,6 +113,33 @@ export function showHome(options: HomeOptions): () => void {
   const noticeBox = root.querySelector<HTMLDivElement>('.home-notice')!;
   const quality = root.querySelector<HTMLSelectElement>('.home-quality')!;
   root.querySelector<HTMLButtonElement>('.home-credits')!.addEventListener('click', () => showCredits());
+  // The character: the saved look's name, and the editor (its own chunk, loaded on first open).
+  const lookName = root.querySelector<HTMLElement>('.home-look-name')!;
+  const showLookName = (): void => {
+    const look = loadLook();
+    lookName.textContent = lookLabel(look.body);
+  };
+  showLookName();
+  let closeEditor: (() => void) | null = null;
+  root.querySelector<HTMLButtonElement>('.home-look')!.addEventListener('click', () => {
+    if (closeEditor) return;
+    closeEditor = () => {};
+    void import('./look-editor').then(({ openLookEditor }) => {
+      if (stopped) return;
+      closeEditor = openLookEditor({
+        initial: loadLook(),
+        onSave: async (look) => {
+          saveLook(look);
+          const client = await accounts();
+          if (client.signedIn()) await client.saveLook(lookToHex(look));
+        },
+        onClose: () => {
+          closeEditor = null;
+          showLookName();
+        },
+      });
+    }, () => { closeEditor = null; });
+  });
   quality.value = loadQualitySetting();
   quality.addEventListener('change', () => saveQualitySetting(quality.value as QualitySetting));
   // How sharp the 3D view is drawn on high-density screens (Auto: the graphics tier's own cap). Read when a world starts.
@@ -273,7 +307,7 @@ export function showHome(options: HomeOptions): () => void {
     username = name;
     friends.setUser(canPlay ? name : null);
     render();
-  });
+  }, showLookName);
   document.head.append(style);
   document.body.append(root);
   render();
@@ -281,6 +315,7 @@ export function showHome(options: HomeOptions): () => void {
 
   return () => {
     stopped = true;
+    closeEditor?.();
     clearTimeout(timer);
     stopAccount();
     friends.dispose();
