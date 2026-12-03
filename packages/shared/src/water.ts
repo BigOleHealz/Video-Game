@@ -18,34 +18,95 @@ export const FLOOR_DEPTH = 9;
 export const SHELF_REACH = 45;
 
 /**
- * The swimmable, sailable bay. Islands lie north of the mainland, so most of the water is there; the
- * strip south of the mainland stops short of the pocket rooms (casino, bank vault) at z 140 and up.
+ * The bay's shallow plateau: the islands, their shelves and the flat bay floor between them, FLOOR_DEPTH deep. Every
+ * land is well inside it (more than LAND_REACH from its edge), so past it no shore shapes the seabed. Fine-grained
+ * things that only matter near the islands (land lookups, sea grass, the dogs' way out, sea life's home waters) cover
+ * just this. It takes in the pocket-room zone (below) so the floor under those rooms stays the plateau's.
  */
-export const BAY_BOUNDS: Bounds = { west: -260, east: 260, north: -520, south: 125 };
+export const SHELF_BOUNDS: Bounds = { west: -320, east: 270, north: -580, south: 240 };
+
+/**
+ * The swimmable, sailable sea: past the plateau's edge the seabed drops off into deep open water (offshoreDrop), out
+ * to these invisible walls. They stand at about the airspace's soft edge (AIRSPACE_MARGIN past the outermost lands),
+ * so anywhere an aircraft flies freely it has sea under it to ditch in.
+ */
+export const BAY_BOUNDS: Bounds = { west: -850, east: 700, north: -1110, south: 690 };
+
+/**
+ * The pocket rooms south of the mainland (the casino and its wings, the hero towers' floors) stand over the bay here,
+ * drawn only from inside. The sea is fenced off round them (invisible walls marked by a line of buoys), so nobody
+ * swims or sails into their walls from outside; its north side is where the bay used to end.
+ */
+export const POCKET_ZONE: Bounds = { west: -112, east: 112, north: 125, south: 212 };
+
+/** True when (x, z) is in the sea's bounds by at least `pad`, and clear of the pocket-room zone by `pad`. */
+export function inBay(x: number, z: number, pad = 0): boolean {
+  const b = BAY_BOUNDS;
+  if (x < b.west + pad || x > b.east - pad || z < b.north + pad || z > b.south - pad) return false;
+  const k = POCKET_ZONE;
+  return x < k.west - pad || x > k.east + pad || z < k.north - pad || z > k.south + pad;
+}
+
+/**
+ * The drop-off past the plateau's edge: a lip, then a steep wall down to the deep floor, which keeps on sloping gently
+ * out to sea. Extra depth (m, below the bay floor) `o` metres out from the plateau's edge (rounded at its corners).
+ */
+const LIP = 10;
+const WALL_FOOT = 60;
+const WALL_DROP = 32;
+const SLOPE_END = 420;
+const SLOPE_DROP = 18;
+/** The deepest the sea gets (m below the surface), out at the far end of the slope. */
+export const DEEP_DEPTH = FLOOR_DEPTH + WALL_DROP + SLOPE_DROP;
+const smooth = (a: number, b: number, t: number): number => {
+  const u = Math.min(1, Math.max(0, (t - a) / (b - a)));
+  return u * u * (3 - 2 * u);
+};
+export function offshoreDrop(o: number): number {
+  if (o <= 0) return 0;
+  return WALL_DROP * smooth(LIP, WALL_FOOT, o) + SLOPE_DROP * smooth(WALL_FOOT - 10, SLOPE_END, o);
+}
+
+/** Metres from (x, z) out past the plateau's edge (0 on it). */
+export function outsideShelf(x: number, z: number): number {
+  const b = SHELF_BOUNDS;
+  return Math.hypot(Math.max(b.west - x, 0, x - b.east), Math.max(b.north - z, 0, z - b.south));
+}
+
+/** The open seabed at (x, z), ignoring shores: the flat bay floor on the plateau, the drop-off and the deep past it. */
+export function deepSeabedY(x: number, z: number): number {
+  return WATER_LEVEL - FLOOR_DEPTH - offshoreDrop(outsideShelf(x, z));
+}
+
+/**
+ * A spot kept for a big shipwreck later: on the deep floor past the drop-off north of Lantern Point, about 43 m down,
+ * with room round it and nothing else placed there. Nothing is built here yet.
+ */
+export const DEEP_WRECK_SITE = { x: -60, z: -680, radius: 40 } as const;
 
 /** Lands further than this (square-cornered, from the land's edge) can't change seabedY: past the shelf the floor is flat. */
 export const LAND_REACH = SEAWALL_THICKNESS + SHELF_REACH;
 const CELL = 16;
-const COLS = Math.ceil((BAY_BOUNDS.east - BAY_BOUNDS.west) / CELL);
-const ROWS = Math.ceil((BAY_BOUNDS.south - BAY_BOUNDS.north) / CELL);
+const COLS = Math.ceil((SHELF_BOUNDS.east - SHELF_BOUNDS.west) / CELL);
+const ROWS = Math.ceil((SHELF_BOUNDS.south - SHELF_BOUNDS.north) / CELL);
 const grids = new WeakMap<readonly Land[], (readonly Land[])[]>();
 
 /**
- * The lands within LAND_REACH of (x, z), from a grid over the bay built once per lands array: every land
+ * The lands within LAND_REACH of (x, z), from a grid over the plateau built once per lands array: every land
  * outside the list is further than LAND_REACH, so seabedY and openWater answer exactly as over all of them.
- * Outside the bay it is every land.
+ * Off the plateau it is every land.
  */
 export function nearLands(lands: readonly Land[], x: number, z: number): readonly Land[] {
-  const col = Math.floor((x - BAY_BOUNDS.west) / CELL);
-  const row = Math.floor((z - BAY_BOUNDS.north) / CELL);
+  const col = Math.floor((x - SHELF_BOUNDS.west) / CELL);
+  const row = Math.floor((z - SHELF_BOUNDS.north) / CELL);
   if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return lands;
   let grid = grids.get(lands);
   if (!grid) {
     grid = [];
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
-        const west = BAY_BOUNDS.west + c * CELL;
-        const north = BAY_BOUNDS.north + r * CELL;
+        const west = SHELF_BOUNDS.west + c * CELL;
+        const north = SHELF_BOUNDS.north + r * CELL;
         // Distance between the cell and the land, both rectangles: no point in the cell is nearer the land than this.
         grid.push(lands.filter((l) => Math.max(l.west - (west + CELL), west - l.east, l.north - (north + CELL), north - l.south, 0) <= LAND_REACH));
       }
@@ -106,7 +167,10 @@ export function beachGround(lands: readonly Land[], x: number, z: number): numbe
   return best;
 }
 
-/** Seabed height at (x, z): the shelf slopes from each land's seawall foot to the bay floor, and beaches slope in. */
+/**
+ * Seabed height at (x, z): the shelf slopes from each land's seawall foot to the bay floor, and beaches slope in; past
+ * the plateau's edge it drops off into the deep (deepSeabedY).
+ */
 export function seabedY(lands: readonly Land[], x: number, z: number): number {
   let d = Infinity;
   let beach = -Infinity;
@@ -122,7 +186,10 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
     const dz = Math.max(l.north - SEAWALL_THICKNESS - z, 0, z - l.south - SEAWALL_THICKNESS);
     d = Math.min(d, Math.max(dx, dz));
   }
-  return Math.max(shelfAt(d), beach);
+  const y = Math.max(shelfAt(d), beach);
+  // On the bay floor, the open seabed takes over (the same floor on the plateau, deeper past its edge).
+  // (A hair's tolerance: the shelf's own sum lands on the floor's height give or take a rounding.)
+  return y > WATER_LEVEL - FLOOR_DEPTH + 1e-9 ? y : deepSeabedY(x, z);
 }
 
 /** True when (x, z) is inside some land or its seawall (anywhere the bay isn't). */

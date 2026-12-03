@@ -30,7 +30,14 @@ describe('bay water', () => {
       const { lands, shelves } = bayLands(CITY.lands, 0.5, causewayFootprints());
       const bay = new BayWater({ level: -0.9, lands, shelves, quality: PROFILES[tier].water });
       const meshes: THREE.Mesh[] = [];
-      bay.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+      bay.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.name !== 'pocket zone buoys') meshes.push(o as THREE.Mesh); });
+      // Every tier: the buoy line round the pocket rooms' water, one mesh, hidden until the camera comes near it.
+      const buoys = bay.group.getObjectByName('pocket zone buoys') as THREE.Mesh;
+      expect(buoys.visible).toBe(false);
+      const near = new THREE.PerspectiveCamera();
+      near.position.set(0, 2, 110);
+      bay.update(near);
+      expect(buoys.visible).toBe(true);
       // Low is a single flat quad: one draw, two triangles, no seabed.
       if (tier === 'low') {
         expect(meshes.length).toBe(1);
