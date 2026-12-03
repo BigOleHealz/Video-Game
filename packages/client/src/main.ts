@@ -2706,6 +2706,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     textures: () => textureLedger.list(world.scene),
     /** Debug: each texture-set map's load time (download plus KTX2 transcode), in load order. */
     mapLoads: () => assets.mapLoads,
+    /** Debug: KTX2 transcodes still queued, and how long the finished ones took (wait plus transcode, ms). */
+    transcodes: () => assets.transcodes,
     /** The scene, for draw-call profiling in perf scripts. */
     get scene() { return world.scene; },
     /** Meshes small-feature culling hides right now; `setMinFeatureSize(0)` turns it off. */
