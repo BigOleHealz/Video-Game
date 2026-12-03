@@ -45,6 +45,7 @@ import {
 import { hideFallenInstances, KeyedIndex } from './keyed-mesh';
 import type { AssetLibrary } from './assets';
 import { lights } from 'three/tsl';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { disposeInstances, goldLettering, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './interior-kit';
 
 /**
@@ -249,24 +250,13 @@ export class BankBuildingView {
         const pivot = new THREE.Group();
         pivot.name = 'bank:door';
         const width = door.width / 2;
-        const frame = metreBox(1, 1, 1);
         const pane = metreBox(1, 1, 1);
-        this.leafGeometries.push(frame, pane);
-        const [fx, fz] = door.alongX ? [width - 0.02, 0.07] : [0.07, width - 0.02];
-        const f = new THREE.Mesh(frame, bronze);
-        f.scale.set(fx, door.height - 0.02, fz);
         const g = new THREE.Mesh(pane, glass);
         const inset = 0.12;
         g.scale.set(door.alongX ? width - inset * 2 : 0.09, door.height - inset * 2.4, door.alongX ? 0.09 : width - inset * 2);
-        // The frame is drawn as four bars round the glass: a solid box scaled thin in the middle reads the same.
-        f.scale.multiplyScalar(1);
-        const bars = new THREE.Group();
-        const bar = (sx: number, sy: number, sz: number, ox: number, oy: number, oz: number) => {
-          const mesh = new THREE.Mesh(frame, bronze);
-          mesh.scale.set(sx, sy, sz);
-          mesh.position.set(ox, oy, oz);
-          bars.add(mesh);
-        };
+        // The frame is four bars round the glass and a push plate, merged into one mesh: a leaf is two draws, not six.
+        const parts: THREE.BufferGeometry[] = [];
+        const bar = (sx: number, sy: number, sz: number, ox: number, oy: number, oz: number) => parts.push(metreBox(sx, sy, sz).translate(ox, oy, oz));
         const along = width - 0.02;
         const h = door.height - 0.02;
         if (door.alongX) {
@@ -282,6 +272,10 @@ export class BankBuildingView {
           bar(0.08, 0.22, along, 0, -h / 2 + 0.11, 0);
           bar(0.11, 0.9, 0.03, 0, -0.1, half * (along / 2 - 0.2));
         }
+        const frame = mergeGeometries(parts, false)!;
+        for (const part of parts) part.dispose();
+        this.leafGeometries.push(frame, pane);
+        const bars = new THREE.Mesh(frame, bronze);
         const leaf = new THREE.Group();
         leaf.add(bars, g);
         // The leaf's centre sits half its width from the hinge.
