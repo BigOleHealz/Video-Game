@@ -1806,10 +1806,6 @@ export class Effects {
         const speed = 6 + this.r() * 10;
         this.sparks.spawn(x, y, z, Math.cos(a) * flat * speed - dx * 3, up * speed, Math.sin(a) * flat * speed - dz * 3, 0.25 + this.r() * 0.4, ground);
       }
-      const f = this.fire.spawn();
-      Object.assign(f, { x, y, z, vx: 0, vy: 0, vz: 0, life: 0.07, s0: 0.5, s1: 1.1, alpha: 1, lift: 0, drag: 0, spin: 0, floor: -30 });
-      f.c0.set(0xfff0c0);
-      f.c1.set(0xff9a30);
       return;
     }
     if (ground < WATER_LEVEL && y < WATER_LEVEL + 1.5) {
@@ -1825,10 +1821,6 @@ export class Effects {
       return;
     }
     const onGround = y - ground < 0.6;
-    const flash = this.fire.spawn();
-    Object.assign(flash, { x, y: y + 0.2, z, vx: 0, vy: 1, vz: 0, life: 0.08, s0: 0.8, s1: 1.8, alpha: 0.9, lift: 0, drag: 0, spin: 0, floor: -30 });
-    flash.c0.set(0xfff0c0);
-    flash.c1.set(0xff9a30);
     // Dust or dirt, kicked up and back along the way the round came from.
     for (let i = 0, n = this.count(onGround ? 6 : 4); i < n; i++) {
       const a = this.r() * Math.PI * 2;
