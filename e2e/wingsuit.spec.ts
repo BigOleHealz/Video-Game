@@ -36,22 +36,28 @@ async function join(page: Page): Promise<void> {
 }
 
 test('a wingsuit spread by one player flies, and the other player sees the suit and then the canopy out of it', async ({ browser }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(360_000);
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   await Promise.all([join(a), join(b)]);
   const aId = await game(a, (g) => g.playerId);
+  await b.evaluate((id) => { (window as unknown as { aId: number }).aId = id; }, aId);
+  // Both clients live: the other one already sees this one falling.
+  await expect.poll(() => b.evaluate(() => {
+    const g = (window as unknown as { __game: GameDebug; aId: number }).__game;
+    return g.remotes.find((p) => p.id === (window as unknown as { aId: number }).aId)?.mode ?? null;
+  }), { timeout: 90_000 }).toBe(6);
   // Shift in the fall spreads it.
   await press(a, 'ShiftLeft', true);
   await expect.poll(() => game(a, (g) => g.wingsuits.own !== null)).toBe(true);
   await press(a, 'ShiftLeft', false);
   // It's a glide on the server: the other client gets it with its sink rate, and draws the suit.
-  await b.evaluate((id) => { (window as unknown as { aId: number }).aId = id; }, aId);
   await expect.poll(() => b.evaluate(() => {
     const g = (window as unknown as { __game: GameDebug; aId: number }).__game;
     const them = g.remotes.find((p) => p.id === (window as unknown as { aId: number }).aId);
-    return them?.side === 2 && typeof them.vy === 'number' && g.wingsuits.flying >= 1;
-  })).toBe(true);
+    return them?.side === 2 && typeof them.vy === 'number';
+  }), { message: 'the other client gets the glide in the snapshot', timeout: 90_000 }).toBe(true);
+  await expect.poll(() => game(b, (g) => g.wingsuits.flying), { message: 'the other client draws the suit', timeout: 90_000 }).toBeGreaterThanOrEqual(1);
   // Space opens the parachute out of the glide; the other client sees the canopy.
   await press(a, 'Space', true);
   await expect.poll(() => game(a, (g) => g.chutes.open)).toBeGreaterThanOrEqual(1);

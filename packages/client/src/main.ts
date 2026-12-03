@@ -1232,6 +1232,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const chuteView = new ChuteView(world.scene);
   /** Wingsuits: the flying pose and the fabric on whoever has one spread. */
   const wingsuitView = new WingsuitView(world.scene);
+  /** What the wingsuit view needs of someone flying one, or null when they aren't. */
+  const wingFlight = (p: PlayerState | PlayerSnapshot | null | undefined) =>
+    p && isWing(p) ? { vx: p.vx, vy: p.vy ?? 0, vz: p.vz, wingPitch: p.wingPitch ?? 0, wingBank: p.wingBank ?? 0, move: p.move ?? 0 } : null;
   const chuteLine = new PromptLine();
   disposers.push(() => chuteLine.dispose());
   /** Picking up, throwing and putting down a dog. */
@@ -4145,10 +4148,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (avatar?.visible && dockLadder && (modes.get(id) ?? 'anim') === 'anim') poseDockLadder(avatar, dockLadder, ladderT);
       if (avatar) wetness.update(id, avatar, swimmers.has(id), frameDt);
       // Flying a wingsuit: laid out belly down, arms and legs spread, the fabric strung between them.
-      wingsuitView.update(id, avatar, jumper && isWing(jumper) ? { vx: jumper.vx, vy: jumper.vy ?? 0, vz: jumper.vz, wingPitch: jumper.wingPitch ?? 0, wingBank: jumper.wingBank ?? 0, move: jumper.move ?? 0 } : null, (modes.get(id) ?? 'anim') !== 'anim', frameDt);
+      wingsuitView.update(id, avatar, wingFlight(jumper), (modes.get(id) ?? 'anim') !== 'anim', frameDt);
       if (modes.has(id)) ragdolls.afterAnimation(`p${id}`);
       const rider = riderFrames.get(id);
       if (avatar && rider && (modes.get(id) ?? 'anim') === 'anim') poseRider(avatar, rider);
+    }
+    // Avatars with no clips (dev capsules before the models load) still spread a suit.
+    for (const [id, avatar] of avatars) {
+      if (locomotion.has(id)) continue;
+      wingsuitView.update(id, avatar, wingFlight(id === playerId ? predictor?.state : remotes.find((p) => p.id === id)), (modes.get(id) ?? 'anim') !== 'anim', frameDt);
     }
     // Guns go on after the clips, so the arm IK overrides the clip's arms and nothing else. Nobody holds one while down or getting up.
     // A basketball player holds the ball, not a gun: two hands on it while it's theirs, guns away while they play.
