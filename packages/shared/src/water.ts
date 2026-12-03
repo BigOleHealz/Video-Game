@@ -79,8 +79,8 @@ export function deepSeabedY(x: number, z: number): number {
 }
 
 /**
- * A spot kept for a big shipwreck later: on the deep floor past the drop-off north of Lantern Point, about 43 m down,
- * with room round it and nothing else placed there. Nothing is built here yet.
+ * The big shipwreck's spot (shipwreck.ts): on the deep floor past the drop-off north of Lantern Point, about 43 m down,
+ * with room round it and nothing else placed there.
  */
 export const DEEP_WRECK_SITE = { x: -60, z: -680, radius: 40 } as const;
 

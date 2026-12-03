@@ -44,7 +44,6 @@ import {
 } from '@game/shared';
 import { hideFallenInstances, KeyedIndex } from './keyed-mesh';
 import type { AssetLibrary } from './assets';
-import { lights } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { disposeInstances, goldLettering, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder } from './interior-kit';
 
@@ -59,14 +58,13 @@ import { disposeInstances, goldLettering, instanceModel, InteriorMaterials, Merg
  * the alarm panel's lamp changes and the alarm strobes.
  */
 
-/** The interior builds inside this distance of the building and frees beyond the second (m). */
-const INTERIOR_NEAR = 45;
 /**
- * The layer the room's lamps sit on: one no camera draws, so they never join the scene's lights. Adding a light to the
- * scene changes every lit shader in the city, and building the room 45 m out used to rebuild them all at once (a 1 s
- * freeze walking onto Harbor Key). The lamps light the bank's own materials through {@link BankBuildingView.roomLights}.
+ * The interior builds inside this distance of the building and frees beyond the second (m). Building or freeing it must
+ * never touch the shell's materials: a changed material re-keys its shader, and a mesh whose shader is rebuilding skips
+ * drawing (deferred-builds.ts), so the whole bank vanished for a moment on the causeway onto Harbor Key. The room's lamps
+ * are ordinary point lights, which the point light pool (light-pool.ts) feeds to every shader through uniforms.
  */
-const ROOM_LIGHT_LAYER = 30;
+const INTERIOR_NEAR = 45;
 const INTERIOR_FAR = 65;
 /** Within this many metres of the bank the shell's indoor finishes start downloading (see finishMats): well before the interior is built at INTERIOR_NEAR. */
 const FINISH_WAKE = 120;
@@ -150,12 +148,6 @@ export class BankBuildingView {
   private time = 0;
   /** True while the interior is built: the bank's cast is worth drawing. */
   near = false;
-  /** What lights the bank's own materials: the outdoor lights, plus the room's lamps while the room is built. */
-  private readonly roomLights = lights();
-  /** Copies of library furniture materials made to take {@link roomLights}; freed with the room. */
-  private furnitureMats: THREE.Material[] = [];
-  /** The shell's materials (built before the room's lamps exist), rebuilt when the room's lights change. */
-  private litShell = new Set<THREE.Material>();
 
   /** The bank's chunks (none without a Destruction: nothing falls). */
   private readonly chunks: readonly Chunk[];
@@ -166,7 +158,7 @@ export class BankBuildingView {
 
   constructor(
     private readonly assets: AssetLibrary | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; textureSize: 512 | 1024; outdoor?: readonly THREE.Light[]; destruction?: Destruction },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; textureSize: 512 | 1024; destruction?: Destruction },
   ) {
     const d = opts.destruction;
     const building = d?.buildings.find((x) => x.bespoke === 'bank');
@@ -289,42 +281,6 @@ export class BankBuildingView {
         if (this.chunks.length) this.hung.push({ object: pivot, owner: bankOwner(this.chunks, around(door.x, door.height + 0.4, door.z)) });
       }
     }
-    this.roomLights.setLights([...(this.opts.outdoor ?? [])]);
-    this.lightWith(this.group, false, this.litShell);
-  }
-
-  /**
-   * Swaps the lights the bank's materials see. A shader built with the old set keeps it (a material's own lights node
-   * isn't part of the render object's light key), so the shell's materials are marked for a rebuild; the room's own
-   * materials are made after the swap.
-   */
-  private setRoomLights(list: THREE.Light[]): void {
-    this.roomLights.setLights(list);
-    for (const m of this.litShell) m.needsUpdate = true;
-  }
-
-  /** Points every node material under `root` at the bank's own lights (library materials get a copy first). */
-  private lightWith(root: THREE.Object3D, shared = false, track?: Set<THREE.Material>): void {
-    if (!this.opts.outdoor) return;
-    root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      const lit = list.map((m) => {
-        const node = m as THREE.NodeMaterial;
-        if (!node.isNodeMaterial) return m;
-        if (shared) {
-          const copy = node.clone();
-          copy.lightsNode = this.roomLights;
-          this.furnitureMats.push(copy);
-          return copy;
-        }
-        node.lightsNode = this.roomLights;
-        track?.add(m);
-        return m;
-      });
-      mesh.material = Array.isArray(mesh.material) ? lit : lit[0]!;
-    });
   }
 
   /** The heist as the server last described it. */
@@ -384,17 +340,6 @@ export class BankBuildingView {
     // Furniture models load in the background; the room shows at once without them.
     this.interior = interior;
     this.group.add(interior.group);
-    if (this.opts.outdoor) {
-      const lamps: THREE.Light[] = [];
-      interior.group.traverse((o) => {
-        if (!(o as THREE.Light).isLight) return;
-        o.layers.set(ROOM_LIGHT_LAYER);
-        lamps.push(o as THREE.Light);
-      });
-      this.setRoomLights([...this.opts.outdoor, ...lamps]);
-      this.lightWith(interior.group);
-      for (const m of Object.values(interior.panelMats)) (m as THREE.NodeMaterial).lightsNode = this.roomLights;
-    }
     this.building = false;
     this.refresh();
     if (!this.assets) return;
@@ -418,7 +363,6 @@ export class BankBuildingView {
           if ((o as THREE.InstancedMesh).isInstancedMesh) o.userData.owners = owners;
         });
         hideFallenInstances(g, this.alive);
-        this.lightWith(g, true);
         interior.instances.push(g);
         interior.group.add(g);
       }),
@@ -436,9 +380,6 @@ export class BankBuildingView {
     for (const g of i.geometries) g.dispose();
     i.mats.dispose();
     i.group.removeFromParent();
-    for (const m of this.furnitureMats) m.dispose();
-    this.furnitureMats = [];
-    if (this.opts.outdoor) this.setRoomLights([...this.opts.outdoor]);
   }
 
   /** The bank's chunks changed (some fell, or it was rebuilt): hide what went with the fallen ones. */

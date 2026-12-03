@@ -46,6 +46,8 @@ interface School {
   shyY: number;
   shyZ: number;
   parked: boolean;
+  /** How far (m) it shies from a diver: less for a school penned in by steel (the wreck's hold). */
+  room?: number;
 }
 
 /** A fish body about 1 m long along -Z (nose), 1 m deep, built from rings, with a forked tail. Vertex colours from back to belly. */
@@ -126,6 +128,8 @@ export class AmbientFish {
     /** Share of the schools kept (Low draws fewer) and how far out they're drawn. */
     private readonly keep: number,
     private readonly range: number,
+    /** More schools set by hand (the shipwreck's), each at its own height. */
+    extra: readonly { x: number; y: number; z: number; radius: number; species: number; count: number; room?: number }[] = [],
   ) {
     this.group.name = 'ambient-fish';
     this.group.visible = false;
@@ -146,6 +150,11 @@ export class AmbientFish {
         if (keepIt && school.lift > 0.5) this.schools.push(school);
       }
     });
+    for (const e of extra) {
+      if (rng.next() >= keep) continue;
+      const bed = seabedY(lands, e.x, e.z);
+      this.schools.push({ species: e.species, x: e.x, z: e.z, bed, lift: e.y - bed, radius: e.radius, count: Math.max(6, Math.round(e.count * (keep < 1 ? 0.7 : 1))), spin: rng.next() < 0.5 ? 1 : -1, phase: rng.next() * 100, shyX: 0, shyY: 0, shyZ: 0, parked: false, ...(e.room === undefined ? {} : { room: e.room }) });
+    }
   }
 
   private build(): void {
@@ -217,9 +226,10 @@ export class AmbientFish {
         ty = Math.max(-s.lift + 0.3, Math.min(1, s.shyY + (dy / Math.max(d, 0.1)) * push * 0.3));
         tz = (s.shyZ + (dz / Math.max(d, 0.1)) * push);
         const len = Math.hypot(tx, tz);
-        if (len > 6) {
-          tx *= 6 / len;
-          tz *= 6 / len;
+        const room = s.room ?? 6;
+        if (len > room) {
+          tx *= room / len;
+          tz *= room / len;
         }
       }
       s.shyX += (tx - s.shyX) * ease;

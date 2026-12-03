@@ -23,6 +23,7 @@ import { SKATE_STATICS } from './leisure/skate-park';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { PARK_STATICS } from './world/lantern-park';
+import { PLACED_WRECK_BOXES } from './shipwreck';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
@@ -401,6 +402,12 @@ export class PhysicsWorld {
     this.controller.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
     this.swimController = this.world.createCharacterController(CONTROLLER_OFFSET);
     this.swimController.setSlideEnabled(true);
+    // The shipwreck on the deep floor (shipwreck.ts): its hull, decks and bulkheads stop swimmers, shots and the camera.
+    // swim.ts finds its floors and ceilings itself; these meet a diver swimming into a wall.
+    for (const b of PLACED_WRECK_BOXES) {
+      const half = b.yaw / 2;
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }));
+    }
     this.refresh();
   }
 
