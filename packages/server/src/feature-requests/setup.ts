@@ -1,6 +1,7 @@
 import type { AccountService } from '../accounts/service';
 import { FakeBuildRunner, type BuildRunner } from './builds';
 import { FakePayments, type Payments } from './payments';
+import { StripePayments } from './stripe';
 import { DEFAULT_FR_CONFIG, FeatureRequestService, type FrConfig } from './service';
 import { AnthropicTriage, FakeTriage, type Triage } from './triage';
 
@@ -28,6 +29,14 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
   if (env.FR_FAKE_PAYMENTS === '1') {
     if (google) throw new Error('FR_FAKE_PAYMENTS is for dev and tests only: unset it where GOOGLE_CLIENT_ID is set');
     payments = new FakePayments();
+  }
+  const stripeKey = env.STRIPE_SECRET_KEY?.trim();
+  const stripeHook = env.STRIPE_WEBHOOK_SECRET?.trim();
+  if (stripeKey || stripeHook) {
+    if (!stripeKey || !stripeHook) throw new Error('Stripe needs both STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET');
+    if (payments) throw new Error('Set either FR_FAKE_PAYMENTS or the Stripe keys, not both');
+    if (!/^(sk|rk)_(test|live)_/.test(stripeKey)) throw new Error('STRIPE_SECRET_KEY should start with sk_test_, sk_live_ or a restricted rk_ key');
+    payments = new StripePayments({ secretKey: stripeKey, webhookSecret: stripeHook, automaticTax: env.FR_STRIPE_AUTOMATIC_TAX === '1' });
   }
 
   let builds: BuildRunner | null = null;
