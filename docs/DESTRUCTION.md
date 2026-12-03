@@ -96,6 +96,18 @@ The last open item of phase 3. Buildings catch fire, it spreads room to room and
 
 **PRs:** (1) this plan, the shared cells and heat curve, the server fire with ignition, spread, damage and rebuild, and the message; (2) the client view, checked in headless screenshots; (3) polish after looking at it (scorch on burnt-out rooms, sounds).
 
+### Wall scars (level 1, "Scarred", built 2026-12-03)
+
+Until now a hand-gun round that hit a wall left nothing: no dust, no mark. Now (`client/src/wall-scars.ts`, client-only, not synced; every building, the protected casino and base included):
+
+- **Bullet pocks:** where a round strikes a wall (your own as you fire, everyone else's from the server's shot), a dark hole in a ragged pale crater, and a little puff of render dust, chips and now and then a spark (`fx.wallChip`). Not on cars, street props (palm trunks, lamps), the breakable garden walls, open ground or window panes (the glass draws its own holes: `GlassMap.paneAt` + `inOpening`).
+- **Blast soot on walls:** an explosion blackens the walls within 4 m with a scorch mark, bigger the closer, aimed at the first bit of solid wall round it (the wall's foot under the windows first).
+- A scar on a destructible chunk goes when the chunk falls. The oldest are reused past the tier's budget (pocks Low 160 / Medium 480 / High 1000, soot 24 / 48 / 80). Two instanced draws, only once there are scars.
+- `RayHit` now says when a ray met a street prop or a breakable wall panel (`prop`, `wall`).
+- Debug: `__game.scars`, `__game.scarRound(from, toward)`, `__game.scarBlast(x, y, z)`.
+
+![Pocks on a pier and soot up the wall from a blast at its foot](../reference/destruction/wall-scars.png)
+
 ### Rubble, smoke and rebuild polish (2026-12-03)
 
 - **A collapsed heap smoulders** (`CollapseView.update`, `fx.rubbleSmoke`): when floors come down live, one to three thin smoke columns (by the heap's size) rise out of the mound, at seeded points so every client agrees, for `SMOULDER_SECONDS` (150 s), thinning over the last minute. A rebuild stops them; a joiner catching up on old damage sees none. From the smoke particle budget, no new draws.

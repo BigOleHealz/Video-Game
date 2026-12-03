@@ -1855,6 +1855,31 @@ export class Effects {
     }
   }
 
+  /**
+   * A small-arms round striking a wall at (x, y, z) whose outward normal is (nx, ny, nz): a puff of render dust blown
+   * back out of the hole, a few chips flicked off, and now and then a spark. Small: a hand gun's, not a cannon's.
+   */
+  wallChip(x: number, y: number, z: number, nx: number, ny: number, nz: number, ground: number): void {
+    for (let i = 0, n = this.count(2); i < n; i++) {
+      const s = this.smoke.spawn();
+      const out = 1 + this.r() * 1.5;
+      Object.assign(s, {
+        x: x + nx * 0.05, y: y + ny * 0.05, z: z + nz * 0.05,
+        vx: nx * out + (this.r() - 0.5) * 0.6, vy: ny * out + 0.3 + this.r() * 0.4, vz: nz * out + (this.r() - 0.5) * 0.6,
+        life: 0.7 + this.r() * 0.6, s0: 0.12, s1: 0.6 + this.r() * 0.4, alpha: 0.7, lift: -0.5, drag: 2.4, spin: (this.r() - 0.5),
+        floor: ground + 0.02, e1: 0.5,
+      });
+      s.c0.set(0xa8a39a);
+      s.c1.set(0xcfcac2);
+    }
+    for (let i = 0, n = this.count(3); i < n; i++) {
+      const speed = 2 + this.r() * 4;
+      this.debrisSeed += 1.618;
+      this.debris.spawn(x + nx * 0.03, y, z + nz * 0.03, (nx + (this.r() - 0.5) * 1.2) * speed, (ny + this.r() * 0.8) * speed, (nz + (this.r() - 0.5) * 1.2) * speed, 0.02 + this.r() * 0.025, 6 + this.r() * 4, ground, this.debrisSeed);
+    }
+    if (this.r() < 0.35) this.sparks.spawn(x, y, z, nx * 4 + (this.r() - 0.5) * 3, 1 + this.r() * 2, nz * 4 + (this.r() - 0.5) * 3, 0.12 + this.r() * 0.1, ground);
+  }
+
   /** A tank shell's tracer between where it was drawn last frame and now: a short white-hot streak, no smoke. */
   shellTrail(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
     for (let k = 0; k < 3; k++) {
