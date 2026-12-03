@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
@@ -66,7 +66,7 @@ import { CasinoGardenView } from './casino-garden';
 import { CasinoTerraceView } from './casino-terrace';
 import { EstateGroundsView } from './estate-grounds';
 import { LanternParkView } from './lantern-park';
-import { Hud, type FlightView } from './hud';
+import { Hud, slotKey, type FlightView } from './hud';
 import { crewOf, gunnerViewYaw, SeatHud, seatFree, seatRows, type SeatRow } from './seat-hud';
 import { CasinoUi } from './casino-ui';
 import { ROULETTE_FELT_Y, rouletteCamera, spotAt, spotPoint } from './casino-roulette';
@@ -1159,7 +1159,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // The minimap and the full map (M, or the MAP button on a phone), drawn from the layout.
   const mapUi = new MapUi(layout);
   disposers.push(() => mapUi.dispose());
-  const unmountTouch = touchUi ? mountTouchControls(input.touch, () => mapUi.toggle()) : null;
+  const unmountTouch = touchUi ? mountTouchControls(input.touch) : null;
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
@@ -1474,6 +1474,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let previousDrone: { x: number; y: number; z: number } | null = null;
   /** Our drone this frame while we fly it: where the camera is (null on foot). */
   let droneSignalNow = 1;
+  let touchSlotsKey = '';
   let droneNow: { id: number; kind: DroneKind; x: number; y: number; z: number; yaw: number; roll: number; battery: number; tick: number } | null = null;
   chargesView.onStick = (c) => audio.charge('stick', { x: c.x, y: c.y, z: c.z });
   chargesView.onArm = (c) => audio.charge('arm', { x: c.x, y: c.y, z: c.z });
@@ -2666,6 +2667,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The seat panel's rows while in a multi-seat aircraft (null otherwise). */
     seats: null as SeatRow[] | null,
     press: (code: string, down: boolean) => input.press(code, down),
+    /** The on-screen controls' state, for tests that drive the phone layouts. */
+    touch: input.touch,
+    /** The vehicle a Use press would get into now (0 for none). */
+    get boardable() { return predictor?.state ? sim.boardableVehicle(predictor.state)?.id ?? 0 : -1; },
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
     /** Debug: every texture on the GPU with the bytes the memory count gives it, largest first. */
     textures: () => textureLedger.list(world.scene),
@@ -2990,6 +2995,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     input.touch.riding = !!predictor?.state?.ride;
     input.touch.gliding = !!predictor?.state && isWing(predictor.state);
     input.touch.board = (myRide?.kind ?? RideKind.Board) === RideKind.Board;
+    input.touch.drone = droneNow ? (droneNow.kind === DroneKind.Bomb ? 2 : 1) : 0;
     while (accumulator >= TICK_DT) {
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
@@ -3617,6 +3623,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     input.lookScale = (camera.fov / 60) * (ads?.view === 'mortar' ? 1 - 0.5 * adsK : 1);
     input.touch.weapon = { name: held?.name ?? '', melee: held?.kind === 'melee', scope: !!ads };
     input.touch.charges = chargesView.hasC4(playerId);
+    // The MORE panel's weapon slots: what's carried, the one in hand lit, picked by the same number keys.
+    const carried = selfSnap;
+    if (carried) {
+      const slotsKey = `${carried.owned ?? 0}:${carried.weapon}`;
+      if (slotsKey !== touchSlotsKey) {
+        touchSlotsKey = slotsKey;
+        input.touch.slots = WEAPONS.flatMap((w, i) => ((carried.owned ?? 0) & weaponBit(i) ? [{ slot: i, key: w.kind === 'throw' ? 'F' : slotKey(i), name: w.name, on: i === carried.weapon, ...(w.kind === 'throw' || i === Weapon.CameraDrone || i === Weapon.BombDrone ? { extra: true } : {}) }] : []));
+      }
+    }
     input.detonateMode = selfSnap?.weapon === Weapon.C4 && !!self && !inside && (selfSnap?.health ?? 0) > 0;
     const body = avatars.get(playerId);
     if (ads?.view === 'scope' && adsK > 0.6 && body) body.visible = false;
@@ -4641,6 +4656,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // The touch buttons say what they do on the court and on a ride.
       const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const dive = divePromptLine.text ? (me.mode ? 'JUMP' : 'CLIMB') : '';
+      // The ENTER button shows only with something to use in reach: a car to get into, or one of the prompts that ends in E.
+      input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       const charge = !car && selfSnap?.weapon === Weapon.C4 ? 'THROW' : !car && selfSnap?.weapon === Weapon.Mine ? 'LAY' : '';
       input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : charge;

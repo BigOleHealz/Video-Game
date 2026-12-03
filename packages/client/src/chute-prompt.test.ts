@@ -26,7 +26,7 @@ describe('parachute prompt', () => {
   });
   it('offers the wingsuit with room below to fly, and how to fly it until it is time for the parachute', () => {
     expect(chutePrompt(falling(30), 40, false)).toBe('Hold Shift for wingsuit · Space for parachute');
-    expect(chutePrompt(falling(30), null, true)).toBe('Hold SPRINT for wingsuit · JUMP for parachute');
+    expect(chutePrompt(falling(30), null, true)).toBe('Push stick fully for wingsuit · JUMP for parachute');
     const wing = { mode: MoveMode.Fall, side: 2, move: 50 };
     expect(chutePrompt(wing, 200, false)).toBe('W dive · S pull up · A/D bank · Space parachute');
     expect(chutePrompt(wing, null, true)).toBe('Stick to fly · JUMP for parachute');

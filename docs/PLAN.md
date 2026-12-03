@@ -190,6 +190,57 @@ Two flyable drones and a way to shoot them down. Both are flown from a handheld 
 
 **Order** (one PR each, labelled `full-ci` because they touch netcode): (1) the camera drone with the remote, the FPV view and the wire; (2) shooting drones down; (3) the bomb drone and its detonation.
 
+**M5b. Jetpack and powered flight suit** (the owner's ask, 2026-12-03; scoped, not built. Two items, jetpack first)
+The owner asked for an Iron Man suit. That is Marvel's character, so nothing here uses its name, colours, arc-reactor chest or faceplate silhouette; the suit is our own design (below). The bigger risk is balance: a flying, armored, missile-firing player beats every aircraft, tank and cop already built, and in a room of 10 ruins the game for the other nine. So both items are limited by fuel, heat and counters, and the suit is rare.
+
+What the code gives us (checked against `main`):
+- **Flight feel.** `shared/aircraft.ts` has the F-35B's hover and the helicopters' `handling` (disc, cyclic, a velocity the stick asks for). `shared/drones.ts` has tilt-limited acceleration so a small flyer spools up and drifts. A jetpack is that model on a body.
+- **Falling and the parachute.** `shared/chute.ts` already opens a canopy from `MoveMode.Fall`, as a pure function of state and input so the client predicts it exactly. A jetpack that runs dry drops into `Fall`, and the chute still works. `fall.ts` already handles landing damage.
+- **Lock-on.** `shared/homing.ts` (`lockCandidate`, `LockTarget`, `SeekerSpec.clear`) and the Stinger seeker in `Combat` (~1551) lock aircraft and tanks. Adding a flyer to the target list is a small change.
+- **Items.** `shared/gear.ts` (`GEAR`, bit per index, no new wire message) is where a worn, kept item belongs. `ARMORY` loadouts decide what a player starts with.
+- **Fuel.** `shared/fuel.ts` has fuel sites (the Harbor Key station) for vehicles. A jetpack refuels there.
+- **Poses.** `HOLDS` in `client/src/weapons.ts` poses the arms for held items (the drone remote uses it). Rocketbox has no flying clips.
+
+**Design**
+1. **Jetpack** (a twin-tank backpack, generic, no brand).
+   - Controls: with the pack on, Space (hold) thrusts up; WASD steers (camera-relative); C descends; Shift boosts (burns fuel 2x). Release everything and it hovers, fuel still burning at a lower rate. On touch, the JUMP button becomes a THRUST button while the pack is on (the way `chute-prompt.ts` swaps it for the canopy), with the stick steering.
+   - Numbers (tuning start): lift 9 m/s up, 14 m/s forward, 22 m/s boosted, ceiling 80 m above the ground, tilt-limited acceleration like the drones. About 12 s of fuel from full (hover costs a third of boost). Fuel refills at fuel stations (a few seconds, cheap) and slowly on the ground (a minute from empty). Empty: the thrust cuts, the body drops into `Fall`, and Space opens the parachute as usual.
+   - Hit while thrusting: a stagger (the body flinches and the thrust cuts for half a second), and a hit on the back tanks while above half fuel sets the pack alight (small explosion, the existing burning rules). It is an easy shot, which is the point.
+   - You can shoot with a pistol or SMG one-handed while flying, aim as on foot. Heavy weapons (RPG, sniper, mortar, Stinger) cannot be raised while thrusting: land first.
+2. **Powered flight suit.** Our own design: matte graphite and ice-white plates, teal emissive trim, rounded shoulder pods, an open-face helmet with a smoked visor, a rear thruster ring. No red and gold, no round chest light, no mask.
+   - Flight is the jetpack's model with more of everything: 45 m/s top speed, a ceiling of 250 m, a hover with no fuel cost. **Heat** replaces fuel as the limit: boosting and firing fill a meter; at full the thrusters cut for 4 s and the wearer falls (parachute still works); it cools over about 12 s. About 40 s of continuous boost from cold.
+   - Armor: a 250-point shield over the normal 100 HP. It absorbs bullets and blasts first, and regenerates only after 8 s without a hit. A broken shield also stutters the thrusters for 3 s. Bolt-action sniper hits count double against it; explosives count 1.5x. Falls and crashes still hurt (landing under thrust is soft).
+   - Weapons (all through today's shot and rocket paths, no new damage code): a forearm pulse cannon (hitscan, costs heat per shot) and a four-missile micro-rocket volley with a 10 s cooldown, using `RocketKind` as the Stinger does. No unlimited anything: every shot adds heat.
+   - **Counters.** The Stinger, and homing missiles from jets and helicopters, can lock a suit that is thrusting (a heat signature); a hover locks more slowly than a boost. A suit that is standing on the ground cannot be locked. Aircraft cannon, the Black Hawk door guns and the anti-air guns hit it as they would anything small. Police helicopters and wanted-level pursuit already work on any player, so a flying suit still draws a chase.
+3. **How you get them.**
+   - **Free Roam, jetpack:** an item in the `testing` armory from day one. With `ARMORY=street` it is bought for $25,000 (tuning start) at the military base's quartermaster window, a gear item the player keeps like scuba, with a use-up refill at the fuel stations. The price is the first dial if jetpacks are too common.
+   - **Free Roam, suit:** not for sale. One suit per room, in a locked case in a guarded spot (proposal: the military base's lab hangar, with guards and the base's existing air defences nearby, so taking it is a fight). Whoever carries it is marked on the map for everyone. If the wearer dies, it drops where they fall and anyone can take it; if it is lost in water or never picked up, it respawns in the case after 20 minutes. The `testing` armory spawns it at the player's feet with a debug command for testing only.
+   - **Zombie Survival:** neither item at first. Flying over zombies skips the mode's loop, and the progression plan (M6b, in flight in another thread) is the right place to decide. When it lands, the jetpack could be a high-price points purchase with short fuel; the suit stays out.
+4. **Server and wire.**
+   - Flight is kinematic: a per-tick step on the player controller with ground and wall sweeps by raycast, no Rapier body, so the cost is one extra branch per flyer. Pure function of state and input in `shared/jetpack.ts`, so the client predicts it exactly like the chute (`shared/chute.ts`). A new `MoveMode` value or the chute's trick of riding `side` and `move` (check the mode field's width in the snapshot before choosing).
+   - Wire: a protocol bump. Fuel or heat and shield as a byte each in the owner's state; other players need only a thrust state (off, hover, boost) and the lean, in the stance byte or a small flag byte. Gear bits `jetpack` and `suit` go in the existing gear mask. Round-trip tests for each.
+   - Online-ready rules: all state sits on the room's player; the suit case and its respawn timer belong to the room and dispose with it; per-room config (`jetpack: bool`, `suit: bool`, price) is an option passed to `Room`, read from env only in `main.ts`; one suit per room, never a global.
+   - Anti-cheat: the server owns thrust, fuel, heat and shield, and clamps client position as it does for walking.
+5. **Client.**
+   - Animation is procedural in v1: the jetpack pose is upright with legs hanging and a lean from the velocity, the suit pose is the body pitched forward with limbs trailing, both bone offsets on the Rocketbox rig through `tools/rig` (no mocap, like the drone pilot's pose). Take-off and landing reuse the crouch and the soft-landing beat. If it looks stiff, a CC0 flight clip set is a later swap.
+   - Models: jetpack and suit armor as separate rigid pieces parented to bones (chest, shoulders, arms, thighs, boots, helmet, back), not a second skinned mesh, so they take no skinning budget and unload with the character. Sketchfab CC0 or CC BY first, recorded in `CREDITS.md` and checked not to be fan art of a Marvel character; if nothing clean turns up, build them in code. Aim for under 15k triangles for the full suit and 3k for the pack.
+   - FX and audio: exhaust flame as a short billboard plume plus heat shimmer (which needs `screenOnly()`), thruster loop as a positional sound with pitch and doppler, ignition and overheat alarm. **No new point lights** (the fixed light pool: a joining light re-keys every shader): the glow is emissive only, and `__game.lightKeyChanges` must stay 0.
+   - HUD: fuel gauge (jetpack) or heat bar and shield ring (suit), altitude, and a missile-warning tone when a seeker is on you (reuse `lock-tone.ts`).
+   - Streaming: a suit at 45 m/s crosses the mainland in about 15 s, faster than cells stream today. Streaming looks ahead along the velocity, and the speed cap is a tier setting if the Harbor Key crossing hitches again.
+
+**Order** (one PR each; the first three are labelled `full-ci` because they change netcode and the wire):
+1. **Jetpack core.** `shared/jetpack.ts`, fuel and refuel, fall into the chute, server step, snapshot and gear bits, a placeholder look (capsule plus flame), keys and touch button. Opus. Medium.
+2. **Jetpack look and feel.** Model, pose, plume, thruster audio, HUD gauge, acquisition by armory and the quartermaster. Sonnet, with screenshots from the real game by day and night. Medium.
+3. **Suit core.** Heat, shield, boost, the two weapons, lock-on of flyers, the case, carrier marker and respawn. Opus. Large.
+4. **Suit look.** The armor set, flight pose, FX, audio and HUD. Sonnet or Opus. Medium to large; the pose is where I am least sure it will look right on the first try.
+5. **Balance and perf pass.** Frame time while flying on Low, server tick with bots flying, streaming at speed, and tuning of every number above with the owner. Medium.
+
+Jetpack, PRs 1 and 2: roughly a small milestone. Suit, 3 and 4: about twice that. Estimates are by relative size; I have not measured the flight feel or the model budget.
+
+**Tests.** Vitest: flight and fuel, ceiling, the chute handover on empty, heat and shield rules, double damage on sniper hits, lock rules (a grounded suit cannot be locked), case drop and respawn, per-room isolation, disposal. Wire round-trips. Playwright with real clients: one flies and the other sees the thrust, the pack-fire and a Stinger kill. Verify in the real game with headless screenshots: hover, boost, the suit in the air, overheat, a Stinger hit, and the case in the hangar. Frame time on Low with two flyers.
+
+**Open questions for the owner:** the jetpack's price and where it is sold; whether the one-suit contested case in the base is the right feel or you would rather the suit be a very expensive purchase; whether flying should add heat when police are on (proposal: no special rule); and the in-game name for each (code uses `jetpack` and `flightsuit`).
+
 **M6. Modes and venues**
 Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Lucero, and direct arrival links. Accounts and stats moved to the online track (O2). Modes run as rooms with a mode (O1).
 
@@ -273,6 +324,103 @@ What the code does today (checked against `main`):
 - A fixed crate and few wall buys mean players camp the start plaza. The zone is small (4 m radius) and the map is large, so buys spread out, but that needs a playtest.
 - Free Roam still starts everyone with the testing armory (`ARMORY=testing`). The earlier open item stands: switch to `ARMORY=street` (bat only, guns are pickups) before any public launch. This scope does not depend on it, and zombie rooms ignore the setting after phase 2.
 - Questions for the owner: (a) should a teammate be able to revive a downed player (CoD does, and the mode is co-op), or is down final as it is today? (b) free sidearm ammo forever, or finite from the start? (c) should points be shared in a co-op room or individual (recommended: individual, with a small team bonus)?
+
+**M6c. Unique building interiors** (the owner's ask, 2026-12-03: "make each store or building unique on the inside; assets can be reused, but every store shouldn't look the same; a convenience store and a bar with an open front facing the beach". Scoped, not built.)
+
+**What's inside today** (checked against `main` by dumping `walkInPlan` for every building in `CITY`):
+
+| Building | Footprint, storeys | Inside now |
+| --- | --- | --- |
+| `shops-c1`, `shops-s1`, `shops-s2`, `deco-w1`, `deco-e1`, `deco-e2`, `market-1`, `market-2`, `pelican-fuel` | 9 storefronts | The **same** shop floor in all nine: one counter, eight wall shelves, six double gondolas and a plant, in grey; a 3.2 m stock room at the back where the building is deep enough. Flats above where there are upper storeys |
+| `cafe` (Mangle Café, mainland) | 14 x 12, 1 | **Empty**: the `cafe` room use plans no furniture |
+| `garage` (Bayfront Motor Works), `lantern-service` | 14 x 7 and 8 x 10, 1 | The same seven pieces: two benches, two red cabinets, drums, tyres, a shelf |
+| `house-1` to `house-4` | 12 x 10 or 12 x 12, 1 | A living room and a kitchen (houses 1 and 2 have no bedroom), or those plus two bedrooms |
+| `biscayne-tower` (Biscayne Mutual Tower) | 18 x 11, 4 | **Flats**, street floor included, although it is the bank's office tower (its `kind` is `bank`, which `useFor` doesn't know) |
+| 8 towers and apartment blocks | lobby plus 4 to 10 floors | One lobby recipe for all eight (desk, sofa groups, armchairs, plants). Upstairs: the same flat, office or hotel-room recipes, cycled by index, in random fabric and wood tints |
+| Bespoke: Club Lucero, the bank, Caffè Lanterna, Palazzo Mare, Casa Luma, the casino | | Their own hand-planned interiors. **Out of scope**, already unique |
+
+Every walk-in piece of furniture is a box (or a few boxes) in one untextured vertex-coloured `paint` material inside the cell's interior soup (`kit/interior.ts`), so interiors cost no texture memory and no extra draws, and draw only within `INTERIOR_RANGE` (Low 28 m). That's why they're cheap, and also why they all look the same: one recipe per room use, varied only by tint.
+
+**Where the bar and the convenience store go** (the owner's call, 2026-12-03: "facing the beach" means across the street from it, and the store goes on the same block as the bar). Harbor Key's east block (x 8 to 22, z -208 to -168) faces the beach across the waterfront avenue (x 30); the sand starts at x 38. Its two market halls become:
+
+- **`market-1` becomes the beach bar** (14 x 18, one tall storey, x 15, z -198). Its 18 m east front faces the avenue, with the Beach Club deck straight across it (z -194 to -214). The east storefront becomes **open bays with roll-up shutters**: a shutter box over each bay, steel columns between them, no glass, so the room is open to the street and the sand beyond. Along the open edge a **drink rail with stools faces out** to the beach. The main bar counter runs along the back (west) wall with a back bar of bottles and two TVs over it, plus high-tops, a pool table and string lights. Board floor, faded turquoise and white walls, surf and fishing junk on the walls. A sign on the avenue front and a blade sign on the corner.
+- **`market-2` becomes the corner bodega** (14 x 16, x 15, z -177), on the corner of the avenue and the south street (z -160), opposite the skate park. The counter by the door has the register, a lottery and scratch-card stand and an ATM. Behind the counter are cigarette and liquor shelves with a bulletproof-glass cage over the counter end. Glass-door coolers (drinks, beer, ice cream) run along the back wall, with three short snack aisles. Hot food and coffee sit on a side counter, with a newspaper rack and an ice chest out front by the door. Flyers in the windows, a striped awning and a lit sign. Dense, cluttered, warm fluorescent light: the opposite of the clean gas-station shop at Pelican Fuel.
+- The covered **market alley between them stays** (its four stalls and keepers are untouched). The "Harbor Key Market" name moves to the alley's entrance sign.
+
+**How the beach bar fits the other bars.** The Beach Club is a pool-deck day party with a DJ and its bar faces the pool. Club Lucero is a strip club, and the casino has lounges. The beach bar is the cheap, quiet dive between them: radio instead of a DJ, a TV with the game on, stools looking at the water, and a short walk across the avenue from the club, so the two read as a pair. It joins the drinking system as a third `BARS` zone (`shared/drink.ts`), so drinks, drunkenness and the order panel need no new code.
+
+**Every other walk-in gets its own use**, fitted to its size and street:
+
+| Building | Becomes | Why there | Signature pieces |
+| --- | --- | --- | --- |
+| `market-1` | Beach bar | Faces the beach and the Beach Club | Roll-up open front, out-facing drink rail and stools, back bar, pool table |
+| `market-2` | Corner bodega | Same block as the bar, street corner | Counter cage, register, lottery, coolers, aisles, ATM |
+| `pelican-fuel` | Gas-station mini-mart | Already a fuel station | Same template as the bodega, clean corporate palette: motor oil, car air fresheners, slushie machine, fewer aisles |
+| `deco-e2` | Surf and skate shop | Faces the volleyball court and the beach | Board racks on the back wall, wetsuit and clothes rails, a sunglasses spinner, a workbench with a board on it |
+| `deco-e1` | Pharmacy | Harbor Key's high street | Bright aisles, a pharmacy counter at the back, a blood-pressure kiosk, a photo counter |
+| `deco-w1` (Ocean Deco) | Gun store with a range | Deep building (18 m), across from the bank | Glass display counters, a gun wall behind them (back wall), three range lanes along the long axis with booths and targets |
+| `shops-c1` | Barber (west half) and pawn shop (east half) | 20 m strip with two street doors; split by a party wall | Barber: two chairs, mirrors, a waiting bench, a pole by the door. Pawn: glass cases, guitars and TVs on the back wall, a counter cage |
+| `shops-s1` | Fish market and bait shop | Mainland waterfront by the moored cruisers | Iced display tables, a scale, chest freezers, rods and tackle on the back wall |
+| `shops-s2` | Laundromat (flats above) | Mainland waterfront strip | Washers along the back wall, stacked dryers, a folding table, plastic chairs, a change machine |
+| `cafe` (Mangle Café) | Cuban diner with a ventanita | Today it's empty | Counter with stools, booths along the windows, a walk-up coffee window on the street, pastry case. Different from Caffè Lanterna (Italian espresso and gelato) |
+| `garage` | Auto repair | Already a garage | A two-post lift, a car body on it (a traffic model at its lowest LOD, static), tool chests, tyre racks, an office corner |
+| `lantern-service` | Boat service yard | The yacht club | A RIB on a cradle, outboards on a stand, coiled lines, a chandlery shelf |
+| `biscayne-tower` | The bank's offices | It's the bank's tower | Security desk lobby, open-plan offices, a boardroom on the top floor (fixes the flats bug) |
+| `house-1` to `house-4` | Four different households | | A beach family, a retired couple, a surfer share house, and a grow house (grow tents and lamps; a hook for a later crime job). Every house gets a bedroom |
+
+**Towers and upper floors.** Same rooms, different tenants:
+- **Lobbies by tenant:** Hotel Maravela as a hotel (reception with key wall, luggage carts, a lobby bar), 810 Brickell and the two office towers as corporate lobbies (security desk, turnstiles, a big plant wall), the four apartment blocks as residential lobbies (mailbox wall, concierge desk, bike rack, a package pile).
+- **Upstairs, one style per flat or company**, chosen by seed: modern, retro, student or family flats, and law-firm (dark wood), start-up (open plan, beanbags) or call-centre (cubicles) offices. Neighbouring flats never repeat a style; each floor of an office tower is one company.
+
+**System design**
+- **Venues as data** (`shared/world/venues.ts`, pure and deterministic): a table from building id to a list of venues. Each venue has a template kind, the plan rect it fills (a whole street floor, or half of `shops-c1`), a display name for the sign, a palette id and a seed. No module state. Per-room config doesn't change it (it's the world, like the layout).
+- **Templates** (`shared/walk-in/templates/*.ts`): `plan(room, doors, windows, rng, palette) -> Furniture[]`, one per venue kind. `walkInPlan` calls the venue's template for the rooms it covers instead of `groupsFor`. Templates use the planner's rules as helpers rather than repeating them: doors and the stair landing stay clear, **tall pieces only on back walls** so street windows stay vaultable, nothing taller than a sill within 0.9 m of street glass, and solid pieces stay out of the cars-only and shaft boxes. Unit tests for every template check those rules on every building it lands in.
+- **New furniture kinds** (`FurnitureKind`): cooler, register, lottery stand, ATM, display case, gun wall, range booth, target, barber chair, mirror, washer, dryer, booth, stool, drink rail, back bar, pool table, wall TV, board rack, clothes rail, ice table, chest freezer, car lift, tool chest, boat cradle, grow tent, mailbox wall, turnstile, cubicle. Each one is drawn in `kit/interior.ts` from a few boxes, in the paint material, like today's. Solid ones are colliders the server already builds from the plan.
+- **Per-building variation:** the palette sets wall paint, floor tint, trim and the accent colour of fixtures (vertex colour on the plaster and tile soups, so it's free). The seed sets layout choices (which wall the counter takes, aisle count, which tenant style). The name goes to `signs.ts`, so every venue has its own face or blade sign outside.
+- **Stock that reads as stock:** shelves, coolers and back bars get product rows. On Medium and High these are small boxes merged into the soup. On Low they're one quad per shelf face with a stock texture. One small **retail atlas** (512², KTX2 or WebP, about 0.2 MB, made by us or CC0, no real brands) covers bottles, cans, chip bags, boxes, clothes and pharmacy packs. It loads on `Kit.wake` the first time a shop comes within `INTERIOR_RANGE`, so it never joins the first download.
+- **Far windows match:** the painted rooms behind far storefronts (`shop-rooms.ts`) get a venue attribute per quad that picks a fixture profile (aisles, coolers, a back bar, washers, booths, a gun wall) and the palette, still one draw and no textures.
+- **The open front** is a footprint option, `openFront: 'e'`. The kit plans that side's ground modules as open bays (a new `ground-rollup-open` piece: shutter box, side guides, no glass) and the walk-in planner treats the whole side as a doorway for clearance. `fracture()` cuts the columns and shutter boxes as chunks like any wall panel. Removing those panes changes the glass ids, which means a protocol bump.
+
+**Assets** (rule 1: reuse first):
+- **Reused:** `casino/bar-stool-leather` and `palazzo/counter-stool` (bar and diner stools), `street/cafe-chair` and `cafe-table`, `estate/stool-metal`, `estate/plant-potted`, `casa/side-table`, the traffic cars (the car on the lift, lowest LOD), the RIB (on the cradle), and the existing pedestrian cast for staff.
+- **To find** (Poly Haven CC0 first, then Sketchfab CC BY, each in `CREDITS.md` with `pnpm assets:credits`): a pool table, a barber chair, a washing machine, a glass-door cooler and a cash register. These five are the pieces where boxes look worst. Anything that doesn't turn up clean is built from boxes like the rest.
+- **Cap:** at most four instanced models per venue, loaded when the venue first comes within `INTERIOR_RANGE` and disposed with the cell.
+
+**Performance** (budgets don't move):
+- **Draws:** box furniture adds none (same soups). The retail atlas adds one material, so at most one draw per cell with a shop in range. Instanced hero models add one draw each, only inside `INTERIOR_RANGE`. The spawn view must not move: the Mangle Café is about 20 m from the spawn, which faces it, so on Low its diner draws at the perf check. **The café diner gets a hard cap of 2 extra Low draws and 15k triangles**, measured by the draw-calls workflow and `perf/slice.spec.ts` in its PR.
+- **Triangles:** Low is about 700k of 800k at the perf spawn. Each venue is capped at 15k Low triangles inside range (product boxes are Medium-up only; on Low stock is the atlas quad). A test sums each venue's furniture triangles from the plan so a template can't creep past it.
+- **Server:** every solid piece is a static collider in every room. Templates merge rows (an aisle is one collider, not six shelves) so solid pieces per building stay within 1.5x today's. Check `new Destruction` and room start time in the container before and after (today about 28 ms); no per-tick cost.
+- **Memory:** nothing new stays loaded past the cell. The leak test's GPU-resource baseline covers the atlas and the instanced models.
+
+**Destruction stays as it is.** The furniture is still `Furniture` in the plan, so `furnitureOwners` drops it with the slab or ceiling over it, rubble buries it, and the 10-minute rebuild puts it back exactly (the plan is a pure function of the building). A blown-off facade shows the venue behind it. The barber/pawn party wall is a light partition that holds nothing up. The beach bar's open bays are just walls with bigger holes: its roof is held by the columns and the three closed walls, and a test brings the front columns down and checks the roof falls. Every venue keeps its stairwell (where the building has one) and its stair sign.
+
+**People and interactions per venue.** Staff are stationary keepers like the market's (a pose and a look from the street cast, killable; the server holds only alive or down and the respawn timer, owned by the room). The look comes first. Gameplay follows, one small PR per venue, after the owner signs off on it:
+- **Bodega and mini-mart:** a clerk behind the counter. Buy snacks and first-aid wraps through the market's goods and counter panel (`shared/market`). Hold up the clerk (aim at them, like the bank's hold-up) for the register's cash and a heat bump. Scratch cards later ($2, server-seeded odds).
+- **Beach bar:** a bartender, drinks through `BARS`, patrons seated on the out-facing stools (the seated pose from blackjack), the radio playing. The pool table is decorative at first.
+- **Gun store:** a clerk. With `ARMORY=street` this is where guns and ammo are bought (the open "guns as pickups" item). The range scores shots at its targets.
+- **Pawn shop:** sells random street items and buys heist loot.
+- **Fish market:** a fishmonger. Spearfishing pays the moment you land a catch (`server/src/spearfish.ts`); carrying it here to sell instead is an option for the owner.
+- **Auto repair and boat service:** pay to repair your car or boat.
+- **Diner:** a waiter, patrons in booths, food restores health (the market's snack good). Coffee from the ventanita.
+- **Barber:** the hook for the online track's character customization later; a barber and a customer in the chair now.
+- **Laundromat, pharmacy, surf shop, offices, flats:** ambient people (a patron folding, a pharmacist, a clerk, desk workers seated). Pharmacy sells wraps.
+- **Online-ready rules:** keepers, tills and timers belong to the `Room` and dispose with it. Prices are constants or room options. Cash goes through `Wallet`. Names go in event messages, not the snapshot.
+
+**Phases** (one PR each, screenshots in the real game on Low and Medium for every visual PR; effort is rough thread-days):
+1. **Venue system** (Opus, about 1): `venues.ts`, the template hook in `walkInPlan`, palettes and signs, the rules tests. Fixes along the way: Biscayne Tower's flats, the empty Mangle Café shell (a first diner pass), bedrooms in houses 1 and 2.
+2. **The beach bar** (Opus, about 1.5 to 2, `full-ci`: protocol bump for the glass and chunk ids): `openFront`, the roll-up kit piece, the template, the `BARS` zone, sign, map POI rename.
+3. **The bodega and the mini-mart** (Sonnet, about 1 to 1.5): the convenience template with its two palettes, the retail atlas, coolers and the counter cage.
+4. **Mainland street venues** (Sonnet, about 1.5): the Cuban diner (within its perf cap), laundromat, barber and pawn split, fish market, auto repair.
+5. **Harbor Key and Lantern venues** (Sonnet, about 1.5 to 2, maybe two PRs): gun store and range, pharmacy, surf shop, boat service, the four households.
+6. **Towers** (Sonnet, about 1): lobbies by tenant, flat and office styles, the bank's offices.
+7. **Far windows** (Sonnet, about 0.5): venue profiles in `shop-rooms.ts`.
+8. **Staff and interactions** (Sonnet or Opus, about 0.5 to 1 each, after sign-off): keepers first, then bodega buy and hold-up, bar patrons, gun store with `ARMORY=street`, repairs.
+
+The look (1 to 7) is about 8 to 10 thread-days. Interactions are extra and come one at a time.
+
+**Risks.** Boxes only go so far: up close a box barber chair or pool table reads as placeholder, so those five sourced models matter most. If they don't turn up clean, those venues will look good from the door and plain up close. The Low triangle headroom is shared with every other feature, so the per-venue caps are hard limits. The café sits in the perf view and is the one to watch.
+
+**Open questions for the owner:** the venue list (swap anything: liquor store, nail salon, tattoo parlour and gym are the obvious alternatives); whether shop hold-ups should exist in Free Roam (heat applies only when police are on); and whether the bar should get a name now or wait for the game's rename.
 
 **M7. Polish**
 A credits screen (required by CC BY), phone controls, quality tuning, and a 30-minute soak test with 16 bot players.

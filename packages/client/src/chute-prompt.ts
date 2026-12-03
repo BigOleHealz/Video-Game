@@ -36,7 +36,7 @@ export function chutePrompt(p: Faller, clearance: number | null, touch: boolean)
   }
   if (p.mode !== MoveMode.Fall || (p.move ?? 0) < CHUTE_MIN_TICKS) return null;
   // Room below to fly: the wingsuit is offered too.
-  if ((p.move ?? 0) >= WING_MIN_TICKS && (clearance === null || clearance > WING_MIN_CLEARANCE + 8)) return touch ? 'Hold SPRINT for wingsuit · JUMP for parachute' : 'Hold Shift for wingsuit · Space for parachute';
+  if ((p.move ?? 0) >= WING_MIN_TICKS && (clearance === null || clearance > WING_MIN_CLEARANCE + 8)) return touch ? 'Push stick fully for wingsuit · JUMP for parachute' : 'Hold Shift for wingsuit · Space for parachute';
   // What a fall from here would be: what they've dropped so far plus what's left to the ground.
   if (clearance !== null && (clearance < TOO_LATE || fallDistance(p.move ?? 0) + clearance <= FALL_HARM + 2)) return null;
   // Falling fast with no ground in sight (the sea, or far above it) still wants the offer.
