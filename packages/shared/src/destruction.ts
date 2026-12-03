@@ -52,6 +52,8 @@ export interface Platform {
 const PANEL = 2.6;
 /** Slab and roof tiles, m. */
 const TILE = 3;
+/** How close (m) a slab seam may come to the stairwell's opening before it moves onto its edge. */
+const SNAP = 0.1;
 const TOUCH = 0.05;
 /** A mansion's piece holds on this many pieces out sideways from what stands on something (unsupportedHouse). */
 const HOUSE_REACH = 1;
@@ -112,8 +114,12 @@ export function fracture(b: Footprint, firstId: number, layout: BlockLayout, pla
     const n = Math.max(1, Math.round(length / TILE));
     return Array.from({ length: n + 1 }, (_, i) => lo + (length * i) / n);
   };
-  const xs = seams(b.x - b.w / 2, b.w);
-  const zs = seams(b.z - b.d / 2, b.d);
+  // A seam within a few centimetres of the stairwell's opening moves onto its edge: otherwise the sliver between them is
+  // too thin to be a tile and is dropped, leaving a slot in the floor that the storey below shows through.
+  const opening = plan.stairwell?.hole;
+  const snap = (cs: number[], e0: number | undefined, e1: number | undefined): number[] => cs.map((c) => (e0 !== undefined && Math.abs(c - e0) < SNAP ? e0 : e1 !== undefined && Math.abs(c - e1) < SNAP ? e1 : c));
+  const xs = snap(seams(b.x - b.w / 2, b.w), opening?.x0, opening?.x1);
+  const zs = snap(seams(b.z - b.d / 2, b.d), opening?.z0, opening?.z1);
   const tiles = (storey: number, top: number, kind: ChunkKind, hole: PlanRect | null = plan.stairwell?.hole ?? null): void => {
     for (let i = 0; i + 1 < xs.length; i++) {
       for (let k = 0; k + 1 < zs.length; k++) {
@@ -266,8 +272,11 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
     let best = -1;
     let bestD = Infinity;
     const { x, z } = f.anchor ?? f;
+    // Up on the roof (the bulkhead's door and frame): held by the bulkhead's nearest wall, so it goes when that does.
+    const roof = plan.storeys.roof;
+    const onRoof = f.y >= roof - 0.01;
     for (const c of chunks) {
-      if (c.kind !== 'slab' || c.storey !== f.storey) continue;
+      if (onRoof ? c.kind !== 'partition' || c.y - c.hy < roof - 0.01 : c.kind !== 'slab' || c.storey !== f.storey) continue;
       const d = Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) + Math.hypot(x - c.x, z - c.z) * 1e-3;
       if (d < bestD) {
         bestD = d;

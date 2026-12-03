@@ -186,8 +186,9 @@ function beachBar(f: VenueFrame): Furniture[] {
   // A white beadboard dado along the side wall at a = A (under its windows), with a life ring on it.
   f.put('lining', A - 0.012, D / 2, D, 0.02, 0.95, 'left', BOARD_WHITE, false);
   f.put('life-ring', A - 0.04, D * 0.5, 0.7, 0.08, 0.7, 'left', 0xe24a33, false, 3.4);
-  // The pool table toward the side wall, high-tops nearer the front.
-  f.put('pool-table', A - 3.6, D * 0.48, 2.5, 1.4, 0.8, 'front', 0x1f6b45);
+  // The pool table toward the side wall, high-tops nearer the front. An 8 ft bar table: 2.6 x 1.45 m outside, a playing
+  // surface of about 2.2 x 1.1 m, with 2 m or more of cue room round it.
+  f.put('pool-table', A - 3.6, D * 0.48, 2.6, 1.45, 0.8, 'front', 0x1f6b45);
   for (const [a, d] of [[A * 0.22, D * 0.42], [A * 0.42, D * 0.58], [A * 0.5, D * 0.3]] as const) {
     f.put('high-top', a, d, 0.7, 0.7, 1.05, 'front', BAR_WOOD);
     f.put('stool', a - 0.62, d, 0.4, 0.4, 0.75, 'right', 0x2d2a27, false);

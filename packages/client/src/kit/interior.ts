@@ -196,11 +196,13 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
         soup.quad('plaster', fixed(f - 1), [[q.x0, under, q.z0], [q.x1, under, q.z0], [q.x1, under, q.z1], [q.x0, under, q.z1]], [0, -1, 0], CEILING);
       }
       if (hole) {
-        // The opening's edges.
-        soup.quad('plaster', fixed(f - 1), [[hole.x0, under, hole.z0], [hole.x0, under, hole.z1], [hole.x0, top, hole.z1], [hole.x0, top, hole.z0]], [1, 0, 0], CEILING);
-        soup.quad('plaster', fixed(f - 1), [[hole.x1, under, hole.z1], [hole.x1, under, hole.z0], [hole.x1, top, hole.z0], [hole.x1, top, hole.z1]], [-1, 0, 0], CEILING);
-        soup.quad('plaster', fixed(f - 1), [[hole.x1, under, hole.z0], [hole.x0, under, hole.z0], [hole.x0, top, hole.z0], [hole.x1, top, hole.z0]], [0, 0, 1], CEILING);
-        soup.quad('plaster', fixed(f - 1), [[hole.x0, under, hole.z1], [hole.x1, under, hole.z1], [hole.x1, top, hole.z1], [hole.x0, top, hole.z1]], [0, 0, -1], CEILING);
+        // The opening's edges, facing into it (wound as Soup.box's faces): with the camera up the stairwell level with
+        // the slab, they are all that hides the storey below. Not along an exterior wall, which is the kit city's.
+        const r = plan.inner;
+        if (hole.x0 > r.x0 + 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x0, under, hole.z1], [hole.x0, under, hole.z0], [hole.x0, top, hole.z0], [hole.x0, top, hole.z1]], [1, 0, 0], CEILING);
+        if (hole.x1 < r.x1 - 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x1, under, hole.z0], [hole.x1, under, hole.z1], [hole.x1, top, hole.z1], [hole.x1, top, hole.z0]], [-1, 0, 0], CEILING);
+        if (hole.z0 > r.z0 + 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x0, under, hole.z0], [hole.x1, under, hole.z0], [hole.x1, top, hole.z0], [hole.x0, top, hole.z0]], [0, 0, 1], CEILING);
+        if (hole.z1 < r.z1 - 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x1, under, hole.z1], [hole.x0, under, hole.z1], [hole.x0, top, hole.z1], [hole.x1, top, hole.z1]], [0, 0, -1], CEILING);
       }
     }
     // A tower's fixed partitions, below its destructible storeys (fracture cuts only the ones above).
@@ -650,6 +652,24 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       // A handrail at 0.95 m above the floor, thicker than the bars.
       if (long) box('paint', -a, 0.92, -c - 0.015, a, 0.98, c + 0.015, lin(0x8a6a4a));
       else box('paint', -c - 0.015, 0.92, -a, c + 0.015, 0.98, a, lin(0x8a6a4a));
+      break;
+    }
+    case 'door-frame': {
+      // The bulkhead doorway's steel frame: two jambs and a head round the opening, through the wall's thickness.
+      const j = 0.06;
+      box('paint', -w, 0, -d, -w + j, h, d, tint, 'ny');
+      box('paint', w - j, 0, -d, w, h, d, tint, 'ny');
+      box('paint', -w + j, h - j, -d, w - j, h, d, tint, 'pxnx');
+      break;
+    }
+    case 'door-leaf': {
+      // A painted steel door standing open against the wall: a kick plate, a lever handle and a closer arm.
+      box('paint', -w, 0, -d, w, h, d, tint, 'ny');
+      box('paint', -w + 0.04, 0.02, d, w - 0.04, 0.28, d + 0.004, steel, 'ny');
+      const hx = -w + 0.09;
+      box('paint', hx - 0.02, 1.0, d, hx + 0.02, 1.08, d + 0.03, steel);
+      box('paint', hx - 0.02, 1.03, d + 0.03, hx + 0.12, 1.05, d + 0.05, steel);
+      box('paint', w - 0.36, h - 0.12, d, w - 0.06, h - 0.06, d + 0.05, dark);
       break;
     }
     case 'stair-sign': {

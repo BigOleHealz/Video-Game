@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CASA_POOL, CASA_UPPER_FLOOR, CITY, ESTATES, estateAt, houseAt, initPhysics, isSwimming, SAFE_RESTOCK_SECONDS, TICK_DT, type BlockLayout, type InputCommand } from '@game/shared';
+import { Buttons, CASA_POOL, CASA_UPPER_FLOOR, CITY, ESTATES, estateAt, houseAt, initPhysics, isSwimming, DIAL_MISSES, DIAL_RANGE, SAFE_DIAL_STEPS, SAFE_DIAL_STOP, SAFE_RESTOCK_SECONDS, TICK_DT, type BlockLayout, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -29,7 +29,11 @@ function setup() {
     for (let i = 0; i < Math.round(seconds / TICK_DT); i++) tick();
   };
   const safe = (i: number) => room.estates.view()[i]!;
-  return { room, id, s, put, press, wait, tick, safe };
+  /** The dial's next number, as the cracker's own state message carries it. */
+  const target = () => room.estates.stateFor(id).you.dialTarget;
+  const wrong = () => (target() + 50) % DIAL_RANGE;
+  const dial = (item: number) => room.estates.action(id, item, room.tick);
+  return { room, id, s, put, press, wait, tick, safe, target, wrong, dial };
 }
 
 describe('Estates', () => {
@@ -101,28 +105,48 @@ describe('Estates', () => {
     expect(Math.hypot(s.x + 25, s.z + 418)).toBeLessThan(0.05);
   });
 
-  it('cracks the safe for a player who keeps still, trips the silent alarm part way, and pays out', () => {
-    const { room, id, put, press, wait, safe } = setup();
+  it('cracks the safe like the vault: turn to each number, a wrong try trips the silent alarm at the limit, and it pays out', () => {
+    const { room, id, put, press, wait, safe, target, wrong, dial } = setup();
     const cash = room.economy.cash(id);
     put(CASA!.safe.pad.x, CASA!.safe.pad.z);
+    expect(target()).toBe(-1);
     press();
-    expect(safe(1)).toMatchObject({ phase: 'cracking', cracker: id });
-    wait(CASA!.crackSeconds * 0.65);
-    expect(safe(1).alarm).toBe(true);
+    expect(safe(1)).toMatchObject({ phase: 'cracking', cracker: id, dial: 0 });
+    expect(target()).toBeGreaterThanOrEqual(0);
+    // Wrong numbers do nothing but count; the limit trips the alarm once and brings the heat.
+    for (let i = 0; i < DIAL_MISSES - 1; i++) dial(wrong());
+    expect(safe(1).alarm).toBe(false);
+    dial(wrong());
+    expect(safe(1)).toMatchObject({ alarm: true, dial: 0 });
     expect(room.police.heat(id)).toBeGreaterThan(0);
-    wait(CASA!.crackSeconds * 0.4);
-    expect(safe(1)).toMatchObject({ phase: 'empty', cracker: 0 });
+    // A number a couple off still counts as the click, and each right number moves the dial on to a new target.
+    const first = target();
+    dial((first + 2) % DIAL_RANGE);
+    expect(safe(1).dial).toBe(1);
+    expect(target()).not.toBe(first);
+    for (let i = 1; i < SAFE_DIAL_STEPS; i++) dial(target());
+    expect(safe(1)).toMatchObject({ phase: 'empty', cracker: 0, dial: 0 });
     expect(room.economy.cash(id)).toBe(cash + CASA!.cash);
+    expect(target()).toBe(-1);
     // Empty until restocked.
     press();
     expect(safe(1).phase).toBe('empty');
     wait(SAFE_RESTOCK_SECONDS + 1);
-    expect(safe(1)).toMatchObject({ phase: 'ready', progress: 0 });
+    expect(safe(1)).toMatchObject({ phase: 'ready', dial: 0, alarm: false });
+  });
+
+  it('starts a quiet crack with no alarm and no heat when every number is found first try', () => {
+    const { room, id, put, press, safe, target, dial } = setup();
+    put(PALAZZO!.safe.pad.x, PALAZZO!.safe.pad.z);
+    press();
+    for (let i = 0; i < SAFE_DIAL_STEPS; i++) dial(target());
+    expect(safe(0).phase).toBe('empty');
+    expect(room.police.heat(id)).toBe(0);
   });
 
   for (const [i, estate] of [PALAZZO!, CASA!].entries()) {
     it(`keeps ${estate.id}'s safe standing and workable when the house comes down round it`, () => {
-      const { room, id, s, put, press, wait, safe } = setup();
+      const { room, id, s, put, press, wait, safe, target, dial } = setup();
       const d = room.sim.destruction;
       const b = d.buildings.find((x) => x.house === estate.house.id)!;
       const all = d.chunks.slice(b.first, b.first + b.count);
@@ -138,32 +162,40 @@ describe('Estates', () => {
       const cash = room.economy.cash(id);
       press();
       expect(safe(i)).toMatchObject({ phase: 'cracking', cracker: id });
-      wait(estate.crackSeconds * 1.05);
+      for (let n = 0; n < SAFE_DIAL_STEPS; n++) dial(target());
       expect(safe(i).phase).toBe('empty');
       expect(room.economy.cash(id)).toBe(cash + estate.cash);
     });
   }
 
-  it('pauses while the cracker walks away, and loses the work if they are hurt or leave', () => {
-    const { room, id, put, press, wait, tick, safe } = setup();
+  it('keeps the numbers found when the cracker steps away or puts the dial down, and loses them if they are hurt or leave', () => {
+    const { room, id, put, press, wait, tick, safe, target, dial } = setup();
     put(PALAZZO!.safe.pad.x, PALAZZO!.safe.pad.z);
     press();
-    wait(5);
-    const done = safe(0).progress;
-    expect(done).toBeGreaterThan(0.1);
-    // Walk off: no progress while away.
+    dial(target());
+    const next = target();
+    // Use again while the dial is up does nothing (the touch ENTER button is Use).
+    press();
+    expect(safe(0)).toMatchObject({ cracker: id, dial: 1 });
+    // The Step away button puts it down; the same combination is there on the next go.
+    dial(SAFE_DIAL_STOP);
+    expect(safe(0)).toMatchObject({ phase: 'ready', cracker: 0, dial: 1 });
+    press();
+    expect(safe(0)).toMatchObject({ phase: 'cracking', cracker: id, dial: 1 });
+    expect(target()).toBe(next);
+    // Walking out of reach of the safe puts it down too.
     for (let i = 0; i < 30; i++) tick(0, 1);
-    const away = safe(0).progress;
-    wait(3);
-    expect(safe(0).progress).toBe(away);
-    expect(safe(0).cracker).toBe(id);
+    expect(safe(0)).toMatchObject({ phase: 'ready', cracker: 0, dial: 1 });
+    // A number tried from out of reach is ignored.
+    dial(next);
+    expect(safe(0).dial).toBe(1);
     // Back at the dial; then hurt.
     put(PALAZZO!.safe.pad.x, PALAZZO!.safe.pad.z);
-    wait(1);
-    expect(safe(0).progress).toBeGreaterThan(away);
+    press();
     room.combat.hurt(id, 10, room.tick);
     wait(0.2);
-    expect(safe(0)).toMatchObject({ phase: 'ready', progress: 0, cracker: 0 });
+    expect(safe(0)).toMatchObject({ phase: 'ready', dial: 0, cracker: 0 });
+    expect(target()).toBe(-1);
   });
 
   it('lets only one player work a safe at a time', () => {

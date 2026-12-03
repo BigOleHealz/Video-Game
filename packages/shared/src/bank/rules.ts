@@ -105,6 +105,27 @@ export interface BankYou {
   dialTarget: number;
 }
 
+/** A 32-bit integer hash (Murmur3's finaliser): spreads nearby seeds across the dial. */
+function scramble(n: number): number {
+  let h = n >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/** A dial combination of `steps` numbers from `seed` (the server's tick and the player, mixed by the caller). Shared by the vault and the estate safes. */
+export function dialCombination(seed: number, steps = DIAL_STEPS): number[] {
+  return Array.from({ length: steps }, (_, i) => scramble(seed + i * 101) % DIAL_RANGE);
+}
+
+/** True when a number tried is close enough to the dial's next number. */
+export function dialHit(tried: number, target: number): boolean {
+  return dialDistance(tried, target) <= DIAL_TOLERANCE;
+}
+
 /** How far apart two dial numbers are, the short way round. */
 export function dialDistance(a: number, b: number): number {
   const d = Math.abs((((a - b) % DIAL_RANGE) + DIAL_RANGE) % DIAL_RANGE);
