@@ -3,15 +3,14 @@ import {
   dialHit,
   DIAL_MISSES,
   DIAL_RANGE,
-  ESTATES,
   ESTATE_STATE_TYPE,
-  estateAction,
-  estateAt,
   isDead,
   SAFE_DIAL_STEPS,
   SAFE_DIAL_STOP,
   SAFE_NOTICES,
   SAFE_RESTOCK_SECONDS,
+  SAFE_SITES,
+  safeSiteAt,
   TICK_DT,
   type Crime,
   type EstateStateMessage,
@@ -47,13 +46,14 @@ interface Safe {
 type Send = (id: number, message: EstateStateMessage) => void;
 
 /**
- * The estate safes on the server (rules in shared/estates/rules.ts): the bank vault's dial, one per house. The houses are walk-in
+ * The dial safes on the server (rules in shared/estates/rules.ts): the bank vault's dial, one per house and the
+ * shipwreck's strongbox (shared/estates/safe-sites.ts). The houses are walk-in
  * (shared/estates/houses.ts), so Use here only starts a safe's dial; the numbers tried come in through `action`. Use goes
  * through `use` before the casino and bank; `step` watches the cracker. Everyone gets the safes when one changes (a few bytes,
  * a few times a minute at most while one is being cracked).
  */
 export class Estates {
-  private readonly safes: Safe[] = ESTATES.map(() => ({ phase: 'ready', dial: 0, combination: [], misses: 0, cracker: 0, alarm: false, restockAt: 0, health: 0 }));
+  private readonly safes: Safe[] = SAFE_SITES.map(() => ({ phase: 'ready', dial: 0, combination: [], misses: 0, cracker: 0, alarm: false, restockAt: 0, health: 0 }));
   private revision = 0;
   private sentRevision = -1;
   private readonly notices = new Map<number, { notice: number; seq: number }>();
@@ -68,14 +68,14 @@ export class Estates {
   use(id: number, tick: number): boolean {
     const p = this.sim.players.get(id);
     if (!p || p.vehicle !== 0 || isDead(p) || p.down) return false;
-    const action = estateAction(p.x, p.z, p.y);
-    if (!action) return false;
-    const safe = this.safes[action.estate.index]!;
+    const site = safeSiteAt(p.x, p.z, p.y);
+    if (!site) return false;
+    const safe = this.safes[site.index]!;
     if (safe.phase === 'empty') this.tell(id, 'empty');
     else if (safe.cracker !== 0) return true;
     else {
       // A dial put down with numbers found keeps its combination; a fresh one gets its own, from the tick and the player.
-      if (safe.combination.length === 0) safe.combination = dialCombination(tick * 31 + id * 7 + action.estate.index * 1013);
+      if (safe.combination.length === 0) safe.combination = dialCombination(tick * 31 + id * 7 + site.index * 1013);
       Object.assign(safe, { phase: 'cracking', cracker: id, health: p.health ?? 1 });
       this.revision++;
       this.tell(id, 'started');
@@ -89,20 +89,22 @@ export class Estates {
     const p = this.sim.players.get(id);
     if (index < 0 || !p) return;
     const safe = this.safes[index]!;
-    const estate = ESTATES[index]!;
+    const site = SAFE_SITES[index]!;
     if (item === SAFE_DIAL_STOP) return this.drop(id, 'stopped', false);
-    if (item >= DIAL_RANGE || Math.hypot(p.x - estate.safe.pad.x, p.z - estate.safe.pad.z) > estate.safe.reach) return;
+    if (item >= DIAL_RANGE || Math.hypot(p.x - site.pad.x, p.z - site.pad.z) > site.reach) return;
     if (dialHit(item, safe.combination[safe.dial]!)) {
       safe.dial++;
       this.revision++;
       if (safe.dial >= SAFE_DIAL_STEPS) {
         Object.assign(safe, { phase: 'empty', cracker: 0, dial: 0, combination: [], misses: 0, alarm: false, restockAt: tick + SAFE_RESTOCK_SECONDS * SECOND });
-        this.hooks.give(id, estate.cash, `${estate.name} safe`);
+        this.hooks.give(id, site.cash, site.alarm ? `${site.name} safe` : site.name);
         this.tell(id, 'opened');
       } else this.tell(id, 'tumbler');
       return;
     }
     safe.misses++;
+    // Too many wrong tries jam the wreck's old dial: the numbers found are lost and it starts again.
+    if (!site.alarm && safe.misses >= DIAL_MISSES) return this.drop(id, 'jammed');
     // Too many wrong tries trip the house's silent alarm, once per crack.
     if (safe.misses >= DIAL_MISSES && !safe.alarm) {
       safe.alarm = true;
@@ -113,7 +115,7 @@ export class Estates {
   }
 
   step(tick: number): void {
-    ESTATES.forEach((estate, i) => {
+    SAFE_SITES.forEach((site, i) => {
       const safe = this.safes[i]!;
       if (safe.phase === 'empty') {
         if (tick >= safe.restockAt) {
@@ -124,13 +126,13 @@ export class Estates {
       }
       if (!safe.cracker) return;
       const p = this.sim.players.get(safe.cracker);
-      // Leaving the house, dying, being knocked down or hurt loses the work.
-      if (!p || isDead(p) || p.down || p.vehicle !== 0 || estateAt(p.x, p.z) !== estate || (p.health ?? 1) < safe.health) {
+      // Leaving the house (or the bridge), dying, being knocked down or hurt loses the work.
+      if (!p || isDead(p) || p.down || p.vehicle !== 0 || !site.within(p.x, p.z, p.y) || (p.health ?? 1) < safe.health) {
         this.drop(safe.cracker, 'interrupted');
         return;
       }
       // Stepping away from the safe puts the dial down with the numbers found kept.
-      if (Math.hypot(p.x - estate.safe.pad.x, p.z - estate.safe.pad.z) > estate.safe.reach) this.drop(safe.cracker, 'stopped', false);
+      if (Math.hypot(p.x - site.pad.x, p.z - site.pad.z) > site.reach) this.drop(safe.cracker, 'stopped', false);
     });
   }
 
