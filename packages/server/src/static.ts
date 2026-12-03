@@ -21,6 +21,7 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.ogg': 'audio/ogg',
   '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
 };
@@ -102,9 +103,38 @@ export function createStaticHandler(dir: string): (req: IncomingMessage, res: Se
       res.end(req.method === 'HEAD' ? undefined : body);
       return true;
     }
-    res.writeHead(200, { ...headers, 'content-length': statSync(file).size });
+    const size = statSync(file).size;
+    // Media is fetched in ranges (Safari won't play a video from a server that ignores them).
+    const range = byteRange(String(req.headers.range ?? ''), size);
+    if (range === 'invalid') {
+      res.writeHead(416, { 'content-range': `bytes */${size}` }).end();
+      return true;
+    }
+    if (range) {
+      res.writeHead(206, { ...headers, 'accept-ranges': 'bytes', 'content-range': `bytes ${range.start}-${range.end}/${size}`, 'content-length': range.end - range.start + 1 });
+      if (req.method === 'HEAD') res.end();
+      else createReadStream(file, { start: range.start, end: range.end }).pipe(res);
+      return true;
+    }
+    res.writeHead(200, { ...headers, 'accept-ranges': 'bytes', 'content-length': size });
     if (req.method === 'HEAD') res.end();
     else createReadStream(file).pipe(res);
     return true;
   };
+}
+
+/** A single `Range: bytes=a-b` (or `a-`, or `-n` for the last n), clamped to the file; null when absent or not a single byte range. */
+export function byteRange(header: string, size: number): { start: number; end: number } | null | 'invalid' {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  let start: number;
+  let end: number;
+  if (!m[1]) {
+    start = Math.max(0, size - Number(m[2]));
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  }
+  return start > end || start >= size ? 'invalid' : { start, end };
 }
