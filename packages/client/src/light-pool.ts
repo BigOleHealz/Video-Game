@@ -122,8 +122,7 @@ PoolLights.registerNode(PoolLightsNode);
  * the pool picks the strongest of them at the camera and copies their position, colour, intensity, range and decay into
  * its slots, which are always there. Those are uniforms, so no shader changes, whatever any system adds or removes.
  *
- * Lights on another layer (the bank's lamps, which light only the bank's own materials) are never collected by the
- * main camera, so they never reach the pool either.
+ * Lights on another layer are never collected by the main camera, so they never reach the pool either.
  */
 export class PointLightPool {
   readonly group = new THREE.Group();
