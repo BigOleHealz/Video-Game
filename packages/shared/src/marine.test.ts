@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { manateeStroke, openWater } from './marine';
-import { BAY_BOUNDS, beachProfile, distanceOut, FLOOR_DEPTH, onLandOrWall, SEAWALL_THICKNESS, seabedY, SHELF_DEPTH, SHELF_REACH, WATER_LEVEL } from './water';
+import { BAY_BOUNDS, beachProfile, deepSeabedY, distanceOut, FLOOR_DEPTH, inBay, onLandOrWall, SEAWALL_THICKNESS, seabedY, SHELF_BOUNDS, SHELF_DEPTH, SHELF_REACH, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 import { createRng } from './rng';
 
@@ -8,17 +8,18 @@ describe('openWater', () => {
   it('agrees with onLandOrWall and seabedY everywhere in the bay', () => {
     // The single-pass test must answer exactly as the two separate ones it replaced.
     const reference = (x: number, z: number, depth: number, pad: number) => {
-      const b = BAY_BOUNDS;
-      if (x < b.west + pad || x > b.east - pad || z < b.north + pad || z > b.south - pad) return false;
+      if (!inBay(x, z, pad)) return false;
       if (onLandOrWall(CITY.lands, x, z, pad)) return false;
       return WATER_LEVEL - seabedY(CITY.lands, x, z) >= depth;
     };
     const rng = createRng(5);
     let open = 0;
+    // Over the plateau, where the islands are, and a few points out in the deep sea past it.
     for (let i = 0; i < 20_000; i++) {
-      const x = BAY_BOUNDS.west + rng.next() * (BAY_BOUNDS.east - BAY_BOUNDS.west);
-      const z = BAY_BOUNDS.north + rng.next() * (BAY_BOUNDS.south - BAY_BOUNDS.north);
-      const depth = 1 + rng.next() * 8;
+      const b = i % 10 ? SHELF_BOUNDS : BAY_BOUNDS;
+      const x = b.west + rng.next() * (b.east - b.west);
+      const z = b.north + rng.next() * (b.south - b.north);
+      const depth = 1 + rng.next() * (i % 10 ? 8 : 60);
       const pad = rng.next() * 8;
       const got = openWater(CITY.lands, x, z, depth, pad);
       expect(got, `(${x}, ${z}) depth ${depth} pad ${pad}`).toBe(reference(x, z, depth, pad));
@@ -45,14 +46,16 @@ describe('openWater', () => {
         const dz = Math.max(l.north - SEAWALL_THICKNESS - z, 0, z - l.south - SEAWALL_THICKNESS);
         d = Math.min(d, Math.max(dx, dz));
       }
-      return Math.max(beach, WATER_LEVEL - SHELF_DEPTH - (FLOOR_DEPTH - SHELF_DEPTH) * Math.min(1, d / SHELF_REACH));
+      const shelf = Math.max(beach, WATER_LEVEL - SHELF_DEPTH - (FLOOR_DEPTH - SHELF_DEPTH) * Math.min(1, d / SHELF_REACH));
+      // Out on the floor, the open seabed (deeper past the plateau's edge).
+      return shelf > WATER_LEVEL - FLOOR_DEPTH + 1e-9 ? shelf : deepSeabedY(x, z);
     };
     const rng = createRng(6);
     let floor = 0;
-    // A margin outside the bay too, where every land is searched.
+    // A margin outside the plateau too, where every land is searched.
     for (let i = 0; i < 20_000; i++) {
-      const x = BAY_BOUNDS.west - 30 + rng.next() * (BAY_BOUNDS.east - BAY_BOUNDS.west + 60);
-      const z = BAY_BOUNDS.north - 30 + rng.next() * (BAY_BOUNDS.south - BAY_BOUNDS.north + 60);
+      const x = SHELF_BOUNDS.west - 30 + rng.next() * (SHELF_BOUNDS.east - SHELF_BOUNDS.west + 60);
+      const z = SHELF_BOUNDS.north - 30 + rng.next() * (SHELF_BOUNDS.south - SHELF_BOUNDS.north + 60);
       const y = seabedY(CITY.lands, x, z);
       expect(y, `(${x}, ${z})`).toBeCloseTo(reference(x, z), 9);
       if (y < WATER_LEVEL - FLOOR_DEPTH + 1e-9) floor++;

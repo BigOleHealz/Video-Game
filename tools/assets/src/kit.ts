@@ -309,6 +309,23 @@ const DEFS: Record<string, Def> = {
       b.box('concrete', [0.3, 3.25, 0], [2.7, 3.4, 1.4], ['nz']);
     },
   },
+  // A venue's open front (Harbor Key's beach bar): the whole module open under a rolled-up steel shutter, its box over
+  // the opening and a guide rail down each jamb. The opening must match DOOR_OPENINGS in packages/shared/src/world/kit-plan.ts.
+  'ground-rollup-open': {
+    info: { kind: 'ground', w: W, h: G, windows: 0 },
+    make: (b) => {
+      const hole = { x0: 0.2, x1: W - 0.2, y0: 0, y1: 3.4 };
+      b.wall('stucco', 0, W, 0, G, hole);
+      // The shutter's box, proud of the wall, with the bottom slat of the rolled-up curtain showing under it.
+      b.box('metal', [0.12, 3.4, 0], [W - 0.12, 3.92, 0.34], ['nz']);
+      b.box('metal', [0.22, 3.3, 0.04], [W - 0.22, 3.4, 0.2], ['nz']);
+      // Guide rails down the jambs, inside the opening.
+      for (const x of [0.2, W - 0.28]) b.box('metal', [x, 0, -0.08], [x + 0.08, 3.4, 0.06], ['ny']);
+      // A steel threshold, and the sign band over the box.
+      b.box('concrete', [0.2, 0, -WALL], [W - 0.2, 0.02, 0.02], ['ny']);
+      b.box('plaster', [0, 4.2, 0], [W, 4.3, 0.12], ['nz']);
+    },
+  },
   'ground-wall': {
     info: { kind: 'ground', w: W, h: G, windows: 0 },
     make: (b) => {

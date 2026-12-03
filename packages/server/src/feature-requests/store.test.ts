@@ -1,0 +1,98 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { PostgresStore } from '../accounts/postgres-store';
+import { MemoryStore, type Store } from '../accounts/store';
+
+/**
+ * The feature-request contract over both stores. The Postgres run needs TEST_DATABASE_URL (a throwaway database), as
+ * in accounts/store.test.ts.
+ */
+const pgUrl = process.env.TEST_DATABASE_URL;
+const stores: [string, () => Promise<Store>][] = [['memory', async () => new MemoryStore()]];
+if (pgUrl) stores.push(['postgres', () => PostgresStore.connect(pgUrl)]);
+const opened: Store[] = [];
+afterAll(async () => { await Promise.all(opened.map((s) => s.close())); });
+
+describe.each(stores)('%s feature-request store', (_name, open) => {
+  const fresh = async () => {
+    const store = await open();
+    opened.push(store);
+    const account = async () => (await store.accountForGoogle(`dev:${randomUUID()}`, 1_800_000_000_000)).id;
+    return { store, fr: store.featureRequests(), account };
+  };
+
+  it('creates requests with increasing numbers and lists them newest first, by account and status', async () => {
+    const { fr, account } = await fresh();
+    const a = await account();
+    const b = await account();
+    const one = await fr.create({ accountId: a, title: 'One', body: 'First request body', location: '', now: 1_800_000_000_000 });
+    const two = await fr.create({ accountId: a, title: 'Two', body: 'Second <b>request</b>', location: 'Pier', now: 1_800_000_001_000 });
+    await fr.create({ accountId: b, title: 'Three', body: 'Third request body', location: '', now: 1_800_000_002_000 });
+    expect(two.number).toBeGreaterThan(one.number);
+    expect(one).toMatchObject({ accountId: a, status: 'submitted', triage: null, free: false, prNumber: null });
+    expect((await fr.list({ accountId: a })).map((r) => r.title)).toEqual(['Two', 'One']);
+    expect((await fr.get(two.id))?.body).toBe('Second <b>request</b>');
+    expect(await fr.get(randomUUID())).toBeNull();
+    expect(await fr.get('not-a-uuid')).toBeNull();
+    expect(await fr.countSubmitted(a, 1_800_000_000_500)).toBe(1);
+    expect(await fr.countOpen(a)).toBe(2);
+    const mine = await fr.list({ accountId: b, statuses: ['submitted'] });
+    expect(mine).toHaveLength(1);
+    expect(await fr.list({ accountId: b, statuses: ['review'] })).toHaveLength(0);
+  });
+
+  it('updates only from the expected state and logs each change', async () => {
+    const { fr, account } = await fresh();
+    const a = await account();
+    const r = await fr.create({ accountId: a, title: 'One', body: 'Body text here', location: '', now: 1_800_000_000_000 });
+    const triage = { verdict: 'ok' as const, reasons: ['fine'], title: 'One', spec: 'Spec', tier: 'small' as const, riskNotes: [], model: 'fake', costCents: 2 };
+    const moved = await fr.update(r.id, 'submitted', { status: 'review', triage, spec: 'Spec', tier: 'small', priceCents: 500 }, { actor: 'triage', note: 'ok', at: 1_800_000_000_100 });
+    expect(moved).toMatchObject({ status: 'review', triage, spec: 'Spec', tier: 'small', priceCents: 500, updatedAt: 1_800_000_000_100 });
+    expect(await fr.update(r.id, 'submitted', { status: 'rejected' }, { actor: 'x', note: '', at: 1 })).toBeNull();
+    const approved = await fr.update(r.id, 'review', { status: 'queued', free: true, approvedAt: 1_800_000_000_200, approvedBy: a }, { actor: a, note: 'approved', at: 1_800_000_000_200 });
+    expect(approved).toMatchObject({ status: 'queued', free: true, approvedAt: 1_800_000_000_200 });
+    // A note with no status change.
+    expect(await fr.update(r.id, 'queued', {}, { actor: 'system', note: 'hello', at: 1_800_000_000_300 })).toMatchObject({ status: 'queued' });
+    // Spend is summed over every request in the database, which a reused test database shares: compare the change.
+    const spentBefore = await fr.buildSpendSince(1_800_000_000_000);
+    await fr.update(r.id, 'queued', { status: 'building', buildRun: 'run-1', buildStartedAt: 1_800_000_000_400 }, { actor: 'builds', note: '', at: 1_800_000_000_400 });
+    await fr.update(r.id, 'building', { status: 'built', buildCostCents: 250, prNumber: 12 }, { actor: 'builds', note: '', at: 1_800_000_000_500 });
+    expect((await fr.buildSpendSince(1_800_000_000_000)) - spentBefore).toBe(250);
+    expect(await fr.countFreeApproved(a, 1_800_000_000_000)).toBe(1);
+    expect(await fr.countFreeApproved(a, 1_800_000_000_201)).toBe(0);
+    const events = await fr.events(r.id);
+    expect(events.map((e) => [e.from, e.to])).toEqual([[null, 'submitted'], ['submitted', 'review'], ['review', 'queued'], ['queued', 'queued'], ['queued', 'building'], ['building', 'built']]);
+    expect(events[3]).toMatchObject({ actor: 'system', note: 'hello', at: 1_800_000_000_300 });
+    await fr.update(r.id, 'built', { status: 'rejected' }, null);
+    expect(await fr.history(a)).toEqual({ requests: 1, rejected: 1 });
+  });
+
+  it('stores payments, compares and sets their status, sums spend and claims webhook events once', async () => {
+    const { fr, account } = await fresh();
+    const a = await account();
+    const r = await fr.create({ accountId: a, title: 'One', body: 'Body text here', location: '', now: 1_800_000_000_000 });
+    const session = `cs_${randomUUID()}`;
+    const p = await fr.createPayment({ requestId: r.id, accountId: a, provider: 'fake', sessionId: null, amountCents: 1500, currency: 'usd', status: 'open', termsVersion: 'v1', createdAt: 1_800_000_000_000 });
+    expect(p).toMatchObject({ status: 'open', sessionId: null, paidAt: null });
+    await fr.updatePayment(p.id, 'open', { sessionId: session });
+    expect((await fr.paymentBySession(session))?.id).toBe(p.id);
+    expect(await fr.updatePayment(p.id, 'paid', { status: 'refunded' })).toBeNull();
+    await fr.updatePayment(p.id, 'open', { status: 'paid', paidAt: 1_800_000_000_100, paymentIntent: 'pi_1' });
+    expect(await fr.spentSince(a, 1_800_000_000_000)).toBe(1500);
+    expect(await fr.spentSince(a, 1_800_000_000_200)).toBe(0);
+    expect((await fr.paymentsFor(r.id))[0]).toMatchObject({ status: 'paid', paymentIntent: 'pi_1', amountCents: 1500 });
+    const evt = `evt_${randomUUID()}`;
+    expect(await fr.claimWebhookEvent(evt, 1)).toBe(true);
+    expect(await fr.claimWebhookEvent(evt, 2)).toBe(false);
+  });
+
+  it('keeps requests and payments when the account is deleted, without the link', async () => {
+    const { store, fr, account } = await fresh();
+    const a = await account();
+    const r = await fr.create({ accountId: a, title: 'One', body: 'Body text here', location: '', now: 1_800_000_000_000 });
+    await fr.createPayment({ requestId: r.id, accountId: a, provider: 'fake', sessionId: null, amountCents: 500, currency: 'usd', status: 'open', termsVersion: 'v1', createdAt: 1 });
+    await store.deleteAccount(a);
+    expect((await fr.get(r.id))?.accountId).toBeNull();
+    expect((await fr.paymentsFor(r.id))[0]?.accountId).toBeNull();
+  });
+});
