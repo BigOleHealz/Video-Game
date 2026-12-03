@@ -23,6 +23,8 @@ export const HEAT_POINTS = {
   officer: 3,
   /** Robbing the bank. */
   bank: 6,
+  /** Holding up a shop's till. */
+  robbery: 2,
   /** Cracking an estate's safe (the silent alarm reports it). */
   burglary: 3,
   /** Blowing or ramming a hole in a building (owner's rule: about like wrecking a car). */

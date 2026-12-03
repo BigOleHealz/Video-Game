@@ -43,6 +43,7 @@ import {
   WATCHTOWER_HEIGHT,
   WATCHTOWERS,
   WINDSOCK,
+  QUARTERMASTER,
   type Footprint,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
@@ -276,11 +277,11 @@ function chainLink(): THREE.CanvasTexture {
   return t;
 }
 
-/** The checkpoint's fascia sign and the HQ plate, drawn on one canvas (two rows). */
+/** The checkpoint's fascia sign, the HQ plate and the quartermaster's, drawn on one canvas (three rows, top down). */
 function signTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = 256;
+  canvas.height = 384;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#1d2f4a';
   ctx.fillRect(0, 0, 1024, 128);
@@ -296,6 +297,18 @@ function signTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#efe6c8';
   ctx.font = 'bold 64px Helvetica, Arial, sans-serif';
   ctx.fillText('HEADQUARTERS', 512, 212);
+  // The quartermaster's hatch (shared gear.ts QUARTERMASTER), where the jetpack is sold.
+  ctx.fillStyle = '#2e3a26';
+  ctx.fillRect(0, 256, 1024, 128);
+  ctx.strokeStyle = '#d9cf9a';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(10, 266, 1004, 108);
+  ctx.fillStyle = '#efe6c8';
+  ctx.font = 'bold 62px Helvetica, Arial, sans-serif';
+  ctx.fillText('QUARTERMASTER', 512, 326);
+  ctx.font = 'bold 26px Helvetica, Arial, sans-serif';
+  ctx.fillStyle = '#ffd25e';
+  ctx.fillText('GEAR ISSUE · JETPACKS', 512, 362);
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
@@ -623,17 +636,24 @@ export class BaseView {
     this.signMaterial = new THREE.MeshStandardNodeMaterial({ map: signs, roughness: 0.6, emissive: 0xffffff, emissiveMap: signs, emissiveIntensity: 0 });
     const fascia = new THREE.PlaneGeometry(ROAD_WIDTH + 4.6, 1.45);
     const uv = fascia.getAttribute('uv');
-    for (let i = 0; i < uv.count; i++) uv.setY(i, 0.5 + uv.getY(i) * 0.5);
+    for (let i = 0; i < uv.count; i++) uv.setY(i, 2 / 3 + uv.getY(i) / 3);
     // On the canopy's east face, read by everyone arriving over the bridge.
     fascia.rotateY(Math.PI / 2).translate(GATE_X + 0.02, 6.4, BASE_ROAD_Z);
     const hq = BASE_BUILDINGS.find((b) => b.id === 'base-hq')!;
     const plate = new THREE.PlaneGeometry(7.5, 0.95);
     const puv = plate.getAttribute('uv');
-    for (let i = 0; i < puv.count; i++) puv.setY(i, puv.getY(i) * 0.5);
+    for (let i = 0; i < puv.count; i++) puv.setY(i, 1 / 3 + puv.getY(i) / 3);
     plate.rotateY(-Math.PI / 2).translate(hq.x - hq.w / 2 - 2.51, 4.2, hq.z);
-    const signGeom = mergeGeometries([fascia, plate]);
+    // Over the quartermaster's hatch (the ground-floor window it serves from), on the wall between the storeys. In the
+    // same merged mesh and texture as the other two, so it costs no draw call.
+    const quartermaster = new THREE.PlaneGeometry(2.4, 0.3);
+    const quv = quartermaster.getAttribute('uv');
+    for (let i = 0; i < quv.count; i++) quv.setY(i, quv.getY(i) / 3);
+    quartermaster.rotateY(-Math.PI / 2).translate(hq.x - hq.w / 2 - 0.03, 3.3, QUARTERMASTER.z);
+    const signGeom = mergeGeometries([fascia, plate, quartermaster]);
     fascia.dispose();
     plate.dispose();
+    quartermaster.dispose();
     const signMesh = new THREE.Mesh(signGeom, this.signMaterial);
     signMesh.name = 'base-signs';
     this.group.add(signMesh);
