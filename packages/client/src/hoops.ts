@@ -237,7 +237,7 @@ const CSS = `
 .hp-meter.locked{opacity:.4}
 .hp-gold{position:absolute;top:0;bottom:0;background:rgba(244,196,72,.85);transition:left .12s,width .12s}
 .hp-fill{position:absolute;left:0;top:0;bottom:0;background:#f4f6f2;opacity:.85}
-.hp-prompt{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 180px);transform:translateX(-50%);background:rgba(8,14,16,.7);border-radius:999px;padding:6px 14px;display:none;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.hp-prompt{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 192px);transform:translateX(-50%);background:rgba(8,14,16,.7);border-radius:999px;padding:6px 14px;display:none;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;font-weight:600}
 .hp-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 74px);transform:translateX(-50%);background:rgba(8,14,16,.8);border-radius:10px;padding:6px 14px;display:none;font-size:15px;white-space:nowrap}
 `;
 
