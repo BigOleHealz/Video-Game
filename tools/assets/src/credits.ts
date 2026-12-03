@@ -207,6 +207,7 @@ export const CREDITS_MANUAL: Record<string, CreditEntry[]> = {
     { title: 'Rapier physics engine', author: 'Dimforge', license: 'Apache-2.0', url: 'https://rapier.rs' },
     { title: 'ws', author: 'Einar Otto Stangvik and contributors', license: 'MIT', url: 'https://github.com/websockets/ws' },
     { title: 'glTF Transform', author: 'Don McCurdy', license: 'MIT', url: 'https://gltf-transform.dev' },
+    { title: 'Saira Semi Condensed (home screen type)', author: 'The Saira Project Authors (Omnibus-Type)', license: 'SIL Open Font License 1.1', url: 'https://fonts.google.com/specimen/Saira+Semi+Condensed' },
   ],
   music: [
     { title: 'Greatest Rhymes Ever', author: 'Big Ole Healz', license: 'Supplied by the artist', url: '' },
@@ -214,6 +215,7 @@ export const CREDITS_MANUAL: Record<string, CreditEntry[]> = {
     { title: 'Leaky Garbage Drip', author: 'TrashThug Healz x Yung Katsu', license: 'Supplied by the artist', url: '' },
     { title: 'Country Healy Trap', author: 'Healy', license: 'Supplied by the artist', url: '' },
     { title: 'Scoopin Dung (Poppin)', author: 'Trash Thug Healz', license: 'Supplied by the artist', url: '' },
+    { title: 'Final Stand (home screen theme)', author: 'Big Ole Healz, made with Suno', license: 'Supplied by the artist', url: '' },
   ],
   sounds: [
     { title: 'Chrysler LHS tire squeal 04', author: 'audible-edge', license: 'CC0 1.0', url: 'https://freesound.org/people/audible-edge/sounds/71739/' },
@@ -268,7 +270,7 @@ export function buildCredits(root: string): CreditsData {
       { id: 'characters', title: 'Characters and animation', entries: CREDITS_MANUAL.characters! },
       { id: 'materials', title: 'Textures and lighting', entries: [...matUnique.values(), ...(hdr ? [hdr] : [])].sort(sortBy) },
       { id: 'sounds', title: 'Sound effects', blurb: 'Recordings from Freesound and OpenGameArt, trimmed, looped and mixed for the game.', entries: [...sounds.values()].sort(sortBy) },
-      { id: 'music', title: 'Music', blurb: 'Played on the car radio, at Club Lucero and at the Harbor Key beach club.', entries: CREDITS_MANUAL.music! },
+      { id: 'music', title: 'Music', blurb: 'Played on the home screen, the car radio, at Club Lucero and at the Harbor Key beach club.', entries: CREDITS_MANUAL.music! },
       { id: 'software', title: 'Software', entries: CREDITS_MANUAL.software! },
     ],
   };

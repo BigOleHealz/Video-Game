@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliCompressSync, brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cacheControl, createStaticHandler } from './static';
+import { byteRange, cacheControl, createStaticHandler } from './static';
 
 describe('static client', () => {
   let dir: string;
@@ -73,5 +73,23 @@ describe('static client', () => {
     // The offline cache's worker and its file list keep one name: browsers must revalidate them (client src/offline).
     expect(cacheControl('/offline-sw.js')).toBe('no-cache');
     expect(cacheControl('/offline-bundle.json')).toBe('no-cache');
+  });
+
+  it('serves byte ranges of media, as Safari needs to play a video', async () => {
+    writeFileSync(join(dir, 'clip.mp4'), Buffer.from('0123456789'));
+    const res = await new Promise<{ status: number; type: string | undefined; range: string | undefined; body: string }>((resolve, reject) => {
+      httpGet(base + '/clip.mp4', { headers: { range: 'bytes=2-5' } }, (r) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c: Buffer) => chunks.push(c));
+        r.on('end', () => resolve({ status: r.statusCode ?? 0, type: r.headers['content-type'], range: r.headers['content-range'], body: Buffer.concat(chunks).toString() }));
+      }).on('error', reject);
+    });
+    expect(res).toEqual({ status: 206, type: 'video/mp4', range: 'bytes 2-5/10', body: '2345' });
+    expect(byteRange('bytes=4-', 10)).toEqual({ start: 4, end: 9 });
+    expect(byteRange('bytes=-3', 10)).toEqual({ start: 7, end: 9 });
+    expect(byteRange('bytes=0-99', 10)).toEqual({ start: 0, end: 9 });
+    expect(byteRange('bytes=12-', 10)).toBe('invalid');
+    expect(byteRange('', 10)).toBeNull();
+    expect(byteRange('bytes=0-1,4-5', 10)).toBeNull();
   });
 });
