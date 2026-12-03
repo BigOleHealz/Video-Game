@@ -348,7 +348,7 @@ function swimMaterial(
  * (the node transforms above it only cancel out or move it). Snout to -Z, then centred and scaled to 1 m on every
  * axis, so each species' size is its body size.
  */
-function unitFish(mesh: THREE.Mesh): THREE.BufferGeometry {
+export function unitFish(mesh: THREE.Mesh): THREE.BufferGeometry {
   const geometry = mesh.geometry.clone();
   geometry.rotateY(-Math.PI / 2);
   geometry.computeBoundingBox();
