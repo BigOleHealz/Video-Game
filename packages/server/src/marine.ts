@@ -28,6 +28,7 @@ import {
   ARCH_CENTRE,
   debrisTouches,
   DEBRIS_SITE,
+  VENT_SITE,
   type MarineSnapshot,
   type Ray,
   type Rng,
@@ -62,7 +63,7 @@ export const GROUP_CALVES = 2;
 
 /**
  * Hammerheads: a small school on each of the bay's dive sites (the deep shipwreck, the old wooden wreck and the living
- * reefs, the Arches and the debris field; not the city rubble, which is by the spawn and murky), looping the site in mid-water. Real ones almost never
+ * reefs, the Arches, the debris field and the bubble vents; not the city rubble, which is by the spawn and murky), looping the site in mid-water. Real ones almost never
  * go for people, so these don't hunt: a swimmer who comes close sees them turn and slip away. They can be shot or
  * speared like anything else, and their bodies feed the great whites.
  */
@@ -73,6 +74,7 @@ export const HAMMERHEAD_SITES: readonly { x: number; z: number; radius: number }
   ...REEF_SITES.filter((r) => r.style === 'reef'),
   { x: ARCH_CENTRE.x, z: ARCH_CENTRE.z, radius: 30 },
   { x: DEBRIS_SITE.x + 30, z: DEBRIS_SITE.z, radius: 35 },
+  { x: VENT_SITE.x, z: VENT_SITE.z, radius: VENT_SITE.radius + 6 },
 ];
 /** A swimmer this close (m) turns a hammerhead away, and it keeps going this fast (m/s) until clear. */
 export const HAMMERHEAD_SHY = 7;

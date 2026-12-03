@@ -28,6 +28,7 @@ import type { AssetLibrary } from './assets';
 import { ReefWall, wallQuality, type WallQuality } from './reef/reef-wall';
 import { ArchesView, archesQuality, type ArchesQuality } from './reef/arches-view';
 import { DebrisFieldView } from './reef/debris-view';
+import { VentsView, ventsQuality } from './reef/vents-view';
 import { grassCover } from './reef/seagrass';
 import { causticLight, depthBelow, ocean, throughWater } from './reef/water-light';
 
@@ -74,11 +75,13 @@ export interface UnderwaterQuality {
   arches: ArchesQuality;
   /** The sunken plane's model detail (0 full, 1 reduced). */
   planeLod: number;
+  /** The bubble vents: bubbles per strong vent. */
+  vents: { bubbles: number };
 }
 export function underwaterQuality(tier: 'low' | 'medium' | 'high', refraction: boolean): UnderwaterQuality {
-  if (tier === 'low') return { motes: 220, shafts: 10, fromAbove: false, wall: wallQuality(tier), arches: archesQuality(tier), planeLod: 1 };
-  if (tier === 'medium') return { motes: 600, shafts: 18, fromAbove: refraction, wall: wallQuality(tier), arches: archesQuality(tier), planeLod: 0 };
-  return { motes: 1000, shafts: 26, fromAbove: refraction, wall: wallQuality(tier), arches: archesQuality(tier), planeLod: 0 };
+  if (tier === 'low') return { motes: 220, shafts: 10, fromAbove: false, wall: wallQuality(tier), arches: archesQuality(tier), planeLod: 1, vents: ventsQuality(tier) };
+  if (tier === 'medium') return { motes: 600, shafts: 18, fromAbove: refraction, wall: wallQuality(tier), arches: archesQuality(tier), planeLod: 0, vents: ventsQuality(tier) };
+  return { motes: 1000, shafts: 26, fromAbove: refraction, wall: wallQuality(tier), arches: archesQuality(tier), planeLod: 0, vents: ventsQuality(tier) };
 }
 
 /**
@@ -101,6 +104,8 @@ export class Underwater {
   readonly arches: ArchesView;
   /** The debris field off the east side: containers down the wall and the sunken plane. */
   readonly debris: DebrisFieldView;
+  /** The bubble vents northeast of the wreck: chimneys, mats and bubble streams. */
+  readonly vents: VentsView;
   private surface: THREE.Mesh;
   private surfaceMaterial: THREE.MeshBasicNodeMaterial;
   /** Exponential fog, always on the scene (density 0 above water) so diving doesn't recompile shaders. */
@@ -147,6 +152,7 @@ export class Underwater {
     this.wall = new ReefWall(this.assets, this.quality.wall, this.deepMaterial);
     this.arches = new ArchesView(this.assets, this.quality.arches);
     this.debris = new DebrisFieldView(lands, this.assets, this.quality.planeLod);
+    this.vents = new VentsView(this.quality.vents);
     this.surfaceMaterial = surfaceMaterial(this.uSun, this.uDay, this.uWater);
     // The surface from below, over the whole sea and a margin past its walls (one quad: the fog hides its far reaches).
     const sea = BAY_BOUNDS;
@@ -166,7 +172,7 @@ export class Underwater {
     this.motes.name = 'motes';
     this.motes.frustumCulled = false;
     this.motes.renderOrder = 3;
-    this.group.add(this.bed, this.deepBed, this.wall.group, this.arches.group, this.debris.group, this.rocks.group, this.surface, this.shafts, this.motes);
+    this.group.add(this.bed, this.deepBed, this.wall.group, this.arches.group, this.debris.group, this.vents.group, this.rocks.group, this.surface, this.shafts, this.motes);
     this.group.visible = false;
   }
 
@@ -189,6 +195,7 @@ export class Underwater {
     // Built ahead of being seen (from the surface on the way out, too).
     this.arches.update(camera.position.x, camera.position.z);
     this.debris.update(camera.position.x, camera.position.z);
+    this.vents.update(camera.position.x, camera.position.z);
     if (depth > 0) {
       const p = camera.position;
       const clarity = waterClarity(p.x, p.z);
@@ -237,6 +244,7 @@ export class Underwater {
     this.wall.dispose();
     this.arches.dispose();
     this.debris.dispose();
+    this.vents.dispose();
     this.surface.geometry.dispose();
     this.shafts.geometry.dispose();
     this.motes.geometry.dispose();

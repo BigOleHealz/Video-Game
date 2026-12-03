@@ -5,6 +5,7 @@ import { CoralKind, REEF_SITES, WRECKS } from './reefs';
 import { BAY_BOUNDS, DEEP_WRECK_SITE, inBay, onLandOrWall, outsideShelf, POCKET_ZONE, seabedY, WATER_LEVEL } from './water';
 import { nearArches } from './sea-arches';
 import { inDebrisFootprint, PLANE } from './debris-field';
+import { nearVents } from './vents';
 import type { Land } from './world/block';
 
 /** Something growing on or round an outcrop: a sea fan, a sea rod or a tube sponge, drawn like the reef's own. */
@@ -75,6 +76,7 @@ export function seabedOutcrops(lands: readonly Land[]): Outcrops {
     if (Math.hypot(DEEP_WRECK_SITE.x - x, DEEP_WRECK_SITE.z - z) < DEEP_WRECK_SITE.radius + 20) return false;
     if (nearArches(x, z, 10)) return false;
     if (inDebrisFootprint(x, z, 6) || Math.hypot(x - PLANE.x, z - PLANE.z) < 14) return false;
+    if (nearVents(x, z, 8)) return false;
     for (const t of treasure) if (Math.hypot(t.x - x, t.z - z) < 8) return false;
     return depthAt(x, z) >= minDepth;
   };
