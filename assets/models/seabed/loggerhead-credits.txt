@@ -1,0 +1,7 @@
+"Loggerhead Turtle" by Ra_in_coat
+https://sketchfab.com/3d-models/loggerhead-turtle-42aaed2a8085424b9aeaa3f3394eeb3a
+
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A loggerhead sea turtle, rig and swim animation baked to the rest pose (flippers out) and removed. The game flaps the flippers in the vertex shader. Turned nose to -Z.
