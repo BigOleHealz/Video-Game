@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EXTRAS, EYEWEAR, HATS, type Look } from '@game/shared';
-import { tonesOf, type BodyFit } from './outfit-dye';
+import { hatFit, tonesOf, type BodyFit } from './outfit-dye';
 import { bodyOf } from './player-look';
 
 /**
@@ -187,26 +187,6 @@ function hatParts(kind: string): Part[] {
   return [[g, felt], [geometries.get('fedora-brim')!, felt], [geometries.get('fedora-band')!, cloth(colour === 'straw' ? 0x2a2420 : 0x0d0d0e, 0.6)]];
 }
 
-/** A hat's back stretched over a bun (the fit's `bun`: how far back it reaches as a share of the skull's half depth). */
-function overBun(parts: Part[], bun: number): Part[] {
-  if (bun < 1.02) return parts;
-  return parts.map(([g, m]) => [
-    geometry(`${g.uuid}-bun${bun}`, () => {
-      const out = g.clone();
-      const p = out.attributes.position!;
-      // Stretch from just behind the middle, easing in so the sides stay round.
-      for (let i = 0; i < p.count; i++) {
-        const z = p.getZ(i);
-        if (z < 0) p.setZ(i, z * (1 + (bun - 1) * Math.min(1, -z / REF_Z) ** 0.7));
-      }
-      // The normals stay as they were: the stretch is gentle, and the merged pieces are unindexed, so recomputing
-      // them would facet every face.
-      return out;
-    }),
-    m,
-  ]);
-}
-
 /** A lens outline (x right, y up), centred, for the right eye; the left mirrors it. */
 function outline(kind: string): THREE.Vector2[] {
   const pts: THREE.Vector2[] = [];
@@ -337,11 +317,13 @@ export function dressBody(model: THREE.Object3D, look: Look): void {
   const turn = faceTurn(t);
   const hat = look.hat ? HATS[look.hat - 1] : undefined;
   if (hat) {
-    // A few millimetres of room: knit ribs and seams must not dip into the forehead.
-    const sx = (fit.rx + 0.004) / REF_X, sz = (fit.rz + 0.006) / REF_Z;
-    // Taller only where the hair stands up under it; the band's half widths already take in the hair round it.
-    const sy = Math.max(1, (fit.crown - fit.band + 0.01) / REF_CROWN);
-    attach(model, 'Bip01_Head', overBun(hatParts(hat.kind), fit.bun), new THREE.Matrix4().compose(new THREE.Vector3(fit.cx, fit.band, fit.cz), turn, new THREE.Vector3(sx, sy, sz)));
+    // Round the skull and the hair hugging it (thick hair goes under it, see hatFit). A few millimetres of room: knit
+    // ribs and seams must not dip into the forehead. A bun pokes out of the back, as it does from a real cap.
+    const h = hatFit(fit);
+    const sx = (h.rx + 0.004) / REF_X, sz = (h.rz + 0.006) / REF_Z;
+    // Taller only where the head stands up under it.
+    const sy = Math.max(1, h.crown / REF_CROWN);
+    attach(model, 'Bip01_Head', hatParts(hat.kind), new THREE.Matrix4().compose(new THREE.Vector3(h.cx, h.band, h.cz), turn, new THREE.Vector3(sx, sy, sz)));
   }
   const eyes = look.eyes ? EYEWEAR[look.eyes - 1] : undefined;
   if (eyes) attach(model, 'Bip01_Head', glassesParts(eyes.kind, fit), new THREE.Matrix4().compose(new THREE.Vector3(fit.cx, fit.eyeY, fit.eyeZ), turn, new THREE.Vector3(1, 1, 1)));

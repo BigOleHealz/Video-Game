@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { Node } from 'three/webgpu';
-import { clamp, exp, float, max, mix, positionGeometry, pow, smoothstep, texture, vec3 } from 'three/tsl';
+import { clamp, exp, float, max, mix, positionGeometry, pow, smoothstep, step, texture, vec3 } from 'three/tsl';
 import { HAIR_COLOURS, OUTFIT_COLOURS, type Look } from '@game/shared';
 import TONES from './body-tones.json';
 import { bodyOf } from './player-look';
@@ -24,6 +24,10 @@ export interface BodyFit {
   /** How far back a bun reaches, as a share of rz (1: none). */
   bun: number;
   crown: number;
+  /** The skull's half widths at the band, and the head mesh's own top (hair cards left out). */
+  skullX: number;
+  skullZ: number;
+  scalpTop: number;
   eyeY: number;
   eyeZ: number;
   temple: number;
@@ -37,6 +41,12 @@ export interface BodyTones {
   hair: string | null;
   headTop: number;
   headBottom: number;
+  /** The body mesh's height range and the foot joint's height in the bind pose (m): the outfit dye fades out over the shoes. */
+  bodyBottom: number;
+  bodyTop: number;
+  ankle: number;
+  /** The hair cards' bounds in the bind pose (m), or null for a body without them. */
+  cards: { min: number[]; max: number[] } | null;
   faceZ: number;
   outfit: number[][];
   fit: BodyFit;
@@ -79,8 +89,8 @@ function nodeMaterial(src: THREE.MeshStandardMaterial, colour: Node<'vec3'>): TH
 }
 
 /** The body material in these outfit colours (null leaves a colour as scanned). */
-function bodyDye(src: THREE.MeshStandardMaterial, t: BodyTones, first: string | null, second: string | null): THREE.Material {
-  const key = `b${keyOf(src)}:${first}:${second}`;
+function bodyDye(src: THREE.MeshStandardMaterial, t: BodyTones, first: string | null, second: string | null, shoes: Shoes): THREE.Material {
+  const key = `b${keyOf(src)}:${first}:${second}:${shoes.lo.toFixed(4)}:${shoes.hi.toFixed(4)}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const lin = texture(src.map!).rgb;
@@ -94,7 +104,8 @@ function bodyDye(src: THREE.MeshStandardMaterial, t: BodyTones, first: string | 
   // How near the texel is to each of the outfit's colours, as shares that add to 1.
   const near = t.outfit.map(([y, cb, cr]) => exp(c.y.sub(y!).pow(2).mul(0.35).add(c.cb.sub(cb!).pow(2).mul(1.6)).add(c.cr.sub(cr!).pow(2).mul(1.6)).div(-0.004)));
   const total = near.reduce<Node<'float'>>((a, b) => a.add(b), float(1e-6));
-  const cloth = float(1).sub(skin);
+  // Shoes keep their own colour: a dark outfit and dark shoes often share a cluster.
+  const cloth = float(1).sub(skin).mul(smoothstep(shoes.lo, shoes.hi, positionGeometry.y));
   let out: Node<'vec3'> = g;
   const apply = (slot: number, hex: string | null): void => {
     if (!hex || !t.outfit[slot]) return;
@@ -113,8 +124,8 @@ function bodyDye(src: THREE.MeshStandardMaterial, t: BodyTones, first: string | 
  * cards and the brows), so a dyed head of hair has no dark patches showing through. The strands' shading is squeezed
  * (a fair dye over dark hair would otherwise go stripy).
  */
-function hairDye(src: THREE.MeshStandardMaterial, t: BodyTones, hex: string, cards: boolean, scalp: Scalp = { lo: 0, hi: 0, mid: 0, ramp: 1 }): THREE.Material {
-  const key = `h${keyOf(src)}:${hex}:${cards ? 1 : [scalp.lo, scalp.hi, scalp.mid].map((v) => v.toFixed(4)).join()}`;
+function hairDye(src: THREE.MeshStandardMaterial, t: BodyTones, hex: string | null, cards: boolean, scalp: Scalp = { lo: 0, hi: 0, mid: 0, ramp: 1 }, tuck: Tuck | null = null): THREE.Material {
+  const key = `h${keyOf(src)}:${hex}:${cards ? 1 : [scalp.lo, scalp.hi, scalp.mid].map((v) => v.toFixed(4)).join()}:${tuck ? tuck.key : ''}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const lin = texture(src.map!).rgb;
@@ -123,7 +134,7 @@ function hairDye(src: THREE.MeshStandardMaterial, t: BodyTones, hex: string, car
   const tone = srgb(t.hair ?? '#1a1410');
   const [hy, hcb, hcr] = [luma(tone), (tone[2] - luma(tone)) * 0.564, (tone[0] - luma(tone)) * 0.713];
   const shade = clamp(c.y.div(Math.max(hy, 0.03)), 0, 2.2).mul(0.35).add(0.62);
-  const dye = vec3(...srgb(hex)).mul(shade);
+  const dye = hex ? vec3(...srgb(hex)).mul(shade) : g;
   let out: Node<'vec3'> = dye;
   if (!cards) {
     const chroma = c.cb.sub(hcb).mul(c.cb.sub(hcb)).add(c.cr.sub(hcr).mul(c.cr.sub(hcr))).sqrt();
@@ -135,8 +146,52 @@ function hairDye(src: THREE.MeshStandardMaterial, t: BodyTones, hex: string, car
     out = mix(g, dye, w);
   }
   const m = nodeMaterial(src, pow(max(out, vec3(0)), vec3(2.2)));
+  if (tuck) {
+    // Under a hat: the cards over the band and inside the hat's outline aren't drawn.
+    const p = positionGeometry;
+    const inside = p.x.sub(tuck.cx).div(tuck.rx).pow(2).add(p.z.sub(tuck.cz).div(tuck.rz).pow(2));
+    const hidden = step(tuck.band, p.y).mul(step(inside, float(1)));
+    m.opacityNode = texture(src.map!).a.mul(float(1).sub(hidden));
+    m.alphaTest = Math.max(src.alphaTest, 0.02);
+  }
   cache.set(key, m);
   return m;
+}
+
+/**
+ * Where a hat hides hair cards, in the cards' geometry units (built models are quantized): over the hat's edge and inside
+ * the hat's outline, a little wider than the hat so no strand pokes through its side.
+ */
+interface Tuck { band: number; cx: number; cz: number; rx: number; rz: number; key: string }
+function tuckLine(geometry: THREE.BufferGeometry, t: BodyTones, hat: HatFit): Tuck | null {
+  const c = t.cards;
+  if (!c) return null;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const box = geometry.boundingBox!;
+  const map = (axis: 0 | 1 | 2, m: number): number => {
+    const lo = box.min.getComponent(axis), hi = box.max.getComponent(axis);
+    return lo + ((m - c.min[axis]!) / Math.max(c.max[axis]! - c.min[axis]!, 1e-4)) * (hi - lo);
+  };
+  const per = (axis: 0 | 1 | 2): number => (box.max.getComponent(axis) - box.min.getComponent(axis)) / Math.max(c.max[axis]! - c.min[axis]!, 1e-4);
+  const tuck = { band: map(1, hat.band - 0.02), cx: map(0, hat.cx), cz: map(2, hat.cz), rx: hat.rx * 1.35 * per(0), rz: hat.rz * 1.35 * per(2) };
+  return { ...tuck, key: [tuck.band, tuck.cx, tuck.cz, tuck.rx, tuck.rz].map((v) => v.toFixed(4)).join() };
+}
+
+/** Where a hat sits on a body, in its bind pose (m): the band's height and centre, its half widths, and how far over the band its crown must clear. */
+export interface HatFit { band: number; cx: number; cz: number; rx: number; rz: number; crown: number }
+
+/** The tallest crown a hat stretches to over the band (m): over hair modelled higher still (an afro) the hat rides up. */
+const MAX_CROWN = 0.105;
+
+/**
+ * A hat's band on this body: round the skull, taking in at most 1.2 cm of hair hugging it (thicker hair, an afro or
+ * dreadlocks, goes under the hat: `dyeBody` hides those cards).
+ */
+export function hatFit(fit: BodyFit): HatFit {
+  // The head mesh's top, a centimetre of the hair cards on it, and a centimetre of room.
+  const top = fit.scalpTop + Math.min(fit.crown - fit.scalpTop, 0.01) + 0.01;
+  const band = Math.max(fit.band, top - MAX_CROWN);
+  return { band, cx: fit.cx, cz: fit.cz, rx: fit.skullX + Math.min(fit.rx - fit.skullX, 0.012), rz: fit.skullZ + Math.min(fit.rz - fit.skullZ, 0.012), crown: top - band };
 }
 
 /**
@@ -156,6 +211,19 @@ function scalpLine(geometry: THREE.BufferGeometry, t: BodyTones): Scalp {
   return { lo: box.max.y - 0.1 * perMetre, hi: box.max.y - 0.08 * perMetre, mid, ramp: 0.02 * perMetre };
 }
 
+/**
+ * Where the shoes stop on a body mesh, in its geometry's units (built models are quantized): the dye fades in from 3.5 cm
+ * to 1.2 cm under the ankle joint, about where a shoe's collar is (a trouser hem over it keeps the dye).
+ */
+interface Shoes { lo: number; hi: number }
+function shoeLine(geometry: THREE.BufferGeometry, t: BodyTones): Shoes {
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const box = geometry.boundingBox!;
+  const perMetre = (box.max.y - box.min.y) / Math.max(t.bodyTop - t.bodyBottom, 0.5);
+  const at = (m: number): number => box.min.y + (m - t.bodyBottom) * perMetre;
+  return { lo: at(t.ankle - 0.035), hi: at(t.ankle - 0.012) };
+}
+
 /** Puts a look's colours on a body built from its model (in place; a default look leaves it as loaded). */
 export function dyeBody(model: THREE.Object3D, look: Look): void {
   const t = tonesOf(bodyOf(look).model);
@@ -163,14 +231,15 @@ export function dyeBody(model: THREE.Object3D, look: Look): void {
   const first = look.outfit ? OUTFIT_COLOURS[look.outfit - 1] ?? null : null;
   const second = look.outfit2 ? OUTFIT_COLOURS[look.outfit2 - 1] ?? null : null;
   const hair = look.hair ? HAIR_COLOURS[look.hair - 1] ?? null : null;
-  if (!first && !second && !hair) return;
+  const hat = look.hat ? hatFit(t.fit) : null;
+  if (!first && !second && !hair && !hat) return;
   model.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh || Array.isArray(mesh.material)) return;
     const src = mesh.material as THREE.MeshStandardMaterial;
     if (!src.map) return;
-    if ((first || second) && src.name.endsWith('_body')) mesh.material = bodyDye(src, t, first, second);
-    else if (hair && src.name.endsWith('_opacity')) mesh.material = hairDye(src, t, hair, true);
+    if ((first || second) && src.name.endsWith('_body')) mesh.material = bodyDye(src, t, first, second, shoeLine(mesh.geometry, t));
+    else if ((hair || hat) && src.name.endsWith('_opacity')) mesh.material = hairDye(src, t, hair, true, undefined, hat && tuckLine(mesh.geometry, t, hat));
     else if (hair && src.name.endsWith('_head')) mesh.material = hairDye(src, t, hair, false, scalpLine(mesh.geometry, t));
   });
 }
