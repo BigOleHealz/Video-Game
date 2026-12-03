@@ -4,12 +4,14 @@ import { Buttons } from './movement';
 import { initPhysics } from './physics';
 import {
   BRIDGE_TOP,
+  BRIDGE_WINDOWS,
   BULKHEAD_HOLE,
   COMPANIONWAY,
   DECK_A_TOP,
   HATCHES,
   HOUSE,
   insideWreck,
+  shelteredInWreck,
   MAIN_DECK,
   PLACED_WRECK_BOXES,
   sectionToWorld,
@@ -159,6 +161,34 @@ describe('the shipwreck', () => {
     const outside = at(stern, -16.4, -8, 0);
     expect(Math.hypot(p.x - outside.x, p.z - outside.z)).toBeLessThan(0.5);
     expect(HOUSE.v0).toBeGreaterThan(-8);
+    sim.dispose();
+  });
+  it('lets a diver swim out of the bridge through its open front windows and back in, and not through the console bay', () => {
+    for (const w of BRIDGE_WINDOWS) {
+      const v = (w.v0 + w.v1) / 2;
+      const start = at(stern, -16.5, v, DECK_A_TOP + 0.1);
+      const { sim, to } = diver(start.x, start.y, start.z);
+      // On the bridge, under its roof: sheltered from sharks.
+      expect(shelteredInWreck(start.x, start.y, start.z)).toBe(true);
+      // Forward, over the sill and out through the window over the foredeck.
+      let p = to(at(stern, -11, v, DECK_A_TOP + 0.4), 30 * 5);
+      const out = at(stern, -11, v, 0);
+      expect(Math.hypot(p.x - out.x, p.z - out.z)).toBeLessThan(0.5);
+      // And back in.
+      p = to(at(stern, -16.5, v, DECK_A_TOP + 0.4), 30 * 5);
+      expect(Math.hypot(p.x - start.x, p.z - start.z)).toBeLessThan(0.5);
+      sim.dispose();
+    }
+    // The middle window, over the console, is still too low to get through.
+    const mid = at(stern, -16.5, 0.3, DECK_A_TOP + 0.1);
+    const { sim, to } = diver(mid.x, mid.y, mid.z);
+    const p = to(at(stern, -11, 0.3, DECK_A_TOP + 0.4), 30 * 5);
+    const { u } = (() => {
+      const dx = p.x - stern.x;
+      const dz = p.z - stern.z;
+      return { u: dx * Math.cos(stern.yaw) - dz * Math.sin(stern.yaw) };
+    })();
+    expect(u).toBeLessThan(HOUSE.u1);
     sim.dispose();
   });
 });

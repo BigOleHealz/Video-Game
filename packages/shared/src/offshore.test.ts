@@ -65,8 +65,8 @@ describe('the open sea past the islands', () => {
     for (const [edge, land] of [[BAY_BOUNDS.west, w], [BAY_BOUNDS.east, e], [BAY_BOUNDS.north, n], [BAY_BOUNDS.south, s]] as const) {
       expect(Math.abs(Math.abs(edge - land) - AIRSPACE_MARGIN)).toBeLessThan(50);
     }
-    expect(inBay(-800, -1050)).toBe(true);
-    expect(inBay(650, 650)).toBe(true);
+    expect(inBay(-500, -780)).toBe(true);
+    expect(inBay(420, 400)).toBe(true);
     expect(inBay(BAY_BOUNDS.east + 1, 0)).toBe(false);
   });
 
