@@ -65,7 +65,7 @@ describe('SeaGore', () => {
     expect(bite.out.chunks).toBeGreaterThanOrEqual(3);
     expect(bite.out.floating).toBe(true);
     expect(bite.out.blood).toBe(2);
-    expect(bite.out.splash).toBe(1);
+    expect(bite.out.splash).toBe(0);
     const last = record();
     drawTear({ ...e, last: true }, last.sinks, 'full', 22, 1);
     expect(last.out.chunks).toBeGreaterThan(bite.out.chunks);

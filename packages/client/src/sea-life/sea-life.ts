@@ -387,7 +387,7 @@ export class SeaLife {
         v.tear = 0;
         this.bite(a, 1.2);
         v.churn = 0.4;
-        this.onChurn?.(a.x - Math.sin(a.yaw) * 1.6, a.z - Math.cos(a.yaw) * 1.6, 0.8);
+        this.onChurn?.(a.x - Math.sin(a.yaw) * 1.6, a.z - Math.cos(a.yaw) * 1.6, 0.6);
       }
       if (a.phase === MarinePhase.Flinch) {
         // The spear lands: it jerks away in a burst of blood and spray.
@@ -438,9 +438,9 @@ export class SeaLife {
       v.churn -= dt;
       if (v.churn <= 0) {
         // A burst of white water now and then as its head breaks the surface (not a constant boil).
-        v.churn = 0.4;
+        v.churn = 0.55;
         const m = this.mouth(a, FORWARD);
-        this.onChurn?.(m.x, m.z, 0.55);
+        this.onChurn?.(m.x, m.z, 0.4);
       }
     } else v.tear = 99;
     if (dead) this.tugged(v, a, dt);

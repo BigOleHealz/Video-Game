@@ -120,8 +120,11 @@ export function drawBurst(e: BurstEvent, sinks: SeaGoreSinks, gore: SeaGoreLevel
 export function drawTear(e: TearEvent, sinks: SeaGoreSinks, gore: SeaGoreLevel, chunks: number, spray: number): void {
   const length = SPECIES[e.species].length * marineScale(e.id);
   const bulk = e.species === Species.Manatee ? 1.3 : e.species === Species.Shark ? 1.1 : e.species === Species.ManateeCalf ? 0.6 : 0.85;
-  sinks.splash(e.x, e.z, e.last ? 0.7 : 0.45);
-  if (gore === null) return;
+  // (No water column: the tearing shark's thrashing throws the white water, and a column per chunk read as smoke.)
+  if (gore === null) {
+    sinks.splash(e.x, e.z, 0.3);
+    return;
+  }
   const share = e.last ? 2.2 : 1;
   sinks.blood(e.x, e.y, e.z, 1.4 * bulk * share * spray);
   sinks.blood(e.x, WATER_LEVEL - 0.12, e.z, 1.2 * bulk * share * spray);
