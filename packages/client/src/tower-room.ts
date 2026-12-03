@@ -264,8 +264,7 @@ export function towerDoors(): { group: THREE.Group; dispose(): void } {
       const fascia = 0.5;
       solid(new THREE.BoxGeometry(span, 0.2, depth), 0x2a2018, face + door.out * (depth / 2), y + 0.1, door.z, outward);
       solid(new THREE.BoxGeometry(span + 0.06, fascia, 0.08), 0x2a2018, face + door.out * (depth + 0.04), y + fascia / 2 - 0.05, door.z, outward);
-      for (const t of [-0.05, fascia - 0.05]) solid(new THREE.BoxGeometry(span + 0.1, 0.04, 0.1), 0xc8a35a, face + door.out * (depth + 0.05), y + t, door.z, outward);
-      for (const s of [-1, 1]) solid(new THREE.BoxGeometry(0.06, fascia, depth), 0x2a2018, face + door.out * (depth / 2), y + fascia / 2 - 0.05, door.z + s * (span / 2 + 0.03), outward);
+      solid(new THREE.BoxGeometry(span + 0.1, 0.04, 0.1), 0xc8a35a, face + door.out * (depth + 0.05), y - 0.05, door.z, outward);
       // Downlights in its soffit (lit: they take the white patch in the sign canvas's spare row).
       for (let k = 0; k < 6; k++) glow(i * 2 + 1, 0.16, face + door.out * (0.6 + (k % 2) * 1.5), y - 0.006, door.z + (Math.floor(k / 2) - 1) * 2);
       c.fillStyle = '#fff3dc';
