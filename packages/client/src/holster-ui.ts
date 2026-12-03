@@ -1,5 +1,6 @@
 import { available, FlickPicker, HOLSTERS, pickedItem, type HolsterId, type HolsterItem, type HolsterMode } from './holsters';
 import { iconSvg } from './weapon-icons';
+import { control } from './input-hints';
 
 /**
  * The holster selector on screen (rules in holsters.ts). Hold Tab: the camera comes in a little, every holster shows as
@@ -116,7 +117,7 @@ export class HolsterUi {
     this.dim.className = 'hs-dim';
     this.lines.setAttribute('class', 'hs-lines');
     this.hint.className = 'hs-hint';
-    this.hint.innerHTML = touch ? 'Drag to a weapon and let go · or tap one' : 'Flick toward a holster · flick again for the next · let go of <b>Tab</b> to draw';
+    this.hint.innerHTML = touch ? 'Drag to a weapon and let go · or tap one' : `Flick toward a holster · flick again for the next · let go of <b>${control('weapon', false)}</b> to draw`;
     const seat = document.createElement('div');
     seat.className = 'hs-seat';
     seat.textContent = 'In a seat: window weapons only';

@@ -1,4 +1,5 @@
 import { shopAt, shopOffer, TICK_HZ, WEAPONS, ZOMBIE_NOTICES, ZOMBIE_SHOP, type ZombieStateMessage } from '@game/shared';
+import { keyTag } from './input-hints';
 
 export interface ZombieHud {
   title: string;
@@ -25,7 +26,7 @@ export function shopPrompt(state: ZombieStateMessage | null, x: number, z: numbe
   const spot = shopAt(x, z);
   if (spot < 0) return null;
   const offer = shopOffer(spot, owned, inHand);
-  const key = touch ? '' : ' (E)';
+  const key = keyTag('E', touch);
   const short = offer && state.points < offer.price ? ` · you have ${state.points.toLocaleString('en-US')}` : '';
   const price = offer ? offer.price.toLocaleString('en-US') : '';
   switch (offer?.what) {
