@@ -231,6 +231,15 @@ export class InputSampler {
   }
 
   sample(): InputCommand {
+    // Keys tapped on screen go down and up at once: the edge is all the game reads of them.
+    for (const code of this.touch.taps.splice(0)) {
+      this.press(code, true);
+      this.press(code, false);
+    }
+    if (this.touch.pick !== undefined) {
+      this.select = this.touch.pick;
+      this.touch.pick = undefined;
+    }
     const k = this.keys;
     const t = this.touch.axes();
     const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
@@ -275,11 +284,6 @@ export class InputSampler {
     // On foot only: at the wheel Aim brings the sidearm out of the window, so a click there must not hold it out.
     this.ready = this.touch.driving ? 0 : readyHold(this.ready, (buttons & Buttons.Fire) !== 0);
     if (this.ready > 0) buttons |= Buttons.Aim;
-    // The touch ROBOT button: the robot dog out, or back to the body from whatever we're flying.
-    if (this.touch.robotPressed) {
-      this.touch.robotPressed = false;
-      this.select = this.droneKey ?? DRONE_KEYS.robot;
-    }
     const select = this.select;
     this.usePressed = this.reloadPressed = this.switchPressed = this.flarePressed = this.detonatePressed = this.policePressed = this.jumpPressed = this.crouchPressed = this.pronePressed = false;
     this.select = undefined;
