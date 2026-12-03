@@ -205,6 +205,8 @@ export const HOLDS: readonly Hold[] = [
   // top tipped back toward the eyes (REMOTE_TILT).
   REMOTE_HOLD,
   REMOTE_HOLD,
+  // The robot dog's remote, held like the drones'.
+  REMOTE_HOLD,
   // SMG: shouldered like the carbine but shorter, the left hand under the handguard. Down the sights: the rear drum to
   // the hooded front post, about 50 mm over the bore.
   { pivot: [0.13, 1.4, 0.02], right: [0, -0.07, -0.22], left: [-0.01, -0.05, -0.42], muzzle: [0, 0, -0.68], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.16, sight: { at: [0, 0.05, -0.17], relief: 0.2 } },
@@ -264,7 +266,7 @@ export function flatGeometry(source: THREE.BufferGeometry, color: THREE.Color): 
 const PISTOL_AT: [number, number, number] = [HOLDS[1]!.right[0] - 0.03, HOLDS[1]!.right[1] + 0.05, HOLDS[1]!.right[2] - 0.05];
 
 /** Where each gun's model sits in the gun root in its usual hold (the carbine and rifle at the root itself). */
-const GUN_AT: readonly (readonly [number, number, number] | null)[] = [[0, 0, 0], PISTOL_AT, [0, 0, 0], null, null, null, [0, 0, 0], null, null, null, C4_AT, MINE_AT, null, null, REMOTE_AT, REMOTE_AT, [0, 0, 0], [0, 0, 0]];
+const GUN_AT: readonly (readonly [number, number, number] | null)[] = [[0, 0, 0], PISTOL_AT, [0, 0, 0], null, null, null, [0, 0, 0], null, null, null, C4_AT, MINE_AT, null, null, REMOTE_AT, REMOTE_AT, REMOTE_AT, [0, 0, 0], [0, 0, 0]];
 
 /** Seconds to bring the gun up to the eye (or back down): quick, as a trained shooter does. */
 export const ADS_TIME = 0.18;
@@ -1010,7 +1012,7 @@ export class Weapons {
     } else if (weapon === Weapon.Bat) mesh(this.bat, this.ash);
     else if (weapon === Weapon.C4) mesh(this.c4Geometry, this.chargeMaterial);
     else if (weapon === Weapon.Mine) mesh(this.mineGeometry, this.chargeMaterial);
-    else if (weapon === Weapon.CameraDrone || weapon === Weapon.BombDrone) mesh(this.remoteGeometry, this.remoteMaterial);
+    else if (weapon === Weapon.CameraDrone || weapon === Weapon.BombDrone || weapon === Weapon.RobotDog) mesh(this.remoteGeometry, this.remoteMaterial);
     else if (weapon === Weapon.Sword) {
       mesh(this.sword.blade, this.blade);
       mesh(this.sword.hilt, this.steel);
@@ -1037,7 +1039,7 @@ export class Weapons {
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
     // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
-    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar), this.model(Weapon.C4), this.model(Weapon.Mine), this.model(Weapon.Grenade), this.model(Weapon.Molotov), this.model(Weapon.CameraDrone), this.model(Weapon.BombDrone), this.model(Weapon.Smg), this.model(Weapon.Lmg)];
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar), this.model(Weapon.C4), this.model(Weapon.Mine), this.model(Weapon.Grenade), this.model(Weapon.Molotov), this.model(Weapon.CameraDrone), this.model(Weapon.BombDrone), this.model(Weapon.RobotDog), this.model(Weapon.Smg), this.model(Weapon.Lmg)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);

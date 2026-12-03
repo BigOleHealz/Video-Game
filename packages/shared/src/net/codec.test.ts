@@ -867,7 +867,17 @@ describe('drones on the wire', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.drones).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], drones: [drone] }));
-    bad[bad.length - 30 + 4] = 7 << 1;
+    bad[bad.length - 30 + 4] = 7 << 2;
     expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+
+  it('round-trip a robot dog with its body heading, gun elevation and rounds left, beside a quadcopter', () => {
+    const robot = { id: 9, owner: 4, kind: 2 as const, state: 0 as const, x: Math.fround(-3.5), y: Math.fround(0.25), z: Math.fround(8.75), vx: 1.8, vy: 0, vz: -0.5, yaw: -2.5, heading: 2.75, aim: -0.321, ammo: 377, battery: 99, health: 150, tick: 4300 };
+    const quad = { id: 7, owner: 3, kind: 0 as const, state: 0 as const, x: 1, y: 2, z: 3, vx: 0, vy: 0, vz: 0, yaw: 0, battery: 1, health: 30, tick: 4320 };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 4321, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], drones: [robot, quad] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const [r, q] = decoded.drones!;
+    expect({ ...r!, yaw: +r!.yaw.toFixed(3), heading: +r!.heading!.toFixed(3) }).toEqual(robot);
+    expect(q).toEqual(quad);
   });
 });

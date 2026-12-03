@@ -143,6 +143,8 @@ export interface SnapshotAudio {
   gunners?: ReadonlyMap<number, AircraftGunner>;
   /** Players firing a tank's coax machine gun this snapshot: their rounds keep the coax's own sound. */
   coaxGunners?: ReadonlySet<number>;
+  /** Players walking a robot dog who fired its machine gun (robot.ts): a belt-fed gun's sound, where its rounds land. */
+  robotGunners?: ReadonlySet<number>;
   blasts: readonly BlastEvent[];
 }
 
@@ -1018,7 +1020,9 @@ export class GameAudio {
         }
         continue;
       }
-      const weapon = snap.players.find((p) => p.id === shot.shooter)?.weapon ?? 0;
+      // A robot dog's gun lands its rounds like a rifle's (the remote is what's in its pilot's hands).
+      const robot = !!snap.robotGunners?.has(shot.shooter);
+      const weapon = robot ? 0 : snap.players.find((p) => p.id === shot.shooter)?.weapon ?? 0;
       // Where the round landed: concrete, dirt, wood, metal, water or flesh (a miss into the open air makes no sound).
       // A shotgun's pellets arrive as a run of shots: the first three are heard.
       const pelletRun = !!WEAPONS[weapon]?.pellets;
@@ -1031,7 +1035,7 @@ export class GameAudio {
       // A shotgun's pellets arrive as a run of shots from one shooter: one bang for them all.
       const pellet = !!WEAPONS[weapon]?.pellets && shot.shooter === lastShooter;
       lastShooter = shot.shooter;
-      if (!pellet) this.gunshot(weapon, from, false, snap.coaxGunners?.has(shot.shooter) ? 'coax' : undefined);
+      if (!pellet) this.gunshot(weapon, from, false, robot || snap.coaxGunners?.has(shot.shooter) ? 'coax' : undefined);
       // A bullet passing close by cracks over you before the report arrives.
       const near = nearestApproach(listener, shot.from, shot.to);
       if (near.distance < 5 && Math.hypot(from.x - listener.x, from.z - listener.z) > 12) {

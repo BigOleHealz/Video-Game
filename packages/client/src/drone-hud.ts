@@ -19,6 +19,9 @@ export interface DroneFeed {
   pitch: number;
   roll: number;
   touch: boolean;
+  /** A robot dog's: rounds left in its box, and its health (1 to 0). */
+  ammo?: number;
+  health?: number;
 }
 
 const CSS = `
@@ -62,6 +65,9 @@ body.drone-feed .hud,body.drone-feed .mm,body.drone-feed .mm-label,body.drone-fe
 .drone-osd.nosig .row,.drone-osd.nosig .frame,.drone-osd.nosig .center,.drone-osd.nosig .horizon{opacity:.25}
 .drone-osd.fpv{color:#fff;text-shadow:0 0 3px #000,0 0 1px #000}
 .drone-osd.fpv .vignette{position:absolute;inset:0;background:radial-gradient(ellipse at center,#0000 55%,#000a 100%)}
+.drone-osd.robot .rec i{display:none}
+.drone-osd.robot .center::before{left:-16px;width:32px}
+.drone-osd.robot .center::after{top:-16px;height:32px}
 .drone-osd .warn{position:absolute;top:22%;left:50%;transform:translateX(-50%);color:#ff5a4f;font-size:15px;opacity:0}
 `;
 
@@ -133,22 +139,31 @@ export class DroneHud {
     }
     this.shown = true;
     const fpv = feed.kind === DroneKind.Bomb;
+    const robot = feed.kind === DroneKind.Robot;
     if (this.kind !== feed.kind) {
       this.kind = feed.kind;
       this.root.classList.toggle('fpv', fpv);
-      this.el.frame!.hidden = fpv;
+      this.root.classList.toggle('robot', robot);
+      this.el.frame!.hidden = fpv || robot;
       this.el.vignette!.hidden = !fpv;
       this.el.horizon!.hidden = !fpv;
       this.el.mode!.textContent = fpv ? 'CHARGE ARMED' : '4K 30';
       this.el.rec!.firstElementChild!.toggleAttribute('hidden', fpv);
-      this.el.hint!.textContent = fpv ? (feed.touch ? 'FIRE: detonate · K: back to body' : 'Click: detonate · Space/C: up/down · K or Esc: back to body') : feed.touch ? 'J: back to body' : 'Space/C: up/down · Shift: fast · J or Esc: back to body';
+      this.el.hint!.textContent = robot
+        ? feed.touch ? 'FIRE: machine gun · TROT: faster · EXIT: back to body' : 'Click: fire · Shift: trot · Right-click: zoom · L: back'
+        : fpv ? (feed.touch ? 'FIRE: detonate · K: back to body' : 'Click: detonate · Space/C: up/down · K or Esc: back to body') : feed.touch ? 'J: back to body' : 'Space/C: up/down · Shift: fast · J or Esc: back to body';
     }
     const t = Math.floor(feed.seconds);
     this.el.clock!.textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
-    this.el.alt!.textContent = `H ${feed.altitude.toFixed(1)} m`;
+    this.el.alt!.textContent = robot ? `ARMOUR ${Math.round((feed.health ?? 1) * 100)}%` : `H ${feed.altitude.toFixed(1)} m`;
+    this.el.alt!.classList.toggle('low', robot && (feed.health ?? 1) < 0.3);
+    if (robot) {
+      this.el.mode!.textContent = (feed.ammo ?? 0) > 0 ? `7.62 · ${feed.ammo} RDS` : 'OUT OF AMMO';
+      this.el.mode!.classList.toggle('low', (feed.ammo ?? 0) < 50);
+    }
     this.el.dist!.textContent = `D ${Math.round(feed.distance)} m`;
     this.el.spd!.textContent = `${feed.speed.toFixed(1)} m/s`;
-    this.el.tilt!.textContent = fpv ? `ROLL ${Math.round((feed.roll * 180) / Math.PI)}°` : `GIMBAL ${Math.round((feed.pitch * 180) / Math.PI)}°`;
+    this.el.tilt!.textContent = fpv ? `ROLL ${Math.round((feed.roll * 180) / Math.PI)}°` : robot ? `GUN ${Math.round((feed.pitch * 180) / Math.PI)}°` : `GIMBAL ${Math.round((feed.pitch * 180) / Math.PI)}°`;
     const pct = Math.round(feed.battery * 100);
     this.el.battText!.textContent = `${pct}%`;
     (this.el.batt as HTMLElement).style.width = `${Math.max(0, Math.min(22, feed.battery * 22))}px`;
@@ -182,7 +197,7 @@ export class DroneHud {
     this.el.sink!.style.opacity = String(lost ? 1 : picturePull(signal));
     const out = lost || signal < 0.05;
     this.el.lost!.style.opacity = out ? (Math.floor(now / 450) % 2 ? '1' : '0.45') : '0';
-    this.el.lostText!.textContent = out ? (this.lastKindOf === DroneKind.Bomb ? 'MOTORS CUT' : 'LANDING WHERE IT IS') : '';
+    this.el.lostText!.textContent = out ? (this.lastKindOf === DroneKind.Bomb ? 'MOTORS CUT' : this.lastKindOf === DroneKind.Robot ? 'SITTING DOWN WHERE IT IS' : 'LANDING WHERE IT IS') : '';
     this.root.classList.toggle('nosig', out);
   }
 

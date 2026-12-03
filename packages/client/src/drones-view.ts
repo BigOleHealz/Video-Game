@@ -200,6 +200,8 @@ export class DronesView {
   sync(drones: readonly Drone[]): void {
     const live = new Set<number>();
     for (const d of drones) {
+      // Robot dogs walk: robots-view.ts draws them.
+      if (d.kind === DroneKind.Robot) continue;
       live.add(d.id);
       let v = this.views.get(d.id);
       if (!v) v = this.add(d);
@@ -217,7 +219,7 @@ export class DronesView {
   }
 
   private add(d: Drone): View {
-    const g = this.geometry[d.kind];
+    const g = this.geometry[d.kind === DroneKind.Bomb ? DroneKind.Bomb : DroneKind.Camera];
     const root = new THREE.Group();
     root.name = `drone-${d.id}`;
     const body = new THREE.Mesh(g.body, d.kind === DroneKind.Bomb ? this.carbon : this.material);
