@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import { BARS, barAt } from './drink';
+import { fracture, fixtures } from './destruction';
+import { walkInPlan, type Furniture, type PlanRect } from './walk-in';
+import { CITY } from './world/city';
+import { planBuilding, DOOR_OPENINGS } from './world/kit-plan';
+import { VENUES, venueOf } from './world/venues';
+
+const building = (id: string) => CITY.buildings.find((b) => b.id === id)!;
+const plan = (id: string) => walkInPlan(building(id), CITY);
+
+/** A piece's plan footprint. */
+function rect(f: Furniture): PlanRect {
+  const turned = Math.abs(Math.sin(f.yaw)) > 0.5;
+  const hw = (turned ? f.d : f.w) / 2;
+  const hd = (turned ? f.w : f.d) / 2;
+  return { x0: f.x - hw, x1: f.x + hw, z0: f.z - hd, z1: f.z + hd };
+}
+const overlaps = (a: PlanRect, b: PlanRect, m = 0) => a.x0 < b.x1 + m && b.x0 < a.x1 + m && a.z0 < b.z1 + m && b.z0 < a.z1 + m;
+
+describe('venues', () => {
+  it('every venue is a destructible walk-in building in the city', () => {
+    for (const id of Object.keys(VENUES)) expect(building(id)?.destructible, id).toBe(true);
+  });
+
+  for (const id of Object.keys(VENUES)) {
+    describe(id, () => {
+      const p = plan(id);
+      it('is one open street floor, furnished by its template', () => {
+        expect(p.rooms.filter((r) => r.storey === 0)).toHaveLength(1);
+        expect(p.furniture.length).toBeGreaterThan(15);
+      });
+      it('keeps every piece inside the walls and under the ceiling', () => {
+        for (const f of p.furniture) {
+          const r = rect(f);
+          expect(r.x0, f.kind).toBeGreaterThanOrEqual(p.inner.x0 - 1e-6);
+          expect(r.x1, f.kind).toBeLessThanOrEqual(p.inner.x1 + 1e-6);
+          expect(r.z0, f.kind).toBeGreaterThanOrEqual(p.inner.z0 - 1e-6);
+          expect(r.z1, f.kind).toBeLessThanOrEqual(p.inner.z1 + 1e-6);
+          expect(f.y + f.h, f.kind).toBeLessThanOrEqual(p.levels[0]!.ceiling + 1e-6);
+        }
+      });
+      it('leaves a clear way in at every door', () => {
+        const solid = p.furniture.filter((f) => f.solid).map(rect);
+        const free = p.doors.filter((d) => !solid.some((s) => overlaps(s, { x0: d.x0 - 0.6, x1: d.x1 + 0.6, z0: d.z0 - 0.6, z1: d.z1 + 0.6 })));
+        // Every street door but the open bays carrying the drink rail stays clear, and at least two do.
+        const bays = planBuilding(building(id), CITY).filter((q) => q.piece === 'ground-rollup-open').length;
+        expect(free.length).toBeGreaterThanOrEqual(Math.max(2, p.doors.length - bays));
+      });
+      it('keeps solid pieces apart', () => {
+        const solid = p.furniture.filter((f) => f.solid);
+        for (let i = 0; i < solid.length; i++) for (let k = i + 1; k < solid.length; k++) expect(overlaps(rect(solid[i]!), rect(solid[k]!), -0.01), `${solid[i]!.kind} / ${solid[k]!.kind}`).toBe(false);
+      });
+      it('stands nothing taller than a counter against street glass, except on the back wall', () => {
+        // Tall solid pieces within 0.9 m of an outer wall must be on a wall with no street doors (the back wall).
+        const walls = [
+          { at: (r: PlanRect) => r.z0 - p.inner.z0, door: p.doors.some((d) => Math.abs(d.z1 - p.inner.z0) < 0.05) },
+          { at: (r: PlanRect) => p.inner.x1 - r.x1, door: p.doors.some((d) => Math.abs(d.x0 - p.inner.x1) < 0.05) },
+          { at: (r: PlanRect) => p.inner.z1 - r.z1, door: p.doors.some((d) => Math.abs(d.z0 - p.inner.z1) < 0.05) },
+          { at: (r: PlanRect) => r.x0 - p.inner.x0, door: p.doors.some((d) => Math.abs(d.x1 - p.inner.x0) < 0.05) },
+        ];
+        for (const f of p.furniture.filter((x) => x.solid && x.h > 1.15)) {
+          for (const w of walls) if (w.at(rect(f)) < 0.9) expect(w.door, `${f.kind} against a front`).toBe(false);
+        }
+      });
+      it('stays within the server collider budget', () => {
+        const b = building(id);
+        const chunks = fracture(b, 0, CITY, p);
+        expect(fixtures(p, chunks).length).toBeLessThanOrEqual(40);
+      });
+    });
+  }
+});
+
+describe('beach bar', () => {
+  const b = building('market-1');
+  it('opens its whole avenue front in roll-up bays', () => {
+    const east = planBuilding(b, CITY).filter((q) => q.y < 1 && Math.abs(q.x - (b.x + b.w / 2)) < 0.01 && Math.abs(Math.cos(q.yaw)) < 0.5 && q.piece.startsWith('ground-'));
+    expect(east.length).toBeGreaterThanOrEqual(5);
+    expect(east.every((q) => q.piece === 'ground-rollup-open')).toBe(true);
+    expect(DOOR_OPENINGS['ground-rollup-open']).toBeDefined();
+  });
+  it('has a drink rail with stools looking out, and a bar the drinks system serves', () => {
+    const p = plan('market-1');
+    const rails = p.furniture.filter((f) => f.kind === 'drink-rail');
+    expect(rails.length).toBeGreaterThanOrEqual(3);
+    // Stools at the rail face the street (+x).
+    const out = p.furniture.filter((f) => f.kind === 'stool' && f.x > b.x + b.w / 2 - 2);
+    expect(out.length).toBeGreaterThanOrEqual(6);
+    for (const s of out) expect(Math.sin(s.yaw)).toBeCloseTo(1);
+    const counter = p.furniture.find((f) => f.kind === 'bar-counter')!;
+    const r = rect(counter);
+    const bar = BARS.find((x) => x.name === 'Low Tide bar')!;
+    // The drinks zone is the guest side of the counter, along its whole length.
+    expect(bar.zone.x0).toBeCloseTo(r.x1, 1);
+    expect(bar.zone.z0).toBeGreaterThanOrEqual(r.z0 - 0.1);
+    expect(bar.zone.z1).toBeLessThanOrEqual(r.z1 + 0.1);
+    expect(barAt(r.x1 + 0.5, counter.z)).toBe(BARS.indexOf(bar));
+    expect(bar.counter.x).toBeCloseTo(counter.x, 1);
+    expect(bar.counter.y).toBeGreaterThan(counter.h);
+  });
+});
+
+describe('bodega', () => {
+  it('has coolers, a caged counter, aisles and an ATM', () => {
+    const kinds = new Set(plan('market-2').furniture.map((f) => f.kind));
+    for (const k of ['cooler', 'counter-cage', 'cig-rack', 'shelf-double', 'atm', 'hot-counter'] as const) expect(kinds.has(k), k).toBe(true);
+  });
+  it('closes its back street front (no doors there)', () => {
+    const b = building('market-2');
+    const west = planBuilding(b, CITY).filter((q) => q.y < 1 && Math.abs(q.x - (b.x - b.w / 2)) < 0.01 && Math.abs(Math.cos(q.yaw)) < 0.5 && q.piece.startsWith('ground-'));
+    expect(west.some((q) => q.piece.includes('door'))).toBe(false);
+    expect(venueOf('market-2')?.kind).toBe('bodega');
+  });
+});
