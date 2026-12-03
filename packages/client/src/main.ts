@@ -224,6 +224,7 @@ import { WhaleSharkView, whaleSharkRange } from './sea-life/whale-shark';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { wallGrowth } from './reef/reef-wall';
 import { archGrowth } from './reef/arches-view';
+import { debrisGrowth } from './reef/debris-view';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
@@ -1195,7 +1196,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const seagrass = new Seagrass(layout.lands, grassQuality(profile.tier, profile.water.refraction));
   world.scene.add(seagrass.group);
   // Sea fans, rods and sponges on the rock outcrops across the open floor between the reefs, and along the reef wall's ledges.
-  const outcropLife = new SeabedGrowth([...seabedOutcrops(layout.lands).growth, ...wallGrowth(), ...archGrowth()], growthQuality(profile.tier, profile.water.refraction));
+  const outcropLife = new SeabedGrowth([...seabedOutcrops(layout.lands).growth, ...wallGrowth(), ...archGrowth(), ...debrisGrowth(layout.lands)], growthQuality(profile.tier, profile.water.refraction));
   world.scene.add(outcropLife.group);
   // The big shipwreck on the deep floor north of Lantern Point (built and loaded only once the camera nears it).
   const shipwreck = new ShipwreckView(haveAssets ? assets : null, wreckQuality(profile.tier, profile.water.refraction), profile.tier);
@@ -2743,6 +2744,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The Arches dive site: built yet, its triangles; archesNow() finishes the build at once (a slow headless renderer). */
     get arches() { return { ready: underwater.arches.ready, triangles: underwater.arches.triangles() }; },
     archesNow() { underwater.arches.finish(); },
+    /** The debris field: whether the sunken plane is drawn. */
+    get debrisField() { return { plane: underwater.debris.planeReady }; },
     /** Drones as drawn (shared drones.ts fields plus where each is drawn), and ours while we fly it (null on foot). */
     get drones() { return dronesView.list().map((d) => ({ ...d, drawn: dronesView.drawn(d.id) })); },
     get flyingDrone() { return droneNow ? { ...droneNow } : null; },

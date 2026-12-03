@@ -1506,6 +1506,15 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 The wooden wreck east of the reefs. Merged, reduced, re-centred and its texture resized (photogrammetry scan downloaded from Sketchfab).
+
+### reef/sunken-plane
+
+"Sunken plane in the Morrison Quarry" by christian.remillard
+https://sketchfab.com/3d-models/sunken-plane-in-the-morrison-quarry-4afaf7f755dd41d2963dc6bdcf79c6b5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A twin-engine plane on the plateau's edge in the debris field. The scanned quarry floor round it was cut away, then it was turned, reduced and its texture resized (photogrammetry scan downloaded from Sketchfab).
 ## props/garden/rose-cards
 
 "Rose bush" by RosticOstafi
