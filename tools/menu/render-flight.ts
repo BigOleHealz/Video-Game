@@ -1,11 +1,11 @@
 /**
  * Renders the home screen's backdrop: one slow turn round all the islands, one PNG per frame.
- * The cloud renders in software at about a frame every 7 s, so each frame is stepped by Playwright's clock with a fixed
+ * The cloud renders in software at about a frame every 6 s, so each frame is stepped by Playwright's clock with a fixed
  * game step (debug.fixedDt) and the camera placed by the screenshot camera (debug.view): the result is smooth and the
  * same every run. Run against a built client served by a game server with no traffic or pedestrians:
  *   PORT=8788 STATIC_DIR=<built client> PEDS=0 TRAFFIC=0 WARMUP_TICKS=0 npx tsx packages/server/src/main.ts
- *   npx tsx tools/menu/render-flight.ts /tmp/flight 360
- * then tools/menu/encode-flight.sh /tmp/flight. About 45 minutes for 360 frames (a frame every 7 s).
+ *   npx tsx tools/menu/render-flight.ts /tmp/flight 240 0 1024 576
+ * then tools/menu/encode-flight.sh /tmp/flight. About 25 minutes for 240 frames (a frame every 6 s).
  */
 import { mkdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
@@ -38,7 +38,7 @@ export function flightPose(i: number, n: number): number[] {
 }
 
 async function main(): Promise<void> {
-  const [, , outDir = '/tmp/flight', frames = '360', start = '0', w = '1280', h = '720', end = frames] = process.argv;
+  const [, , outDir = '/tmp/flight', frames = '240', start = '0', w = '1280', h = '720', end = frames] = process.argv;
   mkdirSync(outDir, { recursive: true });
   const n = Number(frames);
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
