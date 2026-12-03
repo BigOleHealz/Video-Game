@@ -67,6 +67,7 @@ import {
   type DayClock,
   GEAR,
   hasGear,
+  isJetting,
   K9_STARS,
   starsFor,
   openWater,
@@ -92,6 +93,7 @@ import { Birds } from './birds';
 import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
+import { lookFromHex, lookToHex } from '@game/shared';
 import { Gear } from './gear';
 import { Drinks } from './drinks';
 import { Combat } from './combat';
@@ -489,7 +491,7 @@ export class Room {
     });
     this.economy.onItems = (id, items) => this.market.give(id, items);
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
-    this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
+    this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) }, undefined, { freeJetpack: this.combat.armory === 'testing', jetpack: this.mode !== 'zombies' });
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
       ? new Basketball(this.sim, {
           post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -581,16 +583,18 @@ export class Room {
   }
 
   /** A signed-in player's saved cash and unlocks ("gear:scuba"), on joining: replaces what a new player starts with. */
-  restoreSaved(id: number, saved: { cash: number; unlocks: readonly string[] }): void {
+  restoreSaved(id: number, saved: { cash: number; unlocks: readonly string[]; look?: string | null }): void {
     this.economy.restore(id, saved.cash);
+    const look = lookFromHex(saved.look);
+    if (look) this.looks.restore(id, look);
     for (const item of GEAR) if (saved.unlocks.includes(`gear:${item}`)) this.gear.restore(id, item);
   }
 
   /** What a signed-in player's save takes from the room: cash, unlocks and this session's tally. */
-  savedState(id: number): { cash: number; unlocks: string[]; kills: number; deaths: number } {
+  savedState(id: number): { cash: number; unlocks: string[]; kills: number; deaths: number; look: string } {
     const owned = this.gear.owned(id);
     const t = this.tallies.get(id);
-    return { cash: this.economy.cash(id), unlocks: GEAR.filter((item) => hasGear(owned, item)).map((item) => `gear:${item}`), kills: t?.kills ?? 0, deaths: t?.deaths ?? 0 };
+    return { cash: this.economy.cash(id), unlocks: GEAR.filter((item) => hasGear(owned, item)).map((item) => `gear:${item}`), kills: t?.kills ?? 0, deaths: t?.deaths ?? 0, look: lookToHex(this.looks.get(id)) };
   }
 
   /** A K9 for each wanted suspect who hasn't one, with the nearest officer after them on their feet. */
@@ -980,6 +984,13 @@ export class Room {
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
       if (s.scuba) snap.scuba = true;
+      if (s.jetpack) {
+        snap.jetpack = true;
+        if (s.jetFuel !== undefined) snap.jetFuel = s.jetFuel;
+      }
+      if (s.jetCut) snap.jetCut = s.jetCut;
+      if (s.jetThrust) snap.jetThrust = s.jetThrust;
+      if (s.vy && isJetting(s)) snap.vy = s.vy;
       const drink = this.drinks.view(id, this.tick);
       if (drink.drunk) snap.drunk = drink.drunk;
       if (drink.drinking) snap.drinking = true;

@@ -220,11 +220,12 @@ export function mountTouchControls(state: TouchState): () => void {
   hold(rise, (d) => { state.rise = d; });
   // In a drone's seat the button is the way back to the body (Escape does that).
   hold(use, (d) => { if (d) { if (state.drone) state.taps.push('Escape'); else state.usePressed = true; } });
-  hold(jump, (d) => { if (d) state.jumpPressed = true; });
-  // One stance button: a tap crouches (or stands), holding it goes prone.
+  hold(jump, (d) => { if (d) state.jumpPressed = true; state.jumpHeld = d; });
+  // One stance button: a tap crouches (or stands), holding it goes prone. Held, it's also the jetpack's let-down.
   let proneTimer = 0;
   let wentProne = false;
   hold(crouch, (d) => {
+    state.crouchHeld = d;
     clearTimeout(proneTimer);
     if (d) {
       wentProne = false;
@@ -332,6 +333,8 @@ export function mountTouchControls(state: TouchState): () => void {
     if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
     const counter = state.driving && state.tank && !state.flying ? 'SMOKE' : 'FLARE';
     if (flare.textContent !== counter) flare.textContent = counter;
+    const hop = state.jetpack ? 'THRUST' : 'JUMP';
+    if (jump.textContent !== hop) jump.textContent = hop;
     const label = state.flying ? 'HOVER' : w.name.toUpperCase() || 'WEAPON';
     if (swap.textContent !== label) swap.textContent = label;
     if (panel.classList.contains('open')) renderSlots();
