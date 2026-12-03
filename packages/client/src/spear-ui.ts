@@ -69,6 +69,17 @@ export class SpearUi {
     this.bannerUntil = performance.now() + 3500;
   }
 
+  /** A shark charging at you took the spear in time and flinched. */
+  parried(): void {
+    this.lastCatch = 'Parried!';
+    this.banner.replaceChildren();
+    const head = document.createElement('b');
+    head.textContent = 'Parried!';
+    this.banner.append(head, document.createElement('br'), 'The shark flinched and broke off its charge');
+    this.banner.style.display = 'block';
+    this.bannerUntil = performance.now() + 2200;
+  }
+
   /** Each frame, with the local player's predicted state and the tick being drawn. */
   frame(p: PlayerState | null, tick: number): void {
     const line = spearPrompt(p, this.touch, tick, this.state);

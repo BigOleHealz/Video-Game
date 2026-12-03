@@ -37,7 +37,7 @@ const CSS = `
 @keyframes hud-blink{50%{color:#4aa3ff}}
 .hud-wanted.off{opacity:.55}
 .hud-slots{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 72px);display:flex;gap:6px;font-size:10px;letter-spacing:.05em}
-.hud-slots span{padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.35);color:rgba(255,255,255,.6)}.hud-slots span.on{background:rgba(255,255,255,.85);color:#111;text-shadow:none}
+.hud-slots span{padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.35);color:rgba(255,255,255,.6)}.hud-slots span.on{background:rgba(255,255,255,.85);color:#111;text-shadow:none}.hud-slots span.hint{background:none;padding-left:0}
 .hud-toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-size:15px;letter-spacing:.1em;opacity:0;transition:opacity .6s}.hud-toast.on{opacity:1;transition:none}
 .hud-scope{position:absolute;inset:0;display:none;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 33vmin,rgba(0,0,0,.6) 33.4vmin,#000 34.5vmin)}
 .hud-scope.on{display:block}
@@ -461,7 +461,8 @@ export class Hud {
     const key = hidden ? '' : `${owned}:${weapon}`;
     if (key === this.slotsKey) return;
     this.slotsKey = key;
-    this.slots.innerHTML = hidden ? '' : WEAPONS.map((w, i) => (owned & weaponBit(i) ? `<span class="${i === weapon ? 'on' : ''}">${w.kind === 'throw' ? 'F' : slotKey(i)} ${w.name.toUpperCase()}</span>` : '')).join('');
+    // The holster selector (Tab) shows everything carried; here just the key for it. The number keys still work.
+    this.slots.innerHTML = hidden ? '' : '<span>TAB</span><span class="hint">HOLSTERS</span>';
   }
 
   /** Stars top right while wanted: flashing in a pursuit, steady with a countdown while the police search. */

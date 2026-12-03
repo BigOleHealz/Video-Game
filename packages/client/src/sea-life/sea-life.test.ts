@@ -67,6 +67,30 @@ describe('sea life view', () => {
   });
 });
 
+describe('shark bite blood', () => {
+  it('calls for the bite cloud on each bite, a bigger one on the kill, and still on a kill whose bite fell between two frames', () => {
+    const life = new SeaLife(null, { count: 5, range: 100, lod: 0 });
+    const bites: { y: number; amount: number }[] = [];
+    life.onBite = (_x, y, _z, amount) => bites.push({ y, amount });
+    const cam = camera();
+    life.update([shark({ phase: MarinePhase.Charge })], cam, 1 / 60);
+    life.update([shark({ phase: MarinePhase.Bite, y: WATER_LEVEL + 0.5 })], cam, 1 / 60);
+    expect(bites.map((b) => b.amount)).toEqual([1]);
+    expect(bites[0]!.y).toBeLessThan(WATER_LEVEL);
+    life.update([shark({ phase: MarinePhase.Feed })], cam, 1 / 60);
+    expect(bites.map((b) => b.amount)).toEqual([1, 3]);
+    // A low frame rate can step from the charge straight to the feed: the kill still bleeds, bigger.
+    const slow = new SeaLife(null, { count: 5, range: 100, lod: 0 });
+    const seen: number[] = [];
+    slow.onBite = (_x, _y, _z, amount) => seen.push(amount);
+    slow.update([shark({ phase: MarinePhase.Charge })], cam, 1);
+    slow.update([shark({ phase: MarinePhase.Feed })], cam, 1);
+    expect(seen).toEqual([4]);
+    life.dispose();
+    slow.dispose();
+  });
+});
+
 const manatee = (over: Partial<MarineSnapshot> = {}): MarineSnapshot => ({ id: 20, species: Species.Manatee, phase: MarinePhase.Cruise, x: 0, y: WATER_LEVEL - 1.5, z: -10, yaw: 0, pitch: 0, target: 0, ...over });
 
 describe('manatees', () => {
@@ -141,5 +165,36 @@ describe('manatees', () => {
     expect(size.x / size.z).toBeGreaterThan(0.28);
     expect(size.x / size.z).toBeLessThan(0.4);
     g.dispose();
+  });
+
+  it('jerks a parried shark in a burst of blood and spray, with spears riding its body', () => {
+    const life = new SeaLife(null, { count: 5, range: 100, lod: 0 });
+    const blood: number[] = [];
+    const churn: number[] = [];
+    life.onBlood = (_x, _y, _z, amount) => blood.push(amount);
+    life.onChurn = (_x, _z, size) => churn.push(size);
+    life.update([shark({ phase: MarinePhase.Charge })], camera(), 1 / 60);
+    expect(life.mount(1)).not.toBeNull();
+    expect(churn).toHaveLength(0);
+    life.update([shark({ phase: MarinePhase.Flinch })], camera(), 1 / 60);
+    expect(churn).toHaveLength(1);
+    expect(blood.length).toBeGreaterThan(0);
+    const views = (life as unknown as { views: Map<number, { root: THREE.Group }> }).views;
+    const rest = new THREE.Quaternion();
+    const root = views.get(1)!.root;
+    life.update([shark({ phase: MarinePhase.Charge })], camera(), 1 / 60);
+    rest.copy(root.quaternion);
+    life.update([shark({ phase: MarinePhase.Flinch })], camera(), 1 / 60);
+    // Thrown off its heading at once, and one splash for the whole flinch.
+    expect(root.quaternion.angleTo(rest)).toBeGreaterThan(0.3);
+    life.update([shark({ phase: MarinePhase.Flinch })], camera(), 1 / 60);
+    expect(churn).toHaveLength(2);
+    // The mount follows the body: the shark's place is in the matrix.
+    const at = new THREE.Vector3().setFromMatrixPosition(life.mount(1)!.matrix);
+    expect(at.toArray()).toEqual([0, WATER_LEVEL - 1, -10]);
+    // Gone from the water (blown apart or out of range): nothing to ride.
+    life.update([], camera(), 1 / 60);
+    expect(life.mount(1)).toBeNull();
+    life.dispose();
   });
 });

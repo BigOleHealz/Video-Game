@@ -1,6 +1,7 @@
 import { createRng } from './rng';
 import type { BlockLayout, Footprint } from './world/block';
 import { venueFurniture } from './walk-in-venues';
+import { HOTEL_BUILDING, hotelLobbyFurniture } from './towers/hotel-lobby';
 import { flatStyleOf, householdOf, venueOf, type Household, type VenueKind } from './world/venues';
 import { DOOR_OPENINGS, planBuilding, sides, storeys, walkInBase, type Side, type Storeys } from './world/kit-plan';
 
@@ -97,7 +98,9 @@ export type FurnitureKind =
   // Households (venues.ts HOUSEHOLDS).
   | 'bunk-bed' | 'beanbag' | 'toys' | 'grow-tent'
   // Lobbies by tenant and offices by company.
-  | 'turnstile' | 'key-wall' | 'luggage-cart' | 'plant-wall' | 'mailbox-wall' | 'bike-rack' | 'parcels' | 'cubicle' | 'boardroom-table';
+  | 'turnstile' | 'key-wall' | 'luggage-cart' | 'plant-wall' | 'mailbox-wall' | 'bike-rack' | 'parcels' | 'cubicle' | 'boardroom-table'
+  // A collision box the kit doesn't draw: a bespoke interior's piece, drawn by its own view (Hotel Maravela's lobby).
+  | 'fixture';
 
 /**
  * One piece of furniture: a box `w` wide (its local x), `d` deep (local z, +z is its front) and `h` tall, standing on
@@ -549,7 +552,10 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
   }
   for (const room of rooms) {
     const venue = room.storey === 0 ? venueOf(b.id) : null;
-    if (venue) {
+    if (room.storey === 0 && b.id === HOTEL_BUILDING) {
+      // Hotel Maravela's lobby is laid out by hand (towers/hotel-lobby.ts) and drawn by its own view.
+      furniture.push(...hotelLobbyFurniture(lv[0]!.floor));
+    } else if (venue) {
       // A half of a split front is furnished as its own venue, inside the party wall's faces.
       const half = PARTITION_THICKNESS / 2;
       const r: PlanRect = room.venue ? { x0: room.x0 + (room.x0 > inner.x0 + 0.01 ? half : 0), x1: room.x1 - (room.x1 < inner.x1 - 0.01 ? half : 0), z0: room.z0 + (room.z0 > inner.z0 + 0.01 ? half : 0), z1: room.z1 - (room.z1 < inner.z1 - 0.01 ? half : 0) } : room;
