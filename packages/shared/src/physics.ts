@@ -660,7 +660,8 @@ export class PhysicsWorld {
       if (chunk.carSkip) this.carSkips.add(c.handle);
       return c;
     };
-    this.chunks.set(chunk.id, box(first ?? chunk));
+    // A panel that is all hole (a glass pane gone) keeps a 1 cm speck at its top edge, so the chunk still has a collider to stand for it.
+    this.chunks.set(chunk.id, box(first ?? { x: chunk.x, y: chunk.y + chunk.hy - 0.005, z: chunk.z, hx: 0.005, hy: 0.005, hz: 0.005 }));
     if (rest.length) this.chunkExtras.set(chunk.id, rest.map(box));
     this.chunkData.set(chunk.id, chunk);
     for (const f of this.fixturesByOwner.get(chunk.id) ?? []) this.raiseFixture(f);

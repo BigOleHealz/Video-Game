@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, FISH, fishKey, fromBodyFrame, MAX_STUCK_PER_ANIMAL, fishPose, initPhysics, MAX_HEALTH, MoveMode, RESTOCK_TICKS, SCHOOLS, SPEAR_HEIGHT, SPEAR_RELOAD_TICKS, SpearHit, SWIM_REST_Y, TICK_HZ, WATER_LEVEL, type InputCommand, type SpearStateMessage } from '@game/shared';
+import { Buttons, CITY, FISH, fishKey, fromBodyFrame, MAX_STUCK_PER_ANIMAL, fishPose, initPhysics, MAX_HEALTH, MoveMode, RESTOCK_TICKS, SCHOOLS, SHOULDER_OFFSET, SPEAR_HEIGHT, SPEAR_RELOAD_TICKS, spearRay, SpearHit, SWIM_REST_Y, TICK_HZ, WATER_LEVEL, type InputCommand, type SpearStateMessage } from '@game/shared';
 import { Room } from './room';
 import { Spearfishing } from './spearfish';
 
@@ -19,10 +19,16 @@ function setup(x: number, z: number, depth = 1) {
   /** Aim at a point and fire. */
   const fireAt = (tx: number, ty: number, tz: number) => {
     const p = room.sim.players.get(id)!;
-    const dx = tx - p.x;
-    const dy = ty - (p.y + SPEAR_HEIGHT);
-    const dz = tz - p.z;
-    tick(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)), Buttons.Fire);
+    // The crosshair's ray leaves from over the right shoulder, so turn until that ray (not one from the chest) meets the target.
+    let yaw = 0;
+    let pitch = 0;
+    for (let k = 0; k < 4; k++) {
+      const o = spearRay(p.x, p.y, p.z, yaw, 0);
+      yaw = Math.atan2(-(tx - o.ox), -(tz - o.oz));
+      const q = spearRay(p.x, p.y, p.z, yaw, 0);
+      pitch = Math.atan2(ty - q.oy, Math.hypot(tx - q.ox, tz - q.oz));
+    }
+    tick(yaw, pitch, Buttons.Fire);
   };
   const sent: SpearStateMessage[] = [];
   const flush = () => room.spearfish.flush(room.players.keys(), (to, m) => to === id && sent.push(structuredClone(m)));
@@ -132,7 +138,7 @@ describe('Spearfishing', () => {
       hurtAnimal: () => over.killed ?? false,
       parryAnimal: () => state.parry,
       animalCarries: () => state.carries,
-      animalPose: () => ({ x: 160, y: SWIM_REST_Y - 1 + SPEAR_HEIGHT, z: -402, yaw: state.yaw, pitch: state.pitch }),
+      animalPose: () => ({ x: 160 + SHOULDER_OFFSET, y: SWIM_REST_Y - 1 + SPEAR_HEIGHT, z: -402, yaw: state.yaw, pitch: state.pitch }),
     });
     const fire = (tick: number) => reef.input(id, { seq: tick, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Fire }, true, tick);
     return { reef, state, fire, id };
@@ -176,5 +182,20 @@ describe('Spearfishing', () => {
     killed.fire(10);
     expect(killed.reef.stateFor(killed.id).shots[0]!.parry).toBe(false);
     expect(killed.reef.stateFor(killed.id).stuck).toHaveLength(1);
+  });
+
+  it('sends the spear through the crosshair, not parallel to it from the chest', () => {
+    // Open water well clear of the reef, facing -z with nothing to hit: a miss reports the line the spear took.
+    const { room, id, tick, sent, flush } = setup(300, -300, 3);
+    for (let i = 0; i < 39; i++) tick();
+    const p = room.sim.players.get(id)!;
+    tick(0, 0, Buttons.Fire);
+    flush();
+    const shot = sent.at(-1)!.shots[0]!;
+    // It leaves from the camera's orbit point, SHOULDER_OFFSET to the right of the body, and runs straight ahead,
+    // so at any range it is still on the crosshair's line (x of the body plus the offset), not left of it.
+    expect(shot.from[0]).toBeCloseTo(p.x + SHOULDER_OFFSET, 3);
+    expect(shot.to[0]).toBeCloseTo(p.x + SHOULDER_OFFSET, 3);
+    expect(shot.to[2]).toBeLessThan(shot.from[2]);
   });
 });

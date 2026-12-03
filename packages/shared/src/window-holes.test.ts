@@ -6,6 +6,7 @@ import { Buttons, MoveMode } from './movement';
 import type { InputCommand } from './input';
 import { CITY } from './world/city';
 import { GlassMap } from './glass';
+import { HOUSES } from './estates/houses';
 import { LEDGE_TICKS, LedgeKind } from './ledge';
 import { cutPanel, paneHoles, WindowHoles, type PanelBox } from './window-holes';
 import { Destruction } from './destruction';
@@ -213,5 +214,59 @@ describe('WindowHoles', () => {
       }
     }
     expect(checked).toBeGreaterThan(500);
+  });
+});
+
+describe('hand-placed glass walls', () => {
+  it('a gone mansion glass pane is open to the body: a ray through its middle hits the wall when whole, and no wall chunk when gone', () => {
+    const map = new GlassMap(CITY);
+    const sim = new Simulation(CITY);
+    sim.useGlass(map);
+    let tested = 0;
+    for (const id of map.ids()) {
+      if (!map.exact(id) || !HOUSES.some((h) => h.buildings[0] === map.buildingOf(id))) continue;
+      if (!paneHoles(map, id).length) continue;
+      const r = map.rect(id)!;
+      const mid = { x: r.x + r.dx * r.width / 2, z: r.z + r.dz * r.width / 2 };
+      const y = r.y + r.height / 2;
+      const ray = () => sim.physics.raycast(mid.x - r.nx * 1.5, y, mid.z - r.nz * 1.5, r.nx, 0, r.nz, 3);
+      sim.setPaneGone(id, false);
+      const at = (h: ReturnType<typeof ray>): boolean => h?.chunk !== undefined && Math.abs(h.t - 1.5) < 0.3;
+      if (!at(ray())) continue;
+      sim.setPaneGone(id, true);
+      const hit = ray();
+      // (Something else standing in the opening, a safe or a prop, isn't the pane's wall.)
+      expect(at(hit), `pane ${id} still solid`).toBe(false);
+      sim.setPaneGone(id, false);
+      tested++;
+    }
+    expect(tested).toBeGreaterThan(50);
+  });
+});
+
+describe('walking out through a shot-out mansion window', () => {
+  it('a ground-floor glass wall stops a player, and once shot out they jump over its sill and out', () => {
+    const map = new GlassMap(CITY);
+    const sim = new Simulation(CITY);
+    sim.useGlass(map);
+    const id = [...map.ids()].find((p) => map.exact(p) && map.buildingOf(p) === 'estate-palazzo-mare' && map.rect(p)!.y < 1 && map.rect(p)!.height > 2 && paneHoles(map, p).length)!;
+    const r = map.rect(id)!;
+    const mid = { x: r.x + r.dx * r.width / 2, z: r.z + r.dz * r.width / 2 };
+    const yaw = Math.atan2(-r.nx, -r.nz);
+    const walk = (): number => {
+      sim.setPlayer(1, { x: mid.x - r.nx * 1.2, y: 0, z: mid.z - r.nz * 1.2, vx: 0, vz: 0, yaw, vehicle: 0 });
+      let jumped = false;
+      for (let i = 0; i < 120; i++) {
+        const p = sim.players.get(1)!;
+        const jump: boolean = !jumped && (p.x - mid.x) * r.nx + (p.z - mid.z) * r.nz > -0.9;
+        jumped ||= jump;
+        sim.applyInput(1, { seq: i + 1, moveX: 0, moveZ: -1, yaw, buttons: jump ? Buttons.Jump : 0 }, TICK_DT);
+      }
+      const p = sim.players.get(1)!;
+      return (p.x - mid.x) * r.nx + (p.z - mid.z) * r.nz;
+    };
+    expect(walk()).toBeLessThan(0);
+    sim.setPaneGone(id, true);
+    expect(walk()).toBeGreaterThan(1);
   });
 });

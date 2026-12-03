@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, cameraPosition, float, fract, materialColor, mix, mx_noise_float, normalWorld, positionWorld, smoothstep, time, uv, vec3, vertexColor } from 'three/tsl';
+import { attribute, float, fract, materialColor, mix, mx_noise_float, normalWorld, positionWorld, smoothstep, uv, vec3, vertexColor } from 'three/tsl';
 import { sandMaterial } from '../underwater';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
@@ -671,11 +671,12 @@ function sternInterior(soup: Soup): void {
   }
   // Bridge: the engine telegraph and the binnacle by the wheel, the radar's pedestal, a chair on its side.
   const front = H.u1 - BULKHEAD;
-  soup.cylinder(v3(front - 1.0, DECK_A_TOP, -1.6), v3(front - 1.0, DECK_A_TOP + 1.0, -1.6), 0.1, TINT.fixture, 8);
-  soup.cylinder(v3(front - 1.0, DECK_A_TOP + 1.12, -1.75), v3(front - 1.0, DECK_A_TOP + 1.12, -1.45), 0.2, ENAMEL, 10);
+  // (Clear of the open window bays either side of the console, which divers swim through.)
+  soup.cylinder(v3(front - 1.0, DECK_A_TOP, -0.85), v3(front - 1.0, DECK_A_TOP + 1.0, -0.85), 0.1, TINT.fixture, 8);
+  soup.cylinder(v3(front - 1.0, DECK_A_TOP + 1.12, -1.0), v3(front - 1.0, DECK_A_TOP + 1.12, -0.7), 0.2, ENAMEL, 10);
   soup.cylinder(v3(front - 2.1, DECK_A_TOP, 0), v3(front - 2.1, DECK_A_TOP + 1.1, 0), 0.16, TINT.fixture, 8, 0.12);
   soup.cylinder(v3(front - 2.1, DECK_A_TOP + 1.1, 0), v3(front - 2.1, DECK_A_TOP + 1.3, 0), 0.2, TINT.dark, 10, 0.12);
-  soup.box(front - 0.5, DECK_A_TOP + 1.3, 1.9, 0.3, 0.25, 0.45, TINT.dark);
+  soup.box(front - 0.4, DECK_A_TOP + 1.3, 0.62, 0.3, 0.25, 0.3, TINT.dark);
   soup.box(-18.4, DECK_A_TOP + 0.3, -2.2, 0.3, 0.3, 0.25, TINT.fixture, 0.6, 1.3);
   // Silt along the engine room's sides, and a skim of it in the corners of deck A.
   for (const side of [-1, 1]) silt(soup, -23.4, -9.4, TANK_TOP, side * (SHIP_HALF_BEAM - SHELL - 0.02), 0.26, 1.2);
@@ -980,7 +981,6 @@ export class ShipwreckView {
       this.group.add(mesh);
     }
     this.berm();
-    this.shafts();
     this.finds();
     this.car(material);
     this.dress();
@@ -1034,73 +1034,6 @@ export class ShipwreckView {
     this.materials.push(material);
     const mesh = new THREE.Mesh(merged, material);
     mesh.name = 'shipwreck-berm';
-    this.group.add(mesh);
-  }
-
-  /**
-   * Shafts of daylight down through the open hatches onto the hold floors: additive, slanted a little with the sun,
-   * brightest at the top and fading out on the way down, shimmering as the surface moves, and gone with distance.
-   */
-  private shafts(): void {
-    const [bow] = WRECK_SECTIONS as [WreckSection];
-    const pos: number[] = [];
-    const fade: number[] = [];
-    const edge: number[] = [];
-    const top = MAIN_DECK + COAMING;
-    const bottom = TANK_TOP + 0.05;
-    // The sun's lean in the section frame: the light comes down a little forward and to starboard.
-    const du = 0.9;
-    const dv = 0.7;
-    // Hatch 1 is half covered by its pontoon (v 0.6 on), hatch 2 is open. A few sheets across each, inset.
-    const openings = [
-      { u0: HATCHES[0]!.u0 + 0.3, u1: HATCHES[0]!.u1 - 0.3, v0: HATCHES[0]!.v0 + 0.3, v1: 0.4 },
-      { u0: HATCHES[1]!.u0 + 0.3, u1: HATCHES[1]!.u1 - 0.3, v0: HATCHES[1]!.v0 + 0.3, v1: HATCHES[1]!.v1 - 0.3 },
-    ];
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(bow.x, bow.y, bow.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), bow.yaw), new THREE.Vector3(1, 1, 1));
-    const drop = v3(du, bottom - top, dv);
-    // Each sheet in two halves, clear at its sides and full down its middle, so no hard edge shows.
-    const sheet = (a: THREE.Vector3, b: THREE.Vector3) => {
-      const mid = a.clone().lerp(b, 0.5);
-      for (const [l, r, el, er] of [[a, mid, 0, 1], [mid, b, 1, 0]] as const) {
-        const lb = l.clone().add(drop);
-        const rb = r.clone().add(drop);
-        for (const [p, f, e] of [[l, 1, el], [r, 1, er], [rb, 0, er], [l, 1, el], [rb, 0, er], [lb, 0, el]] as const) {
-          pos.push(...p.clone().applyMatrix4(m).toArray());
-          fade.push(f);
-          edge.push(e);
-        }
-      }
-    };
-    for (const o of openings) {
-      // Sheets along u at a few v, and across at a few u: crossing, so the shaft has body from any side.
-      for (const t of [0.2, 0.5, 0.8]) {
-        const v = o.v0 + (o.v1 - o.v0) * t;
-        sheet(v3(o.u0, top, v), v3(o.u1, top, v));
-        const u = o.u0 + (o.u1 - o.u0) * t;
-        sheet(v3(u, top, o.v0), v3(u, top, o.v1));
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('fade', new THREE.Float32BufferAttribute(fade, 1));
-    g.setAttribute('edge', new THREE.Float32BufferAttribute(edge, 1));
-    g.computeBoundingSphere();
-    this.geometries.push(g);
-    const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-    material.name = 'shipwreck-shafts';
-    const p = positionWorld;
-    const f = attribute('fade', 'float');
-    // Streaks that drift slowly, as the surface ripples move the light above.
-    const streak = smoothstep(-0.2, 0.6, mx_noise_float(vec3(p.x.mul(1.3).add(time.mul(0.25)), p.y.mul(0.08), p.z.mul(1.3).sub(time.mul(0.18)))));
-    const near = smoothstep(32, 6, p.distance(cameraPosition));
-    // Soft at the top too, where it comes in under the coaming, and nothing at the floor.
-    const body = smoothstep(0, 1, attribute('edge', 'float')).mul(smoothstep(1, 0.85, f)).mul(f.mul(f).mul(0.8).add(0.08)).mul(smoothstep(0, 0.12, f));
-    material.colorNode = vec3(0.32, 0.5, 0.52).mul(body).mul(streak.mul(0.8).add(0.2)).mul(near).mul(0.26);
-    this.materials.push(material);
-    const mesh = new THREE.Mesh(g, material);
-    mesh.name = 'shipwreck-shafts';
-    mesh.renderOrder = 2;
-    mesh.frustumCulled = true;
     this.group.add(mesh);
   }
 
