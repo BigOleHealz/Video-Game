@@ -434,6 +434,7 @@ civilian-29.glb  female-adult-12     (player body)
 civilian-30.glb  business-male-05    (player body)
 civilian-31.glb  male-adult-04       (player body)
 civilian-32.glb  male-adult-10       (player body)
+civilian-33.glb  male-adult-15       (player body: Hasidic, rebuilt by tools/rig/hasidic.py with a new coat, beard, peyos and tzitzit)
 
 Pinewatch fitted these assets to its pedestrian animation rig for real-time rendering.
 
