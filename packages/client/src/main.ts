@@ -3660,6 +3660,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Fixed-rate input: each sample is one simulation step on both client and server.
     accumulator += frameDt;
     input.touch.driving = (predictor?.state?.vehicle ?? 0) !== 0;
+    // A toggled drive-by aim ends on exit, death or a seat change.
+    input.aimContext = input.touch.driving && (selfSnap?.health ?? 0) > 0 ? (predictor?.state?.vehicle ?? 0) * 16 + (predictor?.state?.seat ?? 0) + 1 : 0;
     // The pilot's controls (a passenger has none).
     const flyingIn = predictor?.vehicle && isAircraft(predictor.vehicle) && !predictor.state?.seat ? predictor.vehicle : null;
     input.touch.flying = !!flyingIn;
