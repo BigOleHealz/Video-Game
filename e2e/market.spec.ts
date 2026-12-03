@@ -100,6 +100,11 @@ test('a shopper walks over the causeway to Harbor Key Market and buys a snack, a
   // Keep to the south half of the alley (z -186.6): at its middle (-187) Nora's and Isabel's counter fronts are
   // nearly equally far, and a few centimetres of drift north handed the shopper to Isabel's (CI: stall 0, not 2).
   await walk(a, [[6.5, -150], [6.5, -186.6]], 2.5, true);
+  // Into the alley, north of Nora's counter front (z -186.25), before turning for it. The sprint leg can stop up to 2.5 m
+  // short, south of that line (z -185.x), and from there the straight line to the counter stays south of its front and
+  // runs into the counter's west end (x 10.4), where the shopper stood pressing on it, 1.4 m from the point and never
+  // served (CI: 1.51 m for two minutes).
+  await walk(a, [[9, -186.8]], 0.6);
   // The last step aims into Nora's counter (its customer edge is z -186.25), so the counter stops the shopper with their
   // back to Isabel's: at the counter (z about -186.55) Nora's front is 0.3 m away and Isabel's 1.2 m. Aiming at a point
   // in the open alley let a 0.6 m reach end up to z -187.2, past the middle, where Isabel's counter is nearer.
