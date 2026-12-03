@@ -1,5 +1,6 @@
 import { DIAL_MISSES, estateAction, estateAt, ESTATES, SAFE_DIAL_STEPS, SAFE_DIAL_STOP, SAFE_NOTICES, type EstateStateMessage, type SafeView } from '@game/shared';
 import { DialPanel } from './dial-panel';
+import { pressHint } from './input-hints';
 
 const CSS = `
 .es{position:fixed;inset:0;z-index:29;pointer-events:none;font:600 13px system-ui,sans-serif;color:#f4efe4;text-shadow:0 1px 2px rgba(0,0,0,.6)}
@@ -19,7 +20,7 @@ const NOTICE_TEXT: Partial<Record<(typeof SAFE_NOTICES)[number], string>> = {
 /** What Use would do here at an estate (only a safe: the houses are walked into), as a line for the player; null when nothing. Pure, so it is unit-tested. */
 export function estatePrompt(x: number, z: number, touch: boolean, self: number, safes: readonly SafeView[], y = 0): string | null {
   const action = estateAction(x, z, y);
-  const key = touch ? 'Tap ENTER' : 'Press E';
+  const key = pressHint('use', touch);
   if (!action) {
     // Working the dial but stepped off the pad: say why it stopped turning.
     const inside = estateAt(x, z);

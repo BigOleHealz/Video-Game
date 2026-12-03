@@ -32,8 +32,8 @@ export const SWIM_SPEED = 3.8;
 export const SWIM_SPRINT = 6;
 /** Swim fins come with the scuba set (gear.ts): the same kick goes this much further. */
 export const FIN_BOOST = 1.12;
-/** Rising and diving, m/s. */
-export const DIVE_SPEED = 1.8;
+/** Rising and diving on the keys (C, Space, touch DIVE/RISE), m/s. Raised from 1.8: a dive took too long. */
+export const DIVE_SPEED = 3.2;
 /** Seconds of breath, and how many seconds of it come back per second at the surface. */
 export const BREATH = 25;
 export const BREATH_RECOVERY = 5;
@@ -200,6 +200,21 @@ export function stick(input: InputCommand): { dx: number; dz: number; amount: nu
   const dz = -lx * sin + lz * cos;
   const amount = Math.hypot(dx, dz);
   return { dx: dx / amount, dz: dz / amount, amount };
+}
+
+/** The stick's forward push (back is negative), -1..1, after the same length cap as `stick`. */
+function stickForward(input: InputCommand): number {
+  return -input.moveZ / Math.max(1, Math.hypot(input.moveX, input.moveZ));
+}
+
+/** The stick as a world velocity (fraction of top speed) with its forward part shortened by the view's pitch: swimming steeply down covers less ground. */
+function flatten(input: InputCommand, flat: number): [number, number] {
+  const scale = 1 / Math.max(1, Math.hypot(input.moveX, input.moveZ));
+  const lx = input.moveX * scale;
+  const lz = input.moveZ * scale * flat;
+  const sin = Math.sin(input.yaw);
+  const cos = Math.cos(input.yaw);
+  return [lx * cos + lz * sin, -lx * sin + lz * cos];
 }
 
 /**
@@ -400,6 +415,13 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   if (atSurface && air >= BREATH_TO_DIVE) surfacing = false;
   const rise = surfacing || wallRise ? 1 : (input.buttons & Buttons.Rise ? 1 : 0) - (input.buttons & Buttons.Dive ? 1 : 0);
 
+  // Under water, forward and back go along the view's pitch as well as its yaw: looking down and pressing forward dives,
+  // looking up rises. At the surface the stroke stays flat (C or a downward stroke from under it is how you go under).
+  const aim = Math.max(-1.5, Math.min(1.5, input.pitch ?? 0));
+  const pitch = !surfacing && !wallRise && (!atSurface || aim > 0) ? aim : 0;
+  const speed = (input.buttons & Buttons.Sprint && !(input.buttons & Buttons.Dive) ? SWIM_SPRINT : SWIM_SPEED) * (p.scuba ? FIN_BOOST : 1);
+  const lift = pitch === 0 ? 0 : stickForward(input) * Math.sin(pitch) * speed;
+
   // Vertical: the swimmer holds whatever depth they leave it at, between the surface and the seabed.
   // In the Beach Club's pool, its own surface and floor.
   const rest = swimRestY(p.x, p.z);
@@ -409,7 +431,7 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   const floor = pool
     ? poolFloorAt(p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT
     : Math.max(seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT, rockTopY(world.lands, p.x, p.z) + ROCK_CLEARANCE, wreckFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE);
-  let y = Math.min(rest, Math.max(floor, p.y + rise * DIVE_SPEED * dt));
+  let y = Math.min(rest, Math.max(floor, p.y + (rise * DIVE_SPEED + lift) * dt));
   if (!pool) {
     const deckhead = wreckDeckhead(p.x, p.z, p.y);
     if (y > deckhead) y = Math.max(deckhead, Math.min(p.y, y));
@@ -428,10 +450,11 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
 
   // Horizontal: like walking, but slower to respond.
   // Shift is also the dive key (Dive and Sprint arrive together), so a sprint stroke needs Sprint without Dive.
-  const speed = (input.buttons & Buttons.Sprint && !(input.buttons & Buttons.Dive) ? SWIM_SPRINT : SWIM_SPEED) * (p.scuba ? FIN_BOOST : 1);
+  const flat = pitch === 0 ? 1 : Math.cos(pitch);
   const blend = 1 - Math.exp(-SWIM_ACCELERATION * dt);
-  const vx = p.vx + (s.dx * s.amount * speed - p.vx) * blend;
-  const vz = p.vz + (s.dz * s.amount * speed - p.vz) * blend;
+  const [gx, gz] = pitch === 0 ? [s.dx * s.amount, s.dz * s.amount] : flatten(input, flat);
+  const vx = p.vx + (gx * speed - p.vx) * blend;
+  const vz = p.vz + (gz * speed - p.vz) * blend;
   // A rock on the drop-off's wall standing higher than the swimmer stops them (sliding along it if it can): they swim up
   // and over it. One a little higher than them they ride up onto.
   let [mx, mz] = [vx * dt, vz * dt];
