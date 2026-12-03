@@ -48,6 +48,8 @@ export class AssetLibrary {
   private shared = new Map<string, { texture: Promise<THREE.Texture>; holders: number }>();
   private sharedKeys = new WeakMap<THREE.Texture, string>();
   private textureLoader = new THREE.TextureLoader();
+  /** KTX2 transcodes queued now, and each finished one's wait plus transcode time (ms). */
+  readonly transcodes = { pending: 0, ms: [] as number[] };
   /** How long each texture-set map took from request to a texture (download plus transcode), for perf reports. */
   readonly mapLoads: { file: string; ms: number }[] = [];
   /** Largest ORM (roughness/AO) map side the tier draws (QualityProfile.ormTextureSize). */
@@ -59,6 +61,15 @@ export class AssetLibrary {
     const cores = typeof navigator === 'undefined' ? 4 : navigator.hardwareConcurrency || 4;
     this.ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).setWorkerLimit(cores >= 8 ? 2 : 1);
     this.ktx2.detectSupport(renderer);
+    // Counts transcodes (material sets and the KTX2 textures inside models) for perf reports: how many are queued, and
+    // how long each waited plus transcoded.
+    const parse = this.ktx2.parse.bind(this.ktx2);
+    this.ktx2.parse = (buffer, onLoad, onError) => {
+      const started = performance.now();
+      this.transcodes.pending++;
+      const done = (): void => { this.transcodes.pending--; this.transcodes.ms.push(performance.now() - started); };
+      return parse(buffer, (t) => { done(); onLoad?.(t); }, (e) => { done(); onError?.(e); });
+    };
     this.loader = new GLTFLoader().setKTX2Loader(this.ktx2).setMeshoptDecoder(MeshoptDecoder);
   }
 

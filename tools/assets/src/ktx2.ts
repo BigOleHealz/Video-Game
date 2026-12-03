@@ -30,7 +30,22 @@ export const KTX2_VERSION = 2;
  * every tiling pattern would mirror and normal maps would light bumps from below.
  */
 export async function encodeMap(source: Buffer | string, size: number, kind: MapKind): Promise<Uint8Array> {
-  const s = KTX2_SETTINGS[kind];
+  return encodeImage({ source, width: size, height: size, kind, flip: true });
+}
+
+/** One image to encode: resized to `width` x `height` (each a multiple of 4, as WebGPU's block formats need). */
+export interface EncodeJob {
+  source: Uint8Array | string;
+  width: number;
+  height: number;
+  kind: MapKind;
+  /** Flip vertically first: for maps the browser used to flip on upload (material sets), not glTF textures. */
+  flip: boolean;
+}
+
+/** Encodes one image as a mipmapped KTX2 with the settings for its kind. Alpha is kept when the image has any. */
+export async function encodeImage(job: EncodeJob): Promise<Uint8Array> {
+  const s = KTX2_SETTINGS[job.kind];
   return encodeToKTX2(new Uint8Array(0), {
     isUASTC: false,
     qualityLevel: s.qualityLevel,
@@ -41,7 +56,9 @@ export async function encodeMap(source: Buffer | string, size: number, kind: Map
     generateMipmap: true,
     isKTX2File: true,
     imageDecoder: async () => {
-      const { data, info } = await sharp(source).resize(size, size).flip().ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      let img = sharp(job.source).resize(job.width, job.height, { fit: 'fill' });
+      if (job.flip) img = img.flip();
+      const { data, info } = await img.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       return { data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), width: info.width, height: info.height };
     },
   });
@@ -73,7 +90,7 @@ export function psnr(a: Uint8Array, b: Uint8Array): number {
 export const SAME_DETAIL_DB = 40;
 
 /** Encodes maps on a pool of worker threads (one Basis encoder each). `close()` when done. */
-export function encoderPool(threads = Math.max(1, Math.min(8, availableParallelism() - 1))): { encode(source: string, size: number, kind: MapKind): Promise<Uint8Array>; close(): Promise<void> } {
+export function encoderPool(threads = Math.max(1, Math.min(8, availableParallelism() - 1))): { encode(job: EncodeJob): Promise<Uint8Array>; close(): Promise<void> } {
   const workers = Array.from({ length: threads }, () => new Worker(new URL('./ktx2-worker.ts', import.meta.url)));
   const pending = new Map<number, { resolve(b: Uint8Array): void; reject(e: Error): void }>();
   let next = 0;
@@ -86,11 +103,11 @@ export function encoderPool(threads = Math.max(1, Math.min(8, availableParalleli
     });
   }
   return {
-    encode(source, size, kind) {
+    encode(job) {
       const id = next++;
       return new Promise((resolve, reject) => {
         pending.set(id, { resolve, reject });
-        workers[id % threads]!.postMessage({ id, source, size, kind });
+        workers[id % threads]!.postMessage({ id, job });
       });
     },
     async close() {
