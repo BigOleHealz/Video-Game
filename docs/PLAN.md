@@ -190,6 +190,57 @@ Two flyable drones and a way to shoot them down. Both are flown from a handheld 
 
 **Order** (one PR each, labelled `full-ci` because they touch netcode): (1) the camera drone with the remote, the FPV view and the wire; (2) shooting drones down; (3) the bomb drone and its detonation.
 
+**M5b. Jetpack and powered flight suit** (the owner's ask, 2026-12-03; scoped, not built. Two items, jetpack first)
+The owner asked for an Iron Man suit. That is Marvel's character, so nothing here uses its name, colours, arc-reactor chest or faceplate silhouette; the suit is our own design (below). The bigger risk is balance: a flying, armored, missile-firing player beats every aircraft, tank and cop already built, and in a room of 10 ruins the game for the other nine. So both items are limited by fuel, heat and counters, and the suit is rare.
+
+What the code gives us (checked against `main`):
+- **Flight feel.** `shared/aircraft.ts` has the F-35B's hover and the helicopters' `handling` (disc, cyclic, a velocity the stick asks for). `shared/drones.ts` has tilt-limited acceleration so a small flyer spools up and drifts. A jetpack is that model on a body.
+- **Falling and the parachute.** `shared/chute.ts` already opens a canopy from `MoveMode.Fall`, as a pure function of state and input so the client predicts it exactly. A jetpack that runs dry drops into `Fall`, and the chute still works. `fall.ts` already handles landing damage.
+- **Lock-on.** `shared/homing.ts` (`lockCandidate`, `LockTarget`, `SeekerSpec.clear`) and the Stinger seeker in `Combat` (~1551) lock aircraft and tanks. Adding a flyer to the target list is a small change.
+- **Items.** `shared/gear.ts` (`GEAR`, bit per index, no new wire message) is where a worn, kept item belongs. `ARMORY` loadouts decide what a player starts with.
+- **Fuel.** `shared/fuel.ts` has fuel sites (the Harbor Key station) for vehicles. A jetpack refuels there.
+- **Poses.** `HOLDS` in `client/src/weapons.ts` poses the arms for held items (the drone remote uses it). Rocketbox has no flying clips.
+
+**Design**
+1. **Jetpack** (a twin-tank backpack, generic, no brand).
+   - Controls: with the pack on, Space (hold) thrusts up; WASD steers (camera-relative); C descends; Shift boosts (burns fuel 2x). Release everything and it hovers, fuel still burning at a lower rate. On touch, the JUMP button becomes a THRUST button while the pack is on (the way `chute-prompt.ts` swaps it for the canopy), with the stick steering.
+   - Numbers (tuning start): lift 9 m/s up, 14 m/s forward, 22 m/s boosted, ceiling 80 m above the ground, tilt-limited acceleration like the drones. About 12 s of fuel from full (hover costs a third of boost). Fuel refills at fuel stations (a few seconds, cheap) and slowly on the ground (a minute from empty). Empty: the thrust cuts, the body drops into `Fall`, and Space opens the parachute as usual.
+   - Hit while thrusting: a stagger (the body flinches and the thrust cuts for half a second), and a hit on the back tanks while above half fuel sets the pack alight (small explosion, the existing burning rules). It is an easy shot, which is the point.
+   - You can shoot with a pistol or SMG one-handed while flying, aim as on foot. Heavy weapons (RPG, sniper, mortar, Stinger) cannot be raised while thrusting: land first.
+2. **Powered flight suit.** Our own design: matte graphite and ice-white plates, teal emissive trim, rounded shoulder pods, an open-face helmet with a smoked visor, a rear thruster ring. No red and gold, no round chest light, no mask.
+   - Flight is the jetpack's model with more of everything: 45 m/s top speed, a ceiling of 250 m, a hover with no fuel cost. **Heat** replaces fuel as the limit: boosting and firing fill a meter; at full the thrusters cut for 4 s and the wearer falls (parachute still works); it cools over about 12 s. About 40 s of continuous boost from cold.
+   - Armor: a 250-point shield over the normal 100 HP. It absorbs bullets and blasts first, and regenerates only after 8 s without a hit. A broken shield also stutters the thrusters for 3 s. Bolt-action sniper hits count double against it; explosives count 1.5x. Falls and crashes still hurt (landing under thrust is soft).
+   - Weapons (all through today's shot and rocket paths, no new damage code): a forearm pulse cannon (hitscan, costs heat per shot) and a four-missile micro-rocket volley with a 10 s cooldown, using `RocketKind` as the Stinger does. No unlimited anything: every shot adds heat.
+   - **Counters.** The Stinger, and homing missiles from jets and helicopters, can lock a suit that is thrusting (a heat signature); a hover locks more slowly than a boost. A suit that is standing on the ground cannot be locked. Aircraft cannon, the Black Hawk door guns and the anti-air guns hit it as they would anything small. Police helicopters and wanted-level pursuit already work on any player, so a flying suit still draws a chase.
+3. **How you get them.**
+   - **Free Roam, jetpack:** an item in the `testing` armory from day one. With `ARMORY=street` it is bought for $25,000 (tuning start) at the military base's quartermaster window, a gear item the player keeps like scuba, with a use-up refill at the fuel stations. The price is the first dial if jetpacks are too common.
+   - **Free Roam, suit:** not for sale. One suit per room, in a locked case in a guarded spot (proposal: the military base's lab hangar, with guards and the base's existing air defences nearby, so taking it is a fight). Whoever carries it is marked on the map for everyone. If the wearer dies, it drops where they fall and anyone can take it; if it is lost in water or never picked up, it respawns in the case after 20 minutes. The `testing` armory spawns it at the player's feet with a debug command for testing only.
+   - **Zombie Survival:** neither item at first. Flying over zombies skips the mode's loop, and the progression plan (M6b, in flight in another thread) is the right place to decide. When it lands, the jetpack could be a high-price points purchase with short fuel; the suit stays out.
+4. **Server and wire.**
+   - Flight is kinematic: a per-tick step on the player controller with ground and wall sweeps by raycast, no Rapier body, so the cost is one extra branch per flyer. Pure function of state and input in `shared/jetpack.ts`, so the client predicts it exactly like the chute (`shared/chute.ts`). A new `MoveMode` value or the chute's trick of riding `side` and `move` (check the mode field's width in the snapshot before choosing).
+   - Wire: a protocol bump. Fuel or heat and shield as a byte each in the owner's state; other players need only a thrust state (off, hover, boost) and the lean, in the stance byte or a small flag byte. Gear bits `jetpack` and `suit` go in the existing gear mask. Round-trip tests for each.
+   - Online-ready rules: all state sits on the room's player; the suit case and its respawn timer belong to the room and dispose with it; per-room config (`jetpack: bool`, `suit: bool`, price) is an option passed to `Room`, read from env only in `main.ts`; one suit per room, never a global.
+   - Anti-cheat: the server owns thrust, fuel, heat and shield, and clamps client position as it does for walking.
+5. **Client.**
+   - Animation is procedural in v1: the jetpack pose is upright with legs hanging and a lean from the velocity, the suit pose is the body pitched forward with limbs trailing, both bone offsets on the Rocketbox rig through `tools/rig` (no mocap, like the drone pilot's pose). Take-off and landing reuse the crouch and the soft-landing beat. If it looks stiff, a CC0 flight clip set is a later swap.
+   - Models: jetpack and suit armor as separate rigid pieces parented to bones (chest, shoulders, arms, thighs, boots, helmet, back), not a second skinned mesh, so they take no skinning budget and unload with the character. Sketchfab CC0 or CC BY first, recorded in `CREDITS.md` and checked not to be fan art of a Marvel character; if nothing clean turns up, build them in code. Aim for under 15k triangles for the full suit and 3k for the pack.
+   - FX and audio: exhaust flame as a short billboard plume plus heat shimmer (which needs `screenOnly()`), thruster loop as a positional sound with pitch and doppler, ignition and overheat alarm. **No new point lights** (the fixed light pool: a joining light re-keys every shader): the glow is emissive only, and `__game.lightKeyChanges` must stay 0.
+   - HUD: fuel gauge (jetpack) or heat bar and shield ring (suit), altitude, and a missile-warning tone when a seeker is on you (reuse `lock-tone.ts`).
+   - Streaming: a suit at 45 m/s crosses the mainland in about 15 s, faster than cells stream today. Streaming looks ahead along the velocity, and the speed cap is a tier setting if the Harbor Key crossing hitches again.
+
+**Order** (one PR each; the first three are labelled `full-ci` because they change netcode and the wire):
+1. **Jetpack core.** `shared/jetpack.ts`, fuel and refuel, fall into the chute, server step, snapshot and gear bits, a placeholder look (capsule plus flame), keys and touch button. Opus. Medium.
+2. **Jetpack look and feel.** Model, pose, plume, thruster audio, HUD gauge, acquisition by armory and the quartermaster. Sonnet, with screenshots from the real game by day and night. Medium.
+3. **Suit core.** Heat, shield, boost, the two weapons, lock-on of flyers, the case, carrier marker and respawn. Opus. Large.
+4. **Suit look.** The armor set, flight pose, FX, audio and HUD. Sonnet or Opus. Medium to large; the pose is where I am least sure it will look right on the first try.
+5. **Balance and perf pass.** Frame time while flying on Low, server tick with bots flying, streaming at speed, and tuning of every number above with the owner. Medium.
+
+Jetpack, PRs 1 and 2: roughly a small milestone. Suit, 3 and 4: about twice that. Estimates are by relative size; I have not measured the flight feel or the model budget.
+
+**Tests.** Vitest: flight and fuel, ceiling, the chute handover on empty, heat and shield rules, double damage on sniper hits, lock rules (a grounded suit cannot be locked), case drop and respawn, per-room isolation, disposal. Wire round-trips. Playwright with real clients: one flies and the other sees the thrust, the pack-fire and a Stinger kill. Verify in the real game with headless screenshots: hover, boost, the suit in the air, overheat, a Stinger hit, and the case in the hangar. Frame time on Low with two flyers.
+
+**Open questions for the owner:** the jetpack's price and where it is sold; whether the one-suit contested case in the base is the right feel or you would rather the suit be a very expensive purchase; whether flying should add heat when police are on (proposal: no special rule); and the in-game name for each (code uses `jetpack` and `flightsuit`).
+
 **M6. Modes and venues**
 Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Lucero, and direct arrival links. Accounts and stats moved to the online track (O2). Modes run as rooms with a mode (O1).
 
