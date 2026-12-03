@@ -9,15 +9,15 @@ import type { Land } from './world/block';
  * Like the rays, it's a pure function of the clock (`whaleSharkPose`): nothing is simulated or sent.
  */
 
-/** Real size (m): about 9.5 m nose to tail, the biggest fish in the sea. */
-export const WHALE_SHARK = { name: 'Whale shark', length: 9.5, spearable: false } as const;
+/** Real size (m): a big adult, 12 m nose to tail (adults are commonly 8 to 12 m, the biggest fish in the sea). */
+export const WHALE_SHARK = { name: 'Whale shark', length: 12, spearable: false } as const;
 
 /** Its circuit: an ellipse through the deep water north of the plateau, and its cruising depth range. */
-export const WHALE_SHARK_ROUTE = { x: -20, z: -705, rx: 230, rz: 72, depth: 9, swell: 3.5 } as const;
+export const WHALE_SHARK_ROUTE = { x: -20, z: -705, rx: 230, rz: 72, depth: 10, swell: 3.5 } as const;
 
 /** Cruising speed (m/s) and seconds per tail beat. */
-const SPEED = 1.1;
-const BEAT = 4.6;
+const SPEED = 1.3;
+const BEAT = 5.6;
 const TAU = Math.PI * 2;
 
 export interface WhaleSharkPose {
