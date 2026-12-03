@@ -39,15 +39,19 @@ async function join(page: Page): Promise<number> {
   return game(page, (g) => g.playerId);
 }
 
-/** Walks to within `reach` metres of a point, steering at it as it goes. */
-async function walkTo(page: Page, x: number, z: number, reach = 1): Promise<void> {
+/**
+ * Walks to within `reach` metres of a point, steering at it as it goes. With `until`, steers at (x, z) but stops within
+ * `reach` of `until` instead (for a point behind a wall, so the wall stops the walk).
+ */
+async function walkTo(page: Page, x: number, z: number, reach = 1, until?: { x: number; z: number }): Promise<void> {
   await game(page, (g) => g.press('KeyW', true));
+  const stop = until ?? { x, z };
   await expect
     .poll(
       async () => {
         const s = (await game(page, (g) => g.self))!;
         await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
-        return Math.hypot(s.x - x, s.z - z);
+        return Math.hypot(s.x - stop.x, s.z - stop.z);
       },
       { timeout: 90_000, intervals: [100] },
     )
@@ -85,7 +89,10 @@ test('a player goes into Hotel Maravela, rides the lift, and comes back down; th
   // and the walk ran into the core's side.
   const hotel = TOWERS.find((t) => t.id === 'maravela')!;
   await walkTo(a, hotel.liftOut.x, hotel.liftOut.z, 1);
-  await walkTo(a, hotel.lift.x, hotel.lift.z, 0.5); // a second, short walk: a run-up carries a player a metre past a close target
+  // Then walk at a point inside the core, just behind its doors, and let its wall stop us on the lift's spot. Stopping on
+  // an open-floor target overshot: each check waits on a software-rendered frame (about a second on CI), so a player
+  // released "within 0.5 m" had walked on to 1.5 m. Walking into the wall slides along it to the doors and can't overshoot.
+  await walkTo(a, hotel.lift.x, hotel.core.z0 + 1, 0.8, hotel.lift);
   await expect.poll(async () => { const s = (await game(a, (g) => g.self))!; return Math.hypot(s.x - hotel.lift.x, s.z - hotel.lift.z); }).toBeLessThan(hotel.lift.radius);
   await tapUse(a);
   await expect.poll(() => game(a, (g) => g.towerRoom)).toBe('maravela:18');
