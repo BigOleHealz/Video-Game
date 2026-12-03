@@ -1,0 +1,7 @@
+"CC0 ツメナガヨコバサミ Blue-stripped Hermit Crab" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-blue-stripped-hermit-crab-5ebe7794183346e998afb97b68021158
+
+Public domain (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A hermit crab in its shell (photogrammetry scan). The colour-calibration chart is cut away, the texture baked to vertex colours and the mesh reduced from 495k to 2.2k triangles.
