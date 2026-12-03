@@ -83,3 +83,108 @@ describe('small-feature culling', () => {
     expect(PROFILES.high.minFeatureSize).toBe(0);
   });
 });
+
+describe('detail ranges', () => {
+  const setup = (ratio = 0, scale = 1) => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const cull = new SmallFeatureCull(scene, ratio, 1, scale);
+    const beds = new THREE.Group();
+    scene.add(beds);
+    return { scene, camera, cull, beds };
+  };
+  /** Four plants in a row along -z, from `z0` metres out, 2 m apart. */
+  const plants = (z0: number): THREE.InstancedMesh => {
+    const inst = new THREE.InstancedMesh(box, undefined, 4);
+    for (let i = 0; i < 4; i++) inst.setMatrixAt(i, new THREE.Matrix4().makeTranslation(0, 0, -z0 - i * 2));
+    inst.computeBoundingSphere();
+    // As the planting views draw them: three's own culling off.
+    inst.frustumCulled = false;
+    return inst;
+  };
+
+  it('hides a registered mesh past its range, even with the size test off (Medium), and brings it back nearer', () => {
+    const { scene, camera, cull, beds } = setup();
+    const bed = at(-100);
+    beds.add(bed);
+    scene.updateMatrixWorld();
+    cull.addRange(beds, 60);
+    cull.update(camera);
+    expect(drawn(bed)).toBe(false);
+    camera.position.z = -100 + 60;
+    cull.update(camera);
+    // Inside the range but within the hysteresis band: still hidden.
+    expect(drawn(bed)).toBe(false);
+    camera.position.z = -100 + 45;
+    cull.update(camera);
+    expect(drawn(bed)).toBe(true);
+  });
+
+  it('measures an instanced mesh by its nearest instance, though three never culls it', () => {
+    const { scene, camera, cull, beds } = setup();
+    const inst = plants(50);
+    beds.add(inst);
+    scene.updateMatrixWorld();
+    cull.addRange(beds, 40);
+    cull.update(camera);
+    expect(drawn(inst)).toBe(false);
+    // The nearest plant is 50 m out: within 40 m of it (less its half-metre), the whole bed is drawn.
+    camera.position.z = -20;
+    cull.update(camera);
+    expect(drawn(inst)).toBe(true);
+  });
+
+  it('covers only what `only` picks, and meshes added after registering', () => {
+    const { scene, camera, cull, beds } = setup();
+    cull.addRange(beds, 60, (m) => m.name === 'plant');
+    const plant = at(-100);
+    plant.name = 'plant';
+    const wall = at(-100);
+    beds.add(plant, wall);
+    scene.updateMatrixWorld();
+    cull.update(camera);
+    expect(drawn(plant)).toBe(false);
+    expect(drawn(wall)).toBe(true);
+  });
+
+  it('scales ranges by the tier, and is off where the scale is Infinity', () => {
+    const scaled = setup(0, 2);
+    const bed = at(-100);
+    scaled.beds.add(bed);
+    scaled.scene.updateMatrixWorld();
+    scaled.cull.addRange(scaled.beds, 60);
+    scaled.cull.update(scaled.camera);
+    expect(drawn(bed)).toBe(true);
+    const off = setup(0, Infinity);
+    const far = at(-5000);
+    off.beds.add(far);
+    off.scene.updateMatrixWorld();
+    off.cull.addRange(off.beds, 60);
+    off.cull.update(off.camera);
+    expect(drawn(far)).toBe(true);
+  });
+
+  it('puts everything back when a range is removed or on dispose', () => {
+    const { scene, camera, cull, beds } = setup();
+    const bed = at(-100);
+    beds.add(bed);
+    scene.updateMatrixWorld();
+    cull.addRange(beds, 60);
+    cull.update(camera);
+    expect(drawn(bed)).toBe(false);
+    cull.removeRange(beds);
+    expect(drawn(bed)).toBe(true);
+    cull.addRange(beds, 60);
+    cull.update(camera);
+    cull.dispose();
+    expect(drawn(bed)).toBe(true);
+    cull.update(camera);
+    expect(drawn(bed)).toBe(true);
+  });
+
+  it('is set for Low, looser on Medium, and off on High', () => {
+    expect(PROFILES.low.detailScale).toBe(1);
+    expect(PROFILES.medium.detailScale).toBeGreaterThan(1);
+    expect(PROFILES.high.detailScale).toBe(Infinity);
+  });
+});
