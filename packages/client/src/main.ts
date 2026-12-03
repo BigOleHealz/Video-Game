@@ -1254,7 +1254,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(morays.group);
   const octos = new OctopusView(layout.lands, octoQuality(profile.tier, profile.water.refraction));
   world.scene.add(octos.group);
-  const groupers = new GoliathView(layout.lands, haveAssets ? assets : null, goliathQuality(profile.tier, profile.water.refraction));
+  const groupers = new GoliathView(layout.lands, goliathQuality(profile.tier, profile.water.refraction));
   world.scene.add(groupers.group);
   // Reef mantas, spotted eagle rays and southern stingrays (built in code, nothing to download).
   const seaRays = new SeaRays(layout.lands, rayQuality(profile.tier, profile.water.refraction));

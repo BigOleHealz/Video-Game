@@ -1,8 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { dot, float, Fn, instancedDynamicBufferAttribute, mix, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, sin, smoothstep, texture, uv, vec3 } from 'three/tsl';
+import { attribute, dot, Fn, instancedDynamicBufferAttribute, mix, normalGeometry, normalLocal, normalWorld, positionGeometry, sin, smoothstep, vec3 } from 'three/tsl';
 import { createRng, goliathFits, goliathPathClear, goliaths, WATER_LEVEL, waterClarity, type Goliath, type GoliathStation, type Land } from '@game/shared';
-import type { AssetLibrary } from '../assets';
-import { unitFish } from '../reef-fish';
+import { fishGeometry } from './ambient-fish';
 import { SEE_THROUGH } from '../underwater';
 import { causticLight, throughWater } from './water-light';
 
@@ -11,10 +10,8 @@ import { causticLight, throughWater } from './water-light';
  * lee of the steel with its tail barely moving, drifts to another of its stations every half minute or so, turns and
  * edges over to look a diver over, and bolts with a hard sweep of its tail when one crowds it.
  *
- * The body is the reef's grouper scan (fish/grouper, already loaded for the spearfishing schools near the wrecks),
- * scaled to two metres and more, its head broadened, and repainted in the shader: the scan is a red-spotted Hong Kong
- * grouper, so only its shading is kept and the goliath's olive-brown, its mottling, faint oblique bars and the small
- * dark spots on its head and fins are laid over it. One instanced draw for every grouper drawn.
+ * The body is the reef fish's smooth low-poly body built in code (ambient-fish.ts) with a rounded tail, spotted all over:
+ * the user preferred it to the scanned grouper, which read noisy. Nothing is downloaded. One instanced draw.
  */
 
 export interface GoliathQuality {
@@ -30,11 +27,9 @@ export function goliathQuality(tier: 'low' | 'medium' | 'high', refraction: bool
   return { range: 42, max: 4, fromAbove: refraction };
 }
 
-/** The manifest id of the body (the spearfishing grouper's). */
-export const GOLIATH_MODEL = 'fish/grouper';
-/** Body depth and width as shares of its length: a heavy, deep fish. */
-const DEPTH = 0.36;
-const WIDTH = 0.27;
+/** The body's depth (its fish body is 1 deep, fins aside) and width scales, as shares of its length: a heavy, deep fish. */
+const DEPTH = 0.38;
+const WIDTH = 0.85;
 
 export const GoliathState = { Hover: 0, Cruise: 1, Curious: 2, Bolt: 3 } as const;
 export type GoliathState = (typeof GoliathState)[keyof typeof GoliathState];
@@ -231,15 +226,13 @@ export function stepGoliath(
   return bolted;
 }
 
-/** The goliath's skin over the scan's own shading: olive and brown, mottled, with faint bars and dark spots up front. */
-function goliathMaterial(base: THREE.MeshStandardMaterial | null, rows: THREE.InstancedBufferAttribute[], state: THREE.InstancedBufferAttribute): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.62, metalness: 0 });
+/**
+ * The goliath's body: the reef's own smooth fish body (ambient-fish.ts) with a grouper's rounded tail, in olive-brown with
+ * dark spots all over, countershaded, and the same touch of self-light the reef fish have so it keeps its colour at depth.
+ */
+function goliathMaterial(rows: THREE.InstancedBufferAttribute[], state: THREE.InstancedBufferAttribute): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.38, metalness: 0.1, side: THREE.DoubleSide });
   m.name = 'goliath-grouper';
-  if (base) {
-    m.transparent = base.transparent;
-    m.alphaTest = base.alphaTest;
-    m.side = base.side;
-  }
   const r0 = instancedDynamicBufferAttribute(rows[0]!, 'vec4' as const);
   const r1 = instancedDynamicBufferAttribute(rows[1]!, 'vec4' as const);
   const r2 = instancedDynamicBufferAttribute(rows[2]!, 'vec4' as const);
@@ -247,44 +240,26 @@ function goliathMaterial(base: THREE.MeshStandardMaterial | null, rows: THREE.In
   m.positionNode = Fn(() => {
     const p = positionGeometry;
     const t = p.z.add(0.5); // 0 at the nose, 1 at the tail
-    // A broad flat head: wider in front, a little less deep.
-    const head = float(1).sub(smoothstep(0.05, 0.5, t));
-    const wide = head.mul(0.22).add(1);
     const sway = smoothstep(0.25, 1, t).pow(1.7).add(0.06);
     const bend = sway.mul(st.y).mul(sin(st.x.sub(t.mul(3.6))));
     // Size: the instance's length in st.z.
-    const len = st.z;
-    const local = vec3(p.x.mul(WIDTH).mul(wide).add(bend), p.y.mul(DEPTH).mul(head.mul(-0.06).add(1)), p.z).mul(len);
+    const local = vec3(p.x.mul(WIDTH).add(bend), p.y.mul(DEPTH), p.z).mul(st.z);
     const n = normalGeometry.div(vec3(WIDTH, DEPTH, 1)).normalize();
     normalLocal.assign(vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n)).normalize());
     return vec3(dot(r0.xyz, local).add(r0.w), dot(r1.xyz, local).add(r1.w), dot(r2.xyz, local).add(r2.w));
   })();
   const p = positionGeometry;
-  const t = p.z.add(0.5);
-  const seed = st.w;
-  // The scan's own light and shade (its red spots read as a little darker), kept for the form.
-  const scan = base?.map ? texture(base.map, uv()).rgb : vec3(0.5);
-  const lum = dot(scan, vec3(0.3, 0.59, 0.11)).mul(1.6).clamp(0.25, 1);
-  const dark = vec3(0.085, 0.066, 0.032);
-  const mid = vec3(0.25, 0.2, 0.09);
-  const pale = vec3(0.42, 0.35, 0.18);
-  // Mottling: big soft blotches and finer marbling.
-  const q = p.mul(vec3(1.4, 2.2, 1)).add(vec3(seed.mul(9), seed.mul(5), 0));
-  const blotch = mx_noise_float(q.mul(4.5)).mul(0.5).add(mx_noise_float(q.mul(11)).mul(0.25));
-  // Four or five irregular bars slanting back and down over the flank, faint, as on a big adult.
-  const bar = smoothstep(0.35, 0.9, sin(t.mul(28).add(p.y.mul(9)).add(mx_noise_float(q.mul(3)).mul(2.2))));
-  const flank = smoothstep(-0.25, 0.15, p.y).mul(smoothstep(0.08, 0.2, t)).mul(float(1).sub(smoothstep(0.78, 0.9, t)));
-  // Small dark spots on the head and the fins.
-  const spotZone = float(1).sub(smoothstep(0.22, 0.34, t)).max(smoothstep(0.82, 0.9, t)).max(smoothstep(0.32, 0.42, p.y.abs()));
-  const spots = float(1).sub(smoothstep(0.06, 0.13, mx_worley_noise_float(p.mul(vec3(26, 34, 30)).add(seed.mul(17))))).mul(spotZone);
-  const belly = smoothstep(0.0, -0.32, p.y);
-  let col = mix(dark, mid, blotch.add(0.55).clamp(0, 1));
-  col = mix(col, pale, belly.mul(0.55));
-  col = col.mul(float(1).sub(bar.mul(flank).mul(0.45)));
-  col = mix(col, dark.mul(0.6), spots.mul(0.75));
-  col = col.mul(lum);
-  m.colorNode = throughWater(col);
-  m.emissiveNode = causticLight(0.55).mul(col).mul(normalWorld.y.max(0));
+  const shade = attribute('color', 'vec3');
+  const fin = attribute('fin', 'float');
+  // Back and belly blended (the shading ramp brightens the belly), fins a shade darker.
+  const tint = vec3(...new THREE.Color(0x8c7c5c).lerp(new THREE.Color(0x4a3c2c), 0.7).multiplyScalar(0.6).toArray());
+  const finColour = vec3(...new THREE.Color(0x3c3024).toArray());
+  const spots = smoothstep(0.55, 0.8, sin(p.z.mul(31).add(p.y.mul(23)).add(st.w.mul(6))).mul(sin(p.z.mul(19).sub(p.y.mul(27)))).add(0.2));
+  const eye = smoothstep(0.045, 0.02, p.z.add(0.43).abs().add(p.y.sub(0.07).abs().mul(0.8))).mul(smoothstep(0.02, 0.05, p.x.abs()));
+  const body = tint.mul(shade).mul(spots.mul(-0.8).add(1)).mul(eye.mul(-0.92).add(1));
+  const base = mix(body, finColour.mul(shade.x.mul(0.6).add(0.55)), fin);
+  m.colorNode = throughWater(base);
+  m.emissiveNode = causticLight(0.6).mul(base).mul(normalWorld.y.max(0)).add(base.mul(0.22));
   return m;
 }
 
@@ -303,8 +278,7 @@ export class GoliathView {
   private material?: THREE.MeshStandardNodeMaterial;
   private rows: THREE.InstancedBufferAttribute[] = [];
   private state?: THREE.InstancedBufferAttribute;
-  private loading = false;
-  private disposed = false;
+  private source?: THREE.BufferGeometry;
   private rng = createRng(0x60a2);
   private readonly fits: ((x: number, y: number, z: number) => boolean)[];
   private readonly clear: ((a: GoliathStation, b: GoliathStation) => boolean)[];
@@ -316,7 +290,6 @@ export class GoliathView {
 
   constructor(
     lands: readonly Land[],
-    private readonly assets: AssetLibrary | null,
     private readonly quality: GoliathQuality,
   ) {
     this.group.name = 'goliath-groupers';
@@ -369,10 +342,7 @@ export class GoliathView {
       if (d < range) ranked.push({ i, d });
     });
     if (!visible || !ranked.length) return;
-    if (!this.mesh) {
-      this.load();
-      return;
-    }
+    if (!this.mesh) this.build();
     ranked.sort((a, b) => a.d - b.d);
     const show = ranked.slice(0, this.quality.max);
     show.forEach(({ i }, k) => {
@@ -394,61 +364,35 @@ export class GoliathView {
     }
   }
 
-  private load(): void {
-    if (this.loading || this.disposed) return;
-    this.loading = true;
-    const build = (source: THREE.BufferGeometry, base: THREE.MeshStandardMaterial | null): void => {
-      if (this.disposed) return;
-      const cap = Math.max(1, Math.min(this.all.length, this.quality.max));
-      this.rows = [0, 1, 2].map(() => new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage));
-      this.state = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
-      const g = new THREE.InstancedBufferGeometry();
-      g.setAttribute('position', source.getAttribute('position'));
-      if (!source.getAttribute('normal')) source.computeVertexNormals();
-      g.setAttribute('normal', source.getAttribute('normal'));
-      if (source.getAttribute('uv')) g.setAttribute('uv', source.getAttribute('uv'));
-      g.setIndex(source.getIndex());
-      g.setAttribute('gRow0', this.rows[0]!);
-      g.setAttribute('gRow1', this.rows[1]!);
-      g.setAttribute('gRow2', this.rows[2]!);
-      g.setAttribute('gState', this.state);
-      g.instanceCount = 0;
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-      this.geometry = g;
-      this.material = goliathMaterial(source.getAttribute('uv') ? base : null, this.rows, this.state);
-      const mesh = new THREE.Mesh(g, this.material);
-      mesh.name = 'goliath-grouper';
-      mesh.frustumCulled = false;
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      this.mesh = mesh;
-      this.group.add(mesh);
-    };
-    const assets = this.assets;
-    if (!assets?.has(GOLIATH_MODEL)) {
-      build(new THREE.SphereGeometry(0.5, 16, 10), null);
-      return;
-    }
-    void assets
-      .gltf(GOLIATH_MODEL)
-      .then((gltf) => {
-        let source: THREE.Mesh | null = null;
-        gltf.scene.traverse((o) => {
-          if (!source && (o as THREE.Mesh).isMesh) source = o as THREE.Mesh;
-        });
-        if (!source) throw new Error('grouper model has no mesh');
-        const mesh = source as THREE.Mesh;
-        build(unitFish(mesh), mesh.material as THREE.MeshStandardMaterial);
-      })
-      .catch((e: unknown) => {
-        console.warn('goliath grouper failed to load', e);
-        build(new THREE.SphereGeometry(0.5, 16, 10), null);
-      });
+  private build(): void {
+    const source = fishGeometry('round');
+    const cap = Math.max(1, Math.min(this.all.length, this.quality.max));
+    this.rows = [0, 1, 2].map(() => new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage));
+    this.state = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    const g = new THREE.InstancedBufferGeometry();
+    for (const name of ['position', 'normal', 'color', 'fin']) g.setAttribute(name, source.getAttribute(name));
+    g.setIndex(source.getIndex());
+    g.setAttribute('gRow0', this.rows[0]!);
+    g.setAttribute('gRow1', this.rows[1]!);
+    g.setAttribute('gRow2', this.rows[2]!);
+    g.setAttribute('gState', this.state);
+    g.instanceCount = 0;
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+    this.source = source;
+    this.geometry = g;
+    this.material = goliathMaterial(this.rows, this.state);
+    const mesh = new THREE.Mesh(g, this.material);
+    mesh.name = 'goliath-grouper';
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    this.mesh = mesh;
+    this.group.add(mesh);
   }
 
   dispose(): void {
-    this.disposed = true;
     this.geometry?.dispose();
+    this.source?.dispose();
     this.material?.dispose();
     this.group.clear();
   }
