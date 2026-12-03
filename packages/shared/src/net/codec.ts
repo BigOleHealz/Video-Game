@@ -825,7 +825,7 @@ export function encode(message: Message): ArrayBuffer {
     view.setUint8(o++, marine.length);
     for (const a of marine) {
       view.setUint8(o++, a.id & 0xff);
-      view.setUint8(o++, (a.species & 3) | ((a.phase & 15) << 2));
+      view.setUint8(o++, (a.species & 7) | ((a.phase & 15) << 3));
       view.setFloat32(o, a.x); o += 4;
       view.setFloat32(o, a.z); o += 4;
       view.setInt16(o, Math.round(Math.max(-327, Math.min(327, a.y)) * 100)); o += 2;
@@ -1297,7 +1297,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       const yaw = yawFrom(view.getUint16(o)); o += 2;
       const pitch = view.getInt8(o++) / PITCH_SCALE;
       const target = view.getUint16(o); o += 2;
-      marine.push({ id, species: (kind & 3) as Species, phase: ((kind >> 2) & 15) as MarinePhase, x, y, z, yaw, pitch, target });
+      marine.push({ id, species: (kind & 7) as Species, phase: ((kind >> 3) & 15) as MarinePhase, x, y, z, yaw, pitch, target });
     }
     need(1);
     const heliCount = view.getUint8(o++);
