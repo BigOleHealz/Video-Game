@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { DEFAULT_LOOK, HAIR_COLOURS, normalizeLook, OUTFIT_COLOURS, PLAYER_BODIES, type Look, type PlayerBody } from '@game/shared';
+import { DEFAULT_LOOK, EXTRAS, EYEWEAR, HAIR_COLOURS, HATS, normalizeLook, OUTFIT_COLOURS, PLAYER_BODIES, type Accessory, type Look, type PlayerBody } from '@game/shared';
+import { disposeAccessories, dressBody } from './accessories';
 import { disposeDyes, dyeBody, tonesOf } from './outfit-dye';
 import { AssetLibrary } from './assets';
 import { releaseClone } from './release';
@@ -46,7 +47,9 @@ const CSS = `.look-ed{position:fixed;inset:0;z-index:40;display:grid;grid-templa
 .look-row button{aspect-ratio:1;border-radius:50%!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
 .look-row button[aria-pressed=true]{box-shadow:0 0 0 2px #0b0d10,0 0 0 4px #ffd27a}
 .look-row .look-none{background:repeating-linear-gradient(135deg,rgba(255,255,255,.18) 0 4px,rgba(255,255,255,.05) 4px 8px)}
-.look-soon{margin:12px 0 0;font-size:12px;opacity:.5}
+.look-chips{display:flex;flex-wrap:wrap;gap:7px}
+.look-chips button{padding:9px 13px;border-radius:999px!important;background:rgba(255,255,255,.07);font-size:14px}
+.look-chips button[aria-pressed=true]{background:rgba(255,210,122,.16);box-shadow:inset 0 0 0 2px #ffd27a}
 .look-actions{display:flex;gap:10px;margin-top:14px}
 .look-save{flex:1;padding:14px;font-size:18px;font-weight:700;background:#ffd27a!important;color:#1a1408!important}
 .look-cancel{padding:0 20px;background:rgba(255,255,255,.1)!important;font-weight:600}
@@ -78,13 +81,13 @@ export function openLookEditor(options: LookEditorOptions): () => void {
       <button type="button" class="look-arrow look-prev" aria-label="Previous body">‹</button><button type="button" class="look-arrow look-next" aria-label="Next body">›</button>
       <div class="look-name"></div></div>
     <div class="look-side"><h2>Character</h2><p>Pick a body and outfit. Drag the character to turn it round.</p>
-      <div class="look-pages" role="tablist" aria-label="Editor pages"><button type="button" role="tab" data-page="body">Body</button><button type="button" role="tab" data-page="colours">Colours</button></div>
+      <div class="look-pages" role="tablist" aria-label="Editor pages"><button type="button" role="tab" data-page="body">Body</button><button type="button" role="tab" data-page="colours">Colours</button><button type="button" role="tab" data-page="extras">Accessories</button></div>
       <div class="look-page" data-page="body">
         <div class="look-tabs" role="group" aria-label="Body type"><button type="button" data-sex="female">Women</button><button type="button" data-sex="male">Men</button></div>
         <div class="look-grid" role="listbox" aria-label="Body"></div>
       </div>
       <div class="look-page look-colours" data-page="colours" hidden></div>
-      <p class="look-soon">Accessories are coming next.</p>
+      <div class="look-page look-colours look-extras" data-page="extras" hidden></div>
       <p class="look-note" role="status"></p>
       <div class="look-actions"><button type="button" class="look-save">Save</button><button type="button" class="look-cancel">Cancel</button></div></div>`;
   const stage = root.querySelector<HTMLDivElement>('.look-stage')!;
@@ -95,7 +98,8 @@ export function openLookEditor(options: LookEditorOptions): () => void {
   const save = root.querySelector<HTMLButtonElement>('.look-save')!;
 
   const colours = root.querySelector<HTMLDivElement>('.look-colours')!;
-  let page: 'body' | 'colours' = 'body';
+  const extras = root.querySelector<HTMLDivElement>('.look-extras')!;
+  let page: 'body' | 'colours' | 'extras' = 'body';
   let look = normalizeLook(options.initial);
   let sex: PlayerBody['sex'] = bodyOf(look).sex;
   let closed = false;
@@ -120,6 +124,39 @@ export function openLookEditor(options: LookEditorOptions): () => void {
     for (const b of root.querySelectorAll<HTMLButtonElement>('.look-pages button')) b.setAttribute('aria-selected', String(b.dataset.page === page));
     for (const p of root.querySelectorAll<HTMLDivElement>('.look-page')) p.hidden = p.dataset.page !== page;
     renderColours();
+    renderExtras();
+  };
+
+  const changed = (next: Look): void => {
+    look = next;
+    note.textContent = '';
+    render();
+    show(look);
+  };
+  /** A row of named choices: none first (0), then 1 + each entry; or, for extras, toggles over its bits. */
+  const chips = (title: string, field: 'hat' | 'eyes' | 'extras', list: readonly Accessory[]): HTMLElement => {
+    const box = document.createElement('section');
+    box.className = 'look-swatches';
+    box.dataset.field = field;
+    box.append(Object.assign(document.createElement('h3'), { textContent: title }));
+    const row = document.createElement('div');
+    row.className = 'look-chips';
+    const add = (label: string, pressed: boolean, value: number, onClick: () => void): void => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.dataset.value = String(value);
+      b.setAttribute('aria-pressed', String(pressed));
+      b.addEventListener('click', onClick);
+      row.append(b);
+    };
+    if (field === 'extras') list.forEach((a, bit) => add(a.name, (look.extras & (1 << bit)) !== 0, bit, () => changed({ ...look, extras: look.extras ^ (1 << bit) })));
+    else ['None', ...list.map((a) => a.name)].forEach((label, i) => add(label, look[field] === i, i, () => changed({ ...look, [field]: i })));
+    box.append(row);
+    return box;
+  };
+  const renderExtras = (): void => {
+    extras.replaceChildren(chips('Hat', 'hat', HATS), chips('Eyewear', 'eyes', EYEWEAR), chips('Extras', 'extras', EXTRAS));
   };
 
   /** A row of swatches: "as scanned" first (0), then 1 + each palette entry. */
@@ -209,7 +246,9 @@ export function openLookEditor(options: LookEditorOptions): () => void {
   scene.add(rim);
   const turntable = new THREE.Group();
   scene.add(turntable);
-  let yaw = 0.35;
+  // ?yaw=<radians> holds the turntable still at that angle (screenshots and tests).
+  const heldYaw = Number.parseFloat(new URLSearchParams(location.search).get('yaw') ?? '');
+  let yaw = Number.isFinite(heldYaw) ? heldYaw : 0.35;
   let dragging: { x: number; yaw: number } | null = null;
   let idleSince = performance.now();
   stage.addEventListener('pointerdown', (e) => {
@@ -252,6 +291,7 @@ export function openLookEditor(options: LookEditorOptions): () => void {
       }
       model = next;
       dyeBody(next, l);
+      dressBody(next, l);
       turntable.add(next);
       mixer = new THREE.AnimationMixer(next);
       const idle = clips?.clips.get('idle');
@@ -264,6 +304,14 @@ export function openLookEditor(options: LookEditorOptions): () => void {
     });
   };
 
+  /** How far back the whole figure fits, and how far the camera has moved in on the head (0 to 1: Accessories). */
+  let fullDistance = 4;
+  let closeUp = 0;
+  const frameCamera = (): void => {
+    const k = closeUp * closeUp * (3 - 2 * closeUp);
+    camera.position.set(0, 1.0 + 0.6 * k, fullDistance * (1 - 0.7 * k));
+    camera.lookAt(0, 0.9 + 0.64 * k, 0);
+  };
   const resize = (): void => {
     const w = Math.max(1, stage.clientWidth);
     const h = Math.max(1, stage.clientHeight);
@@ -271,8 +319,8 @@ export function openLookEditor(options: LookEditorOptions): () => void {
     camera.aspect = w / h;
     // Fit a 1.8 m figure with a little room: back off more on a narrow stage.
     const fit = 1.05 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.min(1, camera.aspect * 1.6);
-    camera.position.set(0, 1.0, fit);
-    camera.lookAt(0, 0.9, 0);
+    fullDistance = fit;
+    frameCamera();
     camera.updateProjectionMatrix();
   };
   const observer = new ResizeObserver(resize);
@@ -290,8 +338,13 @@ export function openLookEditor(options: LookEditorOptions): () => void {
       timer.update();
       const dt = Math.min(timer.getDelta(), 0.1);
       // A slow turn once left alone for a moment, so the outfit shows all round.
-      if (!dragging && performance.now() - idleSince > 2500) yaw += dt * 0.35;
+      if (!dragging && !Number.isFinite(heldYaw) && performance.now() - idleSince > 2500) yaw += dt * 0.35;
       turntable.rotation.y = yaw;
+      const want = page === 'extras' ? 1 : 0;
+      if (closeUp !== want) {
+        closeUp = want > closeUp ? Math.min(want, closeUp + dt * 2.5) : Math.max(want, closeUp - dt * 2.5);
+        frameCamera();
+      }
       mixer?.update(dt);
       void renderer.render(scene, camera);
     });
@@ -313,6 +366,7 @@ export function openLookEditor(options: LookEditorOptions): () => void {
     if (model) releaseClone(model);
     mixer?.stopAllAction();
     disposeDyes();
+    disposeAccessories();
     void (assets?.dispose() ?? Promise.resolve()).finally(() => renderer.dispose());
     root.remove();
     style.remove();

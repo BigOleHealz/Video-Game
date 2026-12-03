@@ -14,7 +14,24 @@ import { bodyOf } from './player-look';
  * Materials are shared by everyone wearing the same body in the same colours, and freed with `disposeDyes()`.
  */
 
-interface BodyTones {
+/** Where accessories sit on a body, in its bind pose (tools/assets/src/body-tones.ts fitOf, chainOf, watchOf). */
+export interface BodyFit {
+  cx: number;
+  cz: number;
+  band: number;
+  rx: number;
+  rz: number;
+  /** How far back a bun reaches, as a share of rz (1: none). */
+  bun: number;
+  crown: number;
+  eyeY: number;
+  eyeZ: number;
+  temple: number;
+  chain: number[][];
+  watch: { at: number[]; dir: number[]; axis: number[]; a: number; b: number; back: number[]; rb: number };
+}
+
+export interface BodyTones {
   skin: string;
   skinYcc: number[];
   hair: string | null;
@@ -22,6 +39,7 @@ interface BodyTones {
   headBottom: number;
   faceZ: number;
   outfit: number[][];
+  fit: BodyFit;
 }
 
 const tones = TONES as Record<string, BodyTones>;
