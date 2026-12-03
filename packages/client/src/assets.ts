@@ -42,6 +42,8 @@ export class AssetLibrary {
   private ktx2: KTX2Loader;
   private manifest: AssetManifest | null = null;
   private cache = new Map<string, Promise<GLTF>>();
+  /** Model textures by picture and sampling (`shareTextures`), so a picture in several files uploads once. */
+  private pictures = new Map<string, THREE.Texture>();
   /** Texture-set maps by file and sampling, with how many holders each has (`setTexture` / `releaseTexture`). */
   private shared = new Map<string, { texture: Promise<THREE.Texture>; holders: number }>();
   private sharedKeys = new WeakMap<THREE.Texture, string>();
@@ -154,10 +156,15 @@ export class AssetLibrary {
     const entry = this.manifest?.models[id];
     const file = entry?.lods[Math.min(lod, entry.lods.length - 1)]?.file;
     if (!file) return Promise.reject(new Error(`asset ${id} is not in the manifest`));
+    return this.loadModel(file);
+  }
+
+  private loadModel(file: string): Promise<GLTF> {
     let gltf = this.cache.get(file);
     if (!gltf) {
       gltf = this.loader.loadAsync(BASE + file).then((g) => {
         frontFaceCards(g.scene);
+        shareTextures(g.scene, this.pictures);
         return g;
       });
       this.cache.set(file, gltf);
@@ -170,15 +177,7 @@ export class AssetLibrary {
     const entry = this.manifest?.models[id];
     const file = entry?.lods[Math.min(lod, entry.lods.length - 1)]?.file;
     if (!file) throw new Error(`asset ${id} is not in the manifest`);
-    let gltf = this.cache.get(file);
-    if (!gltf) {
-      gltf = this.loader.loadAsync(BASE + file).then((g) => {
-        frontFaceCards(g.scene);
-        return g;
-      });
-      this.cache.set(file, gltf);
-    }
-    const { scene } = await gltf;
+    const { scene } = await this.loadModel(file);
     return clone(scene);
   }
 
@@ -202,6 +201,7 @@ export class AssetLibrary {
       gltf?.scene.traverse((object) => disposeObject(object));
     }
     this.cache.clear();
+    this.pictures.clear();
     for (const { texture } of this.shared.values()) void texture.then((t) => t.dispose(), () => {});
     this.shared.clear();
     this.ktx2.dispose();
@@ -218,6 +218,55 @@ export function frontFaceCards(scene: THREE.Object3D): void {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
     for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m.name.endsWith('_opacity')) m.side = THREE.FrontSide;
+  });
+}
+
+/** Texture names the asset pipeline gives by content (tools/assets/src/texture-names.ts). */
+const CONTENT_NAME_PREFIX = 'content:';
+
+/** A texture's picture and everything about how it is sampled: two textures with the same key draw the same. */
+export function pictureKey(t: THREE.Texture): string | null {
+  if (!t.name.startsWith(CONTENT_NAME_PREFIX)) return null;
+  return [
+    t.name,
+    t.colorSpace,
+    t.flipY,
+    t.wrapS,
+    t.wrapT,
+    t.magFilter,
+    t.minFilter,
+    t.channel,
+    t.offset.x,
+    t.offset.y,
+    t.repeat.x,
+    t.repeat.y,
+    t.rotation,
+    t.center.x,
+    t.center.y,
+  ].join('|');
+}
+
+/**
+ * Points every material in a freshly loaded model at the first loaded texture with the same picture and sampling. A
+ * model's LODs keep the full-size texture wherever the source is already smaller than the LOD's cap (and a few models
+ * share pictures), so without this one picture uploaded once per file: three copies of a supercar's paint at once.
+ * Runs before anything renders the model, so the duplicates were never uploaded and are simply dropped.
+ */
+export function shareTextures(scene: THREE.Object3D, pictures: Map<string, THREE.Texture>): void {
+  scene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const slots = material as unknown as Record<string, unknown>;
+      for (const [slot, value] of Object.entries(slots)) {
+        if (!(value instanceof THREE.Texture)) continue;
+        const key = pictureKey(value);
+        if (key === null) continue;
+        const first = pictures.get(key);
+        if (!first) pictures.set(key, value);
+        else if (first !== value) slots[slot] = first;
+      }
+    }
   });
 }
 

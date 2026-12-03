@@ -12,6 +12,7 @@ import { buildAudio } from './audio';
 import { buildMenu } from './menu';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
 import { precompress } from './precompress';
+import { nameTexturesByContent } from './texture-names';
 import { encoderPool, KTX2_VERSION, SAME_DETAIL_DB, upscaleFidelity } from './ktx2';
 
 const repo = resolve(import.meta.dirname, '../../..');
@@ -19,7 +20,7 @@ const modelsRoot = join(repo, 'assets/models');
 const outRoot = join(repo, 'dist-assets');
 const cacheFile = join(outRoot, '.cache.json');
 /** Bump to rebuild everything after a pipeline change. */
-const PIPELINE_VERSION = 5;
+const PIPELINE_VERSION = 6;
 /** Bump to re-encode the material maps only. */
 const MATERIAL_VERSION = 5;
 const MAX_TEXTURE = 2048;
@@ -78,6 +79,7 @@ async function build(): Promise<void> {
       steps.push(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size] }));
       steps.push(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
       await doc.transform(...steps);
+      nameTexturesByContent(doc);
       const bytes = await nodeIO.writeBinary(doc);
       const name = outputName(id, lod, bytes);
       mkdirSync(dirname(join(outRoot, name)), { recursive: true });
