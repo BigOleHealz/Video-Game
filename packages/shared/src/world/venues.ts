@@ -8,10 +8,12 @@
 /** A facade by its outward direction: n is -z, e is +x, s is +z, w is -x (the order of kit-plan's `sides`). */
 export type Facing = 'n' | 'e' | 's' | 'w';
 
-export type VenueKind = 'beach-bar' | 'bodega';
+export type VenueKind = 'beach-bar' | 'bodega' | 'gun-store' | 'pharmacy' | 'surf-shop' | 'mini-mart';
 
 export interface Venue {
   kind: VenueKind;
+  /** The street front its template treats as the front (its back wall is opposite). Default: the open front, else south. */
+  front?: Facing;
   /** The name on its sign. Placeholders the owner can change here. */
   name: string;
   /** Street fronts that are open bays under roll-up shutters (no glass) instead of storefronts. */
@@ -42,6 +44,39 @@ export const VENUES: Readonly<Record<string, Venue>> = {
     closed: [{ side: 'w', as: 'glass' }],
     floor: 0xc9c1b0,
     sign: { paint: 0xd8352a, glow: 3.5 },
+  },
+  // Ocean Deco, across the avenue from the bank: a gun store with a three-lane range behind the gun wall.
+  'deco-w1': {
+    kind: 'gun-store',
+    name: 'Ocean Deco Arms',
+    front: 'n',
+    closed: [{ side: 'e', as: 'glass' }, { side: 'w', as: 'glass' }],
+    floor: 0x8f8a82,
+    sign: { paint: 0x1d1d1f, glow: 2 },
+  },
+  // Harbor Key's high street: a bright pharmacy.
+  'deco-e1': {
+    kind: 'pharmacy',
+    name: 'Bayside Pharmacy',
+    front: 'n',
+    floor: 0xe9ecea,
+    sign: { paint: 0x2b8a4a, glow: 3.5 },
+  },
+  // Facing the volleyball court and the beach: a surf and skate shop.
+  'deco-e2': {
+    kind: 'surf-shop',
+    name: 'Offshore Surf Co',
+    front: 's',
+    floor: 0xc49a6c,
+    sign: { paint: 0xe07a2f, glow: 3 },
+  },
+  // Pelican Fuel's shop: the bodega's corporate cousin, clean and bright.
+  'pelican-fuel': {
+    kind: 'mini-mart',
+    name: 'Pelican Fuel',
+    front: 'n',
+    floor: 0xdcdcd6,
+    sign: { paint: 0x1f5fa8, glow: 3.5 },
   },
 };
 
