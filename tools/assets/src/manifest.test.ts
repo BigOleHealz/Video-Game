@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assetId, isFlatNormal, lodRatios, lodTextureSize, modelLodRatios, outputName } from './manifest';
+import { assetId, isFlatNormal, lodError, lodRatios, lodTextureSize, modelLodRatios, outputName } from './manifest';
 
 describe('asset manifest helpers', () => {
   it('derives ids from the path under assets/models', () => {
@@ -22,6 +22,12 @@ describe('asset manifest helpers', () => {
     expect(lodTextureSize('characters/civilian-1', 1, 2048)).toBe(1024);
     expect(lodTextureSize('characters/civilian-1', 2, 2048)).toBe(512);
     expect(lodTextureSize('cars/x', 2, 2048)).toBe(256);
+  });
+  it("keeps the cruiser's last LOD tight enough not to fold its deck away", () => {
+    expect(lodError('props/bench', 1)).toBe(0.01);
+    expect(lodError('props/bench', 2)).toBe(0.2);
+    // At 0.2 the SS Minnow's teak deck became a skewed wedge and its bow deck vanished (seen through to the hull).
+    expect(lodError('ss-minnow-iii', 2)).toBeLessThanOrEqual(0.02);
   });
 });
 

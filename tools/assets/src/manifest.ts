@@ -22,6 +22,19 @@ export function lodRatios(triangles: number): number[] {
 }
 
 /**
+ * Models whose last regular LOD can't take the default far error (0.2 of the mesh's size): it collapses broad flat panels
+ * across the hull. The SS Minnow's simplifier stalls near 30% of its triangles whatever ratio it's asked for, so at 0.2
+ * the error only bought 12k triangles by folding the teak deck into a skewed wedge and dropping the bow's deck and the
+ * flybridge roof (seen from above: dark holes into the hull). At 0.02 it keeps every panel for ~68k triangles.
+ */
+export const LOD_ERRORS: Readonly<Record<string, number>> = { 'ss-minnow-iii': 0.02 };
+
+/** The simplifier's error bound for a model's regular LOD: tight near, loose on the last (seen from far away). */
+export function lodError(id: string, lod: number): number {
+  return lod >= 2 ? (LOD_ERRORS[id] ?? 0.2) : 0.01;
+}
+
+/**
  * People get one more LOD than their triangle count calls for: the same mesh as the one before, with
  * half-size textures, which the Low tier draws so a phone holds a quarter of the texture memory per person.
  */
