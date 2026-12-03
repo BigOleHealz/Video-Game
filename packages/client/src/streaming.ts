@@ -84,6 +84,11 @@ export class CellStreamer {
     }
   }
 
+  /** Whether cell (cx, cz) is loaded. */
+  has(cx: number, cz: number): boolean {
+    return this.cells.has(cellKey(cx, cz));
+  }
+
   /** Keys of the cells currently loaded (empty cells included). */
   get loaded(): string[] {
     return [...this.cells.keys()];
