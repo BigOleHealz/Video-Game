@@ -24,12 +24,11 @@ import {
   vec2,
   vec3,
 } from 'three/tsl';
-import { BAY_BOUNDS, WATER_LEVEL } from '@game/shared';
-import { planSkyline, SkyStyle, type SkyPart, type SkyQuad } from './skyline-plan';
+import { planSkyline, SkyStyle, type SkyMeshData, type SkyPart } from './skyline-plan';
 
 /**
- * The city across the water (planned in skyline-plan.ts): thousands of towers, condos and shops standing round the
- * bay's edge, drawn as one mesh with no textures. Every facade is painted in the shader from its own metres (floors,
+ * The land across the water (planned in skyline-plan.ts from shared's FAR_REGIONS): islands, keys and mainland with
+ * natural coasts, beaches and seawalls, and the towers, condos and shops on them, drawn as one mesh with no textures. Every facade is painted in the shader from its own metres (floors,
  * mullions, balconies, punched windows), glass catches the sky, and at night windows, lit crowns, waterfront glow and
  * blinking aviation beacons come on, all as emissive colour, so no light joins the scene.
  *
@@ -59,7 +58,7 @@ export class Skyline {
 
   constructor(options: { rows: number; fill?: boolean; seed?: number }) {
     const plan = planSkyline(options);
-    const geometry = buildGeometry(plan.parts, plan.quads);
+    const geometry = buildGeometry(plan.parts, plan.land);
     this.triangles = geometry.index!.count / 3;
     this.material = new THREE.MeshStandardNodeMaterial({ roughness: 0.8, metalness: 0 });
     const m = this.material;
@@ -139,20 +138,28 @@ export class Skyline {
     const street = max(step(fract(gx.div(68)), float(16 / 68)), step(fract(gz.div(68)), float(16 / 68)));
     const lotHash = hash(floor(gx.div(17)), floor(gz.div(19)));
     const roofscape = mix(palette(lotHash, [0x77797a, 0xb9bab4, 0x8c5a46, 0x55585a, 0x9b968b, 0xa9aba6]), color(0x4a6338), step(float(0.82), lotHash));
-    const ground = mix(roofscape, color(0x3b3d40), street);
-    const streetGlow = street.mul(0.025);
+    const town = mix(roofscape, color(0x3b3d40), street);
+    // Wild ground (tint 0): scrub, palms and hammock in patches; towns (tint 1) are the roofscape.
+    const wildHash = hash(floor(gx.div(23)), floor(gz.div(29)));
+    const wild = mix(mix(color(0x4d6b3a), color(0x3a5530), step(float(0.5), wildHash)), color(0x7d8a5a), step(float(0.85), wildHash));
+    const ground = mix(wild, town, smoothstep(float(0.15), float(0.45), tint));
+    const streetGlow = street.mul(0.025).mul(smoothstep(float(0.15), float(0.45), tint));
     const roofCol = palette(tint, [0x8a8d90, 0xc9cac6, 0x6f7275, 0xa59d92]);
     let base: ColorNode = ground;
     base = mix(base, color(0xbdb6a8), is(SkyStyle.Promenade));
     base = mix(base, color(0xd9c9a3), is(SkyStyle.Sand));
     base = mix(base, color(0x9a968c), is(SkyStyle.Seawall));
+    // Pale sand and stone catch too much of the night's ambient light and read as a lit strip: dim them after dark.
+    base = base.mul(float(1).sub(this.night.mul(0.7).mul(is(SkyStyle.Sand).add(is(SkyStyle.Seawall)))));
+    base = mix(base, color(0x2f4a2a), is(SkyStyle.Mangrove));
+    base = mix(base, color(0xf4f1e6), is(SkyStyle.Lamp));
     base = mix(base, glassCol, is(SkyStyle.Glass).mul(wall));
     base = mix(base, condoCol, is(SkyStyle.Condo).mul(wall));
     base = mix(base, stuccoCol, max(is(SkyStyle.Stucco), is(SkyStyle.LowRise)).mul(wall));
     base = mix(base, color(0x9a9c9e), is(SkyStyle.Plant));
     base = mix(base, color(0xe8ecef), is(SkyStyle.Crown));
     base = mix(base, color(0x8a2020), is(SkyStyle.Beacon));
-    const building = float(1).sub(is(SkyStyle.Ground)).sub(is(SkyStyle.Promenade)).sub(is(SkyStyle.Sand)).sub(is(SkyStyle.Seawall));
+    const building = float(1).sub(is(SkyStyle.Ground)).sub(is(SkyStyle.Promenade)).sub(is(SkyStyle.Sand)).sub(is(SkyStyle.Seawall)).sub(is(SkyStyle.Mangrove));
     base = mix(base, roofCol, roof.mul(building).mul(float(1).sub(is(SkyStyle.Beacon))));
     // Streets are in shade: the lowest floors darker than the tops.
     base = base.mul(mix(float(0.72), float(1), smoothstep(float(0), float(30), height).mul(building).add(float(1).sub(building))));
@@ -172,25 +179,25 @@ export class Skyline {
       .add(crownGlow.mul(is(SkyStyle.Crown)).mul(2.4))
       .add(color(0xffb070).mul(is(SkyStyle.Promenade)).mul(0.35))
       .add(color(0xffa860).mul(is(SkyStyle.Ground)).mul(streetGlow));
-    const beacon = color(0xff2a1a).mul(is(SkyStyle.Beacon)).mul(blink).mul(6);
+    const beacon = color(0xff2a1a).mul(is(SkyStyle.Beacon)).mul(blink).mul(6).add(color(0xfff1c8).mul(is(SkyStyle.Lamp)).mul(step(float(0.7), fract(time.mul(0.2)))).mul(8));
     // Lights dim a little into the haze, but carry much further than the walls do.
     m.emissiveNode = glow.add(beacon).mul(n).mul(float(1).sub(amount.mul(0.55))).add(this.haze.mul(amount).mul(0.35));
     m.roughnessNode = mix(float(0.85), float(0.25), max(is(SkyStyle.Glass), is(SkyStyle.Condo)).mul(wall));
 
     const city = new THREE.Mesh(geometry, m);
     city.name = 'skyline-city';
-    // The bay's water stops at the far plane (720 m on Low), short of the far shore: past it this apron carries the
-    // sea on to the city's seawall, squeezed in the same way, so a low tier never shows sky between the two.
+    // The bay's water stops at the far plane (720 m on Low): past it this apron carries the sea on between the islands
+    // and out to the horizon, squeezed the same way, on the same grid cells as the land so the two bend alike.
     this.apronMaterial = new THREE.MeshBasicNodeMaterial();
     const seaDist = positionGeometry.sub(cameraPosition).length();
     const seaK = select(seaDist.lessThan(squeezeFrom), float(1), squeezeFrom.add(squeezeSpan.mul(float(1).sub(exp(seaDist.max(1).sub(squeezeFrom).div(squeezeSpan).negate())))).div(seaDist.max(1)));
     this.apronMaterial.positionNode = cameraPosition.add(positionGeometry.sub(cameraPosition).mul(seaK));
     const seaHaze = smoothstep(float(800), float(3000), seaDist).mul(0.35).add(0.04);
-    this.apronMaterial.colorNode = mix(mix(color(0x0f2233), color(0x30608a), float(1).sub(this.night)), this.haze, seaHaze);
+    this.apronMaterial.colorNode = mix(mix(color(0x03070c), color(0x30608a), float(1).sub(this.night)), this.haze, seaHaze);
     // Nearer than the far plane the real water is there: leave it to that.
     this.apronMaterial.opacityNode = step(cameraFar.mul(0.97), seaDist);
     this.apronMaterial.alphaTest = 0.5;
-    this.apron = new THREE.Mesh(apronGeometry(), this.apronMaterial);
+    this.apron = new THREE.Mesh(seaGeometry(plan.sea), this.apronMaterial);
     this.apron.name = 'skyline-sea';
     for (const o of [city, this.apron]) {
       o.frustumCulled = false;
@@ -214,14 +221,10 @@ export class Skyline {
   }
 }
 
-/** The bay's surface out to its walls, in 200 m cells (each vertex is squeezed on its own). */
-function apronGeometry(): THREE.BufferGeometry {
-  const { west, east, north, south } = BAY_BOUNDS;
-  const nx = Math.ceil((east - west) / 200);
-  const nz = Math.ceil((south - north) / 200);
-  const g = new THREE.PlaneGeometry(east - west, south - north, nx, nz).rotateX(-Math.PI / 2).translate((west + east) / 2, WATER_LEVEL, (north + south) / 2);
-  g.deleteAttribute('uv');
-  g.deleteAttribute('normal');
+/** The sea round the islands, from the plan's cells (each vertex is squeezed on its own). */
+function seaGeometry(sea: SkyMeshData): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(sea.positions, 3));
   return g;
 }
 
@@ -232,14 +235,14 @@ function palette(t: Node, colors: number[]): ColorNode {
   return out;
 }
 
-/** One mesh for the whole city: position, normal, facade metres (along the face, up from the building's ground), look (style, seed, tint) and squeeze anchor. */
-export function buildGeometry(parts: readonly SkyPart[], quads: readonly SkyQuad[]): THREE.BufferGeometry {
+/** One mesh for the whole land: position, normal, facade metres (along the face, up from the building's ground), look (style, seed, tint) and squeeze anchor. */
+export function buildGeometry(parts: readonly SkyPart[], land: SkyMeshData): THREE.BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
   const fac: number[] = [];
   const lk: number[] = [];
   const anc: number[] = [];
-  /** The point a vertex is squeezed about: its building's foot, or itself for ground. */
+  /** The point a vertex is squeezed about: its building's foot, or itself for land. */
   let anchorAt: [number, number, number] | null = null;
   const idx: number[] = [];
   const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, a: number, h: number, style: number, seed: number, tint: number) => {
@@ -252,26 +255,26 @@ export function buildGeometry(parts: readonly SkyPart[], quads: readonly SkyQuad
     return pos.length / 3 - 1;
   };
   // A quad with corners in order round its face (counter-clockwise seen from outside).
-  const face = (c: [number, number, number][], n: [number, number, number], a: [number, number][], style: number, seed: number, tint: number) => {
-    const i = c.map((p, k) => vert(p[0], p[1], p[2], n[0], n[1], n[2], a[k]![0], a[k]![1], style, seed, tint));
+  const face = (c: readonly (readonly number[])[], n: readonly number[], a: [number, number][], style: number, seed: number, tint: number) => {
+    const i = c.map((p, k) => vert(p[0]!, p[1]!, p[2]!, n[0]!, n[1]!, n[2]!, a[k]![0], a[k]![1], style, seed, tint));
     idx.push(i[0]!, i[1]!, i[2]!, i[0]!, i[2]!, i[3]!);
   };
-  for (const q of quads) {
-    const [a, b, , d] = q.corners;
-    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
-    let n: [number, number, number] = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
-    const len = Math.hypot(...n) || 1;
-    n = [n[0] / len, n[1] / len, n[2] / len];
-    let corners = q.corners;
-    // Ground faces up; a seawall faces the bay (towards the origin).
-    const wallFacesOut = q.style === SkyStyle.Seawall && n[0] * -a[0] + n[2] * -a[2] < 0;
-    if ((q.style !== SkyStyle.Seawall && n[1] < 0) || wallFacesOut) {
-      corners = [a, d, q.corners[2], b];
-      n = [-n[0], -n[1], -n[2]];
+  // Land and shore: flat-shaded triangles, turned to face up (or out, for a seawall).
+  const P = land.positions;
+  for (let v = 0; v + 2 < P.length / 3; v += 3) {
+    const at = (k: number) => [P[k * 3]!, P[k * 3 + 1]!, P[k * 3 + 2]!] as const;
+    const [a, b, c] = [at(v), at(v + 1), at(v + 2)];
+    const nx = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]);
+    const ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+    const nz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const len = Math.hypot(nx, ny, nz);
+    if (len < 1e-6) continue;
+    const f = ny < 0 ? -1 / len : 1 / len;
+    const order = ny < 0 ? [v, v + 2, v + 1] : [v, v + 1, v + 2];
+    for (const k of order) {
+      const q = at(k);
+      idx.push(vert(q[0], q[1], q[2], nx * f, ny * f, nz * f, 0, 0, land.styles[k]!, 0, land.tints[k]!));
     }
-    const along = q.style === SkyStyle.Seawall || q.style === SkyStyle.Promenade ? corners.map((p) => [Math.abs(n[0]) > 0.5 ? p[2] : p[0], p[1]] as [number, number]) : corners.map((p) => [p[0], p[2]] as [number, number]);
-    face(corners, n, along, q.style, 0, 0);
   }
   for (const p of parts) {
     anchorAt = [p.x, p.base, p.z];
@@ -302,18 +305,25 @@ export function buildGeometry(parts: readonly SkyPart[], quads: readonly SkyQuad
       for (let k = 0; k < sides; k++) idx.push(c, rim[k + 1]!, rim[k]!);
       continue;
     }
-    const x0 = p.x - p.sx / 2;
-    const x1 = p.x + p.sx / 2;
-    const z0 = p.z - p.sz / 2;
-    const z1 = p.z + p.sz / 2;
+    // In the box's own frame, then turned by its yaw about its centre (three's rotation about +y).
+    const cos = Math.cos(p.yaw);
+    const sin = Math.sin(p.yaw);
+    const w = (lx: number, y: number, lz: number) => [p.x + lx * cos + lz * sin, y, p.z - lx * sin + lz * cos];
+    const dir = (lx: number, lz: number) => [lx * cos + lz * sin, 0, -lx * sin + lz * cos];
+    const hx = p.sx / 2;
+    const hz = p.sz / 2;
     const s = p.style;
-    // Facade metres run along each face from its left corner; a per-building offset keeps neighbours' window hashes apart.
-    // +x face
-    if (keep(1, 0)) face([[x1, p.y0, z1], [x1, p.y0, z0], [x1, y1, z0], [x1, y1, z1]], [1, 0, 0], [[0, hy0], [p.sz, hy0], [p.sz, hy1], [0, hy1]], s, p.seed, p.tint);
-    if (keep(-1, 0)) face([[x0, p.y0, z0], [x0, p.y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0], [[0, hy0], [p.sz, hy0], [p.sz, hy1], [0, hy1]], s, p.seed, p.tint);
-    if (keep(0, 1)) face([[x0, p.y0, z1], [x1, p.y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1], [[0, hy0], [p.sx, hy0], [p.sx, hy1], [0, hy1]], s, p.seed, p.tint);
-    if (keep(0, -1)) face([[x1, p.y0, z0], [x0, p.y0, z0], [x0, y1, z0], [x1, y1, z0]], [0, 0, -1], [[0, hy0], [p.sx, hy0], [p.sx, hy1], [0, hy1]], s, p.seed, p.tint);
-    face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [0, 1, 0], [[0, hy1], [0, hy1], [0, hy1], [0, hy1]], s, p.seed, p.tint);
+    const side = (lx: number, lz: number, corners: [number, number][], span: number) => {
+      const n = dir(lx, lz);
+      if (!keep(n[0]!, n[2]!)) return;
+      face([w(corners[0]![0], p.y0, corners[0]![1]), w(corners[1]![0], p.y0, corners[1]![1]), w(corners[1]![0], y1, corners[1]![1]), w(corners[0]![0], y1, corners[0]![1])], n, [[0, hy0], [span, hy0], [span, hy1], [0, hy1]], s, p.seed, p.tint);
+    };
+    // Facade metres run along each face from its left corner.
+    side(1, 0, [[hx, hz], [hx, -hz]], p.sz);
+    side(-1, 0, [[-hx, -hz], [-hx, hz]], p.sz);
+    side(0, 1, [[-hx, hz], [hx, hz]], p.sx);
+    side(0, -1, [[hx, -hz], [-hx, -hz]], p.sx);
+    face([w(-hx, y1, hz), w(hx, y1, hz), w(hx, y1, -hz), w(-hx, y1, -hz)], [0, 1, 0], [[0, hy1], [0, hy1], [0, hy1], [0, hy1]], s, p.seed, p.tint);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
