@@ -71,7 +71,7 @@ export interface LookEditorOptions {
 }
 
 /** Bodies of one sex, with their place in PLAYER_BODIES. */
-const bodiesOf = (sex: PlayerBody['sex']): { index: number; body: PlayerBody }[] => PLAYER_BODIES.map((body, index) => ({ index, body })).filter((b) => b.body.sex === sex);
+const bodiesOf = (sex: PlayerBody['sex']): { index: number; body: PlayerBody }[] => PLAYER_BODIES.map((body, index) => ({ index, body })).filter((b) => b.body.sex === sex && !b.body.hidden);
 
 /** Opens the editor; returns a function that closes it (without saving). */
 export function openLookEditor(options: LookEditorOptions): () => void {
