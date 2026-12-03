@@ -18,3 +18,19 @@ Reef mantas, spotted eagle rays and southern stingrays, in the same pure style: 
 - **Stingrays**: lying in the sand at the reefs' skirts and round the wreck (dusted with sand), lifting off every half minute or so to glide 5-11 m to a second spot. Only on flat sand or even slopes: the client draws the shelf's curves on a 6 m grid, which could otherwise bury one.
 - **Client:** `packages/client/src/sea-life/rays.ts`, built in code (no download). Each species is a lofted disc (planform plus airfoil section) with its own parts (cephalic fins, the eagle ray's head, a stingray's raised eyes and barb), one instanced draw per species. The vertex stage turns each wing point about the centre line by an angle that grows to the tip and runs along the chord as a wave; markings (manta shoulder patches, gill slits and belly spots, eagle-ray spots, stingray mottle) are shaded from body coordinates. `rayQuality`: Low draws within 50 m and keeps half the stingrays; Medium 70 m, High 90 m.
 - **Debug:** `__game.rays` (`drawn`, `poseOf(kind, n)`, `freeze(t)`).
+
+## Jellyfish
+
+Moon jelly blooms and Atlantic sea nettles, in the same pure style: `packages/shared/src/jellyfish.ts` places them (`seaJellies(lands)`) and poses them from the clock (`jellyPose`: a slow Lissajous drift round home, a long rise and fall, and a lift of a few centimetres on each beat). Nothing is simulated or sent; they don't sting.
+
+- **Moon jellies**: four blooms of 10-18 (off the East Quay reef, north of the North Bar, by Sand Key, and deeper over the big wreck), mostly in the top few metres.
+- **Sea nettles**: singles and pairs out in the open water, tentacles streaming a metre and more.
+- **Client:** `packages/client/src/sea-life/jellyfish.ts`, built in code. Each species is one see-through shell (bell, subumbrella, a hanging tentacle curtain whose threads are cut out in the shader, and four twisting frilled oral-arm ribbons), one instanced draw per species, depth-write off. The vertex stage beats the bell (quick contraction, slow relaxation) and sends the beat down the tentacles, which sway together, each thread a touch out of step. The shell is clearest face-on and thickest at its silhouette, with a faint glow in deep water. `jellyQuality`: Low 26 m and half the jellies, Medium 38 m, High 50 m.
+- **Debug:** `__game.jellies` (`drawn`, `poseOf(kind, n)`, `freeze(t)`).
+
+## Whale shark
+
+One whale shark (9.5 m) cruising a long ellipse through the deep water north of the plateau, past the drop-off and over the big wreck, 6-13 m down: `packages/shared/src/whale-shark.ts` (`whaleSharkPose(seconds)`, pure, no sim or wire). A lap takes about 16 minutes, so meeting it is luck. Harmless and not spearable.
+
+- **Client:** `packages/client/src/sea-life/whale-shark.ts`, built in code: a lofted body (broad flat head, ridges down the back), first and second dorsal, anal and crescent tail fins, long swept pectorals, two remoras under the belly. The vertex stage sends a sideways wave down the body to the tail; the skin is shaded from body coordinates (the checkerboard of pale spots, bars and lines, denser spots on the head, white belly, five gill slits, the wide mouth line). One draw, only when a diver is within 60/85/110 m (`whaleSharkRange`).
+- **Debug:** `__game.whaleShark` (`drawn`, `where`, `freeze(t)`).

@@ -333,7 +333,7 @@ export function mountTouchControls(state: TouchState): () => void {
     if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
     const counter = state.driving && state.tank && !state.flying ? 'SMOKE' : !state.driving && !state.flying && state.jetWing === 1 ? 'JET' : !state.driving && !state.flying && state.stomp ? 'STOMP' : 'FLARE';
     if (flare.textContent !== counter) flare.textContent = counter;
-    const hop = state.jetpack ? 'THRUST' : 'JUMP';
+    const hop = state.jetpack ? 'THRUST' : state.jumpLabel || 'JUMP';
     if (jump.textContent !== hop) jump.textContent = hop;
     const label = state.flying ? 'HOVER' : w.name.toUpperCase() || 'WEAPON';
     if (swap.textContent !== label) swap.textContent = label;

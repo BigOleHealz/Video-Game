@@ -347,7 +347,13 @@ export interface HoopPose {
   shot: number | null;
   pass: number | null;
   dunk: number | null;
+  /** On defence: sat down in a guard's stance (the crouch idle at part weight, knees bent, under the walk). */
+  guard: boolean;
 }
+
+/** How deep a guard sits into the crouch (its weight over the standing body), and how fast they get down into it (s). */
+export const GUARD_DEPTH = 0.42;
+const GUARD_FADE = 0.18;
 
 /** The crouch-walk clips by direction of travel relative to the facing, forward first (from their own set). */
 export const CROUCH_WALKS = ['crouchWalk', 'crouchBack', 'crouchLeft', 'crouchRight'] as const;
@@ -463,6 +469,8 @@ export class Locomotion {
   private crawlClips: { moving: THREE.AnimationAction; idle: THREE.AnimationAction; groundSpeed: number } | null = null;
   private proneWeight = 0;
   private crouchedWeight = 0;
+  /** How far down into a basketball guard's stance (0..GUARD_DEPTH). */
+  private guardWeight = 0;
   private crouchPhase = 0;
   private pullClip: THREE.AnimationAction | null = null;
   private pull: PullState = { time: -1, weight: 0 };
@@ -951,6 +959,16 @@ export class Locomotion {
     }
 
     this.crouchedWeight = crouched;
+    // Basketball defence: down in a guard's stance, the crouch idle part way over the legs (walking or not), unless a
+    // real crouch or a get-up has the crouch clips.
+    const guardTarget = this.hoop?.guard && c && this.rising < 0 && crouched < 0.01 && prone < 0.01 ? GUARD_DEPTH : 0;
+    this.guardWeight += (guardTarget - this.guardWeight) * (1 - Math.exp(-dt / GUARD_FADE));
+    if (this.guardWeight < 0.01 && !guardTarget) this.guardWeight = 0;
+    if (c && this.guardWeight > 0 && crouched < 0.01) {
+      c.hold.time = (c.hold.time + dt) % c.hold.getClip().duration;
+      c.hold.setEffectiveWeight(this.guardWeight);
+      crouched = this.guardWeight;
+    }
     // From here on, what a crouch covers a prone body covers too.
     crouched = Math.min(1, crouched + prone);
 
