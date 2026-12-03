@@ -13,6 +13,7 @@ import { buildMenu } from './menu';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
 import { precompress } from './precompress';
 import { Ktx2Cache } from './ktx2-cache';
+import { nameTexturesByContent } from './texture-names';
 import { encoderPool, KTX2_VERSION, SAME_DETAIL_DB, upscaleFidelity } from './ktx2';
 import { MAX_KTX2_GROWTH, originalImages, texturesToKtx2 } from './ktx2-gltf';
 
@@ -21,7 +22,7 @@ const modelsRoot = join(repo, 'assets/models');
 const outRoot = join(repo, 'dist-assets');
 const cacheFile = join(outRoot, '.cache.json');
 /** Bump to rebuild everything after a pipeline change. */
-const PIPELINE_VERSION = 7;
+const PIPELINE_VERSION = 8;
 /** Bump to re-encode the material maps only. */
 const MATERIAL_VERSION = 5;
 const MAX_TEXTURE = 2048;
@@ -88,6 +89,7 @@ async function build(): Promise<void> {
       const k = await texturesToKtx2(doc, originals, ktx2Cache);
       for (const key of Object.keys(ktxTotals) as (keyof typeof ktxTotals)[]) ktxTotals[key] += k[key];
       await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+      nameTexturesByContent(doc);
       const bytes = await nodeIO.writeBinary(doc);
       const name = outputName(id, lod, bytes);
       mkdirSync(dirname(join(outRoot, name)), { recursive: true });

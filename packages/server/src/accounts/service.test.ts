@@ -27,6 +27,20 @@ const expectError = async (p: Promise<unknown>, status: number) => {
 };
 
 describe('account service', () => {
+  it('saves a look from the home screen, normalized, and refuses a bad one or one while playing', async () => {
+    const { service, store, signIn } = setup();
+    const account = await signIn();
+    expect(await service.saveLook(account, '0400000000000000')).toBe('0400000000000000');
+    expect((await store.progress(account.id)).look).toBe('0400000000000000');
+    expect((await service.view(account)).progress.look).toBe('0400000000000000');
+    // An unknown body goes back to the default one.
+    expect(await service.saveLook(account, 'ff00000000000000')).toBe('0000000000000000');
+    await expectError(service.saveLook(account, 'nope'), 400);
+    await expectError(service.saveLook(account, 7), 400);
+    service.live = { liveProgress: () => ({ cash: 0, kills: 0, deaths: 0, secondsPlayed: 0, unlocks: [], version: 1 }) };
+    await expectError(service.saveLook(account, '0100000000000000'), 409);
+  });
+
   it('signs in with Google once per Google account, and the session token names the account', async () => {
     const { service } = setup('google');
     await expectError(service.signInWithGoogle(''), 401);

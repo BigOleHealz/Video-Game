@@ -24,6 +24,18 @@ const room = (cash: number, kills = 0, deaths = 0, unlocks: string[] = []) => ({
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('sessions (write-behind saves)', () => {
+  it('saves a new look like any other change', async () => {
+    const store = new MemoryStore();
+    const ID = (await store.accountForGoogle('look', 0)).id;
+    const { clock, advance } = manualClock();
+    const sessions = new Sessions(store, clock, () => 0);
+    sessions.start({ account: ID, name: 'a', role: 'player', room: 'bay-1', player: 1, base: { ...EMPTY_PROGRESS, unlocks: [] } });
+    sessions.update(ID, { ...room(0), look: '0200000000000000' });
+    advance(10_000);
+    await flush();
+    expect((await store.progress(ID)).look).toBe('0200000000000000');
+  });
+
   it('saves about 10 s after a change, not on every change, and adds time played', async () => {
     const store = new MemoryStore();
     const ID = (await store.accountForGoogle('104', 0)).id;
