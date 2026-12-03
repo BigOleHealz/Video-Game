@@ -220,7 +220,7 @@ import { downloadWorld, setupOfflineCache } from './offline/register';
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
  * though from the water or the air every bed and cleat in the bay is in view.
  */
-const DETAIL = { plants: 40, foliage: 150, fittings: 40, baseModels: 150, interiors: 24, interiorsOutside: 10, glassInteriors: 40 } as const;
+const DETAIL = { plants: 40, foliage: 150, fittings: 40, baseModels: 150, interiors: 24, interiorsOutside: 10, glassInteriors: 40, terraceFurniture: 150 } as const;
 /** Planting under a view's group: instanced plant models, foliage beds and hedges (not the architecture beside them). */
 const PLANTING = /^instances:|-foliage$|:hedges$|^lantern-cafe:/;
 const isPlanting = (mesh: THREE.Object3D): boolean => {
@@ -809,6 +809,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => garden.dispose());
   const terrace = new CasinoTerraceView(layout.lands, { shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, models: profile.tier !== 'low', lean: profile.tier === 'low', shimmer: profile.water.refraction }, haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(terrace.group);
+  // The terrace's furniture (bar, cabanas, loungers, daybeds) is a few pixels from across the bay: Lantern Point drew it
+  // from 500 m (23k triangles, 7 draws on Low). Its paving and seawall stay.
+  smallCull.addRange(terrace.group, DETAIL.terraceFurniture, (m) => m.parent?.name === 'palma-terrace:solids');
   disposers.push(() => terrace.dispose());
   const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
   world.scene.add(estateGrounds.group);
@@ -1820,7 +1823,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   seaLife.onBreath = (x, z, size) => fx.breath(x, z, size);
   /** The reef's fish schools and the speargun's overlay. */
-  const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
+  // Fish are a few thousand triangles each with no LODs: Low draws a school within 40 m (about 2 px a fish beyond).
+  const reefFish = new ReefFish(haveAssets ? assets : null, profile.tier === 'low' ? 40 : Math.min(80, profile.marine.range));
   world.scene.add(reefFish.group);
   const spearUi = new SpearUi(detectTouch(location.search));
   const speared: FishPose = { x: 0, z: 0, depth: 0, yaw: 0, roll: 0, scale: 1 };

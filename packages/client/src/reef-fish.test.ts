@@ -48,4 +48,14 @@ describe('speared fish', () => {
     expect(reef.dead).toBeLessThanOrEqual(18);
     reef.dispose();
   });
+
+  // Fish have no LODs: a school out of range draws none, even while another is in range.
+  it('draws each school only within range of the camera', () => {
+    const reef = new ReefFish(null, 40);
+    const first = SCHOOLS[0]!;
+    reef.update(0, null, new THREE.Vector3(first.x, 0, first.z), 0);
+    const inRange = SCHOOLS.filter((s) => Math.hypot(s.x - first.x, s.z - first.z) <= 40).reduce((n, s) => n + s.count, 0);
+    expect(reef.drawn).toBe(inRange);
+    expect(reef.drawn).toBeLessThan(SCHOOLS.reduce((n, s) => n + s.count, 0));
+  });
 });

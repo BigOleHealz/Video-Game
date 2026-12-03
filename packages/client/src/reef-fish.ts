@@ -125,6 +125,8 @@ export class ReefFish {
     for (const f of state?.speared ?? []) if (f.until > tick) speared.add(f.key);
     const counts = this.meshes.map(() => 0);
     SCHOOLS.forEach((school, s) => {
+      // Each school on its own: from Lantern Point's streets one school in range drew every fish on the reef (145k on Low).
+      if (Math.hypot(school.x - camera.x, school.z - camera.z) > this.range) return;
       const startle = state?.startles[s];
       const live = startle && startle.tick <= tick ? liveStartle(startle, tick) : null;
       const mesh = this.meshes[school.kind]!;
