@@ -6,7 +6,7 @@ import { Buttons, MoveMode } from './movement';
 import { isChute } from './chute';
 import type { InputCommand } from './input';
 import { VehicleModel } from './boat';
-import { AIR_CEILING, aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_PITCH, ROTATE_SPEED, STALL_SPEED } from './aircraft';
+import { AIR_CEILING, AIRSPACE_MARGIN, aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_PITCH, ROTATE_SPEED, STALL_SPEED } from './aircraft';
 import { flareLoad } from './flares';
 import { CITY_WITH_BASE, HELIPADS, RUNWAY, RUNWAY_LINEUP_Z, RUNWAY_X, THRESHOLDS } from './world/military';
 import { CITY } from './world/city';
@@ -248,10 +248,12 @@ describe('aircraft', () => {
   it('the F-35B ignores the camera on its wings: A/D roll it, and a bank and a pull turn it', () => {
     const { v, run, use } = base(JET_ID);
     use();
-    run(fly(v.yaw, { buttons: Buttons.Rise }), 100);
-    run(fly(v.yaw, { moveZ: -1 }), 120);
-    run(fly(v.yaw, { buttons: Buttons.Switch }), 1);
-    run(fly(v.yaw, { moveZ: -1, stick: 0.1 }), 30 * 6);
+    // Out over the city (east), where there is room for the whole manoeuvre inside the airspace.
+    const east = v.yaw + Math.PI;
+    run(fly(east, { buttons: Buttons.Rise }), 100);
+    run(fly(east, { moveZ: -1 }), 120);
+    run(fly(east, { buttons: Buttons.Switch }), 1);
+    run(fly(east, { moveZ: -1, stick: 0.1 }), 30 * 6);
     expect(nozzle(v)).toBe(0);
     const start = v.yaw;
     // The camera swung 90 degrees right does nothing: it only looks.
@@ -310,7 +312,7 @@ describe('aircraft', () => {
 
   it('the F-35B flown at the edge of the airspace is turned back along it at speed, not stopped dead to fall', () => {
     const b = CITY_WITH_BASE.bounds;
-    const jet = createAircraft(9, (b.west + b.east) / 2, b.north - 500, 0, VehicleModel.F35B, 200);
+    const jet = createAircraft(9, (b.west + b.east) / 2, b.north - AIRSPACE_MARGIN + 100, 0, VehicleModel.F35B, 200);
     Object.assign(jet, { shift: 0, siren: true, speed: 115, vy: 0, steer: 1 });
     const hold = { forward: 1, side: 0, lift: 0, heading: 0, aim: 0, stick: 0 };
     let furthest = 0;
@@ -319,9 +321,9 @@ describe('aircraft', () => {
       furthest = Math.max(furthest, b.north - jet.z);
       expect(Math.hypot(jet.speed, jet.lateral)).toBeGreaterThan(STALL_SPEED);
     }
-    // It went past the soft edge (600 m out) but was turned before the hard one, and flies along the edge now.
-    expect(furthest).toBeGreaterThan(600);
-    expect(furthest).toBeLessThan(850);
+    // It went past the soft edge but was turned before the hard one (250 m on), and flies along the edge now.
+    expect(furthest).toBeGreaterThan(AIRSPACE_MARGIN);
+    expect(furthest).toBeLessThan(AIRSPACE_MARGIN + 250);
     expect(Math.abs(Math.cos(jet.yaw))).toBeLessThan(0.3);
     expect(jet.y).toBeGreaterThan(150);
   });

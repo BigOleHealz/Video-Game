@@ -84,6 +84,10 @@ export const BULKHEAD_HOLE = { v0: -1.5, v1: 1.6, y0: TANK_TOP, y1: 4.1 } as con
 export const HOUSE = { u0: -24, u1: -14, v0: -4.2, v1: 4.2 } as const;
 export const DECK_A_TOP = 8.6;
 export const BRIDGE_TOP = 11.6;
+/** The bridge's open front window bays (either side of the console), in the stern's frame: v ranges, sill and head heights. */
+export const BRIDGE_SILL = DECK_A_TOP + 0.25;
+export const BRIDGE_HEAD = DECK_A_TOP + 2.45;
+export const BRIDGE_WINDOWS = [{ v0: -3.22, v1: -1.18 }, { v0: 1.18, v1: 3.22 }] as const;
 /** The contraband bales stacked in the forward hold, in the bow's frame (collision; the client draws the bales). */
 export const BALES = { u0: 10.6, u1: 12.2, v0: 2.4, v1: 4.3, y0: TANK_TOP, y1: TANK_TOP + 0.95, turn: 0 } as const;
 
@@ -293,7 +297,7 @@ export const WRECK_BOXES: readonly WreckBox[] = (() => {
   box(st, 'deck', cw.u0, cw.u1, cw.v1, B, md0, MAIN_DECK);
   box(st, 'deck', cw.u1, BREAK_STERN, -B, B, md0, MAIN_DECK);
   // The deckhouse: deck A (a door forward), its ceiling with the stairwell cut through, the bridge (doors out to the
-  // wings, windows forward too small to swim through), its roof and the funnel.
+  // wings, open windows forward), its roof and the funnel.
   const W = BULKHEAD;
   const H = HOUSE;
   const aTop = DECK_A_TOP - DECK_PLATE;
@@ -313,19 +317,21 @@ export const WRECK_BOXES: readonly WreckBox[] = (() => {
   // Bridge walls: whole aft, doors in each side near the front, a window band forward.
   const bTop = BRIDGE_TOP - DECK_PLATE;
   const sill = DECK_A_TOP + 1.05;
-  const head = DECK_A_TOP + 2.15;
   box(st, 'house', H.u0, H.u0 + W, H.v0, H.v1, DECK_A_TOP, bTop);
   for (const [v0, v1] of [[H.v0, H.v0 + W], [H.v1 - W, H.v1]] as const) {
     box(st, 'house', H.u0, -17.2, v0, v1, DECK_A_TOP, bTop);
     box(st, 'house', -15.6, H.u1, v0, v1, DECK_A_TOP, bTop);
     box(st, 'house', -17.2, -15.6, v0, v1, DECK_A_TOP + 2.25, bTop);
   }
-  box(st, 'house', H.u1 - W, H.u1, H.v0, H.v1, DECK_A_TOP, sill);
-  box(st, 'house', H.u1 - W, H.u1, H.v0, H.v1, head, bTop);
-  for (const v of [-3.3, -1.1, 1.1, 3.3]) box(st, 'house', H.u1 - W, H.u1, v - 0.08, v + 0.08, sill, head);
-  // The bridge roof, and the console along the front windows.
+  // The front windows' glass is long gone: the bays either side of the console are open from a low sill (a step a diver
+  // swims over) to just under the roof, wide and tall enough to swim through. The middle bay keeps its sill behind the console.
+  box(st, 'house', H.u1 - W, H.u1, H.v0, H.v1, DECK_A_TOP, BRIDGE_SILL);
+  box(st, 'house', H.u1 - W, H.u1, -1.1, 1.1, BRIDGE_SILL, sill);
+  box(st, 'house', H.u1 - W, H.u1, H.v0, H.v1, BRIDGE_HEAD, bTop);
+  for (const v of [-3.3, -1.1, 1.1, 3.3]) box(st, 'house', H.u1 - W, H.u1, v - 0.08, v + 0.08, BRIDGE_SILL, BRIDGE_HEAD);
+  // The bridge roof, and the console under the middle window.
   box(st, 'deck', H.u0, H.u1, H.v0, H.v1, bTop, BRIDGE_TOP);
-  box(st, 'fixture', H.u1 - W - 0.75, H.u1 - W, -2.6, 2.6, DECK_A_TOP, DECK_A_TOP + 1.05);
+  box(st, 'fixture', H.u1 - W - 0.75, H.u1 - W, -1.0, 1.0, DECK_A_TOP, DECK_A_TOP + 1.05);
   // Furniture: deck A's crew bunks and lockers along the sides and a mess table at the back, the bridge's chart
   // table, and in the engine room grated catwalks along both sides over the machinery.
   const iv = H.v1 - W;
