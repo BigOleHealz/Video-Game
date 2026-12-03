@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { CITY, Destruction } from '@game/shared';
+import { BARBER_CHAIR, CASH_REGISTER, venueModelPlacements } from './venue-props';
+
+describe('venue props', () => {
+  const d = new Destruction(CITY);
+  const at = (id: string) => venueModelPlacements(d.buildings.find((b) => b.id === id)!);
+  it('puts a real chair where each barber chair stands', () => {
+    const b = d.buildings.find((x) => x.id === 'shops-c1')!;
+    const chairs = b.plan.furniture.filter((f) => f.kind === 'barber-chair');
+    expect(chairs.length).toBeGreaterThan(0);
+    expect(at('shops-c1').get(BARBER_CHAIR)).toHaveLength(chairs.length);
+  });
+  it('puts a till on the bodega counter, on the counter top, inside the building', () => {
+    const tills = at('market-2').get(CASH_REGISTER)!;
+    expect(tills.length).toBeGreaterThan(0);
+    const b = d.buildings.find((x) => x.id === 'market-2')!.footprint;
+    for (const t of tills) {
+      expect(Math.abs(t.x - b.x)).toBeLessThan(b.w / 2);
+      expect(Math.abs(t.z - b.z)).toBeLessThan(b.d / 2);
+      expect(t.y).toBeGreaterThan(0.9);
+    }
+  });
+  it('keeps the box chairs on Low (the barber is in view of the spawn), still with tills', () => {
+    const low = (id: string) => venueModelPlacements(d.buildings.find((b) => b.id === id)!, { chairs: false, tills: true });
+    expect(low('shops-c1').has(BARBER_CHAIR)).toBe(false);
+    expect(low('market-2').get(CASH_REGISTER)!.length).toBeGreaterThan(0);
+  });
+  it('leaves lobbies and flats alone', () => {
+    expect(at('tower-c1').size).toBe(0);
+  });
+});

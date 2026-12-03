@@ -1601,6 +1601,26 @@ https://creativecommons.org/publicdomain/zero/1.0/
 The two lanterns over the Palazzo Mare kitchen's island (packages/client/src/palazzo-mare-view.ts). 1k glTF converted by
 tools/assets/src/import-model.ts (5,000 triangles, 512 px textures, its foot at y = 0).
 
+## props/shop/barber-chair
+
+"Barber Shop Chair 01" from Poly Haven
+https://polyhaven.com/a/BarberShopChair_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The chairs in Sal's Cuts (packages/client/src/venue-props.ts). 1k glTF, floor at y = 0, front facing +Z, 4,280 triangles.
+Converted by tools/assets/src/import-model.ts (512 px textures).
+
+## props/shop/cash-register
+
+"Cash Register 01" from Poly Haven
+https://polyhaven.com/a/CashRegister_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The tills on the walk-in shops' counters (packages/client/src/venue-props.ts). 1k glTF, base at y = 0, decimated from 9,927 to 2,504 triangles.
+Converted by tools/assets/src/import-model.ts (512 px textures).
+
 ## smg-mp5
 
 "Low-Poly HK MP5" by TastyTony
