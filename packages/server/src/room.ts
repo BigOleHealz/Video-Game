@@ -95,7 +95,7 @@ import { Birds } from './birds';
 import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
-import { lookFromHex, lookToHex, warmRocks } from '@game/shared';
+import { lookFromHex, lookToHex, warmRocks, type Mag } from '@game/shared';
 import { Gear } from './gear';
 import { Drinks } from './drinks';
 import { Combat } from './combat';
@@ -133,6 +133,8 @@ export interface RoomPlayer {
   queue: InputCommand[];
   /** How much of the destroyed-chunk log this player has been sent. */
   chunksSent: number;
+  /** The magazine counts last sent to this player (magsFor), by weapon. Empty: none sent yet. */
+  magsSent: number[];
 }
 
 /**
@@ -580,7 +582,7 @@ export class Room {
     this.gear.join(id);
     this.drinks.join(id);
     this.looks.join(id);
-    const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
+    const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0, magsSent: [] };
     this.players.set(id, player);
     return player;
   }
@@ -657,6 +659,7 @@ export class Room {
     player.queue.length = 0;
     player.ack = 0;
     player.chunksSent = 0;
+    player.magsSent = [];
     this.glass.forget(id);
     this.props.join(id);
     this.walls.join(id);
@@ -984,6 +987,25 @@ export class Room {
     const next = order.slice(player.chunksSent, player.chunksSent + MAX_CHUNKS_PER_SNAPSHOT);
     player.chunksSent += next.length;
     return next;
+  }
+
+  /**
+   * The player's own magazine counts that changed since the last call (all of them the first time), for the holster
+   * cards. Marks them sent. Only called when a snapshot is actually sent to them.
+   */
+  magsFor(id: number): Mag[] {
+    const player = this.players.get(id);
+    const ammo = this.combat.arms.get(id)?.ammo;
+    if (!player || !ammo) return [];
+    const sent = player.magsSent;
+    const out: Mag[] = [];
+    for (let weapon = 0; weapon < ammo.length; weapon++) {
+      const rounds = Math.max(0, Math.min(255, Math.round(ammo[weapon] ?? 0)));
+      if (sent[weapon] === rounds) continue;
+      sent[weapon] = rounds;
+      out.push({ weapon, rounds });
+    }
+    return out;
   }
 
   /** Window changes (packed pane and level) this player hasn't been sent yet. */
