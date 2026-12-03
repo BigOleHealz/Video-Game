@@ -13,6 +13,7 @@ import sairaHeavy from './fonts/saira-semi-condensed-latin-800-normal.woff2?url'
 import { readMuted, saveMuted } from './audio/game-audio';
 import { loadMenuFiles, mountBackdrop } from './home-backdrop';
 import { MenuMusic } from './menu-music';
+import { accessRequired, codeProblem, saveAccessCode, storedAccessCode, verifyAccessCode } from './access';
 import { HOME_MODES, initialMode, lobbyView, MODE_CARDS, nameOfNewRoom, noticeText, parseLobby, type HomeNotice, type LobbyState } from './lobby';
 
 export type { HomeNotice } from './lobby';
@@ -126,7 +127,25 @@ ${ACCOUNT_CSS}
 .home .fr .fr-go{background:var(--hot);color:var(--deep);border-radius:0}
 .home .fr-add input{background:var(--deep);border-radius:0}
 .home .fr-add input:focus{outline-color:var(--hot)}
-.home-legal a{color:inherit}`;
+.home-legal a{color:inherit}
+.home .home-listen{display:block;width:100%;margin:0 0 12px;min-height:56px;padding:0 18px;background:transparent;color:var(--ink);border:2px solid var(--hot);font:700 20px/1 var(--disp);letter-spacing:.08em;text-transform:uppercase;animation:home-listen 1.8s ease-in-out infinite}
+.home .home-listen[hidden]{display:none}
+@keyframes home-listen{50%{box-shadow:0 0 0 6px rgba(80,200,255,.18)}}
+.home-preview .home-modes,.home-preview .home-new,.home-preview .home-side,.home-preview .home-notice,.home-preview .home-invites{display:none}
+.home-preview .home-in{grid-template-columns:minmax(360px,560px) minmax(0,1fr)}
+.home-preview .home-main{justify-content:flex-start;gap:36px}
+.home-preview .home-play{cursor:default;filter:none;transform:none;opacity:.55;box-shadow:none}
+.home-gate{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:16px;background:rgba(5,13,28,.78)}
+.home-gate form{width:min(420px,100%);padding:22px;background:var(--panel);border:2px solid var(--hot)}
+.home-gate h2{margin:0 0 6px}
+.home-gate p{margin:0 0 14px;opacity:.8;font-size:14px;line-height:1.4}
+.home-gate input{box-sizing:border-box;width:100%;min-height:48px;padding:0 12px;margin-bottom:10px;font:inherit;font-size:16px;color:var(--ink);background:var(--deep);border:1px solid rgba(190,238,255,.35);border-radius:0}
+.home-gate input:focus{outline:2px solid var(--hot)}
+.home-gate .home-gate-err{min-height:1.3em;margin:0 0 10px;color:#ff9a8a;font-size:13px}
+.home-gate .home-gate-row{display:flex;gap:10px}
+.home-gate button{flex:1;min-height:48px;font:800 18px/1 var(--disp);letter-spacing:.06em;text-transform:uppercase;border:0;border-radius:0;background:var(--hot);color:var(--deep)}
+.home-gate button[type=button]{background:transparent;color:var(--ink);border:1px solid rgba(190,238,255,.35)}
+.home-gate button:disabled{opacity:.5}`;
 
 const REFRESH_MS = 5000;
 
@@ -134,6 +153,8 @@ export interface HomeOptions {
   /** Start a room: '' for quick join into `mode`, else a room id (whose mode is its own). */
   onPlay(room: string, mode: GameMode): void;
   notice?: HomeNotice;
+  /** The lobby alone (/preview): the look and the music, with Play replaced by "Coming soon" and no connection to the server. */
+  preview?: boolean;
 }
 
 const MODE_KEY = 'mode';
@@ -162,6 +183,7 @@ export function showHome(options: HomeOptions): () => void {
         <div class="home-notice" hidden></div>
         <div class="home-invites"></div>
                 <div class="home-modes" role="group" aria-label="Game mode"></div>
+        <button type="button" class="home-listen" hidden>Tap to listen</button>
         <div class="home-actions"><button type="button" class="home-play">Play</button><button type="button" class="home-new">New room</button></div>
         <p class="home-as"></p>
       </div>
@@ -200,21 +222,50 @@ export function showHome(options: HomeOptions): () => void {
       ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>'
       : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 6 6M22 9l-6 6"/></svg>';
   };
+  // The preview ignores the game's saved mute (a visitor has never touched it) and doesn't change it.
+  const preview = !!options.preview;
+  if (preview) root.classList.add('home-preview');
+  const listen = root.querySelector<HTMLButtonElement>('.home-listen')!;
+  // Browsers won't start sound before a tap: until the music is audibly playing, a big prompt asks for one.
+  const showListen = (): void => { listen.hidden = !preview || !music || music.playing; };
+  listen.addEventListener('click', () => {
+    music?.setMuted(false);
+    drawMusicButton();
+    showListen();
+  });
   musicButton.addEventListener('click', () => {
     if (!music) return;
     music.setMuted(!music.isMuted);
-    saveMuted(music.isMuted);
+    if (!preview) saveMuted(music.isMuted);
     drawMusicButton();
+    showListen();
   });
   let closed = false;
   void loadMenuFiles().then((files) => {
     if (!files || closed) return;
     stopBackdrop = mountBackdrop(media, files);
-    music = new MenuMusic(files.music, readMuted());
+    music = new MenuMusic(files.music, preview ? false : readMuted());
+    for (const type of ['playing', 'pause'] as const) music.audio.addEventListener(type, showListen);
     musicButton.hidden = false;
     drawMusicButton();
+    showListen();
   });
   const play = root.querySelector<HTMLButtonElement>('.home-play')!;
+  if (preview) {
+    // Nothing here talks to the server: no rooms, accounts or friends, and Play can't be pressed.
+    play.textContent = 'Coming soon';
+    play.disabled = true;
+    root.querySelector<HTMLParagraphElement>('.home-as')!.textContent = 'A private look at the lobby. The game opens to everyone soon.';
+    document.head.append(style);
+    document.body.append(root);
+    return () => {
+      closed = true;
+      music?.stop(0);
+      stopBackdrop?.();
+      root.remove();
+      style.remove();
+    };
+  }
   const create = root.querySelector<HTMLButtonElement>('.home-new')!;
   const as = root.querySelector<HTMLParagraphElement>('.home-as')!;
   const server = root.querySelector<HTMLSpanElement>('.home-server')!;
@@ -293,11 +344,54 @@ export function showHome(options: HomeOptions): () => void {
   let createId = '';
 
   let picked = false;
-  const go = (room: string): void => {
+  const start = (room: string): void => {
     if (picked) return;
     picked = true;
     music?.stop();
     options.onPlay(room, mode);
+  };
+  // The invite gate: when the server wants a code and this browser has none saved, Play asks for it first. The server
+  // checks it again on the socket, so this prompt is a courtesy, not the lock.
+  const needsCode = accessRequired();
+  let asking = false;
+  const askForCode = (): Promise<boolean> => new Promise((resolve) => {
+    const gate = document.createElement('div');
+    gate.className = 'home-gate';
+    gate.innerHTML = `<form><h2>Access code</h2><p>This game is invite-only. Enter the code you were given.</p>
+      <input type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Access code" />
+      <p class="home-gate-err" role="alert"></p>
+      <div class="home-gate-row"><button type="button">Cancel</button><button type="submit">Enter</button></div></form>`;
+    const form = gate.querySelector('form')!;
+    const input = gate.querySelector('input')!;
+    const err = gate.querySelector<HTMLElement>('.home-gate-err')!;
+    const enter = gate.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    const done = (ok: boolean): void => { gate.remove(); asking = false; resolve(ok); };
+    gate.querySelector('button[type=button]')!.addEventListener('click', () => done(false));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const code = input.value.trim();
+      if (!code) return;
+      enter.disabled = true;
+      void verifyAccessCode(code).then((check) => {
+        if (check === 'ok') {
+          saveAccessCode(code);
+          return done(true);
+        }
+        enter.disabled = false;
+        err.textContent = codeProblem(check);
+        input.select();
+      });
+    });
+    asking = true;
+    root.append(gate);
+    input.focus();
+  });
+  const go = (room: string): void => {
+    if (picked || asking) return;
+    void needsCode.then((needed) => {
+      if (!needed || storedAccessCode()) return start(room);
+      return askForCode().then((ok) => { if (ok) start(room); });
+    });
   };
   play.addEventListener('click', () => go(''));
   create.addEventListener('click', () => { if (createId) go(createId); });
@@ -314,6 +408,8 @@ export function showHome(options: HomeOptions): () => void {
     }
   };
   const initial = options.notice ? noticeText(options.notice) : '';
+  // Sent back for a missing or changed code: ask at once, so the player isn't left to find Play again.
+  if (options.notice?.kind === 'access') window.setTimeout(() => go(''), 0);
   showNotice(initial, options.notice?.kind === 'version');
 
   let latest: LobbyState | null = null;

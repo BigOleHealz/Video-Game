@@ -9,7 +9,7 @@ import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
-import { ZOMBIE_ARMOR_MAX } from '@game/shared';
+import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
@@ -21,7 +21,7 @@ import { BirdsView } from './birds-view';
 import { DogsView } from './dogs-view';
 import { DogVoices } from './audio/dog-voices';
 import { DogAct, HitZone, isDogId, meleeTarget, STOMP_DOG_DISTANCE, type DogSnapshot } from '@game/shared';
-import { DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
+import { ROBOT_CAM_BACK, ROBOT_CAM_UP, ROBOT_LOOK_MAX, ROBOT_LOOK_MIN, robotLook, DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
 import { dogPrompt, stompable } from './dog-prompt';
 import { StompDirector, stompShot } from './stomp-view';
 import { dropStompPose, poseStomp, unposeStomp } from './stomp-pose';
@@ -173,6 +173,8 @@ import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarI
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
+import { clearAccessCode } from './access';
+import { isPreviewPath } from './preview';
 import { joinTicket, prefetchTicket } from './account';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
@@ -2648,6 +2650,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (code === CloseCode.Replaced) return end({ kind: 'replaced' });
       if (code === CloseCode.Unauthorized) return end({ kind: 'signin' });
       if (code === CloseCode.Unavailable) return end({ kind: 'saves' });
+      // The saved code was missing or has changed: forget it, and the home screen asks again.
+      if (code === ACCESS_CODE_CLOSE) {
+        clearAccessCode();
+        return end({ kind: 'access' });
+      }
       // Anything else is a drop (lost signal, a backgrounded tab): keep trying while the server holds our player.
       if (reconnectTries >= RECONNECT_TRIES) return end({ kind: 'lost' });
       badge.status('Reconnecting…');
@@ -4261,17 +4268,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (droneNow?.kind === DroneKind.Robot) {
       // Walking the robot dog: over its back, behind the turret and looking where it aims (so the walk can be seen), or
       // through the gun camera on its sensor head with right mouse.
-      const pitch = Math.max(-1.2, Math.min(1.1, input.pitch));
-      const cp = Math.cos(pitch);
-      const dx = -Math.sin(input.yaw) * cp;
-      const dy = Math.sin(pitch);
-      const dz = -Math.cos(input.yaw) * cp;
+      const pitch = Math.max(ROBOT_LOOK_MIN, Math.min(ROBOT_LOOK_MAX, input.pitch));
+      const { dx, dy, dz } = robotLook(input.yaw, input.pitch);
       if (robotSights && robotsView.sensor(droneNow.id, robotEye)) {
         camera.position.copy(robotEye);
       } else if (robotsView.trunnion(droneNow.id, robotEye)) {
         // Back along the aim and up a little; pulled in short of a wall behind.
-        const up = 0.42;
-        const back = 2.3;
+        const up = ROBOT_CAM_UP;
+        const back = ROBOT_CAM_BACK;
         const ox = robotEye.x;
         const oy = robotEye.y + up;
         const oz = robotEye.z;
@@ -5562,7 +5566,9 @@ function boot(): void {
   // at the military base.
   const playMode = params.get('play');
   const rejoin = rejoinFor(takeRejoin(), params);
-  if (rejoin) enter(rejoin.room, modeOfRoomId(rejoin.room), rejoin.resume);
+  // /preview: the lobby and its music for anyone, with no way into the game (a link to show friends).
+  if (isPreviewPath(location.pathname)) hideHome = showHome({ preview: true, onPlay: () => {} });
+  else if (rejoin) enter(rejoin.room, modeOfRoomId(rejoin.room), rejoin.resume);
   else if (params.has('room')) enter(params.get('room')!, modeOfRoomId(params.get('room')!));
   else if (params.has('military')) enter('', 'military');
   else if (params.has('play')) enter('', isGameMode(playMode) ? playMode : 'free');

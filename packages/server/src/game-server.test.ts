@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import { BASE_SPAWN, CloseCode, hasBase, modeOfRoomId, onBase, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
+import { ACCESS_CODE_CLOSE, BASE_SPAWN, CloseCode, hasBase, modeOfRoomId, onBase, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
 import { startGameServer, type GameServer } from './game-server';
 
 let server: GameServer | null = null;
@@ -84,6 +84,57 @@ describe('game server', () => {
     expect((await fetch(server.url + '/healthz')).status).toBe(200);
     expect((await fetch(server.url + '/missing.js')).status).toBe(404);
     expect((await fetch(server.url + '/..%2f..%2fetc/passwd')).status).toBe(404);
+  });
+
+  it('serves the lobby page at /preview', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'client-'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>game</title><meta property="og:title" content="x">');
+    server = await startGameServer({ port: 0, host: '127.0.0.1', staticDir: dir });
+    for (const path of ['/preview', '/preview/']) {
+      const page = await fetch(server.url + path);
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain('og:title');
+    }
+  });
+
+  it('keeps the game open when no access code is set', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1' });
+    expect(await (await fetch(server.url + '/api/access')).json()).toEqual({ required: false });
+    const a = enter(server.url);
+    expect((await a.hello()).room).toBeTruthy();
+    a.ws.close();
+  });
+
+  describe('with an access code', () => {
+    const post = (url: string, code: string) => fetch(url + '/api/access', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: code });
+
+    it('checks codes over HTTP', async () => {
+      server = await startGameServer({ port: 0, host: '127.0.0.1', accessCode: 'sesame' });
+      expect(await (await fetch(server.url + '/api/access')).json()).toEqual({ required: true });
+      expect((await post(server.url, 'sesame')).status).toBe(200);
+      expect((await post(server.url, 'nope')).status).toBe(403);
+      expect((await post(server.url, '')).status).toBe(403);
+    });
+
+    it('closes a socket without the code, or with the wrong one, and lets the right one in', async () => {
+      server = await startGameServer({ port: 0, host: '127.0.0.1', accessCode: 'sesame' });
+      const base = server.url.replace('http', 'ws');
+      const open = (query: string) => {
+        const ws = new WebSocket(`${base}/ws${query}`);
+        ws.binaryType = 'arraybuffer';
+        const messages: Message[] = [];
+        ws.on('message', (data) => messages.push(decode(data as ArrayBuffer)));
+        const closed = new Promise<number>((resolve) => ws.once('close', (code) => resolve(code)));
+        return { ws, messages, closed };
+      };
+      // A bare /ws (bots, tests) is gated too, as is a browser-style join.
+      expect(await open('').closed).toBe(ACCESS_CODE_CLOSE);
+      expect(await open(`?v=${PROTOCOL_VERSION}`).closed).toBe(ACCESS_CODE_CLOSE);
+      expect(await open('?code=wrong').closed).toBe(ACCESS_CODE_CLOSE);
+      const ok = open('?code=sesame');
+      await waitFor(() => ok.messages.some((m) => m.type === MessageType.Hello));
+      ok.ws.close();
+    });
   });
 
   it('greets two clients and moves them by their inputs', async () => {

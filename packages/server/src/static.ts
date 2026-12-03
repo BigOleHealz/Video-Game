@@ -67,6 +67,8 @@ export function createStaticHandler(dir: string): (req: IncomingMessage, res: Se
     } catch {
       return false;
     }
+    // /preview is a page of the client (the lobby, no play), not a file.
+    if (pathname === '/preview' || pathname === '/preview/') pathname = '/index.html';
     if (pathname.endsWith('/')) pathname += 'index.html';
     const file = join(root, normalize(pathname));
     if (file !== root && !file.startsWith(root + sep)) return false;
