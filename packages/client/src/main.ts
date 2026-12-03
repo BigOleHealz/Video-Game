@@ -26,7 +26,7 @@ import { dogPrompt } from './dog-prompt';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
 import { HolsterUi } from './holster-ui';
-import type { HolsterId } from './holsters';
+import type { CardAmmo, HolsterId } from './holsters';
 import { DrunkUi } from './drunk-ui';
 import { DrinkView } from './drink-view';
 import { bodySway, cameraWobble, DrunkInput, easeStrength } from './drunk-fx';
@@ -319,6 +319,18 @@ function deviceHints(): DeviceHints {
 
 /** Interpolates a drawn pose; a jump over 4 m (teleport, getting in or out) snaps. */
 /** Where each holster is worn: a bone, or the midpoint of two (holster-ui.ts draws a line from its card to here). */
+/** Each weapon's rounds for the holster cards: the snapshot's own count for the one in hand, the mags for the rest. */
+function cardAmmo(mags: readonly number[], self: PlayerSnapshot | null, reserve: ((weapon: number) => number | undefined) | null): CardAmmo[] {
+  const out: CardAmmo[] = [];
+  for (let w = 0; w < WEAPONS.length; w++) {
+    const rounds = self && w === self.weapon ? self.ammo : mags[w];
+    if (rounds === undefined) continue;
+    const spare = reserve?.(w);
+    out[w] = spare === undefined ? { rounds } : { rounds, reserve: spare };
+  }
+  return out;
+}
+
 const HOLSTER_BONES: Record<HolsterId, readonly string[]> = {
   back: ['Bip01_Spine2'],
   pack: ['Bip01_Neck'],
@@ -1599,6 +1611,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** Players the server says are winding up a throw, last snapshot: one that stops has thrown (their arm whips through). */
   let windingNow = new Set<number>();
+  // Our own magazine counts by weapon (the server sends what changed), for the holster cards.
+  const ownMags: number[] = [];
   /** Our own throw held ready: the local tick Fire went down (a grenade's fuse is running from then), and which weapon. */
   let localCook: { at: number; weapon: number } | null = null;
   // Mortars laid on the ground, and our own mortar's aim (the landing ring and the arc).
@@ -2223,6 +2237,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       flaresView.sync(snapshot.flares ?? [], snapshot.tick);
       smokeView.sync(snapshot.smoke ?? [], snapshot.tick);
       chargesView.sync(snapshot.charges ?? []);
+      for (const m of snapshot.mags ?? []) ownMags[m.weapon] = m.rounds;
       dronesView.sync(snapshot.drones ?? []);
       robotsView.sync(snapshot.drones ?? []);
       threats = snapshot.threats ?? [];
@@ -3000,6 +3015,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get dayClock() { return dayClock; },
     /** Screenshots only (with swingSpeed 0): freezes every melee swing at this many seconds in. */
     set swingAge(a: number) { for (const id of avatars.keys()) weapons.swingTo(id, a); },
+    /** Screenshots only (with swingSpeed 0): holds every draw from the holster at this many seconds in. */
+    set drawAge(a: number) { for (const id of avatars.keys()) weapons.drawTo(id, a); },
     set photoYaw(a: number) { photoYaw = a; },
     setYaw: (yaw: number) => { input.yaw = yaw; input.noteLook(); },
     /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
@@ -4707,7 +4724,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const seat = me?.vehicle ? predictor?.vehicle : undefined;
       const busy = !selfSnap || selfSnap.health <= 0 || !!selfSnap.down || !me || flying || !!droneNow || isWing(me) || seatedNow || mapUi.isOpen || input.mortarLaid || (!!seat && (isTank(seat) || isHimars(seat)) && seat.driver === playerId);
       const mode = busy ? 'off' : me.vehicle ? 'compact' : 'body';
-      holsterUi.frame({ mode, owned: selfSnap?.owned ?? 0, inHand: selfSnap?.weapon ?? -1, hasJetpack: gearUi.owns('jetpack'), jetpackOn: gearUi.wears('jetpack'), anchors: mode === 'body' && holsterUi.open ? holsterAnchors(avatars.get(playerId), camera) : null }, frameDt);
+      holsterUi.frame({ mode, owned: selfSnap?.owned ?? 0, inHand: selfSnap?.weapon ?? -1, ammo: holsterUi.open ? cardAmmo(ownMags, selfSnap, zombieRoom ? (w) => zombieUi.reserve(w) : null) : [], hasJetpack: gearUi.owns('jetpack'), jetpackOn: gearUi.wears('jetpack'), anchors: mode === 'body' && holsterUi.open ? holsterAnchors(avatars.get(playerId), camera) : null }, frameDt);
       input.lookSink = holsterUi.open && !touchUi ? holsterLook : null;
     }
     if (self) {

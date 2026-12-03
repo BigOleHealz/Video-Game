@@ -1,4 +1,4 @@
-import { available, FlickPicker, HOLSTERS, pickedItem, type HolsterId, type HolsterItem, type HolsterMode } from './holsters';
+import { ammoBadge, ammoDetail, available, FlickPicker, HOLSTERS, pickedItem, type CardAmmo, type HolsterId, type HolsterItem, type HolsterMode } from './holsters';
 import { iconSvg } from './weapon-icons';
 
 /**
@@ -30,6 +30,9 @@ const CSS = `
 .hs-tile.on{border-color:var(--hot);background:rgba(255,122,26,.28);color:var(--hot)}
 .hs-tile.held::after{content:'';position:absolute;right:3px;top:3px;width:6px;height:6px;background:var(--hot)}
 .hs-tile.worn{color:var(--calm)}
+.hs-n{position:absolute;right:2px;bottom:2px;padding:1px 2px;background:rgba(8,11,13,.72);font:10px/1 var(--mono)}
+.hs-n.out{color:#ff8a7a;opacity:1}
+.hs.touch .hs-n{font-size:8px}
 .hs-none{margin-top:8px;font:600 11px/50px var(--mono);letter-spacing:.14em;opacity:.7}
 .hs-what{margin-top:7px;font:11px/1.2 var(--mono);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hs-hint{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font:12px/1.5 var(--mono);color:rgba(238,241,242,.85);white-space:nowrap;background:rgba(11,16,19,.6);padding:4px 10px}
@@ -70,6 +73,8 @@ export interface HolsterFrame {
   inHand: number;
   hasJetpack: boolean;
   jetpackOn: boolean;
+  /** Each weapon's rounds, by weapon index, where known (holes until the server has sent them). */
+  ammo: readonly (CardAmmo | undefined)[];
   /** Where each holster is worn on our body (screen px), when the body is in view. */
   anchors: Partial<Record<HolsterId, { x: number; y: number }>> | null;
 }
@@ -229,7 +234,8 @@ export class HolsterUi {
       const pickedHere = isSel && sel ? sel.item : null;
       const hover = this.hover?.holster === h.id ? this.hover.item : null;
       const lit = hover ?? pickedHere;
-      const key = `${items.map((i) => i.name).join(',')}|${lit?.name ?? ''}|${f.inHand}|${f.jetpackOn}`;
+      const counts = items.map((i) => (i.kind === 'weapon' ? ammoBadge(i.weapon, f.ammo[i.weapon]) ?? '' : '')).join(',');
+      const key = `${items.map((i) => i.name).join(',')}|${lit?.name ?? ''}|${f.inHand}|${f.jetpackOn}|${counts}`;
       if (key !== card.key) {
         card.key = key;
         card.items = items;
@@ -242,6 +248,14 @@ export class HolsterUi {
           const held = it.kind === 'weapon' && it.weapon === f.inHand;
           t.className = `hs-tile${it === lit ? ' on' : ''}${held ? ' held' : ''}${it.kind === 'jetpack' && f.jetpackOn ? ' worn' : ''}`;
           t.innerHTML = iconSvg(it.icon);
+          const badge = it.kind === 'weapon' ? ammoBadge(it.weapon, f.ammo[it.weapon]) : null;
+          if (badge !== null) {
+            const n = document.createElement('span');
+            const a = it.kind === 'weapon' ? f.ammo[it.weapon] : undefined;
+            n.className = `hs-n${a && a.rounds + (a.reserve ?? 1) === 0 ? ' out' : ''}`;
+            n.textContent = badge;
+            t.appendChild(n);
+          }
           t.dataset.holster = h.id;
           t.dataset.item = String(items.indexOf(it));
           card.row.appendChild(t);
@@ -393,5 +407,6 @@ export class HolsterUi {
 
 function describe(it: HolsterItem, f: HolsterFrame): string {
   if (it.kind === 'jetpack') return `JETPACK · ${f.jetpackOn ? 'ON · pick to take it off' : 'OFF · pick to put it on'}`;
-  return `${it.name.toUpperCase()}${it.weapon === f.inHand ? ' · IN HAND' : ''}`;
+  const rounds = ammoDetail(it.weapon, f.ammo[it.weapon]);
+  return `${it.name.toUpperCase()}${it.weapon === f.inHand ? ' · IN HAND' : ''}${rounds ? ` · ${rounds}` : ''}`;
 }
