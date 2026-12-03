@@ -19,6 +19,8 @@ interface Species {
   belly: number;
   /** Body depth as a share of length (tangs and chromis are deep, jacks and grunts slimmer). */
   depth: number;
+  /** How fast it swims its loop, as a share of the small fish's (big fish cruise slowly). */
+  pace?: number;
 }
 
 const SPECIES: readonly Species[] = [
@@ -27,7 +29,14 @@ const SPECIES: readonly Species[] = [
   { name: 'French grunt', length: 0.22, top: 0xb89a3a, belly: 0xd8c27a, depth: 0.38 },
   { name: 'Blue chromis', length: 0.11, top: 0x2a6fc8, belly: 0x7ab0e0, depth: 0.45 },
   { name: 'Bar jack', length: 0.32, top: 0x5a6a78, belly: 0xc8d0d4, depth: 0.32 },
+  // Bigger fish for the shipwreck: groupers hanging in its shadow, snapper and spadefish by the hull, barracuda over it.
+  { name: 'Goliath grouper', length: 1.1, top: 0x4a3c2c, belly: 0x8c7c5c, depth: 0.36, pace: 0.25 },
+  { name: 'Mutton snapper', length: 0.5, top: 0xa85848, belly: 0xe0b4a4, depth: 0.36, pace: 0.6 },
+  { name: 'Great barracuda', length: 1.1, top: 0x56626c, belly: 0xd8dde0, depth: 0.17, pace: 0.35 },
+  { name: 'Atlantic spadefish', length: 0.4, top: 0x8a8f90, belly: 0xd4d4cc, depth: 0.8, pace: 0.7 },
 ];
+/** The first species are the reef's own: its schools are drawn from these. */
+const REEF_SPECIES = 5;
 
 interface School {
   species: number;
@@ -141,7 +150,7 @@ export class AmbientFish {
         const r = Math.sqrt(rng.next()) * site.radius * 0.8;
         const x = site.x + Math.cos(a) * r;
         const z = site.z + Math.sin(a) * r;
-        const species = site.style === 'reef' ? rng.int(0, SPECIES.length) : rng.next() < 0.5 ? 2 : 4;
+        const species = site.style === 'reef' ? rng.int(0, REEF_SPECIES) : rng.next() < 0.5 ? 2 : 4;
         const keepIt = rng.next() < keep;
         const count = 10 + rng.int(0, species === 3 ? 30 : 18);
         const school: School = { species, x, z, bed: seabedY(lands, x, z), lift: 0.8 + rng.next() * 1.8, radius: 1.2 + rng.next() * 2.2, count, spin: rng.next() < 0.5 ? 1 : -1, phase: rng.next() * 100, shyX: 0, shyY: 0, shyZ: 0, parked: false };
@@ -153,7 +162,7 @@ export class AmbientFish {
     for (const e of extra) {
       if (rng.next() >= keep) continue;
       const bed = seabedY(lands, e.x, e.z);
-      this.schools.push({ species: e.species, x: e.x, z: e.z, bed, lift: e.y - bed, radius: e.radius, count: Math.max(6, Math.round(e.count * (keep < 1 ? 0.7 : 1))), spin: rng.next() < 0.5 ? 1 : -1, phase: rng.next() * 100, shyX: 0, shyY: 0, shyZ: 0, parked: false, ...(e.room === undefined ? {} : { room: e.room }) });
+      this.schools.push({ species: e.species, x: e.x, z: e.z, bed, lift: e.y - bed, radius: e.radius, count: Math.max(Math.min(6, e.count), Math.round(e.count * (keep < 1 ? 0.7 : 1))), spin: rng.next() < 0.5 ? 1 : -1, phase: rng.next() * 100, shyX: 0, shyY: 0, shyZ: 0, parked: false, ...(e.room === undefined ? {} : { room: e.room }) });
     }
   }
 
@@ -240,7 +249,7 @@ export class AmbientFish {
         // Each fish on its own loop round the school's centre: radius, height and speed vary a little.
         const f = i * 0.61803;
         const r = s.radius * (0.35 + (f % 1) * 0.65);
-        const speed = (0.9 + ((i * 0.37) % 1) * 0.3) / Math.max(0.6, r);
+        const speed = ((0.9 + ((i * 0.37) % 1) * 0.3) / Math.max(0.6, r)) * (sp.pace ?? 1);
         const a = s.spin * (t * speed + i * 2.399);
         const wobble = Math.sin(t * 1.7 + i) * 0.25;
         pos.set(cx + Math.cos(a) * r, cy + Math.sin(t * 0.8 + i * 1.3) * 0.35 + ((f * 3) % 1 - 0.5) * 0.6, cz + Math.sin(a) * r * 0.75);

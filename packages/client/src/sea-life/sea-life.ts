@@ -110,6 +110,8 @@ export class SeaLife {
   /** Seconds drawn, for the feeding shake. */
   private time = 0;
   onBlood?: (x: number, y: number, z: number, amount: number) => void;
+  /** A bite on a swimmer (`amount` 1) or the killing bite (3): the bright cloud, surface stain and spray. */
+  onBite?: (x: number, y: number, z: number, amount: number) => void;
   /** A manatee's nostrils broke the surface for a breath (for a splash and a puff). */
   onBreath?: (x: number, z: number, size: number) => void;
   /** A frenzied shark thrashing at the surface: white water at (x, z), `size` its scale. */
@@ -314,8 +316,9 @@ export class SeaLife {
     } else v.last = p.clone();
     // Blood in the water: a bite, and more when it kills and holds on.
     if (a.phase !== v.phase) {
-      if (a.phase === MarinePhase.Bite || (a.phase === MarinePhase.Feed && v.phase !== MarinePhase.Bite)) this.blood(a, 1);
-      if (a.phase === MarinePhase.Feed) this.blood(a, 2.5);
+      // A bite, and a bigger bloom when it kills and holds on (a kill's Bite may pass between two frames: then Feed makes both).
+      if (a.phase === MarinePhase.Bite) this.bite(a, 1);
+      if (a.phase === MarinePhase.Feed) this.bite(a, v.phase === MarinePhase.Bite ? 3 : 4);
       if (a.phase === MarinePhase.Dead) {
         // A body that was shot or speared, not blown apart: a thick cloud where it died, then it keeps bleeding.
         v.bleed = 0;
@@ -434,11 +437,13 @@ export class SeaLife {
     this.onSnap?.(m.x, m.y, m.z);
   }
 
-  private blood(a: MarineSnapshot, amount: number): void {
+  private bite(a: MarineSnapshot, amount: number): void {
     this.bites++;
     const out = this.mouth(a, FORWARD);
     // Only under water: a bite at the surface clouds just below it.
-    this.onBlood?.(out.x, Math.min(out.y, WATER_LEVEL - 0.2), out.z, amount);
+    const y = Math.min(out.y, WATER_LEVEL - 0.2);
+    if (this.onBite) this.onBite(out.x, y, out.z, amount);
+    else this.onBlood?.(out.x, y, out.z, amount);
   }
 
   private mouth(a: MarineSnapshot, out: THREE.Vector3): THREE.Vector3 {

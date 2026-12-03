@@ -1,8 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, fract, materialColor, mix, mx_noise_float, normalWorld, positionWorld, smoothstep, uv, vec3, vertexColor } from 'three/tsl';
+import { attribute, cameraPosition, float, fract, materialColor, mix, mx_noise_float, normalWorld, positionWorld, smoothstep, time, uv, vec3, vertexColor } from 'three/tsl';
 import { sandMaterial } from '../underwater';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
+  BREAK_BOW,
+  BULKHEAD,
   BRIDGE_TOP,
   BULWARK,
   COAMING,
@@ -31,11 +33,13 @@ import {
   CoralKind,
   type WreckBox,
   type WreckSection,
+  SUNKEN_CAR,
 } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from './water-light';
 import { firstMesh, REEF_MODELS, scanMaterial, softMaterial } from './reef-view';
 import { seaFan, seaFanTexture, seaRod, tubeSponge } from './soft-corals';
+import { wreckFinds } from './wreck-finds';
 
 /**
  * The shipwreck on the deep floor (shared shipwreck.ts): built here in code from the same boxes the server collides
@@ -272,7 +276,7 @@ function shell(soup: Soup, s: WreckSection, torn: 'from' | 'to', top: (u: number
 function plates(soup: Soup, section: 0 | 1): void {
   for (const b of WRECK_BOXES) {
     if (b.section !== section || b.part === 'shell') continue;
-    if (isFunnel(b)) continue;
+    if (isFunnel(b) || b.part === 'furniture' || b.part === 'prop') continue;
     const tint = b.part === 'house' ? TINT.house : b.part === 'deck' ? TINT.deck : b.part === 'fixture' ? TINT.fixture : TINT.plate;
     soup.box((b.u0 + b.u1) / 2, (b.y0 + b.y1) / 2, (b.v0 + b.v1) / 2, (b.u1 - b.u0) / 2, (b.y1 - b.y0) / 2, (b.v1 - b.v0) / 2, tint, b.turn);
   }
@@ -472,6 +476,213 @@ function sternDetail(soup: Soup): void {
   }
 }
 
+/** A ladder up a wall: two rails and rungs every 0.3 m, from y0 to y1 at (u, v), the rungs running across `along`. */
+function ladder(soup: Soup, u: number, v: number, y0: number, y1: number, along: 'u' | 'v', tint: Tint = TINT.fixture): void {
+  const w = 0.22;
+  const at = (d: number, y: number) => (along === 'v' ? v3(u, y, v + d) : v3(u + d, y, v));
+  for (const d of [-w, w]) soup.cylinder(at(d, y0), at(d, y1), 0.025, tint, 4);
+  for (let y = y0 + 0.25; y < y1 - 0.05; y += 0.3) soup.cylinder(at(-w, y), at(w, y), 0.018, tint, 4);
+}
+
+/** A coil of rope or hose lying on the floor: a ring of short segments, stacked a few turns high. */
+function coil(soup: Soup, u: number, y: number, v: number, r: number, turns: number, tint: Tint): void {
+  const n = 10;
+  for (let t = 0; t < turns; t++) {
+    const yy = y + 0.05 + t * 0.07;
+    const rr = r - t * 0.03;
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2;
+      const a1 = ((i + 1) / n) * Math.PI * 2;
+      soup.cylinder(v3(u + Math.cos(a0) * rr, yy, v + Math.sin(a0) * rr), v3(u + Math.cos(a1) * rr, yy, v + Math.sin(a1) * rr), 0.035, tint, 4);
+    }
+  }
+}
+
+/** A valve handwheel facing along +u at a point. */
+function handwheel(soup: Soup, at: THREE.Vector3, r: number): void {
+  const n = 8;
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2;
+    const a1 = ((i + 1) / n) * Math.PI * 2;
+    soup.cylinder(v3(at.x, at.y + Math.sin(a0) * r, at.z + Math.cos(a0) * r), v3(at.x, at.y + Math.sin(a1) * r, at.z + Math.cos(a1) * r), 0.02, TINT.dark, 4);
+  }
+  soup.cylinder(v3(at.x, at.y - r, at.z), v3(at.x, at.y + r, at.z), 0.015, TINT.dark, 4);
+  soup.cylinder(v3(at.x, at.y, at.z - r), v3(at.x, at.y, at.z + r), 0.015, TINT.dark, 4);
+}
+
+/** Silt drifted against a wall: a low wedge along u from u0 to u1, `h` high at the wall (v = wall) thinning to nothing `w` out. */
+function silt(soup: Soup, u0: number, u1: number, y: number, wall: number, h: number, w: number): void {
+  const out = -Math.sign(wall);
+  const step = 0.8;
+  for (let u = u0; u < u1 - 1e-6; u += step) {
+    const e = Math.min(u1, u + step);
+    // A wavy crest so the drift reads as heaped, not extruded.
+    const hh = (uu: number) => h * (0.65 + 0.35 * Math.sin(uu * 1.9 + wall) ** 2) * Math.min(1, (uu - u0) / 1.2, (u1 - uu) / 1.2);
+    const a = [v3(u, y + hh(u), wall), v3(u, y + hh(u) * 0.35, wall + out * w * 0.5), v3(u, y - 0.02, wall + out * w)];
+    const b = [v3(e, y + hh(e), wall), v3(e, y + hh(e) * 0.35, wall + out * w * 0.5), v3(e, y - 0.02, wall + out * w)];
+    for (let k = 0; k < 2; k++) {
+      if (out > 0) soup.quad(a[k]!, a[k + 1]!, b[k + 1]!, b[k]!, SILT);
+      else soup.quad(a[k]!, b[k]!, b[k + 1]!, a[k + 1]!, SILT);
+    }
+  }
+}
+
+/** Paint for the cargo and furniture inside: weathered timber, faded canvas, old enamel. */
+const WOOD: Tint = [0.62, 0.5, 0.36];
+const CANVAS: Tint = [0.7, 0.66, 0.52];
+const ENAMEL: Tint = [0.85, 0.85, 0.8];
+const SILT: Tint = [0.78, 0.72, 0.6];
+
+/** The bow's insides: pipe runs and ladders in the holds, crates broken open and spilled cargo, the fo'c'sle store's gear. */
+function bowInterior(soup: Soup): void {
+  const rng = createRng(0x1a7e);
+  const inner = SHIP_HALF_BEAM - SHELL;
+  // Pipe runs along both sides of the holds under the deck, on brackets, and a vent trunk down each hold's corner.
+  for (const side of [-1, 1]) {
+    soup.cylinder(v3(BREAK_BOW + 0.2, 4.75, side * (inner - 0.2)), v3(FOCSLE_AFT - 0.05, 4.75, side * (inner - 0.2)), 0.1, TINT.fixture, 8);
+    soup.cylinder(v3(BREAK_BOW + 0.2, 4.45, side * (inner - 0.18)), v3(FOCSLE_AFT - 0.05, 4.45, side * (inner - 0.18)), 0.06, TINT.plate, 6);
+    for (let u = -5; u < FOCSLE_AFT; u += 3) soup.box(u, 4.6, side * (inner - 0.1), 0.04, 0.28, 0.12, TINT.fixture);
+    soup.box(HOLD_BULKHEAD + 0.5, (TANK_TOP + MAIN_DECK) / 2, side * (inner - 0.35), 0.3, (MAIN_DECK - TANK_TOP) / 2 - 0.3, 0.3, TINT.plate);
+  }
+  // Ladders down each hold: on the bulkhead between them (aft face) and on the forward hold's end.
+  ladder(soup, HOLD_BULKHEAD - BULKHEAD / 2 - 0.06, -3.6, TANK_TOP, MAIN_DECK - 0.3, 'v');
+  ladder(soup, FOCSLE_AFT - 0.06, 3.4, TANK_TOP, MAIN_DECK - 0.3, 'v');
+  // A cable sagging from the deck beams across the aft hold.
+  for (let i = 0; i < 6; i++) {
+    const t0 = i / 6;
+    const t1 = (i + 1) / 6;
+    const y = (t: number) => MAIN_DECK - 0.55 - Math.sin(t * Math.PI) * 1.4;
+    soup.cylinder(v3(-3.8 + t0 * 0.4, y(t0), 3.2 + t0 * 1.3), v3(-3.8 + t1 * 0.4, y(t1), 3.2 + t1 * 1.3), 0.03, TINT.dark, 4);
+  }
+  // The broken-open crate in the aft hold: its lid slid off, and what it held spilled across the floor.
+  soup.box(-3.2, TANK_TOP + 0.03, 2.7, 0.55, 0.03, 0.5, WOOD, 0.9, 0.15, 0.1);
+  for (let i = 0; i < 16; i++) {
+    const u = -5.4 + rng.next() * 3.4;
+    const v = 1.5 + rng.next() * 3;
+    if (rng.next() < 0.5) soup.box(u, TANK_TOP + 0.1, v, 0.16, 0.1, 0.12, CANVAS, rng.next() * 3, (rng.next() - 0.5) * 0.4);
+    else soup.cylinder(v3(u, TANK_TOP + 0.05, v), v3(u + (rng.next() - 0.5) * 0.3, TANK_TOP + 0.05, v + 0.25), 0.05, ENAMEL, 6);
+  }
+  // Sacks heaped on the pallet in the forward hold, some split.
+  for (let i = 0; i < 9; i++) {
+    const u = 5.2 + (i % 3) * 0.45 + rng.next() * 0.1;
+    const v = 3.1 + Math.floor(i / 3) * 0.42;
+    soup.box(u, TANK_TOP + 0.75 + 0.14 + (i % 2) * 0.05, v, 0.24, 0.13, 0.19, CANVAS, rng.next() * 0.5, (rng.next() - 0.5) * 0.3, (rng.next() - 0.5) * 0.3);
+  }
+  for (let i = 0; i < 4; i++) soup.box(4.4 + rng.next() * 0.5, TANK_TOP + 0.13, 2.4 + rng.next() * 1.5, 0.24, 0.12, 0.18, CANVAS, rng.next() * 3, 0.2, 0.3);
+  // Slats on the crates (the boxes in shared are their bulk), so they read as timber.
+  for (const b of WRECK_BOXES) {
+    if (b.section !== 0 || b.part !== 'fixture' || b.y0 > TANK_TOP + 1.3 || b.y1 - b.y0 > 1.3 || b.u1 - b.u0 > 2) continue;
+    const cu = (b.u0 + b.u1) / 2;
+    const cv = (b.v0 + b.v1) / 2;
+    const hu = (b.u1 - b.u0) / 2;
+    const hv = (b.v1 - b.v0) / 2;
+    for (const f of [0.15, 0.5, 0.85]) soup.box(cu, b.y0 + (b.y1 - b.y0) * f, cv, hu + 0.02, 0.05, hv + 0.02, WOOD, b.turn);
+  }
+  // The fo'c'sle store: coils of mooring rope, paint drums, a shelf of tins on the forward wall, and the chain pipes
+  // going down to the chain locker.
+  coil(soup, 15.4, MAIN_DECK, 2.6, 0.55, 4, CANVAS);
+  coil(soup, 16.9, MAIN_DECK, -2.8, 0.5, 3, CANVAS);
+  coil(soup, 15.2, MAIN_DECK + 0.25, 2.5, 0.42, 2, CANVAS);
+  for (const [u, v, up] of [[18.6, 1.8, true], [19.0, 1.2, true], [18.2, 1.45, false], [17.9, -1.9, true]] as const) {
+    if (up) soup.cylinder(v3(u, MAIN_DECK, v), v3(u, MAIN_DECK + 0.7, v), 0.26, TINT.funnel, 16);
+    else soup.cylinder(v3(u - 0.35, MAIN_DECK + 0.26, v), v3(u + 0.35, MAIN_DECK + 0.26, v + 0.15), 0.26, TINT.funnel, 16);
+  }
+  const shelfU = FOCSLE_ROOM_END - 0.25;
+  for (const y of [MAIN_DECK + 1.1, MAIN_DECK + 1.7]) {
+    soup.box(shelfU, y, 0, 0.2, 0.03, 1.6, WOOD);
+    for (let i = 0; i < 7; i++) if (rng.next() < 0.7) soup.cylinder(v3(shelfU, y + 0.03, -1.4 + i * 0.45), v3(shelfU, y + 0.2, -1.4 + i * 0.45), 0.07, ENAMEL, 6);
+  }
+  for (const v of [-0.6, 0.6]) soup.cylinder(v3(18.8, MAIN_DECK - 0.1, v), v3(18.8, MAIN_DECK + 0.35, v), 0.2, TINT.dark, 8, 0.24);
+  // Silt drifted along the holds' sides and into the bulkhead corners, deepest where the current can't reach.
+  for (const side of [-1, 1]) {
+    silt(soup, BREAK_BOW + 1.5, HOLD_BULKHEAD - 0.2, TANK_TOP, side * (inner - 0.02), 0.28, 1.4);
+    silt(soup, HOLD_BULKHEAD + 0.3, FOCSLE_AFT - 0.1, TANK_TOP, side * (inner - 0.02), 0.32, 1.6);
+  }
+}
+
+/** The stern's insides: engine-room pipework, catwalk rails and gauges; deck A's bunks, lockers and mess; the bridge's instruments. */
+function sternInterior(soup: Soup): void {
+  const rng = createRng(0x51e4);
+  const H = HOUSE;
+  // Engine room: pipe runs under the deckhead, a ladder up to each catwalk, catwalk rails, a switchboard with gauges.
+  for (const [v, y, r] of [[-1.8, 5.0, 0.12], [-1.4, 4.95, 0.08], [1.7, 5.0, 0.1], [2.1, 4.9, 0.07], [0.3, 5.05, 0.14]] as const) {
+    soup.cylinder(v3(-23.6, y, v), v3(-8.4, y, v), r, TINT.fixture, 8);
+  }
+  for (const u of [-21, -17.5, -14, -10.5]) soup.cylinder(v3(u, 4.2, -2.2), v3(u, 5.0, -1.8), 0.06, TINT.fixture, 6);
+  for (const u of [-18.5, -15.5, -12.5]) handwheel(soup, v3(u, 4.75, -1.8), 0.16);
+  for (const side of [-1, 1]) {
+    const edge = side * 3.6;
+    for (let u = -23.2; u < -9.3; u += 1.6) soup.cylinder(v3(u, 3.55, edge), v3(u, 4.5, edge), 0.025, TINT.fixture, 4);
+    soup.cylinder(v3(-23.4, 4.5, edge), v3(-9.3, 4.5, edge), 0.03, TINT.fixture, 4);
+    soup.cylinder(v3(-23.4, 4.05, edge), v3(-9.3, 4.05, edge), 0.02, TINT.fixture, 4);
+    ladder(soup, -9.6, side * 3.85, TANK_TOP, 3.5, 'v');
+  }
+  soup.box(-23.7, 4.4, -2.4, 0.1, 0.55, 1.1, TINT.plate);
+  for (let i = 0; i < 6; i++) {
+    const v = -3.2 + (i % 3) * 0.55;
+    const y = 4.55 + Math.floor(i / 3) * 0.32;
+    soup.cylinder(v3(-23.6, y, v), v3(-23.55, y, v), 0.1, ENAMEL, 8);
+  }
+  // Generators: their cylinder housings on the frames.
+  soup.cylinder(v3(-12.9, 2.4, 3.25), v3(-10.7, 2.4, 3.25), 0.55, TINT.plate, 10);
+  // Deck A: two tiers of bunks on each starboard frame, with mattresses; a row of lockers to port, one door hanging
+  // open; the mess table and two stools fallen over.
+  for (const b of WRECK_BOXES) {
+    if (b.section !== 1 || b.part !== 'furniture') continue;
+    const cu = (b.u0 + b.u1) / 2;
+    const cv = (b.v0 + b.v1) / 2;
+    const hu = (b.u1 - b.u0) / 2;
+    const hv = (b.v1 - b.v0) / 2;
+    const tall = b.y1 - b.y0;
+    if (b.y0 >= DECK_A_TOP - 0.01) {
+      // The chart table: a cabinet with a sloped top.
+      soup.box(cu, b.y0 + 0.42, cv, hu - 0.05, 0.42, hv - 0.05, WOOD);
+      soup.box(cu, b.y1 - 0.08, cv, hu, 0.04, hv, WOOD, 0, 0.08);
+      soup.box(cu + 0.1, b.y1 - 0.02, cv, hu * 0.7, 0.005, hv * 0.7, ENAMEL, 0.2, 0.08);
+    } else if (tall < 1) {
+      // The mess table on its pedestal.
+      soup.box(cu, b.y1 - 0.03, cv, hu, 0.03, hv, WOOD);
+      soup.cylinder(v3(cu, b.y0, cv), v3(cu, b.y1 - 0.06, cv), 0.07, TINT.fixture, 6);
+    } else if (hv < 0.3) {
+      // Lockers: four tall cabinets against the wall, doors faced to the room, one swung open.
+      const face = b.v0 < 0 ? b.v1 : b.v0;
+      const n = 4;
+      soup.box(cu, b.y0 + tall / 2, cv - Math.sign(cv) * 0.02, hu, tall / 2, hv - 0.02, TINT.plate);
+      for (let i = 0; i < n; i++) {
+        const u = b.u0 + ((i + 0.5) / n) * (b.u1 - b.u0);
+        const w = (b.u1 - b.u0) / n / 2 - 0.03;
+        if (i === 2) soup.box(u - w + 0.3 * Math.sin(1.1), b.y0 + tall / 2, face + 0.3 * Math.cos(1.1) * -Math.sign(cv) + 0.0, 0.015, tall / 2 - 0.05, w, TINT.plate, Math.PI / 2 - 1.1);
+        else soup.box(u, b.y0 + tall / 2, face, w, tall / 2 - 0.05, 0.015, TINT.plate);
+      }
+    } else {
+      // A bunk frame: posts, lower and upper mattress, the wall-side panel.
+      const wall = cv > 0 ? b.v1 : b.v0;
+      for (const du of [-hu + 0.04, hu - 0.04]) for (const dv of [-hv + 0.04, hv - 0.04]) soup.box(cu + du, b.y0 + tall / 2, cv + dv, 0.04, tall / 2, 0.04, TINT.fixture);
+      for (const y of [b.y0 + 0.35, b.y0 + 1.25]) {
+        soup.box(cu, y, cv, hu - 0.02, 0.04, hv - 0.02, TINT.fixture);
+        soup.box(cu, y + 0.11, cv, hu - 0.08, 0.07, hv - 0.08, CANVAS, 0, (rng.next() - 0.5) * 0.05);
+      }
+      soup.box(cu, b.y0 + tall / 2, wall - Math.sign(cv) * 0.03, hu, tall / 2, 0.02, WOOD);
+    }
+  }
+  // Stools tipped over by the table.
+  for (const [u, v, a] of [[-21.9, 0.6, 0.4], [-22.2, -1.0, 2.1]] as const) {
+    soup.cylinder(v3(u - Math.cos(a) * 0.3, MAIN_DECK + 0.2, v + Math.sin(a) * 0.3), v3(u + Math.cos(a) * 0.3, MAIN_DECK + 0.2, v - Math.sin(a) * 0.3), 0.18, TINT.fixture, 8);
+  }
+  // Bridge: the engine telegraph and the binnacle by the wheel, the radar's pedestal, a chair on its side.
+  const front = H.u1 - BULKHEAD;
+  soup.cylinder(v3(front - 1.0, DECK_A_TOP, -1.6), v3(front - 1.0, DECK_A_TOP + 1.0, -1.6), 0.1, TINT.fixture, 8);
+  soup.cylinder(v3(front - 1.0, DECK_A_TOP + 1.12, -1.75), v3(front - 1.0, DECK_A_TOP + 1.12, -1.45), 0.2, ENAMEL, 10);
+  soup.cylinder(v3(front - 2.1, DECK_A_TOP, 0), v3(front - 2.1, DECK_A_TOP + 1.1, 0), 0.16, TINT.fixture, 8, 0.12);
+  soup.cylinder(v3(front - 2.1, DECK_A_TOP + 1.1, 0), v3(front - 2.1, DECK_A_TOP + 1.3, 0), 0.2, TINT.dark, 10, 0.12);
+  soup.box(front - 0.5, DECK_A_TOP + 1.3, 1.9, 0.3, 0.25, 0.45, TINT.dark);
+  soup.box(-18.4, DECK_A_TOP + 0.3, -2.2, 0.3, 0.3, 0.25, TINT.fixture, 0.6, 1.3);
+  // Silt along the engine room's sides, and a skim of it in the corners of deck A.
+  for (const side of [-1, 1]) silt(soup, -23.4, -9.4, TANK_TOP, side * (SHIP_HALF_BEAM - SHELL - 0.02), 0.26, 1.2);
+  silt(soup, -17.6, -14.6, MAIN_DECK, -(H.v1 - BULKHEAD - 0.02), 0.12, 0.7);
+  void rng;
+}
+
 /** Debris between the two halves and round the break, on the sand, in the bow section's frame (y over its keel). */
 function debris(soup: Soup, sand: number): void {
   const rng = createRng(0xdeb5);
@@ -544,7 +755,10 @@ function wreckMaterial(maps: { map: THREE.Texture | null; normal: THREE.Texture 
   const turf = mix(vec3(0.16, 0.2, 0.1), vec3(0.27, 0.21, 0.13), smoothstep(-0.3, 0.4, fine));
   let color = mix(steel.mul(0.8), crust, smoothstep(-0.2, 0.3, patches).mul(0.8));
   color = color.mul(float(1).sub(streaks.mul(0.3))).mul(grain.mul(0.22).add(0.92)).mul(blotch.mul(0.35).add(0.95));
-  color = mix(color, turf, up.mul(0.8));
+  // Turf needs light: in the open it covers what faces up; below decks a pale skim of silt settles there instead.
+  const lit = smoothstep(0.3, 0.65, shade);
+  const settled = mix(vec3(0.3, 0.27, 0.21), vec3(0.42, 0.38, 0.3), smoothstep(-0.4, 0.5, fine.add(patches.mul(0.6)))).mul(grain.mul(0.18).add(0.93));
+  color = mix(color, mix(settled, turf, lit), up.mul(mix(float(0.7), float(0.8), lit)));
   // Plate seams: welded strakes about 1.6 m tall and 6 m long on the hull and bulkheads (uvs are metres).
   const st = uv();
   const seam = smoothstep(0.035, 0.0, fract(st.y.div(1.6)).min(fract(st.y.div(1.6)).oneMinus())).max(smoothstep(0.012, 0.0, fract(st.x.div(6)).min(fract(st.x.div(6)).oneMinus())));
@@ -629,7 +843,7 @@ function growths(keep: number): Growth[] {
   }
   // A few sponges on the holds' floors under the hatches, where light gets in.
   for (const h of HATCHES) {
-    for (let i = 0; i < 3; i++) put(bow, pick([CoralKind.BarrelSponge, CoralKind.TubeSponge]), h.u0 + rng.next() * (h.u1 - h.u0), h.v0 + rng.next() * (h.v1 - h.v0), TANK_TOP, 0.45 + rng.next() * 0.35);
+    for (let i = 0; i < 3; i++) put(bow, pick([CoralKind.BarrelSponge, CoralKind.TubeSponge]), h.u0 + rng.next() * (h.u1 - h.u0), -1.8 + rng.next() * 3.2, TANK_TOP, 0.45 + rng.next() * 0.35);
   }
   return out;
 }
@@ -645,6 +859,27 @@ export function wreckSchools(): { x: number; y: number; z: number; radius: numbe
     { ...at(bow, -9, 3, TANK_TOP + 1.2), radius: 2.2, species: 2, count: 18 },
     { ...at(stern, -12, 0, BRIDGE_TOP + 2.5), radius: 3, species: 3, count: 34 },
     { ...at(bow, 20, 0, FOCSLE_DECK + 2), radius: 2.2, species: 0, count: 14 },
+    // Small ones inside: the aft hold under its hatch, the fo'c'sle store, the engine room's port passage, deck A and the bridge.
+    { ...at(bow, -1.2, 1.4, TANK_TOP + 2.1), radius: 1.4, species: 3, count: 14, room: 1 },
+    { ...at(bow, 16.6, 0.2, MAIN_DECK + 1.3), radius: 0.8, species: 1, count: 8, room: 0.4 },
+    { ...at(stern, -14.5, -2.9, TANK_TOP + 1.1), radius: 0.8, species: 1, count: 8, room: 0.4 },
+    { ...at(stern, -18.6, 0.4, MAIN_DECK + 1.6), radius: 0.9, species: 3, count: 10, room: 0.5 },
+    { ...at(stern, -18.2, 0, DECK_A_TOP + 1.6), radius: 0.9, species: 3, count: 8, room: 0.5 },
+    // Round the outside: a bait ball of chromis over the forward hatch, jacks wheeling over the bridge, grunts and
+    // spadefish along the hull, snapper by the stern and in the debris, groupers in the shadows at the break and the
+    // forefoot, and barracuda hanging over it all.
+    { ...at(bow, 6, 0, MAIN_DECK + 7), radius: 3, species: 3, count: 90 },
+    { ...at(stern, -16, 0, BRIDGE_TOP + 6), radius: 5, species: 4, count: 40 },
+    { ...at(bow, 0, 8.5, TANK_TOP + 1.2), radius: 2.2, species: 2, count: 28 },
+    { ...at(bow, 12, -8.5, TANK_TOP + 1.5), radius: 2.2, species: 2, count: 24 },
+    { ...at(bow, 16, -7.5, MAIN_DECK + 1), radius: 2.4, species: 8, count: 16 },
+    { ...at(stern, -20, 8.5, TANK_TOP + 2), radius: 2, species: 6, count: 12 },
+    { ...at(bow, -10, -6, TANK_TOP + 2.5), radius: 2, species: 6, count: 10 },
+    { ...at(bow, -8.2, 2, TANK_TOP + 0.9), radius: 1.2, species: 5, count: 2, room: 0.8 },
+    { ...at(stern, -6, 4, TANK_TOP + 1), radius: 1, species: 5, count: 1, room: 0.8 },
+    { ...at(bow, 23, 5, TANK_TOP + 1.2), radius: 0.8, species: 5, count: 1, room: 0.8 },
+    { ...at(bow, 2, 0, MAIN_DECK + 11), radius: 4, species: 7, count: 4 },
+    { ...at(stern, -14, 7.5, MAIN_DECK + 3), radius: 3, species: 7, count: 3 },
   ];
 }
 
@@ -719,10 +954,14 @@ export class ShipwreckView {
       plates(soup, index);
       if (s.name === 'bow') {
         bowDetail(soup);
+        bowInterior(soup);
         // The debris field lies by the bow's break; its sand is the seabed under it.
         const mid = sectionToWorld(s, -11, 4, 0);
         debris(soup, deepSeabedY(mid.x, mid.z) - s.y);
-      } else sternDetail(soup);
+      } else {
+        sternDetail(soup);
+        sternInterior(soup);
+      }
       const g = soup.geometry();
       const pos = g.attributes.position as THREE.BufferAttribute;
       const shade = new Float32Array(pos.count);
@@ -741,6 +980,9 @@ export class ShipwreckView {
       this.group.add(mesh);
     }
     this.berm();
+    this.shafts();
+    this.finds();
+    this.car(material);
     this.dress();
     this.built = true;
   }
@@ -793,6 +1035,168 @@ export class ShipwreckView {
     const mesh = new THREE.Mesh(merged, material);
     mesh.name = 'shipwreck-berm';
     this.group.add(mesh);
+  }
+
+  /**
+   * Shafts of daylight down through the open hatches onto the hold floors: additive, slanted a little with the sun,
+   * brightest at the top and fading out on the way down, shimmering as the surface moves, and gone with distance.
+   */
+  private shafts(): void {
+    const [bow] = WRECK_SECTIONS as [WreckSection];
+    const pos: number[] = [];
+    const fade: number[] = [];
+    const edge: number[] = [];
+    const top = MAIN_DECK + COAMING;
+    const bottom = TANK_TOP + 0.05;
+    // The sun's lean in the section frame: the light comes down a little forward and to starboard.
+    const du = 0.9;
+    const dv = 0.7;
+    // Hatch 1 is half covered by its pontoon (v 0.6 on), hatch 2 is open. A few sheets across each, inset.
+    const openings = [
+      { u0: HATCHES[0]!.u0 + 0.3, u1: HATCHES[0]!.u1 - 0.3, v0: HATCHES[0]!.v0 + 0.3, v1: 0.4 },
+      { u0: HATCHES[1]!.u0 + 0.3, u1: HATCHES[1]!.u1 - 0.3, v0: HATCHES[1]!.v0 + 0.3, v1: HATCHES[1]!.v1 - 0.3 },
+    ];
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(bow.x, bow.y, bow.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), bow.yaw), new THREE.Vector3(1, 1, 1));
+    const drop = v3(du, bottom - top, dv);
+    // Each sheet in two halves, clear at its sides and full down its middle, so no hard edge shows.
+    const sheet = (a: THREE.Vector3, b: THREE.Vector3) => {
+      const mid = a.clone().lerp(b, 0.5);
+      for (const [l, r, el, er] of [[a, mid, 0, 1], [mid, b, 1, 0]] as const) {
+        const lb = l.clone().add(drop);
+        const rb = r.clone().add(drop);
+        for (const [p, f, e] of [[l, 1, el], [r, 1, er], [rb, 0, er], [l, 1, el], [rb, 0, er], [lb, 0, el]] as const) {
+          pos.push(...p.clone().applyMatrix4(m).toArray());
+          fade.push(f);
+          edge.push(e);
+        }
+      }
+    };
+    for (const o of openings) {
+      // Sheets along u at a few v, and across at a few u: crossing, so the shaft has body from any side.
+      for (const t of [0.2, 0.5, 0.8]) {
+        const v = o.v0 + (o.v1 - o.v0) * t;
+        sheet(v3(o.u0, top, v), v3(o.u1, top, v));
+        const u = o.u0 + (o.u1 - o.u0) * t;
+        sheet(v3(u, top, o.v0), v3(u, top, o.v1));
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('fade', new THREE.Float32BufferAttribute(fade, 1));
+    g.setAttribute('edge', new THREE.Float32BufferAttribute(edge, 1));
+    g.computeBoundingSphere();
+    this.geometries.push(g);
+    const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    material.name = 'shipwreck-shafts';
+    const p = positionWorld;
+    const f = attribute('fade', 'float');
+    // Streaks that drift slowly, as the surface ripples move the light above.
+    const streak = smoothstep(-0.2, 0.6, mx_noise_float(vec3(p.x.mul(1.3).add(time.mul(0.25)), p.y.mul(0.08), p.z.mul(1.3).sub(time.mul(0.18)))));
+    const near = smoothstep(32, 6, p.distance(cameraPosition));
+    // Soft at the top too, where it comes in under the coaming, and nothing at the floor.
+    const body = smoothstep(0, 1, attribute('edge', 'float')).mul(smoothstep(1, 0.85, f)).mul(f.mul(f).mul(0.8).add(0.08)).mul(smoothstep(0, 0.12, f));
+    material.colorNode = vec3(0.32, 0.5, 0.52).mul(body).mul(streak.mul(0.8).add(0.2)).mul(near).mul(0.26);
+    this.materials.push(material);
+    const mesh = new THREE.Mesh(g, material);
+    mesh.name = 'shipwreck-shafts';
+    mesh.renderOrder = 2;
+    mesh.frustumCulled = true;
+    this.group.add(mesh);
+  }
+
+  /** The skeleton, the bales, the moray and the octopus (wreck-finds.ts): one mesh. */
+  private finds(): void {
+    const { geometry, material } = wreckFinds(daylight);
+    this.geometries.push(geometry);
+    this.materials.push(material);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'shipwreck-finds';
+    this.group.add(mesh);
+  }
+
+  /**
+   * A car that went down with the ship as deck cargo, in the forward hold under the hatch: the traffic compact's model,
+   * fitted to its collision box (SUNKEN_CAR), settled nose-down a little, in the wreck's own rusted, fouled steel.
+   */
+  private car(material: THREE.Material): void {
+    const id = 'traffic-compact';
+    if (!this.assets?.has(id)) return;
+    void this.assets
+      .gltf(id, 1)
+      .then((gltf) => {
+        if (this.disposed) return;
+        gltf.scene.updateMatrixWorld(true);
+        const parts: THREE.BufferGeometry[] = [];
+        gltf.scene.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const g = new THREE.BufferGeometry();
+          const src = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+          // As floats: the built models' positions are quantized (normalized int16), which transforms would clamp.
+          const a = src.attributes.position!;
+          const xyz = new Float32Array(a.count * 3);
+          for (let i = 0; i < a.count; i++) xyz.set([a.getX(i), a.getY(i), a.getZ(i)], i * 3);
+          g.setAttribute('position', new THREE.BufferAttribute(xyz, 3));
+          g.applyMatrix4(mesh.matrixWorld);
+          if (src !== mesh.geometry) src.dispose();
+          parts.push(g);
+        });
+        const merged = parts.length ? mergeGeometries(parts) : null;
+        for (const g of parts) g.dispose();
+        if (!merged) return;
+        merged.computeBoundingBox();
+        const bb = merged.boundingBox!;
+        const size = bb.getSize(new THREE.Vector3());
+        // Length along u: turn the model if it's longer in z than in x.
+        if (size.z > size.x) {
+          merged.rotateY(Math.PI / 2);
+          merged.computeBoundingBox();
+          bb.copy(merged.boundingBox!);
+          bb.getSize(size);
+        }
+        const C = SUNKEN_CAR;
+        const fit = Math.min((C.u1 - C.u0) / size.x, (C.v1 - C.v0) / size.z, (C.y1 - C.y0) / size.y);
+        const centre = bb.getCenter(new THREE.Vector3());
+        merged.translate(-centre.x, -bb.min.y, -centre.z);
+        merged.scale(fit, fit, fit);
+        // Settled: sunk an inch into the silt, a slight lean, turned with its box.
+        merged.rotateX(0.04);
+        merged.rotateY(C.turn);
+        merged.translate((C.u0 + C.u1) / 2, C.y0 - 0.04, (C.v0 + C.v1) / 2);
+        merged.computeVertexNormals();
+        const pos = merged.attributes.position as THREE.BufferAttribute;
+        const nor = merged.attributes.normal as THREE.BufferAttribute;
+        const n = pos.count;
+        const uvs = new Float32Array(n * 2);
+        const colors = new Float32Array(n * 3);
+        const shade = new Float32Array(n);
+        const bow = WRECK_SECTIONS[0]!;
+        const p = new THREE.Vector3();
+        const q = new THREE.Vector3();
+        for (let i = 0; i < n; i++) {
+          p.fromBufferAttribute(pos, i);
+          q.fromBufferAttribute(nor, i);
+          const [a, b] = boxUv(p, q);
+          uvs[i * 2] = a;
+          uvs[i * 2 + 1] = b;
+          // Its paint long gone to rust, a little redder than the ship's steel.
+          colors.set([0.72, 0.5, 0.4], i * 3);
+          shade[i] = daylight(bow, p.x, p.z, p.y);
+        }
+        merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+        merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        merged.setAttribute('shade', new THREE.BufferAttribute(shade, 1));
+        merged.computeBoundingSphere();
+        this.geometries.push(merged);
+        const mesh = new THREE.Mesh(merged, material);
+        mesh.name = 'shipwreck-car';
+        mesh.position.set(bow.x, bow.y, bow.z);
+        mesh.rotation.y = bow.yaw;
+        mesh.updateMatrix();
+        mesh.matrixAutoUpdate = false;
+        this.group.add(mesh);
+      })
+      .catch((e: unknown) => console.warn('shipwreck car failed to load', e));
   }
 
   /** The coral, sponges and fans: one instanced mesh per kind. */

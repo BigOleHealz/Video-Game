@@ -1793,6 +1793,55 @@ export class Effects {
   }
 
   /**
+   * A shark's bite on someone swimming: a bright red cloud billowing from the wound, a slick of red staining the surface
+   * above it, and drops thrown up out of the water that fall back in. `amount` 1 is a bite; the killing bite is about 3
+   * and adds white water thrashed up through the red. Brighter than `blood`, which reads as murk from above: this must read
+   * as blood from the surface and from the water. `drift` is the current carrying the cloud (m/s).
+   */
+  biteBlood(x: number, y: number, z: number, amount = 1, drift?: { x: number; z: number }): void {
+    const top = WATER_LEVEL - 0.1;
+    // The cloud: big, saturated puffs that spread, rise and thin out slowly.
+    for (let i = 0, n = this.count(10 * Math.pow(amount, 0.75)); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const speed = 0.5 + this.r() * 1.5;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x + (this.r() - 0.5) * 0.6, y: Math.min(top, y + (this.r() - 0.5) * 0.5), z: z + (this.r() - 0.5) * 0.6, vx: Math.cos(a) * speed, vy: 0.1 + this.r() * 0.4, vz: Math.sin(a) * speed, life: 5 + this.r() * 4, s0: 0.5, s1: (1.8 + this.r() * 1.8) * Math.pow(amount, 0.35), alpha: 0.66, lift: 0, drag: 0.9, spin: (this.r() - 0.5) * 0.4, floor: -30 });
+      s.c0.set(i % 3 ? 0xc4141c : 0xe0242c);
+      s.c1.set(0x7a1014);
+      if (drift) {
+        s.wx = drift.x;
+        s.wz = drift.z;
+      }
+    }
+    // The stain on the surface: wide, flat-lying red that spreads out and hangs about.
+    for (let i = 0, n = this.count(2.5 * amount); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const speed = 0.4 + this.r() * 1.1;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x + Math.cos(a) * 0.3, y: top, z: z + Math.sin(a) * 0.3, vx: Math.cos(a) * speed, vy: 0, vz: Math.sin(a) * speed, life: 7 + this.r() * 5, s0: 0.7, s1: (1.6 + this.r() * 1.4) * Math.sqrt(amount), alpha: 0.6, lift: 0, drag: 1.4, spin: (this.r() - 0.5) * 0.3, floor: top - 0.02 });
+      s.c0.set(i % 2 ? 0xd01c24 : 0xb81018);
+      s.c1.set(0x8a1218);
+      if (drift) {
+        s.wx = drift.x;
+        s.wz = drift.z;
+      }
+    }
+    // Drops thrown up through the surface that fall back in.
+    if (y > WATER_LEVEL - 1.6) {
+      for (let i = 0, n = this.count(14 * amount); i < n; i++) {
+        const a = this.r() * Math.PI * 2;
+        const out = 0.6 + this.r() * 1.8;
+        const s = this.smoke.spawn();
+        Object.assign(s, { x, y: WATER_LEVEL + 0.05, z, vx: Math.cos(a) * out, vy: 2.2 + this.r() * 3.2 * Math.sqrt(amount), vz: Math.sin(a) * out, life: 0.6 + this.r() * 0.5, s0: 0.1 + this.r() * 0.07, s1: 0.2 + this.r() * 0.14, alpha: 0.97, lift: -9.8, drag: 0.7, spin: 0, floor: WATER_LEVEL - 0.05 });
+        s.c0.set(i % 3 ? 0xc0121a : 0xe42a30);
+        s.c1.set(0x7a0c10);
+      }
+    }
+    // The killing bite throws up white water too, stained red.
+    if (amount >= 2) this.thrash(x, z, 0.9);
+  }
+
+  /**
    * A bullet hitting someone: a burst of dark droplets thrown on along the shot (`dx`, `dz`, unit) that falls and
    * splashes out at the ground. `amount` 1 is a body hit; a headshot is bigger.
    */

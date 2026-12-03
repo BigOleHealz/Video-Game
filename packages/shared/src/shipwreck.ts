@@ -31,8 +31,11 @@ export interface WreckSection {
   to: number;
 }
 
-/** What a box is: the shell's side and end walls (the client draws the curved shell over them), or a plate it draws as it is. */
-export type WreckPart = 'shell' | 'plate' | 'deck' | 'house' | 'fixture';
+/**
+ * What a box is: the shell's side and end walls (the client draws the curved shell over them), a plate it draws as it
+ * is, furniture (bunks, lockers, tables) it draws as the real thing inside the same box, or a prop (the sunken car, the bales) it draws from its own model.
+ */
+export type WreckPart = 'shell' | 'plate' | 'deck' | 'house' | 'fixture' | 'furniture' | 'prop';
 
 /** A solid box in a section's frame: u, v and y ranges, turned `turn` (rad, about +y) round its own centre. */
 export interface WreckBox {
@@ -81,6 +84,12 @@ export const BULKHEAD_HOLE = { v0: -1.5, v1: 1.6, y0: TANK_TOP, y1: 4.1 } as con
 export const HOUSE = { u0: -24, u1: -14, v0: -4.2, v1: 4.2 } as const;
 export const DECK_A_TOP = 8.6;
 export const BRIDGE_TOP = 11.6;
+/** The contraband bales stacked in the forward hold, in the bow's frame (collision; the client draws the bales). */
+export const BALES = { u0: 10.6, u1: 12.2, v0: 2.4, v1: 4.3, y0: TANK_TOP, y1: TANK_TOP + 0.95, turn: 0 } as const;
+
+/** The sunken car in the forward hold, in the bow's frame: its collision box (the client fits the car model to it). */
+export const SUNKEN_CAR = { u0: 6.6, u1: 10.7, v0: -4.25, v1: -2.45, y0: TANK_TOP, y1: TANK_TOP + 1.4, turn: 0.06 } as const;
+
 /** Openings between levels, as u and v ranges: the companionway from the engine room up into deck A, and the stairwell up to the bridge. */
 export const COMPANIONWAY = { u0: -17.2, u1: -15.4, v0: 1.2, v1: 3.2 } as const;
 export const STAIRWELL = { u0: -22.8, u1: -21, v0: -3.4, v1: -1.4 } as const;
@@ -242,6 +251,14 @@ export const WRECK_BOXES: readonly WreckBox[] = (() => {
   box(bow, 'fixture', 12.4, 13.8, -4.3, -2.9, TANK_TOP, TANK_TOP + 1.2);
   box(bow, 'fixture', 12.4, 13.8, -2.7, -1.3, TANK_TOP, TANK_TOP + 1.2);
   box(bow, 'fixture', 12.5, 13.7, -4.0, -2.5, TANK_TOP + 1.2, TANK_TOP + 2.4, 0.1);
+  // More cargo: crates broken loose in the aft hold's corner, and a pallet of sacks in the forward hold.
+  box(bow, 'fixture', -5.6, -4.4, 3.3, 4.5, TANK_TOP, TANK_TOP + 1.1, 0.2);
+  box(bow, 'fixture', -4.2, -3.2, 3.6, 4.6, TANK_TOP, TANK_TOP + 0.9, -0.3);
+  box(bow, 'fixture', 5.0, 6.4, 2.9, 4.3, TANK_TOP, TANK_TOP + 0.75, 0.05);
+  // A car that was deck cargo, gone down the forward hatch and settled on the tank top under it (the client draws a model).
+  box(bow, 'prop', SUNKEN_CAR.u0, SUNKEN_CAR.u1, SUNKEN_CAR.v0, SUNKEN_CAR.v1, SUNKEN_CAR.y0, SUNKEN_CAR.y1, SUNKEN_CAR.turn);
+  // Bales of contraband stacked under the pontoon on the forward hold's starboard side.
+  box(bow, 'prop', BALES.u0, BALES.u1, BALES.v0, BALES.v1, BALES.y0, BALES.y1);
   // A windlass on the fo'c'sle deck.
   box(bow, 'fixture', 21, 22.6, -1.3, 1.3, FOCSLE_DECK, FOCSLE_DECK + 0.9);
 
@@ -306,6 +323,19 @@ export const WRECK_BOXES: readonly WreckBox[] = (() => {
   // The bridge roof, and the console along the front windows.
   box(st, 'deck', H.u0, H.u1, H.v0, H.v1, bTop, BRIDGE_TOP);
   box(st, 'fixture', H.u1 - W - 0.75, H.u1 - W, -2.6, 2.6, DECK_A_TOP, DECK_A_TOP + 1.05);
+  // Furniture: deck A's crew bunks and lockers along the sides and a mess table at the back, the bridge's chart
+  // table, and in the engine room grated catwalks along both sides over the machinery.
+  const iv = H.v1 - W;
+  box(st, 'furniture', -23.65, -21.65, iv - 0.95, iv, MAIN_DECK, MAIN_DECK + 1.75);
+  box(st, 'furniture', -21.25, -19.25, iv - 0.95, iv, MAIN_DECK, MAIN_DECK + 1.75);
+  box(st, 'furniture', -20.6, -17.8, -iv, -iv + 0.5, MAIN_DECK, MAIN_DECK + 1.95);
+  box(st, 'furniture', -23.6, -22.4, -0.5, 0.9, MAIN_DECK, MAIN_DECK + 0.78);
+  box(st, 'furniture', -20.5, -19.3, 2.6, 3.6, DECK_A_TOP, DECK_A_TOP + 1.0);
+  for (const side of [-1, 1]) {
+    const v0 = side > 0 ? 3.55 : -hullHalfBeam(-20) + SHELL;
+    const v1 = side > 0 ? hullHalfBeam(-20) - SHELL : -3.55;
+    box(st, 'fixture', -23.6, -9.2, v0, v1, 3.45, 3.55);
+  }
   // The funnel.
   box(st, 'fixture', -22.6, -19.8, -1.25, 1.25, BRIDGE_TOP, BRIDGE_TOP + 3.2);
   return out;
@@ -420,6 +450,33 @@ export function insideWreck(x: number, y: number, z: number): boolean {
   const list = boxesNear(x, z);
   if (!list) return false;
   return list.some((b) => y > b.bottom && y < b.top && overBox(b, x, z, 0));
+}
+
+/** Whether a ball of radius `r` at (x, y, z) touches the wreck's steel: what keeps sea animals out of it. */
+export function wreckTouches(x: number, y: number, z: number, r: number): boolean {
+  const list = boxesNear(x, z);
+  if (!list) return false;
+  return list.some((b) => y > b.bottom - r && y < b.top + r && overBox(b, x, z, r));
+}
+
+/** The top of the highest wreck steel within `r` of (x, z): what an animal passing over has to stay above. -Infinity off the wreck. */
+export function wreckTopNear(x: number, z: number, r: number): number {
+  return wreckFloorY(x, z, Infinity, r);
+}
+
+/**
+ * Whether a diver at (x, y, z) (their feet) is inside the wreck, sheltered from sharks: under a deck or deckhead, or
+ * in a hold with decks close round them (under a hatch). Something overhead within a few metres, straight up or on
+ * at least three sides 3.5 m off.
+ */
+export function shelteredInWreck(x: number, y: number, z: number): boolean {
+  if (!boxesNear(x, z)) return false;
+  const head = y + 1.6;
+  const over = (px: number, pz: number) => wreckCeilingY(px, pz, head) - head < 6;
+  if (over(x, z)) return true;
+  let sides = 0;
+  for (const [dx, dz] of [[3.5, 0], [-3.5, 0], [0, 3.5], [0, -3.5]] as const) if (over(x + dx, z + dz)) sides++;
+  return sides >= 3;
 }
 
 /**
