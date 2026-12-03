@@ -6,6 +6,8 @@ const GRAVITY = LUMP_GRAVITY;
 /** Debris that has moved less than this for SETTLE seconds stops simulating. */
 const REST_SPEED = 0.25;
 const SETTLE = 0.6;
+/** How fast a piece on the ground tips over onto a broad face (per second). */
+const TIP_RATE = 6;
 /** The broken concrete and brick inside a wall (sRGB), which a share of each wall's lumps show instead of its paint. */
 const CORE = 0xb3aa9b;
 /** That share. */
@@ -101,6 +103,9 @@ export class DestructionView {
   private clock = 0;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
+  private tipAxis = new THREE.Vector3();
+  private tipUp = new THREE.Vector3();
+  private tipNone = new THREE.Quaternion();
   private skins = new Set<Skin>();
   /** The floors towers' upper storeys stand on, which their debris lands on. */
   private platforms: Platform[];
@@ -285,10 +290,34 @@ export class DestructionView {
       p.vel.x *= 0.55;
       p.vel.z *= 0.55;
       p.spin.multiplyScalar(0.6);
+      // On the ground it tips over onto a broad face: a slab of wall doesn't come to rest standing on its edge.
+      this.tipOver(p, Math.min(1, h * TIP_RATE));
     }
     const moving = p.vel.length() + p.spin.length() * 0.3;
     p.still = moving < REST_SPEED ? p.still + h : 0;
-    if (p.still > SETTLE && p.pos.y <= floor + 0.01) p.asleep = true;
+    if (p.still > SETTLE && p.pos.y <= floor + 0.01) {
+      p.asleep = true;
+      this.tipOver(p, 1);
+      p.pos.y = this.restHeight(p);
+    }
+  }
+
+  /** Turns piece `p` by `t` (0..1) of the way to lying on its broadest face (its thinnest axis upright), keeping its heading. */
+  private tipOver(p: Piece, t: number): void {
+    const e = this.m.makeRotationFromQuaternion(p.quat).elements;
+    const k = p.half.x <= p.half.y && p.half.x <= p.half.z ? 0 : p.half.y <= p.half.z ? 1 : 2;
+    const axis = this.tipAxis.set(e[k * 4]!, e[k * 4 + 1]!, e[k * 4 + 2]!);
+    const up = this.tipUp.set(0, axis.y < 0 ? -1 : 1, 0);
+    const turn = this.q.setFromUnitVectors(axis, up);
+    if (t < 1) turn.slerp(this.tipNone, 1 - t);
+    p.quat.premultiply(turn).normalize();
+  }
+
+  /** Where piece `p` rests on what's under it, as it is turned now. */
+  private restHeight(p: Piece): number {
+    const e = this.m.makeRotationFromQuaternion(p.quat).elements;
+    const reach = (Math.abs(e[1]!) * p.half.x + Math.abs(e[5]!) * p.half.y + Math.abs(e[9]!) * p.half.z) * 0.9;
+    return reach + this.floorAt(p.pos.x, p.pos.y - reach, p.pos.z);
   }
 
   /**

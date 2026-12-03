@@ -406,7 +406,7 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // In the shipwreck the feet rest on its decks, and the head stops under the deck over it.
   const floor = pool
     ? poolFloorAt(p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT
-    : Math.max(seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT, rockTopY(p.x, p.z) + ROCK_CLEARANCE, wreckFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE);
+    : Math.max(seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT, rockTopY(world.lands, p.x, p.z) + ROCK_CLEARANCE, wreckFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE);
   let y = Math.min(rest, Math.max(floor, p.y + rise * DIVE_SPEED * dt));
   if (!pool) {
     const deckhead = wreckDeckhead(p.x, p.z, p.y);
@@ -433,12 +433,12 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // A rock on the drop-off's wall standing higher than the swimmer stops them (sliding along it if it can): they swim up
   // and over it. One a little higher than them they ride up onto.
   let [mx, mz] = [vx * dt, vz * dt];
-  if (!pool && rockBlocks(p.x + mx, p.z + mz, y)) {
-    if (!rockBlocks(p.x + mx, p.z, y)) mz = 0;
-    else if (!rockBlocks(p.x, p.z + mz, y)) mx = 0;
+  if (!pool && rockBlocks(world.lands, p.x + mx, p.z + mz, y)) {
+    if (!rockBlocks(world.lands, p.x + mx, p.z, y)) mz = 0;
+    else if (!rockBlocks(world.lands, p.x, p.z + mz, y)) mx = 0;
     else mx = mz = 0;
   }
-  if (!pool) y = Math.min(rest, Math.max(y, rockTopY(p.x + mx, p.z + mz) + ROCK_CLEARANCE));
+  if (!pool) y = Math.min(rest, Math.max(y, rockTopY(world.lands, p.x + mx, p.z + mz) + ROCK_CLEARANCE));
   // A coaming, sill or step of the wreck a little higher than the feet: up onto it, if there's headroom there.
   if (!pool) {
     const step = wreckFloorY(p.x + mx, p.z + mz, y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE;
@@ -461,7 +461,7 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
 
 /** The ground under a swimmer at (x, z): the seabed, or a solid rock on the drop-off standing over it (the camera keeps above it). */
 export function swimFloor(lands: readonly Land[], x: number, z: number): number {
-  return Math.max(seabedY(lands, x, z), rockTopY(x, z));
+  return Math.max(seabedY(lands, x, z), rockTopY(lands, x, z));
 }
 
 /** The highest the feet of a diver at (x, z) can go before the head meets the wreck's deck over them (Infinity outside the wreck). */
@@ -470,8 +470,8 @@ function wreckDeckhead(x: number, z: number, y: number): number {
 }
 
 /** A rock at (x, z) whose top stands more than ROCK_STEP over the floor a swimmer with feet at `y` is held above. */
-function rockBlocks(x: number, z: number, y: number): boolean {
-  return rockTopY(x, z) + ROCK_CLEARANCE > y + ROCK_STEP;
+function rockBlocks(lands: readonly Land[], x: number, z: number, y: number): boolean {
+  return rockTopY(lands, x, z) + ROCK_CLEARANCE > y + ROCK_STEP;
 }
 
 function underHull(h: Hull, x: number, z: number): boolean {

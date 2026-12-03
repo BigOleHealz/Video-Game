@@ -55,6 +55,9 @@ export const HARD_LANDING = 3;
 export const FALL_HARM = 4;
 export const FALL_DAMAGE_PER_M = 8;
 
+/** A fatal fall from this deep or more (m: about ten storeys) bursts the body, not only splats it. */
+export const FALL_GIB_DROP = 30;
+
 /** Damage from landing after a drop of `drop` metres. */
 export const fallDamage = (drop: number): number => Math.max(0, (drop - FALL_HARM) * FALL_DAMAGE_PER_M);
 

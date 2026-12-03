@@ -8,6 +8,12 @@ Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo M
 - **Rubble takes the building's colour** (`buildingTint` in `kit-plan.ts`): debris lumps from a wall are its paint, some of them the concrete inside (`instanceColor` on the white debris material); slab and roof lumps are concrete. The heap's faces are mostly concrete with a share of painted wall, and the pieces strewn over it mostly painted.
 - **The heap is rubble all over**, not a plinth with smooth ramps: one lumpy grid from the foot to the top (`moundGeometry`), following the collision hull within about 0.4 m, its outline wandering a little in and out.
 - **A rebuild clears the building's debris** (`DestructionView.restore`): settled lumps used to stay where they lay, inside the rebuilt rooms and through its walls.
+- **Debris lies flat** (`DestructionView.tipOver`): a lump on the ground tips over onto a broad face as it slows, and settles lying on it. Thin slabs of wall used to come to rest balanced on an edge, a row of standing crystals across the sidewalk.
+
+![Before: wall debris standing on its edges like crystals](../reference/destruction/debris-on-edge-before.png)
+
+![After: the same blast, the slabs lying flat in a spill](../reference/destruction/debris-lies-flat.png)
+
 - **Mansion first damage is in the server warm-up** (`warmup.ts`): 20 ms cold, about 10 ms warm in the container.
 - **Rerouting traffic and pedestrians round rubble isn't needed:** a full collapse's mound stays inside the building's outline plus its slope, and no mound reaches a sidewalk walk or a traffic lane (checked for every destructible building, 2026-12-03). Loose debris is client-only and never blocks anyone.
 
