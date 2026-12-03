@@ -345,6 +345,17 @@ https://creativecommons.org/licenses/by/4.0/
 
 Goy Theft Auto rotates and scales the model and uses its Swim and Bite animations.
 
+## hammerhead-shark
+
+"Hammerhead Shark" by kenchoo
+https://sketchfab.com/3d-models/hammerhead-shark-1bb18da3050843f687de6753fb31b7c5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Based on "Realistic Shark Hammer 3D Model" by WildMesh 3D Free (https://skfb.ly/pvrpU),
+also CC BY 4.0. Goy Theft Auto drops the unused extra UV sets, names the swim clip,
+and rotates and scales the model.
+
 ## ss-minnow
 
 SS Minnow III by gogiart

@@ -18,7 +18,7 @@ import {
   SCHOOLS,
   seabedY,
   SPEAR_ANIMAL_DAMAGE,
-  SPEAR_HEIGHT,
+  spearRay,
   SPEAR_RANGE,
   SPEAR_RELOAD_TICKS,
   SPEAR_STATE_TYPE,
@@ -174,9 +174,7 @@ export class Spearfishing {
 
   private cast(id: number, input: InputCommand, tick: number): void {
     const p = this.sim.players.get(id)!;
-    const pitch = input.pitch ?? 0;
-    const cp = Math.cos(pitch);
-    const ray: Ray = { ox: p.x, oy: p.y + SPEAR_HEIGHT, oz: p.z, dx: -Math.sin(input.yaw) * cp, dy: Math.sin(pitch), dz: -Math.cos(input.yaw) * cp };
+    const ray: Ray = spearRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0);
     let reach = this.clearRun(ray);
     // The fish as this diver's client drew them (it draws the world about 100 ms behind).
     const view = input.view ? Math.max(tick - MAX_REWIND_TICKS, Math.min(tick, input.view)) : tick;
