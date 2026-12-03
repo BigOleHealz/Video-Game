@@ -4,7 +4,8 @@ import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
-import { DEFAULT_LOOK, normalizeLook, type Look } from '@game/shared';
+import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
+import { disposeDyes, dyeBody } from './outfit-dye';
 import { bodyOf, clipsOf, loadLook } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ZOMBIE_ARMOR_MAX } from '@game/shared';
@@ -854,6 +855,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const treasureView = new TreasureView();
   world.scene.add(treasureView.group);
   disposers.push(() => treasureView.dispose());
+  // Players' dyed outfits and hair (shared by everyone in the same colours).
+  disposers.push(() => disposeDyes());
   /** Where a melee sound plays: someone's drawn position, else their snapshot one. */
   /** A body's ragdoll key: pedestrians, officers and the infected are drawn as 'n<id>', dogs as 'd<id>', players as 'p<id>'. */
   const bodyKey = (id: number, snap: { peds: readonly PedSnapshot[] }): string => (isDogId(id) ? `d${id}` : snap.peds.some((p) => p.id === id) ? `n${id}` : `p${id}`);
@@ -872,8 +875,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const tracerFrom = (id: number, fallback: [number, number, number]): [number, number, number] => (weapons.muzzle(id, muzzle) ? [muzzle.x, muzzle.y, muzzle.z] : fallback);
   /** Players' looks as the server last sent them (character customization); ours is `myLook` until it echoes back. */
   const looks = new Map<number, Look>();
-  /** The body index each avatar was built (or is being built) as, so a new look rebuilds only a changed body. */
-  const builtBody = new Map<number, number>();
+  /** The look each avatar was built (or is being built) in, as hex, so only a changed look rebuilds a body. */
+  const builtBody = new Map<number, string>();
   const lookOf = (id: number): Look => looks.get(id) ?? (id === playerId ? myLook : DEFAULT_LOOK);
   /** The male clip set, fetched the first time anyone plays a male body. */
   let maleAnims: Promise<Awaited<typeof animsReady>> | null = null;
@@ -882,16 +885,17 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** A player's body from their look: the model and its sex's clip set, swapped in once both are loaded (the old body stays until then). */
   const buildBody = (id: number, holder: THREE.Object3D): void => {
     const look = lookOf(id);
-    builtBody.set(id, look.body);
+    builtBody.set(id, lookToHex(look));
     let body = bodyOf(look);
     if (!assets.has(body.model)) body = bodyOf(DEFAULT_LOOK);
     const clips = body.sex === 'male' ? (maleAnims ??= assets.clipSet(clipsOf(body)).catch(() => null)) : Promise.resolve(anims);
     void Promise.all([assets.instantiate(body.model, profile.tier === 'low' ? 2 : 0), clips]).then(([model, set]) => {
       // Gone, or another look asked for since: this body is not wanted.
-      if (avatars.get(id) !== holder || builtBody.get(id) !== look.body) {
+      if (avatars.get(id) !== holder || builtBody.get(id) !== lookToHex(look)) {
         releaseClone(model);
         return;
       }
+      dyeBody(model, look);
       castCharacterShadows(model, profile.cardShadows);
       const old = holder.userData.body as THREE.Object3D | undefined;
       if (old) {
@@ -951,7 +955,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       looks.set(id, next);
       if (id === playerId) myLook = next;
       const avatar = avatars.get(id);
-      if (avatar && haveAssets && assets.has(PLAYER_MODEL) && builtBody.get(id) !== next.body) buildBody(id, avatar);
+      if (avatar && haveAssets && assets.has(PLAYER_MODEL) && builtBody.get(id) !== lookToHex(next)) buildBody(id, avatar);
     }
   };
   const removeAvatar = (id: number): void => {
