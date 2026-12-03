@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Encodes the frames render-flight.cjs wrote into the home screen's looping backdrop and its still.
-# The flight plays forward then back (eased at both ends, so the turn is a gentle stop), graded cold and stormy.
+# The frames are one full turn round the islands, so the clip loops as it is, graded cold and stormy.
 # Usage: tools/menu/encode-flight.sh <frames dir>   (writes assets/video/menu-flight.webm, .mp4 and .jpg)
 set -euo pipefail
 frames=$1
@@ -10,7 +10,6 @@ trap 'rm -rf "$seq"' EXIT
 mapfile -t list < <(ls "$frames"/f*.png | sort)
 n=0
 for f in "${list[@]}"; do ln -s "$f" "$seq/$(printf %05d $n).png"; n=$((n + 1)); done
-for ((i = ${#list[@]} - 2; i > 0; i--)); do ln -s "${list[$i]}" "$seq/$(printf %05d $n).png"; n=$((n + 1)); done
 grade="eq=saturation=0.45:contrast=1.18:brightness=-0.13:gamma=0.82,colorbalance=bs=0.10:bm=0.06:rs=-0.05:rm=-0.03"
 mkdir -p "$out"
 ffmpeg -hide_banner -loglevel error -y -framerate 24 -i "$seq/%05d.png" -vf "$grade,scale=1280:720:flags=lanczos,format=yuv420p" \

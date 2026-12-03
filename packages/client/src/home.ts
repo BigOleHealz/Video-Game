@@ -28,19 +28,17 @@ const CSS = `@font-face{font-family:'Saira SC';font-weight:600;font-display:swap
 .home-media.has-still .home-still,.home-media.has-video .home-video{opacity:1}
 .home-media.has-video .home-still{opacity:0;transition-delay:1.2s}
 .home-tint{position:absolute;inset:0;background:#14303d;mix-blend-mode:color;opacity:.55}
-.home-bands{position:absolute;right:-6%;top:-12%;width:62vw;height:70vh;background:radial-gradient(closest-side at 32% 42%,rgba(255,75,59,.5),rgba(255,212,0,.32) 42%,rgba(61,220,132,.18) 70%,transparent 100%);filter:blur(28px);opacity:.75;mix-blend-mode:screen;animation:home-drift 26s ease-in-out infinite alternate;will-change:transform}
-@keyframes home-drift{to{transform:translate(-9vw,7vh) rotate(-10deg) scale(1.08)}}
 .home-radar{position:absolute;left:62%;top:50%;width:min(92vh,78vw);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 calc(16.66% - 1px),rgba(238,241,242,.24) calc(16.66% - 1px) 16.66%);-webkit-mask:radial-gradient(circle,#000 0 70.6%,transparent 70.8%);mask:radial-gradient(circle,#000 0 70.6%,transparent 70.8%)}
 .home-radar::before,.home-radar::after{content:'';position:absolute;background:rgba(238,241,242,.12)}
 .home-radar::before{left:50%;top:0;bottom:0;width:1px}
 .home-radar::after{top:50%;left:0;right:0;height:1px}
-.home-sweep{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(255,122,26,0) 0deg 240deg,rgba(255,122,26,.04) 300deg,rgba(255,122,26,.16) 340deg,rgba(255,122,26,.38) 359.2deg,rgba(255,190,140,.85) 360deg);animation:home-spin 5s linear infinite;will-change:transform}
+.home-sweep{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(61,220,132,0) 0deg 240deg,rgba(61,220,132,.04) 300deg,rgba(61,220,132,.16) 340deg,rgba(61,220,132,.38) 359.2deg,rgba(170,255,205,.85) 360deg);animation:home-spin 5s linear infinite;will-change:transform}
 @keyframes home-spin{to{transform:rotate(360deg)}}
-.home-blip{position:absolute;width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--hot);box-shadow:0 0 12px var(--hot);animation:home-blip 5s linear infinite}
+.home-blip{position:absolute;width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--calm);box-shadow:0 0 12px var(--calm);animation:home-blip 5s linear infinite}
 @keyframes home-blip{0%,100%{opacity:.15}8%{opacity:1}40%{opacity:.35}}
 .home-shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(11,16,19,.94) 0%,rgba(11,16,19,.74) 32%,rgba(11,16,19,.12) 54%,rgba(11,16,19,.3) 68%,rgba(11,16,19,.9) 100%),linear-gradient(0deg,rgba(11,16,19,.85) 0%,rgba(11,16,19,0) 32%)}
 .home-scan{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px);opacity:.6}
-@media (prefers-reduced-motion:reduce){.home-sweep,.home-bands,.home-blip{animation:none}.home-sweep{transform:rotate(300deg)}}
+@media (prefers-reduced-motion:reduce){.home-sweep,.home-blip{animation:none}.home-sweep{transform:rotate(300deg)}}
 .home-top{position:absolute;left:0;right:0;top:0;z-index:2;display:flex;align-items:center;gap:20px;height:calc(env(safe-area-inset-top) + 64px);padding:env(safe-area-inset-top) max(40px,env(safe-area-inset-right)) 0 max(40px,env(safe-area-inset-left));background:linear-gradient(180deg,rgba(11,16,19,.85),rgba(11,16,19,.35));border-bottom:2px solid var(--hot)}
 .home-brand{font:800 24px/1 var(--disp);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
 .home-brand span{color:var(--hot)}
@@ -57,7 +55,6 @@ const CSS = `@font-face{font-family:'Saira SC';font-weight:600;font-display:swap
 .home-advisory{display:inline-block;padding:6px 10px;background:var(--hot);color:var(--deep);font:600 12px/1.2 var(--mono);letter-spacing:.16em;text-transform:uppercase}
 .home h1{margin:14px 0 0;font:800 clamp(64px,9vw,124px)/.86 var(--disp);letter-spacing:-.01em;text-transform:uppercase;text-shadow:0 6px 40px rgba(0,0,0,.45)}
 .home h1 span{display:block}
-.home-sub{margin:16px 0 0;max-width:420px;font:14px/1.6 var(--mono);opacity:.8}
 .home-label,.home h2{margin:0 0 10px;font:600 12px/1.2 var(--mono);letter-spacing:.22em;text-transform:uppercase;opacity:.72}
 .home-modes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 12px}
 .home .home-mode{position:relative;display:flex;flex-direction:column;justify-content:flex-start;min-height:112px;padding:14px 16px;text-align:left;background:rgba(11,16,19,.62);border:2px solid rgba(238,241,242,.2);transition:border-color .2s,background .2s}
@@ -142,8 +139,8 @@ export interface HomeOptions {
 
 const MODE_KEY = 'mode';
 
-/** The storm-bulletin line over each mode's name. */
-const MODE_TAGS: Record<GameMode, string> = { free: 'Storm warning', zombies: 'Outbreak watch', military: 'Restricted zone' };
+/** The tag line over each mode's name. */
+const MODE_TAGS: Record<GameMode, string> = { free: 'Open world', zombies: 'Survival', military: 'Restricted zone' };
 
 /**
  * The home screen: the game modes, Play (quick join into the picked mode), New room, every room, and settings. Plain DOM over an empty page, so it shows at
@@ -154,14 +151,14 @@ export function showHome(options: HomeOptions): () => void {
   style.textContent = CSS;
   const root = document.createElement('div');
   root.className = 'home';
-  root.innerHTML = `<div class="home-bg" aria-hidden="true"><div class="home-media"></div><div class="home-tint"></div><div class="home-bands"></div>
+  root.innerHTML = `<div class="home-bg" aria-hidden="true"><div class="home-media"></div><div class="home-tint"></div>
     <div class="home-radar"><b class="home-sweep"></b><i class="home-blip" style="left:64%;top:30%;animation-delay:-4.1s"></i><i class="home-blip" style="left:31%;top:63%;animation-delay:-1.4s"></i><i class="home-blip" style="left:74%;top:70%;animation-delay:-2.6s"></i></div>
     <div class="home-shade"></div><div class="home-scan"></div></div>
   <header class="home-top"><div class="home-brand"></div><div class="home-wx"><span class="home-wind"></span><span class="home-pressure"></span></div>
     <button type="button" class="home-music" aria-pressed="true" hidden></button></header>
   <div class="home-in">
     <section class="home-main">
-      <div class="home-hero"><div class="home-advisory">Advisory 17 · Category 4</div><h1></h1><p class="home-sub">An open bay, three islands and a casino. The storm is you.</p></div>
+      <div class="home-hero"><div class="home-advisory">Radar online</div><h1></h1></div>
       <div class="home-pick">
         <div class="home-notice" hidden></div>
         <div class="home-invites"></div>
@@ -192,14 +189,14 @@ export function showHome(options: HomeOptions): () => void {
   const brand = root.querySelector<HTMLDivElement>('.home-brand')!;
   const [first = '', ...rest] = document.title.split(/\s+/);
   brand.append(first, ...(rest.length ? [' ', Object.assign(document.createElement('span'), { textContent: rest.join(' ') })] : []));
-  // The storm readout drifts a little, like a live feed.
+  // The readout drifts a little, like a live feed.
   const wind = root.querySelector<HTMLSpanElement>('.home-wind')!;
   const pressure = root.querySelector<HTMLSpanElement>('.home-pressure')!;
   let gust = 0;
   const weather = (): void => {
     gust++;
-    wind.textContent = `WIND ${Math.round(62 + 5 * Math.sin(gust * 0.7) + 3 * Math.sin(gust * 1.9))} KT SSE`;
-    pressure.textContent = `PRESSURE ${968 - (gust % 7 === 0 ? 1 : 0)} MB`;
+    wind.textContent = `RANGE ${(4.8 + 0.1 * Math.sin(gust * 0.7)).toFixed(1)} KM`;
+    pressure.textContent = `CONTACTS ${3 + (gust % 5 === 0 ? 1 : 0)}`;
   };
   weather();
   const weatherTimer = window.setInterval(weather, 2200);
@@ -388,7 +385,7 @@ export function showHome(options: HomeOptions): () => void {
       row.className = `home-row${room.full ? ' full' : ''}${room.picked ? '' : ' other'}`;
       row.dataset.room = room.id;
       row.dataset.mode = room.mode;
-      // The bar beside a room is its storm band: calm, busy, or full.
+      // The bar beside a room is its crowd level: calm, busy, or full.
       const share = room.players / Math.max(1, room.capacity);
       row.dataset.level = room.full || share >= 0.8 ? 'full' : share >= 0.4 ? 'busy' : 'calm';
       const info = document.createElement('div');
