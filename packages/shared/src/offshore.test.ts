@@ -47,8 +47,8 @@ describe('the open sea past the islands', () => {
     for (let o = 0; o <= 1200; o += 0.5) {
       const y = deepSeabedY(SHELF_BOUNDS.east + o, -200);
       expect(y).toBeLessThanOrEqual(last + 1e-9);
-      // A steep reef wall, but never steeper than about 60 degrees (the seabed meshes' rings stay close enough).
-      expect(last - y).toBeLessThan(0.5 * Math.tan((60 * Math.PI) / 180));
+      // A reef wall stepped into ledges and cliffs (reef-wall.test.ts), but never sheer: the wall mesh's rows stay close enough.
+      expect(last - y).toBeLessThan(0.5 * Math.tan((82 * Math.PI) / 180));
       last = y;
     }
     // Deep past the wall, and deepest far out.
@@ -126,10 +126,10 @@ describe('the open sea past the islands', () => {
 });
 
 describe('rocks on the drop-off', () => {
-  // The biggest solid rock along the north side, where a swimmer can come at it from out at sea.
+  // The tallest solid rock along the north side, where a swimmer can come at it from out at sea.
   const rock = wallRocks()
     .filter((r) => Math.max(r.sx, r.sz) >= SOLID_ROCK && r.z < SHELF_BOUNDS.north - 15 && r.x > -200 && r.x < 100)
-    .sort((a, b) => b.sx * b.sy * b.sz - a.sx * a.sy * a.sz)[0]!;
+    .sort((a, b) => rockTopY(lands, b.x, b.z) - deepSeabedY(b.x, b.z) - (rockTopY(lands, a.x, a.z) - deepSeabedY(a.x, a.z)))[0]!;
 
   function diver(x: number, y: number, z: number) {
     const sim = new Simulation(CITY_WITH_BASE);
@@ -173,6 +173,41 @@ describe('rocks on the drop-off', () => {
     run({ ...south, buttons: Buttons.Rise }, 30 * 3);
     p = run(south, 30 * 12);
     expect(p.z).toBeGreaterThan(rock.z);
+    sim.dispose();
+  });
+
+  it('stop a diver at a cliff in the reef wall rather than popping them up it, and let them rise over it', () => {
+    // A cliff on the north wall: the seabed a metre further in stands well over the ledge at its foot.
+    let cliff: { x: number; z: number; top: number } | undefined;
+    for (let x = -150; x < 100 && !cliff; x += 1.7) {
+      for (let o = 14; o < 34; o += 0.25) {
+        const lower = deepSeabedY(x, SHELF_BOUNDS.north - o - 1.2);
+        const upper = deepSeabedY(x, SHELF_BOUNDS.north - o);
+        if (upper - lower > 2.5) {
+          cliff = { x, z: SHELF_BOUNDS.north - o - 1.2, top: upper };
+          break;
+        }
+      }
+    }
+    expect(cliff).toBeDefined();
+    const { x, z, top } = cliff!;
+    const start = { x, z: z - 1.5 };
+    const { sim, run } = diver(start.x, seabedY(lands, start.x, start.z) + 0.1, start.z);
+    // Swim south, into the cliff, holding depth: the diver stays at its foot, never lifted by more than a stroke a tick.
+    const south: Omit<InputCommand, 'seq'> = { moveX: 0, moveZ: 1, yaw: 0, buttons: 0 };
+    let last = sim.players.get(1)!.y;
+    for (let i = 0; i < 30 * 3; i++) {
+      const p = run(south, 1);
+      expect(p.y - last).toBeLessThan(0.4);
+      last = p.y;
+    }
+    let p = sim.players.get(1)!;
+    expect(p.y).toBeLessThan(top - 1);
+    expect(p.z).toBeLessThan(z + 1.2);
+    // Rise and carry on: up over the cliff and onto the ledge above.
+    run({ ...south, buttons: Buttons.Rise }, 30 * 3);
+    p = run(south, 30 * 4);
+    expect(p.z).toBeGreaterThan(z + 1.2);
     sim.dispose();
   });
 });

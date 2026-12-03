@@ -2,7 +2,7 @@ import { unset } from './shape';
 import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import { PLAYER_RADIUS, type PhysicsWorld } from './physics';
-import { beachGround, nearestShore, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
+import { beachGround, nearestShore, outsideShelf, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
 import { rockTopY } from './drop-off-rocks';
 import { wreckCeilingY, wreckFloorY } from './shipwreck';
 import type { Land } from './world/block';
@@ -435,9 +435,11 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // A rock on the drop-off's wall standing higher than the swimmer stops them (sliding along it if it can): they swim up
   // and over it. One a little higher than them they ride up onto.
   let [mx, mz] = [vx * dt, vz * dt];
-  if (!pool && rockBlocks(world.lands, p.x + mx, p.z + mz, y)) {
-    if (!rockBlocks(world.lands, p.x + mx, p.z, y)) mz = 0;
-    else if (!rockBlocks(world.lands, p.x, p.z + mz, y)) mx = 0;
+  // So does a cliff in the reef wall: a step in the seabed itself higher than that.
+  const blocked = (x: number, z: number) => rockBlocks(world.lands, x, z, y) || cliffBlocks(world.lands, p.x, p.z, x, z, y);
+  if (!pool && (mx !== 0 || mz !== 0) && blocked(p.x + mx, p.z + mz)) {
+    if (!blocked(p.x + mx, p.z)) mz = 0;
+    else if (!blocked(p.x, p.z + mz)) mx = 0;
     else mx = mz = 0;
   }
   if (!pool) y = Math.min(rest, Math.max(y, rockTopY(world.lands, p.x + mx, p.z + mz) + ROCK_CLEARANCE));
@@ -474,6 +476,29 @@ function wreckDeckhead(x: number, z: number, y: number): number {
 /** A rock at (x, z) whose top stands more than ROCK_STEP over the floor a swimmer with feet at `y` is held above. */
 function rockBlocks(lands: readonly Land[], x: number, z: number, y: number): boolean {
   return rockTopY(lands, x, z) + ROCK_CLEARANCE > y + ROCK_STEP;
+}
+
+/** How far ahead (m) a swimmer feels for a cliff, and the steepest rise (rise over run) they're carried up rather than stopped by. */
+const CLIFF_PROBE = 0.4;
+const CLIFF_SLOPE = 1.4;
+
+/**
+ * Moving from (x0, z0) to (x, z), a swimmer with feet at `y` meets a cliff in the reef wall (water.ts strata): the
+ * seabed just ahead rises steeper than CLIFF_SLOPE and stands over the feet, or the bed at (x, z) stands more than
+ * ROCK_STEP over them. Gentle slopes (the wall's ledges) are ridden up.
+ */
+function cliffBlocks(lands: readonly Land[], x0: number, z0: number, x: number, z: number, y: number): boolean {
+  // Only out on the wall: the shores' slopes (beaches, where a swimmer wades out) are all well inside the plateau.
+  if (outsideShelf(x, z) <= 0) return false;
+  const lift = SEABED_CLEARANCE - SWIM_DRAFT;
+  if (seabedY(lands, x, z) + lift > y + ROCK_STEP) return true;
+  const dx = x - x0;
+  const dz = z - z0;
+  const length = Math.hypot(dx, dz);
+  if (length < 1e-6) return false;
+  const here = seabedY(lands, x0, z0);
+  const ahead = seabedY(lands, x0 + (dx / length) * CLIFF_PROBE, z0 + (dz / length) * CLIFF_PROBE);
+  return ahead - here > CLIFF_PROBE * CLIFF_SLOPE && ahead + lift > y + 0.05;
 }
 
 function underHull(h: Hull, x: number, z: number): boolean {

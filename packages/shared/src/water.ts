@@ -73,9 +73,187 @@ export function outsideShelf(x: number, z: number): number {
   return Math.hypot(Math.max(b.west - x, 0, x - b.east), Math.max(b.north - z, 0, z - b.south));
 }
 
-/** The open seabed at (x, z), ignoring shores: the flat bay floor on the plateau, the drop-off and the deep past it. */
+/** The open seabed at (x, z), ignoring shores: the flat bay floor on the plateau, the reef wall and the deep past it. */
 export function deepSeabedY(x: number, z: number): number {
-  return WATER_LEVEL - FLOOR_DEPTH - offshoreDrop(outsideShelf(x, z));
+  return WATER_LEVEL - FLOOR_DEPTH - wallDrop(x, z, outsideShelf(x, z));
+}
+
+/*
+ * The reef wall. offshoreDrop is the drop-off's broad profile; down the wall itself (WALL_SHAPED_FROM..WALL_SHAPED_TO
+ * out) the rock is shaped into what a diver sees on a real Caribbean wall:
+ *
+ * - Spurs and grooves: the wall's edge wanders in and out along its length, with buttresses standing out to sea and
+ *   narrow gullies cut back into it (the profile is shifted out or in, by noise along the wall).
+ * - Strata: the limestone steps down in bands, a flat ledge then a short cliff, each band a few metres high, the bands'
+ *   height and level drifting along the wall.
+ *
+ * Every shape here is a function of the distance along the wall (wallS) and the distance out, so down any line straight
+ * out from the plateau the seabed only ever goes down: a swimmer meets each cliff as a wall to rise over (swim.ts),
+ * never an overhang. The client draws the overhanging lips on top (reef-wall view). Outside the band it's offshoreDrop.
+ */
+const WALL_SHAPED_FROM = 4;
+export const WALL_SHAPED_TO = 64;
+/** Radius (m) the along-the-wall distance is measured at round the plateau's corners. */
+const CORNER_ARC = 40;
+const SIDE_X = SHELF_BOUNDS.east - SHELF_BOUNDS.west;
+const SIDE_Z = SHELF_BOUNDS.south - SHELF_BOUNDS.north;
+const CORNER_LENGTH = (Math.PI / 2) * CORNER_ARC;
+/** Metres round the whole plateau's edge, as wallS counts them. */
+export const WALL_PERIMETER = 2 * SIDE_X + 2 * SIDE_Z + 4 * CORNER_LENGTH;
+
+/**
+ * Distance along the plateau's edge (m, 0..WALL_PERIMETER) of the wall at (x, z): from the north-west corner east along
+ * the north side, round the north-east corner (counted at CORNER_ARC), south down the east side, and so on clockwise.
+ * Every point on a line straight out from the edge (or fanned out from a corner) shares one value.
+ */
+export function wallS(x: number, z: number): number {
+  const { west, east, north, south } = SHELF_BOUNDS;
+  const cx = x < west ? west : x > east ? east : x;
+  const cz = z < north ? north : z > south ? south : z;
+  const ox = x - cx;
+  const oz = z - cz;
+  const corner = ox !== 0 && oz !== 0;
+  if (!corner) {
+    // Past a side, or on the plateau (where it's never asked for shape): the nearest side.
+    const side = oz < 0 ? 0 : ox > 0 ? 1 : oz > 0 ? 2 : ox < 0 ? 3 : [z - north, east - x, south - z, x - west].reduce((best, d, i, all) => (d < all[best]! ? i : best), 0);
+    if (side === 0) return cx - west;
+    if (side === 1) return SIDE_X + CORNER_LENGTH + (cz - north);
+    if (side === 2) return SIDE_X + SIDE_Z + 2 * CORNER_LENGTH + (east - cx);
+    return 2 * SIDE_X + SIDE_Z + 3 * CORNER_LENGTH + (south - cz);
+  }
+  // Round a corner: by the angle out from it, clockwise.
+  const a = Math.atan2(Math.abs(oz), Math.abs(ox)) / (Math.PI / 2);
+  if (ox > 0 && oz < 0) return SIDE_X + (1 - a) * CORNER_LENGTH;
+  if (ox > 0 && oz > 0) return SIDE_X + SIDE_Z + CORNER_LENGTH + a * CORNER_LENGTH;
+  if (ox < 0 && oz > 0) return 2 * SIDE_X + SIDE_Z + 2 * CORNER_LENGTH + (1 - a) * CORNER_LENGTH;
+  return 2 * SIDE_X + 2 * SIDE_Z + 3 * CORNER_LENGTH + a * CORNER_LENGTH;
+}
+
+/** The world point `o` metres out from the plateau's edge at wall distance `s` (the inverse of wallS and outsideShelf). */
+export function wallPoint(s: number, o: number): { x: number; z: number } {
+  const { west, east, north, south } = SHELF_BOUNDS;
+  let t = ((s % WALL_PERIMETER) + WALL_PERIMETER) % WALL_PERIMETER;
+  const arc = (cx: number, cz: number, a0: number, f: number) => {
+    const a = a0 + f * (Math.PI / 2);
+    return { x: cx + Math.cos(a) * o, z: cz + Math.sin(a) * o };
+  };
+  if (t < SIDE_X) return { x: west + t, z: north - o };
+  t -= SIDE_X;
+  if (t < CORNER_LENGTH) return arc(east, north, -Math.PI / 2, t / CORNER_LENGTH);
+  t -= CORNER_LENGTH;
+  if (t < SIDE_Z) return { x: east + o, z: north + t };
+  t -= SIDE_Z;
+  if (t < CORNER_LENGTH) return arc(east, south, 0, t / CORNER_LENGTH);
+  t -= CORNER_LENGTH;
+  if (t < SIDE_X) return { x: east - t, z: south + o };
+  t -= SIDE_X;
+  if (t < CORNER_LENGTH) return arc(west, south, Math.PI / 2, t / CORNER_LENGTH);
+  t -= CORNER_LENGTH;
+  if (t < SIDE_Z) return { x: west - o, z: south - t };
+  t -= SIDE_Z;
+  return arc(west, north, Math.PI, Math.min(1, t / CORNER_LENGTH));
+}
+
+/** Smooth seeded noise along the wall (-1..1), repeating exactly once round it, with features about `cell` metres apart. */
+function wallNoise(s: number, cell: number, seed: number): number {
+  const n = Math.max(1, Math.round(WALL_PERIMETER / cell));
+  const u = (s / WALL_PERIMETER) * n;
+  const i = Math.floor(u);
+  const f = u - i;
+  const a = latticeValue((((i % n) + n) % n) + seed * 7919);
+  const b = latticeValue(((((i + 1) % n) + n) % n) + seed * 7919);
+  return a + (b - a) * f * f * (3 - 2 * f);
+}
+
+function latticeValue(k: number): number {
+  let h = Math.imul(k ^ 0x5bd1e995, 0x27d4eb2d);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  return ((h >>> 0) / 4294967296) * 2 - 1;
+}
+
+/** The wall's shape at one place along it: how far its profile is shifted out, and its strata. */
+export interface WallShape {
+  /** Metres the profile is pushed out to sea here (negative: a buttress), at full strength mid-wall. */
+  shift: number;
+  /** Height (m) of a stratum, and where the bands fall (fraction of a band). */
+  band: number;
+  phase: number;
+  /** Where along the wall this is (each band comes and goes along it). */
+  s: number;
+}
+
+/** The wall's shape at distance `s` along it. */
+export function wallShape(s: number): WallShape {
+  // Broad spurs and bays, and narrow gullies (sharp-bottomed: where the noise crosses zero).
+  const broad = wallNoise(s, 34, 1) * 0.7 + wallNoise(s, 13, 2) * 0.3;
+  // Gullies come in all depths: some cut deep, some barely mark the face, some aren't there at all.
+  const groove = Math.max(0, 1 - Math.abs(wallNoise(s, 14, 3)) * 3.5) ** 2 * smooth(-0.6, 0.5, wallNoise(s, 37, 9));
+  return {
+    shift: broad * 5 + groove * 6,
+    band: 4.2 + wallNoise(s, 70, 4) * 1.1 + wallNoise(s, 17, 6) * 0.5,
+    // The bands' level wanders along the wall, slowly and by a metre or so over a few metres.
+    phase: wallNoise(s, 55, 5) * 0.45 + wallNoise(s, 8, 7) * 0.22 + 0.5,
+    s,
+  };
+}
+
+/** How strongly the wall is shaped `o` metres out: none on the plateau's floor or out on the deep slope. */
+function shapedBy(o: number): number {
+  return smooth(WALL_SHAPED_FROM, 16, o) * (1 - smooth(40, WALL_SHAPED_TO, o));
+}
+
+/** Where (0..1) a depth below the bay floor falls in its stratum: 0 the top of a ledge, LEDGE..1 the cliff below its lip. */
+export const LEDGE = 0.5;
+/** The strata's strength at a depth below the bay floor: none at the lip or the foot. */
+function strataBy(d: number): number {
+  return smooth(1.2, 4.5, d) * (1 - smooth(27, 32.5, d));
+}
+
+/** No band reaching deeper than this below the bay floor is stepped: the wall's foot, where it runs out onto the slope. */
+const STRATA_FLOOR = 32;
+
+/** How strongly band `i` is stepped: as the wall is at its middle, and not at all for a band reaching above the bay floor or past the foot. */
+function bandStrength(i: number, shape: WallShape): number {
+  if (i - shape.phase < 0 || (i + 1 - shape.phase) * shape.band > STRATA_FLOOR) return 0;
+  // A band's ledge runs a way along the wall, then weathers back into a plain slope, then comes again.
+  const runs = smooth(-0.35, 0.35, wallNoise(shape.s + i * 53.7, 15, 8 + i));
+  return strataBy((i + 0.5 - shape.phase) * shape.band) * (0.25 + 0.75 * runs);
+}
+
+/**
+ * The extra depth below the bay floor at (x, z), `o` metres out from the plateau's edge: offshoreDrop, shaped into the
+ * reef wall's spurs, gullies and strata down the drop-off.
+ */
+export function wallDrop(x: number, z: number, o: number): number {
+  if (o <= WALL_SHAPED_FROM || o >= WALL_SHAPED_TO) return offshoreDrop(o);
+  const shape = wallShape(wallS(x, z));
+  return strataDepth(wallProfile(shape, o), shape);
+}
+
+/** The wall's depth below the bay floor `o` metres out with this shape's spurs and gullies, before its strata step it. */
+export function wallProfile(shape: WallShape, o: number): number {
+  return offshoreDrop(o + shapedBy(o) * shape.shift);
+}
+
+/** A depth below the bay floor stepped into the shape's strata (flat ledges, steep cliffs between them). */
+export function strataDepth(d: number, shape: WallShape): number {
+  const u = d / shape.band + shape.phase;
+  const i = Math.floor(u);
+  // Each band is stepped as strongly as the wall is at its middle: the same whole band, so down the wall the seabed
+  // never turns back up where the strata fade in or out.
+  const k = bandStrength(i, shape);
+  if (k <= 0) return d;
+  const f = u - i;
+  return (i + f + k * (smooth(LEDGE, 0.94, f) - f) - shape.phase) * shape.band;
+}
+
+/** Where (0..1) the seabed at depth `d` below the bay floor falls in its stratum (see LEDGE), and how strongly stepped it is there. */
+export function strataAt(d: number, shape: WallShape): { f: number; strength: number } {
+  const u = d / shape.band + shape.phase;
+  const i = Math.floor(u);
+  return { f: u - i, strength: bandStrength(i, shape) };
 }
 
 /**
