@@ -1,0 +1,338 @@
+import type { Doorway, Furniture, FurnitureKind, PlanRect } from './walk-in';
+import type { Facing, Venue } from './world/venues';
+
+/**
+ * The furniture of each venue's street floor (venues.ts), laid out by hand per template rather than packed against the
+ * walls like an ordinary room (walk-in.ts furnish). Templates work in the room's own frame: `a` runs along the front
+ * wall from one end, `d` is depth in from the front wall's inner face. Pure: the same building gives the same plan.
+ *
+ * The planner's rules hold here too (walk-in-venues.test.ts checks them): doors stay clear, tall pieces stand on back
+ * walls, nothing much over a sill stands against street glass, so a shot-out front window can still be climbed through.
+ */
+
+export interface VenueRoom {
+  /** The room inside the exterior walls. */
+  room: PlanRect;
+  floor: number;
+  ceiling: number;
+  doors: readonly Doorway[];
+  /** Floor kept clear: the stairwell's shaft and the floor in front of its landing. */
+  blocked?: readonly PlanRect[];
+}
+
+type Toward = 'front' | 'back' | 'left' | 'right';
+
+/** A piece's plan footprint. */
+export function footprint(f: Furniture): PlanRect {
+  const turned = Math.abs(Math.sin(f.yaw)) > 0.5;
+  const hw = (turned ? f.d : f.w) / 2;
+  const hd = (turned ? f.w : f.d) / 2;
+  return { x0: f.x - hw, x1: f.x + hw, z0: f.z - hd, z1: f.z + hd };
+}
+const overlaps = (a: PlanRect, b: PlanRect): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.z0 < b.z1 && b.z0 < a.z1;
+
+/** The room seen from its front: maps (a, d) to the world, and builds furniture standing in it. */
+export class VenueFrame {
+  readonly length: number;
+  readonly depth: number;
+  readonly out: Furniture[] = [];
+  private readonly n: [number, number];
+
+  constructor(readonly r: VenueRoom, readonly front: Facing) {
+    const { room } = r;
+    const ew = front === 'e' || front === 'w';
+    this.length = ew ? room.z1 - room.z0 : room.x1 - room.x0;
+    this.depth = ew ? room.x1 - room.x0 : room.z1 - room.z0;
+    this.n = ({ n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] } as const)[front] as [number, number];
+  }
+
+  /** World (x, z) of a point `a` along the front and `d` in from it. */
+  at(a: number, d: number): [number, number] {
+    const { room } = this.r;
+    switch (this.front) {
+      case 'e': return [room.x1 - d, room.z0 + a];
+      case 'w': return [room.x0 + d, room.z1 - a];
+      case 'n': return [room.x1 - a, room.z0 + d];
+      case 's': return [room.x0 + a, room.z1 - d];
+    }
+  }
+
+  /** The yaw that turns a piece's front (+z) toward `t`. Left is toward a = 0. */
+  yaw(t: Toward): number {
+    const [nx, nz] = this.n;
+    // +a in the world: the front's outward normal turned a quarter (see `at`).
+    const [ax, az] = ({ e: [0, 1], w: [0, -1], n: [-1, 0], s: [1, 0] } as const)[this.front];
+    const [x, z] = t === 'front' ? [nx, nz] : t === 'back' ? [-nx, -nz] : t === 'right' ? [ax, az] : [-ax, -az];
+    return Math.atan2(x, z);
+  }
+
+  /**
+   * A piece centred at (a, d), `w` wide across its own front and `dep` deep, facing `t`. Facing the front or the back,
+   * its width runs along `a`; facing left or right, along `d`.
+   */
+  put(kind: FurnitureKind, a: number, d: number, w: number, dep: number, h: number, t: Toward, tint: number, solid = true, y = 0): Furniture | null {
+    const [x, z] = this.at(a, d);
+    const f: Furniture = { kind, x, y: this.r.floor + y, z, yaw: this.yaw(t), w, d: dep, h, storey: 0, solid, tint };
+    // A template is written once for buildings of different shapes: a piece that would land in the stairwell, or a
+    // solid one in front of a street door, is left out rather than moved.
+    const r = footprint(f);
+    const skin = kind === 'lining' || kind.startsWith('floor-');
+    if (!skin && (this.r.blocked ?? []).some((b) => overlaps(b, r))) return null;
+    if (solid && this.r.doors.some((q) => !q.bay && overlaps({ x0: q.x0 - 0.9, x1: q.x1 + 0.9, z0: q.z0 - 0.9, z1: q.z1 + 0.9 }, r))) return null;
+    this.out.push(f);
+    return f;
+  }
+
+  /** (a, d) of a world point: the inverse of `at`. */
+  localOf(x: number, z: number): [number, number] {
+    const { room } = this.r;
+    switch (this.front) {
+      case 'e': return [z - room.z0, room.x1 - x];
+      case 'w': return [room.z1 - z, x - room.x0];
+      case 'n': return [room.x1 - x, z - room.z0];
+      case 's': return [x - room.x0, room.z1 - z];
+    }
+  }
+
+  /** Whether the stairwell stands in the half of the room toward a = 0. */
+  stairLeft(): boolean | null {
+    const s = this.r.blocked?.[0];
+    if (!s) return null;
+    return this.localOf((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2)[0] < this.length / 2;
+  }
+
+  /** The doorways in the front wall, as spans of `a`. */
+  doorSpans(): [number, number][] {
+    const ew = this.front === 'e' || this.front === 'w';
+    const { room } = this.r;
+    const onFront = (d: Doorway): boolean => (ew ? Math.abs((this.front === 'e' ? room.x1 : room.x0) - (d.x0 + d.x1) / 2) < 0.4 : Math.abs((this.front === 's' ? room.z1 : room.z0) - (d.z0 + d.z1) / 2) < 0.4);
+    return this.r.doors.filter(onFront).map((d) => {
+      const p = this.local(ew ? d.z0 : d.x0);
+      const q = this.local(ew ? d.z1 : d.x1);
+      return [Math.min(p, q), Math.max(p, q)] as [number, number];
+    });
+  }
+
+  /** `a` of a world point along the front (`along` is z on an east or west front, x otherwise). */
+  private local(along: number): number {
+    const { room } = this.r;
+    switch (this.front) {
+      case 'e': return along - room.z0;
+      case 'w': return room.z1 - along;
+      case 'n': return room.x1 - along;
+      case 's': return along - room.x0;
+    }
+  }
+}
+
+/** Furnishes a venue's street floor. */
+export function venueFurniture(venue: Venue, r: VenueRoom): Furniture[] {
+  switch (venue.kind) {
+    case 'beach-bar': return beachBar(new VenueFrame(r, venue.openFront ?? 'e'));
+    case 'bodega': return bodega(new VenueFrame(r, venue.front ?? 's'));
+    case 'gun-store': return gunStore(new VenueFrame(r, venue.front ?? 's'));
+    case 'pharmacy': return pharmacy(new VenueFrame(r, venue.front ?? 's'));
+    case 'surf-shop': return surfShop(new VenueFrame(r, venue.front ?? 's'));
+    case 'mini-mart': return miniMart(new VenueFrame(r, venue.front ?? 's'));
+  }
+}
+
+const TURQUOISE = 0x5fb3ad;
+const BOARD_WHITE = 0xe9e4d6;
+const BAR_WOOD = 0x6b4a2e;
+
+/**
+ * The beach bar: its open front (roll-up bays) faces the avenue and the sand. A drink rail with stools looking out runs
+ * along the open bays, leaving two to walk in through; the bar counter runs along the back wall with the back bar
+ * behind it and the TVs over that; high-tops and a pool table in between; string lights under the ceiling; turquoise
+ * boards on the back wall and a white beadboard dado along the side wall; surfboards and a life ring for decoration.
+ */
+function beachBar(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  const ceiling = f.r.ceiling - f.r.floor;
+  // The open bays: the front wall's doorways, each a module wide. Two stay clear to walk in through.
+  // Boards underfoot, over the shell's tiles.
+  f.put('floor-boards', A / 2, D / 2, A, D, 0.01, 'front', 0xa8642c, false);
+  const bays = f.doorSpans().sort((p, q) => p[0] - q[0]);
+  const entries = new Set(bays.length >= 4 ? [1, bays.length - 2] : [0]);
+  bays.forEach(([a0, a1], i) => {
+    if (entries.has(i)) return;
+    const w = a1 - a0 - 0.2;
+    const mid = (a0 + a1) / 2;
+    f.put('drink-rail', mid, 0.22, w, 0.36, 1.08, 'back', BAR_WOOD);
+    const n = Math.max(1, Math.floor(w / 0.8));
+    for (let k = 0; k < n; k++) f.put('stool', mid + (k - (n - 1) / 2) * (w / n), 0.85, 0.4, 0.4, 0.78, 'front', 0x2d2a27, false);
+  });
+  // The back bar against the back wall, and the counter in front of it with a lane for the bartender.
+  const barFrom = Math.min(3.2, A * 0.18);
+  const barTo = A - Math.min(3.0, A * 0.17);
+  f.put('back-bar', (barFrom + barTo) / 2, D - 0.28, barTo - barFrom - 0.4, 0.55, 2.3, 'front', BAR_WOOD);
+  const counterFrom = barFrom + 0.6;
+  f.put('bar-counter', (counterFrom + barTo) / 2, D - 2.25, barTo - counterFrom, 0.75, 1.1, 'front', BAR_WOOD);
+  for (let a = counterFrom + 0.45; a <= barTo - 0.4; a += 0.85) f.put('stool', a, D - 3.05, 0.42, 0.42, 0.78, 'back', 0x7a2f22, false);
+  // TVs over the back bar, and the bar's wall dressing above them.
+  for (const t of [0.28, 0.72]) f.put('wall-tv', barFrom + (barTo - barFrom) * t, D - 0.06, 1.4, 0.08, 0.8, 'front', 0x111214, false, 2.75);
+  f.put('lining', A / 2, D - 0.012, A, 0.02, ceiling, 'front', TURQUOISE, false);
+  f.put('surfboard', A * 0.36, D - 0.05, 2.4, 0.06, 0.55, 'front', 0xe8b04a, false, 3.95);
+  f.put('surfboard', A * 0.64, D - 0.05, 2.2, 0.06, 0.5, 'front', 0xd8574a, false, 4.65);
+  // A white beadboard dado along the side wall at a = A (under its windows), with a life ring on it.
+  f.put('lining', A - 0.012, D / 2, D, 0.02, 0.95, 'left', BOARD_WHITE, false);
+  f.put('life-ring', A - 0.04, D * 0.5, 0.7, 0.08, 0.7, 'left', 0xe24a33, false, 3.4);
+  // The pool table toward the side wall, high-tops nearer the front.
+  f.put('pool-table', A - 3.6, D * 0.48, 2.5, 1.4, 0.8, 'front', 0x1f6b45);
+  for (const [a, d] of [[A * 0.22, D * 0.42], [A * 0.42, D * 0.58], [A * 0.5, D * 0.3]] as const) {
+    f.put('high-top', a, d, 0.7, 0.7, 1.05, 'front', BAR_WOOD);
+    f.put('stool', a - 0.62, d, 0.4, 0.4, 0.75, 'right', 0x2d2a27, false);
+    f.put('stool', a + 0.62, d, 0.4, 0.4, 0.75, 'left', 0x2d2a27, false);
+  }
+  f.put('plant', A - 0.5, D - 0.5, 0.6, 0.6, 1.5, 'front', 0x4f7a3c, false);
+  f.put('string-lights', A / 2, D / 2, A - 0.4, D - 0.6, 0.1, 'front', 0xffd89a, false, ceiling - 0.55);
+  return f.out;
+}
+
+/**
+ * The corner bodega: glass-door coolers along the back wall, four short snack aisles looking at them, the counter by
+ * the corner door with a cage over it (cigarettes hanging overhead behind the clerk, lottery and the register on it),
+ * an ATM at an aisle end, a hot-food and coffee counter along the side glass, a newspaper rack and an ice chest by the
+ * front windows with flyers taped up over them, and bright strip lights.
+ */
+function bodega(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  const ceiling = f.r.ceiling - f.r.floor;
+  const fronts = f.doorSpans().sort((p, q) => p[0] - q[0]);
+  // A worn black-and-white checker vinyl floor.
+  f.put('floor-checker', A / 2, D / 2, A, D, 0.01, 'front', 0xf2e6c8, false);
+  // Coolers along the back wall, clear of a side door near it.
+  const coolTo = A - 1.6;
+  const units = Math.floor((coolTo - 0.3) / 1.9);
+  for (let i = 0; i < units; i++) f.put('cooler', 0.3 + 0.95 + i * 1.9, D - 0.42, 1.88, 0.8, 2.2, 'front', [0x2f6d9a, 0x2f6d9a, 0xb33a2e, 0x3f8f5a][i % 4]!);
+  // The counter along the far side wall (a = A) between its doors, the clerk behind it, the cage over it.
+  const cageA = A - 1.4;
+  const c0 = D * 0.36;
+  const c1 = D * 0.69;
+  f.put('counter-cage', cageA, (c0 + c1) / 2, c1 - c0, 0.65, 2.25, 'left', 0xb8462f);
+  f.put('cig-rack', A - 0.2, (c0 + c1) / 2, c1 - c0 - 0.4, 0.3, 0.9, 'left', 0x3b3a38, false, 2.15);
+  // Snack aisles running back toward the coolers, short enough to see over.
+  const aisles = [2.5, 4.9, 7.3, 9.6].filter((a) => a < cageA - 2.4);
+  aisles.forEach((a, i) => {
+    const d0 = i === aisles.length - 1 ? D * 0.5 : D * 0.39;
+    const d1 = D - 2.6;
+    f.put('shelf-double', a, (d0 + d1) / 2, d1 - d0, 0.9, 1.45, 'left', 0xd8dde0);
+    // The last aisle's front end carries the ATM.
+    if (i === aisles.length - 1) f.put('atm', a, d0 - 0.33, 0.75, 0.62, 1.6, 'front', 0x2c3e50);
+  });
+  // Hot food and coffee along the closed side glass (a = 0), low, so the windows over it can still be climbed through.
+  f.put('hot-counter', 0.36, D * 0.33, D * 0.32, 0.7, 0.95, 'right', 0x9a9690);
+  // By the front glass, clear of its doors: the newspaper rack and the ice chest, and flyers on the glass.
+  const clear = (a0: number, a1: number) => fronts.every(([p, q]) => a1 < p - 1.4 || a0 > q + 1.4);
+  const spots = [5.2, 6.6, 7.9, 9.3].filter((a) => clear(a - 0.6, a + 0.6));
+  if (spots[0] !== undefined) f.put('news-rack', spots[0], 0.25, 1.1, 0.45, 1.05, 'back', 0x3b6e3b);
+  if (spots.at(-1) !== undefined && spots.length > 1) f.put('ice-chest', spots.at(-1)!, 0.4, 1.2, 0.72, 0.88, 'back', 0xeef3f6);
+  let a = 0.4;
+  for (const [p, q] of [...fronts, [A, A] as [number, number]]) {
+    if (p - a > 1.6) f.put('flyers', (a + p) / 2, 0.03, p - a - 1.2, 0.01, 1.5, 'back', 0xf5f0e0, false, 0.75);
+    a = q;
+  }
+  // Strip lights the length of the shop.
+  for (const t of [0.25, 0.5, 0.75]) f.put('ceiling-light', A * t, D / 2, D - 1.4, 0.3, 0.06, 'left', 0xfffbf0, false, ceiling - 0.08);
+  f.put('lining', A / 2, D - 0.012, A, 0.02, ceiling, 'front', 0xe8d9b5, false);
+  return f.out;
+}
+
+/** Strip lights the length of the room, every few metres across it. */
+function stripLights(f: VenueFrame, rows: number, tint = 0xfffbf0): void {
+  const ceiling = f.r.ceiling - f.r.floor;
+  for (let i = 0; i < rows; i++) f.put('ceiling-light', f.length * ((i + 0.5) / rows), f.depth / 2, f.depth - 1.4, 0.3, 0.06, 'left', tint, false, ceiling - 0.08);
+}
+
+/**
+ * The gun store: a three-lane range down one side behind a solid wall, the gun wall on the shop side of it, a run of
+ * glass display counters in front of that with the clerk's lane between, an ammo gondola, and a lobby by the range door.
+ */
+function gunStore(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  const ceiling = f.r.ceiling - f.r.floor;
+  const range = Math.min(4.6, A * 0.32);
+  // The range goes down the side away from the stairwell. Written for a range at a = 0; `m` mirrors it.
+  const flip = f.stairLeft() === true;
+  const m = (a: number): number => (flip ? A - a : a);
+  const toShop: 'left' | 'right' = flip ? 'left' : 'right';
+  const toRange: 'left' | 'right' = flip ? 'right' : 'left';
+  // The wall between the range and the shop, open at the front end for the range's way in.
+  f.put('range-wall', m(range + 0.15), (2.4 + D) / 2, D - 2.4, 0.3, ceiling, toShop, 0x6e6a64);
+  // Three lanes: booths near the front, targets at the back, a dark backstop on the back wall.
+  const lanes = 3;
+  for (let i = 0; i < lanes; i++) {
+    const a = m((range / lanes) * (i + 0.5));
+    f.put('range-booth', a, 3.2, range / lanes - 0.06, 0.55, 1.75, 'front', 0x5a5550);
+    f.put('target', a, D - 0.9, 0.5, 0.05, 1.1, 'front', 0xf0ede4, false, 0.9);
+  }
+  f.put('lining', m(range / 2), D - 0.012, range, 0.02, ceiling, 'front', 0x3a3632, false);
+  f.put('lining', m(0.012), D / 2, D, 0.02, 1.1, toShop, 0x4a4540, false);
+  // The gun wall against the range wall, facing the shop, and the display cases in front of it.
+  const g0 = 3.0;
+  const g1 = Math.min(D - 4.2, 12.5);
+  f.put('gun-wall', m(range + 0.5), (g0 + g1) / 2, g1 - g0, 0.4, 2.6, toShop, 0x4a3a2c);
+  const cases = Math.floor((g1 - g0 - 0.6) / 2.1);
+  for (let i = 0; i < cases; i++) f.put('display-case', m(range + 2.05), g0 + 0.4 + 1.05 + i * 2.1, 2.0, 0.6, 1.0, toShop, 0x3a3d40);
+  // An ammo gondola out in the shop, and a plant by the front windows.
+  f.put('shelf-double', m(Math.min(A - 2.6, range + 6.6)), D * 0.42, 4.0, 0.9, 1.4, toRange, 0x8d969c);
+  f.put('plant', m(A - 0.6), 0.8, 0.6, 0.6, 1.5, 'front', 0x4f7a3c, false);
+  f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xa8a196, false);
+  stripLights(f, 4);
+  return f.out;
+}
+
+/**
+ * The pharmacy: the pharmacy counter at the back with tall shelves behind it, bright low aisles toward it, a photo
+ * counter along a side wall, a blood-pressure kiosk near the front, a white tile floor and a lot of light.
+ */
+function pharmacy(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  const ceiling = f.r.ceiling - f.r.floor;
+  for (let a = 1.3; a + 1.8 <= Math.min(A, 7.2); a += 1.85) f.put('shelf', a + 0.9, D - 0.3, 1.8, 0.5, 2.2, 'front', 0xf2f4f5);
+  f.put('counter', 3.9, D - 1.9, 4.8, 0.7, 1.05, 'front', 0x2b8a4a);
+  for (const a of [3.0, 5.4, 7.8, 10.2].filter((x) => x < A - 2.2)) f.put('shelf-double', a, D * 0.46, D * 0.4, 0.9, 1.5, 'left', 0xf2f4f5);
+  f.put('counter', 0.4, D * 0.5, 4.0, 0.7, 1.0, 'right', 0xdfe6ea);
+  f.put('kiosk', A * 0.55, 2.4, 0.7, 0.7, 1.3, 'right', 0x2f6d9a);
+  f.put('plant', A - 0.6, 1.0, 0.6, 0.6, 1.4, 'front', 0x4f7a3c, false);
+  f.put('lining', A / 2, D - 0.012, A, 0.02, ceiling, 'front', 0xdcebe4, false);
+  f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xf6f3ea, false);
+  stripLights(f, 4);
+  return f.out;
+}
+
+/**
+ * The surf shop: a rack of boards along the back wall with more boards hung over it, clothes and wetsuit rails out on
+ * the floor, a sunglasses spinner, the till counter on a side wall, a workbench for waxing, timber floor.
+ */
+function surfShop(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  const ceiling = f.r.ceiling - f.r.floor;
+  f.put('floor-boards', A / 2, D / 2, A, D, 0.01, 'front', 0xc0884e, false);
+  f.put('lining', A / 2, D - 0.012, A, 0.02, ceiling, 'front', 0xf0c9a0, false);
+  const r0 = A * 0.5;
+  const r1 = A - 0.9;
+  f.put('board-rack', (r0 + r1) / 2, D - 0.4, r1 - r0, 0.7, 2.4, 'front', 0x6e5038);
+  for (const [t, c, y] of [[0.3, 0x3d9ad9, 2.95], [0.7, 0xf2c14e, 3.0]] as const) f.put('surfboard', r0 + (r1 - r0) * t, D - 0.05, 2.0, 0.06, 0.45, 'front', c, false, y);
+  for (const [a, d, c] of [[A * 0.35, D * 0.42, 0x2d2d33], [A * 0.62, D * 0.42, 0xd94f3d], [A * 0.62, D * 0.62, 0x3d7dd9], [A * 0.35, D * 0.62, 0x2d2d33]] as const) f.put('clothes-rail', a, d, 1.8, 0.6, 1.6, 'front', c);
+  f.put('spinner', A * 0.82, D * 0.25, 0.5, 0.5, 1.7, 'front', 0x2f3336);
+  f.put('counter', A - 0.75, D * 0.52, 2.4, 0.7, 1.0, 'left', 0x6e5038);
+  f.put('bench', 0.45, D * 0.4, 2.0, 0.75, 0.95, 'right', 0x5f6b73);
+  stripLights(f, 3, 0xfff1d8);
+  return f.out;
+}
+
+/** Pelican Fuel's shop: coolers along the back, a clean till counter by the door, two aisles, a slushie machine. */
+function miniMart(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  const units = Math.floor((A - 0.6) / 1.9);
+  for (let i = 0; i < units; i++) f.put('cooler', 0.3 + 0.95 + i * 1.9, D - 0.42, 1.88, 0.8, 2.2, 'front', [0x1f5fa8, 0x1f5fa8, 0xd94f3d][i % 3]!);
+  f.put('counter', 1.0, D * 0.38, 2.6, 0.65, 1.0, 'right', 0x1f5fa8);
+  f.put('cig-rack', 0.2, D * 0.38, 2.2, 0.3, 0.8, 'right', 0x3b3a38, false, 2.1);
+  for (const a of [A * 0.45, A * 0.7]) f.put('shelf-double', a, D * 0.52, D * 0.34, 0.9, 1.4, 'left', 0xe6e8ea);
+  f.put('slushie', A - 0.45, D * 0.62, 1.4, 0.65, 1.0, 'left', 0xdfe6ea);
+  f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xe8e2d4, false);
+  stripLights(f, 2);
+  return f.out;
+}

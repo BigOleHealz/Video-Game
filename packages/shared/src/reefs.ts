@@ -1,5 +1,5 @@
 import { createRng } from './rng';
-import { onLandOrWall, seabedY, WATER_LEVEL } from './water';
+import { onLandOrWall, outsideShelf, seabedY, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
 
 /**
@@ -158,9 +158,13 @@ export function reefPieces(lands: readonly Land[], avoid: readonly { x: number; 
   return out;
 }
 
+/** How far past the plateau's edge (m) the water takes to clear to open ocean. */
+export const OCEAN_CLEARS = 120;
+
 /**
  * How clear the water is at (x, z), 0 (silty green, a few metres' visibility) to 1 (blue, thirty-odd metres).
- * Murky off the city and the mainland (the south of the bay), clearing northward, and clearest over the reefs.
+ * Murky off the city and the mainland (the south of the bay), clearing northward, and clearest over the reefs and
+ * out in the open sea past the plateau.
  */
 export function waterClarity(x: number, z: number): number {
   const north = Math.min(1, Math.max(0, (-z - 40) / 300));
@@ -170,7 +174,9 @@ export function waterClarity(x: number, z: number): number {
     const d = Math.hypot(s.x - x, s.z - z) - s.radius;
     reef = Math.max(reef, 1 - Math.min(1, Math.max(0, d / 60)));
   }
-  const c = north * 0.75 + reef * 0.35;
+  // Past the plateau's edge the open sea is ocean-clear, whichever side of the islands.
+  const ocean = Math.min(1, outsideShelf(x, z) / OCEAN_CLEARS);
+  const c = north * 0.75 + reef * 0.35 + ocean;
   return Math.min(1, Math.max(0, c));
 }
 

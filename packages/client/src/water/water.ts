@@ -31,7 +31,10 @@ import {
 import { isScreenOnly } from '../screen-only';
 import { sceneViewZ } from '../scene-depth';
 import type { WaterQuality } from '../quality';
+import { SHELF_BOUNDS } from '@game/shared';
 import { clarity } from '../reef/water-light';
+import { deepBedGeometry } from './deep-bed';
+import { PocketBuoys } from './pocket-buoys';
 import { bakeShoreField, type LandRect } from './shore';
 import { bakeWaveFrames } from './spectrum';
 import { SWELLS, swellTerms } from './waves';
@@ -171,10 +174,18 @@ function buildSeabed(shelves: readonly LandRect[], level: number): { mesh: THREE
       index.push(a + s, a + 4 + s, a + 4 + s1, a + s, a + 4 + s1, a + s1);
     }
   }
-  // The open floor, just below where the aprons meet it.
+  // The open floor over the plateau, just below where the aprons meet it.
   const f = positions.length / 3;
-  ring({ x0: -FAR_WATER, x1: FAR_WATER, z0: -FAR_WATER, z1: FAR_WATER }, floor - 0.02);
+  const shelf = SHELF_BOUNDS;
+  ring({ x0: shelf.west, x1: shelf.east, z0: shelf.north, z1: shelf.south }, floor - 0.02);
   index.push(f, f + 2, f + 1, f, f + 3, f + 2);
+  // Past it, the drop-off into the deep: the light gives out on the way down, so from a boat the open sea goes dark blue.
+  const deep = deepBedGeometry();
+  const d = positions.length / 3;
+  const deepPos = deep.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < deepPos.count; i++) positions.push(deepPos.getX(i), deepPos.getY(i) - 0.02, deepPos.getZ(i));
+  for (const i of deep.index!.array) index.push(d + i);
+  deep.dispose();
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   g.setIndex(index);
@@ -204,6 +215,8 @@ export class BayWater {
   private readonly offset = uniform(new THREE.Vector2());
   private readonly disposables: { dispose(): void }[] = [];
   private readonly grid: boolean;
+  /** The buoy line round the pocket rooms' fenced-off water. */
+  private readonly buoys = new PocketBuoys();
   /** Per masked hull: (x, z, sin yaw, cos yaw) and (half length, half beam); a zero length masks nothing. */
   private readonly hullPose = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector4()));
   private readonly hullSize = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector2()));
@@ -362,6 +375,9 @@ export class BayWater {
       this.disposables.push(mirror.reflector);
     }
 
+    this.group.add(this.buoys.mesh);
+    this.disposables.push(this.buoys);
+
     if (quality.refraction && options.shelves?.length) {
       const seabed = buildSeabed(options.shelves, level);
       this.group.add(seabed.mesh);
@@ -374,9 +390,12 @@ export class BayWater {
     return level - FLOOR_DEPTH;
   }
 
-  /** Keeps the tessellated surface centred under the camera, in whole steps so vertices don't swim. */
+  /**
+   * Keeps the surface centred under the camera, in whole steps so vertices don't swim: the tessellated grid, and Low's
+   * single quad too, so its edge stays FAR_WATER off wherever the sea takes you.
+   */
   update(camera: THREE.Camera): void {
-    if (!this.grid) return;
+    this.buoys.update(camera.position.x, camera.position.z);
     const step = 2;
     const x = Math.round(camera.position.x / step) * step;
     const z = Math.round(camera.position.z / step) * step;

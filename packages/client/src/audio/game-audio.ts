@@ -1,5 +1,6 @@
-import { CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, TICK_DT, WATER_LEVEL, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
+import { CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, ROBOT_SHOT_PERIOD, TICK_DT, WATER_LEVEL, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
 import { Chain, type Bus } from './chain';
+import { robotSlot } from './robot-cadence';
 import { ClubMusic } from './club-music';
 import { FireSounds } from './fires';
 import { GunBursts } from './gun-bursts';
@@ -143,6 +144,8 @@ export interface SnapshotAudio {
   gunners?: ReadonlyMap<number, AircraftGunner>;
   /** Players firing a tank's coax machine gun this snapshot: their rounds keep the coax's own sound. */
   coaxGunners?: ReadonlySet<number>;
+  /** Players walking a robot dog who fired its machine gun (robot.ts): a belt-fed gun's sound, where its rounds land. */
+  robotGunners?: ReadonlySet<number>;
   blasts: readonly BlastEvent[];
 }
 
@@ -178,8 +181,13 @@ export const LOOP_SOUNDS = ['rotor', 'rocket', 'flamethrower', 'fire'];
  */
 const MUTE_KEY = 'audio.muted.v2';
 
-function readMuted(): boolean {
+/** Whether the player muted the game (shared with the home screen's music button). */
+export function readMuted(): boolean {
   try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; }
+}
+
+export function saveMuted(muted: boolean): void {
+  try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch { /* private mode */ }
 }
 
 /**
@@ -433,12 +441,12 @@ export class GameAudio {
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.refreshButton();
-    try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch { /* private mode */ }
+    saveMuted(muted);
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.05);
   }
 
   /** One positional sound. Returns false when it was skipped (not loaded, too many voices, out of earshot). */
-  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean; muffle?: number; after?: number; fit?: number; offset?: number } = {}): boolean {
+  private play(name: string, point: { x: number; y?: number; z: number }, profile: Profile, opts: { level?: number; rate?: number; own?: boolean; muffle?: number; after?: number; fit?: number; offset?: number; cut?: number } = {}): boolean {
     const bank = this.bank;
     const bus = this.bus;
     const listener = this.listener;
@@ -472,19 +480,30 @@ export class GameAudio {
     const fit = opts.fit ? Math.max(0.85, Math.min(1.3, buffer.duration / opts.fit)) : 1;
     // A small random pitch keeps repeated takes from sounding cloned. A voice keeps its own.
     src.playbackRate.value = (opts.rate ?? 1) * fit * (1 + (profile === PROFILES.voice ? 0 : 0.045) * (2 * unit(seed) - 1));
-    src.connect(chain.input);
+    const startAt = bus.ctx.currentTime + (opts.own ? 0 : p.delay) + (opts.after ?? 0);
+    // A take cut short fades out over its last third, so a fast burst is a run of cracks, not a pile of overlapping tails.
+    let cutGain: GainNode | undefined;
+    if (opts.cut && opts.cut < buffer.duration) {
+      cutGain = bus.ctx.createGain();
+      cutGain.gain.setValueAtTime(1, startAt + opts.cut * 0.6);
+      cutGain.gain.linearRampToValueAtTime(0, startAt + opts.cut);
+      src.connect(cutGain);
+      cutGain.connect(chain.input);
+    } else src.connect(chain.input);
     this.active++;
     src.onended = () => {
       this.active--;
       src.disconnect();
+      cutGain?.disconnect();
       chain.dispose();
     };
-    src.start(bus.ctx.currentTime + (opts.own ? 0 : p.delay) + (opts.after ?? 0), Math.min(opts.offset ?? 0, buffer.duration));
+    src.start(startAt, Math.min(opts.offset ?? 0, buffer.duration));
+    if (cutGain) src.stop(startAt + opts.cut!);
     this.played[name] = (this.played[name] ?? 0) + 1;
     return true;
   }
 
-  private gunshot(weapon: number, from: { x: number; y: number; z: number }, own: boolean, sound?: string): void {
+  private gunshot(weapon: number, from: { x: number; y: number; z: number }, own: boolean, sound?: string, timing: { after?: number; cut?: number; level?: number } = {}): void {
     const name = sound ?? WEAPONS[weapon]?.name ?? 'carbine';
     const listener = this.listener;
     if (!listener) return;
@@ -522,10 +541,44 @@ export class GameAudio {
     const jitter = 0.89 + 0.22 * unit(this.counter * 7 + 3);
     // Your own gun uses the take recorded behind the shooter (with its close room reflections) when there is one.
     const near = own && this.bank?.has(`${name}-own`) ? `${name}-own` : name;
-    if (far < 1) this.play(near, from, PROFILES.gun, { own, level: (1 - far) * jitter });
-    if (far > 0) this.play(`${name}-far`, from, PROFILES.gun, { own, level: far * jitter });
+    const t = { ...(timing.after && { after: timing.after }), ...(timing.cut && { cut: timing.cut }) };
+    const lvl = jitter * (timing.level ?? 1);
+    if (far < 1) this.play(near, from, PROFILES.gun, { own, level: (1 - far) * lvl, ...t });
+    if (far > 0) this.play(`${name}-far`, from, PROFILES.gun, { own, level: far * lvl, ...t });
     // Indoors the walls ring: a real indoor range's reverb tail, a few ms behind the crack, over the close take.
-    if (this.indoors && far < 0.8 && this.bank?.has(`${name}-room`)) this.play(`${name}-room`, from, PROFILES.gun, { own, level: (1 - far) * jitter * 0.7, after: 0.012 });
+    if (this.indoors && far < 0.8 && this.bank?.has(`${name}-room`)) this.play(`${name}-room`, from, PROFILES.gun, { own, level: (1 - far) * lvl * 0.7, after: 0.012 + (timing.after ?? 0), ...(timing.cut && { cut: timing.cut }) });
+  }
+
+  /** Per robot dog pilot: when its next round's report is due (audio clock), and the last muzzle for the burst's tail. */
+  private robotGuns = new Map<number, { next: number; at: { x: number; y: number; z: number }; tail: boolean }>();
+
+  /**
+   * One round from a robot dog's machine gun. Snapshots bring its rounds in lumps (15 Hz against a 720 rpm gun), so a
+   * report played as each arrives would stutter. Each is laid on a steady cadence instead, a little behind the news,
+   * and cut short so a burst is a run of cracks that never starves the voice pool. The tail rolls out once it stops.
+   */
+  private robotRound(shooter: number, from: { x: number; y: number; z: number }): void {
+    const ctx = this.bus?.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const g = this.robotGuns.get(shooter) ?? { next: 0, at: from, tail: false };
+    const slot = robotSlot(g.next, now, ROBOT_SHOT_PERIOD);
+    this.gunshot(0, from, false, 'coax', { after: slot.start - now, cut: ROBOT_SHOT_PERIOD * 2.2, level: 0.9 });
+    g.next = slot.next;
+    g.at = from;
+    g.tail = true;
+    this.robotGuns.set(shooter, g);
+  }
+
+  /** A burst over: one round's full take and its distant roll, once, as the last report dies. */
+  private robotTails(): void {
+    const ctx = this.bus?.ctx;
+    if (!ctx) return;
+    for (const g of this.robotGuns.values()) {
+      if (!g.tail || ctx.currentTime < g.next + 0.05) continue;
+      g.tail = false;
+      this.gunshot(0, g.at, false, 'coax', { level: 0.45 });
+    }
   }
 
   /**
@@ -1013,7 +1066,9 @@ export class GameAudio {
         }
         continue;
       }
-      const weapon = snap.players.find((p) => p.id === shot.shooter)?.weapon ?? 0;
+      // A robot dog's gun lands its rounds like a rifle's (the remote is what's in its pilot's hands).
+      const robot = !!snap.robotGunners?.has(shot.shooter);
+      const weapon = robot ? 0 : snap.players.find((p) => p.id === shot.shooter)?.weapon ?? 0;
       // Where the round landed: concrete, dirt, wood, metal, water or flesh (a miss into the open air makes no sound).
       // A shotgun's pellets arrive as a run of shots: the first three are heard.
       const pelletRun = !!WEAPONS[weapon]?.pellets;
@@ -1021,8 +1076,13 @@ export class GameAudio {
         const surface = shotSurface(shot, this.ground);
         this.impact(surface, { x: shot.to[0], y: shot.to[1], z: shot.to[2] });
       }
-      if (shot.shooter === selfId) continue;
       const from = { x: shot.from[0], y: shot.from[1], z: shot.from[2] };
+      // The robot's gun is heard from the robot, whoever walks it.
+      if (robot) {
+        this.robotRound(shot.shooter, from);
+        continue;
+      }
+      if (shot.shooter === selfId) continue;
       // A shotgun's pellets arrive as a run of shots from one shooter: one bang for them all.
       const pellet = !!WEAPONS[weapon]?.pellets && shot.shooter === lastShooter;
       lastShooter = shot.shooter;
@@ -1052,6 +1112,7 @@ export class GameAudio {
     }
     if (!this.running || !this.bank) return;
     this.startAmbience();
+    this.robotTails();
     for (const s of this.options.footsteps ? this.steps.update(frame.walkers, frame.listener, frame.dt) : []) {
       const own = Math.hypot(s.x - frame.listener.x, s.z - frame.listener.z) < 0.5;
       this.play('step/concrete', s, PROFILES.step, { level: s.gain * 0.8, own });
@@ -1130,6 +1191,7 @@ export class GameAudio {
     if (this.disposed) return;
     this.disposed = true;
     this.keepAlive?.dispose();
+    this.robotGuns.clear();
     window.clearInterval(this.debugTimer);
     this.button.remove();
     this.radioButton.remove();

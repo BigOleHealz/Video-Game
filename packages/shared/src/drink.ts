@@ -51,6 +51,13 @@ export const BARS: readonly Bar[] = [
     name: 'Club Lucero bar',
     ...LUCERO_BAR_SERVICE,
   },
+  {
+    // Low Tide, the beach bar in Harbor Key's north market hall (venues.ts): the guest side of its counter, which runs
+    // along the back wall (walk-in-venues.ts beachBar; drink.test.ts checks it against the plan).
+    name: 'Low Tide bar',
+    zone: { x0: 10.93, x1: 12.4, z0: -202.9, z1: -192.3 },
+    counter: { x: 10.55, y: 1.12, z: -197.6 },
+  },
 ];
 
 /** The bar whose service zone (x, z) is in, or -1. */

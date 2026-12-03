@@ -156,7 +156,10 @@ export class AssetLibrary {
     if (!file) return Promise.reject(new Error(`asset ${id} is not in the manifest`));
     let gltf = this.cache.get(file);
     if (!gltf) {
-      gltf = this.loader.loadAsync(BASE + file);
+      gltf = this.loader.loadAsync(BASE + file).then((g) => {
+        frontFaceCards(g.scene);
+        return g;
+      });
       this.cache.set(file, gltf);
     }
     return gltf;
@@ -169,7 +172,10 @@ export class AssetLibrary {
     if (!file) throw new Error(`asset ${id} is not in the manifest`);
     let gltf = this.cache.get(file);
     if (!gltf) {
-      gltf = this.loader.loadAsync(BASE + file);
+      gltf = this.loader.loadAsync(BASE + file).then((g) => {
+        frontFaceCards(g.scene);
+        return g;
+      });
       this.cache.set(file, gltf);
     }
     const { scene } = await gltf;
@@ -200,6 +206,19 @@ export class AssetLibrary {
     this.shared.clear();
     this.ktx2.dispose();
   }
+}
+
+/**
+ * A Rocketbox character's alpha cards (hair, lashes, beards; material `<model>_opacity`) drawn front side only. Drawn
+ * double-sided, the back of every card behind the scalp lit black through the gaps in the front ones: dark flecks
+ * all over the hair up close.
+ */
+export function frontFaceCards(scene: THREE.Object3D): void {
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m.name.endsWith('_opacity')) m.side = THREE.FrontSide;
+  });
 }
 
 export function disposeObject(object: THREE.Object3D): void {
