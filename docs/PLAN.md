@@ -90,7 +90,7 @@ Audited from `assets/models` (49 GLB files, 70 MB):
 
 - Characters are 7k to 10k triangles and about 0.8 MB each. That's fine for LOD0. The three player scans (21k to 56k triangles) need LODs.
 - `ss-minnow-iii.glb` (186k triangles, 30 textures, 11 MB) and `simple-tank.glb` (56k triangles, 30 textures, 13 MB) need simplification and texture atlasing. They are the worst offenders.
-- Every texture is PNG, JPEG or WebP. KTX2 should cut GPU memory several times over.
+- Every texture is PNG, JPEG or WebP. KTX2 should cut GPU memory several times over. (Dec 2026: the tiling material sets now build as KTX2 ETC1S, about 90% less GPU memory for them; model textures are next.)
 - **No character has a locomotion set.** Only `nathan-animated-003.glb` carries one clip. We need walk, run, sprint, crouch, prone, swim, drive and climb animations, retargeted to the Rocketbox skeleton. First choice is the animations in Microsoft's Rocketbox repository (MIT). The next option is Quaternius' Universal Animation Library (CC0). Mixamo is free to use in games, but its terms forbid redistributing the raw files, which matters if this repository is public.
 - `marina-palm.glb` has no recorded source or license. We will keep using it as the rules say, but it must be confirmed before the game is public.
 
@@ -279,7 +279,7 @@ Order (one PR each, with screenshots by day and night):
 7. Tuning pass on all three tiers.
 Open questions for the owner: whether the south-west reclaimed quay is acceptable (it moves the mainland coast), and whether the interior stays a pocket room or becomes walk-in from the street (the old game was walk-in, which costs server collision and streaming).
 
-**M6b. Zombie Survival progression** (scoped 2026-12-03, not built; player ask: "start with a pistol and a bat in zombie mode and earn better guns")
+**M6b. Zombie Survival progression** (built 2026-12-03 in one PR: points, the starting kit, finite ammo, wall buys, armor, the mystery crate, the SMG and LMG and late-joiner catch-up. Left from phase 7: price scaling by player count and points on the scoreboard. Scoped 2026-12-03; player ask: "start with a pistol and a bat in zombie mode and earn better guns")
 Classes were considered and rejected: a free kit every life makes pickups and earned gear pointless. Zombie rooms instead follow the Call of Duty Zombies loop: start with a sidearm and a bat, earn points for kills, spend them between and during waves on better guns, ammo and armor, and lose everything when you go down. Free Roam is unchanged.
 
 What the code does today (checked against `main`):

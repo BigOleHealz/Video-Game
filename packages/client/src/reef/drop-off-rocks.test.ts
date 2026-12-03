@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deepSeabedY, outsideShelf } from '@game/shared';
-import { DropOffRocks, rockGeometry, wallRocks } from './drop-off-rocks';
+import { wallRocks } from '@game/shared';
+import { DropOffRocks, rockGeometry } from './drop-off-rocks';
 
 describe('drop-off rocks', () => {
   it('line the wall past the plateau, bedded into the slope, the same on every client', () => {
