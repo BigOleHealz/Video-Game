@@ -150,7 +150,14 @@ function idHash(id: string): number {
  * Builds a set of walk-in buildings' interiors: the street floor, the slabs' floors and ceilings, the roof deck's
  * ceiling, partition faces, and the furniture, each keyed by its chunk. Pure array maths (no GPU), so it can be tested.
  */
-export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'plan' | 'index'>[], chunks: readonly Chunk[], modelled = false): Map<Material, ChunkedPart> {
+/** Which venue pieces are drawn as models (venue-props.ts) instead of boxes in the room soup. */
+export interface Modelled {
+  chairs: boolean;
+  tills: boolean;
+}
+export const NO_MODELS: Modelled = { chairs: false, tills: false };
+
+export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'plan' | 'index'>[], chunks: readonly Chunk[], modelled: Modelled = NO_MODELS): Map<Material, ChunkedPart> {
   const soup = new Soup();
   for (const { plan, index } of buildings) {
     const fixed = (storey: number) => fixedKey(index, storey);
@@ -248,10 +255,11 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const owners = furnitureOwners(plan, mine);
     const rng = createRng(plan.building.x * 7919 + plan.building.z * 104729);
     // With the shop models (venue-props.ts), the barber's chairs and the tills on a venue's counters are drawn as models.
-    const models = modelled && !!venue;
+    const chairs = modelled.chairs && !!venue;
+    const tills = modelled.tills && !!venue;
     plan.furniture.forEach((f, i) => {
-      if (models && f.storey === 0 && f.kind === 'barber-chair') return;
-      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, models && f.storey === 0);
+      if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
+      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0);
     });
   }
   return soup.build();

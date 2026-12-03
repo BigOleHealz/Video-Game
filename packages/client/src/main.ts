@@ -527,7 +527,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
-      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.available(assets)) : null;
+      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier)) : null;
       if (city) group.add(city.group);
       if (chunked) {
         group.add(chunked.group);
@@ -599,7 +599,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     };
     // The shops' real props (barber chairs, tills), near the camera only.
     if (VenueProps.available(assets)) {
-      venueProps = new VenueProps(assets, sim.destruction.buildings, INTERIOR_RANGE[profile.tier], profile.tier === 'low' ? 1 : 0);
+      venueProps = new VenueProps(assets, sim.destruction.buildings, INTERIOR_RANGE[profile.tier], profile.tier === 'low' ? 1 : 0, VenueProps.models(assets, profile.tier));
       world.scene.add(venueProps.group);
     }
     const shopProps = venueProps;

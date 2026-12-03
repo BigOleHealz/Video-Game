@@ -21,6 +21,11 @@ describe('venue props', () => {
       expect(t.y).toBeGreaterThan(0.9);
     }
   });
+  it('keeps the box chairs on Low (the barber is in view of the spawn), still with tills', () => {
+    const low = (id: string) => venueModelPlacements(d.buildings.find((b) => b.id === id)!, { chairs: false, tills: true });
+    expect(low('shops-c1').has(BARBER_CHAIR)).toBe(false);
+    expect(low('market-2').get(CASH_REGISTER)!.length).toBeGreaterThan(0);
+  });
   it('leaves lobbies and flats alone', () => {
     expect(at('tower-c1').size).toBe(0);
   });

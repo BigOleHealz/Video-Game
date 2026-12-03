@@ -8,7 +8,7 @@ import { buildCaps, chunkPart, compactIndex, VERTEX_STRIDE, type Caps, type Chun
 import { planBuilding, storeys, walkInBase, walkInFloor } from './plan';
 import { shadowProxy } from '../shadow-casters';
 import { lodLevel, shellGeometry } from './shell';
-import { buildInteriors, fixedOf } from './interior';
+import { buildInteriors, fixedOf, NO_MODELS, type Modelled } from './interior';
 
 export const KIT_MODEL = 'kit/building-kit';
 /** Interior light strength at full night, in candela. */
@@ -385,7 +385,7 @@ export class ChunkSkin {
   /** The storey the camera is in, by building index, for the buildings it is inside (or -1: near, outside). */
   private storeyOf = new Map<number, number>();
 
-  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity, chunked: (b: DestructibleBuilding) => boolean = () => true, furnitureShadows = true, modelled = false) {
+  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity, chunked: (b: DestructibleBuilding) => boolean = () => true, furnitureShadows = true, modelled: Modelled = NO_MODELS) {
     this.group.name = 'kit-destructible';
     this.buildings = buildings;
     this.ids = new Set(buildings.map((b) => b.index));

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { venueOf, type DestructibleBuilding, type Furniture } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, type Placement } from './interior-kit';
+import { NO_MODELS, type Modelled } from './kit/interior';
 
 /**
  * Real models for the walk-in shops' pieces where boxes look worst (docs/PLAN.md M6c, "assets"): the barber's chairs and
@@ -15,7 +16,7 @@ export const CASH_REGISTER = 'props/shop/cash-register';
 export const VENUE_MODELS = [BARBER_CHAIR, CASH_REGISTER] as const;
 
 /** Where each model stands in a building, from its plan: the chairs where the box chairs were, a till on each shop counter. */
-export function venueModelPlacements(b: Pick<DestructibleBuilding, 'id' | 'plan'>): Map<string, Placement[]> {
+export function venueModelPlacements(b: Pick<DestructibleBuilding, 'id' | 'plan'>, models: Modelled = { chairs: true, tills: true }): Map<string, Placement[]> {
   const out = new Map<string, Placement[]>();
   const add = (id: string, p: Placement) => (out.get(id) ?? out.set(id, []).get(id)!).push(p);
   // A shop's counter has its till: venues (lobbies keep their reception desks bare).
@@ -28,7 +29,8 @@ export function venueModelPlacements(b: Pick<DestructibleBuilding, 'id' | 'plan'
   };
   for (const f of b.plan.furniture) {
     if (f.storey !== 0) continue;
-    if (f.kind === 'barber-chair') add(BARBER_CHAIR, { x: f.x, y: f.y, z: f.z, yaw: f.yaw });
+    if (f.kind === 'barber-chair' && models.chairs) add(BARBER_CHAIR, { x: f.x, y: f.y, z: f.z, yaw: f.yaw });
+    else if (!models.tills) continue;
     else if (f.kind === 'counter-cage') add(CASH_REGISTER, on(f, 0, f.y + 1.0));
     else if (f.kind === 'counter' && shop) add(CASH_REGISTER, on(f, -f.w / 2 + 0.5, f.y + f.h));
   }
@@ -41,10 +43,10 @@ export class VenueProps {
   private readonly hidden = new Set<string>();
   private disposed = false;
 
-  constructor(private readonly assets: AssetLibrary, buildings: readonly DestructibleBuilding[], private readonly range: number, private readonly lod: number) {
+  constructor(private readonly assets: AssetLibrary, buildings: readonly DestructibleBuilding[], private readonly range: number, private readonly lod: number, models: Modelled) {
     this.group.name = 'venue-props';
     for (const b of buildings) {
-      const places = venueModelPlacements(b);
+      const places = venueModelPlacements(b, models);
       if (places.size) this.sites.push({ b, places, shown: null, loading: false });
     }
   }
@@ -52,6 +54,15 @@ export class VenueProps {
   /** Whether this build has the models (the room soup leaves the box versions out only then). */
   static available(assets: AssetLibrary): boolean {
     return VENUE_MODELS.every((id) => assets.has(id));
+  }
+
+  /**
+   * Which pieces are models on this tier. Low keeps the barber's box chairs: Sal's Cuts is in view of the spawn, and three
+   * real chairs (about 10k triangles even at LOD 1) would take Low over its triangle budget (perf/slice.spec.ts).
+   */
+  static models(assets: AssetLibrary, tier: string): Modelled {
+    if (!VenueProps.available(assets)) return NO_MODELS;
+    return { chairs: tier !== 'low', tills: true };
   }
 
   /** Loads the props of the buildings near the camera and drops the ones it has left. */
