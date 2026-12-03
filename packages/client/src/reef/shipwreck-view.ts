@@ -582,8 +582,8 @@ function bowInterior(soup: Soup): void {
   coil(soup, 16.9, MAIN_DECK, -2.8, 0.5, 3, CANVAS);
   coil(soup, 15.2, MAIN_DECK + 0.25, 2.5, 0.42, 2, CANVAS);
   for (const [u, v, up] of [[18.6, 1.8, true], [19.0, 1.2, true], [18.2, 1.45, false], [17.9, -1.9, true]] as const) {
-    if (up) soup.cylinder(v3(u, MAIN_DECK, v), v3(u, MAIN_DECK + 0.7, v), 0.26, TINT.funnel, 10);
-    else soup.cylinder(v3(u - 0.35, MAIN_DECK + 0.26, v), v3(u + 0.35, MAIN_DECK + 0.26, v + 0.15), 0.26, TINT.funnel, 10);
+    if (up) soup.cylinder(v3(u, MAIN_DECK, v), v3(u, MAIN_DECK + 0.7, v), 0.26, TINT.funnel, 16);
+    else soup.cylinder(v3(u - 0.35, MAIN_DECK + 0.26, v), v3(u + 0.35, MAIN_DECK + 0.26, v + 0.15), 0.26, TINT.funnel, 16);
   }
   const shelfU = FOCSLE_ROOM_END - 0.25;
   for (const y of [MAIN_DECK + 1.1, MAIN_DECK + 1.7]) {
@@ -755,7 +755,7 @@ function wreckMaterial(maps: { map: THREE.Texture | null; normal: THREE.Texture 
   color = color.mul(float(1).sub(streaks.mul(0.3))).mul(grain.mul(0.22).add(0.92)).mul(blotch.mul(0.35).add(0.95));
   // Turf needs light: in the open it covers what faces up; below decks a pale skim of silt settles there instead.
   const lit = smoothstep(0.3, 0.65, shade);
-  const settled = mix(vec3(0.42, 0.38, 0.31), vec3(0.5, 0.45, 0.36), smoothstep(-0.3, 0.5, fine));
+  const settled = mix(vec3(0.3, 0.27, 0.21), vec3(0.42, 0.38, 0.3), smoothstep(-0.4, 0.5, fine.add(patches.mul(0.6)))).mul(grain.mul(0.18).add(0.93));
   color = mix(color, mix(settled, turf, lit), up.mul(mix(float(0.7), float(0.8), lit)));
   // Plate seams: welded strakes about 1.6 m tall and 6 m long on the hull and bulkheads (uvs are metres).
   const st = uv();
@@ -1026,6 +1026,7 @@ export class ShipwreckView {
     const [bow] = WRECK_SECTIONS as [WreckSection];
     const pos: number[] = [];
     const fade: number[] = [];
+    const edge: number[] = [];
     const top = MAIN_DECK + COAMING;
     const bottom = TANK_TOP + 0.05;
     // The sun's lean in the section frame: the light comes down a little forward and to starboard.
@@ -1037,12 +1038,18 @@ export class ShipwreckView {
       { u0: HATCHES[1]!.u0 + 0.3, u1: HATCHES[1]!.u1 - 0.3, v0: HATCHES[1]!.v0 + 0.3, v1: HATCHES[1]!.v1 - 0.3 },
     ];
     const m = new THREE.Matrix4().compose(new THREE.Vector3(bow.x, bow.y, bow.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), bow.yaw), new THREE.Vector3(1, 1, 1));
+    const drop = v3(du, bottom - top, dv);
+    // Each sheet in two halves, clear at its sides and full down its middle, so no hard edge shows.
     const sheet = (a: THREE.Vector3, b: THREE.Vector3) => {
-      const c = b.clone().add(v3(du, bottom - top, dv));
-      const d = a.clone().add(v3(du, bottom - top, dv));
-      for (const [p, f] of [[a, 1], [b, 1], [c, 0], [a, 1], [c, 0], [d, 0]] as const) {
-        pos.push(...p.clone().applyMatrix4(m).toArray());
-        fade.push(f);
+      const mid = a.clone().lerp(b, 0.5);
+      for (const [l, r, el, er] of [[a, mid, 0, 1], [mid, b, 1, 0]] as const) {
+        const lb = l.clone().add(drop);
+        const rb = r.clone().add(drop);
+        for (const [p, f, e] of [[l, 1, el], [r, 1, er], [rb, 0, er], [l, 1, el], [rb, 0, er], [lb, 0, el]] as const) {
+          pos.push(...p.clone().applyMatrix4(m).toArray());
+          fade.push(f);
+          edge.push(e);
+        }
       }
     };
     for (const o of openings) {
@@ -1057,6 +1064,7 @@ export class ShipwreckView {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('fade', new THREE.Float32BufferAttribute(fade, 1));
+    g.setAttribute('edge', new THREE.Float32BufferAttribute(edge, 1));
     g.computeBoundingSphere();
     this.geometries.push(g);
     const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
@@ -1066,7 +1074,9 @@ export class ShipwreckView {
     // Streaks that drift slowly, as the surface ripples move the light above.
     const streak = smoothstep(-0.2, 0.6, mx_noise_float(vec3(p.x.mul(1.3).add(time.mul(0.25)), p.y.mul(0.08), p.z.mul(1.3).sub(time.mul(0.18)))));
     const near = smoothstep(32, 6, p.distance(cameraPosition));
-    material.colorNode = vec3(0.32, 0.5, 0.52).mul(f.mul(f).mul(0.75).add(0.1)).mul(streak.mul(0.8).add(0.2)).mul(near).mul(0.22);
+    // Soft at the top too, where it comes in under the coaming, and nothing at the floor.
+    const body = smoothstep(0, 1, attribute('edge', 'float')).mul(smoothstep(1, 0.85, f)).mul(f.mul(f).mul(0.8).add(0.08)).mul(smoothstep(0, 0.12, f));
+    material.colorNode = vec3(0.32, 0.5, 0.52).mul(body).mul(streak.mul(0.8).add(0.2)).mul(near).mul(0.26);
     this.materials.push(material);
     const mesh = new THREE.Mesh(g, material);
     mesh.name = 'shipwreck-shafts';

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, cos, mix, smoothstep, normalWorld, positionLocal, sin, time, uv, vec3 } from 'three/tsl';
-import { BAY_BOUNDS, grassDensity, onLandOrWall, REEF_SITES, seabedY, WATER_LEVEL, waterClarity, type Land } from '@game/shared';
+import { BAY_BOUNDS, grassDensity, onLandOrWall, REEF_SITES, seabedY, WATER_LEVEL, waterClarity, WRECK_REACH, wreckFloorY, type Land } from '@game/shared';
 import { SEE_THROUGH } from '../underwater';
 import { causticLight, throughWater } from './water-light';
 
@@ -41,6 +41,8 @@ export function grassCover(lands: readonly Land[], x: number, z: number): number
     const d = Math.hypot(s.x - x, s.z - z);
     if (d < s.radius + 6) patch *= Math.min(1, Math.max(0, (d - s.radius) / 6));
   }
+  // None growing up through the shipwreck's floors (its holds sit at sand level).
+  if (patch > 0 && Math.hypot(x - WRECK_REACH.x, z - WRECK_REACH.z) < WRECK_REACH.radius && wreckFloorY(x, z, WATER_LEVEL, 1) > -Infinity) return 0;
   return byDepth * patch;
 }
 
