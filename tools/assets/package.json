@@ -13,12 +13,14 @@
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/extensions": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
+    "ktx2-encoder": "0.6.0",
     "meshoptimizer": "^1.3.0",
     "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@dimforge/rapier3d-deterministic-compat": "0.21.0",
     "@types/node": "^22.19.0",
+    "ktx-parse": "1.1.0",
     "tsx": "^4.23.15"
   }
 }
