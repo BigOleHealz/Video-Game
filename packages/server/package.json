@@ -8,7 +8,8 @@
     "start": "node dist/server.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "perf": "node --expose-gc --import tsx perf/load.ts",
-    "perf:rooms": "node --import tsx perf/rooms.ts"
+    "perf:rooms": "node --import tsx perf/rooms.ts",
+    "perf:render": "bash perf/render-load.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
