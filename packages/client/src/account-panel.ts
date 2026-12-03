@@ -1,5 +1,6 @@
 import { USERNAME_CHANGE_DAYS, usernameShapeProblem } from '@game/shared';
 import { accounts, AccountRequestError, type AccountClient, type AccountView } from './account';
+import { syncAccountLook } from './player-look';
 
 export const ACCOUNT_CSS = `.acct{margin:0 0 16px;padding:14px;border-radius:12px;background:rgba(255,255,255,.06)}
 .acct[hidden]{display:none}
@@ -41,7 +42,7 @@ const money = (n: number): string => `$${n.toLocaleString('en-US')}`;
  * accounts off. `onReady` says whether Play may go ahead (not while a signed-in player still has no username), and the
  * username the player will play under (null for a guest).
  */
-export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, note: string, username: string | null) => void): () => void {
+export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, note: string, username: string | null) => void, onLook?: () => void): () => void {
   let client: AccountClient | null = null;
   let me: AccountView | null = null;
   let view: View = 'loading';
@@ -133,6 +134,11 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
     return form;
   };
 
+  /** The character's look follows the account (an account's saved look wins; else the browser's is saved to it). */
+  const lookSync = (account: AccountView): void => {
+    if (syncAccountLook(account.progress.look, (hex) => client!.saveLook(hex)) === 'account') onLook?.();
+  };
+
   const render = (): void => {
     if (stopped) return;
     box.hidden = view === 'loading' || view === 'off';
@@ -153,6 +159,7 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
         box.append(el('p', {}, 'Playing as a guest. ', el('small', { textContent: 'Sign in to keep your cash and stats, and pick a username.' })), slot, msg());
         client!.renderSignIn(slot, (account) => {
           me = account;
+          lookSync(account);
           view = account.username ? 'signed' : 'name';
           say('');
           render();
@@ -224,6 +231,7 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
       if (!client.enabled) view = 'off';
       else {
         me = await client.me();
+        if (me) lookSync(me);
         view = !me ? 'guest' : me.username ? 'signed' : 'name';
         if (returnedFrom && view === 'signed' && client.featureRequests) openRequests(returnedFrom);
       }

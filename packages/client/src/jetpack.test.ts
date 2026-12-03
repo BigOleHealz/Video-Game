@@ -3,7 +3,8 @@ import * as THREE from 'three/webgpu';
 import { JET_BOOST_SPEED, JET_FUEL_FULL, JET_SIDE, JetThrust, MoveMode } from '@game/shared';
 import { easeLean, jetLean, JET_MAX_LEAN, JetPose } from './jet-pose';
 import { JET_LOW, jetGauge } from './jetpack-hud';
-import { FLAME_LENGTH, flameLength, JetpackView, packGeometry } from './jetpack-view';
+import { exhaustGeometry, FLAME_LENGTH, flameLength, JetpackView, packGeometry } from './jetpack-view';
+import { isScreenOnly } from './screen-only';
 import { jetpackRoar, roarTone } from './audio/jetpack-roar';
 
 const flying = { jetpack: true, mode: MoveMode.Fall, side: JET_SIDE };
@@ -71,13 +72,44 @@ describe('jetpack lean', () => {
 });
 
 describe('jetpack view', () => {
-  it('is a light model: under 3k triangles, position, normal and uv only', () => {
-    const { paint, dark } = packGeometry();
+  it('is a detailed but light model: under 6k triangles in three meshes, position, normal and uv only', () => {
+    const geos = Object.values(packGeometry());
     const tris = (g: THREE.BufferGeometry): number => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
-    expect(tris(paint) + tris(dark)).toBeLessThan(3000);
-    for (const g of [paint, dark]) expect(Object.keys(g.attributes).sort()).toEqual(['normal', 'position', 'uv']);
-    paint.dispose();
-    dark.dispose();
+    expect(geos).toHaveLength(3);
+    const total = geos.reduce((n, g) => n + tris(g), 0);
+    expect(total).toBeGreaterThan(3000);
+    expect(total).toBeLessThan(6000);
+    // WebGPU allows 8 vertex buffers a mesh: three here.
+    for (const g of geos) expect(Object.keys(g.attributes).sort()).toEqual(['normal', 'position', 'uv']);
+    for (const g of geos) g.dispose();
+  });
+  it('faces every triangle the way its normals point (no inside-out straps or bells)', () => {
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+    for (const g of Object.values(packGeometry())) {
+      const p = g.getAttribute('position');
+      const nor = g.getAttribute('normal');
+      let wrong = 0;
+      for (let i = 0; i < p.count; i += 3) {
+        a.fromBufferAttribute(p, i);
+        b.fromBufferAttribute(p, i + 1).sub(a);
+        c.fromBufferAttribute(p, i + 2).sub(a);
+        const face = b.cross(c);
+        if (face.lengthSq() < 1e-14) continue;
+        n.fromBufferAttribute(nor, i).add(c.fromBufferAttribute(nor, i + 1)).add(c.fromBufferAttribute(nor, i + 2));
+        if (face.dot(n) < 0) wrong++;
+      }
+      expect(wrong / (p.count / 3)).toBeLessThan(0.01);
+      g.dispose();
+    }
+  });
+  it('draws both flames in one mesh, the right nozzle tagged apart in its uv', () => {
+    const g = exhaustGeometry(0.075, 0.105, 14);
+    expect(Object.keys(g.attributes).sort()).toEqual(['normal', 'position', 'uv']);
+    const uv = g.getAttribute('uv');
+    const regions = new Set<number>();
+    for (let i = 0; i < uv.count; i++) regions.add(Math.floor(uv.getX(i) * 0.1 + 0.05));
+    expect([...regions].sort()).toEqual([0, 1]);
+    g.dispose();
   });
   it('lengthens the flame with the thrust, and puts it out when off', () => {
     let l = 0;
@@ -104,7 +136,28 @@ describe('jetpack view', () => {
     expect(avatar.getObjectByName('jetpack')).toBeUndefined();
     view.dispose();
   });
+  it('adds at most five draws a wearer, and keeps the heat shimmer to the main camera', () => {
+    const view = new JetpackView(true);
+    const avatar = new THREE.Group();
+    view.update(1, avatar, true, JetThrust.Boost, 1 / 60);
+    const meshes: THREE.Mesh[] = [];
+    avatar.getObjectByName('jetpack')!.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+    expect(meshes.length).toBeLessThanOrEqual(5);
+    const haze = avatar.getObjectByName('jetpack-haze')!;
+    expect(isScreenOnly(haze)).toBe(true);
+    for (const m of meshes) if (m !== haze) expect(isScreenOnly(m)).toBe(false);
+    for (const m of meshes) expect(Object.keys(m.geometry.attributes).length).toBeLessThanOrEqual(8);
+    view.dispose();
+    // Without shimmer (Low), no frame-reading mesh at all.
+    const plain = new JetpackView(false);
+    const other = new THREE.Group();
+    plain.update(2, other, true, JetThrust.Boost, 1 / 60);
+    expect(other.getObjectByName('jetpack-haze')).toBeUndefined();
+    plain.dispose();
+  });
 });
+
+
 
 describe('jetpack roar', () => {
   it('loops without a click and stays within full scale', () => {

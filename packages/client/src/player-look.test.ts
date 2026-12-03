@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOOK, PLAYER_BODIES } from '@game/shared';
-import { bodyOf, clipsOf, loadLook, LOOK_KEY, saveLook } from './player-look';
+import { bodyOf, clipsOf, loadLook, LOOK_KEY, lookLabel, saveLook, syncAccountLook } from './player-look';
 
 const memory = (): Storage => {
   const m = new Map<string, string>();
@@ -36,5 +36,35 @@ describe('player look', () => {
     const male = PLAYER_BODIES.findIndex((b) => b.sex === 'male');
     expect(clipsOf(bodyOf({ ...DEFAULT_LOOK, body: male }))).toBe('rocketbox/male');
     expect(bodyOf({ ...DEFAULT_LOOK, body: 99 })).toBe(PLAYER_BODIES[0]);
+  });
+});
+
+describe('account look sync', () => {
+  it('takes the account’s look over the browser’s', () => {
+    const s = memory();
+    saveLook({ ...DEFAULT_LOOK, body: 2 }, s);
+    const sent: string[] = [];
+    expect(syncAccountLook('0500000000000000', async (h) => sent.push(h), s)).toBe('account');
+    expect(loadLook('', s).body).toBe(5);
+    expect(sent).toEqual([]);
+  });
+
+  it('saves the browser’s look to an account that has none', () => {
+    const s = memory();
+    const sent: string[] = [];
+    expect(syncAccountLook(null, async (h) => sent.push(h), s)).toBe('none');
+    saveLook({ ...DEFAULT_LOOK, body: 2 }, s);
+    expect(syncAccountLook(undefined, async (h) => sent.push(h), s)).toBe('browser');
+    expect(sent).toEqual(['0200000000000000']);
+  });
+});
+
+describe('look labels', () => {
+  it('names each body by style and number, unique within its sex', () => {
+    expect(lookLabel(0)).toBe('Woman 1 · Casual');
+    for (const sex of ['female', 'male']) {
+      const names = PLAYER_BODIES.map((b, i) => [b, lookLabel(i)] as const).filter(([b]) => b.sex === sex).map(([, n]) => n);
+      expect(new Set(names).size).toBe(names.length);
+    }
   });
 });

@@ -16,7 +16,7 @@ export interface AccountView {
   role: Role;
   /** When the username can next change (ms since the epoch); 0 now. */
   renameAt: number;
-  progress: { cash: number; kills: number; deaths: number; secondsPlayed: number; unlocks: string[] };
+  progress: { cash: number; kills: number; deaths: number; secondsPlayed: number; unlocks: string[]; look?: string | null };
   /** A new session token (on sign-in, and as an old one is refreshed). */
   token?: string;
 }
@@ -184,6 +184,11 @@ export class AccountClient {
 
   async dismissInvite(from: string): Promise<void> {
     await this.request<unknown>('POST', '/api/invite/dismiss', { id: from });
+  }
+
+  /** Saves the character's look (16 hex characters) to the account; returns it as the server normalized it. */
+  async saveLook(look: string): Promise<string> {
+    return (await this.request<{ look: string }>('POST', '/api/look', { look })).look;
   }
 
   async deleteAccount(): Promise<void> {
