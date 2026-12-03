@@ -51,6 +51,27 @@ describe('looks', () => {
     expect(new Set(PLAYER_BODIES.map((b) => b.model)).size).toBe(PLAYER_BODIES.length);
   });
 
+  it('offers the Hasidic body, and a saved look naming it keeps it', () => {
+    const hasidic = PLAYER_BODIES.findIndex((b) => b.model === 'characters/civilian-33');
+    expect(hasidic).toBeGreaterThan(0);
+    expect(PLAYER_BODIES[hasidic]!.hidden).toBeUndefined();
+    expect(normalizeLook({ body: hasidic })).toEqual(look(hasidic));
+    expect(lookFromHex(lookToHex(look(hasidic)))).toEqual(look(hasidic));
+  });
+
+  it('falls back to the default for a body marked hidden', () => {
+    // The hidden flag keeps a body in the list (saves index it) while taking it out of the picker.
+    const hasidic = PLAYER_BODIES.findIndex((b) => b.model === 'characters/civilian-33');
+    const body = PLAYER_BODIES[hasidic] as { hidden?: true };
+    body.hidden = true;
+    try {
+      expect(normalizeLook({ body: hasidic })).toEqual(DEFAULT_LOOK);
+      expect(lookFromHex(lookToHex(look(hasidic)))).toEqual(DEFAULT_LOOK);
+    } finally {
+      delete body.hidden;
+    }
+  });
+
   it('saves as hex and reads back', () => {
     expect(lookToHex(look(4))).toBe('0400000000000000');
     expect(lookFromHex('0400000000000000')).toEqual(look(4));

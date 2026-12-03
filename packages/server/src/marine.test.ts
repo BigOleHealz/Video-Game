@@ -1,12 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, CITY, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { aimRay, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
-import { BURST_SHOWN, FRENZY_BURST, FRENZY_SHARKS, GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
+import { DEAD_RISE, HAMMERHEAD_SCHOOL, HAMMERHEAD_SHY, HAMMERHEAD_SITES, BURST_SHOWN, FRENZY_BURST, FRENZY_SHARKS, GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
 
 beforeAll(() => initPhysics());
 
 const ticks = (s: number) => Math.round(s / TICK_DT);
 const lands = CITY.lands;
+/** The sharks stay at the blood this long (s) after a body is eaten, and a little more to see them go. */
+const EATEN_LINGER_TEST = 8;
 
 /** A room with one player swimming (and holding still) at (x, z). */
 function swimmerAt(room: Room, x: number, z: number): number {
@@ -40,8 +42,55 @@ describe('sea life', () => {
       }
     }
     expect(leapt).toBe(true);
-    // Everyone kept swimming (manatees slowly, and they stop to graze): none stuck against a shore.
-    room.marine.animals.forEach((a, i) => expect(travelled[i]).toBeGreaterThan(isManatee(a.species) ? 8 : 80));
+    // Everyone kept swimming (manatees slowly, and they stop to graze): none stuck against a shore. (Hammerheads rest
+    // with nobody near their site: tested below.)
+    room.marine.animals.forEach((a, i) => a.species === Species.Hammerhead || expect(travelled[i]).toBeGreaterThan(isManatee(a.species) ? 8 : 80));
+  });
+
+  it('keeps a small school of hammerheads on each dive site: looping it in mid-water, never hunting, shy of a diver', () => {
+    const room = new Room(CITY, { marine: true });
+    const heads = room.marine.animals.filter((a) => a.species === Species.Hammerhead);
+    expect(heads).toHaveLength(HAMMERHEAD_SITES.length * HAMMERHEAD_SCHOOL);
+    // Nobody near: they rest (no cost to the tick, and they're too far to be sent).
+    const at = heads.map((h) => ({ x: h.x, z: h.z }));
+    for (let i = 0; i < ticks(5); i++) room.step();
+    heads.forEach((h, k) => expect(Math.hypot(h.x - at[k]!.x, h.z - at[k]!.z)).toBe(0));
+    // A diver over the deep wreck wakes its school; one at every reef wakes the rest.
+    const deep = HAMMERHEAD_SITES[0]!;
+    const diver = swimmerAt(room, deep.x + deep.radius + 25, deep.z);
+    for (let k = 1; k < HAMMERHEAD_SITES.length; k++) room.addPlayer();
+    const others = [...room.sim.players.keys()].filter((id) => id !== diver);
+    const travelled = heads.map(() => 0);
+    const last = heads.map((h) => ({ x: h.x, z: h.z }));
+    for (let i = 0; i < ticks(60); i++) {
+      // Park the other players (on foot, out of the water) at the other sites.
+      others.forEach((id, k) => room.sim.setPlayer(id, { x: HAMMERHEAD_SITES[k + 1]!.x, y: 30, z: HAMMERHEAD_SITES[k + 1]!.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Walk }));
+      room.step();
+      heads.forEach((h, k) => {
+        const site = HAMMERHEAD_SITES[h.pod]!;
+        travelled[k]! += Math.hypot(h.x - last[k]!.x, h.z - last[k]!.z);
+        last[k] = { x: h.x, z: h.z };
+        // Never hunting, round its own site, in mid-water: well below the surface and clear of the bottom.
+        expect(h.phase).toBe(MarinePhase.Cruise);
+        expect(h.target).toBe(0);
+        expect(Math.hypot(h.x - site.x, h.z - site.z)).toBeLessThan(site.radius * 1.2 + 25);
+        expect(h.y).toBeLessThan(WATER_LEVEL - 1);
+        expect(h.y).toBeGreaterThan(seabedY(lands, h.x, h.z) + 0.5);
+      });
+    }
+    heads.forEach((h, k) => expect([h.pod, travelled[k]! > 25]).toEqual([h.pod, true]));
+    // The diver swims right up to one: it turns away and doesn't bite.
+    const h = heads.find((x) => x.pod === 0)!;
+    // (Diving down to it with fresh air: a minute at the surface used up the last.)
+    room.sim.setPlayer(diver, { x: h.x - Math.sin(h.yaw) * 4, y: h.y, z: h.z - Math.cos(h.yaw) * 4, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim, air: 25 });
+    const p = room.sim.players.get(diver)!;
+    let farthest = 0;
+    for (let i = 0; i < ticks(4); i++) {
+      room.step();
+      farthest = Math.max(farthest, Math.hypot(h.x - p.x, h.y - p.y, h.z - p.z));
+    }
+    expect(farthest).toBeGreaterThan(HAMMERHEAD_SHY);
+    expect(p.health).toBe(MAX_HEALTH);
   });
 
   it('sends a shark for a swimmer out in open water: it circles, bites, comes again, and holds the body', () => {
@@ -89,7 +138,7 @@ describe('sea life', () => {
 
   it('can be speared: the body floats up, then the animal comes back somewhere else', () => {
     const room = new Room(CITY);
-    const marine = new Marine(room.sim, createRng(3), { sharks: 1, pods: 0, manateeGroups: 0 });
+    const marine = new Marine(room.sim, createRng(3), { sharks: 1, pods: 0, manateeGroups: 0, hammerheads: 0 });
     const shark = marine.animals[0]!;
     // Aim from 10 m behind it, down at its middle.
     const fx = -Math.sin(shark.yaw);
@@ -118,7 +167,7 @@ describe('sea life', () => {
 
   it('dolphins come to ride the bow of a boat going past', () => {
     const room = new Room(CITY);
-    const marine = new Marine(room.sim, createRng(5), { sharks: 0, pods: 1, manateeGroups: 0 });
+    const marine = new Marine(room.sim, createRng(5), { sharks: 0, pods: 1, manateeGroups: 0, hammerheads: 0 });
     const pod = marine.animals.filter((a) => a.species === Species.Dolphin);
     const cx = pod.reduce((s, d) => s + d.x, 0) / pod.length;
     const cz = pod.reduce((s, d) => s + d.z, 0) / pod.length;
@@ -197,6 +246,8 @@ describe('sea life', () => {
     const room = new Room(CITY, { marine: true });
     const calf = room.marine.animals.find((a) => a.species === Species.ManateeCalf)!;
     const mother = room.marine.animals.find((a) => a.id === calf.mother)!;
+    // No sharks: they'd come and eat her body (tested below).
+    for (let i = room.marine.animals.length - 1; i >= 0; i--) if (room.marine.animals[i]!.species === Species.Shark) room.marine.animals.splice(i, 1);
     // Speared: the body floats (a gun or a blast would blow her apart).
     room.marine.damage(mother.id, 1000, room.tick, false);
     for (let i = 0; i < ticks(30); i++) room.step();
@@ -301,6 +352,102 @@ describe('sea life', () => {
     expect(marine.blood).toHaveLength(0);
   });
 
+  it('feeds on a body shot dead: sharks run in, tear chunks off it in turn and peel away, until nothing is left of it', () => {
+    const room = new Room(CITY, { marine: true });
+    const marine = room.marine;
+    const dolphin = marine.animals.find((a) => a.species === Species.Dolphin)!;
+    expect(marine.damage(dolphin.id, 1000, room.tick, false)).toBe(true);
+    expect(marine.blood[0]!.carcass).toBe(dolphin.id);
+    const sharks = marine.animals.filter((a) => a.species === Species.Shark);
+    const tore = new Set<number>();
+    let bites = 0;
+    let closest = Infinity;
+    let peeled = 0;
+    let wasTearing = new Set<number>();
+    for (let i = 0; i < ticks(90) && !dolphin.hidden; i++) {
+      room.step();
+      const tearing = new Set<number>();
+      for (const s of sharks) {
+        if (s.phase !== MarinePhase.Tear) continue;
+        tearing.add(s.id);
+        tore.add(s.id);
+        expect(s.target).toBe(dolphin.id);
+        // Its jaws are on the body, up at the surface.
+        const reach = (SPECIES[Species.Shark].length / 2) * s.scale;
+        closest = Math.min(closest, Math.hypot(s.x - Math.sin(s.yaw) * reach - dolphin.x, s.z - Math.cos(s.yaw) * reach - dolphin.z));
+        expect(s.y).toBeGreaterThan(WATER_LEVEL - 1.2);
+      }
+      // A shark done tearing swims off: not still on the body.
+      for (const id of wasTearing) if (!tearing.has(id)) peeled++;
+      wasTearing = tearing;
+      // Never more than two at the body at once, and each chunk counts once.
+      expect(tearing.size).toBeLessThanOrEqual(2);
+      expect(dolphin.bites).toBeGreaterThanOrEqual(bites);
+      bites = dolphin.bites;
+      for (const s of sharks) expect(openWater(lands, s.x, s.z, 1.1, 0.4)).toBe(true);
+      // Every client sees how much is left: the body carries its bites.
+      if (i % 30 === 0 && !dolphin.hidden) expect(marine.snapshot(dolphin.x, dolphin.z).find((a) => a.id === dolphin.id)?.target).toBe(dolphin.bites);
+    }
+    expect(dolphin.bites).toBe(carcassBites(Species.Dolphin));
+    expect(dolphin.hidden).toBe(true);
+    expect(marine.snapshot(dolphin.x, dolphin.z).some((a) => a.id === dolphin.id)).toBe(false);
+    // More than one shark took a turn, every tear ended in a peel, and the jaws were right in it.
+    expect(tore.size).toBeGreaterThanOrEqual(2);
+    expect(peeled).toBeGreaterThanOrEqual(carcassBites(Species.Dolphin) - 1);
+    expect(closest).toBeLessThan(1.5);
+    // Once it's gone they hang about a few seconds, then go back to cruising.
+    for (let i = 0; i < ticks(EATEN_LINGER_TEST); i++) room.step();
+    expect(sharks.some((s) => s.phase === MarinePhase.Frenzy || s.phase === MarinePhase.Tear)).toBe(false);
+  });
+
+  it('a body killed deep rises at a steady pace whatever the depth, and is still there to float once it is up', () => {
+    const room = new Room(CITY);
+    const marine = new Marine(room.sim, createRng(3), { sharks: 1, pods: 0, manateeGroups: 0 });
+    const shark = marine.animals[0]!;
+    // Down by the deep wreck, 30 m under.
+    Object.assign(shark, { x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z + 30, y: WATER_LEVEL - 30 });
+    marine.damage(shark.id, 1000, 10, false);
+    let last = shark.y;
+    let t = 11;
+    // The same speed all the way up (it never jumps, however deep), no faster than DEAD_RISE.
+    for (; shark.y < WATER_LEVEL - 1.5; t++) {
+      marine.step(t);
+      const rate = (shark.y - last) / TICK_DT;
+      expect(rate).toBeCloseTo(DEAD_RISE, 5);
+      last = shark.y;
+    }
+    // About 57 s to come up from 30 m (it was 3 s at the old ease), and still shown, floating, for a good while after.
+    expect((t - 11) * TICK_DT).toBeGreaterThan(55);
+    for (let i = 0; i < ticks(40); i++) marine.step(t++);
+    expect(shark.y).toBeCloseTo(WATER_LEVEL - 0.25, 1);
+    expect(shark.hidden).toBe(false);
+  });
+
+  it('sharks feed on a body still rising from deep water where it is, not up at the surface', () => {
+    const room = new Room(CITY);
+    const marine = new Marine(room.sim, createRng(5), { sharks: 4, pods: 0, manateeGroups: 0, hammerheads: 0 });
+    const victim = marine.animals[0]!;
+    Object.assign(victim, { x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z + 30, y: WATER_LEVEL - 35 });
+    marine.damage(victim.id, 1000, 10, false);
+    let deepTear = false;
+    for (let t = 11; t < 11 + ticks(50) && !deepTear; t++) {
+      marine.step(t);
+      for (const s of marine.animals) if (s.phase === MarinePhase.Tear && victim.y < WATER_LEVEL - 6 && Math.abs(s.y - victim.y) < 1.6) deepTear = true;
+    }
+    expect(deepTear).toBe(true);
+  });
+
+  it('a body blown apart leaves nothing to feed on: the sharks circle and lunge through the blood', () => {
+    const room = new Room(CITY, { marine: true });
+    const dolphin = room.marine.animals.find((a) => a.species === Species.Dolphin)!;
+    room.marine.damage(dolphin.id, 1000, room.tick);
+    expect(room.marine.blood[0]!.carcass).toBe(0);
+    for (let i = 0; i < ticks(15); i++) {
+      room.step();
+      expect(room.marine.animals.some((a) => a.phase === MarinePhase.Tear)).toBe(false);
+    }
+  });
+
   it('charges a swimmer near the blood at once, without the grace period', () => {
     const room = new Room(CITY, { marine: true });
     const marine = room.marine;
@@ -338,7 +485,7 @@ describe('sea life', () => {
 
   it('a shark that kills a swimmer draws the others', () => {
     const room = new Room(CITY);
-    const marine = new Marine(room.sim, createRng(9), { sharks: 3, pods: 0, manateeGroups: 0 });
+    const marine = new Marine(room.sim, createRng(9), { sharks: 3, pods: 0, manateeGroups: 0, hammerheads: 0 });
     marine.chum(150, WATER_LEVEL - 2, 0, 1, 10);
     expect(marine.animals.filter((a) => a.phase === MarinePhase.Frenzy)).toHaveLength(3);
     // Blood next to blood already in the water keeps that one going instead of starting another.
@@ -427,7 +574,7 @@ describe('sea life', () => {
 
   it('a shark charging a diver on the far side of the hull goes up and over it, not through', () => {
     const room = new Room(CITY, { marine: false });
-    const marine = new Marine(room.sim, createRng(4), { sharks: 1, pods: 0, manateeGroups: 0 });
+    const marine = new Marine(room.sim, createRng(4), { sharks: 1, pods: 0, manateeGroups: 0, hammerheads: 0 });
     const shark = marine.animals[0]!;
     const bow = WRECK_SECTIONS[0]!;
     // A diver low beside the hull's starboard side, out in the open; the shark low off the port side.

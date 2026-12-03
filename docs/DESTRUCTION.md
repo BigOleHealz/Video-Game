@@ -1,6 +1,70 @@
 # Destructible buildings
 
-Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo Mare and Casa Luma break, lose storeys and come down. **Towers built** (2026-12-02): every mainland tower and apartment block loses its upper floors. Phase 2 (2026-12-02): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. Phase 1 (walk-ins, rebuild) is described below.
+Status: **full collapse and toppling planned** (2026-12-03, below): every destructible building, towers included, can come all the way down, and a tower knocked out on one side topples into its neighbours. **Mansions built** (2026-12-02): Palazzo Mare and Casa Luma break, lose storeys and come down. **Towers built** (2026-12-02): every mainland tower and apartment block loses its upper floors (until 5a lands). Phase 2 (2026-12-02): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. Phase 1 (walk-ins, rebuild) is described below.
+
+## Full collapse and toppling (phases 5a and 5b, planned 2026-12-03)
+
+The owner reversed "towers lose upper floors only" (2026-12-03): **every destructible building can come all the way down**, towers included, and a tower whose base is knocked out on one side **topples that way and can fall into the buildings beside it**. The casino and the military base stay protected and the 10-minute rebuild stays. This replaces decision 2 below.
+
+### What the player sees
+
+- **Phase 5a, full collapse.** Knock out enough of any storey's walls and everything above it drops as one block, straight down, into a rolling dust cloud. Take out the street floor and the whole tower goes: it sinks into its own dust like a demolition, debris spills out along its base, and it leaves a big rubble heap that spills onto the sidewalk. If three or more storeys come down on a floor, they smash on through everything below them to the street. A single rocket still only blows a hole (decision 6): a storey fails only once about half of its walls are gone, so it takes a sustained attack (several rockets or shells, a HIMARS salvo, a truck of C4).
+- **Phase 5b, toppling.** If the storey that fails is lopsided (one side's walls gone, the other side's standing), the block above doesn't drop straight: it tips over on the standing side's far edge and falls toward the weak side, picking up speed like a felled tree. It lands on whatever is there: the street, cars, people, or the next building, whose walls and floors it breaks where it hits (which can bring that building down too, a chain). Where it meets a protected building or a taller one it stops leaning on it and crumbles. It leaves a long debris field across the street along the line it fell, which blocks cars until the rebuild.
+
+### Structure: how a building stands (shared, `shared/destruction.ts`)
+
+- **Towers are chunks all the way down.** The towers' fixed lower storeys (`fixedParts`, the lobby and lower floors, about 900 static boxes) become ordinary chunks cut by `fracture()` exactly like the upper floors: a wall panel per facade module per storey, slab tiles, partitions. `Platform` / `Chunk.on`, the car-only block and `walkInBase`'s "solid below" meaning go away: every building's destructible part stands on the ground. A plan keeps a `tower` flag for what is tower-specific (lobby planning, the light-partition rule, drawing intact towers in the merged kit city, drawing only the storeys round the camera). Chunk counts: 4,847 today, about 7,400 after (the eight towers go from 1,635 to 4,186). Ids stay `uint16`; the chunk ids after the first tower move (protocol bump).
+- **Storey support (towers).** Plain connection is wrong for a tower: one standing wall column would hold up 40 m of building. A tower's storey `s` stands while its **standing wall length is at least `STOREY_HOLD` (about half) of its intact wall length**, door gaps excluded. Partitions are light walls (today's rule): they never count. When a storey falls under that, everything above it fails at once: its partitions, every storey above it, the roof. The slab under it (held by the storey below) stays, and the falling block lands on it. If the block is `STOREY_CRUSH` (3) storeys or more, the storeys below go too, down to the street (progressive collapse). Low-rise buildings and mansions keep today's connection rules, which read well at their size.
+- **Lopsided storeys (5b).** For a failing tower storey, take the standing wall chunks' length-weighted centre in plan and compare it with the footprint centre. If it sits more than `TOPPLE_OFFSET` (about a quarter of the half-width) off along an axis, or one whole side's walls are gone, the failure is a **topple** toward the weak side; otherwise a straight drop. The direction snaps to the four axes (the buildings and their mounds are axis-aligned). The weak side's foot crushes down first, so the block hinges on the footprint's edge on the weak side, at the failed storey's floor, starting from a small seeded lean: a scripted fall, not a physics simulation.
+- **Deterministic and pure.** The rule is a function of which chunks are standing, so the server, the client's prediction and late joiners agree. Fire (the separate fire-spread thread) weakens buildings by breaking burnt chunks through `sim.breakChunks`, so a burnt-out storey fails by the same rule for free.
+
+### Server (`server/src/combat.ts`, new `server/src/collapses.ts` owned by the room)
+
+- **A collapse is an event, not a stream of loose pieces.** When a storey fails the room records a `Collapse { building, storey, kind: drop | topple, dir, seed, tick, stop }` and broadcasts it. The chunks it takes are marked down at once in `Destruction` (cheap), but the costly per-chunk work (Rapier collider removal, rubble lumps, glass) is spread over the fall: at most about 150 chunks a tick, bottom to top. Measure the worst case (Hotel Maravela, about 1,050 chunks) against the 0.5 CPU tick budget before and after.
+- **Crush from the block, not from 16,000 lumps.** A straight drop sweeps the block's footprint down over the fall time: anyone or any vehicle under it as it arrives takes `CRUSH_DAMAGE` (250, owner's rule) once. Per-chunk lumps (`rubble.ts`) stay for small collapses and the debris spilling at the base. A topple sweeps the rotated block: at the tick it lands, everyone and every vehicle in the strip it lands on is crushed.
+- **Toppling into neighbours (5b).** The fall is a rigid block turning about its pivot with a felled-tree law (`θ'' = 3g / 2L · sin θ`), a pure function of ticks since the start. Before broadcasting, the server walks the swath to find where the block's top first meets something: a neighbour's roof (from the layout), a protected building, or the ground. That is `stop`. At the landing tick it breaks every destructible chunk inside the block's landing volume (`Destruction.near` over a few boxes along the swath) through the normal `breakChunks`, so a neighbour tower can lose a storey and collapse or topple in turn. The chain is capped (a building already collapsing isn't hit again; at most `MAX_CHAIN` collapse events a second per room).
+- **Debris field.** A topple leaves a long heap along the swath (`toppleField(b, storey, dir, stop)`, a pure function like `moundOf`): one convex hull per piece of the swath (so it follows a neighbour's wreck), server collider via `physics.setMound`, the same shape drawn by `CollapseView`. A straight full collapse uses `moundOf`, with a taller cap for towers (about half a metre per storey, up to 5 m) and a foot that spills over the sidewalk. Both block cars; people can climb them. Traffic and pedestrians routing round a field that crosses a lane is a follow-up (today's mounds never reached a lane).
+- **Heat, rebuild, joiners.** A collapse is the `collapse` crime as today (6 points). Toppling into a neighbour credits the same attacker for what it breaks. The rebuild restores the building and clears its field (and the neighbours it broke rebuild on their own timers). A late joiner gets the chunk state plus each live field (a few bytes each), not the fall.
+
+### Wire (`shared/net`, one schema change with a round-trip test, `full-ci` label)
+
+- 5a: no new message. A straight drop is the chunk stream plus the existing collapse dust; the client groups a building's chunks that fall in one batch into a falling block (below).
+- 5b: one new message, `Topple { building u16, storey u8, dir u8, seed u16, start tick u32, stop u8 }`, sent once when it starts and in the join baseline while its field stands. Chunk breaks in neighbours ride the normal stream at the landing tick.
+
+### Client (`client/src/destruction-view.ts`, `kit/kit-view.ts`, `collapse-view.ts`)
+
+- **Drawing an intact tower costs nothing extra**, as today: it stays in the merged kit city until its first damage, then its cell rebuilds with the whole tower in the cell's `ChunkSkin` (today only its upper floors). Its walls are cut off the main thread (`kit/skin-worker.ts`, built for the upper floors in #634); a full tower's cut is about 2.5x bigger, so measure the first-hit hitch on Low and keep it under the 31 ms #634 reached.
+- **The falling block shares the skin's buffers.** When many chunks of one building fall together (a storey failure), the skin hides them and a **falling-block mesh** draws them: a new geometry per material that references the same interleaved vertex buffer (no copy, no upload) with its own index listing only the falling chunks' triangles, under its own transform. A drop moves it down with gravity and a seeded wobble, through the ground plane into the dust; a topple turns it about the pivot to `stop`. At the end the block is dropped and debris (the per-tier cap: 80 Low, 300 Medium, 600 High) bursts along the base or along the landing strip. Extra draws only while it falls (one per material, about 8), and no new lights.
+- **Dust.** A bigger, longer `fx.collapseDust` for a tower: a column over the footprint and a skirt that rolls out about one building height across the streets, from the smoke particle budget (Low's cap holds it). A topple throws its skirt along the landing strip.
+- **Sound.** A crack a moment before a storey fails, then the roar and rumble (existing collapse audio, scaled by mass).
+- **Pocket rooms.** Hotel Maravela's and 810 Brickell's lift-reached upper floors evict to the street when their tower comes down (the room is gone until the rebuild).
+
+### Perf on Low (never raise a budget)
+
+- Intact: unchanged (merged kit city, no new draws).
+- Damaged tower: the skin draws the tower's chunks instead of the city's slice: same materials, more triangles in that one building (its rooms only within `INTERIOR_RANGE`).
+- Falling: about 8 draws for a few seconds, debris capped per tier, dust from the existing particle budget. The draw-call report and the Low frame-time check get a tower-collapse scenario.
+- Collapsed: the mound or field (one mesh each, vertex-coloured, no textures) instead of the building: cheaper than the tower it replaces.
+
+### Build order (small PRs)
+
+1. **5a-1 Towers are chunks all the way down**: `fracture` cuts every storey, `fixedParts`/`Platform` removed, `tower` flag, protocol bump; the client draws a damaged tower whole in its skin. Tests: chunk counts, every storey enterable as before, rebuild.
+2. **5a-2 Storey support**: `STOREY_HOLD` and progressive collapse in `Destruction.destroy`, tower mound cap. Tests: one rocket never fails a storey; knocking out half a storey drops what's above; the street floor drops the whole tower; server cost of the worst collapse.
+3. **5a-3 The falling block and the big dust**: client only. Headless frame sheets of a tower coming down (Low).
+4. **5b-1 Topple** (shared rule, server event, codec, the field) and **5b-2 the client fall into neighbours**, with frame sheets of a topple into the next building.
+
+
+### Wall scars (level 1, "Scarred", built 2026-12-03)
+
+Until now a hand-gun round that hit a wall left nothing: no dust, no mark. Now (`client/src/wall-scars.ts`, client-only, not synced; every building, the protected casino and base included):
+
+- **Bullet pocks:** where a round strikes a wall (your own as you fire, everyone else's from the server's shot), a dark hole in a ragged pale crater, and a little puff of render dust, chips and now and then a spark (`fx.wallChip`). Not on cars, street props (palm trunks, lamps), the breakable garden walls, open ground or window panes (the glass draws its own holes: `GlassMap.paneAt` + `inOpening`).
+- **Blast soot on walls:** an explosion blackens the walls within 4 m with a scorch mark, bigger the closer, aimed at the first bit of solid wall round it (the wall's foot under the windows first).
+- A scar on a destructible chunk goes when the chunk falls. The oldest are reused past the tier's budget (pocks Low 160 / Medium 480 / High 1000, soot 24 / 48 / 80). Two instanced draws, only once there are scars.
+- `RayHit` now says when a ray met a street prop or a breakable wall panel (`prop`, `wall`).
+- Debug: `__game.scars`, `__game.scarRound(from, toward)`, `__game.scarBlast(x, y, z)`.
+
+![Pocks on a pier and soot up the wall from a blast at its foot](../reference/destruction/wall-scars.png)
 
 ### Rubble, smoke and rebuild polish (2026-12-03)
 
@@ -202,7 +266,7 @@ What stops it scaling:
 | --- | --- | --- | --- | --- | --- | --- |
 | Café, shops, houses, garages, fuel station, market halls | 18 | Yes | Yes | Yes | Yes | The MVP set. Low and cheap; a collapse is a few hundred pieces |
 | Bank, Club Lucero, apartments | 4 | Yes | Yes | Phase 2 | Phase 2 | Interiors are pocket rooms elsewhere on the map (see "People inside") |
-| Office and hero towers (Maravela, 810 Brickell and the rest) | 10 | Yes | Yes | Phase 2, heavy weapons only | Phase 5, sustained attack only | The skyline. Decided: upper floors can be lost; full collapse takes a sustained attack (aircraft bombs, many tank shells) |
+| Office and hero towers (Maravela, 810 Brickell and the rest) | 10 | Yes | Yes | Yes (upper floors built; any storey in 5a) | Phase 5a (drop) and 5b (topple), sustained attack only | The skyline. Decided 2026-12-03: the whole tower can come down, and topples toward a side whose base is knocked out |
 | Casino tower and wings | 3 | Yes | Phase 4 | No | No | Bespoke geometry that can't be cut along kit pieces. Also the most expensive art in the game |
 | Lantern Point mansions (Palazzo Mare, Casa Luma) | 2 (+2 wings) | Yes | Phase 2b | Phase 2b | Phase 2b | **Not protected** (owner's call). Walk-in interiors built from their own wall and slab boxes, not kit, so they get hand-authored chunks. Waits until both reimagined mansions have merged |
 | Military base | 7 | Yes | Phase 4 | Phase 4 | Phase 4 | Bespoke; natural target for war mechanics, so first in line for phase 4 |
@@ -295,7 +359,7 @@ Phase 1 can start once the current building threads have merged (including both 
 ## Decisions (made by the owner, 2026-12-01)
 
 1. **Guns don't break walls.** Guns scar and break glass; explosives and heavy vehicles do structural damage.
-2. **Skyline towers lose upper floors and storeys**; a full collapse takes a sustained heavy attack and comes with aircraft (phase 5).
+2. ~~Skyline towers lose upper floors and storeys~~. **Replaced 2026-12-03:** every destructible building can come all the way down, towers included, and a tower whose base is knocked out on one side topples that way and can fall into other buildings ("Full collapse and toppling" above). A full collapse still takes a sustained heavy attack.
 3. **Rebuild 10 minutes after the last damage**, only when no player is within about 150 m.
 4. **The casino and the military base are protected** (scars and glass only) until phase 4. **The mansions are not protected**: they become fully destructible in phase 2b, after their current rebuilds land.
 5. **Demolition raises the wanted level** when the player has police on: a breach about like wrecking a car, a collapse about like a bank job. Zombie rooms keep their rule (zombie kills never draw police; demolition still does).

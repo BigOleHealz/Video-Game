@@ -37,6 +37,9 @@ export const readyHold = (left: number, firing: boolean): number => (firing ? RE
 const DRONE_KEYS = { camera: Weapon.CameraDrone, bomb: Weapon.BombDrone, robot: Weapon.RobotDog } as const;
 const NO_RELOCK = new Set(['Escape', 'KeyM', 'MetaLeft', 'MetaRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'Tab']);
 
+/** Samples (30 Hz) a camera takes to ease back to the swim heading after a free-look. */
+const RECENTRE_SAMPLES = 8;
+
 /** The most a single mouse event moves (px) that's taken as the hand's while aiming the mortar: larger is a glitch. */
 export const MAX_MOVEMENT = 250;
 
@@ -70,6 +73,15 @@ export class InputSampler {
   nextThrowable: (() => number | undefined) | null = null;
   /** Flying a drone: its remote's weapon slot, which Escape sends to come back to the body (null when not flying). */
   droneKey: number | null = null;
+  /** Set each frame: the player is under water (not just floating), so Shift is a free-look, not a dive. */
+  submerged = false;
+  /** Shift was pressed under water and is still held: the camera turns, the swim heading (headYaw, headPitch) stays. */
+  private freeLook = false;
+  private shiftHeld = false;
+  private headYaw = 0;
+  private headPitch = 0;
+  /** After a free-look, the camera eases back to the heading over a few samples. */
+  private recentre = 0;
   /** 1-5: straight to that weapon (sent once). */
   private select: number | undefined;
   /** Tab, held: the holster selector (holster-ui.ts). Called on the press and the release. */
@@ -259,6 +271,20 @@ export class InputSampler {
       }
     }
     if (!triggerHeld) this.fireLatch = false;
+    // Under water, Shift held (pressed while already under) turns only the camera: the swimmer keeps the heading they had.
+    const shift = k.has('ShiftLeft');
+    if (shift !== this.shiftHeld) {
+      this.shiftHeld = shift;
+      if (shift && this.submerged) {
+        this.freeLook = true;
+        this.recentre = 0;
+        this.headYaw = this.yaw;
+        this.headPitch = this.pitch;
+      } else if (!shift && this.freeLook) {
+        this.freeLook = false;
+        this.recentre = RECENTRE_SAMPLES;
+      }
+    }
     let buttons =
       (k.has('ShiftLeft') ? Buttons.Sprint : 0) |
       (k.has('AltLeft') ? Buttons.Walk : 0) |
@@ -279,6 +305,7 @@ export class InputSampler {
       (this.jumpPressed || this.touch.jumpPressed ? Buttons.Jump : 0) |
       (this.crouchPressed || this.touch.crouchPressed ? Buttons.Crouch : 0) |
       (this.pronePressed || this.touch.pronePressed ? Buttons.Prone : 0);
+    if (this.freeLook) buttons &= ~(Buttons.Sprint | (k.has('KeyC') ? 0 : Buttons.Dive));
     // Down the sights you walk: no sprinting (a sprint would also stand you up out of a crouch).
     if (buttons & Buttons.Sights) buttons &= ~Buttons.Sprint;
     // The mortar fires only laid and set up, and not on the press that set it down.
@@ -306,7 +333,19 @@ export class InputSampler {
     this.stick = !this.stickMode ? 0 : this.stickHold ?? stickAfter(this.stick, this.stickUp, 0);
     this.stickUp = 0;
     this.seq = (this.seq + 1) >>> 0;
-    const cmd: InputCommand = { seq: this.seq, moveX, moveZ, yaw: this.yaw, pitch: this.pitch, view: this.viewTick, buttons };
+    let [aimYaw, aimPitch] = [this.yaw, this.pitch];
+    if (this.freeLook) [aimYaw, aimPitch] = [this.headYaw, this.headPitch];
+    else if (this.recentre > 0) {
+      // Easing the camera back to the swim heading; a touch of the mouse ends it.
+      if (look.dx !== 0 || look.dy !== 0 || !this.submerged) this.recentre = 0;
+      else {
+        const k = 1 / this.recentre--;
+        this.yaw += Math.atan2(Math.sin(this.headYaw - this.yaw), Math.cos(this.headYaw - this.yaw)) * k;
+        this.pitch += (this.headPitch - this.pitch) * k;
+        [aimYaw, aimPitch] = [this.headYaw, this.headPitch];
+      }
+    }
+    const cmd: InputCommand = { seq: this.seq, moveX, moveZ, yaw: aimYaw, pitch: aimPitch, view: this.viewTick, buttons };
     if (this.stick !== 0) cmd.stick = this.stick;
     // Sprung: it eases back towards the centre before the next sample.
     this.stick = stickAfter(this.stick, 0, TICK_DT);

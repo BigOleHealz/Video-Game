@@ -30,7 +30,9 @@ export const SHELF_BOUNDS: Bounds = { west: -320, east: 270, north: -580, south:
  * to these invisible walls. They stand at about the airspace's soft edge (AIRSPACE_MARGIN past the outermost lands),
  * so anywhere an aircraft flies freely it has sea under it to ditch in.
  */
-export const BAY_BOUNDS: Bounds = { west: -850, east: 700, north: -1110, south: 690 };
+// Pulled in from { west: -850, east: 700, north: -1110, south: 690 } so the far land stands half as far off; the north
+// wall still leaves the deep wreck (DEEP_WRECK_SITE) 50 m of open water beyond its rim.
+export const BAY_BOUNDS: Bounds = { west: -536, east: 452, north: -810, south: 428 };
 
 /**
  * The pocket rooms south of the mainland (the casino and its wings, the hero towers' floors) stand over the bay here,

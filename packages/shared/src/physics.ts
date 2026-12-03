@@ -109,6 +109,10 @@ export interface RayHit {
   chunk?: number;
   /** The vehicle that was hit, if any. */
   vehicle?: number;
+  /** The street prop (palm, lamp, bench) that was hit, if any. */
+  prop?: number;
+  /** The breakable wall panel that was hit, if any. */
+  wall?: number;
 }
 
 /**
@@ -660,7 +664,8 @@ export class PhysicsWorld {
       this.chunkByHandle.set(c.handle, chunk.id);
       return c;
     };
-    this.chunks.set(chunk.id, box(first ?? chunk));
+    // A panel that is all hole (a glass pane gone) keeps a 1 cm speck at its top edge, so the chunk still has a collider to stand for it.
+    this.chunks.set(chunk.id, box(first ?? { x: chunk.x, y: chunk.y + chunk.hy - 0.005, z: chunk.z, hx: 0.005, hy: 0.005, hz: 0.005 }));
     if (rest.length) this.chunkExtras.set(chunk.id, rest.map(box));
     this.chunkData.set(chunk.id, chunk);
     for (const f of this.fixturesByOwner.get(chunk.id) ?? []) this.raiseFixture(f);
@@ -1308,7 +1313,11 @@ export class PhysicsWorld {
     const chunk = this.chunkByHandle.get(hit.collider.handle);
     if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };
     const vehicle = this.boxByHandle.get(hit.collider.handle);
-    return vehicle === undefined ? { t: hit.timeOfImpact } : { t: hit.timeOfImpact, vehicle };
+    if (vehicle !== undefined) return { t: hit.timeOfImpact, vehicle };
+    const prop = this.propByHandle.get(hit.collider.handle);
+    if (prop !== undefined) return { t: hit.timeOfImpact, prop };
+    const wall = this.wallByHandle.get(hit.collider.handle);
+    return wall === undefined ? { t: hit.timeOfImpact } : { t: hit.timeOfImpact, wall };
   }
 
   /**
