@@ -1,6 +1,7 @@
 import { TICK_DT } from './constants';
 import type { InputCommand } from './input';
 import { Buttons } from './movement';
+import type { RobotFields } from './robot';
 
 /**
  * Drones, flown from a handheld remote while the pilot's body stands where it is.
@@ -16,7 +17,8 @@ import { Buttons } from './movement';
  * and falls, then breaks up where it lands; a bomb drone's charge goes off where it is hit.
  */
 
-export const DroneKind = { Camera: 0, Bomb: 1 } as const;
+/** Robot: the four-legged ground robot with a machine gun (robot.ts), which walks instead of flying. */
+export const DroneKind = { Camera: 0, Bomb: 1, Robot: 2 } as const;
 export type DroneKind = (typeof DroneKind)[keyof typeof DroneKind];
 
 /**
@@ -27,7 +29,7 @@ export type DroneKind = (typeof DroneKind)[keyof typeof DroneKind];
 export const DroneState = { Flying: 0, Landing: 1, Landed: 2, Falling: 3, Wrecked: 4 } as const;
 export type DroneState = (typeof DroneState)[keyof typeof DroneState];
 
-export interface Drone {
+export interface Drone extends RobotFields {
   id: number;
   owner: number;
   kind: DroneKind;
@@ -81,6 +83,9 @@ export const DRONE_SPECS: Readonly<Record<DroneKind, DroneSpec>> = {
   [DroneKind.Camera]: { speed: 12.8, boost: 16, climb: 5, response: 1.4, accel: 5, brake: 5, climbAccel: 3.5, range: 150, fade: 90, battery: Math.round(240 / TICK_DT), health: 30, radius: 0.38, fov: 78 },
   // A racing FPV quad, heavier with its charge: 25.6 m/s (33.6 sprinting) where its camera looks, and a short battery.
   [DroneKind.Bomb]: { speed: 25.6, boost: 33.6, climb: 10, response: 2.4, accel: 13, brake: 11, climbAccel: 9, range: 200, fade: 120, battery: Math.round(100 / TICK_DT), health: 12, radius: 0.32, fov: 100 },
+  // The robot dog walks (1.8 m/s) or trots (2.6 m/s sprinting), on a radio link good for 240 m and eight minutes of
+  // battery; armoured enough to take a magazine or two. Its hit ball is robot.ts ROBOT_HIT_RADIUS.
+  [DroneKind.Robot]: { speed: 1.8, boost: 2.6, climb: 0, response: 6, accel: 4.5, brake: 7, climbAccel: 0, range: 240, fade: 150, battery: Math.round(480 / TICK_DT), health: 180, radius: 0.58, fov: 70 },
 };
 
 /** It leaves the hands this far in front of the pilot (m) and this high over their feet. */
