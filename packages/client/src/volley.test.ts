@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { serviceSpot, VOLLEY_COURT as C, VOLLEY_STATE_TYPE, VolleyPhase, type VolleyShot, type VolleyStateMessage } from '@game/shared';
-import { netHeading, servingBall, volleyNews, volleyPrompt, volleyStatus } from './volley';
+import { IDEAL, Quality, serviceSpot, tickAtHeight, VOLLEY_COURT as C, VOLLEY_STATE_TYPE, VolleyPhase, type VolleyShot, type VolleyStateMessage } from '@game/shared';
+import { netHeading, ringFor, servePower, servingBall, timingCue, touchCall, volleyNews, volleyPrompt, volleyStatus } from './volley';
 
 const base = (over: Partial<VolleyStateMessage> = {}): VolleyStateMessage => ({
   type: VOLLEY_STATE_TYPE,
@@ -10,8 +10,10 @@ const base = (over: Partial<VolleyStateMessage> = {}): VolleyStateMessage => ({
   players: [0, 0, 0, 0],
   athletes: [1000, 1001, 1002, 1003],
   server: 0,
+  swapped: false,
   until: 160,
   hits: 0,
+  touches: 0,
   flight: null,
   windup: null,
   point: null,
@@ -19,7 +21,8 @@ const base = (over: Partial<VolleyStateMessage> = {}): VolleyStateMessage => ({
   ...over,
 });
 
-const shot = (over: Partial<VolleyShot> = {}): VolleyShot => ({ serial: 1, tick: 100, duration: 51, from: [C.x, 2, C.z - 5], to: [C.x + 2, 0.125, C.z + 5], lift: 2.24, slot: 0, kind: 'return', ...over });
+/** A Surf ball over the net, coming down in Coral's east half. */
+const shot = (over: Partial<VolleyShot> = {}): VolleyShot => ({ serial: 1, tick: 100, duration: 51, from: [C.x, 2, C.z - 5], to: [C.x + 2, 0.125, C.z + 5], lift: 2.24, slot: 0, kind: 'shot', quality: Quality.Good, dive: false, ...over });
 
 describe('volleyball overlay', () => {
   it('offers a game on the sand with a free slot, and says how to play once in', () => {
@@ -28,47 +31,93 @@ describe('volleyball overlay', () => {
     expect(volleyPrompt(base(), 7, C.x + 10, 0, C.z, true, false)).toBeNull();
     expect(volleyPrompt(base(), 7, C.x, 0, C.z, false, false)).toBeNull();
     expect(volleyPrompt(base({ players: [1, 2, 3, 4] }), 7, C.x, 0, C.z, true, false)).toBeNull();
-    expect(volleyPrompt(base({ players: [0, 7, 0, 0] }), 7, C.x, 0, C.z, true, true)).toContain('HIT');
+    expect(volleyPrompt(base({ players: [0, 7, 0, 0] }), 7, C.x, 0, C.z, true, true)).toContain('OVER');
+    expect(volleyPrompt(base({ players: [0, 7, 0, 0] }), 7, C.x, 0, C.z, true, false)).toContain('Space at the net: block');
   });
 
-  it('tells a server where to stand and how long they have', () => {
+  it('tells a server where to stand, how to serve and how long they have', () => {
     const s = base({ players: [7, 0, 0, 0], server: 0, until: 100 + 30 * 12 });
     expect(volleyStatus(s, 7, C.x, 0, C.z - 3, 100)).toBe('Step behind your back line to serve · 12s');
     const spot = serviceSpot(0);
-    expect(volleyStatus(s, 7, spot.x, 0, spot.z, 100)).toBe('Your serve · 12s');
-    expect(volleyStatus({ ...s, server: 1 }, 7, spot.x, 0, spot.z, 100)).toBe('Teammate serving');
-    expect(volleyStatus({ ...s, server: 2 }, 7, spot.x, 0, spot.z, 100)).toBe('Other team serving');
-    expect(volleyStatus({ ...s, server: 2, scores: [10, 4] }, 7, spot.x, 0, spot.z, 100)).toBe('Game point Surf · Other team serving');
+    expect(volleyStatus(s, 7, spot.x, 0, spot.z, 100)).toBe('Your serve · hold click, let go in the gold · 12s');
+    expect(volleyStatus(s, 7, spot.x, 0, spot.z, 100, true)).toContain('hold SERVE');
+    expect(volleyStatus({ ...s, server: 1 }, 7, spot.x, 0, spot.z, 100)).toContain('Partner serving');
+    expect(volleyStatus({ ...s, server: 2 }, 7, spot.x, 0, spot.z, 100)).toContain('Other team serving');
+    expect(volleyStatus({ ...s, server: 2, scores: [20, 4] }, 7, spot.x, 0, spot.z, 100)).toMatch(/^Game point Surf · /);
+    // After changing ends, a player still on their old half is told to walk round.
+    expect(volleyStatus({ ...s, swapped: true, server: 2 }, 7, spot.x, 0, spot.z, 100)).toBe('Change ends · walk round to the other half');
   });
 
-  it('in a rally, says when to hit the ball coming down to you', () => {
+  it('in a rally, shows the timing ring for your touch and says when to press', () => {
     const f = shot();
-    const s = base({ phase: VolleyPhase.Rally, players: [0, 0, 0, 7], flight: f, hits: 4 });
-    expect(volleyStatus(s, 7, f.to[0], 0, f.to[2], 110)).toBe('Watch the landing marker · 4 touches');
-    let now: string | null = null;
-    for (let t = 110; t <= 151 && !now?.includes('now'); t++) now = volleyStatus(s, 7, f.to[0], 0, f.to[2], t);
-    expect(now).toMatch(/^(Return|Dig) now/);
-    expect(volleyStatus(s, 7, f.to[0], 0, C.z - 3, 110)).toContain('Back to your half');
-    expect(volleyStatus({ ...s, players: [7, 0, 0, 0] }, 7, C.x, 0, C.z - 3, 110)).toContain('Ball across the net');
+    const s = base({ phase: VolleyPhase.Rally, players: [0, 0, 0, 7], flight: f, hits: 4, touches: 1 });
+    const ideal = tickAtHeight(f, IDEAL.pass)!;
+    const cue = timingCue(s, 7, C.x + 2, 0, C.z + 5, 110)!;
+    expect(cue.kind).toBe('pass');
+    expect(cue.left).toBe(ideal - 110);
+    expect(volleyStatus(s, 7, cue.x, 0, cue.z, 110)).toBe('Bump it to your partner · click as the ring closes');
+    expect(volleyStatus(s, 7, cue.x, 0, cue.z, ideal)).toBe('Bump it to your partner · NOW');
+    expect(volleyStatus(s, 7, C.x - 3.5, 0, C.z + 1, 110)).toBe('Bump it to your partner · get to the ring');
+    expect(volleyStatus(s, 7, f.to[0], 0, C.z - 3, 110)).toBe('Back to your half');
+    // The other side's ball: no ring.
+    expect(timingCue({ ...s, players: [7, 0, 0, 0] }, 7, C.x, 0, C.z - 3, 110)).toBeNull();
+    expect(volleyStatus({ ...s, players: [7, 0, 0, 0] }, 7, C.x, 0, C.z - 3, 110)).toBe('Ball across the net');
+  });
+
+  it('shows the ring for a flight decoded again from a later state message, but not while an older ball is drawn', () => {
+    const f = shot();
+    const s = base({ phase: VolleyPhase.Rally, players: [0, 0, 0, 7], flight: f, hits: 4, touches: 1 });
+    // A later message carries an equal flight in a new object.
+    expect(ringFor(s, { ...f }, 7, C.x + 2, 0, C.z + 5, 110)?.kind).toBe('pass');
+    expect(ringFor(s, { ...f, serial: 0 }, 7, C.x + 2, 0, C.z + 5, 110)).toBeNull();
+    expect(ringFor(s, null, 7, C.x + 2, 0, C.z + 5, 110)).toBeNull();
+  });
+
+  it('the second touch is the set, the third the spike (pressed a jump early), never a fourth', () => {
+    const pass = shot({ slot: 2, kind: 'pass', from: [C.x + 2, 0.8, C.z + 5], to: [C.x + 0.7, 0.125, C.z + 1.7], lift: 3.3, duration: 46 });
+    const s = base({ phase: VolleyPhase.Rally, players: [0, 0, 0, 7], flight: pass, touches: 1 });
+    expect(timingCue(s, 7, C.x + 0.7, 0, C.z + 1.7, 110)?.kind).toBe('set');
+    // The passer can't play their own pass.
+    expect(timingCue({ ...s, players: [0, 0, 7, 0] }, 7, C.x + 0.7, 0, C.z + 1.7, 110)).toBeNull();
+    const set = shot({ slot: 2, kind: 'set', from: [C.x + 0.7, 2, C.z + 1.7], to: [C.x + 1.5, 0.125, C.z + 1], lift: 2.9, duration: 40 });
+    const spike = timingCue({ ...s, flight: set, touches: 2 }, 7, C.x + 1.4, 0, C.z + 1.2, 110)!;
+    expect(spike.kind).toBe('spike');
+    expect(spike.left).toBe(tickAtHeight(set, IDEAL.spike)! - 9 - 110);
+    expect(timingCue({ ...s, flight: set, touches: 3 }, 7, C.x + 1.4, 0, C.z + 1.2, 110)).toBeNull();
   });
 
   it('calls each point and the final score for a player in the game', () => {
     const prev = base({ players: [7, 0, 0, 0] });
     const point = { serial: 1, winner: 0, reason: 'Ball down' as const, callout: 'Ace' as const, touches: 1, x: C.x, y: 0.125, z: C.z + 4 };
     expect(volleyNews(prev, base({ players: [7, 0, 0, 0], phase: VolleyPhase.Point, point }), 7)).toEqual(['Ace!']);
-    expect(volleyNews(prev, base({ players: [7, 0, 0, 0], phase: VolleyPhase.Point, point: { ...point, winner: 1, callout: 'Kill' } }), 7)).toEqual(['Coral kill']);
+    expect(volleyNews(prev, base({ players: [7, 0, 0, 0], phase: VolleyPhase.Point, point: { ...point, winner: 1, callout: 'Stuff block' } }), 7)).toEqual(['Coral stuff block']);
     expect(volleyNews(prev, base({ players: [7, 0, 0, 0], phase: VolleyPhase.Point, point: { ...point, callout: 'Long rally', touches: 9 } }), 7)).toEqual(['Long rally · 9 touches']);
-    expect(volleyNews(prev, base({ players: [7, 0, 0, 0], phase: VolleyPhase.Point, point: { ...point, callout: '', reason: 'Out', winner: 1 } }), 7)).toEqual(['Out · point Coral']);
-    const final = { serial: 1, winner: 0, scores: [11, 7] as [number, number], prize: 30 };
-    expect(volleyNews(prev, base({ players: [7, 0, 0, 0], phase: VolleyPhase.Game, point, final }), 7)).toEqual(['You win 11–7 · +$30']);
+    expect(volleyNews(prev, base({ players: [7, 0, 0, 0], phase: VolleyPhase.Point, point: { ...point, callout: '', reason: 'Four hits', winner: 1 } }), 7)).toEqual(['Four hits · point Coral']);
+    expect(volleyNews(prev, base({ players: [7, 0, 0, 0], phase: VolleyPhase.Point, point, swapped: true }), 7)).toEqual(['Ace!', 'Change ends']);
+    const final = { serial: 1, winner: 0, scores: [21, 17] as [number, number], prize: 50 };
+    expect(volleyNews(prev, base({ players: [7, 0, 0, 0], phase: VolleyPhase.Game, point, final }), 7)).toEqual(['You win 21–17 · +$50']);
+    // The line under the board doesn't repeat the toast for a player: it says who serves next.
+    expect(volleyStatus(base({ players: [7, 0, 0, 0], phase: VolleyPhase.Point, point }), 7, C.x, 0, C.z - 3, 100)).toBe('Your point · your side serves');
+    expect(volleyStatus(base({ players: [7, 0, 0, 0], phase: VolleyPhase.Point, point: { ...point, winner: 1 } }), 7, C.x, 0, C.z - 3, 100)).toBe('Point Coral · their serve');
+    expect(volleyStatus(base({ phase: VolleyPhase.Point, point }), 7, C.x, 0, C.z - 3, 100)).toBe('Ace! Ball down · Point Surf');
     // Watchers get no toasts.
     expect(volleyNews(base(), base({ phase: VolleyPhase.Point, point }), 7)).toEqual([]);
   });
 
-  it('a server holds the ball in front, and faces the net from their half', () => {
+  it('calls our own touches by how well they were timed', () => {
+    expect(touchCall(shot({ kind: 'pass', quality: Quality.Perfect }))).toBe('PERFECT BUMP');
+    expect(touchCall(shot({ kind: 'spike', quality: Quality.Poor }))).toBe('POOR SPIKE');
+    expect(touchCall(shot({ kind: 'dig', quality: Quality.Good, dive: true }))).toBe('DIVE! GOOD DIG');
+    expect(touchCall(shot({ kind: 'block' }))).toBe('BLOCK!');
+  });
+
+  it('a server holds the ball in front, tossing it up as the serve charges, and faces the net from their half', () => {
     const b = servingBall({ x: 0, y: 0, z: 0, yaw: netHeading(0) });
     expect(b.z).toBeGreaterThan(0);
     expect(b.y).toBeCloseTo(1.15);
+    expect(servingBall({ x: 0, y: 0, z: 0, yaw: netHeading(0) }, 1).y).toBeCloseTo(2.5);
     expect(servingBall({ x: 0, y: 0, z: 0, yaw: netHeading(1) }).z).toBeLessThan(0);
+    expect(servePower(18)).toBeCloseTo(0.5);
+    expect(servePower(999)).toBeCloseTo(1.25);
   });
 });

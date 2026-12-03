@@ -118,7 +118,10 @@ test('two players join beach volleyball, one serves, and both see the same ball 
     const id = await game(a, (g) => g.volley!.players[g.volley!.server]!);
     const page = id === idA ? a : b;
     await expect.poll(() => game(page, (g) => g.volleyDetail)).toContain('Your serve');
-    await tap(page, 'Mouse0');
+    // Hold to charge (the meter fills), let go about four fifths of the way: a good deep serve.
+    await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', true));
+    await page.waitForTimeout(950);
+    await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', false));
     const served = await expect
       .poll(() => game(page, (g) => g.volley?.flight?.kind ?? ''), { timeout: 5_000 })
       .toBe('serve')
@@ -134,7 +137,7 @@ test('two players join beach volleyball, one serves, and both see the same ball 
   expect(serve.to[2]).toBeLessThan(COURT_Z);
   await expect.poll(() => game(watcher, (g) => g.volley?.flight ?? null)).toEqual(serve);
   await expect.poll(() => game(watcher, (g) => g.volleyBall?.y ?? 0), { intervals: [50], timeout: 20_000 }).toBeGreaterThan(2.5);
-  // Nobody on Coral plays the athletes' return, so it comes down for Surf's point; both see it.
+  // Surf's athletes pass, set and attack it back; nobody on Coral plays it, so it comes down for Surf's point; both see it.
   await expect.poll(() => game(a, (g) => g.volley?.point?.serial ?? 0), { timeout: 60_000 }).toBeGreaterThan(0);
   const point = (await game(a, (g) => g.volley!.point))!;
   await expect.poll(() => game(b, (g) => g.volley?.point)).toEqual(point);
@@ -152,7 +155,7 @@ test('two players join beach volleyball, one serves, and both see the same ball 
   await b.context().close();
 });
 
-test('phone: on the sand the buttons read PLAY, then LEAVE and SERVE or HIT', async ({ browser }) => {
+test('phone: on the sand the buttons read PLAY, then LEAVE, SERVE or HIT, and OVER', async ({ browser }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
   const page = await context.newPage();
@@ -163,6 +166,7 @@ test('phone: on the sand the buttons read PLAY, then LEAVE and SERVE or HIT', as
   await page.locator('.tc-use').tap();
   await expect(page.locator('.tc-use')).toHaveText('LEAVE');
   await expect(page.locator('.tc-fire')).toHaveText(/SERVE|HIT/);
+  await expect(page.locator('.tc-reload')).toHaveText('OVER');
   await page.locator('.tc-use').tap();
   await expect(page.locator('.tc-use')).toHaveText('PLAY');
   expect(errors).toEqual([]);
