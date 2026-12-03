@@ -1,0 +1,267 @@
+import {
+  BUILDING_FIRE_TYPE,
+  FIRE_CATCH_TICKS,
+  FIRE_FULL_TICKS,
+  FIRE_IGNITE_HEAT,
+  FIRE_JUMP,
+  FIRE_OUT_TICKS,
+  FireCells,
+  FireLink,
+  TICK_HZ,
+  createRng,
+  cellHeat,
+  type BuildingFireMessage,
+  type Rng,
+  type Simulation,
+  type Target,
+} from '@game/shared';
+
+/** The fire spreads, eats floors and burns out once a second. */
+const STEP_TICKS = TICK_HZ;
+/** People in a burning cell are checked this often (ticks). */
+const PEOPLE_TICKS = 10;
+/** Chance a second (at full heat) a burning cell lights a neighbour, by how it reaches it (FireLink order). */
+const SPREAD = [0.03, 0.02, 0.005, 0.01] as const;
+/** Chance a second, while a cell is fully alight, each standing chunk in it gives way, by kind. */
+const BURN_THROUGH = { partition: 0.04, slab: 0.012, roof: 0.014, wall: 0.0025 } as const;
+/** A blast lights the cell it breaks with this chance (times its power, at most BLAST_MAX). */
+const BLAST_CHANCE = 0.4;
+const BLAST_MAX = 0.9;
+/** A blast lights a cell within this far of it (m). */
+const BLAST_REACH = 2;
+/** A Molotov's burning fuel lights a cell within this far (m) with this chance a second. */
+const POOL_REACH = 0.8;
+const POOL_CHANCE = 0.35;
+/** A flamethrower pulse lights the cell it reaches with this chance. */
+const SPRAY_CHANCE = 0.08;
+/** A burning car against a wall lights it with this chance a second. */
+const CAR_REACH = 1.5;
+const CAR_CHANCE = 0.05;
+/** Most burnt-through chunks waiting to give way. */
+const MAX_GIVING = 256;
+/** Most cells burning at once in a room. */
+const MAX_BURNING_CELLS = 400;
+
+export interface BuildingFireHost {
+  /** Everyone on foot: players, pedestrians, police, zombies, dogs. */
+  people(): readonly Target[];
+  /** Sets someone alight (Combat.ignite). */
+  ignite(id: number, tick: number, attacker: number): void;
+  /** Molotov fuel burning now: where, and how far it reaches. */
+  pools(tick: number): Iterable<{ x: number; y: number; z: number; radius: number; by: number }>;
+  /** Cars burning (about to go up) or burning wrecks: where. */
+  burningCars(): Iterable<{ x: number; y: number; z: number }>;
+  /** A building had fire activity (it counts as damage for the rebuild timer). */
+  touched(building: number, tick: number): void;
+}
+
+/**
+ * Fire in the destructible buildings (docs/DESTRUCTION.md, "Fire spreading through buildings"). Cells are lit by
+ * blasts, Molotovs, the flamethrower and burning cars; each burns on a fixed heat curve (shared cellHeat), spreads to
+ * its neighbours by chance, eats its floors and partitions through `sim.breakChunks` (so the support model decides what
+ * falls with them) and burns out. A rebuild puts a building's fire out (`restore`).
+ *
+ * Cost: nothing while nothing burns; once a second a pass over the burning cells.
+ */
+export class BuildingFire {
+  readonly cells: FireCells;
+  /** Lit cells: the tick each was lit. */
+  private readonly lit = new Map<number, number>();
+  /** Cells burnt out (no fuel until the rebuild). */
+  private readonly burnt = new Set<number>();
+  /** Who lit each cell (their kills). */
+  private readonly by = new Map<number, number>();
+  private readonly rng: Rng;
+  private revision = 0;
+  private sentRevision = -1;
+  private readonly joined = new Set<number>();
+  /** Chunks the fire has burnt through, given way one a tick (a collapse costs a millisecond or more). */
+  private readonly giving: number[] = [];
+
+  constructor(
+    private readonly sim: Simulation,
+    private readonly host: BuildingFireHost,
+    seed = 1,
+  ) {
+    this.cells = new FireCells(sim.destruction);
+    this.rng = createRng(seed);
+  }
+
+  /** Whether a cell is burning now. */
+  burning(cell: number): boolean {
+    return this.lit.has(cell);
+  }
+
+  isBurnt(cell: number): boolean {
+    return this.burnt.has(cell);
+  }
+
+  /** How many cells burn now. */
+  get burningCount(): number {
+    return this.lit.size;
+  }
+
+  /** Whether any cell of a building burns (it doesn't rebuild while it does). */
+  buildingBurning(index: number): boolean {
+    for (const cell of this.lit.keys()) if (this.cells.cells[cell]!.building === index) return true;
+    return false;
+  }
+
+  /** Lights a cell (no-op when it burns already, is burnt out, or too much burns). Returns whether it caught. */
+  light(cell: number, tick: number, by = 0): boolean {
+    if (cell < 0 || this.lit.has(cell) || this.burnt.has(cell) || this.lit.size >= MAX_BURNING_CELLS) return false;
+    // A cell that is all rubble has nothing left to burn.
+    if (!this.cells.cells[cell]!.chunks.some((id) => this.sim.destruction.isAlive(id))) return false;
+    this.lit.set(cell, tick);
+    if (by) this.by.set(cell, by);
+    this.revision++;
+    this.host.touched(this.cells.cells[cell]!.building, tick);
+    return true;
+  }
+
+  /** A blast at (x, y, z) that broke chunks: it may set the building alight there. */
+  blast(x: number, y: number, z: number, power: number, tick: number, by = 0): void {
+    const cell = this.cells.nearest(x, y, z, BLAST_REACH);
+    if (cell < 0 || this.rng.next() >= Math.min(BLAST_MAX, BLAST_CHANCE * power)) return;
+    this.light(cell, tick, by);
+  }
+
+  /** A flamethrower pulse reaching (x, y, z). */
+  spray(x: number, y: number, z: number, tick: number, by = 0): void {
+    const cell = this.cells.nearest(x, y, z, 0.5);
+    if (cell < 0 || this.rng.next() >= SPRAY_CHANCE) return;
+    this.light(cell, tick, by);
+  }
+
+  step(tick: number): void {
+    if (this.giving.length) this.giveWay(tick);
+    if (tick % STEP_TICKS === 0) {
+      this.catchFrom(tick);
+      if (this.lit.size) this.burn(tick);
+    }
+    if (this.lit.size && tick % PEOPLE_TICKS === 0) this.scorch(tick);
+  }
+
+  /** Molotov fuel and burning cars against buildings. */
+  private catchFrom(tick: number): void {
+    for (const p of this.host.pools(tick)) {
+      for (const cell of this.cells.near(p.x, p.y + 0.5, p.z, p.radius * 0.5 + POOL_REACH)) {
+        if (this.rng.next() < POOL_CHANCE) this.light(cell, tick, p.by);
+      }
+    }
+    for (const c of this.host.burningCars()) {
+      const cell = this.cells.nearest(c.x, c.y + 0.8, c.z, CAR_REACH);
+      if (cell >= 0 && this.rng.next() < CAR_CHANCE) this.light(cell, tick);
+    }
+  }
+
+  private burn(tick: number): void {
+    const d = this.sim.destruction;
+    const breaking: number[] = [];
+    const lighting: [number, number][] = [];
+    const out: number[] = [];
+    for (const [cell, at] of this.lit) {
+      const age = tick - at;
+      if (age >= FIRE_OUT_TICKS) {
+        out.push(cell);
+        continue;
+      }
+      const heat = cellHeat(at, tick);
+      for (const n of this.cells.neighbours(cell)) {
+        if (this.lit.has(n.cell) || this.burnt.has(n.cell)) continue;
+        let chance = SPREAD[n.link] * heat;
+        if (n.link === FireLink.Jump) chance *= 1 - n.gap / FIRE_JUMP;
+        if (this.rng.next() < chance) lighting.push([n.cell, this.by.get(cell) ?? 0]);
+      }
+      if (age < FIRE_CATCH_TICKS || age >= FIRE_FULL_TICKS) continue;
+      for (const id of this.cells.cells[cell]!.chunks) {
+        if (!d.isAlive(id)) continue;
+        if (this.rng.next() < BURN_THROUGH[d.chunks[id]!.kind]) breaking.push(id);
+      }
+    }
+    for (const cell of out) {
+      this.lit.delete(cell);
+      this.by.delete(cell);
+      this.burnt.add(cell);
+      this.revision++;
+      this.host.touched(this.cells.cells[cell]!.building, tick);
+    }
+    for (const [cell, by] of lighting) this.light(cell, tick, by);
+    for (const id of breaking) if (this.giving.length < MAX_GIVING) this.giving.push(id);
+  }
+
+  /** One burnt-through chunk gives way (with whatever it held up). */
+  private giveWay(tick: number): void {
+    const d = this.sim.destruction;
+    while (this.giving.length) {
+      const id = this.giving.shift()!;
+      if (!d.isAlive(id)) continue;
+      // Nobody's demolition: the fire did it (its starter is credited with burning people, not with the police's heat).
+      const fallen = this.sim.breakChunks([id], 0);
+      if (fallen.length) this.host.touched(d.buildingOf(id).index, tick);
+      return;
+    }
+  }
+
+  /** Anyone inside a cell that is properly alight catches fire. */
+  private scorch(tick: number): void {
+    const hot: number[] = [];
+    for (const [cell, at] of this.lit) if (cellHeat(at, tick) >= FIRE_IGNITE_HEAT) hot.push(cell);
+    if (!hot.length) return;
+    for (const t of this.host.people()) {
+      for (const cell of hot) {
+        if (!this.cells.inside(cell, t.x, t.y + 0.9, t.z, -0.2)) continue;
+        this.host.ignite(t.id, tick, this.by.get(cell) ?? 0);
+        break;
+      }
+    }
+  }
+
+  /** A building stood up again: its fire is out and forgotten. */
+  restore(index: number): void {
+    let changed = false;
+    for (const cell of this.cells.inBuilding(index)) {
+      changed = this.lit.delete(cell) || changed;
+      changed = this.burnt.delete(cell) || changed;
+      this.by.delete(cell);
+    }
+    if (changed) this.revision++;
+    const b = this.sim.destruction.buildings[index];
+    if (b) for (let i = this.giving.length - 1; i >= 0; i--) if (this.giving[i]! >= b.first && this.giving[i]! < b.first + b.count) this.giving.splice(i, 1);
+  }
+
+  join(id: number): void {
+    this.joined.add(id);
+  }
+
+  remove(id: number): void {
+    this.joined.delete(id);
+  }
+
+  state(): BuildingFireMessage {
+    const cells: BuildingFireMessage['cells'] = [];
+    for (const [id, lit] of this.lit) cells.push({ id, lit, burnt: false });
+    for (const id of this.burnt) cells.push({ id, lit: 0, burnt: true });
+    cells.sort((a, b) => a.id - b.id);
+    return { type: BUILDING_FIRE_TYPE, revision: this.revision, cells };
+  }
+
+  /** Sends everyone the fire when it changed, and a newcomer their first copy. */
+  flush(players: Iterable<number>, send: (id: number, message: BuildingFireMessage) => void): void {
+    const all = this.revision !== this.sentRevision;
+    this.sentRevision = this.revision;
+    if (!all && !this.joined.size) return;
+    const message = this.state();
+    if (all) for (const id of players) send(id, message);
+    else for (const id of this.joined) send(id, message);
+    this.joined.clear();
+  }
+
+  dispose(): void {
+    this.lit.clear();
+    this.burnt.clear();
+    this.by.clear();
+    this.joined.clear();
+    this.giving.length = 0;
+  }
+}

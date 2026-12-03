@@ -5,7 +5,7 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type BuildingFireMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -865,6 +865,16 @@ describe('rebuild', () => {
     const m: RebuildMessage = { type: MessageType.Rebuild, buildings: [0, 7, 15] };
     expect(decode(encode(m))).toEqual(m);
     expect(decode(encode({ ...m, buildings: [] }))).toEqual({ ...m, buildings: [] });
+    const bytes = new Uint8Array(encode(m));
+    expect(() => decode(bytes.slice(0, bytes.length - 1).buffer)).toThrow(ProtocolError);
+  });
+});
+
+describe('building fire', () => {
+  it('round-trips the burning and burnt-out cells, and refuses a truncated list', () => {
+    const m: BuildingFireMessage = { type: MessageType.BuildingFire, revision: 9, cells: [{ id: 0, lit: 30, burnt: false }, { id: 1234, lit: 4_000_000, burnt: true }] };
+    expect(decode(encode(m))).toEqual(m);
+    expect(decode(encode({ ...m, cells: [] }))).toEqual({ ...m, cells: [] });
     const bytes = new Uint8Array(encode(m));
     expect(() => decode(bytes.slice(0, bytes.length - 1).buffer)).toThrow(ProtocolError);
   });

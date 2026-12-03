@@ -560,6 +560,8 @@ export class Combat {
   /** The burning flares as heat sources, worked out once a tick when a missile needs them. */
   private heatCache: { tick: number; sources: LockTarget[] } | null = null;
   private nextRocket = 1;
+  /** Fire in the buildings (building-fire.ts): blasts and the flamethrower may set them alight. Set by the room. */
+  buildingFire?: { blast(x: number, y: number, z: number, power: number, tick: number, by: number): void; spray(x: number, y: number, z: number, tick: number, by: number): void };
   /** Grenades and Molotovs in the air, and the fires they start (throwables.ts). */
   readonly throwables: Throwables;
   /** C4 and landmines out in the room (charges.ts). */
@@ -1400,6 +1402,12 @@ export class Combat {
       if (!inFlame(o.x, o.y, o.z, yaw, pitch, range, cone, v.x, v.y + BLAST_HEIGHT, v.z, radius)) continue;
       if (this.shielded(o, v.x, v.y + BLAST_HEIGHT, v.z, radius, v.id)) continue;
       this.damageVehicle(v.id, weapon.vehicleBurn ?? 0, tick, id);
+    }
+    // Into a building: the stream may set the room it reaches alight.
+    if (this.buildingFire) {
+      const { dx, dy, dz } = rocketDirection(yaw, pitch);
+      const hit = this.sim.physics.raycast(o.x, o.y, o.z, dx, dy, dz, range);
+      if (hit?.chunk !== undefined) this.buildingFire.spray(o.x + dx * (hit.t + 0.3), o.y + dy * (hit.t + 0.3), o.z + dz * (hit.t + 0.3), tick, id);
     }
   }
 
@@ -2298,7 +2306,10 @@ export class Combat {
     // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
     this.sim.blastWalls(x, y, z, power);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS * reach);
-    if (chunks.length) this.sim.breakChunks(chunks, attacker);
+    if (chunks.length) {
+      this.sim.breakChunks(chunks, attacker);
+      this.buildingFire?.blast(x, y, z, power, tick, attacker);
+    }
   }
 
   /**
