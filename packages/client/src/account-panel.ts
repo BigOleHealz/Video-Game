@@ -27,6 +27,12 @@ export const ACCOUNT_CSS = `.acct{margin:0 0 16px;padding:14px;border-radius:12p
 
 type View = 'loading' | 'off' | 'guest' | 'name' | 'signed' | 'rename' | 'delete' | 'error';
 
+/** The owner's page, on the same game server as this page (`?server=` carries over). */
+const adminUrl = (): string => {
+  const server = new URLSearchParams(location.search).get('server');
+  return server ? `/admin.html?server=${encodeURIComponent(server)}` : '/admin.html';
+};
+
 const money = (n: number): string => `$${n.toLocaleString('en-US')}`;
 
 /**
@@ -43,6 +49,25 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
   let messageKind: '' | 'ok' | 'bad' = '';
   let stopped = false;
   let checkTimer = 0;
+  /** Closes the feature-request panel when it's open. */
+  let closeRequests: (() => void) | null = null;
+  /** Back from checkout (`?fr=<id>`): open the feature-request panel on that request once signed in. */
+  const returnedFrom = new URLSearchParams(location.search).get('fr');
+  if (returnedFrom) {
+    const url = new URL(location.href);
+    url.searchParams.delete('fr');
+    history.replaceState(history.state, '', url);
+  }
+
+  /** Player feature requests (O5): the panel's code loads only when it opens. */
+  const openRequests = (focus: string | null = null): void => {
+    if (!client || closeRequests) return;
+    const c = client;
+    void import('./feature-requests-panel').then(({ openFeatureRequests }) => {
+      if (stopped || closeRequests) return;
+      closeRequests = openFeatureRequests(c, focus, () => { closeRequests = null; });
+    });
+  };
   box.className = 'acct';
   box.hidden = true;
 
@@ -145,6 +170,8 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
         if (a.role !== 'player') who.append(el('span', { className: 'acct-role', textContent: a.role }));
         const stats = el('small', { textContent: `${a.progress.kills} kills · ${a.progress.deaths} deaths · ${Math.floor(a.progress.secondsPlayed / 3600)} h ${Math.floor((a.progress.secondsPlayed % 3600) / 60)} min played` });
         const links = el('div', { className: 'acct-links' },
+          ...(client?.featureRequests ? [link('Request a feature', () => openRequests(), 'acct-fr')] : []),
+          ...(client?.featureRequests && (a.role === 'owner' || a.role === 'admin') ? [link('Review requests', () => window.open(adminUrl(), '_blank', 'noopener'), 'acct-fr-admin')] : []),
           link('Change name', () => { view = 'rename'; say(a.renameAt ? `You can change it again on ${new Date(a.renameAt).toLocaleDateString()}.` : ''); render(); }),
           link('Sign out', () => void signOut()),
           link('Delete account', () => { view = 'delete'; say(''); render(); }));
@@ -198,6 +225,7 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
       else {
         me = await client.me();
         view = !me ? 'guest' : me.username ? 'signed' : 'name';
+        if (returnedFrom && view === 'signed' && client.featureRequests) openRequests(returnedFrom);
       }
     } catch (error) {
       if (error instanceof AccountRequestError) say(error.message, 'bad');
@@ -211,5 +239,6 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
   return () => {
     stopped = true;
     clearTimeout(checkTimer);
+    closeRequests?.();
   };
 }

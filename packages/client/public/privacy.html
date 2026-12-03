@@ -36,6 +36,9 @@
 </ul>
 <p>Your username is shown to other players. Your email address and Google profile are never shown to other players and are not used by the game.</p>
 
+<h2>If you request a feature</h2>
+<p>Feature requests aren't open yet. When they are, a request you send (its title, description and where in the game it belongs) is stored with your account, read by the owner, and sent to Anthropic's Claude to check it and write a build spec. If you pay for a request, Stripe handles the payment: we keep the amount, the date, its status and Stripe's reference numbers, never your card details. A shipped feature's title may appear in the credits with your username.</p>
+
 <h2>Technical data</h2>
 <p>Like any website, the servers that run the game see your IP address and basic request details. Our hosting provider may keep these in short-lived logs for security and troubleshooting. We don't use advertising, analytics trackers or tracking cookies, and we don't sell or share your data with advertisers.</p>
 
@@ -43,10 +46,13 @@
 <ul>
   <li><strong>Render</strong>: hosts the game server, the website and the database that holds accounts and saved progress.</li>
   <li><strong>Google</strong>: the sign-in itself, under Google's own privacy policy.</li>
+  <li><strong>Anthropic</strong> (only for feature requests): checks request text and builds approved features.</li>
+  <li><strong>Stripe</strong> (only for paid feature requests): takes the payment, under Stripe's own privacy policy.</li>
+  <li><strong>GitHub</strong> (only for feature requests): runs the build of an approved feature; the approved spec and your username (for the credit) are stored with the code, never your email.</li>
 </ul>
 
 <h2>Keeping and deleting your data</h2>
-<p>We keep your account until you delete it. To delete it, open the game's home screen while signed in and choose <strong>Delete account</strong>. That removes your account, username, saved progress and role, and signs you out everywhere. It can't be undone. You can also revoke the game's access in your Google account settings at any time.</p>
+<p>We keep your account until you delete it. To delete it, open the game's home screen while signed in and choose <strong>Delete account</strong>. That removes your account, username, saved progress and role, and signs you out everywhere. It can't be undone. Records of payments are kept as long as the law requires for accounting, without your account attached. You can also revoke the game's access in your Google account settings at any time.</p>
 
 <h2>Children</h2>
 <p>The game contains violence and is for players aged 13 and over. If you are under 13, please don't sign in. If we learn that a child under 13 has an account, we will delete it.</p>

@@ -1,7 +1,7 @@
 import { createRng } from './rng';
 import type { BlockLayout, Footprint } from './world/block';
 import { venueFurniture } from './walk-in-venues';
-import { venueOf } from './world/venues';
+import { venueOf, type VenueKind } from './world/venues';
 import { DOOR_OPENINGS, planBuilding, sides, storeys, walkInBase, type Side, type Storeys } from './world/kit-plan';
 
 /**
@@ -75,6 +75,8 @@ export type RoomUse = 'shop' | 'stock' | 'cafe' | 'workshop' | 'living' | 'kitch
 export interface WalkInRoom extends PlanRect {
   storey: number;
   use: RoomUse;
+  /** Which half of a split venue front this room is (venues.ts `halves`). */
+  venue?: VenueKind;
 }
 
 export type FurnitureKind =
@@ -86,7 +88,8 @@ export type FurnitureKind =
   | 'bar-counter' | 'back-bar' | 'stool' | 'drink-rail' | 'high-top' | 'pool-table' | 'wall-tv' | 'string-lights'
   | 'lining' | 'surfboard' | 'life-ring' | 'cooler' | 'counter-cage' | 'cig-rack' | 'atm' | 'hot-counter' | 'news-rack'
   | 'ice-chest' | 'flyers' | 'ceiling-light' | 'floor-boards' | 'floor-checker' | 'floor-tile'
-  | 'range-wall' | 'gun-wall' | 'display-case' | 'range-booth' | 'target' | 'kiosk' | 'board-rack' | 'clothes-rail' | 'spinner' | 'slushie';
+  | 'range-wall' | 'gun-wall' | 'display-case' | 'range-booth' | 'target' | 'kiosk' | 'board-rack' | 'clothes-rail' | 'spinner' | 'slushie'
+  | 'barber-chair' | 'mirror' | 'barber-pole' | 'pawn-wall' | 'ice-table' | 'chest-freezer' | 'tackle-wall' | 'washer' | 'dryer' | 'booth' | 'ventanita';
 
 /**
  * One piece of furniture: a box `w` wide (its local x), `d` deep (local z, +z is its front) and `h` tall, standing on
@@ -342,7 +345,14 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     const venue = storey === 0 ? venueOf(b.id) : null;
     if (venue) {
       // A venue (venues.ts): one open floor, furnished by its template.
-      rooms.push({ ...rect(l0, l1, s0, s1), storey, use: venue.kind === 'beach-bar' ? 'bar' : venue.kind === 'bodega' ? 'bodega' : 'venue' });
+      const use: RoomUse = venue.kind === 'beach-bar' ? 'bar' : venue.kind === 'bodega' ? 'bodega' : 'venue';
+      if (venue.halves) {
+        // Two venues side by side behind one front: a light party wall (no door) across the middle of the long axis.
+        const mid = (l0 + l1) / 2;
+        partitions.push({ storey, axis: alongX ? 'z' : 'x', at: mid, from: s0, to: s1, door: null });
+        rooms.push({ ...rect(l0, mid, s0, s1), storey, use, venue: venue.halves[0] });
+        rooms.push({ ...rect(mid, l1, s0, s1), storey, use, venue: venue.halves[1] });
+      } else rooms.push({ ...rect(l0, l1, s0, s1), storey, use });
       continue;
     }
     const shopFloor = storey === 0 && (SHOPS.has(b.kind) || b.kind === 'garage' || b.kind === 'cafe');
@@ -471,7 +481,12 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
   }
   for (const room of rooms) {
     const venue = room.storey === 0 ? venueOf(b.id) : null;
-    if (venue) furniture.push(...venueFurniture(venue, { room, floor: lv[0]!.floor, ceiling: lv[0]!.ceiling, doors, blocked }));
+    if (venue) {
+      // A half of a split front is furnished as its own venue, inside the party wall's faces.
+      const half = PARTITION_THICKNESS / 2;
+      const r: PlanRect = room.venue ? { x0: room.x0 + (room.x0 > inner.x0 + 0.01 ? half : 0), x1: room.x1 - (room.x1 < inner.x1 - 0.01 ? half : 0), z0: room.z0 + (room.z0 > inner.z0 + 0.01 ? half : 0), z1: room.z1 - (room.z1 < inner.z1 - 0.01 ? half : 0) } : room;
+      furniture.push(...venueFurniture(room.venue ? { ...venue, kind: room.venue } : venue, { room: r, floor: lv[0]!.floor, ceiling: lv[0]!.ceiling, doors, blocked }));
+    }
     else furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked);
   }
   return { building: b, storeys: s, base, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };

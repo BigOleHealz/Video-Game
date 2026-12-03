@@ -37,6 +37,17 @@ describe('account service', () => {
     expect((await service.signInWithGoogle('1002|')).account.id).not.toBe(first.account.id);
     // Dev sign-in is refused unless the server runs dev auth.
     await expectError(service.devSignIn(randomUUID()), 404);
+    await expectError(service.devSignIn(randomUUID(), true), 404);
+  });
+
+  it('makes a dev account the owner only when asked', async () => {
+    const { service } = setup();
+    expect((await service.devSignIn(randomUUID())).account.role).toBe('player');
+    const id = randomUUID();
+    const owner = await service.devSignIn(id, true);
+    expect(owner.account.role).toBe('owner');
+    expect((await service.identify(owner.token)).role).toBe('owner');
+    expect((await service.devSignIn(id)).account.role).toBe('owner');
   });
 
   it('refuses bad, foreign and expired session tokens, and refreshes a day-old one', async () => {
