@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { DEFAULT_LOOK, normalizeLook, PLAYER_BODIES, type Look, type PlayerBody } from '@game/shared';
+import { DEFAULT_LOOK, HAIR_COLOURS, normalizeLook, OUTFIT_COLOURS, PLAYER_BODIES, type Look, type PlayerBody } from '@game/shared';
+import { disposeDyes, dyeBody, tonesOf } from './outfit-dye';
 import { AssetLibrary } from './assets';
 import { releaseClone } from './release';
 import { bodyNumber, bodyOf, clipsOf, lookLabel } from './player-look';
@@ -33,6 +34,18 @@ const CSS = `.look-ed{position:fixed;inset:0;z-index:40;display:grid;grid-templa
 .look-grid button b{display:block;font-size:22px;font-weight:700;opacity:.9}
 .look-grid button small{display:block;font-size:12px;opacity:.65;text-transform:capitalize}
 .look-grid button[aria-pressed=true]{background:rgba(255,210,122,.16);box-shadow:inset 0 0 0 2px #ffd27a}
+.look-pages{display:flex;gap:4px;margin-bottom:14px;padding:4px;border-radius:14px;background:rgba(255,255,255,.05)}
+.look-pages button{flex:1;padding:9px;background:transparent!important;font-weight:600;opacity:.7}
+.look-pages button[aria-selected=true]{background:rgba(255,255,255,.12)!important;opacity:1}
+.look-page{flex:1;min-height:0;display:flex;flex-direction:column}
+.look-page[hidden]{display:none}
+.look-colours{overflow-y:auto;gap:14px}
+.look-swatches h3{margin:0;font-size:14px}
+.look-swatches small{display:block;margin-bottom:8px;font-size:12px;opacity:.55}
+.look-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:7px}
+.look-row button{aspect-ratio:1;border-radius:50%!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+.look-row button[aria-pressed=true]{box-shadow:0 0 0 2px #0b0d10,0 0 0 4px #ffd27a}
+.look-row .look-none{background:repeating-linear-gradient(135deg,rgba(255,255,255,.18) 0 4px,rgba(255,255,255,.05) 4px 8px)}
 .look-soon{margin:12px 0 0;font-size:12px;opacity:.5}
 .look-actions{display:flex;gap:10px;margin-top:14px}
 .look-save{flex:1;padding:14px;font-size:18px;font-weight:700;background:#ffd27a!important;color:#1a1408!important}
@@ -65,9 +78,13 @@ export function openLookEditor(options: LookEditorOptions): () => void {
       <button type="button" class="look-arrow look-prev" aria-label="Previous body">‹</button><button type="button" class="look-arrow look-next" aria-label="Next body">›</button>
       <div class="look-name"></div></div>
     <div class="look-side"><h2>Character</h2><p>Pick a body and outfit. Drag the character to turn it round.</p>
-      <div class="look-tabs" role="group" aria-label="Body type"><button type="button" data-sex="female">Women</button><button type="button" data-sex="male">Men</button></div>
-      <div class="look-grid" role="listbox" aria-label="Body"></div>
-      <p class="look-soon">Outfit colours, hair colour and accessories are coming next.</p>
+      <div class="look-pages" role="tablist" aria-label="Editor pages"><button type="button" role="tab" data-page="body">Body</button><button type="button" role="tab" data-page="colours">Colours</button></div>
+      <div class="look-page" data-page="body">
+        <div class="look-tabs" role="group" aria-label="Body type"><button type="button" data-sex="female">Women</button><button type="button" data-sex="male">Men</button></div>
+        <div class="look-grid" role="listbox" aria-label="Body"></div>
+      </div>
+      <div class="look-page look-colours" data-page="colours" hidden></div>
+      <p class="look-soon">Accessories are coming next.</p>
       <p class="look-note" role="status"></p>
       <div class="look-actions"><button type="button" class="look-save">Save</button><button type="button" class="look-cancel">Cancel</button></div></div>`;
   const stage = root.querySelector<HTMLDivElement>('.look-stage')!;
@@ -77,6 +94,8 @@ export function openLookEditor(options: LookEditorOptions): () => void {
   const note = root.querySelector<HTMLParagraphElement>('.look-note')!;
   const save = root.querySelector<HTMLButtonElement>('.look-save')!;
 
+  const colours = root.querySelector<HTMLDivElement>('.look-colours')!;
+  let page: 'body' | 'colours' = 'body';
   let look = normalizeLook(options.initial);
   let sex: PlayerBody['sex'] = bodyOf(look).sex;
   let closed = false;
@@ -98,6 +117,48 @@ export function openLookEditor(options: LookEditorOptions): () => void {
       grid.append(tile);
     }
     name.textContent = labelOf(look.body);
+    for (const b of root.querySelectorAll<HTMLButtonElement>('.look-pages button')) b.setAttribute('aria-selected', String(b.dataset.page === page));
+    for (const p of root.querySelectorAll<HTMLDivElement>('.look-page')) p.hidden = p.dataset.page !== page;
+    renderColours();
+  };
+
+  /** A row of swatches: "as scanned" first (0), then 1 + each palette entry. */
+  const swatches = (title: string, field: 'outfit' | 'outfit2' | 'hair', palette: readonly string[], hint: string): HTMLElement => {
+    const box = document.createElement('section');
+    box.className = 'look-swatches';
+    box.dataset.field = field;
+    box.append(Object.assign(document.createElement('h3'), { textContent: title }), Object.assign(document.createElement('small'), { textContent: hint }));
+    const row = document.createElement('div');
+    row.className = 'look-row';
+    palette.forEach((hex, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.value = String(i);
+      b.setAttribute('aria-pressed', String(look[field] === i));
+      if (i === 0) {
+        b.className = 'look-none';
+        b.setAttribute('aria-label', 'As it comes');
+      } else {
+        b.style.background = hex;
+        b.setAttribute('aria-label', hex);
+      }
+      b.addEventListener('click', () => {
+        look = { ...look, [field]: i };
+        note.textContent = '';
+        render();
+        show(look);
+      });
+      row.append(b);
+    });
+    box.append(row);
+    return box;
+  };
+  const renderColours = (): void => {
+    colours.replaceChildren(
+      swatches('Main colour', 'outfit', ['', ...OUTFIT_COLOURS], 'Dyes the outfit’s main colour'),
+      swatches('Second colour', 'outfit2', ['', ...OUTFIT_COLOURS], 'Dyes its next colour (often the trousers or shoes)'),
+    );
+    if (tonesOf(bodyOf(look).model)?.hair) colours.append(swatches('Hair', 'hair', ['', ...HAIR_COLOURS], 'Hair, lashes and beard'));
   };
 
   const pick = (index: number): void => {
@@ -114,6 +175,12 @@ export function openLookEditor(options: LookEditorOptions): () => void {
   };
   root.querySelector('.look-prev')!.addEventListener('click', () => step(-1));
   root.querySelector('.look-next')!.addEventListener('click', () => step(1));
+  for (const b of root.querySelectorAll<HTMLButtonElement>('.look-pages button')) {
+    b.addEventListener('click', () => {
+      page = b.dataset.page as typeof page;
+      render();
+    });
+  }
   for (const tab of root.querySelectorAll<HTMLButtonElement>('.look-tabs button')) {
     tab.addEventListener('click', () => {
       const want = tab.dataset.sex as PlayerBody['sex'];
@@ -184,6 +251,7 @@ export function openLookEditor(options: LookEditorOptions): () => void {
         releaseClone(model);
       }
       model = next;
+      dyeBody(next, l);
       turntable.add(next);
       mixer = new THREE.AnimationMixer(next);
       const idle = clips?.clips.get('idle');
@@ -244,6 +312,7 @@ export function openLookEditor(options: LookEditorOptions): () => void {
     renderer.setAnimationLoop(null);
     if (model) releaseClone(model);
     mixer?.stopAllAction();
+    disposeDyes();
     void (assets?.dispose() ?? Promise.resolve()).finally(() => renderer.dispose());
     root.remove();
     style.remove();

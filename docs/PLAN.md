@@ -479,12 +479,12 @@ The owner's ask (2026-12-03): pick a face, skin, hair, body, clothes and accesso
 |---|---|---|
 | 0 | `body` | Index into `PLAYER_BODIES` (model id and which clip set: `female` or `male`). |
 | 1 | `head` | 0 = the body's own head; else 1 + index into `PLAYER_HEADS` (C5, must be compatible with the body). |
-| 2 | `outfit` | 0 = as scanned; else 1 + index into `OUTFIT_COLOURS` (C3). |
+| 2 | `outfit` | Main outfit colour: 0 = as scanned; else 1 + index into `OUTFIT_COLOURS` (C3). |
 | 3 | `hair` | 0 = as scanned; else 1 + index into `HAIR_COLOURS` (C3). |
 | 4 | `hat` | 0 = none; else 1 + index into `HATS` (C4). |
 | 5 | `eyes` | 0 = none; else 1 + index into `EYEWEAR` (C4). |
 | 6 | `extras` | Bit mask over `EXTRAS` (chain, watch, backpack) (C4). |
-| 7 | reserved | 0; a later field (tattoos, a second colour). |
+| 7 | `outfit2` | Second outfit colour: 0 = as scanned; else 1 + index into `OUTFIT_COLOURS` (C3). |
 
 `normalizeLook()` clamps anything out of range or incompatible back to defaults, so an old client or a bad save never breaks a body. The default look is the current player body (civilian-1), so nobody changes until they choose to.
 
@@ -512,6 +512,7 @@ The owner's ask (2026-12-03): pick a face, skin, hair, body, clothes and accesso
 - **C1. Look and bodies:** `shared/look.ts`, `SetLook` and `Looks`, server validation and broadcast, `Progress.look`, the player-body roster, male clip fallback, `avatarFor()` by look, and a `?look=` URL flag for tests.
 - **C2. Editor:** the home-screen editor with the turntable preview and the Body tab, local and account saving, phone layout.
 - **C3. Colours:** baked cloth masks, outfit and hair colours, the Outfit and Hair tabs.
+  - **Status (`character-colours`):** built as a shader dye rather than baked masks. `tools/assets/src/body-tones.ts` reads each body's skin tone, hair tone, head bounds and four main outfit colours (k-means, YCbCr) into `client/src/body-tones.json`; `client/src/outfit-dye.ts` recolours texels near the first two outfit colours (keeping their shading) and leaves skin alone, and recolours the hair cards plus the scalp above the eyes. Dyed materials are cached per body and colour and freed with the world and the editor. The editor's Colours page has Main colour, Second colour and Hair rows. Protocol 102 (byte 7 is now `outfit2`). Known limits: a garment that shares a colour cluster with the shoes dyes them too, and there are no sliders, only palettes.
 - **C4. Accessories:** hats, eyewear and extras on bones, the Accessories tab, credits.
 - **C5. More bodies and faces:** more Rocketbox avatars through `tools/rig`, the head-swap compatibility table, baked male clip sets.
 

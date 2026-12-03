@@ -68,3 +68,15 @@ describe('look labels', () => {
     }
   });
 });
+
+describe('body tones', () => {
+  it('has measured tones for every player body', async () => {
+    const { tonesOf } = await import('./outfit-dye');
+    for (const b of PLAYER_BODIES) {
+      const t = tonesOf(b.model);
+      expect(t, b.model).toBeDefined();
+      expect(t!.outfit.length).toBeGreaterThanOrEqual(2);
+      expect(t!.headTop).toBeGreaterThan(t!.headBottom);
+    }
+  });
+});
