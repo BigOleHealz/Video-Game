@@ -12,6 +12,8 @@ import { DEFAULT_ROOM_OPTIONS, RoomManager, type RoomSlot } from './room-manager
 import { createStaticHandler } from './static';
 import type { AccountService } from './accounts/service';
 import { createAccountRoutes } from './accounts/http';
+import { createFeatureRequestRoutes } from './feature-requests/http';
+import type { FeatureRequestService } from './feature-requests/service';
 import { Sessions } from './accounts/sessions';
 import type { Progress } from './accounts/store';
 import { TicketChecker } from './accounts/tickets';
@@ -79,6 +81,8 @@ export interface GameServerOptions {
   staticDir?: string | undefined;
   /** Accounts (O2): sign-in, usernames, join tickets and saved progress. Unset: everyone plays as a guest. */
   accounts?: AccountService | undefined;
+  /** Player feature requests (O5, needs accounts). Unset: off. */
+  featureRequests?: FeatureRequestService | undefined;
 }
 
 export interface GameServer {
@@ -437,9 +441,12 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   };
 
   const accountRoutes = createAccountRoutes(service ?? null, cors);
+  const featureRoutes = options.featureRequests && service ? createFeatureRequestRoutes(options.featureRequests, service, cors, options.allowedOrigins ?? []) : null;
+  options.featureRequests?.start();
   const serveStatic = options.staticDir ? createStaticHandler(options.staticDir) : undefined;
   const http = createServer((req: IncomingMessage, res: ServerResponse) => {
     const path = req.url?.split('?')[0] ?? '/';
+    if (path.startsWith('/api/') && featureRoutes?.(req, res, path)) return;
     if (path.startsWith('/api/') && accountRoutes(req, res, path)) return;
     const json = (body: unknown): void => {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors(req) });
@@ -536,6 +543,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         for (const slot of [...rooms.slots.values()]) for (const id of [...slot.room.players.keys()]) removePlayer(slot, id);
         await sessions.flushAll();
       }
+      await options.featureRequests?.dispose();
       await service?.store.close();
       rooms.dispose();
     },

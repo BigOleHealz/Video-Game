@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Role } from '@game/shared';
+import { MemoryFeatureRequestStore, type FeatureRequestStore } from '../feature-requests/store';
 
 /**
  * Accounts and saved progress (docs/ONLINE.md, O2). The game server is the only writer: the browser never talks to
@@ -98,6 +99,8 @@ export interface Store {
   blocked(id: string): Promise<BlockedAccount[]>;
   /** Whether either of the two has blocked the other. */
   blockedEither(a: string, b: string): Promise<boolean>;
+  /** Player feature requests and payments (O5), in the same database. */
+  featureRequests(): FeatureRequestStore;
   close(): Promise<void>;
 }
 
@@ -112,6 +115,11 @@ export class MemoryStore implements Store {
   /** Blocks as "by|target". */
   private readonly blocks = new Set<string>();
   readonly audit: RoleChange[] = [];
+  private readonly requests = new MemoryFeatureRequestStore();
+
+  featureRequests(): FeatureRequestStore {
+    return this.requests;
+  }
 
   async account(id: string): Promise<Account | null> {
     const a = this.accounts.get(id);
@@ -167,6 +175,7 @@ export class MemoryStore implements Store {
   async deleteAccount(id: string): Promise<void> {
     this.accounts.delete(id);
     this.saves.delete(id);
+    this.requests.forgetAccount(id);
     for (const [key, link] of this.links) if (link.from === id || link.to === id) this.links.delete(key);
     for (const key of this.blocks) if (key.split('|').includes(id)) this.blocks.delete(key);
   }
