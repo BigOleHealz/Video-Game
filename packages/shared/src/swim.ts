@@ -25,9 +25,9 @@ export const SWIM_HEIGHT = 1.84;
 export const SWIM_DRAFT = 1.25;
 /** Feet height of a swimmer at the surface (a float32 value, so it survives the wire exactly). */
 export const SWIM_REST_Y = Math.fround(WATER_LEVEL - SWIM_DRAFT);
-/** Breast stroke, and a hard crawl (Sprint), m/s. The old game swam at 3.05; real swimmers manage 1 to 2. */
-export const SWIM_SPEED = 1.9;
-export const SWIM_SPRINT = 3;
+/** Breast stroke, and a hard crawl (Sprint), m/s. Doubled from 1.9 and 3 (the old game swam at 3.05). */
+export const SWIM_SPEED = 3.8;
+export const SWIM_SPRINT = 6;
 /** Rising and diving, m/s. */
 export const DIVE_SPEED = 1.8;
 /** Seconds of breath, and how many seconds of it come back per second at the surface. */
