@@ -406,6 +406,9 @@ export class Room {
       traceAnimal: (ray, max) => this.marine.trace(ray, max),
       // A spear kills without blowing the animal apart: the body floats up.
       hurtAnimal: (id, amount, tick) => this.marine.damage(id, amount, tick, false),
+      parryAnimal: (id, tick) => this.marine.parry(id, tick),
+      animalCarries: (id) => this.marine.carries(id),
+      animalPose: (id) => this.marine.pose(id),
     });
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);

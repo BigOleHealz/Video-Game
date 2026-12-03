@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { MoveMode, SPEAR_DEPTH, SPEAR_RELOAD_TICKS, SWIM_REST_Y, TICK_HZ } from '@game/shared';
+import { MoveMode, SPEAR_DEPTH, SPEAR_RELOAD_TICKS, SWIM_REST_Y, TICK_HZ, type SpearStuck } from '@game/shared';
 import { speargunGeometry } from './weapon-models';
 
 /** Seconds from a shot until the speargun is loaded again (the server's reload). */
@@ -8,7 +8,10 @@ export const SPEAR_RELOAD_SECONDS = SPEAR_RELOAD_TICKS / TICK_HZ;
 export const SPEAR_SPEED = 20;
 /** How long a shaft stays where it stopped before it is gone (s). */
 const STUCK = 1.5;
-const MAX = 24;
+/** Shafts in flight at once, and every shaft drawn (in flight, stuck in an animal, or through a fish carcass). */
+const FLIGHTS = 24;
+const MAX = 64;
+const STUCK_STOUT = new THREE.Vector3(2.5, 2.5, 1);
 
 /**
  * Whether a person holds the speargun: swimming, their head under, with air, not surfacing and not
@@ -54,17 +57,34 @@ export function speargunPose(age: number): SpeargunPose {
 }
 
 /** Where a shaft is `age` seconds into its flight from `from` to `to`, as a distance along the line; null once it is gone. */
-export function spearTravel(length: number, age: number): number | null {
+export function spearTravel(length: number, age: number, stays = STUCK): number | null {
   const flight = length / SPEAR_SPEED;
   if (age < flight) return age * SPEAR_SPEED;
-  return age < flight + STUCK ? length : null;
+  return age < flight + stays ? length : null;
 }
+
+/** Something a shaft can stick in and ride with: its world matrix (no scale), and whether it is drawn now. */
+export interface Mount {
+  readonly matrix: THREE.Matrix4;
+  live: boolean;
+}
+
+export const newMount = (): Mount => ({ matrix: new THREE.Matrix4(), live: false });
 
 export interface Flight {
   from: THREE.Vector3;
   to: THREE.Vector3;
   age: number;
   shooter: number;
+  /** It ends in an animal or fish: the shaft is gone the moment it lands, because a stuck one takes over there. */
+  lodged?: boolean;
+}
+
+/** A spear stuck in an animal: where its tip is in the animal's frame, and when it first shows (its flight takes a moment). */
+interface Lodged {
+  animal: number;
+  local: THREE.Matrix4;
+  appearAt: number;
 }
 
 /**
@@ -82,6 +102,12 @@ export class Spears {
   private readonly d = new THREE.Vector3();
   private readonly one = new THREE.Vector3(1, 1, 1);
   private readonly back = new THREE.Vector3(0, 0, 1);
+  private readonly lodged = new Map<number, Lodged>();
+  /** Shafts through a dead fish, riding it as it sinks. */
+  private readonly carried: { mount: Mount; local: THREE.Matrix4; appearAt: number; until: number }[] = [];
+  private clock = 0;
+  /** The mount of the animal with this id (the sea life's drawn body), or null if it isn't drawn. */
+  mountOf: (animal: number) => Mount | null = () => null;
 
   constructor() {
     const parts = speargunGeometry();
@@ -95,7 +121,7 @@ export class Spears {
 
   /** A shaft from `from` to `to` for `shooter`. Returns the flight, which `retarget` can move. */
   launch(shooter: number, from: readonly number[], to: readonly number[]): Flight {
-    if (this.flights.length >= MAX) this.flights.shift();
+    if (this.flights.length >= FLIGHTS) this.flights.shift();
     const f: Flight = { from: new THREE.Vector3(from[0], from[1], from[2]), to: new THREE.Vector3(to[0], to[1], to[2]), age: 0, shooter };
     this.flights.push(f);
     return f;
@@ -121,13 +147,49 @@ export class Spears {
     return this.flights.length;
   }
 
+  /** How many shafts are stuck in animals (or fish) now, shown or not yet. */
+  get stuck(): number {
+    return this.lodged.size + this.carried.length;
+  }
+
+  /** A shaft's frame for tip `at` and the direction it points, both in a mount's own frame. */
+  private shaft(at: readonly number[], dir: readonly number[]): THREE.Matrix4 {
+    this.d.set(dir[0]!, dir[1]!, dir[2]!);
+    if (this.d.lengthSq() < 1e-6) this.d.set(0, 0, -1);
+    this.d.normalize();
+    // As in flight: the geometry's +Z runs back from the tip, against the direction of travel.
+    this.q.setFromUnitVectors(this.back, this.p.copy(this.d).negate());
+    // A stuck shaft is drawn a little stouter than the 6.5 mm one in flight, or it can't be seen from across the water.
+    return new THREE.Matrix4().compose(this.p.set(at[0]!, at[1]!, at[2]!), this.q, STUCK_STOUT);
+  }
+
+  /**
+   * The server's list of spears stuck in animals: new ones appear after `delay(animal)` seconds (the shaft is still flying
+   * there), ones no longer listed go (the body is gone), and the rest stay put in the animal's frame.
+   */
+  syncLodged(list: readonly SpearStuck[], delay: (animal: number) => number): void {
+    const live = new Set<number>();
+    for (const k of list) {
+      live.add(k.serial);
+      if (this.lodged.has(k.serial)) continue;
+      this.lodged.set(k.serial, { animal: k.animal, local: this.shaft(k.at, k.dir), appearAt: this.clock + delay(k.animal) });
+    }
+    for (const serial of [...this.lodged.keys()]) if (!live.has(serial)) this.lodged.delete(serial);
+  }
+
+  /** A shaft through a carcass: tip `at` and direction `dir` in the mount's frame, shown from `delay` seconds until `life` seconds after that. */
+  carry(mount: Mount, at: readonly number[], dir: readonly number[], delay: number, life: number): void {
+    this.carried.push({ mount, local: this.shaft(at, dir), appearAt: this.clock + delay, until: this.clock + delay + life });
+  }
+
   update(dt: number): void {
     let n = 0;
+    this.clock += dt;
     for (let i = 0; i < this.flights.length; i++) {
       const f = this.flights[i]!;
       f.age += dt;
       const length = f.from.distanceTo(f.to);
-      const s = spearTravel(length, f.age);
+      const s = spearTravel(length, f.age, f.lodged ? 0 : STUCK);
       if (s === null) {
         this.flights.splice(i--, 1);
         continue;
@@ -141,11 +203,30 @@ export class Spears {
       this.m.compose(this.p, this.q, this.one);
       this.mesh.setMatrixAt(n++, this.m);
     }
+    // Stuck in an animal or a carcass: the mount's matrix carries it along.
+    for (const l of this.lodged.values()) {
+      if (n >= MAX) break;
+      const mount = this.mountOf(l.animal);
+      if (this.clock < l.appearAt || !mount?.live) continue;
+      this.mesh.setMatrixAt(n++, this.m.multiplyMatrices(mount.matrix, l.local));
+    }
+    for (let i = 0; i < this.carried.length; i++) {
+      const c = this.carried[i]!;
+      if (this.clock >= c.until) {
+        this.carried.splice(i--, 1);
+        continue;
+      }
+      if (n >= MAX) break;
+      if (this.clock < c.appearAt || !c.mount.live) continue;
+      this.mesh.setMatrixAt(n++, this.m.multiplyMatrices(c.mount.matrix, c.local));
+    }
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
   dispose(): void {
+    this.lodged.clear();
+    this.carried.length = 0;
     this.mesh.removeFromParent();
     this.mesh.dispose();
     this.geometry.dispose();

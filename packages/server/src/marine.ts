@@ -74,6 +74,13 @@ const CHARGE_TIMEOUT = 6;
 const BITE_REACH = 0.95;
 const BITE_SECONDS = 0.3;
 const RETREAT_SECONDS = 1.8;
+/**
+ * A spear that lands on a charging shark within this long of its bite (judged from the nose's distance and speed on the
+ * server's tick, which is 100 ms ahead of the diver's drawn shark) makes it flinch. Earlier is too soon to stop it.
+ */
+export const PARRY_SECONDS = 0.65;
+/** A parried shark jerks away for this long, then retreats and circles back for another pass. */
+const FLINCH_SECONDS = 0.9;
 /** Bodies float this long before the animal is gone; it comes back after RESPAWN (s), out of sight. */
 const DEAD_SHOWN = 60;
 const RESPAWN = 150;
@@ -436,6 +443,12 @@ export class Marine {
       s.bitten = false;
     }
     if (s.phase === MarinePhase.Feed) return this.stepFeed(s, tick);
+    if (s.phase === MarinePhase.Flinch) {
+      // Veering off to the side it was turned to, quickly, then away to circle for another pass.
+      this.swim(s, s.goalX, s.goalZ, 2.6, 1.1, 3.4, 12, true);
+      if (tick >= s.until) this.retreat(s, tick);
+      return;
+    }
     if (s.phase === MarinePhase.Cruise || !p) {
       // A slow loop about home, rising and sinking a little.
       const t = tick * TICK_DT * 0.11 + s.id * 1.7;
@@ -908,6 +921,51 @@ export class Marine {
     a.gone = tick + toTicks(burst ? BURST_SHOWN : DEAD_SHOWN);
     this.chum(a.x, a.y, a.z, tick, burst ? FRENZY_BURST : FRENZY_BODY);
     return true;
+  }
+
+  /**
+   * A spear (or anything else well-timed) hit shark `id`: if it was charging and its bite is within PARRY_SECONDS it flinches,
+   * turning off to one side with no bite, and circles back later. Returns whether the pass was stopped.
+   */
+  parry(id: number, tick: number): boolean {
+    const s = this.animals.find((x) => x.id === id);
+    if (!s || s.species !== Species.Shark || s.phase !== MarinePhase.Charge) return false;
+    const p = s.target ? this.sim.players.get(s.target) : undefined;
+    if (!p) return false;
+    const chest = p.y + SWIM_DRAFT - 0.1;
+    const reach = (SPECIES[Species.Shark].length / 2) * s.scale;
+    const d = Math.hypot(s.x - Math.sin(s.yaw) * reach - p.x, s.y - chest, s.z - Math.cos(s.yaw) * reach - p.z);
+    if ((d - BITE_REACH) / Math.max(1, s.speed) > PARRY_SECONDS) return false;
+    s.phase = MarinePhase.Flinch;
+    s.until = tick + toTicks(FLINCH_SECONDS);
+    s.lunging = false;
+    // Off to whichever side has water (the left when both do, by the shark's id), well clear of the swimmer.
+    const first = s.id % 2 ? 1 : -1;
+    for (const side of [first, -first]) {
+      const a = s.yaw + side * 1.3;
+      const gx = s.x - Math.sin(a) * 10;
+      const gz = s.z - Math.cos(a) * 10;
+      if (openWater(this.lands, gx, gz, SPECIES[Species.Shark].minDepth)) {
+        s.goalX = gx;
+        s.goalZ = gz;
+        return true;
+      }
+    }
+    s.goalX = s.x - Math.sin(s.yaw + Math.PI) * 10;
+    s.goalZ = s.z - Math.cos(s.yaw + Math.PI) * 10;
+    return true;
+  }
+
+  /** An animal that can still carry a spear: drawn and not blown apart (a floating body does). */
+  carries(id: number): boolean {
+    const a = this.animals.find((x) => x.id === id);
+    return !!a && !a.hidden && a.phase !== MarinePhase.Burst;
+  }
+
+  /** Where animal `id` is and which way it faces, or null for none. */
+  pose(id: number): { x: number; y: number; z: number; yaw: number; pitch: number } | null {
+    const a = this.animals.find((x) => x.id === id);
+    return a ? { x: a.x, y: a.y, z: a.z, yaw: a.yaw, pitch: a.pitch } : null;
   }
 
   /** Distance (m) from (x, z) to the nearest shark in a feeding frenzy, or Infinity: a thrown dog in the bay reads it. */

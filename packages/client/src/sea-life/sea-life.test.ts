@@ -142,4 +142,35 @@ describe('manatees', () => {
     expect(size.x / size.z).toBeLessThan(0.4);
     g.dispose();
   });
+
+  it('jerks a parried shark in a burst of blood and spray, with spears riding its body', () => {
+    const life = new SeaLife(null, { count: 5, range: 100, lod: 0 });
+    const blood: number[] = [];
+    const churn: number[] = [];
+    life.onBlood = (_x, _y, _z, amount) => blood.push(amount);
+    life.onChurn = (_x, _z, size) => churn.push(size);
+    life.update([shark({ phase: MarinePhase.Charge })], camera(), 1 / 60);
+    expect(life.mount(1)).not.toBeNull();
+    expect(churn).toHaveLength(0);
+    life.update([shark({ phase: MarinePhase.Flinch })], camera(), 1 / 60);
+    expect(churn).toHaveLength(1);
+    expect(blood.length).toBeGreaterThan(0);
+    const views = (life as unknown as { views: Map<number, { root: THREE.Group }> }).views;
+    const rest = new THREE.Quaternion();
+    const root = views.get(1)!.root;
+    life.update([shark({ phase: MarinePhase.Charge })], camera(), 1 / 60);
+    rest.copy(root.quaternion);
+    life.update([shark({ phase: MarinePhase.Flinch })], camera(), 1 / 60);
+    // Thrown off its heading at once, and one splash for the whole flinch.
+    expect(root.quaternion.angleTo(rest)).toBeGreaterThan(0.3);
+    life.update([shark({ phase: MarinePhase.Flinch })], camera(), 1 / 60);
+    expect(churn).toHaveLength(2);
+    // The mount follows the body: the shark's place is in the matrix.
+    const at = new THREE.Vector3().setFromMatrixPosition(life.mount(1)!.matrix);
+    expect(at.toArray()).toEqual([0, WATER_LEVEL - 1, -10]);
+    // Gone from the water (blown apart or out of range): nothing to ride.
+    life.update([], camera(), 1 / 60);
+    expect(life.mount(1)).toBeNull();
+    life.dispose();
+  });
 });

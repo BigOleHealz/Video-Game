@@ -23,7 +23,8 @@ import { DogVoices } from './audio/dog-voices';
 import { DogAct, isDogId, meleeTarget, type DogSnapshot } from '@game/shared';
 import { DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
 import { dogPrompt } from './dog-prompt';
-import { holdsSpeargun, Spears } from './speargun';
+import { holdsSpeargun, Spears, SPEAR_SPEED } from './speargun';
+import { FISH, fishOf, fishPose, SCHOOLS, SpearHit, TICK_HZ as SPEAR_TICK_HZ, WATER_LEVEL as SPEAR_WATER_LEVEL, type FishPose } from '@game/shared';
 import { GearUi } from './gear-ui';
 import { DrunkUi } from './drunk-ui';
 import { DrinkView } from './drink-view';
@@ -1466,6 +1467,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Spear shafts in flight; each leaves its diver's speargun muzzle.
   const spears = new Spears();
   world.scene.add(spears.mesh);
+  // Spears stuck in a sea animal ride its drawn body.
+  spears.mountOf = (id) => seaLife.mount(id);
   const spearMuzzle = new THREE.Vector3();
   const spearFrom = (id: number, fallback: readonly number[]): number[] => (weapons.spearMuzzle(id, spearMuzzle) ? [spearMuzzle.x, spearMuzzle.y, spearMuzzle.z] : [...fallback]);
   const bags = new CashBags();
@@ -1647,6 +1650,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
   world.scene.add(reefFish.group);
   const spearUi = new SpearUi(detectTouch(location.search));
+  const speared: FishPose = { x: 0, z: 0, depth: 0, yaw: 0, roll: 0, scale: 1 };
+  const spearDir = new THREE.Vector3();
+  /** A fish the server says was speared: it hangs on the shaft, rolls over and sinks (`delay` seconds on, when the shaft lands). */
+  const spearFish = (shot: { from: readonly number[]; to: readonly number[]; tick: number; target: number }, delay: number): void => {
+    const which = fishOf(shot.target);
+    const school = which ? SCHOOLS[which.school] : undefined;
+    if (!which || !school) return;
+    const spec = FISH[school.kind]!;
+    fishPose(school, which.fish, shot.tick / SPEAR_TICK_HZ, null, speared);
+    const y = SPEAR_WATER_LEVEL - speared.depth;
+    const size = { x: spec.width * speared.scale, y: spec.height * speared.scale, z: spec.length * speared.scale };
+    spearDir.set(shot.to[0]! - shot.from[0]!, shot.to[1]! - shot.from[1]!, shot.to[2]! - shot.from[2]!);
+    const dead = reefFish.spear(school.kind, speared.x, y, speared.z, speared.yaw, size, spearDir, seabedY(layout.lands, speared.x, speared.z), delay);
+    if (dead) spears.carry(dead.mount, dead.at.toArray(), dead.dir.toArray(), delay, 24);
+  };
   // Gulls over the water: posed from the tick; the server says which were shot (they burst in feathers) and when a flock is scared.
   const birds = new BirdsView(profile.tier === 'low' ? 110 : 170, profile.tier !== 'low', (x, y, z) => fx.spatter(x, y, z));
   birds.onCall = (x, y, z, alarm) => audio.gull({ x, y, z }, alarm);
@@ -2346,18 +2364,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onSpear(state) {
       spearUi.update(state);
+      /** Seconds until the shaft of the newest shot at each animal lands there, which is when its stuck spear shows. */
+      const landing = new Map<number, number>();
       for (const shot of state.shots) {
         waterBlood.shot(shot);
+        if (shot.parry && shot.shooter === playerId) spearUi.parried();
         // Our own shot was drawn when we fired: move that shaft to where the server says it stopped.
         const drawn = shot.shooter === playerId ? spears.pending(playerId, 1) : null;
-        if (drawn) {
-          spears.retarget(drawn, shot.to);
-          continue;
+        let flight = drawn;
+        if (drawn) spears.retarget(drawn, shot.to);
+        else {
+          const [dx, dy, dz] = [shot.to[0] - shot.from[0], shot.to[1] - shot.from[1], shot.to[2] - shot.from[2]];
+          if (shot.shooter !== playerId) weapons.spearFired(shot.shooter, Math.atan2(dy, Math.hypot(dx, dz)));
+          flight = spears.launch(shot.shooter, spearFrom(shot.shooter, shot.from), shot.to);
         }
-        const [dx, dy, dz] = [shot.to[0] - shot.from[0], shot.to[1] - shot.from[1], shot.to[2] - shot.from[2]];
-        if (shot.shooter !== playerId) weapons.spearFired(shot.shooter, Math.atan2(dy, Math.hypot(dx, dz)));
-        spears.launch(shot.shooter, spearFrom(shot.shooter, shot.from), shot.to);
+        if (!flight || shot.hit === SpearHit.Miss) continue;
+        // It ends in a body: the shaft is gone on landing and the stuck one (or the carcass's) takes over there.
+        flight.lodged = true;
+        const left = Math.max(0, flight.from.distanceTo(flight.to) / SPEAR_SPEED - flight.age);
+        if (shot.hit === SpearHit.Animal) landing.set(shot.target, left);
+        else spearFish(shot, left);
       }
+      spears.syncLodged(state.stuck, (animal) => landing.get(animal) ?? 0);
     },
     onVolley(state) {
       volley.update(state, playerId);
@@ -2776,7 +2804,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, seatsReady: seatsView.ready, seatsBuilt: seatsView.built, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
-    get reef() { return { drawn: reefFish.drawn, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
+    get reef() { return { drawn: reefFish.drawn, dead: reefFish.dead, stuck: spears.stuck, spearsDrawn: spears.mesh.count, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
     marine: [] as MarineSnapshot[],
     /** The tick `marine` was sampled at (what this client was drawing then). */
     marineTick: 0,
@@ -4096,7 +4124,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       drawBurst(e, seaGoreSinks, seaGoreLevel, profile.tier === 'low' ? 10 : 22, goreSettings?.spray ?? 1);
     }
     waterBlood.update(frameDt, animals);
-    reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
+    reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position, frameDt);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);
     spearUi.frame(predictor?.state ?? null, estimatedTick);
     const jawHolding = new Set<string>();
