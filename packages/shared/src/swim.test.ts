@@ -129,6 +129,32 @@ describe('swimming', () => {
     sim.dispose();
   });
 
+  it('swims along the view pitch under water: forward while looking down dives, looking up rises', () => {
+    const { sim, run } = intoWater();
+    run(east(), 240);
+    run(still(Buttons.Dive), 10);
+    const forward = (pitch: number): Omit<InputCommand, 'seq'> => ({ moveX: 0, moveZ: -1, yaw: 0, pitch, buttons: 0 });
+    const level = swimDepth(run(still(), 1));
+    // Straight ahead and level: depth holds.
+    expect(swimDepth(run(forward(0), 30))).toBeCloseTo(level, 5);
+    // Looking down 45 degrees: sinks about as fast as it travels north, and faster than C alone ever dived it before (1.8 m/s).
+    const z0 = sim.players.get(1)!.z;
+    const down = run(forward(-Math.PI / 4), 30);
+    expect(swimDepth(down) - level).toBeGreaterThan(1.8 * 0.7);
+    expect(z0 - down.z).toBeGreaterThan(1);
+    // Looking up: rises, and stops at the surface.
+    const up = run(forward(1), 150);
+    expect(swimDepth(up)).toBe(0);
+    sim.dispose();
+  });
+
+  it('keeps the stroke flat at the surface whatever the pitch', () => {
+    const { sim, run } = intoWater();
+    const p = run({ moveX: 0, moveZ: -1, yaw: 0, pitch: -1, buttons: 0 }, 60);
+    expect(swimDepth(p)).toBe(0);
+    sim.dispose();
+  });
+
   it('stops above the seabed', () => {
     const { sim, run } = intoWater();
     const p = run(still(Buttons.Dive), 300);
