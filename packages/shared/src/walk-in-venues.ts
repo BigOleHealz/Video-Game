@@ -191,7 +191,7 @@ function bodega(f: VenueFrame): Furniture[] {
   if (spots.at(-1) !== undefined && spots.length > 1) f.put('ice-chest', spots.at(-1)!, 0.4, 1.2, 0.72, 0.88, 'back', 0xeef3f6);
   let a = 0.4;
   for (const [p, q] of [...fronts, [A, A] as [number, number]]) {
-    if (p - a > 1.6) f.put('flyers', (a + p) / 2, 0.03, p - a - 1.2, 0.01, 2.6, 'back', 0xf5f0e0, false, 0.6);
+    if (p - a > 1.6) f.put('flyers', (a + p) / 2, 0.03, p - a - 1.2, 0.01, 1.5, 'back', 0xf5f0e0, false, 0.75);
     a = q;
   }
   // Strip lights the length of the shop.
