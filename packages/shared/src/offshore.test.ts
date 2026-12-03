@@ -145,7 +145,7 @@ describe('rocks on the drop-off', () => {
   }
 
   it('stand under a swimmer: diving onto one stops on its top', () => {
-    const top = rockTopY(rock.x, rock.z);
+    const top = rockTopY(lands, rock.x, rock.z);
     expect(top).toBeGreaterThan(deepSeabedY(rock.x, rock.z) + 0.5);
     const { sim, run } = diver(rock.x, WATER_LEVEL - 2, rock.z);
     const p = run({ moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Dive }, 30 * 40);
@@ -158,14 +158,14 @@ describe('rocks on the drop-off', () => {
 
   it('stop a swimmer coming at one low from the open sea, who can then rise and swim over it', () => {
     // Out from the rock (north, past the wall), low enough that the rock stands well above the swimmer.
-    const top = rockTopY(rock.x, rock.z);
+    const top = rockTopY(lands, rock.x, rock.z);
     const start = { x: rock.x, z: rock.z - 25 };
     const y = Math.max(top - 2.5, deepSeabedY(start.x, start.z) - 0.5);
     const { sim, run } = diver(start.x, y, start.z);
     // Swim south at it, holding depth: never into the rock's box.
     const south: Omit<InputCommand, 'seq'> = { moveX: 0, moveZ: 1, yaw: 0, buttons: 0 };
     let p = run(south, 30 * 12);
-    expect(rockTopY(p.x, p.z)).toBeLessThan(p.y + 0.5);
+    expect(rockTopY(lands, p.x, p.z)).toBeLessThan(p.y + 0.5);
     expect(p.z).toBeLessThan(rock.z);
     // Rise and carry on: over it.
     run({ ...south, buttons: Buttons.Rise }, 30 * 3);

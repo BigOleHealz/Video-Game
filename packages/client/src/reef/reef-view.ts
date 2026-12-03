@@ -271,7 +271,8 @@ const SWAY: Partial<Record<CoralKind, number>> = {
   [CoralKind.TubeSponge]: 0.01,
 };
 
-function softMaterial(kind: CoralKind, fan: THREE.Texture | null): THREE.MeshStandardNodeMaterial {
+/** The code-built kinds' material (shared with the outcrops' growth). */
+export function softMaterial(kind: CoralKind, fan: THREE.Texture | null): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
   const tint = new THREE.Color(SOFT_TINT[kind] ?? 0xffffff);
   const base = vertexColor().rgb.mul(vec3(tint.r, tint.g, tint.b));
