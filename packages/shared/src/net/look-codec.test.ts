@@ -51,25 +51,25 @@ describe('looks', () => {
     expect(new Set(PLAYER_BODIES.map((b) => b.model)).size).toBe(PLAYER_BODIES.length);
   });
 
-  it('offers the Hasidic body, and a saved look naming it keeps it', () => {
+  it('hides the Hasidic body from everyone but the owner', () => {
     const hasidic = PLAYER_BODIES.findIndex((b) => b.model === 'characters/civilian-33');
     expect(hasidic).toBeGreaterThan(0);
-    expect(PLAYER_BODIES[hasidic]!.hidden).toBeUndefined();
-    expect(normalizeLook({ body: hasidic })).toEqual(look(hasidic));
-    expect(lookFromHex(lookToHex(look(hasidic)))).toEqual(look(hasidic));
+    expect(PLAYER_BODIES[hasidic]!.hidden).toBe(true);
+    // Others: a saved or sent look naming him falls back to the default body.
+    expect(normalizeLook({ body: hasidic })).toEqual(DEFAULT_LOOK);
+    expect(lookFromHex(lookToHex(look(hasidic)))).toEqual(DEFAULT_LOOK);
+    // The owner (unlocked on the server, or holding the code on this device) keeps him.
+    expect(normalizeLook({ body: hasidic }, true)).toEqual(look(hasidic));
+    expect(lookFromHex(lookToHex(look(hasidic)), true)).toEqual(look(hasidic));
+    // Each sex still has a body to pick from, so the editor's step never lands on an empty list.
+    for (const sex of ['female', 'male'] as const) expect(PLAYER_BODIES.some((b) => b.sex === sex && !b.hidden)).toBe(true);
   });
 
-  it('falls back to the default for a body marked hidden', () => {
-    // The hidden flag keeps a body in the list (saves index it) while taking it out of the picker.
-    const hasidic = PLAYER_BODIES.findIndex((b) => b.model === 'characters/civilian-33');
-    const body = PLAYER_BODIES[hasidic] as { hidden?: true };
-    body.hidden = true;
-    try {
-      expect(normalizeLook({ body: hasidic })).toEqual(DEFAULT_LOOK);
-      expect(lookFromHex(lookToHex(look(hasidic)))).toEqual(DEFAULT_LOOK);
-    } finally {
-      delete body.hidden;
-    }
+  it('round-trips the owner unlock and refuses an over-long code', () => {
+    const msg = { type: MessageType.OwnerUnlock, code: 'open-sesame-42' } as const;
+    expect(decode(encode(msg))).toEqual(msg);
+    expect(decode(encode({ type: MessageType.OwnerUnlock, code: '' }))).toEqual({ type: MessageType.OwnerUnlock, code: '' });
+    expect(() => encode({ type: MessageType.OwnerUnlock, code: 'x'.repeat(65) })).toThrow();
   });
 
   it('saves as hex and reads back', () => {

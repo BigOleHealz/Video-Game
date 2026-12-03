@@ -8,13 +8,13 @@ import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared'
 import { FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
-import { bodyOf, clipsOf, loadLook } from './player-look';
+import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
-import { nearestFish, ReefFish } from './reef-fish';
+import { fishOfKind, nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { poseLedgeHands, unposeLedgeHands } from './ledge-pose';
 import { poseDockLadder, poseLadder, unposeLadder } from './ladder-pose';
@@ -200,6 +200,7 @@ import { World } from './world';
 import { createFrame } from './post';
 import { CollapseView } from './collapse-view';
 import { BuildingFireView, FIRE_BUDGET } from './building-fire-view';
+import { SootView } from './soot-view';
 import { SCAR_BUDGET, WallScars } from './wall-scars';
 import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
@@ -508,6 +509,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let collapseView: CollapseView | null = null;
   /** Burning buildings' flames and smoke columns (building-fire-view.ts); made with the effects (below). */
   let buildingFireView: BuildingFireView | null = null;
+  /** Soot on burnt rooms (soot-view.ts). */
+  let sootView: SootView | null = null;
   /** A destructible building stood up again (the server's rebuild, or the debug hook). */
   const rebuild = (index: number): void => {
     const b = sim.destruction.buildings[index];
@@ -1679,7 +1682,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     smoulder: (key, x, y, z, strength, dt) => fx.rubbleSmoke(key, x, y, z, strength, dt),
   });
   world.scene.add(collapseView.group);
-  buildingFireView = new BuildingFireView(new FireCells(sim.destruction), {
+  const fireCells = new FireCells(sim.destruction);
+  sootView = new SootView(fireCells, sim.destruction);
+  world.scene.add(sootView.mesh);
+  buildingFireView = new BuildingFireView(fireCells, {
     cellFire: (key, x0, x1, y0, y1, z0, z1, heat, dt) => fx.cellFire(key, x0, x1, y0, y1, z0, z1, heat, dt, camera),
     column: (key, x, y, z, strength, spread, dt) => fx.fireColumn(key, x, y, z, strength, spread, dt),
   }, FIRE_BUDGET[profile.tier]);
@@ -1701,6 +1707,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     return at;
   };
   disposers.push(() => {
+    sootView?.dispose();
     buildingFireView?.dispose();
     collapseView?.dispose();
     moundMaterial.dispose();
@@ -2717,13 +2724,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       holdReconnect = 0;
       reconnectTimer = window.setTimeout(() => {
         if (ended) return;
-        connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket });
+        connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket, ownerCode: loadOwnerCode() });
         connection.connect();
       }, wait);
     },
   };
   // Opened after the first frame (below).
-  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket });
+  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket, ownerCode: loadOwnerCode() });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice, next?: string): void => {
     if (ended) return;
@@ -3125,7 +3132,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get jellies() { return { drawn: seaJellies.drawn, total: seaJellies.jellies.length, group: seaJellies.group.visible, poseOf: (kind: number, n = 0) => seaJellies.poseOf(kind as JellyKind, n), freeze: (t: number | null) => { seaJellies.frozen = t; } }; },
     get rays() { return { drawn: seaRays.drawn, total: seaRays.rays.length, group: seaRays.group.visible, poseOf: (kind: number, n = 0) => seaRays.poseOf(kind as RayKind, n), freeze: (t: number | null) => { seaRays.frozen = t; } }; },
     get seabed() { return { drawn: seabedLife.drawn, total: seabedLife.critters.length, group: seabedLife.group.visible, meshes: seabedLife.group.children.map((c) => c.name), poseOf: (kind: number, n = 0) => seabedLife.poseOf(kind as CritterKind, n), freeze: (t: number | null) => { seabedLife.frozen = t; } }; },
-    get reef() { return { drawn: reefFish.drawn, dead: reefFish.dead, stuck: spears.stuck, spearsDrawn: spears.mesh.count, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
+    get reef() { return { drawn: reefFish.drawn, loaded: reefFish.loaded, dead: reefFish.dead, stuck: spears.stuck, spearsDrawn: spears.mesh.count, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
     marine: [] as MarineSnapshot[],
     /** The tick `marine` was sampled at (what this client was drawing then). */
     marineTick: 0,
@@ -3158,6 +3165,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get mounds() { return collapseView?.count ?? 0; },
     /** Building fire cells burning now (building-fire-view.ts). */
     get buildingFires() { return buildingFireView?.burning ?? 0; },
+    /** Soot shells laid on burnt rooms (soot-view.ts). */
+    get soot() { return sootView?.count ?? 0; },
     /** Scars on walls (wall-scars.ts): pocks and blast soot showing. */
     get scars() { return wallScars.counts; },
     /** For screenshots: a round fired from one world point toward another, as far as it goes (pock and chips where it strikes). */
@@ -3349,6 +3358,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       input.pitch = Math.atan2(f.y - o.oy, Math.hypot(f.x - o.ox, f.z - o.oz));
       return f.distance;
     },
+    /** For tests and screenshots: where each fish of species `kind` (a FishKind) is as drawn now. */
+    fishOfKind: (kind: number) => fishOfKind(kind, input.viewTick, spearUi.latest),
     /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
     view: null as number[] | null,
     /** Screenshot camera following our own body: [right, up, back] (m) in its heading's frame, or null. */
@@ -5346,6 +5357,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     flames(frameDt * debug.fxSpeed);
     collapseView?.update(frameDt * debug.fxSpeed);
     buildingFireView?.update(serverTick(), camera.position.x, camera.position.y, camera.position.z, frameDt * debug.fxSpeed);
+    if (buildingFireView) sootView?.update(buildingFireView.lit, buildingFireView.burnt, serverTick(), sim.destruction.order.length);
     wallScars.update();
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night), world.night);
     fx.shakeCamera(camera, frameDt);
@@ -5666,6 +5678,17 @@ function boot(): void {
   else if (params.has('military')) enter('', 'military');
   else if (params.has('play')) enter('', isGameMode(playMode) ? playMode : 'free');
   else home();
+}
+
+// ?owner=<code> is stored on this device once; the address bar is then cleaned so the code is not left in history.
+loadOwnerCode(location.search);
+const cleaned = stripOwnerCodeFlag(location.href);
+if (cleaned) {
+  try {
+    history.replaceState(null, '', cleaned);
+  } catch {
+    /* the page keeps its address */
+  }
 }
 
 boot();

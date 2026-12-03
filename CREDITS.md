@@ -28,7 +28,7 @@ https://huggingface.co/datasets/allenai/objaverse (uid 38b40ba469be42dfb319e01ce
 
 A sea bream, used as the Atlantic spadefish on the East Quay reef: the nearest realistic deep-bodied silver
 reef fish under a free licence. Rig and animation baked to the rest pose and removed, reduced to 3,500
-triangles, oriented and scaled to 1 m (tools/assets/src/import-model.ts).
+triangles, oriented and scaled to 1 m (tools/assets/src/import-model.ts). Its two materials (body and head) are packed into one atlas and one mesh so the instanced school draws the whole fish (tools/assets/src/make-fish.ts).
 
 ## boat-jetski
 
@@ -1685,6 +1685,71 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Used as the light machine gun in Zombie Survival. Converted with `tools/assets/src/import-model.ts` (turned muzzle-forward, sized to 1.04 m). Nothing was remodelled or repainted.
+
+## fish/yellowfin-tuna
+
+"CC0 キハダ 🐟 Yellowfin Tuna, Thunnus albacares" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-yellowfin-tuna-thunnus-albacares-d4eeea976932414d91fc786ce6cec547
+Released under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attribution not required; listed for provenance).
+
+The yellowfin tuna of the open sea (1.25 m body in game). A photogrammetry scan of a market fish (1,387,218 triangles). Reduced to about 6,000 triangles with Blender's collapse decimator (tools/rig/decimate.py), its UDIM texture tiles packed into one atlas and the colour-chart card in the scan dropped (tools/assets/src/make-fish.ts), then turned nose to -X and sized to 1 m by tools/assets/src/import-model.ts. Nothing was repainted. Swimming is applied in game.
+
+## fish/bluefin-tuna
+
+"CC0 クロマグロ 🐟 Pacific Bluefin Tuna, T. orientalis" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-pacific-bluefin-tuna-t-orientalis-88d6e843abfb44d086341323e99b83ac
+Released under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attribution not required; listed for provenance).
+
+The bluefin tuna of the deep water (1.6 m body in game). A photogrammetry scan of a market fish (1,167,187 triangles). Reduced to about 6,000 triangles with Blender's collapse decimator (tools/rig/decimate.py), its UDIM texture tiles packed into one atlas and the colour-chart card in the scan dropped (tools/assets/src/make-fish.ts), then turned nose to -X and sized to 1 m by tools/assets/src/import-model.ts. Nothing was repainted. Swimming is applied in game.
+
+## fish/spanish-mackerel
+
+"CC0 サワラ 🐟 Japanese Spanish Mackerel" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-japanese-spanish-mackerel-517178970aec4501a1e5cb7c8d21d14b
+Released under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attribution not required; listed for provenance).
+
+The Spanish mackerel that streak along the edge of the shelf. A photogrammetry scan of a market fish (1,288,871 triangles). Reduced to about 6,000 triangles with Blender's collapse decimator (tools/rig/decimate.py), its UDIM texture tiles packed into one atlas and the colour-chart card in the scan dropped (tools/assets/src/make-fish.ts), then turned nose to -X and sized to 1 m by tools/assets/src/import-model.ts. Nothing was repainted. Swimming is applied in game.
+
+## fish/amberjack
+
+"CC0 カンパチ 🐟 Greater Amberjack, Seriola dumerili" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-greater-amberjack-seriola-dumerili-a8a9844f9d994ada85a89979c9512b77
+Released under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attribution not required; listed for provenance).
+
+The greater amberjack patrolling the reef edge. A photogrammetry scan of a market fish (1,367,265 triangles). Reduced to about 6,000 triangles with Blender's collapse decimator (tools/rig/decimate.py), its UDIM texture tiles packed into one atlas and the colour-chart card in the scan dropped (tools/assets/src/make-fish.ts), then turned nose to -X and sized to 1 m by tools/assets/src/import-model.ts. Nothing was repainted. Swimming is applied in game.
+
+## fish/giant-trevally
+
+"CC0 ロウニンアジ 🐟 Giant Trevally, Caranx ignobilis" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-giant-trevally-caranx-ignobilis-e6446df50ba746ed8ce8a3dd66b3b8e8
+Released under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attribution not required; listed for provenance).
+
+The giant trevally hunting along the reef edge. A photogrammetry scan of a market fish (483,223 triangles). Reduced to about 6,000 triangles with Blender's collapse decimator (tools/rig/decimate.py), its UDIM texture tiles packed into one atlas and the colour-chart card in the scan dropped (tools/assets/src/make-fish.ts), then turned nose to -X and sized to 1 m by tools/assets/src/import-model.ts. Nothing was repainted. Swimming is applied in game.
+
+## fish/grouper
+
+"CC0 キジハタ 🐟 Hong Kong Grouper, E. akaara" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-hong-kong-grouper-e-akaara-4ddbc1a350904a8e9ea2f4985e55edee
+Released under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attribution not required; listed for provenance).
+
+The grouper over the patch reefs and the wreck. A photogrammetry scan of a market fish (1,533,057 triangles). Reduced to about 6,000 triangles with Blender's collapse decimator (tools/rig/decimate.py), its UDIM texture tiles packed into one atlas and the colour-chart card in the scan dropped (tools/assets/src/make-fish.ts), then turned nose to -X and sized to 1 m by tools/assets/src/import-model.ts. Nothing was repainted. Swimming is applied in game.
+
+## fish/snapper
+
+"CC0 オキフエダイ 🐟 Blacktail Snapper, Lutjanus fulvus" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-blacktail-snapper-lutjanus-fulvus-fcd035d681c74e1ea597cefb5caec202
+Released under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attribution not required; listed for provenance).
+
+The snapper schools of the patch reefs. A photogrammetry scan of a market fish (387,973 triangles). Reduced to about 6,000 triangles with Blender's collapse decimator (tools/rig/decimate.py), its UDIM texture tiles packed into one atlas and the colour-chart card in the scan dropped (tools/assets/src/make-fish.ts), then turned nose to -X and sized to 1 m by tools/assets/src/import-model.ts. Nothing was repainted. Swimming is applied in game.
+
+## fish/marlin
+
+"Striped Marlin" by Rainbow Yoshi Gun
+https://sketchfab.com/3d-models/striped-marlin-84fe6874a67e4eb19b40b3570ae55adb
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The marlin of the open sea (3 m body in game, bill included). Reduced from 87,914 to 6,000 triangles with Blender's collapse decimator (tools/rig/decimate.py), repacked by tools/assets/src/make-fish.ts, then turned nose to -X and sized to 1 m by tools/assets/src/import-model.ts. Nothing was repainted. Swimming is applied in game.
 
 ## Seabed life (assets/models/seabed)
 

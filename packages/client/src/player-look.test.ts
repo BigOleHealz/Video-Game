@@ -80,3 +80,37 @@ describe('body tones', () => {
     }
   });
 });
+
+describe('owner code', () => {
+  it('stores ?owner= once and reads it back, unless storage is off', async () => {
+    const { loadOwnerCode, OWNER_CODE_KEY, ownerUnlockedHere } = await import('./player-look');
+    const store = new Map<string, string>();
+    const s = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    expect(loadOwnerCode('', s)).toBeNull();
+    expect(ownerUnlockedHere(s)).toBe(false);
+    expect(loadOwnerCode('?owner=open-sesame', s)).toBe('open-sesame');
+    expect(store.get(OWNER_CODE_KEY)).toBe('open-sesame');
+    expect(loadOwnerCode('', s)).toBe('open-sesame');
+    expect(ownerUnlockedHere(s)).toBe(true);
+    // A code too long for the wire is ignored rather than stored.
+    expect(loadOwnerCode(`?owner=${'x'.repeat(65)}`, s)).toBe('open-sesame');
+  });
+
+  it('drops the owner flag from the address bar and keeps the rest', async () => {
+    const { stripOwnerCodeFlag } = await import('./player-look');
+    expect(stripOwnerCodeFlag('https://game.test/?owner=abc&room=bay-2')).toBe('https://game.test/?room=bay-2');
+    expect(stripOwnerCodeFlag('https://game.test/?room=bay-2')).toBeNull();
+  });
+
+  it('lets the owner keep the hidden body in a saved look', async () => {
+    const { loadLook, saveLook, OWNER_CODE_KEY } = await import('./player-look');
+    const hasidic = PLAYER_BODIES.findIndex((b) => b.model === 'characters/civilian-33');
+    const store = new Map<string, string>();
+    const s = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    saveLook({ ...DEFAULT_LOOK, body: hasidic }, s);
+    expect(loadLook('', s).body).toBe(0);
+    store.set(OWNER_CODE_KEY, 'open-sesame');
+    saveLook({ ...DEFAULT_LOOK, body: hasidic }, s);
+    expect(loadLook('', s).body).toBe(hasidic);
+  });
+});

@@ -23,7 +23,7 @@ import type { FishSpecies } from './spearfish';
 export const CritterKind = { BlueCrab: 0, SpinyLobster: 1, HermitCrab: 2, CushionStar: 3, SeaUrchin: 4, SeaCucumber: 5, Loggerhead: 6 } as const;
 export type CritterKind = (typeof CritterKind)[keyof typeof CritterKind];
 
-export interface CritterSpecies extends FishSpecies {
+export interface CritterSpecies extends Pick<FishSpecies, 'name' | 'length' | 'height' | 'width' | 'value'> {
   /** Whether a speargun may take it. */
   spearable: boolean;
   /** Where it lives, for the field guide and the placement tables. */
