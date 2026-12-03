@@ -61,7 +61,7 @@ const DRESS = 90;
  * green box. The full hedges are about 130k triangles of alpha-tested cards: drawn from the basketball court 146 m away
  * they took the Low tier from 7.7 to 1.4 fps in software rendering, and at that range a card is under a pixel anyway.
  */
-const HEDGE_DETAIL = { low: 70, medium: 120, high: 120 } as const;
+const HEDGE_DETAIL = { low: 35, medium: 120, high: 120 } as const;
 
 /** Distance (m) from the camera to a box's footprint on the ground; 0 inside it. */
 export const distanceToBounds = (b: { west: number; east: number; north: number; south: number }, x: number, z: number): number =>

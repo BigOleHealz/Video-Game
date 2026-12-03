@@ -217,7 +217,9 @@ export class FoliageView {
 
   /** A clipped boxwood ball (an ellipsoid with radii rx, ry, rz) centred on x, y, z. */
   ball(x: number, y: number, z: number, rx: number, ry = rx, rz = rx): void {
-    const geo = new THREE.SphereGeometry(1, this.cell < 0.25 ? 36 : 24, this.cell < 0.25 ? 24 : 16);
+    // Low's balls are coarser: a parterre has over a hundred of them, and at 24 by 16 they were most of its triangles.
+    const [w, h] = this.cell < 0.25 ? [36, 24] : !this.o.shadows ? [14, 9] : [24, 16];
+    const geo = new THREE.SphereGeometry(1, w, h);
     this.shape(geo, (px, py, pz) => [px * rx, py * ry, pz * rz, px / rx, py / ry, pz / rz], x, y, z, 0.04 * this.bump);
     const area = 4 * Math.PI * Math.pow((Math.pow(rx * ry, 1.6) + Math.pow(rx * rz, 1.6) + Math.pow(ry * rz, 1.6)) / 3, 1 / 1.6);
     const n = Math.round(area * this.density);

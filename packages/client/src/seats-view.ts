@@ -51,7 +51,8 @@ export class SeatsView {
    */
   inPocket = false;
 
-  constructor(props: readonly KnockableProp[]) {
+  /** `lod`: the models' LOD (Low draws the lighter one: a cafe's or a dining room's chairs are tens of thousands of triangles). */
+  constructor(props: readonly KnockableProp[], private readonly lod = 0) {
     this.group.name = 'seats';
     for (const p of props) {
       if (!isSeatKind(p.kind) || !p.seat) continue;
@@ -105,7 +106,7 @@ export class SeatsView {
       [...c.byModel].map(async ([key, list]) => {
         const model = list[0]!.seat!.model;
         if (!assets.has(model)) return;
-        const gltf = await assets.gltf(model);
+        const gltf = await assets.gltf(model, this.lod);
         const root = gltf.scene;
         root.updateMatrixWorld(true);
         // Fitted as the houses fit theirs: scaled to the piece's height, centred on its footprint, base on y = 0.

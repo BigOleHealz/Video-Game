@@ -11,6 +11,8 @@ import type { Placement } from './kit/plan';
 export const PALM_MODEL = 'marina-palm';
 /** The same palm with about 40% of its fronds, drawn past the tier's `palmNear`. */
 export const PALM_FAR_MODEL = 'marina-palm-far';
+/** The same palm with about 12% of its fronds (1,073 triangles), drawn past the tier's `palmDistant` (Low only). */
+export const PALM_DISTANT_MODEL = 'marina-palm-distant';
 
 interface PalmPart {
   mesh: THREE.InstancedMesh;
@@ -22,14 +24,16 @@ interface PalmPart {
  * Splits the palms (bounding spheres) into those drawn as the full model and as the lighter one, by distance from `eye`
  * on the ground plane: none past `range`; the full model within `near` (or everywhere, with no lighter model), whether in
  * view or not when `range` is unlimited, so its shadow can fall into view; the lighter model only in view, since it casts
- * no shadow. Fills `out` (indices, in order) and returns it.
+ * no shadow. With an `out.distant` list, the lighter palms past `distant` go in it instead of `far` (the lightest model).
+ * Fills `out` (indices, in order) and returns it.
  */
-export function palmSets(
+export function palmSets<T extends { near: number[]; far: number[]; distant?: number[] }>(
   at: readonly THREE.Sphere[], eye: THREE.Vector3, range: number, near: number, lighter: boolean, inView: (palm: THREE.Sphere) => boolean,
-  out: { near: number[]; far: number[] },
-): { near: number[]; far: number[] } {
+  out: T, distant = Infinity,
+): T {
   out.near.length = 0;
   out.far.length = 0;
+  if (out.distant) out.distant.length = 0;
   const limited = Number.isFinite(range);
   for (let i = 0; i < at.length; i++) {
     const palm = at[i]!;
@@ -37,7 +41,7 @@ export function palmSets(
     if (d > range) continue;
     if (!lighter || d <= near) {
       if (!limited || inView(palm)) out.near.push(i);
-    } else if (inView(palm)) out.far.push(i);
+    } else if (inView(palm)) (out.distant && d > distant ? out.distant : out.far).push(i);
   }
   return out;
 }
@@ -54,11 +58,11 @@ export class StreetProps {
   private phase = [uniform(new THREE.Vector3()), uniform(new THREE.Vector3())];
 
   /** Palm trunks' positions and, per palm sub-mesh, every palm's matrix (for culling by {@link cullPalms}). */
-  private palms: { at: THREE.Sphere[]; scale: number[]; near: PalmPart[]; far: PalmPart[] } = { at: [], scale: [], near: [], far: [] };
+  private palms: { at: THREE.Sphere[]; scale: number[]; near: PalmPart[]; far: PalmPart[]; distant: PalmPart[] } = { at: [], scale: [], near: [], far: [], distant: [] };
   /** Each palm's current pose (standing, or where a fall left it), before a sub-mesh's own transform. */
   private palmBase: THREE.Matrix4[] = [];
   private palmsDirty = true;
-  private sets = { near: [] as number[], far: [] as number[] };
+  private sets = { near: [] as number[], far: [] as number[], distant: [] as number[] };
   private readonly lastEye = new THREE.Vector3(1e9, 0, 0);
   private readonly lastView = new THREE.Matrix4();
   /** The signals: one instanced mesh per kit material, and each signal's standing matrix. */
@@ -75,7 +79,7 @@ export class StreetProps {
   private readonly at = new THREE.Vector3();
   private readonly size = new THREE.Vector3();
 
-  constructor(kit: Kit, layout: BlockLayout, private quality: { propShadows: boolean; palmRange: number; palmNear: number }) {
+  constructor(kit: Kit, layout: BlockLayout, private quality: { propShadows: boolean; palmRange: number; palmNear: number; palmDistant: number }) {
     this.group.name = 'street-props';
     const signals = signalPoses(layout);
     if (signals.length) {
@@ -191,6 +195,7 @@ export class StreetProps {
     if (!poses.length) return;
     const gltf = await assets.gltf(PALM_MODEL);
     const far = assets.has(PALM_FAR_MODEL) ? await assets.gltf(PALM_FAR_MODEL) : null;
+    const distant = far && Number.isFinite(this.quality.palmDistant) && assets.has(PALM_DISTANT_MODEL) ? await assets.gltf(PALM_DISTANT_MODEL) : null;
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     this.palmRest = poses.map((p) => new THREE.Matrix4().compose(new THREE.Vector3(p.x, 0, p.z), q.setFromAxisAngle(up, p.yaw), new THREE.Vector3(p.scale, p.scale, p.scale)));
@@ -218,6 +223,8 @@ export class StreetProps {
     // The lighter palms stand past `palmNear` (70 m on Medium, 110 m on High), beyond where a palm's shadow can reach
     // the sun's shadow box (40 m round the player): drawing them into the shadow map only cost triangles.
     if (far) parts(far, this.palms.far, false);
+    // Low's street views take in dozens of palms past 60 m (60 at 145k triangles off Palazzo Mare): the lightest there.
+    if (distant) parts(distant, this.palms.distant, false);
     // The palm's bounds, placed and scaled like each palm (yaw only turns it about its trunk, so the sphere holds).
     const bounds = new THREE.Box3().setFromObject(gltf.scene).getBoundingSphere(new THREE.Sphere());
     this.palms.at = poses.map((p) => new THREE.Sphere(new THREE.Vector3(p.x, bounds.center.y * p.scale, p.z), (bounds.radius + Math.hypot(bounds.center.x, bounds.center.z)) * p.scale));
@@ -247,9 +254,14 @@ export class StreetProps {
     this.lastEye.copy(eye);
     this.lastView.copy(view);
     this.frustum.setFromProjectionMatrix(view, camera.coordinateSystem);
-    const sets = palmSets(this.palms.at, eye, range, this.quality.palmNear, lighter, (palm) => this.frustum.intersectsSphere(palm), this.sets);
+    const sets = palmSets(this.palms.at, eye, range, this.quality.palmNear, lighter, (palm) => this.frustum.intersectsSphere(palm), this.sets, this.palms.distant.length ? this.quality.palmDistant : Infinity);
     sets.near.forEach((i, n) => { for (const part of this.palms.near) part.mesh.setMatrixAt(n, this.scratch.copy(this.palmBase[i]!).multiply(part.src)); });
     sets.far.forEach((i, n) => { for (const part of this.palms.far) part.mesh.setMatrixAt(n, this.scratch.copy(this.palmBase[i]!).multiply(part.src)); });
+    sets.distant.forEach((i, n) => { for (const part of this.palms.distant) part.mesh.setMatrixAt(n, this.scratch.copy(this.palmBase[i]!).multiply(part.src)); });
+    for (const part of this.palms.distant) {
+      part.mesh.count = sets.distant.length;
+      part.mesh.instanceMatrix.needsUpdate = true;
+    }
     const nearCount = sets.near.length;
     const farCount = sets.far.length;
     for (const part of this.palms.near) {

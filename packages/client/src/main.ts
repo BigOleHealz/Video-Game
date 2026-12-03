@@ -89,6 +89,7 @@ import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
 import { HotelLobbyView } from './hotel-lobby';
 import { HotelFloorView } from './hotel-floors';
 import { EstateHousesView } from './estate-houses';
+import { distanceToBounds } from './casa-luma-view';
 import { PalazzoMareView } from './palazzo-mare-view';
 import { EstateUi } from './estate-ui';
 import { SprintUi, nearSprintStart } from './sprint-ui';
@@ -217,11 +218,27 @@ import { downloadWorld, setupOfflineCache } from './offline/register';
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
  * though from the water or the air every bed and cleat in the bay is in view.
  */
-const DETAIL = { plants: 90, foliage: 150, fittings: 60, baseModels: 150 } as const;
+const DETAIL = { plants: 40, foliage: 150, fittings: 40, baseModels: 150, interiors: 24, interiorsOutside: 10, glassInteriors: 40 } as const;
 /** Planting under a view's group: instanced plant models, foliage beds and hedges (not the architecture beside them). */
 const PLANTING = /^instances:|-foliage$|:hedges$|^lantern-cafe:/;
 const isPlanting = (mesh: THREE.Object3D): boolean => {
   for (let o = mesh.parent; o; o = o.parent) if (PLANTING.test(o.name)) return true;
+  return false;
+};
+/**
+ * A mansion's interior (its furniture, chandeliers, kitchen and safe), built within 45 m of the house: from the street
+ * it is behind walls and glass, and was over half a million triangles at Lantern Point (the chandeliers alone 358k).
+ */
+const INTERIOR = /:interior$|^estate-interior:/;
+/**
+ * The interior's range by where the camera is: inside the house's footprint the whole of it (rooms beyond the walls are
+ * hidden anyway), outside only what is close enough to see through a window. Walking past Palazzo Mare on its avenue
+ * drew every room (~250k triangles on Low).
+ */
+const interiorRange = (houses: readonly { west: number; east: number; north: number; south: number }[], x: number, z: number): number =>
+  houses.some((b) => distanceToBounds(b, x, z) === 0) ? DETAIL.interiors : DETAIL.interiorsOutside;
+const isInterior = (mesh: THREE.Object3D): boolean => {
+  for (let o = mesh.parent; o; o = o.parent) if (INTERIOR.test(o.name)) return true;
   return false;
 };
 const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -821,6 +838,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier, destruction: sim.destruction },
   );
   world.scene.add(estateHouses.group);
+  // Interiors and loose seats are range-culled on Low only: Medium and High draw rooms whole through the windows.
+  // Casa Luma is glass from floor to ceiling: its rooms keep the full range from the street (each piece culled on its own).
+  if (profile.tier === 'low') smallCull.addRange(estateHouses.group, DETAIL.glassInteriors, isInterior);
   glassView.attach(estateHouses.group);
   disposers.push(() => { glassView.detach(estateHouses.group); estateHouses.dispose(); });
   {
@@ -844,6 +864,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     : null;
   if (palazzo) {
     world.scene.add(palazzo.group);
+    if (profile.tier === 'low') smallCull.addRange(palazzo.group, DETAIL.interiorsOutside, isInterior);
     glassView.attach(palazzo.group);
     disposers.push(() => { glassView.detach(palazzo.group); palazzo.dispose(); });
     // Mansions are destructible: the house hides its fallen chunks' triangles (and what stood on them).
@@ -1128,6 +1149,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     placeholderMaterial,
     (x, z) => onLandOrWall(layout.lands, x, z),
     profile.propShadows,
+    // Past this the cruiser draws its sloppy far LOD (28k triangles): moored across the marina, ~57k each on Low.
+    profile.tier === 'low' ? 35 : profile.tier === 'medium' ? 70 : 110,
   );
   world.scene.add(marine.group);
   marine.drawDistance = profile.drawDistance;
@@ -1520,12 +1543,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Bins, hydrants, meters, benches and café tables on the sidewalks (sourced models, loaded after the first download). */
   const streetFurniture = new StreetFurnitureView(sim.props.props, profile.furnitureRange, profile.propShadows);
   // Into the scene once its models are in and its pipelines built (StreetFurnitureView.load).
-  const showFurniture = async (group: THREE.Group): Promise<void> => {
+  const showFurniture = async (group: THREE.Group, into: THREE.Object3D = world.scene): Promise<void> => {
     await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
-    world.scene.add(group);
+    into.add(group);
   };
   /** The loose chairs and stools in the houses and the bank (built as the camera nears them). */
-  const seatsView = new SeatsView(sim.props.props);
+  const seatsView = new SeatsView(sim.props.props, profile.tier === 'low' ? 1 : 0);
+  // Indoor chairs and stools (~90k on Low at once): seen through the cafe's and Casa Luma's glass from the street, and
+  // Palazzo Mare's (behind its walls) on the same in-or-out range as the rest of its interior.
+  const seatsRoot = new THREE.Group();
+  seatsRoot.name = 'seats';
+  const palazzoSeats = new THREE.Group();
+  palazzoSeats.name = 'seats:palazzo';
+  world.scene.add(seatsRoot, palazzoSeats);
+  if (profile.tier === 'low') {
+    smallCull.addRange(seatsRoot, DETAIL.glassInteriors);
+    smallCull.addRange(palazzoSeats, DETAIL.interiorsOutside);
+  }
+  const showSeats = (group: THREE.Group): Promise<void> => {
+    const at = (group.children[0] as THREE.InstancedMesh | undefined)?.boundingSphere?.center;
+    const inPalazzo = !!at && !!palazzoEstate && distanceToBounds(palazzoEstate.house.bounds, at.x, at.z) === 0;
+    return showFurniture(group, inPalazzo ? palazzoSeats : seatsRoot);
+  };
   const propsView = new PropsView(sim, layout.lands, (id, pose) => {
     const prop = sim.props.props[id]!;
     if (isSeatKind(prop.kind)) seatsView.place(id, pose);
@@ -4365,7 +4404,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     playSeconds += frameDt;
     // The street furniture's models, once the first download is well over (they'd push it over budget).
     seatsView.inPocket = casinoRoom !== null;
-    if (haveAssets) seatsView.update(assets, camera.position.x, camera.position.z, showFurniture);
+    if (haveAssets) seatsView.update(assets, camera.position.x, camera.position.z, showSeats);
     if (haveAssets && playSeconds > JUMP_CLIPS_AFTER) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e));
     streetFurniture.update(camera.position.x, camera.position.z);
     if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || isFalling(predictor?.state ?? {}) || remotes.some((p) => isJumping(p) || isFalling(p)))) {
@@ -5125,6 +5164,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     lamps.update(target);
     pointLights.update(camera, frameDt);
     diveView.update(camera.position);
+    if (palazzo && palazzoEstate) {
+      const range = interiorRange([palazzoEstate.house.bounds], camera.position.x, camera.position.z);
+      smallCull.setRange(palazzo.group, range);
+      smallCull.setRange(palazzoSeats, range);
+    }
     smallCull.update(camera);
     render();
     if (!connection.started) {
