@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { GUEST_ROOM, LOBBY_CEILING, MAINLAND, TOWERS, towerAction, type RoomKind, type TowerRoom } from '@game/shared';
+import { GUEST_FLOOR, GUEST_ROOM, LOBBY_CEILING, MAINLAND, TOWERS, towerAction, type RoomKind, type TowerRoom } from '@game/shared';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { disposeObject } from './assets';
 import { pressHint } from './input-hints';
@@ -339,17 +339,32 @@ export function towerDoors(): { group: THREE.Group; dispose(): void } {
 }
 
 /** Rooms whose windows get the real view (the rest keep blinds or curtains): high floors with a window wall. */
-export const hasView = (room: TowerRoom): boolean => viewOf(room) !== null;
+export const hasView = (room: TowerRoom): boolean => viewsOf(room).length > 0;
+
+export type ViewFace = 'south' | 'east' | 'west';
+export interface WindowView {
+  face: ViewFace;
+  w: number;
+  h: number;
+}
 
 /**
- * Which face of the tower a room's windows look out of, and the window's width and height: the south wall of a high
- * suite or office floor, or the east wall of Hotel Maravela's open guest room (floor 18, over avenue 0).
+ * Which faces of the tower a room's windows look out of, with each window's width and height: the south wall of a
+ * high suite or office floor (Hotel Maravela's penthouse also wraps round its west side), and on Maravela's guest
+ * floor the open room's east window and the window at the corridor's south end.
  */
-export function viewOf(room: TowerRoom): { face: 'south' | 'east'; w: number; h: number } | null {
-  if ((room.kind === 'suite' || room.kind === 'office') && room.floor >= 12) return { face: 'south', w: room.hx * 2, h: room.height };
-  if (room.tower === 'maravela' && room.kind === 'corridor') return { face: 'east', w: GUEST_ROOM.z1 - GUEST_ROOM.z0, h: room.height };
-  return null;
+export function viewsOf(room: TowerRoom): WindowView[] {
+  if (room.tower === 'maravela' && room.kind === 'corridor') return [{ face: 'east', w: GUEST_ROOM.z1 - GUEST_ROOM.z0, h: room.height }, { face: 'south', w: GUEST_FLOOR.corridor, h: room.height }];
+  if (room.tower === 'maravela' && room.kind === 'suite') return [{ face: 'south', w: room.hx * 2, h: room.height }, { face: 'west', w: room.hz * 2, h: room.height }];
+  if ((room.kind === 'suite' || room.kind === 'office') && room.floor >= 12) return [{ face: 'south', w: room.hx * 2, h: room.height }];
+  return [];
 }
+
+/** The first (main) window of a room, if it has one. */
+export const viewOf = (room: TowerRoom): WindowView | null => viewsOf(room)[0] ?? null;
+
+/** The key a captured view is stored under. */
+export const viewKey = (room: TowerRoom, face: ViewFace): string => `${room.key}:${face}`;
 
 /**
  * Renders what each windowed floor of a tower would see out of its windows, once, as the player walks in
@@ -364,9 +379,7 @@ export function captureTowerViews(renderer: THREE.WebGPURenderer, scene: THREE.S
   if (!tower || !building) return out;
   const top = Math.max(...tower.rooms.map((r) => r.floor));
   const previous = renderer.getRenderTarget();
-  for (const room of tower.rooms) {
-    const v = viewOf(room);
-    if (!v) continue;
+  for (const room of tower.rooms) for (const v of viewsOf(room)) {
     const aspect = v.w / v.h;
     const target = new THREE.RenderTarget(size, Math.round(size / aspect), { type: THREE.HalfFloatType });
     target.texture.colorSpace = THREE.LinearSRGBColorSpace;
@@ -378,13 +391,14 @@ export function captureTowerViews(renderer: THREE.WebGPURenderer, scene: THREE.S
       camera.position.set(building.x, y, building.z + building.d / 2 + 0.6);
       camera.lookAt(building.x, y - 2, building.z + 100);
     } else {
-      camera.position.set(building.x + building.w / 2 + 0.6, y, building.z);
-      camera.lookAt(building.x + 100, y - 2, building.z);
+      const out = v.face === 'east' ? 1 : -1;
+      camera.position.set(building.x + out * (building.w / 2 + 0.6), y, building.z);
+      camera.lookAt(building.x + out * 100, y - 2, building.z);
     }
     camera.updateMatrixWorld();
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
-    out.set(room.key, target);
+    out.set(viewKey(room, v.face), target);
   }
   renderer.setRenderTarget(previous);
   return out;

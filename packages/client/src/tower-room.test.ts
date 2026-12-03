@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOWERS } from '@game/shared';
-import { towerPrompt, viewOf } from './tower-room';
+import { towerPrompt, viewOf, viewsOf } from './tower-room';
 
 describe('towerPrompt', () => {
   const [hotel, b810] = TOWERS;
@@ -27,5 +27,14 @@ describe('viewOf', () => {
     expect(viewOf(rooms.get('maravela:41')!)?.face).toBe('south');
     expect(viewOf(rooms.get('b810:30')!)?.face).toBe('south');
     expect(viewOf(rooms.get('b810:12')!)?.face).toBe('south');
+  });
+});
+
+describe('viewsOf', () => {
+  it('gives every hotel room a window: the guest floor east and down the corridor, the penthouse round its corner', () => {
+    const rooms = new Map(TOWERS.flatMap((t) => t.rooms).map((r) => [r.key, r]));
+    expect(viewsOf(rooms.get('maravela:18')!).map((v) => v.face)).toEqual(['east', 'south']);
+    expect(viewsOf(rooms.get('maravela:41')!).map((v) => v.face)).toEqual(['south', 'west']);
+    for (const room of TOWERS.find((t) => t.id === 'maravela')!.rooms) expect(viewsOf(room).length).toBeGreaterThan(0);
   });
 });

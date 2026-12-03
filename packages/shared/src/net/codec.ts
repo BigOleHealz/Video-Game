@@ -57,6 +57,7 @@ import { MAX_THREATS, type Threat } from '../homing';
 import { MAX_SMOKE, type SmokeSalvo } from '../smoke';
 import { decodeThrows, encodeThrows, throwBytes, type ThrowSnapshot } from './throw-codec';
 import { decodeDrones, droneBytes, encodeDrones } from './drone-codec';
+import { decodeMags, encodeMags, magBytes, type Mag } from './mag-codec';
 import type { Drone } from '../drones';
 import { MAX_CHARGES, ChargeHold, type Charge, type ChargeKind } from '../charges';
 import { DOG_COATS, MAX_DOGS_PER_SNAPSHOT, type DogAct, type DogSnapshot } from '../dogs';
@@ -367,6 +368,8 @@ export interface SnapshotMessage {
   dogs?: readonly DogSnapshot[];
   /** Drones in the room (drones.ts), flying, landed, falling or wrecked. Left out means none. */
   drones?: readonly Drone[];
+  /** The recipient's own magazine counts that changed since their last snapshot (mag-codec.ts). Left out means none. */
+  mags?: readonly Mag[];
 }
 
 export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | BuildingFireMessage;
@@ -604,7 +607,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
   else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
   else if (message.type === MessageType.SetLook || message.type === MessageType.Looks) size += lookSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + message.players.filter((p) => p.jetpack).length * JET_FUEL_BYTES + message.players.filter(jetFlying).length * JET_VY_BYTES + message.players.filter(hasWing).length * (WING_BYTES + WING_JET_FLAG_BYTES) + message.players.filter(hasJet).length * WING_JET_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.squashed?.length ?? 0) * 2 + 1 + (message.splatted?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES + droneBytes(message.drones);
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + message.players.filter((p) => p.jetpack).length * JET_FUEL_BYTES + message.players.filter(jetFlying).length * JET_VY_BYTES + message.players.filter(hasWing).length * (WING_BYTES + WING_JET_FLAG_BYTES) + message.players.filter(hasJet).length * WING_JET_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.squashed?.length ?? 0) * 2 + 1 + (message.splatted?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES + droneBytes(message.drones) + magBytes(message.mags);
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -970,7 +973,8 @@ export function encode(message: Message): ArrayBuffer {
     }
     try {
       o = encodeThrows(view, o, message, message.tick);
-      encodeDrones(view, o, message.drones, message.tick);
+      o = encodeDrones(view, o, message.drones, message.tick);
+      encodeMags(view, o, message.mags);
     } catch (e) {
       throw new ProtocolError(e instanceof Error ? e.message : String(e));
     }
@@ -1488,13 +1492,16 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
     }
     let throws: ReturnType<typeof decodeThrows>;
     let drones: Drone[];
+    let mags: Mag[];
     try {
       throws = decodeThrows(view, o, tick, need);
-      drones = decodeDrones(view, throws.o, tick, need).drones;
+      const dr = decodeDrones(view, throws.o, tick, need);
+      drones = dr.drones;
+      mags = decodeMags(view, dr.o).mags;
     } catch (e) {
       throw e instanceof ProtocolError ? e : new ProtocolError(e instanceof Error ? e.message : String(e));
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets, burning, flaming, ...(squashed.length ? { squashed } : {}), ...(splatted.length ? { splatted } : {}), flares, threats, smoke, charges, dogs, thrown: throws.thrown, fires: throws.fires, winding: throws.winding, drones };
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets, burning, flaming, ...(squashed.length ? { squashed } : {}), ...(splatted.length ? { splatted } : {}), flares, threats, smoke, charges, dogs, thrown: throws.thrown, fires: throws.fires, winding: throws.winding, drones, ...(mags.length ? { mags } : {}) };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {
