@@ -410,6 +410,11 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await page.setViewportSize({ width: 480, height: 270 });
   const { cdp } = await open(page, 'medium');
   mark('loaded');
+  // Sea life downloads and warms one species at a time, when the first of it swims within drawing range: a shark or
+  // dolphin that first came close in lap 2 or 3 read as growth (one skinned body and its two textures, 536 -> 537
+  // geometries on CI). Warm every species before counting, as the streaming check below does.
+  await game<void>(page, 'return g.warmSea()');
+  mark('sea life warm');
   // The pedestrian and officer cast loads and compiles in the background, which takes a while under
   // SwiftShader. Counting before it lands made a late warm-up look like growth between laps.
   await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
