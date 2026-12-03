@@ -136,9 +136,9 @@ export const SCHOOLS: readonly School[] = [
   { kind: FishKind.YellowfinTuna, x: 370, z: -300, depth: 8, rx: 14, rz: 8, count: 4 },
   { kind: FishKind.BluefinTuna, x: 40, z: -780, depth: 11, rx: 18, rz: 10, count: 3 },
   { kind: FishKind.BluefinTuna, x: 420, z: -120, depth: 12, rx: 16, rz: 9, count: 2 },
-  { kind: FishKind.Marlin, x: -120, z: -820, depth: 6, rx: 30, rz: 14, count: 2 },
-  { kind: FishKind.Marlin, x: 260, z: -800, depth: 7, rx: 28, rz: 14, count: 1 },
-  { kind: FishKind.Marlin, x: 460, z: -250, depth: 6.5, rx: 26, rz: 12, count: 1 },
+  { kind: FishKind.Marlin, x: -120, z: -780, depth: 6, rx: 30, rz: 14, count: 2 },
+  { kind: FishKind.Marlin, x: 260, z: -780, depth: 7, rx: 28, rz: 14, count: 1 },
+  { kind: FishKind.Marlin, x: 400, z: -250, depth: 6.5, rx: 26, rz: 12, count: 1 },
 ];
 
 /** Every fish in the bay, in key order: school by school. */
