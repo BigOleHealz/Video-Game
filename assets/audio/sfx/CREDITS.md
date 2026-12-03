@@ -148,6 +148,8 @@ The aircraft guns (the Apache's 30 mm chain gun, `weapons/chain-*`, and the F-35
 
 ## Round 2 additions
 
+The jetpack's burn (`client/src/audio/jetpack-roar.ts`) is layered live from recordings already credited here: the flamethrower loop above for the body of the flame, the afterburner pass in `vehicles/jet-roar` pitched down for its rumble, the flamethrower's ignition and tail for lighting and cutting out, and a synthesized hiss over them.
+
 The molotov takes layer a bottle smash with a slice of the flamethrower loop credited above. Every file also has an AAC (`.m4a`) copy for browsers that cannot decode Opus.
 
 ### Melee (`melee/`)
