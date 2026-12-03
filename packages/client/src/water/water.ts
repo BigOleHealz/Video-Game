@@ -44,7 +44,7 @@ type FloatNode = THREE.Node<'float'>;
 type Vec2Node = THREE.Node<'vec2'>;
 type Vec3Node = THREE.Node<'vec3'>;
 
-/** The water runs this far out from the camera, past the skyline ring, so no edge ever shows. */
+/** The water runs this far out from the camera (to the far plane on every tier; past it the skyline's sea apron carries on to the far shore). */
 const FAR_WATER = 1500;
 /** Radius of the tessellated part of the surface grid (the rest is one ring out to the horizon). */
 const GRID_RADIUS = 250;

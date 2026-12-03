@@ -347,6 +347,8 @@ export interface Placement {
   yaw?: number;
   /** Extra uniform scale on top of the fitted size. */
   scale?: number;
+  /** Stretch along the model's own x and z (before the yaw), height unchanged: a longer, wider table at the same height. */
+  stretch?: { x: number; z: number };
 }
 
 /**
@@ -384,7 +386,7 @@ export async function instanceModel(
     const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, placements.length);
     placements.forEach((p, i) => {
       const s = p.scale ?? 1;
-      place.compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw ?? 0), new THREE.Vector3(s, s, s));
+      place.compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw ?? 0), new THREE.Vector3(s * (p.stretch?.x ?? 1), s, s * (p.stretch?.z ?? 1)));
       tmp.copy(place).multiply(base).multiply(mesh.matrixWorld);
       inst.setMatrixAt(i, tmp);
     });
