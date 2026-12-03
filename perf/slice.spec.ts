@@ -431,8 +431,11 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   const heapStart = await heapWithoutPeople(page, cdp);
   mark('heap start');
 
-  // A bot on its own socket drives the Cheetah into the café while this page watches and walks.
-  const crash = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'perf/crash.ts', ORIGIN.replace('http', 'ws') + '/ws', '60'], { stdio: 'pipe' });
+  // A bot on its own socket drives the Cheetah into the café while this page watches and walks. It has two minutes: a
+  // car shoved into the gap by the café (crossing traffic it rammed) takes it about 33 s of rams to wreck and get past
+  // on an idle machine, and under SwiftShader on CI the 60 s it had ran out (#594's run, 2026-12-03). The test waits for
+  // it only after lap 1 (about 40 s on CI), so a clean run costs no more time.
+  const crash = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'perf/crash.ts', ORIGIN.replace('http', 'ws') + '/ws', '120'], { stdio: 'pipe' });
   let crashLog = '';
   crash.stdout.on('data', (d: Buffer) => { crashLog += d.toString(); });
   const crashed = new Promise<number>((resolve) => crash.on('exit', (code) => {
