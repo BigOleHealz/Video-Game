@@ -209,6 +209,11 @@ export const CREDITS_MANUAL: Record<string, CreditEntry[]> = {
     { title: 'glTF Transform', author: 'Don McCurdy', license: 'MIT', url: 'https://gltf-transform.dev' },
     { title: 'Saira Semi Condensed (home screen type)', author: 'The Saira Project Authors (Omnibus-Type)', license: 'SIL Open Font License 1.1', url: 'https://fonts.google.com/specimen/Saira+Semi+Condensed' },
   ],
+  icons: [
+    { title: 'Weapon and gear icons (fist, rocket, grenade, molotov, time bomb, land mine, jetpack, parachute)', author: 'Lorc (game-icons.net)', license: 'CC BY 3.0', url: 'https://lorcblog.blogspot.com' },
+    { title: 'Weapon and gear icons (bat, katana, uzi, sawed-off shotgun, missile launcher, flamethrower, mortar, drone, bomb, dog, jet, hang glider)', author: 'Delapouite (game-icons.net)', license: 'CC BY 3.0', url: 'https://delapouite.com' },
+    { title: 'Weapon icons (glock, AK-47, machine gun, Winchester rifle)', author: 'Skoll (game-icons.net)', license: 'CC BY 3.0', url: 'https://game-icons.net' },
+  ],
   music: [
     { title: 'Greatest Rhymes Ever', author: 'Big Ole Healz', license: 'Supplied by the artist', url: '' },
     { title: 'Alligator Chedda', author: 'Crawdaddy Healz', license: 'Supplied by the artist', url: '' },
@@ -271,6 +276,7 @@ export function buildCredits(root: string): CreditsData {
       { id: 'materials', title: 'Textures and lighting', entries: [...matUnique.values(), ...(hdr ? [hdr] : [])].sort(sortBy) },
       { id: 'sounds', title: 'Sound effects', blurb: 'Recordings from Freesound and OpenGameArt, trimmed, looped and mixed for the game.', entries: [...sounds.values()].sort(sortBy) },
       { id: 'music', title: 'Music', blurb: 'Played on the home screen, the car radio, at Club Lucero and at the Harbor Key beach club.', entries: CREDITS_MANUAL.music! },
+      { id: 'icons', title: 'Icons', blurb: 'The holster selector’s weapon and gear icons, from game-icons.net.', entries: CREDITS_MANUAL.icons! },
       { id: 'software', title: 'Software', entries: CREDITS_MANUAL.software! },
     ],
   };
