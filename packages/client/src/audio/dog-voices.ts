@@ -76,7 +76,7 @@ export class DogVoices {
         continue;
       }
       // Held in someone's arms or paddling in the bay, it whines like a hurt one.
-      const whining = d.act === DogAct.Whimper || d.act === DogAct.Carried || d.act === DogAct.Swim;
+      const whining = d.act === DogAct.Whimper || d.act === DogAct.Carried || d.act === DogAct.Swim || d.act === DogAct.Pinned;
       const gap = d.act === DogAct.Bark ? BARK_GAP : d.act === DogAct.Attack ? ATTACK_BARK_GAP : whining ? WHIMPER_GAP : null;
       if (!gap) continue;
       if (started) h.wait = Math.min(h.wait, 0.15);

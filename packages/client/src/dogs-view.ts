@@ -234,6 +234,8 @@ export class DogsView {
     if (d.act === DogAct.Thrown) return { clip: 'run', rate: 1.7 };
     if (d.act === DogAct.Swim) return { clip: 'walk', rate: SWIM_RATE * 1.6 };
     if (d.act === DogAct.Carried) return { clip: 'sit', rate: 1.4 };
+    // Held down under a boot: head to the ground, thrashing.
+    if (d.act === DogAct.Pinned) return { clip: 'eat', rate: 1.6 };
     if (d.speed >= RUN_FROM) return { clip: 'run', rate: Math.max(0.7, Math.min(1.4, d.speed / RUN_CLIP_SPEED)) };
     if (d.speed > DOG_STILL) return { clip: 'walk', rate: Math.max(0.6, Math.min(2.4, d.speed / DOG_WALK)) };
     switch (d.act) {
@@ -371,7 +373,7 @@ export class DogsView {
 
   /** The leash from the walker's nearer hand to the collar, sagging by how much slack it has. */
   private tie(view: View, d: DogSnapshot): void {
-    const body = d.owner && d.health > 0 && d.act !== DogAct.Carried ? this.people?.(d.owner) : null;
+    const body = d.owner && d.health > 0 && d.act !== DogAct.Carried && d.act !== DogAct.Pinned ? this.people?.(d.owner) : null;
     if (!body || !view.neck) {
       if (view.leash) view.leash.mesh.visible = false;
       return;

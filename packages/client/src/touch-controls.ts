@@ -76,6 +76,8 @@ export class TouchState {
   gliding = false;
   /** The jet wing: 1 in a fall where JET lights it, 2 flying it (shared/jet-wing.ts). Set by the game each frame. */
   jetWing = 0;
+  /** A dog in reach to stomp on foot: the FLARE button shows as STOMP. Set by the game each frame. */
+  stomp = false;
   /** DIVE and RISE, held while swimming (on a ride: SHOVE and OLLIE). */
   dive = false;
   rise = false;
