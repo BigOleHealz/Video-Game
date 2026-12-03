@@ -1,64 +1,68 @@
-import { BAY_BOUNDS } from '@game/shared';
+import { BAY_BOUNDS, FAR_REGIONS, insidePolygon, regionCoast } from '@game/shared';
 import { describe, expect, it } from 'vitest';
 import { planSkyline, SkyStyle } from './skyline-plan';
 import { buildGeometry } from './skyline';
 
 const insideBay = (x: number, z: number) => x > BAY_BOUNDS.west + 0.01 && x < BAY_BOUNDS.east - 0.01 && z > BAY_BOUNDS.north + 0.01 && z < BAY_BOUNDS.south - 0.01;
 
-describe('the city across the bay', () => {
+describe('the land across the bay', () => {
   const plan = planSkyline({ rows: 5 });
+  const coasts = FAR_REGIONS.map((r) => ({ r, coast: regionCoast(r, 30) }));
+  const regionOf = (x: number, z: number) => coasts.find((c) => insidePolygon(c.coast, x, z))?.r;
 
   it('stands outside the bay, so no island, boat or swimmer is ever inside it', () => {
-    // Regression: the old skyline was a ring centred on the player, 0.4-1.7 km out by tier, so it could never be
-    // reached and slid along with you; centred on the player during a far screenshot, it covered the place shot.
-    for (const p of plan.parts) {
-      const hx = p.sx / 2;
-      const hz = p.sz / 2;
-      for (const [x, z] of [[p.x - hx, p.z - hz], [p.x + hx, p.z - hz], [p.x - hx, p.z + hz], [p.x + hx, p.z + hz]] as const) expect(insideBay(x, z), `${p.style} at ${x},${z}`).toBe(false);
-    }
-    for (const q of plan.quads) for (const [x, , z] of q.corners) expect(insideBay(x, z)).toBe(false);
+    // Regression: the first skyline was a ring centred on the player, so it slid along with you and, during a far
+    // screenshot, covered the place shot.
+    for (const p of plan.parts) expect(insideBay(p.x, p.z), `${p.style} at ${p.x},${p.z}`).toBe(false);
+    for (let i = 0; i < plan.land.positions.length; i += 3) expect(insideBay(plan.land.positions[i]!, plan.land.positions[i + 2]!)).toBe(false);
   });
 
-  it('rings the bay on every side, with its tallest towers downtown in the west', () => {
-    const tallest = { west: 0, north: 0, east: 0, south: 0 };
+  it('builds on land, never in the water (bridges aside)', () => {
     for (const p of plan.parts) {
-      const top = p.y0 + p.h;
-      if (p.x < BAY_BOUNDS.west) tallest.west = Math.max(tallest.west, top);
-      else if (p.x > BAY_BOUNDS.east) tallest.east = Math.max(tallest.east, top);
-      else if (p.z < BAY_BOUNDS.north) tallest.north = Math.max(tallest.north, top);
-      else tallest.south = Math.max(tallest.south, top);
+      if (p.style === SkyStyle.Plant && p.base !== 0.4) continue;
+      expect(regionOf(p.x, p.z), `${p.style} at ${p.x.toFixed(0)},${p.z.toFixed(0)}`).toBeDefined();
     }
-    for (const h of Object.values(tallest)) expect(h).toBeGreaterThan(80);
-    expect(tallest.west).toBeGreaterThan(200);
-    expect(tallest.west).toBeGreaterThanOrEqual(Math.max(tallest.north, tallest.east, tallest.south));
   });
 
-  it('is the same city every time (seeded)', () => {
+  it('gives each region its character: downtown towers west, wild keys left wild', () => {
+    const tallest = new Map<string, number>();
+    for (const p of plan.parts) {
+      const r = regionOf(p.x, p.z);
+      if (r && p.style !== SkyStyle.Lamp) tallest.set(r.id, Math.max(tallest.get(r.id) ?? 0, p.y0 + p.h));
+    }
+    expect(tallest.get('westshore')).toBeGreaterThan(200);
+    for (const [id, h] of tallest) expect(h, id).toBeLessThanOrEqual(tallest.get('westshore')!);
+    for (const id of ['northgate', 'north-beach', 'south-beach', 'coral-key', 'palm-isle']) expect(tallest.get(id), id).toBeGreaterThan(20);
+    for (const id of ['bird-key', 'pelican-key', 'heron-key']) expect(tallest.get(id) ?? 0, id).toBe(0);
+  });
+
+  it('is the same land every time (seeded)', () => {
     const again = planSkyline({ rows: 5 });
     expect(again.parts.length).toBe(plan.parts.length);
     expect(again.parts[123]).toEqual(plan.parts[123]);
+    expect(again.land.positions.length).toBe(plan.land.positions.length);
   });
 
-  it('puts a red beacon on top of every tall tower', () => {
-    const beacons = plan.parts.filter((p) => p.style === SkyStyle.Beacon);
-    expect(beacons.length).toBeGreaterThan(20);
+  it('lights the tall towers with beacons and the key with its lighthouse', () => {
+    expect(plan.parts.filter((p) => p.style === SkyStyle.Beacon).length).toBeGreaterThan(15);
+    expect(plan.parts.some((p) => p.style === SkyStyle.Lamp)).toBe(true);
   });
 
-  it('still rings the bay with towers on Low', () => {
+  it('still shows towers in every direction on Low', () => {
     const towers = planSkyline({ rows: 1, fill: false }).parts.filter((p) => p.y0 + p.h > 60);
     expect(towers.some((p) => p.x < BAY_BOUNDS.west)).toBe(true);
     expect(towers.some((p) => p.x > BAY_BOUNDS.east)).toBe(true);
-    expect(towers.some((p) => p.z < BAY_BOUNDS.north && p.x > BAY_BOUNDS.west && p.x < BAY_BOUNDS.east)).toBe(true);
-    expect(towers.some((p) => p.z > BAY_BOUNDS.south && p.x > BAY_BOUNDS.west && p.x < BAY_BOUNDS.east)).toBe(true);
+    expect(towers.some((p) => p.z < BAY_BOUNDS.north)).toBe(true);
+    expect(towers.some((p) => p.z > BAY_BOUNDS.south)).toBe(true);
   });
 
-  it('stays cheap on every tier: one mesh, five vertex buffers, a bounded triangle count', () => {
-    for (const [rows, fill, cap] of [[1, false, 1_500], [5, true, 30_000], [6, true, 34_000]] as const) {
+  it('stays cheap on every tier: five vertex buffers and a bounded triangle count', () => {
+    for (const [rows, fill, cap] of [[1, false, 1_450], [5, true, 32_000], [6, true, 34_000]] as const) {
       const p = planSkyline({ rows, fill });
-      const g = buildGeometry(p.parts, p.quads);
+      const g = buildGeometry(p.parts, p.land);
       expect(Object.keys(g.attributes).length).toBeLessThanOrEqual(8);
-      // Low's triangle budget (800k) is spent: its skyline is one row of towers (and the clusters' back rows), coarse ground.
-      expect(g.index!.count / 3, `rows ${rows}`).toBeLessThan(cap);
+      // Low's triangle budget (800k) is spent: towers only, on coarse flat land, with the sea in 900 m cells.
+      expect(g.index!.count / 3 + p.sea.positions.length / 9, `rows ${rows}`).toBeLessThan(cap);
     }
   });
 });
