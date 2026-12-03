@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BARS, barAt } from './drink';
 import { fracture, fixtures } from './destruction';
-import { walkInPlan, type Furniture, type PlanRect } from './walk-in';
+import { tenantOf, walkInPlan, type Furniture, type PlanRect } from './walk-in';
 import { CITY } from './world/city';
 import { planBuilding, DOOR_OPENINGS } from './world/kit-plan';
 import { HOUSEHOLDS, VENUES, venueOf } from './world/venues';
@@ -144,5 +144,28 @@ describe('households', () => {
     expect(plan('house-4').furniture.filter((f) => f.kind === 'grow-tent').length).toBeGreaterThanOrEqual(3);
     expect(plan('house-1').furniture.some((f) => f.kind === 'bunk-bed')).toBe(true);
     expect(plan('house-3').furniture.some((f) => f.kind === 'surfboard')).toBe(true);
+  });
+});
+
+describe('bank offices and lobbies by tenant', () => {
+  it('gives the bank tower a lobby, open-plan floors and a boardroom on top', () => {
+    const p = plan('biscayne-tower');
+    const top = p.levels.length - 1;
+    expect(p.rooms.filter((r) => r.storey === 0).map((r) => r.use)).toEqual(['lobby']);
+    for (let s = 1; s < top; s++) expect(p.rooms.filter((r) => r.storey === s).map((r) => r.use)).toEqual(['open-office']);
+    expect(p.rooms.some((r) => r.storey === top && r.use === 'boardroom')).toBe(true);
+    expect(p.furniture.some((f) => f.kind === 'boardroom-table')).toBe(true);
+    expect(p.furniture.some((f) => f.kind === 'bed')).toBe(false);
+  });
+  it('furnishes each tower lobby for its tenant', () => {
+    const lobby = (id: string) => plan(id).furniture.filter((f) => f.storey === 0).map((f) => f.kind);
+    const towers = CITY.buildings.filter((b) => b.destructible && plan(b.id).rooms.some((r) => r.storey === 0 && r.use === 'lobby'));
+    expect(towers.length).toBeGreaterThan(3);
+    for (const b of towers) {
+      const kinds = lobby(b.id);
+      const t = tenantOf(b);
+      const sign = t === 'hotel' ? 'key-wall' : t === 'corporate' ? 'turnstile' : 'mailbox-wall';
+      expect(kinds, `${b.id} (${t})`).toContain(sign);
+    }
   });
 });
