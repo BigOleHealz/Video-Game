@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MarinePhase, Species, WATER_LEVEL, type MarineSnapshot } from '@game/shared';
 import { Gibs } from '../shark-kill';
-import { BURST_RANGE, drawBurst, SeaGore, type BurstEvent, type SeaGoreSinks } from './sea-gore';
+import { BURST_RANGE, drawBurst, drawTear, SeaGore, type BurstEvent, type SeaGoreSinks } from './sea-gore';
 
 const animal = (over: Partial<MarineSnapshot> = {}): MarineSnapshot => ({ id: 4, species: Species.Dolphin, phase: MarinePhase.Cruise, x: 0, y: WATER_LEVEL - 1.5, z: -20, yaw: 0, pitch: 0, target: 0, ...over });
 
@@ -56,6 +56,26 @@ describe('SeaGore', () => {
     const deep = record();
     drawBurst({ ...e, y: WATER_LEVEL - 6 }, deep.sinks, 'full', 22, 1);
     expect(deep.out.splash).toBe(0);
+  });
+
+  it('tears a few floating scraps and a gout of blood off a body each bite, more on the last, blood only when reduced', () => {
+    const e = { id: 4, species: Species.Dolphin, x: 0, y: WATER_LEVEL - 0.3, z: 0, count: 1, last: false };
+    const bite = record();
+    drawTear(e, bite.sinks, 'full', 22, 1);
+    expect(bite.out.chunks).toBeGreaterThanOrEqual(3);
+    expect(bite.out.floating).toBe(true);
+    expect(bite.out.blood).toBe(2);
+    expect(bite.out.splash).toBe(1);
+    const last = record();
+    drawTear({ ...e, last: true }, last.sinks, 'full', 22, 1);
+    expect(last.out.chunks).toBeGreaterThan(bite.out.chunks);
+    const reduced = record();
+    drawTear(e, reduced.sinks, 'reduced', 0, 0.6);
+    expect(reduced.out.chunks).toBe(0);
+    expect(reduced.out.blood).toBe(2);
+    const off = record();
+    drawTear(e, off.sinks, null, 0, 0);
+    expect(off.out).toEqual({ blood: 0, chunks: 0, splash: 1, floating: true });
   });
 });
 

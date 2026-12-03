@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { isManatee, manateeStroke, MarinePhase, marineScale, Species, SPECIES, TICK_DT, WATER_LEVEL, type MarineSnapshot } from '@game/shared';
+import { carcassBites, carcassLeft, isManatee, manateeStroke, MarinePhase, marineScale, Species, SPECIES, TICK_DT, WATER_LEVEL, type MarineSnapshot } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { MANATEE_MODEL, Manatees, type ManateePose } from './manatee';
 import { releaseClone } from '../release';
@@ -10,7 +10,9 @@ import { newMount, type Mount } from '../speargun';
  * the manatees and their calves in one instanced draw (manatee.ts). The server sends where each animal is and what
  * it's doing; this picks the nearest few for the quality tier, poses them, times their strokes to their speed (a
  * manatee's to the same stroke-and-glide rhythm the server swims it by), dips a grazing manatee's head, opens a
- * shark's jaws for a bite, rolls the dead belly up, and puts blood in the water.
+ * shark's jaws for a bite, rolls the dead belly up, and puts blood in the water. A floating body the sharks feed on
+ * shrinks by each chunk the server says was torn off it, jerks in the jaws of the shark tearing at it, and is gone
+ * when nothing is left.
  */
 
 export const SHARK_MODEL = 'great-white-shark';
@@ -87,12 +89,39 @@ interface View {
   flinch: number;
   /** The body's matrix for spears stuck in it. */
   mount: Mount;
+  /** A floating body: chunks torn off it as last seen (-1 before the first look), and its drawn length and girth (1 whole). */
+  bites: number;
+  lengthK: number;
+  girthK: number;
+  /** A frenzied shark closing on a floating body: jaws wide. */
+  gape: boolean;
+  /** Seconds since a shark started tearing at a body (big while it isn't). */
+  tear: number;
+}
+
+/** A chunk torn off a floating body, for the effects (sea-gore drawTear). */
+export interface TearEvent {
+  id: number;
+  species: Species;
+  /** Where it tore: the jaws of the shark that took it. */
+  x: number;
+  y: number;
+  z: number;
+  /** Chunks torn off in this go (more than one when frames were missed), and whether that was the last of the body. */
+  count: number;
+  last: boolean;
 }
 
 /** How long a parried shark's jerk lasts (s), a little more than the server's flinch so the last shudder isn't cut off. */
 export const FLINCH_SHOWN = 0.9;
 
 const FORWARD = new THREE.Vector3();
+const JAWS = new THREE.Vector3();
+/** How far the jaws of a shark running at a body open, from its centre (m). */
+const GAPE_RANGE = 4;
+/** An eaten body at its smallest drawn size (length and girth) just before its last chunk goes. */
+const EATEN_LENGTH = 0.38;
+const EATEN_GIRTH = 0.62;
 const UNIT = new THREE.Vector3(1, 1, 1);
 const BODY = new THREE.Matrix4();
 const SIZE = new THREE.Matrix4();
@@ -127,6 +156,13 @@ export class SeaLife {
   onChurn?: (x: number, z: number, size: number) => void;
   /** A frenzied shark's jaws snapping through the blood (it takes what floats there). */
   onSnap?: (x: number, y: number, z: number) => void;
+  /** A chunk torn off a floating body (pieces and blood where it tore). */
+  onTear?: (e: TearEvent) => void;
+  /** Chunks seen torn off bodies (for tests). */
+  tears = 0;
+  /** This frame: the shark tearing at each body (by the body's id), and the floating bodies the sharks can run at. */
+  private tearing = new Map<number, MarineSnapshot>();
+  private carcasses: MarineSnapshot[] = [];
 
   constructor(
     private assets: AssetLibrary | null,
@@ -231,7 +267,7 @@ export class SeaLife {
     root.add(body);
     root.rotation.order = 'YXZ';
     this.group.add(root);
-    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false, lunging: false, churn: 0, bleed: -1, bleedNext: 0, flinch: 99, mount: newMount() };
+    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false, lunging: false, churn: 0, bleed: -1, bleedNext: 0, flinch: 99, mount: newMount(), bites: -1, lengthK: 1, girthK: 1, gape: false, tear: 99 };
     this.views.set(a.id, view);
     const length = SPECIES[a.species].length * marineScale(a.id);
     const look = LOOKS[a.species];
@@ -303,6 +339,12 @@ export class SeaLife {
       ...inRange.filter((e) => !isManatee(e.a.species)).slice(0, this.options.count),
       ...inRange.filter((e) => isManatee(e.a.species)).slice(0, this.options.manatees ?? this.options.count),
     ];
+    this.tearing.clear();
+    this.carcasses.length = 0;
+    for (const { a } of near) {
+      if (a.phase === MarinePhase.Tear && a.target) this.tearing.set(a.target, a);
+      else if (a.phase === MarinePhase.Dead && a.target < carcassBites(a.species)) this.carcasses.push(a);
+    }
     const keep = new Set(near.map((e) => e.a.id));
     for (const id of [...this.views.keys()]) if (!keep.has(id)) this.remove(id);
     this.herd.begin();
@@ -340,6 +382,13 @@ export class SeaLife {
       // A bite, and a bigger bloom when it kills and holds on (a kill's Bite may pass between two frames: then Feed makes both).
       if (a.phase === MarinePhase.Bite) this.bite(a, 1);
       if (a.phase === MarinePhase.Feed) this.bite(a, v.phase === MarinePhase.Bite ? 3 : 4);
+      if (a.phase === MarinePhase.Tear) {
+        // Jaws shut in a floating body: a gout of blood and white water as it starts to shake.
+        v.tear = 0;
+        this.bite(a, 1.2);
+        v.churn = 0.4;
+        this.onChurn?.(a.x - Math.sin(a.yaw) * 1.6, a.z - Math.cos(a.yaw) * 1.6, 0.8);
+      }
       if (a.phase === MarinePhase.Flinch) {
         // The spear lands: it jerks away in a burst of blood and spray.
         v.flinch = 0;
@@ -362,10 +411,16 @@ export class SeaLife {
         this.onBlood?.(a.x, Math.min(a.y, WATER_LEVEL - 0.12), a.z, 0.7 * (1 - v.bleed / BLEED_SECONDS) + 0.1);
       }
     }
-    // Blown apart: nothing left to draw (sea-gore throws the pieces).
-    v.root.visible = a.phase !== MarinePhase.Burst;
-    if (!v.root.visible) return;
     const dead = a.phase === MarinePhase.Dead;
+    if (dead) this.eaten(v, a);
+    else if (v.bites >= 0) {
+      v.bites = -1;
+      v.lengthK = v.girthK = 1;
+      v.body.scale.set(1, 1, 1);
+    }
+    // Blown apart, or eaten to the last: nothing left to draw (sea-gore throws the pieces).
+    v.root.visible = a.phase !== MarinePhase.Burst && !(dead && a.target >= carcassBites(a.species));
+    if (!v.root.visible) return;
     v.roll += ((dead ? Math.PI : 0) - v.roll) * Math.min(1, dt * (dead ? 0.6 : 3));
     // Body: heading, nose up or down, a little bank into turns (from the yaw rate), belly up when dead.
     v.root.rotation.set(a.pitch * (dead ? 0 : 1), a.yaw, v.roll, 'YXZ');
@@ -374,6 +429,21 @@ export class SeaLife {
       v.root.rotation.y += Math.sin(this.time * 13 + a.id) * 0.38;
       v.root.rotation.z += Math.sin(this.time * 9.5 + a.id) * 0.22;
     }
+    // Tearing at a body: the head thrown hard side to side and the body rolling with it, sawing a chunk loose.
+    if (a.phase === MarinePhase.Tear) {
+      v.tear += dt;
+      const ramp = Math.min(1, v.tear * 4);
+      v.root.rotation.y += Math.sin(this.time * 15 + a.id) * 0.42 * ramp;
+      v.root.rotation.z += Math.sin(this.time * 11 + a.id) * 0.4 * ramp;
+      v.churn -= dt;
+      if (v.churn <= 0) {
+        // A burst of white water now and then as its head breaks the surface (not a constant boil).
+        v.churn = 0.4;
+        const m = this.mouth(a, FORWARD);
+        this.onChurn?.(m.x, m.z, 0.55);
+      }
+    } else v.tear = 99;
+    if (dead) this.tugged(v, a, dt);
     if (a.phase === MarinePhase.Flinch) {
       v.flinch += dt;
       // A hard snap (nose flung up, head and tail thrown to one side), then a shudder dying away as it veers off.
@@ -389,7 +459,7 @@ export class SeaLife {
     const look = LOOKS[a.species];
     const pace = look?.pace ?? SPECIES[a.species].speed;
     const effort = Math.max(0, Math.min(1, v.speed / (pace * 2)));
-    const feeding = a.phase === MarinePhase.Feed || v.lunging;
+    const feeding = a.phase === MarinePhase.Feed || a.phase === MarinePhase.Tear || v.lunging;
     const flinching = a.phase === MarinePhase.Flinch;
     if (v.mixer) {
       if (v.swim) {
@@ -400,7 +470,7 @@ export class SeaLife {
       if (v.bite) {
         // Snapping open and shut through a lunge.
         const snapping = v.lunging && Math.sin(this.time * 9 + a.id) > 0;
-        const open = (a.phase === MarinePhase.Charge && v.speed > 4) || snapping || flinching ? 1 : 0;
+        const open = (a.phase === MarinePhase.Charge && v.speed > 4) || snapping || flinching || (v.gape && a.phase === MarinePhase.Frenzy) ? 1 : 0;
         const shut = a.phase === MarinePhase.Bite || (feeding && !snapping);
         v.jaw += ((shut ? 0.35 : open) - v.jaw) * Math.min(1, dt * 10);
         v.bite.setEffectiveWeight(v.jaw);
@@ -431,7 +501,7 @@ export class SeaLife {
     const girth = calf ? 1.1 : 0.96 + seedOf(a.id) * 0.08;
     v.root.updateMatrix();
     BODY.copy(v.root.matrix);
-    SIZE.makeScale(length * girth, length * girth, length);
+    SIZE.makeScale(length * girth * v.girthK, length * girth * v.girthK, length * v.lengthK);
     POSE.matrix.multiplyMatrices(BODY, SIZE);
     POSE.stroke = v.stroke;
     POSE.effort = stroke;
@@ -453,6 +523,9 @@ export class SeaLife {
 
   /** A frenzied shark: a lunge is its burst of speed; it thrashes its head, snaps, and churns the surface when up there. */
   private frenzy(v: View, a: MarineSnapshot, dt: number): void {
+    // Closing on a floating body: jaws wide for the last few metres.
+    const m0 = this.mouth(a, JAWS);
+    v.gape = this.carcasses.some((c) => Math.hypot(c.x - m0.x, c.y - m0.y, c.z - m0.z) < GAPE_RANGE + SPECIES[c.species].length * 0.3);
     const lunging = v.speed > 5;
     if (lunging && !v.lunging) {
       const m = this.mouth(a, FORWARD);
@@ -473,6 +546,39 @@ export class SeaLife {
     const m = this.mouth(a, FORWARD);
     this.onChurn?.(m.x, m.z, 1);
     this.onSnap?.(m.x, m.y, m.z);
+  }
+
+  /**
+   * A floating body: when the server says more chunks have gone, throw them from the jaws of the shark that took them;
+   * and draw it as much smaller as is left of it.
+   */
+  private eaten(v: View, a: MarineSnapshot): void {
+    const bites = Math.min(a.target, carcassBites(a.species));
+    if (v.bites >= 0 && bites > v.bites) {
+      const by = this.tearing.get(a.id);
+      const at = by ? this.mouth(by, JAWS) : JAWS.set(a.x, a.y, a.z);
+      this.tears += bites - v.bites;
+      this.onTear?.({ id: a.id, species: a.species, x: at.x, y: Math.min(at.y, WATER_LEVEL - 0.15), z: at.z, count: bites - v.bites, last: bites >= carcassBites(a.species) });
+    }
+    v.bites = bites;
+    const left = carcassLeft(a.species, bites);
+    // Each chunk takes it down a step at once (it's torn, not melting): no easing.
+    v.lengthK = bites === 0 ? 1 : EATEN_LENGTH + (1 - EATEN_LENGTH) * left;
+    v.girthK = bites === 0 ? 1 : EATEN_GIRTH + (1 - EATEN_GIRTH) * left;
+    v.body.scale.set(v.girthK, v.girthK, v.lengthK);
+  }
+
+  /** A body in the jaws of a shark tearing at it: dragged to its mouth and thrown about with its head. */
+  private tugged(v: View, a: MarineSnapshot, dt: number): void {
+    const by = this.tearing.get(a.id);
+    if (!by) return;
+    const m = this.mouth(by, JAWS);
+    const k = Math.min(1, 0.35 + dt);
+    v.root.position.x += (m.x - v.root.position.x) * k * 0.5;
+    v.root.position.z += (m.z - v.root.position.z) * k * 0.5;
+    v.root.position.y += Math.sin(this.time * 15 + by.id) * 0.08;
+    v.root.rotation.y += Math.sin(this.time * 15 + by.id + 0.4) * 0.35;
+    v.root.rotation.x += Math.sin(this.time * 11 + by.id) * 0.25;
   }
 
   private bite(a: MarineSnapshot, amount: number): void {

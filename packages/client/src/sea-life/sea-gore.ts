@@ -1,5 +1,6 @@
-import { MarinePhase, marineScale, Species, SPECIES, WATER_LEVEL, type MarineSnapshot } from '@game/shared';
+import { carcassBites, MarinePhase, marineScale, Species, SPECIES, WATER_LEVEL, type MarineSnapshot } from '@game/shared';
 import type { GibLook } from '../shark-kill';
+import type { TearEvent } from './sea-life';
 
 /**
  * Sea life blown apart, drawn. The server says when a gun or a blast kills an animal (MarinePhase.Burst, sent for a
@@ -109,4 +110,33 @@ export function drawBurst(e: BurstEvent, sinks: SeaGoreSinks, gore: SeaGoreLevel
     sinks.chunks(e.x, y, e.z, 1, 1.4 * scale, { float: true, color: GUT[(e.id + i) % GUT.length]!, stretch: [2.6, 0.5, 0.55], life: 24, speed: 2.2 });
   }
   sinks.chunks(e.x, y, e.z, Math.max(1, Math.round(n * 0.1)), 1.2 * scale, { float: true, color: FAT, life: 20, speed: 2.5 });
+}
+
+/**
+ * Draws a chunk a shark tore off a floating body: a gout of blood where its jaws were, a slick over it, and (gore 'full')
+ * the scraps that came away with it: a flap of hide, lumps of meat, now and then a loop of gut. The last chunk takes
+ * what was left with it. `chunks` is the tier's count for a whole animal, as for drawBurst.
+ */
+export function drawTear(e: TearEvent, sinks: SeaGoreSinks, gore: SeaGoreLevel, chunks: number, spray: number): void {
+  const length = SPECIES[e.species].length * marineScale(e.id);
+  const bulk = e.species === Species.Manatee ? 1.3 : e.species === Species.Shark ? 1.1 : e.species === Species.ManateeCalf ? 0.6 : 0.85;
+  sinks.splash(e.x, e.z, e.last ? 0.7 : 0.45);
+  if (gore === null) return;
+  const share = e.last ? 2.2 : 1;
+  sinks.blood(e.x, e.y, e.z, 1.4 * bulk * share * spray);
+  sinks.blood(e.x, WATER_LEVEL - 0.12, e.z, 1.2 * bulk * share * spray);
+  if (gore !== 'full' || chunks <= 0) return;
+  // A whole animal's worth spread over its bites (at least a couple of scraps a bite), the last one bigger.
+  const per = Math.max(2, Math.round((chunks * bulk) / carcassBites(e.species))) * Math.min(3, e.count) + (e.last ? 3 : 0);
+  const hide = HIDE[e.species];
+  const scale = length / 3;
+  const seed = e.id * 7 + (e.last ? 3 : 0);
+  sinks.chunks(e.x, e.y, e.z, 1, 1.7 * scale, { float: true, color: hide[seed % hide.length]!, stretch: [1.5, 0.35, 1.1], life: 18, speed: 1.6 });
+  for (let i = 0; i < per - 1; i++) {
+    const gut = i % 4 === 3;
+    sinks.chunks(e.x, e.y, e.z, 1, (gut ? 1.2 : 0.8 + (i % 3) * 0.35) * scale, gut
+      ? { float: true, color: GUT[(seed + i) % GUT.length]!, stretch: [2.4, 0.5, 0.55], life: 16, speed: 1.8 }
+      : { float: true, color: MEAT[(seed + i) % MEAT.length]!, life: 16, speed: 2 });
+  }
+  if (e.last) sinks.chunks(e.x, e.y, e.z, 2, 1.1 * scale, { float: true, color: FAT, life: 16, speed: 2 });
 }
