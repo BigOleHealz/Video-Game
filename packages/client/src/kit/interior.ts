@@ -1,4 +1,4 @@
-import { createRng, furnitureOwners, INNER_DOOR_HEIGHT, PARTITION_THICKNESS, SLAB_THICKNESS, type Chunk, type DestructibleBuilding, type Furniture, type PlanRect } from '@game/shared';
+import { createRng, furnitureOwners, venueOf, INNER_DOOR_HEIGHT, PARTITION_THICKNESS, SLAB_THICKNESS, type Chunk, type DestructibleBuilding, type Furniture, type PlanRect } from '@game/shared';
 import { hexToLinear } from './assemble';
 import { VERTEX_STRIDE, type ChunkedPart } from './chunk-skin';
 
@@ -158,7 +158,8 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const mine = chunks.filter((c) => c.building === id);
     const h = idHash(id);
     const wall = (storey: number) => WALL_PAINTS[(h + storey * 3) % WALL_PAINTS.length]!;
-    const floor = (storey: number) => (plan.rooms.some((r) => r.storey === storey && SHOP_USES.has(r.use)) ? SHOP_FLOOR : WOOD_FLOORS[(h + storey) % WOOD_FLOORS.length]!);
+    const venue = venueOf(id);
+    const floor = (storey: number) => (storey === 0 && venue ? lin(venue.floor) : plan.rooms.some((r) => r.storey === storey && SHOP_USES.has(r.use)) ? SHOP_FLOOR : WOOD_FLOORS[(h + storey) % WOOD_FLOORS.length]!);
     // The street floor, just above the ground.
     const { x0, x1, z0, z1 } = plan.inner;
     if (plan.building.kind !== 'cafe') soup.quad('tile', fixed(0), [[x0, 0.015, z1], [x1, 0.015, z1], [x1, 0.015, z0], [x0, 0.015, z0]], [0, 1, 0], floor(0));
@@ -252,6 +253,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
 /** Interior walls run this far into the slab above and the floor below, so no daylight shows at the joint. */
 const SEAM = 0.06;
 
+const BOTTLES = [0x3e7a3a, 0x7a4a1e, 0xd9c79a, 0x2e4e7a, 0xb8c9c4, 0x8a2a2a, 0xc98a3a];
 const PRODUCTS = [0xd94f3d, 0xf2c14e, 0x3d7dd9, 0x5aa65a, 0xf0efe9, 0xe58a3a, 0x8b4fb0, 0x2f2f2f];
 
 /** One piece of furniture, from boxes and prisms in its own frame (x across, z out of its front, y up from the floor). */
@@ -486,6 +488,283 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       }
       break;
     }
+    case 'bar-counter': {
+      // A panelled bar front with a brass foot rail, a thick top overhanging the guest side, and taps on it.
+      box('paint', -w, 0.1, -d, w, h - 0.06, d, tint, 'ny');
+      box('paint', -w + 0.04, 0, -d + 0.04, w - 0.04, 0.1, d - 0.04, dark, 'pyny');
+      for (let x = -w + 0.6; x < w - 0.3; x += 0.6) box('paint', x - 0.02, 0.18, d, x + 0.02, h - 0.14, d + 0.02, lin(0x4a3220), 'ny');
+      box('paint', -w - 0.04, h - 0.06, -d - 0.02, w + 0.04, h, d + 0.12, lin(0x3b2615));
+      box('metal', -w, 0.2, d + 0.16, w, 0.25, d + 0.21, lin(0xc9a54a));
+      for (let x = -w + 1.2; x < w - 0.8; x += 2.6) {
+        box('metal', x - 0.25, h, -0.1, x + 0.25, h + 0.06, 0.0, lin(0xc9a54a), 'ny');
+        for (let k = 0; k < 4; k++) box('metal', x - 0.2 + k * 0.13, h + 0.06, -0.06, x - 0.17 + k * 0.13, h + 0.32, -0.03, lin(0xd8d0bc), 'ny');
+      }
+      break;
+    }
+    case 'back-bar': {
+      // Fridges under a counter, a mirror panel, and two glass shelves of bottles over it.
+      box('paint', -w, 0, -d, w, 0.95, d, tint, 'ny');
+      box('paint', -w, 0.95, -d, w, 1.0, d + 0.02, lin(0x3b2615));
+      for (let x = -w + 0.05; x < w - 0.6; x += 0.9) box('paint', x, 0.12, d, x + 0.85, 0.85, d + 0.01, lin(0x30383c), 'ny');
+      box('paint', -w, 1.0, -d, w, h, -d + 0.06, lin(0x9db3b8), 'ny');
+      for (const sx of [-1, 1]) box('paint', sx > 0 ? w - 0.06 : -w, 1.0, -d, sx > 0 ? w : -w + 0.06, h, -d + 0.3, tint, 'ny');
+      box('paint', -w, h - 0.08, -d, w, h, -d + 0.32, tint);
+      for (const y of [1.35, 1.8]) {
+        box('paint', -w + 0.06, y - 0.02, -d + 0.06, w - 0.06, y, -d + 0.28, lin(0xd9e4e6));
+        let x = -w + 0.1;
+        while (x < w - 0.12) {
+          const bw = 0.06 + rng.next() * 0.04;
+          const bh = 0.22 + rng.next() * 0.12;
+          box('paint', x, y, -d + 0.12, x + bw, y + bh, -d + 0.12 + bw, lin(BOTTLES[Math.floor(rng.next() * BOTTLES.length)]!), 'nzny');
+          x += bw + 0.03 + rng.next() * 0.04;
+        }
+      }
+      break;
+    }
+    case 'stool': {
+      soup.prism('paint', key, fr, 0, 0, Math.min(w, d) * 0.85, h - 0.07, h, tint, 8);
+      soup.prism('metal', key, fr, 0, 0, 0.025, 0, h - 0.07, steel, 4, false);
+      soup.prism('metal', key, fr, 0, 0, Math.min(w, d) * 0.7, 0.28, 0.3, steel, 8, false);
+      soup.prism('paint', key, fr, 0, 0, 0.17, 0, 0.02, dark, 8);
+      break;
+    }
+    case 'drink-rail':
+      // A wide timber ledge on steel brackets, at elbow height, for drinks looking out.
+      box('paint', -w, h - 0.05, -d, w, h, d, tint);
+      for (const sx of [-0.8, 0, 0.8]) box('metal', sx * w - 0.03, 0, -d + 0.06, sx * w + 0.03, h - 0.05, -d + 0.12, dark, 'pyny');
+      box('metal', -w, 0.25, -d + 0.06, w, 0.29, -d + 0.1, dark);
+      break;
+    case 'high-top':
+      soup.prism('paint', key, fr, 0, 0, Math.min(w, d), h - 0.05, h, tint, 10);
+      soup.prism('metal', key, fr, 0, 0, 0.04, 0, h - 0.05, dark, 6, false);
+      box('metal', -0.25, 0, -0.25, 0.25, 0.03, 0.25, dark, 'ny');
+      break;
+    case 'pool-table': {
+      // Green baize in a dark timber frame with cushions, on four heavy legs; balls racked at one end.
+      box('paint', -w, h - 0.18, -d, w, h - 0.06, d, lin(0x3b2615), 'ny');
+      box('paint', -w + 0.12, h - 0.06, -d + 0.12, w - 0.12, h - 0.05, d - 0.12, tint, 'ny');
+      for (const sz of [-1, 1]) box('paint', -w, h - 0.06, sz > 0 ? d - 0.12 : -d, w, h, sz > 0 ? d : -d + 0.12, lin(0x3b2615), 'ny');
+      for (const sx of [-1, 1]) box('paint', sx > 0 ? w - 0.12 : -w, h - 0.06, -d + 0.12, sx > 0 ? w : -w + 0.12, h, d - 0.12, lin(0x3b2615), 'ny');
+      legs(h - 0.18, 0.12, 0.07, lin(0x2c1c10));
+      const BALL = [0xf2c14e, 0x3d7dd9, 0xd94f3d, 0x8b4fb0, 0xe58a3a, 0x2f8f4f, 0x7a2f22, 0x111111];
+      let k = 0;
+      for (let row = 0; row < 4; row++) for (let i = 0; i <= row; i++) {
+        const bx = w * 0.45 + row * 0.05;
+        const bz = (i - row / 2) * 0.058;
+        box('paint', bx - 0.028, h - 0.05, bz - 0.028, bx + 0.028, h + 0.006, bz + 0.028, lin(BALL[k++ % BALL.length]!), 'ny');
+      }
+      box('paint', -w * 0.5 - 0.028, h - 0.05, -0.028, -w * 0.5 + 0.028, h + 0.006, 0.028, WHITE, 'ny');
+      break;
+    }
+    case 'wall-tv':
+      // A flat screen on the wall showing a match: a green pitch with a lighter band.
+      box('paint', -w, 0, -d, w, h, d, tint, 'ny');
+      box('paint', -w + 0.05, 0.05, d, w - 0.05, h - 0.05, d + 0.005, lin(0x2f7a3a), 'ny');
+      box('paint', -w + 0.05, h * 0.42, d + 0.005, w - 0.05, h * 0.58, d + 0.008, lin(0x4a9a4f), 'ny');
+      box('paint', -w + 0.1, h - 0.16, d + 0.008, -w + 0.5, h - 0.08, d + 0.01, WHITE, 'ny');
+      break;
+    case 'string-lights': {
+      // Strings of warm bulbs swagged across under the ceiling, from the front to the back.
+      const bulb = tint;
+      const wire = lin(0x1d1d1d);
+      const runs = Math.max(2, Math.round((2 * w) / 2.6));
+      for (let r = 0; r < runs; r++) {
+        const x = -w + ((r + 0.5) * 2 * w) / runs;
+        const n = Math.max(4, Math.round((2 * d) / 0.7));
+        for (let i = 0; i < n; i++) {
+          const z0 = -d + (i * 2 * d) / n;
+          const z1 = -d + ((i + 1) * 2 * d) / n;
+          const sag = (z: number) => -0.35 * (1 - ((z / d) ** 2));
+          box('paint', x - 0.006, sag(z0) - 0.006, z0, x + 0.006, sag(z0) + 0.006, z1, wire, 'pznz');
+          const zm = (z0 + z1) / 2;
+          box('paint', x - 0.035, sag(zm) - 0.1, zm - 0.035, x + 0.035, sag(zm) - 0.03, zm + 0.035, bulb);
+        }
+      }
+      break;
+    }
+    case 'lining':
+      // Paint or boards over the inside of an outside wall: a vertex-coloured skin a couple of centimetres proud of it.
+      box('plaster', -w, 0, -d, w, h, d, tint, 'nzny');
+      if (h < 1.5) box('paint', -w, h - 0.03, -d, w, h + 0.03, d + 0.04, lin(0xd8d2c2), 'nz');
+      break;
+    case 'surfboard': {
+      // A board hung flat on the wall: a pointed nose, a rounded tail, a stringer down the middle.
+      const t = 0.03;
+      const pts = (k: number): [number, number] => {
+        const u = -w + (k / 8) * 2 * w;
+        const half = h / 2 * Math.sqrt(Math.max(0, 1 - ((u + w * 0.15) / (w * 1.15)) ** 2));
+        return [u, half];
+      };
+      for (let k = 0; k < 8; k++) {
+        const [u0, h0] = pts(k);
+        const [u1, h1] = pts(k + 1);
+        soup.quad('paint', key, [fr.point(u0, h / 2 - h0, d + t), fr.point(u1, h / 2 - h1, d + t), fr.point(u1, h / 2 + h1, d + t), fr.point(u0, h / 2 + h0, d + t)], fr.normal(0, 0, 1), tint);
+      }
+      box('paint', -w * 0.95, h / 2 - 0.012, d + t, w * 0.95, h / 2 + 0.012, d + t + 0.004, WHITE, 'ny');
+      break;
+    }
+    case 'life-ring': {
+      const r0 = Math.min(w, h / 2);
+      for (let i = 0; i < 12; i++) {
+        const a0 = (i / 12) * Math.PI * 2;
+        const a1 = ((i + 1) / 12) * Math.PI * 2;
+        const ring = (a: number, r: number) => fr.point(Math.cos(a) * r, h / 2 + Math.sin(a) * r, d);
+        soup.quad('paint', key, [ring(a0, r0 * 0.55), ring(a1, r0 * 0.55), ring(a1, r0), ring(a0, r0)], fr.normal(0, 0, 1), i % 3 === 0 ? WHITE : tint);
+      }
+      break;
+    }
+    case 'cooler': {
+      // A run of glass-door coolers: a steel body, a lit header, three doors of stocked shelves behind glass frames.
+      box('paint', -w, 0, -d, w, h, d, lin(0x3a3d40), 'ny');
+      box('paint', -w + 0.02, h - 0.28, d, w - 0.02, h - 0.05, d + 0.01, tint, 'ny');
+      const doors = 3;
+      const dw = (2 * w - 0.08) / doors;
+      for (let i = 0; i < doors; i++) {
+        const x0 = -w + 0.04 + i * dw;
+        box('paint', x0 + 0.03, 0.1, d, x0 + dw - 0.03, h - 0.32, d + 0.005, lin(0x1d2326), 'ny');
+        for (let y = 0.25; y < h - 0.5; y += 0.36) {
+          let x = x0 + 0.07;
+          while (x < x0 + dw - 0.12) {
+            const gw = 0.06 + rng.next() * 0.05;
+            box('paint', x, y, d + 0.006, x + gw, y + 0.16 + rng.next() * 0.1, d + 0.008, lin(PRODUCTS[Math.floor(rng.next() * PRODUCTS.length)]!), 'nzny');
+            x += gw + 0.025;
+          }
+        }
+        box('metal', x0, 0.08, d + 0.01, x0 + 0.03, h - 0.3, d + 0.03, steel);
+        box('metal', x0 + dw - 0.08, 0.9, d + 0.03, x0 + dw - 0.06, 1.4, d + 0.06, steel, 'ny');
+      }
+      break;
+    }
+    case 'counter-cage': {
+      // A counter with a bulletproof cage over it: steel posts and bars from the top to the ceiling of the cage, a slot
+      // at the till, the register and a lottery stand on the top.
+      const top = 1.0;
+      box('paint', -w, 0.1, -d, w, top - 0.04, d, tint, 'ny');
+      box('paint', -w + 0.04, 0, -d + 0.04, w - 0.04, 0.1, d - 0.04, dark, 'pyny');
+      box('paint', -w - 0.03, top - 0.04, -d - 0.03, w + 0.03, top, d + 0.06, lin(0x5a5550));
+      const metal = lin(0x6b7378);
+      for (let x = -w; x <= w + 1e-6; x += (2 * w) / Math.max(4, Math.round(w / 0.12))) {
+        if (Math.abs(x) < 0.25) continue;
+        box('metal', x - 0.012, top, d - 0.04, x + 0.012, h, d - 0.016, metal, 'pyny');
+      }
+      box('metal', -w, h - 0.05, d - 0.06, w, h, -d, metal);
+      box('metal', -w, top + 0.3, d - 0.05, w, top + 0.34, d - 0.01, metal);
+      box('paint', -0.18, top, -0.15, 0.18, top + 0.22, 0.12, dark, 'ny');
+      box('paint', -0.14, top + 0.22, -0.13, 0.14, top + 0.34, -0.11, lin(0x2a5d3a), 'ny');
+      box('paint', w - 0.6, top, -0.1, w - 0.15, top + 0.45, 0.2, lin(0xf2c14e), 'ny');
+      for (let i = 0; i < 4; i++) box('paint', w - 0.58 + i * 0.11, top + 0.12, 0.2, w - 0.49 + i * 0.11, top + 0.4, 0.205, lin(PRODUCTS[i * 2]!), 'ny');
+      break;
+    }
+    case 'cig-rack': {
+      // Overhead cigarette dispensers behind the clerk: rows of packs in a dark case.
+      box('paint', -w, 0, -d, w, h, d, tint);
+      for (let y = 0.08; y < h - 0.12; y += 0.2) {
+        for (let x = -w + 0.05; x < w - 0.08; x += 0.07) box('paint', x, y, d, x + 0.055, y + 0.14, d + 0.005, lin(rng.next() < 0.5 ? 0xf0efe9 : PRODUCTS[Math.floor(rng.next() * 4)]!), 'nzny');
+      }
+      break;
+    }
+    case 'atm':
+      box('paint', -w, 0, -d, w, h, d, tint, 'ny');
+      box('paint', -w + 0.08, h * 0.62, d, w - 0.08, h * 0.88, d + 0.01, lin(0x4aa3d9), 'ny');
+      box('paint', -w + 0.12, h * 0.48, d, w - 0.12, h * 0.56, d + 0.12, lin(0x22303c));
+      box('paint', -w, h - 0.12, -d, w, h, d + 0.02, lin(0xd94f3d));
+      break;
+    case 'hot-counter': {
+      // A steel counter with a glass hot case of foil trays, a coffee machine and a stack of cups.
+      box('paint', -w, 0.08, -d, w, h, d, tint, 'ny');
+      box('paint', -w + 0.05, 0, -d + 0.05, w - 0.05, 0.08, d - 0.05, dark, 'pyny');
+      box('metal', -w + 0.1, h, -d + 0.05, -w + 1.4, h + 0.4, d - 0.1, lin(0xc8d4d8));
+      for (let i = 0; i < 4; i++) box('paint', -w + 0.18 + i * 0.3, h + 0.05, -0.15, -w + 0.42 + i * 0.3, h + 0.12, 0.2, lin([0xc98a3a, 0x8a5a2a, 0xd9b45a, 0x6b3a2a][i]!), 'ny');
+      box('paint', w - 0.9, h, -d + 0.08, w - 0.35, h + 0.62, d - 0.2, dark, 'ny');
+      box('paint', w - 0.85, h + 0.3, d - 0.2, w - 0.4, h + 0.5, d - 0.19, lin(0xd94f3d), 'ny');
+      soup.prism('paint', key, fr, w - 0.15, 0, 0.05, h, h + 0.4, WHITE, 6);
+      break;
+    }
+    case 'news-rack': {
+      // A wire rack of three stepped shelves, each with a few stacks of folded papers: off-white with a coloured masthead.
+      const wire = lin(0x2f3336);
+      for (const sx of [-1, 1]) box('metal', sx * w - 0.02, 0, -d, sx * w + 0.02, h, -d + 0.04, wire, 'ny');
+      const MAST = [0xd94f3d, 0x2f5d8a, 0x1f1f1f, 0xe0a33a];
+      for (let i = 0; i < 3; i++) {
+        const y = 0.2 + i * 0.32;
+        const z0 = -d + 0.04 + (2 - i) * 0.12;
+        box('metal', -w, y - 0.02, z0, w, y, z0 + 0.14, wire);
+        const n = 3;
+        for (let k = 0; k < n; k++) {
+          const x0 = -w + 0.05 + k * ((2 * w - 0.1) / n);
+          const x1 = x0 + (2 * w - 0.1) / n - 0.05;
+          const top = y + 0.04 + rng.next() * 0.05;
+          box('paint', x0, y, z0 + 0.01, x1, top, z0 + 0.13, lin(0xe9e6dc), 'ny');
+          box('paint', x0, top - 0.012, z0 + 0.01, x1, top + 0.002, z0 + 0.06, lin(MAST[(i * n + k) % MAST.length]!), 'ny');
+        }
+      }
+      break;
+    }
+    case 'ice-chest':
+      box('paint', -w, 0, -d, w, h, d, tint, 'ny');
+      box('paint', -w + 0.05, h * 0.35, d, w - 0.05, h * 0.75, d + 0.01, lin(0x3d7dd9), 'ny');
+      box('paint', -w - 0.02, h - 0.06, -d - 0.02, w + 0.02, h, d + 0.02, lin(0xdfe8ec));
+      break;
+    case 'flyers': {
+      // Flyers taped up inside the glass, facing out, sparse enough to see in past them.
+      let x = -w;
+      while (x < w - 0.3) {
+        x += 0.15 + rng.next() * 0.6;
+        if (x > w - 0.25) break;
+        const fw = 0.21 + rng.next() * 0.1;
+        const fy = rng.next() * (h - 0.4);
+        const c = rng.next() < 0.6 ? [0xf5f0e0, 0xf2e27a, 0xf6c4c4, 0xbde3f0][Math.floor(rng.next() * 4)]! : 0xf5f0e0;
+        box('paint', x, fy, -d, x + fw, fy + fw * 1.35, d, lin(c), 'pxnxpyny');
+        x += fw;
+      }
+      break;
+    }
+    case 'floor-boards': {
+      // Planks over the whole floor, laid along the room's width, in staggered lengths and slightly different tones,
+      // with a dark gap between rows.
+      const plank = 0.16;
+      const y = 0.02;
+      const up = fr.normal(0, 1, 0);
+      for (let z = -d; z < d - 1e-6; z += plank) {
+        const z1 = Math.min(d, z + plank - 0.008);
+        let x = -w - rng.next() * 1.6;
+        while (x < w) {
+          const len = 1.2 + rng.next() * 1.4;
+          const x0 = Math.max(-w, x);
+          const x1 = Math.min(w, x + len - 0.01);
+          const k = 0.82 + rng.next() * 0.3;
+          if (x1 > x0) soup.quad('paint', key, [fr.point(x0, y, z1), fr.point(x1, y, z1), fr.point(x1, y, z), fr.point(x0, y, z)], up, tint.map((c) => c * k));
+          x += len;
+        }
+        soup.quad('paint', key, [fr.point(-w, y - 0.002, Math.min(d, z + plank)), fr.point(w, y - 0.002, Math.min(d, z + plank)), fr.point(w, y - 0.002, z1), fr.point(-w, y - 0.002, z1)], up, lin(0x2a1d12));
+      }
+      break;
+    }
+    case 'floor-checker': {
+      // Black and white vinyl squares, a little scuffed (each square's tone varies).
+      const size = 0.6;
+      const y = 0.02;
+      const up = fr.normal(0, 1, 0);
+      const nx = Math.max(1, Math.round((2 * w) / size));
+      const nz = Math.max(1, Math.round((2 * d) / size));
+      for (let i = 0; i < nx; i++) {
+        for (let k = 0; k < nz; k++) {
+          const x0 = -w + (i * 2 * w) / nx;
+          const x1 = -w + ((i + 1) * 2 * w) / nx;
+          const z0 = -d + (k * 2 * d) / nz;
+          const z1 = -d + ((k + 1) * 2 * d) / nz;
+          const shade = 0.86 + rng.next() * 0.14;
+          const base = (i + k) % 2 ? lin(0x3b342e) : tint;
+          soup.quad('paint', key, [fr.point(x0, y, z1), fr.point(x1, y, z1), fr.point(x1, y, z0), fr.point(x0, y, z0)], up, base.map((c) => c * shade));
+        }
+      }
+      break;
+    }
+    case 'ceiling-light':
+      // A fluorescent strip: a white diffuser on a metal housing.
+      box('metal', -w, h * 0.5, -d, w, h, d, steel, 'py');
+      box('paint', -w + 0.03, 0, -d + 0.03, w - 0.03, h * 0.5, d - 0.03, lin(0xffffff), 'py');
+      break;
     case 'plant': {
       // A fiddle-leaf fig: a tapered ceramic pot, soil, a thin trunk and a spiral of broad kite leaves, drawn double
       // sided in vertex colour. About 80 triangles, so it reads as a plant across the room without costing a texture.
