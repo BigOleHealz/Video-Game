@@ -20,7 +20,7 @@ import type { FishSpecies } from './spearfish';
 export const RayKind = { Manta: 0, EagleRay: 1, Stingray: 2 } as const;
 export type RayKind = (typeof RayKind)[keyof typeof RayKind];
 
-export interface RaySpecies extends FishSpecies {
+export interface RaySpecies extends Pick<FishSpecies, 'name' | 'length' | 'height' | 'width' | 'value'> {
   spearable: boolean;
   habitat: string;
 }

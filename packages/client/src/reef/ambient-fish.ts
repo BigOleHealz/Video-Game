@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { normalWorld, vertexColor } from 'three/tsl';
+import { attribute, float, instancedBufferAttribute, mix, normalWorld, positionGeometry, smoothstep, sin, abs } from 'three/tsl';
 import { createRng, REEF_SITES, seabedY, WATER_LEVEL, type Land } from '@game/shared';
 import { causticLight, throughWater } from './water-light';
 
@@ -21,19 +21,26 @@ interface Species {
   depth: number;
   /** How fast it swims its loop, as a share of the small fish's (big fish cruise slowly). */
   pace?: number;
+  /** Fin colour, and the body pattern laid over the back/belly colours. */
+  fins: number;
+  pattern: Pattern;
 }
 
+/** Body markings, drawn in the shader from the model's own position (so every species shares one mesh). */
+const Pattern = { Plain: 0, Bars: 1, Stripe: 2, Saddle: 3, Spots: 4 } as const;
+type Pattern = (typeof Pattern)[keyof typeof Pattern];
+
 const SPECIES: readonly Species[] = [
-  { name: 'Blue tang', length: 0.2, top: 0x1f3fa8, belly: 0x3a63c8, depth: 0.6 },
-  { name: 'Sergeant major', length: 0.15, top: 0x8a8a3a, belly: 0xd8d8b8, depth: 0.55 },
-  { name: 'French grunt', length: 0.22, top: 0xb89a3a, belly: 0xd8c27a, depth: 0.38 },
-  { name: 'Blue chromis', length: 0.11, top: 0x2a6fc8, belly: 0x7ab0e0, depth: 0.45 },
-  { name: 'Bar jack', length: 0.32, top: 0x5a6a78, belly: 0xc8d0d4, depth: 0.32 },
+  { name: 'Blue tang', length: 0.2, top: 0x1f3fa8, belly: 0x3a63c8, depth: 0.6, fins: 0xf2d22a, pattern: Pattern.Stripe },
+  { name: 'Sergeant major', length: 0.15, top: 0x8a8a3a, belly: 0xd8d8b8, depth: 0.55, fins: 0xe8d85a, pattern: Pattern.Bars },
+  { name: 'French grunt', length: 0.22, top: 0xb89a3a, belly: 0xd8c27a, depth: 0.38, fins: 0xf0d040, pattern: Pattern.Stripe },
+  { name: 'Blue chromis', length: 0.11, top: 0x2a6fc8, belly: 0x7ab0e0, depth: 0.45, fins: 0x3a7fe0, pattern: Pattern.Plain },
+  { name: 'Bar jack', length: 0.32, top: 0x5a6a78, belly: 0xc8d0d4, depth: 0.32, fins: 0x7a8a98, pattern: Pattern.Stripe },
   // Bigger fish for the shipwreck: groupers hanging in its shadow, snapper and spadefish by the hull, barracuda over it.
-  { name: 'Goliath grouper', length: 1.1, top: 0x4a3c2c, belly: 0x8c7c5c, depth: 0.36, pace: 0.25 },
-  { name: 'Mutton snapper', length: 0.5, top: 0xa85848, belly: 0xe0b4a4, depth: 0.36, pace: 0.6 },
-  { name: 'Great barracuda', length: 1.1, top: 0x56626c, belly: 0xd8dde0, depth: 0.17, pace: 0.35 },
-  { name: 'Atlantic spadefish', length: 0.4, top: 0x8a8f90, belly: 0xd4d4cc, depth: 0.8, pace: 0.7 },
+  { name: 'Goliath grouper', length: 1.1, top: 0x4a3c2c, belly: 0x8c7c5c, depth: 0.36, pace: 0.25, fins: 0x3c3024, pattern: Pattern.Spots },
+  { name: 'Mutton snapper', length: 0.5, top: 0xa85848, belly: 0xe0b4a4, depth: 0.36, pace: 0.6, fins: 0xd05a48, pattern: Pattern.Spots },
+  { name: 'Great barracuda', length: 1.1, top: 0x56626c, belly: 0xd8dde0, depth: 0.17, pace: 0.35, fins: 0x48545e, pattern: Pattern.Bars },
+  { name: 'Atlantic spadefish', length: 0.4, top: 0x8a8f90, belly: 0xd4d4cc, depth: 0.8, pace: 0.7, fins: 0x6a7072, pattern: Pattern.Bars },
 ];
 /** The first species are the reef's own: its schools are drawn from these. */
 const REEF_SPECIES = 5;
@@ -59,27 +66,30 @@ interface School {
   room?: number;
 }
 
-/** A fish body about 1 m long along -Z (nose), 1 m deep, built from rings, with a forked tail. Vertex colours from back to belly. */
+/**
+ * A fish about 1 m long along -Z (nose), built from rings with a rounded head, a pinched tail stalk, a forked tail,
+ * a swept dorsal fin, anal fin and a pair of pectoral fins. Vertex colours: countershade (1 on the back, 0 on the belly);
+ * the `fin` attribute is 1 on the fins (they take the species' fin colour) and 0 on the body. The fins are single
+ * sheets, so the material draws both faces.
+ */
 function fishGeometry(): THREE.BufferGeometry {
-  const rings = 7;
+  const rings = 10;
   const sides = 8;
   const positions: number[] = [];
-  const colors: number[] = [];
   const shade: number[] = [];
+  const fin: number[] = [];
   const index: number[] = [];
-  // Profile: body depth along the length (nose at t = 0).
-  const profile = (t: number) => Math.sin(Math.min(1, t * 1.15) * Math.PI) ** 0.8 * (1 - t * 0.45);
+  // Body depth along the length (nose at t = 0): a blunt head, deepest a third back, a slim stalk before the tail.
+  const profile = (t: number) => (Math.sin(Math.min(1, t * 1.05) * Math.PI) ** 0.55) * (1 - 0.55 * Math.max(0, t - 0.35) ** 1.3 * 2.2);
+  const rz = (t: number) => -0.5 + t * 0.82;
   for (let r = 0; r <= rings; r++) {
     const t = r / rings;
-    const z = -0.5 + t * 0.8;
-    const h = profile(t) * 0.5;
+    const h = Math.max(0.012, profile(t)) * 0.5;
     for (let s = 0; s < sides; s++) {
       const a = (s / sides) * Math.PI * 2;
-      const y = Math.cos(a) * h;
-      const x = Math.sin(a) * h * 0.32;
-      positions.push(x, y, z);
-      // 1 on the back, 0 on the belly.
+      positions.push(Math.sin(a) * h * 0.4, Math.cos(a) * h, rz(t));
       shade.push(Math.cos(a) * 0.5 + 0.5);
+      fin.push(0);
     }
   }
   for (let r = 0; r < rings; r++) {
@@ -89,17 +99,26 @@ function fishGeometry(): THREE.BufferGeometry {
       index.push(a, b, a + sides, b, b + sides, a + sides);
     }
   }
-  // Tail: a forked fin from the narrow peduncle to the back end.
-  const base = positions.length / 3;
-  const tz = 0.3;
-  positions.push(0, 0.05, tz, 0, -0.05, tz, 0, 0.32, 0.5, 0, 0.0, 0.42, 0, -0.32, 0.5);
-  shade.push(0.8, 0.2, 0.9, 0.5, 0.1);
-  index.push(base, base + 2, base + 3, base, base + 3, base + 1, base + 1, base + 3, base + 4);
-  // Dorsal fin.
-  const d = positions.length / 3;
-  positions.push(0, 0.42, -0.15, 0, 0.36, 0.15, 0, 0.55, 0.12);
-  shade.push(1, 1, 1);
-  index.push(d, d + 1, d + 2);
+  const add = (pts: number[][], tris: number[][], shades: number[]): void => {
+    const base = positions.length / 3;
+    pts.forEach((q, i) => {
+      positions.push(q[0]!, q[1]!, q[2]!);
+      shade.push(shades[i]!);
+      fin.push(1);
+    });
+    for (const t of tris) index.push(base + t[0]!, base + t[1]!, base + t[2]!);
+  };
+  // Tail: a deep fork from the stalk (z 0.28) to the tips (z 0.52).
+  add([[0, 0.03, 0.27], [0, -0.03, 0.27], [0, 0.46, 0.55], [0, 0.04, 0.44], [0, -0.46, 0.55]], [[0, 2, 3], [0, 3, 1], [1, 3, 4]], [0.7, 0.3, 0.9, 0.5, 0.1]);
+  // Dorsal: long, swept back, tallest near the front.
+  add([[0, 0.3, -0.22], [0, 0.31, 0.1], [0, 0.62, -0.02], [0, 0.46, -0.16]], [[0, 3, 2], [0, 2, 1]], [1, 1, 1, 1]);
+  // Anal fin and a small pelvic fin under the belly.
+  add([[0, -0.22, 0.04], [0, -0.2, 0.22], [0, -0.4, 0.2]], [[0, 2, 1]], [0, 0, 0]);
+  add([[0, -0.26, -0.18], [0, -0.24, -0.08], [0, -0.38, -0.08]], [[0, 2, 1]], [0, 0, 0]);
+  // Pectoral fins: flared out either side behind the gill.
+  add([[0.04, 0.0, -0.22], [0.04, -0.06, -0.12], [0.2, -0.04, -0.05]], [[0, 1, 2]], [0.5, 0.5, 0.5]);
+  add([[-0.04, 0.0, -0.22], [-0.04, -0.06, -0.12], [-0.2, -0.04, -0.05]], [[0, 2, 1]], [0.5, 0.5, 0.5]);
+  const colors: number[] = [];
   // Countershaded: the belly paler than the back. The species colour comes from the instance colour.
   for (const v of shade) {
     const k = 1.35 - 0.6 * v;
@@ -108,6 +127,7 @@ function fishGeometry(): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setAttribute('fin', new THREE.Float32BufferAttribute(fin, 1));
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
@@ -127,6 +147,8 @@ export class AmbientFish {
   readonly group = new THREE.Group();
   private schools: School[] = [];
   private mesh: THREE.InstancedMesh | null = null;
+  private accent: THREE.InstancedBufferAttribute | null = null;
+  private tint: THREE.InstancedBufferAttribute | null = null;
   private geometry: THREE.BufferGeometry | null = null;
   private material: THREE.MeshStandardNodeMaterial | null = null;
   /** Fish drawn last frame. */
@@ -168,28 +190,52 @@ export class AmbientFish {
 
   private build(): void {
     this.geometry = fishGeometry();
-    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.4, metalness: 0.15 });
-    const base = vertexColor().rgb;
-    m.colorNode = throughWater(base);
-    m.emissiveNode = causticLight(0.6).mul(base).mul(normalWorld.y.max(0));
-    this.material = m;
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.38, metalness: 0.1, side: THREE.DoubleSide });
     const total = this.schools.reduce((n, s) => n + s.count, 0);
+    // Per instance: fin colour and body pattern (the instance colour is the body's).
+    this.accent = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, total) * 4), 4);
+    const accent = instancedBufferAttribute(this.accent, 'vec4' as const);
+    this.tint = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, total) * 3), 3);
+    const tint = instancedBufferAttribute(this.tint, 'vec3' as const);
+    const p = positionGeometry;
+    const shadeV = attribute('color', 'vec3');
+    const finMask = attribute('fin', 'float');
+    const kind = accent.w;
+    // Markings from where on the body a point is: z runs nose (-0.5) to tail, y back (+) to belly.
+    const bars = smoothstep(0.55, 0.8, sin(p.z.mul(26)).abs().oneMinus().mul(1.0).pow(0.8)).mul(float(kind.equal(1)));
+    const stripe = smoothstep(0.16, 0.06, abs(p.y.sub(0.04))).mul(float(kind.equal(2)));
+    const saddle = smoothstep(0.1, 0.0, abs(p.z.sub(0.05).abs().sub(0.0))).mul(p.y.greaterThan(0.1).select(1, 0)).mul(float(kind.equal(3)));
+    const spots = smoothstep(0.55, 0.8, sin(p.z.mul(31).add(p.y.mul(23))).mul(sin(p.z.mul(19).sub(p.y.mul(27)))).add(0.2)).mul(float(kind.equal(4)));
+    // A dark eye just behind the nose, on each side.
+    const eye = smoothstep(0.045, 0.02, p.z.add(0.43).abs().add(p.y.sub(0.07).abs().mul(0.8))).mul(smoothstep(0.02, 0.05, p.x.abs()));
+    const mark = bars.max(stripe).max(saddle).max(spots);
+    const body = tint.mul(shadeV).mul(mark.mul(-0.8).add(1)).mul(eye.mul(-0.92).add(1));
+    const base = mix(body, accent.xyz.mul(shadeV.x.mul(0.6).add(0.55)), finMask);
+    m.colorNode = throughWater(base);
+    // A little self-light so a fish keeps its colours at depth, where the water would grey it out.
+    m.emissiveNode = causticLight(0.6).mul(base).mul(normalWorld.y.max(0)).add(base.mul(0.22));
+    this.material = m;
     this.mesh = new THREE.InstancedMesh(this.geometry, m, Math.max(1, total));
     this.mesh.name = 'ambient-fish';
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    // Colours per instance: each fish's species, with a little variation. Set once (schools never change species).
+    // Per instance, set once (schools never change species): body tint with a little variation, fin colour, pattern.
+    this.mesh.geometry.setAttribute('accent', this.accent!);
+    this.mesh.geometry.setAttribute('tint', this.tint!);
     let k = 0;
     for (const s of this.schools) {
       const sp = SPECIES[s.species]!;
       top.setHex(sp.top);
       belly.setHex(sp.belly);
+      color.setHex(sp.fins);
       for (let i = 0; i < s.count; i++) {
         const v = 0.85 + ((i * 0.618) % 1) * 0.3;
-        // Instance colour multiplies the vertex colour (1 on the back, 0 on the belly): mix back and belly by it.
-        color.copy(belly).lerp(top, 0.6).multiplyScalar(v);
-        this.mesh.setColorAt(k++, color);
+        // The shading ramp runs 1.35 (belly) to 0.75 (back): the tint is the back colour lifted to hold its hue under it.
+        const body = belly.clone().lerp(top, 0.7).multiplyScalar(v);
+        this.tint!.setXYZ(k, body.r, body.g, body.b);
+        this.accent!.setXYZW(k, color.r, color.g, color.b, sp.pattern);
+        k++;
       }
     }
     this.group.add(this.mesh);
@@ -255,7 +301,7 @@ export class AmbientFish {
         pos.set(cx + Math.cos(a) * r, cy + Math.sin(t * 0.8 + i * 1.3) * 0.35 + ((f * 3) % 1 - 0.5) * 0.6, cz + Math.sin(a) * r * 0.75);
         // Heading along the loop (tangent), with a tail-beat waggle.
         const heading = Math.atan2(Math.sin(a) * s.spin, -Math.cos(a) * 0.75 * s.spin);
-        euler.set(Math.sin(t * 0.9 + i) * 0.12, heading + wobble * 0.3 + Math.sin(seconds * 9 + i) * 0.08, 0);
+        euler.set(Math.sin(t * 0.9 + i) * 0.12, heading + wobble * 0.3 + Math.sin(seconds * (7 + (i % 5)) + i) * 0.16, 0);
         quat.setFromEuler(euler);
         const size = sp.length * (0.85 + ((i * 0.73) % 1) * 0.3);
         scl.set(size, size * sp.depth, size);
