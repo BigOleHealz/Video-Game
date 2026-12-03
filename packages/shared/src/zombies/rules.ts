@@ -42,7 +42,8 @@ export const bodyFromLook = (look: number): number => (look >= POLICE_LOOK ? ZOM
 export const ZOMBIE_ZONE = { x: 30, z: -216, radius: 4 } as const;
 
 export const ZOMBIE_WALK_SPEED = 1.7;
-export const ZOMBIE_RUN_SPEED = 3.4;
+/** Runners sprint at nearly a player's sprint (SPRINT_SPEED 7.14): you can't jog away from one. */
+export const ZOMBIE_RUN_SPEED = 6.2;
 export const ZOMBIE_WALKER_HEALTH = 50;
 /** Hurt below this share of its health, the legs go: a zombie drops and crawls, slowly, still reaching for you. */
 export const ZOMBIE_CRAWL_BELOW = 0.4;
@@ -58,12 +59,27 @@ export const ZOMBIE_HIT_TICKS = Math.round(1.2 * TICK_HZ);
 export const ZOMBIE_SPAWN_NEAR = 28;
 export const ZOMBIE_SPAWN_FAR = 70;
 /** Never more than this many alive at once; the rest of the wave waits its turn. */
-export const ZOMBIE_MAX_ALIVE = 20;
+export const ZOMBIE_MAX_ALIVE = 24;
 export const ZOMBIE_COUNTDOWN_TICKS = 6 * TICK_HZ;
-export const ZOMBIE_BREATHER_TICKS = 12 * TICK_HZ;
+export const ZOMBIE_BREATHER_TICKS = 10 * TICK_HZ;
 export const ZOMBIE_OVER_TICKS = 10 * TICK_HZ;
-/** One to a few zombies come in per spawn, this often. */
-export const ZOMBIE_SPAWN_EVERY = Math.round(0.6 * TICK_HZ);
+/** One to a few zombies come in per spawn, this often in wave 1, quicker each wave (zombieSpawnEvery). */
+export const ZOMBIE_SPAWN_EVERY = Math.round(0.9 * TICK_HZ);
+/** The spawn gap of a wave: 0.9 s in wave 1, shorter by 0.12 s a wave, never under 0.25 s. */
+export const zombieSpawnEvery = (wave: number): number => Math.max(Math.round(0.25 * TICK_HZ), ZOMBIE_SPAWN_EVERY - Math.round(0.12 * TICK_HZ) * (wave - 1));
+/** How many of a wave may be up at once: a handful in wave 1, the full ZOMBIE_MAX_ALIVE by wave 4. */
+export const zombieMaxAlive = (wave: number): number => Math.min(ZOMBIE_MAX_ALIVE, 8 + wave * 4);
+/** Health grows a quarter of wave 1's each wave (twice as tough by wave 5); headshots grow with it, so a head still drops one as fast. */
+export const zombieHealthScale = (wave: number): number => 1 + 0.25 * Math.max(0, wave - 1);
+/** A bite's damage: ZOMBIE_DAMAGE in wave 1, three more each wave, up to 30. */
+export const zombieBite = (wave: number): number => Math.min(30, ZOMBIE_DAMAGE + 3 * Math.max(0, wave - 1));
+/** Walkers shuffle a little faster each wave, up to 2.4 m/s. */
+export const zombieWalkSpeed = (wave: number): number => Math.min(2.4, ZOMBIE_WALK_SPEED + 0.12 * Math.max(0, wave - 1));
+/** Gunfire draws the infected within this many metres to the shooter (horde sense), for ZOMBIE_LURE_TICKS. */
+export const ZOMBIE_HEAR_RANGE = 100;
+export const ZOMBIE_LURE_TICKS = 8 * TICK_HZ;
+/** The share of kills that drop ammo for the killer's gun in hand (ammo is otherwise scarce in a zombie game). */
+export const ZOMBIE_AMMO_DROP = 0.45;
 export const ZOMBIE_BOARD_SIZE = 5;
 /** Officers on outbreak duty at once, while a game is on: they patrol near the players and hunt the infected. */
 export const ZOMBIE_ALLIES = 3;
@@ -100,9 +116,9 @@ export type ZombiePhase = 'idle' | 'countdown' | 'wave' | 'breather' | 'over';
 export const ZOMBIE_PHASES: readonly ZombiePhase[] = ['idle', 'countdown', 'wave', 'breather', 'over'];
 
 /** How many zombies a wave brings. */
-export const zombiesInWave = (wave: number): number => Math.min(80, 4 + wave * 3);
-/** The share of a wave that runs instead of shambling: none until wave 3, then one more in ten each wave up to half. */
-export const runnerShare = (wave: number): number => (wave < 3 ? 0 : Math.min(0.5, (wave - 2) * 0.1));
+export const zombiesInWave = (wave: number): number => Math.min(80, 4 + wave * 3 + wave * wave);
+/** The share of a wave that sprints instead of shambling: one in ten in wave 1, one in five by wave 3, up to two in five. */
+export const runnerShare = (wave: number): number => Math.min(0.4, 0.05 + wave * 0.05);
 
 /** One finished game on the room's board: the wave reached, and the room's kills in it. */
 export interface ZombieResult {
@@ -172,10 +188,11 @@ export class ZombieWaves {
       this.nextAt = tick;
       this.revision++;
     }
-    if (this.toSpawn > 0 && tick >= this.nextAt && alive < ZOMBIE_MAX_ALIVE) {
-      out.spawn = Math.min(this.toSpawn, ZOMBIE_MAX_ALIVE - alive, 1 + Math.floor(this.wave / 4));
+    const most = zombieMaxAlive(this.wave);
+    if (this.toSpawn > 0 && tick >= this.nextAt && alive < most) {
+      out.spawn = Math.min(this.toSpawn, most - alive, 1 + Math.floor(this.wave / 3));
       this.toSpawn -= out.spawn;
-      this.nextAt = tick + ZOMBIE_SPAWN_EVERY;
+      this.nextAt = tick + zombieSpawnEvery(this.wave);
       this.revision++;
     } else if (this.toSpawn === 0 && alive === 0) {
       out.cleared = this.wave;

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, CRATE_ROLL_TICKS, initPhysics, MAX_HEALTH, MessageType, reserveFull, Weapon, WEAPONS, weaponBit, ZOMBIE_ARMOR_MAX, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_DAMAGE, ZOMBIE_HIT_POINTS, ZOMBIE_KILL_POINTS, ZOMBIE_SHOP, ZOMBIE_ZONE, ZombieNotice, catchUpPoints, crateRoll, createRng, LOADOUTS, type InputCommand } from '@game/shared';
+import { Buttons, CITY, CRATE_ROLL_TICKS, initPhysics, MAX_HEALTH, MessageType, reserveFull, reserveStart, Weapon, WEAPONS, weaponBit, ZOMBIE_ARMOR_MAX, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_DAMAGE, ZOMBIE_HIT_POINTS, ZOMBIE_KILL_POINTS, ZOMBIE_SHOP, ZOMBIE_ZONE, ZombieNotice, catchUpPoints, crateRoll, createRng, LOADOUTS, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -26,7 +26,7 @@ describe('Zombie Survival progression', () => {
       const { arms } = setup({ armory });
       expect(arms().owned).toBe(LOADOUTS.zombies.owned);
       expect(arms().weapon).toBe(Weapon.Sidearm);
-      expect(arms().reserve?.[Weapon.Sidearm]).toBe(reserveFull(Weapon.Sidearm));
+      expect(arms().reserve?.[Weapon.Sidearm]).toBe(reserveStart(Weapon.Sidearm));
     }
     const free = new Room(CITY, { peds: 0, armory: 'testing' });
     const p = free.addPlayer();
@@ -139,7 +139,7 @@ describe('Zombie Survival progression', () => {
     room.zombies.flush([player.id], (id, m) => sent.push({ id, m }));
     const last = sent.at(-1)!.m;
     expect(last.type).toBe(MessageType.ZombieState);
-    expect(last.reserve).toContainEqual({ weapon: Weapon.Sidearm, rounds: reserveFull(Weapon.Sidearm) });
+    expect(last.reserve).toContainEqual({ weapon: Weapon.Sidearm, rounds: reserveStart(Weapon.Sidearm) });
     sent.length = 0;
     room.zombies.flush([player.id], (id, m) => sent.push({ id, m }));
     expect(sent.length).toBe(0);
