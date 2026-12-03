@@ -232,3 +232,58 @@ export function robotGunRay(d: Pick<Drone, 'x' | 'y' | 'z' | 'yaw'> & RobotField
 /** The robot's hit shape for rounds: a ball round its body and turret (its middle above the feet, and radius). */
 export const ROBOT_HIT_Y = 0.7;
 export const ROBOT_HIT_RADIUS = 0.58;
+
+/** The pilot's chase camera sits this far up and back from the trunnion along the aim (pulled in short of a wall behind). */
+export const ROBOT_CAM_UP = 0.42;
+export const ROBOT_CAM_BACK = 2.3;
+/** The camera's own pitch limit (wider than the turret's, so it can look about while the guns stop at theirs). */
+export const ROBOT_LOOK_MIN = -1.2;
+export const ROBOT_LOOK_MAX = 1.1;
+/** The sensor head's lens in the turret's frame (m): right, up and forward-negative, as the model has it. */
+export const ROBOT_SENSOR = { x: 0.18, y: 0.37, z: -0.05 } as const;
+
+/** The unit direction the pilot's camera looks along for the look `yaw`, `pitch`. */
+export function robotLook(yaw: number, pitch: number): { dx: number; dy: number; dz: number } {
+  const p = Math.max(ROBOT_LOOK_MIN, Math.min(ROBOT_LOOK_MAX, pitch));
+  const cp = Math.cos(p);
+  return { dx: -Math.sin(yaw) * cp, dy: Math.sin(p), dz: -Math.cos(yaw) * cp };
+}
+
+/**
+ * Where the pilot's camera is, so the gun can be aimed through the crosshair at the screen's centre: through the sensor
+ * head's lens when looking through the gun camera, else behind and above the turret (`room` is how far back it
+ * got, short of a wall: `ROBOT_CAM_BACK` when clear).
+ */
+export function robotCameraEye(d: Pick<Drone, 'x' | 'y' | 'z' | 'yaw'> & RobotFields, yaw: number, pitch: number, sights: boolean, room: number = ROBOT_CAM_BACK): { x: number; y: number; z: number } {
+  const t = robotTrunnion(d);
+  if (sights) {
+    // The turret's frame turned by `yaw`; its origin is the trunnion less the post's height.
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    return { x: t.x + ROBOT_SENSOR.x * c + ROBOT_SENSOR.z * s, y: t.y - ROBOT_BODY.trunnion + ROBOT_SENSOR.y, z: t.z - ROBOT_SENSOR.x * s + ROBOT_SENSOR.z * c };
+  }
+  const l = robotLook(yaw, pitch);
+  const oy = t.y + ROBOT_CAM_UP;
+  return { x: t.x - l.dx * room, y: Math.max(oy - l.dy * room, t.y - 0.3), z: t.z - l.dz * room };
+}
+
+/**
+ * The look (yaw, pitch) that sends a round from the robot's muzzle through `point`, the spot under the crosshair. The
+ * camera sits above and behind the gun, so a round fired parallel to the view runs below the crosshair; this turns the
+ * gun in to meet it. Too close to the muzzle to turn to (inside a metre), it keeps the camera's own look.
+ */
+export function robotConverge(d: Pick<Drone, 'x' | 'y' | 'z' | 'yaw'> & RobotFields, yaw: number, pitch: number, point: { x: number; y: number; z: number }): { yaw: number; pitch: number } {
+  let a = yaw;
+  let p = pitch;
+  for (let i = 0; i < 3; i++) {
+    const r = robotGunRay(d, a, p);
+    const dx = point.x - r.ox;
+    const dy = point.y - r.oy;
+    const dz = point.z - r.oz;
+    const flat = Math.hypot(dx, dz);
+    if (Math.hypot(flat, dy) < 1) return { yaw, pitch };
+    a = Math.atan2(-dx, -dz);
+    p = Math.atan2(dy, flat);
+  }
+  return { yaw: a, pitch: p };
+}

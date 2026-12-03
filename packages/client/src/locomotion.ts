@@ -347,7 +347,24 @@ export interface HoopPose {
   shot: number | null;
   pass: number | null;
   dunk: number | null;
+  /** On defence: sat down in a guard's stance (the crouch idle at part weight, knees bent, under the walk). */
+  guard: boolean;
 }
+
+/** Beach volleyball's whole-body moves, from CMU motion capture (tools/rig, the `-volley` sets). */
+export const VOLLEY_CLIPS = ['block', 'dig', 'spike', 'serve'] as const;
+export type VolleyClip = (typeof VOLLEY_CLIPS)[number];
+/** A volleyball move at a time into its clip (Volley.motionFor works it out from the rally). */
+export interface VolleyPose {
+  clip: VolleyClip;
+  time: number;
+  /** The move's own weight (0..1) when it hands back by itself; otherwise it fades over the clip's last moments. */
+  weight?: number;
+}
+
+/** How deep a guard sits into the crouch (its weight over the standing body), and how fast they get down into it (s). */
+export const GUARD_DEPTH = 0.42;
+const GUARD_FADE = 0.18;
 
 /** The crouch-walk clips by direction of travel relative to the facing, forward first (from their own set). */
 export const CROUCH_WALKS = ['crouchWalk', 'crouchBack', 'crouchLeft', 'crouchRight'] as const;
@@ -463,6 +480,8 @@ export class Locomotion {
   private crawlClips: { moving: THREE.AnimationAction; idle: THREE.AnimationAction; groundSpeed: number } | null = null;
   private proneWeight = 0;
   private crouchedWeight = 0;
+  /** How far down into a basketball guard's stance (0..GUARD_DEPTH). */
+  private guardWeight = 0;
   private crouchPhase = 0;
   private pullClip: THREE.AnimationAction | null = null;
   private pull: PullState = { time: -1, weight: 0 };
@@ -508,6 +527,9 @@ export class Locomotion {
   private dunkWeight = 0;
   /** Seconds into the dribble loop (wraps at its length). */
   dribbleTime = 0;
+  /** Volleyball: the move under way (a block, a dive, a spike's jump, a serve), or null. Ignored without the clips. */
+  volley: VolleyPose | null = null;
+  private volleyClips: Map<VolleyClip, { action: THREE.AnimationAction; weight: number }> | null = null;
 
   /** The basketball clips (dribble, shot), from their own set fetched near the court; a set without them is ignored. */
   addHoopsClips(clips: Map<string, THREE.AnimationClip>): void {
@@ -526,6 +548,27 @@ export class Locomotion {
     const pass = clips.get('pass');
     const dunk = clips.get('dunk');
     this.hoopClips = { dribble: play(upperBody(dribble)), shot: play(shot), pass: pass ? play(upperBody(pass)) : null, dunk: dunk ? play(dunk) : null };
+  }
+
+  /** The volleyball clips (block, dig, spike, serve), from their own set fetched near the court. */
+  addVolleyClips(clips: Map<string, THREE.AnimationClip>): void {
+    if (this.volleyClips) return;
+    const found = new Map<VolleyClip, { action: THREE.AnimationAction; weight: number }>();
+    for (const name of VOLLEY_CLIPS) {
+      const clip = clips.get(name);
+      if (!clip) continue;
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.timeScale = 0; // timed by hand
+      a.setEffectiveWeight(0);
+      found.set(name, { action: a, weight: 0 });
+    }
+    if (found.size) this.volleyClips = found;
+  }
+
+  /** True once the volleyball clips are in. */
+  get hasVolley(): boolean {
+    return this.volleyClips !== null;
   }
 
   /** True once the basketball clips are in. */
@@ -951,6 +994,16 @@ export class Locomotion {
     }
 
     this.crouchedWeight = crouched;
+    // Basketball defence: down in a guard's stance, the crouch idle part way over the legs (walking or not), unless a
+    // real crouch or a get-up has the crouch clips.
+    const guardTarget = this.hoop?.guard && c && this.rising < 0 && crouched < 0.01 && prone < 0.01 ? GUARD_DEPTH : 0;
+    this.guardWeight += (guardTarget - this.guardWeight) * (1 - Math.exp(-dt / GUARD_FADE));
+    if (this.guardWeight < 0.01 && !guardTarget) this.guardWeight = 0;
+    if (c && this.guardWeight > 0 && crouched < 0.01) {
+      c.hold.time = (c.hold.time + dt) % c.hold.getClip().duration;
+      c.hold.setEffectiveWeight(this.guardWeight);
+      crouched = this.guardWeight;
+    }
     // From here on, what a crouch covers a prone body covers too.
     crouched = Math.min(1, crouched + prone);
 
@@ -1105,6 +1158,24 @@ export class Locomotion {
         c.pass.setEffectiveWeight(upperWeight(passing * Math.max(0, tail)));
       }
       d.setEffectiveWeight(upperWeight(this.dribbleWeight * (1 - shooting) * (1 - passing)));
+    }
+    // Volleyball: a move owns the whole body at its time, coming in quickly and handing back over its last moments.
+    if (this.volleyClips) {
+      const v = this.volley;
+      const ease = 1 - Math.exp(-dt / 0.03);
+      let moving = 0;
+      for (const [name, c] of this.volleyClips) {
+        const on = v?.clip === name;
+        c.weight += ((on ? 1 : 0) - c.weight) * ease;
+        if (c.weight < 0.01 && !on) c.weight = 0;
+        const end = c.action.getClip().duration;
+        if (on) c.action.time = Math.min(end, Math.max(0, v.time));
+        const tail = on ? (v.weight ?? Math.max(0, Math.min(1, (end - v.time) / 0.3))) : 1;
+        const w = c.weight * tail * (1 - crouched) * (1 - shooting);
+        c.action.setEffectiveWeight(w);
+        moving += w;
+      }
+      shooting = Math.min(1, shooting + moving);
     }
     // In a vehicle: the seated clip owns the body, eased in and out over a moment as the body sits and stands.
     let sitting = 0;

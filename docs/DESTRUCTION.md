@@ -54,6 +54,48 @@ The owner reversed "towers lose upper floors only" (2026-12-03): **every destruc
 4. **5b-1 Topple** (shared rule, server event, codec, the field) and **5b-2 the client fall into neighbours**, with frame sheets of a topple into the next building.
 
 
+### Fire spreading through buildings (plan, 2026-12-03)
+
+The last open item of phase 3. Buildings catch fire, it spreads room to room and storey to storey, jumps to the building next door, eats the floors until some of them give way, and burns out; the building rebuilds 10 minutes after the fire's last activity like any other damage. The casino and the military base never burn (they have no chunks); neither do the bank vault or the mansions' safes (`Chunk.fixed`).
+
+**Model (shared, `shared/building-fire.ts`).** A building's chunks are grouped into **fire cells**: one per storey per 6 m square of its footprint (a room, near enough), each the union box of its chunks. Cells are worked out from `Destruction.chunks` at runtime, the same on the server and every client, so when towers' lower storeys become chunks (the full-collapse thread) they burn too with no change here. Cells touch their neighbours on the same storey and the ones over and under them; a cell within 8 m of another building's cell (with overlapping heights) can jump to it, less likely the wider the gap. A cell lit at tick T has a fixed heat curve: catching for 12 s, fully alight until 75 s, dying away to nothing at 110 s, then burnt out (no fuel left; it can't catch again until the rebuild). Clients draw from (cell, lit tick), so they need no stream.
+
+**Server (`server/src/building-fire.ts`), once a second:**
+- **Spread**, seeded per room: a burning cell lights each unlit neighbour with a chance a second scaled by its heat: up 3 %, sideways 2 %, down 0.5 %, to the next building 1 % (less with the gap). A four-storey shop lit on its street floor is mostly alight within a minute and a half and burnt out after three; a neighbour across a 2 to 4 m gap (tower-w1 and w2, the deco pair, the market halls, the bank and its neighbours) usually catches; one across a street rarely does.
+- **Damage** goes through `sim.breakChunks`, so the support model (and the toppling model the collapse thread is building) decides what falls with it, and crush, mounds, dust, glass and the rebuild all apply unchanged. While a cell is fully alight, each second each of its partitions gives way with a 4 % chance, each floor or roof tile 1.2 to 1.4 %, each exterior wall panel 0.25 %. Burnt-through chunks queue and give way one a tick, so a fire never puts more than one collapse in a tick. A building that burns end to end loses about half its chunks (deco-w1: 124 of 244; tower-w1's upper floors: 98 of 184; Palazzo Mare: 267 of 802): partial collapses, not usually a flattening.
+- **People:** anyone (players, pedestrians, police, zombies, dogs) inside a cell's box while it is properly alight catches fire through the existing `Combat.ignite` (screaming, running, burn damage). Burning people and cars already spread fire to each other.
+- **Rebuild:** fire activity counts as damage for the 10-minute timer, and a building never rebuilds while any cell in it still burns. A rebuild puts out and forgets every cell of the building.
+- **Cost:** nothing while nothing burns; once a second a pass over burning cells only (each a handful of neighbours). Measured with a whole building burning: p99 tick cost 0.02 to 0.15 ms, the rare spike (a building's first damage, a big piece taking what it held) the same as a blast's. 487 cells for the city, worked out in about 5 ms at room open; neighbour lists are per building, on its first fire.
+
+**What lights a building:**
+- A blast that breaks chunks (rocket, shell, grenade, car or aircraft exploding, C4, mortar, HIMARS): the cell at the blast, 40 % of the time (more for bigger warheads).
+- A Molotov's burning fuel inside a cell or against its wall: a good chance each second it burns there.
+- The flamethrower aimed into a building: a few seconds of spraying lights the cell it reaches.
+- A burning car or wreck against a wall: a small chance each second.
+
+**Sync:** a `BuildingFire` state message (not a log), sent when the set changes and to each newcomer: every lit or burnt-out cell with its lit tick, 7 bytes each. A late joiner sees fires at the right stage and the burnt-out cells.
+
+**Client (`client/src/building-fire-view.ts`), all from the shared particle pools (no new draws, no new lights: `lightKeyChanges` stays 0):**
+- Flames in the nearest burning cells (Low 4, Medium 10, High 16), licking out of the room's floor and the openings round it, with the existing shared flame light flickering over the nearest one.
+- One smoke column per burning building, from its roof, as tall and dark as how much of it burns: black and thick at full blaze, visible from across the bay, thinning grey as it burns out. Columns for the far ones on Low too (a few particles each), so a fire is visible from anywhere.
+- Burnt-out cells smoulder thinly for a minute.
+
+**Firefighting:** not in the first cut. A burning building burns out by itself in a few minutes. Later: fire trucks that drive to a fire and hose it down (cells they spray stop spreading and go out), and a hand extinguisher. Water already puts out burning people.
+
+**PRs:** (1) this plan, the shared cells and heat curve, the server fire with ignition, spread, damage and rebuild, and the message; (2) the client view, checked in headless screenshots; (3) polish after looking at it (scorch on burnt-out rooms, sounds).
+
+### Wall scars (level 1, "Scarred", built 2026-12-03)
+
+Until now a hand-gun round that hit a wall left nothing: no dust, no mark. Now (`client/src/wall-scars.ts`, client-only, not synced; every building, the protected casino and base included):
+
+- **Bullet pocks:** where a round strikes a wall (your own as you fire, everyone else's from the server's shot), a dark hole in a ragged pale crater, and a little puff of render dust, chips and now and then a spark (`fx.wallChip`). Not on cars, street props (palm trunks, lamps), the breakable garden walls, open ground or window panes (the glass draws its own holes: `GlassMap.paneAt` + `inOpening`).
+- **Blast soot on walls:** an explosion blackens the walls within 4 m with a scorch mark, bigger the closer, aimed at the first bit of solid wall round it (the wall's foot under the windows first).
+- A scar on a destructible chunk goes when the chunk falls. The oldest are reused past the tier's budget (pocks Low 160 / Medium 480 / High 1000, soot 24 / 48 / 80). Two instanced draws, only once there are scars.
+- `RayHit` now says when a ray met a street prop or a breakable wall panel (`prop`, `wall`).
+- Debug: `__game.scars`, `__game.scarRound(from, toward)`, `__game.scarBlast(x, y, z)`.
+
+![Pocks on a pier and soot up the wall from a blast at its foot](../reference/destruction/wall-scars.png)
+
 ### Rubble, smoke and rebuild polish (2026-12-03)
 
 - **A collapsed heap smoulders** (`CollapseView.update`, `fx.rubbleSmoke`): when floors come down live, one to three thin smoke columns (by the heap's size) rise out of the mound, at seeded points so every client agrees, for `SMOULDER_SECONDS` (150 s), thinning over the last minute. A rebuild stops them; a joiner catching up on old damage sees none. From the smoke particle budget, no new draws.
@@ -299,7 +341,7 @@ A player who joins sees exactly the current state: which buildings are damaged, 
 - **Debris pieces:** the café's current approach, kept: the broken pieces tumble and settle, seeded so everyone sees nearly the same fall. Capped per quality tier (80 Low, 300 Medium, 600 High). A collapse spawns its pieces from the bottom of the falling block upward as it lands, so the cap goes where you can see it.
 - **The falling block** stays one piece (or a few) as it drops, like the old game's tower collapse. That reads better than 800 loose panels and costs far less.
 - **Dust:** a ground-hugging dust wave rolling out from the base on collapse (a ring of big soft billboards), and a puff at every breach. Dust hangs and drifts for 20 to 30 seconds and briefly cuts visibility, which is part of the drama.
-- **Smoke:** a collapsed building smoulders with a thin smoke column for a couple of minutes. Fire spreading between buildings is later work (the old game had a district fire grid).
+- **Smoke:** a collapsed building smoulders with a thin smoke column for a couple of minutes. Burning buildings send up thick black columns (see "Fire spreading through buildings").
 - **Sound:** a crack before a storey fails (a warning players can learn), a roar and rumble on collapse, and falling-debris clatter. Credited sources as usual.
 - **Rubble mound:** a shaped heap of the building's materials over and around its footprint, about a quarter to a third of the building's height for low-rise. It blocks cars and can be climbed on foot. Phase 3 makes traffic and pedestrians route around it.
 

@@ -1,4 +1,4 @@
-import { ARMORIES, FROZEN_DAY_HOUR, TICK_HZ } from '@game/shared';
+import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, TICK_HZ } from '@game/shared';
 import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
@@ -73,8 +73,15 @@ const accounts = await accountsFromEnv(process.env);
 // Player feature requests (O5): off unless FEATURE_REQUESTS=1 (feature-requests/setup.ts, docs/FEATURE-REQUESTS.md).
 const featureRequests = featureRequestsFromEnv(process.env, accounts);
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks });
-console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
+// The Arches' collision mesh (a third of a second of work), built now rather than in the tick of the first swimmer
+// to go near (it's kept for every room).
+archMesh(ARCH_COLLISION_CELL);
+
+// GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
+const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
+
+const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks });
+console.log(`${accessCode ? 'Access code required. ' : ''}Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,
 // in the room with the same id), give the close frames a moment to go out, then exit.

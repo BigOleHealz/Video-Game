@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STARTING_WEAPONS, Weapon, WEAPONS, weaponBit } from '@game/shared';
-import { available, FLICK_OUT, FLICK_RELAX, FlickPicker, HOLSTERS, holsterAt, holsterOf, pickedItem } from './holsters';
+import { ammoBadge, ammoDetail, available, FLICK_OUT, FLICK_RELAX, FlickPicker, HOLSTERS, holsterAt, holsterOf, pickedItem } from './holsters';
 import { WEAPON_ICONS } from './weapon-icons';
 
 const holster = (id: string) => HOLSTERS.find((h) => h.id === id)!;
@@ -83,5 +83,19 @@ describe('holsters', () => {
     const only = available(holster('hip'), weaponBit(Weapon.Sidearm), 'body', false);
     // The one thing there, even in hand.
     expect(pickedItem(only, 0, Weapon.Sidearm)?.name).toBe('Sidearm');
+  });
+});
+
+describe('ammo on the cards', () => {
+  it('counts rounds for guns, fuel for the flamethrower, spares where reloads are finite, and nothing for melee or drones', () => {
+    expect(ammoBadge(Weapon.Carbine, { rounds: 17 })).toBe('17');
+    expect(ammoBadge(Weapon.Shotgun, { rounds: 3, reserve: 16 })).toBe('3/16');
+    expect(ammoBadge(Weapon.Flamethrower, { rounds: WEAPONS[Weapon.Flamethrower]!.magazine / 2 })).toBe('50%');
+    expect(ammoBadge(Weapon.Bat, { rounds: 0 })).toBeNull();
+    expect(ammoBadge(Weapon.CameraDrone, { rounds: 1 })).toBeNull();
+    expect(ammoBadge(Weapon.Carbine, undefined)).toBeNull();
+    expect(ammoDetail(Weapon.Sidearm, { rounds: 5 })).toBe(`5 / ${WEAPONS[Weapon.Sidearm]!.magazine}`);
+    expect(ammoDetail(Weapon.Sidearm, { rounds: 0, reserve: 0 })).toBe('NO AMMO');
+    expect(ammoDetail(Weapon.C4, { rounds: 2 })).toBe(`2 / ${WEAPONS[Weapon.C4]!.magazine}`);
   });
 });

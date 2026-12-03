@@ -1,19 +1,20 @@
 import * as THREE from 'three/webgpu';
-import { deepSeabedY, SHELF_BOUNDS } from '@game/shared';
+import { deepSeabedY, SHELF_BOUNDS, WALL_SHAPED_TO } from '@game/shared';
 
 /**
- * Distances out from the plateau's edge (m) where the deep seabed has a ring of vertices: close together down the
- * drop-off's wall, far apart out on the gentle slope past it, and out past any point a swimmer or boat can reach.
+ * Distances out from the plateau's edge (m) where the deep seabed has a ring of vertices: from the reef wall's foot
+ * (the wall itself is reef/reef-wall.ts, which ends where the seabed depends only on the distance out again), far apart
+ * out on the gentle slope, and out past any point a swimmer or boat can reach.
  */
-export const DEEP_RINGS: readonly number[] = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 56, 64, 76, 95, 125, 170, 240, 330, 450, 650, 1000];
+export const DEEP_RINGS: readonly number[] = [WALL_SHAPED_TO, 76, 95, 125, 170, 240, 330, 450, 650, 1000];
 /** Segments round each of the plateau's corners (a ring is the plateau's rectangle grown by its distance, rounded). */
 const CORNER_SEGMENTS = 8;
 
 /**
  * The seabed past the plateau's edge (shared deepSeabedY): concentric rounded rings round the plateau, each at the
  * depth the drop-off has that far out. The depth depends only on the distance out, so the long straight sides need no
- * vertices between the corners: about 1.5k triangles for the whole open sea. Faces up; its inner ring meets the
- * plateau's flat floor at the edge.
+ * vertices between the corners: under 1k triangles for the whole open sea. Faces up; its inner ring meets the reef
+ * wall's outer edge.
  */
 export function deepBedGeometry(rings: readonly number[] = DEEP_RINGS): THREE.BufferGeometry {
   const { west, east, north, south } = SHELF_BOUNDS;

@@ -166,3 +166,41 @@ export function scorchTexture(): THREE.DataTexture {
   }
   return finish(data, size, size, true);
 }
+
+/**
+ * A bullet pock in a wall: a dark hole in the middle, a ragged crater of chipped-out render round it (lighter, the
+ * fresh core showing), and a faint dusting beyond. RGB is the colour (the instance colour tints it), alpha how much.
+ */
+export function pockTexture(): THREE.DataTexture {
+  const size = 64;
+  const noise = valueNoise(41);
+  const data = new Uint8Array(size * size * 4);
+  for (let j = 0; j < size; j++) {
+    for (let i = 0; i < size; i++) {
+      const u = (i + 0.5) / size - 0.5;
+      const v = (j + 0.5) / size - 0.5;
+      const a = Math.atan2(v, u);
+      // A ragged edge: the crater's reach wanders with the angle.
+      const rag = 0.75 + 0.5 * noise(Math.cos(a) * 3 + 9, Math.sin(a) * 3 + 9);
+      const r = (Math.hypot(u, v) * 2) / rag;
+      const n = fbm(noise, u * 9, v * 9);
+      let shade: number;
+      let alpha: number;
+      if (r < 0.22) {
+        shade = 0.08;
+        alpha = 1;
+      } else if (r < 0.62) {
+        // The crater: pale chipped core, shaded darker toward the hole.
+        shade = 0.55 + 0.35 * ((r - 0.22) / 0.4) * (0.7 + 0.3 * n);
+        alpha = 0.9;
+      } else {
+        shade = 0.85;
+        alpha = Math.max(0, 1 - (r - 0.62) / 0.38) * 0.35 * n;
+      }
+      const k = (j * size + i) * 4;
+      data[k] = data[k + 1] = data[k + 2] = Math.round(shade * 255);
+      data[k + 3] = Math.round(alpha * 255);
+    }
+  }
+  return finish(data, size, size, true);
+}

@@ -73,6 +73,7 @@ export class DialPanel {
   private readonly face: SVGGElement;
   private readonly valueEl = document.createElement('div');
   private readonly titleEl = document.createElement('h3');
+  private readonly helpEl = document.createElement('p');
   private readonly feel = document.createElement('i');
   private isOpen = false;
   private current = 0;
@@ -83,7 +84,7 @@ export class DialPanel {
     this.element.className = 'dp';
     this.element.innerHTML = dialSvg();
     this.face = this.element.querySelector('.face')!;
-    const help = document.createElement('p');
+    const help = this.helpEl;
     help.textContent = options.help;
     const feelBar = document.createElement('div');
     feelBar.className = 'dp-feel';
@@ -107,6 +108,11 @@ export class DialPanel {
 
   get value(): number {
     return this.current;
+  }
+
+  /** The line under the title (what a wrong try costs differs between safes). */
+  setHelp(text: string): void {
+    if (this.helpEl.textContent !== text) this.helpEl.textContent = text;
   }
 
   setTitle(text: string): void {

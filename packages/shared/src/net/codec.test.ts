@@ -5,7 +5,7 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type BuildingFireMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -348,7 +348,7 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
-    bad[bad.length - 19] = 9; // the glass count (2 bytes), the rocket, burning, flaming, squashed, flare, threat, smoke, charge and dog counts, the thrown, fire and winding counts, and the drone count trail the bridges
+    bad[bad.length - 20] = 9; // the glass count (2 bytes), the rocket, burning, flaming, squashed, flare, threat, smoke, charge and dog counts, the thrown, fire and winding counts, and the drone and mag counts trail the bridges
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
@@ -366,7 +366,7 @@ describe('codec', () => {
     expect(none.type === MessageType.Snapshot && [none.thrown, none.fires, none.winding]).toEqual([[], [], []]);
     // A kind nobody knows is refused.
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], thrown: [grenade] }));
-    bad[bad.length - 1 - 2 - 24 + 2] = 9;
+    bad[bad.length - 2 - 2 - 24 + 2] = 9; // the drone and mag counts, then the fire and winding counts, trail the grenade
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
@@ -873,6 +873,16 @@ describe('rebuild', () => {
   });
 });
 
+describe('building fire', () => {
+  it('round-trips the burning and burnt-out cells, and refuses a truncated list', () => {
+    const m: BuildingFireMessage = { type: MessageType.BuildingFire, revision: 9, cells: [{ id: 0, lit: 30, burnt: false }, { id: 1234, lit: 4_000_000, burnt: true }] };
+    expect(decode(encode(m))).toEqual(m);
+    expect(decode(encode({ ...m, cells: [] }))).toEqual({ ...m, cells: [] });
+    const bytes = new Uint8Array(encode(m));
+    expect(() => decode(bytes.slice(0, bytes.length - 1).buffer)).toThrow(ProtocolError);
+  });
+});
+
 describe('gear', () => {
   it('round-trips an action and a state', () => {
     expect(decode(encode({ type: MessageType.GearAction, action: GearActionCode.Buy, item: 0 }))).toEqual({ type: MessageType.GearAction, action: GearActionCode.Buy, item: 0 });
@@ -899,7 +909,8 @@ describe('drones on the wire', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.drones).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], drones: [drone] }));
-    bad[bad.length - 30 + 4] = 7 << 2;
+    // The drone sits 30 bytes before the empty mags section (one count byte).
+    bad[bad.length - 31 + 4] = 7 << 2;
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
@@ -911,5 +922,23 @@ describe('drones on the wire', () => {
     const [r, q] = decoded.drones!;
     expect({ ...r!, yaw: +r!.yaw.toFixed(3), heading: +r!.heading!.toFixed(3) }).toEqual(robot);
     expect(q).toEqual(quad);
+  });
+});
+
+describe('own magazines on the wire', () => {
+  it('round-trip the changed mags after the drones, leave them out when none, and refuse a bad weapon', () => {
+    const base = { type: MessageType.Snapshot, tick: 50, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] };
+    const mags = [{ weapon: 0, rounds: 30 }, { weapon: 6, rounds: 0 }, { weapon: 1, rounds: 255 }];
+    const decoded = decode(encode({ ...base, mags, drones: [{ id: 1, owner: 2, kind: 0 as const, state: 0 as const, x: 1, y: 2, z: 3, vx: 0, vy: 0, vz: 0, yaw: 0, battery: 1, health: 30, tick: 49 }] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.mags).toEqual(mags);
+    expect(decoded.drones).toHaveLength(1);
+    const none = decode(encode(base));
+    expect(none.type === MessageType.Snapshot && none.mags).toBeUndefined();
+    const bad = new Uint8Array(encode({ ...base, mags: [{ weapon: 3, rounds: 4 }] }));
+    bad[bad.length - 2] = 250;
+    expect(() => decode(bad)).toThrow(ProtocolError);
+    const cut = new Uint8Array(encode({ ...base, mags: [{ weapon: 3, rounds: 4 }] })).slice(0, -1);
+    expect(() => decode(cut)).toThrow(ProtocolError);
   });
 });

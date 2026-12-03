@@ -17,7 +17,6 @@ import {
   ZOMBIE_ALLY_SHOT_TICKS,
   ZOMBIE_CRAWL_BELOW,
   ZOMBIE_CRAWL_SPEED,
-  ZOMBIE_DAMAGE,
   ZOMBIE_HIT_TICKS,
   ZOMBIE_ID_BASE,
   ZOMBIE_ID_END,
@@ -29,7 +28,6 @@ import {
   ZOMBIE_RUNNER_HEALTH,
   ZOMBIE_SPAWN_FAR,
   ZOMBIE_SPAWN_NEAR,
-  ZOMBIE_WALK_SPEED,
   ZOMBIE_WALKER_HEALTH,
   ZOMBIE_ARMOR_MAX,
   ZOMBIE_HIT_POINTS,
@@ -52,6 +50,12 @@ import {
   ZOMBIE_SCARE_RANGE,
   ZOMBIE_TURN_TICKS,
   runnerShare,
+  zombieBite,
+  zombieHealthScale,
+  zombieWalkSpeed,
+  ZOMBIE_AMMO_DROP,
+  ZOMBIE_HEAR_RANGE,
+  ZOMBIE_LURE_TICKS,
   TICK_DT,
   TICK_HZ,
   ZombieWaves,
@@ -88,6 +92,8 @@ export interface ZombieHost {
   maul?(id: number, amount: number, tick: number): void;
   /** Pedestrians within `radius` of (x, z) run from it. */
   scare?(x: number, z: number, radius: number, tick: number): void;
+  /** A kill dropped ammo: some rounds for the killer's gun in hand (or another carried gun short of spare rounds). */
+  scavenge?(id: number): void;
 }
 
 /** Someone the infected bit, as they stood when they fell. */
@@ -135,6 +141,9 @@ interface Zombie {
   diedAt: number;
   /** The look of the person it was, shown while it lies turning (rising as one of the infected); -1 once risen. */
   wore: number;
+  /** The player whose gunfire it heard (horde sense), and the tick it stops caring; 0 for none. */
+  lure: number;
+  lureUntil: number;
   /** The body it wears (zombieLook): the bitten person's own, so every client draws the same one. */
   body: number;
 }
@@ -333,11 +342,17 @@ export class Zombies {
     if (a) return this.hurtAlly(a, amount, tick);
     const z = this.zombies.get(id);
     if (!z || z.health <= 0) return false;
+    // Headshots grow with the wave's toughness, so a head drops one as fast in wave 8 as in wave 1.
+    if (how === 'head') amount *= z.maxHealth / (z.runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH);
     z.health = Math.max(0, z.health - amount);
     const purse = attacker && this.joined.has(attacker) ? this.purse(attacker) : null;
     if (purse) {
       purse.points += ZOMBIE_HIT_POINTS + (z.health > 0 ? 0 : ZOMBIE_KILL_POINTS[how]);
-      if (z.health <= 0) purse.kills++;
+      if (z.health <= 0) {
+        purse.kills++;
+        // Ammo is scarce in a zombie game: kills are where it comes from.
+        if (this.rng.next() < ZOMBIE_AMMO_DROP) this.host.scavenge?.(attacker);
+      }
     }
     if (z.health > 0) {
       if (!z.crawling && z.health < z.maxHealth * ZOMBIE_CRAWL_BELOW) {
@@ -351,6 +366,16 @@ export class Zombies {
     z.wore = -1;
     this.waves.kill();
     return true;
+  }
+
+  /** A player in the game fired a gun at (x, z): the infected within ZOMBIE_HEAR_RANGE come for them (horde sense). */
+  hear(shooter: number, x: number, z: number, tick: number): void {
+    if (!this.joined.has(shooter)) return;
+    for (const zb of this.living) {
+      if (zb.health <= 0 || Math.hypot(zb.x - x, zb.z - z) > ZOMBIE_HEAR_RANGE) continue;
+      zb.lure = shooter;
+      zb.lureUntil = tick + ZOMBIE_LURE_TICKS;
+    }
   }
 
   /** A shove or a bump staggers it (or knocks an officer off their feet for a moment). */
@@ -455,8 +480,8 @@ export class Zombies {
   /** One of the infected getting up where `from` fell, with `id`: it lies ZOMBIE_TURN_TICKS first. */
   private rise(id: number, from: Turned, tick: number): void {
     const runner = this.rng.next() < runnerShare(this.waves.wave);
-    const health = runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH;
-    const z: Zombie = { id, x: from.x, y: from.y, z: from.z, yaw: from.yaw, health, runner, maxHealth: health, crawling: false, to: this.nearestNode(from.x, from.z), nextBite: 0, biteAt: 0, downUntil: tick + ZOMBIE_TURN_TICKS, diedAt: 0, wore: from.look, body: from.look >= 0 ? bodyFromLook(from.look) : id % PED_LOOKS };
+    const health = Math.round((runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH) * zombieHealthScale(this.waves.wave));
+    const z: Zombie = { lure: 0, lureUntil: 0, id, x: from.x, y: from.y, z: from.z, yaw: from.yaw, health, runner, maxHealth: health, crawling: false, to: this.nearestNode(from.x, from.z), nextBite: 0, biteAt: 0, downUntil: tick + ZOMBIE_TURN_TICKS, diedAt: 0, wore: from.look, body: from.look >= 0 ? bodyFromLook(from.look) : id % PED_LOOKS };
     this.zombies.set(id, z);
     this.living.push(z);
   }
@@ -466,12 +491,13 @@ export class Zombies {
    * the infected; at it, the bite just hurts (it may kill).
    */
   private bite(target: Prey, tick: number): void {
+    const bite = zombieBite(this.waves.wave);
     if (target.kind === 'player') {
       // Armor takes the bite first; what it can't hold goes through to health.
       const purse = this.purses.get(target.id);
-      const soaked = purse ? Math.min(purse.armor, ZOMBIE_DAMAGE) : 0;
+      const soaked = purse ? Math.min(purse.armor, bite) : 0;
       if (purse) purse.armor -= soaked;
-      if (soaked < ZOMBIE_DAMAGE) this.host.hurt(target.id, ZOMBIE_DAMAGE - soaked, tick);
+      if (soaked < bite) this.host.hurt(target.id, bite - soaked, tick);
       const p = this.sim.players.get(target.id);
       if (p && isDead(p)) this.rising.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, at: tick + ZOMBIE_PLAYER_RISE_TICKS });
       return;
@@ -481,7 +507,7 @@ export class Zombies {
       const a = this.allies.get(target.id);
       if (!a || a.health <= 0) return;
       if (full) {
-        this.hurtAlly(a, ZOMBIE_DAMAGE, tick);
+        this.hurtAlly(a, bite, tick);
         return;
       }
       this.allies.delete(a.id);
@@ -491,7 +517,7 @@ export class Zombies {
     }
     const turned = full || this.zombies.has(target.id) ? null : this.host.take?.(target.id) ?? null;
     if (turned) this.rise(target.id, turned, tick);
-    else this.host.maul?.(target.id, ZOMBIE_DAMAGE, tick);
+    else this.host.maul?.(target.id, bite, tick);
   }
 
   /** Sends a player the room's state when it changed or they are new. */
@@ -669,7 +695,8 @@ export class Zombies {
       const id = this.nextId++;
       if (this.nextId >= ZOMBIE_ID_END) this.nextId = ZOMBIE_ID_BASE;
       const runner = this.rng.next() < runnerShare(this.waves.wave);
-      const z: Zombie = { id, x: node.x, y: 0, z: node.z, yaw: this.rng.next() * Math.PI * 2, health: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, runner, maxHealth: runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH, crawling: false, to: node.id, nextBite: 0, biteAt: 0, downUntil: 0, diedAt: 0, wore: -1, body: id % PED_LOOKS };
+      const health = Math.round((runner ? ZOMBIE_RUNNER_HEALTH : ZOMBIE_WALKER_HEALTH) * zombieHealthScale(this.waves.wave));
+      const z: Zombie = { lure: 0, lureUntil: 0, id, x: node.x, y: 0, z: node.z, yaw: this.rng.next() * Math.PI * 2, health, runner, maxHealth: health, crawling: false, to: node.id, nextBite: 0, biteAt: 0, downUntil: 0, diedAt: 0, wore: -1, body: id % PED_LOOKS };
       this.zombies.set(id, z);
       this.living.push(z);
       return;
@@ -694,8 +721,16 @@ export class Zombies {
       best = d;
       target = p;
     }
+    // Horde sense: one that heard a player's gunfire goes for them, unless someone is already within reach of its straight run.
+    if (z.lure && tick < z.lureUntil && best > STRAIGHT_RANGE) {
+      const lured = prey.find((p) => p.id === z.lure && p.kind === 'player');
+      if (lured) {
+        target = lured;
+        best = Math.hypot(lured.x - z.x, lured.z - z.z);
+      }
+    } else if (z.lure && tick >= z.lureUntil) z.lure = 0;
     if (!target) return;
-    const speed = z.crawling ? ZOMBIE_CRAWL_SPEED : z.runner ? ZOMBIE_RUN_SPEED : ZOMBIE_WALK_SPEED;
+    const speed = z.crawling ? ZOMBIE_CRAWL_SPEED : z.runner ? ZOMBIE_RUN_SPEED : zombieWalkSpeed(this.waves.wave);
     let tx = target.x;
     let tz = target.z;
     if (best > STRAIGHT_RANGE && target.kind === 'player') {
