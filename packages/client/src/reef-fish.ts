@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { FISH, fishKey, fishPose, liveStartle, SCHOOLS, TICK_HZ, WATER_LEVEL, type FishPose, type SpearStateMessage } from '@game/shared';
+import { FISH, fishKey, fishPose, liveStartle, type FishKind, SCHOOLS, TICK_HZ, WATER_LEVEL, type FishPose, type SpearStateMessage } from '@game/shared';
 import type { AssetLibrary } from './assets';
+import { newMount, type Mount } from './speargun';
 
 /** The coral fish model (CC BY, polyplant3d). */
 export const FISH_MODEL = 'coral_fish';
@@ -17,6 +18,30 @@ const position = new THREE.Vector3();
 const quaternion = new THREE.Quaternion();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const scale = new THREE.Vector3();
+const ONE = new THREE.Vector3(1, 1, 1);
+
+/** Dead fish on a spear drawn at once, per species (the instanced meshes have room for these). */
+const MAX_CARCASSES = 6;
+/** A speared fish sinks for this long at most, lies on the bottom this long, then is gone (s). */
+const SINK_SECONDS = 6;
+const LIE_SECONDS = 9;
+
+/** A fish killed on a spear: limp, rolling belly up and sinking with the shaft still through it. */
+interface Carcass {
+  kind: FishKind;
+  /** Seconds since it was speared; negative while the shaft is still flying to it. */
+  age: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** Where the seabed is under it. */
+  floor: number;
+  size: THREE.Vector3;
+  vy: number;
+  roll: number;
+  mount: Mount;
+}
 
 /**
  * The reef's fish schools as drawn: one instanced mesh per species, every fish posed each frame by the same
@@ -32,6 +57,7 @@ export class ReefFish {
   private loading = false;
   /** Fish drawn last frame (for tests and the debug hook). */
   drawn = 0;
+  private carcasses: Carcass[] = [];
 
   constructor(
     private readonly assets: AssetLibrary | null,
@@ -40,9 +66,53 @@ export class ReefFish {
     this.group.name = 'reef-fish';
   }
 
-  /** Each frame: the tick being drawn (fractional), the reef's last state, and the camera's position. */
-  update(tick: number, state: SpearStateMessage | null, camera: THREE.Vector3): void {
+  /** Carcasses on a spear now (for tests and the debug hook). */
+  get dead(): number {
+    return this.carcasses.length;
+  }
+
+  /**
+   * A fish just speared at (x, y, z) heading `yaw`, `size` metres on each axis: it hangs on the shaft, rolls over and sinks
+   * (starting `delay` seconds from now, when the shaft arrives), lies on the bottom a while and goes. Returns the mount the
+   * shaft rides, and the shaft's tip and direction in the fish's frame (`dir` is the way the spear was travelling).
+   */
+  spear(kind: FishKind, x: number, y: number, z: number, yaw: number, size: { x: number; y: number; z: number }, dir: THREE.Vector3, floor: number, delay: number): { mount: Mount; at: THREE.Vector3; dir: THREE.Vector3 } | null {
+    if (this.carcasses.length >= MAX_CARCASSES * FISH.length) this.carcasses.shift();
+    const c: Carcass = { kind, age: -delay, x, y, z, yaw, floor, size: new THREE.Vector3(size.x, size.y, size.z), vy: 0, roll: 0, mount: newMount() };
+    this.carcasses.push(c);
+    // Into the fish's frame (it faces yaw, no roll yet): the spear passes through the middle and out the far side.
+    const inverse = new THREE.Quaternion().setFromEuler(euler.set(0, yaw, 0)).invert();
+    const local = dir.clone().normalize().applyQuaternion(inverse);
+    const at = local.clone().multiplyScalar(Math.max(size.z, size.x) * 0.5 + 0.12);
+    return { mount: c.mount, at, dir: local };
+  }
+
+  private ageCarcasses(dt: number): void {
+    for (let i = 0; i < this.carcasses.length; i++) {
+      const c = this.carcasses[i]!;
+      c.age += dt;
+      if (c.age < 0) continue;
+      if (c.age > SINK_SECONDS + LIE_SECONDS) {
+        // Its shaft goes with it.
+        c.mount.live = false;
+        this.carcasses.splice(i--, 1);
+        continue;
+      }
+      // Limp: rolls belly up, then sinks, quickening a little, until it rests on the bottom.
+      c.roll += (2.9 - c.roll) * Math.min(1, dt * 1.6);
+      const bottom = c.floor + c.size.y * 0.5;
+      if (c.y > bottom) {
+        c.vy = Math.max(-0.55, c.vy - 0.5 * dt);
+        c.y = Math.max(bottom, c.y + c.vy * dt);
+      } else c.vy = 0;
+    }
+  }
+
+  /** Each frame: the tick being drawn (fractional), the reef's last state, the camera's position, and the frame time (which sinks the dead). */
+  update(tick: number, state: SpearStateMessage | null, camera: THREE.Vector3, dt = 0): void {
+    this.ageCarcasses(dt);
     const near = SCHOOLS.some((s) => Math.hypot(s.x - camera.x, s.z - camera.z) < this.range);
+    for (const c of this.carcasses) c.mount.live = false;
     this.group.visible = near;
     this.drawn = 0;
     if (!near) return;
@@ -71,6 +141,17 @@ export class ReefFish {
         mesh.setMatrixAt(counts[school.kind]!++, matrix.compose(position, quaternion, scale));
       }
     });
+    for (const c of this.carcasses) {
+      if (c.age < 0) continue;
+      const mesh = this.meshes[c.kind]!;
+      // The limp body sways a little as it sinks.
+      euler.set(0, c.yaw + Math.sin(c.age * 2.1) * 0.25 * (c.vy < 0 ? 1 : 0.2), c.roll);
+      quaternion.setFromEuler(euler);
+      position.set(c.x, c.y, c.z);
+      mesh.setMatrixAt(counts[c.kind]!++, matrix.compose(position, quaternion, c.size));
+      c.mount.matrix.compose(position, quaternion, ONE);
+      c.mount.live = near;
+    }
     this.meshes.forEach((mesh, k) => {
       mesh.count = counts[k]!;
       mesh.instanceMatrix.needsUpdate = true;
@@ -118,7 +199,7 @@ export class ReefFish {
       const material = base ? base.clone() : new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0.2 });
       if (!base) (material as THREE.MeshStandardMaterial).color?.setHex([0xe0904a, 0xb9c2c6, 0x9fb0be][kind]!);
       this.materials.push(material);
-      const mesh = new THREE.InstancedMesh(geometries[kind]!, material, Math.max(1, total));
+      const mesh = new THREE.InstancedMesh(geometries[kind]!, material, Math.max(1, total) + MAX_CARCASSES * FISH.length);
       mesh.name = `reef-fish-${kind}`;
       mesh.count = 0;
       mesh.frustumCulled = false;
@@ -132,6 +213,7 @@ export class ReefFish {
     this.disposed = true;
     for (const m of this.meshes) m.dispose();
     this.meshes = [];
+    this.carcasses = [];
     for (const g of new Set(this.geometries)) g.dispose();
     this.geometries = [];
     for (const m of this.materials) m.dispose();

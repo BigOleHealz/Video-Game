@@ -2586,6 +2586,31 @@
    ]
   },
   {
+   "id": "icons",
+   "title": "Icons",
+   "blurb": "The holster selector’s weapon and gear icons, from game-icons.net.",
+   "entries": [
+    {
+     "title": "Weapon and gear icons (fist, rocket, grenade, molotov, time bomb, land mine, jetpack, parachute)",
+     "author": "Lorc (game-icons.net)",
+     "license": "CC BY 3.0",
+     "url": "https://lorcblog.blogspot.com"
+    },
+    {
+     "title": "Weapon and gear icons (bat, katana, uzi, sawed-off shotgun, missile launcher, flamethrower, mortar, drone, bomb, dog, jet, hang glider)",
+     "author": "Delapouite (game-icons.net)",
+     "license": "CC BY 3.0",
+     "url": "https://delapouite.com"
+    },
+    {
+     "title": "Weapon icons (glock, AK-47, machine gun, Winchester rifle)",
+     "author": "Skoll (game-icons.net)",
+     "license": "CC BY 3.0",
+     "url": "https://game-icons.net"
+    }
+   ]
+  },
+  {
    "id": "software",
    "title": "Software",
    "entries": [

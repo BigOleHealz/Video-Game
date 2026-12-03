@@ -454,7 +454,7 @@ Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shu
 - Country Healy Trap
 - Scoopin Dung (Poppin) — Trash Thug Healz
 
-The home screen plays **Final Stand**, the owner's menu theme made with Suno and supplied by them, re-encoded to 128 kbps MP3 as `assets/audio/menu-final-stand.mp3`. Behind the menu loops a camera flight round the casino and the bay rendered from the game itself (`assets/video/menu-flight.mp4`, made by `tools/menu/`), and its type is [Saira Semi Condensed](https://fonts.google.com/specimen/Saira+Semi+Condensed) by the Saira Project Authors, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org) (the 600 and 800 Latin weights from Fontsource, in `packages/client/src/fonts/`).
+The home screen plays **Final Stand**, the owner's menu theme made with Suno and supplied by them, re-encoded to 128 kbps MP3 as `assets/audio/menu-final-stand.mp3`. Behind the menu loops one slow turn round all the islands, rendered from the game itself (`assets/video/menu-flight.mp4`, made by `tools/menu/`), and its type is [Saira Semi Condensed](https://fonts.google.com/specimen/Saira+Semi+Condensed) by the Saira Project Authors, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org) (the 600 and 800 Latin weights from Fontsource, in `packages/client/src/fonts/`).
 
 The sound effects listed below use edited mono recordings. Their source recordings carry the [CC0 1.0 public domain dedication](https://creativecommons.org/publicdomain/zero/1.0/).
 
@@ -1704,3 +1704,16 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 A starfish (sea star), reduced from 204k to 1.2k triangles; coloured and patterned in game.
+
+## weapon-icons (holster selector)
+
+The weapon and gear icons in the holster selector (Tab, or the WEAPONS chip on a phone) are from
+[game-icons.net](https://game-icons.net), licensed under
+[Creative Commons Attribution 3.0 Unported (CC BY 3.0)](https://creativecommons.org/licenses/by/3.0/):
+
+- by [Lorc](https://lorcblog.blogspot.com): fist, rocket, grenade, molotov, time-bomb, land-mine, jetpack, parachute
+- by [Delapouite](https://delapouite.com): baseball-bat, katana, uzi, sawed-off-shotgun, missile-launcher, flamethrower, mortar, delivery-drone, falling-bomb, sitting-dog, jet-fighter, hang-glider
+- by Skoll: glock, ak47, machine-gun, winchester-rifle
+
+Taken from the @iconify-json/game-icons 1.2.4 package. The long guns and blades are rotated to lie level and the
+paths are inlined in packages/client/src/weapon-icons.ts; otherwise unchanged.

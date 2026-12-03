@@ -59,7 +59,8 @@ export class Gear {
   ) {}
 
   join(id: number): void {
-    this.kits.set(id, { worn: 0, notice: 0, noticeSeq: 0, dirty: true });
+    // Scuba is automatic: owning it is enough, and it goes on whenever the player is in the water.
+    this.kits.set(id, { worn: this.locker.owned(id) & gearBit('scuba'), notice: 0, noticeSeq: 0, dirty: true });
     if (this.options.freeJetpack && this.options.jetpack !== false) this.locker.grant(id, 'jetpack');
   }
 
@@ -76,7 +77,10 @@ export class Gear {
   restore(id: number, item: GearItem): void {
     this.locker.grant(id, item);
     const kit = this.kits.get(id);
-    if (kit) kit.dirty = true;
+    if (kit) {
+      if (item === 'scuba') kit.worn |= gearBit('scuba');
+      kit.dirty = true;
+    }
   }
 
   worn(id: number): number {
