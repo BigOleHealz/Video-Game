@@ -150,7 +150,15 @@ function idHash(id: string): number {
  * Builds a set of walk-in buildings' interiors: the street floor, the slabs' floors and ceilings, the roof deck's
  * ceiling, partition faces, and the furniture, each keyed by its chunk. Pure array maths (no GPU), so it can be tested.
  */
-export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'plan' | 'index'>[], chunks: readonly Chunk[]): Map<Material, ChunkedPart> {
+/** Which venue pieces are drawn as models (venue-props.ts) instead of boxes in the room soup. */
+export interface Modelled {
+  chairs: boolean;
+  tills: boolean;
+  pool: boolean;
+}
+export const NO_MODELS: Modelled = { chairs: false, tills: false, pool: false };
+
+export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'plan' | 'index'>[], chunks: readonly Chunk[], modelled: Modelled = NO_MODELS): Map<Material, ChunkedPart> {
   const soup = new Soup();
   for (const { plan, index } of buildings) {
     const fixed = (storey: number) => fixedKey(index, storey);
@@ -247,7 +255,15 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     }
     const owners = furnitureOwners(plan, mine);
     const rng = createRng(plan.building.x * 7919 + plan.building.z * 104729);
-    plan.furniture.forEach((f, i) => furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng));
+    // With the shop models (venue-props.ts), the barber's chairs and the tills on a venue's counters are drawn as models.
+    const chairs = modelled.chairs && !!venue;
+    const tills = modelled.tills && !!venue;
+    const pool = modelled.pool && !!venue;
+    plan.furniture.forEach((f, i) => {
+      if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
+      if (pool && f.storey === 0 && f.kind === 'pool-table') return;
+      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0);
+    });
   }
   return soup.build();
 }
@@ -259,7 +275,7 @@ const BOTTLES = [0x3e7a3a, 0x7a4a1e, 0xd9c79a, 0x2e4e7a, 0xb8c9c4, 0x8a2a2a, 0xc
 const PRODUCTS = [0xd94f3d, 0xf2c14e, 0x3d7dd9, 0x5aa65a, 0xf0efe9, 0xe58a3a, 0x8b4fb0, 0x2f2f2f];
 
 /** One piece of furniture, from boxes and prisms in its own frame (x across, z out of its front, y up from the floor). */
-function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }): void {
+function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false): void {
   const fr = new Frame(f.x, f.y, f.z, f.yaw);
   const [w, d, h] = [f.w / 2, f.d / 2, f.h];
   const tint = lin(f.tint);
@@ -287,8 +303,8 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       box('paint', -w, 0.1, -d, w, h - 0.05, d, tint, 'ny');
       box('paint', -w + 0.04, 0, -d + 0.04, w - 0.04, 0.1, d - 0.04, dark, 'pyny');
       box('paint', -w - 0.03, h - 0.05, -d - 0.03, w + 0.03, h, d + 0.03, dark);
-      // A till on the counter.
-      box('paint', -w + 0.3, h, -0.15, -w + 0.7, h + 0.25, 0.15, dark, 'ny');
+      // A till on the counter (a model in a venue: venue-props.ts).
+      if (!till) box('paint', -w + 0.3, h, -0.15, -w + 0.7, h + 0.25, 0.15, dark, 'ny');
       break;
     case 'shelf': {
       box('paint', -w, 0, -d, w, h, -d + 0.03, steel, 'ny');
@@ -651,8 +667,10 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       }
       box('metal', -w, h - 0.05, d - 0.06, w, h, -d, metal);
       box('metal', -w, top + 0.3, d - 0.05, w, top + 0.34, d - 0.01, metal);
-      box('paint', -0.18, top, -0.15, 0.18, top + 0.22, 0.12, dark, 'ny');
-      box('paint', -0.14, top + 0.22, -0.13, 0.14, top + 0.34, -0.11, lin(0x2a5d3a), 'ny');
+      if (!till) {
+        box('paint', -0.18, top, -0.15, 0.18, top + 0.22, 0.12, dark, 'ny');
+        box('paint', -0.14, top + 0.22, -0.13, 0.14, top + 0.34, -0.11, lin(0x2a5d3a), 'ny');
+      }
       box('paint', w - 0.6, top, -0.1, w - 0.15, top + 0.45, 0.2, lin(0xf2c14e), 'ny');
       for (let i = 0; i < 4; i++) box('paint', w - 0.58 + i * 0.11, top + 0.12, 0.2, w - 0.49 + i * 0.11, top + 0.4, 0.205, lin(PRODUCTS[i * 2]!), 'ny');
       break;

@@ -190,7 +190,7 @@ Two flyable drones and a way to shoot them down. Both are flown from a handheld 
 
 **Order** (one PR each, labelled `full-ci` because they touch netcode): (1) the camera drone with the remote, the FPV view and the wire; (2) shooting drones down; (3) the bomb drone and its detonation.
 
-**M5b. Jetpack and powered flight suit** (the owner's ask, 2026-12-03; scoped, not built. Two items, jetpack first)
+**M5b. Jetpack and powered flight suit** (the owner's ask, 2026-12-03. The jetpack is built: `shared/jetpack.ts`, PRs 1 and 2 below in one PR; the suit is planned, not built)
 The owner asked for an Iron Man suit. That is Marvel's character, so nothing here uses its name, colours, arc-reactor chest or faceplate silhouette; the suit is our own design (below). The bigger risk is balance: a flying, armored, missile-firing player beats every aircraft, tank and cop already built, and in a room of 10 ruins the game for the other nine. So both items are limited by fuel, heat and counters, and the suit is rare.
 
 What the code gives us (checked against `main`):
@@ -512,7 +512,7 @@ The owner's ask (2026-12-03): pick a face, skin, hair, body, clothes and accesso
 - **C1. Look and bodies:** `shared/look.ts`, `SetLook` and `Looks`, server validation and broadcast, `Progress.look`, the player-body roster, male clip fallback, `avatarFor()` by look, and a `?look=` URL flag for tests.
 - **C2. Editor:** the home-screen editor with the turntable preview and the Body tab, local and account saving, phone layout.
 - **C3. Colours:** baked cloth masks, outfit and hair colours, the Outfit and Hair tabs.
-  - **Status (`character-colours`):** built as a shader dye rather than baked masks. `tools/assets/src/body-tones.ts` reads each body's skin tone, hair tone, head bounds and four main outfit colours (k-means, YCbCr) into `client/src/body-tones.json`; `client/src/outfit-dye.ts` recolours texels near the first two outfit colours (keeping their shading) and leaves skin alone, and recolours the hair cards plus the scalp above the eyes. Dyed materials are cached per body and colour and freed with the world and the editor. The editor's Colours page has Main colour, Second colour and Hair rows. Protocol 103 (byte 7 is now `outfit2`). Known limits: a garment that shares a colour cluster with the shoes dyes them too, and there are no sliders, only palettes.
+  - **Status (`character-colours`):** built as a shader dye rather than baked masks. `tools/assets/src/body-tones.ts` reads each body's skin tone, hair tone, head bounds and four main outfit colours (k-means, YCbCr) into `client/src/body-tones.json`; `client/src/outfit-dye.ts` recolours texels near the first two outfit colours (keeping their shading) and leaves skin alone, and recolours the hair cards plus the scalp above the eyes. Dyed materials are cached per body and colour and freed with the world and the editor. The editor's Colours page has Main colour, Second colour and Hair rows. Protocol 104 (byte 7 is now `outfit2`). Known limits: a garment that shares a colour cluster with the shoes dyes them too, and there are no sliders, only palettes.
 - **C4. Accessories:** hats, eyewear and extras on bones, the Accessories tab, credits.
 - **C5. More bodies and faces:** more Rocketbox avatars through `tools/rig`, the head-swap compatibility table, baked male clip sets.
 
