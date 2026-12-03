@@ -58,6 +58,15 @@ export class TouchState {
   tank = false;
   /** True at a HIMARS's wheel: LAY (the scope button) toggles laying its pod and FIRE looses the salvo. Set by the game each frame. */
   himars = false;
+  /** Flying a drone (1 camera, 2 bomb; 0 not): the stick flies it, RISE and DESCEND climb, BOOST speeds it, FIRE drops the bomb. Set by the game each frame. */
+  drone = 0;
+  /** Set by the game each frame: something in reach that ENTER does (a car to get into, a bench, a counter). The button shows only then. */
+  usable = false;
+  /** Keys tapped on screen (the MORE panel's grenade and drones, a drone's way back); the input sampler presses each once. */
+  taps: string[] = [];
+  /** The weapons carried, for the MORE panel's slot row, and the slot a tap picked (sent once). */
+  slots: { slot: number; key: string; name: string; on: boolean; extra?: boolean }[] = [];
+  pick: number | undefined;
   /** True while the local player is in the water; set by the game each frame. */
   swimming = false;
   /** True while the local player is on a skateboard or bicycle (and which); set by the game each frame. */
@@ -121,7 +130,11 @@ export class TouchState {
       } else if (this.driveBy && this.fire) buttons |= Buttons.Aim | Buttons.Fire;
     } else {
       if (this.sprint) buttons = (buttons & ~Buttons.Walk) | Buttons.Sprint;
-      if (this.riding) {
+      if (this.drone) {
+        if (this.rise) buttons |= Buttons.Rise;
+        if (this.dive) buttons |= Buttons.Dive;
+        if (this.drone === 2 && this.fire) buttons |= Buttons.Fire;
+      } else if (this.riding) {
         if (this.rise) buttons |= Buttons.Rise;
         if (this.board && this.dive) buttons |= Buttons.Dive;
         if (this.board && this.fire) buttons |= Buttons.Fire;
