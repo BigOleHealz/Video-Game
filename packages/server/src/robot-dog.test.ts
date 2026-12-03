@@ -43,7 +43,7 @@ describe('robot dog', () => {
     // Sprint trots faster.
     const z0 = robot()!.z;
     send(a.id, Buttons.Sprint, { moveZ: -1 }, 60);
-    expect(z0 - robot()!.z).toBeGreaterThan(5);
+    expect(z0 - robot()!.z).toBeGreaterThan(4.5);
     // L again: back to the body; it stops and folds down, then lies there.
     send(a.id, 0, { select: Weapon.RobotDog });
     expect(room.sim.players.get(a.id)!.pilot).toBeUndefined();

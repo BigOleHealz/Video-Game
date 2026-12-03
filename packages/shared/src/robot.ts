@@ -20,7 +20,7 @@ import type { Drone } from './drones';
 /** How the robot is built (m), shared by the server's guns and the client's model. Feet at y 0, facing -z. */
 export const ROBOT_BODY = {
   /** The body's middle above the feet, standing; and folded down to the ground, sitting. */
-  stand: 0.56,
+  stand: 0.68,
   sit: 0.2,
   /** Half its length, width and height. */
   halfLength: 0.46,
@@ -32,8 +32,8 @@ export const ROBOT_BODY = {
   /** The legs hang this far either side of the middle (outside the body, off the hips' side housings). */
   legX: 0.235,
   /** The upper leg (hip to knee) and the lower leg (knee to the foot's middle). */
-  thigh: 0.33,
-  shin: 0.35,
+  thigh: 0.35,
+  shin: 0.37,
   /** The foot's radius: the rubber ball it stands on. */
   foot: 0.035,
   /** The turret's yaw axis, back from the body's middle; its trunnion above the body's top. */
@@ -222,5 +222,5 @@ export function robotGunRay(d: Pick<Drone, 'x' | 'y' | 'z' | 'yaw'> & RobotField
 }
 
 /** The robot's hit shape for rounds: a ball round its body and turret (its middle above the feet, and radius). */
-export const ROBOT_HIT_Y = 0.62;
+export const ROBOT_HIT_Y = 0.7;
 export const ROBOT_HIT_RADIUS = 0.58;

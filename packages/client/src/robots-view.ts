@@ -52,8 +52,8 @@ function bindAt(layout: ReturnType<typeof boneLayout>, bone: number): [number, n
   return [x, y, z];
 }
 
-const OLIVE = 0x5b6047;
-const OLIVE_DARK = 0x464a37;
+const OLIVE = 0x484d37;
+const OLIVE_DARK = 0x363a2a;
 const GREY = 0x2e3033;
 const STEEL = 0x55585b;
 const BLACK = 0x141516;
@@ -234,7 +234,7 @@ export class RobotsView {
   readonly group = new THREE.Group();
   /** Built on the first robot seen (nothing to download: it's made here). */
   private geometry: THREE.BufferGeometry | null = null;
-  private material = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
+  private material = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15 });
   private views = new Map<number, View>();
   private own: OwnRobot | null = null;
   private clock = 0;
@@ -313,11 +313,11 @@ export class RobotsView {
   }
 
   /** Where a robot is drawn now: its body and the gait (tests, screenshots, the pilot's camera). */
-  drawn(id: number): { x: number; y: number; z: number; heading: number; turret: number; aim: number; stand: number; body: { x: number; y: number; z: number; pitch: number; roll: number }; feet: { x: number; y: number; z: number; swinging: boolean }[]; phase: number } | undefined {
+  drawn(id: number): { x: number; y: number; z: number; heading: number; turret: number; aim: number; stand: number; body: { x: number; y: number; z: number; pitch: number; roll: number }; feet: { x: number; y: number; z: number; swinging: boolean }[]; phase: number; steps: number } | undefined {
     const v = this.views.get(id);
     if (!v) return undefined;
     const b = v.gait.body;
-    return { x: v.x, y: v.y, z: v.z, heading: v.heading, turret: v.turret, aim: v.aim, stand: v.stand, body: { x: b.x, y: b.y, z: b.z, pitch: b.pitch, roll: b.roll }, feet: v.gait.feet.map((f) => ({ x: f.x, y: f.y, z: f.z, swinging: f.swinging })), phase: v.gait.phase };
+    return { x: v.x, y: v.y, z: v.z, heading: v.heading, turret: v.turret, aim: v.aim, stand: v.stand, body: { x: b.x, y: b.y, z: b.z, pitch: b.pitch, roll: b.roll }, feet: v.gait.feet.map((f) => ({ x: f.x, y: f.y, z: f.z, swinging: f.swinging })), phase: v.gait.phase, steps: v.gait.steps };
   }
 
   /** The muzzle of a robot's gun as drawn, into `out`; false if there's no such robot. */

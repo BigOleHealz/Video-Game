@@ -64,8 +64,8 @@ const PAIR = [0, 1, 1, 0] as const;
 /** Of a cycle, the share each pair spends swinging (the rest standing): just under half, for a moment on all four. */
 export const SWING_SHARE = 0.42;
 /** A cycle's length (s): longer walking, quicker trotting. */
-const CYCLE_SLOW = 0.62;
-const CYCLE_FAST = 0.42;
+const CYCLE_SLOW = 0.4;
+const CYCLE_FAST = 0.32;
 /** How high a foot lifts over the higher of where it left and where it lands (m). */
 export const CLEARANCE = 0.1;
 /** A foot this far off its spot (m) wants a step even standing still. */
@@ -137,6 +137,8 @@ export class RobotGait {
   private wasBusy = false;
   /** A pair that just landed (for a footfall sound, and the body's dip), by leg; cleared each update. */
   readonly landed: number[] = [];
+  /** Footfalls so far (tests). */
+  steps = 0;
   private scratch: P3 = { x: 0, y: 0, z: 0 };
 
   constructor() {
@@ -179,7 +181,7 @@ export class RobotGait {
     const az = (f.vz - last.vz) / dt;
     this.last = { x: f.x, z: f.z, heading: f.heading, vx: f.vx, vz: f.vz };
     const speed = Math.hypot(f.vx, f.vz);
-    const cycle = CYCLE_SLOW + (CYCLE_FAST - CYCLE_SLOW) * clamp01(speed / 3);
+    const cycle = CYCLE_SLOW + (CYCLE_FAST - CYCLE_SLOW) * clamp01(speed / 2.6);
     const standing = f.stand > 0.98;
     // Busy: moving, turning, or a foot left off its spot. Otherwise it stands square and still.
     const moving = speed > 0.06 || Math.abs(this.yawRate) > 0.12;
@@ -227,6 +229,7 @@ export class RobotGait {
           foot.y = foot.to.y;
           foot.z = foot.to.z;
           this.landed.push(i);
+          this.steps++;
           continue;
         }
         s = Math.max(0, s);

@@ -150,7 +150,7 @@ export class DroneHud {
       this.el.mode!.textContent = fpv ? 'CHARGE ARMED' : '4K 30';
       this.el.rec!.firstElementChild!.toggleAttribute('hidden', fpv);
       this.el.hint!.textContent = robot
-        ? feed.touch ? 'FIRE: machine gun · ROBOT: back to body' : 'Click: fire · Shift: trot · Right-click: gun camera · L or Esc: back to body'
+        ? feed.touch ? 'FIRE: machine gun · ROBOT: back to body' : 'Click: fire · Shift: trot · Right-click: zoom · L: back'
         : fpv ? (feed.touch ? 'FIRE: detonate · K: back to body' : 'Click: detonate · Space/C: up/down · K or Esc: back to body') : feed.touch ? 'J: back to body' : 'Space/C: up/down · Shift: fast · J or Esc: back to body';
     }
     const t = Math.floor(feed.seconds);

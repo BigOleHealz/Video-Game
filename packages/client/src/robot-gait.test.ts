@@ -39,16 +39,16 @@ describe('robot gait', () => {
       steps += gait.landed.length;
       last = gait.feet.map((f) => ({ x: f.x, z: f.z, swinging: f.swinging }));
     });
-    // About 1.75 cycles a second at this speed, four footfalls a cycle.
-    expect(steps).toBeGreaterThan(14);
-    expect(steps).toBeLessThan(30);
+    // About 2.9 cycles a second at this speed, four footfalls a cycle.
+    expect(steps).toBeGreaterThan(26);
+    expect(steps).toBeLessThan(42);
   });
 
   it('keeps the body level and at its height while trotting on the flat', () => {
     const gait = new RobotGait();
     let lo = Infinity;
     let hi = -Infinity;
-    run(gait, 3, (t) => ({ x: 0, z: -3 * t, heading: 0, vx: 0, vz: -3 }), flat, (t) => {
+    run(gait, 3, (t) => ({ x: 0, z: -2.6 * t, heading: 0, vx: 0, vz: -2.6 }), flat, (t) => {
       if (t < 0.5) return;
       expect(Math.abs(gait.body.pitch)).toBeLessThan(0.05);
       expect(Math.abs(gait.body.roll)).toBeLessThan(0.02);

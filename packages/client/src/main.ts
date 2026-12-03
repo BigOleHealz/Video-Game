@@ -2267,6 +2267,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Drones as drawn (shared drones.ts fields plus where each is drawn), and ours while we fly it (null on foot). */
     get drones() { return dronesView.list().map((d) => ({ ...d, drawn: dronesView.drawn(d.id) })); },
     get flyingDrone() { return droneNow ? { ...droneNow } : null; },
+    /** Robot dogs as drawn (robots-view.ts): body, turret, feet and gait phase, by drone id. */
+    get robots() { return robotsView.list().map((d) => ({ ...d, drawn: robotsView.drawn(d.id) })); },
     /** Our mortar's aim as drawn: the landing ring's place and visibility, the readout's numbers (null when not aiming one). */
     get mortarMarker() { return mortarView.marker(); },
     /** Our mortar: laid, ready, and the spot it's aimed at. Setting `spot` puts it there (pulled into reach), as the mouse would. */
@@ -3755,6 +3757,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         camera.position.set(ox - dx * room, Math.max(oy - dy * room, robotEye.y - 0.3), oz - dz * room);
       }
       camera.rotation.set(pitch, input.yaw, 0, 'YXZ');
+      // Our own body, standing with the remote, would fill the view when the camera is just behind or in it: not drawn for us then.
+      if (body) body.visible = Math.hypot(camera.position.x - body.position.x, camera.position.z - body.position.z) > 1.8 || camera.position.y > body.position.y + 2.6;
       if (camera.near !== 0.05) {
         camera.near = 0.05;
         camera.updateProjectionMatrix();
