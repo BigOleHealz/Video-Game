@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import { assetId, isFlatNormal, lodTextureSize, modelLodRatios, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry, type MaterialMaps } from './manifest';
 import { kitDocument } from './kit-gltf';
 import { buildAudio } from './audio';
+import { buildMenu } from './menu';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
 import { precompress } from './precompress';
 
@@ -139,6 +140,7 @@ async function build(): Promise<void> {
   }
   manifest.materials = await buildMaterials(cache as unknown as Record<string, { key: string; entry: MaterialEntry }>);
   manifest.audio = buildAudio(repo, outRoot);
+  manifest.menu = buildMenu(repo, outRoot);
   manifest.environments = buildEnvironments();
   writeFileSync(join(outRoot, 'manifest.json'), JSON.stringify(manifest, null, 2));
   const packed = precompress(outRoot);

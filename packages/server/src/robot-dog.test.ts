@@ -85,13 +85,14 @@ describe('robot dog', () => {
     const r = robot()!;
     const pitch = Math.atan2(1.2 - 1, Math.abs(r.z - (10 - 12)));
     send(a.id, Buttons.Fire, { pitch }, 15);
-    expect(ROBOT_AMMO - robot()!.ammo!).toBe(5);
+    // 2 then 3 ticks between rounds: six rounds in the first fifteen ticks (720 a minute).
+    expect(ROBOT_AMMO - robot()!.ammo!).toBe(6);
     expect(room.sim.players.get(b.id)!.health).toBeLessThan(MAX_HEALTH - 50);
     // Its own rounds don't hit it.
     expect(robot()!.health).toBe(DRONE_SPECS[DroneKind.Robot].health);
     // Nothing on the trigger, nothing fired.
     send(a.id, 0, {}, 10);
-    expect(ROBOT_AMMO - robot()!.ammo!).toBe(5);
+    expect(ROBOT_AMMO - robot()!.ammo!).toBe(6);
   });
 
   it('is shot to a wreck by a carbine, and its pilot is back in their body', () => {
