@@ -26,7 +26,7 @@ export function jetGauge(p: (Pick<PlayerState, 'jetpack' | 'jetFuel' | 'mode' | 
 }
 
 const CSS = `
-.jh{position:fixed;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 72px);z-index:5;pointer-events:none;display:none;align-items:center;gap:8px;font:600 11px system-ui,sans-serif;letter-spacing:.08em;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.jh{position:fixed;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 116px);z-index:5;pointer-events:none;display:none;align-items:center;gap:8px;font:600 11px system-ui,sans-serif;letter-spacing:.08em;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .jh-bar{width:140px;height:6px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden}
 .jh-bar b{display:block;height:100%;background:#f0c26a}
 .jh.low{color:#ff8a2a}.jh.low .jh-bar b{background:#ff8a2a;animation:jh-blink .5s steps(2) infinite}
@@ -34,7 +34,7 @@ const CSS = `
 @media (pointer:coarse){.jh{bottom:calc(env(safe-area-inset-bottom) + 172px)}}
 `;
 
-/** The fuel gauge on screen: JET, a bar and a note, bottom left over the ammo. Plain DOM; one dispose(). */
+/** The fuel gauge on screen: JET, a bar and a note, bottom left above the weapon slots. Plain DOM; one dispose(). */
 export class JetpackHud {
   private readonly style = document.createElement('style');
   private readonly root = document.createElement('div');

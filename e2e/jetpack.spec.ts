@@ -62,8 +62,8 @@ test('a player puts the jetpack on and flies; the other sees them in the air wit
   const [id] = await Promise.all([join(a), join(b)]);
 
   // V puts the pack on (everyone owns one in the testing armory).
-  await game(a, (g) => g.press('KeyV', true));
-  await game(a, (g) => g.press('KeyV', false));
+  // (The gear switches listen for real key presses, not the game's input hook.)
+  await a.keyboard.press('v');
   await expect.poll(() => game(a, (g) => !!g.self?.jetpack)).toBe(true);
 
   // Space lifts off and, held, climbs.
