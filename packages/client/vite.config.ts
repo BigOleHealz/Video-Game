@@ -116,5 +116,6 @@ export default defineConfig({
     port: 4174,
     proxy: { '/ws': { target: 'ws://127.0.0.1:8787', ws: true }, '/api': { target: 'http://127.0.0.1:8787' } },
   },
-  build: { target: 'es2023', chunkSizeWarningLimit: 1500 },
+  // admin.html: the owner's feature-request page (src/admin.ts), its own small bundle.
+  build: { target: 'es2023', chunkSizeWarningLimit: 1500, rollupOptions: { input: { main: resolve(root, 'index.html'), admin: resolve(root, 'admin.html') } } },
 });
