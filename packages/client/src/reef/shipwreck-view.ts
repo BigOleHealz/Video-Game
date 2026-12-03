@@ -33,11 +33,13 @@ import {
   CoralKind,
   type WreckBox,
   type WreckSection,
+  SUNKEN_CAR,
 } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from './water-light';
 import { firstMesh, REEF_MODELS, scanMaterial, softMaterial } from './reef-view';
 import { seaFan, seaFanTexture, seaRod, tubeSponge } from './soft-corals';
+import { wreckFinds } from './wreck-finds';
 
 /**
  * The shipwreck on the deep floor (shared shipwreck.ts): built here in code from the same boxes the server collides
@@ -274,7 +276,7 @@ function shell(soup: Soup, s: WreckSection, torn: 'from' | 'to', top: (u: number
 function plates(soup: Soup, section: 0 | 1): void {
   for (const b of WRECK_BOXES) {
     if (b.section !== section || b.part === 'shell') continue;
-    if (isFunnel(b) || b.part === 'furniture') continue;
+    if (isFunnel(b) || b.part === 'furniture' || b.part === 'prop') continue;
     const tint = b.part === 'house' ? TINT.house : b.part === 'deck' ? TINT.deck : b.part === 'fixture' ? TINT.fixture : TINT.plate;
     soup.box((b.u0 + b.u1) / 2, (b.y0 + b.y1) / 2, (b.v0 + b.v1) / 2, (b.u1 - b.u0) / 2, (b.y1 - b.y0) / 2, (b.v1 - b.v0) / 2, tint, b.turn);
   }
@@ -841,7 +843,7 @@ function growths(keep: number): Growth[] {
   }
   // A few sponges on the holds' floors under the hatches, where light gets in.
   for (const h of HATCHES) {
-    for (let i = 0; i < 3; i++) put(bow, pick([CoralKind.BarrelSponge, CoralKind.TubeSponge]), h.u0 + rng.next() * (h.u1 - h.u0), h.v0 + rng.next() * (h.v1 - h.v0), TANK_TOP, 0.45 + rng.next() * 0.35);
+    for (let i = 0; i < 3; i++) put(bow, pick([CoralKind.BarrelSponge, CoralKind.TubeSponge]), h.u0 + rng.next() * (h.u1 - h.u0), -1.8 + rng.next() * 3.2, TANK_TOP, 0.45 + rng.next() * 0.35);
   }
   return out;
 }
@@ -863,6 +865,21 @@ export function wreckSchools(): { x: number; y: number; z: number; radius: numbe
     { ...at(stern, -14.5, -2.9, TANK_TOP + 1.1), radius: 0.8, species: 1, count: 8, room: 0.4 },
     { ...at(stern, -18.6, 0.4, MAIN_DECK + 1.6), radius: 0.9, species: 3, count: 10, room: 0.5 },
     { ...at(stern, -18.2, 0, DECK_A_TOP + 1.6), radius: 0.9, species: 3, count: 8, room: 0.5 },
+    // Round the outside: a bait ball of chromis over the forward hatch, jacks wheeling over the bridge, grunts and
+    // spadefish along the hull, snapper by the stern and in the debris, groupers in the shadows at the break and the
+    // forefoot, and barracuda hanging over it all.
+    { ...at(bow, 6, 0, MAIN_DECK + 7), radius: 3, species: 3, count: 90 },
+    { ...at(stern, -16, 0, BRIDGE_TOP + 6), radius: 5, species: 4, count: 40 },
+    { ...at(bow, 0, 8.5, TANK_TOP + 1.2), radius: 2.2, species: 2, count: 28 },
+    { ...at(bow, 12, -8.5, TANK_TOP + 1.5), radius: 2.2, species: 2, count: 24 },
+    { ...at(bow, 16, -7.5, MAIN_DECK + 1), radius: 2.4, species: 8, count: 16 },
+    { ...at(stern, -20, 8.5, TANK_TOP + 2), radius: 2, species: 6, count: 12 },
+    { ...at(bow, -10, -6, TANK_TOP + 2.5), radius: 2, species: 6, count: 10 },
+    { ...at(bow, -8.2, 2, TANK_TOP + 0.9), radius: 1.2, species: 5, count: 2, room: 0.8 },
+    { ...at(stern, -6, 4, TANK_TOP + 1), radius: 1, species: 5, count: 1, room: 0.8 },
+    { ...at(bow, 23, 5, TANK_TOP + 1.2), radius: 0.8, species: 5, count: 1, room: 0.8 },
+    { ...at(bow, 2, 0, MAIN_DECK + 11), radius: 4, species: 7, count: 4 },
+    { ...at(stern, -14, 7.5, MAIN_DECK + 3), radius: 3, species: 7, count: 3 },
   ];
 }
 
@@ -964,6 +981,8 @@ export class ShipwreckView {
     }
     this.berm();
     this.shafts();
+    this.finds();
+    this.car(material);
     this.dress();
     this.built = true;
   }
@@ -1083,6 +1102,101 @@ export class ShipwreckView {
     mesh.renderOrder = 2;
     mesh.frustumCulled = true;
     this.group.add(mesh);
+  }
+
+  /** The skeleton, the bales, the moray and the octopus (wreck-finds.ts): one mesh. */
+  private finds(): void {
+    const { geometry, material } = wreckFinds(daylight);
+    this.geometries.push(geometry);
+    this.materials.push(material);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'shipwreck-finds';
+    this.group.add(mesh);
+  }
+
+  /**
+   * A car that went down with the ship as deck cargo, in the forward hold under the hatch: the traffic compact's model,
+   * fitted to its collision box (SUNKEN_CAR), settled nose-down a little, in the wreck's own rusted, fouled steel.
+   */
+  private car(material: THREE.Material): void {
+    const id = 'traffic-compact';
+    if (!this.assets?.has(id)) return;
+    void this.assets
+      .gltf(id, 1)
+      .then((gltf) => {
+        if (this.disposed) return;
+        gltf.scene.updateMatrixWorld(true);
+        const parts: THREE.BufferGeometry[] = [];
+        gltf.scene.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const g = new THREE.BufferGeometry();
+          const src = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+          // As floats: the built models' positions are quantized (normalized int16), which transforms would clamp.
+          const a = src.attributes.position!;
+          const xyz = new Float32Array(a.count * 3);
+          for (let i = 0; i < a.count; i++) xyz.set([a.getX(i), a.getY(i), a.getZ(i)], i * 3);
+          g.setAttribute('position', new THREE.BufferAttribute(xyz, 3));
+          g.applyMatrix4(mesh.matrixWorld);
+          if (src !== mesh.geometry) src.dispose();
+          parts.push(g);
+        });
+        const merged = parts.length ? mergeGeometries(parts) : null;
+        for (const g of parts) g.dispose();
+        if (!merged) return;
+        merged.computeBoundingBox();
+        const bb = merged.boundingBox!;
+        const size = bb.getSize(new THREE.Vector3());
+        // Length along u: turn the model if it's longer in z than in x.
+        if (size.z > size.x) {
+          merged.rotateY(Math.PI / 2);
+          merged.computeBoundingBox();
+          bb.copy(merged.boundingBox!);
+          bb.getSize(size);
+        }
+        const C = SUNKEN_CAR;
+        const fit = Math.min((C.u1 - C.u0) / size.x, (C.v1 - C.v0) / size.z, (C.y1 - C.y0) / size.y);
+        const centre = bb.getCenter(new THREE.Vector3());
+        merged.translate(-centre.x, -bb.min.y, -centre.z);
+        merged.scale(fit, fit, fit);
+        // Settled: sunk an inch into the silt, a slight lean, turned with its box.
+        merged.rotateX(0.04);
+        merged.rotateY(C.turn);
+        merged.translate((C.u0 + C.u1) / 2, C.y0 - 0.04, (C.v0 + C.v1) / 2);
+        merged.computeVertexNormals();
+        const pos = merged.attributes.position as THREE.BufferAttribute;
+        const nor = merged.attributes.normal as THREE.BufferAttribute;
+        const n = pos.count;
+        const uvs = new Float32Array(n * 2);
+        const colors = new Float32Array(n * 3);
+        const shade = new Float32Array(n);
+        const bow = WRECK_SECTIONS[0]!;
+        const p = new THREE.Vector3();
+        const q = new THREE.Vector3();
+        for (let i = 0; i < n; i++) {
+          p.fromBufferAttribute(pos, i);
+          q.fromBufferAttribute(nor, i);
+          const [a, b] = boxUv(p, q);
+          uvs[i * 2] = a;
+          uvs[i * 2 + 1] = b;
+          // Its paint long gone to rust, a little redder than the ship's steel.
+          colors.set([0.72, 0.5, 0.4], i * 3);
+          shade[i] = daylight(bow, p.x, p.z, p.y);
+        }
+        merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+        merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        merged.setAttribute('shade', new THREE.BufferAttribute(shade, 1));
+        merged.computeBoundingSphere();
+        this.geometries.push(merged);
+        const mesh = new THREE.Mesh(merged, material);
+        mesh.name = 'shipwreck-car';
+        mesh.position.set(bow.x, bow.y, bow.z);
+        mesh.rotation.y = bow.yaw;
+        mesh.updateMatrix();
+        mesh.matrixAutoUpdate = false;
+        this.group.add(mesh);
+      })
+      .catch((e: unknown) => console.warn('shipwreck car failed to load', e));
   }
 
   /** The coral, sponges and fans: one instanced mesh per kind. */
