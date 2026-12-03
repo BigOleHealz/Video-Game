@@ -167,6 +167,8 @@ export interface Modelled {
   chairs: boolean;
   tills: boolean;
   pool: boolean;
+  /** Low tier: lean foliage (the lobby plant wall in two-triangle leaves, about a fifth of the triangles). */
+  lean?: boolean;
 }
 export const NO_MODELS: Modelled = { chairs: false, tills: false, pool: false };
 
@@ -276,7 +278,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     plan.furniture.forEach((f, i) => {
       if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
       if (pool && f.storey === 0 && f.kind === 'pool-table') return;
-      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0);
+      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, modelled.lean === true);
     });
   }
   return soup.build();
@@ -307,7 +309,7 @@ const WALL_SPECIES: Record<'deep' | 'mid' | 'lime' | 'silver' | 'fern' | 'vine',
  * the front ones smaller and lighter in drifts of lime, silver and deep green, with fern fronds breaking the outline and
  * pothos vines hanging free of the wall. About 5 000 triangles for a 5 m wall, no texture, no extra draw.
  */
-function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h: number, seed: number): void {
+function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h: number, seed: number, lean = false): void {
   const rng = createRng(seed);
   const frameCol = lin(0x2a2b2d);
   const steel = lin(0xb8bec2);
@@ -317,7 +319,7 @@ function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h:
   const top = h - 0.1;
   const box = (m: Material, x0: number, y0: number, za: number, x1: number, y1: number, zb: number, rgb: readonly number[], skip = '') => soup.box(m, key, fr, x0, y0, za, x1, y1, zb, rgb, skip);
   // The back panel (what shows between leaves is a deep shadow green), the frame and the pipe.
-  box('paint', -w, trough, z0, w, h, z0 + 0.02, lin(0x1b3320), 'nz');
+  box('paint', -w, trough, z0, w, h, z0 + 0.02, lin(lean ? 0x2c4f30 : 0x1b3320), 'nz');
   for (const sx of [-1, 1]) box('paint', sx > 0 ? w - bez : -w, trough, z0, sx > 0 ? w : -w + bez, h, z0 + 0.22, frameCol, 'nz');
   box('paint', -w, top, z0, w, h, z0 + 0.26, frameCol, 'nz');
   box('metal', -w + bez, top - 0.035, z0 + 0.14, w - bez, top - 0.01, z0 + 0.17, steel, 'nzpy');
@@ -374,6 +376,20 @@ function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h:
     const midC = scale(green, 0.95);
     for (const sgn of [1, -1]) {
       const shade = 0.85 + rng.next() * 0.3;
+      if (lean) {
+        // Low tier: a plain folded kite, two triangles a leaf.
+        const e = along(sp.mid, sgn * wid * 0.5);
+        let pts = [b, e, t];
+        let cols = [baseC, scale(green, shade), tipC];
+        let n = norm(cross([e[0]! - b[0]!, e[1]! - b[1]!, e[2]! - b[2]!], [t[0]! - b[0]!, t[1]! - b[1]!, t[2]! - b[2]!]));
+        if (n[2]! < 0) {
+          pts = [b, t, e];
+          cols = [baseC, tipC, scale(green, shade)];
+          n = n.map((c) => -c);
+        }
+        soup.tri('paint', key, pts.map((q) => fr.point(q[0]!, q[1]!, q[2]!)), fr.normal(n[0]!, n[1]!, n[2]!), cols);
+        continue;
+      }
       const l1 = along(m1, sgn * wid * 0.42);
       const l2 = along(m2, sgn * wid * 0.4);
       const edge = along(sp.mid, sgn * wid * 0.5);
@@ -408,13 +424,15 @@ function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h:
     { z: 0.17, spacing: 0.24, pitch: [0.55, 1.1], species: (f: number) => (f > 0.9 ? WALL_SPECIES.lime : f < -1.0 ? WALL_SPECIES.silver : rng.next() < 0.5 ? WALL_SPECIES.mid : WALL_SPECIES.deep) },
     { z: 0.23, spacing: 0.36, pitch: [0.6, 1.2], species: (f: number) => (f > 0.4 ? WALL_SPECIES.lime : f < -0.6 ? WALL_SPECIES.silver : WALL_SPECIES.mid) },
   ];
-  for (const layer of layers) {
+  // Low tier: two coarse layers of bigger leaves (about a fifth of the triangles), the dark back panel does the rest.
+  const drawn = lean ? [{ ...layers[0]!, spacing: 0.4 }, { ...layers[1]!, spacing: 0.34 }, { ...layers[2]!, spacing: 0.34 }] : layers;
+  for (const layer of drawn) {
     for (let y = yMin; y < yMax + layer.spacing * 0.5; y += layer.spacing) {
       for (let x = xMin; x < xMax + layer.spacing * 0.5; x += layer.spacing) {
         const px = Math.min(xMax, Math.max(xMin, x + (rng.next() - 0.5) * layer.spacing));
         const py = Math.min(yMax, Math.max(yMin, y + (rng.next() - 0.5) * layer.spacing));
         const sp = layer.species(drift(px, py));
-        const len = between(sp.len[0], sp.len[1]) * 1.3;
+        const len = between(sp.len[0], sp.len[1]) * (lean ? 1.7 : 1.3);
         // Leaves point mostly downward and out, as they hang off a wall, with a wide scatter.
         const ang = -Math.PI / 2 + (rng.next() + rng.next() - 1) * 2.3;
         leaf(px, py, z0 + layer.z + rng.next() * 0.03, ang, between(layer.pitch[0]!, layer.pitch[1]!), sp, len, pick(sp.greens));
@@ -422,16 +440,16 @@ function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h:
     }
   }
   // Fern fronds in fans, breaking the flat outline.
-  const ferns = Math.max(3, Math.round(w * 1.6));
+  const ferns = lean ? Math.max(2, Math.round(w * 0.8)) : Math.max(3, Math.round(w * 1.6));
   for (let i = 0; i < ferns; i++) {
     const fx = between(xMin + 0.2, xMax - 0.2);
     const fy = between(yMin + 0.5, yMax - 0.15);
     const base = -Math.PI / 2 + (rng.next() - 0.5) * 0.6;
-    for (let k = -2; k <= 2; k++) leaf(fx, fy, z0 + 0.2 + rng.next() * 0.05, base + k * 0.42, between(0.5, 0.9), WALL_SPECIES.fern, between(...WALL_SPECIES.fern.len), pick(WALL_SPECIES.fern.greens));
+    for (let k = lean ? -1 : -2; k <= (lean ? 1 : 2); k++) leaf(fx, fy, z0 + 0.2 + rng.next() * 0.05, base + k * 0.42, between(0.5, 0.9), WALL_SPECIES.fern, between(...WALL_SPECIES.fern.len), pick(WALL_SPECIES.fern.greens));
   }
   // Pothos vines hanging free of the wall from the pipe and from mid-height.
   const vineCol = lin(0x24331f);
-  const vines = Math.max(4, Math.round(w * 2.6));
+  const vines = lean ? Math.max(3, Math.round(w * 1.2)) : Math.max(4, Math.round(w * 2.6));
   for (let i = 0; i < vines; i++) {
     const vx = between(xMin + 0.1, xMax - 0.1);
     const startY = rng.next() < 0.65 ? top - 0.08 : between(yMin + 1.0, yMax - 0.4);
@@ -447,13 +465,14 @@ function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h:
       soup.quad('paint', key, [fr.point(a[0]! - wd, a[1]!, a[2]!), fr.point(a[0]! + wd, a[1]!, a[2]!), fr.point(b[0]! + wd, b[1]!, b[2]!), fr.point(b[0]! - wd, b[1]!, b[2]!)].reverse(), fr.normal(0, 0, 1), vineCol);
       // A leaf on alternate sides at each node, pointing out and down.
       const side = s % 2 === 0 ? 1 : -1;
+      if (lean && s % 2 === 1) continue;
       leaf(a[0]!, a[1]!, a[2]! + 0.005, -Math.PI / 2 + side * between(0.7, 1.3), between(0.5, 0.9), WALL_SPECIES.vine, between(...WALL_SPECIES.vine.len) * (1 - 0.4 * (s / SEG)), pick(WALL_SPECIES.vine.greens), 0.8);
     }
   }
 }
 
 /** One piece of furniture, from boxes and prisms in its own frame (x across, z out of its front, y up from the floor). */
-function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false): void {
+function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false, lean = false): void {
   const fr = new Frame(f.x, f.y, f.z, f.yaw);
   const [w, d, h] = [f.w / 2, f.d / 2, f.h];
   const tint = lin(f.tint);
@@ -1396,7 +1415,7 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       break;
     }
     case 'plant-wall':
-      livingWall(soup, key, fr, w, d, h, Math.round(f.x * 131 + f.z * 977 + f.yaw * 17));
+      livingWall(soup, key, fr, w, d, h, Math.round(f.x * 131 + f.z * 977 + f.yaw * 17), lean);
       break;
     case 'mailbox-wall': {
       // A bank of brass-doored mailboxes with a parcel locker under them.
