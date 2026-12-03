@@ -1912,6 +1912,22 @@ export class Effects {
   }
 
   /**
+   * An octopus' ink: a dense brown-black cloud squirted back the way it came (`dx, dy, dz`, unit: the way it jets), that
+   * billows, hangs and slowly thins. Shares the smoke layer, so it costs no draw of its own.
+   */
+  ink(x: number, y: number, z: number, dx: number, dy: number, dz: number, amount = 1): void {
+    for (let i = 0, n = this.count(14 * amount); i < n; i++) {
+      const speed = 0.6 + this.r() * 1.4;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x + (this.r() - 0.5) * 0.2, y: y + (this.r() - 0.5) * 0.2, z: z + (this.r() - 0.5) * 0.2, vx: -dx * speed + (this.r() - 0.5) * 0.5, vy: -dy * speed + (this.r() - 0.3) * 0.3, vz: -dz * speed + (this.r() - 0.5) * 0.5, life: 5 + this.r() * 4, s0: 0.25, s1: (0.9 + this.r() * 0.9) * Math.sqrt(amount), alpha: 0.92, lift: 0, drag: 1.4, spin: (this.r() - 0.5) * 0.3, floor: -80 });
+      s.c0.set(i % 2 ? 0x0d0907 : 0x16100c);
+      s.c1.set(0x221a14);
+      // Ink is thick at first and frays out as it spreads.
+      s.e1 = 0.45;
+    }
+  }
+
+  /**
    * A shark's bite on someone swimming: a bright red cloud billowing from the wound, a slick of red staining the surface
    * above it, and drops thrown up out of the water that fall back in. `amount` 1 is a bite; the killing bite is about 3
    * and adds white water thrashed up through the red. Brighter than `blood`, which reads as murk from above: this must read

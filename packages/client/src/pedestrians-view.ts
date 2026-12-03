@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { deepWater, LUCERO_BODIES, LUCERO_INDOOR_BODY, LUCERO_LOOK, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
 import { dropBurnPose, poseBurning, unposeBurning } from './burn-pose';
-import { GAITS, groundIdleClip, Locomotion, type HoopPose } from './locomotion';
+import { GAITS, groundIdleClip, Locomotion, type HoopPose, type VolleyPose } from './locomotion';
 import type { AssetLibrary } from './assets';
 import type { Ragdolls } from './ragdoll/ragdolls';
 import { castCharacterShadows, setCasting, ViewShadowTest } from './shadow-casters';
@@ -68,6 +68,8 @@ interface View {
   clips: string;
   /** The basketball clips have been asked for. */
   hoops?: boolean;
+  /** The volleyball clips have been asked for. */
+  volley?: boolean;
   /** The party clips have been asked for. */
   party?: boolean;
   /** The bank hold-up clips have been asked for. */
@@ -122,6 +124,9 @@ export class PedestrianView {
   /** How far a dunking regular is drawn off where they stand (up to the rim and back), or null. */
   lift?: (id: number, at: { x: number; z: number }) => { x: number; y: number; z: number } | null;
   private hoopsSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
+  /** A beach volleyball athlete's move (Volley.motionFor: undefined off the court); their clips load once they're in the game. */
+  volley?: (id: number) => VolleyPose | null | undefined;
+  private volleySets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
   ragdolls?: Ragdolls;
   /** The shove of a driver just thrown out of a car near (x, z), if any: they go down tumbling out with it. */
   launch?: (x: number, z: number) => { vx: number; vz: number; thrown?: boolean } | null;
@@ -302,6 +307,21 @@ export class PedestrianView {
     });
   }
 
+  /** Fetches the volleyball clips for this body's skeleton (once per set) and gives them to its locomotion. */
+  private addVolley(view: View): void {
+    if (view.volley) return;
+    view.volley = true;
+    const id = `${view.clips}-volley`;
+    let p = this.volleySets.get(id);
+    if (!p) {
+      p = (this.assets?.clipSet(id) ?? Promise.resolve(null)).then((set) => set?.clips ?? null).catch(() => null);
+      this.volleySets.set(id, p);
+    }
+    void p.then((clips) => {
+      if (clips && view.loco && !this.disposed) view.loco.addVolleyClips(clips);
+    });
+  }
+
   /** Fetches the party clips for this body's skeleton (once per set) and gives them to its locomotion. */
   private addParty(view: View): void {
     if (view.party) return;
@@ -454,6 +474,9 @@ export class PedestrianView {
         view.loco.crouch = !posed && ((crouched?.(p.id) ?? false) || !!p.cower);
         view.loco.hoop = this.hoop?.(p.id) ?? null;
         if (view.loco.hoop && !view.loco.hasHoops) this.addHoops(view);
+        const move = this.volley?.(p.id);
+        view.loco.volley = move ?? null;
+        if (move !== undefined && !view.loco.hasVolley) this.addVolley(view);
         const lift = view.loco.hoop?.dunk != null ? this.lift?.(p.id, view.root.position) : null;
         if (lift) view.root.position.set(p.x + lift.x, p.y + lift.y, p.z + lift.z);
         if (partier) {

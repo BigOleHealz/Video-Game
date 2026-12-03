@@ -1,4 +1,4 @@
-import { ARMORIES, FROZEN_DAY_HOUR, TICK_HZ } from '@game/shared';
+import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, TICK_HZ } from '@game/shared';
 import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
@@ -75,6 +75,10 @@ const warmUpTicks = process.env.WARMUP_TICKS !== undefined ? Number(process.env.
 const accounts = await accountsFromEnv(process.env);
 // Player feature requests (O5): off unless FEATURE_REQUESTS=1 (feature-requests/setup.ts, docs/FEATURE-REQUESTS.md).
 const featureRequests = featureRequestsFromEnv(process.env, accounts);
+
+// The Arches' collision mesh (a third of a second of work), built now rather than in the tick of the first swimmer
+// to go near (it's kept for every room).
+archMesh(ARCH_COLLISION_CELL);
 
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
