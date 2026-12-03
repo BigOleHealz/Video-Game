@@ -442,6 +442,33 @@ export function insideWreck(x: number, y: number, z: number): boolean {
   return list.some((b) => y > b.bottom && y < b.top && overBox(b, x, z, 0));
 }
 
+/** Whether a ball of radius `r` at (x, y, z) touches the wreck's steel: what keeps sea animals out of it. */
+export function wreckTouches(x: number, y: number, z: number, r: number): boolean {
+  const list = boxesNear(x, z);
+  if (!list) return false;
+  return list.some((b) => y > b.bottom - r && y < b.top + r && overBox(b, x, z, r));
+}
+
+/** The top of the highest wreck steel within `r` of (x, z): what an animal passing over has to stay above. -Infinity off the wreck. */
+export function wreckTopNear(x: number, z: number, r: number): number {
+  return wreckFloorY(x, z, Infinity, r);
+}
+
+/**
+ * Whether a diver at (x, y, z) (their feet) is inside the wreck, sheltered from sharks: under a deck or deckhead, or
+ * in a hold with decks close round them (under a hatch). Something overhead within a few metres, straight up or on
+ * at least three sides 3.5 m off.
+ */
+export function shelteredInWreck(x: number, y: number, z: number): boolean {
+  if (!boxesNear(x, z)) return false;
+  const head = y + 1.6;
+  const over = (px: number, pz: number) => wreckCeilingY(px, pz, head) - head < 6;
+  if (over(x, z)) return true;
+  let sides = 0;
+  for (const [dx, dz] of [[3.5, 0], [-3.5, 0], [0, 3.5], [0, -3.5]] as const) if (over(x + dx, z + dz)) sides++;
+  return sides >= 3;
+}
+
 /**
  * Where a treasure cache can lie inside the wreck (server treasure.ts keeps one there at a time): in the captain's
  * corner of the bridge, the fo'c'sle store, behind the crates in the forward hold, and at the back of the engine room.
