@@ -20,9 +20,8 @@ export interface WallRock {
 const COLUMN = 4;
 
 /**
- * Rocks down the drop-off past the plateau's edge (shared deepSeabedY), so it reads as a reef wall rather than a sand
- * slope: big ledges bedded into the steep middle of the wall, smaller ones along the lip, and boulders fallen onto the
- * deep floor at its foot. Seeded, so every client places the same rocks. The bigger ones are solid to swimmers
+ * Loose rocks on the drop-off past the plateau's edge (the wall itself is the seabed, stepped into strata by
+ * deepSeabedY): smaller ones along the lip, and blocks fallen onto the deep floor at its foot. Seeded, so every client places the same rocks. The bigger ones are solid to swimmers
  * (rockTopY); each is bedded well into the slope.
  */
 export function wallRocks(seed = 0xd20f): WallRock[] {
@@ -44,11 +43,9 @@ export function wallRocks(seed = 0xd20f): WallRock[] {
   const column = (x: number, z: number, nx: number, nz: number) => {
     // Along the lip: a few small rocks.
     if (rng.next() < 0.6) place(x, z, nx, nz, 5 + rng.next() * 8, 1 + rng.next() * 1.4);
-    // Down the wall: big ledges, overlapping into a rough face where it's steepest (12..40 m out).
-    const ledges = 4 + rng.int(0, 3);
-    for (let i = 0; i < ledges; i++) place(x, z, nx, nz, 12 + ((i + rng.next()) / ledges) * 28, 3 + rng.next() * 3.5, 1.6);
-    // At its foot, now and then a fallen boulder.
-    if (rng.next() < 0.4) place(x, z, nx, nz, 42 + rng.next() * 40, 1.8 + rng.next() * 3);
+    // The wall itself is the seabed's own rock (water.ts strata). At its foot, blocks fallen from it.
+    if (rng.next() < 0.55) place(x, z, nx, nz, 40 + rng.next() * 30, 1.8 + rng.next() * 3);
+    if (rng.next() < 0.3) place(x, z, nx, nz, 38 + rng.next() * 8, 1 + rng.next() * 1.5);
   };
   // The four straight sides, each with its outward normal.
   const sides: [number, number, number, number, number, number][] = [
