@@ -376,6 +376,7 @@ import { Throwables } from './throwables';
 /** A jetpack's tanks going up when a round finds them: a small blast at the wearer's back. */
 const JET_BLAST_POWER = 0.35;
 import { FallingRubble, type RubbleTarget } from './rubble';
+import { Topples, type ToppleSpot } from './topples';
 import { Charges, type ChargePerson } from './charges';
 import { Drones } from './drones';
 import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, pastWindows, type Glass } from './glass';
@@ -494,6 +495,8 @@ export class Combat {
   private blasts: BlastEvent[] = [];
   /** Building collapses' falling lumps, which crush whoever they land on. */
   readonly rubble = new FallingRubble();
+  /** Towers toppling: where their blocks land, and what they break and crush there (topples.ts). */
+  readonly topples: Topples;
   private squashed: number[] = [];
   /** Who a fall killed since the last snapshot (takeSplatted). */
   private splatted: number[] = [];
@@ -629,6 +632,7 @@ export class Combat {
       if (speed > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (speed - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock(), 0, 'crash');
     };
     sim.onChunksFallen = (fallen, broken, by) => this.collapse(fallen, broken, by, this.clock());
+    this.topples = new Topples(sim, (spots, by, tick) => this.crushLanding(spots, by, tick));
   }
 
   add(id: number): void {
@@ -2311,23 +2315,29 @@ export class Combat {
    * kills a person and wrecks a car, the tank shrugs most of it off). Whoever did it is wanted for it.
    */
   collapse(fallen: readonly number[], broken: readonly number[], by: number, tick: number): void {
-    const chunks = this.sim.destruction.chunks;
+    const d = this.sim.destruction;
+    const chunks = d.chunks;
     const hit = new Set(broken);
     const overhead: Chunk[] = [];
     let floors = false;
+    const attacker = by && this.sim.players.has(by) ? by : 0;
+    // A tower that started to topple: its block lands to one side, not on whoever is under it (topples.ts).
+    for (const index of d.takeTopples()) this.topples.start(index, attacker, tick);
+    const straight: number[] = [];
     for (const id of fallen) {
       const c = chunks[id]!;
       if (c.kind === 'slab' || c.kind === 'roof') floors = true;
+      if (d.toppled(id)) continue;
+      straight.push(id);
       if (!hit.has(id) && c.y - c.hy > CRUSH_MIN_BASE) overhead.push(c);
     }
-    const attacker = by && this.sim.players.has(by) ? by : 0;
     // Demolition is a crime in every room with the police on, zombie rooms included: a hole, or a building's floors.
     if (attacker) this.onCrime?.(attacker, floors ? 'collapse' : 'demolition', tick);
     // Every piece breaks into lumps that fall on their own arcs (the ones the clients draw): whoever one comes down on
     // is crushed as it arrives, not when the building starts to go (rubble.ts).
     const pushers = [];
     for (const v of this.sim.vehicles.values()) if (Math.abs(v.speed) > 2) pushers.push({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed });
-    this.rubble.add(fallen.map((id) => chunks[id]!), pushers, attacker, tick);
+    if (straight.length) this.rubble.add(straight.map((id) => chunks[id]!), pushers, attacker, tick);
     if (!overhead.length) return;
     const under = (x: number, y: number, z: number, reach: number): boolean =>
       overhead.some((c) => y < c.y - c.hy && Math.abs(x - c.x) < c.hx + reach && Math.abs(z - c.z) < c.hz + reach);
@@ -2335,6 +2345,20 @@ export class Combat {
       if (v.wrecked || isAircraft(v) || isBoat(v)) continue;
       // The car's middle, reached by a piece over any part of its roof.
       if (under(v.x, v.y, v.z, CRUSH_MARGIN + landShape(v).halfWidth)) this.damageVehicle(v.id, CRUSH_DAMAGE, tick, attacker, 'crush');
+    }
+  }
+
+  /** A toppled block came down on these spots: whoever and whatever is there is crushed, once each. */
+  private crushLanding(spots: readonly ToppleSpot[], by: number, tick: number): void {
+    const attacker = by && this.sim.players.has(by) ? by : 0;
+    const near = (x: number, y: number, z: number, reach: number): boolean => spots.some((s) => Math.abs(x - s.x) < s.r + reach && Math.abs(z - s.z) < s.r + reach && y < s.y + s.r + 2 && y > s.y - s.r - 3);
+    for (const t of this.peopleNow()) {
+      if (!near(t.x, t.y, t.z, PERSON_RADIUS)) continue;
+      if (this.hurt(t.id, CRUSH_DAMAGE, tick, attacker) && this.squashed.length < 255) this.squashed.push(t.id);
+    }
+    for (const v of this.sim.vehicles.values()) {
+      if (v.wrecked || isAircraft(v) || isBoat(v)) continue;
+      if (near(v.x, v.y, v.z, landShape(v).halfWidth)) this.damageVehicle(v.id, CRUSH_DAMAGE, tick, attacker, 'crush');
     }
   }
 
@@ -2652,6 +2676,7 @@ export class Combat {
     this.drones.step(tick);
     this.crushUnderTanks();
     this.stepRubble(tick);
+    this.topples.step(tick);
     this.stepFlares(tick);
     this.burn(tick);
     this.runOver(tick);

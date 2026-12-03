@@ -19,6 +19,7 @@ import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction, type Mound } from './destruction';
+
 import { PhysicsWorld, PLAYER_RADIUS } from './physics';
 import { shaped, unset, type Fields } from './shape';
 import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
@@ -43,6 +44,9 @@ import { doorGun } from './door-guns';
 import { bodyHeight, clearStance, stanceBusy, stepStance } from './stance';
 import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, PropKind } from './props';
 import type { BlockLayout, Pose } from './world/block';
+
+/** The physics key of a toppled building's debris field (its own mound beside the footprint's). */
+const fieldKey = (building: string): string => `${building}|field`;
 
 /** Boats take ids from here (cars count up from 1, traffic from 100). */
 export const BOAT_ID_BASE = 50;
@@ -496,7 +500,8 @@ export class Simulation {
       if (m === undefined) mounds.set(b.index, (m = this.destruction.mound(b)));
       const c = this.destruction.chunks[id]!;
       const buried = !!m && Math.abs(c.x - m.x) + c.hx <= m.hx + m.spread && Math.abs(c.z - m.z) + c.hz <= m.hz + m.spread;
-      this.physics.removeChunk(id, !buried);
+      // A toppled block's pieces land in its field, not where they stood.
+      this.physics.removeChunk(id, !buried && !this.destruction.toppled(id));
     }
     for (const [index, m] of mounds) this.physics.setMound(this.destruction.buildings[index]!.id, m);
   }
@@ -511,6 +516,7 @@ export class Simulation {
     if (!b || restored.ids.length === 0) return restored;
     this.physics.clearRubble(b.id);
     this.physics.setMound(b.id, null);
+    this.physics.setMound(fieldKey(b.id), null);
     for (const id of restored.ids) this.physics.addChunk(this.destruction.chunks[id]!);
     return restored;
   }
@@ -534,6 +540,17 @@ export class Simulation {
   /** Whether any shot-out window of a building has been cut through its walls. */
   windowOpenIn(building: string): boolean {
     return this.windows?.openIn(building) ?? false;
+  }
+
+  /**
+   * A toppled building's block has landed: its debris field (destruction.ts field) blocks cars from now on. Returns
+   * whether it changed anything.
+   */
+  landTopple(index: number): boolean {
+    if (!this.destruction.landTopple(index)) return false;
+    const b = this.destruction.buildings[index]!;
+    this.physics.setMound(fieldKey(b.id), this.destruction.field(b));
+    return true;
   }
 
   /** Applies chunk losses the server already resolved. Returns the ones that were still standing here. */

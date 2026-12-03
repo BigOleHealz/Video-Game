@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { buildingTint, chunkLumps, createRng, ownDrawn, LUMP_GRAVITY, LUMP_SPLIT, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type RubbleBox } from '@game/shared';
+import { blockDrop, type SkinTopple } from './kit/kit-view';
+import { TICK_HZ, toppleAngle, toppleBlock, toppleLandTicks, toppleMove, type ToppleBlock, buildingTint, chunkLumps, createRng, ownDrawn, LUMP_GRAVITY, LUMP_SPLIT, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type RubbleBox } from '@game/shared';
 
 /** The server's, so a lump is where the server has it when it lands on someone. */
 const GRAVITY = LUMP_GRAVITY;
@@ -67,7 +68,16 @@ interface Piece {
 /** Kit geometry drawn over the chunks (kit/kit-view.ts ChunkSkin, one per streaming cell). */
 export interface Skin {
   refresh(): void;
+  /** Draws building `index`'s chunks `ids`, which fell together, as one falling block (ChunkSkin.fall); false if it can't. */
+  fall?(index: number, ids: ReadonlySet<number>, seed: number, topple?: SkinTopple): boolean;
+  /** Moves a falling block on. */
+  step?(dt: number): void;
 }
+
+/** This many chunks of one building falling together (a storey failing) drop as one block, not a burst of debris. */
+const BLOCK_MIN = 60;
+/** A falling block's pieces below this height (m) shatter at once; the rest break up at its foot as it sinks. */
+const BLOCK_SPILL = 4;
 
 export interface Mover {
   x: number;
@@ -107,6 +117,14 @@ export class DestructionView {
   private tipUp = new THREE.Vector3();
   private tipNone = new THREE.Quaternion();
   private skins = new Set<Skin>();
+  /** Falling blocks' pieces still to break up at their foot, lowest first, and when each block started down. */
+  private sinking: { start: number; chunks: Chunk[] }[] = [];
+  /** Toppling blocks (topple.ts): the pieces to burst along the strip where each lands, and the tick it lands. */
+  private toppling: { index: number; block: ToppleBlock; stop: number; lands: number; chunks: Chunk[] }[] = [];
+  /** The room's tick now (fractional), for a toppling block's angle; without it, the view's own clock. */
+  tickNow: (() => number) | null = null;
+  /** Set by the owner: a toppling block came down (its dust). */
+  onToppleLand: ((index: number) => void) | null = null;
 
   /** Set by the owner: told, once per batch, where chunks just fell (never the rubble already there when the view first updates). */
   /** Set by the owner: is (x, y, z) over open bay with nothing under it? Debris thrown there splashes in instead of hovering at street level. */
@@ -161,6 +179,8 @@ export class DestructionView {
     this.cursor = remap(this.cursor);
     const pieces = this.pieces.length;
     this.pieces = this.pieces.filter((p) => p.building !== building);
+    for (const sink of this.sinking) sink.chunks = sink.chunks.filter((c) => c.building !== building);
+    this.toppling = this.toppling.filter((t) => this.destruction.buildings[t.index]!.id !== building);
     if (this.pieces.length !== pieces) {
       this.debris.count = this.pieces.length;
       this.placeDebris();
@@ -192,9 +212,43 @@ export class DestructionView {
     const order = this.destruction.order;
     if (this.cursor < order.length) {
       const fresh: { x: number; y: number; z: number; chunks: number }[] = [];
+      // A building's chunks falling together in their hundreds (a storey failing) drop as one block (Skin.fall), its
+      // pieces breaking up at its foot as it sinks into the ground; joiners catching up see only the result.
+      const blocks = new Set<number>();
+      if (!first) {
+        const per = new Map<number, Set<number>>();
+        for (let i = this.cursor; i < order.length; i++) {
+          const b = this.destruction.buildingOf(order[i]!);
+          if (ownDrawn(b)) continue;
+          let set = per.get(b.index);
+          if (!set) per.set(b.index, (set = new Set()));
+          set.add(order[i]!);
+        }
+        for (const [index, ids] of per) {
+          const t = this.destruction.topples.get(index);
+          if (t && [...ids].some((id) => this.destruction.toppled(id))) {
+            this.topple(index, ids);
+            continue;
+          }
+          if (ids.size < BLOCK_MIN) continue;
+          let taken = false;
+          for (const skin of this.skins) if (!taken && skin.fall?.(index, ids, ids.size * 31 + index)) taken = true;
+          if (!taken) continue;
+          blocks.add(index);
+          const fallers = [...ids].map((id) => this.destruction.chunks[id]!).filter((c) => c.y - c.hy >= BLOCK_SPILL);
+          // Not every piece spills a burst of its own: enough to keep the pool busy at the foot for the whole fall.
+          const every = Math.max(1, Math.ceil(fallers.length / Math.max(8, this.capacity / 3)));
+          this.sinking.push({ start: this.clock, chunks: fallers.filter((_, i) => i % every === 0).sort((p, q) => p.y - q.y) });
+        }
+      }
       for (; this.cursor < order.length; this.cursor++) {
         const c = this.destruction.chunks[order[this.cursor]!]!;
-        this.shatter(c, movers);
+        if (this.destruction.toppled(c.id)) {
+          // Tipping over with its block (or, where no skin draws it, burst where it stood): its rubble is the field.
+          if (!this.tipping.has(c.building)) this.shatter(c, movers, false);
+          else this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(0, 0, 0));
+        } else if (blocks.has(this.destruction.buildingOf(c.id).index) && c.y - c.hy >= BLOCK_SPILL) this.heap(c);
+        else this.shatter(c, movers);
         const near = fresh.find((f) => Math.hypot(f.x - c.x, f.z - c.z) < 8);
         if (near) near.chunks++;
         else fresh.push({ x: c.x, y: c.y, z: c.z, chunks: 1 });
@@ -203,6 +257,31 @@ export class DestructionView {
       this.intact.instanceMatrix.needsUpdate = true;
       for (const skin of this.skins) skin.refresh();
     }
+    for (const skin of this.skins) skin.step?.(dt);
+    if (this.toppling.length) {
+      const now = this.now();
+      this.toppling = this.toppling.filter((t) => {
+        if (now < t.lands) return true;
+        // Down: its pieces burst along the strip it came down on, at street level or on what it hit.
+        const theta = (t.stop * Math.PI) / 180;
+        for (const c of t.chunks) {
+          const at = toppleMove(t.block, theta, c.x, c.y, c.z);
+          this.shatter({ ...c, x: at.x, y: Math.max(at.y, Math.min(c.hx, c.hy, c.hz) + 0.2), z: at.z }, movers, false);
+        }
+        this.tipping.delete(this.destruction.buildings[t.index]!.id);
+        this.onToppleLand?.(t.index);
+        return false;
+      });
+    }
+    this.sinking = this.sinking.filter((s) => {
+      const drop = blockDrop(this.clock - s.start);
+      // Pieces whose foot has sunk to the ground break up there, at street level.
+      while (s.chunks.length && s.chunks[0]!.y - s.chunks[0]!.hy - drop < 0.5) {
+        const c = s.chunks.shift()!;
+        this.shatter({ ...c, y: c.hy + 0.2 }, movers, false);
+      }
+      return s.chunks.length > 0;
+    });
     if (this.heapsDirty) this.rebuildRubble();
     if (this.pieces.length === 0) return;
     // Two substeps keep fast pieces from sinking through the ground at low frame rates.
@@ -218,7 +297,41 @@ export class DestructionView {
     this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(c.hx * s, c.hy * s, c.hz * s));
   }
 
-  private shatter(c: Chunk, movers: readonly Mover[]): void {
+  /** Buildings (by id) whose block a skin is drawing tipping over now. */
+  private tipping = new Set<string>();
+
+  /** The tick now: the room's, or the view's own clock in ticks. */
+  private now(): number {
+    return this.tickNow ? this.tickNow() : this.clock * TICK_HZ;
+  }
+
+  /** Building `index`'s block started to topple: a skin draws it tipping over, and its pieces burst where it lands. */
+  private topple(index: number, ids: ReadonlySet<number>): void {
+    const t = this.destruction.topples.get(index)!;
+    const b = this.destruction.buildings[index]!;
+    const block = toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir);
+    // Its start in the view's ticks: the room's when known, else now.
+    const start = this.tickNow ? t.start : this.now();
+    const lands = start + toppleLandTicks(block.height, t.stop);
+    const centre = (block.v0 + block.v1) / 2;
+    const motion: SkinTopple = {
+      x: t.dir < 2 ? block.hinge : centre,
+      y: block.y0,
+      z: t.dir < 2 ? centre : block.hinge,
+      dir: t.dir,
+      angle: () => toppleAngle(block.height, this.now() - start, t.stop),
+      done: () => this.now() >= lands,
+    };
+    let taken = false;
+    for (const skin of this.skins) if (!taken && skin.fall?.(index, ids, t.seed, motion)) taken = true;
+    if (taken) this.tipping.add(b.id);
+    const pieces = [...ids].map((id) => this.destruction.chunks[id]!).filter((c) => this.destruction.toppled(c.id));
+    const every = Math.max(1, Math.ceil(pieces.length / Math.max(8, this.capacity / 2)));
+    this.toppling.push({ index, block, stop: t.stop, lands, chunks: pieces.filter((_, i) => i % every === 0) });
+  }
+
+  /** A fallen chunk's plain box goes, and its rubble heap is laid. */
+  private heap(c: Chunk): void {
     this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(0, 0, 0));
     const heap = rubbleBox(c);
     const key = `${heap.x},${heap.y},${heap.z},${heap.hx},${heap.hz}`;
@@ -227,6 +340,10 @@ export class DestructionView {
       this.heaps.push({ ...heap, building: c.building });
       this.heapsDirty = true;
     }
+  }
+
+  private shatter(c: Chunk, movers: readonly Mover[], heap = true): void {
+    if (heap) this.heap(c);
     if (this.capacity === 0) return;
     // The same lumps the server follows down (shared chunkLumps): the one that lands on someone here is the one that
     // killed them there. Low splits big panels a little coarser (three each way, not four) to spare its smaller pool.
