@@ -405,7 +405,7 @@ export class ChunkSkin {
   /** The storey the camera is in, by building index, for the buildings it is inside (or -1: near, outside). */
   private storeyOf = new Map<number, number>();
 
-  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity, chunked: (b: DestructibleBuilding) => boolean = () => true, furnitureShadows = true, modelled: Modelled = NO_MODELS, source: SkinSource = freshSource(kit.pieces, layout, destruction, modelled)) {
+  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity, chunked: (b: DestructibleBuilding) => boolean = () => true, furnitureShadows = true, modelled: Modelled = NO_MODELS, source: SkinSource = freshSource(kit.pieces, layout, destruction, { ...modelled, lean: !furnitureShadows })) {
     this.group.name = 'kit-destructible';
     this.buildings = buildings;
     this.ids = new Set(buildings.map((b) => b.index));

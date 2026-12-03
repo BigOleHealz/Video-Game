@@ -186,6 +186,8 @@ export function grassDensity(depth: number): number {
   if (depth < 2) return (depth - 1.2) / 0.8;
   if (depth < 5.5) return 1;
   if (depth < 7.5) return 1 - ((depth - 5.5) / 2) * 0.8;
-  // Out on the deep floor only sparse patches (shoal grass and Halophila go deeper than turtle grass).
-  return 0.2;
+  // Out on the bay floor, thinner meadows (shoal grass and Halophila go deeper than turtle grass); down past the
+  // drop-off, fewer and fewer as the light goes.
+  if (depth < 12) return 0.32;
+  return Math.max(0.06, 0.32 - ((depth - 12) / 14) * 0.26);
 }
