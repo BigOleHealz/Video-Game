@@ -476,6 +476,24 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       else box('paint', -c - 0.015, 0.92, -a, c + 0.015, 0.98, a, lin(0x8a6a4a));
       break;
     }
+    case 'door-frame': {
+      // The bulkhead doorway's steel frame: two jambs and a head round the opening, through the wall's thickness.
+      const j = 0.06;
+      box('paint', -w, 0, -d, -w + j, h, d, tint, 'ny');
+      box('paint', w - j, 0, -d, w, h, d, tint, 'ny');
+      box('paint', -w + j, h - j, -d, w - j, h, d, tint, 'pxnx');
+      break;
+    }
+    case 'door-leaf': {
+      // A painted steel door standing open against the wall: a kick plate, a lever handle and a closer arm.
+      box('paint', -w, 0, -d, w, h, d, tint, 'ny');
+      box('paint', -w + 0.04, 0.02, d, w - 0.04, 0.28, d + 0.004, steel, 'ny');
+      const hx = -w + 0.09;
+      box('paint', hx - 0.02, 1.0, d, hx + 0.02, 1.08, d + 0.03, steel);
+      box('paint', hx - 0.02, 1.03, d + 0.03, hx + 0.12, 1.05, d + 0.05, steel);
+      box('paint', w - 0.36, h - 0.12, d, w - 0.06, h - 0.06, d + 0.05, dark);
+      break;
+    }
     case 'stair-sign': {
       // An exit-style sign: a green panel with a white stair-and-arrow pictogram, hung from the ceiling on two rods,
       // lettering-free (it reads from across the room) and double sided.

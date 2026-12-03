@@ -33,6 +33,22 @@ describe('walkInRoomAt (the camera indoors)', () => {
     const h = deco.stairwell!.hole;
     expect(walkInRoomAt(plans, (h.x0 + h.x1) / 2, (h.z0 + h.z1) / 2, 0)?.ceiling).toBe(deco.levels[1]!.ceiling);
   });
+
+  it("lets the camera up a tower's top flight into its roof bulkhead", () => {
+    const sim = new Simulation(CITY);
+    const plans = sim.destruction.buildings.map((b) => b.plan);
+    const tower = sim.destruction.buildings.find((b) => b.id === 'tower-c2')!.plan;
+    const w = tower.stairwell!;
+    const top = tower.levels[tower.levels.length - 1]!;
+    const [hx, hz] = [(w.hole.x0 + w.hole.x1) / 2, (w.hole.z0 + w.hole.z1) / 2];
+    expect(walkInRoomAt(plans, hx, hz, top.floor)?.ceiling).toBe(w.bulkheadTop);
+    // On the roof, inside the bulkhead, and out on the open roof.
+    const [lx, lz] = [(w.landing.x0 + w.landing.x1) / 2, (w.landing.z0 + w.landing.z1) / 2];
+    expect(walkInRoomAt(plans, lx, lz, tower.storeys.roof)?.ceiling).toBe(w.bulkheadTop);
+    const { inner } = tower;
+    const ox = lx > (inner.x0 + inner.x1) / 2 ? inner.x0 + 1 : inner.x1 - 1;
+    expect(walkInRoomAt(plans, ox, lz, tower.storeys.roof)).toBeNull();
+  });
 });
 
 describe('Physics.sphereCast', () => {
