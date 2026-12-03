@@ -133,7 +133,7 @@ import { drawBurst, drawTear, SeaGore, type SeaGoreLevel, type SeaGoreSinks } fr
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { castCharacterShadows, ViewShadowTest } from './shadow-casters';
 import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
-import { CameraCollision, HIDE_BODY_WITHIN, type SphereCast } from './camera-collision';
+import { CameraCollision, HIDE_BODY_WITHIN, seabedClearance, type SphereCast } from './camera-collision';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
@@ -218,6 +218,7 @@ import { rayQuality, SeaRays } from './sea-life/rays';
 import { jellyQuality, SeaJellies } from './sea-life/jellyfish';
 import { WhaleSharkView, whaleSharkRange } from './sea-life/whale-shark';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
+import { wallGrowth } from './reef/reef-wall';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
@@ -1149,7 +1150,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     marine.surface = (x, z) => heightAt(x, z, nodes?.nodeFrame?.time ?? 0);
   }
   // Under the surface: a seabed with caustics, and fog that closes in when the camera dives.
-  const underwater = new Underwater(layout.lands, underwaterQuality(profile.tier, profile.water.refraction));
+  const underwater = new Underwater(layout.lands, underwaterQuality(profile.tier, profile.water.refraction), haveAssets ? assets : null);
   world.scene.add(underwater.group);
   world.scene.fog = underwater.fog;
   // The reefs (coral heads, sea fans, sponges, the wreck) and the sea grass meadows: drawn only under water or low over it.
@@ -1157,8 +1158,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(reefs.group);
   const seagrass = new Seagrass(layout.lands, grassQuality(profile.tier, profile.water.refraction));
   world.scene.add(seagrass.group);
-  // Sea fans, rods and sponges on the rock outcrops across the open floor between the reefs.
-  const outcropLife = new SeabedGrowth(seabedOutcrops(layout.lands).growth, growthQuality(profile.tier, profile.water.refraction));
+  // Sea fans, rods and sponges on the rock outcrops across the open floor between the reefs, and along the reef wall's ledges.
+  const outcropLife = new SeabedGrowth([...seabedOutcrops(layout.lands).growth, ...wallGrowth()], growthQuality(profile.tier, profile.water.refraction));
   world.scene.add(outcropLife.group);
   // The big shipwreck on the deep floor north of Lantern Point (built and loaded only once the camera nears it).
   const shipwreck = new ShipwreckView(haveAssets ? assets : null, wreckQuality(profile.tier, profile.water.refraction), profile.tier);
@@ -4201,6 +4202,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // piece of furniture behind, and lets it back out smoothly once clear.
     let boomLength = Infinity;
     if (onFootCam) boomLength = cameraCollision.boomPoint(sphereCast, camTarget, camWanted.copy(camera.position), frameDt, camera.position);
+    // A diver's camera never ends up inside the seabed behind them (the reef wall's cliffs and ledges): in along the view
+    // to the last point of the boom clear of the rock.
+    if (swimmer && !inPool) {
+      const clear = seabedClearance(layout.lands, camTarget, camera.position);
+      if (clear < 1) camera.position.lerpVectors(camTarget, camera.position, clear);
+    }
     // A door gunner's camera stays inside the cabin, pulled in along the view so it never looks down on the roof.
     const cabin = gunning && riding ? aircraftPoses.find((a) => a.id === riding) : undefined;
     if (cabin) {

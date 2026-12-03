@@ -5,10 +5,10 @@ import type * as THREE from 'three/webgpu';
 import { DropOffRocks, rockGeometry } from './drop-off-rocks';
 
 describe('drop-off rocks', () => {
-  it('line the wall past the plateau, bedded into the slope, the same on every client', () => {
+  it('lie along the lip and fallen at the wall\'s foot, bedded into the seabed, the same on every client', () => {
     const rocks = wallRocks();
     expect(rocks).toEqual(wallRocks());
-    expect(rocks.length).toBeGreaterThan(1500);
+    expect(rocks.length).toBeGreaterThan(800);
     for (const r of rocks) {
       const o = outsideShelf(r.x, r.z);
       expect(o).toBeGreaterThan(3);
@@ -17,8 +17,8 @@ describe('drop-off rocks', () => {
       expect(r.y).toBeLessThan(deepSeabedY(r.x, r.z));
       expect(r.y + r.sy * 0.5).toBeLessThan(deepSeabedY(r.x, r.z) + 4.5);
     }
-    // Most of them on the steep part of the wall.
-    expect(rocks.filter((r) => outsideShelf(r.x, r.z) > 12 && outsideShelf(r.x, r.z) < 41).length / rocks.length).toBeGreaterThan(0.6);
+    // None stacked down the wall's face (the wall is the seabed's own strata now): along the lip or past the foot.
+    expect(rocks.filter((r) => outsideShelf(r.x, r.z) > 14 && outsideShelf(r.x, r.z) < 37)).toHaveLength(0);
   });
 
   it('draws only the rocks near the camera, and frees everything', () => {
