@@ -214,3 +214,27 @@ export function stepJet(pid: number, p: PlayerState, input: Pick<InputCommand, '
 /** Weapons that can't be raised while thrusting (two hands and a shoulder): the RPG, the sniper rifle, the mortar and the Stinger. */
 export const JET_GROUNDED_WEAPONS: readonly number[] = [Weapon.Launcher, Weapon.Rifle, Weapon.Mortar, Weapon.Stinger];
 export const jetBlocksWeapon = (p: Pick<PlayerState, 'mode' | 'side'>, weapon: number): boolean => isJetting(p) && JET_GROUNDED_WEAPONS.includes(weapon);
+
+/**
+ * Lock-on ids for flyers on a pack (homing.ts LockTarget): JET_TARGET + the player's id, clear of vehicle ids, the
+ * police helicopters (HELI_TARGET), flares and smoke. A seeker locks anyone thrusting; nobody standing.
+ */
+export const JET_TARGET = 0x40000;
+
+/** Everyone in flight on a pack, as lock targets at the middle of the body. */
+export function jetTargets(players: Iterable<[number, Pick<PlayerState, 'x' | 'y' | 'z' | 'vx' | 'vz' | 'vy' | 'mode' | 'side'>]>): { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }[] {
+  const out: { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }[] = [];
+  for (const [id, p] of players) if (isJetting(p)) out.push({ id: JET_TARGET + id, x: p.x, y: p.y + 1, z: p.z, vx: p.vx, vy: p.vy ?? 0, vz: p.vz });
+  return out;
+}
+
+/** Fuel above this share, a round into the tanks sets the pack alight. */
+export const JET_FIRE_FUEL = 0.5;
+
+/** Whether a round travelling along (dx, dz) took someone facing `yaw` in the back (where the tanks are). */
+export function hitsTanks(yaw: number, dx: number, dz: number): boolean {
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-6) return false;
+  // Facing is (-sin yaw, -cos yaw); a round going the same way came from behind.
+  return (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / len > 0.45;
+}
