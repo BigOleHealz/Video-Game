@@ -21,7 +21,7 @@ import { BirdsView } from './birds-view';
 import { DogsView } from './dogs-view';
 import { DogVoices } from './audio/dog-voices';
 import { DogAct, HitZone, isDogId, meleeTarget, STOMP_DOG_DISTANCE, type DogSnapshot } from '@game/shared';
-import { DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
+import { ROBOT_CAM_BACK, ROBOT_CAM_UP, ROBOT_LOOK_MAX, ROBOT_LOOK_MIN, robotLook, DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
 import { dogPrompt, stompable } from './dog-prompt';
 import { StompDirector, stompShot } from './stomp-view';
 import { dropStompPose, poseStomp, unposeStomp } from './stomp-pose';
@@ -4253,17 +4253,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (droneNow?.kind === DroneKind.Robot) {
       // Walking the robot dog: over its back, behind the turret and looking where it aims (so the walk can be seen), or
       // through the gun camera on its sensor head with right mouse.
-      const pitch = Math.max(-1.2, Math.min(1.1, input.pitch));
-      const cp = Math.cos(pitch);
-      const dx = -Math.sin(input.yaw) * cp;
-      const dy = Math.sin(pitch);
-      const dz = -Math.cos(input.yaw) * cp;
+      const pitch = Math.max(ROBOT_LOOK_MIN, Math.min(ROBOT_LOOK_MAX, input.pitch));
+      const { dx, dy, dz } = robotLook(input.yaw, input.pitch);
       if (robotSights && robotsView.sensor(droneNow.id, robotEye)) {
         camera.position.copy(robotEye);
       } else if (robotsView.trunnion(droneNow.id, robotEye)) {
         // Back along the aim and up a little; pulled in short of a wall behind.
-        const up = 0.42;
-        const back = 2.3;
+        const up = ROBOT_CAM_UP;
+        const back = ROBOT_CAM_BACK;
         const ox = robotEye.x;
         const oy = robotEye.y + up;
         const oz = robotEye.z;
