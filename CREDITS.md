@@ -1620,3 +1620,21 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The tills on the walk-in shops' counters (packages/client/src/venue-props.ts). 1k glTF, base at y = 0, decimated from 9,927 to 2,504 triangles.
 Converted by tools/assets/src/import-model.ts (512 px textures).
+
+## smg-mp5
+
+"Low-Poly HK MP5" by TastyTony
+https://sketchfab.com/3d-models/low-poly-hk-mp5-80980f757c2c463ebc73460a31611652
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Used as the submachine gun in Zombie Survival. Converted with `tools/assets/src/import-model.ts` (specular-glossiness to metal-roughness, turned muzzle-forward, sized to 0.7 m). Nothing was remodelled or repainted.
+
+## lmg-m249
+
+"Low-Poly M249 SAW" by TastyTony
+https://sketchfab.com/3d-models/low-poly-m249-saw-76011c365636451c90a8e3a46c2d8ca5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Used as the light machine gun in Zombie Survival. Converted with `tools/assets/src/import-model.ts` (turned muzzle-forward, sized to 1.04 m). Nothing was remodelled or repainted.
