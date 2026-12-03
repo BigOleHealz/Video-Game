@@ -180,8 +180,13 @@ export const LOOP_SOUNDS = ['rotor', 'rocket', 'flamethrower', 'fire'];
  */
 const MUTE_KEY = 'audio.muted.v2';
 
-function readMuted(): boolean {
+/** Whether the player muted the game (shared with the home screen's music button). */
+export function readMuted(): boolean {
   try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; }
+}
+
+export function saveMuted(muted: boolean): void {
+  try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch { /* private mode */ }
 }
 
 /**
@@ -435,7 +440,7 @@ export class GameAudio {
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.refreshButton();
-    try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch { /* private mode */ }
+    saveMuted(muted);
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.05);
   }
 
