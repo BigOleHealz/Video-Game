@@ -2704,6 +2704,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
     /** Debug: every texture on the GPU with the bytes the memory count gives it, largest first. */
     textures: () => textureLedger.list(world.scene),
+    /** Debug: each texture-set map's load time (download plus KTX2 transcode), in load order. */
+    mapLoads: () => assets.mapLoads,
     /** The scene, for draw-call profiling in perf scripts. */
     get scene() { return world.scene; },
     /** Meshes small-feature culling hides right now; `setMinFeatureSize(0)` turns it off. */
