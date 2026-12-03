@@ -454,8 +454,9 @@ Friends, requests, blocks, presence from game-server heartbeats, join a friend's
 **O4. Moderation and more servers** (before any public launch)
 Reports, mutes, admin kick, ban and rename, rate limits, then extra game services and regions registered with the directory when one instance fills.
 
-**O5. Player feature requests** (after O2)
-O5a: free for accounts with the `tester` role or above (the owner promotes and demotes them), a sandboxed triage step, owner approval, a sandboxed Claude build on its own branch, a preview and an owner merge. O5b: Stripe payments by tier with compute caps and refunds, once O5a has measured real build costs.
+**O5. Player feature requests** (spec: `docs/FEATURE-REQUESTS.md`, 2026-12-03)
+A signed-in player submits a request; a no-tools Claude call drafts a spec, a tier and a price; the owner approves or rejects on `/admin.html`; the player pays with Stripe Checkout (or uses a free request from their role's monthly quota); Claude Code builds the owner-approved spec in GitHub Actions on its own branch with no production secrets and a compute cap per tier; the owner reviews and merges the PR; failures and rejected results refund in full. Every outside service is optional on its own and the whole system is off in production until `FEATURE_REQUESTS=1`.
+- FR1 core (state machine, store, quotas, API, triage), FR2 payments (fake + Stripe), FR3 builds (fake, manual, GitHub workflow), FR4 player panel, admin page and e2e, FR5 owner setup and launch (testers first, then Stripe test mode, then live).
 
 Character customization follows O2, with M6 or M7, once the character pipeline supports outfits.
 
