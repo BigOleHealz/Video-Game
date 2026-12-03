@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { DEFAULT_LOOK, MessageType, normalizeLook, sameLook, TICK_HZ, type Look, type LooksMessage } from '@game/shared';
 
 /** At most one look change a second per player: the editor sends one on save, so more is a client misbehaving. */
@@ -20,6 +21,20 @@ export class Looks {
   private readonly changed: number[] = [];
   /** Someone is waiting for the whole room's looks. */
   private anyFresh = false;
+  /** Players who sent the right owner code: they may wear the hidden bodies. */
+  private readonly unlocked = new Set<number>();
+
+  /**
+   * The owner's unlock: true if `code` is the configured owner code (compared on digests, in constant time). With no
+   * owner code configured, nobody can unlock. Only the owner's own look changes, and only from the next look they send.
+   */
+  unlock(id: number, code: string, expected: string | undefined): boolean {
+    if (!expected || !this.entries.has(id)) return false;
+    const digest = (s: string): Buffer => createHash('sha256').update(s, 'utf8').digest();
+    if (!timingSafeEqual(digest(code), digest(expected))) return false;
+    this.unlocked.add(id);
+    return true;
+  }
 
   join(id: number, look: Look = DEFAULT_LOOK): void {
     this.entries.set(id, { look: normalizeLook(look), changedAt: -Infinity, fresh: true });
@@ -29,6 +44,7 @@ export class Looks {
 
   remove(id: number): void {
     this.entries.delete(id);
+    this.unlocked.delete(id);
   }
 
   /** A reconnecting client starts its world over: send it everyone's looks again. */
@@ -47,7 +63,7 @@ export class Looks {
   set(id: number, look: Look, tick: number): boolean {
     const e = this.entries.get(id);
     if (!e) return false;
-    const next = normalizeLook(look);
+    const next = normalizeLook(look, this.unlocked.has(id));
     if (sameLook(next, e.look)) return false;
     if (tick - e.changedAt < LOOK_CHANGE_TICKS) return false;
     e.look = next;
@@ -60,7 +76,7 @@ export class Looks {
   restore(id: number, look: Look): void {
     const e = this.entries.get(id);
     if (!e) return;
-    e.look = normalizeLook(look);
+    e.look = normalizeLook(look, this.unlocked.has(id));
     if (!this.changed.includes(id)) this.changed.push(id);
   }
 

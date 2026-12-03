@@ -8,7 +8,7 @@ import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared'
 import { FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
-import { bodyOf, clipsOf, loadLook } from './player-look';
+import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
@@ -2716,13 +2716,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       holdReconnect = 0;
       reconnectTimer = window.setTimeout(() => {
         if (ended) return;
-        connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket });
+        connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket, ownerCode: loadOwnerCode() });
         connection.connect();
       }, wait);
     },
   };
   // Opened after the first frame (below).
-  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket });
+  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket, ownerCode: loadOwnerCode() });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice, next?: string): void => {
     if (ended) return;
@@ -5665,6 +5665,17 @@ function boot(): void {
   else if (params.has('military')) enter('', 'military');
   else if (params.has('play')) enter('', isGameMode(playMode) ? playMode : 'free');
   else home();
+}
+
+// ?owner=<code> is stored on this device once; the address bar is then cleaned so the code is not left in history.
+loadOwnerCode(location.search);
+const cleaned = stripOwnerCodeFlag(location.href);
+if (cleaned) {
+  try {
+    history.replaceState(null, '', cleaned);
+  } catch {
+    /* the page keeps its address */
+  }
 }
 
 boot();
