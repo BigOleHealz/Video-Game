@@ -1,4 +1,4 @@
-import { createRng, flatStyleOf, furnitureOwners, householdOf, tenantOf, venueOf, INNER_DOOR_HEIGHT, PARTITION_THICKNESS, SLAB_THICKNESS, type Chunk, type DestructibleBuilding, type Furniture, type PlanRect } from '@game/shared';
+import { ceilingOver, createRng, flatStyleOf, furnitureOwners, wallPatches, householdOf, tenantOf, venueOf, INNER_DOOR_HEIGHT, PARTITION_THICKNESS, SLAB_THICKNESS, type Chunk, type DestructibleBuilding, type Furniture, type PlanRect, type WallPatch } from '@game/shared';
 import { hexToLinear } from './assemble';
 import { VERTEX_STRIDE, type ChunkedPart } from './chunk-skin';
 
@@ -276,7 +276,12 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     plan.furniture.forEach((f, i) => {
       if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
       if (pool && f.storey === 0 && f.kind === 'pool-table') return;
-      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0);
+      // Wall paint is cut along the panels behind it, and string lights along the ceiling tiles over them, so a blast
+      // takes off only the part whose wall or ceiling fell (docs/DESTRUCTION.md).
+      const split: Split = {};
+      if (f.kind === 'lining') split.patches = wallPatches(f, mine);
+      if (f.kind === 'string-lights') split.ceiling = (x, z) => ceilingOver(mine, f.storey, x, z);
+      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split);
     });
   }
   return soup.build();
@@ -453,7 +458,13 @@ function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h:
 }
 
 /** One piece of furniture, from boxes and prisms in its own frame (x across, z out of its front, y up from the floor). */
-function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false): void {
+/** How a piece spread over several chunks is cut: wall patches (a lining), or the ceiling tile over a point (world x, z). */
+interface Split {
+  patches?: WallPatch[];
+  ceiling?: (x: number, z: number) => number;
+}
+
+function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false, split: Split = {}): void {
   const fr = new Frame(f.x, f.y, f.z, f.yaw);
   const [w, d, h] = [f.w / 2, f.d / 2, f.h];
   const tint = lin(f.tint);
@@ -782,6 +793,13 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       const bulb = tint;
       const wire = lin(0x1d1d1d);
       const runs = Math.max(2, Math.round((2 * w) / 2.6));
+      // Each span goes with the ceiling tile it hangs from.
+      const at = (x: number, z: number): number => {
+        if (!split.ceiling) return key;
+        const p = fr.point(x, 0, z);
+        const k = split.ceiling(p[0]!, p[2]!);
+        return k < 0 ? key : k;
+      };
       for (let r = 0; r < runs; r++) {
         const x = -w + ((r + 0.5) * 2 * w) / runs;
         const n = Math.max(4, Math.round((2 * d) / 0.7));
@@ -789,18 +807,24 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
           const z0 = -d + (i * 2 * d) / n;
           const z1 = -d + ((i + 1) * 2 * d) / n;
           const sag = (z: number) => -0.35 * (1 - ((z / d) ** 2));
-          box('paint', x - 0.006, sag(z0) - 0.006, z0, x + 0.006, sag(z0) + 0.006, z1, wire, 'pznz');
           const zm = (z0 + z1) / 2;
-          box('paint', x - 0.035, sag(zm) - 0.1, zm - 0.035, x + 0.035, sag(zm) - 0.03, zm + 0.035, bulb);
+          const k = at(x, zm);
+          soup.box('paint', k, fr, x - 0.006, sag(z0) - 0.006, z0, x + 0.006, sag(z0) + 0.006, z1, wire, 'pznz');
+          soup.box('paint', k, fr, x - 0.035, sag(zm) - 0.1, zm - 0.035, x + 0.035, sag(zm) - 0.03, zm + 0.035, bulb);
         }
       }
       break;
     }
-    case 'lining':
-      // Paint or boards over the inside of an outside wall: a vertex-coloured skin a couple of centimetres proud of it.
-      box('plaster', -w, 0, -d, w, h, d, tint, 'nzny');
-      if (h < 1.5) box('paint', -w, h - 0.03, -d, w, h + 0.03, d + 0.04, lin(0xd8d2c2), 'nz');
+    case 'lining': {
+      // Paint or boards over the inside of an outside wall: a vertex-coloured skin a couple of centimetres proud of it,
+      // in a patch per wall panel behind it (each goes with its panel).
+      const patches = split.patches?.length ? split.patches : [{ owner: key, u0: -w, u1: w, y0: 0, y1: h }];
+      for (const p of patches) {
+        soup.box('plaster', p.owner, fr, p.u0, p.y0, -d, p.u1, p.y1, d, tint, 'nzny');
+        if (h < 1.5 && p.y1 >= h - 0.01) soup.box('paint', p.owner, fr, p.u0, h - 0.03, -d, p.u1, h + 0.03, d + 0.04, lin(0xd8d2c2), 'nz');
+      }
       break;
+    }
     case 'surfboard': {
       // A board hung flat on the wall: a pointed nose, a rounded tail, a stringer down the middle.
       const t = 0.03;
