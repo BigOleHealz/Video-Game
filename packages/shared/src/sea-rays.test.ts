@@ -17,6 +17,15 @@ describe('sea rays', () => {
     for (const r of RAYS) expect(r.spearable).toBe(false);
   });
 
+  it('sizes mantas as the giants they are: wingspans of 4.5 to 6.5 m, no two alike', () => {
+    const spans = rays.filter((r) => r.kind === RayKind.Manta).map((r) => RAYS[RayKind.Manta]!.width * r.scale);
+    for (const w of spans) {
+      expect(w).toBeGreaterThanOrEqual(4.5);
+      expect(w).toBeLessThanOrEqual(6.5);
+    }
+    expect(new Set(spans.map((w) => w.toFixed(2))).size).toBe(spans.length);
+  });
+
   it('keeps every ray in open water for ten minutes: under the surface, over the sand, out of the wreck and off the land', () => {
     for (const r of rays) {
       const half = (RAYS[r.kind]!.width * r.scale) / 2;
@@ -25,7 +34,7 @@ describe('sea rays', () => {
         const name = `${RAYS[r.kind]!.name} at ${t}s (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)})`;
         // Wingtips stay under the surface even banked.
         expect(p.y + half * Math.abs(Math.sin(p.roll)) + 0.3, name).toBeLessThan(WATER_LEVEL);
-        expect(p.y, name).toBeGreaterThan(seabedY(lands, p.x, p.z) + (r.kind === RayKind.Stingray ? 0.03 : 1.2));
+        expect(p.y, name).toBeGreaterThan(seabedY(lands, p.x, p.z) + (r.kind === RayKind.Stingray ? 0.03 : r.kind === RayKind.Manta ? 2.5 : 1.2));
         expect(onLandOrWall(lands, p.x, p.z, 1), name).toBe(false);
         expect(insideWreck(p.x, p.y, p.z), name).toBe(false);
       }

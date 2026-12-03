@@ -10,6 +10,7 @@ import { FUEL_SITES } from '../fuel';
 import { DIVE_TOWER } from '../dive';
 import { ARCH_CENTRE } from '../sea-arches';
 import { DEBRIS_SITE } from '../debris-field';
+import { VENT_SITE } from '../vents';
 import { REEF } from '../reef';
 import { DEEP_WRECK_SITE } from '../water';
 import type { BlockLayout, Land } from './block';
@@ -108,6 +109,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (lands.length) out.push({ id: 'arches', kind: PoiKind.Reef, name: 'The Arches', note: 'swim-through tunnel, 12-41 m down', x: ARCH_CENTRE.x, z: ARCH_CENTRE.z, sea: true });
   // The debris field (debris-field.ts): a sunken plane on the plateau's edge and containers spilled down the wall.
   if (lands.length) out.push({ id: 'debris-field', kind: PoiKind.Reef, name: 'Plane & containers', note: 'sunken plane at 9 m, containers down to 41 m', x: DEBRIS_SITE.x, z: DEBRIS_SITE.z, sea: true });
+  // The bubble vents (vents.ts): gas seeps and mineral chimneys on the deep floor northeast of the shipwreck.
+  if (lands.length) out.push({ id: 'bubble-vents', kind: PoiKind.Reef, name: 'Bubble vents', note: '45 m down: gas seeps, bubble streams', x: VENT_SITE.x, z: VENT_SITE.z, sea: true });
   if (lands.length) out.push({ id: 'shipwreck', kind: PoiKind.Reef, name: 'Shipwreck', note: '43 m down: scuba, treasure inside', x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z, sea: true });
   return out;
 }

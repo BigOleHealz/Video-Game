@@ -2,6 +2,7 @@ import { createRng } from './rng';
 import { seabedOutcrops } from './seabed-outcrops';
 import { archRockAt, nearArches } from './sea-arches';
 import { debrisSolids, inDebrisFootprint } from './debris-field';
+import { ventSolids } from './vents';
 import { deepSeabedY, SHELF_BOUNDS } from './water';
 import type { Land } from './world/block';
 
@@ -140,6 +141,8 @@ function rockGrid(lands: readonly Land[]): RockGrid {
     for (const r of seabedOutcrops(lands).rocks) addRock(g, r);
     // The debris field's containers and plane, a swimmer's width bigger all round (they're drawn to their true size).
     for (const b of debrisSolids(lands)) addBox(g, { x: b.x, z: b.z, cos: Math.cos(b.yaw), sin: Math.sin(b.yaw), hx: b.hx + DEBRIS_PAD, hz: b.hz + DEBRIS_PAD, top: b.top });
+    // The vents' chimneys.
+    for (const v of ventSolids()) addBox(g, { x: v.x, z: v.z, cos: 1, sin: 0, hx: v.half, hz: v.half, top: v.top });
     grids.set(lands, (grid = g));
   }
   return grid;
