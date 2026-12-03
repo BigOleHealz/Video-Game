@@ -89,6 +89,14 @@ const FLINCH_SECONDS = 0.9;
 /** Bodies float this long before the animal is gone; it comes back after RESPAWN (s), out of sight. */
 const DEAD_SHOWN = 60;
 const RESPAWN = 150;
+/**
+ * A body left in the water rises at this steady speed (m/s) whatever the depth (slowing for its last DEAD_EASE m), and
+ * floats for DEAD_SHOWN once it's up: one killed by the deep wreck takes over a minute to come up.
+ */
+export const DEAD_RISE = 0.5;
+const DEAD_EASE = 0.6;
+/** Where a body floats: just under the surface. */
+const FLOAT_Y = WATER_LEVEL - 0.25;
 /** A body blown apart is sent this long (s), so every client in range sees it go, then nothing is left of it. */
 export const BURST_SHOWN = 2.5;
 
@@ -218,6 +226,8 @@ export interface Animal {
   slotZ: number;
   /** A calf's mother (her id), 0 for none. */
   mother: number;
+  /** Tick it was killed (for the dead). */
+  diedAt: number;
 }
 
 /** Blood in the water that sharks come to, until `until`. */
@@ -335,7 +345,7 @@ export class Marine {
     const y = WATER_LEVEL - this.cruiseDepth(species, x, z);
     return {
       id, species, phase: MarinePhase.Cruise, x, y, z, yaw: this.rng.next() * TAU, pitch: 0, speed: spec.speed, health: spec.health,
-      scale: marineScale(id), home: { x, z }, target: 0, until: 0, next: 0, goalX: x, goalZ: z, leapAt: 0, leapY: 0, hidden: false, gone: 0, bloodX: x, bloodY: y, bloodZ: z, lunging: false, bitten: false, bites: 0, feed: Feed.Circle, pod: -1, slotX: 0, slotZ: 0, mother: 0,
+      scale: marineScale(id), home: { x, z }, target: 0, until: 0, next: 0, goalX: x, goalZ: z, leapAt: 0, leapY: 0, hidden: false, gone: 0, bloodX: x, bloodY: y, bloodZ: z, lunging: false, bitten: false, bites: 0, feed: Feed.Circle, pod: -1, slotX: 0, slotZ: 0, mother: 0, diedAt: 0,
     };
   }
 
@@ -866,7 +876,11 @@ export class Marine {
   private stepDead(a: Animal, tick: number): void {
     // Floats up and lies at the surface; later it's gone, and comes back somewhere nobody is looking.
     // (A body blown apart has nothing left to float.)
-    if (a.phase === MarinePhase.Dead) a.y += (WATER_LEVEL - 0.25 - a.y) * Math.min(1, 0.6 * TICK_DT);
+    if (a.phase === MarinePhase.Dead) {
+      // Up at a steady pace, easing in under the surface.
+      const left = FLOAT_Y - a.y;
+      if (left > 0) a.y += Math.min(left, DEAD_RISE * Math.min(1, 0.15 + left / DEAD_EASE) * TICK_DT);
+    }
     a.speed = 0;
     a.pitch *= 0.98;
     a.hidden = tick >= a.gone;
@@ -984,8 +998,11 @@ export class Marine {
     a.target = 0;
     a.bitten = false;
     a.lunging = false;
-    a.until = tick + toTicks(RESPAWN);
-    a.gone = tick + toTicks(burst ? BURST_SHOWN : DEAD_SHOWN);
+    // A body rises from wherever it died, then floats a while: the deeper, the longer it's about.
+    const rise = burst ? 0 : Math.max(0, FLOAT_Y - a.y) / DEAD_RISE;
+    a.diedAt = tick;
+    a.until = tick + toTicks(RESPAWN + rise);
+    a.gone = tick + toTicks(burst ? BURST_SHOWN : DEAD_SHOWN + rise);
     const b = this.chum(a.x, a.y, a.z, tick, burst ? FRENZY_BURST : FRENZY_BODY);
     // A body left floating is what the sharks feed on.
     if (!burst && !b.carcass) b.carcass = a.id;
@@ -1199,8 +1216,7 @@ export class Marine {
   private feedOn(s: Animal, b: Blood, body: Animal, radius: number, tick: number): void {
     s.lunging = false;
     // While there's some of it left they stay at it, and it stays afloat for them (up to FEED_MOST after it died).
-    const died = body.until - toTicks(RESPAWN);
-    if (tick < died + toTicks(FEED_MOST)) {
+    if (tick < body.diedAt + toTicks(FEED_MOST)) {
       b.until = Math.max(b.until, tick + toTicks(2));
       body.gone = Math.max(body.gone, tick + toTicks(2));
     }
@@ -1208,11 +1224,13 @@ export class Marine {
     const mouthX = s.x - Math.sin(s.yaw) * reach;
     const mouthZ = s.z - Math.cos(s.yaw) * reach;
     const toBody = Math.hypot(mouthX - body.x, mouthZ - body.z);
+    // A body still rising from deep water is fed on where it is, not at the surface.
+    const bodyDepth = WATER_LEVEL - body.y;
     if (s.feed === Feed.Run) {
       // Straight in at it, rising under it, jaws first.
-      this.swim(s, body.x, body.z, RUN_SPEED, toBody > 6 ? 1.2 : 0.35, 3, 8, true);
+      this.swim(s, body.x, body.z, RUN_SPEED, toBody > 6 ? bodyDepth + 0.9 : bodyDepth + 0.1, 3, 8, true);
       const bite = RUN_REACH + (SPECIES[body.species].length / 2) * body.scale * 0.5 * carcassLeft(body.species, body.bites);
-      if (toBody < bite) {
+      if (toBody < bite && Math.abs(s.y - body.y) < 1.6) {
         s.feed = Feed.Tear;
         s.phase = MarinePhase.Tear;
         s.target = body.id;
@@ -1234,7 +1252,7 @@ export class Marine {
         s.x = nx;
         s.z = nz;
       }
-      s.y += (Math.max(WATER_LEVEL - 0.4, seabedY(this.lands, s.x, s.z) + 0.8) - s.y) * Math.min(1, 4 * TICK_DT);
+      s.y += (Math.max(Math.min(WATER_LEVEL - 0.4, body.y - 0.15), seabedY(this.lands, s.x, s.z) + 0.8) - s.y) * Math.min(1, 4 * TICK_DT);
       s.pitch += (0.22 - s.pitch) * Math.min(1, 5 * TICK_DT);
       if (tick < s.until) return;
       // Torn off: the body jerks with it, the blood is fresh, and the shark peels away.
@@ -1257,7 +1275,7 @@ export class Marine {
     }
     if (s.feed === Feed.Peel) {
       // Away to one side and down, turning back once clear.
-      this.swim(s, s.goalX, s.goalZ, RUN_SPEED, 1.6, 2.2, 8, true);
+      this.swim(s, s.goalX, s.goalZ, RUN_SPEED, Math.max(1.6, bodyDepth + 1.5), 2.2, 8, true);
       if (tick >= s.until || Math.hypot(s.x - s.goalX, s.z - s.goalZ) < 3) {
         s.feed = Feed.Circle;
         s.next = tick + toTicks(this.between(RUN_EVERY));
@@ -1267,12 +1285,12 @@ export class Marine {
     const d = Math.hypot(s.x - body.x, s.z - body.z);
     if (d > radius * 2.2) {
       // On the way in: fast, rising as it nears.
-      this.swim(s, body.x, body.z, 4.8, d > 40 ? 2.2 : 1, 1.8, 4, true);
+      this.swim(s, body.x, body.z, 4.8, Math.max(d > 40 ? 2.2 : 1, bodyDepth - 1), 1.8, 4, true);
       return;
     }
     // Round the body the way it came in, fin out, until its turn for a run.
     const around = headingTo(body.x, body.z, s.x, s.z) - (s.id % 2 ? 0.6 : -0.6);
-    this.swim(s, body.x - Math.sin(around) * radius, body.z - Math.cos(around) * radius, 3.4, 0.5, 2.4, 5, true);
+    this.swim(s, body.x - Math.sin(around) * radius, body.z - Math.cos(around) * radius, 3.4, Math.max(0.5, bodyDepth - 1), 2.4, 5, true);
     if (tick < s.next) return;
     const running = this.animals.filter((o) => o !== s && o.species === Species.Shark && frenzied(o) && (o.feed === Feed.Run || o.feed === Feed.Tear) && o.bloodX === s.bloodX && o.bloodZ === s.bloodZ).length;
     if (running >= RUNS_AT_ONCE) {
