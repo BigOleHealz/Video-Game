@@ -80,6 +80,7 @@ export * from './reefs';
 export * from './water';
 export * from './drop-off-rocks';
 export * from './seabed-critters';
+export * from './morays';
 export * from './seabed-outcrops';
 export * from './shipwreck';
 export * from './jump';
