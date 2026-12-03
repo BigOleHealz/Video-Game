@@ -29,7 +29,7 @@ describe('venues', () => {
       // The venue's own pieces: its street floor less the stairs (the floors above are flats, planned as before).
       const p = { ...whole, furniture: whole.furniture.filter((f) => f.storey === 0 && !f.kind.startsWith('stair')) };
       it('is one open street floor, furnished by its template', () => {
-        expect(p.rooms.filter((r) => r.storey === 0)).toHaveLength(1);
+        expect(p.rooms.filter((r) => r.storey === 0)).toHaveLength(VENUES[id]!.halves ? 2 : 1);
         expect(p.furniture.length).toBeGreaterThan(8);
       });
       it('keeps every piece inside the walls and under the ceiling', () => {
