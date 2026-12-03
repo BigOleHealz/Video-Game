@@ -1618,6 +1618,9 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readTopple(view, o, need);
     } catch (error) {
       if (error instanceof ToppleCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
   if (type === MessageType.BuildingFire) {
     try {
       return readBuildingFire(view, o, need);
