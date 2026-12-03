@@ -17,6 +17,7 @@ import { newMount, type Mount } from '../speargun';
 
 export const SHARK_MODEL = 'great-white-shark';
 export const DOLPHIN_MODEL = 'common-dolphin';
+export const HAMMERHEAD_MODEL = 'hammerhead-shark';
 
 interface Look {
   model: string;
@@ -29,15 +30,19 @@ interface Look {
   /** The swim clip, and the stroke rate's reference speed (m/s). */
   swim: string;
   pace: number;
+  /** Plays only these frames of the swim clip (at `fps`), whole tail beats, so it loops without a hitch. */
+  loop?: { from: number; to: number; fps: number };
 }
 
-const ALL_SPECIES: readonly Species[] = [Species.Shark, Species.Dolphin, Species.Manatee, Species.ManateeCalf];
+const ALL_SPECIES: readonly Species[] = [Species.Shark, Species.Dolphin, Species.Manatee, Species.ManateeCalf, Species.Hammerhead];
 
 const LOOKS: Partial<Record<Species, Look>> = {
   // Nose at +Z in the file (the pectoral fins are ahead of the dorsal), so turned half round.
   [Species.Shark]: { model: SHARK_MODEL, length: 2.49, yaw: Math.PI, lift: -0.6, swim: 'Swim', pace: 1.3 },
   // Nose at +X in the file.
   [Species.Dolphin]: { model: DOLPHIN_MODEL, length: 11.97, yaw: Math.PI / 2, lift: -4.15, swim: 'dolphinRig|Take 001|BaseLayer', pace: 3.2 },
+  // Nose at +X in the file. Its 40 s swim is a steady 1.8 s tail beat: 22 beats loop clean.
+  [Species.Hammerhead]: { model: HAMMERHEAD_MODEL, length: 11.33, yaw: Math.PI / 2, lift: -3.0, swim: 'Swim', pace: 1.2, loop: { from: 0, to: 990, fps: 25 } },
 };
 
 export interface SeaLifeOptions {
@@ -136,6 +141,7 @@ export class SeaLife {
   readonly group = new THREE.Group();
   private views = new Map<number, View>();
   private clips = new Map<string, Promise<THREE.AnimationClip[]>>();
+  private cuts = new WeakMap<THREE.AnimationClip, THREE.AnimationClip>();
   private camPos = new THREE.Vector3();
   private disposed = false;
   private readonly warmed = new Set<Species>();
@@ -261,6 +267,16 @@ export class SeaLife {
     return p;
   }
 
+  /** A clip cut to whole cycles (once per clip: every animal of the species shares it). */
+  private looped(clip: THREE.AnimationClip, loop: { from: number; to: number; fps: number }): THREE.AnimationClip {
+    let cut = this.cuts.get(clip);
+    if (!cut) {
+      cut = THREE.AnimationUtils.subclip(clip, `${clip.name}-loop`, loop.from, loop.to, loop.fps);
+      this.cuts.set(clip, cut);
+    }
+    return cut;
+  }
+
   private create(a: MarineSnapshot): View {
     const root = new THREE.Group();
     const body = new THREE.Group();
@@ -297,7 +313,8 @@ export class SeaLife {
         });
         body.add(model);
         view.mixer = new THREE.AnimationMixer(model);
-        const swim = clips.find((c) => c.name === look.swim) ?? clips[0];
+        let swim = clips.find((c) => c.name === look.swim) ?? clips[0];
+        if (swim && look.loop) swim = this.looped(swim, look.loop);
         if (swim) {
           view.swim = view.mixer.clipAction(swim);
           view.swim.time = (a.id * 0.37) % swim.duration;
