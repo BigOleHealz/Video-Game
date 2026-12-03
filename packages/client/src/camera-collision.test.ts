@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CAMERA_RADIUS, CameraCollision, NEAREST, type SphereCast } from './camera-collision';
+import { CAMERA_RADIUS, CameraCollision, NEAREST, seabedClearance, type SphereCast } from './camera-collision';
+import { CITY_WITH_BASE, swimFloor, wallPoint } from '@game/shared';
 
 /** A wall across x = wallX (the ball stops when its edge meets it). */
 const wallAt = (wallX: number): SphereCast => (ox, _oy, _oz, dx, _dy, _dz, max, radius) => {
@@ -63,5 +64,24 @@ describe('CameraCollision', () => {
     // Clear of it, the point eases back to the shoulder.
     for (let i = 0; i < 120; i++) c.shoulderPoint(open, { x: 0, y: 1.5, z: 0 }, { x: 0.55, y: 1.5, z: 0 }, 1 / 60, out);
     expect(out.x).toBeCloseTo(0.55, 3);
+  });
+});
+
+describe('seabedClearance', () => {
+  it('pulls a diver\'s camera in short of a reef wall cliff behind them', () => {
+    const lands = CITY_WITH_BASE.lands;
+    // A diver out from the north wall, the camera behind them back toward (and into) the wall.
+    const s = 300;
+    const diver = wallPoint(s, 34);
+    const head = { x: diver.x, y: swimFloor(lands, diver.x, diver.z) + 1.5, z: diver.z };
+    const into = wallPoint(s, 14);
+    const cam = { x: into.x, y: head.y, z: into.z };
+    const t = seabedClearance(lands, head, cam);
+    expect(t).toBeLessThan(1);
+    const at = { x: head.x + (cam.x - head.x) * t, y: head.y + (cam.y - head.y) * t, z: head.z + (cam.z - head.z) * t };
+    expect(at.y).toBeGreaterThan(swimFloor(lands, at.x, at.z));
+    // Out over open water, nothing to pull in for.
+    const out = wallPoint(s, 80);
+    expect(seabedClearance(lands, head, { x: out.x, y: head.y, z: out.z })).toBe(1);
   });
 });

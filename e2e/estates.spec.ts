@@ -124,7 +124,11 @@ async function crackDial(page: Page, index: number, shot?: (step: number) => Pro
 }
 
 test('a player walks into Casa Luma, cracks its safe and is paid, and walks out to the court', async ({ browser }) => {
-  test.setTimeout(240_000);
+  // CI's software-rendered runners take 3-4x what a laptop does on this walk (4.0 min against 1.2), so the budget is 7 minutes;
+  // the laps below show where the time went if it still runs out.
+  test.setTimeout(420_000);
+  const t0 = Date.now();
+  const lap = (what: string) => console.log(`[estates +${Math.round((Date.now() - t0) / 1000)}s] ${what}`);
   const viewport = { width: 480, height: 270 };
   const open = async () => {
     const context = await browser.newContext({ viewport });
@@ -142,11 +146,13 @@ test('a player walks into Casa Luma, cracks its safe and is paid, and walks out 
   // west wall and in by its door (shared/estates/casa-luma.ts), without pressing anything. B, outside, still sees A.
   await expect.poll(() => game(a, (g) => g.estateInteriors)).toContain('casa');
   await walkTo(a, -28, -409.7, 0.8);
+  lap('at the front door');
   await expect.poll(() => game(a, (g) => g.estateRoom)).toBe('casa');
   await walkTo(a, -32.5, -409.7, 0.8);
   // South down the great room's east side to the study door (x -31, z -402.1..-400.5), lined up with the aisle between
   // the desk and the reading chair.
   await walkTo(a, -32.5, -401.3, 0.8);
+  lap('at the study door');
   expect(await game(b, (g) => g.shownRemotes)).toContain(idA);
 
   // Straight east through the door and down the aisle to the safe's pad by the study's east wall, then keep still at the dial.
@@ -154,7 +160,9 @@ test('a player walks into Casa Luma, cracks its safe and is paid, and walks out 
   await walkTo(a, -26.15, -401.4, 0.8);
   await tapUse(a);
   await expect.poll(() => game(a, (g) => g.estates?.safes[1]?.cracker)).toBe(idA);
+  lap('at the safe');
   await crackDial(a, 1);
+  lap('dial cracked');
   await expect.poll(() => game(a, (g) => g.estates?.safes[1]?.phase), { timeout: 60_000 }).toBe('empty');
   await expect.poll(() => game(a, (g) => g.estateDial.open)).toBe(false);
   await expect.poll(() => game(a, (g) => g.cash)).toBe(cash + 600);

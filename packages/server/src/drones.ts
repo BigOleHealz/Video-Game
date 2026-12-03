@@ -40,11 +40,9 @@ import {
   landShape,
   placeRobot,
   robotCharacter,
-  robotGunRay,
   stepRobot,
   type Drone,
   type InputCommand,
-  type Ray,
   type Simulation,
   type Target,
 } from '@game/shared';
@@ -58,8 +56,11 @@ export interface DroneHost {
   people(): readonly Target[];
   hurt(id: number, amount: number, tick: number, attacker: number): void;
   damageVehicle(id: number, amount: number, tick: number, attacker: number): void;
-  /** A round from a robot dog's gun (robot.ts), fired by its pilot `owner` along `ray`. */
-  fire(owner: number, robot: number, ray: Ray, input: InputCommand, tick: number): void;
+  /**
+   * A round from a robot dog's gun (robot.ts), fired by its pilot `owner`. The host turns the gun in to meet whatever is
+   * under the pilot's crosshair (the camera sits above and behind the gun), then scatters the round by `jitter`.
+   */
+  fire(owner: number, robot: Drone, jitter: readonly [number, number], input: InputCommand, tick: number): void;
 }
 
 /** A blast this close (m) wrecks a robot dog outright; out to DRONE_BLAST_REACH it takes less, down to nothing. */
@@ -220,7 +221,7 @@ export class Drones {
       // A seeded scatter, the same for a given robot and tick.
       const a = Math.sin(tick * 12.9898 + d.id * 78.233) * 43758.5453;
       const b = Math.sin(tick * 39.346 + d.id * 11.135) * 24634.6345;
-      this.host.fire(d.owner, d.id, robotGunRay(d, input.yaw, input.pitch ?? 0, [(a - Math.floor(a)) * 2 - 1, (b - Math.floor(b)) * 2 - 1]), input, tick);
+      this.host.fire(d.owner, d, [(a - Math.floor(a)) * 2 - 1, (b - Math.floor(b)) * 2 - 1], input, tick);
     }
     const owner = this.host.sim.players.get(d.owner);
     if (!owner) return;
