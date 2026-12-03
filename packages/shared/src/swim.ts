@@ -3,6 +3,7 @@ import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import type { PhysicsWorld } from './physics';
 import { beachGround, nearestShore, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
+import { rockTopY } from './drop-off-rocks';
 import type { Land } from './world/block';
 import { ladderAhead, type DockLadder } from './world/dock-ladders';
 import { poolFloorAt, poolSurfaceAt } from './pools';
@@ -39,6 +40,10 @@ const BREATH_TO_DIVE = 4;
 export const UNDERWATER = 0.15;
 /** The chest stays this far above the seabed. */
 const SEABED_CLEARANCE = 0.4;
+/** A swimmer's feet stay this far (m) over a rock's top. */
+const ROCK_CLEARANCE = 0.05;
+/** A swimmer rides up onto a rock standing at most this much (m) over where they are; a taller one stops them. */
+const ROCK_STEP = 0.35;
 /** Swimmers turn and get up to speed more slowly than walkers. */
 const SWIM_ACCELERATION = 3.5;
 
@@ -394,7 +399,8 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // In the Beach Club's pool, its own surface and floor.
   const rest = swimRestY(p.x, p.z);
   const pool = poolSurfaceAt(p.x, p.z) !== undefined;
-  const floor = (pool ? poolFloorAt(p.x, p.z) : seabedY(world.lands, p.x, p.z)) + SEABED_CLEARANCE - SWIM_DRAFT;
+  // (On a rock the feet rest on its top: a diver holding still floats upright there, and would stand in it otherwise.)
+  const floor = pool ? poolFloorAt(p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT : Math.max(seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT, rockTopY(p.x, p.z) + ROCK_CLEARANCE);
   let y = Math.min(rest, Math.max(floor, p.y + rise * DIVE_SPEED * dt));
   // Never up into a hull: at a boat, the head stops under its keel.
   for (const h of world.hulls()) {
@@ -414,7 +420,16 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   const blend = 1 - Math.exp(-SWIM_ACCELERATION * dt);
   const vx = p.vx + (s.dx * s.amount * speed - p.vx) * blend;
   const vz = p.vz + (s.dz * s.amount * speed - p.vz) * blend;
-  const resolved = world.physics.moveSwimmer(pid, vx * dt, vz * dt, y);
+  // A rock on the drop-off's wall standing higher than the swimmer stops them (sliding along it if it can): they swim up
+  // and over it. One a little higher than them they ride up onto.
+  let [mx, mz] = [vx * dt, vz * dt];
+  if (!pool && rockBlocks(p.x + mx, p.z + mz, y)) {
+    if (!rockBlocks(p.x + mx, p.z, y)) mz = 0;
+    else if (!rockBlocks(p.x, p.z + mz, y)) mx = 0;
+    else mx = mz = 0;
+  }
+  if (!pool) y = Math.min(rest, Math.max(y, rockTopY(p.x + mx, p.z + mz) + ROCK_CLEARANCE));
+  const resolved = world.physics.moveSwimmer(pid, mx, mz, y);
   p.vx = (resolved.x - p.x) / dt;
   p.vz = (resolved.z - p.z) / dt;
   p.x = resolved.x;
@@ -428,6 +443,16 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
 }
 
 
+
+/** The ground under a swimmer at (x, z): the seabed, or a solid rock on the drop-off standing over it (the camera keeps above it). */
+export function swimFloor(lands: readonly Land[], x: number, z: number): number {
+  return Math.max(seabedY(lands, x, z), rockTopY(x, z));
+}
+
+/** A rock at (x, z) whose top stands more than ROCK_STEP over the floor a swimmer with feet at `y` is held above. */
+function rockBlocks(x: number, z: number, y: number): boolean {
+  return rockTopY(x, z) + ROCK_CLEARANCE > y + ROCK_STEP;
+}
 
 function underHull(h: Hull, x: number, z: number): boolean {
   const dx = x - h.x;
