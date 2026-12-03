@@ -591,7 +591,8 @@ export class Simulation {
     while (this.spawns.has(id)) id++;
     if (id >= BOAT_ID_BASE) throw new Error('no car ids left');
     this.spawns.set(id, pose);
-    this.setVehicle(createLand(id, pose));
+    // A hull afloat where a model says boat (an e2e server's CAR_AT=x,z,yaw,2 parks a jet ski), else on its wheels.
+    this.setVehicle(pose.model && isBoat(pose) ? createBoat(id, pose.x, pose.z, pose.yaw, pose.model) : createLand(id, pose));
     return id;
   }
 
