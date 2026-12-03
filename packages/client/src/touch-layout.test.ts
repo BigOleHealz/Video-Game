@@ -51,11 +51,20 @@ describe('touch layout', () => {
   });
 
   it('keeps reload for guns, aim for guns with sights, and the left fire button on foot', () => {
-    expect(visibleButtons(base)).toEqual(expect.arrayContaining(['reload', 'scope', 'fire', 'fire2', 'jump', 'crouch', 'prone', 'swap', 'more']));
+    expect(visibleButtons(base)).toEqual(expect.arrayContaining(['reload', 'scope', 'fire', 'fire2', 'jump', 'crouch', 'more']));
     const bat = visibleButtons(s({ melee: true, sights: false }));
     expect(bat).not.toContain('reload');
     expect(bat).not.toContain('scope');
     expect(bat).toContain('fire');
+  });
+
+  it('has no SPRINT, PRONE or WEAPON button on foot (the stick sprints, CROUCH holds to prone, MORE has the slots)', () => {
+    for (const st of [base, s({ swimming: true })]) {
+      const ids = visibleButtons(st);
+      expect(ids).not.toContain('sprint');
+      expect(ids).not.toContain('swap');
+    }
+    expect(Object.keys(SPOTS.foot)).not.toContain('prone');
   });
 
   it('has a spot for every button it shows', () => {
