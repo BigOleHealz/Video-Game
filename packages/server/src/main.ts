@@ -73,7 +73,7 @@ const accounts = await accountsFromEnv(process.env);
 // Player feature requests (O5): off unless FEATURE_REQUESTS=1 (feature-requests/setup.ts, docs/FEATURE-REQUESTS.md).
 const featureRequests = featureRequestsFromEnv(process.env, accounts);
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

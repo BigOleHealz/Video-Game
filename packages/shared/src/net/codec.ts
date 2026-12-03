@@ -21,7 +21,7 @@ import { readSpear, SPEAR_STATE_TYPE, SpearCodecError, spearSize, writeSpear, ty
 import { BIRD_STATE_TYPE, BirdCodecError, birdSize, readBirds, writeBirds, type BirdStateMessage } from './bird-codec';
 import { PROP_STATE_TYPE, PropCodecError, propSize, readProps, writeProps, type PropStateMessage } from './prop-codec';
 import { DRINK_ACTION_TYPE, DRINK_STATE_TYPE, DrinkCodecError, drinkSize, readDrink, writeDrink, type DrinkActionMessage, type DrinkStateMessage } from './drink-codec';
-import { LOOKS_TYPE, SET_LOOK_TYPE, LookCodecError, lookSize, readLookMessage, writeLookMessage, type LooksMessage, type SetLookMessage } from './look-codec';
+import { LOOKS_TYPE, OWNER_UNLOCK_TYPE, SET_LOOK_TYPE, LookCodecError, lookSize, readLookMessage, writeLookMessage, type LooksMessage, type OwnerUnlockMessage, type SetLookMessage } from './look-codec';
 import { WALL_STATE_TYPE, WallCodecError, wallSize, readWalls, writeWalls, type WallStateMessage } from './wall-codec';
 import { REBUILD_TYPE, RebuildCodecError, rebuildSize, readRebuild, writeRebuild, type RebuildMessage } from './rebuild-codec';
 import { GEAR_ACTION_TYPE, GEAR_STATE_TYPE, GearCodecError, gearSize, readGear, writeGear, type GearActionMessage, type GearStateMessage } from './gear-codec';
@@ -94,6 +94,7 @@ export const MessageType = {
   DrinkState: DRINK_STATE_TYPE,
   SetLook: SET_LOOK_TYPE,
   Looks: LOOKS_TYPE,
+  OwnerUnlock: OWNER_UNLOCK_TYPE,
   Join: JOIN_TYPE,
 } as const;
 
@@ -366,7 +367,7 @@ export interface SnapshotMessage {
   drones?: readonly Drone[];
 }
 
-export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage;
+export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | OwnerUnlockMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -599,7 +600,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.Rebuild) size += rebuildSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
   else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
-  else if (message.type === MessageType.SetLook || message.type === MessageType.Looks) size += lookSize(message);
+  else if (message.type === MessageType.SetLook || message.type === MessageType.Looks || message.type === MessageType.OwnerUnlock) size += lookSize(message);
   else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + message.players.filter((p) => p.jetpack).length * JET_FUEL_BYTES + message.players.filter(jetFlying).length * JET_VY_BYTES + message.players.filter(hasWing).length * (WING_BYTES + WING_JET_FLAG_BYTES) + message.players.filter(hasJet).length * WING_JET_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.squashed?.length ?? 0) * 2 + 1 + (message.splatted?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES + droneBytes(message.drones);
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
@@ -654,7 +655,7 @@ export function encode(message: Message): ArrayBuffer {
     writeGear(message, view, o);
   } else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) {
     writeDrink(message, view, o);
-  } else if (message.type === MessageType.SetLook || message.type === MessageType.Looks) {
+  } else if (message.type === MessageType.SetLook || message.type === MessageType.Looks || message.type === MessageType.OwnerUnlock) {
     writeLookMessage(message, view, o);
   } else if (message.type === MessageType.Rides) {
     writeRides(message, view, o);
@@ -1610,7 +1611,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       throw error;
     }
   }
-  if (type === MessageType.SetLook || type === MessageType.Looks) {
+  if (type === MessageType.SetLook || type === MessageType.Looks || type === MessageType.OwnerUnlock) {
     try {
       return readLookMessage(type, view, o, need);
     } catch (error) {
