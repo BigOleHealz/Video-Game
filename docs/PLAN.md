@@ -279,7 +279,7 @@ Order (one PR each, with screenshots by day and night):
 7. Tuning pass on all three tiers.
 Open questions for the owner: whether the south-west reclaimed quay is acceptable (it moves the mainland coast), and whether the interior stays a pocket room or becomes walk-in from the street (the old game was walk-in, which costs server collision and streaming).
 
-**M6b. Zombie Survival progression** (scoped 2026-12-03, not built; player ask: "start with a pistol and a bat in zombie mode and earn better guns")
+**M6b. Zombie Survival progression** (built 2026-12-03 in one PR: points, the starting kit, finite ammo, wall buys, armor, the mystery crate, the SMG and LMG and late-joiner catch-up. Left from phase 7: price scaling by player count and points on the scoreboard. Scoped 2026-12-03; player ask: "start with a pistol and a bat in zombie mode and earn better guns")
 Classes were considered and rejected: a free kit every life makes pickups and earned gear pointless. Zombie rooms instead follow the Call of Duty Zombies loop: start with a sidearm and a bat, earn points for kills, spend them between and during waves on better guns, ammo and armor, and lose everything when you go down. Free Roam is unchanged.
 
 What the code does today (checked against `main`):
