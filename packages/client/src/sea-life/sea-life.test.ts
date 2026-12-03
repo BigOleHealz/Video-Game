@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { MarinePhase, marineScale, Species, SPECIES, WATER_LEVEL, type MarineSnapshot } from '@game/shared';
-import { SeaLife } from './sea-life';
+import { carcassBites, MarinePhase, marineScale, Species, SPECIES, WATER_LEVEL, type MarineSnapshot } from '@game/shared';
+import { SeaLife, type TearEvent } from './sea-life';
 import { Manatees, standInGeometry } from './manatee';
 
 const shark = (over: Partial<MarineSnapshot> = {}): MarineSnapshot => ({ id: 1, species: Species.Shark, phase: MarinePhase.Cruise, x: 0, y: WATER_LEVEL - 1, z: -10, yaw: 0, pitch: 0, target: 0, ...over });
@@ -195,6 +195,55 @@ describe('manatees', () => {
     // Gone from the water (blown apart or out of range): nothing to ride.
     life.update([], camera(), 1 / 60);
     expect(life.mount(1)).toBeNull();
+    life.dispose();
+  });
+
+  it('shrinks a floating body by each chunk torn off it, throws the chunk from the jaws that took it, and draws nothing when it is eaten', () => {
+    const life = new SeaLife(null, { count: 5, range: 100, lod: 0 });
+    const tears: TearEvent[] = [];
+    life.onTear = (e) => tears.push(e);
+    const cam = camera();
+    const herd = life.group.getObjectByName('manatees') as THREE.Mesh;
+    const geometry = herd.geometry as THREE.InstancedBufferGeometry;
+    const body = (bites: number): MarineSnapshot => ({ id: 9, species: Species.Dolphin, phase: MarinePhase.Dead, x: 0, y: WATER_LEVEL - 0.25, z: -8, yaw: 0, pitch: 0, target: bites });
+    // The shark tearing at it, nose on the body from the south.
+    const tearing = shark({ id: 1, phase: MarinePhase.Tear, target: 9, z: -8 + 2.2, y: WATER_LEVEL - 0.4 });
+    // Whole and floating: the body's matrix length is its full length.
+    life.update([body(0)], cam, 1 / 60);
+    // The first instance's length: its matrix's z column, read down the three rows.
+    const length = (): number => Math.hypot(...[0, 1, 2].map((r) => (geometry.getAttribute(`mRow${r}`) as THREE.InstancedBufferAttribute).getZ(0)));
+    const whole = length();
+    expect(tears).toHaveLength(0);
+    life.update([body(0), tearing], cam, 1 / 60);
+    life.update([body(1), tearing], cam, 1 / 60);
+    expect(tears).toHaveLength(1);
+    // From the shark's jaws, just under the surface, and not the last.
+    expect(tears[0]!.z).toBeGreaterThan(-8);
+    expect(tears[0]!.z).toBeLessThan(-8 + 1);
+    expect(tears[0]!.y).toBeLessThan(WATER_LEVEL);
+    expect(tears[0]!.last).toBe(false);
+    // Several chunks gone between two frames: thrown in one go.
+    life.update([body(3), tearing], cam, 1 / 60);
+    expect(tears.at(-1)!.count).toBe(2);
+    const all = carcassBites(Species.Dolphin);
+    life.update([body(all - 1)], cam, 1 / 60);
+    expect(geometry.instanceCount).toBe(1);
+    // Down to a scrap of itself.
+    expect(length()).toBeLessThan(whole * 0.5);
+    life.update([body(all)], cam, 1 / 60);
+    expect(tears.at(-1)!.last).toBe(true);
+    expect(life.tears).toBe(all);
+    // Nothing left to draw.
+    expect(geometry.instanceCount).toBe(0);
+    life.dispose();
+  });
+
+  it('a body that comes into view already part eaten throws nothing for the chunks gone before', () => {
+    const life = new SeaLife(null, { count: 5, range: 100, lod: 0 });
+    const tears: TearEvent[] = [];
+    life.onTear = (e) => tears.push(e);
+    life.update([{ id: 9, species: Species.Manatee, phase: MarinePhase.Dead, x: 0, y: WATER_LEVEL - 0.25, z: -8, yaw: 0, pitch: 0, target: 4 }], camera(), 1 / 60);
+    expect(tears).toHaveLength(0);
     life.dispose();
   });
 });

@@ -51,6 +51,15 @@ describe('looks', () => {
     expect(new Set(PLAYER_BODIES.map((b) => b.model)).size).toBe(PLAYER_BODIES.length);
   });
 
+  it('offers no hidden body, and a saved look naming one falls back to the default', () => {
+    const hidden = PLAYER_BODIES.findIndex((b) => b.hidden);
+    expect(hidden).toBeGreaterThan(0);
+    expect(normalizeLook({ body: hidden })).toEqual(DEFAULT_LOOK);
+    expect(lookFromHex(lookToHex(look(hidden)))).toEqual(DEFAULT_LOOK);
+    // Each sex still has a body to pick from, so the editor's step never lands on an empty list.
+    for (const sex of ['female', 'male'] as const) expect(PLAYER_BODIES.some((b) => b.sex === sex && !b.hidden)).toBe(true);
+  });
+
   it('saves as hex and reads back', () => {
     expect(lookToHex(look(4))).toBe('0400000000000000');
     expect(lookFromHex('0400000000000000')).toEqual(look(4));
