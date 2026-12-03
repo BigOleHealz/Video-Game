@@ -1,47 +1,40 @@
 import { LOOK_SENSITIVITY, STICK_RADIUS, type TouchState } from './touch-controls';
+import { layoutKey, SPOTS, visibleButtons, type ButtonId, type LayoutState } from './touch-layout';
 
 const CSS = `
-.tc-layer{position:fixed;inset:0;z-index:10;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.tc-layer{--sl:calc(env(safe-area-inset-left,0px) + 14px);--sr:calc(env(safe-area-inset-right,0px) + 14px);--sb:calc(env(safe-area-inset-bottom,0px) + 10px);position:fixed;inset:0;z-index:10;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .tc-zone{position:absolute;top:0;bottom:0;touch-action:none}
 .tc-left{left:0;width:50%}.tc-right{right:0;width:50%}
 .tc-base,.tc-knob{position:absolute;border-radius:50%;pointer-events:none;display:none}
 .tc-base{width:${STICK_RADIUS * 2}px;height:${STICK_RADIUS * 2}px;margin:-${STICK_RADIUS}px 0 0 -${STICK_RADIUS}px;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35)}
 .tc-knob{width:56px;height:56px;margin:-28px 0 0 -28px;background:rgba(255,255,255,.4)}
-.tc-btn{position:absolute;width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(20,24,30,.45);color:#fff;font:600 13px system-ui,sans-serif;display:none;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
+.tc-btn{position:absolute;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(20,24,30,.45);color:#fff;font:600 11px system-ui,sans-serif;letter-spacing:.02em;text-align:center;line-height:1.1;display:none;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+.tc-btn.big{font-size:14px;border-width:3px}
 .tc-btn.on{background:rgba(255,255,255,.4)}
-.tc-foot .tc-sprint,.tc-foot .tc-fire{display:flex}.tc-swim .tc-fire{display:none}.tc-swim .tc-dive,.tc-swim .tc-rise{display:flex}.tc-car .tc-gas,.tc-car .tc-brake,.tc-car .tc-drift{display:flex}.tc-ride .tc-rise{display:flex}.tc-ride.tc-board .tc-dive,.tc-ride.tc-board .tc-fire{display:flex}.tc-ride .tc-dive{bottom:calc(env(safe-area-inset-bottom) + 28px)}
-.tc-use,.tc-fs{display:flex}
-.tc-car.tc-tank .tc-scope{display:flex;right:calc(env(safe-area-inset-right) + 214px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:56px;height:56px}
-.tc-car.tc-driveby .tc-fire,.tc-car.tc-tank .tc-fire{display:flex;right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:64px;height:64px;font-size:11px}
-.tc-car.tc-tank .tc-fire{right:calc(env(safe-area-inset-right) + 200px);bottom:calc(env(safe-area-inset-bottom) + 100px);width:80px;height:80px;font-size:12px}
-.tc-foot .tc-jump,.tc-foot .tc-crouch,.tc-foot .tc-prone{display:flex}.tc-swim .tc-jump,.tc-swim .tc-crouch,.tc-swim .tc-prone{display:none}
-.tc-crouch{right:calc(env(safe-area-inset-right) + 190px);bottom:calc(env(safe-area-inset-bottom) + 106px);width:56px;height:56px;font-size:11px}
-.tc-prone{right:calc(env(safe-area-inset-right) + 192px);bottom:calc(env(safe-area-inset-bottom) + 176px);width:52px;height:52px;font-size:10px}
+.tc-fire,.tc-fire2,.tc-gas{background:rgba(180,40,30,.42);border-color:rgba(255,200,190,.6)}
+.tc-gas{background:rgba(40,150,70,.42);border-color:rgba(200,255,210,.6)}
+.tc-fire.on,.tc-fire2.on,.tc-gas.on{background:rgba(255,255,255,.45)}
 .tc-crouch.low,.tc-prone.low{background:rgba(255,255,255,.3)}
-.tc-sprint{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
-.tc-fire{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 108px);width:76px;height:76px}
-.tc-use{right:calc(env(safe-area-inset-right) + 104px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
-.tc-jump{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
-.tc-gas{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 108px);width:76px;height:76px}
-.tc-brake{right:calc(env(safe-area-inset-right) + 104px);bottom:calc(env(safe-area-inset-bottom) + 108px)}
-.tc-dive{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 108px);width:76px;height:76px}
-.tc-rise{right:calc(env(safe-area-inset-right) + 104px);bottom:calc(env(safe-area-inset-bottom) + 108px)}
-.tc-drift{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 28px)}
-.tc-switch{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 112px);width:60px;height:60px;font-size:11px;letter-spacing:.03em}
-.tc-reload{right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:54px;height:54px;font-size:10px}
-.tc-scope{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 186px);width:54px;height:54px;font-size:10px}
-.tc-foot .tc-switch{display:flex}.tc-foot.tc-gun .tc-reload,.tc-foot.tc-pass .tc-reload{display:flex}.tc-foot.tc-scoped .tc-scope{display:flex}
-.tc-map{left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 12px + var(--mm,134px));width:auto;height:30px;padding:0 14px;border-radius:15px;font-size:12px;letter-spacing:.06em;display:flex}
-.tc-fs{top:calc(env(safe-area-inset-top) + 12px);right:calc(env(safe-area-inset-right) + 12px);width:44px;height:44px;font-size:18px}
-.tc-car.tc-fly .tc-gas,.tc-car.tc-fly .tc-brake,.tc-car.tc-fly .tc-drift{display:none}.tc-car.tc-fly .tc-rise,.tc-car.tc-fly .tc-dive{display:flex}
-.tc-car.tc-fly.tc-armed .tc-fire{display:flex;right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:64px;height:64px;font-size:11px}
-.tc-car.tc-fly.tc-armed .tc-sprint{display:flex;font-size:11px}
-.tc-car.tc-fly.tc-jet .tc-switch,.tc-car.tc-fly.tc-jet .tc-reload{display:flex}
-.tc-fly .tc-switch{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 28px)}.tc-fly .tc-reload{right:calc(env(safe-area-inset-right) + 112px);bottom:calc(env(safe-area-inset-bottom) + 196px)}
-.tc-flare{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 112px);width:54px;height:54px;font-size:10px}.tc-car.tc-fly .tc-flare,.tc-car.tc-tank .tc-flare{display:flex}.tc-car.tc-tank .tc-flare{right:calc(env(safe-area-inset-right) + 300px);bottom:calc(env(safe-area-inset-bottom) + 112px)}.tc-car.tc-himars .tc-flare{display:none}
+.tc-boom{background:rgba(170,30,20,.55)}
+.tc-use{background:rgba(30,90,170,.5);border-color:rgba(190,220,255,.8);animation:tc-ping 1.4s ease-in-out infinite}
+.tc-more{font-size:18px;letter-spacing:0}
+.tc-map{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);right:calc(env(safe-area-inset-right,0px) + 176px);width:auto;height:40px;padding:0 14px;border-radius:20px;font-size:12px;letter-spacing:.06em;display:flex}
+.tc-fs{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);right:calc(env(safe-area-inset-right,0px) + 128px);width:40px;height:40px;font-size:18px;display:flex}
+/* The minimap's keyboard hint means nothing on a phone, and the room beside it is the left fire button's. */
+.mm-hint{display:none}
+/* The sound and radio buttons sit under MAP, left of the wallet and the stars. */
+html body .snd{top:calc(env(safe-area-inset-top,0px) + 54px);right:calc(env(safe-area-inset-right,0px) + 136px)}
+html body .snd.radio{top:calc(env(safe-area-inset-top,0px) + 84px)}
+.tc-panel{position:absolute;left:calc(var(--sl) + 112px);right:calc(var(--sr) + 24px);bottom:calc(var(--sb) + 58px);display:none;flex-direction:column;gap:6px;padding:8px;border-radius:14px;background:rgba(10,14,18,.82);border:1px solid rgba(255,255,255,.25);max-height:calc(100vh - 190px);overflow:hidden}
+.tc-panel.open{display:flex}
+.tc-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;touch-action:none}
+.tc-row:empty{display:none}
+.tc-chip{min-width:56px;height:44px;padding:0 8px;border-radius:10px;border:2px solid rgba(255,255,255,.4);background:rgba(20,24,30,.6);color:#fff;font:600 10px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:none;line-height:1.15}
+.tc-chip small{font-size:9px;opacity:.7}
+.tc-chip.on{background:rgba(255,255,255,.85);color:#111}
+.tc-chip.on small{opacity:.6}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
-/* The C4 detonator: shown, on foot or at the wheel, while we have charges out. */
-.tc-boom{right:calc(env(safe-area-inset-right) + 184px);bottom:calc(env(safe-area-inset-bottom) + 186px);width:54px;height:54px;font-size:10px;background:rgba(170,30,20,.55)}.tc-layer.tc-c4 .tc-boom{display:flex}
+@keyframes tc-ping{0%,100%{box-shadow:0 0 0 0 rgba(150,200,255,.55)}50%{box-shadow:0 0 0 8px rgba(150,200,255,0)}}
 @media (orientation:portrait){.tc-rotate{display:flex}}
 `;
 
@@ -63,6 +56,8 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   const sprint = button('tc-sprint', 'SPRINT');
   const use = button('tc-use', 'ENTER');
   const fire = button('tc-fire', 'FIRE');
+  // PUBG's second trigger on the left, for the thumb that isn't looking.
+  const fire2 = button('tc-fire2', 'FIRE');
   const gas = button('tc-gas', 'GAS');
   const brake = button('tc-brake', 'BRAKE');
   const drift = button('tc-drift', 'DRIFT');
@@ -81,8 +76,15 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   const flare = button('tc-flare', 'FLARE');
   // The C4 detonator: every charge we have out goes off.
   const boom = button('tc-boom', 'BOOM');
+  // MORE opens the rarely used actions: grenade, the drones and the weapon slots.
+  const more = button('tc-more', '⋯');
+  const panel = el('div', 'tc-panel');
+  const actions = el('div', 'tc-row');
+  const slotRow = el('div', 'tc-row');
+  panel.append(actions, slotRow);
+  const buttons: Record<ButtonId, HTMLElement> = { fire, fire2, sprint, use, gas, brake, drift, dive, rise, jump, crouch, prone, swap, reload, scope, flare, boom, more };
   if (onMap) layer.append(map);
-  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, flare, boom, dive, rise, jump, crouch, prone);
+  layer.append(...Object.values(buttons), panel);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
   document.body.append(layer, rotate);
@@ -105,6 +107,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     base.style.display = knob.style.display = 'none';
   };
   on(left, 'pointerdown', (e: PointerEvent) => {
+    closePanel();
     if (stickId !== -1) return;
     stickId = e.pointerId;
     left.setPointerCapture(e.pointerId);
@@ -136,6 +139,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
   };
   on(right, 'pointerdown', (e: PointerEvent) => {
+    closePanel();
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     right.setPointerCapture(e.pointerId);
     if (fingers.size === 2) {
@@ -191,13 +195,18 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     });
   };
   hold(sprint, (d) => { state.sprint = d; });
-  hold(fire, (d) => { state.fire = d; });
+  // Either trigger fires; a finger lifting off one doesn't let go while the other is down.
+  let fireA = false;
+  let fireB = false;
+  hold(fire, (d) => { fireA = d; state.fire = fireA || fireB; });
+  hold(fire2, (d) => { fireB = d; state.fire = fireA || fireB; });
   hold(gas, (d) => { state.gas = d; });
   hold(brake, (d) => { state.brake = d; });
   hold(drift, (d) => { state.handbrake = d; });
   hold(dive, (d) => { state.dive = d; });
   hold(rise, (d) => { state.rise = d; });
-  hold(use, (d) => { if (d) state.usePressed = true; });
+  // In a drone's seat the button is the way back to the body (Escape does that).
+  hold(use, (d) => { if (d) { if (state.drone) state.taps.push('Escape'); else state.usePressed = true; } });
   hold(jump, (d) => { if (d) state.jumpPressed = true; });
   hold(crouch, (d) => { if (d) state.crouchPressed = true; });
   hold(prone, (d) => { if (d) state.pronePressed = true; });
@@ -209,6 +218,33 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     e.stopPropagation();
     state.scope = !state.scope;
   });
+  const closePanel = (): void => { panel.classList.remove('open'); more.classList.remove('on'); };
+  const chip = (parent: HTMLElement, label: string, sub: string, run: () => void, lit = false): void => {
+    const c = el('div', `tc-chip${lit ? ' on' : ''}`);
+    c.innerHTML = `<span></span><small></small>`;
+    c.firstElementChild!.textContent = label;
+    c.lastElementChild!.textContent = sub;
+    on(c, 'pointerdown', (e: PointerEvent) => { e.stopPropagation(); run(); closePanel(); });
+    parent.append(c);
+  };
+  actions.replaceChildren();
+  chip(actions, 'GRENADE', 'F', () => state.taps.push('KeyF'));
+  chip(actions, 'DRONE', 'J', () => state.taps.push('KeyJ'));
+  chip(actions, 'BOMB DRONE', 'K', () => state.taps.push('KeyK'));
+  let slotKey = '';
+  const renderSlots = (): void => {
+    const key = state.slots.map((x) => `${x.slot}${x.on ? '*' : ''}`).join(',');
+    if (key === slotKey) return;
+    slotKey = key;
+    slotRow.replaceChildren();
+    for (const x of state.slots.filter((x) => !x.extra)) chip(slotRow, x.name.toUpperCase(), x.key, () => { state.pick = x.slot; }, x.on);
+  };
+  on(more, 'pointerdown', (e: PointerEvent) => {
+    e.stopPropagation();
+    const open = panel.classList.toggle('open');
+    more.classList.toggle('on', open);
+    if (open) renderSlots();
+  });
   on(map, 'pointerdown', (e: PointerEvent) => {
     e.stopPropagation();
     onMap?.();
@@ -219,46 +255,66 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     else void document.documentElement.requestFullscreen?.().then(() => (screen.orientation as LockableOrientation).lock?.('landscape')).catch(() => undefined);
   });
 
-  // Keep the car/foot button sets in step with the game.
+  // Keep the button set in step with the game: each state shows only its own buttons, where its layout puts them.
+  let shown = '';
+  const apply = (key: ReturnType<typeof layoutKey>, ids: ButtonId[]): void => {
+    for (const id of Object.keys(buttons) as ButtonId[]) {
+      const node = buttons[id];
+      const spot = SPOTS[key][id];
+      if (!spot || !ids.includes(id)) {
+        node.style.display = 'none';
+        continue;
+      }
+      node.style.display = 'flex';
+      node.style.width = node.style.height = `${spot.s}px`;
+      node.style.bottom = `calc(var(--sb) + ${spot.b}px)`;
+      node.style.right = spot.r !== undefined ? `calc(var(--sr) + ${spot.r}px)` : '';
+      node.style.left = spot.l !== undefined ? `calc(var(--sl) + ${spot.l}px)` : '';
+      node.classList.toggle('big', spot.s >= 80);
+    }
+    if (!ids.includes('more')) closePanel();
+  };
   const sync = window.setInterval(() => {
-    layer.classList.toggle('tc-car', state.driving);
-    layer.classList.toggle('tc-driveby', state.driving && state.driveBy && !state.flying);
-    layer.classList.toggle('tc-fly', state.flying);
-    layer.classList.toggle('tc-jet', state.flying && state.jet);
-    layer.classList.toggle('tc-armed', state.flying && state.gun);
-    // The HIMARS uses the tank's layout (a big FIRE, the scope button beside it) without the smoke button.
-    layer.classList.toggle('tc-tank', state.driving && (state.tank || state.himars));
-    layer.classList.toggle('tc-himars', state.driving && state.himars);
-    layer.classList.toggle('tc-foot', !state.driving && !state.riding);
-    layer.classList.toggle('tc-swim', !state.driving && !state.riding && state.swimming);
-    layer.classList.toggle('tc-ride', state.riding);
-    layer.classList.toggle('tc-c4', state.charges);
-    layer.classList.toggle('tc-board', state.riding && state.board);
-    crouch.classList.toggle('low', state.stance === 1);
-    prone.classList.toggle('low', state.stance === 2);
-    const ride = state.flying ? 'CLIMB' : state.riding ? (state.board ? 'OLLIE' : 'HOP') : 'RISE';
-    if (rise.textContent !== ride) rise.textContent = ride;
-    const under = state.flying ? 'DESCEND' : state.riding ? 'SHOVE' : 'DIVE';
-    if (dive.textContent !== under) dive.textContent = under;
-    use.textContent = state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const w = state.weapon;
     // Aiming switches off with a weapon you can't aim down (a melee weapon). In a tank the button is the machine gun.
     if (!w.scope && !(state.driving && (state.tank || state.himars))) state.scope = false;
+    const ls: LayoutState = {
+      driving: state.driving, flying: state.flying, jet: state.jet, gun: state.gun, driveBy: state.driveBy, tank: state.tank, himars: state.himars,
+      swimming: state.swimming, riding: state.riding, board: state.board, drone: state.drone, usable: state.usable, useLabel: state.useLabel,
+      melee: w.melee, sights: w.scope, reloadLabel: state.reloadLabel, charges: state.charges,
+    };
+    const key = layoutKey(ls);
+    const ids = visibleButtons(ls);
+    const sig = `${key}:${ids.join(',')}`;
+    if (sig !== shown) {
+      shown = sig;
+      apply(key, ids);
+    }
+    layer.classList.toggle('tc-car', state.driving);
+    layer.classList.toggle('tc-fly', state.flying);
+    layer.classList.toggle('tc-foot', !state.driving && !state.riding);
+    layer.classList.toggle('tc-swim', !state.driving && !state.riding && state.swimming);
+    crouch.classList.toggle('low', state.stance === 1);
+    prone.classList.toggle('low', state.stance === 2);
+    const ride = state.flying || state.drone ? 'CLIMB' : state.riding ? (state.board ? 'OLLIE' : 'HOP') : 'RISE';
+    if (rise.textContent !== ride) rise.textContent = ride;
+    const under = state.flying || state.drone ? 'DESCEND' : state.riding ? 'SHOVE' : 'DIVE';
+    if (dive.textContent !== under) dive.textContent = under;
+    use.textContent = state.drone ? 'EXIT' : state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const scopeLabel = state.driving && state.tank ? 'MG' : state.driving && state.himars ? 'LAY' : 'AIM';
     if (scope.textContent !== scopeLabel) scope.textContent = scopeLabel;
-    layer.classList.toggle('tc-gun', !w.melee);
-    layer.classList.toggle('tc-scoped', w.scope);
     scope.classList.toggle('on', state.scope);
-    fire.textContent = state.fireLabel || (state.driving && state.tank ? 'CANNON' : state.driving && state.himars ? 'SALVO' : state.driving ? 'SHOOT' : w.melee ? 'SWING' : 'FIRE');
-    layer.classList.toggle('tc-pass', !!state.reloadLabel);
+    const fireLabel = state.fireLabel || (state.driving && state.tank ? 'CANNON' : state.driving && state.himars ? 'SALVO' : state.driving ? 'SHOOT' : state.drone ? 'DROP' : w.melee ? 'SWING' : 'FIRE');
+    fire.textContent = fire2.textContent = fireLabel;
     const again = state.flying ? 'GEAR' : state.reloadLabel || 'RELOAD';
     if (reload.textContent !== again) reload.textContent = again;
-    const sprintLabel = state.flying ? (state.jet ? 'MISSILE' : 'ROCKETS') : 'SPRINT';
+    const sprintLabel = state.drone ? 'BOOST' : state.flying ? (state.jet ? 'MISSILE' : 'ROCKETS') : 'SPRINT';
     if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
     const counter = state.driving && state.tank && !state.flying ? 'SMOKE' : 'FLARE';
     if (flare.textContent !== counter) flare.textContent = counter;
     const label = state.flying ? 'HOVER' : w.name.toUpperCase() || 'WEAPON';
     if (swap.textContent !== label) swap.textContent = label;
+    if (panel.classList.contains('open')) renderSlots();
   }, 100);
   cleanups.push(() => clearInterval(sync));
 
