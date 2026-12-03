@@ -39,9 +39,11 @@ export function infectedMaterial(source: THREE.Material): THREE.Material {
   // burn-view.ts gives it a copy with a darker colour, the same shader).
   m.color = new THREE.Color(1, 1, 1);
   const base = src.map ? texture(src.map).rgb.mul(color(src.color)) : vec3(src.color.r, src.color.g, src.color.b);
-  // Drained: pull the colour towards its grey, then into green-grey, and darken it.
+  // Drained: pull the colour most of the way to its grey, then into a sickly green-grey, and darken it. Strong enough
+  // that a crowd of them reads as the infected from 30 m and more, where blood and rips are too small to see: the
+  // street's bright shirts go to one grimy olive-grey.
   const grey = dot(base, vec3(0.3, 0.59, 0.11));
-  const drained = mix(base, vec3(grey), 0.55).mul(vec3(0.78, 0.95, 0.7)).mul(0.82);
+  const drained = mix(base, vec3(grey), 0.78).mul(vec3(0.74, 0.9, 0.6)).mul(0.72);
   // Height above the street as a share of a body (zombies stand on the ground), and noise over the body texture's own
   // coordinates: smooth within each patch of the skin or clothes, and it needs nothing else about the mesh.
   const h = positionWorld.y.div(BODY_HEIGHT);
@@ -52,7 +54,8 @@ export function infectedMaterial(source: THREE.Material): THREE.Material {
   // Blood: blotches down the chest and arms, and heavy over the face and neck.
   const chest = smoothstep(0.4, 0.5, h).mul(smoothstep(0.9, 0.84, h));
   const face = smoothstep(0.86, 0.9, h);
-  const blood = smoothstep(0.62, 0.68, n1.mul(0.65).add(n2.mul(0.35))).mul(chest).add(smoothstep(0.42, 0.55, n3.mul(0.6).add(n2.mul(0.4))).mul(face)).clamp(0, 1);
+  // The chest blotches are big enough to carry at a distance: a dark soaked bib from the chin down.
+  const blood = smoothstep(0.5, 0.58, n1.mul(0.65).add(n2.mul(0.35))).mul(chest).add(smoothstep(0.38, 0.5, n3.mul(0.6).add(n2.mul(0.4))).mul(face)).clamp(0, 1);
   // Dirt creeping up from the feet.
   const dirt = smoothstep(0.5, 0.0, h).mul(n2.mul(0.5).add(0.5));
   // Rips: patches of the clothes worn through to pale skin.
@@ -173,12 +176,16 @@ export function poseInfected(avatar: THREE.Object3D, f: InfectedFrame): void {
   v.fwd.set(-Math.sin(f.yaw), 0, -Math.cos(f.yaw));
   v.right.set(v.fwd.z, 0, -v.fwd.x);
   const sway = Math.sin(f.time * 1.7 + f.seed * 5.3);
-  const lean = (f.running ? 0.38 : 0.3) + f.lunge * 0.3 + sway * 0.04;
+  const lean = (f.running ? 0.5 : 0.44) + f.lunge * 0.25 + sway * 0.05;
   turnBone(rig.spine, v.right, lean * 0.6);
   if (rig.spine1) turnBone(rig.spine1, v.right, lean * 0.4);
+  // A lurching stagger: the trunk rolls side to side, lopsided to one side per zombie, which reads as "wrong" from far
+  // further off than the face does.
+  const roll = Math.sin(f.time * 2.6 + f.seed * 4.1) * 0.13 + (f.seed % 3 === 0 ? 0.1 : f.seed % 3 === 1 ? -0.1 : 0);
+  turnBone(rig.spine, v.fwd, roll * (1 - f.lunge));
   if (rig.head) {
     // The head hangs to one side and lolls, and snaps up at the victim in a lunge.
-    turnBone(rig.head, v.fwd, 0.32 * Math.sin(f.time * 1.1 + f.seed * 2.1) + (f.seed % 2 ? 0.2 : -0.2));
+    turnBone(rig.head, v.fwd, 0.36 * Math.sin(f.time * 1.1 + f.seed * 2.1) + (f.seed % 2 ? 0.32 : -0.32));
     turnBone(rig.head, v.right, -0.2 - f.lunge * 0.3);
   }
   const reachOut = (f.running ? 0.42 : 0.62) + f.lunge * 0.35;
@@ -192,7 +199,9 @@ export function poseInfected(avatar: THREE.Object3D, f: InfectedFrame): void {
     const upperLen = shoulder.distanceTo(elbow0);
     const lowerLen = elbow0.distanceTo(hand.getWorldPosition(v.goal));
     const bob = Math.sin(f.time * 2.3 + f.seed * 3.1 + (side === 'L' ? 0 : 1.4)) * 0.05;
-    v.goal.copy(shoulder).addScaledVector(v.fwd, reachOut + lowerLen * 0.4).addScaledVector(v.right, sign * 0.12).addScaledVector(v.up, -0.1 + bob + f.lunge * 0.12);
+    // Arms held out near shoulder height, the classic silhouette; one in four lets its weaker arm sag lower.
+    const sag = (f.seed % 4 === 0 && side === 'L') || (f.seed % 4 === 2 && side === 'R') ? -0.3 : 0;
+    v.goal.copy(shoulder).addScaledVector(v.fwd, reachOut + lowerLen * 0.4).addScaledVector(v.right, sign * 0.12).addScaledVector(v.up, -0.02 + sag + bob + f.lunge * 0.12);
     v.pole.copy(v.up).multiplyScalar(-1).addScaledVector(v.right, sign * 0.6);
     const { elbow } = solveElbow(shoulder, v.goal, upperLen, lowerLen, v.pole);
     aimBone(upper, fore.getWorldPosition(new THREE.Vector3()), elbow);
