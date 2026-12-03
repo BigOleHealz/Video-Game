@@ -86,13 +86,88 @@ function room(tower: TowerId, floor: number, label: string, kind: RoomKind, x: n
   };
 }
 
-/** A lift core 2.56 m wide and 2.26 m deep against a lobby's south wall (z1), its doors facing north into the lobby. */
-function core(x0: number, z1: number): Pick<Tower, 'core' | 'lift' | 'liftOut'> {
-  const x1 = x0 + 2.56;
+/** A lift car's share of a core's width. */
+export const LIFT_CAR_WIDTH = 2.56;
+
+/**
+ * A lift core `cars` cars wide (2.56 m each) and 2.26 m deep against a lobby's south wall (z1), its doors facing north
+ * into the lobby. Use anywhere in front of its doors calls the lift.
+ */
+function core(x0: number, z1: number, cars = 1): Pick<Tower, 'core' | 'lift' | 'liftOut'> {
+  const x1 = x0 + LIFT_CAR_WIDTH * cars;
   const z0 = z1 - 2.26;
   const x = (x0 + x1) / 2;
-  return { core: { x0, x1, z0, z1 }, lift: { x, z: z0 - 0.7, radius: 1.4 }, liftOut: { x, z: z0 - 1, yaw: NORTH } };
+  return { core: { x0, x1, z0, z1 }, lift: { x, z: z0 - 0.7, radius: 1.4 + (cars - 1) * 0.9 }, liftOut: { x, z: z0 - 1, yaw: NORTH } };
 }
+
+/**
+ * Floor 18 of Hotel Maravela, in room-local metres (x east, z south, from the room's middle): a corridor `corridor` wide
+ * down the middle from the lift, solid behind its west wall (the rooms there are shut), and on the east a guest room
+ * open through its door: a bathroom pod by the door, a king bed with its head on the north wall, a desk on the south
+ * wall and an armchair by the window on the east wall (the tower's east face, over avenue 0).
+ */
+export const GUEST_FLOOR = { hx: 6.8, corridor: 2.6, wall: 0.2 } as const;
+export const GUEST_ROOM = {
+  /** The room inside its walls. */
+  x0: GUEST_FLOOR.corridor / 2 + GUEST_FLOOR.wall,
+  x1: GUEST_FLOOR.hx,
+  z0: -2.6,
+  z1: 2.6,
+  /** The doorway in the corridor wall. */
+  door: { z0: -1.9, z1: -0.9 },
+  bath: { x0: GUEST_FLOOR.corridor / 2 + GUEST_FLOOR.wall, x1: 3.4, z0: 0.2, z1: 2.6 },
+  bed: { x: 4.75, z: -1.55, hx: 0.95, hz: 1.05, h: 0.62 },
+  nightstands: [{ x: 3.5, z: -2.35 }, { x: 6.1, z: -2.35 }],
+  desk: { x: 4.7, z: 2.35, hx: 0.9, hz: 0.25, h: 0.76 },
+  chair: { x: 6.2, z: 1.0, hx: 0.42, hz: 0.42, h: 0.85 },
+} as const;
+
+function guestFloorProps(): LocalBox[] {
+  const { hx, corridor, wall } = GUEST_FLOOR;
+  const c = corridor / 2;
+  const g = GUEST_ROOM;
+  const H = 3;
+  const span = (x0: number, x1: number, z0: number, z1: number, h = H): LocalBox => ({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, h });
+  return [
+    // The shut rooms behind the corridor's west wall, and the ones north and south of the open room.
+    span(-hx, -c, -8, 8),
+    span(c, hx, -8, g.z0),
+    span(c, hx, g.z1, 8),
+    // The corridor's east wall either side of the open room's door.
+    span(c, c + wall, g.z0, g.door.z0),
+    span(c, c + wall, g.door.z1, g.z1),
+    // The bathroom pod, the bed, the nightstands, the desk and the armchair.
+    span(g.bath.x0, g.bath.x1, g.bath.z0, g.bath.z1),
+    { ...g.bed },
+    ...g.nightstands.map((n) => ({ x: n.x, z: n.z, hx: 0.24, hz: 0.22, h: 0.55 })),
+    { ...g.desk },
+    { ...g.chair },
+  ];
+}
+
+/** The penthouse's furniture (room-local, the windows on the south side, the lift on the north wall). */
+export const PENTHOUSE = {
+  sofa: { x: -5, z: 0.9, hx: 1.6, hz: 0.5, h: 0.82 },
+  coffee: { x: -5, z: 2.7, hx: 0.75, hz: 0.45, h: 0.42 },
+  armchairs: [{ x: -6.7, z: 4.4 }, { x: -3.3, z: 4.4 }],
+  dining: { x: 0.6, z: -1.2, hx: 1.25, hz: 0.55, h: 0.76 },
+  bar: { x: -6.2, z: -6.55, hx: 1.8, hz: 0.4, h: 1.05 },
+  /** The walnut screen between the lounge and the bedroom, from the north wall. */
+  screen: { x: 4.3, z: -3.6, hx: 0.12, hz: 3.4, h: 3.6 },
+  bed: { x: 7.9, z: 1.6, hx: 1.1, hz: 1.05, h: 0.62 },
+  nightstands: [{ x: 8.72, z: -0.0 }, { x: 8.72, z: 3.2 }],
+} as const;
+
+const PENTHOUSE_PROPS: LocalBox[] = [
+  PENTHOUSE.sofa,
+  PENTHOUSE.coffee,
+  ...PENTHOUSE.armchairs.map((a) => ({ x: a.x, z: a.z, hx: 0.45, hz: 0.45, h: 0.85 })),
+  PENTHOUSE.dining,
+  PENTHOUSE.bar,
+  PENTHOUSE.screen,
+  PENTHOUSE.bed,
+  ...PENTHOUSE.nightstands.map((n) => ({ x: n.x, z: n.z, hx: 0.25, hz: 0.24, h: 0.55 })),
+];
 
 /** A row of desks in an open-plan office: pairs facing each other. */
 function desks(columns: readonly number[], rows: readonly number[]): LocalBox[] {
@@ -106,18 +181,14 @@ export const TOWERS: readonly Tower[] = [
     building: 'hero-maravela',
     // The east face (x -9) onto avenue 0's sidewalk.
     door: { x: -9.15, z: -27.75, out: 1 },
-    // Beside the stairwell (the lobby's south-west corner), clear of the south door and the wider stair.
-    ...core(-21.5, -21),
+    // Beside the stairwell (the lobby's south-west corner), clear of the south door and the wider stair: a bank of two
+    // cars across the lobby from the reception (towers/hotel-lobby.ts).
+    ...core(-21.5, -21, 2),
     rooms: [
-      // A guest floor: a corridor between the room doors (the rooms themselves are behind the walls).
-      room('maravela', 18, 'Floor 18', 'corridor', 65, 170, 2.2, 8, 3, []),
-      // The penthouse suite: lounge, dining table, bed, with the windows all down the south side.
-      room('maravela', 41, 'Penthouse', 'suite', 90, 170, 9, 7, 3.6, [
-        { x: -4.5, z: 2.5, hx: 1.5, hz: 0.5, h: 0.8 },
-        { x: -4.5, z: 0.8, hx: 0.6, hz: 0.6, h: 0.45 },
-        { x: 0.5, z: -1, hx: 1.1, hz: 0.6, h: 0.76 },
-        { x: 5.8, z: 1.5, hx: 1.1, hz: 1.2, h: 0.6 },
-      ]),
+      // A guest floor: the corridor from the lift, the doors of the rooms either side, and one room open (GUEST_ROOM).
+      room('maravela', 18, 'Floor 18', 'corridor', 65, 170, GUEST_FLOOR.hx, 8, 3, guestFloorProps()),
+      // The penthouse suite: a lounge before the windows, a dining table, a bar, and the bedroom behind a walnut screen.
+      room('maravela', 41, 'Penthouse', 'suite', 90, 170, 9, 7, 3.6, PENTHOUSE_PROPS),
     ],
   },
   {

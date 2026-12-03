@@ -4,11 +4,13 @@ import type { BlockLayout, DestructibleBuilding, Destruction, Stairwell } from '
 import type { AssetLibrary } from '../assets';
 import type { QualityProfile } from '../quality';
 import { assemble, hexToLinear, type KitPieces, type MergedPart, type PiecePart } from './assemble';
-import { buildCaps, chunkPart, compactIndex, cutOut, VERTEX_STRIDE, type Caps, type ChunkedPart, type CutBox } from './chunk-skin';
+import { compactIndex, cutOut, VERTEX_STRIDE, type Caps, type ChunkedPart, type CutBox } from './chunk-skin';
 import { planBuilding, storeys, walkInBase, walkInFloor } from './plan';
 import { SHADOW_ONLY_LAYER, shadowProxy } from '../shadow-casters';
 import { lodLevel, shellGeometry } from './shell';
 import { buildInteriors, fixedOf, NO_MODELS, type Modelled } from './interior';
+import { buildingShell, chunkedPlacements, mergeByMaterial, mergeCaps } from './skin-data';
+import type { SkinSource } from './skin-store';
 
 export const KIT_MODEL = 'kit/building-kit';
 /** Interior light strength at full night, in candela. */
@@ -367,6 +369,14 @@ export const INTERIOR_RANGE = { low: 28, medium: 48, high: 72 } as const;
  * Far away (the cell's LOD), an intact building is one shell box like the kit city's; a damaged one keeps drawing its
  * chunks so its breach shows from afar. Rooms draw only within INTERIOR_RANGE of the camera.
  */
+/** A source that works every building out afresh (no SkinStore: tests, and the plain fallback). */
+function freshSource(pieces: KitPieces, layout: BlockLayout, destruction: Destruction, modelled: Modelled): SkinSource {
+  return {
+    shell: (b) => buildingShell(pieces, layout, b, destruction.chunks),
+    interiors: (b) => buildInteriors([b], destruction.chunks.slice(b.first, b.first + b.count), modelled),
+  };
+}
+
 export class ChunkSkin {
   readonly group = new THREE.Group();
   private parts: SkinPart[] = [];
@@ -395,30 +405,24 @@ export class ChunkSkin {
   /** The storey the camera is in, by building index, for the buildings it is inside (or -1: near, outside). */
   private storeyOf = new Map<number, number>();
 
-  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity, chunked: (b: DestructibleBuilding) => boolean = () => true, furnitureShadows = true, modelled: Modelled = NO_MODELS) {
+  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity, chunked: (b: DestructibleBuilding) => boolean = () => true, furnitureShadows = true, modelled: Modelled = NO_MODELS, source: SkinSource = freshSource(kit.pieces, layout, destruction, { ...modelled, lean: !furnitureShadows })) {
     this.group.name = 'kit-destructible';
     this.buildings = buildings;
     this.ids = new Set(buildings.map((b) => b.index));
     const cut = buildings.filter(chunked);
     this.chunked = new Set(cut.map((b) => b.index));
-    // A tower's upper floors only: its storeys below them are drawn whole with the kit city (buildCity's `lower`).
-    const placements = cut.flatMap((b) => planBuilding(b.footprint, layout, b.plan.stairwell ? [b.plan.stairwell.shaft] : []).filter((p) => p.y >= b.ground - 0.01));
-    const chunks = buildings.flatMap((b) => destruction.chunks.slice(b.first, b.first + b.count));
-    // The kit's triangles belong to the exterior walls, the parapet and the roof; floors and partitions are drawn by
-    // the interior builder.
-    const outer = chunks.filter((c) => (c.kind === 'wall' || c.kind === 'roof') && this.chunked.has(destruction.buildingOf(c.id).index));
-    const shell = assemble(kit.pieces, placements.filter((p) => !p.interior));
-    // The kit's roof deck is whole; the stairwell's opening through it is cut out of the drawing (as the chunks leave it out).
-    const roofHoles = cut.flatMap((b) => (b.plan.stairwell?.roof ? [{ hole: b.plan.stairwell.hole, roof: b.plan.storeys.roof }] : []));
-    const inHole = (x: number, y: number, z: number): boolean => roofHoles.some((r) => x > r.hole.x0 && x < r.hole.x1 && z > r.hole.z0 && z < r.hole.z1 && y > r.roof - 0.32 && y < r.roof + 0.02);
-    for (const [name, merged] of shell) this.parts.push(this.add(kit.material(name), chunkPart(merged, outer, inHole), name, true));
-    // Fixed dressing (the café's counter and tables) never falls.
-    const inside = assemble(kit.pieces, placements.filter((p) => p.interior));
+    // Each cut building's kit walls cut along its chunks, and the caps of its chunks' cut faces (skin-data.ts): the costly
+    // part, kept per building by the session's SkinStore so a cell rebuilt for one tower doesn't redo its neighbours.
+    const shells = cut.map((b) => source.shell(b));
+    for (const [name, part] of mergeByMaterial(shells.map((s) => s.shell))) this.parts.push(this.add(kit.material(name), part, name, true));
+    // Fixed dressing (the café's counter and tables) never falls. (A tower's upper floors only: its storeys below are
+    // drawn whole with the kit city, buildCity's `lower`.)
+    const inside = assemble(kit.pieces, cut.flatMap((b) => chunkedPlacements(b, layout)).filter((p) => p.interior));
     meshes(this.group, kit, inside, this.geometries);
     // Furniture and floors (everything but the plaster walls and ceilings) cast shadows only on Medium and up: on Low the
     // sun's shadow pass would draw every room's furniture a second time, for shadows that only fall through windows.
-    for (const [name, part] of buildInteriors(buildings, chunks, modelled)) this.interior.push(this.add(name === 'plaster' || name === 'tile' ? kit.roomMaterial(name) : kit.material(name), part, `room-${name}`, furnitureShadows || name === 'plaster'));
-    this.caps = buildCaps(chunks.filter((c) => c.kind !== 'partition' && this.chunked.has(destruction.buildingOf(c.id).index)));
+    for (const [name, part] of mergeByMaterial(buildings.map((b) => source.interiors(b)))) this.interior.push(this.add(name === 'plaster' || name === 'tile' ? kit.roomMaterial(name) : kit.material(name), part, `room-${name}`, furnitureShadows || name === 'plaster'));
+    this.caps = mergeCaps(shells.map((s) => s.caps));
     // Only faces that are real cuts (something touches across them) need a core cap.
     const keep = this.caps.part.keys.map((k) => (this.caps.across.get(k)?.length ?? 0) > 0);
     const filtered: ChunkedPart = { vertices: this.caps.part.vertices, keys: [], start: [], count: [] };

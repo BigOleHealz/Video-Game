@@ -48,6 +48,7 @@ import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/ca
 import { heightAt } from './water/waves';
 import { VenueProps } from './venue-props';
 import { buildCity, ChunkSkin, INTERIOR_RANGE, Kit } from './kit/kit-view';
+import { SkinStore } from './kit/skin-store';
 import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
 import { GlassView, paneWallChunks } from './glass-view';
 import { CarGlassView } from './car-glass-view';
@@ -84,6 +85,8 @@ import { CasinoUi } from './casino-ui';
 import { ROULETTE_FELT_Y, rouletteCamera, spotAt, spotPoint } from './casino-roulette';
 import { CASINO_ROOM_FILL, CasinoRoom, stoolEye, TABLE_SEAT } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
+import { HotelLobbyView } from './hotel-lobby';
+import { HotelFloorView } from './hotel-floors';
 import { EstateHousesView } from './estate-houses';
 import { PalazzoMareView } from './palazzo-mare-view';
 import { EstateUi } from './estate-ui';
@@ -300,6 +303,8 @@ const CLUB_ROOM_FAR = 22;
 const CLUB_ENV = 0.14;
 /** Low has no point lights in the club (adding one rebuilds every shader in the city, a long hitch on a phone): more fill. */
 const CLUB_ENV_LOW = 0.3;
+/** Hotel Maravela's lobby: the same hall's light, brighter, so its marble reflects a warm room rather than the sky. */
+const HOTEL_ENV = 0.16;
 
 /** The bank's rooms as the camera sees them: inside, it comes in closer and stays under the room's ceiling. */
 const bankIndoors = (x: number, z: number): { room: { ceiling: number } } | null => {
@@ -524,6 +529,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let streamer: CellStreamer | null = null;
   /** Rebuilds the cells whose towers were damaged or rebuilt since the last call (set up with the kit). */
   let reloadCells = (): void => {};
+  let skinStore: SkinStore | null = null;
+  disposers.push(() => skinStore?.dispose());
   /** For tests: how many tower cells were rebuilt, and how long the last batch took (ms, on the main thread). */
   const towerReloads = { count: 0, ms: 0 };
   // Without the kit (dev capsules, e2e without built assets) every chunk is a plain box: nothing is chunked.
@@ -550,10 +557,24 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const reloads = new Set<string>();
     // Damaged, or a window shot out (a hole to climb in through): its upper floors are drawn as chunks with their rooms.
     const opened = (b: (typeof towers)[number]): boolean => sim.destruction.downIn(b) > 0 || sim.windowOpenIn(b.id);
+    // Each walk-in's chunked walls and rooms, kept while its cell is loaded; a tower hit for the first time has its walls
+    // cut in a worker before its cell is rebuilt, so the hit doesn't stall the frame (kit/skin-store.ts).
+    // (Rooms as the cell skin draws them: Low's lean furniture, kit-view.ts.)
+    skinStore = new SkinStore(kit.pieces, layout, sim.destruction, { ...VenueProps.models(assets, profile.tier), lean: profile.tier === 'low' }, () => new Worker(new URL('./kit/skin-worker.ts', import.meta.url), { type: 'module' }));
+    const preparing = new Set<number>();
     refreshTowers = () => {
       for (const b of towers) {
         if (opened(b) === chunkedTowers.has(b.index)) continue;
         const { cx, cz } = cellOf(b.footprint.x, b.footprint.z);
+        if (opened(b) && skinStore?.async && !skinStore.ready(b) && streamer?.has(cx, cz)) {
+          if (preparing.has(b.index)) continue;
+          preparing.add(b.index);
+          void skinStore.prepare(b).then(() => {
+            preparing.delete(b.index);
+            refreshTowers();
+          });
+          continue;
+        }
         reloads.add(`${cx},${cz}`);
       }
     };
@@ -569,6 +590,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       reloads.clear();
       towerReloads.ms = performance.now() - t;
     };
+    const cellWalkIns = new Map<string, { owner: object; ids: number[] }>();
+    const retainSkins = (): void => skinStore?.retain(new Set([...cellWalkIns.values()].flatMap((c) => c.ids)));
     towerState = () => towers.map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: chunkedTowers.has(b.index) }));
     streamer = new CellStreamer((cx, cz) => {
       const inCell = byCell.get(cellKey(cx, cz)) ?? [];
@@ -592,7 +615,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         return w ? [[b.id, w] as const] : [];
       }));
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged, stairs) : null;
-      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier)) : null;
+      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier), skinStore ?? undefined) : null;
+      // A cell with a tower is rebuilt when the tower is hit or rebuilt: it keeps its walk-ins' skins in the store, so
+      // that rebuild reuses them (a rebuild of the cell takes over the entry first). Other cells keep nothing there.
+      const owner = {};
+      const key = cellKey(cx, cz);
+      if (walkIns.some((b) => b.ground > 0)) cellWalkIns.set(key, { owner, ids: walkIns.map((b) => b.index) });
+      retainSkins();
       if (city) group.add(city.group);
       if (chunked) {
         group.add(chunked.group);
@@ -610,6 +639,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           chunked?.update(distance);
         },
         dispose: () => {
+          if (cellWalkIns.get(key)?.owner === owner) {
+            cellWalkIns.delete(key);
+            retainSkins();
+          }
           if (city) glassView.detach(city.group);
           if (chunked) glassView.detach(chunked.group);
           city?.dispose();
@@ -1314,12 +1347,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let casino: CasinoStateMessage | null = null;
   let casinoRoom: CasinoRoom | null = null;
   /** The hero-tower room the local player is in, built on the way in and disposed on the way out. */
-  let towerRoom: TowerRoomView | null = null;
+  let towerRoom: TowerRoomView | HotelFloorView | null = null;
   /** The views out of the current tower's windows, captured on the way in and freed on the way out. */
   let towerViews = new Map<string, THREE.RenderTarget>();
   const doors = towerDoors();
   doors.group.name = 'tower-doors';
   world.scene.add(doors.group);
+  /** Hotel Maravela's lobby, drawn over its walk-in ground floor when the camera comes near (hotel-lobby.ts). */
+  const hotelLobby = new HotelLobbyView(haveAssets ? assets : null, { textureSize: profile.kitTextureSize, low: profile.tier === 'low', environment: { load: () => interiorLight.load('music-hall'), intensity: HOTEL_ENV } });
+  world.scene.add(hotelLobby.group);
+  disposers.push(() => hotelLobby.dispose());
   /** Lantern Point's estates: the safe-cracking overlay (the houses themselves are walked into). */
   const estateUi = new EstateUi(detectTouch(location.search), (item) => connection.sendEstate(item), (index, strength, found) => {
     const safe = ESTATES[index]?.safe;
@@ -1702,6 +1739,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(seaLife.group);
   seaLife.onBlood = (x, y, z, amount) => {
     if (goreSetting !== 'off') fx.blood(x, y, z, amount, BAY_CURRENT);
+  };
+  seaLife.onBite = (x, y, z, amount) => {
+    if (goreSetting === 'off') return;
+    fx.biteBlood(x, y, z, goreSetting === 'reduced' ? amount * 0.6 : amount, BAY_CURRENT);
   };
   seaLife.onBreath = (x, z, size) => fx.breath(x, z, size);
   /** The reef's fish schools and the speargun's overlay. */
@@ -2898,7 +2939,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get walkIns() { return sim.destruction.buildings.map((b) => ({ id: b.id, index: b.index, x: b.footprint.x, z: b.footprint.z, w: b.footprint.w, d: b.footprint.d, h: b.footprint.h, doors: b.plan.doors, rooms: b.plan.rooms.length, furniture: b.plan.furniture.length, chunks: b.count, down: sim.destruction.downIn(b) })); },
     get skins() { return skins.size; },
     /** The towers (destructible upper floors): how much of each is down, and whether its cell draws it chunked. */
-    get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms }; },
+    get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms, skins: skinStore ? { ...skinStore.counts, ...skinStore.cached } : null }; },
     breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); refreshDoorGlass(); return ids.length; },
     /** A round landing at a point, on this client only (screenshots): a hole if it's on a standing pane. */
     shootGlass(x: number, y: number, z: number) { return glassView.shots([{ to: [x, y, z], target: 0 }]); },
@@ -3502,7 +3543,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         for (const t of towerViews.values()) t.dispose();
         towerViews = inTower && profile.towerView > 0 ? captureTowerViews(renderer, world.scene, inTower.tower, profile.towerView) : new Map();
       }
-      towerRoom = inTower ? new TowerRoomView(inTower, profile.tier !== 'low', towerViews.get(inTower.key)?.texture) : null;
+      const view = inTower ? towerViews.get(inTower.key)?.texture : undefined;
+      towerRoom = !inTower ? null : inTower.tower === 'maravela' ? new HotelFloorView(inTower, haveAssets ? assets : null, { lights: profile.tier !== 'low', textureSize: profile.kitTextureSize, environment: { load: () => interiorLight.load('music-hall'), intensity: HOTEL_ENV } }, view) : new TowerRoomView(inTower, profile.tier !== 'low', view);
       if (towerRoom) world.scene.add(towerRoom.group);
     }
 
@@ -4094,6 +4136,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
+    hotelLobby.update(camera.position, 1 - world.night);
     clubInterior?.update(frameDt, camera.position, estatePeople(self, remotes));
     // The club has no windows: inside it, daylight and the sky's light are off and the room's own lights and neon do the work.
     // Inside means the player is (the camera, for a debug view): a camera swung through the wall from the sidewalk isn't,
@@ -4211,11 +4254,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         audio.drownScream(mouth);
         gibs?.burst(mouth.x, mouth.y, mouth.z, profile.tier === 'low' ? 4 : 8);
       }
-      else if (e.kind === 'pulse') fx.blood(mouth.x, mouth.y, mouth.z, e.amount * 1.2, BAY_CURRENT);
+      else if (e.kind === 'pulse') fx.biteBlood(mouth.x, Math.min(mouth.y, WATER_LEVEL - 0.2), mouth.z, e.amount * 0.6, BAY_CURRENT);
       else {
         const at = ragdolls.tear(`p${e.victim}`, e.limb, tornAt) ?? mouth;
         gibs?.burst(at.x, at.y, at.z, profile.tier === 'low' ? 3 : 5, 1.6);
-        fx.blood(at.x, at.y, at.z, 1.6, BAY_CURRENT);
+        fx.biteBlood(at.x, Math.min(at.y, WATER_LEVEL - 0.2), at.z, 1.2, BAY_CURRENT);
       }
     }
     gibs?.update(frameDt);
