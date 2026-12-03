@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crosshairShown, flightLines, fuelLabel } from './hud';
+import { ammoLine, crosshairShown, flightLines, fuelLabel } from './hud';
 
 describe('fuel readout', () => {
   it('shows the tank, never 0% while there is any left, and the fill at a pump', () => {
@@ -39,5 +39,13 @@ describe('flight readout', () => {
     const jet = flightLines({ jet: true, altitude: 120, speed: 80, power: 0.75, gun: true, nozzle: 0, hover: false, gearUp: true, flares: 28 });
     expect(jet.mode).toBe('WINGBORNE · THR 75% · GEAR UP · FLARES 28');
     expect(flightLines({ jet: false, altitude: 30, speed: 10, power: 1, gun: true, flares: 0 }).mode).toBe('ROTOR 100% · FLARES 0');
+  });
+});
+
+describe('ammo readout', () => {
+  it('shows the magazine size where reloads are free, the spare rounds where they are finite, and a nudge when dry', () => {
+    expect(ammoLine(9, 12, undefined, 'SIDEARM')).toBe('<span>9</span>/ 12 SIDEARM');
+    expect(ammoLine(9, 12, 36, 'SIDEARM')).toBe('<span>9</span>/ 36 SIDEARM');
+    expect(ammoLine(0, 12, 0, 'SIDEARM')).toBe('<span>0</span>NO AMMO · BUY MORE SIDEARM');
   });
 });

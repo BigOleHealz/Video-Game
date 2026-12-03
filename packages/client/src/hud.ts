@@ -12,6 +12,9 @@ const CSS = `
 .hud-health{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 20px);width:180px;height:10px;border-radius:5px;background:rgba(0,0,0,.45);overflow:hidden}
 .hud-health b{display:block;height:100%;background:#e9e6df;transition:width .12s}
 .hud-health.low b{background:#ff4b3a}
+.hud-armor{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 12px);width:180px;height:5px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden;display:none}
+.hud-armor b{display:block;height:100%;background:#6fb7ff;transition:width .12s}
+.hud-ammo.out{color:#ff8a7a}
 .hud-car{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 36px);width:180px;height:6px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden;display:none}
 .hud-car b{display:block;height:100%;background:#7fb2e5}.hud-car.low b{background:#ff8a2a}
 .hud-air{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 36px);width:180px;height:6px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden;display:none}
@@ -69,13 +72,17 @@ const CSS = `
 .hud-himars{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .hud-himars b{display:block;width:160px;height:4px;margin:5px auto 0;background:rgba(255,255,255,.2)}.hud-himars b i{display:block;height:100%;background:#fff}
 .hud-himars small{display:block;opacity:.7;font-size:11px;margin-top:4px}
-@media (pointer:coarse){.hud-slots{display:none}.hud-stick{display:none!important}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{left:44%;transform:translateX(-50%);text-align:center;white-space:nowrap;bottom:calc(env(safe-area-inset-bottom) + 34px)}.hud-health{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 18px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
+@media (pointer:coarse){.hud-slots{display:none}.hud-stick{display:none!important}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{left:44%;transform:translateX(-50%);text-align:center;white-space:nowrap;bottom:calc(env(safe-area-inset-bottom) + 34px)}.hud-health{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 18px)}.hud-armor{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 10px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
 `;
 
 export interface HudState {
   health: number;
   weapon: number;
   ammo: number;
+  /** Spare rounds for the gun in hand (zombie rooms, where reloads are finite); undefined where reloads are free. */
+  reserve?: number | undefined;
+  /** Armor left, 0..1 (zombie rooms); undefined or 0 hides the bar. */
+  armor?: number | undefined;
   reloading: boolean;
   driving: boolean;
   /** Health of the car being driven, 0..1. */
@@ -229,6 +236,16 @@ export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear'
   return s.health > 0 && !s.driving && !s.sights && (!s.swimming || !!s.spear);
 }
 
+/**
+ * The ammo readout: rounds in the magazine over its size, or over the spare rounds where reloads are finite (zombie
+ * rooms), with a nudge to buy more once the gun is dry. Pure, for tests.
+ */
+export function ammoLine(ammo: number, magazine: number, reserve: number | undefined, name: string): string {
+  if (reserve === undefined) return `<span>${ammo}</span>/ ${magazine} ${name}`;
+  if (ammo + reserve === 0) return `<span>0</span>NO AMMO · BUY MORE ${name}`;
+  return `<span>${ammo}</span>/ ${reserve} ${name}`;
+}
+
 /** Crosshair, health, ammo, hit markers, a damage flash and the death screen. DOM only; one dispose(). */
 export class Hud {
   /** Whether this room has police at all (every mode has them today): without them there's no switch to offer. */
@@ -240,6 +257,8 @@ export class Hud {
   private bar: HTMLElement;
   private health: HTMLElement;
   private ammo: HTMLElement;
+  private armorBox: HTMLElement;
+  private armorBar: HTMLElement;
   private car: HTMLElement;
   private carBar: HTMLElement;
   private air: HTMLElement;
@@ -287,12 +306,14 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i><u></u><s></s><b></b><b></b><b></b><em></em></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-c4">RIGHT-CLICK / G: DETONATE</div><div class="hud-himars"><span></span><b><i></i></b><small>RIGHT-CLICK: LAY POD · MOUSE: AIM · FIRE: ROCKET (HOLD TO RIPPLE)</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-health"><b></b></div><div class="hud-armor"><b></b></div><div class="hud-dead">YOU DIED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-c4">RIGHT-CLICK / G: DETONATE</div><div class="hud-himars"><span></span><b><i></i></b><small>RIGHT-CLICK: LAY POD · MOUSE: AIM · FIRE: ROCKET (HOLD TO RIPPLE)</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
     this.health = q('.hud-health');
     this.bar = q('.hud-health b');
+    this.armorBox = q('.hud-armor');
+    this.armorBar = q('.hud-armor b');
     this.ammo = q('.hud-ammo');
     this.car = q('.hud-car');
     this.carBar = q('.hud-car b');
@@ -370,7 +391,11 @@ export class Hud {
     const w = WEAPONS[s.weapon];
     const name = (w?.name ?? '').toUpperCase();
     if (w?.kind === 'melee') this.ammo.innerHTML = `<span>${name}</span>`;
-    else this.ammo.innerHTML = s.reloading ? `<span>…</span>RELOADING` : `<span>${s.ammo}</span>/ ${w?.magazine ?? 0} ${name}`;
+    else this.ammo.innerHTML = s.reloading ? `<span>…</span>RELOADING` : ammoLine(s.ammo, w?.magazine ?? 0, s.reserve, name);
+    this.ammo.classList.toggle('out', s.reserve !== undefined && w?.kind !== 'melee' && s.ammo + s.reserve === 0);
+    const armor = !dead && (s.armor ?? 0) > 0;
+    this.armorBox.style.display = armor ? 'block' : 'none';
+    if (armor) this.armorBar.style.width = `${(s.armor! * 100).toFixed(1)}%`;
     this.scope.classList.toggle('on', !!s.scoped && !dead && !s.driving);
     if (s.scoped && s.scopeZoom !== undefined) {
       // The magnification, and how long you can still hold your breath (Shift).

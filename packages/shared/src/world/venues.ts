@@ -140,7 +140,7 @@ export const FACING_SIDE: Readonly<Record<Facing, number>> = { n: 0, e: 1, s: 2,
  * Who lives in each house: its street-floor rooms in order (walk-in.ts lays them out in a row, two rows in a deep house),
  * the household's palette, and what it adds to each room (walk-in.ts groupsFor).
  */
-export type HouseholdKind = 'beach-family' | 'retirees' | 'surfers' | 'grow-house';
+export type HouseholdKind = 'beach-family' | 'retirees' | 'surfers' | 'grow-house' | 'modern' | 'retro';
 
 export interface Household {
   kind: HouseholdKind;
@@ -167,3 +167,21 @@ export const HOUSEHOLDS: Readonly<Record<string, Household>> = {
 };
 
 export const householdOf = (id: string): Household | null => HOUSEHOLDS[id] ?? null;
+
+/**
+ * The upstairs flats' styles (docs/PLAN.md M6c): modern, retro, student (furnished like the surfers' share house) and
+ * family (like the beach family). One flat per storey; neighbouring storeys never repeat a style.
+ */
+export const FLAT_STYLES: readonly Household[] = [
+  { kind: 'modern', rooms: [], fabric: [0x8d969c, 0xd8d4cc, 0x3a3d40], wood: [0xd8c4a4, 0xe9e4da], paint: 0xf2f0ea, floor: 0xc9b89c },
+  { kind: 'retro', rooms: [], fabric: [0xd9822b, 0xc9a23a, 0x2f7f73, 0x8a4a2a], wood: [0x5a3c28, 0x6e4a32], paint: 0x9fc9a8, floor: 0x9a7350 },
+  { kind: 'surfers', rooms: [], fabric: [0x2f5d6e, 0x6e3f3a, 0x4f6b3c, 0x55524c], wood: [0xa98563, 0x8b6a4a], paint: 0xd6d2c8, floor: 0xb08a5e },
+  { kind: 'beach-family', rooms: [], fabric: [0x3d7dd9, 0xf2c14e, 0x5aa65a, 0xe58a3a], wood: [0xc9a77c, 0xd8bc92], paint: 0x9fd0d6, floor: 0xc9a77c },
+];
+
+/** A building's flat style on a storey. */
+export function flatStyleOf(id: string, storey: number): Household {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return FLAT_STYLES[(h + storey) % FLAT_STYLES.length]!;
+}
