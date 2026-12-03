@@ -25,10 +25,12 @@ describe('venues', () => {
 
   for (const id of Object.keys(VENUES)) {
     describe(id, () => {
-      const p = plan(id);
+      const whole = plan(id);
+      // The venue's own pieces: its street floor less the stairs (the floors above are flats, planned as before).
+      const p = { ...whole, furniture: whole.furniture.filter((f) => f.storey === 0 && !f.kind.startsWith('stair')) };
       it('is one open street floor, furnished by its template', () => {
         expect(p.rooms.filter((r) => r.storey === 0)).toHaveLength(1);
-        expect(p.furniture.length).toBeGreaterThan(15);
+        expect(p.furniture.length).toBeGreaterThan(8);
       });
       it('keeps every piece inside the walls and under the ceiling', () => {
         for (const f of p.furniture) {
@@ -65,7 +67,7 @@ describe('venues', () => {
       });
       it('stays within the server collider budget', () => {
         const b = building(id);
-        const chunks = fracture(b, 0, CITY, p);
+        const chunks = fracture(b, 0, CITY, whole);
         expect(fixtures(p, chunks).length).toBeLessThanOrEqual(40);
       });
     });

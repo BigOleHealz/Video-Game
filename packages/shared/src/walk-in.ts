@@ -70,7 +70,7 @@ export interface WalkInPartition {
   y1?: number;
 }
 
-export type RoomUse = 'shop' | 'stock' | 'cafe' | 'workshop' | 'living' | 'kitchen' | 'bedroom' | 'office' | 'lobby' | 'bar' | 'bodega';
+export type RoomUse = 'shop' | 'stock' | 'cafe' | 'workshop' | 'living' | 'kitchen' | 'bedroom' | 'office' | 'lobby' | 'bar' | 'bodega' | 'venue';
 
 export interface WalkInRoom extends PlanRect {
   storey: number;
@@ -85,7 +85,8 @@ export type FurnitureKind =
   // Venues (walk-in-venues.ts).
   | 'bar-counter' | 'back-bar' | 'stool' | 'drink-rail' | 'high-top' | 'pool-table' | 'wall-tv' | 'string-lights'
   | 'lining' | 'surfboard' | 'life-ring' | 'cooler' | 'counter-cage' | 'cig-rack' | 'atm' | 'hot-counter' | 'news-rack'
-  | 'ice-chest' | 'flyers' | 'ceiling-light' | 'floor-boards' | 'floor-checker';
+  | 'ice-chest' | 'flyers' | 'ceiling-light' | 'floor-boards' | 'floor-checker' | 'floor-tile'
+  | 'range-wall' | 'gun-wall' | 'display-case' | 'range-booth' | 'target' | 'kiosk' | 'board-rack' | 'clothes-rail' | 'spinner' | 'slushie';
 
 /**
  * One piece of furniture: a box `w` wide (its local x), `d` deep (local z, +z is its front) and `h` tall, standing on
@@ -341,7 +342,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     const venue = storey === 0 ? venueOf(b.id) : null;
     if (venue) {
       // A venue (venues.ts): one open floor, furnished by its template.
-      rooms.push({ ...rect(l0, l1, s0, s1), storey, use: venue.kind === 'beach-bar' ? 'bar' : 'bodega' });
+      rooms.push({ ...rect(l0, l1, s0, s1), storey, use: venue.kind === 'beach-bar' ? 'bar' : venue.kind === 'bodega' ? 'bodega' : 'venue' });
       continue;
     }
     const shopFloor = storey === 0 && (SHOPS.has(b.kind) || b.kind === 'garage' || b.kind === 'cafe');
@@ -470,7 +471,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
   }
   for (const room of rooms) {
     const venue = room.storey === 0 ? venueOf(b.id) : null;
-    if (venue) furniture.push(...venueFurniture(venue, { room, floor: lv[0]!.floor, ceiling: lv[0]!.ceiling, doors }));
+    if (venue) furniture.push(...venueFurniture(venue, { room, floor: lv[0]!.floor, ceiling: lv[0]!.ceiling, doors, blocked }));
     else furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked);
   }
   return { building: b, storeys: s, base, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
@@ -581,6 +582,7 @@ function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }): Group
     case 'cafe':
     case 'bar':
     case 'bodega':
+    case 'venue':
       return [];
     case 'lobby': {
       // A reception desk against a wall, facing sofas round low tables out in the room, armchairs and plants.
