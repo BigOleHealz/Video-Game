@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { DEFAULT_LOOK, EXTRAS, EYEWEAR, HATS, PLAYER_BODIES, type Look } from '@game/shared';
 import { disposeAccessories, dressBody } from './accessories';
-import { hatFit, tonesOf } from './outfit-dye';
+import { hatFit, kippahFit, kippahRim, tonesOf } from './outfit-dye';
 
 /** A stand-in body: the three bones accessories hang from, posed like a real rig's bind pose. */
 function rig(): THREE.Object3D {
@@ -78,5 +78,33 @@ describe('accessories', () => {
       expect(t.fit.watch.b, body.model).toBeLessThan(0.035);
       expect(t.ankle, body.model).toBeGreaterThan(0.05);
     }
+  });
+
+  it('has kippot in the hat list, each lying on the crown of every body, snug and within the head', () => {
+    const kippot = HATS.map((h, i) => ({ h, i: i + 1 })).filter(({ h }) => h.kind.startsWith('kippah'));
+    expect(kippot.length).toBeGreaterThanOrEqual(3);
+    for (let body = 0; body < PLAYER_BODIES.length; body++) {
+      const t = tonesOf(PLAYER_BODIES[body]!.model)!;
+      const hat = hatFit(t.fit);
+      const k = kippahFit(t.fit, t.faceZ);
+      // Closer to the scalp than a hat, never above it, and its rim well over the eyes and brow.
+      expect(k.crown, String(body)).toBeLessThan(hat.crown);
+      expect(k.crown, String(body)).toBeGreaterThanOrEqual(0.04);
+      expect(kippahRim(k.band, k.crown, k.rx) - t.fit.eyeY, String(body)).toBeGreaterThan(0.05);
+      for (const { i } of kippot) {
+        const model = rig();
+        dressBody(model, { ...DEFAULT_LOOK, body, hat: i });
+        const head = model.getObjectByName('Bip01_Head')!;
+        const piece = head.children.filter((c) => c.name === 'accessory');
+        expect(piece, `${body}/${i}`).toHaveLength(1);
+        model.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(piece[0]!);
+        // About 15 cm across (a kippah is a skullcap, not a hat's 20+), a few centimetres deep.
+        expect(box.max.x - box.min.x, `${body}/${i}`).toBeLessThan(0.175);
+        expect(box.max.x - box.min.x, `${body}/${i}`).toBeGreaterThan(0.1);
+        expect(box.max.y - box.min.y, `${body}/${i}`).toBeLessThan(0.06);
+      }
+    }
+    disposeAccessories();
   });
 });

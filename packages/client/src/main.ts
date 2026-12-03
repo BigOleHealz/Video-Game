@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
@@ -51,7 +51,7 @@ import { GlassView, paneWallChunks } from './glass-view';
 import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
-import { Skyline, skylineAnchor } from './skyline';
+import { Skyline } from './skyline';
 import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
@@ -477,7 +477,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let towerOutSince = 0;
   let towerRecaptured = false;
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
-  const skyline = new Skyline({ inner: profile.drawDistance * 2.2, outer: profile.drawDistance * 3.4, count: 110 });
+  const skyline = new Skyline({ rows: profile.skylineRows, fill: profile.skylineFill });
   world.scene.add(skyline.mesh);
   disposers.push(() => skyline.dispose(), () => smallCull.dispose());
   let streamer: CellStreamer | null = null;
@@ -545,7 +545,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !ownDrawn(b));
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
-      const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
+      // An intact tower's stair comes out through its kit-city roof.
+      const stairs = new Map(buildings.flatMap((b) => {
+        const w = destructibleById.get(b.id)?.plan.stairwell;
+        return w ? [[b.id, w] as const] : [];
+      }));
+      const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged, stairs) : null;
       const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier)) : null;
       if (city) group.add(city.group);
       if (chunked) {
@@ -1269,7 +1274,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   doors.group.name = 'tower-doors';
   world.scene.add(doors.group);
   /** Lantern Point's estates: the safe-cracking overlay (the houses themselves are walked into). */
-  const estateUi = new EstateUi(detectTouch(location.search));
+  const estateUi = new EstateUi(detectTouch(location.search), (item) => connection.sendEstate(item), (index, strength, found) => {
+    const safe = ESTATES[index]?.safe;
+    if (safe) audio.dialTick({ x: safe.x, y: 0.5, z: safe.z }, strength, found);
+  });
   /** Marina Sprint: the gates on the road and the lap clock. */
   const sprintView = new SprintView();
   world.scene.add(sprintView.group);
@@ -2492,6 +2500,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get estateDoors() { return estateHouses.doorsOpen(); },
     get estates() { return estateUi.latest; },
     get estatePrompt() { return estateUi.prompting; },
+    get estateDial() { return estateUi.dialing; },
     /** Keys of the tower floors whose window view was captured. */
     get towerViews() { return [...towerViews.keys()]; },
     /** Mean brightness of the top and bottom thirds of a captured window view (sky should be above ground), and its spread. */
@@ -3180,7 +3189,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Touch: SHOOT and ROCKETS show for any armed aircraft (the Black Hawk's pilot has only the missiles).
     input.touch.gun = !!flyingIn && (!!aircraftGun(flyingIn) || !!aircraftLauncher(flyingIn));
     // The jet on its wings (or rolling down the runway, nozzle aft): the mouse's vertical movement is its stick.
-    input.stickMode = !!flyingIn && isJet(flyingIn) && !hoverSet(flyingIn) && !flyingIn.wrecked && (flyingIn.health ?? 1) > 0;
+    // The jet wing is flown the same way: the mouse's vertical movement is its stick (shared/jet-wing.ts).
+    input.stickMode = (!!flyingIn && isJet(flyingIn) && !hoverSet(flyingIn) && !flyingIn.wrecked && (flyingIn.health ?? 1) > 0) || (!!predictor?.state && isJetWing(predictor.state));
     input.touch.tank = input.touch.driving && !!predictor?.vehicle && isTank(predictor.vehicle);
     input.touch.himars = input.touch.driving && !!predictor?.vehicle && isHimars(predictor.vehicle);
     // A Black Hawk's door gunner fires the minigun with the same SHOOT button.
@@ -3636,13 +3646,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // The jet on its wings is the exception: it flies where it's pointed, so the camera turns with it (the mouse only
       // looks around it), and looks along its nose up and down (the mouse's vertical is the stick).
       const jetChase = ownAir >= 0 && input.stickMode && hull ? jetCamera.update(hull, frameDt) : null;
-      if (!jetChase) jetCamera.reset();
+      // The jet wing's view looks along its flight path (the heading below is the glide's, with the player's look on top).
+      const wingChase = !jetChase && isJetWing(self) && input.stickMode ? jetCamera.update({ yaw: visual.yaw, pitch: -pathAngle(self) }, frameDt) : null;
+      if (!jetChase && !wingChase) jetCamera.reset();
       // A HIMARS laying its pod holds the view where it's aimed, as a tank's.
       const hullTurns = driving && (ownAir < 0 || !!jetChase) && !(predictor.vehicle && (isTank(predictor.vehicle) || (isHimars(predictor.vehicle) && (input.wantsSights || podUp(predictor.vehicle)))));
       // Flying a wingsuit the camera turns with the flight, as in a car, and swings in behind once it's spread.
       const glide = isWing(self) ? visual.yaw : null;
       input.yaw = chaseYaw.update(input.yaw, hullTurns ? (jetChase?.heading ?? visual.yaw) : carried && !("model" in carried && isTank(carried)) ? carried.yaw : glide, input.takeLooked(), frameDt);
-      if (jetChase) input.pitch = jetChase.pitch;
+      if (jetChase ?? wingChase) input.pitch = (jetChase ?? wingChase)!.pitch;
     }
 
     // Skateboards and bicycles: under their riders (ours where prediction puts us), the rest where they stand. Riders
@@ -4048,10 +4060,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       dockWake.wake();
       dockWake = null;
     }
-    // The distant city is a backdrop: it travels with the player, so no island ever walks into it.
-    // The screenshot camera takes it along too, or a shot far from the player lands inside the ring.
-    const skyAt = skylineAnchor(target, debug.view);
-    skyline.mesh.position.set(skyAt.x, 0, skyAt.z);
     // Its haze shader ignores the fog: under water it would hang in the murk as dark slabs.
     skyline.mesh.visible = !underwater.submerged;
     // The screenshot camera streams in the cells round what it looks at.

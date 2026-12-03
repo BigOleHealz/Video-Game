@@ -772,10 +772,10 @@ describe('estate state', () => {
       type: MessageType.EstateState,
       revision: 9,
       safes: [
-        { phase: 'cracking', progress: 0.5, cracker: 4, alarm: false, restockAt: 0 },
-        { phase: 'empty', progress: 1, cracker: 0, alarm: true, restockAt: 123456 },
+        { phase: 'cracking', dial: 2, cracker: 4, alarm: false, restockAt: 0 },
+        { phase: 'empty', dial: 0, cracker: 0, alarm: true, restockAt: 123456 },
       ],
-      you: { notice: 4, noticeSeq: 200 },
+      you: { notice: 4, noticeSeq: 200, dialTarget: 57 },
     } as const;
     expect(decode(encode({ ...msg, safes: [...msg.safes] }))).toEqual(msg);
     const bytes = new Uint8Array(encode({ ...msg, safes: [...msg.safes] }));
@@ -783,6 +783,10 @@ describe('estate state', () => {
     const bad = bytes.slice();
     bad[2 + 5] = 9; // first safe's phase
     expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+  it('round-trips a number tried at the dial', () => {
+    expect(decode(encode({ type: MessageType.EstateAction, item: 42 }))).toEqual({ type: MessageType.EstateAction, item: 42 });
+    expect(() => decode(new Uint8Array(encode({ type: MessageType.EstateAction, item: 42 })).slice(0, -1))).toThrow(ProtocolError);
   });
 });
 

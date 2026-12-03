@@ -60,7 +60,7 @@ describe('the jet wing on the server', () => {
       const health = room.sim.players.get(b.id)?.health ?? MAX_HEALTH;
       if (!isDead(room.sim.players.get(b.id)!)) room.sim.setPlayer(b.id, { ...flyer(), health });
       room.receiveInputs(a.id, [{ moveX: 0, moveZ: 0, yaw: 0, buttons: 0, select: Weapon.Stinger, ...input, seq: ++seq, view: room.tick }]);
-      room.receiveInputs(b.id, [{ moveX: 0, moveZ: 0, yaw: 0, buttons: throttle ? 0 : Buttons.Dive, seq: ++seqB, view: room.tick }]);
+      room.receiveInputs(b.id, [{ moveX: 0, moveZ: 0, yaw: 0, buttons: 0, seq: ++seqB, view: room.tick }]);
       room.step();
     };
     const aim = () => {
