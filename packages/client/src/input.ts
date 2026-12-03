@@ -40,6 +40,8 @@ const NO_RELOCK = new Set(['Escape', 'KeyM', 'MetaLeft', 'MetaRight', 'ControlLe
 /** Samples (30 Hz) a camera takes to ease back to the swim heading after a free-look. */
 const RECENTRE_SAMPLES = 8;
 
+/** A right-click shorter than this (ms) is a tap that toggles the drive-by aim. */
+const TAP_MS = 250;
 /** The most a single mouse event moves (px) that's taken as the hand's while aiming the mortar: larger is a glitch. */
 export const MAX_MOVEMENT = 250;
 
@@ -90,6 +92,21 @@ export class InputSampler {
   lookSink: ((dx: number, dy: number) => void) | null = null;
   /** Right mouse held. At the wheel it holds the sidearm out of the window (drive-by); on foot the body faces the aim. */
   aiming = false;
+  /**
+   * At the wheel (or in a gunner seat): a quick right-click tap leaves the drive-by aim on until the next tap, for a
+   * trackpad that can't hold one button while pressing another. Cleared by `aimContext` changing.
+   */
+  aimToggled = false;
+  /** When the right button went down at the wheel (ms), to tell a tap from a hold; 0 when it isn't a candidate tap. */
+  private rightDownAt = 0;
+  private aimContextKey = 0;
+  /** Set by the game each frame: the vehicle and seat (0 on foot or dead). A change drops the toggled aim. */
+  set aimContext(key: number) {
+    if (key === this.aimContextKey) return;
+    this.aimContextKey = key;
+    this.aimToggled = false;
+    this.rightDownAt = 0;
+  }
   /**
    * Aiming down the sights, toggled by a right-click on foot (the touch AIM button toggles its own). Only counts while
    * the game says the weapon in hand can be aimed (canSight); losing that lets go of it.
@@ -186,7 +203,7 @@ export class InputSampler {
   private stickUp = 0;
   /** The right mouse held, or the touch AIM toggle on: at the wheel, the drive-by's aim. */
   get wantsScope(): boolean {
-    return this.aiming || this.touch.scope;
+    return this.aiming || this.aimToggled || this.touch.scope;
   }
   /** The left mouse held or the touch fire button down (an aircraft's gun). */
   get firing(): boolean {
@@ -413,7 +430,7 @@ export class InputSampler {
       // Escape while flying one comes back to the body too.
       if (code === 'Escape' && this.droneKey !== null) this.select = this.droneKey;
     }
-    if (!down && code === 'Mouse2') this.aiming = false;
+    if (!down && code === 'Mouse2') this.rightUp();
     if (!down && code === 'Tab' && this.keys.has('Tab')) this.onHolster?.(false);
     if (down) this.keys.add(code);
     else this.keys.delete(code);
@@ -492,6 +509,8 @@ export class InputSampler {
     if (this.keys.has('Tab')) this.onHolster?.(false);
     this.keys.clear();
     this.aiming = false;
+    this.aimToggled = false;
+    this.rightDownAt = 0;
     this.sightsOn = false;
   }
   private onBlur = (): void => {
@@ -518,6 +537,7 @@ export class InputSampler {
     // Whatever was held when the pointer went is released (its mouseup may never come).
     this.keys.delete('Mouse0');
     this.aiming = false;
+    this.rightDownAt = 0;
   };
   private onLockError = (): void => {
     // Typically the click that brought the window back: focus arrives a moment later, and the click still counts as a
@@ -558,6 +578,12 @@ export class InputSampler {
     else if (this.mortarHeld && !this.touch.driving) this.aiming = true;
     else {
       this.aiming = true;
+      // At the wheel a tap toggles the aim on (on release, rightUp) and a press while it's on turns it off; holding
+      // still aims only while held.
+      if (this.touch.driving && !this.layingPod) {
+        if (this.aimToggled) this.aimToggled = false;
+        else this.rightDownAt = performance.now();
+      }
       // On foot a right-click toggles aiming down the sights; at the wheel holding it is the drive-by (a HIMARS's
       // driver toggles laying its pod instead).
       if ((!this.touch.driving || this.layingPod) && this.sightsAllowed) this.sightsOn = !this.sightsOn;
@@ -566,8 +592,14 @@ export class InputSampler {
   private onMouseUp = (e: MouseEvent): void => {
     this.dragging = false;
     if (e.button === 0) this.keys.delete('Mouse0');
-    if (e.button === 2) this.aiming = false;
+    if (e.button === 2) this.rightUp();
   };
+  /** The right button let go: a short press at the wheel leaves the aim toggled on (see aimToggled). */
+  private rightUp(): void {
+    this.aiming = false;
+    if (this.rightDownAt > 0 && this.touch.driving && performance.now() - this.rightDownAt < TAP_MS) this.aimToggled = true;
+    this.rightDownAt = 0;
+  }
   private onMouseMove = (e: MouseEvent): void => {
     if (!this.locked) {
       this.pointer = { x: e.clientX, y: e.clientY };
