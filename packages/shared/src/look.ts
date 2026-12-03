@@ -11,6 +11,11 @@ export interface PlayerBody {
   sex: 'female' | 'male';
   /** What the outfit is, for the editor's tiles. */
   style: 'casual' | 'business' | 'sporty' | 'hasidic';
+  /**
+   * Kept in the list (its model and code stay) but not offered: the picker skips it, no one is given it, and a saved
+   * look that still names it falls back to the default body. Set it back to re-enable the body.
+   */
+  hidden?: true;
 }
 
 /**
@@ -43,7 +48,8 @@ export const PLAYER_BODIES: readonly PlayerBody[] = [
   { model: 'characters/civilian-29', sex: 'female', style: 'casual' },
   { model: 'characters/civilian-30', sex: 'male', style: 'business' },
   // A Hasidic man: long black coat (rekel), white shirt, full beard, peyos and tzitzit. Hats and kippot from HATS.
-  { model: 'characters/civilian-33', sex: 'male', style: 'hasidic' },
+  // Hidden for now: not selectable. Remove `hidden` to offer him again.
+  { model: 'characters/civilian-33', sex: 'male', style: 'hasidic', hidden: true },
 ];
 
 /** Bytes in a look on the wire and in a save. */
@@ -132,7 +138,7 @@ const pick = (v: number, choices: number): number => (Number.isInteger(v) && v >
 /** A valid look from anything: out-of-range fields go back to their defaults, so an old save never breaks a body. */
 export function normalizeLook(look: Partial<Look> | null | undefined): Look {
   const l = look ?? {};
-  const body = Number.isInteger(l.body) && l.body! >= 0 && l.body! < PLAYER_BODIES.length ? l.body! : 0;
+  const body = Number.isInteger(l.body) && l.body! >= 0 && l.body! < PLAYER_BODIES.length && !PLAYER_BODIES[l.body!]!.hidden ? l.body! : 0;
   return {
     body,
     head: pick(l.head ?? 0, LOOK_CHOICES.head),
