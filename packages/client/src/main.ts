@@ -500,7 +500,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const byCell = buildingsByCell(layout);
     // Walk-in, destructible buildings stream by cell too, as a ChunkSkin each cell (their kit cut into chunks, and their rooms).
     const destructibleById = new Map(sim.destruction.buildings.map((b) => [b.id, b]));
-    destructionView.useKit(kit.debrisMaterial(0xb9ad9c), kit.material('concrete'));
+    destructionView.useKit(kit.debrisMaterial(0xffffff), kit.material('concrete'));
     // Towers lose only their upper floors. An intact tower is drawn whole in its cell's merged kit city, like any other
     // building, so it costs no extra draws; once damaged its cell is built again with the tower's lower storeys in the
     // city and its upper floors cut into chunks, with real rooms, in the cell's ChunkSkin (and back on its rebuild).
@@ -1472,7 +1472,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28, debug: params.has('audio'), touch: touchUi, footsteps: params.has('footsteps') });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low', profile.water.refraction);
-  const moundMaterial = kit ? kit.debrisMaterial(0x8e867a) : new THREE.MeshStandardNodeMaterial({ color: 0x8e867a, roughness: 1 });
+  // White: the heap's vertex colours carry its concrete and the building's paint (collapse-view.ts moundGeometry).
+  const moundMaterial = kit ? kit.debrisMaterial(0xffffff) : new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 1 });
   // Each face of the heap its own shade (collapse-view.ts moundGeometry).
   moundMaterial.vertexColors = true;
   collapseView = new CollapseView(sim.destruction, moundMaterial, {
@@ -1482,6 +1483,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const near = Math.hypot(camera.position.x - (x0 + x1) / 2, camera.position.z - (z0 + z1) / 2);
       if (near < 90) fx.jolt(0.5 * (1 - near / 90));
     },
+    smoulder: (key, x, y, z, strength, dt) => fx.rubbleSmoke(key, x, y, z, strength, dt),
   });
   world.scene.add(collapseView.group);
   disposers.push(() => {
@@ -2717,7 +2719,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     gunRound: (from: number[], to: number[], delay = 0) => gunRounds.add(from, to, delay),
     /** Steps the effects on by `seconds` in sixtieths (with fxSpeed 0 to hold them there), for frame-exact screenshots. */
     fxAdvance: (seconds: number) => {
-      for (let t = 0; t < seconds; t += 1 / 60) fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        collapseView?.update(1 / 60);
+        fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
+      }
     },
     /**
      * Steps the aircraft (wrecks breaking up, their pieces flying and burning) and the effects on by `seconds` in
@@ -2806,6 +2811,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return fell.length;
     },
     get mounds() { return collapseView?.count ?? 0; },
+    get smouldering() { return collapseView?.smouldering ?? 0; },
     /** For screenshots: stands a destructible building up again here, as its rebuild does. */
     rebuild(index: number) { rebuild(index); },
     /** The walk-in buildings: where they stand, their doors, rooms and how much of each is down. */
@@ -4845,6 +4851,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return avatar?.visible ? avatar : undefined;
     });
     flames(frameDt * debug.fxSpeed);
+    collapseView?.update(frameDt * debug.fxSpeed);
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night), world.night);
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);

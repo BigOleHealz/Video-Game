@@ -1,10 +1,33 @@
 import * as THREE from 'three/webgpu';
-import { createRng, moundHull, type Destruction, type Mound } from '@game/shared';
+import { buildingTint, createRng, type Destruction, type Mound } from '@game/shared';
 
 /** What a collapse shows the camera: dust over the fallen floors, the camera shaken by how near it was. */
 export interface CollapseFx {
   /** `floor`: what the building's fallen part stands on (a tower's upper floors don't come down to the street). */
   dust(x0: number, x1: number, z0: number, z1: number, top: number, floor: number): void;
+  /** A heap smouldering at vent `key` (x, y, z), at `strength` (0..1; 0 once it is out). Every frame while it smoulders. */
+  smoulder(key: number, x: number, y: number, z: number, strength: number, dt: number): void;
+}
+
+/** A collapsed building's heap smokes for this long after its floors came down (s), thinning over the last SMOULDER_FADE. */
+export const SMOULDER_SECONDS = 150;
+const SMOULDER_FADE = 60;
+/** Vents per heap: the thin smoke columns rising out of it, by its size. */
+const MAX_VENTS = 3;
+
+/** How hard a heap smoulders `t` s after its floors came down (0..1): at full for a while, then thinning out. */
+export function smoulderStrength(t: number): number {
+  if (t < 0 || t >= SMOULDER_SECONDS) return 0;
+  return Math.min(1, (SMOULDER_SECONDS - t) / SMOULDER_FADE);
+}
+
+/** Where a heap smokes from: up to MAX_VENTS points on its top (seeded by the building, so every client agrees). */
+export function smoulderVents(m: Mound, seed: number): [number, number, number][] {
+  const rng = createRng(seed * 104729 + 3);
+  const n = Math.max(1, Math.min(MAX_VENTS, Math.round((m.hx * m.hz) / 25)));
+  const vents: [number, number, number][] = [];
+  for (let i = 0; i < n; i++) vents.push([m.x + (rng.next() * 2 - 1) * m.hx * 0.8, m.y + m.h, m.z + (rng.next() * 2 - 1) * m.hz * 0.8]);
+  return vents;
 }
 
 /** Pieces of broken wall and slab strewn over a mound, per square metre of it (capped per mound). */
@@ -12,6 +35,11 @@ const PIECES_PER_M2 = 0.4;
 const MAX_PIECES = 110;
 /** How far the drawn heap's top wanders above and below the collision's flat top (m): a heap, not a plinth. */
 const LUMPS = 0.4;
+/** The heap's concrete and brick dust (sRGB); the material is white and the vertex colours carry it. */
+export const MOUND_CONCRETE = 0x8e867a;
+/** Shares of the heap's faces, and of the pieces strewn over it, that are the building's painted walls. */
+const PAINTED_FACES = 0.3;
+const PAINTED_PIECES = 0.7;
 
 /**
  * Collapsed buildings: the rubble mound their fallen floors leave (the same shape the server collides cars against,
@@ -21,6 +49,8 @@ const LUMPS = 0.4;
 export class CollapseView {
   readonly group = new THREE.Group();
   private meshes = new Map<number, { key: string; mesh: THREE.Mesh }>();
+  /** Heaps smouldering after a collapse seen live: how long ago their floors came down (s). */
+  private smoulders = new Map<number, number>();
 
   constructor(
     private destruction: Destruction,
@@ -55,12 +85,41 @@ export class CollapseView {
       }
       const floor = this.destruction.buildings[index]!.ground;
       this.fx.dust(x0, x1, z0, z1, top - floor, floor);
+      // Floors coming down again restart the smoke; it only rises from a heap.
+      if (this.meshes.has(index)) this.smoulders.set(index, 0);
     }
   }
 
-  /** A building stood up again: its mound goes. */
+  /** A building stood up again: its mound goes, and its smoke. */
   restore(index: number): void {
     this.sync(index);
+    this.stopSmoulder(index);
+  }
+
+  /** Per frame: the heaps' smoke. */
+  update(dt: number): void {
+    for (const [index, t] of this.smoulders) {
+      const b = this.destruction.buildings[index];
+      const m = b && this.destruction.mound(b);
+      const strength = smoulderStrength(t + dt);
+      if (!m || strength <= 0) {
+        this.stopSmoulder(index);
+        continue;
+      }
+      this.smoulders.set(index, t + dt);
+      const vents = smoulderVents(m, index);
+      for (let v = 0; v < vents.length; v++) this.fx.smoulder(index * MAX_VENTS + v, vents[v]![0], vents[v]![1], vents[v]![2], strength, dt);
+    }
+  }
+
+  private stopSmoulder(index: number): void {
+    if (!this.smoulders.delete(index)) return;
+    for (let v = 0; v < MAX_VENTS; v++) this.fx.smoulder(index * MAX_VENTS + v, 0, 0, 0, 0, 0);
+  }
+
+  /** How many heaps are smoking (debug, tests). */
+  get smouldering(): number {
+    return this.smoulders.size;
   }
 
   /** Builds, rebuilds or drops building `index`'s mound mesh to match its mound now. */
@@ -77,7 +136,7 @@ export class CollapseView {
       this.meshes.delete(index);
     }
     if (!m) return;
-    const mesh = new THREE.Mesh(moundGeometry(m, index), this.material);
+    const mesh = new THREE.Mesh(moundGeometry(m, index, buildingTint(b.footprint)), this.material);
     mesh.name = `mound:${b.id}`;
     // The geometry stands on y 0; a tower's mound sits on its first destructible floor.
     mesh.position.y = m.y;
@@ -93,25 +152,33 @@ export class CollapseView {
   dispose(): void {
     for (const { mesh } of this.meshes.values()) mesh.geometry.dispose();
     this.meshes.clear();
+    this.smoulders.clear();
     this.group.clear();
   }
 }
 
 /**
- * The drawn mound: the collision hull's foot and top (moundHull), its top broken into a lumpy grid, plus broken
+ * The drawn mound: the collision hull's shape (moundHull) as one lumpy grid from its foot to its top, plus broken
  * pieces of wall and slab strewn over it. Seeded by the building, so every client draws the same heap. Planar UVs
  * on the debris material's stucco.
  */
-export function moundGeometry(m: Mound, seed: number): THREE.BufferGeometry {
+export function moundGeometry(m: Mound, seed: number, tint = MOUND_CONCRETE): THREE.BufferGeometry {
   const rng = createRng(seed * 7919 + 17);
   const pos: number[] = [];
   const uv: number[] = [];
   const col: number[] = [];
-  /** Each face its own shade of broken plaster, brick dust and concrete, so the heap reads as rubble, not a plinth. */
-  const shade = (): number[] => {
+  const concrete = new THREE.Color().setHex(MOUND_CONCRETE, THREE.SRGBColorSpace);
+  // The building's paint, dulled by dust: its broken walls in the heap.
+  const paint = new THREE.Color().setHex(tint, THREE.SRGBColorSpace).lerp(concrete, 0.35);
+  /**
+   * Each face its own shade of broken plaster, brick dust and concrete, so the heap reads as rubble, not a plinth; a
+   * share (`painted`, 0..1) of them pieces of the building's painted walls.
+   */
+  const shade = (painted = PAINTED_FACES): number[] => {
     const k = 0.55 + rng.next() * 0.45;
     const warm = rng.next() < 0.25 ? 1.12 : 1;
-    return [k * warm, k, k / warm];
+    const c = rng.next() < painted ? paint : concrete;
+    return [c.r * k * warm, c.g * k, (c.b * k) / warm];
   };
   const tri = (a: number[], b: number[], c: number[]): void => {
     const s = shade();
@@ -125,29 +192,36 @@ export function moundGeometry(m: Mound, seed: number): THREE.BufferGeometry {
     tri(a, b, c);
     tri(a, c, d);
   };
-  const hull = moundHull(m);
-  const corner = (i: number): number[] => [hull[i * 3]! + m.x, hull[i * 3 + 1]!, hull[i * 3 + 2]! + m.z];
-  // The top: a grid whose inner points wander up and down; its rim stays on the hull's top edge.
-  const nx = Math.max(2, Math.min(16, Math.round(m.hx * 1.5)));
-  const nz = Math.max(2, Math.min(16, Math.round(m.hz * 1.5)));
+  // One lumpy grid over the whole heap, its foot to its top: heights follow the collision hull (flat top, sloped sides),
+  // and every inner point wanders up and down, so the sides are rubble too and not four smooth ramps. The rim stays on
+  // the ground (just under it, so no gap shows), wandering in and out a little so the foot isn't ruler-straight.
+  const bx = m.hx + m.spread;
+  const bz = m.hz + m.spread;
+  const nx = Math.max(4, Math.min(28, Math.round(bx * 1.3)));
+  const nz = Math.max(4, Math.min(28, Math.round(bz * 1.3)));
+  const heightAt = (x: number, z: number): number => m.h * Math.max(0, Math.min(1, (bx - Math.abs(x - m.x)) / m.spread, (bz - Math.abs(z - m.z)) / m.spread));
   const grid: number[][][] = [];
   for (let i = 0; i <= nx; i++) {
     const row: number[][] = [];
     for (let k = 0; k <= nz; k++) {
       const rim = i === 0 || k === 0 || i === nx || k === nz;
-      const x = m.x - m.hx + (2 * m.hx * i) / nx;
-      const z = m.z - m.hz + (2 * m.hz * k) / nz;
-      row.push([x, m.h + (rim ? 0 : (rng.next() - 0.35) * 2 * LUMPS), z]);
+      let x = m.x - bx + (2 * bx * i) / nx;
+      let z = m.z - bz + (2 * bz * k) / nz;
+      if (rim) {
+        // In and out along the outline (corners stay put).
+        const wob = (rng.next() - 0.5) * 0.6;
+        if ((i === 0 || i === nx) && k !== 0 && k !== nz) x += i === 0 ? wob : -wob;
+        if ((k === 0 || k === nz) && i !== 0 && i !== nx) z += k === 0 ? wob : -wob;
+        row.push([x, -0.05, z]);
+        continue;
+      }
+      const y = heightAt(x, z);
+      // Lumps grow with the height (a low toe is gravel, the heap's body big pieces).
+      row.push([x, Math.max(0.02, y + (rng.next() - 0.35) * 2 * LUMPS * Math.min(1, (2 * y) / m.h)), z]);
     }
     grid.push(row);
   }
   for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) quad(grid[i]![k]!, grid[i]![k + 1]!, grid[i + 1]![k + 1]!, grid[i + 1]![k]!);
-  // The sides, from the foot to the top's edge (corners 0-3 the foot, 4-7 the top, counter-clockwise from -x -z).
-  for (let s = 0; s < 4; s++) {
-    const a = s;
-    const b = (s + 1) % 4;
-    quad(corner(b), corner(a), corner(a + 4), corner(b + 4));
-  }
   // Broken pieces strewn over it: tilted slabs of wall and floor half sunk in the heap.
   const area = (2 * m.hx + m.spread) * (2 * m.hz + m.spread);
   const pieces = Math.min(MAX_PIECES, Math.round(area * PIECES_PER_M2));
@@ -169,7 +243,8 @@ export function moundGeometry(m: Mound, seed: number): THREE.BufferGeometry {
     const sz = 0.4 + rng.next() * 1.1;
     e.set((rng.next() - 0.5) * 1.2, rng.next() * Math.PI, (rng.next() - 0.5) * 1.2);
     mat.compose(v.set(m.x + fx, y, m.z + fz), q.setFromEuler(e), new THREE.Vector3(sx, sy, sz));
-    const s = shade();
+    // Strewn pieces are mostly broken wall, so mostly painted.
+    const s = shade(PAINTED_PIECES);
     for (let i = 0; i < bp.count; i++) {
       v.fromBufferAttribute(bp, i).applyMatrix4(mat);
       pos.push(v.x, v.y, v.z);

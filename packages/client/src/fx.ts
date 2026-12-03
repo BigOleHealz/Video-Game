@@ -320,6 +320,8 @@ const GROUND_FIRE_KEY = -5_000_000;
 /** Emission keys for boat wrecks' deck fires and slicks, below the pieces' (PIECE_KEY) in the shared emit maps. */
 const DECK_KEY = -3_000_000;
 const SLICK_KEY = -4_000_000;
+/** Emission keys for collapsed buildings' smouldering heaps (rubbleSmoke), below the ground fires'. */
+const SMOULDER_KEY = -6_000_000;
 /** How long the slick's mark lies on the water from the blast (s): the boat's wreck life. */
 const SLICK_LIFE = 45;
 
@@ -1109,6 +1111,35 @@ export class Effects {
       s.c1.set(0xb1aa9f);
     }
 
+  }
+
+  /**
+   * A collapsed building's heap smouldering at vent (x, y, z): a thin, lazy thread of grey smoke and brick dust that
+   * rises and drifts, thinning as `strength` (0..1) falls. Call every frame while it smoulders; `key` keeps each vent's
+   * emission steady (collapse-view.ts).
+   */
+  rubbleSmoke(key: number, x: number, y: number, z: number, strength: number, dt: number): void {
+    const k = SMOULDER_KEY - key;
+    if (strength <= 0) {
+      this.emit.delete(k);
+      return;
+    }
+    let acc = (this.emit.get(k) ?? 0) + (2 + 4 * strength) * this.detail * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const s = this.smoke.spawn();
+      // Rising steadily (little drag, some lift) and leaning off on the breeze: a column 15 to 25 m tall.
+      Object.assign(s, {
+        x: x + (this.r() - 0.5) * 1.2, y: y + 0.3, z: z + (this.r() - 0.5) * 1.2,
+        vx: 0.5 + (this.r() - 0.5) * 0.4, vy: 1.6 + this.r() * 0.8, vz: 0.25 + (this.r() - 0.5) * 0.4,
+        life: 9 + this.r() * 4, s0: 1, s1: 5 + this.r() * 3 + 3 * strength, alpha: 0.28 + 0.27 * strength, lift: 0.12, drag: 0.08,
+        spin: (this.r() - 0.5) * 0.3, floor: y, e0: 0.05, e1: 0.55,
+      });
+      s.rot = this.r() * Math.PI * 2;
+      s.c0.set(0x9a948a);
+      s.c1.set(0xd2cdc4);
+    }
+    this.emit.set(k, acc);
   }
 
   /** Forgets a piece's emission (it's gone). */
