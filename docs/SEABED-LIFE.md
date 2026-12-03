@@ -19,7 +19,7 @@ Crabs, lobsters and turtles (and the small things that go with them) on and arou
 
 ## Rays
 
-Reef mantas, spotted eagle rays and southern stingrays, in the same pure style: `packages/shared/src/sea-rays.ts` places them (`seaRays(lands)`, seeded) and poses them from the clock (`rayPose`). Nothing is simulated or sent, and none may be speared.
+Giant mantas (4.6 to 6 m across, like the big oceanic ones), spotted eagle rays and southern stingrays, in the same pure style: `packages/shared/src/sea-rays.ts` places them (`seaRays(lands)`, seeded) and poses them from the clock (`rayPose`). Nothing is simulated or sent, and none may be speared.
 
 - **Mantas** (3): wide, slow ellipses in open water (the plateau's edge north of East Quay, out over the drop-off, high over the big wreck), flapping a few strokes then gliding, banked into the turn. About every minute each slows and turns a backward somersault (the feeding loop real mantas do), its radius shrunk to fit the water over it.
 - **Eagle rays**: three squadrons of three to five in loose echelon over the reefs and the plateau edge.

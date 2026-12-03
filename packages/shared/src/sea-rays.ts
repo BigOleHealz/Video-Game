@@ -27,7 +27,7 @@ export interface RaySpecies extends Pick<FishSpecies, 'name' | 'length' | 'heigh
 
 /** Real sizes (m): `width` is the wingspan (disc width), `length` the disc from snout to the tail's root. */
 export const RAYS: readonly RaySpecies[] = [
-  { name: 'Reef manta ray', length: 1.6, height: 0.35, width: 3.6, value: 0, spearable: false, habitat: 'Open water off the reefs and over the wreck' },
+  { name: 'Manta ray', length: 2.2, height: 0.5, width: 5, value: 0, spearable: false, habitat: 'Open water off the reefs and over the wreck' },
   { name: 'Spotted eagle ray', length: 1, height: 0.2, width: 1.9, value: 0, spearable: false, habitat: 'Squadrons over the reefs and the sand between' },
   { name: 'Southern stingray', length: 1.15, height: 0.14, width: 1.25, value: 0, spearable: false, habitat: 'Sand round the reefs and the wreck' },
 ];
@@ -87,18 +87,19 @@ export function seaRays(lands: readonly Land[]): SeaRay[] {
   // --- Mantas: wide, slow ellipses in open water. ---
   const manta = (cx: number, cz: number, rx: number, rz: number, y: number, scale: number): void => {
     // Never under the floor's clearance, nor up near the surface (its somersault shrinks to fit the water over it).
-    const low = floorUnder(lands, cx, cz, rx, rz) + MANTA_BOB;
+    // A wingspan of five metres: the banked wingtip needs a metre more under it than a small flier's body.
+    const low = floorUnder(lands, cx, cz, rx, rz) + MANTA_BOB + 1;
     const top = WATER_LEVEL - SURFACE_CLEAR - MANTA_BOB - 2;
     out.push({ kind: RayKind.Manta, x: cx, y: Math.min(top, Math.max(low, y)), z: cz, rx, rz, y2: rng.next() < 0.5 ? 1 : -1, scale, rank: 0, side: 0, drop: 0, seed: rng.next() });
   };
   // Along the plateau's seaward edge north of the East Quay reef, about six metres down.
-  manta(160, -562, 38, 15, -6.8, 1);
+  manta(150, -612, 38, 15, -9, 0.92);
   // Out over the drop-off, in the blue.
-  manta(40, -628, 52, 26, -9.5, 1.15);
+  manta(40, -628, 52, 26, -11, 1.04);
   // High over the big wreck, where a diver on its decks looks up at the silhouette.
   const stern = WRECK_SECTIONS[1] as WreckSection;
   const bridge = sectionToWorld(stern, HOUSE.u0 + 5, 0, BRIDGE_TOP);
-  manta(WRECK_REACH.x + 6, WRECK_REACH.z - 4, 44, 30, bridge.y + 13, 1.3);
+  manta(WRECK_REACH.x + 6, WRECK_REACH.z - 4, 44, 30, bridge.y + 13, 1.2);
 
   // --- Eagle rays: squadrons of three to five flying a loop over the reefs and the sand between. ---
   const squadron = (cx: number, cz: number, rx: number, rz: number, n: number, depth: number): void => {
@@ -191,13 +192,13 @@ export interface RayPose {
 }
 
 /** A manta's somersault: radius per unit of scale (m), how long it takes, and how often (s). */
-const MANTA_LOOP = 2.4;
+const MANTA_LOOP = 3.2;
 /** How far a manta rises and falls on its lazy swell (m). */
 const MANTA_BOB = 0.7;
 const LOOP_TIME = 9;
 const LOOP_EVERY = 46;
 /** Cruising speeds (m/s). */
-const MANTA_SPEED = 1.15;
+const MANTA_SPEED = 1.3;
 const EAGLE_SPEED = 1.5;
 
 const smooth = (a: number, b: number, x: number): number => {
@@ -253,7 +254,7 @@ export function rayPose(r: SeaRay, seconds: number, out: RayPose = fresh()): Ray
   // Banked into the turn (the ellipse always turns the same way for a given direction).
   out.roll = -0.16 * dir;
   // Flap a few strokes, then glide with the wings held a touch up; mantas slower and deeper than eagle rays.
-  const period = manta ? 3.6 : 2.1;
+  const period = manta ? 4.4 : 2.1;
   out.phase = (seconds * TAU) / period + r.seed * TAU + r.rank * 0.5;
   const rhythm = 0.5 + 0.5 * Math.sin((seconds * TAU) / (manta ? 23 : 13) + r.seed * 17 + r.rank * 0.4);
   out.beat = 0.3 + 0.7 * smooth(0.25, 0.7, rhythm);
