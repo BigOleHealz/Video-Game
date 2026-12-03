@@ -50,7 +50,7 @@ function slotsOf(doc: Document, texture: Texture): string[] {
 export async function texturesToKtx2(
   doc: Document,
   originals: ReadonlyMap<Texture, Uint8Array>,
-  encode: (job: EncodeJob) => Promise<Uint8Array>,
+  cache: { knownSize(job: EncodeJob): number | undefined; get(job: EncodeJob): Promise<Uint8Array>; keep(job: EncodeJob, bytes: Uint8Array): void },
 ): Promise<{ converted: number; kept: number; webpBytes: number; ktx2Bytes: number; texels: number }> {
   const stats = { converted: 0, kept: 0, webpBytes: 0, ktx2Bytes: 0, texels: 0 };
   await Promise.all(
@@ -64,11 +64,19 @@ export async function texturesToKtx2(
         stats.kept++;
         return;
       }
-      const ktx2 = await encode({ source, width: blockSize(size[0]), height: blockSize(size[1]), kind, flip: false });
-      if (ktx2.byteLength > webp.byteLength * MAX_KTX2_GROWTH) {
+      const job: EncodeJob = { source, width: blockSize(size[0]), height: blockSize(size[1]), kind, flip: false };
+      const limit = webp.byteLength * MAX_KTX2_GROWTH;
+      const known = cache.knownSize(job);
+      if (known !== undefined && known > limit) {
         stats.kept++;
         return;
       }
+      const ktx2 = await cache.get(job);
+      if (ktx2.byteLength > limit) {
+        stats.kept++;
+        return;
+      }
+      cache.keep(job, ktx2);
       texture.setImage(ktx2).setMimeType('image/ktx2');
       stats.converted++;
       stats.webpBytes += webp.byteLength;

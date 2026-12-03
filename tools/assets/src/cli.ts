@@ -12,6 +12,7 @@ import { buildAudio } from './audio';
 import { buildMenu } from './menu';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
 import { precompress } from './precompress';
+import { Ktx2Cache } from './ktx2-cache';
 import { encoderPool, KTX2_VERSION, SAME_DETAIL_DB, upscaleFidelity } from './ktx2';
 import { MAX_KTX2_GROWTH, originalImages, texturesToKtx2 } from './ktx2-gltf';
 
@@ -58,7 +59,9 @@ async function build(): Promise<void> {
   const manifest: Manifest = { version: 1, models: {} };
   const files = listModels(modelsRoot);
   let built = 0;
-  let pool: ReturnType<typeof encoderPool> | null = null;
+  // Started on the first encode the cache doesn't have, so a build that reads every encode from it starts no workers.
+  const encoders: { pool?: ReturnType<typeof encoderPool> } = {};
+  const ktx2Cache = new Ktx2Cache(join(repo, 'assets/ktx2-cache'), (job) => (encoders.pool ??= encoderPool()).encode(job));
   const ktxTotals = { converted: 0, kept: 0, webpBytes: 0, ktx2Bytes: 0, texels: 0 };
   for (const file of files) {
     const id = assetId(modelsRoot, file);
@@ -82,8 +85,7 @@ async function build(): Promise<void> {
       steps.push(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size] }));
       await doc.transform(...steps);
       // Large textures that don't grow much as KTX2 become GPU-compressed (ktx2-gltf.ts).
-      pool ??= encoderPool();
-      const k = await texturesToKtx2(doc, originals, (job) => pool!.encode(job));
+      const k = await texturesToKtx2(doc, originals, ktx2Cache);
       for (const key of Object.keys(ktxTotals) as (keyof typeof ktxTotals)[]) ktxTotals[key] += k[key];
       await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
       const bytes = await nodeIO.writeBinary(doc);
@@ -97,7 +99,9 @@ async function build(): Promise<void> {
     built++;
     console.log(`${id}: ${lods.map((l) => `${(l.bytes / 1e6).toFixed(2)} MB / ${l.triangles} tris`).join(' → ')}`);
   }
-  await pool?.close();
+  await encoders.pool?.close();
+  ktx2Cache.save(built === files.length);
+  if (ktx2Cache.misses) console.log(`${ktx2Cache.misses} model texture encodes were new: commit assets/ktx2-cache so deploys reuse them`);
   if (ktxTotals.converted || ktxTotals.kept) {
     const t = ktxTotals;
     console.log(`model textures as KTX2: ${t.converted} (${(t.webpBytes / 1e6).toFixed(1)} MB WebP -> ${(t.ktx2Bytes / 1e6).toFixed(1)} MB, ${(t.texels / 1e6).toFixed(0)} Mtexels), ${t.kept} left WebP (KTX2 would grow them past ${MAX_KTX2_GROWTH}x)`);
