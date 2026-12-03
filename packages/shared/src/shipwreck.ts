@@ -33,9 +33,9 @@ export interface WreckSection {
 
 /**
  * What a box is: the shell's side and end walls (the client draws the curved shell over them), a plate it draws as it
- * is, or furniture (bunks, lockers, tables) it draws as the real thing inside the same box.
+ * is, furniture (bunks, lockers, tables) it draws as the real thing inside the same box, or a prop (the sunken car, the bales) it draws from its own model.
  */
-export type WreckPart = 'shell' | 'plate' | 'deck' | 'house' | 'fixture' | 'furniture';
+export type WreckPart = 'shell' | 'plate' | 'deck' | 'house' | 'fixture' | 'furniture' | 'prop';
 
 /** A solid box in a section's frame: u, v and y ranges, turned `turn` (rad, about +y) round its own centre. */
 export interface WreckBox {
@@ -84,6 +84,12 @@ export const BULKHEAD_HOLE = { v0: -1.5, v1: 1.6, y0: TANK_TOP, y1: 4.1 } as con
 export const HOUSE = { u0: -24, u1: -14, v0: -4.2, v1: 4.2 } as const;
 export const DECK_A_TOP = 8.6;
 export const BRIDGE_TOP = 11.6;
+/** The contraband bales stacked in the forward hold, in the bow's frame (collision; the client draws the bales). */
+export const BALES = { u0: 10.6, u1: 12.2, v0: 2.4, v1: 4.3, y0: TANK_TOP, y1: TANK_TOP + 0.95, turn: 0 } as const;
+
+/** The sunken car in the forward hold, in the bow's frame: its collision box (the client fits the car model to it). */
+export const SUNKEN_CAR = { u0: 6.6, u1: 10.7, v0: -4.25, v1: -2.45, y0: TANK_TOP, y1: TANK_TOP + 1.4, turn: 0.06 } as const;
+
 /** Openings between levels, as u and v ranges: the companionway from the engine room up into deck A, and the stairwell up to the bridge. */
 export const COMPANIONWAY = { u0: -17.2, u1: -15.4, v0: 1.2, v1: 3.2 } as const;
 export const STAIRWELL = { u0: -22.8, u1: -21, v0: -3.4, v1: -1.4 } as const;
@@ -249,6 +255,10 @@ export const WRECK_BOXES: readonly WreckBox[] = (() => {
   box(bow, 'fixture', -5.6, -4.4, 3.3, 4.5, TANK_TOP, TANK_TOP + 1.1, 0.2);
   box(bow, 'fixture', -4.2, -3.2, 3.6, 4.6, TANK_TOP, TANK_TOP + 0.9, -0.3);
   box(bow, 'fixture', 5.0, 6.4, 2.9, 4.3, TANK_TOP, TANK_TOP + 0.75, 0.05);
+  // A car that was deck cargo, gone down the forward hatch and settled on the tank top under it (the client draws a model).
+  box(bow, 'prop', SUNKEN_CAR.u0, SUNKEN_CAR.u1, SUNKEN_CAR.v0, SUNKEN_CAR.v1, SUNKEN_CAR.y0, SUNKEN_CAR.y1, SUNKEN_CAR.turn);
+  // Bales of contraband stacked under the pontoon on the forward hold's starboard side.
+  box(bow, 'prop', BALES.u0, BALES.u1, BALES.v0, BALES.v1, BALES.y0, BALES.y1);
   // A windlass on the fo'c'sle deck.
   box(bow, 'fixture', 21, 22.6, -1.3, 1.3, FOCSLE_DECK, FOCSLE_DECK + 0.9);
 
