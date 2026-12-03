@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { IDEAL, Quality, serviceSpot, tickAtHeight, VOLLEY_COURT as C, VOLLEY_STATE_TYPE, VolleyPhase, type VolleyShot, type VolleyStateMessage } from '@game/shared';
-import { netHeading, ringFor, servePower, servingBall, timingCue, touchCall, volleyNews, volleyPrompt, volleyStatus } from './volley';
+import { IDEAL, Quality, serviceSpot, SPIKE_WINDUP, tickAtHeight, VOLLEY_COURT as C, VOLLEY_STATE_TYPE, VolleyPhase, type VolleyShot, type VolleyStateMessage } from '@game/shared';
+import { netHeading, ringFor, servePower, servingBall, timingCue, touchCall, DIG_FADE, DIG_HOLD, volleyMotion, volleyNews, volleyPrompt, volleyStatus, VOLLEY_CLIP_LENGTH, VOLLEY_CONTACT } from './volley';
 
 const base = (over: Partial<VolleyStateMessage> = {}): VolleyStateMessage => ({
   type: VOLLEY_STATE_TYPE,
@@ -119,5 +119,43 @@ describe('volleyball overlay', () => {
     expect(servingBall({ x: 0, y: 0, z: 0, yaw: netHeading(1) }).z).toBeLessThan(0);
     expect(servePower(18)).toBeCloseTo(0.5);
     expect(servePower(999)).toBeCloseTo(1.25);
+  });
+});
+
+describe('volleyMotion', () => {
+  const athlete = 1002;
+  it('is undefined off the court and null between moves', () => {
+    expect(volleyMotion(base(), null, null, 77, 100)).toBeUndefined();
+    expect(volleyMotion(base(), null, null, athlete, 100)).toBeNull();
+  });
+  it('lands each clip on its contact tick', () => {
+    for (const [kind, clip, dive] of [['spike', 'spike', false], ['block', 'block', false], ['serve', 'serve', false]] as const) {
+      const f = shot({ kind, slot: 2, dive, tick: 200 });
+      expect(volleyMotion(base(), f, f, athlete, 200)).toEqual({ clip, time: VOLLEY_CONTACT[clip] });
+      // Over by the clip's end.
+      expect(volleyMotion(base(), f, f, athlete, 200 + 30 * VOLLEY_CLIP_LENGTH[clip])).toBeNull();
+    }
+  });
+  it('a dive stretches out from the touch, stays down and hands back', () => {
+    const f = shot({ kind: 'dig', slot: 2, dive: true, tick: 200 });
+    expect(volleyMotion(base(), f, f, athlete, 200)).toEqual({ clip: 'dig', time: VOLLEY_CONTACT.dig, weight: 1 });
+    const fading = volleyMotion(base(), f, f, athlete, 200 + 30 * (DIG_HOLD + DIG_FADE / 2));
+    expect(fading?.weight).toBeCloseTo(0.5);
+    expect(fading!.time).toBeLessThanOrEqual(VOLLEY_CLIP_LENGTH.dig);
+    expect(volleyMotion(base(), f, f, athlete, 200 + 30 * (DIG_HOLD + DIG_FADE))).toBeNull();
+  });
+  it('a plain pass or set is the arms alone', () => {
+    const f = shot({ kind: 'set', slot: 2, tick: 200 });
+    expect(volleyMotion(base(), f, f, athlete, 202)).toBeNull();
+  });
+  it('the spike jump starts in the windup and reaches the ball when it ends', () => {
+    const s = base({ windup: { slot: 2, tick: 300 } });
+    const m = volleyMotion(s, null, null, athlete, 300 + SPIKE_WINDUP);
+    expect(m?.clip).toBe('spike');
+    expect(m?.time).toBeCloseTo(VOLLEY_CONTACT.spike);
+  });
+  it('a player in a slot moves too', () => {
+    const f = shot({ kind: 'block', slot: 1, tick: 50 });
+    expect(volleyMotion(base({ players: [0, 9, 0, 0] }), f, f, 9, 53)?.clip).toBe('block');
   });
 });

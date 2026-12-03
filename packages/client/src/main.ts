@@ -189,7 +189,7 @@ import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
 import { MapUi } from './map-ui';
-import { GAITS, JUMP_TAKEOFF, Locomotion } from './locomotion';
+import { GAITS, JUMP_TAKEOFF, Locomotion, type VolleyPose } from './locomotion';
 import { AirTilt } from './air-tilt';
 import { AIRCRAFT_ROOF, aircraftSeatShown, armorSeat, BLACK_HAWK_CABIN_ROOF, boatSeat, cabinSeat, carSeat, gunnerSeat, pilotSeat, seatAvatar, SeatKind, unseatAvatar, type Seat } from './vehicle-seat';
 import { SnapshotBuffer } from './interpolation';
@@ -220,6 +220,7 @@ import { jellyQuality, SeaJellies } from './sea-life/jellyfish';
 import { WhaleSharkView, whaleSharkRange } from './sea-life/whale-shark';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { wallGrowth } from './reef/reef-wall';
+import { archGrowth } from './reef/arches-view';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
@@ -259,6 +260,8 @@ const LEDGE_CLIPS = 'rocketbox/female-ledge';
 const JUMP_CLIPS_AFTER = 8;
 /** Dribbling and the jump shot for the same skeleton (CMU mocap), fetched the first time anyone plays basketball. */
 const HOOPS_CLIPS = 'rocketbox/female-hoops';
+/** Beach volleyball's block, dive, spike and serve (CMU mocap), fetched the first time anyone near the court plays. */
+const VOLLEY_CLIPS_SET = 'rocketbox/female-volley';
 /** The party set (dances, a drink, talking): the drink clip is the player's sip at the bar. */
 const PARTY_CLIPS_SET = 'rocketbox/female-party';
 /** Sitting at the controls of a vehicle (Quaternius's seated drive, retargeted), fetched with the jump clips or on the first drive seen. */
@@ -900,6 +903,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let ledgeAnims: Map<string, THREE.AnimationClip> | null = null;
   let ledgeAnimsRequested = false;
   let hoopsAnims: Map<string, THREE.AnimationClip> | null = null;
+  let volleyAnims: Map<string, THREE.AnimationClip> | null = null;
+  let volleyAnimsRequested = false;
+  /** Tests: hold the local player in a volleyball move at a time (window.__game.holdVolleyPose), to photograph it. */
+  let heldVolleyPose: VolleyPose | null = null;
   let seatAnims: Map<string, THREE.AnimationClip> | null = null;
   let seatAnimsRequested = false;
   /** Players drawn at the controls of a vehicle last frame, so they're stood up again when they get out. */
@@ -1040,6 +1047,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (diveAnims) loco.addDiveClips(diveAnims);
         if (jumpAnims) loco.addJumpClips(jumpAnims);
         if (hoopsAnims) loco.addHoopsClips(hoopsAnims);
+        if (volleyAnims) loco.addVolleyClips(volleyAnims);
         if (partyAnims) loco.addPartyClips(partyAnims);
         if (kickAnims) loco.addKickClips(kickAnims);
         if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
@@ -1160,7 +1168,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const seagrass = new Seagrass(layout.lands, grassQuality(profile.tier, profile.water.refraction));
   world.scene.add(seagrass.group);
   // Sea fans, rods and sponges on the rock outcrops across the open floor between the reefs, and along the reef wall's ledges.
-  const outcropLife = new SeabedGrowth([...seabedOutcrops(layout.lands).growth, ...wallGrowth()], growthQuality(profile.tier, profile.water.refraction));
+  const outcropLife = new SeabedGrowth([...seabedOutcrops(layout.lands).growth, ...wallGrowth(), ...archGrowth()], growthQuality(profile.tier, profile.water.refraction));
   world.scene.add(outcropLife.group);
   // The big shipwreck on the deep floor north of Lantern Point (built and loaded only once the camera nears it).
   const shipwreck = new ShipwreckView(haveAssets ? assets : null, wreckQuality(profile.tier, profile.water.refraction), profile.tier);
@@ -2688,6 +2696,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
 
   const debug = {
     get playerId() { return playerId; },
+    /** The Arches dive site: built yet, its triangles; archesNow() finishes the build at once (a slow headless renderer). */
+    get arches() { return { ready: underwater.arches.ready, triangles: underwater.arches.triangles() }; },
+    archesNow() { underwater.arches.finish(); },
     /** Drones as drawn (shared drones.ts fields plus where each is drawn), and ours while we fly it (null on foot). */
     get drones() { return dronesView.list().map((d) => ({ ...d, drawn: dronesView.drawn(d.id) })); },
     get flyingDrone() { return droneNow ? { ...droneNow } : null; },
@@ -2869,6 +2880,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get volleyDetail() { return volley.detail; },
     /** The call on our last touch (PERFECT SET...), the banner (CHANGE ENDS...) and our serve's charge on the meter. */
     get volleyCall() { return volley.call; },
+    holdVolleyPose: (pose: VolleyPose | null) => { heldVolleyPose = pose; },
+    get volleyClipsIn() { return locomotion.get(playerId)?.hasVolley ?? false; },
+    /** Who is mid-move on the volleyball court (clip and time), players and athletes alike. */
+    get volleyMoves() { const s = volley.latest; if (!s) return []; const t = input.viewTick; return [...s.players, ...s.athletes].filter((id) => id).map((id) => ({ id, move: volley.motionFor(id, t) })).filter((m) => m.move); },
     get volleyBanner() { return volley.banner; },
     get volleyCharge() { return volley.charge; },
     get volleyCue() { return volleyCueNow; },
@@ -4714,6 +4729,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           for (const l of locomotion.values()) l.addHoopsClips(set.clips);
         }).catch((e: unknown) => console.warn('basketball clips failed to load', e));
       }
+      const volleyMove = id === playerId && heldVolleyPose ? heldVolleyPose : volley.motionFor(id, estimatedTick - INTERP_DELAY_TICKS);
+      loco.volley = volleyMove ?? null;
+      if (volleyMove !== undefined && haveAssets && !volleyAnimsRequested) {
+        volleyAnimsRequested = true;
+        void assets.clipSet(VOLLEY_CLIPS_SET).then((set) => {
+          if (!set) return;
+          volleyAnims = set.clips;
+          for (const l of locomotion.values()) l.addVolleyClips(set.clips);
+        }).catch((e: unknown) => console.warn('volleyball clips failed to load', e));
+      }
       // Drinking: the CMU drink clip (its set is fetched on the way to a bar) and the glass in hand.
       const sipping = id === playerId ? !!selfSnap?.drinking : !!remotes.find((p) => p.id === id)?.drinking;
       loco.party = sipping ? 'drink' : null;
@@ -4822,7 +4847,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const holding = (id: number): number | null => {
       // Sipping a drink: nothing in the hands but the glass.
       if (id === playerId ? selfSnap?.drinking : remotes.find((r) => r.id === id)?.drinking) return -1;
-      if (!court?.players.includes(id)) return volley.poseFor(id, viewTick);
+      // A volleyball move's clip has the arms; otherwise they hold the ball low (a bump) or up (a set).
+      if (!court?.players.includes(id)) return locomotion.get(id)?.volley ? -1 : volley.poseFor(id, viewTick);
       // With the basketball clips the arms dribble and shoot by themselves; without them, the hands hold the ball up.
       if (locomotion.get(id)?.hasHoops) return -1;
       return court.holder === id ? liftFor(id === playerId ? hoops.localCharge : court.charge) : -1;
@@ -5237,6 +5263,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     const managerHanding = performance.now() / 1000 < managerHandsOverUntil;
     pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
+    pedView.volley = (id) => volley.motionFor(id, estimatedTick - INTERP_DELAY_TICKS);
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.seconds = (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT;
     // The bank's people are server pedestrians, drawn only while its interior is built (the walls hide them from the street);
