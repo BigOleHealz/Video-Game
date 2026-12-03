@@ -58,6 +58,15 @@ describe.each(stores)('%s store', (_name, open) => {
     expect(await store.progress(id)).toEqual({ ...first, cash: 400, version: 2 });
   });
 
+  it('saves the character’s look with the progress', async () => {
+    const store = await fresh();
+    const id = (await store.accountForGoogle(gsub(), 0)).id;
+    const v = await store.saveProgress(id, { ...EMPTY_PROGRESS, look: '0300000000000000' }, 1);
+    expect((await store.progress(id)).look).toBe('0300000000000000');
+    await store.saveProgress(id, { ...(await store.progress(id)), look: '0500000000000000', version: v! }, 2);
+    expect((await store.progress(id)).look).toBe('0500000000000000');
+  });
+
   it('writes role changes to the audit log, and deletes an account with its progress', async () => {
     const store = await fresh();
     const id = (await store.accountForGoogle(gsub(), 0)).id;

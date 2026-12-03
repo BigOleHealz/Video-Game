@@ -151,3 +151,37 @@ test('on a phone the home screen fits, and a tap on Play joins', async ({ browse
   expect(menu.width).toBeGreaterThanOrEqual(40);
   await context.close();
 });
+
+test('the character editor saves a look that the player then plays as', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('http://127.0.0.1:5173/?quality=low');
+  await expect(page.locator('.home-look')).toContainText('Woman 1');
+  await page.locator('.home-look').click();
+  await expect(page.locator('.look-ed')).toBeVisible({ timeout: 30_000 });
+  // The editor draws its preview on a canvas of its own.
+  await expect(page.locator('.look-ed canvas')).toHaveCount(1);
+  await page.locator('.look-tabs [data-sex=male]').click();
+  await page.locator('.look-grid button').nth(1).click();
+  await expect(page.locator('.look-name')).toHaveText('Man 2 · Casual');
+  // Cancel keeps the old look.
+  await page.locator('.look-cancel').click();
+  await expect(page.locator('.look-ed')).toHaveCount(0);
+  await expect(page.locator('.home-look')).toContainText('Woman 1');
+  // Pick again and save.
+  await page.locator('.home-look').click();
+  await page.locator('.look-tabs [data-sex=male]').click();
+  await page.locator('.look-grid button').nth(1).click();
+  await page.locator('.look-save').click();
+  await expect(page.locator('.look-ed')).toHaveCount(0);
+  await expect(page.locator('.home-look')).toContainText('Man 2 · Casual');
+  expect(await page.locator('canvas').count()).toBe(0);
+  // Playing, the server has this player in the saved look (body 3 of PLAYER_BODIES: the second man).
+  await page.locator('.home-play').click();
+  type Bodies = { playerId: number; bodies(): { id: number; look: number }[] };
+  await expect.poll(() => page.evaluate(() => {
+    const g = (window as unknown as { __game?: Bodies }).__game;
+    return g?.bodies().find((b) => b.id === g.playerId)?.look ?? -1;
+  }), { timeout: 30_000 }).toBe(3);
+  expect(errors).toEqual([]);
+});

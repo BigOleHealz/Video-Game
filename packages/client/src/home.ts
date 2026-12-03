@@ -4,6 +4,9 @@ import { serverOrigin } from './connection';
 import type { GameMode } from '@game/shared';
 import { ACCOUNT_CSS, mountAccountPanel } from './account-panel';
 import { mountFriendsPanel } from './friends-panel';
+import { accounts } from './account';
+import { loadLook, lookLabel, saveLook } from './player-look';
+import { lookToHex } from '@game/shared';
 import { friendsByRoom, hereText, onlineCount, type FriendsState } from './friends';
 import sairaSemi from './fonts/saira-semi-condensed-latin-600-normal.woff2?url';
 import sairaHeavy from './fonts/saira-semi-condensed-latin-800-normal.woff2?url';
@@ -106,6 +109,10 @@ const CSS = `@font-face{font-family:'Saira SC';font-weight:600;font-display:swap
 .home-set{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:8px 14px;margin-bottom:8px;background:var(--panel);border:1px solid var(--line)}
 .home-set select{font:inherit;color:var(--ink);background:var(--deep);border:1px solid rgba(238,241,242,.3);padding:6px 8px;min-height:36px}
 .home .home-credits{display:block;width:100%;padding:12px 14px;text-align:left;background:var(--panel);border:1px solid var(--line)}
+.home .home-look{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;margin-bottom:8px;padding:8px 14px;text-align:left;background:var(--panel);border:1px solid var(--line);color:var(--ink)}
+.home-look b{display:block}.home-look small{display:block;opacity:.65;font-size:13px}
+.home-look i{font:normal 600 12px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;padding:8px 14px;background:var(--ink);color:var(--deep)}
+.home-look:hover i{background:var(--hot)}
 .home-credits small{display:block;opacity:.65;font-size:13px}
 .home-legal{margin:18px 0 4px;font-size:12px}
 @media (max-width:1180px) and (min-height:501px){.home-in{grid-template-columns:minmax(340px,1fr) minmax(300px,380px)}.home-stage{display:none}.home-radar{left:48%}}
@@ -167,6 +174,7 @@ export function showHome(options: HomeOptions): () => void {
     <div class="home-stage"></div>
     <aside class="home-side">
       <div class="home-account"></div>
+      <button type="button" class="home-look"><span><b>Character</b><small class="home-look-name"></small></span><i>Edit</i></button>
       <div class="home-head"><h2>Rooms</h2><span class="home-server"></span></div>
       <div class="home-rooms"><div class="home-empty">Looking for rooms…</div></div>
       <p class="home-hint">Play puts you in the busiest room with space. New room opens one of your own.</p>
@@ -231,6 +239,33 @@ export function showHome(options: HomeOptions): () => void {
   const noticeBox = root.querySelector<HTMLDivElement>('.home-notice')!;
   const quality = root.querySelector<HTMLSelectElement>('.home-quality')!;
   root.querySelector<HTMLButtonElement>('.home-credits')!.addEventListener('click', () => showCredits());
+  // The character: the saved look's name, and the editor (its own chunk, loaded on first open).
+  const lookName = root.querySelector<HTMLElement>('.home-look-name')!;
+  const showLookName = (): void => {
+    const look = loadLook();
+    lookName.textContent = lookLabel(look.body);
+  };
+  showLookName();
+  let closeEditor: (() => void) | null = null;
+  root.querySelector<HTMLButtonElement>('.home-look')!.addEventListener('click', () => {
+    if (closeEditor) return;
+    closeEditor = () => {};
+    void import('./look-editor').then(({ openLookEditor }) => {
+      if (stopped) return;
+      closeEditor = openLookEditor({
+        initial: loadLook(),
+        onSave: async (look) => {
+          saveLook(look);
+          const client = await accounts();
+          if (client.signedIn()) await client.saveLook(lookToHex(look));
+        },
+        onClose: () => {
+          closeEditor = null;
+          showLookName();
+        },
+      });
+    }, () => { closeEditor = null; });
+  });
   quality.value = loadQualitySetting();
   quality.addEventListener('change', () => saveQualitySetting(quality.value as QualitySetting));
   // How sharp the 3D view is drawn on high-density screens (Auto: the graphics tier's own cap). Read when a world starts.
@@ -404,7 +439,7 @@ export function showHome(options: HomeOptions): () => void {
     username = name;
     friends.setUser(canPlay ? name : null);
     render();
-  });
+  }, showLookName);
   document.head.append(style);
   document.body.append(root);
   render();
@@ -416,6 +451,7 @@ export function showHome(options: HomeOptions): () => void {
     music?.stop(0);
     stopBackdrop?.();
     stopped = true;
+    closeEditor?.();
     clearTimeout(timer);
     stopAccount();
     friends.dispose();
