@@ -35,9 +35,13 @@ describe('bay water', () => {
       const buoys = bay.group.getObjectByName('pocket zone buoys') as THREE.Mesh;
       expect(buoys.visible).toBe(false);
       const near = new THREE.PerspectiveCamera();
-      near.position.set(0, 2, 110);
+      near.position.set(0, 2, 100);
       bay.update(near);
       expect(buoys.visible).toBe(true);
+      // Not from the spawn (the perf check's view), 90 m short of the fence.
+      near.position.set(5, 2, 36);
+      bay.update(near);
+      expect(buoys.visible).toBe(false);
       // Low is a single flat quad: one draw, two triangles, no seabed.
       if (tier === 'low') {
         expect(meshes.length).toBe(1);

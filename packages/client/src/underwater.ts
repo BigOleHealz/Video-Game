@@ -21,7 +21,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { BAY_BOUNDS, seabedY, SHELF_BOUNDS, WATER_LEVEL, waterClarity, type Land } from '@game/shared';
+import { BAY_BOUNDS, OCEAN_CLEARS, outsideShelf, seabedY, SHELF_BOUNDS, WATER_LEVEL, waterClarity, type Land } from '@game/shared';
 import { deepBedGeometry } from './water/deep-bed';
 import { grassCover } from './reef/seagrass';
 import { causticLight, ocean, throughWater } from './reef/water-light';
@@ -39,6 +39,8 @@ const CLEAR = new THREE.Color(0.03, 0.24, 0.37);
 /** Fog density at clarity 0 and 1 (exp2: 95 % hidden at about 1.73 / density, so ~13 m and ~40 m). */
 const DENSITY_MURKY = 0.13;
 const DENSITY_CLEAR = 0.043;
+/** In the open ocean past the plateau's edge: about 75 m. */
+const DENSITY_OCEAN = 0.023;
 /**
  * How much daylight is left at `depth` m, 0..1: it goes quickly through the first ten metres (the murk and the reds),
  * then slowly in the clearer deep water past the drop-off, never quite to black by day (blue light reaches 60 m).
@@ -163,7 +165,9 @@ export class Underwater {
       const dim = deepDim(depth) * day;
       this.color.copy(MURKY).lerp(CLEAR, clarity).multiplyScalar(dim);
       this.fog.color.copy(this.color);
-      this.fog.density = DENSITY_MURKY + (DENSITY_CLEAR - DENSITY_MURKY) * clarity;
+      // Out past the plateau the open ocean is clearer still: a diver down the drop-off sees the wall and the floor.
+      const ocean = Math.min(1, outsideShelf(p.x, p.z) / OCEAN_CLEARS);
+      this.fog.density = (DENSITY_MURKY + (DENSITY_CLEAR - DENSITY_MURKY) * clarity) * (1 - ocean) + DENSITY_OCEAN * ocean;
       this.sight = Math.max(25, 2.2 / this.fog.density);
       this.uCamera.value.copy(p);
       camera.matrixWorld.extractBasis(this.uRight.value, this.uUp.value, new THREE.Vector3());

@@ -4,8 +4,8 @@ import { POCKET_ZONE, WATER_LEVEL } from '@game/shared';
 
 /** Metres between buoys along the fence. */
 const SPACING = 10;
-/** Drawn only while the camera is this close (m) to the fence: from the south shore and the water round it. */
-const SHOW_WITHIN = 260;
+/** Drawn only while the camera is this close (m) to the fence: from the south promenade and the water round it, not the spawn. */
+const SHOW_WITHIN = 70;
 
 /**
  * The line of marker buoys round the pocket rooms' zone in the bay south of the mainland (shared POCKET_ZONE): an
@@ -37,7 +37,7 @@ export class PocketBuoys {
         // A round float riding a little proud of the water, with a short pole and cap on every fourth for height.
         const x = x0 + (x1 - x0) * t;
         const z = z0 + (z1 - z0) * t;
-        floats.push(new THREE.SphereGeometry(0.32, 10, 6).scale(1, 0.85, 1).translate(x, y + 0.1, z));
+        floats.push(new THREE.SphereGeometry(0.32, 8, 5).scale(1, 0.85, 1).translate(x, y + 0.1, z));
         if (i % 4 === 0) {
           floats.push(new THREE.CylinderGeometry(0.035, 0.035, 0.9, 5, 1, true).translate(x, y + 0.65, z));
           floats.push(new THREE.ConeGeometry(0.14, 0.26, 6).translate(x, y + 1.2, z));

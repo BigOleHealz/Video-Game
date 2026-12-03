@@ -1,5 +1,5 @@
 import type * as THREE from 'three/webgpu';
-import { abs, clamp, exp, float, length, max, mx_noise_float, positionWorld, pow, time, vec2, vec3 } from 'three/tsl';
+import { abs, clamp, exp, float, length, max, mix, mx_noise_float, positionWorld, pow, time, vec2, vec3 } from 'three/tsl';
 import { OCEAN_CLEARS, REEF_SITES, SHELF_BOUNDS, WATER_LEVEL } from '@game/shared';
 
 type Vec3Node = THREE.Node<'vec3'>;
@@ -15,13 +15,15 @@ type FloatNode = THREE.Node<'float'>;
 
 /** Per-channel absorption of down-welling light, per metre (coastal water: red goes fast, blue lasts). */
 const ABSORB = vec3(0.22, 0.07, 0.05);
+/** Out in the open ocean past the plateau (clear blue water): the blues and greens carry on down the drop-off. */
+const ABSORB_OCEAN = vec3(0.3, 0.045, 0.024);
 
 /** Depth below the surface at this fragment, metres (0 at or above it). */
 export const depthBelow = (): FloatNode => float(WATER_LEVEL).sub(positionWorld.y).max(0);
 
 /** The colour of a surface lit through the water from above: tinted by how far the light came down. */
 export function throughWater(color: Vec3Node): Vec3Node {
-  return color.mul(exp(ABSORB.mul(depthBelow()).negate()));
+  return color.mul(exp(mix(ABSORB, ABSORB_OCEAN, ocean()).mul(depthBelow()).negate()));
 }
 
 /**
