@@ -35,3 +35,10 @@ Moon jelly blooms and Atlantic sea nettles, in the same pure style: `packages/sh
 - **Sea nettles**: singles and pairs out in the open water, tentacles streaming a metre and more.
 - **Client:** `packages/client/src/sea-life/jellyfish.ts`, built in code. Each species is one see-through shell (bell, subumbrella, a hanging tentacle curtain whose threads are cut out in the shader, and four twisting frilled oral-arm ribbons), one instanced draw per species, depth-write off. The vertex stage beats the bell (quick contraction, slow relaxation) and sends the beat down the tentacles, which sway together, each thread a touch out of step. The shell is clearest face-on and thickest at its silhouette, with a faint glow in deep water. `jellyQuality`: Low 26 m and half the jellies, Medium 38 m, High 50 m.
 - **Debug:** `__game.jellies` (`drawn`, `poseOf(kind, n)`, `freeze(t)`).
+
+## Whale shark
+
+One whale shark (9.5 m) cruising a long ellipse through the deep water north of the plateau, past the drop-off and over the big wreck, 6-13 m down: `packages/shared/src/whale-shark.ts` (`whaleSharkPose(seconds)`, pure, no sim or wire). A lap takes about 16 minutes, so meeting it is luck. Harmless and not spearable.
+
+- **Client:** `packages/client/src/sea-life/whale-shark.ts`, built in code: a lofted body (broad flat head, ridges down the back), first and second dorsal, anal and crescent tail fins, long swept pectorals, two remoras under the belly. The vertex stage sends a sideways wave down the body to the tail; the skin is shaded from body coordinates (the checkerboard of pale spots, bars and lines, denser spots on the head, white belly, five gill slits, the wide mouth line). One draw, only when a diver is within 60/85/110 m (`whaleSharkRange`).
+- **Debug:** `__game.whaleShark` (`drawn`, `where`, `freeze(t)`).

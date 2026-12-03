@@ -21,7 +21,7 @@ import { BirdsView } from './birds-view';
 import { DogsView } from './dogs-view';
 import { DogVoices } from './audio/dog-voices';
 import { DogAct, HitZone, isDogId, meleeTarget, STOMP_DOG_DISTANCE, type DogSnapshot } from '@game/shared';
-import { DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
+import { ROBOT_CAM_BACK, ROBOT_CAM_UP, ROBOT_LOOK_MAX, ROBOT_LOOK_MIN, robotLook, DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
 import { dogPrompt, stompable } from './dog-prompt';
 import { StompDirector, stompShot } from './stomp-view';
 import { dropStompPose, poseStomp, unposeStomp } from './stomp-pose';
@@ -196,6 +196,7 @@ import { loadQualitySetting, loadResolutionSetting, renderScale, resolveQuality,
 import { World } from './world';
 import { createFrame } from './post';
 import { CollapseView } from './collapse-view';
+import { SCAR_BUDGET, WallScars } from './wall-scars';
 import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
@@ -213,6 +214,7 @@ import { critterQuality, SeabedLife } from './reef/seabed-life';
 import { MorayView, morayQuality } from './reef/morays';
 import { rayQuality, SeaRays } from './sea-life/rays';
 import { jellyQuality, SeaJellies } from './sea-life/jellyfish';
+import { WhaleSharkView, whaleSharkRange } from './sea-life/whale-shark';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
@@ -1172,6 +1174,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Moon jelly blooms and sea nettles (built in code, nothing to download).
   const seaJellies = new SeaJellies(layout.lands, jellyQuality(profile.tier, profile.water.refraction));
   world.scene.add(seaJellies.group);
+  // The whale shark on its long circuit through the deep (built in code; drawn only when a diver is near it).
+  const whaleShark = new WhaleSharkView(whaleSharkRange(profile.tier));
+  world.scene.add(whaleShark.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
   /** The boats as drawn: the snapshot's, with any screenshot override (debug.boatPose) on top. */
@@ -1631,6 +1636,23 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     smoulder: (key, x, y, z, strength, dt) => fx.rubbleSmoke(key, x, y, z, strength, dt),
   });
   world.scene.add(collapseView.group);
+  /** Bullet pocks and blast soot on walls (wall-scars.ts). */
+  const wallScars = new WallScars({
+    surface: (ox, oy, oz, dx, dy, dz, max) => sim.physics.surfaceRay(ox, oy, oz, dx, dy, dz, max),
+    hit: (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max),
+    inPane: (x, y, z) => {
+      const pane = glassMap.paneAt(x, y, z);
+      return pane !== null && glassMap.inOpening(pane, x, y, z);
+    },
+  }, SCAR_BUDGET[profile.tier]);
+  world.scene.add(wallScars.group);
+  disposers.push(() => wallScars.dispose());
+  /** A round from `from` ended at `to`: a pock and a puff of chips if it struck a wall. */
+  const roundEnded = (from: readonly number[], to: readonly number[]) => {
+    const at = wallScars.round(from, to);
+    if (at) fx.wallChip(at.x, at.y, at.z, at.nx, at.ny, at.nz, sim.physics.carGround(at.x, at.z).y);
+    return at;
+  };
   disposers.push(() => {
     collapseView?.dispose();
     moundMaterial.dispose();
@@ -2250,6 +2272,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const fell = sim.applyDestroyed(snapshot.chunks);
       // Joining late catches up on old damage: mounds, but no dust for floors that fell before we came.
       if (fell.length) collapseView?.fell(fell, snapshotCount > 5);
+      wallScars.fell(fell);
       // The first few snapshots catch a joiner up on windows broken before they came: no shards or sound for those.
       // Rounds that stopped in a window hole it where they hit; then the panes' levels (holed, webbed, gone, mended).
       glassView.shots(snapshot.shots);
@@ -2341,6 +2364,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         } else {
           weapons.fire(shot.shooter);
           tracers.add(tracerFrom(shot.shooter, shot.from), shot.to);
+          if (!shot.target) roundEnded(shot.from, shot.to);
         }
       }
       rocketsView.sync(snapshot.rockets ?? [], playerId);
@@ -2365,6 +2389,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       serverBurning = new Set(snapshot.burning ?? []);
       for (const b of snapshot.blasts) {
         fx.blast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
+        wallScars.blast(b.x, b.y, b.z);
         // A HIMARS warhead (one of its rockets came down here): the bigger blast on top.
         if (rocketsView.landed.some((l) => Math.hypot(l.x - b.x, l.z - b.z) < 12)) fx.heavyBlast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
@@ -3020,6 +3045,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     /** The seabed critters (crabs, lobsters, turtles...): how many animals are drawn now and in the world. */
     get morays() { return { drawn: morays.drawn, dens: morays.densDrawn, all: morays.dens, eelOf: (i: number) => morays.eelOf(i), lunge: (i: number) => morays.lunge(i), pose: (i: number, p: { out: number; gape: number; yaw: number; pitch: number } | null) => morays.pose(i, p), freeze: (t: number | null) => { morays.frozen = t; } }; },
+    get whaleShark() { return { drawn: whaleShark.drawn, where: whaleShark.where, freeze: (t: number | null) => { whaleShark.frozen = t; } }; },
     get jellies() { return { drawn: seaJellies.drawn, total: seaJellies.jellies.length, group: seaJellies.group.visible, poseOf: (kind: number, n = 0) => seaJellies.poseOf(kind as JellyKind, n), freeze: (t: number | null) => { seaJellies.frozen = t; } }; },
     get rays() { return { drawn: seaRays.drawn, total: seaRays.rays.length, group: seaRays.group.visible, poseOf: (kind: number, n = 0) => seaRays.poseOf(kind as RayKind, n), freeze: (t: number | null) => { seaRays.frozen = t; } }; },
     get seabed() { return { drawn: seabedLife.drawn, total: seabedLife.critters.length, group: seabedLife.group.visible, meshes: seabedLife.group.children.map((c) => c.name), poseOf: (kind: number, n = 0) => seabedLife.poseOf(kind as CritterKind, n), freeze: (t: number | null) => { seabedLife.frozen = t; } }; },
@@ -3050,9 +3076,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     breakAt(x: number, y: number, z: number, r = 3.2) {
       const fell = sim.breakChunks(sim.destruction.near(x, y, z, r));
       collapseView?.fell(fell, true);
+      wallScars.fell(fell);
       return fell.length;
     },
     get mounds() { return collapseView?.count ?? 0; },
+    /** Scars on walls (wall-scars.ts): pocks and blast soot showing. */
+    get scars() { return wallScars.counts; },
+    /** For screenshots: a round fired from one world point toward another, as far as it goes (pock and chips where it strikes). */
+    scarRound: (from: number[], toward: number[]) => {
+      const [dx, dy, dz] = [toward[0]! - from[0]!, toward[1]! - from[1]!, toward[2]! - from[2]!];
+      const d = Math.hypot(dx, dy, dz) || 1;
+      const t = sim.physics.raycast(from[0]!, from[1]!, from[2]!, dx / d, dy / d, dz / d, 80)?.t;
+      return { t, at: t === undefined ? null : roundEnded(from, [from[0]! + (dx / d) * t, from[1]! + (dy / d) * t, from[2]! + (dz / d) * t]) };
+    },
+    /** For screenshots: soot on the walls round a blast here (this client only). */
+    scarBlast: (x: number, y: number, z: number) => wallScars.blast(x, y, z),
     get smouldering() { return collapseView?.smouldering ?? 0; },
     /** For screenshots: stands a destructible building up again here, as its rebuild does. */
     rebuild(index: number) { rebuild(index); },
@@ -3627,7 +3665,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // A shotgun's pellets each get a tracer, in the server's pattern (its seed differs, so the spread does too).
           for (const ray of weapon.pellets ? pelletRays(aim, weapon.pellets, weapon.spread ?? 0, localTick) : [aim]) {
             const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
-            tracers.add(from, [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+            const end = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
+            tracers.add(from, end);
+            if (t < weapon.range) roundEnded([ray.ox, ray.oy, ray.oz], end);
           }
         }
       } else if (armed && me?.vehicle && selfSnap && selfSnap.driveBy !== undefined && (cmd.buttons & Buttons.Aim) !== 0 && !selfSnap.reloading && selfSnap.ammo > 0) {
@@ -4217,17 +4257,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (droneNow?.kind === DroneKind.Robot) {
       // Walking the robot dog: over its back, behind the turret and looking where it aims (so the walk can be seen), or
       // through the gun camera on its sensor head with right mouse.
-      const pitch = Math.max(-1.2, Math.min(1.1, input.pitch));
-      const cp = Math.cos(pitch);
-      const dx = -Math.sin(input.yaw) * cp;
-      const dy = Math.sin(pitch);
-      const dz = -Math.cos(input.yaw) * cp;
+      const pitch = Math.max(ROBOT_LOOK_MIN, Math.min(ROBOT_LOOK_MAX, input.pitch));
+      const { dx, dy, dz } = robotLook(input.yaw, input.pitch);
       if (robotSights && robotsView.sensor(droneNow.id, robotEye)) {
         camera.position.copy(robotEye);
       } else if (robotsView.trunnion(droneNow.id, robotEye)) {
         // Back along the aim and up a little; pulled in short of a wall behind.
-        const up = 0.42;
-        const back = 2.3;
+        const up = ROBOT_CAM_UP;
+        const back = ROBOT_CAM_BACK;
         const ox = robotEye.x;
         const oy = robotEye.y + up;
         const oz = robotEye.z;
@@ -4331,6 +4368,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     morays.update(performance.now() / 1000, frameDt, camera, estatePeople(self, remotes).map((p) => ({ x: p.x, y: (p.y ?? 0) + 0.4, z: p.z })));
     seaRays.update(performance.now() / 1000, camera);
     seaJellies.update(performance.now() / 1000, camera);
+    whaleShark.update(performance.now() / 1000, camera);
     // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
     // In the club nothing outside can be seen past the vestibule, and nothing at all from the main room, where the
     // partition hides the door: the far plane comes in to the room's size so the city round it isn't drawn behind its walls.
@@ -5202,6 +5240,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     });
     flames(frameDt * debug.fxSpeed);
     collapseView?.update(frameDt * debug.fxSpeed);
+    wallScars.update();
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night), world.night);
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
@@ -5278,8 +5317,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       const charge = !car && selfSnap?.weapon === Weapon.C4 ? 'THROW' : !car && selfSnap?.weapon === Weapon.Mine ? 'LAY' : '';
-      input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : charge;
-      input.touch.reloadLabel = !me.ride && hoops.isPlaying(playerId) ? 'PASS' : '';
+      // On the basketball court: SHOOT and PASS with the ball, CALL for it off the ball, STEAL and BLOCK on defence.
+      const hoopRole = me.ride ? null : hoops.role(playerId);
+      input.touch.fireLabel = me.ride ? 'FLIP' : hoopRole === 'defence' ? 'STEAL' : hoopRole ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : charge;
+      input.touch.reloadLabel = hoopRole === 'ball' ? 'PASS' : hoopRole === 'offence' ? 'CALL' : '';
+      input.touch.jumpLabel = hoopRole === 'defence' ? 'BLOCK' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, predictor.state.y);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
       sprintView.frame(!!car && nearSprintStart(predictor.state.x, predictor.state.z));
@@ -5397,6 +5439,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     morays.dispose();
     seaRays.dispose();
     seaJellies.dispose();
+    whaleShark.dispose();
     wetness.dispose();
     burns.dispose();
     policeLights.dispose();

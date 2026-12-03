@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, DRONE_SPECS, DroneKind, DroneState, MAX_HEALTH, ROBOT_AMMO, ROBOT_SIT_TICKS, Simulation, Weapon, initPhysics, robotCharacter, stepRobot, type Drone, type InputCommand } from '@game/shared';
+import { Buttons, CITY, DRONE_SPECS, DroneKind, DroneState, MAX_HEALTH, ROBOT_AMMO, ROBOT_SIT_TICKS, Simulation, Weapon, initPhysics, robotCameraEye, robotCharacter, robotConverge, robotGunRay, robotLook, robotTrunnion, ROBOT_CAM_BACK, ROBOT_CAM_UP, stepRobot, type Drone, type InputCommand, type ShotEvent } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -93,6 +93,51 @@ describe('robot dog', () => {
     // Nothing on the trigger, nothing fired.
     send(a.id, 0, {}, 10);
     expect(ROBOT_AMMO - robot()!.ammo!).toBe(6);
+  });
+
+  it('sends its rounds through the pilot\'s crosshair, not parallel to the view from the lower gun', () => {
+    const { room, a, send, robot } = field();
+    send(a.id, 0, { select: Weapon.RobotDog });
+    send(a.id, 0, {}, ROBOT_SIT_TICKS);
+    // Aim a little down: the camera is over and behind the gun, so the crosshair's line and a parallel one from the muzzle differ by their height.
+    // Turned off to the side, away from the other player standing in the street.
+    const yaw = 0.6;
+    const pitch = -0.1;
+    const r = robot()!;
+    const look = robotLook(yaw, pitch);
+    const tr = robotTrunnion(r);
+    const room2 = room.sim.physics.sphereCast(tr.x, tr.y + ROBOT_CAM_UP, tr.z, -look.dx, -look.dy, -look.dz, ROBOT_CAM_BACK, 0.18);
+    const eye = robotCameraEye(r, yaw, pitch, false, room2);
+    // Where the crosshair meets the world: 30 m out along the camera's line (that is nearer than anything, if the street is clear to the north).
+    const hit = room.sim.physics.raycast(eye.x, eye.y, eye.z, look.dx, look.dy, look.dz, 30);
+    const reach = Math.min(hit?.t ?? 30, 30);
+    const point = { x: eye.x + look.dx * reach, y: eye.y + look.dy * reach, z: eye.z + look.dz * reach };
+    (room.combat as unknown as { shots: ShotEvent[] }).shots.length = 0;
+    send(a.id, Buttons.Fire, { pitch, yaw }, 1);
+    const shot = (room.combat as unknown as { shots: ShotEvent[] }).shots.find((s) => s.shooter === a.id);
+    expect(shot).toBeDefined();
+    // Its line, out to where the crosshair's meets the world, passes within the scatter of that spot (0.012 rad over that range).
+    const [fx, fy, fz] = shot!.from;
+    const [tx, ty, tz] = shot!.to;
+    const len = Math.hypot(tx - fx, ty - fy, tz - fz);
+    const along = ((point.x - fx) * (tx - fx) + (point.y - fy) * (ty - fy) + (point.z - fz) * (tz - fz)) / len;
+    const miss = Math.hypot(fx + ((tx - fx) / len) * along - point.x, fy + ((ty - fy) / len) * along - point.y, fz + ((tz - fz) / len) * along - point.z);
+    expect(miss).toBeLessThan(0.017 * reach + 0.05);
+    // A round fired parallel to the view from the muzzle runs well below the point (the bug this guards).
+    const parallel = robotGunRay(r, yaw, pitch);
+    const low = Math.abs(parallel.oy + parallel.dy * reach - point.y);
+    expect(low).toBeGreaterThan(0.3);
+  });
+
+  it('turns the gun in to a point under the crosshair, and keeps the camera\'s look when the point is at the muzzle', () => {
+    const d = { x: 0, y: 0, z: 0, yaw: 0 };
+    const point = { x: 2, y: 1.2, z: -20 };
+    const look = robotConverge(d, 0, 0, point);
+    const ray = robotGunRay(d, look.yaw, look.pitch);
+    const t = (point.z - ray.oz) / ray.dz;
+    expect(ray.ox + ray.dx * t).toBeCloseTo(point.x, 2);
+    expect(ray.oy + ray.dy * t).toBeCloseTo(point.y, 2);
+    expect(robotConverge(d, 0.3, 0.1, { x: 0, y: 1.1, z: 0 })).toEqual({ yaw: 0.3, pitch: 0.1 });
   });
 
   it('is shot to a wreck by a carbine, and its pilot is back in their body', () => {
