@@ -256,7 +256,7 @@ export function towerDoors(): { group: THREE.Group; dispose(): void } {
     const face = door.x + door.out * 0.17;
     const outward = door.out > 0 ? Math.PI / 2 : -Math.PI / 2;
     if (gold) {
-      // The hotel's porte-cochere: a deep bronze canopy hung from the facade on tie rods, gold edges, lit underneath,
+      // The hotel's porte-cochere: a deep bronze canopy cantilevered from the facade, gold edges, lit underneath,
       // with the name standing on its front edge.
       const depth = 2.7;
       const span = 6.4;
@@ -268,19 +268,13 @@ export function towerDoors(): { group: THREE.Group; dispose(): void } {
       for (const s of [-1, 1]) solid(new THREE.BoxGeometry(0.06, fascia, depth), 0x2a2018, face + door.out * (depth / 2), y + fascia / 2 - 0.05, door.z + s * (span / 2 + 0.03), outward);
       // Downlights in its soffit (lit: they take the white patch in the sign canvas's spare row).
       for (let k = 0; k < 6; k++) glow(i * 2 + 1, 0.16, face + door.out * (0.6 + (k % 2) * 1.5), y - 0.006, door.z + (Math.floor(k / 2) - 1) * 2);
-      // Tie rods from the facade, 2 m up, to the canopy's outer corners.
-      const rise = 2.0;
-      for (const s of [-1, 1]) {
-        const rod = new THREE.CylinderGeometry(0.025, 0.025, Math.hypot(depth, rise), 6).rotateZ(Math.atan2(door.out * depth, rise));
-        solid(rod, 0x2a2018, face + door.out * (depth / 2), y + 0.4 + rise / 2, door.z + s * (span / 2 - 0.3), 0);
-      }
       c.fillStyle = '#fff3dc';
       c.fillRect(0, (i * 2 + 1) * rowHeight, 64, rowHeight);
       c.font = '600 44px "Didot", "Bodoni 72", Georgia, serif';
       c.fillStyle = '#e8c87e';
       c.fillText(t.name.toUpperCase().split('').join(String.fromCharCode(8202)), 256, i * 2 * rowHeight + 52);
       sign(i * 2, 5.2, 0.4, face + door.out * (depth + 0.085), y + fascia / 2 - 0.05, door.z, outward);
-      // The podium: a travertine band with a gold fillet at the first floor's slab, round the whole building.
+      // The podium: a travertine band at the first floor's slab, round the whole building.
       const hb = MAINLAND.buildings.find((f) => f.id === t.building)!;
       const [bx0, bx1, bz0, bz1] = [hb.x - hb.w / 2, hb.x + hb.w / 2, hb.z - hb.d / 2, hb.z + hb.d / 2];
       const ring = (y0: number, y1: number, proud: number, color: number, into: THREE.BufferGeometry[]): void => {
@@ -292,7 +286,6 @@ export function towerDoors(): { group: THREE.Group; dispose(): void } {
         solid(new THREE.BoxGeometry(proud, h, hb.d), color, bx1 + proud / 2, ym, hb.z, 0, into);
       };
       ring(4.2, 4.75, 0.12, 0xe6d6b8, stones);
-      ring(4.75, 4.8, 0.14, 0xc8a35a, solids);
     } else {
       solid(new THREE.BoxGeometry(4.2, 0.12, 1.6), 0x1c1d1f, face + door.out * 0.8, 3.35, door.z, outward);
       solid(new THREE.BoxGeometry(4.3, 0.08, 0.06), 0x9aa0a6, face + door.out * 1.6, 3.35, door.z, outward);

@@ -301,7 +301,7 @@ const CLUB_ENV = 0.14;
 /** Low has no point lights in the club (adding one rebuilds every shader in the city, a long hitch on a phone): more fill. */
 const CLUB_ENV_LOW = 0.3;
 /** Hotel Maravela's lobby: the same hall's light, brighter, so its marble reflects a warm room rather than the sky. */
-const HOTEL_ENV = 0.25;
+const HOTEL_ENV = 0.16;
 
 /** The bank's rooms as the camera sees them: inside, it comes in closer and stays under the room's ceiling. */
 const bankIndoors = (x: number, z: number): { room: { ceiling: number } } | null => {
@@ -4038,7 +4038,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
-    hotelLobby.update(camera.position);
+    hotelLobby.update(camera.position, 1 - world.night);
     clubInterior?.update(frameDt, camera.position, estatePeople(self, remotes));
     // The club has no windows: inside it, daylight and the sky's light are off and the room's own lights and neon do the work.
     // Inside means the player is (the camera, for a debug view): a camera swung through the wall from the sidewalk isn't,

@@ -19,7 +19,7 @@ import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, type 
 /**
  * Hotel Maravela's lobby (shared towers/hotel-lobby.ts), drawn over the walk-in ground floor: polished cream marble with
  * a black border, a brass line and a star medallion under the centre table, a perimeter soffit with a warm cove and
- * downlights round a walnut-beamed coffer, the reception desk in fluted travertine and black marble before a walnut
+ * downlights round a beamed plaster coffer, the reception desk in fluted travertine and black marble before a walnut
  * wall with a backlit onyx panel and the hotel's name, four marble columns, the two-car lift bank in travertine with
  * brass doors, Deco rugs, and library furniture as instances (emerald velvet sofas, classic armchairs, a grand piano,
  * chandeliers, brass lamps, potted plants). Its lamps are emissive only: no light joins the scene. Outside, the street door
@@ -66,6 +66,9 @@ interface Built {
 export class HotelLobbyView {
   readonly group = new THREE.Group();
   private built: Built | null = null;
+  /** Materials that take a daylight fill (bounce light off the street through the glass), and their full-day glow. */
+  private fill: { mat: THREE.MeshStandardNodeMaterial; day: number }[] = [];
+  private day = -1;
   private disposed = false;
 
   constructor(
@@ -88,11 +91,19 @@ export class HotelLobbyView {
     return !!this.built;
   }
 
-  update(camera: THREE.Vector3): void {
+  /** `day`: 1 in daylight, 0 at night (World.night inverted). */
+  update(camera: THREE.Vector3, day = 1): void {
     const away = Math.hypot(Math.max(X0 - camera.x, 0, camera.x - X1), Math.max(Z0 - camera.z, 0, camera.z - Z1));
     const [near, far] = this.opts.low ? [NEAR_LOW, FAR_LOW] : [NEAR, FAR];
     if (away < near && !this.built) this.build();
     else if (away > far && this.built) this.free();
+    // The glazed lobby by day: the street's bounce light lifts the stone and plaster, which the sun (blocked by the
+    // slab above) and the sky don't reach. Faded out at night, when the lamps carry the room.
+    const d = Math.round(day * 20) / 20;
+    if (d !== this.day) {
+      this.day = d;
+      for (const f of this.fill) f.mat.emissiveIntensity = f.day * d;
+    }
   }
 
   private build(): void {
@@ -101,14 +112,14 @@ export class HotelLobbyView {
     const textures: THREE.Texture[] = [];
     const b = new MergeBuilder();
     const m = {
-      marble: mats.surface('marble-white', 0xeee0c8, { color: 0xf8ead4, roughness: 0.22 }),
+      marble: mats.surface('marble-white', 0xf4ecdf, { color: 0xfff8ee, roughness: 0.26 }),
       black: mats.surface('marble-black', 0x1d1b1a, { roughness: 0.18 }),
       travertine: mats.surface('travertine', 0xe9dcc2, { color: 0xf4e9d4, roughness: 0.5 }),
-      walnut: mats.surface('walnut', 0x4a2c1a, { color: 0xd8b090, roughness: 0.42 }),
+      walnut: mats.surface('walnut', 0x6a4630, { color: 0xf0c8a0, roughness: 0.42 }),
       onyx: mats.surface('onyx', 0xe0b070, { color: 0xf0c890, roughness: 0.2, emissive: 0xffb050, emissiveIntensity: 0.9, backlit: true }),
       brass: mats.plain(0xc9a254, { roughness: 0.28, metalness: 1 }),
       darkBrass: mats.plain(0x6b4f2a, { roughness: 0.35, metalness: 1 }),
-      plaster: mats.plain(0xf3e6d0, { roughness: 0.92, emissive: 0xf3e6d0, emissiveIntensity: 0.06 }),
+      plaster: mats.plain(0xf7eee0, { roughness: 0.92, emissive: 0xf7eee0, emissiveIntensity: 0.06 }),
       cove: mats.plain(0xffe4b8, { emissive: 0xffcf8a, emissiveIntensity: 2.4 }),
       downlight: mats.plain(0xffffff, { emissive: 0xfff0d6, emissiveIntensity: 3.2 }),
       shade: mats.plain(0xf6ead2, { roughness: 0.9, emissive: 0xffd9a0, emissiveIntensity: 1.4 }),
@@ -120,6 +131,16 @@ export class HotelLobbyView {
       leaf: mats.plain(0x3f6a35, { roughness: 0.8 }),
     };
 
+    // Daylight fill: each glows in its own colour, scaled by the hour in update.
+    const fill = (mat: THREE.MeshStandardNodeMaterial, day: number): void => {
+      mat.emissive.copy(mat.color);
+      this.fill.push({ mat, day });
+    };
+    fill(m.marble, 0.3);
+    fill(m.travertine, 0.24);
+    fill(m.walnut, 0.16);
+    this.fill.push({ mat: m.plaster, day: 0.55 });
+    this.day = -1;
     this.floor(b, m);
     this.ceiling(b, m);
     this.reception(b, m, mats, group, textures);
@@ -208,19 +229,19 @@ export class HotelLobbyView {
       light(X1 - SOFFIT_W / 2, z);
       if (z < hole.z0 - 0.3) light(X0 + SOFFIT_W / 2, z);
     }
-    // The coffer's own ceiling, a warm plaster over the kit's, then walnut beams on a 2.4 m grid, dropped 0.22 from the ceiling, with a brass fillet under each.
+    // The coffer's own ceiling, a warm plaster over the kit's, then painted beams on a 2.4 m grid, dropped 0.22 from the ceiling, with a brass fillet under each.
     b.box(m.plaster!, iw.x1 - iw.x0, 0.01, iw.z1 - iw.z0, (iw.x0 + iw.x1) / 2, CEIL - 0.025, (iw.z0 + iw.z1) / 2);
     const bh = 0.22;
     const cols = Math.round((iw.x1 - iw.x0) / 2.4);
     const rows = Math.round((iw.z1 - iw.z0) / 2.4);
     for (let i = 1; i < cols; i++) {
       const x = iw.x0 + ((iw.x1 - iw.x0) * i) / cols;
-      b.box(m.walnut!, 0.2, bh, iw.z1 - iw.z0, x, CEIL - 0.02 - bh / 2, (iw.z0 + iw.z1) / 2);
+      b.box(m.plaster!, 0.2, bh, iw.z1 - iw.z0, x, CEIL - 0.02 - bh / 2, (iw.z0 + iw.z1) / 2);
       b.box(m.brass!, 0.05, 0.01, iw.z1 - iw.z0, x, CEIL - 0.02 - bh - 0.004, (iw.z0 + iw.z1) / 2);
     }
     for (let j = 1; j < rows; j++) {
       const z = iw.z0 + ((iw.z1 - iw.z0) * j) / rows;
-      b.box(m.walnut!, iw.x1 - iw.x0, bh, 0.2, (iw.x0 + iw.x1) / 2, CEIL - 0.02 - bh / 2, z);
+      b.box(m.plaster!, iw.x1 - iw.x0, bh, 0.2, (iw.x0 + iw.x1) / 2, CEIL - 0.02 - bh / 2, z);
       b.box(m.brass!, iw.x1 - iw.x0, 0.01, 0.05, (iw.x0 + iw.x1) / 2, CEIL - 0.02 - bh - 0.004, z);
     }
   }
@@ -426,6 +447,7 @@ export class HotelLobbyView {
       if (mesh.isMesh && !b.geometries.includes(mesh.geometry) && !(o as THREE.InstancedMesh).isInstancedMesh) mesh.geometry.dispose();
     });
     for (const t of b.textures) t.dispose();
+    this.fill = [];
     b.mats.dispose();
     b.group.removeFromParent();
   }
