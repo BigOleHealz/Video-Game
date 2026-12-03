@@ -1,5 +1,7 @@
 import postgres from 'postgres';
 import { isRole, type Role } from '@game/shared';
+import { FEATURE_REQUESTS_MIGRATION, PostgresFeatureRequestStore } from '../feature-requests/postgres';
+import type { FeatureRequestStore } from '../feature-requests/store';
 import { EMPTY_PROGRESS, type Account, type BefriendResult, type BlockedAccount, type FriendLink, type Progress, type Store } from './store';
 
 /**
@@ -58,6 +60,8 @@ export const MIGRATIONS: readonly string[] = [
    );
    alter table friend_links enable row level security;
    alter table blocks enable row level security;`,
+  // O5: player feature requests (docs/FEATURE-REQUESTS.md).
+  FEATURE_REQUESTS_MIGRATION,
 ];
 
 interface AccountRow {
@@ -89,7 +93,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * tick: joins, leaves, the HTTP API and the write-behind saver call it.
  */
 export class PostgresStore implements Store {
-  private constructor(private readonly sql: postgres.Sql) {}
+  private readonly requests: PostgresFeatureRequestStore;
+
+  private constructor(private readonly sql: postgres.Sql) {
+    this.requests = new PostgresFeatureRequestStore(sql);
+  }
+
+  featureRequests(): FeatureRequestStore {
+    return this.requests;
+  }
 
   /** Connects and brings the schema up to date. */
   static async connect(url: string): Promise<PostgresStore> {

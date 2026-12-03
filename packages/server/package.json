@@ -11,10 +11,12 @@
     "perf:rooms": "node --import tsx perf/rooms.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@game/shared": "workspace:*",
     "jose": "^6.2.19",
     "obscenity": "^0.4.6",
     "postgres": "^4.2.0",
+    "stripe": "^23.2.0",
     "ws": "^8.23.1"
   },
   "devDependencies": {

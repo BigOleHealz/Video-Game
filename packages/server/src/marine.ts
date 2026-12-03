@@ -1,5 +1,4 @@
 import {
-  BAY_BOUNDS,
   isBoat,
   isDead,
   isSwimming,
@@ -11,6 +10,7 @@ import {
   openWater,
   raySphere,
   seabedY,
+  SHELF_BOUNDS,
   Species,
   SPECIES,
   SWIM_DRAFT,
@@ -337,9 +337,9 @@ export class Marine {
     return best;
   }
 
-  /** The bay less a 20 m margin inside its invisible walls. */
+  /** Sea life's home waters: the bay's plateau round the islands, less a 20 m margin (they still follow swimmers out to sea). */
   private get bay() {
-    const { west, east, north, south } = BAY_BOUNDS;
+    const { west, east, north, south } = SHELF_BOUNDS;
     return { west: west + 20, east: east - 20, north: north + 20, south: south - 20 };
   }
 

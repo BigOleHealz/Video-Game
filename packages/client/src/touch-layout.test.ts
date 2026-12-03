@@ -20,6 +20,7 @@ const STATES: [string, LayoutState][] = [
   ['jet', s({ driving: true, flying: true, jet: true, gun: true })],
   ['camera drone', s({ drone: 1 })],
   ['bomb drone', s({ drone: 2 })],
+  ['robot dog', s({ drone: 3 })],
 ];
 
 /** iPhone SE, 13 and 15 Pro Max in landscape, with the notch and home-bar insets on the 13 and the Max. */

@@ -5,6 +5,7 @@ A browser-based, open-world multiplayer crime sandbox in a fictional Miami bay, 
 - **Design and features:** `docs/HANDOFF.md`
 - **Stack, architecture, milestones, budgets and risks:** `docs/PLAN.md`
 - **Online game (rooms, accounts, friends, player feature requests):** `docs/ONLINE.md`
+- **Player feature requests (paid and free, triage, Stripe, sandboxed builds):** `docs/FEATURE-REQUESTS.md`
 - **Destructible buildings (built: low-rise walk-ins, collapses, rebuild, towers' upper floors, mansions):** `docs/DESTRUCTION.md`
 - **Gun audio (reloads, casings, surface impacts, indoor reverb, hooks for new weapons):** `docs/GUN-AUDIO.md`
 - **Old game (reference implementation):** https://github.com/BigOleHealz/crowd-sourced-game. Read it for exact gameplay and sync behaviour. Don't copy its rendering. Its Claude-made systems are copied to `reference/claude-systems/`, and the map sketch is in `reference/map/`.
@@ -108,4 +109,4 @@ The game is becoming an online game with rooms, accounts and friends (`docs/ONLI
 - Quality tiers (Low, Medium, High, Auto) are read from one settings object. Don't branch on device type anywhere else.
 - Assets are referenced by manifest id, never by raw path.
 - Branches: short descriptive names for what the branch does, like `ci-pipeline` or `vehicle-handling`. No `claude/` prefix or session ids. Small PRs, one milestone step each.
-- Claude may merge its own PRs without asking once CI is green.
+- Claude may merge its own PRs without asking once CI is green, except PRs labelled `feature-request` (player feature-request builds): only the owner merges those.
