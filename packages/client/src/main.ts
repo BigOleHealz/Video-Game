@@ -216,6 +216,7 @@ import { Underwater, underwaterQuality } from './underwater';
 import { ReefView, reefQuality } from './reef/reef-view';
 import { grassQuality, Seagrass } from './reef/seagrass';
 import { growthQuality, SeabedGrowth } from './reef/seabed-growth';
+import { GardensView, gardensQuality } from './reef/gardens-view';
 import { AmbientFish } from './reef/ambient-fish';
 import { critterQuality, SeabedLife } from './reef/seabed-life';
 import { MorayView, morayQuality } from './reef/morays';
@@ -1251,6 +1252,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Sea fans, rods and sponges on the rock outcrops across the open floor between the reefs, and along the reef wall's ledges.
   const outcropLife = new SeabedGrowth([...seabedOutcrops(layout.lands).growth, ...wallGrowth(), ...archGrowth(), ...debrisGrowth(layout.lands)], growthQuality(profile.tier, profile.water.refraction));
   world.scene.add(outcropLife.group);
+  // The anemone and sponge gardens along the swims out to the dive sites.
+  const gardens = new GardensView(layout.lands, haveAssets ? assets : null, gardensQuality(profile.tier));
+  world.scene.add(gardens.group);
   // The big shipwreck on the deep floor north of Lantern Point (built and loaded only once the camera nears it).
   const shipwreck = new ShipwreckView(haveAssets ? assets : null, wreckQuality(profile.tier, profile.water.refraction), profile.tier);
   world.scene.add(shipwreck.group);
@@ -4557,6 +4561,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     shipwreck.update(camera);
     seagrass.update(camera);
     outcropLife.update(camera);
+    gardens.update(camera);
     reefLife.update(performance.now() / 1000, frameDt, camera);
     seabedLife.update(performance.now() / 1000, camera);
     // Any diver near a den draws its eel out (its body's middle, a little over the feet the state carries).
@@ -5659,6 +5664,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     shipwreck.dispose();
     seagrass.dispose();
     outcropLife.dispose();
+    gardens.dispose();
     reefLife.dispose();
     seabedLife.dispose();
     morays.dispose();
