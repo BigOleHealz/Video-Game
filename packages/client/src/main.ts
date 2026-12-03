@@ -2,7 +2,7 @@ import { compilePipelinesInBackground } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
@@ -532,7 +532,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
-      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id)) : null;
+      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low') : null;
       if (city) group.add(city.group);
       if (chunked) {
         group.add(chunked.group);
@@ -1312,10 +1312,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   const burstIndex = new Map<number, number>();
   /** Where a pilot's gun muzzle is on the aircraft as drawn now (null if they aren't flying a gunship). */
-  const gunshipOf = (shooter: number, snapshot: { players: readonly { id: number; vehicle?: number; seat?: number }[]; drones?: readonly Drone[] }): { muzzle: [number, number, number]; interval: number } | null => {
-    // Walking a robot dog: from the muzzle of its machine gun as it's drawn.
+  const gunshipOf = (shooter: number, snapshot: { players: readonly { id: number; vehicle?: number; seat?: number }[]; drones?: readonly Drone[] }): { muzzle: [number, number, number]; interval: number; robot?: true } | null => {
+    // Walking a robot dog: from the muzzle of its machine gun as it's drawn. Its rounds are rifle-calibre: an ordinary
+    // tracer and the ordinary impacts, not an aircraft cannon's streak and burst.
     const robot = snapshot.drones?.find((d) => d.owner === shooter && d.kind === DroneKind.Robot && d.state === DroneState.Flying);
-    if (robot && robotsView.muzzle(robot.id, robotMuzzle)) return { muzzle: [robotMuzzle.x, robotMuzzle.y, robotMuzzle.z], interval: ROBOT_GUN.interval };
+    if (robot && robotsView.muzzle(robot.id, robotMuzzle)) return { muzzle: [robotMuzzle.x, robotMuzzle.y, robotMuzzle.z], interval: ROBOT_GUN.interval, robot: true };
     const who = snapshot.players.find((p) => p.id === shooter);
     const vid = who?.vehicle;
     const pose = vid ? aircraftPoses.find((a) => a.id === vid) : undefined;
@@ -1984,9 +1985,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         lastShotAt.set(shot.shooter, performance.now());
         const gunship = gunshipOf(shot.shooter, snapshot);
         if (gunship) {
-          const n = burstIndex.get(shot.shooter) ?? 0;
-          burstIndex.set(shot.shooter, n + 1);
-          gunRounds.add(gunship.muzzle, shot.to, Math.min(n * gunship.interval * TICK_DT, 0.1));
+          if (gunship.robot) tracers.add(gunship.muzzle, shot.to);
+          else {
+            const n = burstIndex.get(shot.shooter) ?? 0;
+            burstIndex.set(shot.shooter, n + 1);
+            gunRounds.add(gunship.muzzle, shot.to, Math.min(n * gunship.interval * TICK_DT, 0.1));
+          }
           fx.muzzleFlash(gunship.muzzle[0], gunship.muzzle[1], gunship.muzzle[2], dir[0], dir[1], dir[2]);
           if (shot.shooter === playerId) {
             lastOwnShot = { tick: snapshot.tick, from: shot.from, to: shot.to, target: shot.target };
@@ -2103,7 +2107,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (!snapshot.drones?.some((d) => d.owner === shot.shooter && d.kind === DroneKind.Robot && d.state === DroneState.Flying)) continue;
         (robotGunners ??= new Set()).add(shot.shooter);
       }
-      if (robotGunners?.has(playerId)) for (const shot of snapshot.shots) if (shot.shooter === playerId) audio.localCoax();
       // Tank crews firing the coax keep its own machine-gun sound, not the carbine's.
       let coaxGunners: Set<number> | undefined;
       for (const shot of snapshot.shots) {
@@ -3697,7 +3700,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
-    const lowest = swimmer ? (inPool ? poolFloorAt(target.x, target.z) : seabedY(layout.lands, target.x, target.z)) + 0.4 : 0.3;
+    const lowest = swimmer ? (inPool ? poolFloorAt(target.x, target.z) : swimFloor(layout.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     const ceiling = casino ? CASINO_ROOM.height - 0.4 : indoors ? roomCeiling(indoors.room, target.x, target.z) - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.

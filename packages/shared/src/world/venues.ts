@@ -8,12 +8,14 @@
 /** A facade by its outward direction: n is -z, e is +x, s is +z, w is -x (the order of kit-plan's `sides`). */
 export type Facing = 'n' | 'e' | 's' | 'w';
 
-export type VenueKind = 'beach-bar' | 'bodega' | 'gun-store' | 'pharmacy' | 'surf-shop' | 'mini-mart';
+export type VenueKind = 'beach-bar' | 'bodega' | 'gun-store' | 'pharmacy' | 'surf-shop' | 'mini-mart' | 'barber' | 'pawn' | 'fish-market' | 'laundromat' | 'diner';
 
 export interface Venue {
   kind: VenueKind;
   /** The street front its template treats as the front (its back wall is opposite). Default: the open front, else south. */
   front?: Facing;
+  /** Two venues side by side behind one front (split by a party wall across the middle of the long axis), toward a = 0 first. */
+  halves?: [VenueKind, VenueKind];
   /** The name on its sign. Placeholders the owner can change here. */
   name: string;
   /** Street fronts that are open bays under roll-up shutters (no glass) instead of storefronts. */
@@ -77,6 +79,39 @@ export const VENUES: Readonly<Record<string, Venue>> = {
     front: 'n',
     floor: 0xdcdcd6,
     sign: { paint: 0x1f5fa8, glow: 3.5 },
+  },
+  // The mainland strip with two street doors: a barber in the west half, a pawn shop in the east.
+  'shops-c1': {
+    kind: 'barber',
+    halves: ['barber', 'pawn'],
+    name: 'Sal’s Cuts & Pawn',
+    front: 's',
+    floor: 0xd8d0c0,
+    sign: { paint: 0x26476e, glow: 3 },
+  },
+  // On the mainland waterfront by the moored cruisers: a fish market and bait shop.
+  'shops-s1': {
+    kind: 'fish-market',
+    name: 'Dockside Fish & Bait',
+    front: 'n',
+    floor: 0xb9c2c4,
+    sign: { paint: 0x2f6d9a, glow: 3 },
+  },
+  // Further along the waterfront strip, flats above: a laundromat.
+  'shops-s2': {
+    kind: 'laundromat',
+    name: 'Suds Laundromat',
+    front: 'n',
+    floor: 0xe4e0d6,
+    sign: { paint: 0x8b4fb0, glow: 3.5 },
+  },
+  // The Mangle Café, by the spawn: a Cuban diner with a walk-up coffee window (a ventanita) on the avenue.
+  cafe: {
+    kind: 'diner',
+    name: 'Mangle Café',
+    front: 's',
+    floor: 0xb8664a,
+    sign: { paint: 0x2f7f73, glow: 1.5 },
   },
 };
 

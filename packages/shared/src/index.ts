@@ -73,6 +73,7 @@ export * from './dive';
 export * from './reef';
 export * from './reefs';
 export * from './water';
+export * from './drop-off-rocks';
 export * from './jump';
 export * from './fall';
 export * from './chute';
