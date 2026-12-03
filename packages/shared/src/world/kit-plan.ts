@@ -1,5 +1,6 @@
 import { createRng } from '../rng';
 import type { BlockLayout, Footprint } from './block';
+import { FACING_SIDE, venueOf } from './venues';
 
 /**
  * Turns a building footprint from the layout into kit piece placements. Pure and deterministic
@@ -46,6 +47,8 @@ export interface Placement {
 export const DOOR_OPENINGS: Readonly<Record<string, { x0: number; x1: number; top: number }>> = {
   'ground-storefront-door-open': { x0: 0.2, x1: 1.3, top: 3.2 },
   'ground-door-open': { x0: 0.8, x1: 2.2, top: 2.7 },
+  // A venue's open front (venues.ts openFront): a bay the width of the module under a rolled-up shutter.
+  'ground-rollup-open': { x0: 0.2, x1: 2.8, top: 3.4 },
 };
 
 /** Miami Beach deco pastels. */
@@ -211,6 +214,7 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
   const stepped = style === 'deco' || style === 'shops' || style === 'cafe' || style === 'bank';
 
   const faces = sides(b, layout);
+  const venue = b.destructible ? venueOf(b.id) : null;
   const fallbackDoor = faces.some((f) => f.street) ? null : faces.reduce((a, f) => (f.length > a.length ? f : a));
   for (const side of faces) {
     const yaw = Math.atan2(-side.dz, side.dx);
@@ -280,6 +284,14 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
       }
       if (walkIn && (piece === 'ground-storefront-door' || piece === 'ground-door')) piece += '-open';
       if (walkIn && side === fallbackDoor && i === mid) piece = 'ground-door-open';
+      // A venue's street front: open bays under roll-up shutters, or a side with no doors.
+      const sideIndex = faces.indexOf(side);
+      if (venue?.openFront && FACING_SIDE[venue.openFront] === sideIndex) {
+        piece = 'ground-rollup-open';
+        shade = undefined;
+      }
+      const closed = venue?.closed?.find((c) => FACING_SIDE[c.side] === sideIndex);
+      if (closed) piece = closed.as === 'wall' ? 'ground-wall' : 'ground-storefront';
       put(piece, i, 0, gsy, { lit: piece === 'ground-wall' || piece === 'ground-garage-door' ? 0 : lit() });
       if (shade === 'awning' && piece.startsWith('ground-storefront')) put('awning', i, 3.45 * gsy, 1);
       if (shade === 'canopy') put('canopy', i, 3.3 * gsy, 1);

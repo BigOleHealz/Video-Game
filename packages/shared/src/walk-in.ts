@@ -1,5 +1,7 @@
 import { createRng } from './rng';
 import type { BlockLayout, Footprint } from './world/block';
+import { venueFurniture } from './walk-in-venues';
+import { venueOf } from './world/venues';
 import { DOOR_OPENINGS, planBuilding, sides, storeys, walkInBase, type Side, type Storeys } from './world/kit-plan';
 
 /**
@@ -50,6 +52,8 @@ export interface Doorway extends PlanRect {
   side: number;
   a0: number;
   a1: number;
+  /** One of a venue's open bays (ground-rollup-open): a module-wide opening that its template may furnish along, like the beach bar's drink rail. */
+  bay?: boolean;
 }
 
 /** One straight run of partition wall on a storey, running along `axis` at a fixed `at`, from `from` to `to`. */
@@ -66,7 +70,7 @@ export interface WalkInPartition {
   y1?: number;
 }
 
-export type RoomUse = 'shop' | 'stock' | 'cafe' | 'workshop' | 'living' | 'kitchen' | 'bedroom' | 'office' | 'lobby';
+export type RoomUse = 'shop' | 'stock' | 'cafe' | 'workshop' | 'living' | 'kitchen' | 'bedroom' | 'office' | 'lobby' | 'bar' | 'bodega';
 
 export interface WalkInRoom extends PlanRect {
   storey: number;
@@ -77,7 +81,11 @@ export type FurnitureKind =
   | 'counter' | 'shelf' | 'shelf-double' | 'pallet' | 'bench' | 'cabinet' | 'drums' | 'tyres'
   | 'sofa' | 'armchair' | 'tv' | 'coffee-table' | 'rug' | 'kitchen' | 'fridge' | 'dining' | 'chair'
   | 'bed' | 'nightstand' | 'wardrobe' | 'desk' | 'filing' | 'plant'
-  | 'stair' | 'stair-rail' | 'stair-sign';
+  | 'stair' | 'stair-rail' | 'stair-sign'
+  // Venues (walk-in-venues.ts).
+  | 'bar-counter' | 'back-bar' | 'stool' | 'drink-rail' | 'high-top' | 'pool-table' | 'wall-tv' | 'string-lights'
+  | 'lining' | 'surfboard' | 'life-ring' | 'cooler' | 'counter-cage' | 'cig-rack' | 'atm' | 'hot-counter' | 'news-rack'
+  | 'ice-chest' | 'flyers' | 'ceiling-light' | 'floor-boards' | 'floor-checker';
 
 /**
  * One piece of furniture: a box `w` wide (its local x), `d` deep (local z, +z is its front) and `h` tall, standing on
@@ -182,7 +190,7 @@ export function doorways(b: Footprint, layout: BlockLayout): Doorway[] {
     const start = (p.x - f.ox) * f.dx + (p.z - f.oz) * f.dz;
     const a0 = start + o.x0 * p.sx;
     const a1 = start + o.x1 * p.sx;
-    out.push({ ...facadeRect(f, a0, a1, OUTER_WALL), top: o.top * p.sy, side, a0, a1 });
+    out.push({ ...facadeRect(f, a0, a1, OUTER_WALL), top: o.top * p.sy, side, a0, a1, ...(p.piece === 'ground-rollup-open' && { bay: true }) });
   }
   return out;
 }
@@ -330,6 +338,12 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
       rooms.push({ ...rect(l0, l1, s0, s1), storey, use: 'lobby' });
       continue;
     }
+    const venue = storey === 0 ? venueOf(b.id) : null;
+    if (venue) {
+      // A venue (venues.ts): one open floor, furnished by its template.
+      rooms.push({ ...rect(l0, l1, s0, s1), storey, use: venue.kind === 'beach-bar' ? 'bar' : 'bodega' });
+      continue;
+    }
     const shopFloor = storey === 0 && (SHOPS.has(b.kind) || b.kind === 'garage' || b.kind === 'cafe');
     const depth = s1 - s0;
     const length = l1 - l0;
@@ -454,7 +468,11 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     // Keep furniture out of the shaft and off the floor in front of its landing.
     blocked.push(sr, rect(end, end + dir * (T + 0.4), back, back + out * (width + 1.4)));
   }
-  for (const room of rooms) furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked);
+  for (const room of rooms) {
+    const venue = room.storey === 0 ? venueOf(b.id) : null;
+    if (venue) furniture.push(...venueFurniture(venue, { room, floor: lv[0]!.floor, ceiling: lv[0]!.ceiling, doors }));
+    else furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked);
+  }
   return { building: b, storeys: s, base, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
 }
 
@@ -561,6 +579,8 @@ function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }): Group
         one({ kind: 'shelf', w: 1.8, d: 0.5, h: 2.0, solid: true, tint: 0x9aa3a8 }, true),
       ];
     case 'cafe':
+    case 'bar':
+    case 'bodega':
       return [];
     case 'lobby': {
       // A reception desk against a wall, facing sofas round low tables out in the room, armchairs and plants.
