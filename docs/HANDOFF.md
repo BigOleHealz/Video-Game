@@ -144,7 +144,7 @@ This is the game as it stands on main, described as players experience it. It is
 
 - **Free roam** with optional police heat.
 - **Team modes** (Brickell vs Lantern Point, $5M goal): Total Loss (wreck insured enemy property), Repo Wars (steal and auction enemy vehicles and cases), Moving Day (find the hidden $2M gold case).
-- **Zombie Survival**: co-op waves on Harbor Key, solo-capable, with a scoreboard and replay.
+- **Zombie Survival**: co-op waves on Harbor Key, solo-capable, with a scoreboard and replay. Planned (`docs/PLAN.md` M6b): start with a sidearm and bat, earn points per kill and buy better guns, ammo and armor; everything is lost on death.
 - **Marina Sprint**: a five-gate driving time trial with a session leaderboard.
 - **Supply run** on the Outpost map, by road or air.
 - **Bank robbery** at Biscayne Mutual (full vault heist with drill or charge, loot bags and getaway drop-offs in #537).

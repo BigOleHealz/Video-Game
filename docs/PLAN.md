@@ -190,6 +190,57 @@ Two flyable drones and a way to shoot them down. Both are flown from a handheld 
 
 **Order** (one PR each, labelled `full-ci` because they touch netcode): (1) the camera drone with the remote, the FPV view and the wire; (2) shooting drones down; (3) the bomb drone and its detonation.
 
+**M5b. Jetpack and powered flight suit** (the owner's ask, 2026-12-03; scoped, not built. Two items, jetpack first)
+The owner asked for an Iron Man suit. That is Marvel's character, so nothing here uses its name, colours, arc-reactor chest or faceplate silhouette; the suit is our own design (below). The bigger risk is balance: a flying, armored, missile-firing player beats every aircraft, tank and cop already built, and in a room of 10 ruins the game for the other nine. So both items are limited by fuel, heat and counters, and the suit is rare.
+
+What the code gives us (checked against `main`):
+- **Flight feel.** `shared/aircraft.ts` has the F-35B's hover and the helicopters' `handling` (disc, cyclic, a velocity the stick asks for). `shared/drones.ts` has tilt-limited acceleration so a small flyer spools up and drifts. A jetpack is that model on a body.
+- **Falling and the parachute.** `shared/chute.ts` already opens a canopy from `MoveMode.Fall`, as a pure function of state and input so the client predicts it exactly. A jetpack that runs dry drops into `Fall`, and the chute still works. `fall.ts` already handles landing damage.
+- **Lock-on.** `shared/homing.ts` (`lockCandidate`, `LockTarget`, `SeekerSpec.clear`) and the Stinger seeker in `Combat` (~1551) lock aircraft and tanks. Adding a flyer to the target list is a small change.
+- **Items.** `shared/gear.ts` (`GEAR`, bit per index, no new wire message) is where a worn, kept item belongs. `ARMORY` loadouts decide what a player starts with.
+- **Fuel.** `shared/fuel.ts` has fuel sites (the Harbor Key station) for vehicles. A jetpack refuels there.
+- **Poses.** `HOLDS` in `client/src/weapons.ts` poses the arms for held items (the drone remote uses it). Rocketbox has no flying clips.
+
+**Design**
+1. **Jetpack** (a twin-tank backpack, generic, no brand).
+   - Controls: with the pack on, Space (hold) thrusts up; WASD steers (camera-relative); C descends; Shift boosts (burns fuel 2x). Release everything and it hovers, fuel still burning at a lower rate. On touch, the JUMP button becomes a THRUST button while the pack is on (the way `chute-prompt.ts` swaps it for the canopy), with the stick steering.
+   - Numbers (tuning start): lift 9 m/s up, 14 m/s forward, 22 m/s boosted, ceiling 80 m above the ground, tilt-limited acceleration like the drones. About 12 s of fuel from full (hover costs a third of boost). Fuel refills at fuel stations (a few seconds, cheap) and slowly on the ground (a minute from empty). Empty: the thrust cuts, the body drops into `Fall`, and Space opens the parachute as usual.
+   - Hit while thrusting: a stagger (the body flinches and the thrust cuts for half a second), and a hit on the back tanks while above half fuel sets the pack alight (small explosion, the existing burning rules). It is an easy shot, which is the point.
+   - You can shoot with a pistol or SMG one-handed while flying, aim as on foot. Heavy weapons (RPG, sniper, mortar, Stinger) cannot be raised while thrusting: land first.
+2. **Powered flight suit.** Our own design: matte graphite and ice-white plates, teal emissive trim, rounded shoulder pods, an open-face helmet with a smoked visor, a rear thruster ring. No red and gold, no round chest light, no mask.
+   - Flight is the jetpack's model with more of everything: 45 m/s top speed, a ceiling of 250 m, a hover with no fuel cost. **Heat** replaces fuel as the limit: boosting and firing fill a meter; at full the thrusters cut for 4 s and the wearer falls (parachute still works); it cools over about 12 s. About 40 s of continuous boost from cold.
+   - Armor: a 250-point shield over the normal 100 HP. It absorbs bullets and blasts first, and regenerates only after 8 s without a hit. A broken shield also stutters the thrusters for 3 s. Bolt-action sniper hits count double against it; explosives count 1.5x. Falls and crashes still hurt (landing under thrust is soft).
+   - Weapons (all through today's shot and rocket paths, no new damage code): a forearm pulse cannon (hitscan, costs heat per shot) and a four-missile micro-rocket volley with a 10 s cooldown, using `RocketKind` as the Stinger does. No unlimited anything: every shot adds heat.
+   - **Counters.** The Stinger, and homing missiles from jets and helicopters, can lock a suit that is thrusting (a heat signature); a hover locks more slowly than a boost. A suit that is standing on the ground cannot be locked. Aircraft cannon, the Black Hawk door guns and the anti-air guns hit it as they would anything small. Police helicopters and wanted-level pursuit already work on any player, so a flying suit still draws a chase.
+3. **How you get them.**
+   - **Free Roam, jetpack:** an item in the `testing` armory from day one. With `ARMORY=street` it is bought for $25,000 (tuning start) at the military base's quartermaster window, a gear item the player keeps like scuba, with a use-up refill at the fuel stations. The price is the first dial if jetpacks are too common.
+   - **Free Roam, suit:** not for sale. One suit per room, in a locked case in a guarded spot (proposal: the military base's lab hangar, with guards and the base's existing air defences nearby, so taking it is a fight). Whoever carries it is marked on the map for everyone. If the wearer dies, it drops where they fall and anyone can take it; if it is lost in water or never picked up, it respawns in the case after 20 minutes. The `testing` armory spawns it at the player's feet with a debug command for testing only.
+   - **Zombie Survival:** neither item at first. Flying over zombies skips the mode's loop, and the progression plan (M6b, in flight in another thread) is the right place to decide. When it lands, the jetpack could be a high-price points purchase with short fuel; the suit stays out.
+4. **Server and wire.**
+   - Flight is kinematic: a per-tick step on the player controller with ground and wall sweeps by raycast, no Rapier body, so the cost is one extra branch per flyer. Pure function of state and input in `shared/jetpack.ts`, so the client predicts it exactly like the chute (`shared/chute.ts`). A new `MoveMode` value or the chute's trick of riding `side` and `move` (check the mode field's width in the snapshot before choosing).
+   - Wire: a protocol bump. Fuel or heat and shield as a byte each in the owner's state; other players need only a thrust state (off, hover, boost) and the lean, in the stance byte or a small flag byte. Gear bits `jetpack` and `suit` go in the existing gear mask. Round-trip tests for each.
+   - Online-ready rules: all state sits on the room's player; the suit case and its respawn timer belong to the room and dispose with it; per-room config (`jetpack: bool`, `suit: bool`, price) is an option passed to `Room`, read from env only in `main.ts`; one suit per room, never a global.
+   - Anti-cheat: the server owns thrust, fuel, heat and shield, and clamps client position as it does for walking.
+5. **Client.**
+   - Animation is procedural in v1: the jetpack pose is upright with legs hanging and a lean from the velocity, the suit pose is the body pitched forward with limbs trailing, both bone offsets on the Rocketbox rig through `tools/rig` (no mocap, like the drone pilot's pose). Take-off and landing reuse the crouch and the soft-landing beat. If it looks stiff, a CC0 flight clip set is a later swap.
+   - Models: jetpack and suit armor as separate rigid pieces parented to bones (chest, shoulders, arms, thighs, boots, helmet, back), not a second skinned mesh, so they take no skinning budget and unload with the character. Sketchfab CC0 or CC BY first, recorded in `CREDITS.md` and checked not to be fan art of a Marvel character; if nothing clean turns up, build them in code. Aim for under 15k triangles for the full suit and 3k for the pack.
+   - FX and audio: exhaust flame as a short billboard plume plus heat shimmer (which needs `screenOnly()`), thruster loop as a positional sound with pitch and doppler, ignition and overheat alarm. **No new point lights** (the fixed light pool: a joining light re-keys every shader): the glow is emissive only, and `__game.lightKeyChanges` must stay 0.
+   - HUD: fuel gauge (jetpack) or heat bar and shield ring (suit), altitude, and a missile-warning tone when a seeker is on you (reuse `lock-tone.ts`).
+   - Streaming: a suit at 45 m/s crosses the mainland in about 15 s, faster than cells stream today. Streaming looks ahead along the velocity, and the speed cap is a tier setting if the Harbor Key crossing hitches again.
+
+**Order** (one PR each; the first three are labelled `full-ci` because they change netcode and the wire):
+1. **Jetpack core.** `shared/jetpack.ts`, fuel and refuel, fall into the chute, server step, snapshot and gear bits, a placeholder look (capsule plus flame), keys and touch button. Opus. Medium.
+2. **Jetpack look and feel.** Model, pose, plume, thruster audio, HUD gauge, acquisition by armory and the quartermaster. Sonnet, with screenshots from the real game by day and night. Medium.
+3. **Suit core.** Heat, shield, boost, the two weapons, lock-on of flyers, the case, carrier marker and respawn. Opus. Large.
+4. **Suit look.** The armor set, flight pose, FX, audio and HUD. Sonnet or Opus. Medium to large; the pose is where I am least sure it will look right on the first try.
+5. **Balance and perf pass.** Frame time while flying on Low, server tick with bots flying, streaming at speed, and tuning of every number above with the owner. Medium.
+
+Jetpack, PRs 1 and 2: roughly a small milestone. Suit, 3 and 4: about twice that. Estimates are by relative size; I have not measured the flight feel or the model budget.
+
+**Tests.** Vitest: flight and fuel, ceiling, the chute handover on empty, heat and shield rules, double damage on sniper hits, lock rules (a grounded suit cannot be locked), case drop and respawn, per-room isolation, disposal. Wire round-trips. Playwright with real clients: one flies and the other sees the thrust, the pack-fire and a Stinger kill. Verify in the real game with headless screenshots: hover, boost, the suit in the air, overheat, a Stinger hit, and the case in the hangar. Frame time on Low with two flyers.
+
+**Open questions for the owner:** the jetpack's price and where it is sold; whether the one-suit contested case in the base is the right feel or you would rather the suit be a very expensive purchase; whether flying should add heat when police are on (proposal: no special rule); and the in-game name for each (code uses `jetpack` and `flightsuit`).
+
 **M6. Modes and venues**
 Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Lucero, and direct arrival links. Accounts and stats moved to the online track (O2). Modes run as rooms with a mode (O1).
 
@@ -227,6 +278,52 @@ Order (one PR each, with screenshots by day and night):
 6. Atrium, chandeliers and the grand stair; the dense gaming floor.
 7. Tuning pass on all three tiers.
 Open questions for the owner: whether the south-west reclaimed quay is acceptable (it moves the mainland coast), and whether the interior stays a pocket room or becomes walk-in from the street (the old game was walk-in, which costs server collision and streaming).
+
+**M6b. Zombie Survival progression** (scoped 2026-12-03, not built; player ask: "start with a pistol and a bat in zombie mode and earn better guns")
+Classes were considered and rejected: a free kit every life makes pickups and earned gear pointless. Zombie rooms instead follow the Call of Duty Zombies loop: start with a sidearm and a bat, earn points for kills, spend them between and during waves on better guns, ammo and armor, and lose everything when you go down. Free Roam is unchanged.
+
+What the code does today (checked against `main`):
+- A zombie room is a Free Roam room with `mode: 'zombies'`. `ZombieWaves` (`shared/zombies/rules.ts`) runs the phases; `Zombies` (`server/src/zombies.ts`) runs the bodies. A wave is `4 + 3 x wave` zombies (cap 80, 20 alive at once), 50 HP walkers and 30 HP runners from wave 3. A wave clear pays every player still up a flat `ZOMBIE_WAVE_BONUS x wave` in **cash** through `host.give`.
+- Kills credit nobody: `Combat.hurt` knows the attacker and whether it was a headshot (line ~1087), but `Zombies.damage(id, amount, tick)` takes neither.
+- Players who go down are out until the next game (`fallen`), and rise as zombies after `ZOMBIE_PLAYER_RISE_TICKS`. So "lose your loadout on death" is already how the mode works; only the starting kit needs to change.
+- Everyone starts with `LOADOUTS[armory]`, set per server by the `ARMORY` env (`testing` gives the carbine, sidearm, sniper, shotgun, RPG, flamethrower, C4, mines, grenades, Molotovs and drones; `street` gives a bat). Zombie rooms inherit it, so today they start with a full test armory.
+- There is no reserve ammo: a gun has a magazine and reloads are free. Players have 100 HP and no armor (armor exists only for vehicles). Weapons use 17 of the 32 ids the snapshot's 5-bit weapon field and 32-bit `owned` mask allow.
+- Cash is account-keyed and saved (`Economy`, `Wallet`), so it must not be the points currency.
+
+**Design**
+1. **Points, not cash.** A per-match, per-player balance owned by the room's `Zombies` and disposed with it (online-ready rules 1, 2 and 5). It is never saved and never touches the Wallet. Account-keyed stats (best wave, total kills) can ride on the existing stats path later.
+2. **Earning.** 10 per hit on a zombie, plus a bonus on the kill: 60 body, 100 headshot, 130 melee, 70 for fire or explosives (CoD's numbers, to be tuned). Killing an outbreak officer or a pedestrian pays nothing. The flat wave-clear cash bonus goes away in zombie rooms (it would let a player bank account cash from a mode where cash does nothing) and becomes a small points bonus. This needs `Zombies.damage` to take the attacker and the hit zone, threaded from `Combat.hurt`.
+3. **Starting kit.** Sidearm (with spare magazines) and bat, plus fists, regardless of `ARMORY`. This is a new per-room `loadout` option passed to `Room` (online-ready rule 3), not an env read inside the sim. Late joiners get the same kit and a catch-up balance (half the room's median, rounded to 50) so joining wave 6 is not hopeless.
+4. **Spending** (all server-authoritative: the client sends a buy request, the server checks distance, points and ownership, then deducts and grants, like `GearActionCode.Buy`).
+   - **Wall buys.** 5 or 6 on shop fronts of Harbor Key near `ZOMBIE_ZONE`, each selling one gun for its price, ammo for it at half price, and nothing else. Interact (E; a contextual button on touch).
+   - **Mystery crate.** One fixed crate, 950 points for a random gun weighted toward the better ones. It stays in one place in v1 (CoD's moving box is later).
+   - **Armor.** A 50-point plate that absorbs zombie damage first. Applied inside the zombie host's `hurt` path, so the generic combat code is untouched. Rebuy between waves.
+   - **Ammo.** Zombie rooms get reserve ammo (see risks); a refill is 500 for the gun in hand, and an ammo drop item can come later.
+   - **Heavy tier, later.** The LMG robot dog (built separately) and a bought-per-life drone or turret. Out of this scope.
+5. **Loss on death.** Points, guns and armor are all dropped with the player. Nothing carries to the next game.
+
+**Starting price table** (first guess, to be tuned with a simulated run in the unit tests, not by feel): sidearm and bat free; shotgun 500; SMG 1000; carbine 1500; sniper 2500; flamethrower 3000; RPG only from the crate; armor 1000; ammo 500; crate 950. Cumulative kills through wave 5 are about 65, or 4,000 to 5,000 points solo, so the carbine is a wave-3 or 4 purchase and the sniper wave 6 or later. Co-op splits kills, so prices should scale mildly with the room's player count (+15 % per extra player, decided in the balance pass).
+
+**New weapons.** Existing: sidearm, bat, shotgun, carbine, sniper, flamethrower, RPG, grenades. Missing for a proper ladder: a **SMG** (cheap, fast, low damage, so wave 2 to 5 has a gun between sidearm and carbine) and an **LMG** (large magazine, wave 8+). Optionally a revolver as the crate's long shot. Each needs a free model (CC0 first, then CC BY, recorded in `CREDITS.md`), a first-person and third-person pose, a `WEAPONS` entry (the bit and id room exists) and sound from the recordings we already hold. Sketchfab downloads need `SKETCHFAB_API_TOKEN` in the environment. Gun feel (recoil, sounds, aim down sights) follows `docs/GUN-AUDIO.md`.
+
+**Wire and UI.**
+- Points, armor, reserve ammo and the shop prompts are per-player, so they go in the existing per-player `ZombieStateMessage` (sent when `dirty`), not the 15 Hz snapshot (online-ready rule 6: no strings there either). Weapon names and prices come from shared constant tables. Adding fields is a protocol bump with a round-trip test, so that PR gets the `full-ci` label.
+- HUD: points under the wave banner (`client/src/zombie-ui.ts`), an interact prompt with the price when near a wall buy or the crate, an armor bar next to health, reserve ammo beside the magazine count. Phone: one contextual BUY button that appears near a buy point; no other new controls. Check on iPhone Chrome, since the user plays there.
+
+**Phases** (one PR each; sizes are rough Claude build effort):
+1. *Points and kill credit* (small): thread attacker and zone into `Zombies.damage`, per-player points on the room, HUD line, drop the cash bonus, tests for the earn table. Screenshot of the HUD.
+2. *Starting kit* (small): per-room `loadout` option, zombie rooms start with sidearm and bat, a test that `ARMORY` no longer changes zombie rooms.
+3. *Reserve ammo* (medium, `full-ci`): spare magazines per weapon in zombie rooms only, finite reloads, HUD counter, ammo wall buy. Free Roam keeps free reloads.
+4. *Wall buys and phone button* (medium, `full-ci`): server buy request, the six locations placed from layout lands (`mapPois` entries so they show on the map), interact prompt, the BUY button on touch, a Playwright spec with two clients buying.
+5. *Armor and mystery crate* (medium): armor in the zombie hurt path, the crate with a weighted table and a roll animation, tests that a bought gun is lost on death.
+6. *New guns* (large, mostly assets): SMG, then LMG, with models, sounds, poses and credits, then the price and crate-table balance pass using the simulated run.
+7. *Polish and hand-off*: late-joiner catch-up, price scaling by player count, scoreboard shows points and kills, then the LMG robot dog and other heavy items as their own milestones.
+
+**Risks and open questions.**
+- Reserve ammo is a real combat change in a shared system; it is limited to zombie rooms behind the loadout option so Free Roam does not change.
+- A fixed crate and few wall buys mean players camp the start plaza. The zone is small (4 m radius) and the map is large, so buys spread out, but that needs a playtest.
+- Free Roam still starts everyone with the testing armory (`ARMORY=testing`). The earlier open item stands: switch to `ARMORY=street` (bat only, guns are pickups) before any public launch. This scope does not depend on it, and zombie rooms ignore the setting after phase 2.
+- Questions for the owner: (a) should a teammate be able to revive a downed player (CoD does, and the mode is co-op), or is down final as it is today? (b) free sidearm ammo forever, or finite from the start? (c) should points be shared in a co-op room or individual (recommended: individual, with a small team bonus)?
 
 **M7. Polish**
 A credits screen (required by CC BY), phone controls, quality tuning, and a 30-minute soak test with 16 bot players.
