@@ -116,3 +116,4 @@ export * from './drones';
 export * from './robot';
 export * from './sea-rays';
 export * from './jellyfish';
+export * from './whale-shark';

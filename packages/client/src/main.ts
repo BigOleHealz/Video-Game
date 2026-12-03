@@ -213,6 +213,7 @@ import { AmbientFish } from './reef/ambient-fish';
 import { critterQuality, SeabedLife } from './reef/seabed-life';
 import { rayQuality, SeaRays } from './sea-life/rays';
 import { jellyQuality, SeaJellies } from './sea-life/jellyfish';
+import { WhaleSharkView, whaleSharkRange } from './sea-life/whale-shark';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
@@ -1170,6 +1171,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Moon jelly blooms and sea nettles (built in code, nothing to download).
   const seaJellies = new SeaJellies(layout.lands, jellyQuality(profile.tier, profile.water.refraction));
   world.scene.add(seaJellies.group);
+  // The whale shark on its long circuit through the deep (built in code; drawn only when a diver is near it).
+  const whaleShark = new WhaleSharkView(whaleSharkRange(profile.tier));
+  world.scene.add(whaleShark.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
   /** The boats as drawn: the snapshot's, with any screenshot override (debug.boatPose) on top. */
@@ -3037,6 +3041,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     /** The seabed critters (crabs, lobsters, turtles...): how many animals are drawn now and in the world. */
+    get whaleShark() { return { drawn: whaleShark.drawn, where: whaleShark.where, freeze: (t: number | null) => { whaleShark.frozen = t; } }; },
     get jellies() { return { drawn: seaJellies.drawn, total: seaJellies.jellies.length, group: seaJellies.group.visible, poseOf: (kind: number, n = 0) => seaJellies.poseOf(kind as JellyKind, n), freeze: (t: number | null) => { seaJellies.frozen = t; } }; },
     get rays() { return { drawn: seaRays.drawn, total: seaRays.rays.length, group: seaRays.group.visible, poseOf: (kind: number, n = 0) => seaRays.poseOf(kind as RayKind, n), freeze: (t: number | null) => { seaRays.frozen = t; } }; },
     get seabed() { return { drawn: seabedLife.drawn, total: seabedLife.critters.length, group: seabedLife.group.visible, meshes: seabedLife.group.children.map((c) => c.name), poseOf: (kind: number, n = 0) => seabedLife.poseOf(kind as CritterKind, n), freeze: (t: number | null) => { seabedLife.frozen = t; } }; },
@@ -4360,6 +4365,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seabedLife.update(performance.now() / 1000, camera);
     seaRays.update(performance.now() / 1000, camera);
     seaJellies.update(performance.now() / 1000, camera);
+    whaleShark.update(performance.now() / 1000, camera);
     // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
     // In the club nothing outside can be seen past the vestibule, and nothing at all from the main room, where the
     // partition hides the door: the far plane comes in to the room's size so the city round it isn't drawn behind its walls.
@@ -5426,6 +5432,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seabedLife.dispose();
     seaRays.dispose();
     seaJellies.dispose();
+    whaleShark.dispose();
     wetness.dispose();
     burns.dispose();
     policeLights.dispose();
