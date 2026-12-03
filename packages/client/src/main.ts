@@ -545,7 +545,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !ownDrawn(b));
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
-      const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
+      // An intact tower's stair comes out through its kit-city roof.
+      const stairs = new Map(buildings.flatMap((b) => {
+        const w = destructibleById.get(b.id)?.plan.stairwell;
+        return w ? [[b.id, w] as const] : [];
+      }));
+      const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged, stairs) : null;
       const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier)) : null;
       if (city) group.add(city.group);
       if (chunked) {

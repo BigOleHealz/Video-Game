@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY_WITH_BASE, initPhysics, ownDrawn, STAIR_LANDING, STAIR_LANE, STAIR_GAP, stairRisers, STAIR_RISE, type PlanRect } from '@game/shared';
+import { CITY_WITH_BASE, furnitureOwners, initPhysics, ownDrawn, STAIR_LANDING, STAIR_LANE, STAIR_GAP, stairRisers, STAIR_RISE, type PlanRect } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -68,8 +68,8 @@ describe('stairs in the walk-in buildings', () => {
       // the last one comes out on the roof.
       const turn = length - 0.6;
       const floors = b.plan.storeys.floors;
-      // (A tower's stair stops at its top floor: no way out onto its roof yet.)
-      const last = w.roof ? floors : floors - 1;
+      expect(w.roof, `${b.id} stair to the roof`).toBe(true);
+      const last = floors;
       for (let f = b.plan.base; f <= last; f++) {
         walk(STAIR_LANDING / 2, laneA);
         walk(turn, laneA);
@@ -174,6 +174,11 @@ describe('stairs in the walk-in buildings', () => {
     const bulk = mine.filter((c) => c.kind === 'partition' && c.y - c.hy >= b.plan.storeys.roof - 1e-6);
     // The roof deck alone isn't enough (the parapet braces the walls); take the deck and the top storey's walls.
     const top = mine.filter((c) => c.kind === 'roof' || (c.kind === 'wall' && c.storey === b.plan.storeys.floors)).map((c) => c.id);
+    // Its door and frame go with its walls.
+    const owners = furnitureOwners(b.plan, mine);
+    const door = b.plan.furniture.map((f, i) => [f, owners[i]!] as const).filter(([f]) => f.kind === 'door-frame' || f.kind === 'door-leaf');
+    expect(door.length).toBe(2);
+    for (const [, owner] of door) expect(bulk.map((c) => c.id)).toContain(owner);
     d.destroy(top);
     expect(bulk.every((c) => !d.isAlive(c.id))).toBe(true);
     d.restore(b.index);
