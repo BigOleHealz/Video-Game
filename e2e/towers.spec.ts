@@ -97,7 +97,11 @@ test('a player goes into Hotel Maravela, rides the lift, and comes back down; th
   // Waypoints come from the tower's own data: hard-coded ones went stale when #523 moved the core for the wider stair,
   // and the walk ran into the core's side.
   const hotel = TOWERS.find((t) => t.id === 'maravela')!;
-  await walkTo(a, hotel.liftOut.x, hotel.liftOut.z, 1);
+  // First square up in front of the core's doors, 1.6 m out from its north face: from there the walk at the doors meets
+  // that face. Stopping within 1 m of the lift-out spot (1 m out) let a lagging page overrun past the core's corner and
+  // down its side, and the walk at the doors then pushed on the side wall (CI: stuck at (-21.82, -22.26), beside the
+  // west wall, for 90 s).
+  await walkTo(a, hotel.lift.x, hotel.core.z0 - 1.6, 0.6);
   // Then walk at a point inside the core, just behind its doors, and let its wall stop us on the lift's spot. Stopping on
   // an open-floor target overshot: each check waits on a software-rendered frame (about a second on CI), so a player
   // released "within 0.5 m" had walked on to 1.5 m. Walking into the wall slides along it to the doors and can't overshoot.
