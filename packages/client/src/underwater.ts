@@ -161,7 +161,10 @@ export class Underwater {
     // From above, only where the water is clear enough for the bottom to show through it (not off the murky city).
     this.group.visible = depth > -0.6 || (this.quality.fromAbove && depth > -40 && waterClarity(camera.position.x, camera.position.z) > SEE_THROUGH);
     this.surface.visible = this.shafts.visible = this.motes.visible = depth > 0;
-    if (this.group.visible) this.rocks.update(camera.position.x, camera.position.z);
+    // The rocks only once under (or where the bed shows through the surface): at the surface the water hides them, and
+    // above-water frames are where the triangle budget is tight.
+    this.rocks.group.visible = depth > 0 || (this.quality.fromAbove && this.group.visible);
+    if (this.rocks.group.visible) this.rocks.update(camera.position.x, camera.position.z);
     if (depth > 0) {
       const p = camera.position;
       const clarity = waterClarity(p.x, p.z);
