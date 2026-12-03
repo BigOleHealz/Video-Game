@@ -973,6 +973,33 @@ export class Simulation {
     if (p?.vehicle) this.toggleVehicle(id, p);
   }
 
+  /**
+   * The vehicle the player would get into if they pressed Use now (the nearest within its boarding reach), or null.
+   * Used by toggleVehicle, and by the touch controls to show their ENTER button only when there's something to enter.
+   */
+  boardableVehicle(p: SimPlayer): VehicleState | null {
+    // Halfway over a seawall, there's nothing to get into.
+    if (inWater(p) && !isSwimming(p)) return null;
+    let best: VehicleState | null = null;
+    let bestDistance = Infinity;
+    for (const v of this.vehicles.values()) {
+      // Someone at the controls already: in beside them if there's a free seat.
+      if (v.wrecked || (v.driver !== 0 && !this.freeSeat(v, p.x, p.z))) continue;
+      // Boats board from the water or from the seawall beside them, within reach of the hull. Cars only from the street,
+      // aircraft only standing on the ground beside them.
+      const air = isAircraft(v);
+      if (air && (airborne(v) || Math.abs(v.y - p.y) > 1.5)) continue;
+      const d = isBoat(v) ? hullDistance(v, p.x, p.z) : air ? aircraftDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - landShape(v).halfLength;
+      const reach = isBoat(v) ? boatSpec(v).boardRange : air ? aircraftSpec(v).boardRange : landShape(v).boardRange;
+      if (d > reach || (!isBoat(v) && inWater(p))) continue;
+      if (d < bestDistance) {
+        best = v;
+        bestDistance = d;
+      }
+    }
+    return best;
+  }
+
   private toggleVehicle(id: number, p: SimPlayer): void {
     if (p.vehicle) {
       const v = this.vehicles.get(p.vehicle);
@@ -1003,25 +1030,7 @@ export class Simulation {
       this.physics.placeCharacter(id, p.x, p.y, p.z);
       return;
     }
-    // Halfway over a seawall, there's nothing to get into.
-    if (inWater(p) && !isSwimming(p)) return;
-    let best: VehicleState | null = null;
-    let bestDistance = Infinity;
-    for (const v of this.vehicles.values()) {
-      // Someone at the controls already: in beside them if there's a free seat.
-      if (v.wrecked || (v.driver !== 0 && !this.freeSeat(v, p.x, p.z))) continue;
-      // Boats board from the water or from the seawall beside them, within reach of the hull. Cars only from the street,
-      // aircraft only standing on the ground beside them.
-      const air = isAircraft(v);
-      if (air && (airborne(v) || Math.abs(v.y - p.y) > 1.5)) continue;
-      const d = isBoat(v) ? hullDistance(v, p.x, p.z) : air ? aircraftDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - landShape(v).halfLength;
-      const reach = isBoat(v) ? boatSpec(v).boardRange : air ? aircraftSpec(v).boardRange : landShape(v).boardRange;
-      if (d > reach || (!isBoat(v) && inWater(p))) continue;
-      if (d < bestDistance) {
-        best = v;
-        bestDistance = d;
-      }
-    }
+    const best = this.boardableVehicle(p);
     if (!best) return;
     if (best.driver !== 0) return this.boardSeat(p, best, this.freeSeat(best, p.x, p.z));
     // Someone at the wheel (traffic or police): get the door open and drag them out first.
