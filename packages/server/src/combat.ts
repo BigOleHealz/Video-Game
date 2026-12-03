@@ -4,6 +4,8 @@ import {
   PERSON_RADIUS,
   Stance,
   DOG_HEALTH,
+  STOMP_IMPACT_TICKS,
+  STOMP_TICKS,
   bailDamage,
   FALL_GIB_DROP,
   fallDamage,
@@ -343,6 +345,8 @@ export interface Arms {
   cook?: { at: number; clock: number; weapon: number } | undefined;
   /** The room tick of their last applied input (a cooking grenade's fuse runs on their inputs; with none coming, on the room's). */
   inputAt?: number;
+  /** The head-stomp finisher in progress (dogs.ts): the dog pinned, when it began, and whether the boot has come down yet. */
+  stomp?: { dog: number; start: number; hit: boolean } | undefined;
 }
 
 /** The coax machine gun's damage and range (its rate is COAX_INTERVAL, shared tank.ts). */
@@ -2587,8 +2591,57 @@ export class Combat {
     }
   }
 
+  /**
+   * The head-stomp finisher (X on foot beside a dog): pins the dog in front of `id` under their boot and starts the
+   * timeline everyone plays (a 'stomp' swing). The boot comes down at STOMP_IMPACT_TICKS and the dog's head bursts
+   * (stepStomps). False when there's no dog in reach or they can't (in a car, hurt, in the water).
+   */
+  stomp(id: number, tick: number): boolean {
+    const arms = this.arms.get(id);
+    const p = this.sim.players.get(id);
+    if (!arms || !p || !this.dogs || arms.stomp || isDead(p)) return false;
+    const dog = this.dogs.pin(id, tick);
+    if (!dog) return false;
+    arms.stomp = { dog, start: tick, hit: false };
+    arms.swing = null;
+    arms.fireHeld = false;
+    arms.cook = undefined;
+    if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'stomp', target: dog });
+    this.peds?.alarm(p.x, p.z, MELEE_SCARE, tick);
+    return true;
+  }
+
+  /** Whether `id` is mid-stomp: held where they stand (the room feeds them no movement or buttons) until it's over. */
+  stomping(id: number): boolean {
+    return !!this.arms.get(id)?.stomp;
+  }
+
+  /** Brings the boot down on each stomp's dog when its tick comes, and ends the stomp (or calls it off if the stomper can't go on). */
+  private stepStomps(tick: number): void {
+    for (const [id, arms] of this.arms) {
+      const st = arms.stomp;
+      if (!st) continue;
+      const p = this.sim.players.get(id);
+      const over = tick - st.start >= STOMP_TICKS;
+      if (!p || isDead(p) || p.down || p.vehicle || over) {
+        arms.stomp = undefined;
+        this.dogs?.unpin(id, tick);
+        continue;
+      }
+      if (st.hit || tick - st.start < STOMP_IMPACT_TICKS) continue;
+      st.hit = true;
+      // The dog was shot dead (or gone) in the meantime: the boot comes down on nothing.
+      if (!this.dogs?.pinned(id)) continue;
+      const killed = this.hurt(st.dog, DOG_HEALTH, tick, id, 'melee');
+      if (this.swings.length < MAX_SWINGS_PER_SNAPSHOT) this.swings.push({ attacker: id, kind: 'person', target: st.dog, sever: HitZone.Head });
+      this.peds?.alarm(p.x, p.z, MELEE_SCARE, tick);
+      if (!killed) this.dogs.unpin(id, tick);
+    }
+  }
+
   /** Once per tick, after movement: reloads, regeneration, respawns, vehicles, and the rewind history. */
   step(tick: number): void {
+    this.stepStomps(tick);
     this.flyRockets(tick);
     this.stepCooking(tick);
     this.throwables.step(tick);

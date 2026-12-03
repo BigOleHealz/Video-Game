@@ -48,6 +48,8 @@ export interface LayoutState {
   charges: boolean;
   /** The jet wing (shared/jet-wing.ts): 1 in a fall where it can be lit (FLARE becomes JET), 2 flying it (the stick is the throttle and roll, as in the F-35B; no extra button). Optional, 0 when left out. */
   jetWing?: number;
+  /** A dog in reach to stomp (dog-prompt.ts stompable): FLARE becomes STOMP. Optional, false when left out. */
+  stomp?: boolean;
 }
 
 export const layoutKey = (s: LayoutState): LayoutKey => {
@@ -140,7 +142,7 @@ export function visibleButtons(s: LayoutState): ButtonId[] {
       if (!s.melee || s.reloadLabel) add('reload');
       if (s.sights) add('scope');
       if (s.usable || s.useLabel) add('use');
-      if (s.jetWing === 1) add('flare');
+      if (s.jetWing === 1 || s.stomp) add('flare');
       break;
     case 'swim':
       add('dive', 'rise');

@@ -410,6 +410,9 @@ export class Room {
       traceAnimal: (ray, max) => this.marine.trace(ray, max),
       // A spear kills without blowing the animal apart: the body floats up.
       hurtAnimal: (id, amount, tick) => this.marine.damage(id, amount, tick, false),
+      parryAnimal: (id, tick) => this.marine.parry(id, tick),
+      animalCarries: (id) => this.marine.carries(id),
+      animalPose: (id) => this.marine.pose(id),
     });
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
@@ -701,7 +704,9 @@ export class Room {
       const backlog = player.queue.length;
       const count = backlog === 0 ? 0 : Math.min(backlog > 2 ? MAX_INPUTS_PER_TICK : 1, backlog);
       for (let i = 0; i < count; i++) {
-        const input = player.queue.shift()!;
+        const queued = player.queue.shift()!;
+        // Mid-stomp they're held where they stand: nothing moves, nothing is pressed (the client holds itself the same way).
+        const input: InputCommand = this.combat.stomping(player.id) ? { seq: queued.seq, moveX: 0, moveZ: 0, yaw: queued.yaw, buttons: 0 } : queued;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
         // Flying a drone: the input is the drone's (the body stood still in applyInput), and nothing else.
@@ -713,6 +718,8 @@ export class Room {
         const after = this.sim.players.get(player.id)?.vehicle ?? 0;
         // On foot, the use key picks up the dog in front of them (or puts down the one they're carrying). Getting into a
         // car with one in their arms lets it go at the door (Dogs.carry).
+        // X on foot beside a dog: the head-stomp finisher (in a fall X lights the jet wing; this needs both feet down).
+        if (input.buttons & Buttons.Flare && !was && !after) this.combat.stomp(player.id, this.tick);
         const dogUse = (input.buttons & Buttons.Use) !== 0 && !was && !after && (this.dogs.putDown(player.id, this.tick) || this.dogs.pickUp(player.id, this.tick));
         if (input.buttons & Buttons.Use && !dogUse && !this.towers.use(player.id) && !this.estates.use(player.id, this.tick)) {
           this.casino.use(player.id, this.tick);

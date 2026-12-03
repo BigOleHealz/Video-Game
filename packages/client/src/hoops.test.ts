@@ -33,7 +33,7 @@ const me = (over: Partial<CourtStateMessage> = {}): CourtStateMessage => base({ 
 describe('basketball overlay', () => {
   it('offers a game on the court with a free slot, and says how to shoot and pass once playing', () => {
     expect(courtPrompt(base(), 7, COURT.x, COURT.z, true, false)).toBe('Press E to play pickup basketball');
-    expect(courtPrompt(base(), 7, COURT.x, COURT.z, true, true)).toBe('Tap PLAY for pickup basketball');
+    expect(courtPrompt(base(), 7, COURT.x, COURT.z, true, true)).toBe('Tap PLAY to play pickup basketball');
     expect(courtPrompt(base(), 7, COURT.x + 20, COURT.z, true, false)).toBeNull();
     expect(courtPrompt(base(), 7, COURT.x, COURT.z, false, false)).toBeNull();
     expect(courtPrompt(base({ players: [3, 4, 5, 6] }), 7, COURT.x, COURT.z, true, false)).toBeNull();

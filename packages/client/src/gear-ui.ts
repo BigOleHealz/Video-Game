@@ -6,6 +6,8 @@ const CSS = `
 .gr-desk{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 84px);transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:6px;max-width:calc(100vw - 24px)}
 .gr-title{background:rgba(6,22,30,.74);border:1px solid rgba(143,216,232,.6);border-radius:999px;padding:8px 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .gr-toggle{position:absolute;right:calc(env(safe-area-inset-right) + 14px);top:calc(env(safe-area-inset-top) + 96px);display:none;flex-direction:column;align-items:flex-end;gap:6px}
+.gr-toggle.touch{top:calc(env(safe-area-inset-top,0px) + 85px)}
+.gr-toggle.touch button{min-height:34px;padding:2px 10px;font-size:12px}
 .gr-toggle button{background:rgba(6,22,30,.72);color:#8fd8e8;border:1px solid rgba(143,216,232,.5)}
 .gr-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 52px);transform:translateX(-50%);background:rgba(6,22,30,.78);border-radius:10px;padding:6px 12px;display:none}
 `;
@@ -79,7 +81,8 @@ export class GearUi {
     this.root.className = 'gr';
     this.desk.className = 'gr-desk';
     this.title.className = 'gr-title';
-    this.toggle.className = 'gr-toggle';
+    // On a phone the switch sits in the top-right stack above RELOAD (tucked between SOUND and RELOAD, which sit above and below it).
+    this.toggle.className = touch ? 'gr-toggle touch' : 'gr-toggle';
     this.toast.className = 'gr-toast';
     this.desk.append(this.title, this.row);
     this.root.append(this.desk, this.toggle, this.toast);
@@ -124,7 +127,8 @@ export class GearUi {
       this.title.textContent = p?.title ?? '';
       this.row.replaceChildren(...(p?.button ? [this.button(p.button)] : []));
     }
-    this.switches = GEAR.map((item) => gearToggle(this.state, item, this.touch)).filter((b): b is GearButton => b !== null);
+    // On a phone scuba is fully automatic (it goes on in the water), so it has no button; U still switches it on a keyboard.
+    this.switches = GEAR.filter((item) => !(this.touch && item === 'scuba')).map((item) => gearToggle(this.state, item, this.touch)).filter((b): b is GearButton => b !== null);
     const t = this.switches.map((b) => b.label).join('|');
     if (t !== this.shownToggle) {
       this.shownToggle = t;
