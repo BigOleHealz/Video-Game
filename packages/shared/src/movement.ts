@@ -46,6 +46,14 @@ export interface PlayerState {
   stanceTicks?: number;
   /** Climbing or vaulting a ledge (ledge.ts, MoveMode.Ledge): where the move ends. Missing otherwise. */
   ledge?: Ledge;
+  /** Wearing the jetpack (jetpack.ts, gear.ts): Jump lights it. Set by the server from the wearer's gear. */
+  jetpack?: boolean;
+  /** The pack's fuel in units (JET_FUEL_FULL). Missing means full. */
+  jetFuel?: number;
+  /** Ticks left of a flinch in flight (hit): the thrust is cut. */
+  jetCut?: number;
+  /** What the exhaust is doing in flight (JetThrust). Missing when not flying. */
+  jetThrust?: number;
 }
 
 export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5, Fall: 6, Ledge: 7 } as const;

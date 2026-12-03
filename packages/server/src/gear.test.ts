@@ -7,7 +7,8 @@ beforeAll(() => initPhysics());
 const SCUBA = 0;
 
 function setup(cash: number) {
-  const room = new Room(CITY);
+  // The street armory: nobody is handed a jetpack, so the masks hold only what's bought here.
+  const room = new Room(CITY, { armory: 'street' });
   const id = room.addPlayer().id;
   room.economy.give(id, cash, 'test');
   const sent: GearStateMessage[] = [];

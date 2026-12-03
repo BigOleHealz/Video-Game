@@ -1,41 +1,57 @@
-import { atGearDesk, GEAR, GEAR_DESK, GEAR_INFO, GEAR_NOTICES, GearActionCode, hasGear, type GearStateMessage } from '@game/shared';
+import { GEAR, GEAR_INFO, GEAR_NOTICES, GEAR_SHOPS, GearActionCode, gearShopAt, hasGear, type GearItem, type GearStateMessage } from '@game/shared';
 
 const CSS = `
 .gr{position:fixed;inset:0;z-index:28;pointer-events:none;font:600 13px system-ui,sans-serif;color:#eaf6f8;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .gr button{pointer-events:auto;font:inherit;color:#06161e;background:#8fd8e8;border:0;border-radius:8px;padding:8px 12px;min-height:44px;min-width:44px;touch-action:manipulation;cursor:pointer;text-shadow:none}
 .gr-desk{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 84px);transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:6px;max-width:calc(100vw - 24px)}
 .gr-title{background:rgba(6,22,30,.74);border:1px solid rgba(143,216,232,.6);border-radius:999px;padding:8px 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.gr-toggle{position:absolute;right:calc(env(safe-area-inset-right) + 14px);top:calc(env(safe-area-inset-top) + 96px);display:none}
+.gr-toggle{position:absolute;right:calc(env(safe-area-inset-right) + 14px);top:calc(env(safe-area-inset-top) + 96px);display:none;flex-direction:column;align-items:flex-end;gap:6px}
 .gr-toggle button{background:rgba(6,22,30,.72);color:#8fd8e8;border:1px solid rgba(143,216,232,.5)}
 .gr-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 52px);transform:translateX(-50%);background:rgba(6,22,30,.78);border-radius:10px;padding:6px 12px;display:none}
 `;
 
-const SCUBA = GEAR.indexOf('scuba');
-const KEY = 'KeyU';
+/** U buys at a desk, and otherwise switches the scuba set; V switches the jetpack. */
+const KEYS: Partial<Record<string, GearItem>> = { KeyU: 'scuba', KeyV: 'jetpack' };
+const KEY_HINT: Record<GearItem, string> = { scuba: 'U', jetpack: 'V' };
 
 export interface GearButton {
   label: string;
   action: number;
+  /** The item it acts on (its index in GEAR goes on the wire). */
+  item: GearItem;
 }
 
-/** The dive desk's offer to a player on foot beside it: the scuba set's price, or that it's theirs. Pure, for tests. */
-export function deskPanel(state: GearStateMessage | null, x: number, z: number, onFoot: boolean, cash: number, touch: boolean): { title: string; button: GearButton | null } | null {
-  if (!state || !onFoot || !atGearDesk(x, z)) return null;
-  const info = GEAR_INFO.scuba;
-  if (hasGear(state.owned, 'scuba')) return { title: `${GEAR_DESK.name}: your ${info.name.toLowerCase()} is in your kit`, button: null };
+const money = (n: number): string => n.toLocaleString('en-US');
+
+/**
+ * The offer at a gear desk to a player on foot beside it: the dive desk's scuba set or the quartermaster's jetpack, at
+ * its price, or that it's theirs. `base` is whether the room has the military island (and so the quartermaster).
+ * Pure, for tests.
+ */
+export function deskPanel(state: GearStateMessage | null, x: number, z: number, onFoot: boolean, cash: number, touch: boolean, base = true): { title: string; button: GearButton | null } | null {
+  if (!state || !onFoot) return null;
+  const item = gearShopAt(x, z);
+  if (!item || (item === 'jetpack' && !base)) return null;
+  const info = GEAR_INFO[item];
+  if (hasGear(state.owned, item)) return { title: `${GEAR_SHOPS[item].name}: your ${info.name.toLowerCase()} is in your kit`, button: null };
   const key = touch ? '' : ' (U)';
-  const short = cash < info.price ? ` · you have $${cash}` : '';
-  return { title: `${info.name}: ${info.description}`, button: { label: `Buy ${info.name} $${info.price}${short}${key}`, action: GearActionCode.Buy } };
+  const short = cash < info.price ? ` · you have $${money(cash)}` : '';
+  return { title: `${info.name}: ${info.description}`, button: { label: `Buy ${info.name} $${money(info.price)}${short}${key}`, action: GearActionCode.Buy, item } };
 }
 
-/** The scuba set's on/off switch, for anyone who owns one. Pure, for tests. */
-export function scubaToggle(state: GearStateMessage | null, touch: boolean): GearButton | null {
-  if (!state || !hasGear(state.owned, 'scuba')) return null;
-  const on = hasGear(state.worn, 'scuba');
-  return { label: `Scuba ${on ? 'auto' : 'off'}${touch ? '' : ' (U)'}`, action: on ? GearActionCode.TakeOff : GearActionCode.Wear };
+/** An owned item's on/off switch. Scuba reads "auto" when on: it only goes on in the water. Pure, for tests. */
+export function gearToggle(state: GearStateMessage | null, item: GearItem, touch: boolean): GearButton | null {
+  if (!state || !hasGear(state.owned, item)) return null;
+  const on = hasGear(state.worn, item);
+  const name = item === 'scuba' ? 'Scuba' : 'Jetpack';
+  const shown = on ? (item === 'scuba' ? 'auto' : 'on') : 'off';
+  return { label: `${name} ${shown}${touch ? '' : ` (${KEY_HINT[item]})`}`, action: on ? GearActionCode.TakeOff : GearActionCode.Wear, item };
 }
 
-/** Gear on screen: the dive desk's offer, the scuba switch, and the reply to the last action. Plain DOM; buttons for touch, U on a keyboard. */
+/** The scuba set's switch, for anyone who owns one. */
+export const scubaToggle = (state: GearStateMessage | null, touch: boolean): GearButton | null => gearToggle(state, 'scuba', touch);
+
+/** Gear on screen: a desk's offer, each owned item's switch, and the reply to the last action. Plain DOM; buttons for touch, U and V on a keyboard. */
 export class GearUi {
   private readonly style = document.createElement('style');
   private readonly root = document.createElement('div');
@@ -50,11 +66,13 @@ export class GearUi {
   private shownDesk = '';
   private shownToggle = '';
   private panel: ReturnType<typeof deskPanel> = null;
-  private switch: GearButton | null = null;
+  private switches: GearButton[] = [];
 
   constructor(
     private readonly send: (action: number, item: number) => void,
     private readonly touch: boolean,
+    /** The room has the military island, where the quartermaster sells the jetpack. */
+    private readonly base = true,
   ) {
     this.style.textContent = CSS;
     document.head.appendChild(this.style);
@@ -97,7 +115,7 @@ export class GearUi {
 
   /** Each frame, with the local player's position, whether they are on foot, and their cash. */
   frame(x: number, z: number, onFoot: boolean, cash: number): void {
-    this.panel = deskPanel(this.state, x, z, onFoot, cash, this.touch);
+    this.panel = deskPanel(this.state, x, z, onFoot, cash, this.touch, this.base);
     const p = this.panel;
     const key = p ? `${p.title}|${p.button?.label ?? ''}` : '';
     if (key !== this.shownDesk) {
@@ -106,12 +124,12 @@ export class GearUi {
       this.title.textContent = p?.title ?? '';
       this.row.replaceChildren(...(p?.button ? [this.button(p.button)] : []));
     }
-    this.switch = scubaToggle(this.state, this.touch);
-    const t = this.switch?.label ?? '';
+    this.switches = GEAR.map((item) => gearToggle(this.state, item, this.touch)).filter((b): b is GearButton => b !== null);
+    const t = this.switches.map((b) => b.label).join('|');
     if (t !== this.shownToggle) {
       this.shownToggle = t;
-      this.toggle.style.display = this.switch ? 'block' : 'none';
-      this.toggle.replaceChildren(...(this.switch ? [this.button(this.switch)] : []));
+      this.toggle.style.display = this.switches.length ? 'flex' : 'none';
+      this.toggle.replaceChildren(...this.switches.map((b) => this.button(b)));
     }
     if (this.toastUntil && performance.now() > this.toastUntil) {
       this.toastUntil = 0;
@@ -126,16 +144,17 @@ export class GearUi {
   }
 
   private onKey = (e: KeyboardEvent): void => {
-    if (e.repeat || e.code !== KEY) return;
-    // At the desk U buys; anywhere else it switches the scuba set on or off.
-    const b = this.panel?.button ?? this.switch;
-    if (b) this.send(b.action, SCUBA);
+    const item = KEYS[e.code];
+    if (e.repeat || !item) return;
+    // At a desk U buys what it sells; anywhere else U switches the scuba set and V the jetpack.
+    const b = (e.code === 'KeyU' ? this.panel?.button : null) ?? this.switches.find((s) => s.item === item);
+    if (b) this.send(b.action, GEAR.indexOf(b.item));
   };
 
   private button(b: GearButton): HTMLButtonElement {
     const el = document.createElement('button');
     el.textContent = b.label;
-    el.addEventListener('click', () => this.send(b.action, SCUBA));
+    el.addEventListener('click', () => this.send(b.action, GEAR.indexOf(b.item)));
     return el;
   }
 }
