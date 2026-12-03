@@ -197,6 +197,7 @@ import { World } from './world';
 import { createFrame } from './post';
 import { CollapseView } from './collapse-view';
 import { BuildingFireView, FIRE_BUDGET } from './building-fire-view';
+import { SootView } from './soot-view';
 import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
@@ -471,6 +472,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let collapseView: CollapseView | null = null;
   /** Burning buildings' flames and smoke columns (building-fire-view.ts); made with the effects (below). */
   let buildingFireView: BuildingFireView | null = null;
+  /** Soot on burnt rooms (soot-view.ts). */
+  let sootView: SootView | null = null;
   /** A destructible building stood up again (the server's rebuild, or the debug hook). */
   const rebuild = (index: number): void => {
     const b = sim.destruction.buildings[index];
@@ -1606,11 +1609,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     smoulder: (key, x, y, z, strength, dt) => fx.rubbleSmoke(key, x, y, z, strength, dt),
   });
   world.scene.add(collapseView.group);
-  buildingFireView = new BuildingFireView(new FireCells(sim.destruction), {
+  const fireCells = new FireCells(sim.destruction);
+  sootView = new SootView(fireCells, sim.destruction);
+  world.scene.add(sootView.mesh);
+  buildingFireView = new BuildingFireView(fireCells, {
     cellFire: (key, x0, x1, y0, y1, z0, z1, heat, dt) => fx.cellFire(key, x0, x1, y0, y1, z0, z1, heat, dt, camera),
     column: (key, x, y, z, strength, spread, dt) => fx.fireColumn(key, x, y, z, strength, spread, dt),
   }, FIRE_BUDGET[profile.tier]);
   disposers.push(() => {
+    sootView?.dispose();
     buildingFireView?.dispose();
     collapseView?.dispose();
     moundMaterial.dispose();
@@ -3034,6 +3041,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get mounds() { return collapseView?.count ?? 0; },
     /** Building fire cells burning now (building-fire-view.ts). */
     get buildingFires() { return buildingFireView?.burning ?? 0; },
+    /** Soot shells laid on burnt rooms (soot-view.ts). */
+    get soot() { return sootView?.count ?? 0; },
     get smouldering() { return collapseView?.smouldering ?? 0; },
     /** For screenshots: stands a destructible building up again here, as its rebuild does. */
     rebuild(index: number) { rebuild(index); },
@@ -5147,6 +5156,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     flames(frameDt * debug.fxSpeed);
     collapseView?.update(frameDt * debug.fxSpeed);
     buildingFireView?.update(serverTick(), camera.position.x, camera.position.y, camera.position.z, frameDt * debug.fxSpeed);
+    if (buildingFireView) sootView?.update(buildingFireView.lit, buildingFireView.burnt, serverTick(), sim.destruction.order.length);
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night), world.night);
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
