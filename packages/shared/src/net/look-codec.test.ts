@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { decode, encode, MessageType, ProtocolError } from './codec';
+import { DEFAULT_LOOK, lookFromHex, lookToHex, normalizeLook, PLAYER_BODIES, type Look } from '../look';
+
+const look = (body: number): Look => ({ ...DEFAULT_LOOK, body });
+
+describe('look messages', () => {
+  it('round-trips SetLook', () => {
+    const bytes = encode({ type: MessageType.SetLook, look: look(5) });
+    expect(bytes.byteLength).toBe(2 + 8);
+    expect(decode(bytes)).toEqual({ type: MessageType.SetLook, look: look(5) });
+  });
+
+  it('round-trips the room’s looks', () => {
+    const looks = [{ id: 1, look: look(0) }, { id: 300, look: look(PLAYER_BODIES.length - 1) }];
+    expect(decode(encode({ type: MessageType.Looks, looks }))).toEqual({ type: MessageType.Looks, looks });
+    expect(decode(encode({ type: MessageType.Looks, looks: [] }))).toEqual({ type: MessageType.Looks, looks: [] });
+  });
+
+  it('refuses a truncated list', () => {
+    const bytes = encode({ type: MessageType.Looks, looks: [{ id: 1, look: look(1) }, { id: 2, look: look(2) }] });
+    expect(() => decode(bytes.slice(0, bytes.byteLength - 3))).toThrow(ProtocolError);
+  });
+});
+
+describe('looks', () => {
+  it('normalizes out-of-range fields back to defaults', () => {
+    expect(normalizeLook({ body: 200, hat: 9, extras: 255 })).toEqual(DEFAULT_LOOK);
+    expect(normalizeLook({ body: 3 })).toEqual(look(3));
+    expect(normalizeLook(null)).toEqual(DEFAULT_LOOK);
+    expect(normalizeLook({ body: 1.5 })).toEqual(DEFAULT_LOOK);
+  });
+
+  it('keeps the default body first and every body a character model', () => {
+    expect(PLAYER_BODIES[0]!.model).toBe('characters/civilian-1');
+    for (const b of PLAYER_BODIES) expect(b.model).toMatch(/^characters\/civilian-\d+$/);
+    // Officers, security and the uniformed bank and casino staff are never a player body.
+    for (const kept of ['civilian-6', 'civilian-7', 'civilian-8', 'civilian-25']) expect(PLAYER_BODIES.some((b) => b.model.endsWith(`/${kept}`))).toBe(false);
+    expect(new Set(PLAYER_BODIES.map((b) => b.model)).size).toBe(PLAYER_BODIES.length);
+  });
+
+  it('saves as hex and reads back', () => {
+    expect(lookToHex(look(4))).toBe('0400000000000000');
+    expect(lookFromHex('0400000000000000')).toEqual(look(4));
+    expect(lookFromHex('ff00000000000000')).toEqual(DEFAULT_LOOK);
+    expect(lookFromHex('nope')).toBeNull();
+    expect(lookFromHex(undefined)).toBeNull();
+  });
+});

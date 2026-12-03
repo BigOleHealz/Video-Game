@@ -1,4 +1,5 @@
 import { RENTAL_DESK } from './world/city';
+import { BASE_BUILDINGS } from './world/military';
 
 /**
  * Gear: things a player buys once, keeps, and wears or takes off, unlike the market's goods, which are used
@@ -12,7 +13,7 @@ import { RENTAL_DESK } from './world/city';
  */
 
 /** Gear in wire order: each item's bit is 1 << its index. */
-export const GEAR = ['scuba'] as const;
+export const GEAR = ['scuba', 'jetpack'] as const;
 export type GearItem = (typeof GEAR)[number];
 
 export interface GearInfo {
@@ -23,6 +24,9 @@ export interface GearInfo {
 
 export const GEAR_INFO: Record<GearItem, GearInfo> = {
   scuba: { name: 'Scuba set', price: 300, description: 'A tank, regulator and mask. Worn in the water, you never run out of air.' },
+  // The jetpack (jetpack.ts): free in the testing armory; under the street armory bought at the base's quartermaster.
+  // The price is the first dial if packs are too common (docs/PLAN.md M5b).
+  jetpack: { name: 'Jetpack', price: 25000, description: 'Twin-tank backpack. Space lifts off, C lets down, Shift boosts. Refuel at a fuel station.' },
 };
 
 export const gearBit = (item: GearItem): number => 1 << GEAR.indexOf(item);
@@ -32,6 +36,25 @@ export const hasGear = (mask: number, item: GearItem): boolean => (mask & gearBi
 export const GEAR_DESK = { x: RENTAL_DESK.x, z: RENTAL_DESK.z, name: 'East Quay Dive & Rentals' } as const;
 export const GEAR_DESK_REACH = 3;
 export const atGearDesk = (x: number, z: number): boolean => Math.hypot(x - GEAR_DESK.x, z - GEAR_DESK.z) <= GEAR_DESK_REACH;
+
+const HQ = BASE_BUILDINGS.find((b) => b.id === 'base-hq')!;
+/**
+ * The military base's quartermaster: a serving hatch in the headquarters' west wall, onto the spine road, 6 m south of
+ * its middle. Rooms with the island only. The jetpack is sold here.
+ */
+export const QUARTERMASTER = { x: HQ.x - HQ.w / 2 - 1.1, z: HQ.z + 6, name: 'Base Quartermaster' } as const;
+
+/** Where each item is sold, and the desk's name. */
+export const GEAR_SHOPS: Record<GearItem, { x: number; z: number; name: string }> = { scuba: GEAR_DESK, jetpack: QUARTERMASTER };
+
+/** The item whose desk (x, z) is in reach of, or null. */
+export function gearShopAt(x: number, z: number): GearItem | null {
+  for (const item of GEAR) {
+    const d = GEAR_SHOPS[item];
+    if (Math.hypot(x - d.x, z - d.z) <= GEAR_DESK_REACH) return item;
+  }
+  return null;
+}
 
 /** Client → server. Buy needs the desk; Wear and TakeOff need the item. */
 export const GearActionCode = { Buy: 1, Wear: 2, TakeOff: 3 } as const;
@@ -46,6 +69,11 @@ export const GEAR_NOTICES = [
   'You don’t own that.',
   'Scuba on. It goes on in the water.',
   'Scuba off. Stowed in your kit.',
+  'Bought it. Space lifts off. Refuel at a fuel station.',
+  'Walk up to the quartermaster’s hatch.',
+  'Jetpack on. Space lifts off.',
+  'Jetpack off. Stowed in your kit.',
+  'Not sold in this room.',
 ] as const;
 export type GearNotice = (typeof GEAR_NOTICES)[number];
 export const gearNotice = (text: GearNotice): number => GEAR_NOTICES.indexOf(text);

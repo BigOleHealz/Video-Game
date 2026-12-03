@@ -179,6 +179,15 @@ import {
   WATER_LEVEL,
   closestApproach,
   HELI_TARGET,
+  JET_CUT_TICKS,
+  JET_FIRE_FUEL,
+  JET_TARGET,
+  cutToFall,
+  hitsTanks,
+  isJetting,
+  jetBlocksWeapon,
+  jetFuelShare,
+  jetTargets,
   decoy,
   flareLoad,
   FLARE_TARGET,
@@ -353,6 +362,9 @@ import type { Dogs } from './dogs';
 import type { Birds } from './birds';
 import { GUNFIRE_SCARE } from './pedestrians';
 import { Throwables } from './throwables';
+
+/** A jetpack's tanks going up when a round finds them: a small blast at the wearer's back. */
+const JET_BLAST_POWER = 0.35;
 import { FallingRubble, type RubbleTarget } from './rubble';
 import { Charges, type ChargePerson } from './charges';
 import { Drones } from './drones';
@@ -693,7 +705,9 @@ export class Combat {
     // Out of the window with one hand: the sidearm, or a grenade or Molotov if that's what's in hand.
     const windowGun = driveByWeapon(arms.weapon, arms.owned);
     arms.driveBy = !!seat && !p.down && (input.buttons & Buttons.Aim) !== 0 && windowGun !== null;
-    arms.sights = !p.vehicle && !p.down && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
+    // On a jetpack the RPG, the sniper rifle, the mortar and the Stinger stay down (jetpack.ts): land first.
+    const grounded = jetBlocksWeapon(p, arms.weapon);
+    arms.sights = !p.vehicle && !p.down && !grounded && (input.buttons & Buttons.Sights) !== 0 && !!WEAPONS[arms.weapon]?.ads;
     // The mortar is laid while it's sighted: set down where they stand, and packed away again if they leave the spot.
     if (arms.sights && WEAPONS[arms.weapon]!.mortar && !inWater(p)) {
       if (!arms.laid || Math.hypot(p.x - arms.laid.x, p.z - arms.laid.z) > MORTAR_DEPLOY_SLIP) arms.laid = { x: p.x, z: p.z, tick };
@@ -737,6 +751,7 @@ export class Combat {
       return;
     }
     if (input.buttons & Buttons.Reload && !arms.reloadUntil && arms.ammo[slot]! < weapon.magazine) this.reload(arms, slot, tick);
+    if (grounded) return;
     if (!(input.buttons & Buttons.Fire) || p.down || stanceBusy(p) || onLedge(p) || arms.reloadUntil || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
     if (weapon.kind === 'launcher' || weapon.kind === 'flame') {
       // Neither works from a car or in the water.
@@ -1133,6 +1148,7 @@ export class Combat {
       // Already dropped by an earlier pellet of this shell: it lands in the body, nothing more to take.
       return { shot, t, killed: false };
     } else if (hit) {
+      this.jetHit(hit.id, ray, zone, tick, id);
       const killed = this.hurt(hit.id, damage * (hit.head ? weapon.headshot : 1), tick, id, hit.head ? 'head' : 'body');
       if (killed && severs(zone)) shot.sever = true;
       return { shot, t, killed };
@@ -1144,6 +1160,23 @@ export class Combat {
     }
     // A round into a building's wall only scars it: guns don't break walls (explosives and vehicles do).
     return { shot, t, killed: false };
+  }
+
+  /**
+   * A round into someone flying on a jetpack: the thrust coughs out for a moment (a flinch), and one into the tanks on
+   * their back while they're more than half full sets the pack alight: a small blast that knocks them out of the sky
+   * (the fall, and Space for the canopy, from there) and sets them burning. An easy shot, on purpose (docs/PLAN.md M5b).
+   */
+  private jetHit(target: number, ray: Ray, zone: HitZone, tick: number, attacker: number): void {
+    const p = this.sim.players.get(target);
+    if (!p || !isJetting(p)) return;
+    p.jetCut = JET_CUT_TICKS;
+    if (zone !== HitZone.Torso || jetFuelShare(p) <= JET_FIRE_FUEL || !hitsTanks(p.yaw, ray.dx, ray.dz)) return;
+    p.jetFuel = 0;
+    unset(p, 'jetCut');
+    cutToFall(p);
+    this.blast(p.x - Math.sin(p.yaw) * -0.3, p.y + 1.2, p.z - Math.cos(p.yaw) * -0.3, tick, 0, attacker, JET_BLAST_POWER);
+    if (this.alive(target)) this.ignite(target, tick, attacker);
   }
 
   /** The vehicle a round is fired from (left out of its own trace), for skipCars. */
@@ -1602,7 +1635,7 @@ export class Combat {
    */
   private shoulderSeek(p: SimPlayer, input: InputCommand, tick: number, arms: Arms): void {
     const frame = shoulderFrame(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p));
-    if (this.shoulderCache?.tick !== tick) this.shoulderCache = { tick, targets: shoulderTargets(this.sim.vehicles.values(), this.aircraft?.snapshot?.() ?? []) };
+    if (this.shoulderCache?.tick !== tick) this.shoulderCache = { tick, targets: [...shoulderTargets(this.sim.vehicles.values(), this.aircraft?.snapshot?.() ?? []), ...jetTargets(this.sim.players)] };
     arms.lock = updateLock(arms.lock ?? null, frame.origin, frame.aim, frame.nose, this.shoulderCache.targets, p.vehicle || -1, tick, { range: SHOULDER_LOCK_RANGE, clear: (t) => this.clearView(frame.origin, t, tick) });
     arms.lockTicks = SHOULDER_LOCK_TICKS;
   }
@@ -1623,7 +1656,7 @@ export class Combat {
 
   /** Everything a missile can lock this tick (worked out once a tick, and only when someone needs it). */
   private lockables(tick: number): readonly LockTarget[] {
-    if (this.lockCache?.tick !== tick) this.lockCache = { tick, targets: lockTargets(this.sim.vehicles.values(), this.aircraft?.snapshot?.() ?? []) };
+    if (this.lockCache?.tick !== tick) this.lockCache = { tick, targets: [...lockTargets(this.sim.vehicles.values(), this.aircraft?.snapshot?.() ?? []), ...jetTargets(this.sim.players)] };
     return this.lockCache.targets;
   }
 
@@ -1759,12 +1792,12 @@ export class Combat {
       }
       // A homing missile turns after its target, and its launch moves up to here so the wire still places it.
       // A smoke screen between the seeker and its target blinds it: it loses the target and steers into the cloud.
-      if (r.target !== undefined && r.target < FLARE_TARGET && this.smoke.length) {
+      if (r.target !== undefined && (r.target < FLARE_TARGET || r.target >= JET_TARGET) && this.smoke.length) {
         const t = this.lockables(tick).find((c) => c.id === r.target);
         const cloud = t ? smokeBlocker(this.smoke, from, t, tick) : null;
         if (cloud !== null) r.target = cloud;
       }
-      const target = r.target === undefined ? undefined : (r.target >= SMOKE_TARGET ? smokeSources(this.smoke, tick) : r.target >= FLARE_TARGET ? this.heat(tick) : this.lockables(tick)).find((t) => t.id === r.target);
+      const target = r.target === undefined ? undefined : (r.target >= JET_TARGET ? this.lockables(tick) : r.target >= SMOKE_TARGET ? smokeSources(this.smoke, tick) : r.target >= FLARE_TARGET ? this.heat(tick) : this.lockables(tick)).find((t) => t.id === r.target);
       if (target) {
         const d = homeDirection({ x: r.dx, y: r.dy, z: r.dz }, from, target, rocketSpeed(r), TICK_DT, r.kind === RocketKind.Stinger ? STINGER_TURN : undefined);
         r.born ??= r.tick;

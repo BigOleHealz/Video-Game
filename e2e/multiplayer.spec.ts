@@ -18,8 +18,8 @@ interface GameDebug {
 const game = <T>(page: Page, fn: (g: GameDebug) => T) =>
   page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
-async function join(page: Page, server?: string, timeout = 30_000): Promise<number> {
-  await page.goto(`http://127.0.0.1:5173/?play&quality=low${server ? `&server=${server}` : ''}`);
+async function join(page: Page, server?: string, timeout = 30_000, extra = ''): Promise<number> {
+  await page.goto(`http://127.0.0.1:5173/?play&quality=low${server ? `&server=${server}` : ''}${extra}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout }).toBeGreaterThan(2);
   return game(page, (g) => g.playerId);
 }
@@ -706,4 +706,27 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
+});
+
+test('two players with different looks each see the other’s chosen body', async ({ browser }) => {
+  const a = await (await browser.newContext()).newPage();
+  const other = await browser.browserType().launch();
+  const b = await (await other.newContext()).newPage();
+  // Bodies 1 (a man, the male clip set) and 4 (a woman) of PLAYER_BODIES.
+  const idA = await join(a, undefined, 30_000, '&look=1');
+  const idB = await join(b, undefined, 30_000, '&look=4');
+  type Bodies = { bodies(): { id: number; look: number; model: string | null }[] };
+  const seen = (page: Page) => game(page, (g) => (g as unknown as Bodies).bodies());
+  for (const page of [a, b]) {
+    await expect.poll(async () => (await seen(page)).map((x) => [x.id, x.look]).sort((p, q) => p[0]! - q[0]!), { timeout: 20_000 }).toEqual([[idA, 1], [idB, 4]].sort((p, q) => p[0]! - q[0]!));
+  }
+  // With the asset build each avatar wears its look's model (a dev capsule has none).
+  const models = (await seen(a)).map((x) => x.model);
+  if (models.some((m) => m !== null)) {
+    await expect.poll(async () => Object.fromEntries((await seen(b)).map((x) => [x.id, x.model])), { timeout: 30_000 }).toEqual({ [idA]: 'characters/civilian-2', [idB]: 'characters/civilian-5' });
+  }
+  // Close the pages first so both sockets close cleanly (a killed browser's player would wait out the reconnect grace).
+  await a.context().close();
+  await b.context().close();
+  await other.close();
 });
