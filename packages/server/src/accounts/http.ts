@@ -47,7 +47,7 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
  * - `POST /api/ticket`: a signed join ticket for the Join message.
  * - `DELETE /api/me`: delete your account and everything saved with it.
  * - `POST /api/admin/role {username, role}`: owner only.
- * - `POST /api/dev/sign-in {id?}`: dev auth only, a session token with no Google.
+ * - `POST /api/dev/sign-in {id?, owner?}`: dev auth only, a session token with no Google (`owner: true` makes it the owner, to test the owner's pages).
  * - `GET /api/friends[?seen=0]`: friends with presence, requests, invites and blocks (O3). A home screen's poll marks
  *   you as in the menu; `seen=0` (the in-game poll) doesn't.
  * - `POST /api/friends {username}`: send a friend request (or accept theirs).
@@ -89,7 +89,7 @@ export function createAccountRoutes(service: AccountService | null, headers: (re
         // Dev auth only (AUTH_DEV_SECRET, never with SUPABASE_URL): a token for a new account, or for `id` to sign in as it again.
         const body = await readJson(req);
         const id = typeof body.id === 'string' && UUID.test(body.id) ? body.id : randomUUID();
-        const { token, account } = await service.devSignIn(id);
+        const { token, account } = await service.devSignIn(id, body.owner === true);
         return send(200, await service.view(account, token));
       }
       if (path === '/api/auth/google' && method === 'POST') {
