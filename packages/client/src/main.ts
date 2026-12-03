@@ -7,6 +7,7 @@ import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadde
 import { DEFAULT_LOOK, normalizeLook, type Look } from '@game/shared';
 import { bodyOf, clipsOf, loadLook } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
+import { ZOMBIE_ARMOR_MAX } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
@@ -78,6 +79,7 @@ import { EstateUi } from './estate-ui';
 import { SprintUi, nearSprintStart } from './sprint-ui';
 import { SprintView } from './sprint-view';
 import { ZombieUi } from './zombie-ui';
+import { ZombieShopView } from './zombie-shop-view';
 import { BankUi } from './bank-ui';
 import { BankBuildingView } from './bank-building';
 import { MarketUi } from './market-ui';
@@ -131,7 +133,7 @@ import { CrushView } from './crush-view';
 import { PoliceLights } from './police-lights';
 import { CarLights } from './car-lights';
 import { BREATH_HOLD, Scope } from './scope';
-import { ADS_TIME, CARBINE_MODEL, CARBINE_SIGHT_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, SNIPER_MODEL, STINGER_MODEL, Weapons } from './weapons';
+import { ADS_TIME, CARBINE_MODEL, CARBINE_SIGHT_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, SNIPER_MODEL, SMG_MODEL, LMG_MODEL, STINGER_MODEL, Weapons } from './weapons';
 import { RocketsView } from './rockets-view';
 import { ThrowablesView } from './throwables-view';
 import { MortarView, type MortarAimView } from './mortar-view';
@@ -821,6 +823,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   lateGun(Weapon.Launcher, LAUNCHER_MODEL, (m) => weapons.setLauncher(m), 'rocket launcher');
   lateGun(Weapon.Rifle, SNIPER_MODEL, (m) => weapons.setSniper(m), 'sniper rifle');
   lateGun(Weapon.Flamethrower, FLAMETHROWER_MODEL, (m) => weapons.setFlamethrower(m), 'flamethrower');
+  lateGun(Weapon.Smg, SMG_MODEL, (m) => weapons.setFlatGun(Weapon.Smg, m), 'SMG');
+  lateGun(Weapon.Lmg, LMG_MODEL, (m) => weapons.setFlatGun(Weapon.Lmg, m), 'LMG');
   weapons.onWant = (weapon) => lateGuns.get(weapon)?.();
   // The Stinger is only found on the military base, so it downloads once the camera comes near the base (nearBase).
   let stingerAsked = !(haveAssets && hasBase(layout) && assets.has(STINGER_MODEL));
@@ -833,6 +837,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const pickupsView = new PickupsView(weapons);
   world.scene.add(pickupsView.group);
   pickupsView.onSplash = (x, z) => fx.waterImpact(x, z, 3, 4);
+  const zombieShop = new ZombieShopView(weapons, (w) => lateGuns.get(w)?.());
+  world.scene.add(zombieShop.group);
   // Treasure on the East Quay reef.
   const treasureView = new TreasureView();
   world.scene.add(treasureView.group);
@@ -1229,7 +1235,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const sprintView = new SprintView();
   world.scene.add(sprintView.group);
   const sprintUi = new SprintUi(() => playerId);
-  const zombieUi = new ZombieUi();
+  const zombieUi = new ZombieUi((spot) => connection.sendZombieBuy(spot), touchUi);
   /** Whether this room plays Zombie Survival (from Hello): only then does the overlay show. */
   let zombieRoom = false;
   let wasSeated = false;
@@ -1926,6 +1932,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       policeOn = false;
       // Zombie notices belong to zombie rooms; a Free Roam room's (an idle game nobody plays) would sit on screen for good.
       zombieRoom = hello.mode === 'zombies';
+      zombieShop.show(zombieRoom);
       if (!zombieRoom) zombieUi.update(null);
       // ?military starts a fresh character at the base: look the way it faces, across the motor pool to the helipads.
       if (join.mode === 'military' && !hello.resumed) input.yaw = BASE_SPAWN.yaw;
@@ -2457,6 +2464,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get chutes() { return { open: chuteView.open, prompt: chuteLine.text }; },
     get dogPrompt() { return dogLine.text; },
     get dogsThrownSeen() { return [...dogsThrownSeen]; },
+    /** Zombie Survival: the room's and our own state, the buy offer showing, and the reply to the last buy. */
+    get zombies() { return { state: zombieUi.latest, prompt: zombieUi.prompting, notice: zombieUi.notice }; },
+    /** Use a buy point (an index into ZOMBIE_SHOP), as E or the BUY button does. */
+    zombieBuy: (spot: number) => connection.sendZombieBuy(spot),
     get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
     marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
     /** Basketball: the court as the server last sent it, our predicted charge, the prompt and toast on screen, and where the ball is drawn. */
@@ -2755,6 +2766,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
     /** Debug: every texture on the GPU with the bytes the memory count gives it, largest first. */
     textures: () => textureLedger.list(world.scene),
+    /** Debug: each texture-set map's load time (download plus KTX2 transcode), in load order. */
+    mapLoads: () => assets.mapLoads,
     /** The scene, for draw-call profiling in perf scripts. */
     get scene() { return world.scene; },
     /** Meshes small-feature culling hides right now; `setMinFeatureSize(0)` turns it off. */
@@ -4338,6 +4351,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const p of remotes) chuteView.update(p.id, avatars.get(p.id), underCanopy(p), flared(p), frameDt);
     chuteView.update(playerId, mine, underCanopy(predictor?.state ?? {}), flared(predictor?.state ?? {}), frameDt);
     pickupsView.update(frameDt);
+    zombieShop.update(frameDt, estimatedTick, zombieUi.latest?.roll ?? null);
     treasureView.update(frameDt);
     const movers = vehicles.map((v) => ({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed }));
     const own = driving ? sim.vehicles.get(driving) : undefined;
@@ -4454,7 +4468,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow || !!droneNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reserve: zombieRoom ? zombieUi.reserve(selfSnap.weapon) : undefined, armor: zombieRoom ? (zombieUi.latest?.armor ?? 0) / ZOMBIE_ARMOR_MAX : undefined, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow || !!droneNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
@@ -4764,6 +4778,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
       sprintView.frame(!!car && nearSprintStart(predictor.state.x, predictor.state.z));
       zombieUi.frame(estimatedTick);
+      zombieUi.shopFrame(predictor.state.x, predictor.state.z, !car && !predictor.state.down, selfSnap?.owned ?? 0, selfSnap?.weapon ?? 0);
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -4888,6 +4903,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     pedView.dispose();
     dogView.dispose();
     pickupsView.dispose();
+    zombieShop.dispose();
     ragdolls.dispose();
     weapons.dispose();
     scubaView.dispose();

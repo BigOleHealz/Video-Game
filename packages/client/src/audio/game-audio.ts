@@ -165,6 +165,9 @@ const SNIPER_BOLT_SOUNDS: readonly (readonly [number, number, number])[] = [
 /** The mortar's incoming recording's length (s): it ends on the bomb's impact (tools/audio/mortar-sounds.py). */
 const MORTAR_INCOMING_LENGTH = 2.4;
 
+/** Guns that borrow another's recordings (by WEAPONS name). */
+const GUN_VOICES: Readonly<Record<string, string>> = { smg: 'sidearm', lmg: 'carbine' };
+
 export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-room', 'coax', 'coax-far', 'coax-own', 'sidearm', 'sidearm-far', 'sidearm-own', 'sidearm-room', 'rifle', 'rifle-far', 'rifle-own', 'shotgun-boom', 'shotgun-boom-far', 'bat-swing', 'bat-hit', 'sword-swing', 'sword-hit', 'metal-hit', 'explosion', 'explosion-far', 'bullet-flyby', 'bullet-metal', 'chain', 'chain-tail', 'cannon', 'cannon-far', 'bullet-ground', 'bullet-body', 'crash', 'engine-sedan', 'engine-supercar', 'engine-supercar-high', 'tire-squeal', 'step/concrete', 'amb/neighborhood', 'gull', 'gull-alarm', 'bullet-glass', 'splash'];
 
 /**
@@ -539,14 +542,16 @@ export class GameAudio {
     }
     // Each shot gets its own small level change on top of the take and pitch variation, so a run of shots never repeats exactly.
     const jitter = 0.89 + 0.22 * unit(this.counter * 7 + 3);
+    // Guns without recordings of their own borrow the nearest we hold: the SMG fires the sidearm's 9 mm, the LMG the carbine's 5.56.
+    const voice = GUN_VOICES[name] ?? name;
     // Your own gun uses the take recorded behind the shooter (with its close room reflections) when there is one.
-    const near = own && this.bank?.has(`${name}-own`) ? `${name}-own` : name;
+    const near = own && this.bank?.has(`${voice}-own`) ? `${voice}-own` : voice;
     const t = { ...(timing.after && { after: timing.after }), ...(timing.cut && { cut: timing.cut }) };
     const lvl = jitter * (timing.level ?? 1);
     if (far < 1) this.play(near, from, PROFILES.gun, { own, level: (1 - far) * lvl, ...t });
-    if (far > 0) this.play(`${name}-far`, from, PROFILES.gun, { own, level: far * lvl, ...t });
+    if (far > 0) this.play(`${voice}-far`, from, PROFILES.gun, { own, level: far * lvl, ...t });
     // Indoors the walls ring: a real indoor range's reverb tail, a few ms behind the crack, over the close take.
-    if (this.indoors && far < 0.8 && this.bank?.has(`${name}-room`)) this.play(`${name}-room`, from, PROFILES.gun, { own, level: (1 - far) * lvl * 0.7, after: 0.012 + (timing.after ?? 0), ...(timing.cut && { cut: timing.cut }) });
+    if (this.indoors && far < 0.8 && this.bank?.has(`${voice}-room`)) this.play(`${voice}-room`, from, PROFILES.gun, { own, level: (1 - far) * lvl * 0.7, after: 0.012 + (timing.after ?? 0), ...(timing.cut && { cut: timing.cut }) });
   }
 
   /** Per robot dog pilot: when its next round's report is due (audio clock), and the last muzzle for the burst's tail. */

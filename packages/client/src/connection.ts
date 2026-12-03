@@ -91,6 +91,11 @@ export class Connection {
     if (this.open) this.ws!.send(encode({ type: MessageType.DrinkAction, bar }));
   }
 
+  /** Use a Zombie Survival buy point (an index into ZOMBIE_SHOP). */
+  sendZombieBuy(spot: number): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.ZombieAction, spot }));
+  }
+
   /** The look this player wants everyone to see (character customization). */
   sendLook(look: Look): void {
     if (this.open) this.ws!.send(encode({ type: MessageType.SetLook, look }));
