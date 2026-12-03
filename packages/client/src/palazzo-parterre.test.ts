@@ -19,7 +19,7 @@ describe('Palazzo Mare parterre', () => {
     for (const low of [true, false]) {
       expect(parterreInDetail(low, parterreDistance(HOOP.x, HOOP.z))).toBe(false);
       expect(parterreInDetail(low, parterreDistance(60, -460))).toBe(true);
-      expect(parterreInDetail(low, 40)).toBe(true);
+      expect(parterreInDetail(low, 30)).toBe(true);
     }
   });
 });

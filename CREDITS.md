@@ -1598,7 +1598,7 @@ Also planted in Caffè Lanterna's terrace troughs, window boxes and indoor pots 
 https://sketchfab.com/3d-models/date-palm-11acf710e6c149daa8d6fb8cdc5d087f
 Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 
-The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m tall with its feet on y = 0, 512 px colour-only textures (--color-only). Converted by tools/assets/src/import-model.ts. `marina-palm-far.glb` is the same palm with about 40% of its fronds (2,428 triangles, 256 px textures), made by tools/assets/src/make-palm-far.ts, drawn past the near range. It replaces an earlier palm whose source was not recorded.
+The street palm (all 195 of them, and the knockable ones). 5,318 triangles, 7 m tall with its feet on y = 0, 512 px colour-only textures (--color-only). Converted by tools/assets/src/import-model.ts. `marina-palm-far.glb` is the same palm with about 40% of its fronds (2,428 triangles, 256 px textures), made by tools/assets/src/make-palm-far.ts, drawn past the near range. `marina-palm-distant.glb` keeps about 12% of the fronds (1,073 triangles), made by the same script (`0.12 marina-palm-distant`), drawn past 60 m on the Low tier. It replaces an earlier palm whose source was not recorded.
 
 ## animations/rocketbox/female-kick (CMU Graphics Lab Motion Capture Database)
 

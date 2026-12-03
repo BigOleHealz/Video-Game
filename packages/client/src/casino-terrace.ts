@@ -225,6 +225,7 @@ export class CasinoTerraceView {
     this.north(floor, solid, M);
 
     const solids = new THREE.Group();
+    solids.name = 'palma-terrace:solids';
     if (solid !== floor) this.geometries.push(...floor.build(this.group));
     this.geometries.push(...solid.build(solids));
     for (const mesh of solids.children as THREE.Mesh[]) mesh.receiveShadow = true;

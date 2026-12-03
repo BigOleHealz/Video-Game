@@ -3,7 +3,9 @@
  * assets/models/marina-palm.glb. The fronds are loose alpha-tested cards that the ordinary simplifier can't merge, so
  * each primitive keeps a fraction of its fronds whole, and the textures are quartered. Seen from 60 m or more, so it only has to hold the palm's silhouette and colour.
  *
- *   tsx src/make-palm-far.ts [fraction=0.3]
+ *   tsx src/make-palm-far.ts [fraction=0.3] [name=marina-palm-far]
+ *
+ * `tsx src/make-palm-far.ts 0.12 marina-palm-distant` makes the Low tier's distant palm (props.ts PALM_DISTANT_MODEL).
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -48,6 +50,6 @@ for (const mesh of doc.getRoot().listMeshes()) {
 }
 await doc.transform(prune(), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [256, 256] }));
 const tris = doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives()).reduce((n, p) => n + (p.getIndices()?.getCount() ?? 0) / 3, 0);
-const out = resolve(root, 'marina-palm-far.glb');
+const out = resolve(root, `${process.argv[3] ?? 'marina-palm-far'}.glb`);
 writeFileSync(out, await io.writeBinary(doc));
 console.error(`${out}: ${tris} triangles`);
