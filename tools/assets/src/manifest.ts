@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { relative, sep } from 'node:path';
 import type { AudioManifest } from './audio';
+import type { MenuManifest } from './menu';
 
 /** Asset ids are the source path under assets/models without the extension, with forward slashes. */
 export function assetId(modelsRoot: string, file: string): string {
@@ -44,6 +45,8 @@ export interface Manifest {
   materials?: Record<string, MaterialEntry>;
   /** Recorded sounds by name and the songs, under content-hashed names in audio/. */
   audio?: AudioManifest;
+  /** The home screen's backdrop video, its still and the menu music (tools/assets/src/menu.ts). */
+  menu?: MenuManifest;
   /** Equirectangular HDR environments for interior lighting by name (assets/environments), as built file names. */
   environments?: Record<string, string>;
 }

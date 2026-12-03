@@ -2479,7 +2479,7 @@
   {
    "id": "music",
    "title": "Music",
-   "blurb": "Played on the car radio, at Club Lucero and at the Harbor Key beach club.",
+   "blurb": "Played on the home screen, the car radio, at Club Lucero and at the Harbor Key beach club.",
    "entries": [
     {
      "title": "Greatest Rhymes Ever",
@@ -2508,6 +2508,12 @@
     {
      "title": "Scoopin Dung (Poppin)",
      "author": "Trash Thug Healz",
+     "license": "Supplied by the artist",
+     "url": ""
+    },
+    {
+     "title": "Final Stand (home screen theme)",
+     "author": "Big Ole Healz, made with Suno",
      "license": "Supplied by the artist",
      "url": ""
     }
@@ -2540,6 +2546,12 @@
      "author": "Don McCurdy",
      "license": "MIT",
      "url": "https://gltf-transform.dev"
+    },
+    {
+     "title": "Saira Semi Condensed (home screen type)",
+     "author": "The Saira Project Authors (Omnibus-Type)",
+     "license": "SIL Open Font License 1.1",
+     "url": "https://fonts.google.com/specimen/Saira+Semi+Condensed"
     }
    ]
   }
