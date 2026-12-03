@@ -518,7 +518,7 @@ export class Room {
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
       ? new Basketball(this.sim, {
           post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
-          steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
+          steer: (id, x, z, yaw, y) => this.peds.steer(id, x, z, yaw, y),
           isAlive: (id) => this.peds.isAlive(id),
           wallet: this.wallet,
         })
@@ -749,7 +749,7 @@ export class Room {
         const hooping = !!this.basketball?.isPlaying(player.id);
         if (hooping) {
           this.basketball!.fire(player.id, fire, this.tick);
-          if (input.buttons & Buttons.Reload) this.basketball!.passInput(player.id, this.tick);
+          this.basketball!.passInput(player.id, (input.buttons & Buttons.Reload) !== 0, this.tick);
         }
         const volleying = !!this.volleyball?.isPlaying(player.id);
         if (volleying) this.volleyball!.fire(player.id, fire, input.view ?? 0, this.tick);
