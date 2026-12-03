@@ -83,8 +83,7 @@ export class CollapseView {
         z1 = Math.max(z1, c.z + c.hz);
         top = Math.max(top, c.y + c.hy);
       }
-      const floor = this.destruction.buildings[index]!.ground;
-      this.fx.dust(x0, x1, z0, z1, top - floor, floor);
+      this.fx.dust(x0, x1, z0, z1, top, 0);
       // Floors coming down again restart the smoke; it only rises from a heap.
       if (this.meshes.has(index)) this.smoulders.set(index, 0);
     }

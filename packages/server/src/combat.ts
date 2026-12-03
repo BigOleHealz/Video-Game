@@ -2314,7 +2314,7 @@ export class Combat {
     for (const id of fallen) {
       const c = chunks[id]!;
       if (c.kind === 'slab' || c.kind === 'roof') floors = true;
-      if (!hit.has(id) && c.y - c.hy > (c.on?.y ?? 0) + CRUSH_MIN_BASE) overhead.push(c);
+      if (!hit.has(id) && c.y - c.hy > CRUSH_MIN_BASE) overhead.push(c);
     }
     const attacker = by && this.sim.players.has(by) ? by : 0;
     // Demolition is a crime in every room with the police on, zombie rooms included: a hole, or a building's floors.
@@ -2325,9 +2325,8 @@ export class Combat {
     for (const v of this.sim.vehicles.values()) if (Math.abs(v.speed) > 2) pushers.push({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed });
     this.rubble.add(fallen.map((id) => chunks[id]!), pushers, attacker, tick);
     if (!overhead.length) return;
-    // A tower's upper floors come down onto the floor they stand on (c.on), not the street far below.
     const under = (x: number, y: number, z: number, reach: number): boolean =>
-      overhead.some((c) => y < c.y - c.hy && (!c.on || y > c.on.y - 1) && Math.abs(x - c.x) < c.hx + reach && Math.abs(z - c.z) < c.hz + reach);
+      overhead.some((c) => y < c.y - c.hy && Math.abs(x - c.x) < c.hx + reach && Math.abs(z - c.z) < c.hz + reach);
     for (const v of this.sim.vehicles.values()) {
       if (v.wrecked || isAircraft(v) || isBoat(v)) continue;
       // The car's middle, reached by a piece over any part of its roof.

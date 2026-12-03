@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { buildingTint, chunkLumps, createRng, ownDrawn, LUMP_GRAVITY, LUMP_SPLIT, OUTER_WALL, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type Platform, type RubbleBox } from '@game/shared';
+import { buildingTint, chunkLumps, createRng, ownDrawn, LUMP_GRAVITY, LUMP_SPLIT, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type RubbleBox } from '@game/shared';
 
 /** The server's, so a lump is where the server has it when it lands on someone. */
 const GRAVITY = LUMP_GRAVITY;
@@ -107,8 +107,6 @@ export class DestructionView {
   private tipUp = new THREE.Vector3();
   private tipNone = new THREE.Quaternion();
   private skins = new Set<Skin>();
-  /** The floors towers' upper storeys stand on, which their debris lands on. */
-  private platforms: Platform[];
 
   /** Set by the owner: told, once per batch, where chunks just fell (never the rubble already there when the view first updates). */
   /** Set by the owner: is (x, y, z) over open bay with nothing under it? Debris thrown there splashes in instead of hovering at street level. */
@@ -122,7 +120,6 @@ export class DestructionView {
   constructor(private destruction: Destruction, private capacity: number) {
     const chunks = destruction.chunks;
     for (const b of destruction.buildings) if (ownDrawn(b)) this.houses.add(b.id);
-    this.platforms = [...new Set(chunks.flatMap((c) => c.on ?? []))];
     this.intact = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, chunks.length));
     this.intact.count = chunks.length;
     this.intact.castShadow = this.intact.receiveShadow = true;
@@ -321,13 +318,10 @@ export class DestructionView {
   }
 
   /**
-   * What a piece whose bottom is at height y lands on at (x, z): the ground, a tower's first destructible floor (its
-   * upper storeys come down onto it, not to the street), and the rubble heaps' sloped sides, flat on top.
+   * What a piece whose bottom is at height y lands on at (x, z): the ground, and the rubble heaps' sloped sides, flat on top.
    */
   private floorAt(x: number, y: number, z: number): number {
     let top = 0;
-    // (Its fixed walls' tops round it too, which the server's falling rubble counts as that floor: rubble.ts.)
-    for (const p of this.platforms) if (y > p.y - 0.4 && x > p.x0 - OUTER_WALL && x < p.x1 + OUTER_WALL && z > p.z0 - OUTER_WALL && z < p.z1 + OUTER_WALL) top = Math.max(top, p.y);
     for (const r of this.heaps) {
       if (y < r.y - 0.4) continue;
       const inset = Math.min(r.hx - Math.abs(x - r.x), r.hz - Math.abs(z - r.z));

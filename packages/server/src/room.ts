@@ -100,6 +100,8 @@ import { Gear } from './gear';
 import { Drinks } from './drinks';
 import { Combat } from './combat';
 import { FALL_GLASS_MARGIN, Glass } from './glass';
+/** More pieces than this down since the last tick break their glass in one pass (Glass.breakNearBoxes). */
+const FALL_GLASS_BATCH = 24;
 import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
 import { BEAT_SHARE, Pedestrians, PUNCH_DAMAGE } from './pedestrians';
@@ -814,6 +816,13 @@ export class Room {
   /** A chunk coming down takes the glass round it with it. */
   private breakFallenGlass(): void {
     const { order, chunks } = this.sim.destruction;
+    if (order.length - this.fallenSeen > FALL_GLASS_BATCH) {
+      // A big collapse: one pass over the panes near all its pieces.
+      const boxes = [];
+      for (; this.fallenSeen < order.length; this.fallenSeen++) boxes.push(chunks[order[this.fallenSeen]!]!);
+      this.glass.breakNearBoxes(boxes, FALL_GLASS_MARGIN);
+      return;
+    }
     for (; this.fallenSeen < order.length; this.fallenSeen++) {
       const c = chunks[order[this.fallenSeen]!]!;
       this.glass.breakNear(c.x, c.y, c.z, Math.max(c.hx, c.hy, c.hz) + FALL_GLASS_MARGIN);

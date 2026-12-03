@@ -259,7 +259,7 @@ export class Simulation {
     for (const b of this.destruction.buildings) {
       for (const f of b.fixtures) this.physics.addFixture(f);
       for (const f of b.balconies ?? []) this.physics.addFixture(f);
-      for (const box of b.statics) this.physics.addStatic(box);
+      for (const box of b.statics ?? []) this.physics.addStatic(box);
     }
     this.props = new PropField(layout);
     for (const p of this.props.props) {

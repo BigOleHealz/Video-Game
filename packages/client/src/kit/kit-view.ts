@@ -5,7 +5,7 @@ import type { AssetLibrary } from '../assets';
 import type { QualityProfile } from '../quality';
 import { assemble, hexToLinear, type KitPieces, type MergedPart, type PiecePart } from './assemble';
 import { compactIndex, cutOut, VERTEX_STRIDE, type Caps, type ChunkedPart, type CutBox } from './chunk-skin';
-import { planBuilding, storeys, walkInBase, walkInFloor } from './plan';
+import { planBuilding, storeys, towerWalkIn } from './plan';
 import { SHADOW_ONLY_LAYER, shadowProxy } from '../shadow-casters';
 import { lodLevel, shellGeometry } from './shell';
 import { buildInteriors, fixedOf, NO_MODELS, type Modelled } from './interior';
@@ -283,10 +283,9 @@ export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number
   const group = new THREE.Group();
   group.name = 'kit-city';
   // Walk-in buildings (Lantern Point's mansions) and bespoke ones draw themselves. An intact tower is drawn whole here,
-  // like any other building; a damaged one only up to its destructible floors (`lower`), which a ChunkSkin draws.
-  const buildings = layout.buildings.filter((b) => (!b.destructible || walkInBase(b) > 0) && !b.open && !b.bespoke);
+  // like any other building; a damaged one (`lower`) not at all: a ChunkSkin draws it, cut into its chunks.
+  const buildings = layout.buildings.filter((b) => (!b.destructible || towerWalkIn(b)) && !b.open && !b.bespoke && !lower.has(b.id));
   const slices = new Map<string, readonly [number, number]>();
-  for (const b of buildings) if (lower.has(b.id)) slices.set(b.id, [0, walkInFloor(b)]);
   // An intact tower's stair comes out on its roof: its roof units keep clear of the bulkhead (as its ChunkSkin's do when
   // it is damaged), and the opening is cut out of the kit's roof deck. The bulkhead itself is drawn with its rooms.
   const holes: CutBox[] = [];
@@ -415,8 +414,7 @@ export class ChunkSkin {
     // part, kept per building by the session's SkinStore so a cell rebuilt for one tower doesn't redo its neighbours.
     const shells = cut.map((b) => source.shell(b));
     for (const [name, part] of mergeByMaterial(shells.map((s) => s.shell))) this.parts.push(this.add(kit.material(name), part, name, true));
-    // Fixed dressing (the café's counter and tables) never falls. (A tower's upper floors only: its storeys below are
-    // drawn whole with the kit city, buildCity's `lower`.)
+    // Fixed dressing (the café's counter and tables) never falls.
     const inside = assemble(kit.pieces, cut.flatMap((b) => chunkedPlacements(b, layout)).filter((p) => p.interior));
     meshes(this.group, kit, inside, this.geometries);
     // Furniture and floors (everything but the plaster walls and ceilings) cast shadows only on Medium and up: on Low the
@@ -436,15 +434,15 @@ export class ChunkSkin {
     this.group.userData.realRooms = true;
     for (const b of buildings) {
       const light = new THREE.PointLight(0xffc690, 0, Math.max(b.footprint.w, b.footprint.d) * 1.2, 2);
-      // In a damaged tower, on its first destructible floor; otherwise in the street floor (a tower's lobby).
-      light.position.set(b.footprint.x, b.ground > 0 && this.chunked.has(b.index) ? b.ground + 2.2 : storeys(b.footprint.h).ground - 1.3, b.footprint.z);
+      // In the street floor (a tower's lobby).
+      light.position.set(b.footprint.x, storeys(b.footprint.h).ground - 1.3, b.footprint.z);
       // Point lights may come and go freely: the scene's light pool (light-pool.ts) only ever draws its fixed slots.
       this.group.add(light);
       this.lights.push({ light, building: b });
     }
     // The far level: a shell box per building, drawn only for the intact ones. (A tower drawn here is damaged: an intact
     // one is the kit city's.)
-    this.shelled = cut.filter((b) => b.ground === 0);
+    this.shelled = cut.filter((b) => !b.plan.tower);
     if (Number.isFinite(lod.distance) && this.shelled.length) {
       const sg = shellGeometry(layout, this.shelled.map((b) => b.footprint));
       const g = new THREE.BufferGeometry();
@@ -584,7 +582,7 @@ export class ChunkSkin {
         const f = b.footprint;
         const flat = Math.hypot(Math.max(0, Math.abs(x - f.x) - f.w / 2), Math.max(0, Math.abs(z - f.z) - f.d / 2));
         const range = this.interiorRange + (this.inside.has(b.index) || this.storeyOf.has(b.index) ? 4 : 0);
-        if (b.ground > 0) {
+        if (b.plan.tower) {
           // A tower: its lobby when near, and the storeys round the camera's when the camera is inside.
           const r = b.plan.inner;
           const lv = b.plan.levels;
@@ -595,10 +593,10 @@ export class ChunkSkin {
             while (storey + 1 < lv.length && y >= lv[storey + 1]!.floor) storey++;
             storeyOf.set(b.index, storey);
           } else if (flat < range && y < lv[1]!.floor + 6) storeyOf.set(b.index, -1);
-          // A damaged tower's cut upper floors show their rooms through the breach: how far the camera is from them, height included.
+          // A damaged tower, cut here, shows its rooms through the breach: how far the camera is from them, height included.
           if (!this.chunked.has(b.index)) continue;
         }
-        const dy = b.ground > 0 ? Math.max(0, b.ground - y, y - f.h) : 0;
+        const dy = b.plan.tower ? Math.max(0, y - f.h) : 0;
         if (Math.hypot(flat, dy) < range) near.add(b.index);
       }
     }
@@ -612,7 +610,7 @@ export class ChunkSkin {
 
   /** The buildings (layout ids) whose street-floor rooms are drawn now: their storefronts' painted rooms hide. */
   nearIds(out: Set<string>): void {
-    for (const b of this.buildings) if (b.ground === 0 ? this.inside.has(b.index) : this.storeyShows(b.index, 0)) out.add(b.id);
+    for (const b of this.buildings) if (!b.plan.tower ? this.inside.has(b.index) : this.inside.has(b.index) || this.storeyShows(b.index, 0)) out.add(b.id);
   }
 
   /** Whether storey `storey` of a tower shows: round the camera's storey when it is inside, the lobby when it is near. */
@@ -658,29 +656,25 @@ export class ChunkSkin {
     };
     const visible = (key: number) => {
       if (key < 0) {
-        // A storey that never falls (fixedKey): a low-rise building's street floor, or a tower's fixed storeys.
+        // A storey that never falls (fixedKey): the street floor and what stands on it.
         const { building: index, storey } = fixedOf(key);
         const b = d.buildings[index]!;
-        if (b.ground === 0) return this.inside.has(index) && !isBuried(index);
-        // A tower's floor under its destructible part is buried under its collapse mound once the floors above have
-        // come down on it, and shows from anywhere while they are cut here (the kit block below it has no top).
-        if (storey === b.plan.base) {
-          if (isBuried(index)) return false;
-          if (this.chunked.has(index) && (this.inside.has(index) || this.damaged.has(index))) return true;
-        }
-        return this.storeyShows(index, storey);
+        if (isBuried(index)) return false;
+        if (this.inside.has(index)) return true;
+        return b.plan.tower && this.storeyShows(index, storey);
       }
       // Otherwise the chunk the surface belongs to.
       if (!d.isAlive(key)) return false;
       const index = d.buildingOf(key).index;
       if (this.inside.has(index)) return true;
       const b = d.buildings[index]!;
-      if (b.ground === 0) return false;
+      if (!b.plan.tower) return false;
       // An intact tower's roof bulkhead stands out on its roof, over the kit city's: it shows whenever the cell is near.
       const c = d.chunks[key]!;
       if (this.level === 0 && c.kind === 'partition' && c.y - c.hy >= b.plan.storeys.roof - 0.01) return true;
-      // Its upper rooms (behind the kit city's walls): only round the camera inside it.
-      return this.storeyShows(index, c.storey);
+      // Its rooms (behind the kit city's walls): only round the camera inside it, or its lobby from near outside. A slab
+      // is the floor of its storey and the ceiling of the one below.
+      return this.storeyShows(index, c.storey) || (c.kind === 'slab' && this.storeyShows(index, c.storey - 1));
     };
     for (const p of this.interior) this.write(p, visible);
     this.writeShadow();

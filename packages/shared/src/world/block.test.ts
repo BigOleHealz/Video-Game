@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Footprint } from './block';
 import { MAINLAND } from './mainland';
-import { walkInBase } from './kit-plan';
+import { towerWalkIn } from './kit-plan';
 
 describe('mainland street lamps', () => {
   it('stand on a sidewalk with the arm reaching over the road', () => {
@@ -57,16 +57,16 @@ describe('mainland layout', () => {
     expect(new Set(buildings.map((b) => b.id)).size).toBe(buildings.length);
   });
 
-  it('has the landmarks from the map; its low-rise kit buildings are walk-in destructible, its towers lose upper floors only', () => {
+  it('has the landmarks from the map; its low-rise kit buildings are walk-in destructible, its towers too, all the way down', () => {
     for (const kind of ['hero', 'bank', 'club', 'garage', 'cafe'] as const) expect(buildings.some((b) => b.kind === kind), kind).toBe(true);
     for (const b of buildings.filter((x) => x.destructible)) {
-      // Towers and apartment blocks lose only their top storeys (walkInBase > 0); everything else is a walk-in from the street.
+      // Towers and apartment blocks have a lobby and light partitions (towerWalkIn); everything breaks to the street.
       const tower = b.kind === 'tower' || b.kind === 'hero' || b.kind === 'apartments';
-      expect(tower ? walkInBase(b) > 0 : walkInBase(b) === 0, b.id).toBe(true);
+      expect(towerWalkIn(b), b.id).toBe(tower);
       expect(b.open || b.bespoke, b.id).toBeFalsy();
     }
-    expect(buildings.filter((b) => b.destructible && walkInBase(b) === 0).map((b) => b.id)).toEqual(['biscayne-tower', 'shops-c1', 'cafe', 'shops-s2', 'shops-s1', 'garage']);
-    expect(buildings.filter((b) => b.destructible && walkInBase(b) > 0).map((b) => b.id)).toEqual(['tower-w1', 'tower-w2', 'apartments-w', 'hero-maravela', 'apartments-c1', 'tower-c1', 'hero-810', 'tower-c2']);
+    expect(buildings.filter((b) => b.destructible && !towerWalkIn(b)).map((b) => b.id)).toEqual(['biscayne-tower', 'shops-c1', 'cafe', 'shops-s2', 'shops-s1', 'garage']);
+    expect(buildings.filter((b) => b.destructible && towerWalkIn(b)).map((b) => b.id)).toEqual(['tower-w1', 'tower-w2', 'apartments-w', 'hero-maravela', 'apartments-c1', 'tower-c1', 'hero-810', 'tower-c2']);
     // Every kit building on the mainland is destructible (the Biscayne Mutual Tower, four storeys of offices, the last).
     expect(buildings.filter((b) => !b.destructible && !b.open && !b.bespoke).map((b) => b.id)).toEqual([]);
   });

@@ -5,7 +5,7 @@ import { bespokeGlass, boxPanes, doorGlassBox, glazedDoors, overlookGlass } from
 import { OVERLOOK } from './world/lantern-park';
 import { HOUSES } from './estates/houses';
 import type { BlockLayout, Footprint } from './world/block';
-import { MODULE, planBuilding, sides, storeys, walkInFloor } from './world/kit-plan';
+import { MODULE, planBuilding, sides, storeys, towerWalkIn, type Storeys } from './world/kit-plan';
 
 /**
  * Breakable glass on the kit buildings. Every facade is a grid of cells, one wall module wide and one storey tall
@@ -103,6 +103,17 @@ interface Facade {
   base: number;
 }
 
+/**
+ * Where an intact tower's glass stops having its rooms drawn behind it (its top third, two to four storeys: they show
+ * only once it is damaged, or from inside), or Infinity for a low-rise walk-in.
+ */
+function towerUpper(b: Footprint, s: Storeys): number {
+  if (!towerWalkIn(b, s)) return Infinity;
+  const levels = s.floors + 1;
+  const upper = Math.min(4, Math.max(2, Math.round(levels / 3)));
+  return s.ground + (levels - upper - 1) * s.floorHeight;
+}
+
 interface Building {
   index: number;
   /** Panes placed by hand (the bank's), by local index, instead of the kit's grid. */
@@ -144,7 +155,7 @@ export class GlassMap {
         base += n;
         return f;
       });
-      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), openings: new Map(), clear: new Set(), hollowFrom: !b.destructible ? 0 : walkInFloor(b, s) || Infinity, bounds: [b.x - b.w / 2 - 1, b.x + b.w / 2 + 1, b.z - b.d / 2 - 1, b.z + b.d / 2 + 1] };
+      const building: Building = { index, footprint: b, facades, ground: s.ground, floors: s.floors, floorHeight: s.floorHeight, glass: new Set(), openings: new Map(), clear: new Set(), hollowFrom: !b.destructible ? 0 : towerUpper(b, s), bounds: [b.x - b.w / 2 - 1, b.x + b.w / 2 + 1, b.z - b.d / 2 - 1, b.z + b.d / 2 + 1] };
       // A glazed piece's origin is its cell's start corner: find the cell from a point just inside it.
       // Only the kit's own buildings: the military base, the walk-in buildings and the bespoke ones draw their own
       // glass (a kit pane there would break nothing but stamp a hole in the air), and `unbreakableGlass` ones keep theirs whole.
@@ -309,8 +320,13 @@ export class GlassMap {
     return { axis: alongX ? 'x' : 'z', a0: Math.min(p, q), a1: Math.max(p, q), y0, y1, piece: o.piece };
   }
 
-  /** Every pane with its middle within `r` of a point (a blast, or something falling past). */
-  panesNear(x: number, y: number, z: number, r: number): number[] {
+  /** Every pane whose middle is within `r` of (x, z) in plan, any height. */
+  panesNearFlat(x: number, z: number, r: number): number[] {
+    return this.panesNear(x, 0, z, r, true);
+  }
+
+  /** Every pane with its middle within `r` of a point (a blast, or something falling past); `flat`: in plan only. */
+  panesNear(x: number, y: number, z: number, r: number, flat = false): number[] {
     const out: number[] = [];
     const seen = new Set<Building>();
     for (let gx = Math.floor((x - r) / GRID); gx <= Math.floor((x + r) / GRID); gx++) {
@@ -328,7 +344,7 @@ export class GlassMap {
             const cx = p.x + p.dx * p.width / 2;
             const cy = p.y + p.height / 2;
             const cz = p.z + p.dz * p.width / 2;
-            if (Math.hypot(cx - x, cy - y, cz - z) <= r) out.push(paneId(b.index, local));
+            if (Math.hypot(cx - x, flat ? 0 : cy - y, cz - z) <= r) out.push(paneId(b.index, local));
           }
         }
       }

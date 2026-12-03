@@ -162,12 +162,9 @@ describe('glass view', () => {
   it('ties every pane of a destructible building to the wall chunks it sits in', () => {
     const destruction = new Destruction(CITY);
     const walls = paneWallChunks(map, destruction.chunks);
-    const ground = new Map(destruction.buildings.map((x) => [x.id, x.ground]));
+    const ids = new Set(destruction.buildings.map((x) => x.id));
     // The kit's panes (hand-placed ones, the mansions' doors among them, stand in doorways or in chunks of their own).
-    const all = map.ids().filter((id) => ground.has(map.buildingOf(id)!) && !map.exact(id));
-    // A tower's panes below its destructible floors sit in its solid lower storeys: no chunks.
-    const panes = all.filter((id) => map.rect(id)!.y >= ground.get(map.buildingOf(id)!)! - 0.05);
-    for (const id of all.filter((x) => !panes.includes(x))) expect(walls.get(id), `pane ${id}`).toBeUndefined();
+    const panes = map.ids().filter((id) => ids.has(map.buildingOf(id)!) && !map.exact(id));
     expect(panes.length).toBeGreaterThan(20);
     for (const id of panes) {
       const chunks = walls.get(id);
@@ -179,15 +176,15 @@ describe('glass view', () => {
     }
     // A mansion's glass walls are chunks themselves: their panes sit in them.
     expect(map.ids().filter((id) => map.buildingOf(id) === 'estate-casa-luma' && walls.has(id)).length).toBeGreaterThan(10);
-    // Hand-placed glass too (mansion doors, the bank, the cafés): every pane at or above a building's ground goes with
+    // Hand-placed glass too (mansion doors, the bank, the cafés): every pane goes with
     // some chunk of its own building, so none is left hanging when the storey round it falls.
-    for (const id of map.ids().filter((x) => ground.has(map.buildingOf(x)!) && map.exact(x) && map.rect(x)!.y >= ground.get(map.buildingOf(x)!)! - 0.05)) {
+    for (const id of map.ids().filter((x) => ids.has(map.buildingOf(x)!) && map.exact(x))) {
       const chunks = walls.get(id);
       expect(chunks?.length, `pane ${id} of ${map.buildingOf(id)}`).toBeGreaterThan(0);
       for (const c of chunks!) expect(destruction.chunks[c]!.building).toBe(map.buildingOf(id));
     }
     // The kit city's panes have no chunks: they never fall.
-    expect(map.ids().filter((id) => !ground.has(map.buildingOf(id)!)).some((id) => walls.has(id))).toBe(false);
+    expect(map.ids().filter((id) => !ids.has(map.buildingOf(id)!)).some((id) => walls.has(id))).toBe(false);
   });
 
   it('ties a mansion’s upstairs glass doors to the floor under them (regression: rims floated over Palazzo Mare)', () => {

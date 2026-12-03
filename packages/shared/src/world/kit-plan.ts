@@ -174,29 +174,14 @@ export function storeys(h: number): Storeys {
   return best ?? { ground: minGround, floors: 0, floorHeight: FLOOR, parapet: h - minGround, roof: minGround };
 }
 
-/** Tall buildings keep their lower storeys whole: only this share of their storeys (2 to 4 of them) can be destroyed. */
-const UPPER_SHARE = 1 / 3;
-const UPPER_MIN = 2;
-const UPPER_MAX = 4;
-
 /**
- * The first storey of a destructible building that is walk-in and can be destroyed (0: all of it, the street floor
- * included). Towers lose upper floors only (owner's rule): their lower storeys stay a solid kit block and the
- * destructible part, with real rooms, starts this many storeys up. A storey's index counts the street floor as 0.
+ * A tower, apartment block or hero tower that is a walk-in: its street floor is one open lobby with a door per street
+ * front, it is drawn whole in the merged kit city until it is first damaged, and its partitions are light walls that
+ * hold nothing up (its facade carries the floors). It breaks all the way down to the street like any walk-in (owner's
+ * rule since 2026-12-03; it used to lose its upper floors only).
  */
-export function walkInBase(b: Footprint, s: Storeys = storeys(b.h)): number {
-  if (!b.destructible || (b.kind !== 'tower' && b.kind !== 'hero' && b.kind !== 'apartments') || s.floors < 4) return 0;
-  const levels = s.floors + 1;
-  return levels - Math.min(UPPER_MAX, Math.max(UPPER_MIN, Math.round(levels * UPPER_SHARE)));
-}
-
-/** A destructible building that can break all the way down to the street (not a tower, whose lower storeys never fall). */
-export const streetWalkIn = (b: Footprint): boolean => !!b.destructible && walkInBase(b) === 0;
-
-/** Height of the floor the destructible part of a building stands on (0 for street walk-ins). */
-export function walkInFloor(b: Footprint, s: Storeys = storeys(b.h)): number {
-  const base = walkInBase(b, s);
-  return base === 0 ? 0 : s.ground + (base - 1) * s.floorHeight;
+export function towerWalkIn(b: Footprint, s: Storeys = storeys(b.h)): boolean {
+  return !!b.destructible && (b.kind === 'tower' || b.kind === 'hero' || b.kind === 'apartments') && s.floors >= 4;
 }
 
 /** A building's stucco colour (sRGB hex): what its walls are painted, and so the colour of the rubble they leave. */
@@ -277,11 +262,11 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
             piece = i === mid ? 'ground-door' : 'ground-window';
         }
       }
-      // A walk-in building's doors stand open (a tower's too: its lobby is walk-in, though only its upper floors break);
+      // A walk-in building's doors stand open (a tower's too: its lobby is walk-in);
       // one with no street front still gets a door, in the middle of its longest side.
       const walkIn = !!b.destructible;
       // A tower's lobby has one way in per street front, in the middle, leaving its corners for the stairwell.
-      if (walkIn && side.street && walkInBase(b, s) > 0) {
+      if (walkIn && side.street && towerWalkIn(b, s)) {
         if (i !== mid && piece === 'ground-storefront-door') piece = 'ground-storefront';
         if (i !== mid && piece === 'ground-door') piece = 'ground-window';
         if (i === mid && piece === 'ground-storefront') piece = 'ground-storefront-door';
