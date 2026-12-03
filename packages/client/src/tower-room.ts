@@ -2,12 +2,13 @@ import * as THREE from 'three/webgpu';
 import { GUEST_ROOM, LOBBY_CEILING, MAINLAND, TOWERS, towerAction, type RoomKind, type TowerRoom } from '@game/shared';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { disposeObject } from './assets';
+import { pressHint } from './input-hints';
 
 /** What Use does here at a hero tower, as a line for the player; null when nothing. Pure, so it is unit-tested. */
 export function towerPrompt(x: number, z: number, touch: boolean, y = 0): string | null {
   const action = towerAction(x, z, y);
   if (!action) return null;
-  return `${touch ? 'Tap ENTER' : 'Press E'} to take the lift to ${action.kind === 'down' ? 'the lobby' : action.to.label}`;
+  return `${pressHint('use', touch)} to take the lift to ${action.kind === 'down' ? 'the lobby' : action.to.label}`;
 }
 
 const std = (color: number, roughness = 0.7, metalness = 0, emissive = 0x000000, emissiveIntensity = 1): THREE.MeshStandardNodeMaterial =>

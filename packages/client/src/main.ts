@@ -3,7 +3,7 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
-import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
+import { type CritterKind, cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
@@ -20,11 +20,16 @@ import { poseDockLadder, poseLadder, unposeLadder } from './ladder-pose';
 import { BirdsView } from './birds-view';
 import { DogsView } from './dogs-view';
 import { DogVoices } from './audio/dog-voices';
-import { DogAct, isDogId, meleeTarget, type DogSnapshot } from '@game/shared';
+import { DogAct, HitZone, isDogId, meleeTarget, STOMP_DOG_DISTANCE, type DogSnapshot } from '@game/shared';
 import { DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
-import { dogPrompt } from './dog-prompt';
-import { holdsSpeargun, Spears } from './speargun';
+import { dogPrompt, stompable } from './dog-prompt';
+import { StompDirector, stompShot } from './stomp-view';
+import { dropStompPose, poseStomp, unposeStomp } from './stomp-pose';
+import { holdsSpeargun, Spears, SPEAR_SPEED } from './speargun';
+import { FISH, fishOf, fishPose, SCHOOLS, SpearHit, TICK_HZ as SPEAR_TICK_HZ, WATER_LEVEL as SPEAR_WATER_LEVEL, type FishPose } from '@game/shared';
 import { GearUi } from './gear-ui';
+import { HolsterUi } from './holster-ui';
+import type { HolsterId } from './holsters';
 import { DrunkUi } from './drunk-ui';
 import { DrinkView } from './drink-view';
 import { bodySway, cameraWobble, DrunkInput, easeStrength } from './drunk-fx';
@@ -203,6 +208,7 @@ import { ReefView, reefQuality } from './reef/reef-view';
 import { grassQuality, Seagrass } from './reef/seagrass';
 import { growthQuality, SeabedGrowth } from './reef/seabed-growth';
 import { AmbientFish } from './reef/ambient-fish';
+import { critterQuality, SeabedLife } from './reef/seabed-life';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
@@ -321,6 +327,43 @@ function deviceHints(): DeviceHints {
 }
 
 /** Interpolates a drawn pose; a jump over 4 m (teleport, getting in or out) snaps. */
+/** Where each holster is worn: a bone, or the midpoint of two (holster-ui.ts draws a line from its card to here). */
+const HOLSTER_BONES: Record<HolsterId, readonly string[]> = {
+  back: ['Bip01_Spine2'],
+  pack: ['Bip01_Neck'],
+  shoulder: ['Bip01_R_UpperArm'],
+  hip: ['Bip01_R_Thigh', 'Bip01_Pelvis'],
+  hands: ['Bip01_R_Hand'],
+  wrist: ['Bip01_L_Forearm'],
+  chest: ['Bip01_Spine1', 'Bip01_L_UpperArm'],
+};
+const boneAt = new THREE.Vector3();
+const boneSum = new THREE.Vector3();
+
+/** Our holsters on screen (px), from the avatar's bones; null without a body. Each holster left out if it's behind the camera. */
+function holsterAnchors(avatar: THREE.Object3D | undefined, camera: THREE.Camera): Partial<Record<HolsterId, { x: number; y: number }>> | null {
+  if (!avatar || !avatar.visible) return null;
+  avatar.updateMatrixWorld(true);
+  camera.updateMatrixWorld();
+  const out: Partial<Record<HolsterId, { x: number; y: number }>> = {};
+  for (const [id, names] of Object.entries(HOLSTER_BONES) as [HolsterId, readonly string[]][]) {
+    boneSum.set(0, 0, 0);
+    let n = 0;
+    for (const name of names) {
+      const bone = avatar.getObjectByName(name) ?? avatar.getObjectByName(name.replace(/_/g, ' '));
+      if (!bone) continue;
+      bone.getWorldPosition(boneAt);
+      boneSum.add(boneAt);
+      n++;
+    }
+    if (!n) continue;
+    boneSum.divideScalar(n).project(camera);
+    if (boneSum.z >= 1 || boneSum.z <= -1) continue;
+    out[id] = { x: ((boneSum.x + 1) / 2) * innerWidth, y: ((1 - boneSum.y) / 2) * innerHeight };
+  }
+  return out;
+}
+
 /** Our own airspeed for the wind's roar (audio/wind-rush.ts): falling, flying a wingsuit or under canopy. Null on the ground. */
 function windOf(p: PlayerState | undefined): WindSound | null {
   if (!p || !isFalling(p)) return null;
@@ -1102,6 +1145,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(shipwreck.group);
   const reefLife = new AmbientFish(layout.lands, profile.tier === 'low' ? 0.5 : 1, profile.tier === 'low' ? 30 : 45, wreckSchools());
   world.scene.add(reefLife.group);
+  // Crabs, lobsters, hermit crabs, stars, urchins, sea cucumbers and loggerhead turtles on and round the wreck and the reefs.
+  const seabedLife = new SeabedLife(haveAssets ? assets : null, layout.lands, critterQuality(profile.tier, profile.water.refraction));
+  world.scene.add(seabedLife.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
   /** The boats as drawn: the snapshot's, with any screenshot override (debug.boatPose) on top. */
@@ -1299,7 +1345,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
-  const aircraftPanel = new AircraftPanel(document.body);
+  const aircraftPanel = new AircraftPanel(document.body, touchUi);
   const lockHud = new LockHud();
   const seatHud = new SeatHud();
   /** Who sits where in the multi-seat aircraft we're in (seat → player id), as last drawn: number keys take only free seats. */
@@ -1351,6 +1397,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
   /** Gear: the dive desk's scuba set and the quartermaster's jetpack, their switches, and the tank and mask (or the pack) on whoever wears one. */
   const gearUi = new GearUi((action, item) => connection.sendGear(action, item), detectTouch(location.search), hasBase(layout));
+  // Tab (or the phone's weapon chip): every holster on the body, a flick to pick, let go to draw (holster-ui.ts).
+  const holsterUi = new HolsterUi({ equip: (weapon) => { input.touch.pick = weapon; }, toggleJetpack: () => gearUi.switchItem('jetpack') }, touchUi);
+  input.onHolster = (down) => holsterUi.key(down);
+  const holsterLook = (dx: number, dy: number): void => holsterUi.look(dx, dy);
   const scubaView = new ScubaView();
   /** The jetpack (shared jetpack.ts): the pack and its flames on every wearer, the flying pose's lean, and our fuel gauge. */
   const jetpackView = new JetpackView(profile.water.refraction);
@@ -1423,6 +1473,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Picking up, throwing and putting down a dog. */
   const dogLine = new PromptLine();
   disposers.push(() => dogLine.dispose());
+  /** The head-stomp finisher (X on foot at a dog): who is stomping and how far in; our own press holds us still until the server confirms. */
+  const stomps = new StompDirector();
+  disposers.push(() => stomps.clear());
+  let stompLock = 0;
+  /** How long our own press holds us still waiting for the server to say the stomp began (it was refused after that). */
+  const STOMP_LOCK_TICKS = 24;
+  /** For tests: the stomps seen start, and the ticks the boot came down. */
+  let stompsSeen = 0;
+  let stompLandings = 0;
+  const stompTemp = { dog: new THREE.Vector3(), eye: new THREE.Vector3(), look: new THREE.Vector3(), quat: new THREE.Quaternion(), cut: new THREE.Quaternion() };
   const marketView = new MarketView(profile.tier !== 'low');
   world.scene.add(marketView.group);
   /** Harbor Key basketball: the court and its ball, and the scoreboard, meter and prompts. */
@@ -1519,6 +1579,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Spear shafts in flight; each leaves its diver's speargun muzzle.
   const spears = new Spears();
   world.scene.add(spears.mesh);
+  // Spears stuck in a sea animal ride its drawn body.
+  spears.mountOf = (id) => seaLife.mount(id);
   const spearMuzzle = new THREE.Vector3();
   const spearFrom = (id: number, fallback: readonly number[]): number[] => (weapons.spearMuzzle(id, spearMuzzle) ? [spearMuzzle.x, spearMuzzle.y, spearMuzzle.z] : [...fallback]);
   const bags = new CashBags();
@@ -1706,6 +1768,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
   world.scene.add(reefFish.group);
   const spearUi = new SpearUi(detectTouch(location.search));
+  const speared: FishPose = { x: 0, z: 0, depth: 0, yaw: 0, roll: 0, scale: 1 };
+  const spearDir = new THREE.Vector3();
+  /** A fish the server says was speared: it hangs on the shaft, rolls over and sinks (`delay` seconds on, when the shaft lands). */
+  const spearFish = (shot: { from: readonly number[]; to: readonly number[]; tick: number; target: number }, delay: number): void => {
+    const which = fishOf(shot.target);
+    const school = which ? SCHOOLS[which.school] : undefined;
+    if (!which || !school) return;
+    const spec = FISH[school.kind]!;
+    fishPose(school, which.fish, shot.tick / SPEAR_TICK_HZ, null, speared);
+    const y = SPEAR_WATER_LEVEL - speared.depth;
+    const size = { x: spec.width * speared.scale, y: spec.height * speared.scale, z: spec.length * speared.scale };
+    spearDir.set(shot.to[0]! - shot.from[0]!, shot.to[1]! - shot.from[1]!, shot.to[2]! - shot.from[2]!);
+    const dead = reefFish.spear(school.kind, speared.x, y, speared.z, speared.yaw, size, spearDir, seabedY(layout.lands, speared.x, speared.z), delay);
+    if (dead) spears.carry(dead.mount, dead.at.toArray(), dead.dir.toArray(), delay, 24);
+  };
   // Gulls over the water: posed from the tick; the server says which were shot (they burst in feathers) and when a flock is scared.
   const birds = new BirdsView(profile.tier === 'low' ? 110 : 170, profile.tier !== 'low', (x, y, z) => fx.spatter(x, y, z));
   birds.onCall = (x, y, z, alarm) => audio.gull({ x, y, z }, alarm);
@@ -1814,6 +1891,30 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // (Room enough for a sea animal blown apart too: its guts float up and lie at the surface.)
   const gibs = goreSetting === 'full' ? new Gibs(profile.tier === 'low' ? 36 : 90, (x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT)) : null;
   if (gibs) world.scene.add(gibs.mesh);
+  /** A boot-crushed head throws more than a round's worth of skull and brain. */
+  const STOMP_BURST_FORCE = 2.4;
+  /**
+   * The mess a head-stomp adds to the burst the dismemberment draws (the skull shards, the brain and the wall behind):
+   * blood thrown out low all round the crushed head, and pools spreading under it. The thud and the wet crunch play
+   * whatever the gore setting; the blood is the setting's (none when gore is off).
+   */
+  const stompGore = (x: number, y: number, z: number, dx: number, dz: number): void => {
+    audio.bodyCrush({ x, y, z });
+    audio.bodySplat({ x, y, z });
+    if (!gore) return;
+    const ground = gore.ground(x, y + 0.4, z, 3)?.y ?? y - 0.1;
+    const away = Math.atan2(dz, dx);
+    // Out from under the boot in a ring, weighted away from the stomper.
+    for (let i = 0; i < 7; i++) {
+      const a = away + (i / 7) * Math.PI * 2;
+      fx.burst(x, ground + 0.2, z, Math.cos(a), Math.sin(a), (i === 0 ? 2.2 : 1.3) * gore.profile.spray, ground);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = away + i * 1.05;
+      const r = 0.25 + 0.18 * i;
+      gore.mark(x + Math.cos(a) * r, ground, z + Math.sin(a) * r, 0, 1, 0, 0.55 + 0.1 * ((i * 7) % 5));
+    }
+  };
   // Sharks, dolphins and manatees blown apart by guns and blasts: blood, guts floating up, the same on every client.
   const seaGore = new SeaGore();
   const seaGoreLevel: SeaGoreLevel = goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full';
@@ -2267,6 +2368,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           if (s.kind === 'person') flinch(s.target);
           continue;
         }
+        // The head-stomp finisher begins: both play the timeline from here (the head bursts when the kill arrives).
+        if (s.kind === 'stomp') {
+          stomps.start(s.attacker, s.target);
+          stompsSeen++;
+          if (s.attacker === playerId) stompLock = 0;
+          continue;
+        }
+        const stomped = s.kind === 'person' && s.sever === HitZone.Head && isDogId(s.target) && stomps.has(s.attacker);
         const weapon = snapshot.players.find((p) => p.id === s.attacker)?.weapon ?? 0;
         if (s.kind === 'swing') {
           // Ours started the moment we pressed.
@@ -2288,8 +2397,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const from = cutPart ? whereIs(s.attacker, snapshot) : null;
         if (dismember && cutPart && at && from) {
           const h = Math.hypot(at.x - from.x, at.z - from.z) || 1;
-          dismember.call(bodyKey(s.target, snapshot), cutPart, [(at.x - from.x) / h, 0.2, (at.z - from.z) / h], 0.8);
+          dismember.call(bodyKey(s.target, snapshot), cutPart, [(at.x - from.x) / h, stomped ? -0.4 : 0.2, (at.z - from.z) / h], stomped ? STOMP_BURST_FORCE : 0.8);
         }
+        if (stomped && at) stompGore(at.x, at.y, at.z, from ? (at.x - from.x) : 0, from ? (at.z - from.z) : 0);
         if (at) audio.meleeHit(weapon, at, s.kind === 'vehicle');
         if (s.kind === 'person') flinch(s.target);
       }
@@ -2422,18 +2532,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onSpear(state) {
       spearUi.update(state);
+      /** Seconds until the shaft of the newest shot at each animal lands there, which is when its stuck spear shows. */
+      const landing = new Map<number, number>();
       for (const shot of state.shots) {
         waterBlood.shot(shot);
+        if (shot.parry && shot.shooter === playerId) spearUi.parried();
         // Our own shot was drawn when we fired: move that shaft to where the server says it stopped.
         const drawn = shot.shooter === playerId ? spears.pending(playerId, 1) : null;
-        if (drawn) {
-          spears.retarget(drawn, shot.to);
-          continue;
+        let flight = drawn;
+        if (drawn) spears.retarget(drawn, shot.to);
+        else {
+          const [dx, dy, dz] = [shot.to[0] - shot.from[0], shot.to[1] - shot.from[1], shot.to[2] - shot.from[2]];
+          if (shot.shooter !== playerId) weapons.spearFired(shot.shooter, Math.atan2(dy, Math.hypot(dx, dz)));
+          flight = spears.launch(shot.shooter, spearFrom(shot.shooter, shot.from), shot.to);
         }
-        const [dx, dy, dz] = [shot.to[0] - shot.from[0], shot.to[1] - shot.from[1], shot.to[2] - shot.from[2]];
-        if (shot.shooter !== playerId) weapons.spearFired(shot.shooter, Math.atan2(dy, Math.hypot(dx, dz)));
-        spears.launch(shot.shooter, spearFrom(shot.shooter, shot.from), shot.to);
+        if (!flight || shot.hit === SpearHit.Miss) continue;
+        // It ends in a body: the shaft is gone on landing and the stuck one (or the carcass's) takes over there.
+        flight.lodged = true;
+        const left = Math.max(0, flight.from.distanceTo(flight.to) / SPEAR_SPEED - flight.age);
+        if (shot.hit === SpearHit.Animal) landing.set(shot.target, left);
+        else spearFish(shot, left);
       }
+      spears.syncLodged(state.stuck, (animal) => landing.get(animal) ?? 0);
     },
     onVolley(state) {
       volley.update(state, playerId);
@@ -2634,12 +2754,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return { drawn: jetWingView.wearers, sounding: jetWingSounds.length, own: me && isJetWing(me) ? { y: me.y, vy: me.vy ?? 0, speed: Math.hypot(me.vx, me.vz), throttle: me.wingThrottle ?? 0, fuel: me.wingFuel ?? 0 } : null };
     },
     get dogPrompt() { return dogLine.text; },
+    /** Holds every stomp at this many seconds in (null lets them run): for frame-by-frame screenshots. */
+    stompHold: (t: number | null) => { stomps.hold = t; },
+    /** The head-stomp finisher: stomps under way (player, dog, seconds in), started and landed since the page loaded, and our hold. */
+    get stomp() { return { active: [...stomps.players].map((id) => ({ player: id, dog: stomps.dogOf(id), t: stomps.timeOf(id) })), started: stompsSeen, landed: stompLandings, lock: stompLock }; },
     get dogsThrownSeen() { return [...dogsThrownSeen]; },
     /** Zombie Survival: the room's and our own state, the buy offer showing, and the reply to the last buy. */
     get zombies() { return { state: zombieUi.latest, prompt: zombieUi.prompting, notice: zombieUi.notice }; },
     /** Use a buy point (an index into ZOMBIE_SHOP), as E or the BUY button does. */
     zombieBuy: (spot: number) => connection.sendZombieBuy(spot),
     get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
+    /** The holster selector: open, and what's picked. `holsterFlick` picks a holster as a mouse flick would (headless has no pointer lock). */
+    get holsters() { return { open: holsterUi.open, ...holsterUi.picked }; },
+    holsterFlick: (id: HolsterId) => holsterUi.flick(id),
     /** The jetpack: ours (worn, flying, fuel units, exhaust thrust), the gauge on screen, and how many packs are drawn. */
     get jetpack() {
       const me = predictor?.state;
@@ -2856,7 +2983,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, seatsReady: seatsView.ready, seatsBuilt: seatsView.built, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
-    get reef() { return { drawn: reefFish.drawn, loaded: reefFish.loaded, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
+    /** The seabed critters (crabs, lobsters, turtles...): how many animals are drawn now and in the world. */
+    get seabed() { return { drawn: seabedLife.drawn, total: seabedLife.critters.length, group: seabedLife.group.visible, meshes: seabedLife.group.children.map((c) => c.name), poseOf: (kind: number, n = 0) => seabedLife.poseOf(kind as CritterKind, n), freeze: (t: number | null) => { seabedLife.frozen = t; } }; },
+    get reef() { return { drawn: reefFish.drawn, loaded: reefFish.loaded, dead: reefFish.dead, stuck: spears.stuck, spearsDrawn: spears.mesh.count, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
     marine: [] as MarineSnapshot[],
     /** The tick `marine` was sampled at (what this client was drawing then). */
     marineTick: 0,
@@ -3275,6 +3404,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const myRide = predictor?.state?.ride ? sim.rides.get(predictor.state.ride) : undefined;
     input.touch.riding = !!predictor?.state?.ride;
     input.touch.gliding = !!predictor?.state && isWing(predictor.state);
+    input.touch.stomp = !stomps.has(playerId) && !!selfSnap && selfSnap.health > 0 && !selfSnap.down && stompable(predictor?.state, debug.dogs, playerId);
     input.touch.jetWing = !predictor?.state ? 0 : isJetWing(predictor.state) ? 2 : wantsJetWing(predictor.state, { buttons: Buttons.Flare }) ? 1 : 0;
     input.touch.board = (myRide?.kind ?? RideKind.Board) === RideKind.Board;
     input.touch.drone = droneNow ? (droneNow.kind === DroneKind.Robot ? 3 : droneNow.kind === DroneKind.Bomb ? 2 : 1) : 0;
@@ -3283,6 +3413,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
       const raw = drunkInput.bend(input.sample(), drunkShown, localTick, predictor.state?.vehicle !== 0 && !!predictor.state?.vehicle);
+      // X beside a dog starts the head-stomp: the press goes to the server, and from then we stand still (as the server holds us) until it's over.
+      if ((raw.buttons & Buttons.Flare) !== 0 && !stomps.has(playerId) && selfSnap && selfSnap.health > 0 && !selfSnap.down && stompable(predictor.state, debug.dogs, playerId)) stompLock = STOMP_LOCK_TICKS;
+      else if (stompLock > 0 || stomps.has(playerId)) {
+        raw.moveX = 0;
+        raw.moveZ = 0;
+        raw.buttons = 0;
+        if (stompLock > 0) stompLock--;
+      }
       // On the gaming floor nobody fires; at the table you stay put (the server holds the seat too).
       // Playing roulette at the rail holds the player there too: E steps up to the table and away again.
       const seated = casinoUi.seat >= 0 || casinoUi.playingRoulette;
@@ -3943,7 +4081,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
     const baseDistance = zoomMode ? cameraZoom.distance(zoomMode, frameDt) : 3.2;
     const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
-    const distance = ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance;
+    // The holster selector open on foot brings the camera in a little, so the body (and where each holster is worn) reads.
+    const holsterIn = zoomMode === 'foot' || zoomMode === 'indoor' ? 1 - 0.3 * holsterUi.blend : 1;
+    const distance = (ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance) * holsterIn;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
@@ -4070,6 +4210,30 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       camera.position.fromArray(debug.view);
       camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
     }
+    // The head-stomp finisher's cut: a low three-quarter shot, over the shoulder as the boot rises, pushed in on the head as it lands.
+    const ownStomp = stomps.timeOf(playerId);
+    const stomper = ownStomp !== null && !debug.view ? avatars.get(playerId) : undefined;
+    if (stomper && ownStomp !== null) {
+      const shot = stompShot(ownStomp);
+      if (shot.weight > 0.001) {
+        const h = stomper.rotation.y;
+        const fx0 = -Math.sin(h);
+        const fz0 = -Math.cos(h);
+        const rx0 = -fz0;
+        const rz0 = fx0;
+        const at = (p: readonly number[], out: THREE.Vector3): THREE.Vector3 => out.set(stomper.position.x + rx0 * p[0]! + fx0 * p[2]!, stomper.position.y + p[1]!, stomper.position.z + rz0 * p[0]! + fz0 * p[2]!);
+        const eye = at(shot.eye, stompTemp.eye);
+        eye.x += Math.sin(ownStomp * 83) * shot.shake;
+        eye.y += Math.cos(ownStomp * 71) * shot.shake;
+        // From our own view to the cut's: the position and the aim each eased by the shot's weight.
+        stompTemp.quat.copy(camera.quaternion);
+        camera.position.lerp(eye, shot.weight);
+        camera.lookAt(at(shot.look, stompTemp.look));
+        stompTemp.cut.copy(camera.quaternion);
+        camera.quaternion.copy(stompTemp.quat).slerp(stompTemp.cut, shot.weight);
+        stomper.visible = true;
+      }
+    }
     // A screenshot camera that keeps up with our own body: offset (right, up, back) in its heading's frame, looking at the hips.
     const follow = debug.follow;
     const followed = follow ? avatars.get(playerId) : undefined;
@@ -4090,7 +4254,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
-    hotelLobby.update(camera.position, 1 - world.night);
+    // Only once the player stands somewhere: before the first snapshot the camera sits at the origin, 20 m from the
+    // hotel, and building there fetched its chandeliers, piano and hall light (5 MB) into every first download.
+    if (self) hotelLobby.update(camera.position, 1 - world.night);
     clubInterior?.update(frameDt, camera.position, estatePeople(self, remotes));
     // The club has no windows: inside it, daylight and the sky's light are off and the room's own lights and neon do the work.
     // Inside means the player is (the camera, for a debug view): a camera swung through the wall from the sidewalk isn't,
@@ -4111,6 +4277,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seagrass.update(camera);
     outcropLife.update(camera);
     reefLife.update(performance.now() / 1000, frameDt, camera);
+    seabedLife.update(performance.now() / 1000, camera);
     // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
     // In the club nothing outside can be seen past the vestibule, and nothing at all from the main room, where the
     // partition hides the door: the far plane comes in to the room's size so the city round it isn't drawn behind its walls.
@@ -4182,7 +4349,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       drawBurst(e, seaGoreSinks, seaGoreLevel, profile.tier === 'low' ? 10 : 22, goreSettings?.spray ?? 1);
     }
     waterBlood.update(frameDt, animals);
-    reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position);
+    reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position, frameDt);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);
     spearUi.frame(predictor?.state ?? null, estimatedTick);
     const jawHolding = new Set<string>();
@@ -4412,6 +4579,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     for (const id of mortarSetAt.keys()) if (!remotes.some((p) => p.id === id)) mortarSetAt.delete(id);
     if (predictor?.state && selfSnap && selfSnap.health > 0 && !selfSnap.down) layMortar(playerId, selfSnap.weapon, predictor.state, mortarAimer.set(performance.now() / 1000), input.yaw, input.pitch);
+    stomps.update(frameDt);
     jetWingSounds = [];
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
@@ -4457,6 +4625,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (avatar) {
         unposeLedgeHands(avatar);
         unposeLadder(avatar);
+        unposeStomp(avatar);
       }
       wingsuitView.unpose(id);
       jetPose.unpose(id);
@@ -4565,7 +4734,25 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     } else if (!(seatings.has(playerId) && drivingBy())) weapons.remove(playerId);
     // Both hands on the door and the driver: no gun.
     for (const id of jackers.keys()) weapons.remove(id);
+    // Both hands on the dog, a boot on its head: no gun.
+    for (const id of stomps.players) weapons.remove(id);
     weapons.update(frameDt);
+    // The head-stomp's body, over the clips and the guns' arms.
+    for (const id of stomps.players) {
+      const avatar = avatars.get(id);
+      const t = stomps.timeOf(id);
+      if (!avatar) continue;
+      if (!avatar.visible || t === null || !locomotion.has(id) || (modes.get(id) ?? 'anim') !== 'anim') {
+        dropStompPose(avatar);
+        continue;
+      }
+      const heading = avatar.rotation.y;
+      // Where the server pinned the dog: STOMP_DOG_DISTANCE ahead of them, facing them.
+      stompTemp.dog.set(avatar.position.x - Math.sin(heading) * STOMP_DOG_DISTANCE, avatar.position.y, avatar.position.z - Math.cos(heading) * STOMP_DOG_DISTANCE);
+      stompTemp.dog.y += 0.4;
+      poseStomp(avatar, heading, t, stompTemp.dog);
+    }
+    stompLandings += stomps.takeLanded().length;
     for (const [id, m] of laidMortars) mortarView.lay(id, m.x, m.y, m.z, m.yaw, mortarAim(m.x, m.y, m.z, m.yaw, m.pitch, mortarGround).pitch, m.set);
     mortarView.end();
     for (const p of remotes) {
@@ -4698,6 +4885,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
     if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reserve: zombieRoom ? zombieUi.reserve(selfSnap.weapon) : undefined, armor: zombieRoom ? (zombieUi.latest?.armor ?? 0) / ZOMBIE_ARMOR_MAX : undefined, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow || !!droneNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    // The holster selector: on foot everything, in a seat the window weapons, off where the hands or keys are busy.
+    {
+      const me = predictor?.state;
+      const seat = me?.vehicle ? predictor?.vehicle : undefined;
+      const busy = !selfSnap || selfSnap.health <= 0 || !!selfSnap.down || !me || flying || !!droneNow || isWing(me) || seatedNow || mapUi.isOpen || input.mortarLaid || (!!seat && (isTank(seat) || isHimars(seat)) && seat.driver === playerId);
+      const mode = busy ? 'off' : me.vehicle ? 'compact' : 'body';
+      holsterUi.frame({ mode, owned: selfSnap?.owned ?? 0, inHand: selfSnap?.weapon ?? -1, hasJetpack: gearUi.owns('jetpack'), jetpackOn: gearUi.wears('jetpack'), anchors: mode === 'body' && holsterUi.open ? holsterAnchors(avatars.get(playerId), camera) : null }, frameDt);
+      input.lookSink = holsterUi.open && !touchUi ? holsterLook : null;
+    }
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
@@ -5124,6 +5320,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seagrass.dispose();
     outcropLife.dispose();
     reefLife.dispose();
+    seabedLife.dispose();
     wetness.dispose();
     burns.dispose();
     policeLights.dispose();
@@ -5153,6 +5350,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     wingsuitView.dispose();
     jetWingView.dispose();
     gearUi.dispose();
+    holsterUi.dispose();
+    input.onHolster = input.lookSink = null;
     drunkUi.dispose();
     drinkView.dispose();
     audio.dispose();

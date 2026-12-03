@@ -9,6 +9,7 @@ A browser-based, open-world multiplayer crime sandbox in a fictional Miami bay, 
 - **Destructible buildings (built: low-rise walk-ins, collapses, rebuild, towers' upper floors, mansions):** `docs/DESTRUCTION.md`
 - **Fish species (tuna, marlin, reef fish: the species table, schools, models and how to add one; the data a boat fishing game will reuse):** `docs/FISH.md`
 - **Gun audio (reloads, casings, surface impacts, indoor reverb, hooks for new weapons):** `docs/GUN-AUDIO.md`
+- **Seabed life (crabs, lobsters, turtles, urchins; species data, placement, client view, models):** `docs/SEABED-LIFE.md`
 - **Old game (reference implementation):** https://github.com/BigOleHealz/crowd-sourced-game. Read it for exact gameplay and sync behaviour. Don't copy its rendering. Its Claude-made systems are copied to `reference/claude-systems/`, and the map sketch is in `reference/map/`.
 
 ## Status
@@ -107,6 +108,7 @@ The game is becoming an online game with rooms, accounts and friends (`docs/ONLI
 - Units are metres, seconds and radians. +Y is up. The world origin is the mainland spawn.
 - Shared simulation code is deterministic for a given input: no `Math.random()` (use the seeded RNG) and no wall-clock time (use the tick).
 - Network messages are binary and versioned. Change the schema in one place in `shared/net`, with a round-trip test.
+- On-screen prompts never name a key by hand: say it through `client/src/input-hints.ts` (`pressHint`, `holdHint`, `control`, `keyTag`), which prints "Press E" on a keyboard and "Tap ENTER" (the touch button's label) on a phone. Every action a prompt names needs a phone button. A test fails on raw key names.
 - Quality tiers (Low, Medium, High, Auto) are read from one settings object. Don't branch on device type anywhere else.
 - Assets are referenced by manifest id, never by raw path.
 - Branches: short descriptive names for what the branch does, like `ci-pipeline` or `vehicle-handling`. No `claude/` prefix or session ids. Small PRs, one milestone step each.

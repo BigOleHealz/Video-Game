@@ -5,7 +5,7 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from './codec';
 import { FISH, FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -102,7 +102,7 @@ describe('codec', () => {
     ];
     const blasts = [{ x: -12.5, y: 0.75, z: 44.125 }];
     const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }, { id: 1005, x: 1, y: 0, z: 1, yaw: 0, health: 40, running: false, down: false, look: 2, cower: true }, { id: 1006, x: 2, y: 0, z: 2, yaw: 0, health: 30, running: false, down: false, look: 230, crawl: true, bite: true }, { id: 1007, x: 3, y: 0, z: 3, yaw: 0, health: 40, running: false, down: false, look: 4, act: 6 }];
-    const swings = [{ attacker: 3, kind: 'swing' as const, target: 0 }, { attacker: 3, kind: 'person' as const, target: 1003 }, { attacker: 4, kind: 'vehicle' as const, target: 2 }, { attacker: 5, kind: 'person' as const, target: 1004, sever: 1 as const }, { attacker: 5, kind: 'person' as const, target: 1005, sever: 9 as const }];
+    const swings = [{ attacker: 3, kind: 'swing' as const, target: 0 }, { attacker: 3, kind: 'person' as const, target: 1003 }, { attacker: 4, kind: 'vehicle' as const, target: 2 }, { attacker: 5, kind: 'person' as const, target: 1004, sever: 1 as const }, { attacker: 5, kind: 'person' as const, target: 1005, sever: 9 as const }, { attacker: 6, kind: 'stomp' as const, target: 0xe881 }, { attacker: 6, kind: 'person' as const, target: 0xe881, sever: 1 as const }];
     const pickups = [{ id: 1, weapon: 3, x: 6.5, y: 0, z: 44 }, { id: 1001, weapon: 2, x: -12.25, y: 0.5, z: 7.75 }];
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups, helis: [{ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, yaw: 2.5, pitch: 0.12, roll: -0.2, health: 377, light: 3, down: false }, { id: 0xe902, x: 1, y: 0, z: 2, yaw: -0.5, pitch: 0, roll: 0.3, health: 0, light: 0, down: true }], treasures: [{ id: 513, kind: 2, x: 140.5, y: -7.25, z: -310 }], glass: [0, 65537, 32 * 65536 + 4095, glassEntry(32 * 65536 + 4095, 3), glassEntry(65537, 1)] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
@@ -808,7 +808,8 @@ describe('spear state', () => {
       { key: 0, until: 100 },
       { key: FISH_TOTAL - 1, until: 123456 },
     ],
-    shots: [{ shooter: 3, tick: 8999, from: [110, -1.5, -438], to: [114.5, -1.75, -444], hit: SpearHit.Fish }],
+    shots: [{ shooter: 3, tick: 8999, from: [110, -1.5, -438], to: [114.5, -1.75, -444], hit: SpearHit.Fish, target: 5, parry: false }, { shooter: 4, tick: 9000, from: [1, -2, 3], to: [2, -2, 4], hit: SpearHit.Animal, target: 12, parry: true }],
+    stuck: [{ serial: 513, animal: 12, at: [10 * STUCK_STEP, -30 * STUCK_STEP, 60 * STUCK_STEP], dir: [64 / 127, 0, -1] }],
     you: { seq: 9, last: { kind: FishKind.Barracuda, lengthCm: 127, points: 1117, cash: 112, trophy: true, bounty: false, best: true, streak: 3 }, points: 4321, catches: 12, streak: 3, best: FISH.map((_f, k) => (k === 2 ? 127 : k === FishKind.Marlin ? 312 : k === 0 ? 55 : 0)) },
   });
   it('round-trips startles, speared fish, shots and your tally, and rejects bad bytes', () => {
@@ -816,7 +817,7 @@ describe('spear state', () => {
     // A marlin is longer than a byte of centimetres.
     const marlin = { ...msg(), you: { ...msg().you, last: { kind: FishKind.Marlin, lengthCm: 312, points: 1310, cash: 131, trophy: false, bounty: true, best: true, streak: 1 } } };
     expect(decode(encode(marlin))).toEqual(marlin);
-    const none = { ...msg(), shots: [], speared: [], you: { seq: 0, last: null, points: 0, catches: 0, streak: 0, best: FISH.map(() => 0) } };
+    const none = { ...msg(), shots: [], stuck: [], speared: [], you: { seq: 0, last: null, points: 0, catches: 0, streak: 0, best: FISH.map(() => 0) } };
     expect(decode(encode(none))).toEqual(none);
     const bytes = new Uint8Array(encode(msg()));
     expect(() => decode(bytes.slice(0, bytes.length - 1))).toThrow(ProtocolError);

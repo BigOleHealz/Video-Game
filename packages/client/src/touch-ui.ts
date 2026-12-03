@@ -7,7 +7,7 @@ const PRONE_HOLD_MS = 350;
 const CSS = `
 .tc-layer{--sl:calc(env(safe-area-inset-left,0px) + 14px);--sr:calc(env(safe-area-inset-right,0px) + 14px);--sb:calc(env(safe-area-inset-bottom,0px) + 10px);position:fixed;inset:0;z-index:10;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .tc-zone{position:absolute;top:0;bottom:0;touch-action:none}
-.tc-left{left:0;width:50%;bottom:calc(var(--sb) + 80px)}.tc-right{right:0;width:50%}
+.tc-left{left:0;width:50%;bottom:0}.tc-right{right:0;width:50%}
 .tc-base,.tc-knob{position:absolute;border-radius:50%;pointer-events:none;display:none}
 .tc-base{width:${STICK_RADIUS * 2}px;height:${STICK_RADIUS * 2}px;margin:-${STICK_RADIUS}px 0 0 -${STICK_RADIUS}px;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35)}
 .tc-knob{width:56px;height:56px;margin:-28px 0 0 -28px;background:rgba(255,255,255,.4)}
@@ -301,7 +301,7 @@ export function mountTouchControls(state: TouchState): () => void {
     const ls: LayoutState = {
       driving: state.driving, flying: state.flying, jet: state.jet, gun: state.gun, driveBy: state.driveBy, tank: state.tank, himars: state.himars,
       swimming: state.swimming, riding: state.riding, board: state.board, drone: state.drone, usable: state.usable, useLabel: state.useLabel,
-      melee: w.melee, sights: w.scope, reloadLabel: state.reloadLabel, charges: state.charges, jetWing: state.jetWing,
+      melee: w.melee, sights: w.scope, reloadLabel: state.reloadLabel, charges: state.charges, jetWing: state.jetWing, stomp: state.stomp,
     };
     const key = layoutKey(ls);
     const ids = visibleButtons(ls);
@@ -331,7 +331,7 @@ export function mountTouchControls(state: TouchState): () => void {
     if (reload.textContent !== again) reload.textContent = again;
     const sprintLabel = state.drone === 3 ? 'TROT' : state.drone ? 'BOOST' : state.jet ? 'MISSILE' : 'ROCKETS';
     if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
-    const counter = state.driving && state.tank && !state.flying ? 'SMOKE' : !state.driving && !state.flying && state.jetWing === 1 ? 'JET' : 'FLARE';
+    const counter = state.driving && state.tank && !state.flying ? 'SMOKE' : !state.driving && !state.flying && state.jetWing === 1 ? 'JET' : !state.driving && !state.flying && state.stomp ? 'STOMP' : 'FLARE';
     if (flare.textContent !== counter) flare.textContent = counter;
     const hop = state.jetpack ? 'THRUST' : 'JUMP';
     if (jump.textContent !== hop) jump.textContent = hop;

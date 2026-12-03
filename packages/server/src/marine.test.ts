@@ -347,6 +347,58 @@ describe('sea life', () => {
     expect(marine.blood[0]!.until).toBe(50 + ticks(10));
   });
 
+  describe('parrying a charge', () => {
+    /** A swimmer at (150, 0) and a shark `gap` metres east of them, charging west at full speed. */
+    function charge(gap: number) {
+      const room = new Room(CITY, { marine: true });
+      const id = swimmerAt(room, 150, 0);
+      const p = room.sim.players.get(id)!;
+      const shark = room.marine.animals.find((a) => a.species === Species.Shark)!;
+      for (const a of room.marine.animals) if (a !== shark && a.species === Species.Shark) a.phase = MarinePhase.Dead;
+      Object.assign(shark, { x: p.x + gap, z: p.z, y: WATER_LEVEL - 1.2, yaw: Math.PI / 2, pitch: 0, speed: 6.5, phase: MarinePhase.Charge, target: id, until: room.tick + ticks(6) });
+      return { room, id, p, shark };
+    }
+
+    it('makes a shark flinch off with no bite when the spear lands just before its jaws, then it circles back', () => {
+      const { room, p, shark } = charge(5.5);
+      expect(room.marine.parry(shark.id, room.tick)).toBe(true);
+      expect(shark.phase).toBe(MarinePhase.Flinch);
+      const seen = new Set<number>();
+      let nearest = Infinity;
+      for (let i = 0; i < ticks(14); i++) {
+        room.step();
+        seen.add(shark.phase);
+        // Only that first pass: once it has flinched and swum off, its next charge may well bite.
+        if (!seen.has(MarinePhase.Stalk)) nearest = Math.min(nearest, Math.hypot(shark.x - p.x, shark.z - p.z));
+        if (shark.phase === MarinePhase.Flinch) expect(p.health).toBe(MAX_HEALTH);
+      }
+      // It veered away rather than closing (its nose could have reached 2 m); it bit nobody on that pass...
+      expect(nearest).toBeGreaterThan(2.5);
+      expect(seen.has(MarinePhase.Retreat)).toBe(true);
+      // ...and came back to hunt: stalking, and charging again.
+      expect(seen.has(MarinePhase.Stalk)).toBe(true);
+      expect(seen.has(MarinePhase.Charge)).toBe(true);
+    });
+
+    it('does nothing for a shot that comes too early, a shark that is not charging, or one already biting', () => {
+      const early = charge(16);
+      expect(early.room.marine.parry(early.shark.id, early.room.tick)).toBe(false);
+      expect(early.shark.phase).toBe(MarinePhase.Charge);
+      let bitten = false;
+      for (let i = 0; i < ticks(6) && !bitten; i++) {
+        early.room.step();
+        bitten = (early.p.health ?? 0) < MAX_HEALTH;
+      }
+      expect(bitten).toBe(true);
+      const idle = charge(5);
+      idle.shark.phase = MarinePhase.Stalk;
+      expect(idle.room.marine.parry(idle.shark.id, idle.room.tick)).toBe(false);
+      const late = charge(5);
+      late.shark.phase = MarinePhase.Bite;
+      expect(late.room.marine.parry(late.shark.id, late.room.tick)).toBe(false);
+    });
+  });
+
   it('keeps a diver inside the shipwreck safe: the shark circles over the steel and never comes through it', () => {
     const room = new Room(CITY, { marine: true });
     const bow = WRECK_SECTIONS[0]!;

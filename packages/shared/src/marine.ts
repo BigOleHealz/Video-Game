@@ -37,6 +37,8 @@ export const MarinePhase = {
   Burst: 10,
   /** A shark in a feeding frenzy at blood in the water: circling tight with its fin out and lunging through the middle. */
   Frenzy: 11,
+  /** A charging shark struck by a well-timed spear: it jerks away from the swimmer, drops the pass, and later circles back. */
+  Flinch: 12,
 } as const;
 export type MarinePhase = (typeof MarinePhase)[keyof typeof MarinePhase];
 
@@ -122,4 +124,36 @@ export function openWater(lands: readonly Land[], x: number, z: number, depth: n
   const t = Math.min(1, Math.max(near - SEAWALL_THICKNESS, 0) / SHELF_REACH);
   // Out on the bay floor, as deep as the open seabed there (deeper past the plateau's edge).
   return (t < 1 ? SHELF_DEPTH + (FLOOR_DEPTH - SHELF_DEPTH) * t : WATER_LEVEL - deepSeabedY(x, z)) >= depth;
+}
+
+/**
+ * A world offset from an animal's centre into its body frame (x right, y up, z back: its model faces -Z), for the
+ * heading `yaw` and nose angle `pitch` the snapshot carries (the body turns by yaw about Y, then pitch about its own x).
+ * Spears stuck in an animal are stored this way so they ride along with it.
+ */
+export function toBodyFrame(yaw: number, pitch: number, x: number, y: number, z: number, out: [number, number, number] = [0, 0, 0]): [number, number, number] {
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  const x1 = x * cy - z * sy;
+  const z1 = x * sy + z * cy;
+  out[0] = x1;
+  out[1] = y * cp + z1 * sp;
+  out[2] = -y * sp + z1 * cp;
+  return out;
+}
+
+/** The inverse of toBodyFrame: a body-frame offset back into the world. */
+export function fromBodyFrame(yaw: number, pitch: number, x: number, y: number, z: number, out: [number, number, number] = [0, 0, 0]): [number, number, number] {
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  const y1 = y * cp - z * sp;
+  const z1 = y * sp + z * cp;
+  out[0] = x * cy + z1 * sy;
+  out[1] = y1;
+  out[2] = -x * sy + z1 * cy;
+  return out;
 }

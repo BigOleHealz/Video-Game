@@ -8,6 +8,7 @@ const s = (o: Partial<LayoutState>): LayoutState => ({ ...base, ...o });
 const STATES: [string, LayoutState][] = [
   ['foot', s({ usable: true, charges: true })],
   ['foot, falling with the jet wing to light', s({ usable: true, charges: true, jetWing: 1 })],
+  ['foot, a dog in reach to stomp', s({ usable: true, charges: true, stomp: true })],
   ['foot, bat', s({ melee: true, sights: false, usable: true })],
   ['foot, court', s({ reloadLabel: 'PASS', melee: true, useLabel: 'PLAY' })],
   ['swim', s({ swimming: true, usable: true, charges: true })],

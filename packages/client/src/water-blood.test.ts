@@ -3,7 +3,7 @@ import { SpearHit, type SpearShot } from '@game/shared';
 import { SPEAR_SPEED } from './speargun';
 import { TRAIL_EVERY, TRAIL_SECONDS, WaterBlood, type Animal } from './water-blood';
 
-const shot = (hit: SpearHit, length = 10): SpearShot => ({ shooter: 1, tick: 0, from: [0, -3, 0], to: [0, -3, -length], hit });
+const shot = (hit: SpearHit, length = 10): SpearShot => ({ shooter: 1, tick: 0, from: [0, -3, 0], to: [0, -3, -length], hit, target: 0, parry: false });
 
 function record(scale: number | null = 1) {
   const puffs: { x: number; z: number; amount: number }[] = [];
