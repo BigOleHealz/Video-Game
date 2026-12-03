@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY, Destruction } from '@game/shared';
-import { BARBER_CHAIR, CASH_REGISTER, venueModelPlacements } from './venue-props';
+import { BARBER_CHAIR, CASH_REGISTER, POOL_TABLE, venueModelPlacements } from './venue-props';
 
 describe('venue props', () => {
   const d = new Destruction(CITY);
@@ -22,9 +22,14 @@ describe('venue props', () => {
     }
   });
   it('keeps the box chairs on Low (the barber is in view of the spawn), still with tills', () => {
-    const low = (id: string) => venueModelPlacements(d.buildings.find((b) => b.id === id)!, { chairs: false, tills: true });
+    const low = (id: string) => venueModelPlacements(d.buildings.find((b) => b.id === id)!, { chairs: false, tills: true, pool: true });
     expect(low('shops-c1').has(BARBER_CHAIR)).toBe(false);
     expect(low('market-2').get(CASH_REGISTER)!.length).toBeGreaterThan(0);
+  });
+  it('puts the real pool table where the bar has one', () => {
+    const b = d.buildings.find((x) => x.id === 'market-1')!;
+    const f = b.plan.furniture.find((x) => x.kind === 'pool-table')!;
+    expect(at('market-1').get(POOL_TABLE)).toEqual([{ x: f.x, y: f.y, z: f.z, yaw: f.yaw }]);
   });
   it('leaves lobbies and flats alone', () => {
     expect(at('tower-c1').size).toBe(0);

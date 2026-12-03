@@ -154,8 +154,9 @@ function idHash(id: string): number {
 export interface Modelled {
   chairs: boolean;
   tills: boolean;
+  pool: boolean;
 }
-export const NO_MODELS: Modelled = { chairs: false, tills: false };
+export const NO_MODELS: Modelled = { chairs: false, tills: false, pool: false };
 
 export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'plan' | 'index'>[], chunks: readonly Chunk[], modelled: Modelled = NO_MODELS): Map<Material, ChunkedPart> {
   const soup = new Soup();
@@ -257,8 +258,10 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     // With the shop models (venue-props.ts), the barber's chairs and the tills on a venue's counters are drawn as models.
     const chairs = modelled.chairs && !!venue;
     const tills = modelled.tills && !!venue;
+    const pool = modelled.pool && !!venue;
     plan.furniture.forEach((f, i) => {
       if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
+      if (pool && f.storey === 0 && f.kind === 'pool-table') return;
       furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0);
     });
   }

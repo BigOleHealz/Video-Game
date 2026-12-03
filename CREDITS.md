@@ -1621,6 +1621,15 @@ https://creativecommons.org/publicdomain/zero/1.0/
 The tills on the walk-in shops' counters (packages/client/src/venue-props.ts). 1k glTF, base at y = 0, decimated from 9,927 to 2,504 triangles.
 Converted by tools/assets/src/import-model.ts (512 px textures).
 
+## props/bar/pool-table
+
+"Pool Table" by Pieter Ferreira (Badboy17Aiden)
+https://sketchfab.com/3d-models/pool-table-4dcb0e9d6802443fb4f8ea8ff79c2dc4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The pool table in the Low Tide bar (packages/client/src/venue-props.ts). The cue floating over the table was cut off, then it was decimated from 6,826 to 3,499 triangles and sized to 2.0 m long with tools/assets/src/import-model.ts (512 px textures). Nothing was remodelled or repainted.
+
 ## smg-mp5
 
 "Low-Poly HK MP5" by TastyTony
