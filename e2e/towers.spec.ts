@@ -55,7 +55,11 @@ async function walkTo(page: Page, x: number, z: number, reach = 1, until?: { x: 
       },
       { timeout: 90_000, intervals: [100] },
     )
-    .toBeLessThan(reach);
+    .toBeLessThan(reach)
+    .catch(async (e: Error) => {
+      const s = (await game(page, (g) => g.self))!;
+      throw new Error(`stuck at (${s.x.toFixed(2)}, ${s.z.toFixed(2)}) on the way to (${x}, ${z})\n${e.message}`);
+    });
   await game(page, (g) => g.press('KeyW', false));
 }
 
@@ -78,8 +82,13 @@ test('a player goes into Hotel Maravela, rides the lift, and comes back down; th
 
   // The hotel's street door is a walk-in doorway on avenue 0's sidewalk (shared/towers TOWERS[0].door); the lobby is the
   // real ground floor, so the other player still sees us there.
+  // Square up on the doorway's axis outside, walk straight through it into the lobby, and only then turn for the
+  // middle of the lobby. Stopping "within 0.8 m" of the doorway let a lagging page stop beside it on the sidewalk, and
+  // the diagonal from there ran into the facade north of the door and slid up it (at 6x CPU throttling, stuck at
+  // (-8.68, -24.00) against the wall for the whole 90 s).
   await walkTo(a, -6, -27.75, 1.5);
-  await walkTo(a, -9.15, -27.75, 0.8);
+  await walkTo(a, -7.5, -27.75, 0.6);
+  await walkTo(a, -11, -27.75, 0.8);
   await walkTo(a, -13, -24, 1.2);
   await expect.poll(() => game(a, (g) => g.towerRoom)).toBeNull();
   await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
