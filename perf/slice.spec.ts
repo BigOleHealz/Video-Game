@@ -272,7 +272,7 @@ for (const tier of ['low', 'medium'] as const) {
       await buildView();
       frames[hour] = await worstFrame(page);
       // Low only: under SwiftShader a Medium frame takes seconds, and the per-PR report is for the phone tier.
-      if (tier === 'low') groups[hour] = await drawGroups(page);
+      groups[hour] = await drawGroups(page);
     }
     // Traffic moves, so what's on screen at the spawn changes from run to run (708k and 810k triangles on one
     // commit). Low caps its cars and people, so count the world without them and add the most they can add.
@@ -300,7 +300,8 @@ for (const tier of ['low', 'medium'] as const) {
       loadMs,
       noon: frames[12],
       night: frames[21],
-      ...(tier === 'low' ? { groups: { noon: groups[12], night: groups[21] }, worldDraws, worldTriangles, trafficWorst } : {}),
+      groups: { noon: groups[12], night: groups[21] },
+      ...(tier === 'low' ? { worldDraws, worldTriangles, trafficWorst } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       // Where the texture memory goes when it's over: the largest textures on the GPU (client/src/texture-ledger.ts).
       largestTextures: (await game<{ bytes: number; width: number; height: number; label: string; kind: string }[]>(page, 'return g.textures()'))
