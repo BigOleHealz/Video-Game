@@ -13,10 +13,11 @@ import { NO_MODELS, type Modelled } from './kit/interior';
 
 export const BARBER_CHAIR = 'props/shop/barber-chair';
 export const CASH_REGISTER = 'props/shop/cash-register';
-export const VENUE_MODELS = [BARBER_CHAIR, CASH_REGISTER] as const;
+export const POOL_TABLE = 'props/bar/pool-table';
+export const VENUE_MODELS = [BARBER_CHAIR, CASH_REGISTER, POOL_TABLE] as const;
 
 /** Where each model stands in a building, from its plan: the chairs where the box chairs were, a till on each shop counter. */
-export function venueModelPlacements(b: Pick<DestructibleBuilding, 'id' | 'plan'>, models: Modelled = { chairs: true, tills: true }): Map<string, Placement[]> {
+export function venueModelPlacements(b: Pick<DestructibleBuilding, 'id' | 'plan'>, models: Modelled = { chairs: true, tills: true, pool: true }): Map<string, Placement[]> {
   const out = new Map<string, Placement[]>();
   const add = (id: string, p: Placement) => (out.get(id) ?? out.set(id, []).get(id)!).push(p);
   // A shop's counter has its till: venues (lobbies keep their reception desks bare).
@@ -30,6 +31,9 @@ export function venueModelPlacements(b: Pick<DestructibleBuilding, 'id' | 'plan'
   for (const f of b.plan.furniture) {
     if (f.storey !== 0) continue;
     if (f.kind === 'barber-chair' && models.chairs) add(BARBER_CHAIR, { x: f.x, y: f.y, z: f.z, yaw: f.yaw });
+    else if (f.kind === 'pool-table' && shop) {
+      if (models.pool) add(POOL_TABLE, { x: f.x, y: f.y, z: f.z, yaw: f.yaw });
+    }
     else if (!models.tills) continue;
     else if (f.kind === 'counter-cage') add(CASH_REGISTER, on(f, 0, f.y + 1.0));
     else if (f.kind === 'counter' && shop) add(CASH_REGISTER, on(f, -f.w / 2 + 0.5, f.y + f.h));
@@ -62,7 +66,7 @@ export class VenueProps {
    */
   static models(assets: AssetLibrary, tier: string): Modelled {
     if (!VenueProps.available(assets)) return NO_MODELS;
-    return { chairs: tier !== 'low', tills: true };
+    return { chairs: tier !== 'low', tills: true, pool: true };
   }
 
   /** Loads the props of the buildings near the camera and drops the ones it has left. */
