@@ -1,4 +1,4 @@
-import { Weapon, weaponBit } from '@game/shared';
+import { Weapon, weaponBit, WEAPONS } from '@game/shared';
 import type { WeaponIcon } from './weapon-icons';
 
 /**
@@ -143,4 +143,30 @@ export function pickedItem(items: readonly HolsterItem[], step: number, inHand: 
   const held = items.findIndex((i) => i.kind === 'weapon' && i.weapon === inHand);
   const start = held >= 0 && items.length > 1 ? (held + 1) % items.length : 0;
   return items[(start + step) % items.length]!;
+}
+
+/** A weapon's rounds as a card shows them: in the magazine, and the spare rounds where reloads are finite (zombies). */
+export interface CardAmmo {
+  rounds: number;
+  reserve?: number;
+}
+
+/**
+ * The count on a weapon's tile: rounds in the magazine (fuel as a percentage for the flamethrower), with the spare
+ * rounds after a slash where reloads are finite. Nothing for melee and drones, or when the count isn't known yet.
+ */
+export function ammoBadge(weapon: number, ammo: CardAmmo | undefined): string | null {
+  const def = WEAPONS[weapon];
+  if (!def || !ammo || def.kind === 'melee' || def.kind === 'drone') return null;
+  const rounds = def.kind === 'flame' ? `${Math.round((ammo.rounds / def.magazine) * 100)}%` : String(ammo.rounds);
+  return ammo.reserve === undefined ? rounds : `${rounds}/${ammo.reserve}`;
+}
+
+/** The card's line for a lit weapon's rounds: "6 / 8" (in the magazine over its size), or over the spares, or out. */
+export function ammoDetail(weapon: number, ammo: CardAmmo | undefined): string | null {
+  const def = WEAPONS[weapon];
+  if (!def || !ammo || def.kind === 'melee' || def.kind === 'drone') return null;
+  if (ammo.reserve !== undefined && ammo.rounds + ammo.reserve === 0) return 'NO AMMO';
+  if (def.kind === 'flame') return `${Math.round((ammo.rounds / def.magazine) * 100)}% FUEL`;
+  return ammo.reserve === undefined ? `${ammo.rounds} / ${def.magazine}` : `${ammo.rounds} / ${ammo.reserve} SPARE`;
 }
