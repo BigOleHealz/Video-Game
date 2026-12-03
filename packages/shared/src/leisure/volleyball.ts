@@ -45,7 +45,7 @@ export const SWITCH_PAUSE = 165;
 export const GAME_PAUSE = 180;
 /** Ticks an athlete waits on the line before serving, and that a player has before it's a time violation. */
 export const NPC_SERVE_DELAY = 62;
-export const HUMAN_SERVE_DELAY = 360;
+export const HUMAN_SERVE_DELAY = 435;
 /** A spike's approach jump: the press, then this many ticks later the hand meets the ball. */
 export const SPIKE_WINDUP = 9;
 export const SPIKE_RECOVERY = 11;
