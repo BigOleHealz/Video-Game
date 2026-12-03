@@ -166,6 +166,7 @@ import { RobotsView } from './robots-view';
 import { DroneHud } from './drone-hud';
 import { shoulderFrame, shoulderTargets, SHOULDER_LOCK_RANGE, SHOULDER_LOCK_TICKS, smokeBlocks, ThreatLevel, type LockTarget, type SmokeSalvo, type Threat } from '@game/shared';
 import type { BodyPose } from '@game/shared';
+import { SwimPitch } from './swim-pitch';
 import { BodyTurn } from './body-turn';
 import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
@@ -1008,6 +1009,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let avatarsReleased = 0;
   /** Drawn headings, eased so a body turning to the aim (or back) never snaps round in one frame. */
   const bodyTurn = new BodyTurn();
+  const swimPitch = new SwimPitch();
+  /** Tip a swimmer's body toward where it is going up or down (the swim clips are flat), about its centre; level otherwise. */
+  const tipSwimmer = (id: number, avatar: THREE.Object3D, dt: number, swimming: boolean): void => {
+    const pitch = swimPitch.update(id, dt, avatar.position.x, avatar.position.y, avatar.position.z, swimming, swimming ? (poolSurfaceAt(avatar.position.x, avatar.position.z) !== undefined ? poolFloorAt(avatar.position.x, avatar.position.z) : swimFloor(layout.lands, avatar.position.x, avatar.position.z)) : -Infinity);
+    avatar.rotation.order = 'YXZ';
+    avatar.rotation.x = -pitch; // the body faces local -Z, so nose-down is a turn the other way about X
+  };
   // Guns in hand. The muzzle-flash light costs a light in every lit shader, so Low goes without it.
   const weapons = new Weapons({ light: profile.tier !== 'low' });
   if (weapons.light) world.scene.add(weapons.light);
@@ -1163,6 +1171,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const avatar = avatars.get(id);
     if (!avatar) return;
     bodyTurn.forget(id);
+    swimPitch.forget(id);
     world.scene.remove(avatar);
     avatars.delete(id);
     builtBody.delete(id);
@@ -3878,6 +3887,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const avatar = avatarFor(p.id);
       avatar.position.set(p.x, p.y + swimLift(p), p.z);
       avatar.rotation.y = bodyTurn.yaw(p.id, p.yaw, frameDt, p.vehicle !== 0);
+      tipSwimmer(p.id, avatar, frameDt, p.mode === MoveMode.Swim && !p.vehicle);
       // A drunk on foot sways and lurches a little; sober or down (a ragdoll owns the body then) they stand true.
       const sway = p.drunk && !p.down && !p.vehicle ? bodySway(p.drunk / 100, personal(p.id), estimatedTick * TICK_DT) : null;
       avatar.rotation.z = sway ? sway.lean : 0;
@@ -4033,6 +4043,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       avatar.visible = !inside || (canSit(playerId) && !hiddenAboard(inside, self.seat));
       avatar.position.set(visual.x, self.y + swimLift(self), visual.z);
       avatar.rotation.y = bodyTurn.yaw(playerId, visual.yaw, frameDt, !!inside);
+      tipSwimmer(playerId, avatar, frameDt, self.mode === MoveMode.Swim && !inside);
       drunkShown = easeStrength(drunkShown, selfSnap?.health ? (selfSnap.drunk ?? 0) : 0, frameDt);
       const mySway = drunkShown > 0 && !self.down && !inside ? bodySway(drunkShown, 0.37, estimatedTick * TICK_DT) : null;
       avatar.rotation.z = mySway ? mySway.lean : 0;
@@ -4919,7 +4930,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       wingsuitView.unpose(id);
       jetPose.unpose(id);
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
-      else loco.update(frameDt, avatar.position, swimmers.has(id) && !seating, riderFrames.has(id) || !!seating);
+      else loco.update(frameDt, avatar.position, swimmers.has(id) && !seating, riderFrames.has(id) || !!seating, swimmers.has(id) ? swimPitch.climbSpeed(id) : 0);
       // Flying on the jetpack: the body leans into its flight, before the pack and the guns are placed from the bones.
       if (avatar?.visible && jumper && (modes.get(id) ?? 'anim') === 'anim') jetPose.apply(id, avatar, isJetting(jumper), jumper.vx, jumper.vz, frameDt);
       // Climbing a ledge: the hands go onto its top while it takes the weight.
