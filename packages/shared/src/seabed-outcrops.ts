@@ -3,6 +3,7 @@ import type { WallRock } from './drop-off-rocks';
 import { treasureSpots } from './reef';
 import { CoralKind, REEF_SITES, WRECKS } from './reefs';
 import { BAY_BOUNDS, DEEP_WRECK_SITE, inBay, onLandOrWall, outsideShelf, POCKET_ZONE, seabedY, WATER_LEVEL } from './water';
+import { nearArches } from './sea-arches';
 import type { Land } from './world/block';
 
 /** Something growing on or round an outcrop: a sea fan, a sea rod or a tube sponge, drawn like the reef's own. */
@@ -71,6 +72,7 @@ export function seabedOutcrops(lands: readonly Land[]): Outcrops {
     for (const s of REEF_SITES) if (Math.hypot(s.x - x, s.z - z) < s.radius + 14) return false;
     for (const w of WRECKS) if (Math.hypot(w.x - x, w.z - z) < 24) return false;
     if (Math.hypot(DEEP_WRECK_SITE.x - x, DEEP_WRECK_SITE.z - z) < DEEP_WRECK_SITE.radius + 20) return false;
+    if (nearArches(x, z, 10)) return false;
     for (const t of treasure) if (Math.hypot(t.x - x, t.z - z) < 8) return false;
     return depthAt(x, z) >= minDepth;
   };

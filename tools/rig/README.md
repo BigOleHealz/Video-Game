@@ -57,6 +57,17 @@ for t in 086/86_14 015/15_12 124/124_06; do curl -LO https://raw.githubuserconte
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-hoops.glb dribble=86_14.bvh@17.20-20.75 shot=86_14.bvh@5.5-7.1 pass=15_12.bvh@16.8-18.0 dunk=124_06.bvh@2.4-4.4
 ```
 
+Beach volleyball (`female-volley.glb` and `male-volley.glb`, fetched once anyone near the court is in a game) likewise,
+the closest CMU motions to each move (CMU has no volleyball takes; see CREDITS.md). There is no bump or set clip: those
+stay the arm pose in `volley.ts`. The dig is only the launch onto the hands, since 127_23 rolls over after it:
+
+```
+for t in 013/13_10 127/127_23 124/124_06 124/124_01; do curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/$t.bvh; done
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-volley.glb block=13_10.bvh@9.75-10.9 dig=127_23.bvh@0.2-0.55 spike=124_06.bvh@2.4-4.4 serve=124_01.bvh@2.6-4.4
+```
+
+Each clip's contact (where the hands meet the ball) is `VOLLEY_CONTACT` in `client/src/volley.ts`.
+
 The dribble's beats and the shot's set point and release (`hoops.ts`) are read off the right hand's height in that take.
 A CMU subject faces wherever the take began, so each span is turned about the vertical to face the way its rest pose does
 (measured on the hip joints at the span's first frame); without that, 86_14's clips played a quarter turn to the side.

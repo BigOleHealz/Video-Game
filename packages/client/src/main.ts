@@ -10,7 +10,7 @@ import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX } from '@game/shared';
-import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
+import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -189,7 +189,7 @@ import { InputSampler } from './input';
 import { detectTouch } from './touch-controls';
 import { mountTouchControls } from './touch-ui';
 import { MapUi } from './map-ui';
-import { GAITS, JUMP_TAKEOFF, Locomotion } from './locomotion';
+import { GAITS, JUMP_TAKEOFF, Locomotion, type VolleyPose } from './locomotion';
 import { AirTilt } from './air-tilt';
 import { AIRCRAFT_ROOF, aircraftSeatShown, armorSeat, BLACK_HAWK_CABIN_ROOF, boatSeat, cabinSeat, carSeat, gunnerSeat, pilotSeat, seatAvatar, SeatKind, unseatAvatar, type Seat } from './vehicle-seat';
 import { SnapshotBuffer } from './interpolation';
@@ -220,12 +220,24 @@ import { jellyQuality, SeaJellies } from './sea-life/jellyfish';
 import { WhaleSharkView, whaleSharkRange } from './sea-life/whale-shark';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { wallGrowth } from './reef/reef-wall';
+import { archGrowth } from './reef/arches-view';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
 import { BreakableWallsView, type WallLook } from './breakable-walls-view';
 import { downloadWorld, setupOfflineCache } from './offline/register';
 
+/**
+ * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
+ * though from the water or the air every bed and cleat in the bay is in view.
+ */
+const DETAIL = { plants: 90, foliage: 150, fittings: 60, baseModels: 150 } as const;
+/** Planting under a view's group: instanced plant models, foliage beds and hedges (not the architecture beside them). */
+const PLANTING = /^instances:|-foliage$|:hedges$|^lantern-cafe:/;
+const isPlanting = (mesh: THREE.Object3D): boolean => {
+  for (let o = mesh.parent; o; o = o.parent) if (PLANTING.test(o.name)) return true;
+  return false;
+};
 const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** Ragdoll parts that are the trunk: a round through a corpse there bleeds, but takes nothing off. */
 const TORSO_PARTS = new Set(['pelvis', 'abdomen', 'chest']);
@@ -259,6 +271,8 @@ const LEDGE_CLIPS = 'rocketbox/female-ledge';
 const JUMP_CLIPS_AFTER = 8;
 /** Dribbling and the jump shot for the same skeleton (CMU mocap), fetched the first time anyone plays basketball. */
 const HOOPS_CLIPS = 'rocketbox/female-hoops';
+/** Beach volleyball's block, dive, spike and serve (CMU mocap), fetched the first time anyone near the court plays. */
+const VOLLEY_CLIPS_SET = 'rocketbox/female-volley';
 /** The party set (dances, a drink, talking): the drink clip is the player's sip at the bar. */
 const PARTY_CLIPS_SET = 'rocketbox/female-party';
 /** Sitting at the controls of a vehicle (Quaternius's seated drive, retargeted), fetched with the jump clips or on the first drive seen. */
@@ -482,7 +496,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Point lights come and go (interiors, light bars, flashes); the scene only ever holds this fixed set (light-pool.ts).
   const pointLights = new PointLightPool(renderer, world.scene, camera, profile.pointLights);
   /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
-  const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize);
+  const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
   const sim = new Simulation(layout);
@@ -688,6 +702,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
     const docks = buildDocks(layout, { deck: kit.material('deck'), timber: kit.material('piling') });
     world.scene.add(streets.group, docks.group);
+    // Cleats and ladders are instanced over every dock: a few pixels each from across the water.
+    smallCull.addRange(docks.group, DETAIL.fittings, (m) => (m as THREE.InstancedMesh).isInstancedMesh);
     // Their textures and fittings (cleats, ladders) download once the camera comes within drawing range of any deck.
     dockWake = {
       decks: layout.lands.filter((l) => l.piled),
@@ -738,6 +754,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange, profile.baseDetailRange);
       baseView = view;
       world.scene.add(view.group);
+      // The watchtowers and guard booth are sourced models of over a hundred parts each: from the bay, a few pixels.
+      smallCull.addRange(view.group, DETAIL.baseModels, (m) => /^base-(watchtower|guard-booth)$/.test(m.name));
       // Its windows are shot out like any others (shared world/base-glass.ts).
       glassView.attach(view.group);
       disposers.push(() => glassView.detach(view.group));
@@ -767,6 +785,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => divePromptLine.dispose());
   const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
+  smallCull.addRange(forecourt.group, DETAIL.foliage, isPlanting);
   disposers.push(() => forecourt.dispose());
   const clubLucero = new ClubLuceroView(profile.tier !== 'low');
   world.scene.add(clubLucero.group);
@@ -777,6 +796,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const lanternCafe = layout.buildings.some((b) => b.id === CAFE.id && b.open) ? new LanternCafeView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1, sim.destruction) : null;
   if (lanternCafe) {
     world.scene.add(lanternCafe.group);
+    smallCull.addRange(lanternCafe.group, DETAIL.plants, isPlanting);
     glassView.attach(lanternCafe.group);
     const skin = { refresh: () => lanternCafe.refresh() };
     destructionView.addSkin(skin);
@@ -794,6 +814,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let inClub = false;
   const garden = new CasinoGardenView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(garden.group);
+  smallCull.addRange(garden.group, DETAIL.foliage, isPlanting);
   disposers.push(() => garden.dispose());
   const terrace = new CasinoTerraceView(layout.lands, { shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, models: profile.tier !== 'low', lean: profile.tier === 'low', shimmer: profile.water.refraction }, haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(terrace.group);
@@ -814,6 +835,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     : null;
   if (lanternPark) {
     world.scene.add(lanternPark.group);
+    smallCull.addRange(lanternPark.group, DETAIL.plants, isPlanting);
     // The overlook's glass balustrade breaks like any other glass.
     glassView.attach(lanternPark.group);
     disposers.push(() => { glassView.detach(lanternPark.group); lanternPark.dispose(); });
@@ -900,6 +922,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let ledgeAnims: Map<string, THREE.AnimationClip> | null = null;
   let ledgeAnimsRequested = false;
   let hoopsAnims: Map<string, THREE.AnimationClip> | null = null;
+  let volleyAnims: Map<string, THREE.AnimationClip> | null = null;
+  let volleyAnimsRequested = false;
+  /** Tests: hold the local player in a volleyball move at a time (window.__game.holdVolleyPose), to photograph it. */
+  let heldVolleyPose: VolleyPose | null = null;
   let seatAnims: Map<string, THREE.AnimationClip> | null = null;
   let seatAnimsRequested = false;
   /** Players drawn at the controls of a vehicle last frame, so they're stood up again when they get out. */
@@ -1040,6 +1066,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (diveAnims) loco.addDiveClips(diveAnims);
         if (jumpAnims) loco.addJumpClips(jumpAnims);
         if (hoopsAnims) loco.addHoopsClips(hoopsAnims);
+        if (volleyAnims) loco.addVolleyClips(volleyAnims);
         if (partyAnims) loco.addPartyClips(partyAnims);
         if (kickAnims) loco.addKickClips(kickAnims);
         if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
@@ -1160,7 +1187,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const seagrass = new Seagrass(layout.lands, grassQuality(profile.tier, profile.water.refraction));
   world.scene.add(seagrass.group);
   // Sea fans, rods and sponges on the rock outcrops across the open floor between the reefs, and along the reef wall's ledges.
-  const outcropLife = new SeabedGrowth([...seabedOutcrops(layout.lands).growth, ...wallGrowth()], growthQuality(profile.tier, profile.water.refraction));
+  const outcropLife = new SeabedGrowth([...seabedOutcrops(layout.lands).growth, ...wallGrowth(), ...archGrowth()], growthQuality(profile.tier, profile.water.refraction));
   world.scene.add(outcropLife.group);
   // The big shipwreck on the deep floor north of Lantern Point (built and loaded only once the camera nears it).
   const shipwreck = new ShipwreckView(haveAssets ? assets : null, wreckQuality(profile.tier, profile.water.refraction), profile.tier);
@@ -1370,6 +1397,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (car === (predictor?.state?.vehicle ?? 0)) fx.jolt(Math.min(0.18, 0.05 + speed / 120));
   };
   const pelvis = new THREE.Vector3();
+  const viewTarget = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);
   const touchUi = detectTouch(location.search);
@@ -1401,8 +1429,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => hotelLobby.dispose());
   /** Lantern Point's estates: the safe-cracking overlay (the houses themselves are walked into). */
   const estateUi = new EstateUi(detectTouch(location.search), (item) => connection.sendEstate(item), (index, strength, found) => {
-    const safe = ESTATES[index]?.safe;
-    if (safe) audio.dialTick({ x: safe.x, y: 0.5, z: safe.z }, strength, found);
+    const site = SAFE_SITES[index];
+    if (site) audio.dialTick({ x: site.x, y: site.y, z: site.z }, strength, found);
   });
   /** Marina Sprint: the gates on the road and the lap clock. */
   const sprintView = new SprintView();
@@ -2572,6 +2600,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onEstate(state) {
       estateUi.update(state);
+      shipwreck.setStrongboxOpen(state.safes[WRECK_STRONGBOX.index]?.phase === 'empty');
       estateHouses.show(state.safes);
       palazzo?.show(state.safes);
     },
@@ -2688,6 +2717,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
 
   const debug = {
     get playerId() { return playerId; },
+    /** The Arches dive site: built yet, its triangles; archesNow() finishes the build at once (a slow headless renderer). */
+    get arches() { return { ready: underwater.arches.ready, triangles: underwater.arches.triangles() }; },
+    archesNow() { underwater.arches.finish(); },
     /** Drones as drawn (shared drones.ts fields plus where each is drawn), and ours while we fly it (null on foot). */
     get drones() { return dronesView.list().map((d) => ({ ...d, drawn: dronesView.drawn(d.id) })); },
     get flyingDrone() { return droneNow ? { ...droneNow } : null; },
@@ -2869,6 +2901,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get volleyDetail() { return volley.detail; },
     /** The call on our last touch (PERFECT SET...), the banner (CHANGE ENDS...) and our serve's charge on the meter. */
     get volleyCall() { return volley.call; },
+    holdVolleyPose: (pose: VolleyPose | null) => { heldVolleyPose = pose; },
+    get volleyClipsIn() { return locomotion.get(playerId)?.hasVolley ?? false; },
+    /** Who is mid-move on the volleyball court (clip and time), players and athletes alike. */
+    get volleyMoves() { const s = volley.latest; if (!s) return []; const t = input.viewTick; return [...s.players, ...s.athletes].filter((id) => id).map((id) => ({ id, move: volley.motionFor(id, t) })).filter((m) => m.move); },
     get volleyBanner() { return volley.banner; },
     get volleyCharge() { return volley.charge; },
     get volleyCue() { return volleyCueNow; },
@@ -4417,7 +4453,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       refracted.visible = !underwater.submerged;
       refracted.position.y = underwater.group.visible ? -0.6 : 0;
     }
-    world.follow(target, camera);
+    // The screenshot camera stands in for a player where it looks: the sun's shadow box follows that, as the cells do.
+    world.follow(debug.view ? viewTarget.fromArray(debug.view, 3) : target, camera);
     const cx = camera.position.x;
     const cz = camera.position.z;
     if (dockWake && dockWake.decks.some((d) => Math.hypot(Math.max(d.west - cx, 0, cx - d.east), Math.max(d.north - cz, 0, cz - d.south)) < profile.drawDistance)) {
@@ -4714,6 +4751,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           for (const l of locomotion.values()) l.addHoopsClips(set.clips);
         }).catch((e: unknown) => console.warn('basketball clips failed to load', e));
       }
+      const volleyMove = id === playerId && heldVolleyPose ? heldVolleyPose : volley.motionFor(id, estimatedTick - INTERP_DELAY_TICKS);
+      loco.volley = volleyMove ?? null;
+      if (volleyMove !== undefined && haveAssets && !volleyAnimsRequested) {
+        volleyAnimsRequested = true;
+        void assets.clipSet(VOLLEY_CLIPS_SET).then((set) => {
+          if (!set) return;
+          volleyAnims = set.clips;
+          for (const l of locomotion.values()) l.addVolleyClips(set.clips);
+        }).catch((e: unknown) => console.warn('volleyball clips failed to load', e));
+      }
       // Drinking: the CMU drink clip (its set is fetched on the way to a bar) and the glass in hand.
       const sipping = id === playerId ? !!selfSnap?.drinking : !!remotes.find((p) => p.id === id)?.drinking;
       loco.party = sipping ? 'drink' : null;
@@ -4822,7 +4869,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const holding = (id: number): number | null => {
       // Sipping a drink: nothing in the hands but the glass.
       if (id === playerId ? selfSnap?.drinking : remotes.find((r) => r.id === id)?.drinking) return -1;
-      if (!court?.players.includes(id)) return volley.poseFor(id, viewTick);
+      // A volleyball move's clip has the arms; otherwise they hold the ball low (a bump) or up (a set).
+      if (!court?.players.includes(id)) return locomotion.get(id)?.volley ? -1 : volley.poseFor(id, viewTick);
       // With the basketball clips the arms dribble and shoot by themselves; without them, the hands hold the ball up.
       if (locomotion.get(id)?.hasHoops) return -1;
       return court.holder === id ? liftFor(id === playerId ? hoops.localCharge : court.charge) : -1;
@@ -5237,6 +5285,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     const managerHanding = performance.now() / 1000 < managerHandsOverUntil;
     pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
+    pedView.volley = (id) => volley.motionFor(id, estimatedTick - INTERP_DELAY_TICKS);
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.seconds = (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT;
     // The bank's people are server pedestrians, drawn only while its interior is built (the walls hide them from the street);

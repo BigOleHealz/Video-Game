@@ -3,7 +3,7 @@ import { LOOK_BYTES, readLook, writeLook, type Look } from '../look';
 /** Wire bodies for the look messages. codec.ts owns the header and dispatches here. */
 export const SET_LOOK_TYPE = 28;
 export const LOOKS_TYPE = 29;
-export const OWNER_UNLOCK_TYPE = 30;
+export const OWNER_UNLOCK_TYPE = 31;
 
 /** Longest owner code on the wire. Codes are ASCII, one byte a character. */
 export const MAX_OWNER_CODE_BYTES = 64;
