@@ -1,3 +1,4 @@
+import { ShopClerks } from './shop-clerks';
 import {
   severs,
   hasBase,
@@ -214,6 +215,7 @@ export class Room {
   /** Caffè Lanterna's barista, scooper and customer. */
   readonly cafe: LanternCafe;
   readonly luceroCrowd: LuceroCrowd;
+  readonly clerks: ShopClerks;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
   /** Kills and deaths per player this session (tallyOf). */
@@ -475,6 +477,17 @@ export class Room {
       isAlive: (id) => this.peds.isAlive(id),
       players: () => this.sim.players.values(),
     });
+    this.clerks = new ShopClerks(this.sim, {
+      postPartier: (x, z, yaw, look, y) => this.peds.postPartier(x, z, yaw, look, y),
+      stage: (id, x, z, yaw, speed, act, y, stance) => this.peds.stage(id, x, z, yaw, speed, act, y, stance),
+      hunker: (id, tick, ticks) => this.peds.hunker(id, tick, ticks),
+      fright: (id, tick) => this.peds.fright(id, tick),
+      where: (id) => this.peds.partierAt(id),
+      isAlive: (id) => this.peds.isAlive(id),
+      players: () => this.sim.players.values(),
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      record: (id, crime, tick) => this.police.record(id, crime, tick),
+    });
     this.economy.onItems = (id, items) => this.market.give(id, items);
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
@@ -716,7 +729,11 @@ export class Room {
         const unarmed = throwing || spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping ? Buttons.Reload : 0)) } : input, this.tick);
         // A gun drawn (aimed or fired) inside the bank holds it up.
-        if (!unarmed && input.buttons & (Buttons.Aim | Buttons.Fire) && WEAPONS[this.combat.arms.get(player.id)?.weapon ?? -1]?.kind === 'gun') this.bank.holdUp(player.id, this.tick);
+        if (!unarmed && input.buttons & (Buttons.Aim | Buttons.Fire) && WEAPONS[this.combat.arms.get(player.id)?.weapon ?? -1]?.kind === 'gun') {
+          this.bank.holdUp(player.id, this.tick);
+          // ...and a shop's till, in Free Roam.
+          if (this.mode !== 'zombies') this.clerks.holdUp(player.id, this.tick);
+        }
         if (input.buttons & Buttons.Police) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
@@ -759,6 +776,7 @@ export class Room {
     this.volleyball?.step(this.tick);
     this.beachClub?.step(this.tick);
     this.luceroCrowd.step(this.tick);
+    this.clerks.step(this.tick);
     this.skatePark?.step(this.tick);
     this.bank.step(this.tick);
     this.market.step(this.tick);

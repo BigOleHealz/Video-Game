@@ -325,7 +325,7 @@ function surfShop(f: VenueFrame): Furniture[] {
   for (const [t, c, y] of [[0.3, 0x3d9ad9, 2.95], [0.7, 0xf2c14e, 3.0]] as const) f.put('surfboard', r0 + (r1 - r0) * t, D - 0.05, 2.0, 0.06, 0.45, 'front', c, false, y);
   for (const [a, d, c] of [[A * 0.35, D * 0.42, 0x2d2d33], [A * 0.62, D * 0.42, 0xd94f3d], [A * 0.62, D * 0.62, 0x3d7dd9], [A * 0.35, D * 0.62, 0x2d2d33]] as const) f.put('clothes-rail', a, d, 1.8, 0.6, 1.6, 'front', c);
   f.put('spinner', A * 0.82, D * 0.25, 0.5, 0.5, 1.7, 'front', 0x2f3336);
-  f.put('counter', A - 0.75, D * 0.52, 2.4, 0.7, 1.0, 'left', 0x6e5038);
+  f.put('counter', A - 1.3, D * 0.52, 2.4, 0.7, 1.0, 'left', 0x6e5038);
   f.put('bench', 0.45, D * 0.4, 2.0, 0.75, 0.95, 'right', 0x5f6b73);
   stripLights(f, 3, 0xfff1d8);
   return f.out;
@@ -336,7 +336,7 @@ function miniMart(f: VenueFrame): Furniture[] {
   const { length: A, depth: D } = f;
   const units = Math.floor((A - 0.6) / 1.9);
   for (let i = 0; i < units; i++) f.put('cooler', 0.3 + 0.95 + i * 1.9, D - 0.42, 1.88, 0.8, 2.2, 'front', [0x1f5fa8, 0x1f5fa8, 0xd94f3d][i % 3]!);
-  f.put('counter', 1.0, D * 0.38, 2.6, 0.65, 1.0, 'right', 0x1f5fa8);
+  f.put('counter', 1.4, D * 0.38, 2.6, 0.65, 1.0, 'right', 0x1f5fa8);
   f.put('cig-rack', 0.2, D * 0.38, 2.2, 0.3, 0.8, 'right', 0x3b3a38, false, 2.1);
   for (const a of [A * 0.45, A * 0.7]) f.put('shelf-double', a, D * 0.52, D * 0.34, 0.9, 1.4, 'left', 0xe6e8ea);
   f.put('slushie', A - 0.45, D * 0.62, 1.4, 0.65, 1.0, 'left', 0xdfe6ea);
