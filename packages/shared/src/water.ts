@@ -52,7 +52,7 @@ export function inBay(x: number, z: number, pad = 0): boolean {
  * out to sea. Extra depth (m, below the bay floor) `o` metres out from the plateau's edge (rounded at its corners).
  */
 const LIP = 10;
-const WALL_FOOT = 60;
+const WALL_FOOT = 40;
 const WALL_DROP = 32;
 const SLOPE_END = 420;
 const SLOPE_DROP = 18;
