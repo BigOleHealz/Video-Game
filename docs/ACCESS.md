@@ -5,7 +5,7 @@
 Set `GAME_ACCESS_CODE` on the server (Render: the `game-server` service, Environment) and the game becomes invite-only. Unset or blank leaves it open, which is also how local runs and the e2e servers work.
 
 - The home screen's Play (and Join, New room, a friend's invite) asks for the code once. The server checks it (`POST /api/access`, body = the code), and the browser remembers it (`localStorage` key `access-code`).
-- The server enforces it on every WebSocket too (`/ws?code=`, bare `/ws` included), closing with `CloseCode.AccessCode` (4009) when it is missing or wrong. A saved code that stopped working is forgotten and the prompt comes back, so changing the value on Render signs everyone out of play until they enter the new one.
+- The server enforces it on every WebSocket too (`/ws?code=`, bare `/ws` included), closing with `ACCESS_CODE_CLOSE` (4009, `shared/src/access-close.ts`) when it is missing or wrong. A saved code that stopped working is forgotten and the prompt comes back, so changing the value on Render signs everyone out of play until they enter the new one.
 - A wrong guess counts against the caller's address: ten a minute, then refused for the rest of that minute (`server/src/access-code.ts`).
 - The value is never logged. The server prints only "Access code required."
 - Static files, `/healthz`, `/api/rooms` and the link-preview tags stay public.

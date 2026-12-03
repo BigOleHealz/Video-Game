@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import { BASE_SPAWN, CloseCode, hasBase, modeOfRoomId, onBase, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
+import { ACCESS_CODE_CLOSE, BASE_SPAWN, CloseCode, hasBase, modeOfRoomId, onBase, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
 import { startGameServer, type GameServer } from './game-server';
 
 let server: GameServer | null = null;
@@ -128,9 +128,9 @@ describe('game server', () => {
         return { ws, messages, closed };
       };
       // A bare /ws (bots, tests) is gated too, as is a browser-style join.
-      expect(await open('').closed).toBe(CloseCode.AccessCode);
-      expect(await open(`?v=${PROTOCOL_VERSION}`).closed).toBe(CloseCode.AccessCode);
-      expect(await open('?code=wrong').closed).toBe(CloseCode.AccessCode);
+      expect(await open('').closed).toBe(ACCESS_CODE_CLOSE);
+      expect(await open(`?v=${PROTOCOL_VERSION}`).closed).toBe(ACCESS_CODE_CLOSE);
+      expect(await open('?code=wrong').closed).toBe(ACCESS_CODE_CLOSE);
       const ok = open('?code=sesame');
       await waitFor(() => ok.messages.some((m) => m.type === MessageType.Hello));
       ok.ws.close();
