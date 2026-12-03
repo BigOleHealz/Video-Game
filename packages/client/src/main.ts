@@ -5,6 +5,7 @@ import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
+import { MARE_MAIN, MARE_WING } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook } from './player-look';
@@ -239,6 +240,8 @@ const INTERIOR = /:interior$|^estate-interior:/;
  */
 const interiorRange = (houses: readonly { west: number; east: number; north: number; south: number }[], x: number, z: number): number =>
   houses.some((b) => distanceToBounds(b, x, z) === 0) ? DETAIL.interiors : DETAIL.interiorsOutside;
+/** Palazzo Mare's roofed blocks: its lot (`house.bounds`) takes in the lawns and the street side too. */
+const PALAZZO_ROOMS = [MARE_MAIN, MARE_WING] as const;
 const isInterior = (mesh: THREE.Object3D): boolean => {
   for (let o = mesh.parent; o; o = o.parent) if (INTERIOR.test(o.name)) return true;
   return false;
@@ -1577,7 +1580,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   }
   const showSeats = (group: THREE.Group): Promise<void> => {
     const at = (group.children[0] as THREE.InstancedMesh | undefined)?.boundingSphere?.center;
-    const inPalazzo = !!at && !!palazzoEstate && distanceToBounds(palazzoEstate.house.bounds, at.x, at.z) === 0;
+    const inPalazzo = !!at && !!palazzoEstate && PALAZZO_ROOMS.some((b) => distanceToBounds(b, at.x, at.z) === 0);
     return showFurniture(group, inPalazzo ? palazzoSeats : seatsRoot);
   };
   const propsView = new PropsView(sim, layout.lands, (id, pose) => {
@@ -5273,7 +5276,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     pointLights.update(camera, frameDt);
     diveView.update(camera.position);
     if (palazzo && palazzoEstate) {
-      const range = interiorRange([palazzoEstate.house.bounds], camera.position.x, camera.position.z);
+      const range = interiorRange(PALAZZO_ROOMS, camera.position.x, camera.position.z);
       smallCull.setRange(palazzo.group, range);
       smallCull.setRange(palazzoSeats, range);
     }
