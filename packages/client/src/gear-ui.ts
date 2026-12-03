@@ -143,6 +143,20 @@ export class GearUi {
     this.style.remove();
   }
 
+  /** Whether we own `item`, and whether it's on. */
+  owns(item: GearItem): boolean {
+    return !!this.state && hasGear(this.state.owned, item);
+  }
+  wears(item: GearItem): boolean {
+    return !!this.state && hasGear(this.state.worn, item);
+  }
+
+  /** Switches an owned item on or off, as its key does (the holster selector's pack). */
+  switchItem(item: GearItem): void {
+    const b = this.switches.find((s) => s.item === item);
+    if (b) this.send(b.action, GEAR.indexOf(b.item));
+  }
+
   private onKey = (e: KeyboardEvent): void => {
     const item = KEYS[e.code];
     if (e.repeat || !item) return;

@@ -72,6 +72,10 @@ export class InputSampler {
   droneKey: number | null = null;
   /** 1-5: straight to that weapon (sent once). */
   private select: number | undefined;
+  /** Tab, held: the holster selector (holster-ui.ts). Called on the press and the release. */
+  onHolster: ((down: boolean) => void) | null = null;
+  /** While set, mouse movement goes here instead of turning the view (the holster selector's flicks). */
+  lookSink: ((dx: number, dy: number) => void) | null = null;
   /** Right mouse held. At the wheel it holds the sidearm out of the window (drive-by); on foot the body faces the aim. */
   aiming = false;
   /**
@@ -341,6 +345,7 @@ export class InputSampler {
       if (code === 'KeyZ') this.pronePressed = true;
       if (code === 'KeyR') this.reloadPressed = true;
       if (code === 'KeyQ') this.switchPressed = true;
+      if (code === 'Tab') this.onHolster?.(true);
       if (code === 'KeyX') this.flarePressed = true;
       if (code === 'KeyG') this.detonatePressed = true;
       if (code === 'Mouse2') this.rightDown();
@@ -370,6 +375,7 @@ export class InputSampler {
       if (code === 'Escape' && this.droneKey !== null) this.select = this.droneKey;
     }
     if (!down && code === 'Mouse2') this.aiming = false;
+    if (!down && code === 'Tab' && this.keys.has('Tab')) this.onHolster?.(false);
     if (down) this.keys.add(code);
     else this.keys.delete(code);
   }
@@ -424,8 +430,9 @@ export class InputSampler {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    // Space is the handbrake: don't let it scroll the page or press a focused button.
-    if (e.code === 'Space') e.preventDefault();
+    // Space is the handbrake: don't let it scroll the page or press a focused button. Tab is the holster selector, not
+    // the browser's focus.
+    if (e.code === 'Space' || (e.code === 'Tab' && !e.metaKey && !e.altKey && !e.ctrlKey)) e.preventDefault();
     // Back from another window: the first key press takes the mouse back too, so look and fire work again at once.
     // Not on Esc or M (letting go, the map) or a shortcut with a modifier (Cmd+Tab back in).
     if (this.relock && !this.freeMouse && !this.locked && !NO_RELOCK.has(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey) this.lock();
@@ -435,6 +442,7 @@ export class InputSampler {
   /** The right button aims, so it never opens the browser's menu over the game. */
   private onContextMenu = (e: Event): void => e.preventDefault();
   private onKeyUp = (e: KeyboardEvent): void => {
+    if (e.code === 'Tab' && this.keys.has('Tab')) this.onHolster?.(false);
     this.keys.delete(e.code);
     // macOS sends no keyup for keys released while Cmd is down (Cmd+Shift+4, Cmd+Tab): drop everything with it, or
     // a key the browser never saw come up stays held for good.
@@ -442,6 +450,7 @@ export class InputSampler {
   };
   /** Lets go of every held key and button. */
   private releaseAll(): void {
+    if (this.keys.has('Tab')) this.onHolster?.(false);
     this.keys.clear();
     this.aiming = false;
     this.sightsOn = false;
@@ -538,6 +547,11 @@ export class InputSampler {
       if (Math.abs(e.movementX) > MAX_MOVEMENT || Math.abs(e.movementY) > MAX_MOVEMENT) return;
       this.panX += e.movementX * 0.0025;
       this.panY += e.movementY * 0.0025;
+      return;
+    }
+    if (this.lookSink) {
+      // A browser jump (see MAX_MOVEMENT) isn't a flick.
+      if (Math.abs(e.movementX) <= MAX_MOVEMENT && Math.abs(e.movementY) <= MAX_MOVEMENT) this.lookSink(e.movementX, e.movementY);
       return;
     }
     if (e.movementX !== 0 || (e.movementY !== 0 && !this.stickMode)) this.looked = true;
