@@ -231,6 +231,15 @@ export class InputSampler {
   }
 
   sample(): InputCommand {
+    // Keys tapped on screen go down and up at once: the edge is all the game reads of them.
+    for (const code of this.touch.taps.splice(0)) {
+      this.press(code, true);
+      this.press(code, false);
+    }
+    if (this.touch.pick !== undefined) {
+      this.select = this.touch.pick;
+      this.touch.pick = undefined;
+    }
     const k = this.keys;
     const t = this.touch.axes();
     const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
