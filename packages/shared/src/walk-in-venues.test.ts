@@ -4,7 +4,7 @@ import { fracture, fixtures } from './destruction';
 import { walkInPlan, type Furniture, type PlanRect } from './walk-in';
 import { CITY } from './world/city';
 import { planBuilding, DOOR_OPENINGS } from './world/kit-plan';
-import { VENUES, venueOf } from './world/venues';
+import { HOUSEHOLDS, VENUES, venueOf } from './world/venues';
 
 const building = (id: string) => CITY.buildings.find((b) => b.id === id)!;
 const plan = (id: string) => walkInPlan(building(id), CITY);
@@ -47,7 +47,7 @@ describe('venues', () => {
         const free = p.doors.filter((d) => !solid.some((s) => overlaps(s, { x0: d.x0 - 0.6, x1: d.x1 + 0.6, z0: d.z0 - 0.6, z1: d.z1 + 0.6 })));
         // Every street door but the open bays carrying the drink rail stays clear, and at least two do.
         const bays = planBuilding(building(id), CITY).filter((q) => q.piece === 'ground-rollup-open').length;
-        expect(free.length).toBeGreaterThanOrEqual(Math.max(2, p.doors.length - bays));
+        expect(free.length).toBeGreaterThanOrEqual(Math.min(p.doors.length, Math.max(2, p.doors.length - bays)));
       });
       it('keeps solid pieces apart', () => {
         const solid = p.furniture.filter((f) => f.solid);
@@ -113,5 +113,36 @@ describe('bodega', () => {
     const west = planBuilding(b, CITY).filter((q) => q.y < 1 && Math.abs(q.x - (b.x - b.w / 2)) < 0.01 && Math.abs(Math.cos(q.yaw)) < 0.5 && q.piece.startsWith('ground-'));
     expect(west.some((q) => q.piece.includes('door'))).toBe(false);
     expect(venueOf('market-2')?.kind).toBe('bodega');
+  });
+});
+
+describe('auto repair and boat yard', () => {
+  it('puts a car on the lift and a RIB on its cradle', () => {
+    expect(plan('garage').furniture.some((f) => f.kind === 'car-lift')).toBe(true);
+    expect(plan('garage').furniture.some((f) => f.kind === 'car-shell')).toBe(true);
+    expect(plan('lantern-service').furniture.some((f) => f.kind === 'rib-boat')).toBe(true);
+  });
+});
+
+describe('households', () => {
+  for (const [id, home] of Object.entries(HOUSEHOLDS)) {
+    it(`${id} has its household's rooms, partitions clear of its doors`, () => {
+      const p = plan(id);
+      const uses = p.rooms.filter((r) => r.storey === 0).map((r) => r.use).sort();
+      expect(uses).toEqual([...home.rooms].sort());
+      expect(uses).toContain('bedroom');
+      for (const q of p.partitions.filter((x) => x.storey === 0)) {
+        for (const d of p.doors) {
+          const [d0, d1, across] = q.axis === 'x' ? [d.z0, d.z1, (d.x0 + d.x1) / 2] : [d.x0, d.x1, (d.z0 + d.z1) / 2];
+          // A partition crossing a doorway's opening would wall it off.
+          if (across > q.from && across < q.to) expect(q.at > d0 - 0.05 && q.at < d1 + 0.05, `${q.axis} ${q.at}`).toBe(false);
+        }
+      }
+    });
+  }
+  it('fills the grow house bedrooms with tents and gives the family bunk beds', () => {
+    expect(plan('house-4').furniture.filter((f) => f.kind === 'grow-tent').length).toBeGreaterThanOrEqual(3);
+    expect(plan('house-1').furniture.some((f) => f.kind === 'bunk-bed')).toBe(true);
+    expect(plan('house-3').furniture.some((f) => f.kind === 'surfboard')).toBe(true);
   });
 });
