@@ -4,7 +4,7 @@ interface GameDebug {
   snapshots: number;
   self: { x: number; z: number; vx: number; vz: number } | null;
   boardable: number;
-  vehicles: { id: number; x: number; z: number }[];
+  vehicles: { id: number; x: number; z: number; driver: number; speed: number; wrecked: boolean }[];
   setYaw(yaw: number): void;
   press(code: string, down: boolean): void;
   touch: { driving: boolean; stance: number };
@@ -123,18 +123,26 @@ test('phone: ENTER shows beside a car, tapping it swaps to the driving buttons, 
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
   const game = <T>(fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
-  // Walk to the car nearest the spawn (the stick would do it, but the page's own keys are steadier on a slow runner).
+  // Walk to the parked car nearest the spawn (the stick would do it, but the page's own keys are steadier on a slow
+  // runner). Not the Cheetah by id: on a shared shard server an earlier spec may have driven it off up the avenue and
+  // left it where a straight walk can't reach.
+  const car = await game((g) => {
+    const s = g.self!;
+    const parked = g.vehicles.filter((c) => c.driver === 0 && !c.wrecked && Math.abs(c.speed) < 0.5);
+    parked.sort((p, q) => Math.hypot(p.x - s.x, p.z - s.z) - Math.hypot(q.x - s.x, q.z - s.z));
+    return parked[0]!.id;
+  });
   await game((g) => g.press('KeyW', true));
   await expect
     .poll(
       () =>
-        page.evaluate(() => {
+        page.evaluate((id) => {
           const g = (window as unknown as { __game: GameDebug }).__game;
           const s = g.self!;
-          const v = g.vehicles.find((c) => c.id === 1)!;
+          const v = g.vehicles.find((c) => c.id === id)!;
           g.setYaw(Math.atan2(-(v.x - s.x), -(v.z - s.z)));
           return Math.hypot(v.x - s.x, v.z - s.z);
-        }),
+        }, car),
       { timeout: 45_000, intervals: [200] },
     )
     .toBeLessThan(3);
