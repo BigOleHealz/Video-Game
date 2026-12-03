@@ -227,6 +227,17 @@ import { Ragdolls, type Mode } from './ragdoll/ragdolls';
 import { BreakableWallsView, type WallLook } from './breakable-walls-view';
 import { downloadWorld, setupOfflineCache } from './offline/register';
 
+/**
+ * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
+ * though from the water or the air every bed and cleat in the bay is in view.
+ */
+const DETAIL = { plants: 90, foliage: 150, fittings: 60, baseModels: 150 } as const;
+/** Planting under a view's group: instanced plant models, foliage beds and hedges (not the architecture beside them). */
+const PLANTING = /^instances:|-foliage$|:hedges$|^lantern-cafe:/;
+const isPlanting = (mesh: THREE.Object3D): boolean => {
+  for (let o = mesh.parent; o; o = o.parent) if (PLANTING.test(o.name)) return true;
+  return false;
+};
 const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** Ragdoll parts that are the trunk: a round through a corpse there bleeds, but takes nothing off. */
 const TORSO_PARTS = new Set(['pelvis', 'abdomen', 'chest']);
@@ -485,7 +496,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Point lights come and go (interiors, light bars, flashes); the scene only ever holds this fixed set (light-pool.ts).
   const pointLights = new PointLightPool(renderer, world.scene, camera, profile.pointLights);
   /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
-  const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize);
+  const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
   const sim = new Simulation(layout);
@@ -691,6 +702,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
     const docks = buildDocks(layout, { deck: kit.material('deck'), timber: kit.material('piling') });
     world.scene.add(streets.group, docks.group);
+    // Cleats and ladders are instanced over every dock: a few pixels each from across the water.
+    smallCull.addRange(docks.group, DETAIL.fittings, (m) => (m as THREE.InstancedMesh).isInstancedMesh);
     // Their textures and fittings (cleats, ladders) download once the camera comes within drawing range of any deck.
     dockWake = {
       decks: layout.lands.filter((l) => l.piled),
@@ -741,6 +754,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange, profile.baseDetailRange);
       baseView = view;
       world.scene.add(view.group);
+      // The watchtowers and guard booth are sourced models of over a hundred parts each: from the bay, a few pixels.
+      smallCull.addRange(view.group, DETAIL.baseModels, (m) => /^base-(watchtower|guard-booth)$/.test(m.name));
       // Its windows are shot out like any others (shared world/base-glass.ts).
       glassView.attach(view.group);
       disposers.push(() => glassView.detach(view.group));
@@ -770,6 +785,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => divePromptLine.dispose());
   const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
+  smallCull.addRange(forecourt.group, DETAIL.foliage, isPlanting);
   disposers.push(() => forecourt.dispose());
   const clubLucero = new ClubLuceroView(profile.tier !== 'low');
   world.scene.add(clubLucero.group);
@@ -780,6 +796,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const lanternCafe = layout.buildings.some((b) => b.id === CAFE.id && b.open) ? new LanternCafeView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1, sim.destruction) : null;
   if (lanternCafe) {
     world.scene.add(lanternCafe.group);
+    smallCull.addRange(lanternCafe.group, DETAIL.plants, isPlanting);
     glassView.attach(lanternCafe.group);
     const skin = { refresh: () => lanternCafe.refresh() };
     destructionView.addSkin(skin);
@@ -797,6 +814,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let inClub = false;
   const garden = new CasinoGardenView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(garden.group);
+  smallCull.addRange(garden.group, DETAIL.foliage, isPlanting);
   disposers.push(() => garden.dispose());
   const terrace = new CasinoTerraceView(layout.lands, { shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, models: profile.tier !== 'low', lean: profile.tier === 'low', shimmer: profile.water.refraction }, haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(terrace.group);
@@ -817,6 +835,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     : null;
   if (lanternPark) {
     world.scene.add(lanternPark.group);
+    smallCull.addRange(lanternPark.group, DETAIL.plants, isPlanting);
     // The overlook's glass balustrade breaks like any other glass.
     glassView.attach(lanternPark.group);
     disposers.push(() => { glassView.detach(lanternPark.group); lanternPark.dispose(); });
@@ -1378,6 +1397,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (car === (predictor?.state?.vehicle ?? 0)) fx.jolt(Math.min(0.18, 0.05 + speed / 120));
   };
   const pelvis = new THREE.Vector3();
+  const viewTarget = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);
   const touchUi = detectTouch(location.search);
@@ -4432,7 +4452,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       refracted.visible = !underwater.submerged;
       refracted.position.y = underwater.group.visible ? -0.6 : 0;
     }
-    world.follow(target, camera);
+    // The screenshot camera stands in for a player where it looks: the sun's shadow box follows that, as the cells do.
+    world.follow(debug.view ? viewTarget.fromArray(debug.view, 3) : target, camera);
     const cx = camera.position.x;
     const cz = camera.position.z;
     if (dockWake && dockWake.decks.some((d) => Math.hypot(Math.max(d.west - cx, 0, cx - d.east), Math.max(d.north - cz, 0, cz - d.south)) < profile.drawDistance)) {
