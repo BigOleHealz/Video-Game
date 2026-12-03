@@ -84,26 +84,7 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
   p.x = moved.x;
   p.z = moved.z;
   const floor = physics.floorAt(p.x, p.z);
-  // Into the deep end of the Beach Club's pool: swimming from where they meet its swimming depth.
-  if (poolSurfaceAt(p.x, p.z) !== undefined && poolFloorAt(p.x, p.z) < swimRestY(p.x, p.z) && p.y - down <= swimRestY(p.x, p.z)) {
-    const [vx, vz] = [p.vx, p.vz];
-    startSwimming(p, p.x, p.z);
-    p.vx = vx;
-    p.vz = vz;
-    physics.placeCharacter(pid, p.x, p.y, p.z);
-    // Water breaks the fall: no landing, so no hard-landing knockdown or damage.
-    return null;
-  }
-  // Into the bay (off a bridge's parapet): swimming from where they meet the floor's height, which over open water is
-  // only there for the walk. Water breaks the fall.
-  if (p.y - down <= floor && overOpenWater(pid, p, physics, down)) {
-    const [vx, vz] = [p.vx * 0.5, p.vz * 0.5];
-    startSwimming(p, p.x, p.z);
-    p.vx = vx;
-    p.vz = vz;
-    physics.placeCharacter(pid, p.x, p.y, p.z);
-    return null;
-  }
+  if (splashDown(pid, p, physics, down)) return null;
   const drop = physics.groundBelow(pid, down);
   let landing: Landing | null = null;
   if (drop !== null || p.y - down <= floor) {
@@ -120,4 +101,33 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
   }
   physics.placeCharacter(pid, p.x, p.y, p.z);
   return landing;
+}
+
+/**
+ * Coming down `down` metres into water this tick: the Beach Club's deep end, or the open bay (off a bridge's parapet,
+ * out of the sky). They swim from where they meet it, and the water breaks the fall (no landing). Returns true when it did.
+ */
+export function splashDown(pid: number, p: PlayerState, physics: PhysicsWorld, down: number): boolean {
+  const floor = physics.floorAt(p.x, p.z);
+  // Into the deep end of the Beach Club's pool: swimming from where they meet its swimming depth.
+  if (poolSurfaceAt(p.x, p.z) !== undefined && poolFloorAt(p.x, p.z) < swimRestY(p.x, p.z) && p.y - down <= swimRestY(p.x, p.z)) {
+    const [vx, vz] = [p.vx, p.vz];
+    startSwimming(p, p.x, p.z);
+    p.vx = vx;
+    p.vz = vz;
+    physics.placeCharacter(pid, p.x, p.y, p.z);
+    // Water breaks the fall: no landing, so no hard-landing knockdown or damage.
+    return true;
+  }
+  // Into the bay (off a bridge's parapet): swimming from where they meet the floor's height, which over open water is
+  // only there for the walk. Water breaks the fall.
+  if (p.y - down <= floor && overOpenWater(pid, p, physics, down)) {
+    const [vx, vz] = [p.vx * 0.5, p.vz * 0.5];
+    startSwimming(p, p.x, p.z);
+    p.vx = vx;
+    p.vz = vz;
+    physics.placeCharacter(pid, p.x, p.y, p.z);
+    return true;
+  }
+  return false;
 }

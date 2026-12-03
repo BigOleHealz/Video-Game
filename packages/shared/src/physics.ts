@@ -538,6 +538,19 @@ export class PhysicsWorld {
   }
 
   /**
+   * How far a character could rise before their head meets something, looking at most `reach` up, or null when nothing
+   * is that close: groundBelow's feeler swept upward (a jetpack flyer under a roof or a balcony).
+   */
+  headroom(id: number, reach: number): number | null {
+    this.flush();
+    const t = this.character(id);
+    const at = { x: t.x, y: t.y + (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
+    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: 1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle));
+    if (!hit) return null;
+    return Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET);
+  }
+
+  /**
    * Moves someone in the air by `dx, dz` with their feet at `y` (set by the fall, not by the ground), sliding along
    * walls and anything else at their height. Returns the resolved position.
    */
