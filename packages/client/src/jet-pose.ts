@@ -31,12 +31,26 @@ const local = new THREE.Quaternion();
 /**
  * The jetpack's flying pose on top of the clips: the body upright, hanging under the pack with its legs down (the
  * jump's air frame, held, set in main.ts), tilted at the hips toward where it's flying. Turning the pelvis bone turns
- * everything on it (spine, legs, arms) about the hips, and the clips set the bone afresh each frame, so nothing builds
- * up. After landing the lean eases back out. Per world session; `clear()` with it.
+ * everything on it (spine, legs, arms) about the hips. After landing the lean eases back out. Per world session;
+ * `clear()` with it.
+ *
+ * The mixer only rewrites a bone whose keyframe value changes, and the held air frame never changes, so the clips
+ * don't reset the pelvis each frame: `unpose()` must put the bone back before they run, or each frame's lean stacks
+ * on the last and the body tumbles end over end.
  */
 export class JetPose {
   private readonly leans = new Map<number, { x: number; z: number }>();
   private readonly pelvises = new WeakMap<THREE.Object3D, THREE.Bone | null>();
+  /** The pelvis each flyer's lean last turned, and its rotation before that, to put back. */
+  private readonly posed = new Map<number, { bone: THREE.Bone; base: THREE.Quaternion }>();
+
+  /** Before the clips run: puts back the rotation last frame's lean turned the pelvis from. */
+  unpose(id: number): void {
+    const p = this.posed.get(id);
+    if (!p) return;
+    p.bone.quaternion.copy(p.base);
+    this.posed.delete(id);
+  }
 
   /** After the clips and before anything placed from the bones (the pack, the guns' IK). */
   apply(id: number, avatar: THREE.Object3D, flying: boolean, vx: number, vz: number, dt: number): void {
@@ -56,6 +70,8 @@ export class JetPose {
       this.pelvises.set(avatar, pelvis);
     }
     if (!pelvis?.parent) return;
+    this.unpose(id);
+    this.posed.set(id, { bone: pelvis, base: pelvis.quaternion.clone() });
     // Tipping the top toward the velocity: about the horizontal axis at right angles to it (up × v).
     axis.set(now.z / angle, 0, -now.x / angle);
     lean.setFromAxisAngle(axis, angle);
@@ -66,10 +82,12 @@ export class JetPose {
   }
 
   remove(id: number): void {
+    this.unpose(id);
     this.leans.delete(id);
   }
 
   clear(): void {
+    for (const id of [...this.posed.keys()]) this.unpose(id);
     this.leans.clear();
   }
 }
