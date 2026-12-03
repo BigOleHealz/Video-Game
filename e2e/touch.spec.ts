@@ -7,7 +7,8 @@ interface GameDebug {
   vehicles: { id: number; x: number; z: number }[];
   setYaw(yaw: number): void;
   press(code: string, down: boolean): void;
-  touch: { driving: boolean };
+  touch: { driving: boolean; stance: number };
+  yaw: number;
 }
 const self = (page: Page) => page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.self);
 
@@ -23,7 +24,11 @@ test('phone: left stick walks, right drag looks, buttons show', async ({ browser
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
 
   await expect(page.locator('.tc-layer')).toBeVisible();
-  await expect(page.locator('.tc-sprint')).toBeVisible();
+  // No SPRINT or PRONE or MAP buttons: the stick sprints, CROUCH holds to prone, the minimap opens the map.
+  await expect(page.locator('.tc-sprint')).toBeHidden();
+  await expect(page.locator('.tc-prone')).toHaveCount(0);
+  await expect(page.locator('.tc-map')).toHaveCount(0);
+  await expect(page.locator('.tc-crouch')).toBeVisible();
   // ENTER shows only while something is in reach to enter (the spawn is a few metres from a parked car, so either way
   // the button agrees with what the game says a press would do).
   await expect.poll(async () => (await page.locator('.tc-use').isVisible()) === ((await page.evaluate(() => (window as unknown as { __game: { boardable: number } }).__game.boardable)) > 0)).toBe(true);
@@ -51,16 +56,14 @@ test('phone: left stick walks, right drag looks, buttons show', async ({ browser
   await context.close();
 });
 
-test('phone: the WEAPON button switches weapons and RELOAD shows for guns', async ({ browser }) => {
+test('phone: RELOAD and AIM show for guns, with no WEAPON button (MORE has the slots)', async ({ browser }) => {
   const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('http://127.0.0.1:5173/?play&quality=low');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
-  const weapon = () => page.evaluate(() => (window as unknown as { __game: { weapon: number } }).__game.weapon);
-
-  await expect(page.locator('.tc-switch')).toHaveText('CARBINE');
+  await expect(page.locator('.tc-switch')).toBeHidden();
   await expect(page.locator('.tc-reload')).toBeVisible();
   // The sound button, at its longest label, stays clear of every touch button (it used to cover AIM in landscape).
   const overlaps = await page.evaluate(() => {
@@ -83,10 +86,6 @@ test('phone: the WEAPON button switches weapons and RELOAD shows for guns', asyn
   await expect.poll(fov, { timeout: 10_000 }).toBeLessThan(50);
   await page.locator('.tc-scope').tap();
   await expect.poll(fov, { timeout: 10_000 }).toBeGreaterThan(59);
-  const before = await weapon();
-  await page.locator('.tc-switch').tap();
-  await expect.poll(weapon, { timeout: 10_000 }).not.toBe(before);
-  await expect(page.locator('.tc-switch')).toHaveText('SIDEARM');
   expect(errors).toEqual([]);
   await context.close();
 });
@@ -155,6 +154,48 @@ test('phone: ENTER shows beside a car, tapping it swaps to the driving buttons, 
   await page.locator('.tc-use').tap();
   await expect.poll(() => game((g) => g.touch.driving), { timeout: 15_000 }).toBe(false);
   await expect(page.locator('.tc-jump')).toBeVisible();
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('phone: holding FIRE and dragging turns the view; the minimap opens the map; CROUCH taps crouch and holds prone', async ({ browser }) => {
+  const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('http://127.0.0.1:5173/?play&quality=low');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  const game = <T>(fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
+  const cdp = await context.newCDPSession(page);
+  const centre = async (sel: string) => {
+    const r = (await page.locator(sel).boundingBox())!;
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  };
+
+  for (const sel of ['.tc-fire', '.tc-fire2']) {
+    const c = await centre(sel);
+    const yaw0 = await game((g) => g.yaw);
+    await touch(cdp, 'touchStart', [{ ...c, id: 1 }]);
+    for (let i = 1; i <= 8; i++) await touch(cdp, 'touchMove', [{ x: c.x + i * 12, y: c.y, id: 1 }]);
+    await page.waitForTimeout(200);
+    await touch(cdp, 'touchEnd', []);
+    expect(Math.abs((await game((g) => g.yaw)) - yaw0), `${sel} drag turns the view`).toBeGreaterThan(0.2);
+  }
+
+  // Crouch: a tap crouches, a hold goes prone.
+  const cr = await centre('.tc-crouch');
+  await touch(cdp, 'touchStart', [{ ...cr, id: 2 }]);
+  await touch(cdp, 'touchEnd', []);
+  await expect.poll(() => game((g) => g.touch.stance), { timeout: 10_000 }).toBe(1);
+  await touch(cdp, 'touchStart', [{ ...cr, id: 2 }]);
+  await page.waitForTimeout(700);
+  await touch(cdp, 'touchEnd', []);
+  await expect.poll(() => game((g) => g.touch.stance), { timeout: 10_000 }).toBe(2);
+
+  // The minimap is the map button.
+  await expect(page.locator('.mp.on')).toHaveCount(0);
+  await page.locator('.mm').tap();
+  await expect(page.locator('.mp.on')).toHaveCount(1);
   expect(errors).toEqual([]);
   await context.close();
 });
