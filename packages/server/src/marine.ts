@@ -11,11 +11,14 @@ import {
   raySphere,
   seabedY,
   SHELF_BOUNDS,
+  shelteredInWreck,
   Species,
   SPECIES,
   SWIM_DRAFT,
   TICK_DT,
   WATER_LEVEL,
+  wreckTopNear,
+  wreckTouches,
   type MarineSnapshot,
   type Ray,
   type Rng,
@@ -460,17 +463,26 @@ export class Marine {
     if (s.bitten) this.hooks.wound(s.target, tick);
     const chest = p.y + SWIM_DRAFT - 0.1;
     const reach = (SPECIES[Species.Shark].length / 2) * s.scale;
+    const sheltered = shelteredInWreck(p.x, p.y, p.z);
     if (s.phase === MarinePhase.Stalk) {
-      // Circle the swimmer just under the surface, fin out.
+      // Circle the swimmer just under the surface, fin out. One sheltering in the shipwreck is circled from over the
+      // steel round them, close enough to be seen through the hatches, until they come out.
       const around = headingTo(p.x, p.z, s.x, s.z);
       const ahead = around - 0.55;
       const gx = p.x - Math.sin(ahead) * STALK_RADIUS;
       const gz = p.z - Math.cos(ahead) * STALK_RADIUS;
-      this.swim(s, gx, gz, 2.4, 0.55, 1.4, 2.5);
-      if (tick >= s.until) {
+      const depth = sheltered ? WATER_LEVEL - Math.max(p.y + 4, wreckTopNear(p.x, p.z, STALK_RADIUS + 2) + 2.5) : 0.55;
+      this.swim(s, gx, gz, 2.4, depth, 1.4, 2.5);
+      if (sheltered) s.until = Math.max(s.until, tick + toTicks(1));
+      else if (tick >= s.until) {
         s.phase = MarinePhase.Charge;
         s.until = tick + toTicks(CHARGE_TIMEOUT);
       }
+      return;
+    }
+    // Into the wreck mid-run or mid-bite: the shark lets go and sheers off to circle again.
+    if (sheltered && (s.phase === MarinePhase.Charge || s.phase === MarinePhase.Bite)) {
+      this.retreat(s, tick);
       return;
     }
     if (s.phase === MarinePhase.Charge) {
@@ -871,20 +883,37 @@ export class Marine {
     a.speed += clamp(speed - a.speed, -accel * TICK_DT, accel * TICK_DT);
     const nx = a.x - Math.sin(a.yaw) * a.speed * TICK_DT;
     const nz = a.z - Math.cos(a.yaw) * a.speed * TICK_DT;
-    // Holding still (a grazing manatee) needs no check.
+    // Holding still (a grazing manatee) needs no check. Nosed into the shipwreck's side: up and over it.
+    const walled = a.speed >= 0.01 && this.inWreck(a, nx, a.y, nz);
     if (a.speed < 0.01) {
       // stays put
-    } else if (openWater(this.lands, nx, nz, minDepth, pad * 0.5)) {
+    } else if (!walled && openWater(this.lands, nx, nz, minDepth, pad * 0.5)) {
       a.x = nx;
       a.z = nz;
-    } else a.speed *= 0.5;
-    // Depth: eased, never through the seabed or out of the water.
-    const floor = seabedY(this.lands, a.x, a.z) + 0.6;
+    } else a.speed = Math.max(walled ? 0.6 : 0, a.speed * 0.5);
+    // Depth: eased, never through the seabed (or the wreck's steel) or out of the water.
+    const floor = Math.max(seabedY(this.lands, a.x, a.z), wreckTopNear(a.x, a.z, this.girth(a)) + this.girth(a)) + 0.6;
     const ty = clamp(WATER_LEVEL - depth, floor, WATER_LEVEL - 0.2);
-    const dy = clamp(ty - a.y, -1.2 * TICK_DT, 1.2 * TICK_DT) * (hunting ? 2 : 1);
+    let dy = clamp(ty - a.y, -1.2 * TICK_DT, 1.2 * TICK_DT) * (hunting ? 2 : 1);
+    if (walled) dy = 1.2 * TICK_DT * 2;
+    if (this.inWreck(a, a.x, a.y + dy, a.z)) dy = 0;
     a.y += dy;
     const level = Math.atan2(dy / TICK_DT, Math.max(0.5, a.speed));
     a.pitch += (clamp(level, -0.6, 0.6) - a.pitch) * Math.min(1, 4 * TICK_DT);
+  }
+
+  /** Half an animal's girth plus a margin (m): how close its body comes to the wreck's steel. */
+  private girth(a: Animal): number {
+    return 0.25 + SPECIES[a.species].length * a.scale * 0.08;
+  }
+
+  /** Whether an animal at (x, y, z) would be in the shipwreck's steel: its middle, nose or tail. */
+  private inWreck(a: Animal, x: number, y: number, z: number): boolean {
+    const r = this.girth(a);
+    const half = (SPECIES[a.species].length * a.scale) / 2;
+    const fx = -Math.sin(a.yaw) * half;
+    const fz = -Math.cos(a.yaw) * half;
+    return wreckTouches(x, y, z, r) || wreckTouches(x + fx, y, z + fz, r) || wreckTouches(x - fx, y, z - fz, r);
   }
 
   /** Open water `look` metres ahead of an animal on `heading` (a method, not a closure made every tick). */

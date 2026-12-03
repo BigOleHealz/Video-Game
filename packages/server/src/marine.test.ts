@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, CITY, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { aimRay, CITY, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
 import { BURST_SHOWN, FRENZY_BURST, FRENZY_SHARKS, GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
 
@@ -398,4 +398,63 @@ describe('sea life', () => {
       expect(late.room.marine.parry(late.shark.id, late.room.tick)).toBe(false);
     });
   });
+
+  it('keeps a diver inside the shipwreck safe: the shark circles over the steel and never comes through it', () => {
+    const room = new Room(CITY, { marine: true });
+    const bow = WRECK_SECTIONS[0]!;
+    // In the aft hold, under the deck beside the hatch.
+    const at = sectionToWorld(bow, 0, 4, TANK_TOP + 0.1);
+    const id = room.addPlayer().id;
+    room.sim.setPlayer(id, { x: at.x, y: at.y, z: at.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim, air: 25 });
+    const p = room.sim.players.get(id)!;
+    p.scuba = true;
+    expect(shelteredInWreck(p.x, p.y, p.z)).toBe(true);
+    let circled = 0;
+    for (let i = 0; i < ticks(SHARK_GRACE + 60); i++) {
+      room.step();
+      p.y = at.y;
+      for (const a of room.marine.animals) expect(wreckTouches(a.x, a.y, a.z, 0.15), `species ${a.species} in the wreck at ${a.x.toFixed(1)},${a.y.toFixed(1)},${a.z.toFixed(1)}`).toBe(false);
+      const shark = room.marine.animals.find((a) => a.target === id);
+      if (shark) {
+        expect(shark.phase === MarinePhase.Stalk || shark.phase === MarinePhase.Retreat).toBe(true);
+        if (shark.phase === MarinePhase.Stalk && Math.hypot(shark.x - p.x, shark.z - p.z) < 25) circled++;
+      }
+    }
+    expect(p.health).toBe(MAX_HEALTH);
+    // It found them and hung about, circling.
+    expect(circled).toBeGreaterThan(ticks(20));
+  });
+
+  it('a shark charging a diver on the far side of the hull goes up and over it, not through', () => {
+    const room = new Room(CITY, { marine: false });
+    const marine = new Marine(room.sim, createRng(4), { sharks: 1, pods: 0, manateeGroups: 0 });
+    const shark = marine.animals[0]!;
+    const bow = WRECK_SECTIONS[0]!;
+    // A diver low beside the hull's starboard side, out in the open; the shark low off the port side.
+    const diverAt = sectionToWorld(bow, 2, 8, TANK_TOP);
+    const id = room.addPlayer().id;
+    room.sim.setPlayer(id, { x: diverAt.x, y: diverAt.y, z: diverAt.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim, air: 25 });
+    const p = room.sim.players.get(id)!;
+    p.scuba = true;
+    expect(shelteredInWreck(p.x, p.y, p.z)).toBe(false);
+    const from = sectionToWorld(bow, 2, -12, TANK_TOP + 1);
+    Object.assign(shark, { x: from.x, z: from.z, y: from.y, yaw: Math.atan2(-(diverAt.x - from.x), -(diverAt.z - from.z)), target: id, phase: MarinePhase.Charge, until: ticks(30) });
+    let over = false;
+    for (let i = 0; i < ticks(25) && shark.phase === MarinePhase.Charge; i++) {
+      marine.step(i);
+      expect(wreckTouches(shark.x, shark.y, shark.z, 0.15)).toBe(false);
+      const v = sectionToLocalV(bow, shark.x, shark.z);
+      if (Math.abs(v) < 4) {
+        over = true;
+        expect(shark.y).toBeGreaterThan(bow.y + MAIN_DECK);
+      }
+    }
+    // It got across (over the deck) to the diver.
+    expect(over).toBe(true);
+  });
 });
+
+/** How far across a section (its v, starboard +) a world point lies. */
+function sectionToLocalV(s: (typeof WRECK_SECTIONS)[number], x: number, z: number): number {
+  return (x - s.x) * Math.sin(s.yaw) + (z - s.z) * Math.cos(s.yaw);
+}
