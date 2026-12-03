@@ -4164,7 +4164,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
-    hotelLobby.update(camera.position, 1 - world.night);
+    // Only once the player stands somewhere: before the first snapshot the camera sits at the origin, 20 m from the
+    // hotel, and building there fetched its chandeliers, piano and hall light (5 MB) into every first download.
+    if (self) hotelLobby.update(camera.position, 1 - world.night);
     clubInterior?.update(frameDt, camera.position, estatePeople(self, remotes));
     // The club has no windows: inside it, daylight and the sky's light are off and the room's own lights and neon do the work.
     // Inside means the player is (the camera, for a debug view): a camera swung through the wall from the sidewalk isn't,
