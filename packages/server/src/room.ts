@@ -247,8 +247,10 @@ export class Room {
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
   /** An e2e server's one scheduled blast (BLAST_AT), at a tick. */
   private blastAt: { x: number; y: number; z: number; tick: number } | null;
+  /** A screenshot server's one fire (FIRE_AT), at a tick. */
+  private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
@@ -275,6 +277,7 @@ export class Room {
     // A civilian at a fixed post (end-to-end tests that need someone who stays put to shoot).
     if (options.pedAt) this.peds.post(options.pedAt.x, options.pedAt.z, options.pedAt.yaw, 0);
     this.blastAt = options.blastAt ?? null;
+    this.fireAt = options.fireAt ?? null;
     // Dogs on leashes (tests default to none). A bite hurts like a punch and goes out as a swing, for the sound.
     this.dogs = new Dogs(this.sim, {
       // A K9's handler is an officer; everyone else's dog is walked by a pedestrian.
@@ -327,6 +330,7 @@ export class Room {
       ignite: (id, tick, attacker) => this.combat.ignite(id, tick, attacker),
       pools: (tick) => this.combat.throwables.fireList().filter((f) => tick >= f.tick).map((f) => ({ x: f.x, y: f.y, z: f.z, radius: fireRadius(f, tick), by: f.thrower ?? 0 })),
       burningCars: () => [...this.combat.burning.keys()].map((id) => this.sim.vehicles.get(id)).filter((v) => !!v),
+      breakGlass: (x, y, z, r) => this.glass.breakNear(x, y, z, r),
       touched: (building, tick) => this.rebuilds.touch(building, tick),
     }, (options.seed ?? 1) + 47);
     this.combat.buildingFire = this.buildingFire;
@@ -712,6 +716,7 @@ export class Room {
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.
     if (this.blastAt && this.tick === this.blastAt.tick) this.combat.blast(this.blastAt.x, this.blastAt.y, this.blastAt.z, this.tick);
+    if (this.fireAt && this.tick === this.fireAt.tick) this.buildingFire.light(this.buildingFire.cells.nearest(this.fireAt.x, this.fireAt.y, this.fireAt.z, 4), this.tick);
     // The bridges' leaves: up on their schedule, or early for a tall boat at the opening; everything moves on them.
     if (this.drawbridges) this.sim.physics.bridges.forEach((b, i) => stepBridge(this.sim.bridgeStates[i]!, this.tick, this.tallBoatAt(b)));
     this.sim.setBridgeTick(this.tick);

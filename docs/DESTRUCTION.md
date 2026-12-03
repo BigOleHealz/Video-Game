@@ -75,10 +75,18 @@ The last open item of phase 3. Buildings catch fire, it spreads room to room and
 
 **Sync:** a `BuildingFire` state message (not a log), sent when the set changes and to each newcomer: every lit or burnt-out cell with its lit tick, 7 bytes each. A late joiner sees fires at the right stage and the burnt-out cells.
 
-**Client (`client/src/building-fire-view.ts`), all from the shared particle pools (no new draws, no new lights: `lightKeyChanges` stays 0):**
-- Flames in the nearest burning cells (Low 4, Medium 10, High 16), licking out of the room's floor and the openings round it, with the existing shared flame light flickering over the nearest one.
-- One smoke column per burning building, from its roof, as tall and dark as how much of it burns: black and thick at full blaze, visible from across the bay, thinning grey as it burns out. Columns for the far ones on Low too (a few particles each), so a fire is visible from anywhere.
-- Burnt-out cells smoulder thinly for a minute.
+**Client (`client/src/building-fire-view.ts`, built), no new draws and no new lights (`lightKeyChanges` stays 0):**
+- Flames in the nearest burning rooms (Low 4, Medium 10, High 16, within 160 m; a room in full blaze before a dying one): the Molotov pools' flame sheets (`fire-sheets.ts`, the same single draw, via `ThrowablesView.moreFires`), three fires over each room's floor at seeded spots and one licking out of its facade, plus embers and smoke rolling out of the room (`fx.cellFire`). The effects' shared fire light, where the tier has one, follows the nearest.
+- One smoke column per burning building, the nearest ones (Low 2, Medium 6, High 8), from the top of its burning rooms (`fx.fireColumn`): big slow puffs, black at full blaze and greying as it burns out, 50 m and more tall and plain from across the bay.
+- A room fully alight bursts the windows round it (server, once per room), so the flames show through.
+
+![A shop ablaze: flames in its windows, smoke rolling off the roof](../reference/destruction/fire-ablaze.png)
+
+![A minute later: the roof burnt through into the rooms, the building next door caught](../reference/destruction/fire-burnt-through.png)
+
+![The smoke columns from across the bay](../reference/destruction/fire-smoke-far.png)
+
+Next: scorch (burnt-out rooms and the facade over their windows darkened), fire sounds, and the debug hook `FIRE_AT=x,y,z,seconds` on the server lights the room nearest that point (screenshots).
 
 **Firefighting:** not in the first cut. A burning building burns out by itself in a few minutes. Later: fire trucks that drive to a fire and hose it down (cells they spray stop spreading and go out), and a hand extinguisher. Water already puts out burning people.
 
