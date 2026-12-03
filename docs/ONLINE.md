@@ -113,6 +113,8 @@ Render's horizontal scaling (several instances of one service) load-balances con
 
 ## Paid player feature requests (O5)
 
+**The build spec is `docs/FEATURE-REQUESTS.md`** (2026-12-03). It supersedes the details below where they differ; this section keeps the original reasoning.
+
 The idea: a player describes a feature, Claude scopes it and estimates what it costs to build, the player sees a price with a markup, pays, and Claude builds it. Friends get links that skip payment, which doubles as the testing pipeline.
 
 ### Honest problems first

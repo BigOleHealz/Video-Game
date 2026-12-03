@@ -4,6 +4,7 @@ import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
 import { dogsFor } from './dogs';
 import { accountsFromEnv } from './accounts/setup';
+import { featureRequestsFromEnv } from './feature-requests/setup';
 import { WARM_UP_TICKS } from './warmup';
 
 const port = Number(process.env.PORT ?? 8787);
@@ -69,8 +70,10 @@ const warmUpTicks = process.env.WARMUP_TICKS !== undefined ? Number(process.env.
 
 // Accounts (O2): Google sign-in through Supabase, saved progress in Postgres. Off unless configured (accounts/setup.ts).
 const accounts = await accountsFromEnv(process.env);
+// Player feature requests (O5): off unless FEATURE_REQUESTS=1 (feature-requests/setup.ts, docs/FEATURE-REQUESTS.md).
+const featureRequests = featureRequestsFromEnv(process.env, accounts);
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, warmUpTicks });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

@@ -1,0 +1,123 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { AIRSPACE_MARGIN } from './aircraft';
+import { CASINO_STATICS } from './casino/geometry';
+import { TOWER_STATICS } from './towers/geometry';
+import { TICK_DT } from './constants';
+import type { InputCommand } from './input';
+import { openWater } from './marine';
+import { Buttons } from './movement';
+import { initPhysics } from './physics';
+import { REEF_SITES, waterClarity, WRECKS } from './reefs';
+import { Simulation } from './sim';
+import { startSwimming, SWIM_DRAFT } from './swim';
+import {
+  BAY_BOUNDS,
+  DEEP_DEPTH,
+  DEEP_WRECK_SITE,
+  deepSeabedY,
+  FLOOR_DEPTH,
+  inBay,
+  LAND_REACH,
+  offshoreDrop,
+  outsideShelf,
+  POCKET_ZONE,
+  seabedY,
+  SHELF_BOUNDS,
+  WATER_LEVEL,
+} from './water';
+import { CITY_WITH_BASE } from './world/military';
+
+beforeAll(() => initPhysics());
+
+const lands = CITY_WITH_BASE.lands;
+const inside = (b: { west: number; east: number; north: number; south: number }, x: number, z: number, pad = 0) => x >= b.west + pad && x <= b.east - pad && z >= b.north + pad && z <= b.south - pad;
+
+describe('the open sea past the islands', () => {
+  it('keeps every land well inside the plateau, so past it no shore shapes the seabed', () => {
+    for (const l of lands) {
+      expect(inside(SHELF_BOUNDS, l.west, l.north, LAND_REACH + 10), `${l.west},${l.north}`).toBe(true);
+      expect(inside(SHELF_BOUNDS, l.east, l.south, LAND_REACH + 10), `${l.east},${l.south}`).toBe(true);
+    }
+  });
+
+  it('slopes from the bay floor over a drop-off into deep water, smoothly and only ever down', () => {
+    expect(offshoreDrop(0)).toBe(0);
+    let last = WATER_LEVEL - FLOOR_DEPTH;
+    for (let o = 0; o <= 1200; o += 0.5) {
+      const y = deepSeabedY(SHELF_BOUNDS.east + o, -200);
+      expect(y).toBeLessThanOrEqual(last + 1e-9);
+      // No cliff: never steeper than about 45 degrees.
+      expect(last - y).toBeLessThan(0.5 * 1.05);
+      last = y;
+    }
+    // Deep past the wall, and deepest far out.
+    expect(WATER_LEVEL - deepSeabedY(SHELF_BOUNDS.east + 80, -200)).toBeGreaterThan(40);
+    expect(WATER_LEVEL - last).toBeCloseTo(DEEP_DEPTH, 3);
+    // seabedY carries on into it: on the plateau's open floor it's the bay floor, out at sea the deep.
+    expect(seabedY(lands, 230, -560)).toBeCloseTo(WATER_LEVEL - FLOOR_DEPTH, 9);
+    expect(seabedY(lands, 500, -200)).toBe(deepSeabedY(500, -200));
+    expect(seabedY(lands, 500, -200)).toBeLessThan(WATER_LEVEL - 45);
+  });
+
+  it('runs out to about the airspace edge on every side', () => {
+    const [w, e, n, s] = [Math.min(...lands.map((l) => l.west)), Math.max(...lands.map((l) => l.east)), Math.min(...lands.map((l) => l.north)), Math.max(...lands.map((l) => l.south))];
+    for (const [edge, land] of [[BAY_BOUNDS.west, w], [BAY_BOUNDS.east, e], [BAY_BOUNDS.north, n], [BAY_BOUNDS.south, s]] as const) {
+      expect(Math.abs(Math.abs(edge - land) - AIRSPACE_MARGIN)).toBeLessThan(50);
+    }
+    expect(inBay(-800, -1050)).toBe(true);
+    expect(inBay(650, 650)).toBe(true);
+    expect(inBay(BAY_BOUNDS.east + 1, 0)).toBe(false);
+  });
+
+  it('fences off the pocket rooms south of the mainland, over the plateau\'s floor', () => {
+    for (const b of [...CASINO_STATICS, ...TOWER_STATICS].filter((s) => s.z > 100)) {
+      expect(inside(POCKET_ZONE, b.x - b.hx, b.z - b.hz, 3) && inside(POCKET_ZONE, b.x + b.hx, b.z + b.hz, 3)).toBe(true);
+    }
+    expect(inside(SHELF_BOUNDS, POCKET_ZONE.west, POCKET_ZONE.north, 20) && inside(SHELF_BOUNDS, POCKET_ZONE.east, POCKET_ZONE.south, 20)).toBe(true);
+    // The floor under the rooms stays the bay floor (props and seats there query it).
+    for (let x = POCKET_ZONE.west; x <= POCKET_ZONE.east; x += 8) expect(seabedY(lands, x, POCKET_ZONE.south)).toBeCloseTo(WATER_LEVEL - FLOOR_DEPTH, 9);
+    expect(inBay(0, 170)).toBe(false);
+    expect(openWater(lands, 0, 170, 2)).toBe(false);
+    expect(openWater(lands, 0, 300, 2)).toBe(true);
+  });
+
+  it('keeps a deep, clear spot for a big wreck, away from the reefs', () => {
+    const { x, z, radius } = DEEP_WRECK_SITE;
+    expect(outsideShelf(x, z)).toBeGreaterThan(80);
+    for (let a = 0; a < Math.PI * 2; a += 0.5) {
+      const depth = WATER_LEVEL - seabedY(lands, x + Math.cos(a) * radius, z + Math.sin(a) * radius);
+      expect(depth).toBeGreaterThan(35);
+    }
+    expect(openWater(lands, x, z, 40, radius)).toBe(true);
+    for (const s of [...REEF_SITES, ...WRECKS]) expect(Math.hypot(s.x - x, s.z - z)).toBeGreaterThan(radius + 100);
+    // Open ocean water there: blue and clear.
+    expect(waterClarity(x, z)).toBe(1);
+  });
+
+  it('walls the sea off from the deep floor up, so nobody slips under the edge', () => {
+    const sim = new Simulation(CITY_WITH_BASE);
+    const y = WATER_LEVEL - DEEP_DEPTH + 1;
+    // Low along the deep floor toward the east edge, and toward the pocket fence from the south.
+    expect(sim.physics.raycast(BAY_BOUNDS.east - 20, y, 0, 1, 0, 0, 40)?.t).toBeLessThan(25);
+    expect(sim.physics.raycast(0, WATER_LEVEL - FLOOR_DEPTH + 0.5, POCKET_ZONE.south + 20, 0, 0, -1, 40)?.t).toBeLessThan(25);
+    sim.dispose();
+  });
+
+  it('lets a swimmer far offshore dive to the deep floor and stop just above it', () => {
+    const sim = new Simulation(CITY_WITH_BASE);
+    const { x, z } = DEEP_WRECK_SITE;
+    sim.setPlayer(1, { x, y: WATER_LEVEL, z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    const p = sim.players.get(1)!;
+    startSwimming(p, x, z);
+    p.scuba = true;
+    let seq = 0;
+    const still: Omit<InputCommand, 'seq'> = { moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Dive };
+    for (let i = 0; i < 30 * 60; i++) sim.applyInput(1, { seq: ++seq, ...still }, TICK_DT);
+    const q = sim.players.get(1)!;
+    const floor = seabedY(lands, q.x, q.z);
+    expect(floor).toBeLessThan(WATER_LEVEL - 35);
+    expect(q.y + SWIM_DRAFT).toBeGreaterThan(floor);
+    expect(q.y + SWIM_DRAFT).toBeLessThan(floor + 0.5);
+    sim.dispose();
+  });
+});
