@@ -90,7 +90,7 @@ Audited from `assets/models` (49 GLB files, 70 MB):
 
 - Characters are 7k to 10k triangles and about 0.8 MB each. That's fine for LOD0. The three player scans (21k to 56k triangles) need LODs.
 - `ss-minnow-iii.glb` (186k triangles, 30 textures, 11 MB) and `simple-tank.glb` (56k triangles, 30 textures, 13 MB) need simplification and texture atlasing. They are the worst offenders.
-- Every texture is PNG, JPEG or WebP. KTX2 should cut GPU memory several times over. (Dec 2026: the tiling material sets now build as KTX2 ETC1S, about 90% less GPU memory for them; model textures are next.)
+- Every texture is PNG, JPEG or WebP. KTX2 should cut GPU memory several times over. (Dec 2026: the tiling material sets now build as KTX2 ETC1S, about 90% less GPU memory for them. Model textures followed: the ~190 large ones that don't grow as ETC1S are KTX2, encodes cached in `assets/ktx2-cache`; the many small or smooth ones stay WebP, where ETC1S's fixed cost would break the 15 MB first download.)
 - **No character has a locomotion set.** Only `nathan-animated-003.glb` carries one clip. We need walk, run, sprint, crouch, prone, swim, drive and climb animations, retargeted to the Rocketbox skeleton. First choice is the animations in Microsoft's Rocketbox repository (MIT). The next option is Quaternius' Universal Animation Library (CC0). Mixamo is free to use in games, but its terms forbid redistributing the raw files, which matters if this repository is public.
 - `marina-palm.glb` has no recorded source or license. We will keep using it as the rules say, but it must be confirmed before the game is public.
 

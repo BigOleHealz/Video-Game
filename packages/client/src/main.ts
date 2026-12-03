@@ -1278,7 +1278,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const gearUi = new GearUi((action, item) => connection.sendGear(action, item), detectTouch(location.search), hasBase(layout));
   const scubaView = new ScubaView();
   /** The jetpack (shared jetpack.ts): the pack and its flames on every wearer, the flying pose's lean, and our fuel gauge. */
-  const jetpackView = new JetpackView();
+  const jetpackView = new JetpackView(profile.water.refraction);
   const jetPose = new JetPose();
   const jetpackHud = new JetpackHud();
   /** Bars: the order prompt and reply, the vignette and blur and the dark of passing out, the glass in hand, and the drinker's own drifting controls. */
@@ -2796,6 +2796,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     textures: () => textureLedger.list(world.scene),
     /** Debug: each texture-set map's load time (download plus KTX2 transcode), in load order. */
     mapLoads: () => assets.mapLoads,
+    /** Debug: KTX2 transcodes still queued, and how long the finished ones took (wait plus transcode, ms). */
+    transcodes: () => assets.transcodes,
     /** The scene, for draw-call profiling in perf scripts. */
     get scene() { return world.scene; },
     /** Meshes small-feature culling hides right now; `setMinFeatureSize(0)` turns it off. */

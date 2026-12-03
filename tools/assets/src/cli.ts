@@ -12,14 +12,17 @@ import { buildAudio } from './audio';
 import { buildMenu } from './menu';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
 import { precompress } from './precompress';
+import { Ktx2Cache } from './ktx2-cache';
+import { nameTexturesByContent } from './texture-names';
 import { encoderPool, KTX2_VERSION, SAME_DETAIL_DB, upscaleFidelity } from './ktx2';
+import { MAX_KTX2_GROWTH, originalImages, texturesToKtx2 } from './ktx2-gltf';
 
 const repo = resolve(import.meta.dirname, '../../..');
 const modelsRoot = join(repo, 'assets/models');
 const outRoot = join(repo, 'dist-assets');
 const cacheFile = join(outRoot, '.cache.json');
 /** Bump to rebuild everything after a pipeline change. */
-const PIPELINE_VERSION = 5;
+const PIPELINE_VERSION = 8;
 /** Bump to re-encode the material maps only. */
 const MATERIAL_VERSION = 5;
 const MAX_TEXTURE = 2048;
@@ -57,6 +60,10 @@ async function build(): Promise<void> {
   const manifest: Manifest = { version: 1, models: {} };
   const files = listModels(modelsRoot);
   let built = 0;
+  // Started on the first encode the cache doesn't have, so a build that reads every encode from it starts no workers.
+  const encoders: { pool?: ReturnType<typeof encoderPool> } = {};
+  const ktx2Cache = new Ktx2Cache(join(repo, 'assets/ktx2-cache'), (job) => (encoders.pool ??= encoderPool()).encode(job));
+  const ktxTotals = { converted: 0, kept: 0, webpBytes: 0, ktx2Bytes: 0, texels: 0 };
   for (const file of files) {
     const id = assetId(modelsRoot, file);
     const source = readFileSync(file);
@@ -70,14 +77,19 @@ async function build(): Promise<void> {
     const sourceTriangles = triangles(await nodeIO.readBinary(source));
     for (const [lod, ratio] of modelLodRatios(id, sourceTriangles).entries()) {
       const doc = await nodeIO.readBinary(source);
+      const originals = originalImages(doc);
       const steps = [dedup(), prune(), weld()];
       // The last LOD is only seen from far away, so it may drift further from the source to reach its ratio.
       if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error: lod >= 2 ? 0.2 : 0.01 }));
       // Lower LODs are seen from further away, so they get smaller textures.
       const size = lodTextureSize(id, lod, MAX_TEXTURE);
       steps.push(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size] }));
-      steps.push(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
       await doc.transform(...steps);
+      // Large textures that don't grow much as KTX2 become GPU-compressed (ktx2-gltf.ts).
+      const k = await texturesToKtx2(doc, originals, ktx2Cache);
+      for (const key of Object.keys(ktxTotals) as (keyof typeof ktxTotals)[]) ktxTotals[key] += k[key];
+      await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+      nameTexturesByContent(doc);
       const bytes = await nodeIO.writeBinary(doc);
       const name = outputName(id, lod, bytes);
       mkdirSync(dirname(join(outRoot, name)), { recursive: true });
@@ -88,6 +100,13 @@ async function build(): Promise<void> {
     cache[id] = { key, entry: manifest.models[id] };
     built++;
     console.log(`${id}: ${lods.map((l) => `${(l.bytes / 1e6).toFixed(2)} MB / ${l.triangles} tris`).join(' → ')}`);
+  }
+  await encoders.pool?.close();
+  ktx2Cache.save(built === files.length);
+  if (ktx2Cache.misses) console.log(`${ktx2Cache.misses} model texture encodes were new: commit assets/ktx2-cache so deploys reuse them`);
+  if (ktxTotals.converted || ktxTotals.kept) {
+    const t = ktxTotals;
+    console.log(`model textures as KTX2: ${t.converted} (${(t.webpBytes / 1e6).toFixed(1)} MB WebP -> ${(t.ktx2Bytes / 1e6).toFixed(1)} MB, ${(t.texels / 1e6).toFixed(0)} Mtexels), ${t.kept} left WebP (KTX2 would grow them past ${MAX_KTX2_GROWTH}x)`);
   }
   // Character clip sets (in-place mocap per skeleton).
   manifest.clips = {};
@@ -186,7 +205,7 @@ async function buildMaterials(cache: Record<string, { key: string; entry: Materi
         const reuse = i > 0 && (await upscaleFidelity(source, size)) >= SAME_DETAIL_DB;
         const file = reuse
           ? files.get(ascending[i - 1]!)!.then((f) => ({ file: f.file, bytes: 0 }))
-          : encoder.encode(source, size, m).then((ktx2) => {
+          : encoder.encode({ source, width: size, height: size, kind: m, flip: true }).then((ktx2) => {
               const name = `materials/${id}.${m}.${size}.${createHash('sha256').update(ktx2).digest('hex').slice(0, 10)}.ktx2`;
               mkdirSync(join(outRoot, 'materials'), { recursive: true });
               writeFileSync(join(outRoot, name), ktx2);
