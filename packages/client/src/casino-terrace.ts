@@ -35,8 +35,12 @@ import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, type 
 import { shadowProxy, type CasterPart } from './shadow-casters';
 
 
-/** How near the camera comes (m, from the terrace's middle) before its marble and timber textures download. */
-const WAKE_RANGE = 220;
+/**
+ * How near the camera comes (m, from the terrace's middle) before its marble and timber textures download. The spawn is
+ * about 123 m out, where a 2 m marble repeat is a handful of pixels and the fallback colours already match the maps'
+ * average, so they wait until a player heads this way rather than counting against the first download.
+ */
+const WAKE_RANGE = 100;
 const MIDDLE = { x: -112, z: 52 } as const;
 /** The lattice's spacing along each diagonal family (m), anchored to the world so neighbouring areas line up. */
 const LATTICE = 3;

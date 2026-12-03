@@ -95,8 +95,6 @@ export const ZOMBIE_SCARE_RANGE = 9;
 export const ZOMBIE_THREAT_RANGE = 12;
 /** Gunfire that hits nobody, with one of the infected this close to the shooter, is someone fighting them off: nobody phones it in. */
 export const ZOMBIE_CALM_RANGE = 30;
-/** Cash to each player still up when a wave is cleared, times the wave number. */
-export const ZOMBIE_WAVE_BONUS = 40;
 
 export type ZombiePhase = 'idle' | 'countdown' | 'wave' | 'breather' | 'over';
 export const ZOMBIE_PHASES: readonly ZombiePhase[] = ['idle', 'countdown', 'wave', 'breather', 'over'];

@@ -40,9 +40,11 @@ describe('Physics.sphereCast', () => {
     const sim = new Simulation(CITY);
     const b = sim.destruction.buildings.find((x) => x.id === 'house-1')!;
     const f = b.footprint;
-    // From the middle of the house towards the west wall, at head height.
-    const toWall = f.x - (b.plan.inner.x0);
-    const t = sim.physics.sphereCast(f.x, 1.5, f.z, -1, 0, 0, 20, 0.2);
+    // From the middle of the house's west room towards the west wall, at head height.
+    const west = b.plan.rooms.filter((r) => r.storey === 0).reduce((a, r) => (r.x0 < a.x0 ? r : a));
+    const x = (west.x0 + west.x1) / 2;
+    const toWall = x - b.plan.inner.x0;
+    const t = sim.physics.sphereCast(x, 1.5, f.z, -1, 0, 0, 20, 0.2);
     expect(t).toBeLessThan(toWall);
     expect(t).toBeGreaterThan(toWall - 1);
     // Straight up from the street, nothing.

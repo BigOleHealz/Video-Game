@@ -17,6 +17,32 @@ interface InfoLike {
   createTexture(t: THREE.Texture): void;
   destroyTexture(t: THREE.Texture): void;
   memoryMap: WeakMap<object, unknown>;
+  _getTextureMemorySize(t: THREE.Texture): number;
+}
+
+/** Block-compressed formats that pack a 4x4 block into 8 bytes; every other compressed format three loads uses 16. */
+const EIGHT_BYTE_BLOCKS = new Set<number>([
+  THREE.RGB_S3TC_DXT1_Format, THREE.RGBA_S3TC_DXT1_Format, THREE.RGB_ETC1_Format, THREE.RGB_ETC2_Format,
+  THREE.RED_RGTC1_Format, THREE.SIGNED_RED_RGTC1_Format, THREE.R11_EAC_Format, THREE.SIGNED_R11_EAC_Format,
+  THREE.RGB_PVRTC_4BPPV1_Format, THREE.RGBA_PVRTC_4BPPV1_Format,
+]);
+
+/**
+ * GPU bytes of a block-compressed texture (KTX2, DDS...), which three's memory info counts as 1 byte each. The transcoded
+ * mip levels carry their own data, whose length is exactly what's uploaded; without it, blocks x block size per level.
+ */
+export function compressedTextureBytes(t: THREE.Texture): number {
+  const mips = (t.mipmaps ?? []) as { data?: ArrayBufferView; width?: number; height?: number }[];
+  const img = t.image as { width?: number; height?: number; depth?: number } | undefined;
+  const layers = (t as { isCubeTexture?: boolean }).isCubeTexture ? 6 : Math.max(1, img?.depth ?? 1);
+  const block = EIGHT_BYTE_BLOCKS.has(t.format as number) ? 8 : 16;
+  const levels = mips.length > 0 ? mips : [{ width: img?.width ?? 1, height: img?.height ?? 1 }];
+  let bytes = 0;
+  for (const m of levels) {
+    if (m.data) bytes += m.data.byteLength;
+    else bytes += Math.ceil((m.width ?? 1) / 4) * Math.ceil((m.height ?? 1) / 4) * block * layers;
+  }
+  return bytes;
 }
 
 /**
@@ -25,6 +51,9 @@ interface InfoLike {
  */
 export function trackTextures(renderer: THREE.WebGPURenderer): { list(scene: THREE.Object3D): TextureEntry[] } {
   const info = renderer.info as unknown as InfoLike;
+  // three counts each compressed texture as 1 byte, which would make KTX2 look free in every texture budget.
+  const size = info._getTextureMemorySize.bind(info);
+  info._getTextureMemorySize = (t) => ((t as { isCompressedTexture?: boolean }).isCompressedTexture ? compressedTextureBytes(t) : size(t));
   const live = new Set<THREE.Texture>();
   const create = info.createTexture.bind(info);
   const destroy = info.destroyTexture.bind(info);

@@ -72,6 +72,8 @@ export const BASE_PICKUP_SPOTS: readonly Omit<WeaponPickup, 'id'>[] = [
  * (with the military base) the base's launchers.
  */
 export function pickupSpots(armory: Armory, base = false): readonly Omit<WeaponPickup, 'id'>[] {
+  // Zombie Survival earns its guns: nothing lies about for free, the base's launchers included.
+  if (armory === 'zombies') return [];
   const spots = armory === 'street' ? [...PICKUP_SPOTS, ...STREET_GUN_SPOTS] : PICKUP_SPOTS;
   return base ? [...spots, ...BASE_PICKUP_SPOTS] : spots;
 }

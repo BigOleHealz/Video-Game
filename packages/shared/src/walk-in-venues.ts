@@ -106,7 +106,8 @@ export class VenueFrame {
     const ew = this.front === 'e' || this.front === 'w';
     const { room } = this.r;
     const onFront = (d: Doorway): boolean => (ew ? Math.abs((this.front === 'e' ? room.x1 : room.x0) - (d.x0 + d.x1) / 2) < 0.4 : Math.abs((this.front === 's' ? room.z1 : room.z0) - (d.z0 + d.z1) / 2) < 0.4);
-    return this.r.doors.filter(onFront).map((d) => {
+    const within = (d: Doorway): boolean => (ew ? (d.z0 + d.z1) / 2 > room.z0 && (d.z0 + d.z1) / 2 < room.z1 : (d.x0 + d.x1) / 2 > room.x0 && (d.x0 + d.x1) / 2 < room.x1);
+    return this.r.doors.filter((d) => onFront(d) && within(d)).map((d) => {
       const p = this.local(ew ? d.z0 : d.x0);
       const q = this.local(ew ? d.z1 : d.x1);
       return [Math.min(p, q), Math.max(p, q)] as [number, number];
@@ -134,6 +135,13 @@ export function venueFurniture(venue: Venue, r: VenueRoom): Furniture[] {
     case 'pharmacy': return pharmacy(new VenueFrame(r, venue.front ?? 's'));
     case 'surf-shop': return surfShop(new VenueFrame(r, venue.front ?? 's'));
     case 'mini-mart': return miniMart(new VenueFrame(r, venue.front ?? 's'));
+    case 'barber': return barber(new VenueFrame(r, venue.front ?? 's'));
+    case 'pawn': return pawn(new VenueFrame(r, venue.front ?? 's'));
+    case 'fish-market': return fishMarket(new VenueFrame(r, venue.front ?? 's'));
+    case 'auto-repair': return autoRepair(new VenueFrame(r, venue.front ?? 's'));
+    case 'boat-yard': return boatYard(new VenueFrame(r, venue.front ?? 's'));
+    case 'laundromat': return laundromat(new VenueFrame(r, venue.front ?? 's'));
+    case 'diner': return diner(new VenueFrame(r, venue.front ?? 's'));
   }
 }
 
@@ -333,6 +341,129 @@ function miniMart(f: VenueFrame): Furniture[] {
   for (const a of [A * 0.45, A * 0.7]) f.put('shelf-double', a, D * 0.52, D * 0.34, 0.9, 1.4, 'left', 0xe6e8ea);
   f.put('slushie', A - 0.45, D * 0.62, 1.4, 0.65, 1.0, 'left', 0xdfe6ea);
   f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xe8e2d4, false);
+  stripLights(f, 2);
+  return f.out;
+}
+
+/** The barber: two chairs facing mirrors on the back wall, a waiting bench, a pole by the door, a checker floor. */
+function barber(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  f.put('floor-checker', A / 2, D / 2, A, D, 0.01, 'front', 0xf2ece0, false);
+  const chairs = Math.min(3, Math.max(1, Math.floor((A - 3) / 2.2)));
+  for (let i = 0; i < chairs; i++) {
+    const a = 1.6 + i * 2.2;
+    f.put('mirror', a, D - 0.25, 1.4, 0.45, 1.0, 'front', 0xe9e6dc);
+    f.put('barber-chair', a, D - 1.55, 0.7, 0.8, 1.1, 'back', 0x9a2a22);
+  }
+  f.put('bench', A - 0.45, D * 0.45, 1.8, 0.5, 0.48, 'left', 0x6e5038);
+  f.put('barber-pole', 0.35, 0.35, 0.25, 0.25, 1.1, 'back', 0xd94f3d, false);
+  f.put('plant', A - 0.45, D - 0.45, 0.5, 0.5, 1.2, 'front', 0x4f7a3c, false);
+  f.put('lining', A / 2, D - 0.012, A, 0.02, f.r.ceiling - f.r.floor, 'front', 0x2f4f6e, false);
+  stripLights(f, 2, 0xfff6e8);
+  return f.out;
+}
+
+/** The pawn shop: guitars, TVs and tools on the back wall, glass cases in front with the clerk between, a cage at the till. */
+function pawn(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xb3a58f, false);
+  f.put('pawn-wall', A / 2 - 0.6, D - 0.3, A - 2.6, 0.55, 2.6, 'front', 0x5a4330);
+  const cases = Math.max(1, Math.floor((A - 3.2) / 2.1));
+  for (let i = 0; i < cases; i++) f.put('display-case', 1.2 + 1.05 + i * 2.1, D - 2.25, 2.0, 0.6, 1.0, 'front', 0x3a3d40);
+  f.put('lining', A / 2, D - 0.012, A, 0.02, f.r.ceiling - f.r.floor, 'front', 0x6b5a48, false);
+  stripLights(f, 2);
+  return f.out;
+}
+
+/** The fish market: iced display tables with the fishmonger behind, chest freezers and the rod and tackle wall at the back. */
+function fishMarket(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xaab4b6, false);
+  const t0 = 1.2;
+  const t1 = A - 1.6;
+  const tables = Math.max(1, Math.round((t1 - t0) / 4.2));
+  const step = (t1 - t0) / tables;
+  for (let i = 0; i < tables; i++) f.put('ice-table', t0 + step * (i + 0.5), D * 0.42, step - 1.1, 0.9, 0.9, 'front', 0x9aa3a8);
+  f.put('tackle-wall', A * 0.3, D - 0.25, A * 0.45, 0.45, 2.3, 'front', 0x6e5038);
+  for (let i = 0; i < 3; i++) f.put('chest-freezer', A * 0.62 + i * 1.6, D - 0.45, 1.5, 0.75, 0.9, 'front', 0xeef3f6);
+  f.put('lining', A / 2, D - 0.012, A, 0.02, 1.4, 'front', 0xdfe9ec, false);
+  stripLights(f, 3);
+  return f.out;
+}
+
+/** The laundromat: stacked dryers and a row of washers on the back wall, a folding table and plastic chairs, a change machine. */
+function laundromat(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xe8e4da, false);
+  const end = f.stairLeft() === false ? A * 0.62 : A - 1.0;
+  const start = f.stairLeft() === true ? A * 0.38 : 1.0;
+  const dryers = Math.floor((end - start) * 0.4 / 0.75);
+  for (let i = 0; i < dryers; i++) f.put('dryer', start + 0.375 + i * 0.75, D - 0.38, 0.72, 0.7, 1.9, 'front', 0xeeeeea);
+  const w0 = start + dryers * 0.75 + 0.2;
+  for (let a = w0; a + 0.7 <= end; a += 0.72) f.put('washer', a + 0.35, D - 0.36, 0.68, 0.66, 0.95, 'front', 0xf4f4f2);
+  f.put('dining', (start + end) / 2, D * 0.42, 2.4, 0.8, 0.85, 'front', 0xd8dde0);
+  for (const k of [-0.8, 0, 0.8]) f.put('chair', (start + end) / 2 + k, D * 0.42 - 0.75, 0.45, 0.45, 0.85, 'back', 0x3d7dd9, false);
+  f.put('atm', (start + end) / 2 - 2.0, 1.6, 0.6, 0.5, 1.5, 'back', 0x8a969c);
+  stripLights(f, 3);
+  return f.out;
+}
+
+/**
+ * The Cuban diner: a counter with stools in front of a back counter of coffee machines and a pastry case, booths along
+ * the side and front windows, a walk-up window (the ventanita) at the side wall nearest the avenue, terracotta tile.
+ */
+function diner(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  // No tile grid: the street floor is already terracotta (venues.ts), and the diner is in view of the spawn.
+  f.put('hot-counter', A * 0.45, D - 0.4, A * 0.55, 0.7, 0.95, 'front', 0xe9e2d0);
+  f.put('bar-counter', A * 0.45, D - 2.3, A * 0.5, 0.7, 1.05, 'front', 0x2f7f73);
+  for (let a = A * 0.2 + 0.45; a <= A * 0.7 - 0.4; a += 0.8) f.put('stool', a, D - 3.05, 0.42, 0.42, 0.75, 'back', 0xc9402e, false);
+  // Booths along the side window at a = 0 and along the front, each a table between two benches.
+  for (let d = 1.6; d + 1.6 < D - 3.2; d += 2.0) f.put('booth', 0.85, d + 0.8, 1.7, 1.5, 1.1, 'right', 0x9a2a22);
+  for (let a = 3.0; a + 1.8 < A - 3.0; a += 2.0) f.put('booth', a + 0.85, 0.8, 1.7, 1.5, 1.1, 'back', 0x9a2a22);
+  f.put('display-case', A * 0.8, D - 2.3, 1.6, 0.6, 1.0, 'front', 0xe9e2d0);
+  f.put('ventanita', A - 0.35, D * 0.55, 1.6, 0.6, 1.05, 'left', 0x2f7f73);
+  f.put('lining', A / 2, D - 0.012, A, 0.02, f.r.ceiling - f.r.floor, 'front', 0xf2d8a8, false);
+  stripLights(f, 3, 0xfff1d8);
+  return f.out;
+}
+
+/**
+ * The auto repair shop: two bays behind the roll-up doors, a car up on a two-post lift and another with its hood open,
+ * tool chests and a workbench along the back wall, a tyre rack, oil drums, and a parts counter by the side door.
+ */
+function autoRepair(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xb59c78, false);
+  const bay = Math.min(4.3, D - 2.0);
+  f.put('car-shell', A * 0.27, D / 2, 1.85, bay, 1.45, 'front', 0x8a2a24);
+  f.put('car-lift', A * 0.55, D / 2, 2.9, bay + 0.2, 3.0, 'front', 0xc9402e);
+  f.put('tool-chest', A * 0.12, D - 0.3, 1.0, 0.5, 1.05, 'front', 0xb3392f);
+  f.put('bench', A * 0.27, D - 0.4, 2.0, 0.75, 0.95, 'front', 0x5f6b73);
+  f.put('tool-chest', A * 0.4, D - 0.3, 1.0, 0.5, 1.05, 'front', 0x2d4f7a);
+  f.put('tyre-rack', A * 0.76, D - 0.35, 2.0, 0.6, 2.0, 'front', 0x3a3d40);
+  f.put('drums', A - 0.75, D - 0.45, 1.3, 0.65, 0.9, 'front', 0x2f5d8a);
+  f.put('tyres', A * 0.69, 1.3, 0.75, 0.75, 1.0, 'front', 0x1e1e1e);
+  f.put('counter', A * 0.835, D * 0.37, 2.0, 0.7, 1.0, 'front', 0x6e5038);
+  f.put('chair', A * 0.835, D * 0.37 + 0.8, 0.5, 0.5, 0.95, 'front', 0x2c2f33, false);
+  f.put('lining', A / 2, D - 0.012, A, 0.02, 1.2, 'front', 0xd8d2c2, false);
+  stripLights(f, 2);
+  return f.out;
+}
+
+/** The boat yard: a RIB up on a cradle down the middle, outboards on stands, a workbench, fuel drums and a life ring. */
+function boatYard(f: VenueFrame): Furniture[] {
+  const { length: A, depth: D } = f;
+  f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xa89a84, false);
+  f.put('rib-boat', A * 0.45, D * 0.46, 2.3, Math.min(5.6, A - 3.4), 1.7, 'right', 0xe9e4d6);
+  f.put('outboard', A * 0.2, D - 0.4, 0.9, 0.7, 1.5, 'front', 0x2a2b2d);
+  f.put('outboard', A * 0.36, D - 0.4, 0.9, 0.7, 1.5, 'front', 0xe9e4d6);
+  f.put('bench', A * 0.62, D - 0.4, 2.0, 0.75, 0.95, 'front', 0x5f6b73);
+  f.put('cabinet', A * 0.88, D - 0.3, 1.0, 0.5, 1.8, 'front', 0x1f4f7a);
+  f.put('shelf', 0.25, D * 0.35, 1.8, 0.45, 1.9, 'right', 0x9aa3a8);
+  f.put('drums', 0.35, D * 0.72, 1.3, 0.65, 0.9, 'right', 0xd94f3d);
+  f.put('life-ring', A - 0.05, D * 0.45, 0.75, 0.1, 0.75, 'left', 0xe0562b, false, 1.4);
+  f.put('lining', A / 2, D - 0.012, A, 0.02, 1.2, 'front', 0xcfd8dc, false);
   stripLights(f, 2);
   return f.out;
 }

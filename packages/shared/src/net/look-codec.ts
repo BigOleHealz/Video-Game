@@ -1,8 +1,8 @@
 import { LOOK_BYTES, readLook, writeLook, type Look } from '../look';
 
 /** Wire bodies for the look messages. codec.ts owns the header and dispatches here. */
-export const SET_LOOK_TYPE = 26;
-export const LOOKS_TYPE = 27;
+export const SET_LOOK_TYPE = 28;
+export const LOOKS_TYPE = 29;
 
 /** Client → server: the look this player wants (normalized on the server). 8 bytes. */
 export interface SetLookMessage {

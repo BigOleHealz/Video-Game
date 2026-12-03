@@ -99,9 +99,15 @@ export class AccountService {
   }
 
   /** Dev auth only: signs in as a made-up Google account (`dev:<id>`), so dev and e2e need no Google. */
-  async devSignIn(id: string): Promise<{ token: string; account: Account }> {
+  /** Dev auth only. `owner`: make this account the owner (dev sign-in can already be anyone, so this grants nothing new). */
+  async devSignIn(id: string, owner = false): Promise<{ token: string; account: Account }> {
     if (this.options.config.auth !== 'dev') throw new AccountError(404, 'Not found');
-    return this.signIn(`dev:${id}`, null);
+    const result = await this.signIn(`dev:${id}`, null);
+    if (owner && result.account.role !== 'owner') {
+      await this.store.setRole(result.account.id, 'owner', 'system', this.now());
+      result.account.role = 'owner';
+    }
+    return result;
   }
 
   private async signIn(sub: string, email: string | null): Promise<{ token: string; account: Account }> {

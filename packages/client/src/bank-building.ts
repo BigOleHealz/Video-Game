@@ -67,6 +67,8 @@ const INTERIOR_NEAR = 45;
  */
 const ROOM_LIGHT_LAYER = 30;
 const INTERIOR_FAR = 65;
+/** Within this many metres of the bank the shell's indoor finishes start downloading (see finishMats): well before the interior is built at INTERIOR_NEAR. */
+const FINISH_WAKE = 120;
 /** A door opens for anyone this close to it (m), at this rate (fraction a second). */
 const DOOR_REACH = 2.4;
 const DOOR_RATE = 2.2;
@@ -132,6 +134,9 @@ export class BankBuildingView {
   readonly group = new THREE.Group();
   private readonly shell = new THREE.Group();
   private readonly shellMats: InteriorMaterials;
+  /** The shell's indoor finishes (counters, panelling, the marble floor): seen only through the windows, so their textures
+   * download once the camera comes within FINISH_WAKE metres instead of at the spawn. */
+  private readonly finishMats: InteriorMaterials;
   private readonly shellGeometries: THREE.BufferGeometry[] = [];
   private readonly leaves: Leaf[] = [];
   private readonly leafGeometries: THREE.BufferGeometry[] = [];
@@ -171,14 +176,15 @@ export class BankBuildingView {
     this.group.add(this.shell);
     const m = (this.shellMats = new InteriorMaterials(assets, opts.textureSize, opts.textureSize === 512 ? 2 : 8));
     const travertine = m.surface('travertine', 0xd8c6a4, { color: 0xf2dcb4, roughness: 0.72, normalScale: 1.2 });
-    const granite = m.surface('marble-black', 0x1e1d1f, { roughness: 0.22 });
+    const f = (this.finishMats = new InteriorMaterials(assets, opts.textureSize, opts.textureSize === 512 ? 2 : 8, true));
+    const granite = f.surface('marble-black', 0x1e1d1f, { roughness: 0.22 });
     const bronze = m.plain(0x6a4a2c, { roughness: 0.3, metalness: 1 });
     const glass = m.own(new THREE.MeshStandardNodeMaterial({ color: 0x9fb2b0, roughness: 0.03, metalness: 0.35, transparent: true, opacity: 0.3, depthWrite: false }));
     const upper = m.plain(0x4a3826, { roughness: 0.08, metalness: 0.8, emissive: 0xffd9a0, emissiveIntensity: 0 });
     const roof = m.surface('roof', 0x8a857e, { roughness: 0.95 });
     const plaster = m.plain(0xeee4d0, { roughness: 0.86 });
-    const walnut = m.surface('walnut', 0x4a2c1a, { color: 0xd8b090, roughness: 0.42 });
-    const marble = m.surface('marble-white', 0xe8e2d8, { roughness: 0.12 });
+    const walnut = f.surface('walnut', 0x4a2c1a, { color: 0xd8b090, roughness: 0.42 });
+    const marble = f.surface('marble-white', 0xe8e2d8, { roughness: 0.12 });
     const lamps = m.plain(0xfff1d8, { roughness: 0.5, emissive: 0xffd7a0, emissiveIntensity: 0 });
     this.night = { lamps, upper };
     const b = new MergeBuilder();
@@ -344,6 +350,7 @@ export class BankBuildingView {
     this.time += dt;
     const away = Math.hypot(Math.max(W - camera.x, 0, camera.x - E), Math.max(N - camera.z, 0, camera.z - S));
     this.shell.visible = away < this.opts.drawDistance;
+    if (away < FINISH_WAKE) this.finishMats.wake();
     if (away < INTERIOR_NEAR && !this.interior && !this.building) void this.build();
     else if (away > INTERIOR_FAR && this.interior) this.free();
     this.near = !!this.interior;
@@ -469,6 +476,7 @@ export class BankBuildingView {
     for (const g of this.shellGeometries) g.dispose();
     for (const g of this.leafGeometries) g.dispose();
     this.shellMats.dispose();
+    this.finishMats.dispose();
     this.group.removeFromParent();
   }
 }
