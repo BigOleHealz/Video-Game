@@ -5,12 +5,13 @@ import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
+import { FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX } from '@game/shared';
-import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
+import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -198,6 +199,7 @@ import { loadQualitySetting, loadResolutionSetting, renderScale, resolveQuality,
 import { World } from './world';
 import { createFrame } from './post';
 import { CollapseView } from './collapse-view';
+import { BuildingFireView, FIRE_BUDGET } from './building-fire-view';
 import { SCAR_BUDGET, WallScars } from './wall-scars';
 import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
@@ -228,6 +230,17 @@ import { Ragdolls, type Mode } from './ragdoll/ragdolls';
 import { BreakableWallsView, type WallLook } from './breakable-walls-view';
 import { downloadWorld, setupOfflineCache } from './offline/register';
 
+/**
+ * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
+ * though from the water or the air every bed and cleat in the bay is in view.
+ */
+const DETAIL = { plants: 90, foliage: 150, fittings: 60, baseModels: 150 } as const;
+/** Planting under a view's group: instanced plant models, foliage beds and hedges (not the architecture beside them). */
+const PLANTING = /^instances:|-foliage$|:hedges$|^lantern-cafe:/;
+const isPlanting = (mesh: THREE.Object3D): boolean => {
+  for (let o = mesh.parent; o; o = o.parent) if (PLANTING.test(o.name)) return true;
+  return false;
+};
 const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** Ragdoll parts that are the trunk: a round through a corpse there bleeds, but takes nothing off. */
 const TORSO_PARTS = new Set(['pelvis', 'abdomen', 'chest']);
@@ -486,13 +499,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Point lights come and go (interiors, light bars, flashes); the scene only ever holds this fixed set (light-pool.ts).
   const pointLights = new PointLightPool(renderer, world.scene, camera, profile.pointLights);
   /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
-  const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize);
+  const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
   const sim = new Simulation(layout);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   /** Collapsed buildings' rubble mounds and dust (collapse-view.ts); made once the effects are (below). */
   let collapseView: CollapseView | null = null;
+  /** Burning buildings' flames and smoke columns (building-fire-view.ts); made with the effects (below). */
+  let buildingFireView: BuildingFireView | null = null;
   /** A destructible building stood up again (the server's rebuild, or the debug hook). */
   const rebuild = (index: number): void => {
     const b = sim.destruction.buildings[index];
@@ -500,6 +515,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const { ids, remap } = sim.restoreBuilding(index);
     if (ids.length) destructionView.restore(b.id, ids, remap);
     collapseView?.restore(index);
+    buildingFireView?.restore(index);
   };
   destructionView.group.name = 'destruction';
   destructionView.onFall = (at, chunks) => {
@@ -692,6 +708,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
     const docks = buildDocks(layout, { deck: kit.material('deck'), timber: kit.material('piling') });
     world.scene.add(streets.group, docks.group);
+    // Cleats and ladders are instanced over every dock: a few pixels each from across the water.
+    smallCull.addRange(docks.group, DETAIL.fittings, (m) => (m as THREE.InstancedMesh).isInstancedMesh);
     // Their textures and fittings (cleats, ladders) download once the camera comes within drawing range of any deck.
     dockWake = {
       decks: layout.lands.filter((l) => l.piled),
@@ -742,6 +760,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const view = new BaseView(kit, assets, profile.propShadows, profile.fenceDetailRange, profile.baseDetailRange);
       baseView = view;
       world.scene.add(view.group);
+      // The watchtowers and guard booth are sourced models of over a hundred parts each: from the bay, a few pixels.
+      smallCull.addRange(view.group, DETAIL.baseModels, (m) => /^base-(watchtower|guard-booth)$/.test(m.name));
       // Its windows are shot out like any others (shared world/base-glass.ts).
       glassView.attach(view.group);
       disposers.push(() => glassView.detach(view.group));
@@ -771,6 +791,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => divePromptLine.dispose());
   const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
+  smallCull.addRange(forecourt.group, DETAIL.foliage, isPlanting);
   disposers.push(() => forecourt.dispose());
   const clubLucero = new ClubLuceroView(profile.tier !== 'low');
   world.scene.add(clubLucero.group);
@@ -781,6 +802,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const lanternCafe = layout.buildings.some((b) => b.id === CAFE.id && b.open) ? new LanternCafeView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1, sim.destruction) : null;
   if (lanternCafe) {
     world.scene.add(lanternCafe.group);
+    smallCull.addRange(lanternCafe.group, DETAIL.plants, isPlanting);
     glassView.attach(lanternCafe.group);
     const skin = { refresh: () => lanternCafe.refresh() };
     destructionView.addSkin(skin);
@@ -798,6 +820,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let inClub = false;
   const garden = new CasinoGardenView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(garden.group);
+  smallCull.addRange(garden.group, DETAIL.foliage, isPlanting);
   disposers.push(() => garden.dispose());
   const terrace = new CasinoTerraceView(layout.lands, { shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, models: profile.tier !== 'low', lean: profile.tier === 'low', shimmer: profile.water.refraction }, haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(terrace.group);
@@ -818,6 +841,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     : null;
   if (lanternPark) {
     world.scene.add(lanternPark.group);
+    smallCull.addRange(lanternPark.group, DETAIL.plants, isPlanting);
     // The overlook's glass balustrade breaks like any other glass.
     glassView.attach(lanternPark.group);
     disposers.push(() => { glassView.detach(lanternPark.group); lanternPark.dispose(); });
@@ -1379,6 +1403,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (car === (predictor?.state?.vehicle ?? 0)) fx.jolt(Math.min(0.18, 0.05 + speed / 120));
   };
   const pelvis = new THREE.Vector3();
+  const viewTarget = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);
   const touchUi = detectTouch(location.search);
@@ -1410,8 +1435,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => hotelLobby.dispose());
   /** Lantern Point's estates: the safe-cracking overlay (the houses themselves are walked into). */
   const estateUi = new EstateUi(detectTouch(location.search), (item) => connection.sendEstate(item), (index, strength, found) => {
-    const safe = ESTATES[index]?.safe;
-    if (safe) audio.dialTick({ x: safe.x, y: 0.5, z: safe.z }, strength, found);
+    const site = SAFE_SITES[index];
+    if (site) audio.dialTick({ x: site.x, y: site.y, z: site.z }, strength, found);
   });
   /** Marina Sprint: the gates on the road and the lap clock. */
   const sprintView = new SprintView();
@@ -1654,6 +1679,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     smoulder: (key, x, y, z, strength, dt) => fx.rubbleSmoke(key, x, y, z, strength, dt),
   });
   world.scene.add(collapseView.group);
+  buildingFireView = new BuildingFireView(new FireCells(sim.destruction), {
+    cellFire: (key, x0, x1, y0, y1, z0, z1, heat, dt) => fx.cellFire(key, x0, x1, y0, y1, z0, z1, heat, dt, camera),
+    column: (key, x, y, z, strength, spread, dt) => fx.fireColumn(key, x, y, z, strength, spread, dt),
+  }, FIRE_BUDGET[profile.tier]);
   /** Bullet pocks and blast soot on walls (wall-scars.ts). */
   const wallScars = new WallScars({
     surface: (ox, oy, oz, dx, dy, dz, max) => sim.physics.surfaceRay(ox, oy, oz, dx, dy, dz, max),
@@ -1672,6 +1701,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     return at;
   };
   disposers.push(() => {
+    buildingFireView?.dispose();
     collapseView?.dispose();
     moundMaterial.dispose();
   });
@@ -1715,6 +1745,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   }, weapons.throwModels);
   throwablesView.onBreak = (x, y, z) => audio.carGlass({ x, y: y + 0.3, z }, true);
   world.scene.add(throwablesView.group);
+  // Burning buildings' rooms burn with the same flame sheets as the Molotovs' fuel (one draw for both).
+  throwablesView.moreFires = (add) => buildingFireView?.flames(add);
   // F takes out a throw weapon: the grenade, then the Molotov, then round again.
   input.nextThrowable = () => {
     const owned = selfSnap?.owned ?? 0;
@@ -2130,6 +2162,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       burnSounds.push({ id, x: at.x, y: at.y + (isDogId(id) ? 0.4 : 1), z: at.z, dx: 0, dy: 0, dz: 0 });
     }
     for (const f of throwablesView.fireSounds(buffer.latestTick)) if (Math.hypot(f.x - camera.position.x, f.z - camera.position.z) < 60) burnSounds.push({ ...f, dx: 0, dy: 0, dz: 0 });
+    for (const f of buildingFireView?.sounds() ?? []) if (Math.hypot(f.x - camera.position.x, f.z - camera.position.z) < 60) burnSounds.push({ ...f, dx: 0, dy: 0, dz: 0 });
     // A body in a flamethrower's stream catches too.
     if (spraying.size) {
       for (const b of ragdolls.bodies()) {
@@ -2581,6 +2614,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onEstate(state) {
       estateUi.update(state);
+      shipwreck.setStrongboxOpen(state.safes[WRECK_STRONGBOX.index]?.phase === 'empty');
       estateHouses.show(state.safes);
       palazzo?.show(state.safes);
     },
@@ -2603,6 +2637,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     onWalls(state) {
       latestWalls = state;
       sim.applyWalls(state.broken, serverTick(), WALL_GRACE);
+    },
+    onBuildingFire(message) {
+      buildingFireView?.apply(message);
     },
     onRebuild(message) {
       // Buildings standing whole again: chunks, collision and furniture back, rubble gone.
@@ -3020,6 +3057,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     fxAdvance: (seconds: number) => {
       for (let t = 0; t < seconds; t += 1 / 60) {
         collapseView?.update(1 / 60);
+        buildingFireView?.update(serverTick(), camera.position.x, camera.position.y, camera.position.z, 1 / 60);
         fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
       }
     },
@@ -3118,6 +3156,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return fell.length;
     },
     get mounds() { return collapseView?.count ?? 0; },
+    /** Building fire cells burning now (building-fire-view.ts). */
+    get buildingFires() { return buildingFireView?.burning ?? 0; },
     /** Scars on walls (wall-scars.ts): pocks and blast soot showing. */
     get scars() { return wallScars.counts; },
     /** For screenshots: a round fired from one world point toward another, as far as it goes (pock and chips where it strikes). */
@@ -4435,7 +4475,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       refracted.visible = !underwater.submerged;
       refracted.position.y = underwater.group.visible ? -0.6 : 0;
     }
-    world.follow(target, camera);
+    // The screenshot camera stands in for a player where it looks: the sun's shadow box follows that, as the cells do.
+    world.follow(debug.view ? viewTarget.fromArray(debug.view, 3) : target, camera);
     const cx = camera.position.x;
     const cz = camera.position.z;
     if (dockWake && dockWake.decks.some((d) => Math.hypot(Math.max(d.west - cx, 0, cx - d.east), Math.max(d.north - cz, 0, cz - d.south)) < profile.drawDistance)) {
@@ -5304,6 +5345,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     });
     flames(frameDt * debug.fxSpeed);
     collapseView?.update(frameDt * debug.fxSpeed);
+    buildingFireView?.update(serverTick(), camera.position.x, camera.position.y, camera.position.z, frameDt * debug.fxSpeed);
     wallScars.update();
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night), world.night);
     fx.shakeCamera(camera, frameDt);

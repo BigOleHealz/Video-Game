@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CASA_POOL, CASA_UPPER_FLOOR, CITY, ESTATES, estateAt, houseAt, initPhysics, isSwimming, DIAL_MISSES, DIAL_RANGE, SAFE_DIAL_STEPS, SAFE_DIAL_STOP, SAFE_RESTOCK_SECONDS, TICK_DT, type BlockLayout, type InputCommand } from '@game/shared';
+import { Buttons, CASA_POOL, CASA_UPPER_FLOOR, CITY, ESTATES, estateAt, houseAt, initPhysics, isSwimming, DIAL_MISSES, DIAL_RANGE, SAFE_DIAL_STEPS, SAFE_DIAL_STOP, SAFE_RESTOCK_SECONDS, TICK_DT, startSwimming, WRECK_STRONGBOX, type BlockLayout, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -209,5 +209,31 @@ describe('Estates', () => {
     room.receiveInputs(other, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
     room.step();
     expect(safe(1).cracker).toBe(id);
+  });
+
+  it("cracks the captain's strongbox on the shipwreck's bridge, under water, with no alarm: a run of misses jams it", () => {
+    const { room, id, s, press, safe, target, wrong, dial } = setup();
+    const before = room.economy.cash(id);
+    const sb = WRECK_STRONGBOX;
+    // A diver on the bridge, at the box (the bridge floor is about 36 m down).
+    const floor = sb.y - 0.5;
+    const dive = () => {
+      startSwimming(s, sb.pad.x, sb.pad.z);
+      Object.assign(s, { x: sb.pad.x, z: sb.pad.z, y: floor + 0.1, scuba: true, air: 1e6 });
+      room.sim.physics.placeCharacter(id, s.x, s.y, s.z);
+    };
+    dive();
+    press();
+    expect(safe(sb.index).cracker).toBe(id);
+    // Misses jam it (no alarm, no heat), losing the work.
+    for (let i = 0; i < DIAL_MISSES; i++) dial(wrong());
+    expect(safe(sb.index).cracker).toBe(0);
+    expect(room.police.heat(id)).toBe(0);
+    // Start again and crack it.
+    dive();
+    press();
+    for (let i = 0; i < SAFE_DIAL_STEPS; i++) dial(target());
+    expect(safe(sb.index).phase).toBe('empty');
+    expect(room.economy.cash(id) - before).toBe(sb.cash);
   });
 });

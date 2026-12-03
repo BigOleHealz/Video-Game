@@ -40,6 +40,11 @@ export function reserveFull(weapon: number): number {
   return w.magazine * (RESERVE_MAGS[weapon] ?? 4);
 }
 
+/** Spare rounds a starting gun carries into a zombie game: one magazine (ammo is scarce; kills drop more). */
+export function reserveStart(weapon: number): number {
+  return Math.min(reserveFull(weapon), WEAPONS[weapon]?.magazine ?? 0);
+}
+
 export type ShopKind = 'gun' | 'armor' | 'ammo' | 'crate';
 
 export interface ShopSpot {

@@ -82,15 +82,31 @@ test('/preview shows the lobby with Coming soon, offers the music, and never con
   const requests: string[] = [];
   page.on('websocket', (ws) => { if (ws.url().includes('/ws')) sockets.push(ws.url()); });
   page.on('request', (r) => requests.push(r.url()));
+  // Make the run the same everywhere: the menu files are stubbed (CI jobs don't all have built assets) and the browser refuses
+  // autoplay the way a phone does, counting every attempt to start the music.
+  await page.route('**/game-assets/manifest.json', (route) => route.fulfill({ json: { menu: { webm: 'menu/a.webm', video: 'menu/a.mp4', poster: 'menu/a.jpg', music: 'menu/a.mp3' } } }));
+  await page.route('**/game-assets/menu/**', (route) => route.fulfill({ status: 200, contentType: 'application/octet-stream', body: '' }));
+  await page.addInitScript(() => {
+    const w = window as unknown as { plays: number };
+    w.plays = 0;
+    HTMLMediaElement.prototype.play = function () {
+      w.plays++;
+      return Promise.reject(new DOMException('blocked', 'NotAllowedError'));
+    };
+  });
   await page.goto(`http://127.0.0.1:5173/preview?quality=low&server=${encodeURIComponent(url)}`);
   const play = page.locator('.home-play');
   await expect(play).toHaveText('Coming soon');
   await expect(play).toBeDisabled();
   await expect(page.locator('.home-modes')).toBeHidden();
   await expect(page.locator('.home-side')).toBeHidden();
-  // Headless Chrome blocks autoplay, as a phone does: the prompt shows, and a tap starts the music.
-  await expect(page.locator('.home-listen')).toBeVisible({ timeout: 20_000 });
+  // Autoplay is refused, so the prompt shows, and tapping it asks the browser to play again.
+  const listen = page.locator('.home-listen');
+  await expect(listen).toBeVisible({ timeout: 20_000 });
   await shot(page, 'preview');
+  const before = await page.evaluate(() => (window as unknown as { plays: number }).plays);
+  await listen.click();
+  expect(await page.evaluate(() => (window as unknown as { plays: number }).plays)).toBeGreaterThan(before);
   await page.waitForTimeout(1500);
   expect(sockets).toEqual([]);
   expect(requests.filter((r) => r.includes('/api/rooms'))).toEqual([]);

@@ -40,6 +40,9 @@ const [bx, by, bz, bs] = (process.env.BLAST_AT ?? '').split(',').map(Number);
 const blastAt = process.env.BLAST_AT && [bx, by, bz, bs].every(Number.isFinite) ? { x: bx!, y: by!, z: bz!, tick: Math.round(bs! * TICK_HZ) } : undefined;
 // GLASS_AT=x,y,z,r shoots out every window within r m of a point as each room opens (screenshots of climbing through).
 const [gx, gy, gz, gr] = (process.env.GLASS_AT ?? '').split(',').map(Number);
+// FIRE_AT=x,y,z,seconds sets the building room nearest that point alight that long after each room opens (screenshots).
+const [fx, fy, fz, fs] = (process.env.FIRE_AT ?? '').split(',').map(Number);
+const fireAt = process.env.FIRE_AT && [fx, fy, fz, fs].every(Number.isFinite) ? { x: fx!, y: fy!, z: fz!, tick: Math.round(fs! * TICK_HZ) } : undefined;
 const glassAt = process.env.GLASS_AT && [gx, gy, gz, gr].every(Number.isFinite) ? { x: gx!, y: gy!, z: gz!, r: gr! } : undefined;
 // DOG_AT=x,z[,yaw] ties one dog up there (the e2e dog test shoots a dog that stays put).
 const [dx, dz, dyaw] = (process.env.DOG_AT ?? '').split(',').map(Number);
@@ -80,7 +83,7 @@ archMesh(ARCH_COLLISION_CELL);
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
 
-const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks });
+const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks });
 console.log(`${accessCode ? 'Access code required. ' : ''}Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

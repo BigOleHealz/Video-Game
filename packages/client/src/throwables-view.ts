@@ -60,6 +60,8 @@ export class ThrowablesView {
   private seenFires = new Set<number>();
   private scratch: Thrown = { id: 0, kind: 0, thrower: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
   private sheets = new FireSheets();
+  /** Other fires drawn with the same flame sheets (burning buildings' rooms): called each frame to add theirs. */
+  moreFires?: (add: (id: number, x: number, y: number, z: number, radius: number, heat: number) => void) => void;
   private arcDots: THREE.InstancedMesh;
   private arcRing: THREE.Mesh;
   private dotGeometry = new THREE.SphereGeometry(DOT_RADIUS, 8, 6);
@@ -189,6 +191,7 @@ export class ThrowablesView {
       this.sheets.add(fire.id, fire.x, fire.y, fire.z, r, heat, camera);
       this.fx.groundFire(fire.id, fire.x, fire.y, fire.z, r, heat, dt, camera);
     }
+    this.moreFires?.((id, x, y, z, radius, heat) => this.sheets.add(id, x, y, z, radius, heat, camera));
     this.sheets.end();
   }
 

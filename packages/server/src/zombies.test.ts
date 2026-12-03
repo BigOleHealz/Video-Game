@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_CAP, ZOMBIE_DESPAWN_FAR, ZOMBIE_PLAYER_RISE_TICKS, ZOMBIE_TURN_TICKS, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, MAX_HEALTH, HitZone, severs, type ShotEvent, ZOMBIE_POLICE_BODY, zombieBody, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
+import { Buttons, CITY, reserveFull, reserveStart, Weapon, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_CAP, ZOMBIE_DESPAWN_FAR, ZOMBIE_PLAYER_RISE_TICKS, ZOMBIE_TURN_TICKS, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, MAX_HEALTH, HitZone, severs, type ShotEvent, ZOMBIE_POLICE_BODY, zombieBody, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -527,3 +527,93 @@ function calm(room: Room): void {
 function put2(room: Room, id: number, x: number, z: number): void {
   room.sim.setPlayer(id, { ...room.state(id)!, x, y: 0, z, vx: 0, vz: 0, vehicle: 0 });
 }
+
+describe('Zombie Survival difficulty', () => {
+  /** A game under way at `wave`, with one zombie put down `d` metres east of the player. */
+  function oneZombie(wave: number, d: number) {
+    const s = setup();
+    s.run(ZOMBIE_COUNTDOWN_TICKS + 1);
+    s.room.zombies.waves.wave = wave;
+    s.room.zombies.waves.toSpawn = 0;
+    for (const z of s.room.zombies.zombies.values()) z.health = 0;
+    s.room.zombies.zombies.clear();
+    s.room.zombies.waves.phase = 'breather';
+    s.room.zombies.waves.nextAt = s.room.tick;
+    s.room.zombies.waves.wave = wave - 1;
+    s.run(2);
+    const zs = [...s.room.zombies.zombies.values()];
+    expect(zs.length).toBeGreaterThan(0);
+    const z = zs[0]!;
+    for (const o of zs.slice(1)) o.health = 0;
+    z.x = s.mine().x + d;
+    z.z = s.mine().z;
+    return { ...s, z };
+  }
+
+  it('later waves are tougher, but a headshot drops a walker as fast as in wave 1', () => {
+    const { room, player, z } = oneZombie(5, 20);
+    expect(z.maxHealth).toBeGreaterThan(z.runner ? 30 : ZOMBIE_WALKER_HEALTH);
+    const base = z.runner ? 30 : ZOMBIE_WALKER_HEALTH;
+    // A body hit worth a wave-1 kill doesn't kill now; the same as a headshot does.
+    expect(room.zombies.damage(z.id, base, room.tick, player.id, 'body')).toBe(false);
+    z.health = z.maxHealth;
+    expect(room.zombies.damage(z.id, base, room.tick, player.id, 'head')).toBe(true);
+  });
+
+  it('bites harder in later waves', () => {
+    const { room, run, mine, put } = setup();
+    run(ZOMBIE_COUNTDOWN_TICKS + 1);
+    room.zombies.waves.wave = 5;
+    const z = [...room.zombies.zombies.values()][0]!;
+    for (const o of room.zombies.zombies.values()) if (o !== z) o.health = 0;
+    put(z.x + 0.5, z.z);
+    const before = mine().health!;
+    for (let i = 0; i < 60 && mine().health === before; i++) {
+      put(z.x + 0.5, z.z);
+      room.step();
+    }
+    expect(before - mine().health!).toBeGreaterThan(ZOMBIE_DAMAGE);
+  });
+
+  it('gunfire draws the infected within earshot to the shooter, over a nearer player', () => {
+    const { room, player, z, mine } = oneZombie(1, 0);
+    const other = room.addPlayer();
+    room.step();
+    // The other player is nearer the zombie; the shooter is 60 m off.
+    room.sim.setPlayer(other.id, { ...room.state(other.id)!, x: mine().x + 20, y: 0, z: mine().z, vx: 0, vz: 0, vehicle: 0 });
+    z.x = mine().x + 40;
+    z.z = mine().z;
+    expect(room.zombies.isPlaying(other.id)).toBe(true);
+    room.zombies.hear(player.id, mine().x, mine().z, room.tick);
+    expect(z.lure).toBe(player.id);
+    const x0 = z.x;
+    for (let i = 0; i < 30; i++) {
+      room.sim.setPlayer(other.id, { ...room.state(other.id)!, x: mine().x + 20, y: 0, z: mine().z, vx: 0, vz: 0, vehicle: 0 });
+      room.step();
+    }
+    // It walked west, past the nearer player's side, toward the shooter.
+    expect(z.x).toBeLessThan(x0);
+    // A shot out of earshot draws nobody.
+    z.lure = 0;
+    room.zombies.hear(player.id, mine().x - 500, mine().z, room.tick);
+    expect(z.lure).toBe(0);
+  });
+
+  it('ammo is scarce: one spare magazine to start, and kills drop more', () => {
+    const { room, player, run } = setup();
+    const arms = () => room.combat.arms.get(player.id)!;
+    expect(arms().reserve![Weapon.Sidearm]).toBe(reserveStart(Weapon.Sidearm));
+    expect(reserveStart(Weapon.Sidearm)).toBeLessThan(reserveFull(Weapon.Sidearm));
+    run(ZOMBIE_COUNTDOWN_TICKS + 1);
+    const start = arms().reserve![Weapon.Sidearm]!;
+    for (let i = 0; i < 400 && arms().reserve![Weapon.Sidearm]! === start; i++) {
+      room.step();
+      room.sim.players.get(player.id)!.health = MAX_HEALTH;
+      for (const z of room.zombies.zombies.values()) if (z.health > 0) room.combat.hurt(z.id, 999, room.tick, player.id);
+    }
+    expect(arms().reserve![Weapon.Sidearm]!).toBeGreaterThan(start);
+    // Never past full.
+    for (let i = 0; i < 50; i++) room.combat.scavenge(player.id);
+    expect(arms().reserve![Weapon.Sidearm]!).toBe(reserveFull(Weapon.Sidearm));
+  });
+});

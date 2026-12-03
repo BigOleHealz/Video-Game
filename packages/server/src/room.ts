@@ -75,6 +75,7 @@ import {
   PANE_GONE,
   isWing,
   isJetWing,
+  fireRadius,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -86,6 +87,7 @@ import { SkatePark } from './skate-park';
 import { BeachClub } from './beach-club';
 import { Casino, type CasinoOptions } from './casino';
 import { Rebuilds } from './rebuilds';
+import { BuildingFire } from './building-fire';
 import { Towers } from './towers';
 import { Estates } from './estates';
 import { Sprint } from './sprint';
@@ -235,6 +237,8 @@ export class Room {
   private fallenSeen = 0;
   /** Destructible buildings standing up again ten minutes after their last damage. */
   readonly rebuilds: Rebuilds;
+  /** Fire in the destructible buildings: lit, spreading, eating floors, burning out (building-fire.ts). */
+  readonly buildingFire: BuildingFire;
   tick = 0;
   /** The room's time of day (every client reads the hour from this and the tick). */
   readonly day: DayClock;
@@ -243,8 +247,10 @@ export class Room {
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
   /** An e2e server's one scheduled blast (BLAST_AT), at a tick. */
   private blastAt: { x: number; y: number; z: number; tick: number } | null;
+  /** A screenshot server's one fire (FIRE_AT), at a tick. */
+  private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
@@ -257,6 +263,7 @@ export class Room {
       // It stands up with every window whole.
       this.glass.mendBuilding(building.id);
       for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
+      this.buildingFire.restore(building.index);
     }, options.rebuildAfter);
     this.sim.spawnVehicles();
     if (options.carAt) {
@@ -270,6 +277,7 @@ export class Room {
     // A civilian at a fixed post (end-to-end tests that need someone who stays put to shoot).
     if (options.pedAt) this.peds.post(options.pedAt.x, options.pedAt.z, options.pedAt.yaw, 0);
     this.blastAt = options.blastAt ?? null;
+    this.fireAt = options.fireAt ?? null;
     // Dogs on leashes (tests default to none). A bite hurts like a punch and goes out as a swing, for the sound.
     this.dogs = new Dogs(this.sim, {
       // A K9's handler is an officer; everyone else's dog is walked by a pedestrian.
@@ -317,6 +325,16 @@ export class Room {
     this.sim.useGlass(this.glass.map);
     this.glass.onChange = (id, level) => this.sim.setPaneGone(id, level === PANE_GONE);
     if (options.glassAt) this.glass.breakNear(options.glassAt.x, options.glassAt.y, options.glassAt.z, options.glassAt.r);
+    this.buildingFire = new BuildingFire(this.sim, {
+      people: () => this.combat.peopleNow(),
+      ignite: (id, tick, attacker) => this.combat.ignite(id, tick, attacker),
+      pools: (tick) => this.combat.throwables.fireList().filter((f) => tick >= f.tick).map((f) => ({ x: f.x, y: f.y, z: f.z, radius: fireRadius(f, tick), by: f.thrower ?? 0 })),
+      burningCars: () => [...this.combat.burning.keys()].map((id) => this.sim.vehicles.get(id)).filter((v) => !!v),
+      breakGlass: (x, y, z, r) => this.glass.breakNear(x, y, z, r),
+      touched: (building, tick) => this.rebuilds.touch(building, tick),
+    }, (options.seed ?? 1) + 47);
+    this.combat.buildingFire = this.buildingFire;
+    this.rebuilds.holdIf = (b) => this.buildingFire.buildingBurning(b.index);
     this.pickups = new WeaponPickups(this.sim, this.combat, this.combat.armory, hasBase(layout));
     this.traffic = new Traffic(this.sim, this.combat.wrecks, options.seed ?? 1, options.traffic ?? 0, this.peds, options.police && (options.cruisers ?? true) ? Math.min(PATROL_COUNT, Math.floor((options.traffic ?? 0) / 4)) : 0);
     this.traffic.populate();
@@ -438,6 +456,7 @@ export class Room {
       take: (id) => this.peds.take(id) ?? this.police.take(id),
       maul: (id, amount, tick) => this.combat.hurt(id, amount, tick),
       scare: (x, z, radius, tick) => this.peds.alarm(x, z, radius, tick),
+      scavenge: (id) => this.combat.scavenge(id),
     }, this.mode === 'zombies', options.zombieStartPoints ?? 0);
     this.combat.zombies = this.zombies;
     if (this.mode === 'zombies') {
@@ -577,6 +596,7 @@ export class Room {
     this.birds.join(id);
     this.props.join(id);
     this.walls.join(id);
+    this.buildingFire.join(id);
     this.gear.join(id);
     this.drinks.join(id);
     this.looks.join(id);
@@ -636,6 +656,7 @@ export class Room {
     this.birds.remove(id);
     this.props.remove(id);
     this.walls.remove(id);
+    this.buildingFire.remove(id);
     this.gear.remove(id);
     this.drinks.remove(id);
     this.looks.remove(id);
@@ -661,12 +682,14 @@ export class Room {
     this.glass.forget(id);
     this.props.join(id);
     this.walls.join(id);
+    this.buildingFire.join(id);
     this.looks.resend(id);
   }
 
   /** Frees the room's physics world. The room is unusable afterwards; the room manager drops it. */
   dispose(): void {
     for (const id of [...this.players.keys()]) this.removePlayer(id);
+    this.buildingFire.dispose();
     this.sim.dispose();
   }
 
@@ -693,6 +716,7 @@ export class Room {
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.
     if (this.blastAt && this.tick === this.blastAt.tick) this.combat.blast(this.blastAt.x, this.blastAt.y, this.blastAt.z, this.tick);
+    if (this.fireAt && this.tick === this.fireAt.tick) this.buildingFire.light(this.buildingFire.cells.nearest(this.fireAt.x, this.fireAt.y, this.fireAt.z, 4), this.tick);
     // The bridges' leaves: up on their schedule, or early for a tall boat at the opening; everything moves on them.
     if (this.drawbridges) this.sim.physics.bridges.forEach((b, i) => stepBridge(this.sim.bridgeStates[i]!, this.tick, this.tallBoatAt(b)));
     this.sim.setBridgeTick(this.tick);
@@ -810,6 +834,7 @@ export class Room {
     this.showroom.step(this.tick);
     this.treasure.step(this.tick);
     this.breakFallenGlass();
+    this.buildingFire.step(this.tick);
     this.rebuilds.step(this.tick);
     this.glass.step(this.tick, this.sim.players.values());
   }
