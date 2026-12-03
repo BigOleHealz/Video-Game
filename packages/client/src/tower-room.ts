@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { LOBBY_CEILING, MAINLAND, TOWERS, towerAction, type RoomKind, type TowerRoom } from '@game/shared';
+import { GUEST_ROOM, LOBBY_CEILING, MAINLAND, TOWERS, towerAction, type RoomKind, type TowerRoom } from '@game/shared';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { disposeObject } from './assets';
 
@@ -220,7 +220,9 @@ export function towerDoors(): { group: THREE.Group; dispose(): void } {
   const turn = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   const tint = new THREE.Color();
-  const solid = (geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, yaw: number): void => {
+  /** Matte stone (the hotel's travertine band and plinth): vertex-coloured like `solid`, in its own non-metal draw. */
+  const stones: THREE.BufferGeometry[] = [];
+  const solid = (geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, yaw: number, into = solids): void => {
     turn.setFromAxisAngle(up, yaw);
     place.compose(new THREE.Vector3(x, y, z), turn, new THREE.Vector3(1, 1, 1));
     geo.applyMatrix4(place);
@@ -229,7 +231,7 @@ export function towerDoors(): { group: THREE.Group; dispose(): void } {
     const colors = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) colors.set([tint.r, tint.g, tint.b], i * 3);
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    solids.push(geo);
+    into.push(geo);
   };
   /** Row `row` of the shared canvas on a w x h plane (canvas rows run down from the top; uv v runs up). */
   const sign = (row: number, w: number, h: number, x: number, y: number, z: number, yaw: number): void => {
@@ -240,26 +242,75 @@ export function towerDoors(): { group: THREE.Group; dispose(): void } {
     place.compose(new THREE.Vector3(x, y, z), turn, new THREE.Vector3(1, 1, 1));
     signs.push(geo.applyMatrix4(place));
   };
+  /** A lit square facing down (a downlight), from the left end of a canvas row painted warm white. */
+  const glow = (row: number, size: number, x: number, y: number, z: number): void => {
+    const geo = new THREE.PlaneGeometry(size, size).rotateX(Math.PI / 2);
+    const uv = geo.getAttribute('uv');
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, 0.02 + uv.getX(k) * 0.06, 1 - (row + 0.3 + uv.getY(k) * 0.4) / rows);
+    signs.push(geo.translate(x, y, z));
+  };
   TOWERS.forEach((t, i) => {
     const { door, core } = t;
     const gold = t.id === 'maravela';
     // The street front: a canopy over the doorway and the name above it, on the face (a plane facing out of it).
     const face = door.x + door.out * 0.17;
     const outward = door.out > 0 ? Math.PI / 2 : -Math.PI / 2;
-    solid(new THREE.BoxGeometry(4.2, 0.12, 1.6), 0x1c1d1f, face + door.out * 0.8, 3.35, door.z, outward);
-    solid(new THREE.BoxGeometry(4.3, 0.08, 0.06), gold ? 0xc8a35a : 0x9aa0a6, face + door.out * 1.6, 3.35, door.z, outward);
-    c.font = '600 56px system-ui, sans-serif';
-    c.fillStyle = gold ? '#e2c27a' : '#e6eaee';
-    c.fillText(t.name.toUpperCase(), 256, i * 2 * rowHeight + 50);
-    sign(i * 2, 4, 0.75, face + door.out * 0.02, 3.9, door.z, outward);
+    if (gold) {
+      // The hotel's porte-cochere: a deep bronze canopy hung from the facade on tie rods, gold edges, lit underneath,
+      // with the name standing on its front edge.
+      const depth = 2.7;
+      const span = 6.4;
+      const y = 3.5;
+      const fascia = 0.5;
+      solid(new THREE.BoxGeometry(span, 0.2, depth), 0x2a2018, face + door.out * (depth / 2), y + 0.1, door.z, outward);
+      solid(new THREE.BoxGeometry(span + 0.06, fascia, 0.08), 0x2a2018, face + door.out * (depth + 0.04), y + fascia / 2 - 0.05, door.z, outward);
+      for (const t of [-0.05, fascia - 0.05]) solid(new THREE.BoxGeometry(span + 0.1, 0.04, 0.1), 0xc8a35a, face + door.out * (depth + 0.05), y + t, door.z, outward);
+      for (const s of [-1, 1]) solid(new THREE.BoxGeometry(0.06, fascia, depth), 0x2a2018, face + door.out * (depth / 2), y + fascia / 2 - 0.05, door.z + s * (span / 2 + 0.03), outward);
+      // Downlights in its soffit (lit: they take the white patch in the sign canvas's spare row).
+      for (let k = 0; k < 6; k++) glow(i * 2 + 1, 0.16, face + door.out * (0.6 + (k % 2) * 1.5), y - 0.006, door.z + (Math.floor(k / 2) - 1) * 2);
+      // Tie rods from the facade, 2 m up, to the canopy's outer corners.
+      const rise = 2.0;
+      for (const s of [-1, 1]) {
+        const rod = new THREE.CylinderGeometry(0.025, 0.025, Math.hypot(depth, rise), 6).rotateZ(Math.atan2(door.out * depth, rise));
+        solid(rod, 0x2a2018, face + door.out * (depth / 2), y + 0.4 + rise / 2, door.z + s * (span / 2 - 0.3), 0);
+      }
+      c.fillStyle = '#fff3dc';
+      c.fillRect(0, (i * 2 + 1) * rowHeight, 64, rowHeight);
+      c.font = '600 44px "Didot", "Bodoni 72", Georgia, serif';
+      c.fillStyle = '#e8c87e';
+      c.fillText(t.name.toUpperCase().split('').join(String.fromCharCode(8202)), 256, i * 2 * rowHeight + 52);
+      sign(i * 2, 5.2, 0.4, face + door.out * (depth + 0.085), y + fascia / 2 - 0.05, door.z, outward);
+      // The podium: a travertine band with a gold fillet at the first floor's slab, round the whole building.
+      const hb = MAINLAND.buildings.find((f) => f.id === t.building)!;
+      const [bx0, bx1, bz0, bz1] = [hb.x - hb.w / 2, hb.x + hb.w / 2, hb.z - hb.d / 2, hb.z + hb.d / 2];
+      const ring = (y0: number, y1: number, proud: number, color: number, into: THREE.BufferGeometry[]): void => {
+        const h = y1 - y0;
+        const ym = (y0 + y1) / 2;
+        solid(new THREE.BoxGeometry(hb.w + 2 * proud, h, proud), color, hb.x, ym, bz0 - proud / 2, 0, into);
+        solid(new THREE.BoxGeometry(hb.w + 2 * proud, h, proud), color, hb.x, ym, bz1 + proud / 2, 0, into);
+        solid(new THREE.BoxGeometry(proud, h, hb.d), color, bx0 - proud / 2, ym, hb.z, 0, into);
+        solid(new THREE.BoxGeometry(proud, h, hb.d), color, bx1 + proud / 2, ym, hb.z, 0, into);
+      };
+      ring(4.2, 4.75, 0.12, 0xe6d6b8, stones);
+      ring(4.75, 4.8, 0.14, 0xc8a35a, solids);
+    } else {
+      solid(new THREE.BoxGeometry(4.2, 0.12, 1.6), 0x1c1d1f, face + door.out * 0.8, 3.35, door.z, outward);
+      solid(new THREE.BoxGeometry(4.3, 0.08, 0.06), 0x9aa0a6, face + door.out * 1.6, 3.35, door.z, outward);
+      c.font = '600 56px system-ui, sans-serif';
+      c.fillStyle = '#e6eaee';
+      c.fillText(t.name.toUpperCase(), 256, i * 2 * rowHeight + 50);
+      sign(i * 2, 4, 0.75, face + door.out * 0.02, 3.9, door.z, outward);
+    }
 
-    // The lift core, floor to ceiling, and on its north face the doors, their surround and the floors over them.
+    // The lift core, floor to ceiling, and on its north face the doors, their surround and the floors over them. The
+    // hotel's is clad and fitted out by its lobby (hotel-lobby.ts) when you come near: here it is only the box.
     const w = core.x1 - core.x0;
     const d = core.z1 - core.z0;
     const x = (core.x0 + core.x1) / 2;
     const n = core.z0;
     solid(new THREE.BoxGeometry(w, LOBBY_CEILING, d), gold ? 0xd9cdb6 : 0xb9bcc0, x, LOBBY_CEILING / 2, (core.z0 + core.z1) / 2, 0);
-    solid(new THREE.BoxGeometry(1.7, 2.45, 0.1), gold ? 0x6b4a2e : 0x2a2b2d, x, 1.225, n - 0.04, 0);
+    if (gold) return;
+    solid(new THREE.BoxGeometry(1.7, 2.45, 0.1), 0x2a2b2d, x, 1.225, n - 0.04, 0);
     for (const s of [-0.43, 0.43]) solid(new THREE.BoxGeometry(0.84, 2.25, 0.04), 0xb8bcc0, x + s, 1.125, n - 0.1, 0);
     solid(new THREE.BoxGeometry(0.02, 2.25, 0.05), 0x2a2b2d, x, 1.125, n - 0.11, 0);
     // The call button beside the doors.
@@ -275,6 +326,7 @@ export function towerDoors(): { group: THREE.Group; dispose(): void } {
   const parts = [
     ['solid', solids, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.45 })],
     ['sign', signs, new THREE.MeshBasicNodeMaterial({ map: tex, transparent: true })],
+    ['stone', stones, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, metalness: 0 })],
   ] as const;
   for (const [name, geos, mat] of parts) {
     const merged = mergeGeometries(geos as THREE.BufferGeometry[]);
@@ -294,10 +346,20 @@ export function towerDoors(): { group: THREE.Group; dispose(): void } {
 }
 
 /** Rooms whose windows get the real view (the rest keep blinds or curtains): high floors with a window wall. */
-export const hasView = (room: TowerRoom): boolean => (room.kind === 'suite' || room.kind === 'office') && room.floor >= 12;
+export const hasView = (room: TowerRoom): boolean => viewOf(room) !== null;
 
 /**
- * Renders what each windowed floor of a tower would see out of its south face, once, as the player walks in
+ * Which face of the tower a room's windows look out of, and the window's width and height: the south wall of a high
+ * suite or office floor, or the east wall of Hotel Maravela's open guest room (floor 18, over avenue 0).
+ */
+export function viewOf(room: TowerRoom): { face: 'south' | 'east'; w: number; h: number } | null {
+  if ((room.kind === 'suite' || room.kind === 'office') && room.floor >= 12) return { face: 'south', w: room.hx * 2, h: room.height };
+  if (room.tower === 'maravela' && room.kind === 'corridor') return { face: 'east', w: GUEST_ROOM.z1 - GUEST_ROOM.z0, h: room.height };
+  return null;
+}
+
+/**
+ * Renders what each windowed floor of a tower would see out of its windows, once, as the player walks in
  * (the city around the tower is still streamed in then). One render per floor into a small half-float target:
  * a still image, matched to the time of day at entry. The pocket rooms are at street level, so this is the
  * closest honest thing to a real view a phone can afford.
@@ -310,16 +372,22 @@ export function captureTowerViews(renderer: THREE.WebGPURenderer, scene: THREE.S
   const top = Math.max(...tower.rooms.map((r) => r.floor));
   const previous = renderer.getRenderTarget();
   for (const room of tower.rooms) {
-    if (!hasView(room)) continue;
-    const aspect = (room.hx * 2) / room.height;
+    const v = viewOf(room);
+    if (!v) continue;
+    const aspect = v.w / v.h;
     const target = new THREE.RenderTarget(size, Math.round(size / aspect), { type: THREE.HalfFloatType });
     target.texture.colorSpace = THREE.LinearSRGBColorSpace;
     const y = 2 + (room.floor / top) * (building.h - 4);
     // A 90° horizontal field: the window wall is wide and short, so a fixed vertical field would fish-eye it.
     const fov = (2 * Math.atan(1 / aspect) * 180) / Math.PI;
     const camera = new THREE.PerspectiveCamera(fov, aspect, 0.5, 3000);
-    camera.position.set(building.x, y, building.z + building.d / 2 + 0.6);
-    camera.lookAt(building.x, y - 2, building.z + 100);
+    if (v.face === 'south') {
+      camera.position.set(building.x, y, building.z + building.d / 2 + 0.6);
+      camera.lookAt(building.x, y - 2, building.z + 100);
+    } else {
+      camera.position.set(building.x + building.w / 2 + 0.6, y, building.z);
+      camera.lookAt(building.x + 100, y - 2, building.z);
+    }
     camera.updateMatrixWorld();
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);

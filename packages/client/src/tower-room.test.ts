@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOWERS } from '@game/shared';
-import { towerPrompt } from './tower-room';
+import { towerPrompt, viewOf } from './tower-room';
 
 describe('towerPrompt', () => {
   const [hotel, b810] = TOWERS;
@@ -17,5 +17,15 @@ describe('towerPrompt', () => {
     const top = hotel!.rooms.at(-1)!;
     expect(towerPrompt(top.lift.x, top.lift.z, false)).toBe('Press E to take the lift to the lobby');
     expect(towerPrompt(first.x, first.z, false)).toBeNull();
+  });
+});
+
+describe('viewOf', () => {
+  it('looks east out of the hotel guest room, south out of the penthouse and the high office floors, and nowhere else', () => {
+    const rooms = new Map(TOWERS.flatMap((t) => t.rooms).map((r) => [r.key, r]));
+    expect(viewOf(rooms.get('maravela:18')!)?.face).toBe('east');
+    expect(viewOf(rooms.get('maravela:41')!)?.face).toBe('south');
+    expect(viewOf(rooms.get('b810:30')!)?.face).toBe('south');
+    expect(viewOf(rooms.get('b810:12')!)?.face).toBe('south');
   });
 });
