@@ -82,6 +82,8 @@ import { CasinoUi } from './casino-ui';
 import { ROULETTE_FELT_Y, rouletteCamera, spotAt, spotPoint } from './casino-roulette';
 import { CASINO_ROOM_FILL, CasinoRoom, stoolEye, TABLE_SEAT } from './casino-room';
 import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
+import { HotelLobbyView } from './hotel-lobby';
+import { HotelFloorView } from './hotel-floors';
 import { EstateHousesView } from './estate-houses';
 import { PalazzoMareView } from './palazzo-mare-view';
 import { EstateUi } from './estate-ui';
@@ -298,6 +300,8 @@ const CLUB_ROOM_FAR = 22;
 const CLUB_ENV = 0.14;
 /** Low has no point lights in the club (adding one rebuilds every shader in the city, a long hitch on a phone): more fill. */
 const CLUB_ENV_LOW = 0.3;
+/** Hotel Maravela's lobby: the same hall's light, brighter, so its marble reflects a warm room rather than the sky. */
+const HOTEL_ENV = 0.16;
 
 /** The bank's rooms as the camera sees them: inside, it comes in closer and stays under the room's ceiling. */
 const bankIndoors = (x: number, z: number): { room: { ceiling: number } } | null => {
@@ -1275,12 +1279,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let casino: CasinoStateMessage | null = null;
   let casinoRoom: CasinoRoom | null = null;
   /** The hero-tower room the local player is in, built on the way in and disposed on the way out. */
-  let towerRoom: TowerRoomView | null = null;
+  let towerRoom: TowerRoomView | HotelFloorView | null = null;
   /** The views out of the current tower's windows, captured on the way in and freed on the way out. */
   let towerViews = new Map<string, THREE.RenderTarget>();
   const doors = towerDoors();
   doors.group.name = 'tower-doors';
   world.scene.add(doors.group);
+  /** Hotel Maravela's lobby, drawn over its walk-in ground floor when the camera comes near (hotel-lobby.ts). */
+  const hotelLobby = new HotelLobbyView(haveAssets ? assets : null, { textureSize: profile.kitTextureSize, low: profile.tier === 'low', environment: { load: () => interiorLight.load('music-hall'), intensity: HOTEL_ENV } });
+  world.scene.add(hotelLobby.group);
+  disposers.push(() => hotelLobby.dispose());
   /** Lantern Point's estates: the safe-cracking overlay (the houses themselves are walked into). */
   const estateUi = new EstateUi(detectTouch(location.search), (item) => connection.sendEstate(item), (index, strength, found) => {
     const safe = ESTATES[index]?.safe;
@@ -1659,6 +1667,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(seaLife.group);
   seaLife.onBlood = (x, y, z, amount) => {
     if (goreSetting !== 'off') fx.blood(x, y, z, amount, BAY_CURRENT);
+  };
+  seaLife.onBite = (x, y, z, amount) => {
+    if (goreSetting === 'off') return;
+    fx.biteBlood(x, y, z, goreSetting === 'reduced' ? amount * 0.6 : amount, BAY_CURRENT);
   };
   seaLife.onBreath = (x, z, size) => fx.breath(x, z, size);
   /** The reef's fish schools and the speargun's overlay. */
@@ -3456,7 +3468,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         for (const t of towerViews.values()) t.dispose();
         towerViews = inTower && profile.towerView > 0 ? captureTowerViews(renderer, world.scene, inTower.tower, profile.towerView) : new Map();
       }
-      towerRoom = inTower ? new TowerRoomView(inTower, profile.tier !== 'low', towerViews.get(inTower.key)?.texture) : null;
+      const view = inTower ? towerViews.get(inTower.key)?.texture : undefined;
+      towerRoom = !inTower ? null : inTower.tower === 'maravela' ? new HotelFloorView(inTower, haveAssets ? assets : null, { lights: profile.tier !== 'low', textureSize: profile.kitTextureSize, environment: { load: () => interiorLight.load('music-hall'), intensity: HOTEL_ENV } }, view) : new TowerRoomView(inTower, profile.tier !== 'low', view);
       if (towerRoom) world.scene.add(towerRoom.group);
     }
 
@@ -4046,6 +4059,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
+    hotelLobby.update(camera.position, 1 - world.night);
     clubInterior?.update(frameDt, camera.position, estatePeople(self, remotes));
     // The club has no windows: inside it, daylight and the sky's light are off and the room's own lights and neon do the work.
     // Inside means the player is (the camera, for a debug view): a camera swung through the wall from the sidewalk isn't,
@@ -4163,11 +4177,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         audio.drownScream(mouth);
         gibs?.burst(mouth.x, mouth.y, mouth.z, profile.tier === 'low' ? 4 : 8);
       }
-      else if (e.kind === 'pulse') fx.blood(mouth.x, mouth.y, mouth.z, e.amount * 1.2, BAY_CURRENT);
+      else if (e.kind === 'pulse') fx.biteBlood(mouth.x, Math.min(mouth.y, WATER_LEVEL - 0.2), mouth.z, e.amount * 0.6, BAY_CURRENT);
       else {
         const at = ragdolls.tear(`p${e.victim}`, e.limb, tornAt) ?? mouth;
         gibs?.burst(at.x, at.y, at.z, profile.tier === 'low' ? 3 : 5, 1.6);
-        fx.blood(at.x, at.y, at.z, 1.6, BAY_CURRENT);
+        fx.biteBlood(at.x, Math.min(at.y, WATER_LEVEL - 0.2), at.z, 1.2, BAY_CURRENT);
       }
     }
     gibs?.update(frameDt);

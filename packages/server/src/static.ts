@@ -19,13 +19,15 @@ const TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
   '.ogg': 'audio/ogg',
   '.mp3': 'audio/mpeg',
   '.mp4': 'video/mp4',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
 };
-const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.txt', '.wasm']);
+const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.svg', '.txt', '.wasm']);
 /**
  * Models and HDR environments go out as Brotli only when the asset build wrote a `.br` copy (tools/assets
  * precompress.ts), streamed from disk: they are tens of MB in all, too much to hold in the server's 512 MB,
