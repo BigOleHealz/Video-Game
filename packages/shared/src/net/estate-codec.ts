@@ -1,4 +1,4 @@
-import { ESTATES } from '../estates/geometry';
+import { SAFE_SITES } from '../estates/safe-sites';
 import { SAFE_DIAL_STEPS, SAFE_NOTICES, SAFE_PHASES, type SafeView } from '../estates/rules';
 
 /** Wire body for the estate state. codec.ts owns the header and dispatches here. Use at the safe starts the dial (the game's Use button); every number tried goes out as an EstateAction. */
@@ -28,7 +28,7 @@ export class EstateCodecError extends Error {}
 
 export function estateSize(m: EstateMessage): number {
   if (m.type === ESTATE_ACTION_TYPE) return 1;
-  return 4 + 1 + Math.min(m.safes.length, ESTATES.length) * SAFE_BYTES + 3;
+  return 4 + 1 + Math.min(m.safes.length, SAFE_SITES.length) * SAFE_BYTES + 3;
 }
 
 export function writeEstate(m: EstateMessage, view: DataView, start: number): void {
@@ -37,7 +37,7 @@ export function writeEstate(m: EstateMessage, view: DataView, start: number): vo
     view.setUint8(o, m.item);
     return;
   }
-  const safes = m.safes.slice(0, ESTATES.length);
+  const safes = m.safes.slice(0, SAFE_SITES.length);
   view.setUint32(o, m.revision >>> 0); o += 4;
   view.setUint8(o++, safes.length);
   for (const s of safes) {
@@ -61,7 +61,7 @@ export function readEstate(type: number, view: DataView, start: number, need: (b
   need(5);
   const revision = view.getUint32(o); o += 4;
   const count = view.getUint8(o++);
-  if (count > ESTATES.length) throw new EstateCodecError('bad estate state');
+  if (count > SAFE_SITES.length) throw new EstateCodecError('bad estate state');
   // `need` measures from the body's start, so check the rest against the cursor here.
   if (o + count * SAFE_BYTES + 3 > view.byteLength) throw new EstateCodecError('message truncated');
   const safes: SafeView[] = [];

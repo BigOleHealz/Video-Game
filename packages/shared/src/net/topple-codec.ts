@@ -1,7 +1,7 @@
 import type { Topple, ToppleDir } from '../topple';
 
 /** Wire body for towers toppling (topple.ts, DESTRUCTION.md phase 5b). codec.ts owns the header. */
-export const TOPPLE_TYPE = 30;
+export const TOPPLE_TYPE = 32;
 
 /** Most topples one message carries. */
 export const MAX_TOPPLES = 64;

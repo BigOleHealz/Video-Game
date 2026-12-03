@@ -330,6 +330,9 @@ const DECK_KEY = -3_000_000;
 const SLICK_KEY = -4_000_000;
 /** Emission keys for collapsed buildings' smouldering heaps (rubbleSmoke), below the ground fires'. */
 const SMOULDER_KEY = -6_000_000;
+/** Emission keys for burning buildings' rooms (cellFire) and their smoke columns (fireColumn), below the smoulders'. */
+const CELL_FIRE_KEY = -7_000_000;
+const FIRE_COLUMN_KEY = -8_000_000;
 /** How long the slick's mark lies on the water from the blast (s): the boat's wreck life. */
 const SLICK_LIFE = 45;
 
@@ -1153,6 +1156,97 @@ export class Effects {
     this.emit.set(k, acc);
   }
 
+  /**
+   * A room of a burning building (a fire cell's box) at `heat` (0..1): flames licking up off its floor and out through
+   * the gaps round it, glowing embers, and thick smoke rolling out of it. Call every frame while it burns; `key` keeps
+   * each room's emission steady (building-fire-view.ts).
+   */
+  cellFire(key: number, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, heat: number, dt: number, camera: THREE.Camera): void {
+    const k = CELL_FIRE_KEY - key;
+    if (heat <= 0) {
+      this.airFlames.delete(k);
+      this.emit.delete(k);
+      return;
+    }
+    const w = x1 - x0;
+    const d = z1 - z0;
+    const h = Math.max(1.5, Math.min(4, y1 - y0));
+    let lick = (this.airFlames.get(k) ?? 0) + (4 + 12 * heat) * Math.max(0.6, this.detail) * dt;
+    while (lick >= 1) {
+      lick -= 1;
+      const f = this.fire.spawn();
+      // Most tongues off the floor across the room; some at its edge, leaning out through the window and door gaps.
+      const edge = this.r() < 0.45;
+      let x = x0 + this.r() * w;
+      let z = z0 + this.r() * d;
+      let ox = 0;
+      let oz = 0;
+      if (edge) {
+        const side = this.r() * 4;
+        if (side < 1) { x = x0 - 0.2; ox = -1; } else if (side < 2) { x = x1 + 0.2; ox = 1; } else if (side < 3) { z = z0 - 0.2; oz = -1; } else { z = z1 + 0.2; oz = 1; }
+      }
+      const size = (0.25 + this.r() * 0.4) * (0.6 + 0.5 * heat);
+      Object.assign(f, {
+        x, y: y0 + (edge ? h * (0.35 + this.r() * 0.3) : 0.3 + this.r() * 0.5), z,
+        vx: ox * (0.6 + this.r()) + (this.r() - 0.5) * 0.6, vy: 1.6 + this.r() * 2.2 * heat, vz: oz * (0.6 + this.r()) + (this.r() - 0.5) * 0.6,
+        life: 0.6 + this.r() * 0.6, s0: size, s1: size * 0.35, alpha: 0.95, lift: 2, drag: 0.8, spin: (this.r() - 0.5) * 2,
+        floor: y0, e0: 0, e1: 0.3,
+      });
+      f.c0.setRGB(1.6, this.r() < 0.4 ? 0.62 : 0.38, 0.03);
+      f.c1.setRGB(0.6, 0.07, 0);
+    }
+    this.airFlames.set(k, lick);
+    let acc = (this.emit.get(k) ?? 0) + (0.8 + 2.2 * heat) * this.detail * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const sm = this.smoke.spawn();
+      Object.assign(sm, {
+        x: x0 + this.r() * w, y: y0 + h * 0.8, z: z0 + this.r() * d, vx: (this.r() - 0.5) * 0.8, vy: 1.4 + this.r() * 1.2, vz: (this.r() - 0.5) * 0.8,
+        life: 4 + this.r() * 3, s0: 1.5, s1: 4 + this.r() * 2, alpha: 0.7, lift: 0.4, drag: 0.4, spin: (this.r() - 0.5) * 0.5,
+        floor: y0 + 0.5, e0: 0, e1: 0.4,
+      });
+      sm.rot = this.r() * Math.PI * 2;
+      sm.c0.set(0x171411);
+      sm.c1.set(0x4a4540);
+    }
+    this.emit.set(k, acc);
+    // The shared fire light (where the tier has one) flickers over the nearest burning room.
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+    const dc = camera.position.distanceTo(this.v.set(cx, y0 + 1, cz));
+    if (!this.flameLight || dc < this.flameLight.d) this.flameLight = { x: cx, y: y0 + 1.2, z: cz, d: dc };
+  }
+
+  /**
+   * A burning building's smoke column rising from (x, y, z), its roof over the fire: thick and black at `strength` 1
+   * (most of it ablaze), thinning and greying as it falls, `spread` m across at the base. Big, slow puffs, so a few a
+   * second make a column 40 m and more tall that shows from across the bay. Call every frame while it burns.
+   */
+  fireColumn(key: number, x: number, y: number, z: number, strength: number, spread: number, dt: number): void {
+    const k = FIRE_COLUMN_KEY - key;
+    if (strength <= 0) {
+      this.emit.delete(k);
+      return;
+    }
+    let acc = (this.emit.get(k) ?? 0) + (1.5 + 3 * strength) * Math.max(0.6, this.detail) * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + (this.r() - 0.5) * spread, y: y + 0.5, z: z + (this.r() - 0.5) * spread,
+        vx: 0.9 + (this.r() - 0.5) * 0.6, vy: 3.5 + this.r() * 1.5 + 1.5 * strength, vz: 0.4 + (this.r() - 0.5) * 0.6,
+        life: 20 + this.r() * 8, s0: 2.5 + spread * 0.35, s1: 14 + this.r() * 6 + 8 * strength, alpha: 0.6 + 0.3 * strength, lift: 0.12, drag: 0.05,
+        spin: (this.r() - 0.5) * 0.25, floor: y, e0: 0.04, e1: 0.5,
+      });
+      s.rot = this.r() * Math.PI * 2;
+      // Black off a full blaze, grey as it dies.
+      const dark = 0.1 + 0.35 * (1 - strength);
+      s.c0.setRGB(dark * 0.9, dark * 0.85, dark * 0.8);
+      s.c1.setRGB(dark + 0.22, dark + 0.21, dark + 0.2);
+    }
+    this.emit.set(k, acc);
+  }
+
   /** Forgets a piece's emission (it's gone). */
   forgetPiece(key: number): void {
     this.emit.delete(PIECE_KEY - key);
@@ -1814,6 +1908,22 @@ export class Effects {
         s.wx = drift.x;
         s.wz = drift.z;
       }
+    }
+  }
+
+  /**
+   * An octopus' ink: a dense brown-black cloud squirted back the way it came (`dx, dy, dz`, unit: the way it jets), that
+   * billows, hangs and slowly thins. Shares the smoke layer, so it costs no draw of its own.
+   */
+  ink(x: number, y: number, z: number, dx: number, dy: number, dz: number, amount = 1): void {
+    for (let i = 0, n = this.count(14 * amount); i < n; i++) {
+      const speed = 0.6 + this.r() * 1.4;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x + (this.r() - 0.5) * 0.2, y: y + (this.r() - 0.5) * 0.2, z: z + (this.r() - 0.5) * 0.2, vx: -dx * speed + (this.r() - 0.5) * 0.5, vy: -dy * speed + (this.r() - 0.3) * 0.3, vz: -dz * speed + (this.r() - 0.5) * 0.5, life: 5 + this.r() * 4, s0: 0.25, s1: (0.9 + this.r() * 0.9) * Math.sqrt(amount), alpha: 0.92, lift: 0, drag: 1.4, spin: (this.r() - 0.5) * 0.3, floor: -80 });
+      s.c0.set(i % 2 ? 0x0d0907 : 0x16100c);
+      s.c1.set(0x221a14);
+      // Ink is thick at first and frays out as it spreads.
+      s.e1 = 0.45;
     }
   }
 

@@ -19,6 +19,8 @@ export class Rebuilds {
   private readonly lastHit: Int32Array;
   private seen = 0;
   private pending: number[] = [];
+  /** Holds a building's rebuild while it says so (a building still on fire). */
+  holdIf?: (b: DestructibleBuilding) => boolean;
 
   /** `onRestore` moves every reader of the destruction log to the same place in the shortened log (and mends the building's glass). */
   constructor(
@@ -34,13 +36,18 @@ export class Rebuilds {
     return this.lastHit[index] ?? -1;
   }
 
+  /** Something happened to a building that counts as damage (a fire in it): its timer starts again. */
+  touch(index: number, tick: number): void {
+    if (index >= 0 && index < this.lastHit.length) this.lastHit[index] = tick;
+  }
+
   step(tick: number): void {
     const d = this.sim.destruction;
     for (; this.seen < d.order.length; this.seen++) this.lastHit[d.buildingOf(d.order[this.seen]!).index] = tick;
     if (tick % CHECK_TICKS !== 0) return;
     for (const b of d.buildings) {
       const hit = this.lastHit[b.index]!;
-      if (hit < 0 || tick - hit < this.after || this.watched(b) || this.occupied(b)) continue;
+      if (hit < 0 || tick - hit < this.after || this.watched(b) || this.occupied(b) || this.holdIf?.(b)) continue;
       const { remap } = this.sim.restoreBuilding(b.index);
       this.seen = remap(this.seen);
       this.onRestore(remap, b);

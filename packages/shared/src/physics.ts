@@ -24,6 +24,7 @@ import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { PARK_STATICS } from './world/lantern-park';
 import { PLACED_WRECK_BOXES } from './shipwreck';
+import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
@@ -49,6 +50,13 @@ export const STANDING_HEIGHT = 2 * (PLAYER_HALF_HEIGHT + PLAYER_RADIUS);
 const PROBE_PARK = { x: 0, y: -10_000, z: 0 } as const;
 /** The capsule that looks for ground under someone's feet: a little slimmer than them, so a wall at their side isn't ground. */
 const FEELER_RADIUS = PLAYER_RADIUS - 0.04;
+/** How near the Arches (m) a swimmer or the camera comes before their rock is built. */
+const ARCH_REACH = 60;
+/** How far (m) a floor or roof probe looks. */
+const ARCH_RAY = 40;
+/** A body's floor and roof probes: its middle and its four sides (as fractions of its radius). */
+const ARCH_PROBES: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
+
 /** Half-width (m) under which an upright post, pole or trunk doesn't stop sphereCast. */
 const THIN = 0.2;
 /** A post, pole or trunk: an upright cuboid, cylinder or capsule thinner than THIN both ways across. */
@@ -215,6 +223,8 @@ export class PhysicsWorld {
   /** The leaves' deck and parapet slabs, with their closed pose, to turn about their hinges as the leaves lift. */
   private leaves: { collider: RAPIER.Collider; bridge: number; hinge: number; sense: number; x: number; y: number; z: number; phi: number }[] = [];
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
+  /** The Arches' rock, once built (ensureArches). */
+  private arches: RAPIER.Collider | null = null;
   private swimController: RAPIER.KinematicCharacterController;
   /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
   private skateRails = new Set<number>();
@@ -595,6 +605,7 @@ export class PhysicsWorld {
    */
   moveSwimmer(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
     const t0 = this.character(id);
+    if (nearArches(t0.x, t0.z, ARCH_REACH)) this.ensureArches();
     const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
     const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.poolFloors.has(other.handle));
     const next = centre(at.x + move.x, y, at.z + move.z);
@@ -1331,6 +1342,7 @@ export class PhysicsWorld {
    */
   sphereCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, radius: number): number {
     this.flush();
+    if (nearArches(ox, oz, ARCH_REACH)) this.ensureArches();
     let ball = this.balls.get(radius);
     if (!ball) this.balls.set(radius, (ball = new RAPIER.Ball(radius)));
     const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !thin(c));
@@ -1414,6 +1426,50 @@ export class PhysicsWorld {
 
   private isCharacter(collider: RAPIER.Collider): boolean {
     return collider.handle === this.probe.handle;
+  }
+
+  /**
+   * The Arches' rock (sea-arches.ts) as a trimesh: built the first time anyone (a swimmer, the camera, a floor query)
+   * comes near, since it takes a few hundred milliseconds and most sessions never go there. It stops swimmers, shots
+   * and the camera; swim.ts asks archFloorY / archCeilingY for its floors and roofs.
+   */
+  private ensureArches(): RAPIER.Collider {
+    if (this.arches) return this.arches;
+    const mesh = archMesh(ARCH_COLLISION_CELL);
+    this.arches = this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.positions, mesh.indices));
+    return this.arches;
+  }
+
+  /** The Arches' rock along a vertical ray from (x, from, z), up or down: the height it meets the stone, or undefined. */
+  private archRay(x: number, from: number, z: number, up: boolean): number | undefined {
+    const rock = this.ensureArches();
+    const hit = this.world.castRayAndGetNormal(new RAPIER.Ray({ x, y: from, z }, { x: 0, y: up ? 1 : -1, z: 0 }), ARCH_RAY, true, undefined, undefined, undefined, undefined, (c) => c.handle === rock.handle);
+    if (!hit) return undefined;
+    // Only a face that looks the ray's way back at it: a floor faces up, a roof down (not the far side of the stone).
+    if (up ? hit.normal.y > 0 : hit.normal.y < 0) return undefined;
+    return from + (up ? hit.timeOfImpact : -hit.timeOfImpact);
+  }
+
+  /** The highest of the Arches' stone at or under `from` for a body of radius `r` at (x, z): its middle and four sides. -Infinity away from it. */
+  archFloorY(x: number, z: number, from: number, r: number): number {
+    if (!nearArches(x, z, r)) return -Infinity;
+    let best = -Infinity;
+    for (const [ox, oz] of ARCH_PROBES) {
+      const y = this.archRay(x + ox * r, from, z + oz * r, false);
+      if (y !== undefined && y > best) best = y;
+    }
+    return best;
+  }
+
+  /** The lowest of the Arches' stone at or over `from` for a body of radius `r` at (x, z). Infinity away from it. */
+  archCeilingY(x: number, z: number, from: number, r: number): number {
+    if (!nearArches(x, z, r)) return Infinity;
+    let best = Infinity;
+    for (const [ox, oz] of ARCH_PROBES) {
+      const y = this.archRay(x + ox * r, from, z + oz * r, true);
+      if (y !== undefined && y < best) best = y;
+    }
+    return best;
   }
 
   dispose(): void {

@@ -1,3 +1,5 @@
+import { swimFloor, type Land } from '@game/shared';
+
 /**
  * The on-foot camera against walls, ceilings and furniture, as modern third-person games do it. Two sweeps of a small
  * ball each frame:
@@ -83,4 +85,27 @@ export class CameraCollision {
     out.z = target.z + dz * t;
     return this.boom;
   }
+}
+
+/** Steps along the boom the seabed check samples. */
+const SEABED_STEPS = 12;
+/** The camera stays this far (m) over the seabed. */
+const SEABED_CLEAR = 0.3;
+
+/**
+ * How much of the boom from `from` to `to` (0..1) is clear of the seabed (a diver's camera among the reef wall's
+ * ledges and cliffs, which aren't physics colliders): up to the last sample before one that is within SEABED_CLEAR of
+ * the bed or under it. 1 when it's all clear.
+ */
+export function seabedClearance(lands: readonly Land[], from: V3, to: V3): number {
+  let clear = 0;
+  for (let i = 1; i <= SEABED_STEPS; i++) {
+    const t = i / SEABED_STEPS;
+    const x = from.x + (to.x - from.x) * t;
+    const z = from.z + (to.z - from.z) * t;
+    const y = from.y + (to.y - from.y) * t;
+    if (y < swimFloor(lands, x, z) + SEABED_CLEAR) return clear;
+    clear = t;
+  }
+  return 1;
 }

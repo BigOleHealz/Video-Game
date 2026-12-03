@@ -91,6 +91,9 @@ export const BRIDGE_WINDOWS = [{ v0: -3.22, v1: -1.18 }, { v0: 1.18, v1: 3.22 }]
 /** The contraband bales stacked in the forward hold, in the bow's frame (collision; the client draws the bales). */
 export const BALES = { u0: 10.6, u1: 12.2, v0: 2.4, v1: 4.3, y0: TANK_TOP, y1: TANK_TOP + 0.95, turn: 0 } as const;
 
+/** The captain's strongbox on the bridge, against the port wall across from the chart table, in the stern's frame (collision; the client draws it). */
+export const STRONGBOX = { u0: -19.85, u1: -19.15, v0: -3.95, v1: -3.35, y0: DECK_A_TOP, y1: DECK_A_TOP + 0.75, turn: 0 } as const;
+
 /** The sunken car in the forward hold, in the bow's frame: its collision box (the client fits the car model to it). */
 export const SUNKEN_CAR = { u0: 6.6, u1: 10.7, v0: -4.25, v1: -2.45, y0: TANK_TOP, y1: TANK_TOP + 1.4, turn: 0.06 } as const;
 
@@ -337,6 +340,8 @@ export const WRECK_BOXES: readonly WreckBox[] = (() => {
   box(st, 'furniture', -20.6, -17.8, -iv, -iv + 0.5, MAIN_DECK, MAIN_DECK + 1.95);
   box(st, 'furniture', -23.6, -22.4, -0.5, 0.9, MAIN_DECK, MAIN_DECK + 0.78);
   box(st, 'furniture', -20.5, -19.3, 2.6, 3.6, DECK_A_TOP, DECK_A_TOP + 1.0);
+  // The captain's strongbox (STRONGBOX), bolted down across the bridge from the chart table.
+  box(st, 'prop', STRONGBOX.u0, STRONGBOX.u1, STRONGBOX.v0, STRONGBOX.v1, STRONGBOX.y0, STRONGBOX.y1);
   for (const side of [-1, 1]) {
     const v0 = side > 0 ? 3.55 : -hullHalfBeam(-20) + SHELL;
     const v1 = side > 0 ? hullHalfBeam(-20) - SHELL : -3.55;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bodyFromLook, runnerShare, ZOMBIE_BREATHER_TICKS, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_MAX_ALIVE, ZOMBIE_OVER_TICKS, ZOMBIE_POLICE_BODY, zombieBody, zombieLook, zombiesInWave, ZombieWaves } from './rules';
+import { bodyFromLook, runnerShare, ZOMBIE_DAMAGE, zombieBite, zombieHealthScale, zombieMaxAlive, zombieSpawnEvery, zombieWalkSpeed, ZOMBIE_BREATHER_TICKS, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_MAX_ALIVE, ZOMBIE_OVER_TICKS, ZOMBIE_POLICE_BODY, zombieBody, zombieLook, zombiesInWave, ZombieWaves } from './rules';
 import { POLICE_LOOK } from '../net/codec';
 
 /** Runs the waves with `alive` zombies on the street and everyone spawned at once dying as soon as it can. */
@@ -20,13 +20,28 @@ function play(waves: ZombieWaves, from: number, until: number, up = 1): { tick: 
 }
 
 describe('Zombie Survival waves', () => {
-  it('waves grow, and runners only appear from wave 3', () => {
+  it('waves grow, and runners come from wave 1, about one in five by wave 3', () => {
     expect(zombiesInWave(2)).toBeGreaterThan(zombiesInWave(1));
     expect(zombiesInWave(1000)).toBeLessThanOrEqual(80);
-    expect(runnerShare(1)).toBe(0);
-    expect(runnerShare(2)).toBe(0);
-    expect(runnerShare(3)).toBeGreaterThan(0);
-    expect(runnerShare(50)).toBe(0.5);
+    expect(runnerShare(1)).toBeGreaterThan(0);
+    expect(runnerShare(1)).toBeLessThan(0.15);
+    expect(runnerShare(3)).toBeCloseTo(0.2);
+    expect(runnerShare(50)).toBe(0.4);
+  });
+
+  it('ramps hard: wave 5 is bigger, quicker, tougher and bites harder than wave 1', () => {
+    expect(zombiesInWave(1)).toBeLessThanOrEqual(10);
+    expect(zombiesInWave(5)).toBeGreaterThanOrEqual(zombiesInWave(1) * 4);
+    expect(zombieSpawnEvery(5)).toBeLessThan(zombieSpawnEvery(1));
+    expect(zombieSpawnEvery(100)).toBeGreaterThan(0);
+    expect(zombieMaxAlive(1)).toBeLessThan(zombieMaxAlive(4));
+    expect(zombieMaxAlive(100)).toBe(ZOMBIE_MAX_ALIVE);
+    expect(zombieHealthScale(1)).toBe(1);
+    expect(zombieHealthScale(5)).toBe(2);
+    expect(zombieBite(1)).toBe(ZOMBIE_DAMAGE);
+    expect(zombieBite(5)).toBeGreaterThan(ZOMBIE_DAMAGE * 1.5);
+    expect(zombieBite(100)).toBe(30);
+    expect(zombieWalkSpeed(5)).toBeGreaterThan(zombieWalkSpeed(1));
   });
 
   it('stays idle until someone joins, then counts down and brings wave 1', () => {

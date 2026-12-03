@@ -9,6 +9,14 @@ Crabs, lobsters and turtles (and the small things that go with them) on and arou
 - **Debug:** `__game.seabed` (`drawn`, `meshes`, `poseOf(kind, n)`, `freeze(t)`) aims a screenshot at one animal and holds the clock still, which a slow software renderer needs.
 - **Tiers:** `critterQuality`: Low keeps 60% of the animals within 26 m, Medium all within 38 m, High within 52 m (each kind has its own, shorter, draw distance). Turtles are always kept.
 
+## Moray eels
+
+- **Dens:** `packages/shared/src/morays.ts`. `morayDens(lands)` is seeded and pure: green morays in lengths of old pipe on the shipwreck's decks and tank tops and in the debris on the sand round it (placed only where the deck is level and clear all along the pipe and in front of its mouth), spotted morays (and a few green) in holes in boulders on each living reef, clear of the coral heads. A den's frame is its mouth, facing out along `yaw`/`pitch`; the structure is drawn in the same frame.
+- **Client:** `packages/client/src/reef/morays.ts`, all built in code (no download). The eel is a lofted body with its mouth split along the lip line, teeth and eyes; the lower jaw turns about the hinge in the vertex shader, and the part of the body outside the den curves toward where it looks and sways while the part inside runs straight back and folds away past the den's depth. One instanced draw for the eels, one for the pipes, two for the rocks (two shapes).
+- **Behaviour:** `stepEel` (cosmetic, each client works it out from the divers near it): idle with the head out, breathing with the jaw, drifting in and out and now and then pulling right in; turns to watch a diver within about 6 m in front; lunges with its mouth wide at one who comes within about 0.9 m + 0.65 × its length in front, snaps, pulls back in and stays shy for a few seconds. No damage.
+- **Debug:** `__game.morays` (`all`, `eelOf(i)`, `pose(i, {out, gape, yaw, pitch})`, `lunge(i)`, `freeze(t)`).
+- **Tiers:** `morayQuality`: eels drawn within 20 / 30 / 38 m and dens within 34 / 46 / 56 m on Low / Medium / High.
+
 ## Rays
 
 Reef mantas, spotted eagle rays and southern stingrays, in the same pure style: `packages/shared/src/sea-rays.ts` places them (`seaRays(lands)`, seeded) and poses them from the clock (`rayPose`). Nothing is simulated or sent, and none may be speared.
@@ -34,3 +42,10 @@ One whale shark (9.5 m) cruising a long ellipse through the deep water north of 
 
 - **Client:** `packages/client/src/sea-life/whale-shark.ts`, built in code: a lofted body (broad flat head, ridges down the back), first and second dorsal, anal and crescent tail fins, long swept pectorals, two remoras under the belly. The vertex stage sends a sideways wave down the body to the tail; the skin is shaded from body coordinates (the checkerboard of pale spots, bars and lines, denser spots on the head, white belly, five gill slits, the wide mouth line). One draw, only when a diver is within 60/85/110 m (`whaleSharkRange`).
 - **Debug:** `__game.whaleShark` (`drawn`, `where`, `freeze(t)`).
+
+## Octopuses
+
+- **Placement:** `packages/shared/src/octopuses.ts`. `octopuses(lands)`: one or two on each living reef's sand (clear of coral heads, on near-level sand) and three on the wreck (level deck or tank top with room for the arms, or the sand round the hull). Each has two or three spots 5-12 m apart that it jets between.
+- **Client:** `packages/client/src/reef/octopus.ts`, built in code (no download). The nearest octopuses (1 / 2 / 3 on Low / Medium / High, within 18 / 28 / 36 m) each get a small mesh (~3k triangles) whose vertices are worked out on the CPU each frame (`poseOctopus`): each arm's bend is integrated down its length (curving round the body, a travelling wave, a spiral tip, pressed flat on the ground), skinned in parallel-transported frames so the suckers stay underneath; a web joins the arm bases; the mantle breathes. Colour is per vertex: camouflage by ground (reef sand or rusted steel), blanched pale, flushed dark; the shader adds freckles, suckers, eyes with a bar pupil and papillae.
+- **Behaviour:** `stepOcto` (cosmetic, per client): sits (an arm now and then reaches out to feel around); a diver within `FRIGHT` (2.6 m) makes it blanch, flush dark, squirt ink (`fx.ink`) and jet mantle-first with its arms trailing to another spot, where it spreads its arms and fades back to camouflage over a few seconds.
+- **Debug:** `__game.octopuses` (`all`, `minds`, `stateOf(i)`, `scare(i)`, `freeze(t)`).

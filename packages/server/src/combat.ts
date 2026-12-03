@@ -279,6 +279,7 @@ import {
   WING_GORE_SPEED,
   isWing,
   reserveFull,
+  reserveStart,
   type KillHow,
 } from '@game/shared';
 
@@ -571,6 +572,8 @@ export class Combat {
   /** The burning flares as heat sources, worked out once a tick when a missile needs them. */
   private heatCache: { tick: number; sources: LockTarget[] } | null = null;
   private nextRocket = 1;
+  /** Fire in the buildings (building-fire.ts): blasts and the flamethrower may set them alight. Set by the room. */
+  buildingFire?: { blast(x: number, y: number, z: number, power: number, tick: number, by: number): void; spray(x: number, y: number, z: number, tick: number, by: number): void };
   /** Grenades and Molotovs in the air, and the fires they start (throwables.ts). */
   readonly throwables: Throwables;
   /** C4 and landmines out in the room (charges.ts). */
@@ -912,10 +915,31 @@ export class Combat {
     return out;
   }
 
-  /** Under the zombies armory, reloads draw on spare rounds: the starting guns' are full. Elsewhere, nothing (free reloads). */
+  /**
+   * Under the zombies armory, reloads draw on spare rounds: the starting guns carry just one spare magazine (ammo is
+   * scarce; kills drop more, see scavenge). Elsewhere, nothing (free reloads).
+   */
   private startReserve(owned: number): { reserve?: number[] } {
     if (this.armory !== 'zombies') return {};
-    return { reserve: WEAPONS.map((_, w) => (owned & weaponBit(w) ? reserveFull(w) : 0)) };
+    return { reserve: WEAPONS.map((_, w) => (owned & weaponBit(w) ? reserveStart(w) : 0)) };
+  }
+
+  /**
+   * Ammo a kill dropped (zombie rooms): half a magazine of spare rounds for the gun in hand, or for the carried gun
+   * shortest of them when that one is full or takes none. False when every gun is full.
+   */
+  scavenge(id: number): boolean {
+    const arms = this.arms.get(id);
+    if (!arms?.reserve) return false;
+    const room = (w: number): number => (arms.owned & weaponBit(w) ? reserveFull(w) - (arms.reserve![w] ?? 0) : 0);
+    let pick = room(arms.weapon) > 0 ? arms.weapon : -1;
+    if (pick < 0) {
+      let most = 0;
+      for (let w = 0; w < WEAPONS.length; w++) if (room(w) > most) [most, pick] = [room(w), w];
+    }
+    if (pick < 0) return false;
+    arms.reserve[pick] = Math.min(reserveFull(pick), arms.reserve[pick]! + Math.max(1, Math.ceil(WEAPONS[pick]!.magazine / 2)));
+    return true;
   }
 
   private reload(arms: Arms, slot: number, tick: number): void {
@@ -1152,6 +1176,8 @@ export class Combat {
       const fightingInfected = hit ? !!this.zombies?.isZombie(hit.id) : !!this.zombies?.near(p.x, p.z, ZOMBIE_CALM_RANGE);
       if (!fightingInfected) this.peds.witness(id, p.x, p.z, tick);
     }
+    // Horde sense: the infected within earshot come for whoever fired.
+    if (loud) this.zombies?.hear(id, ray.ox, ray.oz, tick);
     if (this.dogs && loud) {
       this.dogs.alarm(ray.ox, ray.oz, GUNFIRE_SCARE, tick, id);
       this.dogs.alarm(to[0], to[2], GUNFIRE_SCARE * 0.5, tick, id);
@@ -1448,6 +1474,12 @@ export class Combat {
       if (!inFlame(o.x, o.y, o.z, yaw, pitch, range, cone, v.x, v.y + BLAST_HEIGHT, v.z, radius)) continue;
       if (this.shielded(o, v.x, v.y + BLAST_HEIGHT, v.z, radius, v.id)) continue;
       this.damageVehicle(v.id, weapon.vehicleBurn ?? 0, tick, id);
+    }
+    // Into a building: the stream may set the room it reaches alight.
+    if (this.buildingFire) {
+      const { dx, dy, dz } = rocketDirection(yaw, pitch);
+      const hit = this.sim.physics.raycast(o.x, o.y, o.z, dx, dy, dz, range);
+      if (hit?.chunk !== undefined) this.buildingFire.spray(o.x + dx * (hit.t + 0.3), o.y + dy * (hit.t + 0.3), o.z + dz * (hit.t + 0.3), tick, id);
     }
   }
 
@@ -2346,7 +2378,10 @@ export class Combat {
     // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
     this.sim.blastWalls(x, y, z, power);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS * reach);
-    if (chunks.length) this.sim.breakChunks(chunks, attacker);
+    if (chunks.length) {
+      this.sim.breakChunks(chunks, attacker);
+      this.buildingFire?.blast(x, y, z, power, tick, attacker);
+    }
   }
 
   /**
