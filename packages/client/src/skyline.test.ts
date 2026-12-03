@@ -44,18 +44,20 @@ describe('the city across the bay', () => {
     expect(beacons.length).toBeGreaterThan(20);
   });
 
-  it('keeps every tower on Low that Medium has, so the silhouette is the same city', () => {
-    const towersOf = (fill: boolean) => planSkyline({ rows: 3, fill }).parts.filter((p) => p.style === SkyStyle.Glass || p.style === SkyStyle.Condo).filter((p) => p.y0 + p.h > 60).length;
-    expect(towersOf(false)).toBeGreaterThan(0);
-    expect(towersOf(false)).toBe(towersOf(true));
+  it('still rings the bay with towers on Low', () => {
+    const towers = planSkyline({ rows: 1, fill: false }).parts.filter((p) => p.y0 + p.h > 60);
+    expect(towers.some((p) => p.x < BAY_BOUNDS.west)).toBe(true);
+    expect(towers.some((p) => p.x > BAY_BOUNDS.east)).toBe(true);
+    expect(towers.some((p) => p.z < BAY_BOUNDS.north && p.x > BAY_BOUNDS.west && p.x < BAY_BOUNDS.east)).toBe(true);
+    expect(towers.some((p) => p.z > BAY_BOUNDS.south && p.x > BAY_BOUNDS.west && p.x < BAY_BOUNDS.east)).toBe(true);
   });
 
   it('stays cheap on every tier: one mesh, five vertex buffers, a bounded triangle count', () => {
-    for (const [rows, fill, cap] of [[3, false, 4_500], [5, true, 30_000], [6, true, 34_000]] as const) {
+    for (const [rows, fill, cap] of [[1, false, 1_500], [5, true, 30_000], [6, true, 34_000]] as const) {
       const p = planSkyline({ rows, fill });
       const g = buildGeometry(p.parts, p.quads);
       expect(Object.keys(g.attributes).length).toBeLessThanOrEqual(8);
-      // Low's triangle budget (800k) is nearly spent: its skyline is towers only, with coarse ground.
+      // Low's triangle budget (800k) is spent: its skyline is one row of towers (and the clusters' back rows), coarse ground.
       expect(g.index!.count / 3, `rows ${rows}`).toBeLessThan(cap);
     }
   });
