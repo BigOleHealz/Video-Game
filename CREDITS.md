@@ -428,6 +428,12 @@ civilian-23.glb  female-adult-15     (beach club bartender)
 civilian-24.glb  female-party-01     (Vera, Club Lucero VIP)
 civilian-25.glb  security-male-01    (rural county deputies)
 civilian-26.glb  female-party-02     (Club Lucero dancers)
+civilian-27.glb  business-female-03  (player body)
+civilian-28.glb  female-adult-08     (player body)
+civilian-29.glb  female-adult-12     (player body)
+civilian-30.glb  business-male-05    (player body)
+civilian-31.glb  male-adult-04       (player body)
+civilian-32.glb  male-adult-10       (player body)
 
 Pinewatch fitted these assets to its pedestrian animation rig for real-time rendering.
 
