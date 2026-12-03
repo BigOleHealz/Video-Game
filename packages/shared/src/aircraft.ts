@@ -315,7 +315,7 @@ export const AIR_CRASH_DAMAGE_PER_MS = 11;
  * Aircraft fly freely up to this far outside the world's lands (m); beyond it the air thickens (the outward speed
  * bleeds off at AIRSPACE_PUSH m/s²) until AIRSPACE_HARD further on, where it stops. No higher than the ceiling (m).
  */
-export const AIRSPACE_MARGIN = 600;
+export const AIRSPACE_MARGIN = 320;
 const AIRSPACE_PUSH = 22;
 const AIRSPACE_HARD = 250;
 /** A jet on its wings past the soft edge is turned back at this rate (rad/s), up to three times it near the hard one. */

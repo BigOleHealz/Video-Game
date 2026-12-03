@@ -65,9 +65,14 @@ export interface FarBridge {
   clearance: number;
 }
 
-const { west: W, east: E, north: N, south: S } = BAY_BOUNDS;
+/**
+ * The regions were first drawn against the bay's original walls, these. Since then the bay has been pulled in (the
+ * user wanted the far land half as far off), and `moveIn` carries the drawing across: see MOVED_IN below.
+ */
+const ORIGINAL_BAY = { west: -850, east: 700, north: -1110, south: 690 } as const;
+const { west: W, east: E, north: N, south: S } = ORIGINAL_BAY;
 
-export const FAR_REGIONS: readonly FarRegion[] = [
+const AUTHORED_REGIONS: readonly FarRegion[] = [
   {
     id: 'westshore',
     name: 'Westshore',
@@ -163,7 +168,7 @@ export const FAR_REGIONS: readonly FarRegion[] = [
       [-600, N - 235],
     ],
     seed: 0xb1d,
-    rough: 0.13,
+    rough: 0.16,
     urban: 0,
     districts: [],
     glass: 0,
@@ -188,7 +193,7 @@ export const FAR_REGIONS: readonly FarRegion[] = [
     seed: 0x9a1,
     rough: 0.15,
     urban: 0.45,
-    districts: [{ x: 250, z: N - 155, radius: 160, peak: 0.25 }],
+    districts: [{ x: 250, z: N - 155, radius: 160, peak: 0.35 }],
     glass: 0.2,
     stucco: true,
     grid: -0.08,
@@ -352,7 +357,7 @@ export const FAR_REGIONS: readonly FarRegion[] = [
   },
 ];
 
-export const FAR_BRIDGES: readonly FarBridge[] = [
+const AUTHORED_BRIDGES: readonly FarBridge[] = [
   // Coral Key's causeway to the mainland.
   { from: [-700, S + 300], to: [W - 260, S + 230], width: 14, clearance: 9 },
   // Palm Isle to Northgate.
@@ -362,6 +367,43 @@ export const FAR_BRIDGES: readonly FarBridge[] = [
   // South Beach to Star Island.
   { from: [E + 100, 900], to: [630, S + 160], width: 10, clearance: 6 },
 ];
+
+/**
+ * Carries a point drawn against ORIGINAL_BAY to today's bay: beyond a wall it moves in by as much as that wall did, and
+ * between two walls it is stretched between their new places. Continuous and always increasing on each axis, so no
+ * coast crosses another, every inlet stays open, and land that faced a wall still faces it, the same distance off.
+ */
+function axisMoveIn(v: number, a0: number, b0: number, a1: number, b1: number): number {
+  if (v <= a0) return v + (a1 - a0);
+  if (v >= b0) return v + (b1 - b0);
+  return a1 + ((v - a0) / (b0 - a0)) * (b1 - a1);
+}
+function moveIn(x: number, z: number): [number, number] {
+  const o = ORIGINAL_BAY;
+  const b = BAY_BOUNDS;
+  return [axisMoveIn(x, o.west, o.east, b.west, b.east), axisMoveIn(z, o.north, o.south, b.north, b.south)];
+}
+
+/** The far land as it stands round today's bay. */
+export const FAR_REGIONS: readonly FarRegion[] = AUTHORED_REGIONS.map((r) => ({
+  ...r,
+  outline: r.outline.map((p): OutlinePoint => {
+    const [x, z] = moveIn(p[0], p[1]);
+    return p[2] === undefined ? [x, z] : [x, z, p[2]];
+  }),
+  districts: r.districts.map((d) => {
+    const [x, z] = moveIn(d.x, d.z);
+    return { ...d, x, z };
+  }),
+  ...(r.landmarks && {
+    landmarks: r.landmarks.map((l) => {
+      const [x, z] = moveIn(l.x, l.z);
+      return { ...l, x, z };
+    }),
+  }),
+}));
+
+export const FAR_BRIDGES: readonly FarBridge[] = AUTHORED_BRIDGES.map((b) => ({ ...b, from: moveIn(b.from[0], b.from[1]), to: moveIn(b.to[0], b.to[1]) }));
 
 /** Signed hash in [-0.5, 0.5) of a region's seed and a path through the splits: the same split gives the same push. */
 function splitHash(seed: number, edge: number, path: number): number {

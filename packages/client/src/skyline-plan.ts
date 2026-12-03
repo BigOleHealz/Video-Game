@@ -383,7 +383,7 @@ function planLot(
   const towerOdds = 0.04 + 0.6 * I * I + (beachIsland && row === 0 ? 0.12 : 0);
   if (back && roll > towerOdds * 0.6) return;
   // Low keeps only towers; the rest of the fabric needs the extra triangles of Medium and High.
-  if (!fill && roll >= towerOdds * 0.4) return;
+  if (!fill && roll >= towerOdds * 0.37) return;
   const [cx, cz] = toWorld(u, v);
   const awayLen = Math.hypot(cx - BAY_MID.x, cz - BAY_MID.z) || 1;
   const away = !fill || pastWalls(cx, cz) > UNSEEN ? { x: (cx - BAY_MID.x) / awayLen, z: (cz - BAY_MID.z) / awayLen } : null;
