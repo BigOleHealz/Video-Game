@@ -573,9 +573,16 @@ describe('codec', () => {
       kills: 63,
       joined: true,
       board: [{ wave: 6, kills: 140, players: 3 }, { wave: 4, kills: 51, players: 1 }],
+      points: 4310,
+      myKills: 22,
+      armor: 38,
+      reserve: [{ weapon: 1, rounds: 36 }, { weapon: 0, rounds: 120 }],
+      roll: { weapon: 7, at: 400_100 },
+      notice: 4,
+      noticeSeq: 9,
     };
     expect(decode(encode(state))).toEqual(state);
-    const empty = { type: MessageType.ZombieState, phase: 'idle' as const, wave: 0, left: 0, nextAt: 0, kills: 0, joined: false, board: [] };
+    const empty = { type: MessageType.ZombieState, phase: 'idle' as const, wave: 0, left: 0, nextAt: 0, kills: 0, joined: false, board: [], points: 0, myKills: 0, armor: 0, reserve: [], roll: { weapon: -1, at: 0 }, notice: 0, noticeSeq: 0 };
     expect(decode(encode(empty))).toEqual(empty);
     const bytes = new Uint8Array(encode(state));
     expect(() => decode(bytes.slice(0, bytes.length - 2))).toThrow(ProtocolError);
@@ -583,6 +590,14 @@ describe('codec', () => {
     const bad = bytes.slice();
     bad[2] = 99;
     expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+
+  it('round-trips a zombie buy and refuses a buy point that does not exist', () => {
+    const buy = { type: MessageType.ZombieAction, spot: 3 };
+    expect(decode(encode(buy))).toEqual(buy);
+    const bytes = new Uint8Array(encode(buy));
+    bytes[2] = 200;
+    expect(() => decode(bytes)).toThrow(ProtocolError);
   });
 
   it('rejects truncated and malformed casino messages', () => {

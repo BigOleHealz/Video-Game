@@ -402,6 +402,18 @@
      "url": "https://sketchfab.com/3d-models/low-poly-humvee-1183335985d34497a5b4be723758c0ba"
     },
     {
+     "title": "Low-Poly HK MP5",
+     "author": "TastyTony",
+     "license": "CC BY 4.0",
+     "url": "https://sketchfab.com/3d-models/low-poly-hk-mp5-80980f757c2c463ebc73460a31611652"
+    },
+    {
+     "title": "Low-Poly M249 SAW",
+     "author": "TastyTony",
+     "license": "CC BY 4.0",
+     "url": "https://sketchfab.com/3d-models/low-poly-m249-saw-76011c365636451c90a8e3a46c2d8ca5"
+    },
+    {
      "title": "Low-Poly RPG-7",
      "author": "TastyTony",
      "license": "CC BY 4.0",
@@ -2479,7 +2491,7 @@
   {
    "id": "music",
    "title": "Music",
-   "blurb": "Played on the car radio, at Club Lucero and at the Harbor Key beach club.",
+   "blurb": "Played on the home screen, the car radio, at Club Lucero and at the Harbor Key beach club.",
    "entries": [
     {
      "title": "Greatest Rhymes Ever",
@@ -2508,6 +2520,12 @@
     {
      "title": "Scoopin Dung (Poppin)",
      "author": "Trash Thug Healz",
+     "license": "Supplied by the artist",
+     "url": ""
+    },
+    {
+     "title": "Final Stand (home screen theme)",
+     "author": "Big Ole Healz, made with Suno",
      "license": "Supplied by the artist",
      "url": ""
     }
@@ -2540,6 +2558,12 @@
      "author": "Don McCurdy",
      "license": "MIT",
      "url": "https://gltf-transform.dev"
+    },
+    {
+     "title": "Saira Semi Condensed (home screen type)",
+     "author": "The Saira Project Authors (Omnibus-Type)",
+     "license": "SIL Open Font License 1.1",
+     "url": "https://fonts.google.com/specimen/Saira+Semi+Condensed"
     }
    ]
   }
