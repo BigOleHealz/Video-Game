@@ -84,7 +84,9 @@ function fakeRenderer() {
     _bindings: bindings,
     _pipelines: { updateForRender: () => {}, isReady: () => true },
   };
-  return { r, seen, syncBuilds, destroyed, renderer: r as unknown as THREE.WebGPURenderer };
+  /** Drops an object's render object, as three does when its material's shader key changes. */
+  const rekey = (object: object) => renderObjects.delete(object);
+  return { r, seen, syncBuilds, destroyed, rekey, renderer: r as unknown as THREE.WebGPURenderer };
 }
 
 const SCENE = { isScene: true };
@@ -303,6 +305,30 @@ describe('deferShaderBuilds', () => {
     expect(builds.pending).toBe(0);
     draw(r, mesh('c'), { name: 'glass', side: 0 });
     expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    expect(builds.pending).toBe(1);
+    builds.dispose();
+  });
+
+  it("rebuilds a mesh already on screen at once when its material changes, so it never blinks out", async () => {
+    const { r, rekey, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const plinth = mesh('plinth');
+    const granite = { name: 'granite-plain', side: 0 };
+    draw(r, plinth, granite);
+    await frames(3);
+    draw(r, plinth, granite);
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    // Its maps land: same material, new shader key.
+    granite.name = 'granite-textured';
+    rekey(plinth);
+    draw(r, plinth, granite);
+    expect(r.backend.draw).toHaveBeenCalledTimes(2);
+    expect(builds.pending).toBe(0);
+    expect(builds.redraws).toBe(1);
+    // A mesh never drawn still waits its turn.
+    draw(r, mesh('new'), { name: 'fresh', side: 0 });
+    expect(r.backend.draw).toHaveBeenCalledTimes(2);
     expect(builds.pending).toBe(1);
     builds.dispose();
   });

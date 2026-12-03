@@ -1,11 +1,21 @@
 import * as THREE from 'three/webgpu';
-import { chunkLumps, createRng, ownDrawn, LUMP_GRAVITY, LUMP_SPLIT, OUTER_WALL, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type Platform, type RubbleBox } from '@game/shared';
+import { buildingTint, chunkLumps, createRng, ownDrawn, LUMP_GRAVITY, LUMP_SPLIT, OUTER_WALL, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type Platform, type RubbleBox } from '@game/shared';
 
 /** The server's, so a lump is where the server has it when it lands on someone. */
 const GRAVITY = LUMP_GRAVITY;
 /** Debris that has moved less than this for SETTLE seconds stops simulating. */
 const REST_SPEED = 0.25;
 const SETTLE = 0.6;
+/** How fast a piece on the ground tips over onto a broad face (per second). */
+const TIP_RATE = 6;
+/** The broken concrete and brick inside a wall (sRGB), which a share of each wall's lumps show instead of its paint. */
+const CORE = 0xb3aa9b;
+/** That share. */
+const CORE_SHARE = 0.4;
+
+function linear(hex: number): THREE.Color {
+  return new THREE.Color().setHex(hex, THREE.SRGBColorSpace);
+}
 
 /**
  * A lump of broken masonry, 1 m across: a box with its corners knocked off and its faces dented at random, faceted
@@ -48,6 +58,10 @@ interface Piece {
   still: number;
   asleep: boolean;
   born: number;
+  /** The building it broke off (its rebuild clears it away). */
+  building: string;
+  /** Linear: its building's paint, or the concrete inside. */
+  color: THREE.Color;
 }
 
 /** Kit geometry drawn over the chunks (kit/kit-view.ts ChunkSkin, one per streaming cell). */
@@ -74,6 +88,11 @@ export class DestructionView {
   private geometry = new THREE.BoxGeometry(1, 1, 1);
   private chunkGeometry = brokenBlock();
   private material = new THREE.MeshStandardNodeMaterial({ color: 0xb9b2a6, roughness: 0.85 });
+  /** Debris is white, coloured per lump (instanceColor): its building's paint, or the concrete inside. */
+  private debrisMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.85 });
+  /** Each building's paint, linear. */
+  private tints = new Map<string, THREE.Color>();
+  private core = linear(CORE);
   private pieces: Piece[] = [];
   /** The heaps fallen chunks leave, the same shapes the simulation collides with. */
   private rubble: THREE.Mesh;
@@ -84,6 +103,9 @@ export class DestructionView {
   private clock = 0;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
+  private tipAxis = new THREE.Vector3();
+  private tipUp = new THREE.Vector3();
+  private tipNone = new THREE.Quaternion();
   private skins = new Set<Skin>();
   /** The floors towers' upper storeys stand on, which their debris lands on. */
   private platforms: Platform[];
@@ -105,7 +127,9 @@ export class DestructionView {
     this.intact.count = chunks.length;
     this.intact.castShadow = this.intact.receiveShadow = true;
     for (const c of chunks) this.placeIntact(c);
-    this.debris = new THREE.InstancedMesh(this.chunkGeometry, this.material, Math.max(1, capacity));
+    for (const b of destruction.buildings) this.tints.set(b.id, linear(buildingTint(b.footprint)));
+    this.debris = new THREE.InstancedMesh(this.chunkGeometry, this.debrisMaterial, Math.max(1, capacity));
+    this.debris.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capacity) * 3).fill(1), 3);
     this.debris.count = 0;
     this.debris.castShadow = this.debris.receiveShadow = true;
     this.debris.frustumCulled = false;
@@ -115,7 +139,7 @@ export class DestructionView {
     this.group.add(this.intact, this.debris, this.rubble);
   }
 
-  /** Draws the chunks with kit geometry instead of plain boxes (the skins come and go with their cells); debris and rubble take kit materials. */
+  /** Draws the chunks with kit geometry instead of plain boxes (the skins come and go with their cells); debris and rubble take kit materials (debris's white, tinted per lump). */
   useKit(debris: THREE.Material, rubble: THREE.Material): void {
     this.intact.visible = false;
     this.debris.material = debris;
@@ -133,10 +157,17 @@ export class DestructionView {
 
   /**
    * A building stood up again (its rebuild): its chunks are back in the destruction state already. `remap` moves the
-   * read cursor to the same place in the shortened destruction log. Its rubble goes; debris already flying is left to settle.
+   * read cursor to the same place in the shortened destruction log. Its rubble and its debris go (nobody is near enough
+   * to see it: rebuilds.ts), so no lump is left lying inside its rooms or through its walls.
    */
   restore(building: string, ids: readonly number[], remap: (cursor: number) => number): void {
     this.cursor = remap(this.cursor);
+    const pieces = this.pieces.length;
+    this.pieces = this.pieces.filter((p) => p.building !== building);
+    if (this.pieces.length !== pieces) {
+      this.debris.count = this.pieces.length;
+      this.placeDebris();
+    }
     const before = this.heaps.length;
     this.heaps = this.heaps.filter((h) => {
       if (h.building !== building) return true;
@@ -181,8 +212,7 @@ export class DestructionView {
     const h = Math.min(dt, 0.1) / 2;
     for (let s = 0; s < 2; s++) for (const p of this.pieces) if (!p.asleep) this.integrate(p, h);
     this.debris.count = this.pieces.length;
-    this.pieces.forEach((p, i) => this.place(this.debris, i, p.pos, p.quat, p.half.clone().multiplyScalar(2)));
-    this.debris.instanceMatrix.needsUpdate = true;
+    this.placeDebris();
   }
 
   /** A standing chunk's plain box, or none for a mansion's chunk. */
@@ -203,8 +233,14 @@ export class DestructionView {
     if (this.capacity === 0) return;
     // The same lumps the server follows down (shared chunkLumps): the one that lands on someone here is the one that
     // killed them there. Low splits big panels a little coarser (three each way, not four) to spare its smaller pool.
+    const tint = this.tints.get(c.building) ?? this.core;
+    // Slabs and roofs are concrete through; a wall's or partition's lumps show its paint, some their broken core.
+    const painted = c.kind === 'wall' || c.kind === 'partition';
+    let n = 0;
     for (const l of chunkLumps(c, movers, this.capacity >= 200 ? LUMP_SPLIT : 3)) {
+      const coreShow = !painted || ((c.id * 7 + n++ * 13) % 10) / 10 < CORE_SHARE;
       this.add({
+        color: coreShow ? this.core : tint,
         pos: new THREE.Vector3(l.x, l.y, l.z),
         vel: new THREE.Vector3(l.vx, l.vy, l.vz),
         quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(l.rx, l.ry, l.rz)),
@@ -213,6 +249,7 @@ export class DestructionView {
         still: 0,
         asleep: false,
         born: this.clock,
+        building: c.building,
       });
     }
   }
@@ -253,10 +290,34 @@ export class DestructionView {
       p.vel.x *= 0.55;
       p.vel.z *= 0.55;
       p.spin.multiplyScalar(0.6);
+      // On the ground it tips over onto a broad face: a slab of wall doesn't come to rest standing on its edge.
+      this.tipOver(p, Math.min(1, h * TIP_RATE));
     }
     const moving = p.vel.length() + p.spin.length() * 0.3;
     p.still = moving < REST_SPEED ? p.still + h : 0;
-    if (p.still > SETTLE && p.pos.y <= floor + 0.01) p.asleep = true;
+    if (p.still > SETTLE && p.pos.y <= floor + 0.01) {
+      p.asleep = true;
+      this.tipOver(p, 1);
+      p.pos.y = this.restHeight(p);
+    }
+  }
+
+  /** Turns piece `p` by `t` (0..1) of the way to lying on its broadest face (its thinnest axis upright), keeping its heading. */
+  private tipOver(p: Piece, t: number): void {
+    const e = this.m.makeRotationFromQuaternion(p.quat).elements;
+    const k = p.half.x <= p.half.y && p.half.x <= p.half.z ? 0 : p.half.y <= p.half.z ? 1 : 2;
+    const axis = this.tipAxis.set(e[k * 4]!, e[k * 4 + 1]!, e[k * 4 + 2]!);
+    const up = this.tipUp.set(0, axis.y < 0 ? -1 : 1, 0);
+    const turn = this.q.setFromUnitVectors(axis, up);
+    if (t < 1) turn.slerp(this.tipNone, 1 - t);
+    p.quat.premultiply(turn).normalize();
+  }
+
+  /** Where piece `p` rests on what's under it, as it is turned now. */
+  private restHeight(p: Piece): number {
+    const e = this.m.makeRotationFromQuaternion(p.quat).elements;
+    const reach = (Math.abs(e[1]!) * p.half.x + Math.abs(e[5]!) * p.half.y + Math.abs(e[9]!) * p.half.z) * 0.9;
+    return reach + this.floorAt(p.pos.x, p.pos.y - reach, p.pos.z);
   }
 
   /**
@@ -296,6 +357,15 @@ export class DestructionView {
     this.rubble.visible = this.heaps.length > 0;
   }
 
+  private placeDebris(): void {
+    this.pieces.forEach((p, i) => {
+      this.place(this.debris, i, p.pos, p.quat, p.half.clone().multiplyScalar(2));
+      this.debris.setColorAt(i, p.color);
+    });
+    this.debris.instanceMatrix.needsUpdate = true;
+    if (this.debris.instanceColor) this.debris.instanceColor.needsUpdate = true;
+  }
+
   private place(mesh: THREE.InstancedMesh, i: number, pos: THREE.Vector3, quat: THREE.Quaternion, size: THREE.Vector3): void {
     mesh.setMatrixAt(i, this.m.compose(pos, quat, size));
   }
@@ -304,6 +374,7 @@ export class DestructionView {
     this.geometry.dispose();
     this.chunkGeometry.dispose();
     this.material.dispose();
+    this.debrisMaterial.dispose();
     this.intact.dispose();
     this.debris.dispose();
     this.rubble.geometry.dispose();

@@ -53,3 +53,55 @@ describe('plain boxes (no kit, as in CI)', () => {
     view.dispose();
   });
 });
+
+describe('a rebuild', () => {
+  it("clears away the building's debris, so no lump lies in its rooms or through its walls; others' debris stays", () => {
+    const d = new Destruction(CITY_WITH_BASE);
+    const view = new DestructionView(d, 400);
+    const [a, b] = ['deco-w1', 'market-1'].map((id) => d.buildings.find((x) => x.id === id)!);
+    for (const x of [a!, b!]) d.apply(Array.from({ length: Math.min(10, x.count) }, (_, i) => x.first + i));
+    view.update(1 / 60, []);
+    for (let i = 0; i < 300; i++) view.update(1 / 30, []);
+    const before = view.debrisCount;
+    expect(before).toBeGreaterThan(0);
+    const { ids, remap } = d.restore(a!.index);
+    view.restore(a!.id, ids, remap);
+    const debris = view.group.children[1] as THREE.InstancedMesh;
+    expect(view.debrisCount).toBeGreaterThan(0);
+    expect(view.debrisCount).toBeLessThan(before);
+    expect(debris.count).toBe(view.debrisCount);
+    view.dispose();
+  });
+});
+
+describe('settled debris', () => {
+  it('lies on a broad face, never balanced on its edge like a crystal', () => {
+    const d = new Destruction(CITY_WITH_BASE);
+    const view = new DestructionView(d, 600);
+    // Every wall panel of a shop front comes down; its lumps are thin slabs of wall.
+    const b = d.buildings.find((x) => x.id === 'shops-c1')!;
+    const walls = Array.from({ length: b.count }, (_, i) => b.first + i).filter((id) => d.chunks[id]!.kind === 'wall' && d.chunks[id]!.storey === 0);
+    d.apply(walls.slice(0, 6));
+    view.update(1 / 60, []);
+    for (let i = 0; i < 600; i++) view.update(1 / 30, []);
+    const debris = view.group.children[1] as THREE.InstancedMesh;
+    const m = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const size = new THREE.Vector3();
+    let thin = 0;
+    for (let i = 0; i < debris.count; i++) {
+      debris.getMatrixAt(i, m);
+      m.decompose(pos, q, size);
+      const k = size.x <= size.y && size.x <= size.z ? 0 : size.y <= size.z ? 1 : 2;
+      // Only pieces clearly thinner one way than the others have a face to lie on.
+      const sorted = [size.x, size.y, size.z].sort((a, b) => a - b);
+      if (sorted[0]! > sorted[1]! * 0.7) continue;
+      thin++;
+      const axis = new THREE.Vector3().setFromMatrixColumn(new THREE.Matrix4().makeRotationFromQuaternion(q), k);
+      expect(Math.abs(axis.y)).toBeGreaterThan(0.95);
+    }
+    expect(thin).toBeGreaterThan(5);
+    view.dispose();
+  });
+});

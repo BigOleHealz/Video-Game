@@ -22,8 +22,6 @@ const GOLDEN_ENV_CUT = 0.45;
  */
 export class World {
   readonly scene = new THREE.Scene();
-  /** The sun and sky light, for materials that bring their own lights (a lit room) but still take daylight. */
-  get outdoorLights(): readonly THREE.Light[] { return [this.sun, this.hemi]; }
   private sky = new SkyMesh();
   private sun = new THREE.DirectionalLight(0xffffff, 3);
   private hemi = new THREE.HemisphereLight(0xbfd8ff, 0x6b5a45, 0.6);
