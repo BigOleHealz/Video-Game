@@ -57,6 +57,8 @@ export interface GameServerOptions {
   dogAt?: { x: number; z: number; yaw: number } | undefined;
   /** Ticks of a throwaway room played before taking players, so the tick's code is compiled (warmup.ts; default none, main.ts turns it on in production). */
   warmUpTicks?: number;
+  /** OWNER_CODE: the code that unlocks the hidden bodies for the owner. Unset, nobody can unlock. */
+  ownerCode?: string;
   /** False holds the drawbridges down (BRIDGES=0). */
   drawbridges?: boolean;
   /** Cash each new player starts with (default $0; the e2e server gives a stake for the casino test). */
@@ -350,6 +352,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         else if (message.type === MessageType.GearAction) room.gear.action(id, message.action, message.item);
         else if (message.type === MessageType.DrinkAction) room.drinks.order(id, message.bar, room.tick);
         else if (message.type === MessageType.ZombieAction) room.zombies.buy(id, message.spot, room.tick);
+        else if (message.type === MessageType.OwnerUnlock) room.looks.unlock(id, message.code, options.ownerCode);
         else if (message.type === MessageType.SetLook) room.looks.set(id, message.look, room.tick);
       } catch (error) {
         if (error instanceof ProtocolError) ws.close(1002, error.message.slice(0, 100));
