@@ -1,4 +1,4 @@
-import { loadQualitySetting, saveQualitySetting, type QualitySetting } from './quality';
+import { loadQualitySetting, loadResolutionSetting, saveQualitySetting, saveResolutionSetting, type QualitySetting, type ResolutionSetting } from './quality';
 import { showCredits } from './credits';
 import { serverOrigin } from './connection';
 import type { GameMode } from '@game/shared';
@@ -93,6 +93,7 @@ export function showHome(options: HomeOptions): () => void {
     <div class="home-friends-sec"><div class="home-head"><h2>Friends</h2><span class="home-online"></span></div><div class="home-friends"></div></div>
     <h2>Settings</h2>
     <label class="home-set">Graphics <select class="home-quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label class="home-set">Resolution <select class="home-resolution"><option value="auto">Auto</option><option value="sharp">Sharp</option><option value="balanced">Balanced</option><option value="fast">Fast</option></select></label>
     <button type="button" class="home-credits"><b>Credits</b><small>The artists and projects behind the game’s models, sounds and code</small></button>
     <p class="home-legal"><a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms</a></p>
   </div>`;
@@ -107,6 +108,10 @@ export function showHome(options: HomeOptions): () => void {
   root.querySelector<HTMLButtonElement>('.home-credits')!.addEventListener('click', () => showCredits());
   quality.value = loadQualitySetting();
   quality.addEventListener('change', () => saveQualitySetting(quality.value as QualitySetting));
+  // How sharp the 3D view is drawn on high-density screens (Auto: the graphics tier's own cap). Read when a world starts.
+  const resolution = root.querySelector<HTMLSelectElement>('.home-resolution')!;
+  resolution.value = loadResolutionSetting();
+  resolution.addEventListener('change', () => saveResolutionSetting(resolution.value as ResolutionSetting));
 
   // The mode cards. The pick is remembered in this browser (a convenience: without storage it starts on Free Roam).
   let stored: string | null = null;

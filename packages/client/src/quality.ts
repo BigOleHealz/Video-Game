@@ -6,12 +6,20 @@ export interface QualityProfile {
   tier: QualityTier;
   /** Cap on devicePixelRatio. */
   maxPixelRatio: number;
+  /**
+   * 4x MSAA (on the scene pass, which inherits the renderer's samples, and the canvas) only while the drawn pixel ratio is
+   * below this. At 2x the extra pixels already smooth most edges and SMAA cleans up the rest, while MSAA there meant
+   * storing and resolving 4 samples of every scene target (colour, GTAO normals, depth) at Retina size each frame.
+   * Side-by-side shots at 2x showed no visible difference without it. At 1x and 1.5x it stays on.
+   */
+  msaaBelowPixelRatio: number;
   shadowMapSize: number;
   shadowsSoft: boolean;
   /** Whether people out of view still cast shadows (the shadow box reaches past the screen's edges). */
   offscreenCharacterShadows: boolean;
   /** Metres the sun's shadow frustum sits ahead of the player along the view (0 centres it on the player). */
   shadowLead: number;
+  /** SMAA on the finished image (and, below msaaBelowPixelRatio, MSAA). */
   antialias: boolean;
   /** Post-processing switches. */
   ssao: boolean;
@@ -89,9 +97,9 @@ export interface WaterQuality {
 }
 
 export const PROFILES: Record<QualityTier, QualityProfile> = {
-  low: { tier: 'low', carStyles: 2, carRange: 140, maxCars: 10, carLod: 2, palmRange: 180, palmNear: 32, maxPixelRatio: 1, shadowMapSize: 1024, shadowsSoft: false, shadowLead: 20, offscreenCharacterShadows: false, antialias: false, ssao: false, bloom: false, maxTextureSize: 1024, kitTextureSize: 512, ormTextureSize: 512, propShadows: false, cardShadows: false, minFeatureSize: 0.015, furnitureRange: 50, fenceDetailRange: 70, baseDetailRange: 150, drawDistance: 180, lodDistance: 60, maxDebris: 80, streetLights: 0, pointLights: 4, water: { reflection: 0, reflectionInterval: 1, refraction: false, grid: 0, chopLayers: 2, chopSize: 64 }, towerView: 0, marine: { count: 5, range: 90, lod: 1, manatees: 8 } },
-  medium: { tier: 'medium', carStyles: 2, carRange: 200, maxCars: Infinity, carLod: 1, palmRange: Infinity, palmNear: 70, maxPixelRatio: 1.5, shadowMapSize: 2048, shadowsSoft: true, shadowLead: 0, offscreenCharacterShadows: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, ormTextureSize: 512, propShadows: true, cardShadows: true, minFeatureSize: 0, furnitureRange: 120, fenceDetailRange: 140, baseDetailRange: Infinity, drawDistance: 320, lodDistance: 110, maxDebris: 300, streetLights: 0, pointLights: 5, water: { reflection: 0.35, reflectionInterval: 2, refraction: true, grid: 96, chopLayers: 3, chopSize: 128 }, towerView: 640, marine: { count: 8, range: 140, lod: 1, manatees: 12 } },
-  high: { tier: 'high', carStyles: 6, carRange: 320, maxCars: Infinity, carLod: 0, palmRange: Infinity, palmNear: 110, maxPixelRatio: 2, shadowMapSize: 4096, shadowsSoft: true, shadowLead: 0, offscreenCharacterShadows: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, ormTextureSize: 1024, propShadows: true, cardShadows: true, minFeatureSize: 0, furnitureRange: Infinity, fenceDetailRange: 220, baseDetailRange: Infinity, drawDistance: 500, lodDistance: 170, maxDebris: 600, streetLights: 12, pointLights: 8, water: { reflection: 0.6, reflectionInterval: 1, refraction: true, grid: 160, chopLayers: 3, chopSize: 128 }, towerView: 1024, marine: { count: 13, range: 170, lod: 0, manatees: 16 } },
+  low: { tier: 'low', carStyles: 2, carRange: 140, maxCars: 10, carLod: 2, palmRange: 180, palmNear: 32, maxPixelRatio: 1, msaaBelowPixelRatio: 0, shadowMapSize: 1024, shadowsSoft: false, shadowLead: 20, offscreenCharacterShadows: false, antialias: false, ssao: false, bloom: false, maxTextureSize: 1024, kitTextureSize: 512, ormTextureSize: 512, propShadows: false, cardShadows: false, minFeatureSize: 0.015, furnitureRange: 50, fenceDetailRange: 70, baseDetailRange: 150, drawDistance: 180, lodDistance: 60, maxDebris: 80, streetLights: 0, pointLights: 4, water: { reflection: 0, reflectionInterval: 1, refraction: false, grid: 0, chopLayers: 2, chopSize: 64 }, towerView: 0, marine: { count: 5, range: 90, lod: 1, manatees: 8 } },
+  medium: { tier: 'medium', carStyles: 2, carRange: 200, maxCars: Infinity, carLod: 1, palmRange: Infinity, palmNear: 70, maxPixelRatio: 1.5, msaaBelowPixelRatio: Infinity, shadowMapSize: 2048, shadowsSoft: true, shadowLead: 0, offscreenCharacterShadows: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, ormTextureSize: 512, propShadows: true, cardShadows: true, minFeatureSize: 0, furnitureRange: 120, fenceDetailRange: 140, baseDetailRange: Infinity, drawDistance: 320, lodDistance: 110, maxDebris: 300, streetLights: 0, pointLights: 5, water: { reflection: 0.35, reflectionInterval: 2, refraction: true, grid: 96, chopLayers: 3, chopSize: 128 }, towerView: 640, marine: { count: 8, range: 140, lod: 1, manatees: 12 } },
+  high: { tier: 'high', carStyles: 6, carRange: 320, maxCars: Infinity, carLod: 0, palmRange: Infinity, palmNear: 110, maxPixelRatio: 2, msaaBelowPixelRatio: 1.75, shadowMapSize: 4096, shadowsSoft: true, shadowLead: 0, offscreenCharacterShadows: true, antialias: true, ssao: true, bloom: true, maxTextureSize: 2048, kitTextureSize: 1024, ormTextureSize: 1024, propShadows: true, cardShadows: true, minFeatureSize: 0, furnitureRange: Infinity, fenceDetailRange: 220, baseDetailRange: Infinity, drawDistance: 500, lodDistance: 170, maxDebris: 600, streetLights: 12, pointLights: 8, water: { reflection: 0.6, reflectionInterval: 2, refraction: true, grid: 160, chopLayers: 3, chopSize: 128 }, towerView: 1024, marine: { count: 13, range: 170, lod: 0, manatees: 16 } },
 };
 
 export interface DeviceHints {
@@ -107,12 +115,23 @@ export interface DeviceHints {
 
 const DISCRETE_GPU = /nvidia|geforce|rtx|radeon rx|apple m\d (pro|max|ultra)/i;
 
-/** A conservative first guess. The frame-time governor (M1) adjusts it during play. */
+/** A conservative first guess. There is no runtime governor: players change the tier (and resolution) in settings. */
 export function pickAutoTier(hints: DeviceHints): QualityTier {
   if (hints.mobile) return 'low';
   if (hints.memoryGb !== undefined && hints.memoryGb < 4) return 'low';
   if (hints.gpu && DISCRETE_GPU.test(hints.gpu) && (hints.cores ?? 4) >= 8) return 'high';
   return 'medium';
+}
+
+/** How sharp the 3D image is drawn: the tier's own cap, or a lower one the player picked. The HUD is always full sharpness. */
+export type ResolutionSetting = 'auto' | 'sharp' | 'balanced' | 'fast';
+const RESOLUTION_CAPS: Record<Exclude<ResolutionSetting, 'auto'>, number> = { sharp: 2, balanced: 1.5, fast: 1 };
+
+/** The pixel ratio the 3D view is drawn at, and whether MSAA is worth it there. */
+export function renderScale(profile: QualityProfile, setting: ResolutionSetting, devicePixelRatio: number): { pixelRatio: number; msaa: boolean } {
+  const cap = setting === 'auto' ? profile.maxPixelRatio : RESOLUTION_CAPS[setting];
+  const pixelRatio = Math.min(devicePixelRatio || 1, cap);
+  return { pixelRatio, msaa: profile.antialias && pixelRatio < profile.msaaBelowPixelRatio };
 }
 
 export function resolveQuality(setting: QualitySetting, hints: DeviceHints): QualityProfile {
@@ -134,6 +153,26 @@ export function loadQualitySetting(): QualitySetting {
 export function saveQualitySetting(setting: QualitySetting): void {
   try {
     localStorage.setItem(STORAGE_KEY, setting);
+  } catch {
+    // Not fatal: the setting just won't persist.
+  }
+}
+
+const RESOLUTION_KEY = 'resolution';
+
+export function loadResolutionSetting(): ResolutionSetting {
+  try {
+    const value = localStorage.getItem(RESOLUTION_KEY);
+    if (value === 'sharp' || value === 'balanced' || value === 'fast' || value === 'auto') return value;
+  } catch {
+    // Storage can be blocked (private mode); fall through to auto.
+  }
+  return 'auto';
+}
+
+export function saveResolutionSetting(setting: ResolutionSetting): void {
+  try {
+    localStorage.setItem(RESOLUTION_KEY, setting);
   } catch {
     // Not fatal: the setting just won't persist.
   }

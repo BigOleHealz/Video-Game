@@ -169,7 +169,7 @@ import { AirTilt } from './air-tilt';
 import { AIRCRAFT_ROOF, aircraftSeatShown, armorSeat, BLACK_HAWK_CABIN_ROOF, boatSeat, cabinSeat, carSeat, gunnerSeat, pilotSeat, seatAvatar, SeatKind, unseatAvatar, type Seat } from './vehicle-seat';
 import { SnapshotBuffer } from './interpolation';
 import { ChaseYaw, JetCamera } from './chase-camera';
-import { loadQualitySetting, resolveQuality, type DeviceHints } from './quality';
+import { loadQualitySetting, loadResolutionSetting, renderScale, resolveQuality, type DeviceHints, type ResolutionSetting } from './quality';
 import { World } from './world';
 import { createFrame } from './post';
 import { CollapseView } from './collapse-view';
@@ -347,7 +347,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const spans = layout.lands.filter((l) => l.kind === 'bridge').map(bridgeSpec);
   const params = new URLSearchParams(location.search);
   const profile = resolveQuality((params.get('quality') as ReturnType<typeof loadQualitySetting> | null) ?? loadQualitySetting(), deviceHints());
-  const renderer = new THREE.WebGPURenderer({ antialias: profile.antialias, forceWebGL: params.has('webgl') });
+  const scale = renderScale(profile, (params.get('resolution') as ResolutionSetting | null) ?? loadResolutionSetting(), devicePixelRatio);
+  // The canvas' MSAA and the scene pass' (which inherits the renderer's samples) follow the drawn pixel ratio; SMAA follows the tier (post.ts).
+  const renderer = new THREE.WebGPURenderer({ antialias: scale.msaa, forceWebGL: params.has('webgl') });
   await renderer.init();
   // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
   const backgroundPipelines = compilePipelinesInBackground(renderer);
@@ -366,7 +368,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const kitReady = assetsReady.then((ok) => (ok ? Kit.load(assets, profile).catch((e: unknown) => { console.warn('building kit failed to load', e); return null; }) : null));
   // The player's clips follow the kit (they're needed before the first frame either way).
   const animsReady = kitReady.then(() => assetsReady).then((ok) => (ok ? assets.clipSet(PLAYER_CLIPS).catch(() => null) : null));
-  renderer.setPixelRatio(Math.min(devicePixelRatio, profile.maxPixelRatio));
+  renderer.setPixelRatio(scale.pixelRatio);
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.shadowMap.enabled = true;

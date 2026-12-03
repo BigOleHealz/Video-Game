@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickAutoTier, PROFILES, resolveQuality } from './quality';
+import { pickAutoTier, PROFILES, renderScale, resolveQuality } from './quality';
 
 describe('quality tiers', () => {
   it('puts phones on Low', () => {
@@ -30,5 +30,30 @@ describe('Low triangle knobs', () => {
     }
     expect(PROFILES.medium.carLod).toBe(1);
     expect(PROFILES.high.carLod).toBe(0);
+  });
+});
+
+describe('render scale', () => {
+  it('keeps High sharp on Retina but drops MSAA there, where SMAA and the extra pixels already smooth edges', () => {
+    expect(renderScale(PROFILES.high, 'auto', 2)).toEqual({ pixelRatio: 2, msaa: false });
+    expect(renderScale(PROFILES.high, 'auto', 3)).toEqual({ pixelRatio: 2, msaa: false });
+  });
+  it('keeps MSAA on High at 1x and when the player lowers the resolution', () => {
+    expect(renderScale(PROFILES.high, 'auto', 1)).toEqual({ pixelRatio: 1, msaa: true });
+    expect(renderScale(PROFILES.high, 'balanced', 2)).toEqual({ pixelRatio: 1.5, msaa: true });
+    expect(renderScale(PROFILES.high, 'fast', 2)).toEqual({ pixelRatio: 1, msaa: true });
+  });
+  it('leaves Medium and Low as they were on auto', () => {
+    expect(renderScale(PROFILES.medium, 'auto', 2)).toEqual({ pixelRatio: 1.5, msaa: true });
+    expect(renderScale(PROFILES.medium, 'auto', 1)).toEqual({ pixelRatio: 1, msaa: true });
+    expect(renderScale(PROFILES.low, 'auto', 3)).toEqual({ pixelRatio: 1, msaa: false });
+    expect(renderScale(PROFILES.low, 'sharp', 2)).toEqual({ pixelRatio: 2, msaa: false });
+  });
+  it('treats a missing devicePixelRatio as 1', () => {
+    expect(renderScale(PROFILES.high, 'auto', 0).pixelRatio).toBe(1);
+  });
+  it('redraws the water reflection every other frame on Medium and High', () => {
+    expect(PROFILES.high.water.reflectionInterval).toBe(2);
+    expect(PROFILES.medium.water.reflectionInterval).toBe(2);
   });
 });
