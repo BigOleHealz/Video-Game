@@ -412,7 +412,7 @@ function laundromat(f: VenueFrame): Furniture[] {
  */
 function diner(f: VenueFrame): Furniture[] {
   const { length: A, depth: D } = f;
-  f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xc0704e, false);
+  // No tile grid: the street floor is already terracotta (venues.ts), and the diner is in view of the spawn.
   f.put('hot-counter', A * 0.45, D - 0.4, A * 0.55, 0.7, 0.95, 'front', 0xe9e2d0);
   f.put('bar-counter', A * 0.45, D - 2.3, A * 0.5, 0.7, 1.05, 'front', 0x2f7f73);
   for (let a = A * 0.2 + 0.45; a <= A * 0.7 - 0.4; a += 0.8) f.put('stool', a, D - 3.05, 0.42, 0.42, 0.75, 'back', 0xc9402e, false);
@@ -422,7 +422,6 @@ function diner(f: VenueFrame): Furniture[] {
   f.put('display-case', A * 0.8, D - 2.3, 1.6, 0.6, 1.0, 'front', 0xe9e2d0);
   f.put('ventanita', A - 0.35, D * 0.55, 1.6, 0.6, 1.05, 'left', 0x2f7f73);
   f.put('lining', A / 2, D - 0.012, A, 0.02, f.r.ceiling - f.r.floor, 'front', 0xf2d8a8, false);
-  f.put('plant', A - 0.5, D - 0.5, 0.6, 0.6, 1.4, 'front', 0x4f7a3c, false);
   stripLights(f, 3, 0xfff1d8);
   return f.out;
 }

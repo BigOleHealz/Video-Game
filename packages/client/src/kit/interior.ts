@@ -522,10 +522,10 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       break;
     }
     case 'stool': {
-      soup.prism('paint', key, fr, 0, 0, Math.min(w, d) * 0.85, h - 0.07, h, tint, 8);
-      soup.prism('metal', key, fr, 0, 0, 0.025, 0, h - 0.07, steel, 4, false);
-      soup.prism('metal', key, fr, 0, 0, Math.min(w, d) * 0.7, 0.28, 0.3, steel, 8, false);
-      soup.prism('paint', key, fr, 0, 0, 0.17, 0, 0.02, dark, 8);
+      // Kept cheap (the diner's row is in view of the spawn): a seat, a post and a foot ring.
+      soup.prism('paint', key, fr, 0, 0, Math.min(w, d) * 0.85, h - 0.07, h, tint, 7);
+      soup.prism('metal', key, fr, 0, 0, 0.025, 0, h - 0.07, steel, 3, false);
+      soup.prism('metal', key, fr, 0, 0, Math.min(w, d) * 0.7, 0.28, 0.3, steel, 6, false);
       break;
     }
     case 'drink-rail':
