@@ -170,9 +170,9 @@ export class Drones {
 
   /**
    * One of the pilot's inputs while they fly: it steers the drone. The remote's key again (select) brings them back to
-   * their body; on a bomb drone Fire sets the charge off.
+   * their body; on a bomb drone a fresh press of Fire (`trigger`) sets the charge off.
    */
-  pilotInput(owner: number, input: InputCommand, tick: number): void {
+  pilotInput(owner: number, input: InputCommand, tick: number, trigger = !!(input.buttons & Buttons.Fire)): void {
     const d = this.pilotOf(owner);
     const p = this.host.sim.players.get(owner);
     if (!d || !p) {
@@ -181,7 +181,7 @@ export class Drones {
     }
     if (input.select === DRONE_WEAPON[d.kind]) return this.release(owner, tick);
     if (d.kind === DroneKind.Robot) return this.walk(d, p, input, tick);
-    if (d.kind === DroneKind.Bomb && input.buttons & Buttons.Fire) return this.explode(d, tick, owner);
+    if (d.kind === DroneKind.Bomb && trigger) return this.explode(d, tick, owner);
     const was = { x: d.x, y: d.y, z: d.z };
     stepDrone(d, input, TICK_DT);
     const speed = Math.hypot(d.vx, d.vy, d.vz);
