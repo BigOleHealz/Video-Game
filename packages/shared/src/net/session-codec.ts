@@ -40,6 +40,8 @@ export const CloseCode = {
   Unauthorized: 4007,
   /** Saved games can't be loaded right now (the database is down): try again, or play as a guest. */
   Unavailable: 4008,
+  /** The server wants an access code (GAME_ACCESS_CODE) and the socket's was missing or wrong: ask the player for it. */
+  AccessCode: 4009,
 } as const;
 export type CloseCode = (typeof CloseCode)[keyof typeof CloseCode];
 
