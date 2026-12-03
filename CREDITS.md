@@ -471,6 +471,10 @@ The sound effects listed below use edited mono recordings. Their source recordin
 
 | Game sound | Recording and artist | Edit |
 | --- | --- | --- |
+| Volleyball touches (`volley/bump-*`, `set-*`, `serve-*`, `spike-*`, `block-*`) | [08 Volleyball ball-3](https://freesound.org/people/16HPanskaResatko_Matej/sounds/497963/) and [09 Volleyball outdoor hit-2](https://freesound.org/people/16HPanskaResatko_Matej/sounds/497968/) by 16HPanskaResatko_Matej, [Volleyball by 13FPanska_Marval_Lukas](https://freesound.org/people/13FPanska_Marval_Lukas/sounds/379337/), fetched through the LAION Freesound mirror | Cut nine single hits (0.32 s each from just before the onset), sorted soft and dark to bright and hard by their spectra, high-passed at 80 Hz and normalized. Built by `reference/tools/sfx-build/build_volley.py`. |
+| Volleyball into the sand (`volley/sand-*`) | [Heavy sand impacts by 200221-WeanBekker](https://freesound.org/people/200221-WeanBekker/sounds/543699/), fetched through the LAION Freesound mirror | Three thuds, 0.45 s each, high-passed at 40 Hz. |
+| Volleyball referee (`volley/whistle-1`, `whistle-long-1`) | [Referee whistle sound by Rosa-Orenes256](https://freesound.org/people/Rosa-Orenes256/sounds/538422/) and [Referee whistle blow, gymnasium by SpliceSound](https://freesound.org/people/SpliceSound/sounds/218318/), fetched through the LAION Freesound mirror | The short blast whole for each point; the long gymnasium blast for the end of a game; high-passed at 300 Hz, tails faded. |
+| Volleyball crowd (`volley/cheer-1`, `clap-1`) | [Small crowd cheering by misjoc](https://freesound.org/people/misjoc/sounds/400590/) and [small group applauding (48/24) by neilraouf](https://freesound.org/people/neilraouf/sounds/484513/), fetched through the LAION Freesound mirror | 3.6 s of the cheer and 4 s of the applause, faded in and out. |
 | Basketball net | [Outdoor Basketball Shot.wav by fattirewhitey](https://freesound.org/people/fattirewhitey/sounds/381410/) | Isolated the opening nylon-net swish before the first bounce, rolled off road rumble, and faded the tail. |
 | Plate glass | [Glass.ogg by egomassive](https://freesound.org/people/egomassive/sounds/536763/), based on Craig Smith’s CC0 recording “G26-07 Windows Breaking” | Trimmed the onset, retained the falling shards, and normalized the level. |
 | Helicopter rotor (current) | [Helicopter Sounds by aquinn](https://lpc.opengameart.org/content/helicopter-sounds), CC0, from the user-supplied `helicopter.mp3` | Selected the third audible clip, 11.55–14.05 seconds; mixed to mono and crossfaded the final 0.32 seconds into the start to make a 2.18-second loop. The synthesized rotor remains the fallback if the file cannot load. |
@@ -868,6 +872,11 @@ Basketball dribble and jump shot from the CMU Graphics Lab Motion Capture Databa
 Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/086/86_14.bvh`, `data/015/15_12.bvh`, `data/124/124_06.bvh`).
 `tools/rig/rocketbox.py clips` retargets four spans onto the Rocketbox Bip01 rigs, in place: `dribble` (86_14, 17.20 to 20.75 s, four right-handed beats), `shot` (86_14, 5.5 to 7.1 s, gather, jump shot and landing), `pass` (15_12, 16.8 to 18.0 s, a two-handed chest pass) and `dunk` (124_06, 2.4 to 4.4 s, the last steps, take-off, one-handed lay-up and landing).
 
+## animations/rocketbox/female-volley and male-volley (CMU Graphics Lab Motion Capture Database)
+
+Beach volleyball's moves, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu. CMU has no volleyball takes, so each is the closest real motion: `block` from subject 13, take 13_10 ("jump up to grab, reach for, tiptoe", 9.75 to 10.9 s: both arms up and a hop); `dig` from subject 127, take 127_23 ("Run Dive Over Roll Run", 0.2 to 0.55 s: the last steps and the launch onto the hands, cut before the dive rolls over); `spike` from subject 124, take 124_06 ("Basketball Lay Up", 2.4 to 4.4 s: the approach steps, a jump and a one-armed reach); and `serve` from subject 124, take 124_01 ("Baseball Pitch", 2.6 to 4.4 s: the overhead arm swing). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap. Retargeted onto the Rocketbox Bip01 rigs, in place, by `tools/rig/rocketbox.py clips` (see tools/rig/README.md).
+
 ## animations/rocketbox/female-club and male-club (CMU Graphics Lab Motion Capture Database, Quaternius)
 
 Club Lucero's dancers, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: `pole` from subject 55, take 55_02 ("lambada dance", 3.50 to 10.43 s: hips swaying with one arm raised, the hand the client puts on the pole), `sway` from subject 142, take 142_18 ("Sexy", 13.67 to 18.77 s) and `pose` from subject 137, take 137_37 ("Sexy Lady Wait", 7.77 to 11.93 s). The database was created with funding from NSF EIA-0196217; the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
@@ -906,6 +915,7 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | deck (East Quay marina deck boards) | Wood059 | https://ambientcg.com/view?id=Wood059 |
 | piling (marina pilings, stringers, fascia) | Wood062 | https://ambientcg.com/view?id=Wood062 |
 | rust (the shipwreck's hull, decks and bulkheads) | Metal064 | https://ambientcg.com/view?id=Metal064 |
+| reef-rock (the reef wall down the drop-off) | Rock063 | https://ambientcg.com/view?id=Rock063 |
 | travertine (Palazzo Mare trim, columns, balustrades; Casa Luma cladding, terraces, floors; the Harbor Key bank's facades) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
 | teak (Casa Luma soffits, screens, deck furniture) | Wood049 | https://ambientcg.com/view?id=Wood049 |
 | pool-tile (Casa Luma infinity pool) | Tiles132A | https://ambientcg.com/view?id=Tiles132A |

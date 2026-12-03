@@ -1,4 +1,4 @@
-import { POINT_REASONS, SHOT_KINDS, type PointReason, type ShotKind, type VolleyFlight } from '../leisure/volleyball';
+import { POINT_REASONS, SHOT_KINDS, type PointReason, type Quality, type ShotKind, type VolleyFlight } from '../leisure/volleyball';
 
 /** Wire body for the beach volleyball court's state. codec.ts owns the header and dispatches here. */
 export const VOLLEY_STATE_TYPE = 12;
@@ -7,7 +7,7 @@ export const VolleyPhase = { Serve: 0, Rally: 1, Point: 2, Game: 3, Interrupted:
 export type VolleyPhase = (typeof VolleyPhase)[keyof typeof VolleyPhase];
 
 /** What a point is called, beyond its reason. */
-export const CALLOUTS = ['', 'Ace', 'Kill', 'Long rally'] as const;
+export const CALLOUTS = ['', 'Ace', 'Kill', 'Long rally', 'Stuff block'] as const;
 export type Callout = (typeof CALLOUTS)[number];
 
 export interface VolleyShot extends VolleyFlight {
@@ -17,7 +17,7 @@ export interface VolleyShot extends VolleyFlight {
 
 /**
  * Server → client, to everyone near the court, with each snapshot: the score, who plays each slot, who serves and the
- * ball in the air. The flight is a pure function of the tick (shared sampleFlight), so a client draws exactly the ball
+ * ball in the air, with how well it was hit. The flight is a pure function of the tick (shared sampleFlight), so a client draws exactly the ball
  * the server is judging. About 70 bytes in a rally.
  */
 export interface VolleyStateMessage {
@@ -31,6 +31,10 @@ export interface VolleyStateMessage {
   athletes: [number, number, number, number];
   /** The slot serving (or about to). */
   server: number;
+  /** The teams have changed ends: Surf plays the south half. */
+  swapped: boolean;
+  /** Touches the side that touched last has made in this possession (1..3), 0 before the serve. */
+  touches: number;
   /** The tick the serve clock runs out, or the pause after a point ends. */
   until: number;
   /** Touches in the rally so far. */
@@ -46,11 +50,11 @@ export interface VolleyStateMessage {
 
 export class VolleyCodecError extends Error {}
 
-const FLIGHT = 2 + 4 + 1 + 7 * 4 + 1 + 1;
+const FLIGHT = 2 + 4 + 1 + 7 * 4 + 1 + 1 + 1;
 const WINDUP = 1 + 4;
 const POINT = 2 + 1 + 1 + 1 + 1 + 3 * 4;
 const FINAL = 2 + 1 + 1 + 1 + 2;
-const FIXED = 4 + 1 + 2 + 8 + 8 + 1 + 4 + 1 + 1;
+const FIXED = 4 + 1 + 2 + 8 + 8 + 1 + 4 + 1 + 1 + 1;
 
 export function volleySize(m: VolleyStateMessage): number {
   return FIXED + (m.flight ? FLIGHT : 0) + (m.windup ? WINDUP : 0) + (m.point ? POINT : 0) + (m.final ? FINAL : 0);
@@ -68,7 +72,8 @@ export function writeVolley(m: VolleyStateMessage, view: DataView, start: number
   view.setUint8(o++, m.server);
   view.setUint32(o, m.until >>> 0); o += 4;
   view.setUint8(o++, u8(m.hits));
-  view.setUint8(o++, (m.flight ? 1 : 0) | (m.windup ? 2 : 0) | (m.point ? 4 : 0) | (m.final ? 8 : 0));
+  view.setUint8(o++, u8(m.touches));
+  view.setUint8(o++, (m.flight ? 1 : 0) | (m.windup ? 2 : 0) | (m.point ? 4 : 0) | (m.final ? 8 : 0) | (m.swapped ? 16 : 0));
   if (m.flight) {
     const f = m.flight;
     view.setUint16(o, f.serial & 0xffff); o += 2;
@@ -77,6 +82,7 @@ export function writeVolley(m: VolleyStateMessage, view: DataView, start: number
     for (const v of [...f.from, ...f.to, f.lift]) { view.setFloat32(o, v); o += 4; }
     view.setUint8(o++, f.slot);
     view.setUint8(o++, SHOT_KINDS.indexOf(f.kind));
+    view.setUint8(o++, (f.quality & 3) | (f.dive ? 4 : 0));
   }
   if (m.windup) {
     view.setUint8(o++, m.windup.slot);
@@ -113,6 +119,7 @@ export function readVolley(view: DataView, start: number, need: (bytes: number) 
   const server = view.getUint8(o++) & 3;
   const until = view.getUint32(o); o += 4;
   const hits = view.getUint8(o++);
+  const touches = view.getUint8(o++);
   const flags = view.getUint8(o++);
   const rest = (flags & 1 ? FLIGHT : 0) + (flags & 2 ? WINDUP : 0) + (flags & 4 ? POINT : 0) + (flags & 8 ? FINAL : 0);
   if (o + rest > view.byteLength) throw new VolleyCodecError('message truncated');
@@ -125,8 +132,9 @@ export function readVolley(view: DataView, start: number, need: (bytes: number) 
     for (let i = 0; i < 7; i++) { v.push(view.getFloat32(o)); o += 4; }
     const slot = view.getUint8(o++) & 3;
     const kind: ShotKind | undefined = SHOT_KINDS[view.getUint8(o++)];
-    if (!kind || duration === 0) throw new VolleyCodecError('bad volleyball shot');
-    flight = { serial, tick: at, duration, from: [v[0]!, v[1]!, v[2]!], to: [v[3]!, v[4]!, v[5]!], lift: v[6]!, slot, kind };
+    const touch = view.getUint8(o++);
+    if (!kind || duration === 0 || (touch & 3) > 2) throw new VolleyCodecError('bad volleyball shot');
+    flight = { serial, tick: at, duration, from: [v[0]!, v[1]!, v[2]!], to: [v[3]!, v[4]!, v[5]!], lift: v[6]!, slot, kind, quality: (touch & 3) as Quality, dive: (touch & 4) !== 0 };
   }
   let windup: VolleyStateMessage['windup'] = null;
   if (flags & 2) {
@@ -145,5 +153,5 @@ export function readVolley(view: DataView, start: number, need: (bytes: number) 
   if (flags & 8) {
     final = { serial: view.getUint16(o), winner: view.getUint8(o + 2) & 1, scores: [view.getUint8(o + 3), view.getUint8(o + 4)], prize: view.getUint16(o + 5) };
   }
-  return { type: VOLLEY_STATE_TYPE, tick, phase: phase as VolleyPhase, scores, players, athletes, server, until, hits, flight, windup, point, final };
+  return { type: VOLLEY_STATE_TYPE, tick, phase: phase as VolleyPhase, scores, players, athletes, server, swapped: (flags & 16) !== 0, until, hits, touches, flight, windup, point, final };
 }

@@ -253,6 +253,14 @@ import {
   MINIGUN,
   DRONE_REMOTES,
   ROBOT_GUN,
+  type Drone,
+  ROBOT_CAM_BACK,
+  ROBOT_CAM_UP,
+  robotCameraEye,
+  robotConverge,
+  robotGunRay,
+  robotLook,
+  robotTrunnion,
   GRENADE_FUSE_TICKS,
   ThrownKind,
   throwOrigin,
@@ -560,6 +568,8 @@ export class Combat {
   /** The burning flares as heat sources, worked out once a tick when a missile needs them. */
   private heatCache: { tick: number; sources: LockTarget[] } | null = null;
   private nextRocket = 1;
+  /** Fire in the buildings (building-fire.ts): blasts and the flamethrower may set them alight. Set by the room. */
+  buildingFire?: { blast(x: number, y: number, z: number, power: number, tick: number, by: number): void; spray(x: number, y: number, z: number, tick: number, by: number): void };
   /** Grenades and Molotovs in the air, and the fires they start (throwables.ts). */
   readonly throwables: Throwables;
   /** C4 and landmines out in the room (charges.ts). */
@@ -581,11 +591,12 @@ export class Combat {
       people: () => this.peopleNow(),
       hurt: (id, amount, tick, attacker) => void this.hurt(id, amount, tick, attacker),
       damageVehicle: (id, amount, tick, attacker) => this.damageVehicle(id, amount, tick, attacker, 'crash'),
-      fire: (owner, robot, ray, input, tick) => {
+      fire: (owner, robot, jitter, input, tick) => {
         // The robot's own hit ball is left out of its rounds' trace (they leave from inside it).
-        this.ownDrone = robot;
+        this.ownDrone = robot.id;
         try {
-          this.round(owner, input, tick, ROBOT_GUN, ray, undefined, true);
+          const look = this.robotAim(owner, robot, input, tick);
+          this.round(owner, input, tick, ROBOT_GUN, robotGunRay(robot, look.yaw, look.pitch, jitter), undefined, true);
         } finally {
           this.ownDrone = 0;
         }
@@ -1218,6 +1229,37 @@ export class Combat {
   }
 
   /**
+   * The look that sends a robot dog's round through the pilot's crosshair. The camera sits above and behind the gun
+   * (or at the sensor head, through the gun camera), so a round fired parallel to the view lands below the crosshair.
+   * The camera's own line is traced (the world, cars, and people as the pilot saw them) and the gun is turned in to
+   * the spot it meets.
+   */
+  private robotAim(owner: number, robot: Drone, input: InputCommand, tick: number): { yaw: number; pitch: number } {
+    const pitch = input.pitch ?? 0;
+    const sights = (input.buttons & Buttons.Aim) !== 0;
+    const physics = this.sim.physics;
+    const look = robotLook(input.yaw, pitch);
+    // The camera pulled in short of a wall behind it, as the client draws it.
+    let room = ROBOT_CAM_BACK;
+    if (!sights) {
+      const t = robotTrunnion(robot);
+      room = physics.sphereCast(t.x, t.y + ROBOT_CAM_UP, t.z, -look.dx, -look.dy, -look.dz, ROBOT_CAM_BACK, 0.18);
+    }
+    const eye = robotCameraEye(robot, input.yaw, pitch, sights, room);
+    const ray: Ray = { ox: eye.x, oy: eye.y, oz: eye.z, dx: look.dx, dy: look.dy, dz: look.dz };
+    const range = ROBOT_GUN.range;
+    let reach = physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, range)?.t ?? range;
+    const view = this.viewTick(input, tick);
+    const cars = this.throughCars(ray, view, reach);
+    const stop = cars.find((c) => c.kind !== 'pane-in' && c.kind !== 'pane-out');
+    if (stop) reach = Math.min(reach, stop.t);
+    const walker = traceTargets(ray, this.rewound(view).filter((t) => t.id !== owner && this.alive(t.id)), reach);
+    if (walker) reach = Math.min(reach, walker.t);
+    const { yaw, pitch: aim } = robotConverge(robot, input.yaw, pitch, { x: ray.ox + ray.dx * reach, y: ray.oy + ray.dy * reach, z: ray.oz + ray.dz * reach });
+    return { yaw, pitch: aim };
+  }
+
+  /**
    * What a round along `ray` meets among the land cars, within `max`, in order: panes it goes in and out through, and
    * last whatever stops it (the person at a wheel, a body, a roof, or the inside of the car). Cars are where the
    * shooter saw them (`view`). `own` is the car it's fired from.
@@ -1404,6 +1446,12 @@ export class Combat {
       if (!inFlame(o.x, o.y, o.z, yaw, pitch, range, cone, v.x, v.y + BLAST_HEIGHT, v.z, radius)) continue;
       if (this.shielded(o, v.x, v.y + BLAST_HEIGHT, v.z, radius, v.id)) continue;
       this.damageVehicle(v.id, weapon.vehicleBurn ?? 0, tick, id);
+    }
+    // Into a building: the stream may set the room it reaches alight.
+    if (this.buildingFire) {
+      const { dx, dy, dz } = rocketDirection(yaw, pitch);
+      const hit = this.sim.physics.raycast(o.x, o.y, o.z, dx, dy, dz, range);
+      if (hit?.chunk !== undefined) this.buildingFire.spray(o.x + dx * (hit.t + 0.3), o.y + dy * (hit.t + 0.3), o.z + dz * (hit.t + 0.3), tick, id);
     }
   }
 
@@ -2302,7 +2350,10 @@ export class Combat {
     // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
     this.sim.blastWalls(x, y, z, power);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS * reach);
-    if (chunks.length) this.sim.breakChunks(chunks, attacker);
+    if (chunks.length) {
+      this.sim.breakChunks(chunks, attacker);
+      this.buildingFire?.blast(x, y, z, power, tick, attacker);
+    }
   }
 
   /**
