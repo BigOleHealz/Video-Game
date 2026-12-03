@@ -3,7 +3,7 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
-import { isSwimming, swimDepth, UNDERWATER, type CritterKind, cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
+import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type RayKind, cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
@@ -128,7 +128,7 @@ import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { propMass, surfaceCrossing } from './water-impact';
 import { Gibs, KillDirector } from './shark-kill';
 import { MaulDirector } from './dog-maul';
-import { drawBurst, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
+import { drawBurst, drawTear, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { castCharacterShadows, ViewShadowTest } from './shadow-casters';
 import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
@@ -210,6 +210,7 @@ import { growthQuality, SeabedGrowth } from './reef/seabed-growth';
 import { AmbientFish } from './reef/ambient-fish';
 import { critterQuality, SeabedLife } from './reef/seabed-life';
 import { MorayView, morayQuality } from './reef/morays';
+import { rayQuality, SeaRays } from './sea-life/rays';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
@@ -1151,6 +1152,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(seabedLife.group);
   const morays = new MorayView(layout.lands, morayQuality(profile.tier, profile.water.refraction));
   world.scene.add(morays.group);
+  // Reef mantas, spotted eagle rays and southern stingrays (built in code, nothing to download).
+  const seaRays = new SeaRays(layout.lands, rayQuality(profile.tier, profile.water.refraction));
+  world.scene.add(seaRays.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
   /** The boats as drawn: the snapshot's, with any screenshot override (debug.boatPose) on top. */
@@ -1934,6 +1938,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   seaLife.onSnap = (x, y, z) => {
     if (gibs && gibs.eat(x, y, z, 1.3) > 0) fx.blood(x, y, z, 0.6, BAY_CURRENT);
   };
+  // A chunk torn off a floating body: blood and scraps from the jaws that took it.
+  seaLife.onTear = (e) => drawTear(e, seaGoreSinks, seaGoreLevel, profile.tier === 'low' ? 10 : 22, goreSettings?.spray ?? 1);
   /** The sea life as last drawn, for bullets the server traced into an animal. */
   let drawnAnimals: readonly MarineSnapshot[] = [];
   const killAt = new THREE.Vector3();
@@ -2988,6 +2994,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     /** The seabed critters (crabs, lobsters, turtles...): how many animals are drawn now and in the world. */
     get morays() { return { drawn: morays.drawn, dens: morays.densDrawn, all: morays.dens, eelOf: (i: number) => morays.eelOf(i), lunge: (i: number) => morays.lunge(i), pose: (i: number, p: { out: number; gape: number; yaw: number; pitch: number } | null) => morays.pose(i, p), freeze: (t: number | null) => { morays.frozen = t; } }; },
+    get rays() { return { drawn: seaRays.drawn, total: seaRays.rays.length, group: seaRays.group.visible, poseOf: (kind: number, n = 0) => seaRays.poseOf(kind as RayKind, n), freeze: (t: number | null) => { seaRays.frozen = t; } }; },
     get seabed() { return { drawn: seabedLife.drawn, total: seabedLife.critters.length, group: seabedLife.group.visible, meshes: seabedLife.group.children.map((c) => c.name), poseOf: (kind: number, n = 0) => seabedLife.poseOf(kind as CritterKind, n), freeze: (t: number | null) => { seabedLife.frozen = t; } }; },
     get reef() { return { drawn: reefFish.drawn, dead: reefFish.dead, stuck: spears.stuck, spearsDrawn: spears.mesh.count, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
     marine: [] as MarineSnapshot[],
@@ -4289,6 +4296,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seabedLife.update(performance.now() / 1000, camera);
     // Any diver near a den draws its eel out (its body's middle, a little over the feet the state carries).
     morays.update(performance.now() / 1000, frameDt, camera, estatePeople(self, remotes).map((p) => ({ x: p.x, y: (p.y ?? 0) + 0.4, z: p.z })));
+    seaRays.update(performance.now() / 1000, camera);
     // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
     // In the club nothing outside can be seen past the vestibule, and nothing at all from the main room, where the
     // partition hides the door: the far plane comes in to the room's size so the city round it isn't drawn behind its walls.
@@ -5333,6 +5341,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     reefLife.dispose();
     seabedLife.dispose();
     morays.dispose();
+    seaRays.dispose();
     wetness.dispose();
     burns.dispose();
     policeLights.dispose();

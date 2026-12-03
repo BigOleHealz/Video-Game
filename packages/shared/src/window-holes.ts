@@ -37,6 +37,15 @@ export interface WallHole {
  * (WindowHoles finds them), so a kit shell's windows, with nothing behind them, stay solid.
  */
 export function paneHoles(map: GlassMap, id: number): WallHole[] {
+  if (map.exact(id)) {
+    // Hand-placed glass (a mansion's glass walls) is its own wall panel: once it's gone the whole pane is open, however
+    // narrow, so a run of broken panes walks through as one gap. Only its height has to fit a person.
+    const r = map.rect(id);
+    if (!r || r.height < HOLE_MIN_HEIGHT) return [];
+    const axis = Math.abs(r.dx) > 0.5 ? 'x' : 'z';
+    const [p, q] = axis === 'x' ? [r.x, r.x + r.dx * r.width] : [r.z, r.z + r.dz * r.width];
+    return [{ axis, a0: Math.min(p, q), a1: Math.max(p, q), y0: r.y, y1: r.y + r.height }];
+  }
   const whole = map.opening(id);
   if (!whole) return [];
   const parts = PARTS[whole.piece];
