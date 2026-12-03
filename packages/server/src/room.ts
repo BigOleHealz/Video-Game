@@ -452,6 +452,7 @@ export class Room {
       take: (id) => this.peds.take(id) ?? this.police.take(id),
       maul: (id, amount, tick) => this.combat.hurt(id, amount, tick),
       scare: (x, z, radius, tick) => this.peds.alarm(x, z, radius, tick),
+      scavenge: (id) => this.combat.scavenge(id),
     }, this.mode === 'zombies', options.zombieStartPoints ?? 0);
     this.combat.zombies = this.zombies;
     if (this.mode === 'zombies') {
