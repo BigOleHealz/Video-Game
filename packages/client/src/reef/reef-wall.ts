@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, float, mix, mx_noise_float, normalMap, normalWorld, positionLocal, positionWorld, select, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
-import { CoralKind, createRng, deepSeabedY, LEDGE, outsideShelf, type OutcropGrowth, strataAt, WALL_PERIMETER, WALL_SHAPED_TO, wallPoint, wallProfile, wallShape, type WallShape } from '@game/shared';
+import { attribute, float, mix, mx_noise_float, normalMap, normalWorld, positionLocal, positionWorld, select, smoothstep, texture, normalView, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { archRockAt, CoralKind, createRng, deepSeabedY, FLOOR_DEPTH, LEDGE, nearArches, outsideShelf, type OutcropGrowth, strataAt, WALL_PERIMETER, WALL_SHAPED_TO, wallPoint, wallProfile, wallShape, type WallShape, WATER_LEVEL } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from './water-light';
 
@@ -131,6 +131,7 @@ export function wallGeometry(s0: number, s1: number, along: number, rows: readon
   const position = new Float32Array(n * 3);
   const normal = new Float32Array(n * 3);
   const shade = new Float32Array(n);
+  const sand = new Float32Array(n);
   const band = new Float32Array(n);
   const uv = new Float32Array(n * 2);
   const chunk = tagChunks ? new Float32Array(n) : null;
@@ -143,11 +144,9 @@ export function wallGeometry(s0: number, s1: number, along: number, rows: readon
   let k = 0;
   for (let c = 0; c <= cols; c++) {
     const s = s0 + ((s1 - s0) * c) / cols;
-    // Texture coordinates in metres: along the wall, and down its face (so a cliff isn't smeared as a ledge is).
-    let down = 0;
-    let px = 0;
-    let py = 0;
-    let pz = 0;
+    // Texture coordinates in metres: along the wall, and down its face (so a cliff isn't smeared as a ledge is): the
+    // distance out plus the drop, which follows the face the way its length would without adding up differently in
+    // neighbouring columns (a path length did, and the texture sheared into zigzags at the foot).
     const ds = Math.min(along, 1.5);
     const shape = wallShape(s);
     const before = wallShape(s - ds);
@@ -156,13 +155,10 @@ export function wallGeometry(s0: number, s1: number, along: number, rows: readon
       const o = rows[r]!;
       wallVertex(s, o, shape, v);
       position.set([v.x, v.y, v.z], k * 3);
-      if (r > 0) down += Math.hypot(v.sx - px, v.sy - py, v.sz - pz);
-      px = v.sx;
-      py = v.sy;
-      pz = v.sz;
       uv[k * 2] = s;
-      uv[k * 2 + 1] = down;
+      uv[k * 2 + 1] = o + (WATER_LEVEL - FLOOR_DEPTH - v.sy);
       shade[k] = v.shade;
+      sand[k] = sandAt(o);
       band[k] = v.band;
       if (chunk) chunk[k] = Math.min(CHUNKS - 1, Math.floor((s0 + s1) / 2 / CHUNK));
       // Normal: across the wall and down it, both through the drawn surface.
@@ -192,6 +188,7 @@ export function wallGeometry(s0: number, s1: number, along: number, rows: readon
   g.setAttribute('position', new THREE.BufferAttribute(position, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
   g.setAttribute('shade', new THREE.BufferAttribute(shade, 1));
+  g.setAttribute('sand', new THREE.BufferAttribute(sand, 1));
   g.setAttribute('band', new THREE.BufferAttribute(band, 1));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   if (chunk) g.setAttribute('chunk', new THREE.BufferAttribute(chunk, 1));
@@ -231,6 +228,8 @@ export class ReefWall {
   constructor(
     private readonly assets: AssetLibrary | null = null,
     private readonly quality: WallQuality = wallQuality('medium'),
+    /** The seabed's sand (its paint is blended in where the wall meets the beds above and below it). */
+    sand: THREE.MeshStandardNodeMaterial | null = null,
   ) {
     this.group.name = 'reef wall';
     this.rows = wallRows(quality.down);
@@ -249,8 +248,8 @@ export class ReefWall {
       normal: texture(this.placeholders[1]!, tiled),
       ao: texture(this.placeholders[2]!, tiled),
     };
-    this.material = wallMaterial(null, this.maps);
-    this.farMaterial = wallMaterial(this.hidden, this.maps);
+    this.material = wallMaterial(null, this.maps, sand);
+    this.farMaterial = wallMaterial(this.hidden, this.maps, sand);
     // The ring, chunk by chunk with its own edge columns, so that collapsing a chunk the near meshes draw leaves no
     // triangle stretched to its neighbour.
     const ringRows = wallRows(quality.ringDown);
@@ -375,22 +374,58 @@ interface WallMaps {
  * algae turf on what faces up, rose coralline and orange and yellow sponge in patches on the cliffs, and the crevices
  * (the vertex shade) dark. `hidden` (the far ring's): chunk ids whose vertices collapse to nothing.
  */
-function wallMaterial(hidden: THREE.UniformNode<'vec4', THREE.Vector4> | null, maps: WallMaps): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+/**
+ * How much of the wall at `o` m out is painted as the seabed's sand rather than rock: all of it at the lip, where it
+ * meets the plateau's bed, and at the foot, where it meets the deep bed, so neither join shows as a line.
+ */
+export function sandAt(o: number): number {
+  return Math.max(1 - smoothstep01((o - 1) / 5), smoothstep01((o - 54) / 9));
+}
+
+function wallMaterial(hidden: THREE.UniformNode<'vec4', THREE.Vector4> | null, maps: WallMaps, sand: THREE.MeshStandardNodeMaterial | null): THREE.MeshStandardNodeMaterial {
+  const m = reefRockMaterial({
+    color: maps.color.rgb,
+    ao: maps.ao.r,
+    normal: normalMap(maps.normal, vec2(1.4, 1.4)),
+    crevice: attribute<'float'>('shade', 'float'),
+    band: attribute<'float'>('band', 'float'),
+  });
   m.name = 'reef wall';
+  if (sand?.colorNode && sand.emissiveNode && m.colorNode && m.emissiveNode && m.normalNode) {
+    const t = attribute<'float'>('sand', 'float');
+    const v3 = (n: THREE.Node) => n as THREE.Node<'vec3'>;
+    m.colorNode = mix(v3(m.colorNode), v3(sand.colorNode), t);
+    m.emissiveNode = mix(v3(m.emissiveNode), v3(sand.emissiveNode), t);
+    m.normalNode = mix(v3(m.normalNode), normalView, t);
+  }
   if (hidden) {
     const c = attribute<'float'>('chunk', 'float');
     const h = hidden;
     const gone = c.equal(h.x).or(c.equal(h.y)).or(c.equal(h.z)).or(c.equal(h.w));
     m.positionNode = select(gone, vec3(0, -1e4, 0), positionLocal);
   }
+  return m;
+}
+
+/** What the reef rock is painted from: the rock set's colour and occlusion as sampled, the shading normal, and per-vertex crevice shade (0..1) and stratum index. */
+export interface ReefRockInputs {
+  color: THREE.Node<'vec3'>;
+  ao: THREE.Node<'float'>;
+  normal: THREE.Node;
+  crevice: THREE.Node<'float'>;
+  band: THREE.Node<'float'>;
+}
+
+/** The reef-rock paint (see wallMaterial), shared with the Arches. */
+export function reefRockMaterial(input: ReefRockInputs): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   const p = positionWorld;
-  m.normalNode = normalMap(maps.normal, vec2(1.4, 1.4));
-  const crevice = attribute<'float'>('shade', 'float');
-  const band = attribute<'float'>('band', 'float');
-  const tex = maps.color.rgb;
+  m.normalNode = input.normal;
+  const crevice = input.crevice;
+  const band = input.band;
+  const tex = input.color;
   const lum = tex.dot(vec3(0.3, 0.55, 0.15));
-  const ao = maps.ao.r;
+  const ao = input.ao;
   // Stratum to stratum: a cream, a warmer tan, a grey, picked by the band (and drifting along the wall).
   const bandTone = mx_noise_float(vec3(band.mul(1.7), p.x.mul(0.01), p.z.mul(0.01)));
   const cream = vec3(0.42, 0.39, 0.32);
@@ -451,7 +486,10 @@ export function wallGrowth(seed = 0x3a11): OutcropGrowth[] {
       const scale = kind === CoralKind.SeaFan ? 1.3 + rng.next() * 1.3 : 0.9 + rng.next() * 0.9;
       // Fans turn their face to the open sea (across the current along the wall); the rest any way.
       const yaw = kind === CoralKind.SeaFan ? facing + Math.PI / 2 + (rng.next() - 0.5) * 0.5 : rng.next() * Math.PI * 2;
-      out.push({ kind, x: p.x, y: deepSeabedY(p.x, p.z) - 0.12, z: p.z, yaw, scale });
+      const y = deepSeabedY(p.x, p.z) - 0.12;
+      // Not buried in the Arches' stone (the spur stands over the wall there).
+      if (nearArches(p.x, p.z, 2) && archRockAt(p.x, y, p.z) < 0.3) continue;
+      out.push({ kind, x: p.x, y, z: p.z, yaw, scale });
     }
   }
   return out;

@@ -69,6 +69,9 @@ export function offshoreDrop(o: number): number {
   return WALL_DROP * smooth(LIP, WALL_FOOT, o) + SLOPE_DROP * smooth(WALL_FOOT - 10, SLOPE_END, o);
 }
 
+/** The deep floor the Arches' spur stands on (and the seabed under it): the wall's foot. */
+export const ARCH_FLOOR = WATER_LEVEL - FLOOR_DEPTH - offshoreDrop(58);
+
 /** Metres from (x, z) out past the plateau's edge (0 on it). */
 export function outsideShelf(x: number, z: number): number {
   const b = SHELF_BOUNDS;
@@ -77,7 +80,43 @@ export function outsideShelf(x: number, z: number): number {
 
 /** The open seabed at (x, z), ignoring shores: the flat bay floor on the plateau, the reef wall and the deep past it. */
 export function deepSeabedY(x: number, z: number): number {
-  return WATER_LEVEL - FLOOR_DEPTH - wallDrop(x, z, outsideShelf(x, z));
+  const y = WATER_LEVEL - FLOOR_DEPTH - wallDrop(x, z, outsideShelf(x, z));
+  // Under the Arches' spur (sea-arches.ts) the floor is let down to the wall's foot, inside the spur's stone.
+  const drop = archFloorDrop(x, z);
+  return drop > 0 ? y + (ARCH_FLOOR - y) * drop : y;
+}
+
+/** Where the Arches (sea-arches.ts) meet the plateau's edge: their frame's origin (u out to sea, west; v along, north). */
+export const ARCH_SITE = { x: SHELF_BOUNDS.west, z: -400, radius: 62 } as const;
+/** Site frame to world. */
+export function archToWorld(u: number, v: number): { x: number; z: number } {
+  return { x: ARCH_SITE.x - u, z: ARCH_SITE.z - v };
+}
+/** World to the site's frame. */
+export function worldToArch(x: number, z: number): { u: number; v: number } {
+  return { u: ARCH_SITE.x - x, v: ARCH_SITE.z - z };
+}
+/** The Arches' spur: a rounded slab out from the wall (centre, half sizes, corner radius, in the site's frame). */
+export const SPUR = { u: 27, v: 0, hu: 20, hv: 9.5, round: 6 } as const;
+
+/** Signed distance to a rounded rectangle in the plane (centred, half sizes, corner radius). */
+export function roundRect(px: number, py: number, hx: number, hy: number, r: number): number {
+  const qx = Math.abs(px) - hx + r;
+  const qy = Math.abs(py) - hy + r;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+}
+
+/**
+ * How much the seabed at (x, z) is let down to the deep floor under the Arches' spur (0 outside it, 1 well inside): the
+ * spur's stone stands there instead, so its tunnel isn't underground. The change happens inside the rock, out of sight.
+ */
+export function archFloorDrop(x: number, z: number): number {
+  const u = ARCH_SITE.x - x;
+  const v = ARCH_SITE.z - z;
+  if (u < SPUR.u - SPUR.hu - 1 || u > SPUR.u + SPUR.hu + 1 || Math.abs(v - SPUR.v) > SPUR.hv + 1) return 0;
+  const inset = -roundRect(u - SPUR.u, v - SPUR.v, SPUR.hu, SPUR.hv, SPUR.round);
+  const t = Math.min(1, Math.max(0, (inset - 1.5) / 1.5));
+  return t * t * (3 - 2 * t);
 }
 
 /*

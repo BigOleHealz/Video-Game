@@ -427,13 +427,18 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   const rest = swimRestY(p.x, p.z);
   const pool = poolSurfaceAt(p.x, p.z) !== undefined;
   // (On a rock the feet rest on its top: a diver holding still floats upright there, and would stand in it otherwise.)
-  // In the shipwreck the feet rest on its decks, and the head stops under the deck over it.
+  // In the shipwreck the feet rest on its decks, and the head stops under the deck over it; so in the Arches' tunnel.
   const floor = pool
     ? poolFloorAt(p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT
-    : Math.max(seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT, rockTopY(world.lands, p.x, p.z) + ROCK_CLEARANCE, wreckFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE);
+    : Math.max(
+        seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT,
+        rockTopY(world.lands, p.x, p.z) + ROCK_CLEARANCE,
+        wreckFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE,
+        world.physics.archFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE,
+      );
   let y = Math.min(rest, Math.max(floor, p.y + (rise * DIVE_SPEED + lift) * dt));
   if (!pool) {
-    const deckhead = wreckDeckhead(p.x, p.z, p.y);
+    const deckhead = Math.min(wreckDeckhead(p.x, p.z, p.y), archDeckhead(world, p.x, p.z, p.y));
     if (y > deckhead) y = Math.max(deckhead, Math.min(p.y, y));
   }
   // Never up into a hull: at a boat, the head stops under its keel.
@@ -468,8 +473,9 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   if (!pool) y = Math.min(rest, Math.max(y, rockTopY(world.lands, p.x + mx, p.z + mz) + ROCK_CLEARANCE));
   // A coaming, sill or step of the wreck a little higher than the feet: up onto it, if there's headroom there.
   if (!pool) {
-    const step = wreckFloorY(p.x + mx, p.z + mz, y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE;
-    if (step > y && step <= wreckDeckhead(p.x + mx, p.z + mz, y)) y = Math.min(rest, step);
+    const [tx, tz] = [p.x + mx, p.z + mz];
+    const step = Math.max(wreckFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS), world.physics.archFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS)) + WRECK_CLEARANCE;
+    if (step > y && step <= Math.min(wreckDeckhead(tx, tz, y), archDeckhead(world, tx, tz, y))) y = Math.min(rest, step);
   }
   const resolved = world.physics.moveSwimmer(pid, mx, mz, y);
   p.vx = (resolved.x - p.x) / dt;
@@ -494,6 +500,11 @@ export function swimFloor(lands: readonly Land[], x: number, z: number): number 
 /** The highest the feet of a diver at (x, z) can go before the head meets the wreck's deck over them (Infinity outside the wreck). */
 function wreckDeckhead(x: number, z: number, y: number): number {
   return wreckCeilingY(x, z, y + SWIM_HEIGHT - 1e-3, PLAYER_RADIUS) - SWIM_HEIGHT - WRECK_CLEARANCE;
+}
+
+/** The highest the feet of a diver at (x, z) can go before the head meets the Arches' stone over them (Infinity away from it). */
+function archDeckhead(world: SwimWorld, x: number, z: number, y: number): number {
+  return world.physics.archCeilingY(x, z, y + SWIM_HEIGHT * 0.5, PLAYER_RADIUS) - SWIM_HEIGHT - WRECK_CLEARANCE;
 }
 
 /** A rock at (x, z) whose top stands more than ROCK_STEP over the floor a swimmer with feet at `y` is held above. */
