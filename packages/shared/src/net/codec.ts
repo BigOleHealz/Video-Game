@@ -286,9 +286,11 @@ export interface PedSnapshot {
 
 /**
  * A melee swing since the last snapshot. 'swing' is sent as it starts (so others see the wind-up);
- * 'person' and 'vehicle' when it lands, with what it hit. Misses send no second event.
+ * 'person' and 'vehicle' when it lands, with what it hit. Misses send no second event. 'stomp' starts the head-stomp
+ * finisher (dogs.ts): `target` is the pinned dog, the stomper is held in place for STOMP_TICKS, and the killing blow comes as a
+ * 'person' swing with `sever` set to the head.
  */
-export type SwingKind = 'swing' | 'person' | 'vehicle';
+export type SwingKind = 'swing' | 'person' | 'vehicle' | 'stomp';
 export interface SwingEvent {
   attacker: number;
   kind: SwingKind;
@@ -404,7 +406,7 @@ const JET_VY_BYTES = 2;
 const jetFlying = (p: PlayerSnapshot): boolean => p.mode === 6 && p.side === JET_SIDE && !p.ride;
 /** Aim pitch on the wire: a signed byte at this many steps per radian (±1.57 rad fits; 1/80 rad is under a degree). */
 const AIM_SCALE = 80;
-const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle'];
+const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle', 'stomp'];
 const SWING_BYTES = 2 + 1 + 2;
 export const MAX_SWINGS_PER_SNAPSHOT = 255;
 const PICKUP_BYTES = 2 + 1 + 4 * 3;
