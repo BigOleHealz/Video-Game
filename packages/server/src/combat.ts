@@ -253,6 +253,14 @@ import {
   MINIGUN,
   DRONE_REMOTES,
   ROBOT_GUN,
+  type Drone,
+  ROBOT_CAM_BACK,
+  ROBOT_CAM_UP,
+  robotCameraEye,
+  robotConverge,
+  robotGunRay,
+  robotLook,
+  robotTrunnion,
   GRENADE_FUSE_TICKS,
   ThrownKind,
   throwOrigin,
@@ -581,11 +589,12 @@ export class Combat {
       people: () => this.peopleNow(),
       hurt: (id, amount, tick, attacker) => void this.hurt(id, amount, tick, attacker),
       damageVehicle: (id, amount, tick, attacker) => this.damageVehicle(id, amount, tick, attacker, 'crash'),
-      fire: (owner, robot, ray, input, tick) => {
+      fire: (owner, robot, jitter, input, tick) => {
         // The robot's own hit ball is left out of its rounds' trace (they leave from inside it).
-        this.ownDrone = robot;
+        this.ownDrone = robot.id;
         try {
-          this.round(owner, input, tick, ROBOT_GUN, ray, undefined, true);
+          const look = this.robotAim(owner, robot, input, tick);
+          this.round(owner, input, tick, ROBOT_GUN, robotGunRay(robot, look.yaw, look.pitch, jitter), undefined, true);
         } finally {
           this.ownDrone = 0;
         }
@@ -649,8 +658,12 @@ export class Combat {
   /** One of a drone pilot's inputs: it flies their drone (drones.ts), and nothing else they hold works meanwhile. */
   droneInput(id: number, input: InputCommand, tick: number): void {
     const arms = this.arms.get(id);
-    if (arms) arms.fireHeld = !!(input.buttons & Buttons.Fire);
-    this.drones.pilotInput(id, input, tick);
+    const held = !!(input.buttons & Buttons.Fire);
+    // Only a fresh press of the trigger counts: the click that launched it (or a held K launch) is still down for a
+    // tick or more, and must not set a bomb drone off in the pilot's hands.
+    const trigger = held && !(arms?.fireHeld ?? false);
+    if (arms) arms.fireHeld = held;
+    this.drones.pilotInput(id, input, tick, trigger);
   }
 
   /** Handles one applied input's combat buttons: select or switch, reload, fire or swing. */
@@ -1211,6 +1224,37 @@ export class Combat {
   private carsAt(tick: number): Map<number, CarPose> | undefined {
     for (let i = this.history.length - 1; i >= 0; i--) if (this.history[i]!.tick <= tick) return this.history[i]!.cars;
     return this.history[0]?.cars;
+  }
+
+  /**
+   * The look that sends a robot dog's round through the pilot's crosshair. The camera sits above and behind the gun
+   * (or at the sensor head, through the gun camera), so a round fired parallel to the view lands below the crosshair.
+   * The camera's own line is traced (the world, cars, and people as the pilot saw them) and the gun is turned in to
+   * the spot it meets.
+   */
+  private robotAim(owner: number, robot: Drone, input: InputCommand, tick: number): { yaw: number; pitch: number } {
+    const pitch = input.pitch ?? 0;
+    const sights = (input.buttons & Buttons.Aim) !== 0;
+    const physics = this.sim.physics;
+    const look = robotLook(input.yaw, pitch);
+    // The camera pulled in short of a wall behind it, as the client draws it.
+    let room = ROBOT_CAM_BACK;
+    if (!sights) {
+      const t = robotTrunnion(robot);
+      room = physics.sphereCast(t.x, t.y + ROBOT_CAM_UP, t.z, -look.dx, -look.dy, -look.dz, ROBOT_CAM_BACK, 0.18);
+    }
+    const eye = robotCameraEye(robot, input.yaw, pitch, sights, room);
+    const ray: Ray = { ox: eye.x, oy: eye.y, oz: eye.z, dx: look.dx, dy: look.dy, dz: look.dz };
+    const range = ROBOT_GUN.range;
+    let reach = physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, range)?.t ?? range;
+    const view = this.viewTick(input, tick);
+    const cars = this.throughCars(ray, view, reach);
+    const stop = cars.find((c) => c.kind !== 'pane-in' && c.kind !== 'pane-out');
+    if (stop) reach = Math.min(reach, stop.t);
+    const walker = traceTargets(ray, this.rewound(view).filter((t) => t.id !== owner && this.alive(t.id)), reach);
+    if (walker) reach = Math.min(reach, walker.t);
+    const { yaw, pitch: aim } = robotConverge(robot, input.yaw, pitch, { x: ray.ox + ray.dx * reach, y: ray.oy + ray.dy * reach, z: ray.oz + ray.dz * reach });
+    return { yaw, pitch: aim };
   }
 
   /**

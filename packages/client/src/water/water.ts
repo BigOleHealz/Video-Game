@@ -212,6 +212,7 @@ function buildSeabed(shelves: readonly LandRect[], level: number): { mesh: THREE
 export class BayWater {
   readonly group = new THREE.Group();
   private readonly surface: THREE.Mesh;
+  private plain: THREE.MeshStandardNodeMaterial | null = null;
   private readonly offset = uniform(new THREE.Vector2());
   private readonly disposables: { dispose(): void }[] = [];
   private readonly grid: boolean;
@@ -413,6 +414,26 @@ export class BayWater {
         this.hullPose[i]!.value.set(h.x, h.z, Math.sin(h.yaw), Math.cos(h.yaw));
         this.hullSize[i]!.value.set(h.halfLength, h.halfWidth);
       } else this.hullSize[i]!.value.set(0, 0);
+    }
+  }
+
+  /**
+   * Runs `draw` with the surface opaque and plain (a still, sky-catching sea), for one-off renders into a target such
+   * as a tower's window views: the refracting surface reads the main view's frame, which a capture doesn't have, and
+   * drew the sea white. The stand-in material is built on first use and kept.
+   */
+  withPlainSurface<T>(draw: () => T): T {
+    const material = this.surface.material;
+    if (!(material as THREE.MeshStandardNodeMaterial).transparent) return draw();
+    if (!this.plain) {
+      this.plain = new THREE.MeshStandardNodeMaterial({ color: 0x1f4f5e, roughness: 0.12, metalness: 0 });
+      this.disposables.push(this.plain);
+    }
+    this.surface.material = this.plain;
+    try {
+      return draw();
+    } finally {
+      this.surface.material = material;
     }
   }
 
