@@ -315,7 +315,7 @@ function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h:
   const top = h - 0.1;
   const box = (m: Material, x0: number, y0: number, za: number, x1: number, y1: number, zb: number, rgb: readonly number[], skip = '') => soup.box(m, key, fr, x0, y0, za, x1, y1, zb, rgb, skip);
   // The back panel (what shows between leaves is a deep shadow green), the frame and the pipe.
-  box('paint', -w, trough, z0, w, h, z0 + 0.02, lin(0x101a13), 'nz');
+  box('paint', -w, trough, z0, w, h, z0 + 0.02, lin(0x1b3320), 'nz');
   for (const sx of [-1, 1]) box('paint', sx > 0 ? w - bez : -w, trough, z0, sx > 0 ? w : -w + bez, h, z0 + 0.22, frameCol, 'nz');
   box('paint', -w, top, z0, w, h, z0 + 0.26, frameCol, 'nz');
   box('metal', -w + bez, top - 0.035, z0 + 0.14, w - bez, top - 0.01, z0 + 0.17, steel, 'nzpy');
@@ -351,27 +351,47 @@ function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h:
     const s2 = [side[0]! * cr + nrm[0]! * sr, side[1]! * cr + nrm[1]! * sr, side[2]! * cr + nrm[2]! * sr];
     const n2 = [nrm[0]! * cr - side[0]! * sr, nrm[1]! * cr - side[1]! * sr, nrm[2]! * cr - side[2]! * sr];
     const wid = len * sp.ratio;
-    const b = [x, y, z];
-    const t = [x + dir[0]! * len, y + dir[1]! * len - sp.droop * len * 0.4, z + dir[2]! * len * lift];
-    const m = [x + dir[0]! * len * sp.mid, y + dir[1]! * len * sp.mid, z + dir[2]! * len * sp.mid * lift];
-    const left = [m[0]! + s2[0]! * wid * 0.5 - n2[0]! * wid * sp.fold, m[1]! + s2[1]! * wid * 0.5 - n2[1]! * wid * sp.fold, m[2]! + s2[2]! * wid * 0.5 - n2[2]! * wid * sp.fold];
-    const right = [m[0]! - s2[0]! * wid * 0.5 - n2[0]! * wid * sp.fold, m[1]! - s2[1]! * wid * 0.5 - n2[1]! * wid * sp.fold, m[2]! - s2[2]! * wid * 0.5 - n2[2]! * wid * sp.fold];
-    // Nothing hangs below the soil.
-    for (const p of [t, left, right]) p[1] = Math.max(p[1]!, trough + 0.03);
+    const along = (k: number, across: number, tipDrop = 0): number[] => {
+      const o = k * len;
+      // The blade bows toward its tip and the edges curl back from the midrib: the outline is round, not a kite.
+      const curl = across * across * sp.fold * 2;
+      return [
+        Math.max(-w + bez, Math.min(w - bez, x + dir[0]! * o + s2[0]! * across - n2[0]! * curl)),
+        Math.min(top - 0.01, Math.max(trough + 0.03, y + dir[1]! * o + s2[1]! * across - n2[1]! * curl - sp.droop * len * k * k * 0.4 - tipDrop)),
+        z + dir[2]! * o * lift + s2[2]! * across - n2[2]! * curl,
+      ];
+    };
+    const m1 = sp.mid * 0.7;
+    const m2 = sp.mid + (1 - sp.mid) * 0.45;
+    const b = along(0, 0);
+    const mid1 = along(m1, 0);
+    const mid2 = along(m2, 0);
+    const t = along(1, 0);
     const baseC = scale(green, 0.55);
     const tipC = scale(green, 1.25);
-    const shadeL = 0.85 + rng.next() * 0.3;
-    const shadeR = 0.85 + rng.next() * 0.3;
-    for (const [e, shade] of [[left, shadeL], [right, shadeR]] as const) {
-      let pts = [b, e, t];
-      let n = norm(cross([e[0]! - b[0]!, e[1]! - b[1]!, e[2]! - b[2]!], [t[0]! - b[0]!, t[1]! - b[1]!, t[2]! - b[2]!]));
-      let cols = [baseC, scale(green, shade), tipC];
-      if (n[2]! < 0) {
-        pts = [b, t, e];
-        cols = [baseC, tipC, scale(green, shade)];
-        n = n.map((c) => -c);
+    const midC = scale(green, 0.95);
+    for (const sgn of [1, -1]) {
+      const shade = 0.85 + rng.next() * 0.3;
+      const l1 = along(m1, sgn * wid * 0.42);
+      const l2 = along(m2, sgn * wid * 0.4);
+      const edge = along(sp.mid, sgn * wid * 0.5);
+      const side3: [number[], number[], number[], readonly number[][]][] = [
+        [b, l1, mid1, [baseC, scale(green, shade * 0.9), midC]],
+        [mid1, edge, l2, [midC, scale(green, shade), scale(green, shade * 1.1)]],
+        [mid1, l2, mid2, [midC, scale(green, shade * 1.1), scale(green, 1.1)]],
+        [mid2, l2, t, [scale(green, 1.1), scale(green, shade * 1.15), tipC]],
+      ];
+      for (const [p0, p1, p2, cols0] of side3) {
+        let pts = [p0, p1, p2];
+        let cols = cols0;
+        let n = norm(cross([p1[0]! - p0[0]!, p1[1]! - p0[1]!, p1[2]! - p0[2]!], [p2[0]! - p0[0]!, p2[1]! - p0[1]!, p2[2]! - p0[2]!]));
+        if (n[2]! < 0) {
+          pts = [p0, p2, p1];
+          cols = [cols0[0]!, cols0[2]!, cols0[1]!];
+          n = n.map((c) => -c);
+        }
+        soup.tri('paint', key, pts.map((q) => fr.point(q[0]!, q[1]!, q[2]!)), fr.normal(n[0]!, n[1]!, n[2]!), cols);
       }
-      soup.tri('paint', key, pts.map((p) => fr.point(p[0]!, p[1]!, p[2]!)), fr.normal(n[0]!, n[1]!, n[2]!), cols);
     }
   };
   const between = (a: number, b: number): number => a + rng.next() * (b - a);
@@ -381,10 +401,10 @@ function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h:
 
   // Layers, back to front: big dark leaves first, then mid greens, then the lighter planting.
   const layers = [
-    { z: 0.04, spacing: 0.21, pitch: [0.35, 0.8], species: () => WALL_SPECIES.deep },
-    { z: 0.1, spacing: 0.17, pitch: [0.5, 1.0], species: () => WALL_SPECIES.mid },
-    { z: 0.17, spacing: 0.18, pitch: [0.55, 1.1], species: (f: number) => (f > 0.9 ? WALL_SPECIES.lime : f < -1.0 ? WALL_SPECIES.silver : rng.next() < 0.5 ? WALL_SPECIES.mid : WALL_SPECIES.deep) },
-    { z: 0.23, spacing: 0.3, pitch: [0.6, 1.2], species: (f: number) => (f > 0.4 ? WALL_SPECIES.lime : f < -0.6 ? WALL_SPECIES.silver : WALL_SPECIES.mid) },
+    { z: 0.04, spacing: 0.27, pitch: [0.35, 0.8], species: () => WALL_SPECIES.deep },
+    { z: 0.1, spacing: 0.23, pitch: [0.5, 1.0], species: () => WALL_SPECIES.mid },
+    { z: 0.17, spacing: 0.24, pitch: [0.55, 1.1], species: (f: number) => (f > 0.9 ? WALL_SPECIES.lime : f < -1.0 ? WALL_SPECIES.silver : rng.next() < 0.5 ? WALL_SPECIES.mid : WALL_SPECIES.deep) },
+    { z: 0.23, spacing: 0.36, pitch: [0.6, 1.2], species: (f: number) => (f > 0.4 ? WALL_SPECIES.lime : f < -0.6 ? WALL_SPECIES.silver : WALL_SPECIES.mid) },
   ];
   for (const layer of layers) {
     for (let y = yMin; y < yMax + layer.spacing * 0.5; y += layer.spacing) {
@@ -392,7 +412,7 @@ function livingWall(soup: Soup, key: number, fr: Frame, w: number, d: number, h:
         const px = Math.min(xMax, Math.max(xMin, x + (rng.next() - 0.5) * layer.spacing));
         const py = Math.min(yMax, Math.max(yMin, y + (rng.next() - 0.5) * layer.spacing));
         const sp = layer.species(drift(px, py));
-        const len = between(sp.len[0], sp.len[1]);
+        const len = between(sp.len[0], sp.len[1]) * 1.3;
         // Leaves point mostly downward and out, as they hang off a wall, with a wide scatter.
         const ang = -Math.PI / 2 + (rng.next() + rng.next() - 1) * 2.3;
         leaf(px, py, z0 + layer.z + rng.next() * 0.03, ang, between(layer.pitch[0]!, layer.pitch[1]!), sp, len, pick(sp.greens));
@@ -630,6 +650,24 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       // A handrail at 0.95 m above the floor, thicker than the bars.
       if (long) box('paint', -a, 0.92, -c - 0.015, a, 0.98, c + 0.015, lin(0x8a6a4a));
       else box('paint', -c - 0.015, 0.92, -a, c + 0.015, 0.98, a, lin(0x8a6a4a));
+      break;
+    }
+    case 'door-frame': {
+      // The bulkhead doorway's steel frame: two jambs and a head round the opening, through the wall's thickness.
+      const j = 0.06;
+      box('paint', -w, 0, -d, -w + j, h, d, tint, 'ny');
+      box('paint', w - j, 0, -d, w, h, d, tint, 'ny');
+      box('paint', -w + j, h - j, -d, w - j, h, d, tint, 'pxnx');
+      break;
+    }
+    case 'door-leaf': {
+      // A painted steel door standing open against the wall: a kick plate, a lever handle and a closer arm.
+      box('paint', -w, 0, -d, w, h, d, tint, 'ny');
+      box('paint', -w + 0.04, 0.02, d, w - 0.04, 0.28, d + 0.004, steel, 'ny');
+      const hx = -w + 0.09;
+      box('paint', hx - 0.02, 1.0, d, hx + 0.02, 1.08, d + 0.03, steel);
+      box('paint', hx - 0.02, 1.03, d + 0.03, hx + 0.12, 1.05, d + 0.05, steel);
+      box('paint', w - 0.36, h - 0.12, d, w - 0.06, h - 0.06, d + 0.05, dark);
       break;
     }
     case 'stair-sign': {

@@ -10,7 +10,7 @@ describe('lobby plant wall', () => {
   const placed = d.buildings.filter((b) => b.plan.furniture.some((f) => f.kind === 'plant-wall'));
   it('is placed in the corporate lobbies', () => expect(placed.length).toBeGreaterThanOrEqual(4));
   for (const b of placed) {
-    it(`${b.id}: leaves stay on the wall and under 9k triangles`, () => {
+    it(`${b.id}: leaves stay on the wall and under 11k triangles`, () => {
       const wall = b.plan.furniture.find((f) => f.kind === 'plant-wall')!;
       const parts = buildInteriors([{ plan: { ...b.plan, furniture: b.plan.furniture.filter((f) => f === wall) }, index: 0 }], []);
       const bare = buildInteriors([{ plan: { ...b.plan, furniture: [] }, index: 0 }], []);
@@ -34,7 +34,7 @@ describe('lobby plant wall', () => {
         }
       }
       expect(Math.round(tris)).toBeGreaterThan(2_000);
-      expect(Math.round(tris)).toBeLessThan(9_000);
+      expect(Math.round(tris)).toBeLessThan(11_000);
     });
   }
 });
