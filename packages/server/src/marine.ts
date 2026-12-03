@@ -26,6 +26,8 @@ import {
   wreckTouches,
   archTouches,
   ARCH_CENTRE,
+  debrisTouches,
+  DEBRIS_SITE,
   type MarineSnapshot,
   type Ray,
   type Rng,
@@ -60,7 +62,7 @@ export const GROUP_CALVES = 2;
 
 /**
  * Hammerheads: a small school on each of the bay's dive sites (the deep shipwreck, the old wooden wreck and the living
- * reefs; not the city rubble, which is by the spawn and murky), looping the site in mid-water. Real ones almost never
+ * reefs, the Arches and the debris field; not the city rubble, which is by the spawn and murky), looping the site in mid-water. Real ones almost never
  * go for people, so these don't hunt: a swimmer who comes close sees them turn and slip away. They can be shot or
  * speared like anything else, and their bodies feed the great whites.
  */
@@ -70,6 +72,7 @@ export const HAMMERHEAD_SITES: readonly { x: number; z: number; radius: number }
   ...WRECKS.map((w) => ({ x: w.x, z: w.z, radius: 16 })),
   ...REEF_SITES.filter((r) => r.style === 'reef'),
   { x: ARCH_CENTRE.x, z: ARCH_CENTRE.z, radius: 30 },
+  { x: DEBRIS_SITE.x + 30, z: DEBRIS_SITE.z, radius: 35 },
 ];
 /** A swimmer this close (m) turns a hammerhead away, and it keeps going this fast (m/s) until clear. */
 export const HAMMERHEAD_SHY = 7;
@@ -1005,7 +1008,7 @@ export class Marine {
     const half = (SPECIES[a.species].length * a.scale) / 2;
     const fx = -Math.sin(a.yaw) * half;
     const fz = -Math.cos(a.yaw) * half;
-    return solid(x, y, z, r) || solid(x + fx, y, z + fz, r) || solid(x - fx, y, z - fz, r);
+    return solid(this.lands, x, y, z, r) || solid(this.lands, x + fx, y, z + fz, r) || solid(this.lands, x - fx, y, z - fz, r);
   }
 
   /** Open water `look` metres ahead of an animal on `heading` (a method, not a closure made every tick). */
@@ -1436,7 +1439,7 @@ export class Marine {
   }
 }
 
-/** The shipwreck's steel or the Arches' rock within `r` of (x, y, z). */
-function solid(x: number, y: number, z: number, r: number): boolean {
-  return wreckTouches(x, y, z, r) || archTouches(x, y, z, r);
+/** The shipwreck's steel, the Arches' rock, or the debris field's containers and plane within `r` of (x, y, z). */
+function solid(lands: readonly Land[], x: number, y: number, z: number, r: number): boolean {
+  return wreckTouches(x, y, z, r) || archTouches(x, y, z, r) || debrisTouches(lands, x, y, z, r);
 }

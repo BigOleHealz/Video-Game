@@ -49,3 +49,23 @@ One whale shark (9.5 m) cruising a long ellipse through the deep water north of 
 - **Client:** `packages/client/src/reef/octopus.ts`, built in code (no download). The nearest octopuses (1 / 2 / 3 on Low / Medium / High, within 18 / 28 / 36 m) each get a small mesh (~3k triangles) whose vertices are worked out on the CPU each frame (`poseOctopus`): each arm's bend is integrated down its length (curving round the body, a travelling wave, a spiral tip, pressed flat on the ground), skinned in parallel-transported frames so the suckers stay underneath; a web joins the arm bases; the mantle breathes. Colour is per vertex: camouflage by ground (reef sand or rusted steel), blanched pale, flushed dark; the shader adds freckles, suckers, eyes with a bar pupil and papillae.
 - **Behaviour:** `stepOcto` (cosmetic, per client): sits (an arm now and then reaches out to feel around); a diver within `FRIGHT` (2.6 m) makes it blanch, flush dark, squirt ink (`fx.ink`) and jet mantle-first with its arms trailing to another spot, where it spreads its arms and fades back to camouflage over a few seconds.
 - **Debug:** `__game.octopuses` (`all`, `minds`, `stateOf(i)`, `scare(i)`, `freeze(t)`).
+
+## Goliath groupers
+
+`shared/src/goliaths.ts` places four residents: three on the steel freighter (in the gap at the break, along the stern's
+port side, off the bow's starboard side) and one beside the old wooden wreck, each 1.85 to 2.45 m long with two or three
+stations it drifts between. Every station is clear of the steel (`wreckTouches`), the sand and the wooden wreck's
+footprint, and each can be reached from the next in a straight line. Nothing is sent; each client runs the behaviour.
+
+`client/src/reef/goliath.ts` (`GoliathView`, `stepGoliath`):
+
+- **Hover:** hangs nearly still, sculling its tail, for 20 to 40 s, then **Cruise** to another station at 0.42 m/s.
+- **Curious:** a diver within 9 m turns it to face them, and it edges over to 3.4 m away (no more than 6 m from its station).
+  It loses interest after about 28 s.
+- **Bolt:** a diver within 2.1 m sends it off with a hard tail sweep at 1.9 m/s to the station farthest from them. It
+  stays wary (no curiosity) for 14 s.
+
+The body is the spearfishing grouper's scan (`fish/grouper`), scaled up, its head broadened and repainted in the shader:
+olive-brown mottling, faint oblique bars on the flank, small dark spots on the head and fins, over the scan's own shading.
+One instanced draw. Tiers draw the nearest 1 (Low, 24 m), 2 (Medium, 32 m) or 4 (High, 42 m). `__game.groupers` has
+`stateOf`, `place` and `freeze` for screenshots. The wreck's low-poly ambient "goliaths" were dropped for these.

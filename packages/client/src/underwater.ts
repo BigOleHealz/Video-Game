@@ -27,6 +27,7 @@ import { DropOffRocks } from './reef/drop-off-rocks';
 import type { AssetLibrary } from './assets';
 import { ReefWall, wallQuality, type WallQuality } from './reef/reef-wall';
 import { ArchesView, archesQuality, type ArchesQuality } from './reef/arches-view';
+import { DebrisFieldView } from './reef/debris-view';
 import { grassCover } from './reef/seagrass';
 import { causticLight, depthBelow, ocean, throughWater } from './reef/water-light';
 
@@ -71,11 +72,13 @@ export interface UnderwaterQuality {
   wall: WallQuality;
   /** The Arches dive site off the west wall. */
   arches: ArchesQuality;
+  /** The sunken plane's model detail (0 full, 1 reduced). */
+  planeLod: number;
 }
 export function underwaterQuality(tier: 'low' | 'medium' | 'high', refraction: boolean): UnderwaterQuality {
-  if (tier === 'low') return { motes: 220, shafts: 10, fromAbove: false, wall: wallQuality(tier), arches: archesQuality(tier) };
-  if (tier === 'medium') return { motes: 600, shafts: 18, fromAbove: refraction, wall: wallQuality(tier), arches: archesQuality(tier) };
-  return { motes: 1000, shafts: 26, fromAbove: refraction, wall: wallQuality(tier), arches: archesQuality(tier) };
+  if (tier === 'low') return { motes: 220, shafts: 10, fromAbove: false, wall: wallQuality(tier), arches: archesQuality(tier), planeLod: 1 };
+  if (tier === 'medium') return { motes: 600, shafts: 18, fromAbove: refraction, wall: wallQuality(tier), arches: archesQuality(tier), planeLod: 0 };
+  return { motes: 1000, shafts: 26, fromAbove: refraction, wall: wallQuality(tier), arches: archesQuality(tier), planeLod: 0 };
 }
 
 /**
@@ -96,6 +99,8 @@ export class Underwater {
   private wall: ReefWall;
   /** The Arches: a rock spur off the west wall, its tunnel, chimney and arch (built in the background as the camera nears). */
   readonly arches: ArchesView;
+  /** The debris field off the east side: containers down the wall and the sunken plane. */
+  readonly debris: DebrisFieldView;
   private surface: THREE.Mesh;
   private surfaceMaterial: THREE.MeshBasicNodeMaterial;
   /** Exponential fog, always on the scene (density 0 above water) so diving doesn't recompile shaders. */
@@ -141,6 +146,7 @@ export class Underwater {
     this.deepBed.name = 'deep seabed';
     this.wall = new ReefWall(this.assets, this.quality.wall, this.deepMaterial);
     this.arches = new ArchesView(this.assets, this.quality.arches);
+    this.debris = new DebrisFieldView(lands, this.assets, this.quality.planeLod);
     this.surfaceMaterial = surfaceMaterial(this.uSun, this.uDay, this.uWater);
     // The surface from below, over the whole sea and a margin past its walls (one quad: the fog hides its far reaches).
     const sea = BAY_BOUNDS;
@@ -160,7 +166,7 @@ export class Underwater {
     this.motes.name = 'motes';
     this.motes.frustumCulled = false;
     this.motes.renderOrder = 3;
-    this.group.add(this.bed, this.deepBed, this.wall.group, this.arches.group, this.rocks.group, this.surface, this.shafts, this.motes);
+    this.group.add(this.bed, this.deepBed, this.wall.group, this.arches.group, this.debris.group, this.rocks.group, this.surface, this.shafts, this.motes);
     this.group.visible = false;
   }
 
@@ -182,6 +188,7 @@ export class Underwater {
     if (this.group.visible) this.wall.update(camera.position.x, camera.position.z);
     // Built ahead of being seen (from the surface on the way out, too).
     this.arches.update(camera.position.x, camera.position.z);
+    this.debris.update(camera.position.x, camera.position.z);
     if (depth > 0) {
       const p = camera.position;
       const clarity = waterClarity(p.x, p.z);
@@ -229,6 +236,7 @@ export class Underwater {
     this.rocks.dispose();
     this.wall.dispose();
     this.arches.dispose();
+    this.debris.dispose();
     this.surface.geometry.dispose();
     this.shafts.geometry.dispose();
     this.motes.geometry.dispose();
