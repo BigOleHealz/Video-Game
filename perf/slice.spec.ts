@@ -272,7 +272,7 @@ for (const tier of ['low', 'medium'] as const) {
       await buildView();
       frames[hour] = await worstFrame(page);
       // Low only: under SwiftShader a Medium frame takes seconds, and the per-PR report is for the phone tier.
-      if (tier === 'low') groups[hour] = await drawGroups(page);
+      groups[hour] = await drawGroups(page);
     }
     // Traffic moves, so what's on screen at the spawn changes from run to run (708k and 810k triangles on one
     // commit). Low caps its cars and people, so count the world without them and add the most they can add.
@@ -300,7 +300,8 @@ for (const tier of ['low', 'medium'] as const) {
       loadMs,
       noon: frames[12],
       night: frames[21],
-      ...(tier === 'low' ? { groups: { noon: groups[12], night: groups[21] }, worldDraws, worldTriangles, trafficWorst } : {}),
+      groups: { noon: groups[12], night: groups[21] },
+      ...(tier === 'low' ? { worldDraws, worldTriangles, trafficWorst } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       // Where the texture memory goes when it's over: the largest textures on the GPU (client/src/texture-ledger.ts).
       largestTextures: (await game<{ bytes: number; width: number; height: number; label: string; kind: string }[]>(page, 'return g.textures()'))
@@ -431,8 +432,11 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   const heapStart = await heapWithoutPeople(page, cdp);
   mark('heap start');
 
-  // A bot on its own socket drives the Cheetah into the café while this page watches and walks.
-  const crash = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'perf/crash.ts', ORIGIN.replace('http', 'ws') + '/ws', '60'], { stdio: 'pipe' });
+  // A bot on its own socket drives the Cheetah into the café while this page watches and walks. It has two minutes: a
+  // car shoved into the gap by the café (crossing traffic it rammed) takes it about 33 s of rams to wreck and get past
+  // on an idle machine, and under SwiftShader on CI the 60 s it had ran out (#594's run, 2026-12-03). The test waits for
+  // it only after lap 1 (about 40 s on CI), so a clean run costs no more time.
+  const crash = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'perf/crash.ts', ORIGIN.replace('http', 'ws') + '/ws', '120'], { stdio: 'pipe' });
   let crashLog = '';
   crash.stdout.on('data', (d: Buffer) => { crashLog += d.toString(); });
   const crashed = new Promise<number>((resolve) => crash.on('exit', (code) => {
