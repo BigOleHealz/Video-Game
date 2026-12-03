@@ -1,4 +1,5 @@
 import { serverOrigin } from './server-origin';
+import { storedAccessCode } from './access';
 import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type BuildingFireMessage } from '@game/shared';
 
 export interface ConnectionEvents {
@@ -167,5 +168,8 @@ export function serverUrl(): string {
   const url = new URL('/ws', serverOrigin());
   url.protocol = url.protocol === 'http:' ? 'ws:' : url.protocol === 'https:' ? 'wss:' : url.protocol;
   url.searchParams.set('v', String(PROTOCOL_VERSION));
+  // The invite code, when this browser has one (the server only asks for it when GAME_ACCESS_CODE is set).
+  const code = storedAccessCode();
+  if (code) url.searchParams.set('code', code);
   return url.toString();
 }

@@ -1,7 +1,7 @@
 import { GAME_MODES, isGameMode, PROTOCOL_VERSION, ROOM_ID_PATTERN, type GameMode } from '@game/shared';
 
 /** Why the home screen came back, when it wasn't the player's choice. */
-export type HomeNotice = { kind: 'full' | 'gone' | 'version' | 'replaced' | 'lost' | 'error' | 'signin' | 'saves' };
+export type HomeNotice = { kind: 'full' | 'gone' | 'version' | 'replaced' | 'lost' | 'error' | 'signin' | 'saves' | 'access' };
 
 /** One row of the room browser, as GET /api/rooms sends it. */
 export interface LobbyRoom {
@@ -45,6 +45,7 @@ export function noticeText(notice: HomeNotice): string {
     case 'replaced': return 'You joined from another tab or device.';
     case 'signin': return 'Your sign-in ran out. Sign in again, or play as a guest.';
     case 'saves': return 'Saved games can’t be loaded right now. Try again in a moment, or sign out and play as a guest.';
+    case 'access': return 'This game is invite-only. Enter the access code to play.';
     case 'lost': return 'Lost the connection to the server.';
     case 'error': return 'The game could not start on this device.';
   }
