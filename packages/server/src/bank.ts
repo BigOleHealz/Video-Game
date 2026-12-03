@@ -14,8 +14,8 @@ import {
   DIAL_RANGE,
   DIAL_START,
   DIAL_STEPS,
-  DIAL_TOLERANCE,
-  dialDistance,
+  dialCombination,
+  dialHit,
   DRILL_JAMS,
   DRILL_TICKS,
   dropOffAt,
@@ -367,8 +367,8 @@ export class Bank {
       this.dial = 0;
       this.misses = 0;
       this.method = 'dial';
-      // A combination of its own each time: the server's tick and the player, scrambled (not shared code, no RNG needed).
-      this.combination = Array.from({ length: DIAL_STEPS }, (_, i) => scramble(tick * 31 + id * 7 + i * 101) % DIAL_RANGE);
+      // A combination of its own each time: the server's tick and the player, scrambled (no RNG needed).
+      this.combination = dialCombination(tick * 31 + id * 7);
       this.robbers.add(id);
       this.lastWatched = tick;
       this.report(id, tick, !this.alarm);
@@ -378,7 +378,7 @@ export class Bank {
     }
     if (this.vault !== 'dialing' || item >= DIAL_RANGE) return;
     const target = this.combination[this.dial]!;
-    if (dialDistance(item, target) <= DIAL_TOLERANCE) {
+    if (dialHit(item, target)) {
       this.dial++;
       this.dirty.add(id);
       this.revision++;
@@ -698,15 +698,4 @@ export class Bank {
     this.hostages = state;
     this.revision++;
   }
-}
-
-/** A 32-bit integer hash (Murmur3's finaliser): spreads nearby ticks across the dial. */
-function scramble(n: number): number {
-  let h = n >>> 0;
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x85ebca6b) >>> 0;
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35) >>> 0;
-  h ^= h >>> 16;
-  return h >>> 0;
 }

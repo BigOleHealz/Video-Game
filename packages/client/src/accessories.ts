@@ -165,6 +165,47 @@ function fedoraGeometry(): { crown: THREE.BufferGeometry; brim: THREE.BufferGeom
 }
 
 /**
+ * The Hasidic weekday hat: a black felt crown standing well over the head, rounded on top with no pinch, and a wide
+ * flat brim turned up a touch at its edge, with a grosgrain band.
+ */
+function brimGeometry(): { crown: THREE.BufferGeometry; brim: THREE.BufferGeometry; band: THREE.BufferGeometry } {
+  const crown = lathe([[0.108, -0.012], [0.107, 0.03], [0.104, 0.07], [0.099, 0.097], [0.088, 0.112], [0.065, 0.119], [0.035, 0.121], [0.001, 0.121]], 56);
+  deepen(crown);
+  const brim = lathe([[0.108, -0.012], [0.13, -0.0125], [0.152, -0.012], [0.168, -0.0095], [0.175, -0.005], [0.176, -0.002]], 56);
+  deepen(brim);
+  const band = deepen(new THREE.CylinderGeometry(0.1072, 0.1082, 0.026, 56, 1, true).translate(0, 0.001, 0));
+  for (const g of [crown, brim, band]) g.translate(0, -0.022, 0);
+  return { crown: merge([smooth(crown)]), brim: merge([smooth(brim)]), band: merge([band]) };
+}
+
+/**
+ * A shtreimel: a broad ring of fur round a black velvet cap, worn on Shabbat and festivals. The fur is the shape: the
+ * tails stand in soft flutes round the ring, uneven in height, so it needs no texture.
+ */
+function shtreimelGeometry(): { fur: THREE.BufferGeometry; velvet: THREE.BufferGeometry } {
+  // Outside up from the band, over the rounded top and down the inside to the velvet: 14 cm across the head, 30 cm
+  // across the fur, about 9 cm high (taller on a body whose crown stands higher).
+  const fur = lathe([[0.104, -0.016], [0.12, -0.02], [0.137, -0.011], [0.148, 0.008], [0.152, 0.03], [0.149, 0.05], [0.14, 0.066], [0.125, 0.074], [0.112, 0.071], [0.105, 0.063], [0.101, 0.052]], 160);
+  const p = fur.attributes.position!;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const r = Math.hypot(x, z);
+    const a = Math.atan2(x, z);
+    // How far out on the ring: the tails stand up most on its outer top, least where it meets the head.
+    const out = Math.max(0, Math.min(1, (r - 0.104) / 0.05));
+    const flute = 0.005 * Math.cos(a * 36 + 2.2 * Math.sin(a * 5) + y * 18) + 0.003 * Math.cos(a * 83 + 1.7) + 0.0025 * Math.sin(a * 151 + 4 * Math.sin(a * 3));
+    const lift = (0.006 * Math.sin(a * 7 + 1.3) + 0.004 * Math.sin(a * 13)) * out * Math.max(0, (y - 0.03) / 0.045);
+    const k = 1 + (flute * out) / Math.max(r, 1e-4);
+    p.setXYZ(i, x * k, y + lift, z * k);
+  }
+  deepen(fur);
+  const velvet = lathe([[0.104, 0.05], [0.09, 0.056], [0.06, 0.06], [0.001, 0.061]], 48);
+  deepen(velvet);
+  for (const g of [fur, velvet]) g.translate(0, -0.016, 0);
+  return { fur: merge([smooth(fur)]), velvet: merge([smooth(velvet)]) };
+}
+
+/**
  * A kippah (yarmulke): a thin skullcap lying on the crown, not a band round the head. A cap of the same dome the
  * skull makes (10 by 12 cm, 7.8 cm high), up to 50 degrees either side of the top (kippahDegrees): about 16 cm
  * across, a couple of millimetres thick with a rolled edge. Reference-head units, y 0 the band like every hat.
@@ -209,6 +250,24 @@ function hatParts(kind: string, degrees = 50): Part[] {
   }
   if (shape === 'beanie') return [[geometry('beanie', beanieGeometry), cloth(colour === 'grey' ? 0x6d6f73 : 0x1b1c1e, 1)]];
   if (shape === 'bucket') return [[geometry('bucket', bucketGeometry), cloth(0xa69a78)]];
+  if (shape === 'brim') {
+    const g = geometry('brim', () => {
+      const { crown, brim, band } = brimGeometry();
+      geometries.set('brim-brim', brim);
+      geometries.set('brim-band', band);
+      return crown;
+    });
+    const felt = cloth(0x141416, 0.75);
+    return [[g, felt], [geometries.get('brim-brim')!, felt], [geometries.get('brim-band')!, cloth(0x0b0b0c, 0.5)]];
+  }
+  if (shape === 'shtreimel') {
+    const g = geometry('shtreimel', () => {
+      const { fur, velvet } = shtreimelGeometry();
+      geometries.set('shtreimel-velvet', velvet);
+      return fur;
+    });
+    return [[g, cloth(0x5a361c, 1)], [geometries.get('shtreimel-velvet')!, cloth(0x101012, 0.95)]];
+  }
   const g = geometry('fedora', () => {
     const { crown, brim, band } = fedoraGeometry();
     geometries.set('fedora-brim', brim);

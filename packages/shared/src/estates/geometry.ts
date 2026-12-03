@@ -18,18 +18,16 @@ export interface Estate {
   house: House;
   /** The safe, set in a wall facing `facing`; stand within `reach` of `pad` to work its dial. */
   safe: { x: number; z: number; facing: number; pad: { x: number; z: number }; reach: number };
-  /** Seconds of uninterrupted dial work to open it. */
-  crackSeconds: number;
   /** What's inside. */
   cash: number;
 }
 
-function estate(index: number, id: EstateId, name: string, building: string, crackSeconds: number, cash: number): Estate {
+function estate(index: number, id: EstateId, name: string, building: string, cash: number): Estate {
   const house = houseOf(id);
-  return { id, index, name, building, house, safe: { ...house.safe, reach: 1.4 }, crackSeconds, cash };
+  return { id, index, name, building, house, safe: { ...house.safe, reach: 1.4 }, cash };
 }
 
-export const ESTATES: readonly Estate[] = [estate(0, 'palazzo', 'Palazzo Mare', 'estate-palazzo-mare', 28, 900), estate(1, 'casa', 'Casa Luma', 'estate-casa-luma', 20, 600)];
+export const ESTATES: readonly Estate[] = [estate(0, 'palazzo', 'Palazzo Mare', 'estate-palazzo-mare', 900), estate(1, 'casa', 'Casa Luma', 'estate-casa-luma', 600)];
 
 /** The estate whose house contains (x, z), or null; with feet height `y`, only on the storey at that height. */
 export function estateAt(x: number, z: number, y?: number): Estate | null {

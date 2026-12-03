@@ -515,7 +515,7 @@ export class EstateHousesView {
   private readonly lastCamera = { x: 0, z: 0 };
 
   private showSafe(interior: Interior, safe: SafeView | undefined): void {
-    const cracking = safe?.phase === 'cracking' || (safe?.progress ?? 0) > 0;
+    const cracking = safe?.phase === 'cracking' || (safe?.dial ?? 0) > 0;
     interior.painting.rotation.y = cracking || safe?.phase === 'empty' ? -1.9 : 0;
     interior.target = safe?.phase === 'empty' ? 1 : 0;
     for (const c of interior.cash) c.visible = safe?.phase !== 'empty';

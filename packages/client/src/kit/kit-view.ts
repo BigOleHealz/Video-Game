@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { abs, attribute, color, float, floor, fract, hash, mix, normalWorld, step, uniform, uv, vertexColor } from 'three/tsl';
-import type { BlockLayout, DestructibleBuilding, Destruction } from '@game/shared';
+import type { BlockLayout, DestructibleBuilding, Destruction, Stairwell } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import type { QualityProfile } from '../quality';
 import { assemble, hexToLinear, type KitPieces, type MergedPart, type PiecePart } from './assemble';
-import { buildCaps, chunkPart, compactIndex, VERTEX_STRIDE, type Caps, type ChunkedPart } from './chunk-skin';
+import { buildCaps, chunkPart, compactIndex, cutOut, VERTEX_STRIDE, type Caps, type ChunkedPart, type CutBox } from './chunk-skin';
 import { planBuilding, storeys, walkInBase, walkInFloor } from './plan';
 import { SHADOW_ONLY_LAYER, shadowProxy } from '../shadow-casters';
 import { lodLevel, shellGeometry } from './shell';
@@ -277,7 +277,7 @@ function meshes(group: THREE.Group, kit: Kit, parts: Map<string, MergedPart>, ge
  * Every non-destructible building in the layout, merged into one mesh per kit material
  * (about ten draw calls for the whole block, plus shadows).
  */
-export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number } = { distance: Infinity }, lower: ReadonlySet<string> = new Set()): { group: THREE.Group; triangles: number; dispose(): void; update(distance: number): void } {
+export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number } = { distance: Infinity }, lower: ReadonlySet<string> = new Set(), stairs: ReadonlyMap<string, Stairwell> = new Map()): { group: THREE.Group; triangles: number; dispose(): void; update(distance: number): void } {
   const group = new THREE.Group();
   group.name = 'kit-city';
   // Walk-in buildings (Lantern Point's mansions) and bespoke ones draw themselves. An intact tower is drawn whole here,
@@ -285,12 +285,20 @@ export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number
   const buildings = layout.buildings.filter((b) => (!b.destructible || walkInBase(b) > 0) && !b.open && !b.bespoke);
   const slices = new Map<string, readonly [number, number]>();
   for (const b of buildings) if (lower.has(b.id)) slices.set(b.id, [0, walkInFloor(b)]);
+  // An intact tower's stair comes out on its roof: its roof units keep clear of the bulkhead (as its ChunkSkin's do when
+  // it is damaged), and the opening is cut out of the kit's roof deck. The bulkhead itself is drawn with its rooms.
+  const holes: CutBox[] = [];
   const placements = buildings.flatMap((b) => {
-    const all = planBuilding(b, layout);
+    const w = stairs.get(b.id);
+    const all = planBuilding(b, layout, w ? [w.shaft] : []);
     const cut = slices.get(b.id);
+    if (w?.roof && !cut) {
+      const roof = storeys(b.h).roof;
+      holes.push({ x0: w.hole.x0, x1: w.hole.x1, y0: roof - 0.35, y1: roof + 0.03, z0: w.hole.z0, z1: w.hole.z1 });
+    }
     return cut ? all.filter((p) => p.y < cut[1] - 0.01) : all;
   });
-  const parts = assemble(kit.pieces, placements);
+  const parts = new Map([...assemble(kit.pieces, placements)].map(([name, part]) => [name, cutOut(part, holes)] as const));
   const geometries: THREE.BufferGeometry[] = [];
   const full = new THREE.Group();
   full.name = 'kit-city:full';
@@ -576,7 +584,9 @@ export class ChunkSkin {
           // A tower: its lobby when near, and the storeys round the camera's when the camera is inside.
           const r = b.plan.inner;
           const lv = b.plan.levels;
-          if (x > r.x0 - 0.2 && x < r.x1 + 0.2 && z > r.z0 - 0.2 && z < r.z1 + 0.2 && y > -1 && y < b.plan.storeys.roof) {
+          // Up on the roof (the camera over the bulkhead too) counts as the top storey, whose stair comes up through it.
+          const top = b.plan.stairwell?.roof ? b.plan.stairwell.bulkheadTop + 4 : b.plan.storeys.roof;
+          if (x > r.x0 - 0.2 && x < r.x1 + 0.2 && z > r.z0 - 0.2 && z < r.z1 + 0.2 && y > -1 && y < top) {
             let storey = 0;
             while (storey + 1 < lv.length && y >= lv[storey + 1]!.floor) storey++;
             storeyOf.set(b.index, storey);
@@ -660,8 +670,13 @@ export class ChunkSkin {
       if (!d.isAlive(key)) return false;
       const index = d.buildingOf(key).index;
       if (this.inside.has(index)) return true;
-      // An intact tower's upper rooms (behind the kit city's walls): only round the camera inside it.
-      return d.buildings[index]!.ground > 0 && this.storeyShows(index, d.chunks[key]!.storey);
+      const b = d.buildings[index]!;
+      if (b.ground === 0) return false;
+      // An intact tower's roof bulkhead stands out on its roof, over the kit city's: it shows whenever the cell is near.
+      const c = d.chunks[key]!;
+      if (this.level === 0 && c.kind === 'partition' && c.y - c.hy >= b.plan.storeys.roof - 0.01) return true;
+      // Its upper rooms (behind the kit city's walls): only round the camera inside it.
+      return this.storeyShows(index, c.storey);
     };
     for (const p of this.interior) this.write(p, visible);
     this.writeShadow();
