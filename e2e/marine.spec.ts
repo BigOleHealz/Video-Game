@@ -71,10 +71,14 @@ test('walks off the promenade into the bay, swims to a cruiser, boards it and sa
   // Full ahead with a touch of starboard helm, away from the wall. The drawn hull never jumps off the prediction.
   await game(page, (g) => g.press('KeyW', true));
   await game(page, (g) => g.press('KeyD', true));
+  // At least 6 s of sailing, and on until the cruiser is well clear of its mooring: on a starved runner the page draws
+  // (and so sends input) only a few frames a second, and 6 s of wall time once sailed it just 8 m.
   let worst = 0;
-  for (let i = 0; i < 60; i++) {
-    const [s, v] = await game(page, (g) => [g.self, g.visual] as const);
+  const from = Date.now();
+  for (let far = 0; Date.now() - from < 6_000 || (far < 15 && Date.now() - from < 30_000); ) {
+    const [s, v, at] = await game(page, (g) => [g.self, g.visual, g.vehicles.find((c) => c.id === g.driving)] as const);
     if (s && v) worst = Math.max(worst, Math.hypot(s.x - v.x, s.z - v.z));
+    if (at) far = Math.hypot(at.x - boat.x, at.z - boat.z);
     await page.waitForTimeout(100);
   }
   await game(page, (g) => g.press('KeyD', false));

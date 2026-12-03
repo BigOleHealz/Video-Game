@@ -72,6 +72,8 @@ export class TouchState {
   /** True while the local player is on a skateboard or bicycle (and which); set by the game each frame. */
   riding = false;
   board = true;
+  /** True while flying a wingsuit (shared/wingsuit.ts): the stick is analog, pitch and bank, like a car's. Set by the game each frame. */
+  gliding = false;
   /** DIVE and RISE, held while swimming (on a ride: SHOVE and OLLIE). */
   dive = false;
   rise = false;
@@ -80,6 +82,10 @@ export class TouchState {
   jumpPressed = false;
   /** CROUCH and PRONE, on foot: edges that toggle the stance. */
   crouchPressed = false;
+  /** Wearing the jetpack (set by the game): JUMP reads THRUST, and it and CROUCH are held to climb and let down. */
+  jetpack = false;
+  jumpHeld = false;
+  crouchHeld = false;
   pronePressed = false;
   /** Set by the game each frame: the local player's stance (stance.ts), to light the button that's on. */
   stance = 0;
@@ -106,7 +112,7 @@ export class TouchState {
 
   axes(): TouchAxes {
     // A ride steers like a car: the stick's sides turn, up pushes, down brakes.
-    const a = stickToAxes(this.stickX, this.stickY, this.driving || this.riding);
+    const a = stickToAxes(this.stickX, this.stickY, this.driving || this.riding || this.gliding);
     let { moveZ } = a;
     let buttons = a.buttons;
     if (this.flying) {
@@ -144,6 +150,9 @@ export class TouchState {
       } else {
         if (this.fire) buttons |= Buttons.Fire;
         if (this.jumpPressed) buttons |= Buttons.Jump;
+        // On the jetpack THRUST held climbs and CROUCH held lets down, as Space and C held do on a keyboard.
+        if (this.jetpack && this.jumpHeld) buttons |= Buttons.Rise;
+        if (this.jetpack && this.crouchHeld) buttons |= Buttons.Dive;
         if (this.crouchPressed) buttons |= Buttons.Crouch;
         if (this.pronePressed) buttons |= Buttons.Prone;
       }
@@ -168,7 +177,7 @@ export class TouchState {
 
   reset(): void {
     this.stickX = this.stickY = 0;
-    this.sprint = this.fire = this.gas = this.brake = this.handbrake = this.scope = this.dive = this.rise = false;
+    this.sprint = this.fire = this.gas = this.brake = this.handbrake = this.scope = this.dive = this.rise = this.jumpHeld = this.crouchHeld = false;
   }
 }
 

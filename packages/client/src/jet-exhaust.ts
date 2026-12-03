@@ -258,7 +258,8 @@ export function exhaustNoiseData(seed = 95): Uint8Array {
   return data;
 }
 
-function exhaustNoise(): THREE.DataTexture {
+/** The noise as a tiling texture (the jetpack's flame reuses it). The caller disposes it. */
+export function exhaustNoise(): THREE.DataTexture {
   const tex = new THREE.DataTexture(exhaustNoiseData(), NOISE_SIZE, NOISE_SIZE);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.magFilter = THREE.LinearFilter;

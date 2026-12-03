@@ -54,8 +54,10 @@ test('C4 thrown onto a car and a mine laid are seen by both players, and the det
   await join(a);
   await join(b);
   const idA = await game(a, (g) => g.playerId);
-  const car = (await game(b, (g) => g.vehicles.find((v) => Math.abs(v.x - -2) < 0.5 && Math.abs(v.z - 1) < 0.5)))!;
-  expect(car).toBeTruthy();
+  // On a loaded runner the parked car can reach B a few snapshots after the join: wait for it rather than read once.
+  const findCar = () => game(b, (g) => g.vehicles.find((v) => Math.abs(v.x - -2) < 0.5 && Math.abs(v.z - 1) < 0.5));
+  await expect.poll(findCar, { timeout: 30_000 }).toBeTruthy();
+  const car = (await findCar())!;
 
   // C4 (the twelfth weapon, on the equals key) lobbed at the car's boot: it sticks to the car, for A and for B.
   await tap(a, 'Equal');

@@ -61,9 +61,11 @@ test('two players see each other move, with no snapback for the mover', async ({
   const [idA, idB] = await Promise.all([join(a), join(b)]);
   expect(idA).not.toBe(idB);
 
-  // Each sees the other.
-  await expect.poll(() => game(b, (g) => g.remotes.length)).toBe(1);
-  await expect.poll(() => game(a, (g) => g.remotes.length)).toBe(1);
+  // Each sees the other. Up to 30 s: the two pages share one browser's GPU process, a software renderer on CI, and
+  // right after joining a page can be busy building pipelines for longer than the default 5 s, so the poll's own
+  // evaluate doesn't come back (on CI the predicate timed out without ever returning a count).
+  await expect.poll(() => game(b, (g) => g.remotes.length), { timeout: 30_000 }).toBe(1);
+  await expect.poll(() => game(a, (g) => g.remotes.length), { timeout: 30_000 }).toBe(1);
 
   const startOnB = await game(b, (g) => g.remotes[0]!);
   const startSelf = (await game(a, (g) => g.self))!;
