@@ -1,0 +1,856 @@
+import * as THREE from 'three/webgpu';
+import { attribute, float, fract, materialColor, mix, mx_noise_float, normalWorld, positionWorld, smoothstep, uv, vec3, vertexColor } from 'three/tsl';
+import { sandMaterial } from '../underwater';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import {
+  BRIDGE_TOP,
+  BULWARK,
+  COAMING,
+  createRng,
+  CURRENT_YAW,
+  DECK_A_TOP,
+  DEEP_WRECK_SITE,
+  deepSeabedY,
+  FOCSLE_AFT,
+  FOCSLE_DECK,
+  FOCSLE_ROOM_END,
+  HATCHES,
+  HOLD_BULKHEAD,
+  HOUSE,
+  hullHalfBeam,
+  keelRise,
+  MAIN_DECK,
+  SHELL,
+  SHIP_HALF_BEAM,
+  SHIP_LENGTH,
+  TANK_TOP,
+  WATER_LEVEL,
+  WRECK_BOXES,
+  WRECK_SECTIONS,
+  sectionToWorld,
+  CoralKind,
+  type WreckBox,
+  type WreckSection,
+} from '@game/shared';
+import type { AssetLibrary } from '../assets';
+import { causticLight, throughWater } from './water-light';
+import { firstMesh, REEF_MODELS, scanMaterial, softMaterial } from './reef-view';
+import { seaFan, seaFanTexture, seaRod, tubeSponge } from './soft-corals';
+
+/**
+ * The shipwreck on the deep floor (shared shipwreck.ts): built here in code from the same boxes the server collides
+ * with, plus the curved shell of the hull lofted over its side walls, and the clutter that makes it a wreck (king post
+ * and derricks, bollards, the windlass and anchor, portholes, the funnel, propeller and rudder, drums and torn plates
+ * strewn between the two halves). One merged mesh per section in a rusted-steel texture set, crusted and greened by
+ * growth in the shader, and darker inside where little daylight reaches. Sea fans, sponges and a few hard corals grow
+ * on its decks and rails. Nothing is built or loaded until the camera first comes within range under water (or low
+ * over it on tiers that see through the surface); then it's a handful of draw calls, shown only while near.
+ */
+
+/** Built and drawn within this far (m) of the site's centre (the deep water's murk closes in well before). */
+export const WRECK_RANGE = 130;
+
+export interface WreckQuality {
+  /** Share of the coral dressing kept. */
+  keep: number;
+  /** Seen from above the surface (tiers that draw the bed through it). */
+  fromAbove: boolean;
+}
+
+export function wreckQuality(tier: 'low' | 'medium' | 'high', refraction: boolean): WreckQuality {
+  if (tier === 'low') return { keep: 0.5, fromAbove: false };
+  return { keep: 1, fromAbove: refraction };
+}
+
+/** Paint, by part: hull and deck steel rust-brown, the deckhouse's old white, fittings near black. Multiplied over the texture. */
+const TINT = {
+  hull: [0.62, 0.5, 0.44],
+  deck: [0.7, 0.6, 0.52],
+  plate: [0.66, 0.56, 0.5],
+  house: [1.05, 1.0, 0.92],
+  fixture: [0.45, 0.4, 0.37],
+  dark: [0.12, 0.12, 0.13],
+  funnel: [0.75, 0.32, 0.22],
+} as const;
+type Tint = readonly [number, number, number];
+
+/**
+ * Collects triangles in a section's frame (x = u along the ship, z = v across it, y up from the keel): positions,
+ * flat or given normals, uvs in metres (the texture set's tile scales them), a paint colour per vertex.
+ */
+class Soup {
+  pos: number[] = [];
+  nor: number[] = [];
+  uvs: number[] = [];
+  col: number[] = [];
+
+  tri(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, tint: Tint, uv: (p: THREE.Vector3, n: THREE.Vector3) => [number, number] = boxUv): void {
+    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
+    for (const p of [a, b, c]) {
+      this.pos.push(p.x, p.y, p.z);
+      this.nor.push(n.x, n.y, n.z);
+      const [s, t] = uv(p, n);
+      this.uvs.push(s, t);
+      this.col.push(tint[0], tint[1], tint[2]);
+    }
+  }
+
+  quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, tint: Tint): void {
+    this.tri(a, b, c, tint);
+    this.tri(a, c, d, tint);
+  }
+
+  /** A box: centre, half sizes along its own axes, turned `turn` about +y, then tipped by `pitch` (about its z) and `roll` (about its x). */
+  box(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, tint: Tint, turn = 0, pitch = 0, roll = 0): void {
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(cx, cy, cz), new THREE.Quaternion().setFromEuler(new THREE.Euler(roll, turn, pitch, 'YZX')), new THREE.Vector3(1, 1, 1));
+    const c = (sx: number, sy: number, sz: number) => new THREE.Vector3(sx * hx, sy * hy, sz * hz).applyMatrix4(m);
+    const p = [c(-1, -1, -1), c(1, -1, -1), c(1, 1, -1), c(-1, 1, -1), c(-1, -1, 1), c(1, -1, 1), c(1, 1, 1), c(-1, 1, 1)] as const;
+    const f = (a: number, b: number, cc: number, d: number) => this.quad(p[a]!, p[b]!, p[cc]!, p[d]!, tint);
+    f(0, 3, 2, 1); // -z
+    f(4, 5, 6, 7); // +z
+    f(0, 4, 7, 3); // -x
+    f(1, 2, 6, 5); // +x
+    f(3, 7, 6, 2); // +y
+    f(0, 1, 5, 4); // -y
+  }
+
+  /** A cylinder of radius `r` from a to b, `sides` around, capped. */
+  cylinder(a: THREE.Vector3, b: THREE.Vector3, r: number, tint: Tint, sides = 8, rb = r): void {
+    const axis = new THREE.Vector3().subVectors(b, a);
+    const len = axis.length();
+    if (len < 1e-4) return;
+    axis.divideScalar(len);
+    const side = Math.abs(axis.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const e1 = new THREE.Vector3().crossVectors(axis, side).normalize();
+    const e2 = new THREE.Vector3().crossVectors(axis, e1);
+    const ring = (o: THREE.Vector3, rr: number) =>
+      Array.from({ length: sides }, (_v, i) => {
+        const t = (i / sides) * Math.PI * 2;
+        return o.clone().addScaledVector(e1, Math.cos(t) * rr).addScaledVector(e2, Math.sin(t) * rr);
+      });
+    const ra = ring(a, r);
+    const rbb = ring(b, rb);
+    for (let i = 0; i < sides; i++) {
+      const j = (i + 1) % sides;
+      this.quad(ra[i]!, ra[j]!, rbb[j]!, rbb[i]!, tint);
+      this.tri(a, ra[j]!, ra[i]!, tint);
+      this.tri(b, rbb[i]!, rbb[j]!, tint);
+    }
+  }
+
+  geometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    return g;
+  }
+}
+
+/** Box-mapped uvs in metres: each face takes the two axes it lies across. */
+function boxUv(p: THREE.Vector3, n: THREE.Vector3): [number, number] {
+  const ax = Math.abs(n.x);
+  const ay = Math.abs(n.y);
+  const az = Math.abs(n.z);
+  if (ay >= ax && ay >= az) return [p.x, p.z];
+  if (ax >= az) return [p.z, p.y];
+  return [p.x, p.y];
+}
+
+const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+/** A seeded 0..1 hash of an integer (the torn edges' jags). */
+const hash = (i: number, seed: number) => {
+  const s = Math.sin(i * 127.1 + seed * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+/** The hull's cross-section at `u` (starboard top round the keel to port top), as (v, y) pairs. */
+function hullProfile(u: number, top: number): [number, number][] {
+  const B = hullHalfBeam(u);
+  const k = keelRise(u);
+  const r = Math.min(1.4 + Math.max(0, u - 15) * 0.22, B * 0.85, (top - k) * 0.45);
+  const half: [number, number][] = [
+    [B, top],
+    [B, k + r + (top - k - r) * 0.5],
+    [B, k + r],
+  ];
+  for (let i = 1; i <= 4; i++) {
+    const a = (i / 4) * (Math.PI / 2);
+    half.push([B - r + Math.cos(a) * r, k + r - Math.sin(a) * r]);
+  }
+  half.push([0, k]);
+  const port = half.slice(0, -1).reverse().map(([v, y]) => [-v, y] as [number, number]);
+  return [...half, ...port];
+}
+
+/**
+ * The hull's shell over one section, lofted along its stations: the outside, the inside face a shell's thickness in,
+ * the top edge of the bulwark, and torn ends where it broke (each point of the last station pulled out by its own
+ * jag, so the edge is ragged).
+ */
+function shell(soup: Soup, s: WreckSection, torn: 'from' | 'to', top: (u: number) => number): void {
+  const stations: number[] = [];
+  const add = (a: number, b: number, step: number) => {
+    for (let u = a; u < b - 1e-6; u += step) stations.push(u);
+  };
+  const lo = s.from;
+  const hi = s.to;
+  if (s.name === 'bow') {
+    add(lo, 12, 2);
+    add(12, FOCSLE_AFT, 0.5);
+    stations.push(FOCSLE_AFT - 0.02);
+    add(FOCSLE_AFT, hi, 0.5);
+    stations.push(hi - 0.05);
+  } else {
+    add(lo, -19, 0.5);
+    add(-19, hi, 2);
+    stations.push(hi);
+  }
+  const rings = stations.map((u, si) => {
+    const t = u === FOCSLE_AFT - 0.02 ? MAIN_DECK + BULWARK : top(u);
+    const profile = hullProfile(u, t);
+    const end = (torn === 'from' && si === 0) || (torn === 'to' && si === stations.length - 1);
+    return profile.map(([v, y], i) => {
+      // The torn end: pulled out past the break by a ragged amount, and the plates there bent a little outward.
+      const jag = end ? (0.15 + hash(i, s.yaw) * 0.85) * (torn === 'from' ? -1 : 1) : 0;
+      const bend = end ? 1 + hash(i + 50, s.yaw) * 0.04 : 1;
+      const outer = v3(u + jag, y, v * bend);
+      // In by the shell's thickness along the profile's inward normal (straight in on the sides).
+      const prev = profile[Math.max(0, i - 1)]!;
+      const next = profile[Math.min(profile.length - 1, i + 1)]!;
+      let nv = -(next[1] - prev[1]);
+      let ny = next[0] - prev[0];
+      const len = Math.hypot(nv, ny) || 1;
+      nv /= len;
+      ny /= len;
+      // (The profile runs starboard -> over the keel -> port, so (-dy, dv) of its tangent points out.)
+      const inner = v3(u + jag, y - ny * SHELL, (v - nv * SHELL) * bend);
+      return { outer, inner };
+    });
+  });
+  const tint = TINT.hull;
+  for (let si = 0; si < rings.length - 1; si++) {
+    const a = rings[si]!;
+    const b = rings[si + 1]!;
+    for (let i = 0; i < a.length - 1; i++) {
+      // Outside (faces out), inside (faces in).
+      soup.quad(a[i]!.outer, a[i + 1]!.outer, b[i + 1]!.outer, b[i]!.outer, tint);
+      soup.quad(a[i]!.inner, b[i]!.inner, b[i + 1]!.inner, a[i + 1]!.inner, tint);
+    }
+    // The bulwark's top edge on each side.
+    const last = a.length - 1;
+    soup.quad(a[0]!.inner, a[0]!.outer, b[0]!.outer, b[0]!.inner, tint);
+    soup.quad(a[last]!.outer, a[last]!.inner, b[last]!.inner, b[last]!.outer, tint);
+  }
+  // The ends: the torn edge's thickness, and where the fo'c'sle's bulwark steps up.
+  const capEnd = (ring: (typeof rings)[number], flip: boolean) => {
+    for (let i = 0; i < ring.length - 1; i++) {
+      const [p, q, r, t] = [ring[i]!.outer, ring[i + 1]!.outer, ring[i + 1]!.inner, ring[i]!.inner];
+      if (flip) soup.quad(p, q, r, t, tint);
+      else soup.quad(t, r, q, p, tint);
+    }
+  };
+  capEnd(rings[0]!, true);
+  capEnd(rings[rings.length - 1]!, false);
+  // A rubbing strake along each side at the deck's edge (stepping up with the fo'c'sle).
+  for (let si = 0; si < stations.length - 1; si++) {
+    const a = stations[si]!;
+    const b = stations[si + 1]!;
+    if (b - a < 0.1) continue;
+    const m = (a + b) / 2;
+    const y = s.name === 'bow' && m >= FOCSLE_AFT ? FOCSLE_DECK - 0.15 : MAIN_DECK - 0.15;
+    for (const side of [-1, 1]) {
+      const va = side * (hullHalfBeam(a) + 0.08);
+      const vb = side * (hullHalfBeam(b) + 0.08);
+      soup.box(m, y, (va + vb) / 2, Math.hypot(b - a, vb - va) / 2 + 0.02, 0.13, 0.1, TINT.fixture, Math.atan2(-(vb - va), b - a));
+    }
+  }
+}
+
+/** The plates the boxes are drawn as: everything solid but the shell's side walls (the loft covers those). */
+function plates(soup: Soup, section: 0 | 1): void {
+  for (const b of WRECK_BOXES) {
+    if (b.section !== section || b.part === 'shell') continue;
+    if (isFunnel(b)) continue;
+    const tint = b.part === 'house' ? TINT.house : b.part === 'deck' ? TINT.deck : b.part === 'fixture' ? TINT.fixture : TINT.plate;
+    soup.box((b.u0 + b.u1) / 2, (b.y0 + b.y1) / 2, (b.v0 + b.v1) / 2, (b.u1 - b.u0) / 2, (b.y1 - b.y0) / 2, (b.v1 - b.v0) / 2, tint, b.turn);
+  }
+}
+
+const isFunnel = (b: WreckBox) => b.section === 1 && b.part === 'fixture' && b.y0 >= BRIDGE_TOP - 1e-6;
+
+/** A porthole: a dark glassless disc in a rim, on a wall facing +z (or -z) at (u, y), `v` its face. */
+function porthole(soup: Soup, u: number, y: number, v: number, facing: 1 | -1, axis: 'v' | 'u' = 'v'): void {
+  const r = 0.2;
+  const out = 0.02 * facing;
+  const at = (a: number, rr: number, d: number) => (axis === 'v' ? v3(u + Math.cos(a) * rr, y + Math.sin(a) * rr, v + d) : v3(v + d, y + Math.sin(a) * rr, u + Math.cos(a) * rr));
+  const n = 8;
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2;
+    const a1 = ((i + 1) / n) * Math.PI * 2;
+    const tri = (p: THREE.Vector3, q: THREE.Vector3, w: THREE.Vector3, tint: Tint) => ((facing > 0) === (axis === 'v') ? soup.tri(p, q, w, tint) : soup.tri(p, w, q, tint));
+    tri(at(0, 0, out), at(a0, r, out), at(a1, r, out), TINT.dark);
+    // The rim, standing a little proud.
+    tri(at(a0, r, out), at(a0, r + 0.07, out * 3), at(a1, r + 0.07, out * 3), TINT.fixture);
+    tri(at(a0, r, out), at(a1, r + 0.07, out * 3), at(a1, r, out), TINT.fixture);
+  }
+}
+
+/** The bow section's fittings and clutter, in its frame. */
+function bowDetail(soup: Soup): void {
+  const deck = MAIN_DECK;
+  // The king post and its crosstree, a derrick still rigged forward over the hatch, and the one lying fallen to port.
+  soup.cylinder(v3(HOLD_BULKHEAD, deck, 0), v3(HOLD_BULKHEAD, deck + 9, 0), 0.32, TINT.plate, 10, 0.24);
+  soup.box(HOLD_BULKHEAD, deck + 7.6, 0, 0.18, 0.18, 2.3, TINT.plate);
+  for (const z of [-2.1, 2.1]) soup.cylinder(v3(HOLD_BULKHEAD, deck + 7.6, z), v3(HOLD_BULKHEAD, deck + 8.4, z), 0.09, TINT.plate, 6);
+  soup.cylinder(v3(HOLD_BULKHEAD + 0.3, deck + 0.8, 0.35), v3(10.5, deck + 4.6, 0.9), 0.17, TINT.fixture, 8, 0.12);
+  {
+    const b = WRECK_BOXES.find((w) => w.section === 0 && w.part === 'fixture' && w.y0 === MAIN_DECK && w.v1 < -3.9)!;
+    const cu = (b.u0 + b.u1) / 2;
+    const cv = (b.v0 + b.v1) / 2;
+    const h = (b.u1 - b.u0) / 2;
+    const dx = Math.cos(b.turn) * h;
+    const dz = -Math.sin(b.turn) * h;
+    soup.cylinder(v3(cu - dx, deck + 0.22, cv - dz), v3(cu + dx, deck + 0.22, cv + dz), 0.21, TINT.fixture, 8, 0.15);
+  }
+  // Bollards in pairs by the bulwarks, and on the fo'c'sle deck.
+  for (const [u, y] of [[-3.5, deck], [12.8, deck], [17, FOCSLE_DECK]] as const) {
+    for (const side of [-1, 1]) {
+      const v = side * (hullHalfBeam(u) - 0.8);
+      for (const du of [-0.35, 0.35]) soup.cylinder(v3(u + du, y, v), v3(u + du, y + 0.55, v), 0.16, TINT.fixture, 8);
+      soup.box(u, y + 0.06, v, 0.6, 0.06, 0.25, TINT.fixture);
+    }
+  }
+  // The windlass's drums and its chain running forward to the hawse pipe on the starboard bow, and the anchor hung
+  // against the hull below it, its chain carrying on down into the sand.
+  soup.cylinder(v3(21.8, FOCSLE_DECK + 0.55, -1.5), v3(21.8, FOCSLE_DECK + 0.55, 1.5), 0.45, TINT.fixture, 10);
+  const hawseU = 23.4;
+  const hawseV = hullHalfBeam(hawseU) - 0.4;
+  for (let i = 0; i < 6; i++) {
+    const t = i / 5;
+    soup.box(21.8 + (hawseU - 21.8) * t, FOCSLE_DECK + 0.12, 0.6 + (hawseV - 0.6) * t, 0.12, 0.05, 0.08, TINT.dark, 0.5);
+  }
+  const hv = hullHalfBeam(hawseU) + 0.15;
+  soup.box(hawseU, FOCSLE_DECK - 1.6, hv, 0.12, 1.1, 0.12, TINT.fixture, 0, 0.12);
+  soup.box(hawseU - 0.1, FOCSLE_DECK - 2.7, hv + 0.05, 0.75, 0.16, 0.14, TINT.fixture, 0, -0.1);
+  for (const s of [-1, 1]) soup.box(hawseU - 0.1 + s * 0.65, FOCSLE_DECK - 2.45, hv + 0.08, 0.1, 0.3, 0.12, TINT.fixture, 0, s * 0.4);
+  for (let i = 0; i < 9; i++) {
+    const y = FOCSLE_DECK - 3 - i * 0.55;
+    if (y < 1.2) break;
+    soup.box(hawseU - 0.2 - i * 0.05, y, hv + 0.25 + i * 0.12, 0.06, 0.16, 0.1, TINT.dark, 0, 0.2);
+  }
+  // Portholes along the fo'c'sle store, each side, and on its aft face either side of the door.
+  for (const u of [15.4, 17, 18.6]) {
+    for (const side of [-1, 1] as const) porthole(soup, u, MAIN_DECK + 1.4, side * (hullHalfBeam(u) + 0.005), side);
+  }
+  for (const v of [-2.6, 2.6]) porthole(soup, v, MAIN_DECK + 1.5, FOCSLE_AFT - 0.005, -1, 'u');
+  // Drums spilled in the aft hold, and the hold's hatch-cover pontoon's beams.
+  const rng = createRng(0x5ab1);
+  for (let i = 0; i < 7; i++) {
+    const u = -5 + rng.next() * 8;
+    const v = 1.2 + rng.next() * 3.2;
+    const lying = rng.next() < 0.6;
+    const a = rng.next() * Math.PI;
+    if (lying) soup.cylinder(v3(u - Math.cos(a) * 0.45, TANK_TOP + 0.3, v + Math.sin(a) * 0.45), v3(u + Math.cos(a) * 0.45, TANK_TOP + 0.3, v - Math.sin(a) * 0.45), 0.3, TINT.funnel, 10);
+    else soup.cylinder(v3(u, TANK_TOP, v), v3(u, TANK_TOP + 0.9, v), 0.3, TINT.funnel, 10);
+  }
+  // Frames (ribs) showing inside the holds, every 1.5 m down the sides.
+  for (let u = -5.25; u < FOCSLE_AFT - 0.3; u += 1.5) {
+    if (Math.abs(u - HOLD_BULKHEAD) < 0.4) continue;
+    for (const side of [-1, 1]) {
+      const v = side * (SHIP_HALF_BEAM - SHELL - 0.12);
+      soup.box(u, (TANK_TOP + MAIN_DECK - 0.3) / 2, v, 0.06, (MAIN_DECK - 0.3 - TANK_TOP) / 2, 0.12, TINT.plate);
+    }
+  }
+  // Deck beams under the main deck, across the holds clear of the hatches.
+  for (let u = -5.25; u < FOCSLE_AFT - 0.3; u += 1.5) {
+    if (HATCHES.some((h) => u > h.u0 - 0.3 && u < h.u1 + 0.3)) continue;
+    soup.box(u, MAIN_DECK - 0.42, 0, 0.07, 0.12, SHIP_HALF_BEAM - SHELL, TINT.plate);
+  }
+  // Torn plates hanging off the deck and tank top where she broke.
+  for (let i = 0; i < 5; i++) {
+    const v = -4 + i * 2 + rng.next() * 0.6;
+    soup.box(-6.3, MAIN_DECK - 0.7 - rng.next() * 0.4, v, 0.03, 0.6 + rng.next() * 0.4, 0.5 + rng.next() * 0.3, TINT.deck, 0, 0.3 + rng.next() * 0.5, rng.next() - 0.5);
+  }
+  for (let i = 0; i < 4; i++) {
+    const v = -3.5 + i * 2.3 + rng.next() * 0.5;
+    soup.box(-6.4, TANK_TOP - 0.1, v, 0.5 + rng.next() * 0.3, 0.03, 0.55, TINT.plate, rng.next() * 0.6, -0.4 - rng.next() * 0.4, rng.next() * 0.3);
+  }
+}
+
+/** The stern section's fittings, in its frame. */
+function sternDetail(soup: Soup): void {
+  const H = HOUSE;
+  // The funnel: an oval stack over its box, with a dark band at the top.
+  const f = WRECK_BOXES.find(isFunnel)!;
+  const fu = (f.u0 + f.u1) / 2;
+  const fh = f.y1 - f.y0;
+  {
+    const sides = 12;
+    const ru = (f.u1 - f.u0) / 2;
+    const rv = (f.v1 - f.v0) / 2;
+    const ring = (y: number, k: number) => Array.from({ length: sides }, (_v, i) => v3(fu + Math.cos((i / sides) * Math.PI * 2) * ru * k, y, Math.sin((i / sides) * Math.PI * 2) * rv * k));
+    const bands: [number, number, Tint][] = [
+      [f.y0, f.y0 + fh * 0.72, TINT.funnel],
+      [f.y0 + fh * 0.72, f.y1, TINT.dark],
+    ];
+    for (const [y0, y1, tint] of bands) {
+      const a = ring(y0, 1);
+      const b = ring(y1, 0.97);
+      for (let i = 0; i < sides; i++) {
+        const j = (i + 1) % sides;
+        soup.quad(a[i]!, b[i]!, b[j]!, a[j]!, tint);
+      }
+    }
+    const lip = ring(f.y1, 0.97);
+    const inner = ring(f.y1, 0.85);
+    const hole = ring(f.y1 - 1, 0.85);
+    for (let i = 0; i < sides; i++) {
+      const j = (i + 1) % sides;
+      soup.quad(lip[i]!, inner[i]!, inner[j]!, lip[j]!, TINT.dark);
+      soup.quad(inner[i]!, hole[i]!, hole[j]!, inner[j]!, TINT.dark);
+    }
+  }
+  // A mast on the bridge roof, bent over, with its radar platform.
+  soup.cylinder(v3(-17, BRIDGE_TOP, 0), v3(-16.6, BRIDGE_TOP + 2.6, 0.2), 0.1, TINT.house, 6);
+  soup.cylinder(v3(-16.6, BRIDGE_TOP + 2.6, 0.2), v3(-15.6, BRIDGE_TOP + 3.4, 1.1), 0.08, TINT.house, 6);
+  soup.box(-16.6, BRIDGE_TOP + 1.6, 0.15, 0.5, 0.05, 0.5, TINT.house, 0.3);
+  // Portholes down deck A's sides and across its after end; windows' frames in the bridge's sides.
+  for (const u of [-22.6, -20.9, -19.2, -15.6]) {
+    for (const side of [-1, 1] as const) porthole(soup, u, MAIN_DECK + 1.5, side * (side > 0 ? H.v1 + 0.005 : -H.v0 + 0.005), side);
+  }
+  for (const v of [-2.6, 0, 2.6]) porthole(soup, v, MAIN_DECK + 1.5, H.u0 - 0.005, -1, 'u');
+  for (const u of [-22.4, -20.6, -18.8]) {
+    for (const side of [-1, 1] as const) porthole(soup, u, DECK_A_TOP + 1.6, side * (side > 0 ? H.v1 + 0.005 : -H.v0 + 0.005), side);
+  }
+  // The ship's wheel at the console.
+  {
+    const cu = H.u1 - 1.4;
+    const y = DECK_A_TOP + 1.25;
+    soup.cylinder(v3(cu + 0.5, y, 0), v3(cu, y, 0), 0.05, TINT.fixture, 6);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      soup.cylinder(v3(cu, y, 0), v3(cu, y + Math.sin(a) * 0.42, Math.cos(a) * 0.42), 0.025, TINT.fixture, 4);
+    }
+  }
+  // Bridge wings: short open platforms off each door, their rails gone but for stanchions.
+  for (const side of [-1, 1]) {
+    const v = side * (H.v1 + 0.6);
+    soup.box(-16.2, DECK_A_TOP - 0.15, v, 1.4, 0.06, 0.6, TINT.house);
+    for (const du of [-1.2, 0, 1.2]) soup.cylinder(v3(-16.2 + du, DECK_A_TOP - 0.1, v + side * 0.55), v3(-16.2 + du, DECK_A_TOP + 0.9, v + side * 0.55), 0.035, TINT.house, 5);
+  }
+  // Empty lifeboat davits on deck A's sides.
+  for (const side of [-1, 1]) {
+    const v = side * (H.v1 + 0.15);
+    for (const u of [-22.6, -19.6]) {
+      soup.cylinder(v3(u, MAIN_DECK, v), v3(u, MAIN_DECK + 2.4, v), 0.09, TINT.fixture, 6);
+      soup.cylinder(v3(u, MAIN_DECK + 2.4, v), v3(u, MAIN_DECK + 2.9, v + side * 0.8), 0.08, TINT.fixture, 6);
+    }
+  }
+  // Engine: cylinder heads along the top, an exhaust trunk up toward the funnel.
+  for (let i = 0; i < 6; i++) soup.box(-18.7 + i * 1.2, 4.25, 0, 0.42, 0.25, 0.7, TINT.fixture);
+  soup.cylinder(v3(-19.2, 4.2, -0.6), v3(-21.2, MAIN_DECK - 0.35, -0.6), 0.28, TINT.fixture, 8);
+  // Frames inside the engine room.
+  for (let u = -23.25; u < -8.3; u += 1.5) {
+    for (const side of [-1, 1]) {
+      const v = side * (hullHalfBeam(u) - SHELL - 0.12);
+      soup.box(u, (TANK_TOP + MAIN_DECK - 0.3) / 2, v, 0.06, (MAIN_DECK - 0.3 - TANK_TOP) / 2, 0.12, TINT.plate);
+    }
+  }
+  // Propeller and rudder astern of the transom, the lower blades in the sand; bollards on the poop.
+  const pu = -SHIP_LENGTH / 2 - 0.7;
+  soup.cylinder(v3(pu + 0.6, 1.8, 0), v3(pu - 0.3, 1.8, 0), 0.32, TINT.funnel, 10, 0.2);
+  for (let i = 0; i < 4; i++) {
+    const a = 0.4 + (i / 4) * Math.PI * 2;
+    soup.box(pu, 1.8 + Math.sin(a) * 0.85, Math.cos(a) * 0.85, 0.06, 0.62, 0.32, TINT.funnel, 0.35, 0, -a + Math.PI / 2);
+  }
+  soup.box(pu - 1.1, 2.3, 0, 0.75, 1.5, 0.12, TINT.plate, 0.45);
+  for (const side of [-1, 1]) {
+    const v = side * (hullHalfBeam(-24.8) - 0.8);
+    for (const du of [-0.35, 0.35]) soup.cylinder(v3(-24.8 + du, MAIN_DECK, v), v3(-24.8 + du, MAIN_DECK + 0.55, v), 0.16, TINT.fixture, 8);
+  }
+}
+
+/** Debris between the two halves and round the break, on the sand, in the bow section's frame (y over its keel). */
+function debris(soup: Soup, sand: number): void {
+  const rng = createRng(0xdeb5);
+  for (let i = 0; i < 14; i++) {
+    const u = -7 - rng.next() * 9;
+    const v = -3 + rng.next() * 14;
+    const y = sand + 0.05;
+    const kind = rng.next();
+    if (kind < 0.5) soup.box(u, y + 0.03, v, 0.4 + rng.next() * 0.9, 0.03, 0.3 + rng.next() * 0.6, TINT.plate, rng.next() * 3, (rng.next() - 0.5) * 0.5, (rng.next() - 0.5) * 0.5);
+    else if (kind < 0.8) {
+      const a = rng.next() * Math.PI;
+      soup.cylinder(v3(u - Math.cos(a) * 0.45, y + 0.28, v + Math.sin(a) * 0.45), v3(u + Math.cos(a) * 0.45, y + 0.28, v - Math.sin(a) * 0.45), 0.3, TINT.funnel, 10);
+    } else {
+      const a = rng.next() * Math.PI;
+      const l = 1.5 + rng.next() * 2.5;
+      soup.cylinder(v3(u - Math.cos(a) * l, y + 0.12, v + Math.sin(a) * l), v3(u + Math.cos(a) * l, y + 0.12, v - Math.sin(a) * l), 0.12, TINT.fixture, 6);
+    }
+  }
+}
+
+/**
+ * How much daylight reaches a point in a section's frame (0..1, kept on the vertices): full outside, a little less
+ * low by the sand, and inside the holds, store, engine room and deckhouse dim but for near their openings.
+ */
+export function daylight(s: WreckSection, u: number, v: number, y: number): number {
+  const within = Math.abs(v) < hullHalfBeam(u) - 0.2 && u > s.from + 0.05 && u < s.to - 0.05;
+  const near = (d: number, reach: number) => Math.max(0, 1 - d / reach);
+  const rect = (r: { u0: number; u1: number; v0: number; v1: number }) => Math.hypot(Math.max(r.u0 - u, 0, u - r.u1), Math.max(r.v0 - v, 0, v - r.v1));
+  if (within && y < MAIN_DECK - 0.15) {
+    // Below decks: daylight down the hatches (bow) or the companionway (stern), and in at the break.
+    let light = s.name === 'bow' ? Math.max(...HATCHES.map((h) => near(rect(h), 4))) : 0;
+    light = Math.max(light, s.name === 'bow' ? near(u - s.from, 9) : near(s.to - u, 8));
+    return 0.12 + 0.6 * light;
+  }
+  if (s.name === 'bow' && within && u > FOCSLE_AFT && u < FOCSLE_ROOM_END + 0.1 && y < FOCSLE_DECK - 0.35) return 0.14 + 0.4 * near(u - FOCSLE_AFT, 3) * near(Math.abs(v), 3);
+  if (s.name === 'stern' && u > HOUSE.u0 + 0.1 && u < HOUSE.u1 - 0.1 && Math.abs(v) < HOUSE.v1 - 0.1 && y > MAIN_DECK - 0.1 && y < BRIDGE_TOP - 0.35) {
+    // Deck A: in at its door; the bridge: in at its windows and side doors.
+    const doorA = near(HOUSE.u1 - u, 4) * near(Math.abs(v), 4);
+    const bridge = y > DECK_A_TOP - 0.3 ? Math.max(near(HOUSE.u1 - u, 5), near(HOUSE.v1 - Math.abs(v), 2) * near(Math.abs(u + 16.4), 3)) : 0;
+    return 0.2 + 0.55 * Math.max(doorA, bridge);
+  }
+  return 0.62 + 0.38 * Math.min(1, Math.max(0, (y - 1.2) / 3));
+}
+
+function wreckMaterial(maps: { map: THREE.Texture | null; normal: THREE.Texture | null; orm: THREE.Texture | null }): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.97, metalness: 0 });
+  m.name = 'shipwreck';
+  if (maps.map) m.map = maps.map;
+  if (maps.normal) {
+    m.normalMap = maps.normal;
+    m.normalScale.set(1.2, 1.2);
+  }
+  // (Not the set's roughness: its smooth paint patches caught the light as pale blotches. Growth leaves it all matte.)
+  const p = positionWorld;
+  // The rust set gives the steel its detail (pitting, flaking paint), at half strength: its pale paint patches would
+  // read as camouflage blotches through the growth.
+  const tex = maps.map ? materialColor.rgb : vec3(0.42, 0.3, 0.24);
+  const detail = mix(float(1), tex.dot(vec3(0.3, 0.55, 0.15)).div(0.36).clamp(0.55, 1.5), 0.5);
+  const steel = vec3(0.5, 0.4, 0.33).mul(detail).mul(vertexColor().rgb);
+  const shade = attribute('shade', 'float');
+  // Decades down: the steel is mostly hidden under a fuzz of growth. Encrusting patches (dull coralline, rust-orange
+  // sponge, dark tunicates) over everything, rust bleeding down the sides in streaks, and algae turf on what faces up.
+  const patches = mx_noise_float(p.mul(0.38));
+  const fine = mx_noise_float(p.mul(2.2));
+  const grain = mx_noise_float(p.mul(7.5));
+  const crust = mix(mix(vec3(0.5, 0.46, 0.4), vec3(0.62, 0.3, 0.17), smoothstep(0.15, 0.5, fine)), vec3(0.1, 0.1, 0.09), smoothstep(0.4, 0.7, grain.mul(0.6).add(fine.mul(0.5))));
+  const blotch = mx_noise_float(p.mul(1.1));
+  const streaks = smoothstep(0.1, 0.6, mx_noise_float(vec3(p.x.mul(1.6), p.y.mul(0.12), p.z.mul(1.6))));
+  const up = smoothstep(0.35, 0.9, normalWorld.y);
+  const turf = mix(vec3(0.16, 0.2, 0.1), vec3(0.27, 0.21, 0.13), smoothstep(-0.3, 0.4, fine));
+  let color = mix(steel.mul(0.8), crust, smoothstep(-0.2, 0.3, patches).mul(0.8));
+  color = color.mul(float(1).sub(streaks.mul(0.3))).mul(grain.mul(0.22).add(0.92)).mul(blotch.mul(0.35).add(0.95));
+  color = mix(color, turf, up.mul(0.8));
+  // Plate seams: welded strakes about 1.6 m tall and 6 m long on the hull and bulkheads (uvs are metres).
+  const st = uv();
+  const seam = smoothstep(0.035, 0.0, fract(st.y.div(1.6)).min(fract(st.y.div(1.6)).oneMinus())).max(smoothstep(0.012, 0.0, fract(st.x.div(6)).min(fract(st.x.div(6)).oneMinus())));
+  color = color.mul(float(1).sub(seam.mul(0.35)));
+  // Undersides see little of the light coming down.
+  color = color.mul(mix(float(1), float(0.4), smoothstep(0.3, 0.9, normalWorld.y.negate())));
+  color = color.mul(shade);
+  m.colorNode = throughWater(color);
+  m.emissiveNode = causticLight(1.1).mul(color).mul(up.mul(0.7).add(0.3)).mul(shade.sub(0.4).max(0).mul(1.6));
+  return m;
+}
+
+/** Where coral, sponges and fans grow on the wreck: decks, rails and the deckhouse roof, a few in the holds. */
+interface Growth {
+  kind: CoralKind;
+  matrix: THREE.Matrix4;
+}
+
+function growths(keep: number): Growth[] {
+  const rng = createRng(0x9e7c);
+  const out: Growth[] = [];
+  const q = new THREE.Quaternion();
+  const tilt = new THREE.Quaternion();
+  const put = (s: WreckSection, kind: CoralKind, u: number, v: number, y: number, scale: number, lean = 0, leanYaw = 0) => {
+    if (rng.next() > keep) return;
+    const w = sectionToWorld(s, u, v, y);
+    const fan = kind === CoralKind.SeaFan;
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), fan ? CURRENT_YAW + (rng.next() - 0.5) * 0.5 : rng.next() * Math.PI * 2);
+    tilt.setFromAxisAngle(new THREE.Vector3(Math.cos(leanYaw), 0, Math.sin(leanYaw)), lean);
+    q.premultiply(tilt);
+    out.push({ kind, matrix: new THREE.Matrix4().compose(new THREE.Vector3(w.x, w.y, w.z), q, new THREE.Vector3(scale, scale, scale)) });
+  };
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rng.next() * xs.length)]!;
+  const [bow, stern] = WRECK_SECTIONS as [WreckSection, WreckSection];
+  const openDeck = (u: number, v: number) => !HATCHES.some((h) => u > h.u0 - 0.5 && u < h.u1 + 0.5 && v > h.v0 - 0.5 && v < h.v1 + 0.5) && Math.abs(u - HOLD_BULKHEAD) > 0.6;
+  // Main deck of the bow: sponges and fans scattered, thicker toward the rails.
+  for (let i = 0; i < 46; i++) {
+    const u = -5.6 + rng.next() * 19;
+    const side = rng.next() < 0.5 ? -1 : 1;
+    const v = side * (1 + Math.sqrt(rng.next()) * (SHIP_HALF_BEAM - SHELL - 1.4));
+    if (!openDeck(u, v)) continue;
+    const kind = pick([CoralKind.BarrelSponge, CoralKind.TubeSponge, CoralKind.TubeSponge, CoralKind.SeaRod, CoralKind.SeaFan, CoralKind.BoulderStar, CoralKind.BrainCoral]);
+    put(bow, kind, u, v, MAIN_DECK, 0.5 + rng.next() * 0.7);
+  }
+  // Fans and rods along the bulwark tops, leaning out into the current.
+  for (const s of [bow, stern]) {
+    for (let u = s.from + 1; u < s.to - 1; u += 1.1 + rng.next() * 2.2) {
+      const side = rng.next() < 0.5 ? -1 : 1;
+      const top = s.name === 'bow' && u >= FOCSLE_AFT ? FOCSLE_DECK + BULWARK * 0.9 : MAIN_DECK + BULWARK;
+      const kind = rng.next() < 0.65 ? CoralKind.SeaFan : CoralKind.SeaRod;
+      put(s, kind, u, side * (hullHalfBeam(u) - SHELL / 2), top, 0.6 + rng.next() * 0.7, rng.next() * 0.3, rng.next() * Math.PI * 2);
+    }
+  }
+  // The fo'c'sle deck and the deckhouse's roofs.
+  for (let i = 0; i < 12; i++) {
+    const u = FOCSLE_AFT + 0.6 + rng.next() * 9;
+    const v = (rng.next() - 0.5) * 2 * (hullHalfBeam(u) - 0.8);
+    if (Math.abs(u - 21.8) < 1.2 && Math.abs(v) < 2) continue;
+    put(bow, pick([CoralKind.BarrelSponge, CoralKind.SeaFan, CoralKind.TubeSponge, CoralKind.BoulderStar]), u, v, FOCSLE_DECK, 0.5 + rng.next() * 0.6);
+  }
+  for (let i = 0; i < 14; i++) {
+    const u = HOUSE.u0 + 0.5 + rng.next() * 9;
+    const v = (rng.next() - 0.5) * 2 * (HOUSE.v1 - 0.6);
+    if (u > -23 && u < -19.4 && Math.abs(v) < 1.6) continue;
+    put(stern, pick([CoralKind.SeaFan, CoralKind.TubeSponge, CoralKind.BarrelSponge, CoralKind.SeaRod]), u, v, BRIDGE_TOP, 0.5 + rng.next() * 0.6);
+  }
+  // The stern's open deck forward of the house.
+  for (let i = 0; i < 12; i++) {
+    const u = HOUSE.u1 + 0.6 + rng.next() * 5;
+    const v = (rng.next() - 0.5) * 2 * (SHIP_HALF_BEAM - 1);
+    put(stern, pick([CoralKind.BarrelSponge, CoralKind.TubeSponge, CoralKind.SeaRod, CoralKind.BrainCoral]), u, v, MAIN_DECK, 0.5 + rng.next() * 0.6);
+  }
+  // Coaming tops: tube sponges.
+  for (const h of HATCHES) {
+    for (let i = 0; i < 4; i++) {
+      const alongU = rng.next() < 0.5;
+      const u = alongU ? h.u0 + rng.next() * (h.u1 - h.u0) : rng.next() < 0.5 ? h.u0 - 0.12 : h.u1 + 0.12;
+      const v = alongU ? (rng.next() < 0.5 ? h.v0 - 0.12 : h.v1 + 0.12) : h.v0 + rng.next() * (h.v1 - h.v0);
+      if (h === HATCHES[0] && v > 0.4 && alongU) continue;
+      put(bow, CoralKind.TubeSponge, u, v, MAIN_DECK + COAMING, 0.45 + rng.next() * 0.3);
+    }
+  }
+  // A few sponges on the holds' floors under the hatches, where light gets in.
+  for (const h of HATCHES) {
+    for (let i = 0; i < 3; i++) put(bow, pick([CoralKind.BarrelSponge, CoralKind.TubeSponge]), h.u0 + rng.next() * (h.u1 - h.u0), h.v0 + rng.next() * (h.v1 - h.v0), TANK_TOP, 0.45 + rng.next() * 0.35);
+  }
+  return out;
+}
+
+/** The fish schools that live round the wreck: over its decks, in the forward hold, by the bridge and in the lee of the break. */
+export function wreckSchools(): { x: number; y: number; z: number; radius: number; species: number; count: number; room?: number }[] {
+  const [bow, stern] = WRECK_SECTIONS as [WreckSection, WreckSection];
+  const at = (s: WreckSection, u: number, v: number, y: number) => sectionToWorld(s, u, v, y);
+  return [
+    { ...at(bow, 8, 0, MAIN_DECK + 4), radius: 3.5, species: 4, count: 26 },
+    { ...at(bow, 0, 0, MAIN_DECK + 2.2), radius: 2.4, species: 2, count: 20 },
+    { ...at(bow, 9, 2.2, TANK_TOP + 1.5), radius: 1.6, species: 1, count: 12, room: 1.2 },
+    { ...at(bow, -9, 3, TANK_TOP + 1.2), radius: 2.2, species: 2, count: 18 },
+    { ...at(stern, -12, 0, BRIDGE_TOP + 2.5), radius: 3, species: 3, count: 34 },
+    { ...at(bow, 20, 0, FOCSLE_DECK + 2), radius: 2.2, species: 0, count: 14 },
+  ];
+}
+
+export class ShipwreckView {
+  readonly group = new THREE.Group();
+  private requested = false;
+  private disposed = false;
+  private materials: THREE.Material[] = [];
+  private geometries: THREE.BufferGeometry[] = [];
+  private textures: THREE.Texture[] = [];
+  private held: THREE.Texture[] = [];
+  private instanced: THREE.InstancedMesh[] = [];
+  /** Built (for tests and the debug hook). */
+  built = false;
+
+  constructor(
+    private readonly assets: AssetLibrary | null,
+    private readonly quality: WreckQuality,
+    private readonly tier: 'low' | 'medium' | 'high',
+  ) {
+    this.group.name = 'shipwreck';
+    this.group.visible = false;
+  }
+
+  /** Each frame with the camera. */
+  update(camera: THREE.Camera): void {
+    const c = camera.position;
+    const near = Math.hypot(c.x - DEEP_WRECK_SITE.x, c.z - DEEP_WRECK_SITE.z) < WRECK_RANGE;
+    const visible = near && (c.y < WATER_LEVEL || (this.quality.fromAbove && c.y < WATER_LEVEL + 40));
+    this.group.visible = visible;
+    if (visible && !this.requested) this.load();
+  }
+
+  private load(): void {
+    this.requested = true;
+    const set = this.assets?.material('rust') ?? null;
+    if (!this.assets || !set) {
+      this.build({ map: null, normal: null, orm: null });
+      return;
+    }
+    const assets = this.assets;
+    const maps = assets.setMaps(set, this.tier === 'low' ? 512 : 1024);
+    const load = (file: string | undefined, srgb: boolean): Promise<THREE.Texture | null> => {
+      if (!file) return Promise.resolve(null);
+      return assets.setTexture(file, { srgb, tile: set.tile, anisotropy: this.tier === 'low' ? 2 : 8 }).then((t) => {
+        if (this.disposed) assets.releaseTexture(t);
+        else this.held.push(t);
+        return t;
+      });
+    };
+    void Promise.all([load(maps.color, true), load(maps.normal, false), Promise.resolve(null)])
+      .then(([map, normal, orm]) => {
+        if (!this.disposed) this.build({ map, normal, orm });
+      })
+      .catch((e: unknown) => {
+        console.warn('shipwreck textures failed to load', e);
+        if (!this.disposed) this.build({ map: null, normal: null, orm: null });
+      });
+  }
+
+  private build(maps: { map: THREE.Texture | null; normal: THREE.Texture | null; orm: THREE.Texture | null }): void {
+    const material = wreckMaterial(maps);
+    this.materials.push(material);
+    const [bow, stern] = WRECK_SECTIONS as [WreckSection, WreckSection];
+    const sections: [WreckSection, 0 | 1][] = [
+      [bow, 0],
+      [stern, 1],
+    ];
+    for (const [s, index] of sections) {
+      const soup = new Soup();
+      shell(soup, s, s.name === 'bow' ? 'from' : 'to', (u) => (s.name === 'bow' && u >= FOCSLE_AFT ? FOCSLE_DECK + BULWARK * 0.9 : MAIN_DECK + BULWARK));
+      plates(soup, index);
+      if (s.name === 'bow') {
+        bowDetail(soup);
+        // The debris field lies by the bow's break; its sand is the seabed under it.
+        const mid = sectionToWorld(s, -11, 4, 0);
+        debris(soup, deepSeabedY(mid.x, mid.z) - s.y);
+      } else sternDetail(soup);
+      const g = soup.geometry();
+      const pos = g.attributes.position as THREE.BufferAttribute;
+      const shade = new Float32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) shade[i] = daylight(s, pos.getX(i), pos.getZ(i), pos.getY(i));
+      g.setAttribute('shade', new THREE.BufferAttribute(shade, 1));
+      g.computeBoundingSphere();
+      this.geometries.push(g);
+      const mesh = new THREE.Mesh(g, material);
+      mesh.name = `shipwreck-${s.name}`;
+      mesh.position.set(s.x, s.y, s.z);
+      mesh.rotation.y = s.yaw;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.updateMatrix();
+      mesh.matrixAutoUpdate = false;
+      this.group.add(mesh);
+    }
+    this.berm();
+    this.dress();
+    this.built = true;
+  }
+
+  /**
+   * Sand banked against the hull where the current has piled it (a scour berm), so the sections sit in the bed rather
+   * than on it: a skirt from a little up each side down and out onto the seabed, in the seabed's own sand.
+   */
+  private berm(): void {
+    const parts: THREE.BufferGeometry[] = [];
+    for (const s of WRECK_SECTIONS) {
+      const pos: number[] = [];
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(s.x, s.y, s.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.yaw), new THREE.Vector3(1, 1, 1));
+      const sandAt = (u: number, v: number) => {
+        const w = sectionToWorld(s, u, v, 0);
+        return deepSeabedY(w.x, w.z) - s.y;
+      };
+      const step = 1;
+      const from = s.from + 0.3;
+      // The bow's forefoot lifts clear of the sand: the berm stops where the keel comes up out of it.
+      const to = s.name === 'bow' ? 22 : s.to - 0.3;
+      for (const side of [-1, 1]) {
+        for (let u = from; u < to - 1e-6; u += step) {
+          const e = Math.min(to, u + step);
+          const ring = (uu: number) => {
+            const B = hullHalfBeam(uu);
+            const sand = sandAt(uu, side * (B + 2.4));
+            const lift = 0.35 + 0.25 * Math.sin(uu * 0.7 + side) ** 2;
+            return [v3(uu, sand + lift, side * (B - 0.05)), v3(uu, sand + lift * 0.45, side * (B + 0.9)), v3(uu, sand - 0.12, side * (B + 2.6))];
+          };
+          const a = ring(u);
+          const b = ring(e);
+          for (let k = 0; k < 2; k++) {
+            const quad = side > 0 ? [a[k]!, a[k + 1]!, b[k + 1]!, b[k]!] : [a[k]!, b[k]!, b[k + 1]!, a[k + 1]!];
+            for (const i of [0, 1, 2, 0, 2, 3]) pos.push(...quad[i]!.clone().applyMatrix4(m).toArray());
+          }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.computeVertexNormals();
+      parts.push(g);
+    }
+    const merged = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    if (!merged) return;
+    this.geometries.push(merged);
+    const material = sandMaterial(null);
+    this.materials.push(material);
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.name = 'shipwreck-berm';
+    this.group.add(mesh);
+  }
+
+  /** The coral, sponges and fans: one instanced mesh per kind. */
+  private dress(): void {
+    const all = growths(this.quality.keep);
+    const byKind = new Map<CoralKind, THREE.Matrix4[]>();
+    for (const g of all) {
+      const list = byKind.get(g.kind);
+      if (list) list.push(g.matrix);
+      else byKind.set(g.kind, [g.matrix]);
+    }
+    // (The fans' texture is drawn on a canvas: none outside a browser, as in unit tests.)
+    const fanTexture = byKind.has(CoralKind.SeaFan) && typeof document !== 'undefined' ? seaFanTexture() : null;
+    if (fanTexture) this.textures.push(fanTexture);
+    for (const [kind, matrices] of byKind) {
+      const model = REEF_MODELS[kind];
+      if (model) {
+        if (!this.assets?.has(model)) continue;
+        void this.assets
+          .gltf(model, 1)
+          .then((gltf) => {
+            if (this.disposed) return;
+            const src = firstMesh(gltf.scene);
+            const material = scanMaterial(src.material as THREE.MeshStandardMaterial);
+            this.materials.push(material);
+            this.addInstances(`shipwreck-${model}`, src.geometry, material, matrices, src.matrixWorld);
+          })
+          .catch((e: unknown) => console.warn(`shipwreck coral ${model} failed to load`, e));
+        continue;
+      }
+      const geometry = kind === CoralKind.SeaFan ? seaFan(777) : kind === CoralKind.SeaRod ? seaRod(778) : tubeSponge(779);
+      this.geometries.push(geometry);
+      const material = softMaterial(kind, kind === CoralKind.SeaFan ? fanTexture : null);
+      this.materials.push(material);
+      this.addInstances(`shipwreck-kind-${kind}`, geometry, material, matrices, new THREE.Matrix4());
+    }
+  }
+
+  private addInstances(name: string, geometry: THREE.BufferGeometry, material: THREE.Material, matrices: THREE.Matrix4[], base: THREE.Matrix4): void {
+    const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
+    mesh.name = name;
+    const m = new THREE.Matrix4();
+    matrices.forEach((matrix, i) => mesh.setMatrixAt(i, m.multiplyMatrices(matrix, base)));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    this.instanced.push(mesh);
+    this.group.add(mesh);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const m of this.instanced) m.dispose();
+    for (const g of this.geometries) g.dispose();
+    for (const m of this.materials) m.dispose();
+    for (const t of this.textures) t.dispose();
+    if (this.assets) for (const t of this.held) this.assets.releaseTexture(t);
+    this.group.clear();
+  }
+}

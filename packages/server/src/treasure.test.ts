@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, decode, encode, initPhysics, MAX_HEALTH, MessageType, MoveMode, onLandOrWall, REEF, seabedY, startSwimming, SWIM_DRAFT, TREASURE_ACTIVE, TREASURE_RESPAWN_TICKS, TREASURE_VALUES, TREASURE_VIEW, treasureSpots, WATER_LEVEL } from '@game/shared';
+import { CITY, decode, encode, initPhysics, MAX_HEALTH, MessageType, MoveMode, onLandOrWall, REEF, seabedY, startSwimming, SWIM_DRAFT, TREASURE_ACTIVE, TREASURE_RESPAWN_TICKS, TREASURE_VALUES, TREASURE_VIEW, treasureSpots, TreasureKind, WATER_LEVEL, insideWreck, wreckFloorY, WRECK_TREASURE_ACTIVE, WRECK_TREASURE_SPOTS, DEEP_WRECK_SITE } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -14,6 +14,10 @@ function diver() {
   room.step();
   return { room, p, me };
 }
+
+/** The caches on the reef (the wreck's lies far off on the deep floor). */
+const reef = (room: Room) => room.treasure.list().filter((t) => Math.hypot(t.x - REEF.x, t.z - REEF.z) < 40);
+const inWreck = (room: Room) => room.treasure.list().filter((t) => Math.hypot(t.x - DEEP_WRECK_SITE.x, t.z - DEEP_WRECK_SITE.z) < DEEP_WRECK_SITE.radius);
 
 /** Puts the diver's body (lying flat: feet plus SWIM_DRAFT) at (x, y, z). */
 function swimTo(me: { x: number; y: number; z: number; mode?: number }, x: number, y: number, z: number) {
@@ -30,13 +34,13 @@ describe('reef treasure', () => {
       expect(s.y).toBeCloseTo(seabedY(CITY.lands, s.x, s.z) + 0.12, 5);
     }
     const { room } = diver();
-    expect(room.treasure.list()).toHaveLength(TREASURE_ACTIVE);
-    expect(new Set(room.treasure.list().map((t) => `${t.x},${t.z}`)).size).toBe(TREASURE_ACTIVE);
+    expect(reef(room)).toHaveLength(TREASURE_ACTIVE);
+    expect(new Set(reef(room).map((t) => `${t.x},${t.z}`)).size).toBe(TREASURE_ACTIVE);
   });
 
   it('pays a diver who swims down to a cache, and puts another out later somewhere free', () => {
     const { room, p, me } = diver();
-    const [cache] = room.treasure.list();
+    const [cache] = reef(room);
     // Hovering above it at the surface: too far.
     swimTo(me, cache!.x, WATER_LEVEL - 0.5, cache!.z);
     room.step();
@@ -44,10 +48,10 @@ describe('reef treasure', () => {
     swimTo(me, cache!.x + 0.6, cache!.y + 0.8, cache!.z);
     room.step();
     expect(room.economy.cash(p.id)).toBe(TREASURE_VALUES[cache!.kind]);
-    expect(room.treasure.list()).toHaveLength(TREASURE_ACTIVE - 1);
-    expect(room.treasure.list().some((t) => t.id === cache!.id)).toBe(false);
+    expect(reef(room)).toHaveLength(TREASURE_ACTIVE - 1);
+    expect(reef(room).some((t) => t.id === cache!.id)).toBe(false);
     for (let i = 0; i < TREASURE_RESPAWN_TICKS; i++) room.step();
-    const after = room.treasure.list();
+    const after = reef(room);
     expect(after).toHaveLength(TREASURE_ACTIVE);
     expect(new Set(after.map((t) => `${t.x},${t.z}`)).size).toBe(TREASURE_ACTIVE);
   });
@@ -61,6 +65,31 @@ describe('reef treasure', () => {
     me.x = REEF.x - TREASURE_VIEW - REEF.radius - 5;
     expect(room.treasuresFor(p.id)).toHaveLength(0);
     const bare = new Room({ ...CITY, lands: CITY.lands.filter((l) => !l.name.startsWith('East Quay')) }, { traffic: 0, peds: 0 });
-    expect(bare.treasure.list()).toHaveLength(0);
+    expect(reef(bare)).toHaveLength(0);
+    expect(bare.treasure.list()).toHaveLength(WRECK_TREASURE_ACTIVE);
+  });
+
+  it('hides one cache of jewels or gold deep inside the shipwreck, on a floor and clear of the steel', () => {
+    for (const s of WRECK_TREASURE_SPOTS) {
+      expect(insideWreck(s.x, s.y + 0.05, s.z)).toBe(false);
+      expect(insideWreck(s.x, s.y + 0.6, s.z)).toBe(false);
+      expect(s.y - wreckFloorY(s.x, s.z, s.y)).toBeCloseTo(0.12, 5);
+    }
+    const { room, p, me } = diver();
+    const wreck = inWreck(room);
+    expect(wreck).toHaveLength(WRECK_TREASURE_ACTIVE);
+    const cache = wreck[0]!;
+    expect([TreasureKind.Jewels, TreasureKind.Gold]).toContain(cache.kind);
+    expect(WRECK_TREASURE_SPOTS.some((s) => s.x === cache.x && s.z === cache.z)).toBe(true);
+    // Sent to a diver down by the wreck, and taken by one who reaches it.
+    swimTo(me, cache.x + 0.5, cache.y + 0.6, cache.z);
+    expect(room.treasuresFor(p.id).map((t) => t.id)).toContain(cache.id);
+    room.step();
+    expect(room.economy.cash(p.id)).toBe(TREASURE_VALUES[cache.kind]);
+    expect(room.treasure.list().some((t) => t.id === cache.id)).toBe(false);
+    // (Off back to the reef while it turns up again.)
+    swimTo(me, REEF.x, WATER_LEVEL - 1, REEF.z);
+    for (let i = 0; i < TREASURE_RESPAWN_TICKS; i++) room.step();
+    expect(inWreck(room)).toHaveLength(WRECK_TREASURE_ACTIVE);
   });
 });
