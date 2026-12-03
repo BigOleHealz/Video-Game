@@ -51,6 +51,8 @@ export interface BuildingFireHost {
   pools(tick: number): Iterable<{ x: number; y: number; z: number; radius: number; by: number }>;
   /** Cars burning (about to go up) or burning wrecks: where. */
   burningCars(): Iterable<{ x: number; y: number; z: number }>;
+  /** The heat bursts the windows round a room once it is fully alight: every pane within `r` of the point. */
+  breakGlass(x: number, y: number, z: number, r: number): void;
   /** A building had fire activity (it counts as damage for the rebuild timer). */
   touched(building: number, tick: number): void;
 }
@@ -69,6 +71,8 @@ export class BuildingFire {
   private readonly lit = new Map<number, number>();
   /** Cells burnt out (no fuel until the rebuild). */
   private readonly burnt = new Set<number>();
+  /** Cells whose windows the heat has burst already. */
+  private readonly blown = new Set<number>();
   /** Who lit each cell (their kills). */
   private readonly by = new Map<number, number>();
   private readonly rng: Rng;
@@ -174,6 +178,11 @@ export class BuildingFire {
         if (this.rng.next() < chance) lighting.push([n.cell, this.by.get(cell) ?? 0]);
       }
       if (age < FIRE_CATCH_TICKS || age >= FIRE_FULL_TICKS) continue;
+      if (!this.blown.has(cell)) {
+        this.blown.add(cell);
+        const c = this.cells.cells[cell]!;
+        this.host.breakGlass((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, (c.z0 + c.z1) / 2, Math.hypot(c.x1 - c.x0, c.y1 - c.y0, c.z1 - c.z0) / 2);
+      }
       for (const id of this.cells.cells[cell]!.chunks) {
         if (!d.isAlive(id)) continue;
         if (this.rng.next() < BURN_THROUGH[d.chunks[id]!.kind]) breaking.push(id);
@@ -224,6 +233,7 @@ export class BuildingFire {
       changed = this.lit.delete(cell) || changed;
       changed = this.burnt.delete(cell) || changed;
       this.by.delete(cell);
+      this.blown.delete(cell);
     }
     if (changed) this.revision++;
     const b = this.sim.destruction.buildings[index];
@@ -261,6 +271,7 @@ export class BuildingFire {
     this.lit.clear();
     this.burnt.clear();
     this.by.clear();
+    this.blown.clear();
     this.joined.clear();
     this.giving.length = 0;
   }
