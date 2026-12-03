@@ -48,9 +48,9 @@ describe('stairs in the walk-in buildings', () => {
       const { to: at, length } = frame(w.landing, w.hole, b.plan.inner);
       const id = 990_000 + b.index;
       const [sx, sz] = at(STAIR_LANDING / 2, STAIR_LANE / 2);
-      // From the first walk-in floor: the street, or a tower's floor over its solid lower storeys.
-      phys.addCharacter(id, sx, b.ground, sz);
-      let pos = { x: sx, y: b.ground, z: sz };
+      // From the street floor.
+      phys.addCharacter(id, sx, 0, sz);
+      let pos = { x: sx, y: 0, z: sz };
       const walk = (t: number, c: number) => {
         const [tx, tz] = at(t, c);
         for (let i = 0; i < 400; i++) {
@@ -70,7 +70,7 @@ describe('stairs in the walk-in buildings', () => {
       const floors = b.plan.storeys.floors;
       expect(w.roof, `${b.id} stair to the roof`).toBe(true);
       const last = floors;
-      for (let f = b.plan.base; f <= last; f++) {
+      for (let f = 0; f <= last; f++) {
         walk(STAIR_LANDING / 2, laneA);
         walk(turn, laneA);
         walk(turn, laneB);
@@ -95,8 +95,7 @@ describe('stairs in the walk-in buildings', () => {
     const stairs = b.fixtures.filter((f, i) => b.plan.furniture.filter((x) => x.solid)[i]!.kind.startsWith('stair'));
     expect(stairs.some((f) => f.owner === -1)).toBe(true);
     const upper = stairs.filter((f) => f.owner >= 0);
-    // (Up to the roof, counting from a tower's first walk-in floor, whose flight stands on its solid lower storeys like a street floor's.)
-    expect(new Set(upper.map((f) => f.owner)).size).toBe(b.plan.storeys.floors - b.plan.base - (b.plan.stairwell!.roof ? 0 : 1));
+    expect(new Set(upper.map((f) => f.owner)).size).toBe(b.plan.storeys.floors - (b.plan.stairwell!.roof ? 0 : 1));
     for (const f of upper) expect(r.sim.destruction.chunks[f.owner]!.kind).toBe('slab');
   });
 

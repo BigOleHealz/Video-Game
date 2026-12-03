@@ -22,6 +22,8 @@ export * from './runover';
 export * from './sim';
 export * from './carjack';
 export * from './destruction';
+export * from './topple';
+export * from './topple-obstacles';
 export * from './building-fire';
 export * from './rubble-fall';
 export * from './walk-in';

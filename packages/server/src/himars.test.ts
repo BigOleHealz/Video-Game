@@ -194,9 +194,9 @@ describe('HIMARS', () => {
     for (let id = b.first; id < b.first + b.count; id++) if (room.sim.destruction.isAlive(id) && kinds.includes(room.sim.destruction.chunks[id]!.kind)) n++;
     return n;
   };
-  /** The walk-in low-rise buildings the owner's rule is about (towers' upper floors and the mansions are tested apart). */
+  /** The walk-in low-rise buildings the owner's rule is about (towers and the mansions are tested apart). */
   // (Not the bank: its vault's block and the walls over it never fall, so it can't be levelled.)
-  const lowRise = (room: Room) => room.sim.destruction.buildings.filter((b) => b.ground === 0 && !b.house && b.bespoke !== 'bank');
+  const lowRise = (room: Room) => room.sim.destruction.buildings.filter((b) => !b.plan.tower && !b.house && b.bespoke !== 'bank');
 
   it('blows a big hole in a destructible building with one rocket, on its roof or a wall, but never levels it', () => {
     for (const where of ['roof', 'wall'] as const) {
@@ -240,10 +240,10 @@ describe('HIMARS', () => {
     }
   });
 
-  it("breaks a tower's upper floors or a mansion where a rocket lands on its roof, without levelling it", () => {
+  it('breaks a tower or a mansion where a rocket lands on its roof, without levelling it', () => {
     const room = quiet();
     const d = room.sim.destruction;
-    const others = d.buildings.filter((b) => b.ground > 0 || b.house || b.bespoke === 'bank');
+    const others = d.buildings.filter((b) => b.plan.tower || b.house || b.bespoke === 'bank');
     expect(others.length).toBeGreaterThan(0);
     for (const bld of others) {
       const f = bld.footprint;

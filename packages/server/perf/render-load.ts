@@ -135,11 +135,11 @@ function demolish(room: Room, id: number, plan: Plan, now: number): void {
   if (now - lastBlast >= BLAST_EVERY) {
     lastBlast = now;
     const f = b.footprint;
-    // Round the base of its destructible part (a tower's lower storeys never fall), on a random face, three RPGs' worth.
+    // Round its base (every building is destructible from the street up), on a random face, three RPGs' worth.
     const side = Math.floor(Math.random() * 4);
     const x = f.x + (side === 1 ? f.w / 2 : side === 3 ? -f.w / 2 : (Math.random() - 0.5) * f.w);
     const z = f.z + (side === 0 ? f.d / 2 : side === 2 ? -f.d / 2 : (Math.random() - 0.5) * f.d);
-    room.combat.blast(x, b.ground + 1 + Math.random() * 3, z, room.tick, 0, id, 3);
+    room.combat.blast(x, 1 + Math.random() * 3, z, room.tick, 0, id, 3);
   }
 }
 

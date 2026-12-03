@@ -119,6 +119,61 @@ export class Glass {
     return id !== null && !this.map.hollow(id) && this.map.inOpening(id, x, y, z) ? id : null;
   }
 
+  /**
+   * Takes out every pane whose middle is within its box's reach (its biggest half extent plus `margin`) of a box's
+   * middle: the same test as `breakNear` per box, in one pass over the panes near them all (a tower's collapse drops a
+   * thousand pieces at once; one `breakNear` each cost tens of milliseconds). Returns how many went.
+   */
+  breakNearBoxes(boxes: readonly { x: number; y: number; z: number; hx: number; hy: number; hz: number }[], margin: number): number {
+    if (!boxes.length) return 0;
+    const CELL = 4;
+    const cells = new Map<number, number[]>();
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    let reach = 0;
+    boxes.forEach((b, i) => {
+      const r = Math.max(b.hx, b.hy, b.hz) + margin;
+      reach = Math.max(reach, r);
+      x0 = Math.min(x0, b.x);
+      x1 = Math.max(x1, b.x);
+      z0 = Math.min(z0, b.z);
+      z1 = Math.max(z1, b.z);
+      const key = Math.floor(b.x / CELL) * 65536 + Math.floor(b.z / CELL);
+      const list = cells.get(key);
+      if (list) list.push(i);
+      else cells.set(key, [i]);
+    });
+    const span = Math.ceil(reach / CELL);
+    let n = 0;
+    // Every pane that could be in reach of one: round the boxes' middles' bounds (its height is checked per box).
+    const mid = { x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
+    const radius = Math.hypot((x1 - x0) / 2, (z1 - z0) / 2) + reach;
+    for (const id of this.map.panesNearFlat(mid.x, mid.z, radius)) {
+      const p = this.map.rect(id)!;
+      const cx = p.x + (p.dx * p.width) / 2;
+      const cy = p.y + p.height / 2;
+      const cz = p.z + (p.dz * p.width) / 2;
+      const gx = Math.floor(cx / CELL);
+      const gz = Math.floor(cz / CELL);
+      let hit = false;
+      for (let ix = gx - span; ix <= gx + span && !hit; ix++) {
+        for (let iz = gz - span; iz <= gz + span && !hit; iz++) {
+          for (const i of cells.get(ix * 65536 + iz) ?? []) {
+            const b = boxes[i]!;
+            if (Math.hypot(cx - b.x, cy - b.y, cz - b.z) <= Math.max(b.hx, b.hy, b.hz) + margin) {
+              hit = true;
+              break;
+            }
+          }
+        }
+      }
+      if (hit && this.raise(id, PANE_GONE)) n++;
+    }
+    return n;
+  }
+
   /** Takes out every pane within `r` of a point. Returns how many went. */
   breakNear(x: number, y: number, z: number, r: number): number {
     let n = 0;

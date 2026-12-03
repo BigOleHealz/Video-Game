@@ -30,6 +30,8 @@ export interface WallHole {
   a1: number;
   y0: number;
   y1: number;
+  /** The facade's plane (z for a hole along x, x for one along z): only the panels in that facade are cut. */
+  at?: number;
 }
 
 /**
@@ -44,13 +46,15 @@ export function paneHoles(map: GlassMap, id: number): WallHole[] {
     if (!r || r.height < HOLE_MIN_HEIGHT) return [];
     const axis = Math.abs(r.dx) > 0.5 ? 'x' : 'z';
     const [p, q] = axis === 'x' ? [r.x, r.x + r.dx * r.width] : [r.z, r.z + r.dz * r.width];
-    return [{ axis, a0: Math.min(p, q), a1: Math.max(p, q), y0: r.y, y1: r.y + r.height }];
+    return [{ axis, a0: Math.min(p, q), a1: Math.max(p, q), y0: r.y, y1: r.y + r.height, at: axis === 'x' ? r.z : r.x }];
   }
   const whole = map.opening(id);
   if (!whole) return [];
   const parts = PARTS[whole.piece];
   const holes = parts ? parts.map((r) => map.opening(id, r)!) : [whole];
-  return holes.filter((h) => h.a1 - h.a0 >= HOLE_MIN_WIDTH && h.y1 - h.y0 >= HOLE_MIN_HEIGHT).map(({ axis, a0, a1, y0, y1 }) => ({ axis, a0, a1, y0, y1 }));
+  const rect = map.rect(id);
+  const at = rect ? (whole.axis === 'x' ? rect.z : rect.x) : undefined;
+  return holes.filter((h) => h.a1 - h.a0 >= HOLE_MIN_WIDTH && h.y1 - h.y0 >= HOLE_MIN_HEIGHT).map(({ axis, a0, a1, y0, y1 }) => ({ axis, a0, a1, y0, y1, ...(at !== undefined && { at }) }));
 }
 
 /** Boxes as centre and half extents. */
@@ -63,12 +67,17 @@ export interface PanelBox {
   hz: number;
 }
 
-/** Whether a hole passes through a wall panel: on the panel's long axis, overlapping it there and in height. */
+/** How far (m) past a panel's own thickness a pane's plane may sit and still be in it (panes sit in the wall's middle). */
+const HOLE_PLANE = 0.35;
+
+/** Whether a hole passes through a wall panel: in its facade, on the panel's long axis, overlapping it there and in height. */
 export function holeCuts(c: PanelBox, h: WallHole): boolean {
   const thin = h.axis === 'x' ? c.hz : c.hx;
   const long = h.axis === 'x' ? c.hx : c.hz;
   if (thin > long) return false;
   const [m, e] = h.axis === 'x' ? [c.x, c.hx] : [c.z, c.hz];
+  // In the pane's own facade, not the one across the building at the same height and run.
+  if (h.at !== undefined && Math.abs((h.axis === 'x' ? c.z : c.x) - h.at) > thin + HOLE_PLANE) return false;
   return h.a1 > m - e + 0.02 && h.a0 < m + e - 0.02 && h.y1 > c.y - c.hy + 0.02 && h.y0 < c.y + c.hy - 0.02;
 }
 
@@ -109,11 +118,16 @@ export function cutPanel(c: PanelBox, holes: readonly WallHole[]): PanelBox[] {
  * Which windows are open, and the holes that cuts in each wall panel. A room's simulation owns one; `open` and `close`
  * return the panels whose holes changed, for the physics to recut.
  */
+/** Wall panels are filed by their plane in steps this size (m): a pane's plane finds them within a step either side. */
+const PLANE_STEP = 0.5;
+const planeKey = (building: string, axis: 'x' | 'z', at: number): string => `${building}|${axis}|${Math.round(at / PLANE_STEP)}`;
+
 export class WindowHoles {
   /** Gone panes' holes and the wall panels they cut, worked out once per pane. */
   private panes = new Map<number, { holes: WallHole[]; chunks: number[] }>();
   private open = new Map<number, Set<number>>();
-  private wallsByBuilding: Map<string, Chunk[]> | null = null;
+  /** Wall panels by building and facade plane (`planeKey`), worked out on first use. */
+  private wallsByPlane: Map<string, Chunk[]> | null = null;
 
   constructor(
     private readonly map: GlassMap,
@@ -126,17 +140,31 @@ export class WindowHoles {
     const holes = paneHoles(this.map, id);
     const found: number[] = [];
     if (holes.length) {
-      if (!this.wallsByBuilding) {
-        this.wallsByBuilding = new Map();
+      if (!this.wallsByPlane) {
+        this.wallsByPlane = new Map();
         for (const c of this.chunks) {
           if (c.kind !== 'wall') continue;
-          const list = this.wallsByBuilding.get(c.building);
+          // A panel runs along x (thin in z) or along z: filed under its building, that axis and its plane.
+          const axis = c.hx >= c.hz ? 'x' : 'z';
+          const key = planeKey(c.building, axis, axis === 'x' ? c.z : c.x);
+          const list = this.wallsByPlane.get(key);
           if (list) list.push(c);
-          else this.wallsByBuilding.set(c.building, [c]);
+          else this.wallsByPlane.set(key, [c]);
         }
       }
       const building = this.map.buildingOf(id);
-      for (const c of (building && this.wallsByBuilding.get(building)) || []) if (holes.some((h) => holeCuts(c, h))) found.push(c.id);
+      const seen = new Set<number>();
+      for (const h of building ? holes : []) {
+        const keys = h.at === undefined ? [...this.wallsByPlane.keys()].filter((k) => k.startsWith(`${building}|${h.axis}|`)) : [-1, 0, 1].map((d) => planeKey(building!, h.axis, h.at! + d * PLANE_STEP));
+        for (const k of keys) {
+          for (const c of this.wallsByPlane.get(k) ?? []) {
+            if (seen.has(c.id) || !holeCuts(c, h)) continue;
+            seen.add(c.id);
+            found.push(c.id);
+          }
+        }
+      }
+      found.sort((a, b) => a - b);
     }
     p = { holes, chunks: found };
     this.panes.set(id, p);

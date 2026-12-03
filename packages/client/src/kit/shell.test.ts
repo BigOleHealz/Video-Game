@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { MAINLAND, walkInBase, walkInFloor } from '@game/shared';
+import { MAINLAND, towerWalkIn } from '@game/shared';
 import { lodLevel, shellGeometry } from './shell';
 
 describe('shellGeometry', () => {
   // What the kit city draws: everything but the street walk-ins (an intact tower is drawn whole there).
-  const buildings = MAINLAND.buildings.filter((b) => !b.destructible || walkInBase(b) > 0);
+  const buildings = MAINLAND.buildings.filter((b) => !b.destructible || towerWalkIn(b));
   const g = shellGeometry(MAINLAND, buildings);
 
   it('is ten triangles a building, wound to face outward, inside each footprint', () => {
@@ -29,9 +29,9 @@ describe('shellGeometry', () => {
 });
 
 describe('shellGeometry slices', () => {
-  it("draws a damaged tower's lower storeys only, still painted by the whole tower's storeys", () => {
+  it("draws a building's lower storeys only, still painted by the whole building's storeys", () => {
     const tower = MAINLAND.buildings.find((b) => b.id === 'hero-maravela')!;
-    const top = walkInFloor(tower);
+    const top = 14.4;
     expect(top).toBeGreaterThan(10);
     const whole = shellGeometry(MAINLAND, [tower]);
     const cut = shellGeometry(MAINLAND, [tower], new Map([[tower.id, [0, top] as const]]));
