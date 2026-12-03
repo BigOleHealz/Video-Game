@@ -200,6 +200,7 @@ import { ReefView, reefQuality } from './reef/reef-view';
 import { grassQuality, Seagrass } from './reef/seagrass';
 import { growthQuality, SeabedGrowth } from './reef/seabed-growth';
 import { AmbientFish } from './reef/ambient-fish';
+import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
@@ -1063,7 +1064,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Sea fans, rods and sponges on the rock outcrops across the open floor between the reefs.
   const outcropLife = new SeabedGrowth(seabedOutcrops(layout.lands).growth, growthQuality(profile.tier, profile.water.refraction));
   world.scene.add(outcropLife.group);
-  const reefLife = new AmbientFish(layout.lands, profile.tier === 'low' ? 0.5 : 1, profile.tier === 'low' ? 30 : 45);
+  // The big shipwreck on the deep floor north of Lantern Point (built and loaded only once the camera nears it).
+  const shipwreck = new ShipwreckView(haveAssets ? assets : null, wreckQuality(profile.tier, profile.water.refraction), profile.tier);
+  world.scene.add(shipwreck.group);
+  const reefLife = new AmbientFish(layout.lands, profile.tier === 'low' ? 0.5 : 1, profile.tier === 'low' ? 30 : 45, wreckSchools());
   world.scene.add(reefLife.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
@@ -1294,7 +1298,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
   let bank: BankStateMessage | null = null;
   const bankView = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)
-    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, outdoor: world.outdoorLights, destruction: sim.destruction })
+    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, destruction: sim.destruction })
     : null;
   if (bankView) {
     world.scene.add(bankView.group);
@@ -3055,7 +3059,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     /** Times the world scene's light set changed mid-game (each rebuilt every lit shader in view); should stay 0. */
     get lightKeyChanges() { return pointLights.keyChanges; },
-    get shaderBuilds() { return { pending: shaderBuilds.pending, log: shaderBuilds.log }; },
+    get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
     /** Frames the renderer has drawn (moves only while the loop reaches its draw). */
@@ -4041,6 +4045,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const wasSubmerged = underwater.submerged;
     const murk = underwater.update(camera, world.sunDir, world.night);
     reefs.update(camera);
+    shipwreck.update(camera);
     seagrass.update(camera);
     outcropLife.update(camera);
     reefLife.update(performance.now() / 1000, frameDt, camera);
@@ -5052,6 +5057,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     marine.dispose();
     underwater.dispose();
     reefs.dispose();
+    shipwreck.dispose();
     seagrass.dispose();
     outcropLife.dispose();
     reefLife.dispose();

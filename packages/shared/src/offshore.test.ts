@@ -106,7 +106,9 @@ describe('the open sea past the islands', () => {
 
   it('lets a swimmer far offshore dive to the deep floor and stop just above it', () => {
     const sim = new Simulation(CITY_WITH_BASE);
-    const { x, z } = DEEP_WRECK_SITE;
+    // Beside the shipwreck's spot, clear of it.
+    const x = DEEP_WRECK_SITE.x + DEEP_WRECK_SITE.radius + 20;
+    const z = DEEP_WRECK_SITE.z;
     sim.setPlayer(1, { x, y: WATER_LEVEL, z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
     const p = sim.players.get(1)!;
     startSwimming(p, x, z);

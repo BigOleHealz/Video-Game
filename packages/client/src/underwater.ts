@@ -234,7 +234,7 @@ function bedGeometry(lands: readonly Land[]): THREE.BufferGeometry {
 }
 
 /** Sand, darkened under the sea grass in `cover` (a map over the plateau); bare where there is no cover map. */
-function sandMaterial(cover: THREE.Texture | null): THREE.MeshStandardNodeMaterial {
+export function sandMaterial(cover: THREE.Texture | null): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   const p = positionWorld.xz;
   const { west, east, north, south } = SHELF_BOUNDS;

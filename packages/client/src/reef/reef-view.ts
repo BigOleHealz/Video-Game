@@ -233,7 +233,7 @@ function matrixOf(p: ReefPiece): THREE.Matrix4 {
   return new THREE.Matrix4().compose(pos.set(p.x, p.y, p.z), q, scl.setScalar(p.scale));
 }
 
-function firstMesh(root: THREE.Object3D): THREE.Mesh {
+export function firstMesh(root: THREE.Object3D): THREE.Mesh {
   root.updateMatrixWorld(true);
   let found: THREE.Mesh | null = null;
   root.traverse((o) => {
@@ -244,7 +244,7 @@ function firstMesh(root: THREE.Object3D): THREE.Mesh {
 }
 
 /** A scanned coral: its photo texture, lit through the water, with the caustics playing over its upper faces. */
-function scanMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStandardNodeMaterial {
+export function scanMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
   const base = source.map ? texture(source.map).rgb : vec3(0.5, 0.45, 0.4);
   // The scans were shot by ambient light under water, so they're already blue: give back some of the warm colour a
