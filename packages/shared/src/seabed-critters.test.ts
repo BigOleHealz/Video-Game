@@ -72,6 +72,45 @@ describe('seabed critters', () => {
     }
   });
 
+  it('has lobsters, crabs and hermit crabs walking, with both rests and walks in each minute', () => {
+    const pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, scale: 1, moving: 0, phase: 0 };
+    for (const kind of [CritterKind.SpinyLobster, CritterKind.BlueCrab, CritterKind.HermitCrab]) {
+      const walkers = critters.filter((c) => c.kind === kind && c.reach > 0.2);
+      expect(walkers.length, CRITTERS[kind]!.name).toBeGreaterThan(0);
+      for (const c of walkers) {
+        let walking = 0;
+        let resting = 0;
+        for (let t = 0; t < 60; t += 0.5) {
+          critterPose(c, t, pose);
+          if (pose.moving > 0.3) walking++;
+          else resting++;
+        }
+        expect(walking, `${CRITTERS[kind]!.name} walks`).toBeGreaterThan(20);
+        expect(resting, `${CRITTERS[kind]!.name} rests`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('has turtles stroke in bursts and glide between, banking into each turn', () => {
+    const pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, scale: 1, moving: 0, phase: 0 };
+    for (const c of critters.filter((k) => k.kind === CritterKind.Loggerhead)) {
+      let lo = 1;
+      let hi = 0;
+      let banked = 0;
+      for (let t = 0; t < 60; t += 0.5) {
+        critterPose(c, t, pose);
+        lo = Math.min(lo, pose.moving);
+        hi = Math.max(hi, pose.moving);
+        // The loop turns right (yaw falling), and the bank leans the same way.
+        expect(pose.roll).toBeLessThanOrEqual(0);
+        if (pose.roll < -0.02) banked++;
+      }
+      expect(lo).toBeLessThan(0.2);
+      expect(hi).toBeGreaterThan(0.95);
+      expect(banked).toBeGreaterThan(30);
+    }
+  });
+
   it('never lets a turtle be speared, and sizes every species in the fishing format', () => {
     expect(CRITTERS[CritterKind.Loggerhead]!.spearable).toBe(false);
     for (const s of CRITTERS) {

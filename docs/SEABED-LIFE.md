@@ -8,3 +8,13 @@ Crabs, lobsters and turtles (and the small things that go with them) on and arou
 - **Models:** `assets/models/seabed/*.glb`, built by `tools/assets/src/make-seabed-life.ts` from CC0 and CC BY Sketchfab scans (see `CREDITS.md`): loggerhead turtle, Caribbean spiny lobster (Smithsonian scan, display board cut away), blue crab, hermit crab (texture baked to vertex colours), cushion sea star. Scans carry calibration charts and boards; the script removes them and reduces to a triangle budget (turtle 3.7k, crab 3.6k, lobster 3.2k, hermit 2.2k, star 1.2k).
 - **Debug:** `__game.seabed` (`drawn`, `meshes`, `poseOf(kind, n)`, `freeze(t)`) aims a screenshot at one animal and holds the clock still, which a slow software renderer needs.
 - **Tiers:** `critterQuality`: Low keeps 60% of the animals within 26 m, Medium all within 38 m, High within 52 m (each kind has its own, shorter, draw distance). Turtles are always kept.
+
+## Rays
+
+Reef mantas, spotted eagle rays and southern stingrays, in the same pure style: `packages/shared/src/sea-rays.ts` places them (`seaRays(lands)`, seeded) and poses them from the clock (`rayPose`). Nothing is simulated or sent, and none may be speared.
+
+- **Mantas** (3): wide, slow ellipses in open water (the plateau's edge north of East Quay, out over the drop-off, high over the big wreck), flapping a few strokes then gliding, banked into the turn. About every minute each slows and turns a backward somersault (the feeding loop real mantas do), its radius shrunk to fit the water over it.
+- **Eagle rays**: three squadrons of three to five in loose echelon over the reefs and the plateau edge.
+- **Stingrays**: lying in the sand at the reefs' skirts and round the wreck (dusted with sand), lifting off every half minute or so to glide 5-11 m to a second spot. Only on flat sand or even slopes: the client draws the shelf's curves on a 6 m grid, which could otherwise bury one.
+- **Client:** `packages/client/src/sea-life/rays.ts`, built in code (no download). Each species is a lofted disc (planform plus airfoil section) with its own parts (cephalic fins, the eagle ray's head, a stingray's raised eyes and barb), one instanced draw per species. The vertex stage turns each wing point about the centre line by an angle that grows to the tip and runs along the chord as a wave; markings (manta shoulder patches, gill slits and belly spots, eagle-ray spots, stingray mottle) are shaded from body coordinates. `rayQuality`: Low draws within 50 m and keeps half the stingrays; Medium 70 m, High 90 m.
+- **Debug:** `__game.rays` (`drawn`, `poseOf(kind, n)`, `freeze(t)`).

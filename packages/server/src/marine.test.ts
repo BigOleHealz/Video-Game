@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, CITY, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { aimRay, carcassBites, CITY, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
 import { BURST_SHOWN, FRENZY_BURST, FRENZY_SHARKS, GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
 
@@ -7,6 +7,8 @@ beforeAll(() => initPhysics());
 
 const ticks = (s: number) => Math.round(s / TICK_DT);
 const lands = CITY.lands;
+/** The sharks stay at the blood this long (s) after a body is eaten, and a little more to see them go. */
+const EATEN_LINGER_TEST = 8;
 
 /** A room with one player swimming (and holding still) at (x, z). */
 function swimmerAt(room: Room, x: number, z: number): number {
@@ -197,6 +199,8 @@ describe('sea life', () => {
     const room = new Room(CITY, { marine: true });
     const calf = room.marine.animals.find((a) => a.species === Species.ManateeCalf)!;
     const mother = room.marine.animals.find((a) => a.id === calf.mother)!;
+    // No sharks: they'd come and eat her body (tested below).
+    for (let i = room.marine.animals.length - 1; i >= 0; i--) if (room.marine.animals[i]!.species === Species.Shark) room.marine.animals.splice(i, 1);
     // Speared: the body floats (a gun or a blast would blow her apart).
     room.marine.damage(mother.id, 1000, room.tick, false);
     for (let i = 0; i < ticks(30); i++) room.step();
@@ -299,6 +303,65 @@ describe('sea life', () => {
     for (let i = 0; i < 20; i++) room.step();
     expect(sharks.some((s) => s.phase === MarinePhase.Frenzy)).toBe(false);
     expect(marine.blood).toHaveLength(0);
+  });
+
+  it('feeds on a body shot dead: sharks run in, tear chunks off it in turn and peel away, until nothing is left of it', () => {
+    const room = new Room(CITY, { marine: true });
+    const marine = room.marine;
+    const dolphin = marine.animals.find((a) => a.species === Species.Dolphin)!;
+    expect(marine.damage(dolphin.id, 1000, room.tick, false)).toBe(true);
+    expect(marine.blood[0]!.carcass).toBe(dolphin.id);
+    const sharks = marine.animals.filter((a) => a.species === Species.Shark);
+    const tore = new Set<number>();
+    let bites = 0;
+    let closest = Infinity;
+    let peeled = 0;
+    let wasTearing = new Set<number>();
+    for (let i = 0; i < ticks(90) && !dolphin.hidden; i++) {
+      room.step();
+      const tearing = new Set<number>();
+      for (const s of sharks) {
+        if (s.phase !== MarinePhase.Tear) continue;
+        tearing.add(s.id);
+        tore.add(s.id);
+        expect(s.target).toBe(dolphin.id);
+        // Its jaws are on the body, up at the surface.
+        const reach = (SPECIES[Species.Shark].length / 2) * s.scale;
+        closest = Math.min(closest, Math.hypot(s.x - Math.sin(s.yaw) * reach - dolphin.x, s.z - Math.cos(s.yaw) * reach - dolphin.z));
+        expect(s.y).toBeGreaterThan(WATER_LEVEL - 1.2);
+      }
+      // A shark done tearing swims off: not still on the body.
+      for (const id of wasTearing) if (!tearing.has(id)) peeled++;
+      wasTearing = tearing;
+      // Never more than two at the body at once, and each chunk counts once.
+      expect(tearing.size).toBeLessThanOrEqual(2);
+      expect(dolphin.bites).toBeGreaterThanOrEqual(bites);
+      bites = dolphin.bites;
+      for (const s of sharks) expect(openWater(lands, s.x, s.z, 1.1, 0.4)).toBe(true);
+      // Every client sees how much is left: the body carries its bites.
+      if (i % 30 === 0 && !dolphin.hidden) expect(marine.snapshot(dolphin.x, dolphin.z).find((a) => a.id === dolphin.id)?.target).toBe(dolphin.bites);
+    }
+    expect(dolphin.bites).toBe(carcassBites(Species.Dolphin));
+    expect(dolphin.hidden).toBe(true);
+    expect(marine.snapshot(dolphin.x, dolphin.z).some((a) => a.id === dolphin.id)).toBe(false);
+    // More than one shark took a turn, every tear ended in a peel, and the jaws were right in it.
+    expect(tore.size).toBeGreaterThanOrEqual(2);
+    expect(peeled).toBeGreaterThanOrEqual(carcassBites(Species.Dolphin) - 1);
+    expect(closest).toBeLessThan(1.5);
+    // Once it's gone they hang about a few seconds, then go back to cruising.
+    for (let i = 0; i < ticks(EATEN_LINGER_TEST); i++) room.step();
+    expect(sharks.some((s) => s.phase === MarinePhase.Frenzy || s.phase === MarinePhase.Tear)).toBe(false);
+  });
+
+  it('a body blown apart leaves nothing to feed on: the sharks circle and lunge through the blood', () => {
+    const room = new Room(CITY, { marine: true });
+    const dolphin = room.marine.animals.find((a) => a.species === Species.Dolphin)!;
+    room.marine.damage(dolphin.id, 1000, room.tick);
+    expect(room.marine.blood[0]!.carcass).toBe(0);
+    for (let i = 0; i < ticks(15); i++) {
+      room.step();
+      expect(room.marine.animals.some((a) => a.phase === MarinePhase.Tear)).toBe(false);
+    }
   });
 
   it('charges a swimmer near the blood at once, without the grace period', () => {

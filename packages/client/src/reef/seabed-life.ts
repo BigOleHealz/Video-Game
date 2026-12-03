@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, instancedDynamicBufferAttribute, mix, mx_noise_float, normalWorld, positionLocal, positionWorld, sin, smoothstep, texture, time, vec3, vertexColor } from 'three/tsl';
+import { attribute, cos, float, instancedDynamicBufferAttribute, mix, mx_noise_float, normalWorld, positionLocal, positionWorld, sin, smoothstep, texture, time, vec3, vertexColor } from 'three/tsl';
 import { createRng, CRITTERS, CritterKind, critterPose, seabedCritters, WATER_LEVEL, waterClarity, type Critter, type CritterPose, type Land } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { SEE_THROUGH } from '../underwater';
@@ -73,8 +73,8 @@ function limbWeights(kind: CritterKind, geometry: THREE.BufferGeometry, base: TH
         out[i] = smoothstep01(0.2, 0.5, Math.hypot(v.x, v.z));
         break;
       case CritterKind.SpinyLobster:
-        // Antennae out front, legs to the sides.
-        out[i] = Math.max(smoothstep01(0.28, 0.5, -v.z), 0.6 * smoothstep01(0.18, 0.5, Math.abs(v.x)));
+        // Legs to the sides (the antennae have their own weight, `aux`).
+        out[i] = smoothstep01(0.18, 0.5, Math.abs(v.x)) * (1 - smoothstep01(0.4, 0.5, -v.z));
         break;
       case CritterKind.Loggerhead:
         // Flippers: out past the shell's edge to the sides.
@@ -87,6 +87,19 @@ function limbWeights(kind: CritterKind, geometry: THREE.BufferGeometry, base: TH
   return out;
 }
 const smoothstep01 = smoothstepJs;
+
+/** A second per-vertex weight: the lobster's antennae (out in front), the turtle's rear flippers (back, to the sides). */
+function auxWeights(kind: CritterKind, geometry: THREE.BufferGeometry, base: THREE.Matrix4): Float32Array {
+  const pos = geometry.getAttribute('position');
+  const out = new Float32Array(pos.count);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(base);
+    if (kind === CritterKind.SpinyLobster) out[i] = smoothstep01(0.3, 0.5, -v.z);
+    else if (kind === CritterKind.Loggerhead) out[i] = smoothstep01(0.05, 0.3, v.z);
+  }
+  return out;
+}
 
 /** A long-spined urchin (Diadema): a dark body bristling with thin spines, 1 unit across, resting on its spines. */
 export function urchinGeometry(): THREE.BufferGeometry {
@@ -340,6 +353,7 @@ export class SeabedLife {
           b.base.copy(src.matrixWorld);
           const geometry = src.geometry.clone();
           geometry.setAttribute('limb', new THREE.BufferAttribute(limbWeights(b.kind, geometry, b.base), 1));
+          geometry.setAttribute('aux', new THREE.BufferAttribute(auxWeights(b.kind, geometry, b.base), 1));
           this.geometries.push(geometry);
           this.attach(b, geometry, src.material as THREE.MeshStandardMaterial);
         })
@@ -428,24 +442,46 @@ export function critterMaterial(kind: CritterKind, source: THREE.MeshStandardMat
 
   // Motion, in world axes.
   const lp = positionLocal;
-  const wiggle = sin(phase.add(lp.x.mul(53)).add(lp.z.mul(47)));
   switch (kind) {
     case CritterKind.BlueCrab:
-    case CritterKind.HermitCrab:
-      // Legs paddling while it walks, and a faint idle tremble.
-      m.positionNode = positionLocal.add(vec3(float(0), limb.mul(moving.mul(0.014).add(0.0015)).mul(wiggle), float(0)));
+    case CritterKind.HermitCrab: {
+      // Legs stepping while it walks (lifting and swinging, each at its own offset), the body bobbing with the gait,
+      // and the claws and legs twitching slowly when it stops.
+      const step = sin(phase.add(lp.x.mul(53)).add(lp.z.mul(47)));
+      const step2 = cos(phase.add(lp.x.mul(41)).add(lp.z.mul(59)));
+      const idle = sin(time.mul(1.7).add(phase.mul(3.1)).add(lp.x.mul(37)));
+      const idle2 = sin(time.mul(1.3).add(phase.mul(2.3)).add(lp.z.mul(31)));
+      const amp = moving.mul(0.03);
+      const lift = limb.mul(step.mul(amp).add(idle.mul(0.004))).max(limb.mul(-0.002));
+      const swing = limb.mul(step2.mul(amp).mul(0.8).add(idle2.mul(0.01)));
+      const bob = moving.mul(0.004).mul(sin(phase.mul(2)).abs());
+      m.positionNode = positionLocal.add(vec3(swing, lift.add(bob), swing.mul(0.6)));
       break;
+    }
     case CritterKind.SpinyLobster: {
-      // Antennae and legs swaying in the surge.
-      const sway = sin(time.mul(0.9).add(phase).add(lp.x.mul(9)));
-      const sway2 = sin(time.mul(0.7).add(phase.mul(1.7)).add(lp.z.mul(11)));
-      m.positionNode = positionLocal.add(vec3(sway.mul(limb).mul(0.02), sway2.mul(limb).mul(0.012), sway2.mul(limb).mul(0.015)));
+      // Antennae sweeping (wider and quicker once it walks), legs stepping.
+      const aux = attribute('aux', 'float');
+      const rate = moving.mul(1.4).add(1);
+      const a1 = sin(time.mul(rate).add(phase).add(lp.x.mul(9)));
+      const a2 = sin(time.mul(rate.mul(0.8)).add(phase.mul(1.7)).add(lp.z.mul(11)));
+      const step = sin(phase.add(lp.x.mul(47)).add(lp.z.mul(43)));
+      const step2 = cos(phase.add(lp.x.mul(39)).add(lp.z.mul(53)));
+      const leg = limb.mul(moving.mul(0.03).add(0.003));
+      const sweep = aux.mul(aux).mul(moving.mul(0.05).add(0.05));
+      m.positionNode = positionLocal.add(vec3(a1.mul(sweep).add(step2.mul(leg).mul(0.7)), a2.mul(sweep).mul(0.5).add(step.mul(leg)).max(0), a2.mul(sweep).mul(0.6)));
       break;
     }
     case CritterKind.Loggerhead: {
-      // The flippers beat: tips up and down by up to a quarter metre, the rear pair a little behind.
-      const beat = sin(phase);
-      m.positionNode = positionLocal.add(vec3(float(0), limb.mul(beat).mul(0.2), float(0)));
+      // Front flippers sweep like wings (a down-stroke that lags toward the tip, a slower recovery), the rear pair
+      // paddles out of step; gliding holds them out and slightly raised. `moving` is 0.12 in a glide, 1 mid-stroke.
+      const aux = attribute('aux', 'float');
+      const front = limb.mul(float(1).sub(aux));
+      const lag = phase.sub(limb.mul(0.9));
+      const stroke = sin(lag).add(sin(lag.mul(2).sub(0.6)).mul(0.3));
+      const power = moving.sub(0.12).div(0.88);
+      const rest = limb.mul(0.05);
+      const rear = limb.mul(aux).mul(sin(phase.add(2.2)).mul(0.07).mul(power));
+      m.positionNode = positionLocal.add(vec3(float(0), front.mul(stroke.mul(0.32).mul(power).add(0.03)).add(rear).add(rest), float(0)));
       break;
     }
     case CritterKind.SeaUrchin: {

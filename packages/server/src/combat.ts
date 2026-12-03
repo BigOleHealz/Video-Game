@@ -657,8 +657,12 @@ export class Combat {
   /** One of a drone pilot's inputs: it flies their drone (drones.ts), and nothing else they hold works meanwhile. */
   droneInput(id: number, input: InputCommand, tick: number): void {
     const arms = this.arms.get(id);
-    if (arms) arms.fireHeld = !!(input.buttons & Buttons.Fire);
-    this.drones.pilotInput(id, input, tick);
+    const held = !!(input.buttons & Buttons.Fire);
+    // Only a fresh press of the trigger counts: the click that launched it (or a held K launch) is still down for a
+    // tick or more, and must not set a bomb drone off in the pilot's hands.
+    const trigger = held && !(arms?.fireHeld ?? false);
+    if (arms) arms.fireHeld = held;
+    this.drones.pilotInput(id, input, tick, trigger);
   }
 
   /** Handles one applied input's combat buttons: select or switch, reload, fire or swing. */
