@@ -30,6 +30,7 @@ export * from './seats';
 export * from './world/block';
 export * from './world/kit-plan';
 export * from './world/venues';
+export * from './world/shop-clerks';
 export * from './world/mainland';
 export * from './world/city';
 export * from './world/military';

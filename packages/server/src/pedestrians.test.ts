@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BANK_PEOPLE, Buttons, LUCERO_PEOPLE, carFootprintExit, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH, PropKind } from '@game/shared';
+import { BANK_PEOPLE, Buttons, LUCERO_PEOPLE, carFootprintExit, initPhysics, KNOCKDOWN_BLAST_FRACTION, KNOCKDOWN_TICKS, BLAST_RADIUS, MAINLAND, MAX_HEALTH, PED_HEALTH, PED_WALK_SPEED, signalLight, TICK_DT, VEHICLE_HEALTH, PropKind, shopClerks } from '@game/shared';
 import { Room } from './room';
 import { HONK_AFTER_TICKS } from './traffic';
 import { CALL_TICKS, COWER_CHANCE, LOITER_MIN_TICKS } from './pedestrians';
@@ -9,8 +9,8 @@ const LONG_SIM = 20_000;
 
 beforeAll(() => initPhysics());
 
-/** The mainland's bank and Club Lucero are staffed by posted people (server/bank.ts, server/club-lucero.ts), who are in every count of the room's pedestrians. */
-const STAFFED = BANK_PEOPLE.length + LUCERO_PEOPLE.length;
+/** The mainland's bank, Club Lucero and shops are staffed by posted people (server/bank.ts, server/club-lucero.ts, server/shop-clerks.ts), who are in every count of the room's pedestrians. */
+const STAFFED = BANK_PEOPLE.length + LUCERO_PEOPLE.length + shopClerks(MAINLAND).length;
 
 /** Takes the street's palms and signal poles (shared props.ts) out of a scene that isn't about them. */
 function clearPoles(room: Room): void {

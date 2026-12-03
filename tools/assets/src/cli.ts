@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -7,12 +6,13 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, simplify, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
-import { assetId, isFlatNormal, lodTextureSize, modelLodRatios, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry, type MaterialMaps } from './manifest';
+import { assetId, isFlatNormal, lodTextureSize, modelLodRatios, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry } from './manifest';
 import { kitDocument } from './kit-gltf';
 import { buildAudio } from './audio';
 import { buildMenu } from './menu';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
 import { precompress } from './precompress';
+import { encoderPool, KTX2_VERSION, SAME_DETAIL_DB, upscaleFidelity } from './ktx2';
 
 const repo = resolve(import.meta.dirname, '../../..');
 const modelsRoot = join(repo, 'assets/models');
@@ -21,7 +21,7 @@ const cacheFile = join(outRoot, '.cache.json');
 /** Bump to rebuild everything after a pipeline change. */
 const PIPELINE_VERSION = 5;
 /** Bump to re-encode the material maps only. */
-const MATERIAL_VERSION = 4;
+const MATERIAL_VERSION = 5;
 const MAX_TEXTURE = 2048;
 
 function listModels(dir: string): string[] {
@@ -44,15 +44,6 @@ function triangles(doc: Document): number {
   return count;
 }
 
-function hasToktx(): boolean {
-  try {
-    execFileSync('toktx', ['--version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function io(): Promise<NodeIO> {
   await MeshoptEncoder.ready;
   return new NodeIO().setLogger(new Logger(Logger.Verbosity.WARN)).registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': (await import('meshoptimizer')).MeshoptDecoder });
@@ -61,8 +52,6 @@ async function io(): Promise<NodeIO> {
 async function build(): Promise<void> {
   const nodeIO = await io();
   await MeshoptSimplifier.ready;
-  const ktx2 = hasToktx();
-  if (!ktx2) console.warn('toktx (KTX-Software) not found: textures fall back to WebP. Install KTX-Software for KTX2 GPU textures.');
   mkdirSync(outRoot, { recursive: true });
   const cache: Record<string, { key: string; entry: Manifest['models'][string] }> = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : {};
   const manifest: Manifest = { version: 1, models: {} };
@@ -71,7 +60,7 @@ async function build(): Promise<void> {
   for (const file of files) {
     const id = assetId(modelsRoot, file);
     const source = readFileSync(file);
-    const key = createHash('sha256').update(source).update(`v${PIPELINE_VERSION} ktx2=${ktx2}`).digest('hex');
+    const key = createHash('sha256').update(source).update(`v${PIPELINE_VERSION} ktx2=false`).digest('hex');
     const cached = cache[id];
     if (cached?.key === key && cached.entry.lods.every((l) => existsSync(join(outRoot, l.file)))) {
       manifest.models[id] = cached.entry;
@@ -168,14 +157,16 @@ function buildEnvironments(): Record<string, string> {
 }
 const materialsRoot = join(repo, 'assets/materials');
 
-/** Resizes each material's color, normal and ORM maps to every tier size, as WebP. */
+/** Resizes each material's color, normal and ORM maps to every tier size, as mipmapped KTX2 GPU textures (ktx2.ts). */
 async function buildMaterials(cache: Record<string, { key: string; entry: MaterialEntry }>): Promise<Record<string, MaterialEntry>> {
   const config = JSON.parse(readFileSync(join(materialsRoot, 'materials.json'), 'utf8')) as Record<string, { tile: number }>;
   const out: Record<string, MaterialEntry> = {};
+  let pool: ReturnType<typeof encoderPool> | null = null;
+  const builds: Promise<void>[] = [];
   for (const [id, { tile }] of Object.entries(config)) {
     const flatNormal = isFlatNormal((await sharp(join(materialsRoot, id, 'normal.jpg')).stats()).channels);
     const maps = flatNormal ? (['color', 'orm'] as const) : (['color', 'normal', 'orm'] as const);
-    const hash = createHash('sha256').update(`v${PIPELINE_VERSION}.${MATERIAL_VERSION} tile=${tile}`);
+    const hash = createHash('sha256').update(`v${PIPELINE_VERSION}.${MATERIAL_VERSION}.ktx${KTX2_VERSION} tile=${tile}`);
     for (const m of maps) hash.update(readFileSync(join(materialsRoot, id, `${m}.jpg`)));
     const key = hash.digest('hex');
     const cached = cache[`material:${id}`];
@@ -183,26 +174,46 @@ async function buildMaterials(cache: Record<string, { key: string; entry: Materi
       out[id] = cached.entry;
       continue;
     }
-    const sizes = {} as MaterialEntry['sizes'];
-    let bytes = 0;
-    for (const size of MATERIAL_SIZES) {
-      const files = {} as MaterialMaps;
-      for (const m of maps) {
-        // Tiling surfaces hide WebP's softening, and these maps were most of the first download: these qualities keep lighting smooth at about half the bytes of 88.
-        const webp = await sharp(join(materialsRoot, id, `${m}.jpg`)).resize(size, size).webp({ quality: m === 'color' ? 70 : 64, effort: 6 }).toBuffer();
-        const file = `materials/${id}.${m}.${size}.${createHash('sha256').update(webp).digest('hex').slice(0, 10)}.webp`;
-        mkdirSync(join(outRoot, 'materials'), { recursive: true });
-        writeFileSync(join(outRoot, file), webp);
-        files[m] = file;
-        bytes += webp.byteLength;
+    pool ??= encoderPool();
+    const encoder = pool;
+    // Every map encodes at once on the pool; a larger size whose map has no detail beyond the smaller one reuses its file.
+    const ascending = [...MATERIAL_SIZES].sort((a, b) => a - b);
+    const jobs: Promise<{ size: number; m: (typeof maps)[number]; file: string; bytes: number; reused: boolean }>[] = [];
+    for (const m of maps) {
+      const source = join(materialsRoot, id, `${m}.jpg`);
+      const files = new Map<number, Promise<{ file: string; bytes: number }>>();
+      for (const [i, size] of ascending.entries()) {
+        const reuse = i > 0 && (await upscaleFidelity(source, size)) >= SAME_DETAIL_DB;
+        const file = reuse
+          ? files.get(ascending[i - 1]!)!.then((f) => ({ file: f.file, bytes: 0 }))
+          : encoder.encode(source, size, m).then((ktx2) => {
+              const name = `materials/${id}.${m}.${size}.${createHash('sha256').update(ktx2).digest('hex').slice(0, 10)}.ktx2`;
+              mkdirSync(join(outRoot, 'materials'), { recursive: true });
+              writeFileSync(join(outRoot, name), ktx2);
+              return { file: name, bytes: ktx2.byteLength };
+            });
+        files.set(size, file);
+        jobs.push(file.then((f) => ({ size, m, ...f, reused: reuse })));
       }
-      sizes[size] = files;
     }
-    out[id] = { tile, sizes };
-    cache[`material:${id}`] = { key, entry: out[id] };
-    console.log(`material ${id}: ${(bytes / 1e3).toFixed(0)} KB across ${MATERIAL_SIZES.join(' and ')} px${flatNormal ? ' (flat normal map left out)' : ''}`);
+    builds.push(
+      Promise.all(jobs).then((done) => {
+        const sizes = Object.fromEntries(MATERIAL_SIZES.map((size) => [size, Object.fromEntries(done.filter((d) => d.size === size).map((d) => [d.m, d.file]))])) as MaterialEntry['sizes'];
+        out[id] = { tile, sizes };
+        cache[`material:${id}`] = { key, entry: out[id] };
+        const bytes = done.reduce((sum, d) => sum + d.bytes, 0);
+        const halved = done.filter((d) => d.reused).map((d) => `${d.m} ${d.size}`);
+        console.log(`material ${id}: ${(bytes / 1e3).toFixed(0)} KB across ${MATERIAL_SIZES.join(' and ')} px${flatNormal ? ' (flat normal map left out)' : ''}${halved.length ? ` (half size, no finer detail: ${halved.join(', ')})` : ''}`);
+      }),
+    );
   }
-  return out;
+  try {
+    await Promise.all(builds);
+  } finally {
+    await pool?.close();
+  }
+  // Same key order as materials.json, so the manifest doesn't reshuffle with encode timing.
+  return Object.fromEntries(Object.keys(config).filter((id) => out[id]).map((id) => [id, out[id]!]));
 }
 
 async function audit(): Promise<void> {
