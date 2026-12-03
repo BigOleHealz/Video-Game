@@ -95,30 +95,40 @@ test('two players join beach volleyball, one serves, and both see the same ball 
   await expect.poll(() => game(a, (g) => g.volleyPrompt)).toContain('volleyball');
   expect((await game(a, (g) => g.volley!.athletes)).every((id) => id > 0)).toBe(true);
 
-  await tap(a, 'KeyE');
-  await expect.poll(() => game(a, (g) => g.volley?.players.includes(g.playerId))).toBe(true);
-  await tap(b, 'KeyE');
-  for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.volley?.players.filter((id) => id > 0).sort())).toEqual([idA, idB].sort());
-  // Both on the south half (Coral), so the serve is one of theirs, and the scoreboard says where to stand.
-  await expect.poll(() => game(a, (g) => g.volley!.phase)).toBe(0);
-  const first = await game(a, (g) => g.volley!.players[g.volley!.server]!);
-  expect([idA, idB]).toContain(first);
-  await expect.poll(() => game(first === idA ? a : b, (g) => g.volleyDetail)).toContain('Step behind your back line');
-  // Both step back over the baseline: facing north, S walks south, in short taps so nobody overshoots off the sand.
-  await Promise.all([a, b].map((page) => walkBehindBaseline(page)));
-  // Still in the game (the sand runs a few metres past the lines).
-  await expect.poll(() => game(a, (g) => g.volley?.players.filter((id) => id > 0).length)).toBe(2);
-  // Whenever it's Coral's serve, its server clicks. (A slow software-rendered client can run out the serve clock, so
-  // this waits for the next Coral serve if it does.)
+  // Both join on the south half (Coral). The first player in starts a new game with Coral serving, so one of them
+  // serves at once. A slow software-rendered client can run out the serve clock, and Surf's athletes then keep the
+  // serve while nobody on Coral plays, so a failed try leaves and rejoins for a fresh game.
   let serving: Page | null = null;
   let slot = -1;
-  for (let attempt = 0; attempt < 4 && !serving; attempt++) {
-    await expect.poll(() => game(a, (g) => g.volley!.phase === 0 && g.volley!.server >= 2), { timeout: 60_000 }).toBe(true);
-    slot = await game(a, (g) => g.volley!.server);
+  for (let attempt = 0; attempt < 3 && !serving; attempt++) {
+    if (attempt > 0) {
+      for (const page of [a, b]) await tap(page, 'KeyE');
+      await expect.poll(() => game(a, (g) => g.volley?.players.filter((id) => id > 0).length)).toBe(0);
+    }
+    await tap(a, 'KeyE');
+    await expect.poll(() => game(a, (g) => g.volley?.players.includes(g.playerId))).toBe(true);
+    await tap(b, 'KeyE');
+    for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.volley?.players.filter((id) => id > 0).sort())).toEqual([idA, idB].sort());
+    await expect.poll(() => game(a, (g) => g.volley!.phase)).toBe(0);
     const id = await game(a, (g) => g.volley!.players[g.volley!.server]!);
+    expect([idA, idB]).toContain(id);
+    slot = await game(a, (g) => g.volley!.server);
+    expect(slot).toBeGreaterThanOrEqual(2);
     const page = id === idA ? a : b;
-    await expect.poll(() => game(page, (g) => g.volleyDetail)).toContain('Your serve');
-    await tap(page, 'Mouse0');
+    if (attempt === 0) await expect.poll(() => game(page, (g) => g.volleyDetail)).toContain('Step behind your back line');
+    // Both step back over the baseline: facing north, S walks south, in short taps so nobody overshoots off the sand.
+    await Promise.all([a, b].map((p) => walkBehindBaseline(p)));
+    // Still in the game (the sand runs a few metres past the lines).
+    await expect.poll(() => game(a, (g) => g.volley?.players.filter((n) => n > 0).length)).toBe(2);
+    const ready = await expect
+      .poll(() => game(page, (g) => g.volleyDetail))
+      .toContain('Your serve')
+      .then(() => true, () => false);
+    if (!ready) continue;
+    // Hold to charge (the meter fills), let go about four fifths of the way: a good deep serve.
+    await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', true));
+    await page.waitForTimeout(950);
+    await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', false));
     const served = await expect
       .poll(() => game(page, (g) => g.volley?.flight?.kind ?? ''), { timeout: 5_000 })
       .toBe('serve')
@@ -134,7 +144,7 @@ test('two players join beach volleyball, one serves, and both see the same ball 
   expect(serve.to[2]).toBeLessThan(COURT_Z);
   await expect.poll(() => game(watcher, (g) => g.volley?.flight ?? null)).toEqual(serve);
   await expect.poll(() => game(watcher, (g) => g.volleyBall?.y ?? 0), { intervals: [50], timeout: 20_000 }).toBeGreaterThan(2.5);
-  // Nobody on Coral plays the athletes' return, so it comes down for Surf's point; both see it.
+  // Surf's athletes pass, set and attack it back; nobody on Coral plays it, so it comes down for Surf's point; both see it.
   await expect.poll(() => game(a, (g) => g.volley?.point?.serial ?? 0), { timeout: 60_000 }).toBeGreaterThan(0);
   const point = (await game(a, (g) => g.volley!.point))!;
   await expect.poll(() => game(b, (g) => g.volley?.point)).toEqual(point);
@@ -152,7 +162,7 @@ test('two players join beach volleyball, one serves, and both see the same ball 
   await b.context().close();
 });
 
-test('phone: on the sand the buttons read PLAY, then LEAVE and SERVE or HIT', async ({ browser }) => {
+test('phone: on the sand the buttons read PLAY, then LEAVE, SERVE or HIT, and OVER', async ({ browser }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
   const page = await context.newPage();
@@ -163,6 +173,7 @@ test('phone: on the sand the buttons read PLAY, then LEAVE and SERVE or HIT', as
   await page.locator('.tc-use').tap();
   await expect(page.locator('.tc-use')).toHaveText('LEAVE');
   await expect(page.locator('.tc-fire')).toHaveText(/SERVE|HIT/);
+  await expect(page.locator('.tc-reload')).toHaveText('OVER');
   await page.locator('.tc-use').tap();
   await expect(page.locator('.tc-use')).toHaveText('PLAY');
   expect(errors).toEqual([]);

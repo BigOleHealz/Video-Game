@@ -9,7 +9,7 @@ import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
-import { ZOMBIE_ARMOR_MAX } from '@game/shared';
+import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
@@ -21,7 +21,7 @@ import { BirdsView } from './birds-view';
 import { DogsView } from './dogs-view';
 import { DogVoices } from './audio/dog-voices';
 import { DogAct, HitZone, isDogId, meleeTarget, STOMP_DOG_DISTANCE, type DogSnapshot } from '@game/shared';
-import { DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
+import { ROBOT_CAM_BACK, ROBOT_CAM_UP, ROBOT_LOOK_MAX, ROBOT_LOOK_MIN, robotLook, DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
 import { dogPrompt, stompable } from './dog-prompt';
 import { StompDirector, stompShot } from './stomp-view';
 import { dropStompPose, poseStomp, unposeStomp } from './stomp-pose';
@@ -133,7 +133,7 @@ import { drawBurst, drawTear, SeaGore, type SeaGoreLevel, type SeaGoreSinks } fr
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { castCharacterShadows, ViewShadowTest } from './shadow-casters';
 import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
-import { CameraCollision, HIDE_BODY_WITHIN, type SphereCast } from './camera-collision';
+import { CameraCollision, HIDE_BODY_WITHIN, seabedClearance, type SphereCast } from './camera-collision';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
@@ -173,6 +173,8 @@ import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarI
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
+import { clearAccessCode } from './access';
+import { isPreviewPath } from './preview';
 import { joinTicket, prefetchTicket } from './account';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
@@ -211,10 +213,13 @@ import { grassQuality, Seagrass } from './reef/seagrass';
 import { growthQuality, SeabedGrowth } from './reef/seabed-growth';
 import { AmbientFish } from './reef/ambient-fish';
 import { critterQuality, SeabedLife } from './reef/seabed-life';
+import { MorayView, morayQuality } from './reef/morays';
+import { octoQuality, OctopusView } from './reef/octopus';
 import { rayQuality, SeaRays } from './sea-life/rays';
 import { jellyQuality, SeaJellies } from './sea-life/jellyfish';
 import { WhaleSharkView, whaleSharkRange } from './sea-life/whale-shark';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
+import { wallGrowth } from './reef/reef-wall';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
 import { Ragdolls, type Mode } from './ragdoll/ragdolls';
@@ -1165,7 +1170,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     marine.surface = (x, z) => heightAt(x, z, nodes?.nodeFrame?.time ?? 0);
   }
   // Under the surface: a seabed with caustics, and fog that closes in when the camera dives.
-  const underwater = new Underwater(layout.lands, underwaterQuality(profile.tier, profile.water.refraction));
+  const underwater = new Underwater(layout.lands, underwaterQuality(profile.tier, profile.water.refraction), haveAssets ? assets : null);
   world.scene.add(underwater.group);
   world.scene.fog = underwater.fog;
   // The reefs (coral heads, sea fans, sponges, the wreck) and the sea grass meadows: drawn only under water or low over it.
@@ -1173,8 +1178,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(reefs.group);
   const seagrass = new Seagrass(layout.lands, grassQuality(profile.tier, profile.water.refraction));
   world.scene.add(seagrass.group);
-  // Sea fans, rods and sponges on the rock outcrops across the open floor between the reefs.
-  const outcropLife = new SeabedGrowth(seabedOutcrops(layout.lands).growth, growthQuality(profile.tier, profile.water.refraction));
+  // Sea fans, rods and sponges on the rock outcrops across the open floor between the reefs, and along the reef wall's ledges.
+  const outcropLife = new SeabedGrowth([...seabedOutcrops(layout.lands).growth, ...wallGrowth()], growthQuality(profile.tier, profile.water.refraction));
   world.scene.add(outcropLife.group);
   // The big shipwreck on the deep floor north of Lantern Point (built and loaded only once the camera nears it).
   const shipwreck = new ShipwreckView(haveAssets ? assets : null, wreckQuality(profile.tier, profile.water.refraction), profile.tier);
@@ -1184,6 +1189,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Crabs, lobsters, hermit crabs, stars, urchins, sea cucumbers and loggerhead turtles on and round the wreck and the reefs.
   const seabedLife = new SeabedLife(haveAssets ? assets : null, layout.lands, critterQuality(profile.tier, profile.water.refraction));
   world.scene.add(seabedLife.group);
+  const morays = new MorayView(layout.lands, morayQuality(profile.tier, profile.water.refraction));
+  world.scene.add(morays.group);
+  const octos = new OctopusView(layout.lands, octoQuality(profile.tier, profile.water.refraction));
+  world.scene.add(octos.group);
   // Reef mantas, spotted eagle rays and southern stingrays (built in code, nothing to download).
   const seaRays = new SeaRays(layout.lands, rayQuality(profile.tier, profile.water.refraction));
   world.scene.add(seaRays.group);
@@ -1552,6 +1561,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const volleyView = new VolleyView(profile.tier !== 'low');
   world.scene.add(volleyView.group);
   const volley = new Volley(detectTouch(location.search), (kind, at) => audio.volley(kind, at));
+  /** Our timing ring as last drawn, for tests. */
+  let volleyCueNow: ReturnType<typeof volley.ring> = null;
   /** Harbor Key Beach Club: the deck, pool, bar, cabanas and DJ stage (its cast are posted pedestrians). */
   const beachClubView = new BeachClubView(profile.tier !== 'low', profile.drawDistance, sim.props.props.filter((p) => isClubKind(p.kind)));
   world.scene.add(beachClubView.group);
@@ -1639,6 +1650,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28, debug: params.has('audio'), touch: touchUi, footsteps: params.has('footsteps') });
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low', profile.water.refraction);
+  octos.onInk = (x, y, z, dx, dy, dz) => fx.ink(x, y, z, dx, dy, dz);
   // White: the heap's vertex colours carry its concrete and the building's paint (collapse-view.ts moundGeometry).
   const moundMaterial = kit ? kit.debrisMaterial(0xffffff) : new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 1 });
   // Each face of the heap its own shade (collapse-view.ts moundGeometry).
@@ -2666,6 +2678,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (code === CloseCode.Replaced) return end({ kind: 'replaced' });
       if (code === CloseCode.Unauthorized) return end({ kind: 'signin' });
       if (code === CloseCode.Unavailable) return end({ kind: 'saves' });
+      // The saved code was missing or has changed: forget it, and the home screen asks again.
+      if (code === ACCESS_CODE_CLOSE) {
+        clearAccessCode();
+        return end({ kind: 'access' });
+      }
       // Anything else is a drop (lost signal, a backgrounded tab): keep trying while the server holds our player.
       if (reconnectTries >= RECONNECT_TRIES) return end({ kind: 'lost' });
       badge.status('Reconnecting…');
@@ -2870,6 +2887,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Our avatar as drawn: where, whether it shows, and its heading. */
     get avatar() { const a = avatars.get(playerId); return a ? { x: a.position.x, y: a.position.y, z: a.position.z, yaw: a.rotation.y, visible: a.visible, loaded: a.children.length > 0 } : null; },
     get volleyDetail() { return volley.detail; },
+    /** The call on our last touch (PERFECT SET...), the banner (CHANGE ENDS...) and our serve's charge on the meter. */
+    get volleyCall() { return volley.call; },
+    get volleyBanner() { return volley.banner; },
+    get volleyCharge() { return volley.charge; },
+    get volleyCue() { return volleyCueNow; },
     get volleyBall() { const b = volleyView.ball.position; return volleyView.ball.visible ? { x: b.x, y: b.y, z: b.z } : null; },
     get snapshots() { return snapshotCount; },
     get pending() { return predictor?.pendingCount ?? 0; },
@@ -3061,6 +3083,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     /** The seabed critters (crabs, lobsters, turtles...): how many animals are drawn now and in the world. */
+    get octopuses() { return { drawn: octos.drawn, all: octos.all, stateOf: (i: number) => octos.stateOf(i), scare: (i: number) => octos.scare(i), minds: octos.minds, freeze: (t: number | null) => { octos.frozen = t; } }; },
+    get morays() { return { drawn: morays.drawn, dens: morays.densDrawn, all: morays.dens, eelOf: (i: number) => morays.eelOf(i), lunge: (i: number) => morays.lunge(i), pose: (i: number, p: { out: number; gape: number; yaw: number; pitch: number } | null) => morays.pose(i, p), freeze: (t: number | null) => { morays.frozen = t; } }; },
     get whaleShark() { return { drawn: whaleShark.drawn, where: whaleShark.where, freeze: (t: number | null) => { whaleShark.frozen = t; } }; },
     get jellies() { return { drawn: seaJellies.drawn, total: seaJellies.jellies.length, group: seaJellies.group.visible, poseOf: (kind: number, n = 0) => seaJellies.poseOf(kind as JellyKind, n), freeze: (t: number | null) => { seaJellies.frozen = t; } }; },
     get rays() { return { drawn: seaRays.drawn, total: seaRays.rays.length, group: seaRays.group.visible, poseOf: (kind: number, n = 0) => seaRays.poseOf(kind as RayKind, n), freeze: (t: number | null) => { seaRays.frozen = t; } }; },
@@ -3547,6 +3571,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       localTick++;
       // On the court Fire is the shot: count its charge as the server will, and draw no gunfire.
       hoops.sample(playerId, (cmd.buttons & Buttons.Fire) !== 0, (cmd.buttons & Buttons.Reload) !== 0, predictor?.state ?? null);
+      volley.sample(playerId, (cmd.buttons & Buttons.Fire) !== 0);
       const hooping = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const me = predictor.state;
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
@@ -4210,6 +4235,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // piece of furniture behind, and lets it back out smoothly once clear.
     let boomLength = Infinity;
     if (onFootCam) boomLength = cameraCollision.boomPoint(sphereCast, camTarget, camWanted.copy(camera.position), frameDt, camera.position);
+    // A diver's camera never ends up inside the seabed behind them (the reef wall's cliffs and ledges): in along the view
+    // to the last point of the boom clear of the rock.
+    if (swimmer && !inPool) {
+      const clear = seabedClearance(layout.lands, camTarget, camera.position);
+      if (clear < 1) camera.position.lerpVectors(camTarget, camera.position, clear);
+    }
     // A door gunner's camera stays inside the cabin, pulled in along the view so it never looks down on the roof.
     const cabin = gunning && riding ? aircraftPoses.find((a) => a.id === riding) : undefined;
     if (cabin) {
@@ -4273,17 +4304,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (droneNow?.kind === DroneKind.Robot) {
       // Walking the robot dog: over its back, behind the turret and looking where it aims (so the walk can be seen), or
       // through the gun camera on its sensor head with right mouse.
-      const pitch = Math.max(-1.2, Math.min(1.1, input.pitch));
-      const cp = Math.cos(pitch);
-      const dx = -Math.sin(input.yaw) * cp;
-      const dy = Math.sin(pitch);
-      const dz = -Math.cos(input.yaw) * cp;
+      const pitch = Math.max(ROBOT_LOOK_MIN, Math.min(ROBOT_LOOK_MAX, input.pitch));
+      const { dx, dy, dz } = robotLook(input.yaw, input.pitch);
       if (robotSights && robotsView.sensor(droneNow.id, robotEye)) {
         camera.position.copy(robotEye);
       } else if (robotsView.trunnion(droneNow.id, robotEye)) {
         // Back along the aim and up a little; pulled in short of a wall behind.
-        const up = 0.42;
-        const back = 2.3;
+        const up = ROBOT_CAM_UP;
+        const back = ROBOT_CAM_BACK;
         const ox = robotEye.x;
         const oy = robotEye.y + up;
         const oz = robotEye.z;
@@ -4383,6 +4411,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     outcropLife.update(camera);
     reefLife.update(performance.now() / 1000, frameDt, camera);
     seabedLife.update(performance.now() / 1000, camera);
+    // Any diver near a den draws its eel out (its body's middle, a little over the feet the state carries).
+    morays.update(performance.now() / 1000, frameDt, camera, estatePeople(self, remotes).map((p) => ({ x: p.x, y: (p.y ?? 0) + 0.4, z: p.z })));
+    octos.update(performance.now() / 1000, frameDt, camera, estatePeople(self, remotes).map((p) => ({ x: p.x, y: (p.y ?? 0) + 0.4, z: p.z })));
     seaRays.update(performance.now() / 1000, camera);
     seaJellies.update(performance.now() / 1000, camera);
     whaleShark.update(performance.now() / 1000, camera);
@@ -4993,7 +5024,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reserve: zombieRoom ? zombieUi.reserve(selfSnap.weapon) : undefined, armor: zombieRoom ? (zombieUi.latest?.armor ?? 0) / ZOMBIE_ARMOR_MAX : undefined, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow || !!droneNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reserve: zombieRoom ? zombieUi.reserve(selfSnap.weapon) : undefined, armor: zombieRoom ? (zombieUi.latest?.armor ?? 0) / ZOMBIE_ARMOR_MAX : undefined, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow || !!droneNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, sport: hoops.isPlaying(playerId) || volley.isPlaying(playerId), swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     // The holster selector: on foot everything, in a seat the window weapons, off where the hands or keys are busy.
     {
       const me = predictor?.state;
@@ -5062,7 +5093,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return ped ? { x: ped.x, y: ped.y, z: ped.z, yaw: ped.yaw } : null;
     };
     // The volleyball: on the flight the server is judging, sampled at the same render tick as everyone on the sand.
-    const volleyAt = volley.ballAt(estimatedTick - INTERP_DELAY_TICKS, poseOf);
+    const volleyAt = volley.ballAt(estimatedTick - INTERP_DELAY_TICKS, poseOf, playerId);
     volleyView.ball.visible = !!volleyAt;
     if (volleyAt) {
       volleyView.ball.position.set(volleyAt.x, volleyAt.y, volleyAt.z);
@@ -5071,6 +5102,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const landing = volley.landing(playerId, estimatedTick - INTERP_DELAY_TICKS);
     volleyView.marker.visible = !!landing;
     if (landing) volleyView.marker.position.set(landing.x, volleyView.marker.position.y, landing.z);
+    // Our timing ring, and sand kicked up by dives and the ball landing.
+    const meNow = predictor?.state;
+    volleyCueNow = meNow && volley.isPlaying(playerId) ? volley.ring(playerId, meNow.x, meNow.y, meNow.z, estimatedTick - INTERP_DELAY_TICKS) : null;
+    volleyView.setCue(volleyCueNow);
+    for (const p of volley.puffs.splice(0)) volleyView.kick(p.x, p.z, p.size);
+    volleyView.tick(frameDt);
     audio.update({
       dt: frameDt,
       clock: (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT,
@@ -5335,8 +5372,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       const charge = !car && selfSnap?.weapon === Weapon.C4 ? 'THROW' : !car && selfSnap?.weapon === Weapon.Mine ? 'LAY' : '';
-      input.touch.fireLabel = me.ride ? 'FLIP' : hoops.isPlaying(playerId) ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : charge;
-      input.touch.reloadLabel = !me.ride && hoops.isPlaying(playerId) ? 'PASS' : '';
+      // On the basketball court: SHOOT and PASS with the ball, CALL for it off the ball, STEAL and BLOCK on defence.
+      const hoopRole = me.ride ? null : hoops.role(playerId);
+      input.touch.fireLabel = me.ride ? 'FLIP' : hoopRole === 'defence' ? 'STEAL' : hoopRole ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : charge;
+      input.touch.reloadLabel = hoopRole === 'ball' ? 'PASS' : hoopRole === 'offence' ? 'CALL' : !me.ride && volley.isPlaying(playerId) ? 'OVER' : '';
+      input.touch.jumpLabel = hoopRole === 'defence' ? 'BLOCK' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, predictor.state.y);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
       sprintView.frame(!!car && nearSprintStart(predictor.state.x, predictor.state.z));
@@ -5451,6 +5491,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     outcropLife.dispose();
     reefLife.dispose();
     seabedLife.dispose();
+    morays.dispose();
+    octos.dispose();
     seaRays.dispose();
     seaJellies.dispose();
     whaleShark.dispose();
@@ -5566,7 +5608,9 @@ function boot(): void {
   // at the military base.
   const playMode = params.get('play');
   const rejoin = rejoinFor(takeRejoin(), params);
-  if (rejoin) enter(rejoin.room, modeOfRoomId(rejoin.room), rejoin.resume);
+  // /preview: the lobby and its music for anyone, with no way into the game (a link to show friends).
+  if (isPreviewPath(location.pathname)) hideHome = showHome({ preview: true, onPlay: () => {} });
+  else if (rejoin) enter(rejoin.room, modeOfRoomId(rejoin.room), rejoin.resume);
   else if (params.has('room')) enter(params.get('room')!, modeOfRoomId(params.get('room')!));
   else if (params.has('military')) enter('', 'military');
   else if (params.has('play')) enter('', isGameMode(playMode) ? playMode : 'free');

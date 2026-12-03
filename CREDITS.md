@@ -906,6 +906,7 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | deck (East Quay marina deck boards) | Wood059 | https://ambientcg.com/view?id=Wood059 |
 | piling (marina pilings, stringers, fascia) | Wood062 | https://ambientcg.com/view?id=Wood062 |
 | rust (the shipwreck's hull, decks and bulkheads) | Metal064 | https://ambientcg.com/view?id=Metal064 |
+| reef-rock (the reef wall down the drop-off) | Rock063 | https://ambientcg.com/view?id=Rock063 |
 | travertine (Palazzo Mare trim, columns, balustrades; Casa Luma cladding, terraces, floors; the Harbor Key bank's facades) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
 | teak (Casa Luma soffits, screens, deck furniture) | Wood049 | https://ambientcg.com/view?id=Wood049 |
 | pool-tile (Casa Luma infinity pool) | Tiles132A | https://ambientcg.com/view?id=Tiles132A |

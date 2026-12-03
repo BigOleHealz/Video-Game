@@ -504,7 +504,7 @@ export class Room {
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
       ? new Basketball(this.sim, {
           post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
-          steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
+          steer: (id, x, z, yaw, y) => this.peds.steer(id, x, z, yaw, y),
           isAlive: (id) => this.peds.isAlive(id),
           wallet: this.wallet,
         })
@@ -524,8 +524,8 @@ export class Room {
       : null;
     this.volleyball = this.basketball
       ? new Volleyball(this.sim, {
-          post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
-          steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),
+          post: (x, z, yaw, look) => this.peds.postPartier(x, z, yaw, look, 0),
+          stage: (id, x, z, yaw, speed, act, y) => this.peds.stage(id, x, z, yaw, speed, act, y),
           isAlive: (id) => this.peds.isAlive(id),
           wallet: this.wallet,
         })
@@ -726,15 +726,15 @@ export class Room {
           this.basketball?.use(player.id, this.tick);
           this.volleyball?.use(player.id, this.tick);
         }
-        // On a court, Fire shoots (or hits) the ball, and on the basketball court Reload passes it.
+        // On a court, Fire shoots (or hits) the ball, and Reload passes it (basketball) or plays it straight over (volleyball).
         const fire = (input.buttons & Buttons.Fire) !== 0;
         const hooping = !!this.basketball?.isPlaying(player.id);
         if (hooping) {
           this.basketball!.fire(player.id, fire, this.tick);
-          if (input.buttons & Buttons.Reload) this.basketball!.passInput(player.id, this.tick);
+          this.basketball!.passInput(player.id, (input.buttons & Buttons.Reload) !== 0, this.tick);
         }
         const volleying = !!this.volleyball?.isPlaying(player.id);
-        if (volleying) this.volleyball!.fire(player.id, fire, input.view ?? 0, this.tick);
+        if (volleying) this.volleyball!.input(player.id, fire, (input.buttons & Buttons.Reload) !== 0, input.yaw, input.view ?? 0, this.tick);
         // Head under with breath left, Fire fires the speargun.
         const spearing = this.spearfish.input(player.id, input, fire, this.tick);
         // Nobody fires guns on the gaming floor, with a ball in hand, while swimming or on a ride (both hands are busy;
@@ -743,7 +743,7 @@ export class Room {
         // Arms full of dog: Fire throws it, and stays a throw until it's let go (not a shot the moment the dog leaves).
         const throwing = this.dogs.fireInput(player.id, fire, input.yaw, input.pitch ?? 0, this.tick);
         const unarmed = throwing || spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
-        this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping ? Buttons.Reload : 0)) } : input, this.tick);
+        this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping || volleying ? Buttons.Reload : 0)) } : input, this.tick);
         // A gun drawn (aimed or fired) inside the bank holds it up.
         if (!unarmed && input.buttons & (Buttons.Aim | Buttons.Fire) && WEAPONS[this.combat.arms.get(player.id)?.weapon ?? -1]?.kind === 'gun') {
           this.bank.holdUp(player.id, this.tick);

@@ -90,6 +90,8 @@ export interface HudState {
   wanted?: WantedView | undefined;
   /** In the water: no gun, and breath shows while it's below full (0..1). */
   swimming?: boolean;
+  /** Playing basketball or volleyball: Fire is the ball, so the guns and ammo are put away. */
+  sport?: boolean;
   /** Diving with the speargun ready: the crosshair shows for it. */
   spear?: boolean;
   air?: number | undefined;
@@ -366,7 +368,7 @@ export class Hud {
       // Pulled, the knob rises; pushed, it drops.
       if (!Number.isNaN(stick)) this.stickKnob.style.transform = `translateY(${(-stick * 20).toFixed(1)}px)`;
     }
-    this.ammo.style.display = dead || s.driving || s.swimming ? 'none' : '';
+    this.ammo.style.display = dead || s.driving || s.swimming || s.sport ? 'none' : '';
     const air = !dead && s.air !== undefined && s.air < 0.999;
     this.air.style.display = air ? 'block' : 'none';
     if (air) {
@@ -410,7 +412,7 @@ export class Hud {
     } else if (this.scopeText) {
       this.scopeLabel.textContent = this.scopeText = '';
     }
-    this.showSlots(s.owned ?? STARTING_WEAPONS, s.weapon, dead || s.driving);
+    this.showSlots(s.owned ?? STARTING_WEAPONS, s.weapon, dead || s.driving || !!s.sport);
     this.showWanted(s.wanted);
     this.showCash(s.cash ?? 0);
     if (s.health < this.lastHealth - 0.5 && !dead) this.flash(this.hurt, 'on', 120);

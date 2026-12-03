@@ -106,6 +106,8 @@ export class TouchState {
   fireLabel = '';
   /** Set (e.g. PASS on the basketball court) to show the reload button under that name whatever is held. */
   reloadLabel = '';
+  /** Set (e.g. BLOCK on defence on the basketball court) to name the jump button ('' for JUMP). */
+  jumpLabel = '';
   /** Set by the game each frame: what's in hand, for the button labels and which buttons show. */
   weapon = { name: '', melee: false, scope: false };
   /** The AIM button (down the sights) is a toggle: holding it would tie up the thumb that aims. `weapon.scope` says the gun has sights. */
