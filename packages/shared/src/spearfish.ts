@@ -1,3 +1,4 @@
+import { aimRay, type Ray } from './combat';
 import { TICK_HZ } from './constants';
 import type { PlayerState } from './movement';
 import { isSwimming, SWIM_DRAFT, swimDepth } from './swim';
@@ -160,6 +161,12 @@ export const RESTOCK_TICKS = 45 * TICK_HZ;
 export const SPEAR_ANIMAL_DAMAGE = 40;
 /** The spear leaves from the diver's chest, at the waterline when floating (`y` is the feet). */
 export const SPEAR_HEIGHT = SWIM_DRAFT;
+/**
+ * The spear's line: from the point the camera orbits (over the right shoulder, as for every gun) along the camera's
+ * forward vector, so it runs through the crosshair. Leaving from the chest centre instead, parallel to the view, put
+ * every shot `SHOULDER_OFFSET` left of where the crosshair pointed.
+ */
+export const spearRay = (x: number, y: number, z: number, yaw: number, pitch: number): Ray => aimRay(x, y, z, yaw, pitch, SPEAR_HEIGHT);
 /** Head under (deeper than this below floating), the Fire button fires the speargun. */
 export const SPEAR_DEPTH = 0.42;
 

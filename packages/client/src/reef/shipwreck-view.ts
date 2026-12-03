@@ -671,11 +671,12 @@ function sternInterior(soup: Soup): void {
   }
   // Bridge: the engine telegraph and the binnacle by the wheel, the radar's pedestal, a chair on its side.
   const front = H.u1 - BULKHEAD;
-  soup.cylinder(v3(front - 1.0, DECK_A_TOP, -1.6), v3(front - 1.0, DECK_A_TOP + 1.0, -1.6), 0.1, TINT.fixture, 8);
-  soup.cylinder(v3(front - 1.0, DECK_A_TOP + 1.12, -1.75), v3(front - 1.0, DECK_A_TOP + 1.12, -1.45), 0.2, ENAMEL, 10);
+  // (Clear of the open window bays either side of the console, which divers swim through.)
+  soup.cylinder(v3(front - 1.0, DECK_A_TOP, -0.85), v3(front - 1.0, DECK_A_TOP + 1.0, -0.85), 0.1, TINT.fixture, 8);
+  soup.cylinder(v3(front - 1.0, DECK_A_TOP + 1.12, -1.0), v3(front - 1.0, DECK_A_TOP + 1.12, -0.7), 0.2, ENAMEL, 10);
   soup.cylinder(v3(front - 2.1, DECK_A_TOP, 0), v3(front - 2.1, DECK_A_TOP + 1.1, 0), 0.16, TINT.fixture, 8, 0.12);
   soup.cylinder(v3(front - 2.1, DECK_A_TOP + 1.1, 0), v3(front - 2.1, DECK_A_TOP + 1.3, 0), 0.2, TINT.dark, 10, 0.12);
-  soup.box(front - 0.5, DECK_A_TOP + 1.3, 1.9, 0.3, 0.25, 0.45, TINT.dark);
+  soup.box(front - 0.4, DECK_A_TOP + 1.3, 0.62, 0.3, 0.25, 0.3, TINT.dark);
   soup.box(-18.4, DECK_A_TOP + 0.3, -2.2, 0.3, 0.3, 0.25, TINT.fixture, 0.6, 1.3);
   // Silt along the engine room's sides, and a skim of it in the corners of deck A.
   for (const side of [-1, 1]) silt(soup, -23.4, -9.4, TANK_TOP, side * (SHIP_HALF_BEAM - SHELL - 0.02), 0.26, 1.2);
