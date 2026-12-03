@@ -14,6 +14,7 @@ import { ThrowModels } from './throw-models';
 import { THROW_WIND_TIME, throwHands } from './throw-pose';
 import { ThrownKind } from '@game/shared';
 import { MortarParts } from './mortar-model';
+import { drawBlend, wornPose } from './draw-pose';
 
 /**
  * Guns in the avatars' hands. Each avatar gets a gun root in its own frame (forward -Z, right +X,
@@ -506,6 +507,8 @@ interface View {
   bend: BoneBend;
   /** Seconds since this avatar's last melee swing started. */
   swingAge: number;
+  /** Seconds since the weapon in hand changed: drawn from where it's worn over DRAW_TIME (draw-pose.ts). */
+  drawAge: number;
   root: THREE.Group;
   guns: THREE.Object3D[];
   flash: THREE.Mesh;
@@ -572,6 +575,9 @@ const THROW_FOLLOW_OUT = 0.18;
 const driveByMatrix = new THREE.Matrix4();
 
 const tmp = {
+  dp: new THREE.Vector3(),
+  dq: new THREE.Quaternion(),
+  de: new THREE.Euler(),
   s: new THREE.Vector3(),
   e: new THREE.Vector3(),
   h: new THREE.Vector3(),
@@ -1043,7 +1049,7 @@ export class Weapons {
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
-    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, bend: boneBend(), waistBend: boneBend(), swingAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0, ads: 0, aimed: null, headBend: boneBend(), shotAge: Infinity };
+    v = { avatar, root, guns, flash, flashAge: FLASH_LIFE, arms: null, weapon: -1, spine: undefined, bend: boneBend(), waistBend: boneBend(), swingAge: Infinity, drawAge: Infinity, spear: null, spearAge: Infinity, spearPitch: 0, ads: 0, aimed: null, headBend: boneBend(), shotAge: Infinity };
     this.views.set(id, v);
     return v;
   }
@@ -1087,6 +1093,8 @@ export class Weapons {
     v.aimed = k > 0 ? v.aimed : null;
     this.tipHead(v, avatar, k, !!aim?.firstPerson);
     if (v.weapon !== weapon) {
+      // Drawn from its holster, except the first weapon an avatar is seen with (it was already out).
+      v.drawAge = v.weapon === -1 ? Infinity : 0;
       v.weapon = weapon;
       v.swingAge = Infinity;
       // A shot from the last gun doesn't rack or work this one's action.
@@ -1095,6 +1103,8 @@ export class Weapons {
       if (v.spear) v.spear.gun.visible = false;
     }
     const def = WEAPONS[weapon];
+    const draw = drawBlend(v.drawAge);
+    v.drawAge += dt * this.timeScale;
     this.onWant?.(weapon);
     if (weapon === Weapon.Mortar) {
       v.guns[weapon]!.visible = !aim?.laid;
@@ -1199,6 +1209,22 @@ export class Weapons {
       // Down the sights the gun is at the eye, which already sits at the stance's aim height.
       v.root.position.set(...(melee ? swing.at : hold.pivot)).addScaledVector(tmp.v0.sub(v.standShoulder), 1 - k);
       v.root.updateMatrixWorld(true);
+    }
+    const worn = draw ? wornPose(weapon) : null;
+    if (draw && worn) {
+      // The draw: from where the weapon is worn into the hold, the right hand on it first, the left joining it late.
+      tmp.dp.copy(v.root.position);
+      tmp.dq.copy(v.root.quaternion);
+      tmp.de.set(worn.turn[0], worn.turn[1], worn.turn[2], 'YXZ');
+      // The worn place is the grip's: the root sits back from it by the hold's grip, turned as worn.
+      v.root.quaternion.setFromEuler(tmp.de);
+      v.root.position.set(...worn.at).sub(tmp.t.set(...hold.right).applyQuaternion(v.root.quaternion)).lerp(tmp.dp, draw.t);
+      v.root.quaternion.slerp(tmp.dq, draw.t);
+      v.root.updateMatrixWorld(true);
+      if (!draw.twoHands) {
+        this.reachArms(v, avatar, hold, 1);
+        return;
+      }
     }
     if (weapon === Weapon.Rifle) {
       // Working the bolt: the handle turns up, draws back and runs home, and the right hand leaves the grip to ride it.
@@ -1633,6 +1659,12 @@ export class Weapons {
   swingTo(id: number, age: number): void {
     const v = this.views.get(id);
     if (v) v.swingAge = age;
+  }
+
+  /** Screenshots only (with timeScale 0): holds a draw from the holster at this many seconds in. */
+  drawTo(id: number, age: number): void {
+    const v = this.views.get(id);
+    if (v) v.drawAge = age;
   }
 
   /** A melee swing starting: the wind-up, the whip through and the follow-through play from now. */
