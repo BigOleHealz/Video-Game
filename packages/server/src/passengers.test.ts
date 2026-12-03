@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   aimHeight,
   aimRay,
+  boatSpec,
   Buttons,
   carCabin,
   cabinHead,
@@ -480,5 +481,66 @@ describe('boat passengers', () => {
     const [shot] = shoot(about(0.3));
     expect(shot!.target).toBe(c.id);
     expect(room.state(c.id)!.health).toBeLessThan(MAX_HEALTH);
+  });
+});
+
+describe('a boat afloat takes as many as she has seats', () => {
+  /** A room with one more hull of `model` parked afloat in the bay off the east promenade (CAR_AT's boat form). */
+  function bay(model: number) {
+    const room = new Room(CITY_WITH_BASE, { carAt: { x: 60, z: 10, yaw: 0, model } });
+    const v = [...room.sim.vehicles.values()].find((u) => isBoat(u) && u.model === model && Math.hypot(u.x - 60, u.z - 10) < 0.01)!;
+    const seq = new Map<number, number>();
+    const send = (id: number, buttons: number, throttle = 0) => {
+      const n = (seq.get(id) ?? 0) + 1;
+      seq.set(id, n);
+      room.receiveInputs(id, [{ seq: n, moveX: 0, moveZ: throttle, yaw: 0, buttons, view: room.tick }]);
+      room.step();
+      // Use is an edge: let go before the next press.
+      if (buttons & Buttons.Use) {
+        seq.set(id, n + 1);
+        room.receiveInputs(id, [{ seq: n + 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 0, view: room.tick }]);
+        room.step();
+      }
+    };
+    /** A new player swimming beside her starboard side, pressing E. */
+    const swimIn = () => {
+      const p = room.addPlayer();
+      room.sim.setPlayer(p.id, { x: v.x + boatSpec(v).halfWidth + 0.8, y: -2.15, z: v.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, mode: 1, health: MAX_HEALTH });
+      send(p.id, Buttons.Use);
+      return p.id;
+    };
+    return { room, v, send, swimIn };
+  }
+
+  it('the speedboat: one at the helm, three passengers, and a fifth stays in the water', () => {
+    const { room, v, swimIn } = bay(VehicleModel.Speedboat);
+    expect(isBoat(v)).toBe(true);
+    expect(seatCount(v)).toBe(4);
+    const helm = swimIn();
+    expect(v.driver).toBe(helm);
+    const riders = [swimIn(), swimIn(), swimIn()];
+    for (const id of riders) expect(room.state(id)!.vehicle).toBe(v.id);
+    expect(new Set(riders.map((id) => room.state(id)!.seat)).size).toBe(3);
+    const late = swimIn();
+    expect(room.state(late)!.vehicle).toBe(0);
+  });
+
+  it('a pillion rides the jet ski with its rider, and goes with her when she blows up', () => {
+    const { room, v, send, swimIn } = bay(VehicleModel.JetSki);
+    const rider = swimIn();
+    const pillion = swimIn();
+    expect(v.driver).toBe(rider);
+    expect(room.state(pillion)!.seat).toBe(1);
+    for (let i = 0; i < 60; i++) send(rider, 0, -1);
+    const ski = room.sim.vehicles.get(v.id)!;
+    expect(Math.hypot(ski.x - 60, ski.z - 10)).toBeGreaterThan(5);
+    const at = seatWorld(ski, 1);
+    expect(Math.hypot(room.state(pillion)!.x - at.x, room.state(pillion)!.z - at.z)).toBeLessThan(0.05);
+    room.combat.damageVehicle(ski.id, VEHICLE_HEALTH * 4, room.tick);
+    for (let i = 0; i < 300 && !ski.wrecked; i++) send(rider, 0);
+    expect(ski.wrecked).toBe(true);
+    expect(room.state(pillion)!.health).toBe(0);
+    expect(room.state(pillion)!.vehicle).toBe(0);
+    expect(room.state(rider)!.vehicle).toBe(0);
   });
 });

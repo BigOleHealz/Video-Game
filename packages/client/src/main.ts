@@ -1,4 +1,4 @@
-import { compilePipelinesInBackground } from './async-pipelines';
+import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
@@ -74,6 +74,7 @@ import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { CHUTE_LOOK } from './chute-prompt';
 import { jumpInPrompt } from './jump-prompt';
+import { ABOARD_HINT_SECONDS, aboardPrompt, boardPrompt } from './vehicle-prompt';
 import { CasinoForecourtView } from './casino-forecourt';
 import { ClubLuceroView } from './club-lucero';
 import { LanternCafeView } from './lantern-cafe';
@@ -87,7 +88,7 @@ import { crewOf, gunnerViewYaw, SeatHud, seatFree, seatRows, type SeatRow } from
 import { CasinoUi } from './casino-ui';
 import { ROULETTE_FELT_Y, rouletteCamera, spotAt, spotPoint } from './casino-roulette';
 import { CASINO_ROOM_FILL, CasinoRoom, stoolEye, TABLE_SEAT } from './casino-room';
-import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
+import { captureTowerViews, TowerRoomView, towerDoors, viewKey, type ViewFace } from './tower-room';
 import { HotelLobbyView } from './hotel-lobby';
 import { HotelFloorView } from './hotel-floors';
 import { EstateHousesView } from './estate-houses';
@@ -1510,6 +1511,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** At the seawall looking out: how to get into the bay. */
   const jumpLine = new PromptLine();
   disposers.push(() => jumpLine.dispose());
+  // Getting into a vehicle: a boat's helm, or a ride along beside a player at the wheel; then, for a few seconds, how
+  // to shoot out of it (vehicle-prompt.ts).
+  const vehicleLine = new PromptLine();
+  disposers.push(() => vehicleLine.dispose());
+  let aboardVid = 0;
+  let aboardFor = 0;
   const rentals = rentalBerths(layout.boats);
   const hoops = new Hoops(detectTouch(location.search), (contact, at) => audio.ball(contact, at));
   /** Harbor Key beach volleyball beside it: the net, the ball and its landing marker, the scoreboard and prompts. */
@@ -3091,6 +3098,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     remotes: [] as PlayerSnapshot[],
     /** The seat panel's rows while in a multi-seat aircraft (null otherwise). */
     seats: null as SeatRow[] | null,
+    /** The getting-in or shooting-out line by a vehicle (vehicle-prompt.ts), null when none shows. */
+    vehiclePrompt: null as string | null,
     press: (code: string, down: boolean) => input.press(code, down),
     /** The on-screen controls' state, for tests that drive the phone layouts. */
     touch: input.touch,
@@ -3663,10 +3672,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       towerRoom?.dispose();
       if (inTower?.tower !== wasTower) {
         for (const t of towerViews.values()) t.dispose();
-        towerViews = inTower && profile.towerView > 0 ? captureTowerViews(renderer, world.scene, inTower.tower, profile.towerView) : new Map();
+        // Synchronous pipelines: the plain sea is a new material, and an async build would leave it undrawn in the one render.
+        const capture = (): Map<string, THREE.RenderTarget> => withSyncPipelines(renderer, () => captureTowerViews(renderer, world.scene, inTower!.tower, profile.towerView));
+        towerViews = inTower && profile.towerView > 0 ? (bay ? bay.withPlainSurface(capture) : capture()) : new Map();
       }
-      const view = inTower ? towerViews.get(inTower.key)?.texture : undefined;
-      towerRoom = !inTower ? null : inTower.tower === 'maravela' ? new HotelFloorView(inTower, haveAssets ? assets : null, { lights: profile.tier !== 'low', textureSize: profile.kitTextureSize, environment: { load: () => interiorLight.load('music-hall'), intensity: HOTEL_ENV } }, view) : new TowerRoomView(inTower, profile.tier !== 'low', view);
+      const view = (face: ViewFace): THREE.Texture | undefined => (inTower ? towerViews.get(viewKey(inTower, face))?.texture : undefined);
+      towerRoom = !inTower ? null : inTower.tower === 'maravela' ? new HotelFloorView(inTower, haveAssets ? assets : null, { lights: profile.tier !== 'low', textureSize: profile.kitTextureSize, environment: { load: () => interiorLight.load('music-hall'), intensity: HOTEL_ENV } }, view) : new TowerRoomView(inTower, profile.tier !== 'low', view('south'));
       if (towerRoom) world.scene.add(towerRoom.group);
     }
 
@@ -4941,6 +4952,26 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Not while dead or knocked down (the snapshot knows; the predicted state doesn't).
       dogLine.show(dive || !selfSnap || selfSnap.health <= 0 || selfSnap.down ? null : dogPrompt(me, debug.dogs, playerId, touchUi));
       jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !inside, touchUi, layout.lands, beenInWater) : null);
+      {
+        const alive = !!selfSnap && selfSnap.health > 0 && !selfSnap.down;
+        const vid = me?.vehicle ?? 0;
+        if (vid !== aboardVid) {
+          aboardVid = vid;
+          aboardFor = 0;
+        } else aboardFor += frameDt;
+        let line: string | null = null;
+        if (me && alive && vid) {
+          const v = sim.vehicles.get(vid);
+          const armed = driveByWeapon(selfSnap!.weapon, selfSnap!.owned ?? 0) !== null;
+          if (v && !v.wrecked && aboardFor < ABOARD_HINT_SECONDS) line = aboardPrompt(v, !me.seat, armed, touchUi);
+        } else if (me && alive && !dive && !dockUi.prompting && !jumpLine.text && !me.ride) {
+          const v = sim.boardableVehicle(me);
+          const taken = v ? remotes.filter((r) => r.vehicle === v.id && r.seat).length : 0;
+          line = boardPrompt(v, taken, touchUi);
+        }
+        vehicleLine.show(line);
+        debug.vehiclePrompt = line;
+      }
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     // Snapshots carry no height for people on foot: stand them on the Beach Club's deck, a bridge's deck, a beach.
