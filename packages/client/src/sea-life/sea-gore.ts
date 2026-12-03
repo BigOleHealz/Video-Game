@@ -37,6 +37,7 @@ const HIDE: Record<Species, readonly number[]> = {
   [Species.Dolphin]: [0x5d6874, 0x7b8693, 0xc9ccd0],
   [Species.Manatee]: [0x7c776d, 0x8f897d, 0x6c675e],
   [Species.ManateeCalf]: [0x8a857a, 0x9a9488, 0x777267],
+  [Species.Hammerhead]: [0x5f6669, 0x7a8184, 0xd6d3c9],
 };
 /** Meat, gut and fat. */
 const MEAT = [0x8a1a1a, 0x6e1212, 0x9c2a26] as const;
