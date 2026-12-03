@@ -5,6 +5,7 @@ import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
 import { type CritterKind, cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
+import { FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook } from './player-look';
@@ -195,6 +196,7 @@ import { loadQualitySetting, loadResolutionSetting, renderScale, resolveQuality,
 import { World } from './world';
 import { createFrame } from './post';
 import { CollapseView } from './collapse-view';
+import { BuildingFireView, FIRE_BUDGET } from './building-fire-view';
 import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
@@ -467,6 +469,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   /** Collapsed buildings' rubble mounds and dust (collapse-view.ts); made once the effects are (below). */
   let collapseView: CollapseView | null = null;
+  /** Burning buildings' flames and smoke columns (building-fire-view.ts); made with the effects (below). */
+  let buildingFireView: BuildingFireView | null = null;
   /** A destructible building stood up again (the server's rebuild, or the debug hook). */
   const rebuild = (index: number): void => {
     const b = sim.destruction.buildings[index];
@@ -474,6 +478,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const { ids, remap } = sim.restoreBuilding(index);
     if (ids.length) destructionView.restore(b.id, ids, remap);
     collapseView?.restore(index);
+    buildingFireView?.restore(index);
   };
   destructionView.group.name = 'destruction';
   destructionView.onFall = (at, chunks) => {
@@ -1601,7 +1606,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     smoulder: (key, x, y, z, strength, dt) => fx.rubbleSmoke(key, x, y, z, strength, dt),
   });
   world.scene.add(collapseView.group);
+  buildingFireView = new BuildingFireView(new FireCells(sim.destruction), {
+    cellFire: (key, x0, x1, y0, y1, z0, z1, heat, dt) => fx.cellFire(key, x0, x1, y0, y1, z0, z1, heat, dt, camera),
+    column: (key, x, y, z, strength, spread, dt) => fx.fireColumn(key, x, y, z, strength, spread, dt),
+  }, FIRE_BUDGET[profile.tier]);
   disposers.push(() => {
+    buildingFireView?.dispose();
     collapseView?.dispose();
     moundMaterial.dispose();
   });
@@ -1645,6 +1655,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   }, weapons.throwModels);
   throwablesView.onBreak = (x, y, z) => audio.carGlass({ x, y: y + 0.3, z }, true);
   world.scene.add(throwablesView.group);
+  // Burning buildings' rooms burn with the same flame sheets as the Molotovs' fuel (one draw for both).
+  throwablesView.moreFires = (add) => buildingFireView?.flames(add);
   // F takes out a throw weapon: the grenade, then the Molotov, then round again.
   input.nextThrowable = () => {
     const owned = selfSnap?.owned ?? 0;
@@ -2526,6 +2538,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       latestWalls = state;
       sim.applyWalls(state.broken, serverTick(), WALL_GRACE);
     },
+    onBuildingFire(message) {
+      buildingFireView?.apply(message);
+    },
     onRebuild(message) {
       // Buildings standing whole again: chunks, collision and furniture back, rubble gone.
       for (const index of message.buildings) rebuild(index);
@@ -2923,6 +2938,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     fxAdvance: (seconds: number) => {
       for (let t = 0; t < seconds; t += 1 / 60) {
         collapseView?.update(1 / 60);
+        buildingFireView?.update(serverTick(), camera.position.x, camera.position.y, camera.position.z, 1 / 60);
         fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
       }
     },
@@ -3015,6 +3031,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return fell.length;
     },
     get mounds() { return collapseView?.count ?? 0; },
+    /** Building fire cells burning now (building-fire-view.ts). */
+    get buildingFires() { return buildingFireView?.burning ?? 0; },
     get smouldering() { return collapseView?.smouldering ?? 0; },
     /** For screenshots: stands a destructible building up again here, as its rebuild does. */
     rebuild(index: number) { rebuild(index); },
@@ -5127,6 +5145,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     });
     flames(frameDt * debug.fxSpeed);
     collapseView?.update(frameDt * debug.fxSpeed);
+    buildingFireView?.update(serverTick(), camera.position.x, camera.position.y, camera.position.z, frameDt * debug.fxSpeed);
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night), world.night);
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
