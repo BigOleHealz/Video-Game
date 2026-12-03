@@ -454,10 +454,68 @@ Friends, requests, blocks, presence from game-server heartbeats, join a friend's
 **O4. Moderation and more servers** (before any public launch)
 Reports, mutes, admin kick, ban and rename, rate limits, then extra game services and regions registered with the directory when one instance fills.
 
-**O5. Player feature requests** (after O2)
-O5a: free for accounts with the `tester` role or above (the owner promotes and demotes them), a sandboxed triage step, owner approval, a sandboxed Claude build on its own branch, a preview and an owner merge. O5b: Stripe payments by tier with compute caps and refunds, once O5a has measured real build costs.
+**O5. Player feature requests** (spec: `docs/FEATURE-REQUESTS.md`, 2026-12-03)
+A signed-in player submits a request; a no-tools Claude call drafts a spec, a tier and a price; the owner approves or rejects on `/admin.html`; the player pays with Stripe Checkout (or uses a free request from their role's monthly quota); Claude Code builds the owner-approved spec in GitHub Actions on its own branch with no production secrets and a compute cap per tier; the owner reviews and merges the PR; failures and rejected results refund in full. Every outside service is optional on its own and the whole system is off in production until `FEATURE_REQUESTS=1`.
+- FR1 core (state machine, store, quotas, API, triage), FR2 payments (fake + Stripe), FR3 builds (fake, manual, GitHub workflow), FR4 player panel, admin page and e2e, FR5 owner setup and launch (testers first, then Stripe test mode, then live).
 
-Character customization follows O2, with M6 or M7, once the character pipeline supports outfits.
+Character customization is its own track (C1 to C5, below). It needs O2 only to save a look to an account; guests keep theirs in the browser.
+
+### Character customization track (C1 to C5)
+
+The owner's ask (2026-12-03): pick a face, skin, hair, body, clothes and accessories, saved to the account and seen by everyone in the room. Approved to build overnight, phase by phase.
+
+**What the pipeline allows, honestly.** Every character is a Microsoft Rocketbox avatar (MIT) on the shared 80-bone Bip01 rig. Each is three skinned meshes: `body` (the outfit, baked into one 1024 texture with the arms and legs), `head` (face and scalp, its own 1024 texture) and, on most, `opacity` (hair cards and lashes, a small alpha texture). Clothes are not separate meshes, so there is no shirt-and-trousers wardrobe without a new character base. A modular base (MakeHuman CC0, or a commercial kit) would mean redoing the rig, every clip set and the 26 pedestrians, and it would look worse than the Rocketbox scans next to them. So the plan works with what Rocketbox is:
+
+- **Body and outfit = which avatar.** The player picks a whole Rocketbox avatar (the outfit and build come with it) from a curated roster of player bodies, about half women and half men, across skin tones and builds. Police, security and named-NPC bodies are left out so a player is never mistaken for a cop or Marisol. More avatars come in through `tools/rig/rocketbox.py` (the library has about 115 adults); each one is ~0.8 MB and 7k to 10k triangles.
+- **Outfit colours = texture recolour.** The asset pipeline bakes a small mask per body texture (skin vs. cloth, from the head texture's skin colour) into the texture's alpha. A material node hue-shifts and darkens only the cloth, so a player picks a colour for the outfit without a second texture. Ship only if the screenshots look like dyed cloth, not a filter.
+- **Hair colour = tint.** The opacity mesh's hair cards and the scalp region of the head texture take a multiply tint from a short natural palette (black, browns, auburn, blonde, grey) plus a few loud ones.
+- **Face and skin = head swap (experimental).** All heads share the rig's head and neck bones, so another avatar's head mesh can be bound to the chosen body's skeleton by bone name. Neck seams and collar lines differ between avatars, so this is gated: it ships only for head/body pairs that pass a close-up screenshot check, listed in a compatibility table. If it doesn't hold up, face and skin tone come with the chosen body, and the roster is widened instead.
+- **Accessories = rigid props on bones.** Hats, sunglasses, chains, watches, backpacks: small rigid meshes parented to the head, neck, wrist or spine bone (like the scuba tank), not skinned, so they cost no skinning and no vertex buffers. CC0 first, then CC BY from Sketchfab, each in `CREDITS.md`; a few simple ones (aviators, a cap) can be modelled in code if nothing clean turns up. Hats hide the hair cards (no clipping).
+- **Not reachable in a browser this year:** sliders for face shape or body weight (Rocketbox has no blend shapes, and adding morphs would need sculpted targets per avatar). Say so in the editor's help text rather than fake it.
+
+**Data model (`shared/look.ts`).** A `Look` is eight bytes, every field an index into a table in `shared`, so the server validates it with lookups and no strings:
+
+| Byte | Field | Meaning |
+|---|---|---|
+| 0 | `body` | Index into `PLAYER_BODIES` (model id and which clip set: `female` or `male`). |
+| 1 | `head` | 0 = the body's own head; else 1 + index into `PLAYER_HEADS` (C5, must be compatible with the body). |
+| 2 | `outfit` | 0 = as scanned; else 1 + index into `OUTFIT_COLOURS` (C3). |
+| 3 | `hair` | 0 = as scanned; else 1 + index into `HAIR_COLOURS` (C3). |
+| 4 | `hat` | 0 = none; else 1 + index into `HATS` (C4). |
+| 5 | `eyes` | 0 = none; else 1 + index into `EYEWEAR` (C4). |
+| 6 | `extras` | Bit mask over `EXTRAS` (chain, watch, backpack) (C4). |
+| 7 | reserved | 0; a later field (tattoos, a second colour). |
+
+`normalizeLook()` clamps anything out of range or incompatible back to defaults, so an old client or a bad save never breaks a body. The default look is the current player body (civilian-1), so nobody changes until they choose to.
+
+**Network.** The look never goes in the 15 Hz snapshot (online rule 6); it changes rarely and rides event messages:
+
+- `SetLook` (client → server, 8 bytes): sent after Hello and whenever the player saves in the editor. Rate-limited (one a second); normalized on the server.
+- `Looks` (server → clients): a list of `(player id u16, look 8 bytes)`. The whole room's looks go to a newcomer after Hello; a one-entry update goes to everyone when someone changes. A player who leaves needs no message (their avatar goes).
+- Protocol version bump, round-trip tests in `shared/net`, and a Vitest for the server's validation and rate limit. Netcode PRs take the `full-ci` label.
+
+**Saving.**
+
+- Guests: `localStorage` (`look` key), read by the editor and sent in `SetLook`.
+- Accounts: `Progress.look` (eight bytes as a hex string, null until chosen), saved write-behind like cash, never inside the tick. `GET /api/me` returns it and `PUT /api/me/look` saves it from the home screen. On sign-in a saved account look replaces the browser's; with none saved, the browser's look is adopted. Postgres gets a nullable column; the store contract test covers it.
+
+**Editor (home screen).** A **Character** button under Play opens a full-screen editor: a turntable preview of the character (drag to turn, idle clip playing, soft studio light) and tabs for Body, Hair, Outfit, Accessories (each tab appears once its phase lands). Picking an option updates the preview at once; Save stores the look and closes, Cancel restores it. On a phone the preview takes the top half and the options scroll underneath as large tiles. The editor module and its renderer are a dynamic import, created when the editor opens and disposed when it closes (`releaseClone` for every preview clone), so the home screen's first load doesn't grow and nothing leaks into the world session. Body thumbnails are small pre-rendered WebP tiles built by the asset pipeline, so the grid doesn't load 20 characters.
+
+**In game.** `avatarFor()` builds each player from their look instead of the fixed `characters/civilian-1`: the body model (LOD per tier as now), the clip set for its sex, the colour uniforms, the head and the accessories. A look change rebuilds that one avatar (old clone released). Until a body downloads, the player draws as the default body, never a capsule.
+
+- **Male clip sets.** Players today only load the female sets. The male base set, strafe, party and hoops already exist; male dive, jump, stance, ledge, seat and kick do not. The bones share Biped axes, so the female sets play on male bodies as a fallback (checked in screenshots for floating feet and pelvis height), and proper male versions are baked through `tools/rig` as a follow-up.
+- **Budgets (never raised).** Players already draw one character each, so triangles don't change. What grows is downloads and texture memory: up to one body per player. Bodies are lazy-loaded when a player with that look is in the room. On Low at most 6 distinct player bodies are resident; a player over the cap draws as the nearest loaded body of the same sex until a slot frees. Accessories share one small atlas. `perf/slice.spec.ts` (first download) and the memory check must stay green, and an e2e spec joins two clients with different looks.
+- The 8-vertex-buffer rule holds: the pipeline already strips the extra Rocketbox UV and colour sets, and recolouring adds uniforms, not attributes. The buffer-count test covers player bodies.
+
+**Phases.** Each is its own PR, checked in the real game with screenshots (the editor, the player in game, and the same player seen by a second client).
+
+- **C1. Look and bodies:** `shared/look.ts`, `SetLook` and `Looks`, server validation and broadcast, `Progress.look`, the player-body roster, male clip fallback, `avatarFor()` by look, and a `?look=` URL flag for tests.
+- **C2. Editor:** the home-screen editor with the turntable preview and the Body tab, local and account saving, phone layout.
+- **C3. Colours:** baked cloth masks, outfit and hair colours, the Outfit and Hair tabs.
+- **C4. Accessories:** hats, eyewear and extras on bones, the Accessories tab, credits.
+- **C5. More bodies and faces:** more Rocketbox avatars through `tools/rig`, the head-swap compatibility table, baked male clip sets.
+
+Later, with the shop and economy: earned or bought items (an accessory unlocked by a heist) go through `Progress.unlocks`, and the editor greys out what the player doesn't own.
 
 ### Damage, gore and feel track (D1 to D5)
 

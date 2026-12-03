@@ -1,9 +1,9 @@
-import { BAY_BOUNDS, beachGround, SEAWALL_THICKNESS, WATER_LEVEL, type Land } from '@game/shared';
+import { SHELF_BOUNDS, beachGround, SEAWALL_THICKNESS, WATER_LEVEL, type Land } from '@game/shared';
 
 /**
  * Where a dog in the bay can get out, and the way there by water. A dog can't haul itself up a seawall, a pier's edge
  * or a bridge (the street stands 0.9 m over the water and the parapet higher still), so it paddles round to a beach
- * and walks up out of the shallows. One distance field over the bay, built the first time a dog goes in, says how far
+ * and walks up out of the shallows. One distance field over the bay's plateau, built the first time a dog goes in, says how far
  * each water cell is from a beach's shallows by water; a swimmer heads down it.
  */
 
@@ -18,10 +18,10 @@ const BEACH_INSET = 2.5;
 /** How many cells down the field a swimmer looks for the point it makes for (smooths the stair steps). */
 const LOOK_AHEAD = 4;
 
-const COLS = Math.ceil((BAY_BOUNDS.east - BAY_BOUNDS.west) / CELL);
-const ROWS = Math.ceil((BAY_BOUNDS.south - BAY_BOUNDS.north) / CELL);
-const centreX = (i: number): number => BAY_BOUNDS.west + ((i % COLS) + 0.5) * CELL;
-const centreZ = (i: number): number => BAY_BOUNDS.north + (Math.floor(i / COLS) + 0.5) * CELL;
+const COLS = Math.ceil((SHELF_BOUNDS.east - SHELF_BOUNDS.west) / CELL);
+const ROWS = Math.ceil((SHELF_BOUNDS.south - SHELF_BOUNDS.north) / CELL);
+const centreX = (i: number): number => SHELF_BOUNDS.west + ((i % COLS) + 0.5) * CELL;
+const centreZ = (i: number): number => SHELF_BOUNDS.north + (Math.floor(i / COLS) + 0.5) * CELL;
 const STEPS: readonly (readonly [number, number, number])[] = [
   [1, 0, 1],
   [-1, 0, 1],
@@ -69,10 +69,10 @@ export class DogSwimField {
     // Land and its seawall (with room for the dog) is no water; a bridge stands over the bay on its piers, so the bay
     // goes on under it. Sand is where it gets out.
     const span = (l: Land, pad: number, each: (i: number, x: number, z: number) => void): void => {
-      const c0 = Math.max(0, Math.floor((l.west - pad - BAY_BOUNDS.west) / CELL - 0.5));
-      const c1 = Math.min(COLS - 1, Math.ceil((l.east + pad - BAY_BOUNDS.west) / CELL - 0.5));
-      const r0 = Math.max(0, Math.floor((l.north - pad - BAY_BOUNDS.north) / CELL - 0.5));
-      const r1 = Math.min(ROWS - 1, Math.ceil((l.south + pad - BAY_BOUNDS.north) / CELL - 0.5));
+      const c0 = Math.max(0, Math.floor((l.west - pad - SHELF_BOUNDS.west) / CELL - 0.5));
+      const c1 = Math.min(COLS - 1, Math.ceil((l.east + pad - SHELF_BOUNDS.west) / CELL - 0.5));
+      const r0 = Math.max(0, Math.floor((l.north - pad - SHELF_BOUNDS.north) / CELL - 0.5));
+      const r1 = Math.min(ROWS - 1, Math.ceil((l.south + pad - SHELF_BOUNDS.north) / CELL - 0.5));
       for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) each(r * COLS + c, centreX(c), centreZ(r * COLS));
     };
     for (const l of lands) {
@@ -117,8 +117,8 @@ export class DogSwimField {
   }
 
   private cell(x: number, z: number): number {
-    const c = Math.floor((x - BAY_BOUNDS.west) / CELL);
-    const r = Math.floor((z - BAY_BOUNDS.north) / CELL);
+    const c = Math.floor((x - SHELF_BOUNDS.west) / CELL);
+    const r = Math.floor((z - SHELF_BOUNDS.north) / CELL);
     if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return -1;
     return r * COLS + c;
   }

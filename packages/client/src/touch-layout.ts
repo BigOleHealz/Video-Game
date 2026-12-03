@@ -34,7 +34,7 @@ export interface LayoutState {
   swimming: boolean;
   riding: boolean;
   board: boolean;
-  /** Flying a drone: 0 no, 1 camera, 2 bomb. */
+  /** Flying a drone: 0 no, 1 camera, 2 bomb, 3 the robot dog. */
   drone: number;
   /** Something is in reach that ENTER / E does (a car, a bench, a counter, a ladder...). */
   usable: boolean;
@@ -159,8 +159,10 @@ export function visibleButtons(s: LayoutState): ButtonId[] {
       if (s.jet) add('swap', 'reload');
       break;
     case 'drone':
-      add('rise', 'dive', 'sprint', 'use');
-      if (s.drone === 2) add('fire');
+      add('sprint', 'use');
+      // The robot dog walks (no climbing) and has a machine gun; the bomb drone drops its bomb.
+      if (s.drone !== 3) add('rise', 'dive');
+      if (s.drone >= 2) add('fire');
       break;
   }
   if (s.charges) add('boom');
