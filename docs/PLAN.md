@@ -615,7 +615,7 @@ Four pockets are always on screen (bottom centre, replacing the ammo readout), a
 - The icons are game-icons.net (CC BY 3.0, by Lorc, Delapouite and Skoll), inlined in `client/src/weapon-icons.ts` and credited in CREDITS.md and on the credits screen.
 - `window.__game.holsters` (open and pick) and `holsterFlick(id)` are for tests, since headless browsers have no pointer lock.
 - Draw from the holster (`client/src/draw-pose.ts`): on a switch the weapon starts where its holster wears it (the long guns slung across the back, tubes up the right shoulder, pistols muzzle-down on the right hip, the remote at the left wrist, charges in a chest pouch) and comes up into the hold over 0.45 s, the right hand on it first and the left joining past halfway. Every player sees it (it runs off the weapon change in snapshots). `__game.drawAge` freezes it for screenshots. Throwables keep their own pose.
-- Ammo on every card: the snapshot carries the recipient's own magazine counts that changed (a mags section after the drones, protocol 111, `room.magsFor`), so each tile shows its rounds (fuel as a percentage, spares after a slash in zombie rooms) and the lit card reads "SHOTGUN · 5 / 5".
+- Ammo on every card: the snapshot carries the recipient's own magazine counts that changed (a mags section after the drones, protocol 112, `room.magsFor`), so each tile shows its rounds (fuel as a percentage, spares after a slash in zombie rooms) and the lit card reads "SHOTGUN · 5 / 5".
 
 ## Risks
 
