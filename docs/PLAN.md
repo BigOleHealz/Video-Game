@@ -325,6 +325,103 @@ What the code does today (checked against `main`):
 - Free Roam still starts everyone with the testing armory (`ARMORY=testing`). The earlier open item stands: switch to `ARMORY=street` (bat only, guns are pickups) before any public launch. This scope does not depend on it, and zombie rooms ignore the setting after phase 2.
 - Questions for the owner: (a) should a teammate be able to revive a downed player (CoD does, and the mode is co-op), or is down final as it is today? (b) free sidearm ammo forever, or finite from the start? (c) should points be shared in a co-op room or individual (recommended: individual, with a small team bonus)?
 
+**M6c. Unique building interiors** (the owner's ask, 2026-12-03: "make each store or building unique on the inside; assets can be reused, but every store shouldn't look the same; a convenience store and a bar with an open front facing the beach". Scoped, not built.)
+
+**What's inside today** (checked against `main` by dumping `walkInPlan` for every building in `CITY`):
+
+| Building | Footprint, storeys | Inside now |
+| --- | --- | --- |
+| `shops-c1`, `shops-s1`, `shops-s2`, `deco-w1`, `deco-e1`, `deco-e2`, `market-1`, `market-2`, `pelican-fuel` | 9 storefronts | The **same** shop floor in all nine: one counter, eight wall shelves, six double gondolas and a plant, in grey; a 3.2 m stock room at the back where the building is deep enough. Flats above where there are upper storeys |
+| `cafe` (Mangle Café, mainland) | 14 x 12, 1 | **Empty**: the `cafe` room use plans no furniture |
+| `garage` (Bayfront Motor Works), `lantern-service` | 14 x 7 and 8 x 10, 1 | The same seven pieces: two benches, two red cabinets, drums, tyres, a shelf |
+| `house-1` to `house-4` | 12 x 10 or 12 x 12, 1 | A living room and a kitchen (houses 1 and 2 have no bedroom), or those plus two bedrooms |
+| `biscayne-tower` (Biscayne Mutual Tower) | 18 x 11, 4 | **Flats**, street floor included, although it is the bank's office tower (its `kind` is `bank`, which `useFor` doesn't know) |
+| 8 towers and apartment blocks | lobby plus 4 to 10 floors | One lobby recipe for all eight (desk, sofa groups, armchairs, plants). Upstairs: the same flat, office or hotel-room recipes, cycled by index, in random fabric and wood tints |
+| Bespoke: Club Lucero, the bank, Caffè Lanterna, Palazzo Mare, Casa Luma, the casino | | Their own hand-planned interiors. **Out of scope**, already unique |
+
+Every walk-in piece of furniture is a box (or a few boxes) in one untextured vertex-coloured `paint` material inside the cell's interior soup (`kit/interior.ts`), so interiors cost no texture memory and no extra draws, and draw only within `INTERIOR_RANGE` (Low 28 m). That's why they're cheap, and also why they all look the same: one recipe per room use, varied only by tint.
+
+**Where the bar and the convenience store go** (the owner's call, 2026-12-03: "facing the beach" means across the street from it, and the store goes on the same block as the bar). Harbor Key's east block (x 8 to 22, z -208 to -168) faces the beach across the waterfront avenue (x 30); the sand starts at x 38. Its two market halls become:
+
+- **`market-1` becomes the beach bar** (14 x 18, one tall storey, x 15, z -198). Its 18 m east front faces the avenue, with the Beach Club deck straight across it (z -194 to -214). The east storefront becomes **open bays with roll-up shutters**: a shutter box over each bay, steel columns between them, no glass, so the room is open to the street and the sand beyond. Along the open edge a **drink rail with stools faces out** to the beach. The main bar counter runs along the back (west) wall with a back bar of bottles and two TVs over it, plus high-tops, a pool table and string lights. Board floor, faded turquoise and white walls, surf and fishing junk on the walls. A sign on the avenue front and a blade sign on the corner.
+- **`market-2` becomes the corner bodega** (14 x 16, x 15, z -177), on the corner of the avenue and the south street (z -160), opposite the skate park. The counter by the door has the register, a lottery and scratch-card stand and an ATM. Behind the counter are cigarette and liquor shelves with a bulletproof-glass cage over the counter end. Glass-door coolers (drinks, beer, ice cream) run along the back wall, with three short snack aisles. Hot food and coffee sit on a side counter, with a newspaper rack and an ice chest out front by the door. Flyers in the windows, a striped awning and a lit sign. Dense, cluttered, warm fluorescent light: the opposite of the clean gas-station shop at Pelican Fuel.
+- The covered **market alley between them stays** (its four stalls and keepers are untouched). The "Harbor Key Market" name moves to the alley's entrance sign.
+
+**How the beach bar fits the other bars.** The Beach Club is a pool-deck day party with a DJ and its bar faces the pool. Club Lucero is a strip club, and the casino has lounges. The beach bar is the cheap, quiet dive between them: radio instead of a DJ, a TV with the game on, stools looking at the water, and a short walk across the avenue from the club, so the two read as a pair. It joins the drinking system as a third `BARS` zone (`shared/drink.ts`), so drinks, drunkenness and the order panel need no new code.
+
+**Every other walk-in gets its own use**, fitted to its size and street:
+
+| Building | Becomes | Why there | Signature pieces |
+| --- | --- | --- | --- |
+| `market-1` | Beach bar | Faces the beach and the Beach Club | Roll-up open front, out-facing drink rail and stools, back bar, pool table |
+| `market-2` | Corner bodega | Same block as the bar, street corner | Counter cage, register, lottery, coolers, aisles, ATM |
+| `pelican-fuel` | Gas-station mini-mart | Already a fuel station | Same template as the bodega, clean corporate palette: motor oil, car air fresheners, slushie machine, fewer aisles |
+| `deco-e2` | Surf and skate shop | Faces the volleyball court and the beach | Board racks on the back wall, wetsuit and clothes rails, a sunglasses spinner, a workbench with a board on it |
+| `deco-e1` | Pharmacy | Harbor Key's high street | Bright aisles, a pharmacy counter at the back, a blood-pressure kiosk, a photo counter |
+| `deco-w1` (Ocean Deco) | Gun store with a range | Deep building (18 m), across from the bank | Glass display counters, a gun wall behind them (back wall), three range lanes along the long axis with booths and targets |
+| `shops-c1` | Barber (west half) and pawn shop (east half) | 20 m strip with two street doors; split by a party wall | Barber: two chairs, mirrors, a waiting bench, a pole by the door. Pawn: glass cases, guitars and TVs on the back wall, a counter cage |
+| `shops-s1` | Fish market and bait shop | Mainland waterfront by the moored cruisers | Iced display tables, a scale, chest freezers, rods and tackle on the back wall; sells your speared catch (see Interactions) |
+| `shops-s2` | Laundromat (flats above) | Mainland waterfront strip | Washers along the back wall, stacked dryers, a folding table, plastic chairs, a change machine |
+| `cafe` (Mangle Café) | Cuban diner with a ventanita | Today it's empty | Counter with stools, booths along the windows, a walk-up coffee window on the street, pastry case. Different from Caffè Lanterna (Italian espresso and gelato) |
+| `garage` | Auto repair | Already a garage | A two-post lift, a car body on it (a traffic model at its lowest LOD, static), tool chests, tyre racks, an office corner |
+| `lantern-service` | Boat service yard | The yacht club | A RIB on a cradle, outboards on a stand, coiled lines, a chandlery shelf |
+| `biscayne-tower` | The bank's offices | It's the bank's tower | Security desk lobby, open-plan offices, a boardroom on the top floor (fixes the flats bug) |
+| `house-1` to `house-4` | Four different households | | A beach family, a retired couple, a surfer share house, and a grow house (grow tents and lamps; a hook for a later crime job). Every house gets a bedroom |
+
+**Towers and upper floors.** Same rooms, different tenants:
+- **Lobbies by tenant:** Hotel Maravela as a hotel (reception with key wall, luggage carts, a lobby bar), 810 Brickell and the two office towers as corporate lobbies (security desk, turnstiles, a big plant wall), the four apartment blocks as residential lobbies (mailbox wall, concierge desk, bike rack, a package pile).
+- **Upstairs, one style per flat or company**, chosen by seed: modern, retro, student or family flats, and law-firm (dark wood), start-up (open plan, beanbags) or call-centre (cubicles) offices. Neighbouring flats never repeat a style; each floor of an office tower is one company.
+
+**System design**
+- **Venues as data** (`shared/world/venues.ts`, pure and deterministic): a table from building id to a list of venues. Each venue has a template kind, the plan rect it fills (a whole street floor, or half of `shops-c1`), a display name for the sign, a palette id and a seed. No module state. Per-room config doesn't change it (it's the world, like the layout).
+- **Templates** (`shared/walk-in/templates/*.ts`): `plan(room, doors, windows, rng, palette) -> Furniture[]`, one per venue kind. `walkInPlan` calls the venue's template for the rooms it covers instead of `groupsFor`. Templates use the planner's rules as helpers rather than repeating them: doors and the stair landing stay clear, **tall pieces only on back walls** so street windows stay vaultable, nothing taller than a sill within 0.9 m of street glass, and solid pieces stay out of the cars-only and shaft boxes. Unit tests for every template check those rules on every building it lands in.
+- **New furniture kinds** (`FurnitureKind`): cooler, register, lottery stand, ATM, display case, gun wall, range booth, target, barber chair, mirror, washer, dryer, booth, stool, drink rail, back bar, pool table, wall TV, board rack, clothes rail, ice table, chest freezer, car lift, tool chest, boat cradle, grow tent, mailbox wall, turnstile, cubicle. Each one is drawn in `kit/interior.ts` from a few boxes, in the paint material, like today's. Solid ones are colliders the server already builds from the plan.
+- **Per-building variation:** the palette sets wall paint, floor tint, trim and the accent colour of fixtures (vertex colour on the plaster and tile soups, so it's free). The seed sets layout choices (which wall the counter takes, aisle count, which tenant style). The name goes to `signs.ts`, so every venue has its own face or blade sign outside.
+- **Stock that reads as stock:** shelves, coolers and back bars get product rows. On Medium and High these are small boxes merged into the soup. On Low they're one quad per shelf face with a stock texture. One small **retail atlas** (512², KTX2 or WebP, about 0.2 MB, made by us or CC0, no real brands) covers bottles, cans, chip bags, boxes, clothes and pharmacy packs. It loads on `Kit.wake` the first time a shop comes within `INTERIOR_RANGE`, so it never joins the first download.
+- **Far windows match:** the painted rooms behind far storefronts (`shop-rooms.ts`) get a venue attribute per quad that picks a fixture profile (aisles, coolers, a back bar, washers, booths, a gun wall) and the palette, still one draw and no textures.
+- **The open front** is a footprint option, `openFront: 'e'`. The kit plans that side's ground modules as open bays (a new `ground-rollup-open` piece: shutter box, side guides, no glass) and the walk-in planner treats the whole side as a doorway for clearance. `fracture()` cuts the columns and shutter boxes as chunks like any wall panel. Removing those panes changes the glass ids, which means a protocol bump.
+
+**Assets** (rule 1: reuse first):
+- **Reused:** `casino/bar-stool-leather` and `palazzo/counter-stool` (bar and diner stools), `street/cafe-chair` and `cafe-table`, `estate/stool-metal`, `estate/plant-potted`, `casa/side-table`, the traffic cars (the car on the lift, lowest LOD), the RIB (on the cradle), and the existing pedestrian cast for staff.
+- **To find** (Poly Haven CC0 first, then Sketchfab CC BY, each in `CREDITS.md` with `pnpm assets:credits`): a pool table, a barber chair, a washing machine, a glass-door cooler and a cash register. These five are the pieces where boxes look worst. Anything that doesn't turn up clean is built from boxes like the rest.
+- **Cap:** at most four instanced models per venue, loaded when the venue first comes within `INTERIOR_RANGE` and disposed with the cell.
+
+**Performance** (budgets don't move):
+- **Draws:** box furniture adds none (same soups). The retail atlas adds one material, so at most one draw per cell with a shop in range. Instanced hero models add one draw each, only inside `INTERIOR_RANGE`. The spawn view must not move: the Mangle Café is about 15 m from the perf spawn, so on Low its diner draws at the perf check. **The café diner gets a hard cap of 2 extra Low draws and 15k triangles**, measured by the draw-calls workflow and `perf/slice.spec.ts` in its PR.
+- **Triangles:** Low is about 700k of 800k at the perf spawn. Each venue is capped at 15k Low triangles inside range (product boxes are Medium-up only; on Low stock is the atlas quad). A test sums each venue's furniture triangles from the plan so a template can't creep past it.
+- **Server:** every solid piece is a static collider in every room. Templates merge rows (an aisle is one collider, not six shelves) so solid pieces per building stay within 1.5x today's. Check `new Destruction` and room start time in the container before and after (today about 28 ms); no per-tick cost.
+- **Memory:** nothing new stays loaded past the cell. The leak test's GPU-resource baseline covers the atlas and the instanced models.
+
+**Destruction stays as it is.** The furniture is still `Furniture` in the plan, so `furnitureOwners` drops it with the slab or ceiling over it, rubble buries it, and the 10-minute rebuild puts it back exactly (the plan is a pure function of the building). A blown-off facade shows the venue behind it. The barber/pawn party wall is a light partition that holds nothing up. The beach bar's open bays are just walls with bigger holes: its roof is held by the columns and the three closed walls, and a test brings the front columns down and checks the roof falls. Every venue keeps its stairwell (where the building has one) and its stair sign.
+
+**People and interactions per venue.** Staff are stationary keepers like the market's (a pose and a look from the street cast, killable; the server holds only alive or down and the respawn timer, owned by the room). The look comes first. Gameplay follows, one small PR per venue, after the owner signs off on it:
+- **Bodega and mini-mart:** a clerk behind the counter. Buy snacks and first-aid wraps through the market's goods and counter panel (`shared/market`). Hold up the clerk (aim at them, like the bank's hold-up) for the register's cash and a heat bump. Scratch cards later ($2, server-seeded odds).
+- **Beach bar:** a bartender, drinks through `BARS`, patrons seated on the out-facing stools (the seated pose from blackjack), the radio playing. The pool table is decorative at first.
+- **Gun store:** a clerk. With `ARMORY=street` this is where guns and ammo are bought (the open "guns as pickups" item). The range scores shots at its targets.
+- **Pawn shop:** sells random street items and buys heist loot.
+- **Fish market:** sells your speared catch for `catchCash`, which today only pays at the reef.
+- **Auto repair and boat service:** pay to repair your car or boat.
+- **Diner:** a waiter, patrons in booths, food restores health (the market's snack good). Coffee from the ventanita.
+- **Barber:** the hook for the online track's character customization later; a barber and a customer in the chair now.
+- **Laundromat, pharmacy, surf shop, offices, flats:** ambient people (a patron folding, a pharmacist, a clerk, desk workers seated). Pharmacy sells wraps.
+- **Online-ready rules:** keepers, tills and timers belong to the `Room` and dispose with it. Prices are constants or room options. Cash goes through `Wallet`. Names go in event messages, not the snapshot.
+
+**Phases** (one PR each, screenshots in the real game on Low and Medium for every visual PR; effort is rough thread-days):
+1. **Venue system** (Opus, about 1): `venues.ts`, the template hook in `walkInPlan`, palettes and signs, the rules tests. Fixes along the way: Biscayne Tower's flats, the empty Mangle Café shell (a first diner pass), bedrooms in houses 1 and 2.
+2. **The beach bar** (Opus, about 1.5 to 2, `full-ci`: protocol bump for the glass and chunk ids): `openFront`, the roll-up kit piece, the template, the `BARS` zone, sign, map POI rename.
+3. **The bodega and the mini-mart** (Sonnet, about 1 to 1.5): the convenience template with its two palettes, the retail atlas, coolers and the counter cage.
+4. **Mainland street venues** (Sonnet, about 1.5): the Cuban diner (within its perf cap), laundromat, barber and pawn split, fish market, auto repair.
+5. **Harbor Key and Lantern venues** (Sonnet, about 1.5 to 2, maybe two PRs): gun store and range, pharmacy, surf shop, boat service, the four households.
+6. **Towers** (Sonnet, about 1): lobbies by tenant, flat and office styles, the bank's offices.
+7. **Far windows** (Sonnet, about 0.5): venue profiles in `shop-rooms.ts`.
+8. **Staff and interactions** (Sonnet or Opus, about 0.5 to 1 each, after sign-off): keepers first, then bodega buy and hold-up, bar patrons, gun store with `ARMORY=street`, fish selling, repairs.
+
+The look (1 to 7) is about 8 to 10 thread-days. Interactions are extra and come one at a time.
+
+**Risks.** Boxes only go so far: up close a box barber chair or pool table reads as placeholder, so those five sourced models matter most. If they don't turn up clean, those venues will look good from the door and plain up close. The Low triangle headroom is shared with every other feature, so the per-venue caps are hard limits. The café sits in the perf view and is the one to watch.
+
+**Open questions for the owner:** the venue list (swap anything: liquor store, nail salon, tattoo parlour and gym are the obvious alternatives); whether shop hold-ups should exist in Free Roam (heat applies only when police are on); and whether the bar should get a name now or wait for the game's rename.
+
 **M7. Polish**
 A credits screen (required by CC BY), phone controls, quality tuning, and a 30-minute soak test with 16 bot players.
 
