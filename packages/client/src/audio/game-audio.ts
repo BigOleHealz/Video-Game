@@ -336,7 +336,7 @@ export class GameAudio {
     this.droneSounds = new DroneSounds(this.bus);
     this.wind = new WindRush(this.bus);
     this.jetWings = new JetWingSounds(this.bus);
-    this.jetpackSounds = new JetpackSounds(this.bus);
+    this.jetpackSounds = new JetpackSounds(this.bus, this.bank);
     this.jets = new JetSounds(this.bus, this.bank);
     this.lockTone = new LockTone(this.bus);
     this.rockets = new RocketSounds(this.bus, this.bank, ROCKET_LOOP(ROCKET_SPEED));

@@ -4397,6 +4397,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         unposeLadder(avatar);
       }
       wingsuitView.unpose(id);
+      jetPose.unpose(id);
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
       else loco.update(frameDt, avatar.position, swimmers.has(id) && !seating, riderFrames.has(id) || !!seating);
       // Flying on the jetpack: the body leans into its flight, before the pack and the guns are placed from the bones.
@@ -4693,7 +4694,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       jetWings: jetWingSounds,
       jetpacks: [...remotes, ...(self ? [{ ...self, id: playerId }] : [])].filter((p) => isJetting(p) && (p.jetThrust ?? 0) > 0).map((p) => {
         const at = avatars.get(p.id)?.position ?? p;
-        return { id: p.id, x: at.x, y: at.y, z: at.z, vx: p.vx, vz: p.vz, thrust: p.jetThrust ?? 0 };
+        return { id: p.id, x: at.x, y: at.y, z: at.z, vx: p.vx, vy: p.vy ?? 0, vz: p.vz, thrust: p.jetThrust ?? 0, ...(p.id === playerId ? { own: true } : {}) };
       }),
       indoors: !!indoors || !!casino || inClub,
       walkers: [...remotes, ...(self ? [{ ...self, x: avatars.get(playerId)?.position.x ?? self.x, z: avatars.get(playerId)?.position.z ?? self.z, id: playerId, health: selfSnap?.health ?? 1, vehicle: inside }] : [])].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, active: p.vehicle === 0 && p.health > 0 && !p.down })).concat(peds.map((p) => ({ id: PED_AUDIO_ID + p.id, x: p.x, y: p.y, z: p.z, active: p.health > 0 && !p.down }))),

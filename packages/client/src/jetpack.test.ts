@@ -5,7 +5,7 @@ import { easeLean, jetLean, JET_MAX_LEAN, JetPose } from './jet-pose';
 import { JET_LOW, jetGauge } from './jetpack-hud';
 import { exhaustGeometry, FLAME_LENGTH, flameLength, JetpackView, packGeometry } from './jetpack-view';
 import { isScreenOnly } from './screen-only';
-import { jetpackRoar, roarTone } from './audio/jetpack-roar';
+import { jetpackRoar, roarTone, thrustMix } from './audio/jetpack-roar';
 
 const flying = { jetpack: true, mode: MoveMode.Fall, side: JET_SIDE };
 
@@ -68,6 +68,31 @@ describe('jetpack lean', () => {
       pose.apply(1, avatar, false, 0, 0, 1 / 30);
     }
     expect(pelvis.quaternion.angleTo(new THREE.Quaternion())).toBeLessThan(0.01);
+  });
+  it('never stacks the lean when the clips leave the pelvis alone (the held air frame), so the body never flips', () => {
+    // The mixer only rewrites a bone whose keyframe changes: with the air frame held, nothing resets the pelvis
+    // between frames. Before the fix each frame's lean went on top of the last and the flyer tumbled end over end.
+    const avatar = new THREE.Group();
+    const pelvis = new THREE.Bone();
+    pelvis.name = 'Bip01_Pelvis';
+    avatar.add(pelvis);
+    const pose = new JetPose();
+    let most = 0;
+    for (const [vx, vz] of [[JET_BOOST_SPEED, 0], [0, -JET_BOOST_SPEED], [-JET_BOOST_SPEED * 0.6, JET_BOOST_SPEED * 0.6]] as const) {
+      for (let i = 0; i < 300; i++) {
+        pose.unpose(1);
+        pose.apply(1, avatar, true, vx, vz, 1 / 60);
+        most = Math.max(most, pelvis.quaternion.angleTo(new THREE.Quaternion()));
+      }
+    }
+    expect(most).toBeLessThanOrEqual(JET_MAX_LEAN + 1e-3);
+    // Hovering still: it levels back out.
+    for (let i = 0; i < 300; i++) {
+      pose.unpose(1);
+      pose.apply(1, avatar, true, 0, 0, 1 / 60);
+    }
+    pose.unpose(1);
+    expect(pelvis.quaternion.angleTo(new THREE.Quaternion())).toBeLessThan(1e-6);
   });
 });
 
@@ -175,5 +200,14 @@ describe('jetpack roar', () => {
     expect(t.level).toBeLessThan(b.level);
     expect(h.bright).toBeLessThan(t.bright);
     expect(t.bright).toBeLessThan(b.bright);
+  });
+  it('layers a burn, a rumble that grows with thrust, and a hiss; all silent off', () => {
+    const off = thrustMix(JetThrust.Off);
+    expect(off.body + off.rumble + off.hiss).toBe(0);
+    const [h, t, b] = [thrustMix(JetThrust.Hover), thrustMix(JetThrust.Thrust), thrustMix(JetThrust.Boost)];
+    expect(h.rumble).toBeLessThan(t.rumble);
+    expect(t.rumble).toBeLessThan(b.rumble);
+    expect(h.bodyRate).toBeLessThan(b.bodyRate);
+    for (const m of [h, t, b]) expect(m.hiss).toBeGreaterThan(0);
   });
 });
