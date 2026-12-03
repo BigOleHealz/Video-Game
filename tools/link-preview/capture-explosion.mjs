@@ -1,4 +1,4 @@
-/* global process, window, console */
+/* global process, window, console, requestAnimationFrame */
 /**
  * Captures the F-35 breaking up in the air after a hit, frame by frame, for the link-preview image and clip.
  * The jet flies a straight line (its pose is overridden each step, debug.aircraftPose), is seen whole, then goes `wrecked`:
@@ -30,7 +30,7 @@ const page = await browser.newPage({ viewport: { width: Number(w), height: Numbe
 await page.goto(`${process.env.GAME_URL ?? 'http://localhost:8788/'}?play&quality=high&webgl&time=19.6&military`);
 await page.waitForFunction(() => (window.__game?.snapshots ?? 0) > 2, null, { timeout: 240_000 });
 await page.addStyleTag({ content: 'body > *:not(canvas){visibility:hidden !important}' });
-const place = (i) => page.evaluate(([i, p, view]) => { const g = window.__game; g.view = view; g.aircraftPose[p.id] = p.pose; }, [i, { id: ID, pose: pose(i, HIT) }, VIEW]);
+const place = (i) => page.evaluate(([, p, view]) => { const g = window.__game; g.view = view; g.aircraftPose[p.id] = p.pose; }, [i, { id: ID, pose: pose(i, HIT) }, VIEW]);
 // Let the base's models stream in with the camera near the apron, then bring the jet whole into frame.
 await page.evaluate(() => { window.__game.view = [-200, 4, -250, -217, 2.2, -268]; });
 await page.waitForTimeout(30_000);
