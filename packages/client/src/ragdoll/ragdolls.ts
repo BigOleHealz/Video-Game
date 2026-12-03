@@ -246,6 +246,10 @@ export class Ragdolls {
   private blasts: BlastRecord[] = [];
   /** People the server says falling rubble crushed: id, and the snapshot tick it said so. */
   private crushes = new Map<number, number>();
+  /** People the server says a fall killed: id, and the snapshot tick it said so. */
+  private splats = new Map<number, number>();
+  /** Told when someone drawn is killed by a fall, as they go limp (before they're flattened): their key. */
+  onSplatDeath?: (key: string) => void;
   /** Told when someone drawn is crushed under rubble, as they go limp (before they're flattened): their key. */
   onCrushDeath?: (key: string) => void;
   private accumulator = 0;
@@ -345,6 +349,11 @@ export class Ragdolls {
     this.crushes.set(target, tick);
   }
 
+  /** A fall killed `target` (server snapshot `splatted`), said at `tick`. */
+  splat(target: number, tick: number): void {
+    this.splats.set(target, tick);
+  }
+
   /** Whether `key`'s body is flattened under rubble (for tests and the gore). */
   crushed(key: string): boolean {
     return this.people.get(key)?.limp?.squash != null || !!this.cache.get(key)?.squash;
@@ -372,6 +381,7 @@ export class Ragdolls {
     while (this.shots.length && this.shots[0]!.tick < oldest) this.shots.shift();
     while (this.blasts.length && this.blasts[0]!.tick < oldest) this.blasts.shift();
     for (const [id, tick] of this.crushes) if (tick < oldest - SHOT_WINDOW) this.crushes.delete(id);
+    for (const [id, tick] of this.splats) if (tick < oldest - SHOT_WINDOW) this.splats.delete(id);
     for (const [key, c] of this.cache) if (this.clock - c.at > CACHE_SECONDS) this.cache.delete(key);
     for (const [key, m] of this.marks) if (this.clock - m.at > CACHE_SECONDS) this.marks.delete(key);
     this.underCars();
@@ -609,6 +619,8 @@ export class Ragdolls {
   private cause(s: PersonState): Impact {
     const crushed = this.crushes.get(s.id);
     if (!s.alive && crushed !== undefined && crushed <= s.tick + CAUSE_WINDOW && crushed >= s.tick - SHOT_WINDOW) return { kind: 'crush' };
+    const splat = this.splats.get(s.id);
+    if (!s.alive && splat !== undefined && splat <= s.tick + CAUSE_WINDOW && splat >= s.tick - SHOT_WINDOW) return { kind: 'splat' };
     return chooseImpact({ id: s.id, x: s.x, z: s.z }, s.tick, this.shots, this.blasts, this.carList);
   }
 
@@ -772,6 +784,11 @@ export class Ragdolls {
     // Crushed: gore first (limbs and head off the whole body), then the weight flattens what's left.
     if (impact.kind === 'crush') {
       this.onCrushDeath?.(p.key);
+      limp.squash = 0;
+    }
+    // Killed by a fall: the blood bursts as they hit, and the body is flattened by the landing.
+    if (impact.kind === 'splat') {
+      this.onSplatDeath?.(p.key);
       limp.squash = 0;
     }
   }
@@ -1296,7 +1313,7 @@ export function applyImpact(bodies: RAPIER.RigidBody[], impact: Impact, key: str
     }
     return;
   }
-  if (impact.kind === 'crush') {
+  if (impact.kind === 'crush' || impact.kind === 'splat') {
     // Driven straight down by the weight: the legs fold under, the top of the body is slammed to the ground, arms flung out.
     bodies.forEach((b, i) => {
       const a = (hash(key + i) - 0.5) * Math.PI * 2;

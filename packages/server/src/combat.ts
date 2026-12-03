@@ -5,6 +5,7 @@ import {
   Stance,
   DOG_HEALTH,
   bailDamage,
+  FALL_GIB_DROP,
   fallDamage,
   aimRay,
   sightsAtEye,
@@ -490,6 +491,8 @@ export class Combat {
   /** Building collapses' falling lumps, which crush whoever they land on. */
   readonly rubble = new FallingRubble();
   private squashed: number[] = [];
+  /** Who a fall killed since the last snapshot (takeSplatted). */
+  private splatted: number[] = [];
   /** Burning vehicles: the tick each one explodes. */
   readonly burning = new Map<number, number>();
   /** People on fire, by id. */
@@ -2069,7 +2072,13 @@ export class Combat {
 
   /** A hard landing from a fall: the sim already has them down; this holds them down for a knockdown and hurts them by the drop. */
   hardLanding(id: number, drop: number, tick: number): void {
+    const p = this.sim.players.get(id);
+    const alive = !!p && !isDead(p);
     this.holdDown(id, fallDamage(drop), tick);
+    // A fall that kills splats them: flattened in a burst of blood; from FALL_GIB_DROP the body comes apart as under rubble.
+    if (!alive || !p || !isDead(p)) return;
+    const list = drop >= FALL_GIB_DROP ? this.squashed : this.splatted;
+    if (list.length < 255) list.push(id);
   }
 
   /**
@@ -2335,6 +2344,13 @@ export class Combat {
       const attacker = by && this.sim.players.has(by) ? by : 0;
       if (this.hurt(id, CRUSH_DAMAGE, tick, attacker) && this.squashed.length < 255) this.squashed.push(id);
     });
+  }
+
+  /** Who a fall killed since the last snapshot (by id), for the splat. */
+  takeSplatted(): number[] {
+    const out = this.splatted;
+    this.splatted = [];
+    return out;
   }
 
   /** Who falling rubble crushed since the last snapshot (by id), for the gore. */
