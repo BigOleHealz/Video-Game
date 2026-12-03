@@ -46,11 +46,16 @@ export class AssetLibrary {
   private shared = new Map<string, { texture: Promise<THREE.Texture>; holders: number }>();
   private sharedKeys = new WeakMap<THREE.Texture, string>();
   private textureLoader = new THREE.TextureLoader();
+  /** How long each texture-set map took from request to a texture (download plus transcode), for perf reports. */
+  readonly mapLoads: { file: string; ms: number }[] = [];
   /** Largest ORM (roughness/AO) map side the tier draws (QualityProfile.ormTextureSize). */
   ormSize: 512 | 1024 = 1024;
 
   constructor(renderer: THREE.WebGPURenderer) {
-    this.ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
+    // The loader defaults to 4 transcoder threads. ETC1S transcodes in ~10 ms a map, so one or two keep up, and four
+    // (per client) starved the main thread on small CPUs: two e2e clients on a CI runner fell behind on snapshots.
+    const cores = typeof navigator === 'undefined' ? 4 : navigator.hardwareConcurrency || 4;
+    this.ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).setWorkerLimit(cores >= 8 ? 2 : 1);
     this.ktx2.detectSupport(renderer);
     this.loader = new GLTFLoader().setKTX2Loader(this.ktx2).setMeshoptDecoder(MeshoptDecoder);
   }
@@ -109,11 +114,18 @@ export class AssetLibrary {
     const key = `${file}|${o.srgb ? 's' : 'l'}|${o.tile ?? 1}|${o.anisotropy}`;
     let entry = this.shared.get(key);
     if (!entry) {
-      const texture = this.textureLoader.loadAsync(BASE + file).then((t) => {
+      // Material sets are built as KTX2 (tools/assets/src/ktx2.ts): they stay block-compressed on the GPU, a quarter to an
+      // eighth of the RGBA8 an image unpacks to. The transcode runs in the loader's workers, off the main thread.
+      const started = performance.now();
+      const load = file.endsWith('.ktx2') ? this.ktx2.loadAsync(BASE + file) : this.textureLoader.loadAsync(BASE + file);
+      const texture = load.then((t) => {
+        this.mapLoads.push({ file, ms: performance.now() - started });
+        t.name = file;
         t.wrapS = t.wrapT = THREE.RepeatWrapping;
         t.repeat.setScalar(1 / (o.tile ?? 1));
         t.anisotropy = o.anisotropy;
-        if (o.srgb) t.colorSpace = THREE.SRGBColorSpace;
+        // Built files carry their own colour space too (sRGB colour maps, linear data maps); this keeps both kinds right.
+        t.colorSpace = o.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         this.sharedKeys.set(t, key);
         return t;
       });
@@ -144,7 +156,10 @@ export class AssetLibrary {
     if (!file) return Promise.reject(new Error(`asset ${id} is not in the manifest`));
     let gltf = this.cache.get(file);
     if (!gltf) {
-      gltf = this.loader.loadAsync(BASE + file);
+      gltf = this.loader.loadAsync(BASE + file).then((g) => {
+        frontFaceCards(g.scene);
+        return g;
+      });
       this.cache.set(file, gltf);
     }
     return gltf;
@@ -157,7 +172,10 @@ export class AssetLibrary {
     if (!file) throw new Error(`asset ${id} is not in the manifest`);
     let gltf = this.cache.get(file);
     if (!gltf) {
-      gltf = this.loader.loadAsync(BASE + file);
+      gltf = this.loader.loadAsync(BASE + file).then((g) => {
+        frontFaceCards(g.scene);
+        return g;
+      });
       this.cache.set(file, gltf);
     }
     const { scene } = await gltf;
@@ -188,6 +206,19 @@ export class AssetLibrary {
     this.shared.clear();
     this.ktx2.dispose();
   }
+}
+
+/**
+ * A Rocketbox character's alpha cards (hair, lashes, beards; material `<model>_opacity`) drawn front side only. Drawn
+ * double-sided, the back of every card behind the scalp lit black through the gaps in the front ones: dark flecks
+ * all over the hair up close.
+ */
+export function frontFaceCards(scene: THREE.Object3D): void {
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m.name.endsWith('_opacity')) m.side = THREE.FrontSide;
+  });
 }
 
 export function disposeObject(object: THREE.Object3D): void {

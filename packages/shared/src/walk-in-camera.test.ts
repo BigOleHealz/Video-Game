@@ -14,8 +14,11 @@ describe('walkInRoomAt (the camera indoors)', () => {
     const plans = sim.destruction.buildings.map((b) => b.plan);
     const deco = sim.destruction.buildings.find((b) => b.id === 'deco-w1')!.plan;
     const [g, first] = deco.levels;
-    const room = deco.rooms.find((r) => r.storey === 0 && !(deco.stairwell && r.x0 < deco.stairwell.hole.x1 && r.x1 > deco.stairwell.hole.x0 && r.z0 < deco.stairwell.hole.z1 && r.z1 > deco.stairwell.hole.z0))!;
-    const [x, z] = [(room.x0 + room.x1) / 2, (room.z0 + room.z1) / 2];
+    // A point on the street floor in the corner away from the stairwell's opening.
+    const { inner } = deco;
+    const h = deco.stairwell!.hole;
+    const x = (h.x0 + h.x1) / 2 > (inner.x0 + inner.x1) / 2 ? inner.x0 + 1 : inner.x1 - 1;
+    const z = (h.z0 + h.z1) / 2 > (inner.z0 + inner.z1) / 2 ? inner.z0 + 1 : inner.z1 - 1;
     expect(walkInRoomAt(plans, x, z, 0)?.ceiling).toBe(g!.ceiling);
     expect(walkInRoomAt(plans, x, z, first!.floor)?.ceiling).toBe(first!.ceiling);
     // Above the roof and out in the street there is no room.
@@ -37,9 +40,11 @@ describe('Physics.sphereCast', () => {
     const sim = new Simulation(CITY);
     const b = sim.destruction.buildings.find((x) => x.id === 'house-1')!;
     const f = b.footprint;
-    // From the middle of the house towards the west wall, at head height.
-    const toWall = f.x - (b.plan.inner.x0);
-    const t = sim.physics.sphereCast(f.x, 1.5, f.z, -1, 0, 0, 20, 0.2);
+    // From the middle of the house's west room towards the west wall, at head height.
+    const west = b.plan.rooms.filter((r) => r.storey === 0).reduce((a, r) => (r.x0 < a.x0 ? r : a));
+    const x = (west.x0 + west.x1) / 2;
+    const toWall = x - b.plan.inner.x0;
+    const t = sim.physics.sphereCast(x, 1.5, f.z, -1, 0, 0, 20, 0.2);
     expect(t).toBeLessThan(toWall);
     expect(t).toBeGreaterThan(toWall - 1);
     // Straight up from the street, nothing.

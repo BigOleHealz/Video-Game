@@ -1,3 +1,4 @@
+import { serverOrigin } from './server-origin';
 import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from '@game/shared';
 
 export interface ConnectionEvents {
@@ -88,6 +89,11 @@ export class Connection {
     if (this.open) this.ws!.send(encode({ type: MessageType.DrinkAction, bar }));
   }
 
+  /** Use a Zombie Survival buy point (an index into ZOMBIE_SHOP). */
+  sendZombieBuy(spot: number): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.ZombieAction, spot }));
+  }
+
   sendGear(action: number, item: number): void {
     if (this.open) this.ws!.send(encode({ type: MessageType.GearAction, action, item }));
   }
@@ -139,12 +145,7 @@ export class Connection {
   };
 }
 
-/** The game server's origin: same host in dev (Vite proxies /ws and /api), or VITE_SERVER_URL in production. */
-export function serverOrigin(): string {
-  const override = new URLSearchParams(location.search).get('server');
-  const base = override ?? (import.meta.env.VITE_SERVER_URL as string | undefined) ?? location.origin;
-  return new URL(base.includes('://') ? base : `https://${base}`).origin;
-}
+export { serverOrigin };
 
 /** The socket URL. `?v=` tells the server we send a Join first, and lets it refuse another build with CloseCode.Version. */
 export function serverUrl(): string {

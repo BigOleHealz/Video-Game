@@ -1,5 +1,6 @@
 import type { AccountService } from '../accounts/service';
 import { FakeBuildRunner, type BuildRunner } from './builds';
+import { GitHubBuilds } from './github';
 import { FakePayments, type Payments } from './payments';
 import { StripePayments } from './stripe';
 import { DEFAULT_FR_CONFIG, FeatureRequestService, type FrConfig } from './service';
@@ -43,6 +44,14 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
   if (env.FR_FAKE_BUILDS === '1') {
     if (google) throw new Error('FR_FAKE_BUILDS is for dev and tests only: unset it where GOOGLE_CLIENT_ID is set');
     builds = new FakeBuildRunner(Number(env.FR_FAKE_BUILD_MS) || 3000);
+  }
+  const ghToken = env.FR_GITHUB_TOKEN?.trim();
+  if (ghToken) {
+    if (builds) throw new Error('Set either FR_FAKE_BUILDS or FR_GITHUB_TOKEN, not both');
+    const repo = env.FR_GITHUB_REPO?.trim();
+    const secret = env.FR_CALLBACK_SECRET?.trim();
+    if (!repo || !secret) throw new Error('GitHub builds need FR_GITHUB_REPO and FR_CALLBACK_SECRET with FR_GITHUB_TOKEN');
+    builds = new GitHubBuilds({ token: ghToken, repo, callbackSecret: secret, ref: env.FR_GITHUB_REF?.trim() || undefined });
   }
 
   const service = new FeatureRequestService({
