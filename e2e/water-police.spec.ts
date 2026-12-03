@@ -29,6 +29,7 @@ interface GameDebug {
   wanted: { stars: number; phase: string } | null;
   vehicles: { id: number; x: number; z: number; model?: number; police: boolean; siren: boolean }[];
   boatBars: number;
+  health: number;
   press(code: string, down: boolean): void;
   aim(x: number, y: number, z: number): boolean;
   setYaw(yaw: number): void;
@@ -72,15 +73,19 @@ test('a wanted swimmer brings out a police boat, lights flashing, that closes in
 
   // Still wanted on arrival: a player shot dead on the way respawns, and boats need a wanted swimmer.
   expect(await game(page, (g) => g.wanted?.stars ?? 0), 'still wanted in the water').toBeGreaterThan(0);
+  console.log(`water-police: in the water with ${await game(page, (g) => g.health)} health`);
 
-  // A patrol boat comes for them, siren on and its light bar drawn, and closes to hailing range.
+  // A patrol boat comes for them, siren on and its light bar drawn, and closes to hailing range. Distance and siren are
+  // read together: two reads a software-rendered frame apart could straddle the moment the boat stood down. Each miss
+  // says why (the player's health and stars), so a failure shows whether they were shot dead or lost the star.
   const patrol = () => game(page, (g) => {
     const me = g.self!;
     const boats = g.vehicles.filter((v) => v.police && v.model === 1).map((v) => ({ ...v, d: Math.hypot(v.x - me.x, v.z - me.z) }));
-    return boats.sort((a, b) => a.d - b.d)[0] ?? null;
+    const b = boats.sort((a, c) => a.d - c.d)[0];
+    const why = `health ${g.health}, stars ${g.wanted?.stars ?? 0}, at ${me.x.toFixed(1)},${me.z.toFixed(1)}`;
+    if (!b) return `no patrol boat (${why})`;
+    return b.d < 25 && b.siren && g.boatBars > 0 ? 'closed in, lights flashing' : `boat ${b.d.toFixed(1)} m off, siren ${b.siren}, ${g.boatBars} light bars drawn (${why})`;
   });
-  await expect.poll(async () => (await patrol())?.d ?? Infinity, { timeout: 60_000, intervals: [250] }).toBeLessThan(25);
-  expect((await patrol())!.siren).toBe(true);
-  expect(await game(page, (g) => g.boatBars)).toBeGreaterThan(0);
+  await expect.poll(patrol, { timeout: 60_000, intervals: [250] }).toBe('closed in, lights flashing');
   expect(errors).toEqual([]);
 });

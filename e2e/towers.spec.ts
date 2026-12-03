@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { TOWERS } from '../packages/shared/src/towers/geometry';
 import { expect as baseExpect, test, type BrowserContext, type Page } from './fixtures';
 
 const expect = baseExpect.configure({ timeout: 30_000 });
@@ -80,9 +81,12 @@ test('a player goes into Hotel Maravela, rides the lift, and comes back down; th
   await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
 
   // The lift core is in the lobby's south-west corner; one ride goes to floor 18, where only the other player is hidden.
-  await walkTo(a, -21, -21.4, 1);
-  await walkTo(a, -22.18, -21.4, 0.5); // a second, short walk: a run-up carries a player a metre past a close target
-  await expect.poll(async () => { const s = (await game(a, (g) => g.self))!; return Math.hypot(s.x + 22.18, s.z + 21.26); }).toBeLessThan(1.3);
+  // Waypoints come from the tower's own data: hard-coded ones went stale when #523 moved the core for the wider stair,
+  // and the walk ran into the core's side.
+  const hotel = TOWERS.find((t) => t.id === 'maravela')!;
+  await walkTo(a, hotel.liftOut.x, hotel.liftOut.z, 1);
+  await walkTo(a, hotel.lift.x, hotel.lift.z, 0.5); // a second, short walk: a run-up carries a player a metre past a close target
+  await expect.poll(async () => { const s = (await game(a, (g) => g.self))!; return Math.hypot(s.x - hotel.lift.x, s.z - hotel.lift.z); }).toBeLessThan(hotel.lift.radius);
   await tapUse(a);
   await expect.poll(() => game(a, (g) => g.towerRoom)).toBe('maravela:18');
   await expect.poll(() => game(b, (g) => g.shownRemotes)).not.toContain(idA);
