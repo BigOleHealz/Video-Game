@@ -562,6 +562,49 @@ A first-person camera from the head bone, with a separate arms-and-weapon view m
 **D5. More impacts**
 Hydrants, posts, signs, small trees and street furniture knock over (the HANDOFF list), reusing the glass event path. Blood and damage in the water reuse the sea-life blood cloud.
 
+### Weapon and gadget selector (planned, not built)
+
+The owner's ask from 2026-12-03: rethink how a player picks a weapon or gadget, without copying the radial wheel other open-world games use. Mockups only so far; nothing is built until the owner picks one.
+
+**Today.** 20 carried things share one row of small labels above the ammo (`hud.ts` `showSlots`) and a key each: 1 to 0, minus, equals and the right bracket for the first thirteen, F for the next throwable, J, K and L for the drones, Q for the next weapon. Jetpack (V), jet wing (X), wingsuit (Shift in the air) and parachute (Space) are separate. On phones the row is hidden behind the MORE panel. The mouse wheel is already camera zoom, and the game can't pause (rooms are live), so any picker has to be quick and must not freeze time.
+
+Every option groups the arsenal the same way: **Hands** (fists, bat, sword), **Sidearms** (sidearm, SMG), **Long guns** (carbine, shotgun, sniper, LMG), **Heavy** (RPG, Stinger, flamethrower, mortar), **Throw & plant** (grenade, Molotov, C4, mine), **Remote** (camera drone, bomb drone, robot dog) and **Gear** (jetpack, jet wing, wingsuit, parachute, in green). Mockups are drawn over real in-game frames, in the Storm lobby's look (dark panels, orange accent, Saira and mono labels), at 1920×1080 and on an iPhone in landscape. They're in the project files under `weapon-selector/`. Icons in the mockups are from game-icons.net (CC BY 3.0); a real build would credit them or draw our own.
+
+**A. Corner fan** (`a-corner-fan-desktop.png`, `a-corner-fan-phone.png`)
+A quarter-circle fan that unfolds from the bottom-right corner, not a pie in the middle of the screen. The inner ring holds the seven groups; the outer arc shows the weapons in the hovered group as cards, with the hovered one named large.
+- Desktop: hold Tab, sweep the mouse round the fan to pick a group, push out to pick a weapon, release to equip. 1 to 7 jump to a group; Q stays last weapon.
+- Phone: press the weapon chip by the FIRE button and slide; lift the thumb to equip. The fan follows the thumb's natural arc.
+- Pros: one gesture, fast once learned, keeps the middle of the screen (the target) clear, fits the right thumb well.
+- Cons: still a radial gesture, so it's the closest to the thing we're avoiding; seven groups make a cramped inner ring; it covers the phone's right-hand buttons while open.
+
+**B. Loadout board** (`b-loadout-board-desktop.png`, `b-loadout-board-phone.png`)
+A full grid: one column per group, one tile per weapon with its ammo, the one in hand tagged.
+- Desktop: hold Tab, move the highlight with the mouse or WASD, release to equip. Without Tab, 1 to 7 jump to a column and pressing the same number again steps down it.
+- Phone: tap the weapon chip, the board opens as a sheet, tap a tile.
+- Pros: shows everything at once with ammo, easiest to learn, grows to any number of weapons, simplest to build and test.
+- Cons: covers most of the screen while the world keeps running, so it's slow mid-fight; finding a tile by eye takes longer than a reflex.
+
+**C. Holsters** (`c-holsters-desktop.png`, `c-holsters-phone.png`)
+Each group lives where it's worn on the character: long guns on the back, heavy on the shoulder, sidearms on the hip, throwables on the chest rig, remotes on the wrist, melee in the hands, gear in the pack. Callout lines join each holster on the body to a card.
+- Desktop: hold Tab, the camera eases to the shoulder, flick toward a holster, flick again for the next thing in it, release to draw.
+- Phone: hold the weapon chip and drag toward a holster card.
+- Pros: the most original and the most in-world; it teaches where things are worn, and the draw animation could come from the right place.
+- Cons: the directions are arbitrary to learn; it fails in cars, aircraft and boats where the body is hidden; it needs a camera move and per-holster draw animations, so it's the most work.
+
+**D. Pockets and stash** (`d-pockets-desktop.png`, `d-pockets-phone.png`)
+Four pockets are always on screen (bottom centre, replacing the ammo readout), and they hold whatever you choose. Everything else is in the stash, which opens above them.
+- Desktop: 1 to 4 draw a pocket, Q swaps to the last one. Hold Tab for the stash; hover anything and press 1 to 4 to drop it into that pocket.
+- Phone: tap a pocket to draw it (PUBG-style slots players already know). Long-press a pocket to open the stash and drag a weapon onto a pocket.
+- New pickups fill an empty pocket by themselves, so a player who never opens the stash still gets their guns.
+- Pros: the fastest in a fight (one key or one tap, no overlay); four slots on phone fit the bottom edge without touching the right-hand buttons; it fits the planned street armory (start with a bat, guns are pickups) as a natural carry limit later.
+- Cons: one more idea to explain (assigning pockets); swapping to a fifth thing mid-fight takes the stash.
+
+**Gear in every option.** Jetpack, jet wing, wingsuit and parachute are movement, not weapons, and they are already contextual (the air prompt offers wingsuit, jet wing and parachute). Recommended: keep their own keys and touch prompts, and show them in the selector only as status (fuel, available in the air), not as something you equip in place of a gun. J, K and L stay as drone shortcuts.
+
+**Recommendation: D, pockets and stash.** With 20 things carried no single-gesture picker stays quick, and in a fight players use three or four of them. Pockets make that switch one key or one tap with nothing covering the screen, the phone layout comes out cleanest, and the stash is B's grid, so it also covers "show me everything". B on its own is the fallback if we want the smallest build. A is the closest to a wheel; C is the most original but breaks in vehicles and costs the most.
+
+**Build notes (when approved).** Client only apart from one change: pockets are a per-player list of four weapon indices the server keeps (so a rejoin keeps them), sent on join and changed by a small event, not in the snapshot. The select path (`input.select`, `combat.equip`) stays as is. Pockets and the stash are DOM, not 3D, so no draw calls. Tab needs `preventDefault` while pointer-locked. The old slot row and the number keys past 4 go once pockets land, so `slotKey` and the MORE panel's slot row change with it. Tests: a unit test for pocket fill and swap rules, and an e2e that drops a weapon into a pocket and draws it.
+
 ## Risks
 
 | Risk | Why it matters | What we do |
