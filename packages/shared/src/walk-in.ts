@@ -1,7 +1,7 @@
 import { createRng } from './rng';
 import type { BlockLayout, Footprint } from './world/block';
 import { venueFurniture } from './walk-in-venues';
-import { venueOf, type VenueKind } from './world/venues';
+import { householdOf, venueOf, type Household, type VenueKind } from './world/venues';
 import { DOOR_OPENINGS, planBuilding, sides, storeys, walkInBase, type Side, type Storeys } from './world/kit-plan';
 
 /**
@@ -70,7 +70,7 @@ export interface WalkInPartition {
   y1?: number;
 }
 
-export type RoomUse = 'shop' | 'stock' | 'cafe' | 'workshop' | 'living' | 'kitchen' | 'bedroom' | 'office' | 'lobby' | 'bar' | 'bodega' | 'venue';
+export type RoomUse = 'shop' | 'stock' | 'cafe' | 'workshop' | 'living' | 'kitchen' | 'bedroom' | 'office' | 'lobby' | 'bar' | 'bodega' | 'venue' | 'open-office' | 'boardroom';
 
 export interface WalkInRoom extends PlanRect {
   storey: number;
@@ -89,7 +89,12 @@ export type FurnitureKind =
   | 'lining' | 'surfboard' | 'life-ring' | 'cooler' | 'counter-cage' | 'cig-rack' | 'atm' | 'hot-counter' | 'news-rack'
   | 'ice-chest' | 'flyers' | 'ceiling-light' | 'floor-boards' | 'floor-checker' | 'floor-tile'
   | 'range-wall' | 'gun-wall' | 'display-case' | 'range-booth' | 'target' | 'kiosk' | 'board-rack' | 'clothes-rail' | 'spinner' | 'slushie'
-  | 'barber-chair' | 'mirror' | 'barber-pole' | 'pawn-wall' | 'ice-table' | 'chest-freezer' | 'tackle-wall' | 'washer' | 'dryer' | 'booth' | 'ventanita';
+  | 'barber-chair' | 'mirror' | 'barber-pole' | 'pawn-wall' | 'ice-table' | 'chest-freezer' | 'tackle-wall' | 'washer' | 'dryer' | 'booth' | 'ventanita'
+  | 'car-lift' | 'car-shell' | 'tool-chest' | 'tyre-rack' | 'rib-boat' | 'outboard'
+  // Households (venues.ts HOUSEHOLDS).
+  | 'bunk-bed' | 'beanbag' | 'toys' | 'grow-tent'
+  // Lobbies by tenant and offices by company.
+  | 'turnstile' | 'key-wall' | 'luggage-cart' | 'plant-wall' | 'mailbox-wall' | 'bike-rack' | 'parcels' | 'cubicle' | 'boardroom-table';
 
 /**
  * One piece of furniture: a box `w` wide (its local x), `d` deep (local z, +z is its front) and `h` tall, standing on
@@ -212,6 +217,30 @@ export function walkInLevels(s: Storeys): WalkInLevel[] {
 
 const SHOPS = new Set(['storefront', 'market', 'fuel']);
 
+/** Who a tower's lobby serves (docs/PLAN.md M6c, "lobbies by tenant"). */
+export type Tenant = 'hotel' | 'corporate' | 'residential';
+/** The company on an office floor, one per storey. */
+export type Company = 'law' | 'startup' | 'call-centre' | 'bank';
+
+export function tenantOf(b: Footprint): Tenant {
+  if (b.name?.startsWith('Hotel')) return 'hotel';
+  if (b.kind === 'hero' || b.kind === 'bank' || (b.kind === 'tower' && b.h >= 26)) return 'corporate';
+  return 'residential';
+}
+
+/** The company on a storey of an office building: the bank's own floors, otherwise picked by the building and floor. */
+export function companyOf(b: Footprint, storey: number): Company {
+  if (b.kind === 'bank') return 'bank';
+  return (['law', 'startup', 'call-centre'] as const)[hash(`${b.id}:${storey}`) % 3]!;
+}
+
+/** What a room's furniture is styled by, beyond its use. */
+interface Flavour {
+  home?: Household | null;
+  tenant?: Tenant;
+  company?: Company | undefined;
+}
+
 /** What each room on a storey is for, by the kind of building. */
 function useFor(b: Footprint, storey: number, index: number): RoomUse {
   if (b.kind === 'cafe') return 'cafe';
@@ -219,6 +248,8 @@ function useFor(b: Footprint, storey: number, index: number): RoomUse {
     // Hotel floors: guest rooms, with a suite's sitting room now and then.
     return (['bedroom', 'bedroom', 'living', 'bedroom'] as const)[(index + storey) % 4]!;
   }
+  // The bank's tower: its top floor's third room is the boardroom (the floors under it are open plan, planned above).
+  if (b.kind === 'bank') return index === 2 ? 'boardroom' : index === 0 ? 'kitchen' : 'office';
   if (b.kind === 'hero' || (b.kind === 'tower' && b.h >= 26)) {
     // Office floors, with a break room and a lounge.
     return (['office', 'office', 'kitchen', 'office', 'living', 'office'] as const)[(index + storey * 2) % 6]!;
@@ -226,6 +257,8 @@ function useFor(b: Footprint, storey: number, index: number): RoomUse {
   if (storey === 0) {
     if (SHOPS.has(b.kind)) return 'shop';
     if (b.kind === 'garage') return 'workshop';
+    const home = householdOf(b.id);
+    if (home) return home.rooms[index % home.rooms.length]!;
     if (b.kind === 'house') return (['living', 'kitchen', 'bedroom', 'bedroom', 'office'] as const)[index % 5]!;
   }
   if (b.kind === 'house') return index % 3 === 2 ? 'office' : 'bedroom';
@@ -342,6 +375,11 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
       rooms.push({ ...rect(l0, l1, s0, s1), storey, use: 'lobby' });
       continue;
     }
+    if (b.kind === 'bank' && storey < lv.length - 1) {
+      // The bank's offices: a security lobby on the street, open-plan floors above it, the boardroom floor on top.
+      rooms.push({ ...rect(l0, l1, s0, s1), storey, use: storey === 0 ? 'lobby' : 'open-office' });
+      continue;
+    }
     const venue = storey === 0 ? venueOf(b.id) : null;
     if (venue) {
       // A venue (venues.ts): one open floor, furnished by its template.
@@ -374,9 +412,21 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
       continue;
     }
     // Rooms in a row along the long axis, two rows deep when the building is deep enough for it.
-    const k = Math.max(1, Math.round(length / 6));
-    const across = snap(cuts(l0, l1, k, seams));
     const twoRows = depth >= 10.5;
+    // A house's street floor has its household's rooms (venues.ts HOUSEHOLDS), a row of them or two.
+    const home = storey === 0 ? householdOf(b.id) : null;
+    const k = home ? Math.ceil(home.rooms.length / (twoRows ? 2 : 1)) : Math.max(1, Math.round(length / 6));
+    let across = snap(cuts(l0, l1, k, seams));
+    if (home) {
+      // A household's partitions keep out of its street doorways: a cut that would land in one moves past its nearer jamb.
+      across = across.map((c) => {
+        for (const d of doors) {
+          const [d0, d1] = alongX ? [d.x0, d.x1] : [d.z0, d.z1];
+          if (d1 - d0 > 0.6 && c > d0 - 0.5 && c < d1 + 0.5) return c - (d0 - 0.5) < d1 + 0.5 - c ? d0 - 0.5 : d1 + 0.5;
+        }
+        return c;
+      });
+    }
     const split = twoRows ? (frontSign > 0 ? s0 + depth * 0.45 : s1 - depth * 0.45) : null;
     if (split !== null) {
       const edges = [l0, ...across, l1];
@@ -487,7 +537,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
       const r: PlanRect = room.venue ? { x0: room.x0 + (room.x0 > inner.x0 + 0.01 ? half : 0), x1: room.x1 - (room.x1 < inner.x1 - 0.01 ? half : 0), z0: room.z0 + (room.z0 > inner.z0 + 0.01 ? half : 0), z1: room.z1 - (room.z1 < inner.z1 - 0.01 ? half : 0) } : room;
       furniture.push(...venueFurniture(room.venue ? { ...venue, kind: room.venue } : venue, { room: r, floor: lv[0]!.floor, ceiling: lv[0]!.ceiling, doors, blocked }));
     }
-    else furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked);
+    else furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked, { home: room.storey === 0 ? householdOf(b.id) : null, tenant: tenantOf(b), company: tenantOf(b) === 'corporate' ? companyOf(b, room.storey) : undefined });
   }
   return { building: b, storeys: s, base, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
 }
@@ -562,10 +612,15 @@ interface Group {
 
 const one = (item: Item, tall = item.h > 1.2): Group => ({ w: item.w, d: item.d, items: [{ ...item, ox: 0, oz: 0 }], tall });
 
-function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }): Group[] {
-  const fabric = pick(rng, FABRIC);
-  const wood = pick(rng, WOOD);
-  const paint = pick(rng, PAINT);
+function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }, flavour: Flavour = {}): Group[] {
+  const home = flavour.home ?? null;
+  const fabric = pick(rng, home?.fabric ?? FABRIC);
+  const wood = pick(rng, home?.wood ?? WOOD);
+  const paint = home ? home.paint : pick(rng, PAINT);
+  if (home) {
+    const own = householdGroups(home, use, room, rng, fabric, wood);
+    if (own) return own;
+  }
   const roomW = room.x1 - room.x0;
   const roomD = room.z1 - room.z0;
   const small = Math.min(roomW, roomD) < 3.2;
@@ -600,10 +655,29 @@ function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }): Group
     case 'venue':
       return [];
     case 'lobby': {
-      // A reception desk against a wall, facing sofas round low tables out in the room, armchairs and plants.
-      const out: Group[] = [one({ kind: 'counter', w: 3.0, d: 0.8, h: 1.1, solid: true, tint: wood }, false)];
-      // A big lobby gets more of everything (about one seating group per 110 m²).
+      // A reception desk against a wall, facing sofas round low tables out in the room, armchairs and plants; then
+      // what its tenant adds (docs/PLAN.md M6c).
+      const tenant = flavour.tenant ?? 'residential';
       const area = roomW * roomD;
+      const out: Group[] = [one({ kind: 'counter', w: 3.0, d: 0.8, h: 1.1, solid: true, tint: tenant === 'corporate' ? 0x2c2f33 : wood }, false)];
+      if (tenant === 'hotel') {
+        out.push(one({ kind: 'key-wall', w: 2.4, d: 0.3, h: 2.2, solid: true, tint: 0x6e4a32 }, true));
+        out.push({ w: 3.4, d: 1.5, items: [
+          { kind: 'bar-counter', w: 3.0, d: 0.7, h: 1.05, solid: true, tint: 0x4a2f20, ox: 0, oz: -0.4 },
+          { kind: 'stool', w: 0.42, d: 0.42, h: 0.75, solid: false, tint: 0x8a2a24, ox: -0.9, oz: 0.35, turn: 2 },
+          { kind: 'stool', w: 0.42, d: 0.42, h: 0.75, solid: false, tint: 0x8a2a24, ox: 0, oz: 0.35, turn: 2 },
+          { kind: 'stool', w: 0.42, d: 0.42, h: 0.75, solid: false, tint: 0x8a2a24, ox: 0.9, oz: 0.35, turn: 2 },
+        ] });
+        for (let i = 0; i < 2; i++) out.push(one({ kind: 'luggage-cart', w: 0.7, d: 1.1, h: 1.8, solid: false, tint: 0xc9a74a }, false));
+      } else if (tenant === 'corporate') {
+        out.push(one({ kind: 'plant-wall', w: Math.min(5, roomW * 0.4), d: 0.25, h: 3.0, solid: false, tint: 0x3f6b33 }, true));
+        out.push(one({ kind: 'turnstile', w: 3.6, d: 0.6, h: 1.0, solid: false, tint: 0xb8bec2 }, false));
+      } else {
+        out.push(one({ kind: 'mailbox-wall', w: 2.2, d: 0.35, h: 1.9, solid: true, tint: 0xa9a28f }, true));
+        out.push(one({ kind: 'bike-rack', w: 2.0, d: 0.6, h: 1.0, solid: false, tint: 0x5f6b73 }, false));
+        out.push(one({ kind: 'parcels', w: 1.0, d: 0.6, h: 0.6, solid: false, tint: 0xb89b6e }, false));
+      }
+      // A big lobby gets more of everything (about one seating group per 110 m²).
       for (let i = 0; i < Math.max(2, Math.round(area / 110)); i++) {
         out.push({ w: 2.4, d: 3.2, free: true, spread: true, items: [
           { kind: 'sofa', w: 2.1, d: 0.9, h: 0.8, solid: true, tint: fabric, ox: 0, oz: -1.15 },
@@ -659,19 +733,150 @@ function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }): Group
         one({ kind: 'rug', w: 1.6, d: 1.1, h: 0.01, solid: false, tint: fabric }, false),
       ];
     }
-    case 'office':
+    case 'open-office': {
+      // An open-plan floor: desk pods spread across the room in the company's style, storage and plants on the walls.
+      const company = flavour.company ?? 'bank';
+      const deskWood = company === 'law' || company === 'bank' ? 0x4a2f20 : company === 'startup' ? 0xe9e6dc : 0x9aa3a8;
+      const out: Group[] = [];
+      const pods = Math.max(2, Math.round((roomW * roomD) / 16));
+      for (let i = 0; i < pods; i++) {
+        if (company === 'call-centre') out.push({ w: 3.2, d: 1.7, free: true, spread: true, items: [
+          { kind: 'cubicle', w: 1.6, d: 1.6, h: 1.3, solid: true, tint: 0x6a7480, ox: -0.8, oz: 0 },
+          { kind: 'cubicle', w: 1.6, d: 1.6, h: 1.3, solid: true, tint: 0x6a7480, ox: 0.8, oz: 0 },
+        ] });
+        else out.push({ w: 3.0, d: 2.6, free: true, spread: true, items: [
+          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: deskWood, ox: -0.72, oz: -0.36, turn: 2 },
+          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: deskWood, ox: 0.72, oz: -0.36, turn: 2 },
+          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: deskWood, ox: -0.72, oz: 0.36 },
+          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: deskWood, ox: 0.72, oz: 0.36 },
+          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: -0.72, oz: -1.05 },
+          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0.72, oz: -1.05 },
+          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: -0.72, oz: 1.05, turn: 2 },
+          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0.72, oz: 1.05, turn: 2 },
+        ] });
+      }
+      for (let i = 0; i < 3; i++) out.push(one({ kind: 'filing', w: 0.5, d: 0.6, h: 1.3, solid: true, tint: 0x8d969c }, true));
+      if (company === 'startup') for (let i = 0; i < 3; i++) out.push(one({ kind: 'beanbag', w: 0.9, d: 0.9, h: 0.6, solid: false, tint: pick(rng, [0xd94f3d, 0xf2c14e, 0x3d7dd9]) }, false));
+      for (let i = 0; i < 3; i++) out.push(one({ kind: 'plant', w: 0.6, d: 0.6, h: 1.6, solid: false, tint: 0x4f7a3c }, false));
+      return out;
+    }
+    case 'boardroom':
       return [
-        { w: 1.4, d: 1.3, items: [
-          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: wood, ox: 0, oz: -0.3 },
-          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0, oz: 0.35, turn: 2 },
-        ] },
-        { w: 1.4, d: 1.3, items: [
-          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: wood, ox: 0, oz: -0.3 },
-          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0, oz: 0.35, turn: 2 },
-        ] },
-        one({ kind: 'filing', w: 0.5, d: 0.6, h: 1.3, solid: true, tint: 0x8d969c }, true),
-        one({ kind: 'plant', w: 0.5, d: 0.5, h: 1.3, solid: false, tint: 0x4f7a3c }, false),
+        { w: 4.6, d: 1.6, free: true, items: [{ kind: 'boardroom-table', w: 4.2, d: 1.0, h: 0.76, solid: true, tint: 0x3a2618, ox: 0, oz: 0 }] },
+        one({ kind: 'wall-tv', w: 1.8, d: 0.12, h: 1.05, solid: false, tint: 0x1d1e20 }, false),
+        one({ kind: 'shelf', w: 1.4, d: 0.4, h: 1.9, solid: true, tint: 0x3a2618 }, true),
+        one({ kind: 'plant', w: 0.6, d: 0.6, h: 1.6, solid: false, tint: 0x4f7a3c }, false),
       ];
+    case 'office': {
+      const company = flavour.company;
+      const desk = company === 'law' || company === 'bank' ? 0x4a2f20 : company === 'startup' ? 0xe9e6dc : wood;
+      if (company === 'call-centre') return [
+        one({ kind: 'cubicle', w: 1.6, d: 1.6, h: 1.3, solid: true, tint: 0x6a7480 }, false),
+        one({ kind: 'cubicle', w: 1.6, d: 1.6, h: 1.3, solid: true, tint: 0x6a7480 }, false),
+        one({ kind: 'cubicle', w: 1.6, d: 1.6, h: 1.3, solid: true, tint: 0x6a7480 }, false),
+        one({ kind: 'filing', w: 0.5, d: 0.6, h: 1.3, solid: true, tint: 0x8d969c }, true),
+      ];
+      const out: Group[] = [
+        { w: 1.4, d: 1.3, items: [
+          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: desk, ox: 0, oz: -0.3 },
+          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0, oz: 0.35, turn: 2 },
+        ] },
+        { w: 1.4, d: 1.3, items: [
+          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: desk, ox: 0, oz: -0.3 },
+          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0, oz: 0.35, turn: 2 },
+        ] },
+      ];
+      if (company === 'law' || company === 'bank') out.push(one({ kind: 'shelf', w: 1.2, d: 0.35, h: 1.9, solid: true, tint: 0x3a2618 }, true));
+      if (company === 'startup') out.push(one({ kind: 'beanbag', w: 0.9, d: 0.9, h: 0.6, solid: false, tint: pick(rng, [0xd94f3d, 0xf2c14e, 0x3d7dd9]) }, false));
+      out.push(one({ kind: 'filing', w: 0.5, d: 0.6, h: 1.3, solid: true, tint: 0x8d969c }, true));
+      out.push(one({ kind: 'plant', w: 0.5, d: 0.5, h: 1.3, solid: false, tint: 0x4f7a3c }, false));
+      return out;
+    }
+  }
+}
+
+/**
+ * A household's own furniture for a room (venues.ts HOUSEHOLDS), or null to furnish it as usual in the household's
+ * palette. Packed against the walls like any room, so the planner's rules (doors clear, tall pieces on partitions) hold.
+ */
+function householdGroups(home: Household, use: RoomUse, room: PlanRect, rng: { next(): number }, fabric: number, wood: number): Group[] | null {
+  const roomW = room.x1 - room.x0;
+  const roomD = room.z1 - room.z0;
+  const sofa = (tint: number): Group => ({ w: 2.2, d: 2.0, items: [
+    { kind: 'sofa', w: 2.1, d: 0.9, h: 0.85, solid: true, tint, ox: 0, oz: -0.55 },
+    { kind: 'coffee-table', w: 1.1, d: 0.6, h: 0.42, solid: true, tint: wood, ox: 0, oz: 0.65 },
+  ] });
+  const tv = one({ kind: 'tv', w: 1.7, d: 0.45, h: 0.55, solid: true, tint: wood }, false);
+  const board = (tint: number): Group => one({ kind: 'surfboard', w: 2.0, d: 0.08, h: 0.52, solid: false, tint }, false);
+  switch (home.kind) {
+    case 'beach-family':
+      if (use === 'living') return [sofa(fabric), tv, one({ kind: 'toys', w: 1.4, d: 1.0, h: 0.3, solid: false, tint: 0xf2c14e }, false), board(0x3d7dd9), one({ kind: 'plant', w: 0.5, d: 0.5, h: 1.4, solid: false, tint: 0x4f7a3c }, false), one({ kind: 'rug', w: 1.8, d: 1.3, h: 0.01, solid: false, tint: 0x9fd0d6 }, false)];
+      if (use === 'bedroom') return [
+        one({ kind: 'bunk-bed', w: 1.05, d: 2.05, h: 1.65, solid: true, tint: 0x3d7dd9 }, true),
+        one({ kind: 'bunk-bed', w: 1.05, d: 2.05, h: 1.65, solid: true, tint: 0xe58a3a }, true),
+        one({ kind: 'toys', w: 1.2, d: 0.9, h: 0.3, solid: false, tint: 0x5aa65a }, false),
+        one({ kind: 'wardrobe', w: 1.0, d: 0.6, h: 1.8, solid: true, tint: wood }, true),
+        one({ kind: 'rug', w: 1.4, d: 1.0, h: 0.01, solid: false, tint: 0xf2c14e }, false),
+      ];
+      return null;
+    case 'retirees':
+      if (use === 'living') return [
+        sofa(fabric),
+        one({ kind: 'armchair', w: 0.9, d: 0.85, h: 0.85, solid: true, tint: pick(rng, home.fabric) }, false),
+        one({ kind: 'armchair', w: 0.9, d: 0.85, h: 0.85, solid: true, tint: pick(rng, home.fabric) }, false),
+        one({ kind: 'shelf', w: 1.2, d: 0.35, h: 1.9, solid: true, tint: wood }, true),
+        one({ kind: 'shelf', w: 1.2, d: 0.35, h: 1.9, solid: true, tint: wood }, true),
+        tv,
+        one({ kind: 'plant', w: 0.5, d: 0.5, h: 1.4, solid: false, tint: 0x4f7a3c }, false),
+        one({ kind: 'rug', w: 2.0, d: 1.4, h: 0.01, solid: false, tint: 0x8a3a3a }, false),
+      ];
+      if (use === 'bedroom') return [
+        // Twin beds with a nightstand between them.
+        { w: 2.6, d: 2.1, items: [
+          { kind: 'bed', w: 0.95, d: 2.05, h: 0.6, solid: true, tint: fabric, ox: -0.8, oz: 0 },
+          { kind: 'nightstand', w: 0.45, d: 0.4, h: 0.55, solid: true, tint: wood, ox: 0, oz: -0.8 },
+          { kind: 'bed', w: 0.95, d: 2.05, h: 0.6, solid: true, tint: fabric, ox: 0.8, oz: 0 },
+        ] },
+        one({ kind: 'wardrobe', w: 1.2, d: 0.6, h: 2.0, solid: true, tint: wood }, true),
+        one({ kind: 'armchair', w: 0.9, d: 0.85, h: 0.85, solid: true, tint: pick(rng, home.fabric) }, false),
+        one({ kind: 'rug', w: 1.6, d: 1.1, h: 0.01, solid: false, tint: 0xc9b79a }, false),
+      ];
+      return null;
+    case 'surfers':
+      if (use === 'living') return [
+        sofa(fabric),
+        tv,
+        one({ kind: 'beanbag', w: 0.9, d: 0.9, h: 0.6, solid: false, tint: 0xd94f3d }, false),
+        one({ kind: 'beanbag', w: 0.9, d: 0.9, h: 0.6, solid: false, tint: 0x2f5d6e }, false),
+        board(0xe07a2f),
+        board(0xf0efe9),
+        board(0x5fb3ad),
+        one({ kind: 'drums', w: 0.6, d: 0.6, h: 0.5, solid: true, tint: 0x3d7dd9 }, false),
+      ];
+      if (use === 'bedroom') return [
+        // A mattress on the floor, a board or two, clothes in a heap (a low rug).
+        one({ kind: 'bed', w: 1.4, d: 2.0, h: 0.42, solid: true, tint: fabric }, false),
+        board(rng.next() < 0.5 ? 0xe9e4d6 : 0xf2c14e),
+        board(0x3d7dd9),
+        one({ kind: 'shelf', w: 1.0, d: 0.35, h: 1.4, solid: true, tint: wood }, true),
+        one({ kind: 'rug', w: 1.2, d: 0.9, h: 0.01, solid: false, tint: pick(rng, home.fabric) }, false),
+      ];
+      return null;
+    case 'grow-house':
+      if (use === 'living') return [
+        one({ kind: 'sofa', w: 2.1, d: 0.9, h: 0.85, solid: true, tint: fabric }, false),
+        tv,
+        one({ kind: 'pallet', w: 1.2, d: 1.0, h: 0.6, solid: true, tint: 0x6e6a62 }, false),
+      ];
+      if (use === 'bedroom') {
+        // Tents wall to wall, each under its lamp, with a walkway down the middle.
+        const out: Group[] = [];
+        const n = Math.max(2, Math.min(4, Math.floor((roomW * roomD) / 6)));
+        for (let i = 0; i < n; i++) out.push(one({ kind: 'grow-tent', w: 1.2, d: 1.2, h: 2.0, solid: true, tint: 0x2a2b2d }, true));
+        out.push(one({ kind: 'drums', w: 1.3, d: 0.65, h: 0.9, solid: true, tint: 0x2f5d8a }, false));
+        return out;
+      }
+      return null;
   }
 }
 
@@ -706,7 +911,7 @@ function edgesOf(r: PlanRect, inner: PlanRect): Edge[] {
 }
 
 /** Places a room's furniture against its walls (and, for free-standing pieces, in rows down the middle), clear of doors. */
-function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[], doors: Doorway[], inner: PlanRect, rng: { next(): number }, out: Furniture[], blocked: PlanRect[] = []): void {
+function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[], doors: Doorway[], inner: PlanRect, rng: { next(): number }, out: Furniture[], blocked: PlanRect[] = [], flavour: Flavour = {}): void {
   // The room inside its partitions' faces.
   const half = PARTITION_THICKNESS / 2;
   const r: PlanRect = {
@@ -749,7 +954,7 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
   };
   const inside = (f: PlanRect): boolean => f.x0 >= r.x0 - 1e-6 && f.x1 <= r.x1 + 1e-6 && f.z0 >= r.z0 - 1e-6 && f.z1 <= r.z1 + 1e-6;
   const start = Math.floor(rng.next() * 4);
-  const groups = groupsFor(room.use, r, rng);
+  const groups = groupsFor(room.use, r, rng, flavour);
   // Rugs go in the middle, under everything else.
   for (const g of groups.filter((x) => x.items[0]!.kind === 'rug')) {
     const cx = (r.x0 + r.x1) / 2;
