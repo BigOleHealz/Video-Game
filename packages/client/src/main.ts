@@ -1,4 +1,4 @@
-import { compilePipelinesInBackground } from './async-pipelines';
+import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelines';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
@@ -88,7 +88,7 @@ import { crewOf, gunnerViewYaw, SeatHud, seatFree, seatRows, type SeatRow } from
 import { CasinoUi } from './casino-ui';
 import { ROULETTE_FELT_Y, rouletteCamera, spotAt, spotPoint } from './casino-roulette';
 import { CASINO_ROOM_FILL, CasinoRoom, stoolEye, TABLE_SEAT } from './casino-room';
-import { captureTowerViews, TowerRoomView, towerDoors } from './tower-room';
+import { captureTowerViews, TowerRoomView, towerDoors, viewKey, type ViewFace } from './tower-room';
 import { HotelLobbyView } from './hotel-lobby';
 import { HotelFloorView } from './hotel-floors';
 import { EstateHousesView } from './estate-houses';
@@ -3655,10 +3655,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       towerRoom?.dispose();
       if (inTower?.tower !== wasTower) {
         for (const t of towerViews.values()) t.dispose();
-        towerViews = inTower && profile.towerView > 0 ? captureTowerViews(renderer, world.scene, inTower.tower, profile.towerView) : new Map();
+        // Synchronous pipelines: the plain sea is a new material, and an async build would leave it undrawn in the one render.
+        const capture = (): Map<string, THREE.RenderTarget> => withSyncPipelines(renderer, () => captureTowerViews(renderer, world.scene, inTower!.tower, profile.towerView));
+        towerViews = inTower && profile.towerView > 0 ? (bay ? bay.withPlainSurface(capture) : capture()) : new Map();
       }
-      const view = inTower ? towerViews.get(inTower.key)?.texture : undefined;
-      towerRoom = !inTower ? null : inTower.tower === 'maravela' ? new HotelFloorView(inTower, haveAssets ? assets : null, { lights: profile.tier !== 'low', textureSize: profile.kitTextureSize, environment: { load: () => interiorLight.load('music-hall'), intensity: HOTEL_ENV } }, view) : new TowerRoomView(inTower, profile.tier !== 'low', view);
+      const view = (face: ViewFace): THREE.Texture | undefined => (inTower ? towerViews.get(viewKey(inTower, face))?.texture : undefined);
+      towerRoom = !inTower ? null : inTower.tower === 'maravela' ? new HotelFloorView(inTower, haveAssets ? assets : null, { lights: profile.tier !== 'low', textureSize: profile.kitTextureSize, environment: { load: () => interiorLight.load('music-hall'), intensity: HOTEL_ENV } }, view) : new TowerRoomView(inTower, profile.tier !== 'low', view('south'));
       if (towerRoom) world.scene.add(towerRoom.group);
     }
 

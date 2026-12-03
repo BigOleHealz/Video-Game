@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { GUEST_FLOOR, GUEST_ROOM, PENTHOUSE, TOWERS, type TowerRoom } from '@game/shared';
 import type { AssetLibrary } from './assets';
+import type { ViewFace } from './tower-room';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, type Placement } from './interior-kit';
 
 /**
@@ -11,8 +12,7 @@ import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, type 
  * before the view, a dining table under a chandelier, a backlit onyx bar and a bedroom behind a slatted walnut screen.
  * Lamps are emissive, plus the room's own point lights from the shared pool (as every tower room has).
  *
- * `view` is what the tower sees out of this floor's windows (captureTowerViews): the south wall in the penthouse, the
- * guest room's east wall on floor 18.
+ * `view` gives what the tower sees out of each face of this floor (captureTowerViews): the penthouse's south and west walls, the guest room's east wall and the corridor's south end on floor 18.
  */
 export class HotelFloorView {
   readonly group = new THREE.Group();
@@ -26,7 +26,7 @@ export class HotelFloorView {
     readonly room: TowerRoom,
     assets: AssetLibrary | null,
     opts: { lights: boolean; textureSize: 512 | 1024; environment?: { load: () => Promise<THREE.Texture | null>; intensity: number } },
-    view?: THREE.Texture,
+    view: (face: ViewFace) => THREE.Texture | undefined = () => undefined,
   ) {
     this.group.name = `hotel-floor:${room.key}`;
     const mats = (this.mats = new InteriorMaterials(assets, opts.textureSize, opts.textureSize === 512 ? 2 : 8));
@@ -255,12 +255,15 @@ function nightstand(b: MergeBuilder, m: Palette, x: number, z: number): void {
   b.add(m.shade, new THREE.CylinderGeometry(0.12, 0.17, 0.22, 20, 1, true), x, 1.0, z);
 }
 
-/** A window wall facing `out` (+x or +z): the view (or lit sheers), bronze mullions, a sill and curtains at its ends. */
-function windowWall(b: MergeBuilder, m: Palette, mats: InteriorMaterials, group: THREE.Group, axis: 'x' | 'z', at: number, from: number, to: number, H: number, view: THREE.Texture | undefined): void {
+/**
+ * A window wall on the room's `out` side along `axis` (+1: the +x or +z wall, -1: the -x or -z wall): the view (or lit
+ * sheers), bronze mullions, a sill and curtains at its ends.
+ */
+function windowWall(b: MergeBuilder, m: Palette, mats: InteriorMaterials, group: THREE.Group, axis: 'x' | 'z', at: number, from: number, to: number, H: number, view: THREE.Texture | undefined, out: 1 | -1 = 1): void {
   const span = to - from;
   const mid = (from + to) / 2;
-  const yaw = axis === 'z' ? Math.PI : -Math.PI / 2;
-  const pos = (along: number, inset: number): [number, number] => (axis === 'z' ? [along, at - inset] : [at - inset, along]);
+  const yaw = axis === 'z' ? (out > 0 ? Math.PI : 0) : -out * (Math.PI / 2);
+  const pos = (along: number, inset: number): [number, number] => (axis === 'z' ? [along, at - out * inset] : [at - out * inset, along]);
   if (view) {
     // A render target samples upside down on a plane's UVs (three keeps this the same on both backends), so flip V.
     const g = plane(span, H);
@@ -295,7 +298,7 @@ function windowWall(b: MergeBuilder, m: Palette, mats: InteriorMaterials, group:
 }
 
 /** Floor 18: the corridor, its shut doors, and the open guest room. */
-function guestFloor(room: TowerRoom, b: MergeBuilder, m: Palette, mats: InteriorMaterials, group: THREE.Group, textures: THREE.Texture[], models: Model[], view: THREE.Texture | undefined): void {
+function guestFloor(room: TowerRoom, b: MergeBuilder, m: Palette, mats: InteriorMaterials, group: THREE.Group, textures: THREE.Texture[], models: Model[], view: (face: ViewFace) => THREE.Texture | undefined): void {
   const { x: CX, z: CZ, hz: HZ, height: H } = room;
   const c = GUEST_FLOOR.corridor / 2;
   const g = GUEST_ROOM;
@@ -335,23 +338,16 @@ function guestFloor(room: TowerRoom, b: MergeBuilder, m: Palette, mats: Interior
   wallFace(c, -1, g.z1, HZ);
   wallFace(c, -1, g.z0, g.door.z0);
   wallFace(c, -1, g.door.z1, g.z1);
-  // The end walls, wainscot and wallpaper like the sides: the lift's at the north end, the console's at the south.
-  for (const end of [-1, 1]) {
+  // The lift's end wall (north), wainscot and wallpaper like the sides; the south end is a window onto the city.
+  {
     const wp = new THREE.PlaneGeometry(c * 2, H - 1.0);
     const uv = wp.getAttribute('uv') as THREE.BufferAttribute;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * c * 4, uv.getY(i) * (H - 1.0) * 2);
-    b.add(paper, wp, X(0), 1.0 + (H - 1.0) / 2, Z(end * (HZ - 0.012)), end > 0 ? Math.PI : 0);
-    b.box(m.walnut, c * 2, 1.0, 0.03, X(0), 0.5, Z(end * (HZ - 0.015)));
-    b.box(m.brass, c * 2, 0.035, 0.04, X(0), 1.0, Z(end * (HZ - 0.03)));
+    b.add(paper, wp, X(0), 1.0 + (H - 1.0) / 2, Z(-(HZ - 0.012)), 0);
+    b.box(m.walnut, c * 2, 1.0, 0.03, X(0), 0.5, Z(-(HZ - 0.015)));
+    b.box(m.brass, c * 2, 0.035, 0.04, X(0), 1.0, Z(-(HZ - 0.03)));
   }
-  // The end wall: wallpaper, a console with a mirror and lamps, and a picture over it.
-  b.slab(m.walnut, 1.2, 0.02, 0.8, 0.38, X(0), Z(HZ - 0.2));
-  b.slab(m.black, 1.26, 0.8, 0.84, 0.42, X(0), Z(HZ - 0.2));
-  picture(b, m, mats, textures, X(0), 1.75, Z(HZ - 0.03), 1.2, 0.8, Math.PI, 11);
-  for (const s of [-0.45, 0.45]) {
-    b.cyl(m.brass, 0.05, 0.07, 0.3, X(s), 0.84, Z(HZ - 0.2));
-    b.add(m.shade, new THREE.CylinderGeometry(0.1, 0.14, 0.18, 16, 1, true), X(s), 1.28, Z(HZ - 0.2));
-  }
+  windowWall(b, m, mats, group, 'z', Z(HZ), X(-c), X(c), H, view('south'));
 
   // The doors: walnut leaves in dark casings, brass numbers, levers and card readers; the guest room's stands open.
   const shut: { lx: number; facing: 1 | -1; lz: number }[] = [
@@ -431,15 +427,15 @@ function guestFloor(room: TowerRoom, b: MergeBuilder, m: Palette, mats: Interior
   b.cyl(m.brass, 0.05, 0.07, 0.3, X(dk.x + 0.6), dk.h, Z(dk.z));
   b.add(m.shade, new THREE.CylinderGeometry(0.1, 0.14, 0.18, 16, 1, true), X(dk.x + 0.6), dk.h + 0.42, Z(dk.z));
   // The window on the east wall, the armchair and a floor lamp by it.
-  windowWall(b, m, mats, group, 'x', X(rx1), Z(rz0), Z(rz1), H, view);
+  windowWall(b, m, mats, group, 'x', X(rx1), Z(rz0), Z(rz1), H, view('east'));
   models.push({ id: 'props/estate/armchair-classic', places: [{ x: X(g.chair.x), z: Z(g.chair.z), yaw: -Math.PI / 2 - 0.5 }], fit: { height: 0.95 } });
   models.push({ id: 'props/casino/floor-lamp-brass', places: [{ x: X(rx1 - 0.35), z: Z(rz1 - 0.35) }], fit: { height: 1.6 } });
   models.push({ id: 'props/estate/dining-chair-tufted', places: [{ x: X(dk.x - 0.2), z: Z(dk.z - 0.55), yaw: 0 }], fit: { height: 0.95 } });
-  models.push({ id: 'props/estate/plant-potted', places: [{ x: X(c - 0.35), z: Z(HZ - 0.4) }, { x: X(-c + 0.35), z: Z(HZ - 0.4) }], fit: { height: 1.1 } });
+  models.push({ id: 'props/estate/plant-potted', places: [{ x: X(c - 0.3), z: Z(HZ - 1.1) }, { x: X(-c + 0.3), z: Z(HZ - 1.1) }], fit: { height: 1.1 } });
 }
 
 /** The penthouse: oak and travertine, the lounge before the view, dining under a chandelier, the onyx bar, the bedroom. */
-function penthouse(room: TowerRoom, b: MergeBuilder, m: Palette, mats: InteriorMaterials, group: THREE.Group, textures: THREE.Texture[], models: Model[], view: THREE.Texture | undefined): void {
+function penthouse(room: TowerRoom, b: MergeBuilder, m: Palette, mats: InteriorMaterials, group: THREE.Group, textures: THREE.Texture[], models: Model[], view: (face: ViewFace) => THREE.Texture | undefined): void {
   const { x: CX, z: CZ, hx: HX, hz: HZ, height: H } = room;
   const X = (lx: number): number => CX + lx;
   const Z = (lz: number): number => CZ + lz;
@@ -461,13 +457,12 @@ function penthouse(room: TowerRoom, b: MergeBuilder, m: Palette, mats: InteriorM
   b.box(m.cove, 0.03, 0.03, HZ * 2 - 2 * tray, X(HX - tray - 0.03), H - 0.04, Z(0));
   for (let lx = -HX + 0.6; lx < HX; lx += 2.2) for (const lz of [-HZ + tray / 2, HZ - tray / 2]) b.add(m.glow, new THREE.CylinderGeometry(0.07, 0.07, 0.012, 16), X(lx), ty - 0.006, Z(lz));
   // Walls: warm plaster, the north wall walnut panelled with brass reveals.
-  b.box(m.paint, 0.02, H, HZ * 2, X(-HX + 0.011), H / 2, Z(0));
   b.box(m.paint, 0.02, H, HZ * 2, X(HX - 0.011), H / 2, Z(0));
   b.box(m.walnut, HX * 2, H, 0.03, X(0), H / 2, Z(-HZ + 0.015));
   for (let lx = -HX + 0.9; lx < HX - 0.3; lx += 0.9) b.box(m.darkBrass, 0.02, H - 0.2, 0.01, X(lx), H / 2, Z(-HZ + 0.034));
-  for (const s of [-1, 1]) b.box(m.ink, 0.03, 0.1, HZ * 2, X(s * (HX - 0.03)), 0.05, Z(0));
+  b.box(m.ink, 0.03, 0.1, HZ * 2, X(HX - 0.03), 0.05, Z(0));
 
-  // The lounge: a rug, the sofa facing the view, a coffee table and two armchairs; pictures on the west wall.
+  // The lounge: a rug, the sofa facing the view, a coffee table and two armchairs.
   const rug = canvasTexture(textures, 512, 384, (gc) => {
     gc.fillStyle = '#e6dac4';
     gc.fillRect(0, 0, 512, 384);
@@ -484,8 +479,8 @@ function penthouse(room: TowerRoom, b: MergeBuilder, m: Palette, mats: InteriorM
   models.push({ id: 'props/estate/coffee-table-carved', places: [{ x: X(P.coffee.x), z: Z(P.coffee.z) }], fit: { length: P.coffee.hx * 2 } });
   models.push({ id: 'props/estate/lounge-chair-mid-century', places: P.armchairs.map((a) => ({ x: X(a.x), z: Z(a.z), yaw: Math.PI })), fit: { height: 0.85 } });
   models.push({ id: 'props/casino/floor-lamp-brass', places: [{ x: X(P.sofa.x - P.sofa.hx - 0.4), z: Z(P.sofa.z) }], fit: { height: 1.7 } });
-  picture(b, m, mats, textures, X(-HX + 0.03), 1.8, Z(-1.2), 2.2, 1.4, Math.PI / 2, 5);
-  picture(b, m, mats, textures, X(-HX + 0.03), 1.8, Z(2.6), 1.1, 1.4, Math.PI / 2, 23);
+  // A picture on the bedroom's east wall, north of the bed.
+  picture(b, m, mats, textures, X(HX - 0.03), 1.8, Z(-3.6), 2.2, 1.4, -Math.PI / 2, 5);
 
   // Dining: a walnut table on a black base, six tufted chairs, the brass chandelier over it.
   const dn = P.dining;
@@ -524,7 +519,9 @@ function penthouse(room: TowerRoom, b: MergeBuilder, m: Palette, mats: InteriorM
   models.push({ id: 'props/estate/ottoman-leather', places: [{ x: X(bd.x - bd.hx - 0.5), z: Z(bd.z), yaw: Math.PI / 2 }], fit: { length: 1.2 } });
   models.push({ id: 'props/estate/plant-potted', places: [{ x: X(-HX + 0.5), z: Z(HZ - 1.3) }, { x: X(HX - 0.5), z: Z(HZ - 1.3) }, { x: X(3.6), z: Z(-HZ + 0.5) }], fit: { height: 1.5 } });
 
-  windowWall(b, m, mats, group, 'z', Z(HZ), X(-HX), X(HX), H, view);
+  windowWall(b, m, mats, group, 'z', Z(HZ), X(-HX), X(HX), H, view('south'));
+  // A corner suite: the glass turns the corner and runs the length of the west wall too.
+  windowWall(b, m, mats, group, 'x', X(-HX), Z(-HZ + 0.1), Z(HZ - 0.9), H, view('west'), -1);
 }
 
 /** The lift on the north wall: brass doors in a black marble surround, and the floor readout over it. */
