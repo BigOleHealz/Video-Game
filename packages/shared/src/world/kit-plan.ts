@@ -199,11 +199,16 @@ export function walkInFloor(b: Footprint, s: Storeys = storeys(b.h)): number {
   return base === 0 ? 0 : s.ground + (base - 1) * s.floorHeight;
 }
 
+/** A building's stucco colour (sRGB hex): what its walls are painted, and so the colour of the rubble they leave. */
+export function buildingTint(b: Footprint): number {
+  return LANDMARK[styleFor(b)]?.tint ?? PASTELS[hash(b.id) % PASTELS.length]!;
+}
+
 export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: readonly { x0: number; x1: number; z0: number; z1: number }[] = []): Placement[] {
   const style = styleFor(b);
   const rng = createRng(hash(b.id));
   const fixed = LANDMARK[style];
-  const tint = fixed?.tint ?? PASTELS[hash(b.id) % PASTELS.length]!;
+  const tint = buildingTint(b);
   const accent = fixed?.accent ?? ACCENTS[hash(b.id + 'a') % ACCENTS.length]!;
   const s = storeys(b.h);
   const out: Placement[] = [];

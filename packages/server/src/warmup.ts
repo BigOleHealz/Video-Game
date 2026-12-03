@@ -13,6 +13,8 @@ export interface WarmUpReport {
   driving: boolean;
   /** Building chunks down. */
   chunks: number;
+  /** Of them, a mansion's (its own support code). */
+  mansionChunks: number;
   /** Police cars and officers on foot chasing. */
   cruisers: number;
   officers: number;
@@ -34,6 +36,7 @@ export function warmUp(makeRoom: (extra: { policeOn: boolean; startingHeat: numb
   const room = makeRoom({ policeOn: true, startingHeat: MAX_HEAT, k9s: false });
   const car = MAINLAND.vehicles[0]!;
   const cafe = MAINLAND.buildings.find((b) => b.id === 'cafe');
+  const palazzo = room.sim.layout.buildings.find((b) => b.id === 'estate-palazzo-mare');
   const driver = room.addPlayer({ x: car.x + 2.5, z: car.z, yaw: car.yaw }).id;
   const walkers = Array.from({ length: WALKERS }, () => room.addPlayer().id);
   let seq = 0;
@@ -51,15 +54,24 @@ export function warmUp(makeRoom: (extra: { policeOn: boolean; startingHeat: numb
     // A building blown open: destruction, the collapse and its crush, rubble and glass. On its north face, away from
     // the car's circles (they once ran through the first hole into the second blast and killed the driver).
     if (cafe && (t === Math.floor(ticks / 3) || t === Math.floor(ticks / 2))) room.combat.blast(cafe.x, 1.2, cafe.z - cafe.d / 2, room.tick, 0, 0, 3);
+    // A mansion's first damage runs its own support code (house-chunks, the reach rule): about 20 ms cold, 10 warm.
+    if (palazzo && t === Math.floor((ticks * 2) / 3)) room.combat.blast(palazzo.x, 1.5, palazzo.z + palazzo.d / 2, room.tick, 0, 0, 3);
     room.step();
   }
   const report: WarmUpReport = {
     ticks,
     driving: !!room.sim.players.get(driver)?.vehicle,
     chunks: room.sim.destruction.destroyedCount,
+    mansionChunks: mansionDown(room),
     cruisers: room.pursuit.cruisers.size,
     officers: room.police.targets().length,
   };
   room.dispose();
   return report;
+}
+
+function mansionDown(room: Room): number {
+  const d = room.sim.destruction;
+  const b = d.buildings.find((x) => x.id === 'estate-palazzo-mare');
+  return b ? d.downIn(b) : 0;
 }

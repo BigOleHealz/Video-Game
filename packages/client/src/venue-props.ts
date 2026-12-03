@@ -14,6 +14,8 @@ import { NO_MODELS, type Modelled } from './kit/interior';
 export const BARBER_CHAIR = 'props/shop/barber-chair';
 export const CASH_REGISTER = 'props/shop/cash-register';
 export const POOL_TABLE = 'props/bar/pool-table';
+/** The model's outer size as built (x along the table, z across it), so the plan's footprint stretches it to size. */
+export const POOL_MODEL_SIZE = { x: 2.0, z: 1.109 } as const;
 export const VENUE_MODELS = [BARBER_CHAIR, CASH_REGISTER, POOL_TABLE] as const;
 
 /** Where each model stands in a building, from its plan: the chairs where the box chairs were, a till on each shop counter. */
@@ -32,7 +34,7 @@ export function venueModelPlacements(b: Pick<DestructibleBuilding, 'id' | 'plan'
     if (f.storey !== 0) continue;
     if (f.kind === 'barber-chair' && models.chairs) add(BARBER_CHAIR, { x: f.x, y: f.y, z: f.z, yaw: f.yaw });
     else if (f.kind === 'pool-table' && shop) {
-      if (models.pool) add(POOL_TABLE, { x: f.x, y: f.y, z: f.z, yaw: f.yaw });
+      if (models.pool) add(POOL_TABLE, { x: f.x, y: f.y, z: f.z, yaw: f.yaw, stretch: { x: f.w / POOL_MODEL_SIZE.x, z: f.d / POOL_MODEL_SIZE.z } });
     }
     else if (!models.tills) continue;
     else if (f.kind === 'counter-cage') add(CASH_REGISTER, on(f, 0, f.y + 1.0));

@@ -1067,7 +1067,7 @@ export class PalazzoMareView {
 
   private showSafe(it: Interior): void {
     const s = this.safe;
-    const cracking = s?.phase === 'cracking' || (s?.progress ?? 0) > 0;
+    const cracking = s?.phase === 'cracking' || (s?.dial ?? 0) > 0;
     it.painting.rotation.y = cracking || s?.phase === 'empty' ? -1.9 : 0;
     it.target = s?.phase === 'empty' ? 1 : 0;
     for (const c of it.cash) c.visible = s?.phase !== 'empty';

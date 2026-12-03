@@ -53,3 +53,23 @@ describe('plain boxes (no kit, as in CI)', () => {
     view.dispose();
   });
 });
+
+describe('a rebuild', () => {
+  it("clears away the building's debris, so no lump lies in its rooms or through its walls; others' debris stays", () => {
+    const d = new Destruction(CITY_WITH_BASE);
+    const view = new DestructionView(d, 400);
+    const [a, b] = ['deco-w1', 'market-1'].map((id) => d.buildings.find((x) => x.id === id)!);
+    for (const x of [a!, b!]) d.apply(Array.from({ length: Math.min(10, x.count) }, (_, i) => x.first + i));
+    view.update(1 / 60, []);
+    for (let i = 0; i < 300; i++) view.update(1 / 30, []);
+    const before = view.debrisCount;
+    expect(before).toBeGreaterThan(0);
+    const { ids, remap } = d.restore(a!.index);
+    view.restore(a!.id, ids, remap);
+    const debris = view.group.children[1] as THREE.InstancedMesh;
+    expect(view.debrisCount).toBeGreaterThan(0);
+    expect(view.debrisCount).toBeLessThan(before);
+    expect(debris.count).toBe(view.debrisCount);
+    view.dispose();
+  });
+});

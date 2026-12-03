@@ -232,3 +232,78 @@ export function compactIndex(part: ChunkedPart, visible: (key: number) => boolea
 }
 
 export const VERTEX_STRIDE = STRIDE;
+
+/** An axis-aligned box, for `cutOut`. */
+export interface CutBox {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  z0: number;
+  z1: number;
+}
+
+/**
+ * The merged part with everything inside `boxes` cut away: triangles that cross a box are split along its faces and the
+ * pieces inside dropped. An intact tower's kit roof is whole; this opens it over the stairwell (as its chunks leave
+ * the opening out). Triangles clear of every box keep their indices untouched.
+ */
+export function cutOut(part: MergedPart, boxes: readonly CutBox[]): MergedPart {
+  if (!boxes.length) return part;
+  const vert = (i: number): number[] => [
+    part.position[i * 3]!, part.position[i * 3 + 1]!, part.position[i * 3 + 2]!,
+    part.normal[i * 3]!, part.normal[i * 3 + 1]!, part.normal[i * 3 + 2]!,
+    part.uv[i * 2]!, part.uv[i * 2 + 1]!,
+    part.color[i * 3]!, part.color[i * 3 + 1]!, part.color[i * 3 + 2]!,
+  ];
+  const kept: number[] = [];
+  const added: number[][] = [];
+  let touched = false;
+  for (let t = 0; t < part.index.length; t += 3) {
+    const ids = [part.index[t]!, part.index[t + 1]!, part.index[t + 2]!];
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const i of ids) for (let a = 0; a < 3; a++) {
+      lo[a] = Math.min(lo[a]!, part.position[i * 3 + a]!);
+      hi[a] = Math.max(hi[a]!, part.position[i * 3 + a]!);
+    }
+    const hits = boxes.filter((b) => lo[0]! < b.x1 && hi[0]! > b.x0 && lo[1]! < b.y1 && hi[1]! > b.y0 && lo[2]! < b.z1 && hi[2]! > b.z0);
+    if (!hits.length) {
+      kept.push(...ids);
+      continue;
+    }
+    touched = true;
+    let polys: Poly[] = [ids.map(vert)];
+    for (const b of hits) {
+      const bounds: [number, number, number][] = [[0, b.x0, b.x1], [1, b.y0, b.y1], [2, b.z0, b.z1]];
+      for (const [axis, v0, v1] of bounds) polys = polys.flatMap((p) => split(p, axis, v0)).flatMap((p) => split(p, axis, v1));
+      polys = polys.filter((p) => {
+        const c = [0, 1, 2].map((a) => p.reduce((s, v) => s + v[a]!, 0) / p.length);
+        return !(c[0]! > b.x0 && c[0]! < b.x1 && c[1]! > b.y0 && c[1]! < b.y1 && c[2]! > b.z0 && c[2]! < b.z1);
+      });
+    }
+    for (const p of polys) for (let i = 1; i < p.length - 1; i++) added.push(p[0]!, p[i]!, p[i + 1]!);
+  }
+  if (!touched) return part;
+  const base = part.position.length / 3;
+  const n = base + added.length;
+  const position = new Float32Array(n * 3);
+  const normal = new Float32Array(n * 3);
+  const uv = new Float32Array(n * 2);
+  const color = new Float32Array(n * 3);
+  position.set(part.position);
+  normal.set(part.normal);
+  uv.set(part.uv);
+  color.set(part.color);
+  added.forEach((v, k) => {
+    const i = base + k;
+    position.set(v.slice(0, 3), i * 3);
+    normal.set(v.slice(3, 6), i * 3);
+    uv.set(v.slice(6, 8), i * 2);
+    color.set(v.slice(8, 11), i * 3);
+  });
+  const index = new Uint32Array(kept.length + added.length);
+  index.set(kept);
+  for (let k = 0; k < added.length; k++) index[kept.length + k] = base + k;
+  return { position, normal, uv, color, index };
+}

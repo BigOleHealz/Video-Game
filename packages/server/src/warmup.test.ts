@@ -16,6 +16,7 @@ describe('server warm-up', () => {
     const report = warmUp((extra) => (room = new Room(CITY_WITH_BASE, { traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, ...extra })), WARM_UP_TICKS);
     expect(report.driving).toBe(true);
     expect(report.chunks).toBeGreaterThan(0);
+    expect(report.mansionChunks).toBeGreaterThan(0);
     expect(report.cruisers).toBeGreaterThanOrEqual(3);
     expect(report.officers).toBeGreaterThan(0);
     // Disposed: nobody left in it.

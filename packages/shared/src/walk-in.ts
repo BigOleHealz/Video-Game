@@ -37,6 +37,9 @@ export const STAIR_RAIL = 0.05;
 /** The roof bulkhead over the stairwell: how far its cap stands over the roof deck, and the knee wall over the top flight's edge. */
 export const BULKHEAD_HEIGHT = 2.6;
 export const KNEE_WALL = 1.05;
+/** The bulkhead's doorway onto the roof: its width, and how high it goes (a steel door stands open against the wall beside it). */
+export const ROOF_DOOR_WIDTH = 1.0;
+export const ROOF_DOOR_HEIGHT = 2.2;
 
 export interface PlanRect {
   x0: number;
@@ -83,7 +86,7 @@ export type FurnitureKind =
   | 'counter' | 'shelf' | 'shelf-double' | 'pallet' | 'bench' | 'cabinet' | 'drums' | 'tyres'
   | 'sofa' | 'armchair' | 'tv' | 'coffee-table' | 'rug' | 'kitchen' | 'fridge' | 'dining' | 'chair'
   | 'bed' | 'nightstand' | 'wardrobe' | 'desk' | 'filing' | 'plant'
-  | 'stair' | 'stair-rail' | 'stair-sign'
+  | 'stair' | 'stair-rail' | 'stair-sign' | 'door-frame' | 'door-leaf'
   // Venues (walk-in-venues.ts).
   | 'bar-counter' | 'back-bar' | 'stool' | 'drink-rail' | 'high-top' | 'pool-table' | 'wall-tv' | 'string-lights'
   | 'lining' | 'surfboard' | 'life-ring' | 'cooler' | 'counter-cage' | 'cig-rack' | 'atm' | 'hot-counter' | 'news-rack'
@@ -134,8 +137,9 @@ export interface Stairwell {
   /** The top of the roof bulkhead built over the shaft (its walls, door and cap are chunks; see `fracture`). */
   bulkheadTop: number;
   /**
-   * Whether the stair goes on up to the roof deck (through `hole` in it, into the bulkhead). Not a tower's: its intact
-   * upper floors are drawn by the kit city, whose roof has no opening or bulkhead.
+   * Whether the stair goes on up to the roof deck (through `hole` in it, into the bulkhead). Every stairwell does, towers'
+   * included: an intact tower's kit-city roof has the opening cut out of its drawing, and its bulkhead is drawn with its
+   * rooms (kit-view `buildCity`, `ChunkSkin`).
    */
   roof: boolean;
 }
@@ -461,7 +465,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
       landing: rect(end, end + dir * T, back, back + out * width),
       hole: rect(end + dir * T, end + dir * (length - hw), back, back + out * width),
       bulkheadTop: s.roof + BULKHEAD_HEIGHT,
-      roof: base === 0,
+      roof: true,
     };
     // Partitions crossing the shaft stop at its walls; a doorway that fell inside moves to the longest piece left.
     const sr = stairwell.shaft;
@@ -519,12 +523,26 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     };
     if (stairwell.roof) {
       const top = s.roof + BULKHEAD_HEIGHT;
-      const doorSpan = span(end + dir * 0.05, end + dir * (T - 0.05));
+      // A doorway in the middle of the landing's side, a door's width.
+      const d0 = T / 2 - ROOF_DOOR_WIDTH / 2;
+      const d1 = T / 2 + ROOF_DOOR_WIDTH / 2;
+      const doorSpan = span(end + dir * d0, end + dir * d1);
       wall(longAxis, back + out * hw, end, end + dir * (length + hw), top);
       wall(longAxis, back + out * width, end, end + dir * (length + hw), top, doorSpan);
       wall(crossAxis, end + dir * hw, back + out * 2 * hw, back + out * (width - hw), top);
       wall(crossAxis, end + dir * length, back + out * 2 * hw, back + out * (width - hw), top);
       wall(crossAxis, end + dir * T, back + out * 2 * hw, back + out * (STAIR_LANE + STAIR_GAP), s.roof + KNEE_WALL);
+      // Its frame, and the steel door swung right round against the wall outside, beyond the hinge jamb. Both go with the
+      // bulkhead's wall (destruction furnitureOwners).
+      const yaw = longAxis === 'x' ? (out > 0 ? 0 : Math.PI) : out * (Math.PI / 2);
+      const piece = (kind: FurnitureKind, a0: number, a1: number, c0: number, c1: number, h: number, tint: number): void => {
+        const r = shaft.frame(end + dir * a0, end + dir * a1, back + out * c0, back + out * c1);
+        const along = longAxis === 'x' ? r.x1 - r.x0 : r.z1 - r.z0;
+        const across = longAxis === 'x' ? r.z1 - r.z0 : r.x1 - r.x0;
+        furniture.push({ kind, x: (r.x0 + r.x1) / 2, y: s.roof, z: (r.z0 + r.z1) / 2, yaw, w: along, d: across, h, storey: s.floors, solid: false, tint });
+      };
+      piece('door-frame', d0 - 0.06, d1 + 0.06, width - hw - 0.02, width + hw + 0.02, ROOF_DOOR_HEIGHT + 0.06, 0x5d6266);
+      piece('door-leaf', d1 + 0.03, d1 + 0.03 + ROOF_DOOR_WIDTH - 0.06, width + hw + 0.005, width + hw + 0.05, ROOF_DOOR_HEIGHT - 0.03, 0x7f8a8f);
     }
     // Keep furniture out of the shaft and off the floor in front of its landing.
     blocked.push(sr, rect(end, end + dir * (T + 0.4), back, back + out * (width + 1.4)));
@@ -1063,9 +1081,15 @@ export function walkInRoomAt(plans: readonly WalkInPlan[], x: number, z: number,
       if (y < l.floor - 0.5 || y >= l.ceiling) continue;
       const h = p.stairwell?.hole;
       const up = p.levels[i + 1];
-      const inShaft = !!h && !!up && x >= h.x0 && x <= h.x1 && z >= h.z0 && z <= h.z1;
-      return { ceiling: inShaft ? up.ceiling : l.ceiling };
+      const inShaft = !!h && x >= h.x0 && x <= h.x1 && z >= h.z0 && z <= h.z1;
+      // The top storey's shaft opens into the roof bulkhead.
+      const over = up ? up.ceiling : p.stairwell?.roof ? p.stairwell.bulkheadTop : l.ceiling;
+      return { ceiling: inShaft ? over : l.ceiling };
     }
+    // Inside the roof bulkhead, over the top flight and its landing.
+    const w = p.stairwell;
+    const roof = p.storeys.roof;
+    if (w?.roof && y >= roof - 0.5 && y < w.bulkheadTop && x >= w.shaft.x0 && x <= w.shaft.x1 && z >= w.shaft.z0 && z <= w.shaft.z1) return { ceiling: w.bulkheadTop };
   }
   return null;
 }

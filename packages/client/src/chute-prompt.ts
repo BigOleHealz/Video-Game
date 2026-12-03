@@ -35,7 +35,7 @@ export function chutePrompt(p: Faller, clearance: number | null, touch: boolean)
     if (clearance !== null && clearance < PULL_HEIGHT * 0.6) return touch ? 'Tap JUMP to open parachute' : 'Press Space to open parachute';
     const fuel = Math.round(fuelShare(p.wingFuel ?? 0) * 100);
     if (fuel <= 0) return touch ? 'Out of fuel · glide · JUMP for parachute' : 'Out of fuel · glide · Space parachute';
-    return touch ? `Fuel ${fuel}% · BOOST climbs · JUMP for parachute` : `Fuel ${fuel}% · Shift boost · C glide · W/S pitch · A/D bank · Space parachute`;
+    return touch ? `Fuel ${fuel}% · stick up throttle · drag to pitch · JUMP for parachute` : `Fuel ${fuel}% · W/S throttle · mouse pitch · A/D roll · C nose down · Space parachute`;
   }
   // Flying the wingsuit: how to fly it while there's height, then only the parachute.
   if (isWing(p)) {
