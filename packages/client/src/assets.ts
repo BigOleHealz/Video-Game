@@ -46,6 +46,8 @@ export class AssetLibrary {
   private shared = new Map<string, { texture: Promise<THREE.Texture>; holders: number }>();
   private sharedKeys = new WeakMap<THREE.Texture, string>();
   private textureLoader = new THREE.TextureLoader();
+  /** How long each texture-set map took from request to a texture (download plus transcode), for perf reports. */
+  readonly mapLoads: { file: string; ms: number }[] = [];
   /** Largest ORM (roughness/AO) map side the tier draws (QualityProfile.ormTextureSize). */
   ormSize: 512 | 1024 = 1024;
 
@@ -109,11 +111,18 @@ export class AssetLibrary {
     const key = `${file}|${o.srgb ? 's' : 'l'}|${o.tile ?? 1}|${o.anisotropy}`;
     let entry = this.shared.get(key);
     if (!entry) {
-      const texture = this.textureLoader.loadAsync(BASE + file).then((t) => {
+      // Material sets are built as KTX2 (tools/assets/src/ktx2.ts): they stay block-compressed on the GPU, a quarter to an
+      // eighth of the RGBA8 an image unpacks to. The transcode runs in the loader's workers, off the main thread.
+      const started = performance.now();
+      const load = file.endsWith('.ktx2') ? this.ktx2.loadAsync(BASE + file) : this.textureLoader.loadAsync(BASE + file);
+      const texture = load.then((t) => {
+        this.mapLoads.push({ file, ms: performance.now() - started });
+        t.name = file;
         t.wrapS = t.wrapT = THREE.RepeatWrapping;
         t.repeat.setScalar(1 / (o.tile ?? 1));
         t.anisotropy = o.anisotropy;
-        if (o.srgb) t.colorSpace = THREE.SRGBColorSpace;
+        // Built files carry their own colour space too (sRGB colour maps, linear data maps); this keeps both kinds right.
+        t.colorSpace = o.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         this.sharedKeys.set(t, key);
         return t;
       });

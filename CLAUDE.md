@@ -22,7 +22,7 @@ pnpm lint              # ESLint, including the determinism rules for shared
 pnpm test              # Vitest: shared + server
 pnpm test -- <file>    # one test file
 TEST_DATABASE_URL=postgres://... pnpm test -- store   # also run the account store contract against a throwaway Postgres
-pnpm assets            # build assets/models into dist-assets/ (meshopt, LODs, WebP or KTX2 textures, manifest). Cached; ~30 s cold.
+pnpm assets            # build assets/models into dist-assets/ (meshopt, LODs, WebP model textures, KTX2 material sets, manifest). Cached; ~2.5 min cold.
 pnpm assets:credits    # regenerate the in-game credits list (packages/client/src/credits-data.json) from CREDITS.md
 pnpm assets:audit      # size, triangles and textures per source model
 pnpm dev               # server on :8787 and client on :5173 (Vite proxies /ws). Run `pnpm assets` first or players are dev capsules.
@@ -36,7 +36,7 @@ Client URL flags: `?quality=low|medium|high`, `?stats` (frame-time readout: fps,
 
 e2e specs import `test` and `expect` from `e2e/fixtures.ts`, not `@playwright/test`: it closes every context and browser a test opened, pass or fail (a unit test enforces it). Pages left open keep software-rendering and starve every later spec on the runner.
 
-KTX2 textures need `toktx` from KTX-Software on the build machine; without it the pipeline writes WebP and warns.
+The tiling material sets (`assets/materials`) build as KTX2 (Basis ETC1S, `tools/assets/src/ktx2.ts`, encoded with the `ktx2-encoder` WASM on worker threads, no `toktx` needed) and stay block-compressed on the GPU (BC7/BC1 on desktop, ASTC/ETC2 on phones): about a tenth of the RGBA8 that WebP unpacks to. Model textures inside `.glb` files are still WebP. three counts compressed textures as 1 byte; `texture-ledger.ts` fixes the count, so `renderInfo().texturesSize` and the perf budget measure them truly.
 
 ## Deploy
 
