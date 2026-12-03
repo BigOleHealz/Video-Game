@@ -1274,7 +1274,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   doors.group.name = 'tower-doors';
   world.scene.add(doors.group);
   /** Lantern Point's estates: the safe-cracking overlay (the houses themselves are walked into). */
-  const estateUi = new EstateUi(detectTouch(location.search));
+  const estateUi = new EstateUi(detectTouch(location.search), (item) => connection.sendEstate(item), (index, strength, found) => {
+    const safe = ESTATES[index]?.safe;
+    if (safe) audio.dialTick({ x: safe.x, y: 0.5, z: safe.z }, strength, found);
+  });
   /** Marina Sprint: the gates on the road and the lap clock. */
   const sprintView = new SprintView();
   world.scene.add(sprintView.group);
@@ -2497,6 +2500,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get estateDoors() { return estateHouses.doorsOpen(); },
     get estates() { return estateUi.latest; },
     get estatePrompt() { return estateUi.prompting; },
+    get estateDial() { return estateUi.dialing; },
     /** Keys of the tower floors whose window view was captured. */
     get towerViews() { return [...towerViews.keys()]; },
     /** Mean brightness of the top and bottom thirds of a captured window view (sky should be above ground), and its spread. */
