@@ -9,7 +9,7 @@ import { HIT_ZONES, MAX_BURNING, STARTING_WEAPONS, type HitZone } from '../comba
 import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, readCasino, writeCasino, type CasinoActionMessage, type CasinoStateMessage } from './casino-codec';
 
 import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
-import { readZombie, writeZombie, zombieSize, ZOMBIE_STATE_TYPE, ZombieCodecError, type ZombieStateMessage } from './zombie-codec';
+import { readZombie, readZombieAction, writeZombie, zombieSize, ZOMBIE_ACTION_TYPE, ZOMBIE_STATE_TYPE, ZombieCodecError, type ZombieActionMessage, type ZombieStateMessage } from './zombie-codec';
 import { SPRINT_STATE_TYPE, sprintSize, SprintCodecError, readSprint, writeSprint, type SprintStateMessage } from './sprint-codec';
 import { ESTATE_STATE_TYPE, estateSize, EstateCodecError, readEstate, writeEstate, type EstateStateMessage } from './estate-codec';
 import { COURT_STATE_TYPE, courtSize, CourtCodecError, readCourt, writeCourt, type CourtStateMessage } from './court-codec';
@@ -79,6 +79,7 @@ export const MessageType = {
   WallState: WALL_STATE_TYPE,
   Rebuild: REBUILD_TYPE,
   ZombieState: ZOMBIE_STATE_TYPE,
+  ZombieAction: ZOMBIE_ACTION_TYPE,
   SpearState: SPEAR_STATE_TYPE,
   Rides: RIDES_TYPE,
   SkateRun: SKATE_RUN_TYPE,
@@ -343,7 +344,7 @@ export interface SnapshotMessage {
   drones?: readonly Drone[];
 }
 
-export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage;
+export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -549,7 +550,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) size += marketSize(message);
   else if (message.type === MessageType.EstateState) size += estateSize(message);
   else if (message.type === MessageType.SprintState) size += sprintSize(message);
-  else if (message.type === MessageType.ZombieState) size += zombieSize(message);
+  else if (message.type === MessageType.ZombieState || message.type === MessageType.ZombieAction) size += zombieSize(message);
   else if (message.type === MessageType.CourtState) size += courtSize(message);
   else if (message.type === MessageType.VolleyState) size += volleySize(message);
   else if (message.type === MessageType.Rides) size += ridesSize(message);
@@ -593,7 +594,7 @@ export function encode(message: Message): ArrayBuffer {
     writeMarket(message, view, o);
   } else if (message.type === MessageType.SprintState) {
     writeSprint(message, view, o);
-  } else if (message.type === MessageType.ZombieState) {
+  } else if (message.type === MessageType.ZombieState || message.type === MessageType.ZombieAction) {
     writeZombie(message, view, o);
   } else if (message.type === MessageType.EstateState) {
     writeEstate(message, view, o);
@@ -1430,9 +1431,9 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       throw error;
     }
   }
-  if (type === MessageType.ZombieState) {
+  if (type === MessageType.ZombieState || type === MessageType.ZombieAction) {
     try {
-      return readZombie(view, o, need);
+      return type === MessageType.ZombieAction ? readZombieAction(view, o, need) : readZombie(view, o, need);
     } catch (error) {
       if (error instanceof ZombieCodecError) throw new ProtocolError(error.message);
       throw error;

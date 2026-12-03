@@ -52,7 +52,7 @@ describe('Zombie Survival in a Room', () => {
     expect(mine().health ?? 1).toBeLessThanOrEqual(0);
   });
 
-  it('a kill counts, costs the killer no heat, and a wave cleared pays the player who is still up', () => {
+  it('a kill counts, costs the killer no heat, and pays points (never cash), with a team bonus for the wave', () => {
     const { room, player, run, mine } = setup({ police: true });
     room.police.sessions.get(player.id)!.enabled = true;
     run(ZOMBIE_COUNTDOWN_TICKS + 5);
@@ -66,7 +66,8 @@ describe('Zombie Survival in a Room', () => {
     expect(room.zombies.waves.phase).toBe('breather');
     expect(room.zombies.waves.kills).toBeGreaterThan(0);
     expect(room.police.heat(player.id)).toBe(0);
-    expect(room.economy.cash(player.id)).toBeGreaterThan(before);
+    expect(room.economy.cash(player.id)).toBe(before);
+    expect(room.zombies.points(player.id)).toBeGreaterThan(0);
   });
 
   it('a car or blast knocks one down without killing the game, and the dead stay on the snapshot as bodies, then go', () => {

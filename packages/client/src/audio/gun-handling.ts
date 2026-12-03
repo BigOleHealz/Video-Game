@@ -43,6 +43,8 @@ export const WEAPON_HANDLING: Readonly<Record<string, WeaponHandling>> = {
   sidearm: SIDEARM,
   sniper: RIFLE,
   shotgun: SHOTGUN,
+  smg: { ...CARBINE, draw: { level: 0.75, rate: 1.05 } },
+  lmg: { ...CARBINE, draw: { level: 0.9, rate: 0.8 } },
   rpg: HEAVY,
   stinger: HEAVY,
   flamethrower: { ...HEAVY, reload: null, dry: null },
