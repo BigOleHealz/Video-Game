@@ -184,12 +184,6 @@ export function openLookEditor(options: LookEditorOptions): () => void {
         releaseClone(model);
       }
       model = next;
-      // Hair cards up close: alpha to coverage (the preview has MSAA) softens the 0.5 cut-out's hard edges.
-      next.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m.name.endsWith('_opacity')) { m.alphaToCoverage = true; m.side = THREE.FrontSide; }
-      });
       turntable.add(next);
       mixer = new THREE.AnimationMixer(next);
       const idle = clips?.clips.get('idle');
