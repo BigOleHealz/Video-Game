@@ -409,6 +409,8 @@ export interface Mound {
 /** A building's mound when everything above its street floor is down: this much per upper storey, up to MOUND_CAP (m). */
 const MOUND_PER_STOREY = 0.75;
 const MOUND_CAP = 2.6;
+const TOWER_MOUND_PER_STOREY = 0.5;
+const TOWER_MOUND_CAP = 5;
 /** Less than this (m) is just the chunks' own rubble: no mound. */
 export const MOUND_MIN = 0.6;
 /** Heights move in steps this size (m), so a mound is rebuilt only when it really grows. */
@@ -437,7 +439,8 @@ export function moundOf(b: DestructibleBuilding, chunks: readonly Chunk[], down:
     z1 = Math.max(z1, c.z + c.hz);
   }
   if (!total || !fallen) return null;
-  const max = Math.min(MOUND_CAP, MOUND_PER_STOREY * b.plan.storeys.floors + 0.5);
+  // A tower's heap is taller (half a metre a storey, up to TOWER_MOUND_CAP) and spills out over its sidewalk.
+  const max = b.plan.tower ? Math.min(TOWER_MOUND_CAP, TOWER_MOUND_PER_STOREY * b.plan.storeys.floors + 1.5) : Math.min(MOUND_CAP, MOUND_PER_STOREY * b.plan.storeys.floors + 0.5);
   const h = Math.floor(((max * fallen) / total) / MOUND_STEP) * MOUND_STEP;
   if (h < MOUND_MIN) return null;
   // Over where the fallen pieces stood, inside the building's walls (a heap against a standing wall, not through it).
@@ -539,6 +542,11 @@ function outlinePlan(b: Footprint, levels: readonly number[], top: number): Walk
   };
 }
 
+/** A tower's storey stands while at least this share of its walls' length does (failedStoreys). */
+export const STOREY_HOLD = 0.5;
+/** This many storeys coming down at once smash through everything under them to the street. */
+export const STOREY_CRUSH = 3;
+
 /** Chunks are found through a grid of this cell size, m. */
 const GRID = 8;
 
@@ -559,6 +567,8 @@ export class Destruction {
   /** Each mansion's pieces' reach when whole (houseReach), by building index, worked out on its first damage. */
   private houseSlack = new Map<number, Uint8Array>();
   private unders = new Map<number, number>();
+  /** Each tower's load-bearing walls per storey (storeyWalls), by building index. */
+  private towerWalls = new Map<number, { ids: number[][]; length: number[] }>();
   /** Every destroyed chunk id still down, in the order it fell. The server streams this to clients; a restore takes a building's ids out. */
   readonly order: number[] = [];
 
@@ -697,7 +707,8 @@ export class Destruction {
       const light = b.plan.tower;
       while (queue.length) {
         const id = queue.pop()!;
-        if (light && this.chunks[id]!.kind === 'partition') continue;
+        // (Except the roof bulkhead's walls, which hold up its cap and the lintel over its door.)
+        if (light && this.chunks[id]!.kind === 'partition' && this.chunks[id]!.y - this.chunks[id]!.hy < b.plan.storeys.roof - 0.01) continue;
         for (const n of this.neighboursOf(id)) {
           if (this.alive[n] && !supported[n - b.first]) {
             supported[n - b.first] = 1;
@@ -706,8 +717,64 @@ export class Destruction {
         }
       }
       for (let id = b.first; id < b.first + b.count; id++) if (this.alive[id] && !supported[id - b.first]) unsupported.push(id);
+      if (b.plan.tower) this.failedStoreys(b, supported, unsupported);
     }
     return fallen.concat(this.mark(unsupported));
+  }
+
+  /**
+   * A tower's storeys hold up what is over them through their facade walls, not by bare connection (one standing column
+   * of panels would otherwise hold up forty metres of building). The lowest storey whose standing wall length is under
+   * STOREY_HOLD of its intact length fails: its walls and partitions and everything above it come down, onto the slab
+   * under it. Three or more storeys coming down at once (STOREY_CRUSH) smash on through everything below to the street.
+   * Adds to `out` the still-supported chunks that go.
+   */
+  private failedStoreys(b: DestructibleBuilding, supported: Uint8Array, out: number[]): void {
+    const walls = this.storeyWalls(b);
+    const top = b.plan.storeys.floors;
+    let failed = -1;
+    for (let storey = 0; storey <= top && failed < 0; storey++) {
+      let standing = 0;
+      for (const id of walls.ids[storey]!) if (this.alive[id] && supported[id - b.first]) standing += this.wallLength(id);
+      if (standing < STOREY_HOLD * walls.length[storey]!) failed = storey;
+    }
+    if (failed < 0) return;
+    const all = top - failed + 1 >= STOREY_CRUSH;
+    for (let id = b.first; id < b.first + b.count; id++) {
+      if (!this.alive[id] || !supported[id - b.first]) continue;
+      const c = this.chunks[id]!;
+      // A slab is the floor of its storey: the failed storey's own floor stays, on the storey under it.
+      const goes = all || c.storey > failed || (c.storey === failed && c.kind !== 'slab');
+      if (!goes) continue;
+      supported[id - b.first] = 0;
+      out.push(id);
+    }
+  }
+
+  /** A wall panel's length along its facade. */
+  private wallLength(id: number): number {
+    const c = this.chunks[id]!;
+    return 2 * Math.max(c.hx, c.hz);
+  }
+
+  /** A tower's load-bearing wall panels per storey (full-height ones: not lintels over doors, not the parapet), worked out once. */
+  private storeyWalls(b: DestructibleBuilding): { ids: number[][]; length: number[] } {
+    let w = this.towerWalls.get(b.index);
+    if (w) return w;
+    const s = b.plan.storeys;
+    const ids: number[][] = Array.from({ length: s.floors + 1 }, () => []);
+    const length = new Array<number>(s.floors + 1).fill(0);
+    for (let id = b.first; id < b.first + b.count; id++) {
+      const c = this.chunks[id]!;
+      if (c.kind !== 'wall' || c.y - c.hy >= s.roof - 0.05) continue;
+      const floor = c.storey === 0 ? 0 : s.ground + (c.storey - 1) * s.floorHeight;
+      if (c.y - c.hy > floor + 0.05) continue;
+      ids[c.storey]!.push(id);
+      length[c.storey]! += this.wallLength(id);
+    }
+    w = { ids, length };
+    this.towerWalls.set(b.index, w);
+    return w;
   }
 
   /**

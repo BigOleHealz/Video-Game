@@ -14,6 +14,12 @@ The owner reversed "towers lose upper floors only" (2026-12-03): **every destruc
 
 ![The heap it leaves (5a-2 makes a tower's heap taller)](../reference/destruction/tower-full-collapse-heap.png)
 
+**5a-2 built (2026-12-03, branch `tower-storey-support`):** the storey rule (`Destruction.failedStoreys`): a tower's storey stands while at least `STOREY_HOLD` (half) of its full-height facade walls' length stands (lintels over doors and the parapet don't count); under that, its walls, its partitions and everything above it fall, its own floor slab staying on the storey under it; `STOREY_CRUSH` (3) or more storeys coming down take the whole tower to the street. A tower's heap is half a metre a storey plus 1.5 m, up to 5 m (`TOWER_MOUND_CAP`), and its foot spills over the sidewalk. Fixed on the way: a tower's roof bulkhead cap and door lintel fell at its first hit anywhere (the bulkhead's walls are partitions, which held nothing up).
+
+![tower-c2's south street front blown out: under half its street-floor walls gone, so it stands (Low, headless)](../reference/destruction/tower-one-side-open.png)
+
+![The east front too: the street floor fails and the whole tower comes down to a 3.5 m heap](../reference/destruction/tower-storey-failed-heap.png)
+
 ### What the player sees
 
 - **Phase 5a, full collapse.** Knock out enough of any storey's walls and everything above it drops as one block, straight down, into a rolling dust cloud. Take out the street floor and the whole tower goes: it sinks into its own dust like a demolition, debris spills out along its base, and it leaves a big rubble heap that spills onto the sidewalk. If three or more storeys come down on a floor, they smash on through everything below them to the street. A single rocket still only blows a hole (decision 6): a storey fails only once about half of its walls are gone, so it takes a sustained attack (several rockets or shells, a HIMARS salvo, a truck of C4).

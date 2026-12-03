@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY_WITH_BASE, CRUSH_DAMAGE, createVehicle, HEAT_POINTS, initPhysics, isDead, MAX_HEALTH, rubbleBox, TICK_DT, type DestructibleBuilding } from '@game/shared';
+import { CITY_WITH_BASE, STOREY_CRUSH, STOREY_HOLD, CRUSH_DAMAGE, createVehicle, HEAT_POINTS, initPhysics, isDead, MAX_HEALTH, rubbleBox, TICK_DT, type DestructibleBuilding } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -121,5 +121,58 @@ describe('a tower', () => {
     for (let t = 0; t < 120; t++) room.step();
     expect(room.sim.destruction.downIn(b)).toBe(0);
     expect(room.sim.destruction.mound(b)).toBeNull();
+  });
+
+  describe('storey support', () => {
+    const len = (room: Room, ids: number[]) => ids.reduce((a, id) => { const c = room.sim.destruction.chunks[id]!; return a + 2 * Math.max(c.hx, c.hz); }, 0);
+    /** A storey's full-height wall panels, sorted round from one corner, for knocking out a share of them. */
+    const round = (room: Room, b: DestructibleBuilding, storey: number) => {
+      const s = b.plan.storeys;
+      const floor = storey === 0 ? 0 : s.ground + (storey - 1) * s.floorHeight;
+      return storeyWalls(room, b, storey).filter((id) => { const c = room.sim.destruction.chunks[id]!; return c.y - c.hy < floor + 0.05 && c.y - c.hy < s.roof - 0.05; })
+        .sort((a, c) => { const p = room.sim.destruction.chunks[a]!; const q = room.sim.destruction.chunks[c]!; return Math.atan2(p.z - b.footprint.z, p.x - b.footprint.x) - Math.atan2(q.z - b.footprint.z, q.x - b.footprint.x); });
+    };
+    /** The first panels of `ids` making up at least `share` of their length. */
+    const share = (room: Room, ids: number[], part: number) => {
+      const total = len(room, ids);
+      const out: number[] = [];
+      for (const id of ids) { if (len(room, out) >= part * total) break; out.push(id); }
+      return out;
+    };
+
+    it('holds while over half the street floor\'s walls stand; under half and the whole tower comes down', () => {
+      const { room, b } = setup('hero-maravela');
+      const walls = round(room, b, 0);
+      const some = share(room, walls, STOREY_HOLD - 0.12);
+      const fell = room.sim.breakChunks(some);
+      // (A lintel over a doorway goes with its jambs; nothing over the street floor does, the roof bulkhead's cap
+      // included: regression, it fell on a tower's first hit anywhere.)
+      expect(fell.every((id) => room.sim.destruction.chunks[id]!.storey === 0)).toBe(true);
+      expect(room.sim.destruction.mound(b)).toBeNull();
+      room.sim.breakChunks(share(room, walls, STOREY_HOLD + 0.08).filter((id) => room.sim.destruction.isAlive(id)));
+      const standing = room.sim.destruction.chunks.slice(b.first, b.first + b.count).filter((c) => room.sim.destruction.isAlive(c.id));
+      expect(standing).toEqual([]);
+      // A tower's heap is taller than a shop's (2.6 m at most).
+      expect(room.sim.destruction.mound(b)!.h).toBeGreaterThan(3);
+    });
+
+    it('a high storey failing drops only what is over it onto its floor; three or more storeys smash through to the street', () => {
+      const top = (room: Room, b: DestructibleBuilding) => b.plan.storeys.floors;
+      {
+        const { room, b } = setup('hero-maravela');
+        const storey = top(room, b) - (STOREY_CRUSH - 2);
+        room.sim.breakChunks(share(room, round(room, b, storey), 0.6));
+        const alive = room.sim.destruction.chunks.slice(b.first, b.first + b.count).filter((c) => room.sim.destruction.isAlive(c.id));
+        expect(alive.some((c) => c.storey > storey)).toBe(false);
+        expect(alive.some((c) => c.storey === storey && c.kind === 'slab')).toBe(true);
+        expect(alive.filter((c) => c.storey < storey).length).toBe(room.sim.destruction.chunks.slice(b.first, b.first + b.count).filter((c) => c.storey < storey).length);
+      }
+      {
+        const { room, b } = setup('hero-maravela');
+        const storey = top(room, b) - (STOREY_CRUSH - 1);
+        room.sim.breakChunks(share(room, round(room, b, storey), 0.6));
+        expect(room.sim.destruction.downIn(b)).toBe(b.count);
+      }
+    });
   });
 });
