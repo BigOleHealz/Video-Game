@@ -20,6 +20,10 @@ The owner reversed "towers lose upper floors only" (2026-12-03): **every destruc
 
 ![The east front too: the street floor fails and the whole tower comes down to a 3.5 m heap](../reference/destruction/tower-storey-failed-heap.png)
 
+**5a-3 built (2026-12-03, branch `tower-storey-support`):** when 60 or more of a tower's pieces fall at once (`BLOCK_MIN` in `destruction-view.ts`), the client drops them as one block (`ChunkSkin.fall`: the fallen pieces' triangles from the skin's own buffers, in a group of their own that sinks under gravity with a slight seeded lean, no new geometry) instead of bursting every piece in the air. Only pieces within `BLOCK_SPILL` (4 m) of the street burst at once; the rest burst at street level as the block sinks past them, so dust and debris come out of the ground floor and the heap grows where the building stood. Fixed on the way: a fallen tower's painted storefront rooms kept showing behind panes whose walls had gone, a brown band hanging in the air (`GlassView.showRooms` now skips panes whose wall fell; regression test in `glass-view.test.ts`). Limitation: a first hit that brings a whole tower down before its cell has redrawn it as chunks still bursts piece by piece.
+
+![tower-c2 (Low, headless, about 1.5 s apart): standing, the block sinking, dust from the street floor, the heap; last, from above](../reference/destruction/tower-falling-block.png)
+
 ### What the player sees
 
 - **Phase 5a, full collapse.** Knock out enough of any storey's walls and everything above it drops as one block, straight down, into a rolling dust cloud. Take out the street floor and the whole tower goes: it sinks into its own dust like a demolition, debris spills out along its base, and it leaves a big rubble heap that spills onto the sidewalk. If three or more storeys come down on a floor, they smash on through everything below them to the street. A single rocket still only blows a hole (decision 6): a storey fails only once about half of its walls are gone, so it takes a sustained attack (several rockets or shells, a HIMARS salvo, a truck of C4).

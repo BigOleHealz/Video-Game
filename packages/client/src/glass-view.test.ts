@@ -101,6 +101,33 @@ describe('glass view', () => {
     expect(view.drawn.rooms).toBe(far);
   });
 
+  it('stops painting rooms behind panes whose walls have fallen', () => {
+    // Regression: a collapsed building kept its far painted storefront rooms, a brown band hanging in the air.
+    const view = new GlassView(map, 'medium');
+    const panes = map.ids().filter((id) => map.buildingOf(id) === 'hero-maravela' && map.clear(id));
+    const group = new THREE.Group();
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(panes.flatMap(quad)), 3));
+    geometry.setIndex(panes.flatMap((_, i) => [0, 1, 2, 0, 2, 3].map((k) => k + i * 4)));
+    const mesh = new THREE.Mesh(geometry);
+    mesh.name = 'kit:shopglass';
+    group.add(mesh);
+    view.attach(group);
+    let down = false;
+    view.setStanding(() => !down);
+    view.update(0.016);
+    const far = view.drawn.rooms;
+    expect(far).toBeGreaterThan(0);
+    down = true;
+    view.wallsChanged();
+    view.update(0.016);
+    expect(view.drawn.rooms).toBe(0);
+    down = false;
+    view.wallsChanged();
+    view.update(0.016);
+    expect(view.drawn.rooms).toBe(far);
+  });
+
   it('holes a pane where rounds land, webs it, drops its marks when it goes, and puts it back when mended', () => {
     const view = new GlassView(map, 'medium');
     const group = new THREE.Group();

@@ -445,6 +445,8 @@ export class GlassView {
           const far = map.farRoom(id);
           if (group.userData.realRooms && !far) continue;
           if (far && this.near.has(map.buildingOf(id)!)) continue;
+          // A pane whose wall fell has nothing behind it to paint: the building's real inside (or the sky) shows.
+          if (!this.stands(id)) continue;
           shown.add(id);
         }
       }
@@ -473,6 +475,7 @@ export class GlassView {
 
   wallsChanged(): void {
     this.goneDirty = this.marksDirty = true;
+    this.showRooms();
   }
 
   private stands(id: number): boolean {

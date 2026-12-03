@@ -100,8 +100,6 @@ import { Gear } from './gear';
 import { Drinks } from './drinks';
 import { Combat } from './combat';
 import { FALL_GLASS_MARGIN, Glass } from './glass';
-/** More pieces than this down since the last tick break their glass in one pass (Glass.breakNearBoxes). */
-const FALL_GLASS_BATCH = 24;
 import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
 import { BEAT_SHARE, Pedestrians, PUNCH_DAMAGE } from './pedestrians';
@@ -115,6 +113,9 @@ import { ReefTreasure } from './treasure';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
+
+/** More pieces than this down since the last tick break their glass in one pass (Glass.breakNearBoxes). */
+const FALL_GLASS_BATCH = 24;
 
 /** Dent (shared/dents.ts) per point of damage a heavy knockable prop does to the car that knocks it over. */
 const KNOCK_DENT_PER_DAMAGE = 9;

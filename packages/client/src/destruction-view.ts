@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { blockDrop } from './kit/kit-view';
 import { buildingTint, chunkLumps, createRng, ownDrawn, LUMP_GRAVITY, LUMP_SPLIT, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type RubbleBox } from '@game/shared';
 
 /** The server's, so a lump is where the server has it when it lands on someone. */
@@ -67,7 +68,16 @@ interface Piece {
 /** Kit geometry drawn over the chunks (kit/kit-view.ts ChunkSkin, one per streaming cell). */
 export interface Skin {
   refresh(): void;
+  /** Draws building `index`'s chunks `ids`, which fell together, as one falling block (ChunkSkin.fall); false if it can't. */
+  fall?(index: number, ids: ReadonlySet<number>, seed: number): boolean;
+  /** Moves a falling block on. */
+  step?(dt: number): void;
 }
+
+/** This many chunks of one building falling together (a storey failing) drop as one block, not a burst of debris. */
+const BLOCK_MIN = 60;
+/** A falling block's pieces below this height (m) shatter at once; the rest break up at its foot as it sinks. */
+const BLOCK_SPILL = 4;
 
 export interface Mover {
   x: number;
@@ -107,6 +117,8 @@ export class DestructionView {
   private tipUp = new THREE.Vector3();
   private tipNone = new THREE.Quaternion();
   private skins = new Set<Skin>();
+  /** Falling blocks' pieces still to break up at their foot, lowest first, and when each block started down. */
+  private sinking: { start: number; chunks: Chunk[] }[] = [];
 
   /** Set by the owner: told, once per batch, where chunks just fell (never the rubble already there when the view first updates). */
   /** Set by the owner: is (x, y, z) over open bay with nothing under it? Debris thrown there splashes in instead of hovering at street level. */
@@ -161,6 +173,7 @@ export class DestructionView {
     this.cursor = remap(this.cursor);
     const pieces = this.pieces.length;
     this.pieces = this.pieces.filter((p) => p.building !== building);
+    for (const sink of this.sinking) sink.chunks = sink.chunks.filter((c) => c.building !== building);
     if (this.pieces.length !== pieces) {
       this.debris.count = this.pieces.length;
       this.placeDebris();
@@ -192,9 +205,34 @@ export class DestructionView {
     const order = this.destruction.order;
     if (this.cursor < order.length) {
       const fresh: { x: number; y: number; z: number; chunks: number }[] = [];
+      // A building's chunks falling together in their hundreds (a storey failing) drop as one block (Skin.fall), its
+      // pieces breaking up at its foot as it sinks into the ground; joiners catching up see only the result.
+      const blocks = new Set<number>();
+      if (!first) {
+        const per = new Map<number, Set<number>>();
+        for (let i = this.cursor; i < order.length; i++) {
+          const b = this.destruction.buildingOf(order[i]!);
+          if (ownDrawn(b)) continue;
+          let set = per.get(b.index);
+          if (!set) per.set(b.index, (set = new Set()));
+          set.add(order[i]!);
+        }
+        for (const [index, ids] of per) {
+          if (ids.size < BLOCK_MIN) continue;
+          let taken = false;
+          for (const skin of this.skins) if (!taken && skin.fall?.(index, ids, ids.size * 31 + index)) taken = true;
+          if (!taken) continue;
+          blocks.add(index);
+          const fallers = [...ids].map((id) => this.destruction.chunks[id]!).filter((c) => c.y - c.hy >= BLOCK_SPILL);
+          // Not every piece spills a burst of its own: enough to keep the pool busy at the foot for the whole fall.
+          const every = Math.max(1, Math.ceil(fallers.length / Math.max(8, this.capacity / 3)));
+          this.sinking.push({ start: this.clock, chunks: fallers.filter((_, i) => i % every === 0).sort((p, q) => p.y - q.y) });
+        }
+      }
       for (; this.cursor < order.length; this.cursor++) {
         const c = this.destruction.chunks[order[this.cursor]!]!;
-        this.shatter(c, movers);
+        if (blocks.has(this.destruction.buildingOf(c.id).index) && c.y - c.hy >= BLOCK_SPILL) this.heap(c);
+        else this.shatter(c, movers);
         const near = fresh.find((f) => Math.hypot(f.x - c.x, f.z - c.z) < 8);
         if (near) near.chunks++;
         else fresh.push({ x: c.x, y: c.y, z: c.z, chunks: 1 });
@@ -203,6 +241,16 @@ export class DestructionView {
       this.intact.instanceMatrix.needsUpdate = true;
       for (const skin of this.skins) skin.refresh();
     }
+    for (const skin of this.skins) skin.step?.(dt);
+    this.sinking = this.sinking.filter((s) => {
+      const drop = blockDrop(this.clock - s.start);
+      // Pieces whose foot has sunk to the ground break up there, at street level.
+      while (s.chunks.length && s.chunks[0]!.y - s.chunks[0]!.hy - drop < 0.5) {
+        const c = s.chunks.shift()!;
+        this.shatter({ ...c, y: c.hy + 0.2 }, movers, false);
+      }
+      return s.chunks.length > 0;
+    });
     if (this.heapsDirty) this.rebuildRubble();
     if (this.pieces.length === 0) return;
     // Two substeps keep fast pieces from sinking through the ground at low frame rates.
@@ -218,7 +266,8 @@ export class DestructionView {
     this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(c.hx * s, c.hy * s, c.hz * s));
   }
 
-  private shatter(c: Chunk, movers: readonly Mover[]): void {
+  /** A fallen chunk's plain box goes, and its rubble heap is laid. */
+  private heap(c: Chunk): void {
     this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(0, 0, 0));
     const heap = rubbleBox(c);
     const key = `${heap.x},${heap.y},${heap.z},${heap.hx},${heap.hz}`;
@@ -227,6 +276,10 @@ export class DestructionView {
       this.heaps.push({ ...heap, building: c.building });
       this.heapsDirty = true;
     }
+  }
+
+  private shatter(c: Chunk, movers: readonly Mover[], heap = true): void {
+    if (heap) this.heap(c);
     if (this.capacity === 0) return;
     // The same lumps the server follows down (shared chunkLumps): the one that lands on someone here is the one that
     // killed them there. Low splits big panels a little coarser (three each way, not four) to spare its smaller pool.

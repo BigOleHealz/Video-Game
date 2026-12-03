@@ -687,7 +687,106 @@ export class ChunkSkin {
     p.mesh.visible = n > 0;
   }
 
+  /** The falling block's meshes, one per part, made on first use and kept (their index is rewritten for each fall). */
+  private blockParts: { source: SkinPart; index: THREE.BufferAttribute; geometry: THREE.BufferGeometry }[] | null = null;
+  private block: { pivot: THREE.Group; t: number; depth: number; tilt: THREE.Vector3 } | null = null;
+
+  /**
+   * Building `index`'s chunks `ids` fell together (a storey failed): draws them as one block that drops into the ground
+   * (blockDrop) with a seeded lean, instead of leaving them to vanish. The block's geometry is the skin's own vertex
+   * buffers with an index of its own (no copy, no upload): one draw per material while it falls, none after. False if
+   * this skin doesn't draw the building cut into its chunks.
+   */
+  fall(index: number, ids: ReadonlySet<number>, seed: number): boolean {
+    if (!this.chunked.has(index) || this.level !== 0) return false;
+    this.endFall();
+    if (!this.blockParts) {
+      this.blockParts = [];
+      const pivot = new THREE.Group();
+      pivot.name = 'kit-chunks:block';
+      const inner = new THREE.Group();
+      pivot.add(inner);
+      for (const source of [...this.parts, this.capPart, ...this.interior]) {
+        const geometry = new THREE.BufferGeometry();
+        for (const name of ['position', 'normal', 'uv', 'color']) geometry.setAttribute(name, source.geometry.getAttribute(name));
+        const index = new THREE.BufferAttribute(new Uint32Array(source.part.vertices.length / VERTEX_STRIDE), 1);
+        geometry.setIndex(index);
+        geometry.setDrawRange(0, 0);
+        geometry.boundingSphere = source.geometry.boundingSphere?.clone() ?? null;
+        this.geometries.push(geometry);
+        const mesh = new THREE.Mesh(geometry, source.mesh.material);
+        mesh.name = `${source.mesh.name}:block`;
+        mesh.frustumCulled = false;
+        mesh.receiveShadow = true;
+        inner.add(mesh);
+        this.blockParts.push({ source, index, geometry });
+      }
+      pivot.visible = false;
+      this.group.add(pivot);
+      this.block = { pivot, t: 0, depth: 0, tilt: new THREE.Vector3() };
+    }
+    const b = this.destruction.buildings[index]!;
+    let top = 0;
+    for (const id of ids) {
+      const c = this.destruction.chunks[id]!;
+      top = Math.max(top, c.y + c.hy);
+    }
+    const rooms = this.inside.has(index);
+    let drawn = 0;
+    for (const p of this.blockParts) {
+      const isRoom = this.interior.includes(p.source);
+      const isCap = p.source === this.capPart;
+      const n = isRoom && !rooms ? 0 : compactIndex(p.source.part, (key) => ids.has(isCap ? Math.floor(key / 6) : key), p.index.array as Uint32Array);
+      p.index.needsUpdate = true;
+      p.geometry.setDrawRange(0, n);
+      drawn += n;
+    }
+    if (!drawn) return false;
+    const block = this.block!;
+    const f = b.footprint;
+    // Turned about its foot's middle: the block leans a little one way as it goes (seeded, so every client agrees).
+    block.pivot.position.set(f.x, 0, f.z);
+    (block.pivot.children[0] as THREE.Group).position.set(-f.x, 0, -f.z);
+    const a = ((seed * 2654435761) >>> 0) / 4294967296 * Math.PI * 2;
+    block.tilt.set(Math.cos(a), 0, Math.sin(a)).multiplyScalar(BLOCK_LEAN);
+    block.t = 0;
+    block.depth = top + 1;
+    block.pivot.rotation.set(0, 0, 0);
+    block.pivot.visible = true;
+    return true;
+  }
+
+  /** Moves the falling block on (the debris view calls this every frame). */
+  step(dt: number): void {
+    const block = this.block;
+    if (!block?.pivot.visible) return;
+    block.t += dt;
+    const drop = blockDrop(block.t);
+    if (drop > block.depth) return this.endFall();
+    const lean = Math.min(1, block.t / 1.5);
+    block.pivot.position.y = -drop;
+    block.pivot.rotation.set(block.tilt.x * lean, 0, block.tilt.z * lean);
+  }
+
+  private endFall(): void {
+    if (!this.block) return;
+    this.block.pivot.visible = false;
+    for (const p of this.blockParts ?? []) p.geometry.setDrawRange(0, 0);
+  }
+
   dispose(): void {
     for (const g of this.geometries) g.dispose();
   }
 }
+
+/** How far the falling block leans by the time it is well down (rad). */
+const BLOCK_LEAN = 0.035;
+
+/**
+ * How far (m) a falling block has dropped `t` seconds after its storey failed: under gravity, a little slowed (it
+ * crushes what's under it on the way). Shared by the skin's block and the debris it spills at its foot.
+ */
+export function blockDrop(t: number): number {
+  return 0.5 * BLOCK_FALL * t * t;
+}
+const BLOCK_FALL = 6.5;
