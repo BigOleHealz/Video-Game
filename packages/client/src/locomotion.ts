@@ -1205,7 +1205,7 @@ export class Locomotion {
       const stroke = Math.min(1, this.speed / 0.6);
       this.tread.setEffectiveWeight(this.water * (1 - stroke) * (1 - sitting));
       this.swim.setEffectiveWeight(this.water * stroke * (1 - sitting));
-      this.swim.timeScale = Math.max(0.6, Math.min(1.8, this.speed / SWIM_CLIP_SPEED));
+      this.swim.timeScale = Math.max(0.6, Math.min(3.4, this.speed / SWIM_CLIP_SPEED));
     }
     this.mixer.update(this.rise && this.rising >= 0 ? 0 : dt);
   }

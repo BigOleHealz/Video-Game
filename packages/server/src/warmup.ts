@@ -3,7 +3,7 @@ import type { Room } from './room';
 
 /**
  * Game ticks of the warm-up room main.ts runs before the server takes players: 20 s of game time, about 2 s on CI's
- * cores and 4 to 5 s on Render's half CPU.
+ * cores and 12 to 15 s on Render's half CPU (its logs, 2026-12-03), most of it V8 compiling on that half CPU.
  */
 export const WARM_UP_TICKS = 600;
 /** What the warm-up room went through, at its end: a test checks it still covers a chase. */
