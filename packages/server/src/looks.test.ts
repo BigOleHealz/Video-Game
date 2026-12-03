@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_LOOK, type Look, type LooksMessage } from '@game/shared';
+import { LOOK_CHANGE_TICKS, Looks } from './looks';
+
+const look = (body: number): Look => ({ ...DEFAULT_LOOK, body });
+
+function sent(looks: Looks, players: number[]): Map<number, LooksMessage> {
+  const out = new Map<number, LooksMessage>();
+  looks.flush(players, (id, m) => out.set(id, m));
+  return out;
+}
+
+describe('Looks', () => {
+  it('sends a newcomer the whole room and everyone else just the newcomer', () => {
+    const looks = new Looks();
+    looks.join(1, look(2));
+    expect(sent(looks, [1]).get(1)?.looks).toEqual([{ id: 1, look: look(2) }]);
+    looks.join(2, look(3));
+    const out = sent(looks, [1, 2]);
+    expect(out.get(2)?.looks).toEqual([{ id: 1, look: look(2) }, { id: 2, look: look(3) }]);
+    expect(out.get(1)?.looks).toEqual([{ id: 2, look: look(3) }]);
+    expect(sent(looks, [1, 2]).size).toBe(0);
+  });
+
+  it('broadcasts a change, rate-limited and normalized', () => {
+    const looks = new Looks();
+    looks.join(1);
+    looks.join(2);
+    sent(looks, [1, 2]);
+    expect(looks.set(1, look(4), 100)).toBe(true);
+    const out = sent(looks, [1, 2]);
+    expect(out.get(2)?.looks).toEqual([{ id: 1, look: look(4) }]);
+    expect(out.get(1)?.looks).toEqual([{ id: 1, look: look(4) }]);
+    // Too soon after the last change.
+    expect(looks.set(1, look(5), 100 + LOOK_CHANGE_TICKS - 1)).toBe(false);
+    expect(looks.get(1)).toEqual(look(4));
+    expect(looks.set(1, look(5), 100 + LOOK_CHANGE_TICKS)).toBe(true);
+    // A forged body index falls back to the default body.
+    expect(looks.set(1, look(250), 1000)).toBe(true);
+    expect(looks.get(1)).toEqual(DEFAULT_LOOK);
+  });
+
+  it('resends the whole room on reconnect and forgets players who leave', () => {
+    const looks = new Looks();
+    looks.join(1, look(1));
+    looks.join(2, look(2));
+    sent(looks, [1, 2]);
+    looks.remove(2);
+    looks.resend(1);
+    expect(sent(looks, [1]).get(1)?.looks).toEqual([{ id: 1, look: look(1) }]);
+    expect(looks.set(2, look(3), 0)).toBe(false);
+  });
+});
