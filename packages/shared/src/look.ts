@@ -95,6 +95,12 @@ export const HATS: readonly Accessory[] = [
   { name: 'Khaki bucket hat', kind: 'bucket-khaki' },
   { name: 'Straw fedora', kind: 'fedora-straw' },
   { name: 'Black fedora', kind: 'fedora-black' },
+  // Kippot (yarmulkes): small skullcaps worn on the crown.
+  { name: 'Black kippah', kind: 'kippah-black' },
+  { name: 'White kippah', kind: 'kippah-white' },
+  { name: 'Navy kippah', kind: 'kippah-navy' },
+  { name: 'Blue kippah', kind: 'kippah-blue' },
+  { name: 'Burgundy kippah', kind: 'kippah-burgundy' },
 ];
 
 /** Eyewear (C4). Append only. */
