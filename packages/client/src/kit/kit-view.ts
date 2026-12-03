@@ -6,7 +6,7 @@ import type { QualityProfile } from '../quality';
 import { assemble, hexToLinear, type KitPieces, type MergedPart, type PiecePart } from './assemble';
 import { buildCaps, chunkPart, compactIndex, VERTEX_STRIDE, type Caps, type ChunkedPart } from './chunk-skin';
 import { planBuilding, storeys, walkInBase, walkInFloor } from './plan';
-import { shadowProxy } from '../shadow-casters';
+import { SHADOW_ONLY_LAYER, shadowProxy } from '../shadow-casters';
 import { lodLevel, shellGeometry } from './shell';
 import { buildInteriors, fixedOf, NO_MODELS, type Modelled } from './interior';
 
@@ -366,6 +366,8 @@ export class ChunkSkin {
   private caps: Caps;
   private capPart: SkinPart;
   private geometries: THREE.BufferGeometry[] = [];
+  /** The sun's shadow draw for every casting part at once (see buildShadowSkin). */
+  private shadow: { geometry: THREE.BufferGeometry; index: THREE.BufferAttribute; mesh: THREE.Mesh; casters: { part: SkinPart; base: number }[] } | null = null;
   private shell: { mesh: THREE.Mesh; index: THREE.BufferAttribute; full: Uint32Array } | null = null;
   /** The buildings drawn here, by their index among the layout's destructible buildings. */
   readonly buildings: readonly DestructibleBuilding[];
@@ -450,7 +452,66 @@ export class ChunkSkin {
       this.group.add(mesh);
       this.shell = { mesh, index, full: sg.index };
     }
+    this.buildShadowSkin(kit);
     this.refresh();
+  }
+
+  /**
+   * Every part that casts a sun shadow (walls, roof, floors, caps) is a draw in the shadow pass, a dozen materials a
+   * cell. The shadow pass uses one depth material, so one position-only mesh on the shadow-only layer casts for all of
+   * them, and the parts stop casting. Its index is rebuilt from the parts' own after each write, so a fallen chunk
+   * leaves its shadow with it.
+   */
+  private buildShadowSkin(kit: Kit): void {
+    const casters = [...this.parts, ...this.interior, this.capPart].filter((p) => p.mesh.castShadow);
+    if (!casters.length) return;
+    let vertices = 0;
+    for (const c of casters) vertices += c.part.vertices.length / VERTEX_STRIDE;
+    const position = new Float32Array(vertices * 3);
+    const entries: { part: SkinPart; base: number }[] = [];
+    let base = 0;
+    for (const c of casters) {
+      const v = c.part.vertices;
+      for (let i = 0, n = v.length / VERTEX_STRIDE; i < n; i++) {
+        position[(base + i) * 3] = v[i * VERTEX_STRIDE]!;
+        position[(base + i) * 3 + 1] = v[i * VERTEX_STRIDE + 1]!;
+        position[(base + i) * 3 + 2] = v[i * VERTEX_STRIDE + 2]!;
+      }
+      entries.push({ part: c, base });
+      base += v.length / VERTEX_STRIDE;
+      c.mesh.castShadow = false;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    const index = new THREE.BufferAttribute(new Uint32Array(vertices), 1);
+    geometry.setIndex(index);
+    geometry.setDrawRange(0, 0);
+    this.geometries.push(geometry);
+    const mesh = new THREE.Mesh(geometry, kit.shadowCasterMaterial);
+    mesh.name = 'kit-chunks:shadow';
+    mesh.castShadow = true;
+    mesh.receiveShadow = false;
+    mesh.frustumCulled = false;
+    mesh.layers.set(SHADOW_ONLY_LAYER);
+    this.group.add(mesh);
+    this.shadow = { geometry, index, mesh, casters: entries };
+  }
+
+  /** Re-packs the shadow mesh's index from what each casting part draws now. Call after the parts are written. */
+  private writeShadow(): void {
+    const s = this.shadow;
+    if (!s) return;
+    const out = s.index.array as Uint32Array;
+    let o = 0;
+    for (const { part, base } of s.casters) {
+      const n = part.geometry.drawRange.count;
+      if (!Number.isFinite(n) || n <= 0 || !part.mesh.visible) continue;
+      const from = part.index.array as Uint32Array;
+      for (let i = 0; i < n; i++) out[o++] = from[i]! + base;
+    }
+    s.index.needsUpdate = true;
+    s.geometry.setDrawRange(0, o);
+    s.mesh.visible = o > 0;
   }
 
   private add(material: THREE.Material, part: ChunkedPart, name: string, shadow: boolean): SkinPart {
@@ -602,6 +663,7 @@ export class ChunkSkin {
       return d.buildings[index]!.ground > 0 && this.storeyShows(index, d.chunks[key]!.storey);
     };
     for (const p of this.interior) this.write(p, visible);
+    this.writeShadow();
   }
 
   private write(p: SkinPart, visible: (key: number) => boolean): void {
