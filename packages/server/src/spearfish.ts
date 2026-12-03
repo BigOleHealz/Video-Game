@@ -10,6 +10,10 @@ import {
   liveStartle,
   MAX_REWIND_TICKS,
   MAX_SPEAR_SHOTS,
+  MAX_STUCK,
+  MAX_STUCK_PER_ANIMAL,
+  toBodyFrame,
+  type SpearStuck,
   RESTOCK_TICKS,
   SCHOOLS,
   seabedY,
@@ -39,8 +43,17 @@ export interface SpearHooks {
   give(id: number, amount: number, reason: string): void;
   /** The nearest sea animal along a ray within `max` (Marine.trace). */
   traceAnimal(ray: Ray, max: number): { id: number; t: number } | null;
-  hurtAnimal(id: number, amount: number, tick: number): void;
+  /** Hurts an animal; returns whether the hit killed it. */
+  hurtAnimal(id: number, amount: number, tick: number): boolean;
+  /** A charging shark struck in time flinches; returns whether it did. */
+  parryAnimal(id: number, tick: number): boolean;
+  /** Whether a spear can still stay in this animal (it's drawn, not blown apart). */
+  animalCarries(id: number): boolean;
+  /** Where the animal is and which way it faces now. */
+  animalPose(id: number): { x: number; y: number; z: number; yaw: number; pitch: number } | null;
 }
+/** How far past the spot a spear lands its tip is buried in the animal (m). */
+const EMBED = 0.2;
 
 type Send = (id: number, message: SpearStateMessage) => void;
 
@@ -63,6 +76,9 @@ export class Spearfishing {
   private readonly speared = new Map<number, number>();
   private readonly startles: (Startle | null)[] = SCHOOLS.map(() => null);
   private shots: SpearShot[] = [];
+  /** Spears lodged in animals, oldest first. */
+  private stuck: SpearStuck[] = [];
+  private serial = 0;
   private revision = 0;
   private sentRevision = -1;
   private readonly dirty = new Set<number>();
@@ -89,6 +105,14 @@ export class Spearfishing {
   }
 
   step(tick: number): void {
+    // A spear stays in its animal until the body is gone (blown apart, or floated off and hidden).
+    if (this.stuck.length) {
+      const kept = this.stuck.filter((k) => this.hooks.animalCarries(k.animal));
+      if (kept.length !== this.stuck.length) {
+        this.stuck = kept;
+        this.revision++;
+      }
+    }
     for (const [key, until] of this.speared) {
       if (tick < until) continue;
       this.speared.delete(key);
@@ -128,6 +152,7 @@ export class Spearfishing {
       startles: this.startles.slice(),
       speared: [...this.speared].map(([key, until]) => ({ key, until })),
       shots: this.shots,
+      stuck: this.stuck.slice(),
       you: this.tallies.get(id) ?? { seq: 0, last: null, points: 0, catches: 0, streak: 0, best: FISH.map(() => 0) },
     };
   }
@@ -182,11 +207,19 @@ export class Spearfishing {
       reach = animal.t;
     }
     const to: [number, number, number] = [ray.ox + ray.dx * reach, ray.oy + ray.dy * reach, ray.oz + ray.dz * reach];
-    if (this.shots.length < MAX_SPEAR_SHOTS) this.shots.push({ shooter: id, tick, from: [ray.ox, ray.oy, ray.oz], to, hit: fish ? SpearHit.Fish : animal ? SpearHit.Animal : SpearHit.Miss });
+    // A hit on an animal: it takes the spear, and a shark charging at the right moment flinches instead of biting.
+    let parry = false;
+    if (animal) {
+      const killed = this.hooks.hurtAnimal(animal.id, SPEAR_ANIMAL_DAMAGE, tick);
+      if (!killed) parry = this.hooks.parryAnimal(animal.id, tick);
+      this.lodge(animal.id, to, ray);
+    }
+    if (this.shots.length < MAX_SPEAR_SHOTS) {
+      this.shots.push({ shooter: id, tick, from: [ray.ox, ray.oy, ray.oz], to, hit: fish ? SpearHit.Fish : animal ? SpearHit.Animal : SpearHit.Miss, target: fish ? fishKey(fish.school, fish.index) : animal ? animal.id : 0, parry });
+    }
     this.revision++;
     this.startleNear(ray, reach, tick);
     const tally = this.tally(id);
-    if (animal) this.hooks.hurtAnimal(animal.id, SPEAR_ANIMAL_DAMAGE, tick);
     if (!fish) {
       if (tally.streak) {
         tally.streak = 0;
@@ -208,6 +241,22 @@ export class Spearfishing {
     Object.assign(tally, { seq: (tally.seq + 1) & 0xff, last: landed, points: tally.points + points, catches: tally.catches + 1, streak });
     this.dirty.add(id);
     this.hooks.give(id, cash, `${FISH[school.kind]!.name} (spearfishing)`);
+  }
+
+  /** Leaves the spear in animal `id`, tip a little inside where it struck, remembered in the animal's own frame. */
+  private lodge(id: number, to: readonly [number, number, number], ray: Ray): void {
+    const pose = this.hooks.animalPose(id);
+    if (!pose || !this.hooks.animalCarries(id)) return;
+    const at = toBodyFrame(pose.yaw, pose.pitch, to[0] + ray.dx * EMBED - pose.x, to[1] + ray.dy * EMBED - pose.y, to[2] + ray.dz * EMBED - pose.z);
+    const dir = toBodyFrame(pose.yaw, pose.pitch, ray.dx, ray.dy, ray.dz);
+    this.stuck.push({ serial: this.serial++ & 0xffff, animal: id, at, dir });
+    // At most a few to an animal and a couple of dozen in the room: the oldest drop out.
+    let mine = 0;
+    for (let i = this.stuck.length - 1; i >= 0; i--) {
+      if (this.stuck[i]!.animal !== id || ++mine <= MAX_STUCK_PER_ANIMAL) continue;
+      this.stuck.splice(i, 1);
+    }
+    if (this.stuck.length > MAX_STUCK) this.stuck.splice(0, this.stuck.length - MAX_STUCK);
   }
 
   /** How far a spear flies before the surface, the seabed, the shore, a wall or a hull stops it. */

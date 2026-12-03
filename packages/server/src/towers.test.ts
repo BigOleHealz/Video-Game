@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, initPhysics, TOWERS, towerRoomAt, walkInPlan, type InputCommand } from '@game/shared';
+import { Buttons, CITY, GUEST_ROOM, initPhysics, TOWERS, towerRoomAt, walkInPlan, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -81,6 +81,17 @@ describe('Towers', () => {
     put(r.x, r.z);
     walk(1, 0, 90); // three seconds east into the wall
     expect(s.x).toBeLessThan(r.x + r.hx);
+    expect(towerRoomAt(s.x, s.z)?.key).toBe(r.key);
+  });
+
+  it('walks from the hotel corridor through the open door into the guest room, and the bed stops them', () => {
+    const { s, put, walk } = setup();
+    const r = TOWERS[0]!.rooms[0]!;
+    const door = (GUEST_ROOM.door.z0 + GUEST_ROOM.door.z1) / 2;
+    put(r.x, r.z + door);
+    walk(1, 0, 40); // east through the doorway
+    expect(s.x - r.x, 'in the room').toBeGreaterThan(GUEST_ROOM.x0 + 0.3);
+    expect(s.x - r.x, 'stopped by the bed').toBeLessThan(GUEST_ROOM.bed.x - GUEST_ROOM.bed.hx);
     expect(towerRoomAt(s.x, s.z)?.key).toBe(r.key);
   });
 

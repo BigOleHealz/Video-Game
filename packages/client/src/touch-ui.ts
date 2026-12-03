@@ -7,7 +7,7 @@ const PRONE_HOLD_MS = 350;
 const CSS = `
 .tc-layer{--sl:calc(env(safe-area-inset-left,0px) + 14px);--sr:calc(env(safe-area-inset-right,0px) + 14px);--sb:calc(env(safe-area-inset-bottom,0px) + 10px);position:fixed;inset:0;z-index:10;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .tc-zone{position:absolute;top:0;bottom:0;touch-action:none}
-.tc-left{left:0;width:50%;bottom:calc(var(--sb) + 80px)}.tc-right{right:0;width:50%}
+.tc-left{left:0;width:50%;bottom:0}.tc-right{right:0;width:50%}
 .tc-base,.tc-knob{position:absolute;border-radius:50%;pointer-events:none;display:none}
 .tc-base{width:${STICK_RADIUS * 2}px;height:${STICK_RADIUS * 2}px;margin:-${STICK_RADIUS}px 0 0 -${STICK_RADIUS}px;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35)}
 .tc-knob{width:56px;height:56px;margin:-28px 0 0 -28px;background:rgba(255,255,255,.4)}

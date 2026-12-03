@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, FISH, fishKey, fishPose, initPhysics, MAX_HEALTH, MoveMode, RESTOCK_TICKS, SCHOOLS, SPEAR_HEIGHT, SPEAR_RELOAD_TICKS, SpearHit, SWIM_REST_Y, TICK_HZ, WATER_LEVEL, type InputCommand, type SpearStateMessage } from '@game/shared';
+import { Buttons, CITY, FISH, fishKey, fromBodyFrame, MAX_STUCK_PER_ANIMAL, fishPose, initPhysics, MAX_HEALTH, MoveMode, RESTOCK_TICKS, SCHOOLS, SPEAR_HEIGHT, SPEAR_RELOAD_TICKS, SpearHit, SWIM_REST_Y, TICK_HZ, WATER_LEVEL, type InputCommand, type SpearStateMessage } from '@game/shared';
 import { Room } from './room';
 import { Spearfishing } from './spearfish';
 
@@ -108,13 +108,73 @@ describe('Spearfishing', () => {
     const id = room.addPlayer().id;
     room.sim.setPlayer(id, { x: 160, y: SWIM_REST_Y - 1, z: -398, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim, air: 25 });
     const hurt: number[] = [];
-    const reef = new Spearfishing(room.sim, { give: () => {}, traceAnimal: () => ({ id: 99, t: 1.5 }), hurtAnimal: (a, amount) => hurt.push(a, amount) });
+    const reef = new Spearfishing(room.sim, { give: () => {}, traceAnimal: () => ({ id: 99, t: 1.5 }), hurtAnimal: (a, amount) => !!hurt.push(a, amount) && false, parryAnimal: () => false, animalCarries: () => false, animalPose: () => null });
     reef.tally(id).streak = 2;
     expect(reef.input(id, { seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Fire }, true, 10)).toBe(true);
     expect(hurt).toEqual([99, 40]);
     expect(reef.tally(id).streak).toBe(0);
     const m = reef.stateFor(id);
     expect(m.shots[0]!.hit).toBe(SpearHit.Animal);
+    expect(m.shots[0]!.target).toBe(99);
+    expect(m.shots[0]!.parry).toBe(false);
     expect(m.shots[0]!.to[2]).toBeCloseTo(-399.5, 3);
+  });
+
+  /** A diver at (160, -398) firing along -z at a fake animal 3 m ahead, whose pose and fate the test sets. */
+  function animalRig(over: { killed?: boolean; parry?: boolean } = {}) {
+    const room = new Room(CITY);
+    const id = room.addPlayer().id;
+    room.sim.setPlayer(id, { x: 160, y: SWIM_REST_Y - 1, z: -398, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim, air: 25 });
+    const state = { carries: true, parry: over.parry ?? false, yaw: Math.PI / 2, pitch: 0 };
+    const reef = new Spearfishing(room.sim, {
+      give: () => {},
+      traceAnimal: () => ({ id: 7, t: 3 }),
+      hurtAnimal: () => over.killed ?? false,
+      parryAnimal: () => state.parry,
+      animalCarries: () => state.carries,
+      animalPose: () => ({ x: 160, y: SWIM_REST_Y - 1 + SPEAR_HEIGHT, z: -402, yaw: state.yaw, pitch: state.pitch }),
+    });
+    const fire = (tick: number) => reef.input(id, { seq: tick, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Fire }, true, tick);
+    return { reef, state, fire, id };
+  }
+
+  it('leaves the spear in the animal, in its own frame, until the body is gone', () => {
+    const { reef, state, fire, id } = animalRig();
+    fire(10);
+    const [k] = reef.stateFor(id).stuck;
+    expect(k).toMatchObject({ animal: 7 });
+    // Back in the world, the tip is 3 m along the shot plus the embed, 0.8 m behind the animal's centre (at z -402).
+    const world = fromBodyFrame(state.yaw, state.pitch, ...k!.at);
+    expect(world[0]).toBeCloseTo(0, 1);
+    expect(world[1]).toBeCloseTo(0, 1);
+    expect(world[2]).toBeCloseTo(0.8, 1);
+    const d = fromBodyFrame(state.yaw, state.pitch, ...k!.dir);
+    expect(d[2]).toBeCloseTo(-1, 1);
+    // Still there while the animal carries it; gone (and the reef told) once it doesn't.
+    reef.step(11);
+    expect(reef.stateFor(id).stuck).toHaveLength(1);
+    const before = reef.stateFor(id).revision;
+    state.carries = false;
+    reef.step(12);
+    expect(reef.stateFor(id).stuck).toHaveLength(0);
+    expect(reef.stateFor(id).revision).toBeGreaterThan(before);
+  });
+
+  it('keeps at most six spears in one animal, the oldest dropping out', () => {
+    const { reef, fire, id } = animalRig();
+    for (let i = 0; i < 9; i++) fire(10 + i * 40);
+    const stuck = reef.stateFor(id).stuck;
+    expect(stuck).toHaveLength(MAX_STUCK_PER_ANIMAL);
+    expect(stuck.map((k) => k.serial)).toEqual([3, 4, 5, 6, 7, 8]);
+  });
+
+  it('flags a parry on the shot only when the animal flinched, and a kill sticks the spear without one', () => {
+    const parried = animalRig({ parry: true });
+    parried.fire(10);
+    expect(parried.reef.stateFor(parried.id).shots[0]).toMatchObject({ hit: SpearHit.Animal, target: 7, parry: true });
+    const killed = animalRig({ killed: true, parry: true });
+    killed.fire(10);
+    expect(killed.reef.stateFor(killed.id).shots[0]!.parry).toBe(false);
+    expect(killed.reef.stateFor(killed.id).stuck).toHaveLength(1);
   });
 });

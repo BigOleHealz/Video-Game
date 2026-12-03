@@ -3,6 +3,7 @@ import { isManatee, manateeStroke, MarinePhase, marineScale, Species, SPECIES, T
 import type { AssetLibrary } from '../assets';
 import { MANATEE_MODEL, Manatees, type ManateePose } from './manatee';
 import { releaseClone } from '../release';
+import { newMount, type Mount } from '../speargun';
 
 /**
  * Sea life as drawn: the great white shark and common dolphin models with their swim clips, and
@@ -82,9 +83,17 @@ interface View {
   bleed: number;
   /** Seconds to the next puff of that leak. */
   bleedNext: number;
+  /** Seconds since a charging shark was parried and jerked away (big while it isn't flinching). */
+  flinch: number;
+  /** The body's matrix for spears stuck in it. */
+  mount: Mount;
 }
 
+/** How long a parried shark's jerk lasts (s), a little more than the server's flinch so the last shudder isn't cut off. */
+export const FLINCH_SHOWN = 0.9;
+
 const FORWARD = new THREE.Vector3();
+const UNIT = new THREE.Vector3(1, 1, 1);
 const BODY = new THREE.Matrix4();
 const SIZE = new THREE.Matrix4();
 const POSE: ManateePose = { matrix: new THREE.Matrix4(), stroke: 0, effort: 0, nod: 0, seed: 0 };
@@ -110,6 +119,8 @@ export class SeaLife {
   /** Seconds drawn, for the feeding shake. */
   private time = 0;
   onBlood?: (x: number, y: number, z: number, amount: number) => void;
+  /** A bite on a swimmer (`amount` 1) or the killing bite (3): the bright cloud, surface stain and spray. */
+  onBite?: (x: number, y: number, z: number, amount: number) => void;
   /** A manatee's nostrils broke the surface for a breath (for a splash and a puff). */
   onBreath?: (x: number, z: number, size: number) => void;
   /** A frenzied shark thrashing at the surface: white water at (x, z), `size` its scale. */
@@ -220,7 +231,7 @@ export class SeaLife {
     root.add(body);
     root.rotation.order = 'YXZ';
     this.group.add(root);
-    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false, lunging: false, churn: 0, bleed: -1, bleedNext: 0 };
+    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false, lunging: false, churn: 0, bleed: -1, bleedNext: 0, flinch: 99, mount: newMount() };
     this.views.set(a.id, view);
     const length = SPECIES[a.species].length * marineScale(a.id);
     const look = LOOKS[a.species];
@@ -303,7 +314,19 @@ export class SeaLife {
     this.drawn = near.length;
   }
 
+  /** The matrix spears stuck in animal `id` ride, or null while it isn't drawn. */
+  mount(id: number): Mount | null {
+    const v = this.views.get(id);
+    return v?.mount.live ? v.mount : null;
+  }
+
   private pose(v: View, a: MarineSnapshot, dt: number, seconds: number): void {
+    this.poseBody(v, a, dt, seconds);
+    v.mount.live = v.root.visible;
+    if (v.mount.live) v.mount.matrix.compose(v.root.position, v.root.quaternion, UNIT);
+  }
+
+  private poseBody(v: View, a: MarineSnapshot, dt: number, seconds: number): void {
     const p = v.root.position;
     p.set(a.x, a.y, a.z);
     if (v.last && dt > 0) {
@@ -314,8 +337,15 @@ export class SeaLife {
     } else v.last = p.clone();
     // Blood in the water: a bite, and more when it kills and holds on.
     if (a.phase !== v.phase) {
-      if (a.phase === MarinePhase.Bite || (a.phase === MarinePhase.Feed && v.phase !== MarinePhase.Bite)) this.blood(a, 1);
-      if (a.phase === MarinePhase.Feed) this.blood(a, 2.5);
+      // A bite, and a bigger bloom when it kills and holds on (a kill's Bite may pass between two frames: then Feed makes both).
+      if (a.phase === MarinePhase.Bite) this.bite(a, 1);
+      if (a.phase === MarinePhase.Feed) this.bite(a, v.phase === MarinePhase.Bite ? 3 : 4);
+      if (a.phase === MarinePhase.Flinch) {
+        // The spear lands: it jerks away in a burst of blood and spray.
+        v.flinch = 0;
+        this.bite(a, 1);
+        this.onChurn?.(a.x, a.z, 1.4);
+      }
       if (a.phase === MarinePhase.Dead) {
         // A body that was shot or speared, not blown apart: a thick cloud where it died, then it keeps bleeding.
         v.bleed = 0;
@@ -344,22 +374,33 @@ export class SeaLife {
       v.root.rotation.y += Math.sin(this.time * 13 + a.id) * 0.38;
       v.root.rotation.z += Math.sin(this.time * 9.5 + a.id) * 0.22;
     }
+    if (a.phase === MarinePhase.Flinch) {
+      v.flinch += dt;
+      // A hard snap (nose flung up, head and tail thrown to one side), then a shudder dying away as it veers off.
+      const snap = Math.exp(-v.flinch * 7);
+      const shudder = Math.max(0, 1 - v.flinch / FLINCH_SHOWN);
+      const side = a.id % 2 ? 1 : -1;
+      v.root.rotation.x += 0.5 * snap;
+      v.root.rotation.y += side * 0.6 * snap + Math.sin(v.flinch * 32) * 0.3 * shudder;
+      v.root.rotation.z += side * 0.7 * snap + Math.sin(v.flinch * 24) * 0.4 * shudder;
+    } else v.flinch = 99;
     if (a.phase === MarinePhase.Frenzy) this.frenzy(v, a, dt);
     else v.lunging = false;
     const look = LOOKS[a.species];
     const pace = look?.pace ?? SPECIES[a.species].speed;
     const effort = Math.max(0, Math.min(1, v.speed / (pace * 2)));
     const feeding = a.phase === MarinePhase.Feed || v.lunging;
+    const flinching = a.phase === MarinePhase.Flinch;
     if (v.mixer) {
       if (v.swim) {
         // Strokes follow speed; a feeding shark thrashes; a leaping dolphin glides; the dead are still.
-        const rate = dead ? 0 : feeding || a.phase === MarinePhase.Frenzy ? 2.6 : a.phase === MarinePhase.Leap ? 0.35 : Math.max(0.5, Math.min(2.6, v.speed / pace));
+        const rate = dead ? 0 : feeding || flinching || a.phase === MarinePhase.Frenzy ? 2.6 : a.phase === MarinePhase.Leap ? 0.35 : Math.max(0.5, Math.min(2.6, v.speed / pace));
         v.swim.timeScale = rate;
       }
       if (v.bite) {
         // Snapping open and shut through a lunge.
         const snapping = v.lunging && Math.sin(this.time * 9 + a.id) > 0;
-        const open = (a.phase === MarinePhase.Charge && v.speed > 4) || snapping ? 1 : 0;
+        const open = (a.phase === MarinePhase.Charge && v.speed > 4) || snapping || flinching ? 1 : 0;
         const shut = a.phase === MarinePhase.Bite || (feeding && !snapping);
         v.jaw += ((shut ? 0.35 : open) - v.jaw) * Math.min(1, dt * 10);
         v.bite.setEffectiveWeight(v.jaw);
@@ -434,11 +475,13 @@ export class SeaLife {
     this.onSnap?.(m.x, m.y, m.z);
   }
 
-  private blood(a: MarineSnapshot, amount: number): void {
+  private bite(a: MarineSnapshot, amount: number): void {
     this.bites++;
     const out = this.mouth(a, FORWARD);
     // Only under water: a bite at the surface clouds just below it.
-    this.onBlood?.(out.x, Math.min(out.y, WATER_LEVEL - 0.2), out.z, amount);
+    const y = Math.min(out.y, WATER_LEVEL - 0.2);
+    if (this.onBite) this.onBite(out.x, y, out.z, amount);
+    else this.onBlood?.(out.x, y, out.z, amount);
   }
 
   private mouth(a: MarineSnapshot, out: THREE.Vector3): THREE.Vector3 {
