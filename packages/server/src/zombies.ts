@@ -249,6 +249,8 @@ export class Zombies {
     private readonly host: ZombieHost,
     /** Whether this room plays at all (a Zombie Survival room). Elsewhere nobody is ever enrolled. */
     private readonly on = true,
+    /** Points everyone starts a game with (0 in play; local testing sets more with ZOMBIE_START_POINTS). */
+    private readonly startPoints = 0,
   ) {}
 
   /** A newcomer gets the room's state once. */
@@ -529,7 +531,7 @@ export class Zombies {
   private purse(id: number): Purse {
     let p = this.purses.get(id);
     if (!p) {
-      p = { points: 0, kills: 0, armor: 0, roll: { weapon: -1, at: 0 }, notice: 0, noticeSeq: 0 };
+      p = { points: this.startPoints, kills: 0, armor: 0, roll: { weapon: -1, at: 0 }, notice: 0, noticeSeq: 0 };
       this.purses.set(id, p);
     }
     return p;
@@ -631,11 +633,8 @@ export class Zombies {
     for (const [id, p] of this.sim.players) {
       if (this.joined.has(id) || this.fallen.has(id) || isDead(p)) continue;
       // Joining a game already under way: a start on points, so wave 6 isn't hopeless.
-      if (phase === 'wave' || phase === 'breather') {
-        const others = [...this.joined].map((o) => this.points(o));
-        const purse = this.purse(id);
-        purse.points = Math.max(purse.points, catchUpPoints(others));
-      }
+      const purse = this.purse(id);
+      if (phase === 'wave' || phase === 'breather') purse.points = Math.max(purse.points, catchUpPoints([...this.joined].map((o) => this.points(o))));
       this.joined.add(id);
       this.dirty.add(id);
       this.waves.revision++;

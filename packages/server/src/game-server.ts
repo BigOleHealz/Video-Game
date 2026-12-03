@@ -58,6 +58,8 @@ export interface GameServerOptions {
   drawbridges?: boolean;
   /** Cash each new player starts with (default $0; the e2e server gives a stake for the casino test). */
   startingCash?: number;
+  /** Points everyone starts a Zombie Survival game with (local testing). */
+  zombieStartPoints?: number | undefined;
   /** Police heat each new player starts with (default 0; the helicopter's e2e starts everyone at four stars). */
   startingHeat?: number;
   /** Where players appear, instead of the layout's spawn (an e2e server that starts everyone on the basketball court). */
@@ -124,7 +126,7 @@ type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage |
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
   const clock = options.clock ?? systemClock;
-  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.armory ? { armory: options.armory } : {}) };
+  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.armory ? { armory: options.armory } : {}), ...(options.zombieStartPoints ? { zombieStartPoints: options.zombieStartPoints } : {}) };
   const dayLength = options.dayLength ?? DAY_LENGTH_S;
   // Server-side, at room creation only (never in the tick): a room made now picks up where the shared sky is.
   const dayClockNow = (): DayClock => wireDayClock({ length: dayLength, start: options.dayStartHour ?? hourOfEpoch(Date.now(), dayLength) });

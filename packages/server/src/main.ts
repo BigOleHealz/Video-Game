@@ -19,6 +19,7 @@ const dogs = process.env.DOGS === undefined ? dogsFor(peds) : Math.max(0, Math.f
 const drawbridges = process.env.BRIDGES !== '0';
 const startingCash = Number(process.env.STARTING_CASH ?? 0) || 0;
 const startingHeat = Number(process.env.STARTING_HEAT ?? 0) || 0;
+const zombieStartPoints = Math.max(0, Number(process.env.ZOMBIE_START_POINTS ?? 0) || 0);
 // Police are in the world unless POLICE=0 (patrol cars, officers on the beat), but each player starts with them off and switches them on
 // with P or the settings menu. POLICE_ON=1 starts everyone with them on (STARTING_HEAT implies it: the e2e specs that hold a star).
 const policeOn = process.env.POLICE_ON ? process.env.POLICE_ON === '1' : startingHeat > 0;
@@ -69,7 +70,7 @@ const warmUpTicks = process.env.WARMUP_TICKS !== undefined ? Number(process.env.
 // Accounts (O2): Google sign-in through Supabase, saved progress in Postgres. Off unless configured (accounts/setup.ts).
 const accounts = await accountsFromEnv(process.env);
 
-const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, casinoSeed, spawn, carAt, pedAt, blastAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, warmUpTicks });
+const server = await startGameServer({ port, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, warmUpTicks });
 console.log(`Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

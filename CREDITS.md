@@ -1598,3 +1598,21 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The two lanterns over the Palazzo Mare kitchen's island (packages/client/src/palazzo-mare-view.ts). 1k glTF converted by
 tools/assets/src/import-model.ts (5,000 triangles, 512 px textures, its foot at y = 0).
+
+## smg-mp5
+
+"Low-Poly HK MP5" by TastyTony
+https://sketchfab.com/3d-models/low-poly-hk-mp5-80980f757c2c463ebc73460a31611652
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Used as the submachine gun in Zombie Survival. Converted with `tools/assets/src/import-model.ts` (specular-glossiness to metal-roughness, turned muzzle-forward, sized to 0.7 m). Nothing was remodelled or repainted.
+
+## lmg-m249
+
+"Low-Poly M249 SAW" by TastyTony
+https://sketchfab.com/3d-models/low-poly-m249-saw-76011c365636451c90a8e3a46c2d8ca5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Used as the light machine gun in Zombie Survival. Converted with `tools/assets/src/import-model.ts` (turned muzzle-forward, sized to 1.04 m). Nothing was remodelled or repainted.

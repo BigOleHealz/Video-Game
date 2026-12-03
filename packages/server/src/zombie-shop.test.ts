@@ -125,7 +125,7 @@ describe('Zombie Survival progression', () => {
 
   it('crate rolls skip guns already carried; late joiners get half the median', () => {
     const rng = createRng(4);
-    const all = weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Carbine) | weaponBit(Weapon.Rifle) | weaponBit(Weapon.Flamethrower);
+    const all = weaponBit(Weapon.Shotgun) | weaponBit(Weapon.Carbine) | weaponBit(Weapon.Rifle) | weaponBit(Weapon.Flamethrower) | weaponBit(Weapon.Smg) | weaponBit(Weapon.Lmg);
     for (let i = 0; i < 50; i++) expect(crateRoll(rng, all)).toBe(Weapon.Launcher);
     expect(crateRoll(rng, all | weaponBit(Weapon.Launcher))).toBe(-1);
     expect(catchUpPoints([])).toBe(0);
@@ -146,5 +146,18 @@ describe('Zombie Survival progression', () => {
     room.combat.arms.get(player.id)!.reserve![Weapon.Sidearm] = 10;
     room.zombies.flush([player.id], (id, m) => sent.push({ id, m }));
     expect(sent.length).toBe(1);
+  });
+
+  it('shows a player their starting points before they buy anything, and a late joiner gets a catch-up start', () => {
+    const room = new Room(CITY, { peds: 0, mode: 'zombies', zombieStartPoints: 2000 });
+    const a = room.addPlayer();
+    room.step();
+    expect(room.zombies.stateFor(a.id).points).toBe(2000);
+    for (let i = 0; i < ZOMBIE_COUNTDOWN_TICKS + 2; i++) room.step();
+    expect(room.zombies.waves.phase).toBe('wave');
+    const b = room.addPlayer();
+    room.step();
+    expect(room.zombies.isPlaying(b.id)).toBe(true);
+    expect(room.zombies.points(b.id)).toBe(2000);
   });
 });

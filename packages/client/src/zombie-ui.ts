@@ -11,7 +11,7 @@ const points = (n: number): string => `${n.toLocaleString('en-US')} points`;
 /** A weapon's name for the shop: 'Carbine', 'Sniper rifle', 'RPG'. */
 export function gunName(weapon: number): string {
   const name = WEAPONS[weapon]?.name ?? '';
-  if (name === 'rpg') return 'RPG';
+  if (name === 'rpg' || name === 'smg' || name === 'lmg') return name.toUpperCase();
   if (name === 'sniper') return 'Sniper rifle';
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
@@ -32,7 +32,7 @@ export function shopPrompt(state: ZombieStateMessage | null, x: number, z: numbe
     case 'gun':
       return { spot, title: `${gunName(offer.weapon)} on the wall`, label: `Buy ${gunName(offer.weapon)} · ${price}${short}${key}` };
     case 'ammo':
-      return { spot, title: ZOMBIE_SHOP[spot]!.kind === 'ammo' ? 'Ammo crate' : `${gunName(offer.weapon)} ammo`, label: `Refill ${gunName(offer.weapon)} ammo · ${price}${short}${key}` };
+      return { spot, title: ZOMBIE_SHOP[spot]!.kind === 'ammo' ? 'Ammo crate' : `${gunName(offer.weapon)} on the wall`, label: `Refill ${gunName(offer.weapon)} ammo · ${price}${short}${key}` };
     case 'armor':
       return { spot, title: 'Body armor: soaks zombie bites', label: `Buy armor · ${price}${short}${key}` };
     case 'crate':

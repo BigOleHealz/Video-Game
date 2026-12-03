@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MessageType, TICK_HZ, type ZombieStateMessage } from '@game/shared';
 import { Weapon, weaponBit, ZOMBIE_SHOP } from '@game/shared';
-import { shopPrompt, zombieHud } from './zombie-ui';
+import { gunName, shopPrompt, zombieHud } from './zombie-ui';
 
 const state = (over: Partial<ZombieStateMessage> = {}): ZombieStateMessage => ({ type: MessageType.ZombieState, phase: 'idle', wave: 0, left: 0, nextAt: 0, kills: 0, joined: false, board: [], points: 0, myKills: 0, armor: 0, reserve: [], roll: { weapon: -1, at: 0 }, notice: 0, noticeSeq: 0, ...over });
 
@@ -51,5 +51,9 @@ describe('Zombie Survival overlay', () => {
     expect(shopPrompt(live, spot.x, spot.z, false, sidearm, Weapon.Sidearm, false)).toBeNull();
     expect(shopPrompt(state({ phase: 'wave', joined: false }), spot.x, spot.z, true, sidearm, Weapon.Sidearm, false)).toBeNull();
     expect(shopPrompt(live, spot.x + 20, spot.z, true, sidearm, Weapon.Sidearm, false)).toBeNull();
+  });
+
+  it('names the guns for the shop', () => {
+    expect([gunName(Weapon.Smg), gunName(Weapon.Lmg), gunName(Weapon.Launcher), gunName(Weapon.Rifle), gunName(Weapon.Shotgun)]).toEqual(['SMG', 'LMG', 'RPG', 'Sniper rifle', 'Shotgun']);
   });
 });

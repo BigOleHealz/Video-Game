@@ -30,6 +30,8 @@ const RESERVE_MAGS: Partial<Record<number, number>> = {
   [Weapon.Rifle]: 5,
   [Weapon.Flamethrower]: 2,
   [Weapon.Launcher]: 5,
+  [Weapon.Smg]: 5,
+  [Weapon.Lmg]: 3,
 };
 /** Rounds held back (beyond the magazine) for a gun when full; 0 for weapons without reserves (melee). */
 export function reserveFull(weapon: number): number {
@@ -60,13 +62,14 @@ const SOUTH = Math.PI;
 /**
  * Buy points round the start plaza on Harbor Key (ZOMBIE_ZONE, the crossing of the east avenue and the middle street):
  * boards on the shop fronts west of the avenue and both sides of the middle street, and the crates on the beach side.
- * Free-standing boards a hand off the wall, so a facade blown open leaves them standing.
+ * Free-standing boards a hand off the wall, so a facade blown open leaves them standing, and clear of the street palms.
  */
 export const ZOMBIE_SHOP: readonly ShopSpot[] = [
-  { kind: 'gun', weapon: Weapon.Sidearm, price: 500, x: 22.25, z: -236, face: EAST },
-  { kind: 'gun', weapon: Weapon.Shotgun, price: 500, x: 22.25, z: -230, face: EAST },
-  { kind: 'gun', weapon: Weapon.Carbine, price: 1500, x: 13, z: -225.75, face: SOUTH },
-  { kind: 'gun', weapon: Weapon.Rifle, price: 2500, x: 12, z: -207.25, face: NORTH },
+  { kind: 'gun', weapon: Weapon.Sidearm, price: 500, x: 22.25, z: -233, face: EAST },
+  { kind: 'gun', weapon: Weapon.Shotgun, price: 500, x: 22.25, z: -228.6, face: EAST },
+  { kind: 'gun', weapon: Weapon.Smg, price: 1000, x: 22.25, z: -245, face: EAST },
+  { kind: 'gun', weapon: Weapon.Carbine, price: 1500, x: 10, z: -225.75, face: SOUTH },
+  { kind: 'gun', weapon: Weapon.Rifle, price: 2500, x: 10, z: -207.25, face: NORTH },
   { kind: 'armor', price: 1000, x: 18, z: -207.25, face: NORTH },
   { kind: 'gun', weapon: Weapon.Flamethrower, price: 3000, x: 22.25, z: -251, face: EAST },
   { kind: 'crate', price: 950, x: 37.2, z: -220, face: WEST },
@@ -80,6 +83,8 @@ export const CRATE_TABLE: readonly { weapon: number; weight: number }[] = [
   { weapon: Weapon.Rifle, weight: 3 },
   { weapon: Weapon.Flamethrower, weight: 3 },
   { weapon: Weapon.Launcher, weight: 3 },
+  { weapon: Weapon.Smg, weight: 2 },
+  { weapon: Weapon.Lmg, weight: 4 },
 ];
 
 /** A roll of the crate: a gun from the table that the player doesn't carry, or -1 when they carry them all. */

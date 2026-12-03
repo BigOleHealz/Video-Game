@@ -131,7 +131,7 @@ import { CrushView } from './crush-view';
 import { PoliceLights } from './police-lights';
 import { CarLights } from './car-lights';
 import { BREATH_HOLD, Scope } from './scope';
-import { ADS_TIME, CARBINE_MODEL, CARBINE_SIGHT_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, SNIPER_MODEL, STINGER_MODEL, Weapons } from './weapons';
+import { ADS_TIME, CARBINE_MODEL, CARBINE_SIGHT_MODEL, FLAMETHROWER_MODEL, LAUNCHER_MODEL, SHOTGUN_MODEL, SNIPER_MODEL, SMG_MODEL, LMG_MODEL, STINGER_MODEL, Weapons } from './weapons';
 import { RocketsView } from './rockets-view';
 import { ThrowablesView } from './throwables-view';
 import { MortarView, type MortarAimView } from './mortar-view';
@@ -819,6 +819,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   lateGun(Weapon.Launcher, LAUNCHER_MODEL, (m) => weapons.setLauncher(m), 'rocket launcher');
   lateGun(Weapon.Rifle, SNIPER_MODEL, (m) => weapons.setSniper(m), 'sniper rifle');
   lateGun(Weapon.Flamethrower, FLAMETHROWER_MODEL, (m) => weapons.setFlamethrower(m), 'flamethrower');
+  lateGun(Weapon.Smg, SMG_MODEL, (m) => weapons.setFlatGun(Weapon.Smg, m), 'SMG');
+  lateGun(Weapon.Lmg, LMG_MODEL, (m) => weapons.setFlatGun(Weapon.Lmg, m), 'LMG');
   weapons.onWant = (weapon) => lateGuns.get(weapon)?.();
   // The Stinger is only found on the military base, so it downloads once the camera comes near the base (nearBase).
   let stingerAsked = !(haveAssets && hasBase(layout) && assets.has(STINGER_MODEL));
@@ -2364,6 +2366,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get chutes() { return { open: chuteView.open, prompt: chuteLine.text }; },
     get dogPrompt() { return dogLine.text; },
     get dogsThrownSeen() { return [...dogsThrownSeen]; },
+    /** Zombie Survival: the room's and our own state, the buy offer showing, and the reply to the last buy. */
+    get zombies() { return { state: zombieUi.latest, prompt: zombieUi.prompting, notice: zombieUi.notice }; },
+    /** Use a buy point (an index into ZOMBIE_SHOP), as E or the BUY button does. */
+    zombieBuy: (spot: number) => connection.sendZombieBuy(spot),
     get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
     marketAction: (action: number, stall: number, item: number) => connection.sendMarket(action, stall, item),
     /** Basketball: the court as the server last sent it, our predicted charge, the prompt and toast on screen, and where the ball is drawn. */

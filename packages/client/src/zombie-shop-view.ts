@@ -5,8 +5,8 @@ import { gunName } from './zombie-ui';
 import type { WeaponModels } from './pickups-view';
 
 /** Board size (m) and how high its centre hangs. */
-const BOARD_W = 1.5;
-const BOARD_H = 0.95;
+const BOARD_W = 1.7;
+const BOARD_H = 1.05;
 const BOARD_Y = 1.55;
 /** The crates' size: the mystery crate is a long wooden chest, the ammo crate a squat steel box. */
 const CRATE = { w: 1.3, h: 0.62, d: 0.68 };
@@ -37,29 +37,30 @@ function boardTexture(spot: ShopSpot): THREE.CanvasTexture {
   c.width = 512;
   c.height = 320;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#1d211c';
+  // Pale plywood, so the guns hung on it (mostly black) stand out against it.
+  g.fillStyle = '#c8b48a';
   g.fillRect(0, 0, c.width, c.height);
   // Worn edges: a lighter rim and a few scuffs, so it reads as a hand-made sign rather than a flat UI panel.
-  g.strokeStyle = '#c9a43a';
+  g.strokeStyle = '#7a2a1c';
   g.lineWidth = 10;
   g.strokeRect(14, 14, c.width - 28, c.height - 28);
-  g.fillStyle = 'rgba(255,255,255,0.05)';
+  g.fillStyle = 'rgba(80,50,20,0.12)';
   for (let i = 0; i < 40; i++) g.fillRect((i * 97) % c.width, (i * 61) % c.height, 18 + (i % 5) * 9, 3);
   const { title, sub } = label(spot);
   g.textAlign = 'center';
-  g.fillStyle = '#f0c840';
+  g.fillStyle = '#8a2414';
   g.font = '800 58px system-ui, sans-serif';
   g.fillText(title, c.width / 2, 82);
   if (spot.kind === 'armor') {
     // A vest's outline where a gun would hang.
-    g.strokeStyle = '#d8d2c0';
+    g.strokeStyle = '#2a2a26';
     g.lineWidth = 8;
     g.beginPath();
     g.moveTo(206, 110); g.lineTo(236, 104); g.lineTo(256, 124); g.lineTo(276, 104); g.lineTo(306, 110);
     g.lineTo(312, 238); g.lineTo(200, 238); g.closePath();
     g.stroke();
   }
-  g.fillStyle = '#e8e2d0';
+  g.fillStyle = '#26221c';
   g.font = '700 40px system-ui, sans-serif';
   g.fillText(sub, c.width / 2, c.height - 36);
   const t = new THREE.CanvasTexture(c);
@@ -85,6 +86,21 @@ function crateTexture(text: string, ink: string, wood: string): THREE.CanvasText
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+const box = new THREE.Box3();
+const mid = new THREE.Vector3();
+
+/** Moves a gun model so its middle sits at its holder's origin (gun models pivot at the grip, which hangs them off the board). */
+function centre(model: THREE.Object3D): void {
+  if (!model.children.length) return;
+  const parent = model.parent;
+  model.removeFromParent();
+  model.position.set(0, 0, 0);
+  model.updateMatrixWorld(true);
+  box.setFromObject(model).getCenter(mid);
+  model.position.copy(mid).negate();
+  parent?.add(model);
 }
 
 /**
@@ -134,7 +150,7 @@ export class ZombieShopView {
         back.position.set(0, BOARD_Y, 0.03);
         const map = boardTexture(spot);
         // A touch of glow so the sign reads at dusk and in the shade of an awning.
-        const mat = new THREE.MeshStandardNodeMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.85 });
+        const mat = new THREE.MeshStandardNodeMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.18, roughness: 0.85 });
         this.disposables.push(map, mat);
         const front = new THREE.Mesh(face, mat);
         front.position.set(0, BOARD_Y, -0.005);
@@ -166,7 +182,11 @@ export class ZombieShopView {
     const holder = new THREE.Group();
     holder.position.set(0, BOARD_Y - 0.06, -0.09);
     holder.rotation.y = Math.PI / 2;
-    holder.add(this.models.model(weapon));
+    // A little over life size, so a pistol still reads from across the street.
+    holder.scale.setScalar(1.35);
+    const model = this.models.model(weapon);
+    holder.add(model);
+    centre(model);
     return holder;
   }
 
@@ -178,7 +198,10 @@ export class ZombieShopView {
       const model = b.gun?.children[0] as THREE.Group | undefined;
       if (model && model.children.length === 0 && b.weapon !== undefined) {
         const parts = this.models.model(b.weapon).children;
-        if (parts.length) model.add(...parts);
+        if (parts.length) {
+          model.add(...parts);
+          centre(model);
+        }
       }
     }
     this.spin(tick, roll);

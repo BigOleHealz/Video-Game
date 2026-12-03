@@ -73,6 +73,13 @@ export const STINGER_MODEL = 'military/fim-92-stinger';
  * bolt can be worked after each shot (SNIPER_BOLT). Until it loads the rifle is the code-authored one (rifleGeometry).
  */
 export const SNIPER_MODEL = 'sniper-rifle';
+/** The SMG: "Low-Poly HK MP5" by TastyTony (CC BY, see CREDITS.md), 0.7 m, muzzle along -Z, centred on its bounds, colour-only materials. */
+export const SMG_MODEL = 'smg-mp5';
+/** The LMG: "Low-Poly M249 SAW" by TastyTony (CC BY, see CREDITS.md), 1.04 m, muzzle along -Z, centred on its bounds, colour-only materials. */
+export const LMG_MODEL = 'lmg-m249';
+/** Where the SMG and LMG sit in the gun root: the butt at the shoulder and the bore on the root's axis (measured off the models). */
+const SMG_OFFSET = new THREE.Matrix4().makeTranslation(0, -0.1, -0.33);
+const LMG_OFFSET = new THREE.Matrix4().makeTranslation(0, -0.04, -0.47);
 /** The sniper model's bolt meshes: the bolt body and handle ("Bolt 1", "Bolt 2") and the firing pin. */
 const SNIPER_BOLT_PART = /Bolt|Firing Pin/;
 /** The Stinger model's missile meshes, and where the missile's middle sits along the bore (z, model frame). */
@@ -198,6 +205,12 @@ export const HOLDS: readonly Hold[] = [
   // top tipped back toward the eyes (REMOTE_TILT).
   REMOTE_HOLD,
   REMOTE_HOLD,
+  // SMG: shouldered like the carbine but shorter, the left hand under the handguard. Down the sights: the rear drum to
+  // the hooded front post, about 50 mm over the bore.
+  { pivot: [0.13, 1.4, 0.02], right: [0, -0.07, -0.22], left: [-0.01, -0.05, -0.42], muzzle: [0, 0, -0.68], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.16, sight: { at: [0, 0.05, -0.17], relief: 0.2 } },
+  // LMG: shouldered, the right hand on the pistol grip and the left forward on the handguard over the box. The rear
+  // aperture on the feed cover to the front post.
+  { pivot: [0.13, 1.4, 0.02], right: [0, -0.06, -0.3], left: [-0.01, -0.04, -0.62], muzzle: [0, 0, -1.0], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.26, sight: { at: [0, 0.06, -0.3], relief: 0.25 } },
 ];
 
 /** A throw's arms pivot from the right shoulder, like a gun's. */
@@ -251,7 +264,7 @@ export function flatGeometry(source: THREE.BufferGeometry, color: THREE.Color): 
 const PISTOL_AT: [number, number, number] = [HOLDS[1]!.right[0] - 0.03, HOLDS[1]!.right[1] + 0.05, HOLDS[1]!.right[2] - 0.05];
 
 /** Where each gun's model sits in the gun root in its usual hold (the carbine and rifle at the root itself). */
-const GUN_AT: readonly (readonly [number, number, number] | null)[] = [[0, 0, 0], PISTOL_AT, [0, 0, 0], null, null, null, [0, 0, 0], null, null, null, C4_AT, MINE_AT, null, null, REMOTE_AT, REMOTE_AT];
+const GUN_AT: readonly (readonly [number, number, number] | null)[] = [[0, 0, 0], PISTOL_AT, [0, 0, 0], null, null, null, [0, 0, 0], null, null, null, C4_AT, MINE_AT, null, null, REMOTE_AT, REMOTE_AT, [0, 0, 0], [0, 0, 0]];
 
 /** Seconds to bring the gun up to the eye (or back down): quick, as a trained shooter does. */
 export const ADS_TIME = 0.18;
@@ -699,6 +712,9 @@ export class Weapons {
   private sight: THREE.Object3D | null = null;
   private reticle: { geometry: THREE.PlaneGeometry; material: THREE.MeshBasicNodeMaterial } | null = null;
   private shotgun: THREE.Object3D | null = null;
+  /** The SMG and LMG, merged to one vertex-coloured mesh each once loaded (setFlatGun). */
+  private flatGuns = new Map<number, THREE.BufferGeometry>();
+  private flatGunMaterial: THREE.Material | null = null;
   private launcher: THREE.Object3D | null = null;
   private flamer: THREE.Object3D | null = null;
   private stinger: THREE.Object3D | null = null;
@@ -888,6 +904,32 @@ export class Weapons {
     this.sniper = { body: merged, bolt: boltGeo };
   }
 
+  /**
+   * A gun model with colour-only materials (the SMG, the LMG), once loaded: its meshes merged into one with the colours
+   * as vertex colours, so each costs one draw.
+   */
+  setFlatGun(weapon: number, model: THREE.Object3D): void {
+    model.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
+    const parts: THREE.BufferGeometry[] = [];
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial | undefined;
+      if (mat && mat.transparent && mat.opacity < 0.5) return;
+      const g = flatGeometry(m.geometry, mat?.color ?? new THREE.Color(0x222222));
+      g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+      parts.push(g);
+    });
+    const merged = parts.length ? mergeGeometries(parts) : null;
+    for (const g of parts) g.dispose();
+    if (!merged) return;
+    merged.applyMatrix4(weapon === Weapon.Lmg ? LMG_OFFSET : SMG_OFFSET);
+    this.flatGunMaterial ??= new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
+    this.flatGuns.get(weapon)?.dispose();
+    this.flatGuns.set(weapon, merged);
+  }
+
   /** A fresh mesh group for one weapon, sharing geometry and materials (no carbine until it has loaded). */
   model(weapon: number): THREE.Group {
     const g = new THREE.Group();
@@ -941,6 +983,8 @@ export class Weapons {
       m.applyMatrix4(FLAMER_OFFSET);
       m.traverse((o) => { o.castShadow = true; });
       g.add(m);
+    } else if ((weapon === Weapon.Smg || weapon === Weapon.Lmg) && this.flatGuns.has(weapon) && this.flatGunMaterial) {
+      mesh(this.flatGuns.get(weapon)!, this.flatGunMaterial);
     } else if (weapon === Weapon.Grenade || weapon === Weapon.Molotov) {
       g.add(this.throwModels.mesh(weapon === Weapon.Grenade ? ThrownKind.Grenade : ThrownKind.Molotov));
     } else if (weapon === Weapon.Mortar) {
@@ -993,7 +1037,7 @@ export class Weapons {
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
     // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
-    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar), this.model(Weapon.C4), this.model(Weapon.Mine), this.model(Weapon.Grenade), this.model(Weapon.Molotov), this.model(Weapon.CameraDrone), this.model(Weapon.BombDrone)];
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar), this.model(Weapon.C4), this.model(Weapon.Mine), this.model(Weapon.Grenade), this.model(Weapon.Molotov), this.model(Weapon.CameraDrone), this.model(Weapon.BombDrone), this.model(Weapon.Smg), this.model(Weapon.Lmg)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);
@@ -1065,6 +1109,7 @@ export class Weapons {
     const melee = def?.kind === 'melee';
     if (this.carbine && v.guns[0]!.children.length === 0) v.guns[0]!.add(...this.model(Weapon.Carbine).children);
     if (this.shotgun && v.guns[Weapon.Shotgun]!.children.length === 0) v.guns[Weapon.Shotgun]!.add(...this.model(Weapon.Shotgun).children);
+    for (const w of [Weapon.Smg, Weapon.Lmg]) if (this.flatGuns.has(w) && v.guns[w]!.children.length === 0) v.guns[w]!.add(...this.model(w).children);
     if (this.launcher && v.guns[Weapon.Launcher]!.children.length === 0) v.guns[Weapon.Launcher]!.add(...this.model(Weapon.Launcher).children);
     if (this.flamer && v.guns[Weapon.Flamethrower]!.children.length === 0) v.guns[Weapon.Flamethrower]!.add(...this.model(Weapon.Flamethrower).children);
     if (this.stinger && v.guns[Weapon.Stinger]!.children.length === 0) v.guns[Weapon.Stinger]!.add(...this.model(Weapon.Stinger).children);
@@ -1650,6 +1695,8 @@ export class Weapons {
     this.sniper?.body.dispose();
     this.sniper?.bolt?.dispose();
     this.sniperMaterial?.dispose();
+    for (const g of this.flatGuns.values()) g.dispose();
+    this.flatGunMaterial?.dispose();
     this.bat.dispose();
     this.c4Geometry.dispose();
     this.mineGeometry.dispose();

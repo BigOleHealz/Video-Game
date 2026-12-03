@@ -86,6 +86,8 @@ export const Weapon = {
   Molotov: 14,
   CameraDrone: 15,
   BombDrone: 16,
+  Smg: 17,
+  Lmg: 18,
 } as const;
 
 /**
@@ -146,6 +148,12 @@ export const WEAPONS: readonly WeaponDef[] = [
   { name: 'camera drone', kind: 'drone', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: 0, range: 0 },
   // Bomb drone (drones.ts): K launches it; Fire sets its charge off, and so does flying it into something.
   { name: 'bomb drone', kind: 'drone', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: 0, range: 0 },
+  // Submachine gun (an HK MP5): the cheap step up from the sidearm in Zombie Survival. 15 rounds a second of light
+  // 9 mm, so it shreds the early waves up close and falls off at range. Bought, never carried from the start.
+  { name: 'smg', kind: 'gun', damage: 15, headshot: 2.2, interval: 2, magazine: 30, reloadTicks: Math.round(1.9 * TICK_HZ), range: 110, ads: { fov: 48, view: 'sights' } },
+  // Light machine gun (an FN M249): a 100-round box at 10 rounds a second, hits like the carbine, and a long reload
+  // to change the belt. The late-wave gun in Zombie Survival (crate only).
+  { name: 'lmg', kind: 'gun', damage: 24, headshot: 2.2, interval: 3, magazine: 100, reloadTicks: Math.round(4.2 * TICK_HZ), range: 220, ads: { fov: 44, view: 'sights' } },
 ];
 
 /** Bit per weapon in a player's inventory. */
