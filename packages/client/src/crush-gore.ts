@@ -77,3 +77,23 @@ export function crushGore(key: string, x: number, y: number, z: number, ground: 
   sinks.chunks?.(x, at, z, plan.chunks, 1.4);
   return plan;
 }
+
+/**
+ * A fatal fall: the body hits the ground and bursts open where it lands. Blood blows out all round in a ring of bursts
+ * (more, and wider, than a bullet's), a big pool splats right under them with spatter round it, and the pool spreads
+ * (bleedOut). The limbs stay on: from FALL_GIB_DROP the server sends the full crush instead. Seeded by `key`, so every
+ * client draws the same mess.
+ */
+export function splatGore(key: string, x: number, y: number, z: number, ground: number, sinks: CrushSinks, low = false): void {
+  const rng = createRng(seedOf('splat' + key));
+  const at = Math.max(ground + 0.2, Math.min(y, ground + 0.5));
+  const bursts = low ? 4 : 8;
+  for (let i = 0; i < bursts; i++) sinks.burst(x, at, z, Math.cos((i / bursts) * Math.PI * 2 + rng.next() * 0.7), Math.sin((i / bursts) * Math.PI * 2 + rng.next() * 0.7), 0.9 + rng.next() * 0.7, ground);
+  sinks.splat(x, ground, z, 2.4);
+  for (let i = 0; i < (low ? 5 : 9); i++) {
+    const a = rng.next() * Math.PI * 2;
+    const d = 0.4 + rng.next() * 2;
+    sinks.splat(x + Math.cos(a) * d, ground, z + Math.sin(a) * d, 0.5 + rng.next() * 0.9);
+  }
+  sinks.bleedOut();
+}

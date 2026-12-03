@@ -115,7 +115,7 @@ import { Burns, CORPSE_FLAME, type BurnBody } from './burn-view';
 import type { Screamer } from './audio/screams';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
-import { crushGore } from './crush-gore';
+import { crushGore, splatGore } from './crush-gore';
 import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { propMass, surfaceCrossing } from './water-impact';
@@ -1663,6 +1663,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   seaLife.onBlood = (x, y, z, amount) => {
     if (goreSetting !== 'off') fx.blood(x, y, z, amount, BAY_CURRENT);
   };
+  seaLife.onBite = (x, y, z, amount) => {
+    if (goreSetting === 'off') return;
+    fx.biteBlood(x, y, z, goreSetting === 'reduced' ? amount * 0.6 : amount, BAY_CURRENT);
+  };
   seaLife.onBreath = (x, z, size) => fx.breath(x, z, size);
   /** The reef's fish schools and the speargun's overlay. */
   const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
@@ -1770,6 +1774,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       bleedOut: () => gore.bleedOut(key),
       ...(dismember ? { cut: (part: string, dir: readonly [number, number, number], force: number) => dismember.cut(ragdolls, key, part, dir, force) } : {}),
       ...(gibs ? { chunks: (x: number, y: number, z: number, count: number, size: number) => gibs.burst(x, y, z, count, size) } : {}),
+    }, profile.tier === 'low');
+  };
+  // Killed by a fall (snapshot `splatted`): flattened where they land in a burst of blood and a spreading pool.
+  ragdolls.onSplatDeath = (key) => {
+    if (!gore) return;
+    const at = ragdolls.pelvis(key, new THREE.Vector3());
+    if (!at) return;
+    const ground = gore.ground(at.x, at.y + 0.4, at.z, 3)?.y ?? at.y - 0.15;
+    splatGore(key, at.x, at.y, at.z, ground, {
+      burst: (x, y, z, dx, dz, amount, floor) => fx.burst(x, y, z, dx, dz, amount * gore.profile.spray, floor),
+      splat: (x, y, z, size) => gore.mark(x, y, z, 0, 1, 0, size),
+      bleedOut: () => gore.bleedOut(key),
     }, profile.tier === 'low');
   };
   // Shark kills: blood pulses, limbs torn off and gibs drifting down (full gore), the same on every client.
@@ -2202,6 +2218,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (gore) ragdolls.crush(id, snapshot.tick);
         const at = whereIs(id, snapshot);
         if (at) audio.bodyCrush(at);
+      }
+      for (const id of snapshot.splatted ?? []) {
+        if (gore) ragdolls.splat(id, snapshot.tick);
+        const at = whereIs(id, snapshot);
+        if (at) audio.bodySplat(at);
       }
       bags.set(snapshot.drops ?? []);
       pickupsView.sync(snapshot.pickups ?? [], snapshot.players.find((q) => q.id === playerId)?.owned ?? 0);
@@ -4174,11 +4195,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         audio.drownScream(mouth);
         gibs?.burst(mouth.x, mouth.y, mouth.z, profile.tier === 'low' ? 4 : 8);
       }
-      else if (e.kind === 'pulse') fx.blood(mouth.x, mouth.y, mouth.z, e.amount * 1.2, BAY_CURRENT);
+      else if (e.kind === 'pulse') fx.biteBlood(mouth.x, Math.min(mouth.y, WATER_LEVEL - 0.2), mouth.z, e.amount * 0.6, BAY_CURRENT);
       else {
         const at = ragdolls.tear(`p${e.victim}`, e.limb, tornAt) ?? mouth;
         gibs?.burst(at.x, at.y, at.z, profile.tier === 'low' ? 3 : 5, 1.6);
-        fx.blood(at.x, at.y, at.z, 1.6, BAY_CURRENT);
+        fx.biteBlood(at.x, Math.min(at.y, WATER_LEVEL - 0.2), at.z, 1.2, BAY_CURRENT);
       }
     }
     gibs?.update(frameDt);

@@ -67,6 +67,30 @@ describe('sea life view', () => {
   });
 });
 
+describe('shark bite blood', () => {
+  it('calls for the bite cloud on each bite, a bigger one on the kill, and still on a kill whose bite fell between two frames', () => {
+    const life = new SeaLife(null, { count: 5, range: 100, lod: 0 });
+    const bites: { y: number; amount: number }[] = [];
+    life.onBite = (_x, y, _z, amount) => bites.push({ y, amount });
+    const cam = camera();
+    life.update([shark({ phase: MarinePhase.Charge })], cam, 1 / 60);
+    life.update([shark({ phase: MarinePhase.Bite, y: WATER_LEVEL + 0.5 })], cam, 1 / 60);
+    expect(bites.map((b) => b.amount)).toEqual([1]);
+    expect(bites[0]!.y).toBeLessThan(WATER_LEVEL);
+    life.update([shark({ phase: MarinePhase.Feed })], cam, 1 / 60);
+    expect(bites.map((b) => b.amount)).toEqual([1, 3]);
+    // A low frame rate can step from the charge straight to the feed: the kill still bleeds, bigger.
+    const slow = new SeaLife(null, { count: 5, range: 100, lod: 0 });
+    const seen: number[] = [];
+    slow.onBite = (_x, _y, _z, amount) => seen.push(amount);
+    slow.update([shark({ phase: MarinePhase.Charge })], cam, 1);
+    slow.update([shark({ phase: MarinePhase.Feed })], cam, 1);
+    expect(seen).toEqual([4]);
+    life.dispose();
+    slow.dispose();
+  });
+});
+
 const manatee = (over: Partial<MarineSnapshot> = {}): MarineSnapshot => ({ id: 20, species: Species.Manatee, phase: MarinePhase.Cruise, x: 0, y: WATER_LEVEL - 1.5, z: -10, yaw: 0, pitch: 0, target: 0, ...over });
 
 describe('manatees', () => {

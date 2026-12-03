@@ -417,7 +417,7 @@ export class ChunkSkin {
     meshes(this.group, kit, inside, this.geometries);
     // Furniture and floors (everything but the plaster walls and ceilings) cast shadows only on Medium and up: on Low the
     // sun's shadow pass would draw every room's furniture a second time, for shadows that only fall through windows.
-    for (const [name, part] of buildInteriors(buildings, chunks, modelled)) this.interior.push(this.add(name === 'plaster' || name === 'tile' ? kit.roomMaterial(name) : kit.material(name), part, `room-${name}`, furnitureShadows || name === 'plaster'));
+    for (const [name, part] of buildInteriors(buildings, chunks, { ...modelled, lean: !furnitureShadows })) this.interior.push(this.add(name === 'plaster' || name === 'tile' ? kit.roomMaterial(name) : kit.material(name), part, `room-${name}`, furnitureShadows || name === 'plaster'));
     this.caps = buildCaps(chunks.filter((c) => c.kind !== 'partition' && this.chunked.has(destruction.buildingOf(c.id).index)));
     // Only faces that are real cuts (something touches across them) need a core cap.
     const keep = this.caps.part.keys.map((k) => (this.caps.across.get(k)?.length ?? 0) > 0);

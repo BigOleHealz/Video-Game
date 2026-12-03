@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CRUSH_LIMBS, crushGore, crushPlan } from './crush-gore';
+import { CRUSH_LIMBS, crushGore, crushPlan, splatGore } from './crush-gore';
 
 describe('crush gore', () => {
   it('bursts the head, tears off three limbs, and is the same mess for one body on every client', () => {
@@ -37,5 +37,22 @@ describe('crush gore', () => {
     let splats = 0;
     crushGore('p3', 0, 0, 0, 0, { burst: () => {}, splat: () => splats++, bleedOut: () => {} }, true);
     expect(splats).toBeGreaterThan(3);
+  });
+});
+
+describe('fall splat gore', () => {
+  it('bursts blood all round, splats and pools it, and takes nothing off the body', () => {
+    const calls: string[] = [];
+    let cut = 0;
+    splatGore('p3', 5, 0.2, -4, 0, {
+      cut: () => { cut++; return true; },
+      burst: () => calls.push('burst'),
+      splat: (_x, y) => { calls.push('splat'); expect(y).toBe(0); },
+      bleedOut: () => calls.push('pool'),
+    });
+    expect(calls.filter((c) => c === 'burst').length).toBeGreaterThanOrEqual(4);
+    expect(calls.filter((c) => c === 'splat').length).toBeGreaterThan(3);
+    expect(calls).toContain('pool');
+    expect(cut).toBe(0);
   });
 });
