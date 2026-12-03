@@ -153,7 +153,7 @@ export function tickAtHeight(f: VolleyFlight, height: number, from = f.tick): nu
 /** The touches' ideal contact heights above the feet: a bump at the waist, an overhead set, a spike at full reach. */
 export const IDEAL = { pass: 0.8, set: 2.05, shot: 2.2, spike: 3.0 } as const;
 /** Normal reach: the ball this high above the feet and this far away. A dive reaches further, for a low ball. */
-export const REACH = { low: 0.12, high: 2.8, gap: 1.75, diveGap: 3.4, diveHigh: 1.25 } as const;
+export const VOLLEY_REACH = { low: 0.12, high: 2.8, gap: 1.75, diveGap: 3.4, diveHigh: 1.25 } as const;
 /** A spike: the ball this high above the feet, this close, and this close to the net. */
 export const SPIKE_REACH = { low: 2.5, high: 3.45, gap: 1.5, net: 3.1 } as const;
 
@@ -194,8 +194,8 @@ export function contactFor(intent: Intent, touches: number, half: number, x: num
   const gap = Math.hypot(x - ball.x, z - ball.z);
   const attack = intent === 'over' || touches >= 2;
   if (attack && spikeable(half, x, y, z, ball)) return { kind: 'spike', quality: qualityOf(Math.abs(h - IDEAL.spike)), dive: false };
-  const inReach = h >= REACH.low && h <= REACH.high && gap <= REACH.gap;
-  const dive = !inReach && h >= REACH.low && h <= REACH.diveHigh && gap <= REACH.diveGap;
+  const inReach = h >= VOLLEY_REACH.low && h <= VOLLEY_REACH.high && gap <= VOLLEY_REACH.gap;
+  const dive = !inReach && h >= VOLLEY_REACH.low && h <= VOLLEY_REACH.diveHigh && gap <= VOLLEY_REACH.diveGap;
   if (!inReach && !dive) return null;
   const cap = (q: Quality): Quality => (dive ? (Math.max(q, Quality.Good) as Quality) : q);
   if (attack) {

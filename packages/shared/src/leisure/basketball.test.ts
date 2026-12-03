@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TICK_DT } from '../constants';
-import { BALL_GRAVITY, COURT, DRIVE_SPOT, DUNK_LANDING, DUNK_RELEASE, dunkFeet, dunkLaunch, flightOver, HOOP, hoopHeading, inDunkRange, launch, LONG_SHOT, onCourt, passTicks, PASS_SPEED, PASS_WINDUP, rimBounce, shotWindow, startFlight, stepFlight, type Ball, type Contact } from './basketball';
+import { BALL_GRAVITY, beyondArc, blockedBall, contestOf, CONTEST_SHRINK, COURT, outOfBounds, sideSlots, teammatesOf, teamOf, regularName, SLOTS, DRIVE_SPOT, DUNK_LANDING, DUNK_RELEASE, dunkFeet, dunkLaunch, flightOver, HOOP, hoopHeading, inDunkRange, launch, LONG_SHOT, onCourt, passTicks, PASS_SPEED, PASS_WINDUP, rimBounce, shotWindow, startFlight, stepFlight, type Ball, type Contact } from './basketball';
 
 /** Free flight for one 30 Hz tick (no contacts). */
 function stepBall(b: Ball): void {
@@ -152,5 +152,71 @@ describe('basketball dunks and passes', () => {
     expect(passTicks(5) * TICK_DT).toBeCloseTo(PASS_WINDUP + 5 / PASS_SPEED, 1);
     expect(passTicks(0)).toBeGreaterThan(0);
     expect(passTicks(10)).toBeGreaterThan(passTicks(4));
+  });
+});
+
+describe('three on three', () => {
+  it('has three slots a side, each with a named regular', () => {
+    expect(SLOTS).toBe(6);
+    expect(sideSlots(0)).toEqual([0, 1, 2]);
+    expect(sideSlots(1)).toEqual([3, 4, 5]);
+    expect([0, 1, 2, 3, 4, 5].map(teamOf)).toEqual([0, 0, 0, 1, 1, 1]);
+    expect(teammatesOf(4)).toEqual([3, 5]);
+    expect(new Set([0, 1, 2, 3, 4, 5].map(regularName)).size).toBe(6);
+  });
+
+  it('the arc: past it clears a new possession, inside it does not', () => {
+    expect(beyondArc(COURT.x, HOOP.z + LONG_SHOT + 0.1)).toBe(true);
+    expect(beyondArc(COURT.x, HOOP.z + 3)).toBe(false);
+  });
+
+  it('a defender squarely in the shooter\'s face contests fully; off to the side, behind or far away barely or not at all', () => {
+    const shooter = { x: COURT.x, z: HOOP.z + 4 };
+    expect(contestOf(shooter, [{ x: shooter.x, z: shooter.z - 0.6 }])).toBeGreaterThan(0.9);
+    expect(contestOf(shooter, [{ x: shooter.x + 1.4, z: shooter.z }])).toBeLessThan(0.15);
+    expect(contestOf(shooter, [{ x: shooter.x, z: shooter.z + 1 }])).toBe(0);
+    expect(contestOf(shooter, [{ x: shooter.x, z: shooter.z - 2.5 }])).toBe(0);
+    // A hand up in a jump adds to it.
+    const standing = contestOf(shooter, [{ x: shooter.x, z: shooter.z - 1.4 }]);
+    expect(contestOf(shooter, [{ x: shooter.x, z: shooter.z - 1.4, air: 0.5 }])).toBeGreaterThan(standing);
+  });
+
+  it('a contest narrows the window, so a shot that falls open rims out with a hand in the face', () => {
+    const [x, z] = SPOTS[1]!;
+    const open = shotWindow(x, z);
+    const guarded = shotWindow(x, z, 1);
+    expect(guarded.center).toBe(open.center);
+    expect(guarded.halfWidth).toBeCloseTo(open.halfWidth * (1 - CONTEST_SHRINK));
+    const power = open.center + open.halfWidth * 0.8;
+    expect(launch(x, 0, z, hoopHeading(x, z), power).timing).toBe('Perfect');
+    const l = launch(x, 0, z, hoopHeading(x, z), power, false, 1);
+    expect(l.timing).toBe('Late');
+    const f = startFlight(l);
+    while (!flightOver(f)) stepFlight(f, TICK_DT);
+    expect(f.made).toBe(false);
+  });
+
+  it('a blocked ball goes back out the way it came and can never score', () => {
+    const b = { x: COURT.x, y: 2.8, z: HOOP.z + 3, vx: 0, vy: 4, vz: -5 };
+    const loose = blockedBall(b, 0);
+    expect(loose.vz).toBeGreaterThan(0);
+    const f = startFlight(loose, true);
+    expect(f.made).toBe(false);
+    const contacts: Contact[] = [];
+    while (!flightOver(f)) contacts.push(...stepFlight(f, TICK_DT));
+    expect(contacts).not.toContain('swish');
+  });
+
+  it('off the court the ball dies in the sand, and past the pad it is out of bounds', () => {
+    const court = startFlight({ x: COURT.x, y: 2, z: COURT.z, vx: 2, vy: 0, vz: 0 });
+    const sand = startFlight({ x: COURT.x + COURT.width / 2 + 0.6, y: 2, z: COURT.z, vx: 2, vy: 0, vz: 0 });
+    for (let i = 0; i < 30; i++) {
+      stepFlight(court, TICK_DT);
+      stepFlight(sand, TICK_DT);
+    }
+    expect(Math.hypot(sand.ball.vx, sand.ball.vz)).toBeLessThan(Math.hypot(court.ball.vx, court.ball.vz) * 0.6);
+    expect(outOfBounds({ x: COURT.x + COURT.width / 2 + 2, y: 0.2, z: COURT.z, vx: 0, vy: 0, vz: 0 })).toBe(true);
+    expect(outOfBounds({ x: COURT.x + COURT.width / 2 + 0.5, y: 0.2, z: COURT.z, vx: 0, vy: 0, vz: 0 })).toBe(false);
+    expect(outOfBounds({ x: COURT.x + COURT.width / 2 + 2, y: 2.5, z: COURT.z, vx: 0, vy: 0, vz: 0 })).toBe(false);
   });
 });
