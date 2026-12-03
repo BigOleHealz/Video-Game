@@ -1,5 +1,5 @@
 import type { Role } from '@game/shared';
-import { serverOrigin } from './connection';
+import { serverOrigin } from './server-origin';
 
 /**
  * Signing in (docs/ONLINE.md, O2). The server says how (GET /api/config): not at all (everyone is a guest), with
@@ -70,15 +70,17 @@ function loadGoogle(): Promise<GoogleId> {
 }
 
 export class AccountClient {
-  private constructor(readonly mode: AuthMode, private readonly googleClientId = '') {}
+  private constructor(readonly mode: AuthMode, private readonly googleClientId = '', readonly featureRequests: { paid: boolean } | null = null) {}
 
   /** Asks the server how to sign in and gets ready. Never throws: if anything fails, accounts are off for this page. */
   static async load(): Promise<AccountClient> {
     try {
       const res = await fetch(`${serverOrigin()}/api/config`, { cache: 'no-store' });
-      const config = res.ok ? ((await res.json()) as { auth?: string; googleClientId?: string }) : { auth: 'off' };
-      if (config.auth === 'google' && config.googleClientId) return new AccountClient('google', config.googleClientId);
-      if (config.auth === 'dev') return new AccountClient('dev');
+      const config = res.ok ? ((await res.json()) as { auth?: string; googleClientId?: string; featureRequests?: { paid?: unknown } }) : { auth: 'off' };
+      // Player feature requests (O5): on when the server says so.
+      const fr = config.featureRequests ? { paid: config.featureRequests.paid === true } : null;
+      if (config.auth === 'google' && config.googleClientId) return new AccountClient('google', config.googleClientId, fr);
+      if (config.auth === 'dev') return new AccountClient('dev', '', fr);
     } catch (error) {
       console.warn('accounts unavailable', error);
     }
@@ -206,6 +208,11 @@ export class AccountClient {
       console.warn('no join ticket: joining as a guest', error);
       return '';
     }
+  }
+
+  /** A signed request to any account-backed API (feature requests use it). Throws AccountRequestError. */
+  api<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+    return this.request<T>(method, path, body);
   }
 
   private post<T>(path: string, body: unknown): Promise<T> {

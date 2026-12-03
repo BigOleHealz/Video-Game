@@ -37,6 +37,12 @@ describe('feature request switches', () => {
     expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', FR_FAKE_PAYMENTS: '1', STRIPE_SECRET_KEY: 'sk_test_abc', STRIPE_WEBHOOK_SECRET: 'whsec_abc' }, accounts(), quiet)).toThrow('not both');
   });
 
+  it('takes GitHub builds only with the repo and callback secret', () => {
+    const gh = featureRequestsFromEnv({ FEATURE_REQUESTS: '1', FR_GITHUB_TOKEN: 'github_pat_x', FR_GITHUB_REPO: 'o/r', FR_CALLBACK_SECRET: 's'.repeat(32) }, accounts(), quiet)!;
+    expect(gh.builds?.name).toBe('github');
+    expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', FR_GITHUB_TOKEN: 'github_pat_x' }, accounts(), quiet)).toThrow('FR_GITHUB_REPO');
+  });
+
   it('reads FR_CONFIG, keeping known keys of the right type', () => {
     const logs: string[] = [];
     const config = parseConfig(JSON.stringify({ maxOpen: 5, prices: { small: 700 }, bogus: 1, currency: 3 }), (m) => logs.push(m));

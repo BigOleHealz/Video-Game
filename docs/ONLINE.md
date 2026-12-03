@@ -115,6 +115,8 @@ Render's horizontal scaling (several instances of one service) load-balances con
 
 **The build spec is `docs/FEATURE-REQUESTS.md`** (2026-12-03). It supersedes the details below where they differ; this section keeps the original reasoning.
 
+**Status (2026-12-03):** FR1 to FR4 are built (core, Stripe, GitHub Actions builds, player panel and owner page), all off until the owner sets the switches. The owner's step-by-step setup is the "Owner setup" section of `docs/FEATURE-REQUESTS.md`.
+
 The idea: a player describes a feature, Claude scopes it and estimates what it costs to build, the player sees a price with a markup, pays, and Claude builds it. Friends get links that skip payment, which doubles as the testing pipeline.
 
 ### Honest problems first

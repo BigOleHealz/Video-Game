@@ -87,6 +87,8 @@ export const Weapon = {
   CameraDrone: 15,
   BombDrone: 16,
   RobotDog: 17,
+  Smg: 18,
+  Lmg: 19,
 } as const;
 
 /**
@@ -149,6 +151,12 @@ export const WEAPONS: readonly WeaponDef[] = [
   { name: 'bomb drone', kind: 'drone', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: 0, range: 0 },
   // Robot dog (robot.ts): L walks it out from the remote; Fire works its machine gun, L or Escape comes back.
   { name: 'robot dog', kind: 'drone', damage: 0, headshot: 1, interval: 15, magazine: 1, reloadTicks: 0, range: 0 },
+  // Submachine gun (an HK MP5): the cheap step up from the sidearm in Zombie Survival. 15 rounds a second of light
+  // 9 mm, so it shreds the early waves up close and falls off at range. Bought, never carried from the start.
+  { name: 'smg', kind: 'gun', damage: 15, headshot: 2.2, interval: 2, magazine: 30, reloadTicks: Math.round(1.9 * TICK_HZ), range: 110, ads: { fov: 48, view: 'sights' } },
+  // Light machine gun (an FN M249): a 100-round box at 10 rounds a second, hits like the carbine, and a long reload
+  // to change the belt. The late-wave gun in Zombie Survival (crate only).
+  { name: 'lmg', kind: 'gun', damage: 24, headshot: 2.2, interval: 3, magazine: 100, reloadTicks: Math.round(4.2 * TICK_HZ), range: 220, ads: { fov: 44, view: 'sights' } },
 ];
 
 /** Each remote's weapon slot, by drone kind (drones.ts DroneKind: camera, bomb, robot). */
@@ -168,13 +176,17 @@ export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sid
  * sidearm. `street` is the planned launch rule: everyone starts with a bat (and fists), and guns are found: lying on
  * the map (STREET_GUN_SPOTS) or dropped by police officers who go down. Switched by the server's ARMORY env.
  */
-export type Armory = 'testing' | 'street';
+export type Armory = 'testing' | 'street' | 'zombies';
+/** The armories a server can be started with (ARMORY env). `zombies` is set per room by its mode, never by env. */
 export const ARMORIES: readonly Armory[] = ['testing', 'street'];
 
 /** What each armory starts and respawns people with, and the weapon in their hands. Fists are always carried. */
 export const LOADOUTS: Record<Armory, { owned: number; weapon: number }> = {
   testing: { owned: STARTING_WEAPONS, weapon: Weapon.Carbine },
   street: { owned: weaponBit(Weapon.Bat) | weaponBit(Weapon.Fists), weapon: Weapon.Bat },
+  // Zombie Survival rooms, whatever the server's ARMORY: the sidearm (with finite spare magazines) and a bat, and
+  // better guns are bought with points (zombies/shop.ts).
+  zombies: { owned: weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Bat) | weaponBit(Weapon.Fists), weapon: Weapon.Sidearm },
 };
 
 /** The weapon a police officer drops when they go down, under the street armory. */
