@@ -10,37 +10,39 @@ import { bodyNumber, bodyOf, clipsOf, lookLabel } from './player-look';
  * it closes, so the home screen's first load doesn't grow and nothing carries into a world session.
  */
 
-const CSS = `.look-ed{position:fixed;inset:0;z-index:40;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(300px,.9fr);background:radial-gradient(90% 70% at 30% 35%,#2a4652 0%,#0b0d10 75%);color:#f2f4f0;font:15px/1.4 system-ui,sans-serif}
+const CSS = `.look-ed{--hot:#ff7a1a;--ink:#eef1f2;--deep:#0b1013;--panel:rgba(11,16,19,.82);--line:rgba(238,241,242,.14);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--disp:'Saira SC','Arial Narrow',system-ui,sans-serif;position:fixed;inset:0;z-index:40;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(300px,.9fr);background:radial-gradient(90% 70% at 30% 35%,#22343c 0%,#0b1013 75%);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
 .look-stage{position:relative;min-height:0;touch-action:none;cursor:grab}
 .look-stage:active{cursor:grabbing}
 .look-stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
 .look-floor{position:absolute;left:50%;bottom:7%;width:min(46%,320px);aspect-ratio:4/1;transform:translateX(-50%);border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.55),rgba(0,0,0,0));pointer-events:none}
-.look-wait{position:absolute;inset:0;display:grid;place-items:center;opacity:.7;pointer-events:none}
+.look-wait{position:absolute;inset:0;display:grid;place-items:center;opacity:.7;pointer-events:none;font:13px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase}
 .look-wait[hidden]{display:none}
-.look-ed button{font:inherit;border:0;border-radius:12px;cursor:pointer;touch-action:manipulation;color:#f2f4f0}
-.look-arrow{position:absolute;top:50%;width:52px;height:52px;margin-top:-26px;border-radius:50%!important;background:rgba(255,255,255,.12)!important;font-size:26px!important;line-height:1}
-.look-arrow:hover{background:rgba(255,210,122,.3)!important}
+.look-ed button{font:inherit;border:0;border-radius:0;cursor:pointer;touch-action:manipulation;color:var(--ink)}
+.look-arrow{position:absolute;top:50%;width:48px;height:48px;margin-top:-24px;background:var(--panel)!important;border:1px solid var(--line)!important;font-size:24px!important;line-height:1}
+.look-arrow:hover{border-color:var(--hot)!important;color:var(--hot)!important}
 .look-prev{left:16px}.look-next{right:16px}
-.look-name{position:absolute;left:0;right:0;bottom:3%;text-align:center;font-weight:600;letter-spacing:.03em;pointer-events:none}
-.look-side{display:flex;flex-direction:column;min-height:0;padding:calc(env(safe-area-inset-top) + 28px) 20px calc(env(safe-area-inset-bottom) + 20px);background:rgba(8,10,12,.55);border-left:1px solid rgba(255,255,255,.08)}
-.look-side h2{margin:0 0 4px;font-size:26px}
+.look-name{position:absolute;left:0;right:0;bottom:3%;text-align:center;font:600 13px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;pointer-events:none}
+.look-side{display:flex;flex-direction:column;min-height:0;padding:calc(env(safe-area-inset-top) + 28px) 20px calc(env(safe-area-inset-bottom) + 20px);background:var(--panel);border-left:1px solid var(--line)}
+.look-side h2{margin:0 0 4px;font:700 34px/1 var(--disp);letter-spacing:.01em;text-transform:uppercase}
 .look-side p{margin:0 0 16px;opacity:.65;font-size:13px}
 .look-tabs{display:flex;gap:6px;margin-bottom:12px}
-.look-tabs button{flex:1;padding:10px;background:rgba(255,255,255,.07);font-weight:600}
-.look-tabs button[aria-pressed=true]{background:rgba(255,210,122,.18);box-shadow:inset 0 0 0 2px #ffd27a}
+.look-tabs button{flex:1;min-height:40px;padding:0 10px;background:rgba(238,241,242,.06);border:1px solid var(--line);font:600 12px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.look-tabs button[aria-pressed=true]{background:rgba(255,122,26,.16);border-color:var(--hot);color:var(--hot)}
 .look-grid{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;align-content:start;padding:2px}
-.look-grid button{padding:14px 8px;background:rgba(255,255,255,.06);text-align:center}
-.look-grid button b{display:block;font-size:22px;font-weight:700;opacity:.9}
-.look-grid button small{display:block;font-size:12px;opacity:.65;text-transform:capitalize}
-.look-grid button[aria-pressed=true]{background:rgba(255,210,122,.16);box-shadow:inset 0 0 0 2px #ffd27a}
+.look-grid button{padding:14px 8px;background:rgba(238,241,242,.05);border:1px solid var(--line);text-align:center}
+.look-grid button:hover{border-color:rgba(238,241,242,.4)}
+.look-grid button b{display:block;font:700 26px/1 var(--disp);opacity:.95}
+.look-grid button small{display:block;margin-top:4px;font:11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;opacity:.65}
+.look-grid button[aria-pressed=true]{background:rgba(255,122,26,.14);border-color:var(--hot)}
 .look-soon{margin:12px 0 0;font-size:12px;opacity:.5}
 .look-actions{display:flex;gap:10px;margin-top:14px}
-.look-save{flex:1;padding:14px;font-size:18px;font-weight:700;background:#ffd27a!important;color:#1a1408!important}
-.look-cancel{padding:0 20px;background:rgba(255,255,255,.1)!important;font-weight:600}
+.look-save{flex:1;min-height:52px;font:700 22px/1 var(--disp)!important;letter-spacing:.04em;text-transform:uppercase;background:var(--hot)!important;color:#140a02!important}
+.look-save:hover{filter:brightness(1.08)}
+.look-cancel{padding:0 20px;background:transparent!important;border:1px solid rgba(238,241,242,.3)!important;font:600 12px/1 var(--mono)!important;letter-spacing:.12em;text-transform:uppercase}
 .look-note{min-height:18px;margin:8px 0 0!important;font-size:13px}
 @media (max-width:760px),(max-aspect-ratio:1/1){.look-ed{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1.05fr)}
-.look-side{padding-top:14px;border-left:0;border-top:1px solid rgba(255,255,255,.08)}
-.look-side h2{font-size:20px}.look-side p{display:none}
+.look-side{padding-top:14px;border-left:0;border-top:1px solid var(--line)}
+.look-side h2{font-size:24px}.look-side p{display:none}
 .look-arrow{width:44px;height:44px;margin-top:-22px}}`;
 
 export interface LookEditorOptions {
