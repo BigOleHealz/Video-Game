@@ -3,14 +3,14 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
-import { type CritterKind, type RayKind, cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
+import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type RayKind, cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ZOMBIE_ARMOR_MAX } from '@game/shared';
-import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
+import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -3185,8 +3185,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // The tick this client draws the world at, which the server rewinds the fish to.
       const f = nearestFish(me.x, y, me.z, input.viewTick, spearUi.latest);
       if (!f) return Infinity;
-      input.yaw = Math.atan2(-(f.x - me.x), -(f.z - me.z));
-      input.pitch = Math.atan2(f.y - y, Math.hypot(f.x - me.x, f.z - me.z));
+      // The spear runs through the crosshair from over the right shoulder, so turn until that line meets the fish.
+      let yaw = input.yaw;
+      for (let k = 0; k < 4; k++) {
+        const o = spearRay(me.x, me.y, me.z, yaw, 0);
+        yaw = Math.atan2(-(f.x - o.ox), -(f.z - o.oz));
+      }
+      const o = spearRay(me.x, me.y, me.z, yaw, 0);
+      input.yaw = yaw;
+      input.pitch = Math.atan2(f.y - o.oy, Math.hypot(f.x - o.ox, f.z - o.oz));
       return f.distance;
     },
     /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
@@ -3467,8 +3474,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         // The speargun fires as the server will (it reloads on the same clock): kick, and a shaft out along the aim.
         nextLocalSpear = localTick + SPEAR_RELOAD_TICKS;
         const pitch = cmd.pitch ?? 0;
-        const cp = Math.cos(pitch);
-        const ray = { ox: me.x, oy: me.y + SPEAR_HEIGHT, oz: me.z, dx: -Math.sin(cmd.yaw) * cp, dy: Math.sin(pitch), dz: -Math.cos(cmd.yaw) * cp };
+        const ray = spearRay(me.x, me.y, me.z, cmd.yaw, pitch);
         const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, SPEAR_RANGE)?.t ?? SPEAR_RANGE;
         weapons.spearFired(playerId, pitch);
         spears.launch(playerId, spearFrom(playerId, [ray.ox, ray.oy, ray.oz]), [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
@@ -3761,6 +3767,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
 
     // Local player: prediction plus smoothed correction.
     const self = predictor?.state;
+    input.submerged = !!self && isSwimming(self) && swimDepth(self) > UNDERWATER + 0.1;
     if (predictor && self) {
       predictor.decay(frameDt);
       // Prediction steps at 30 Hz; blend between the last two steps so motion is smooth at any refresh rate.
