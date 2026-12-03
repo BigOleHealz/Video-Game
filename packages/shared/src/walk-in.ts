@@ -1,7 +1,7 @@
 import { createRng } from './rng';
 import type { BlockLayout, Footprint } from './world/block';
 import { venueFurniture } from './walk-in-venues';
-import { householdOf, venueOf, type Household, type VenueKind } from './world/venues';
+import { flatStyleOf, householdOf, venueOf, type Household, type VenueKind } from './world/venues';
 import { DOOR_OPENINGS, planBuilding, sides, storeys, walkInBase, type Side, type Storeys } from './world/kit-plan';
 
 /**
@@ -537,7 +537,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
       const r: PlanRect = room.venue ? { x0: room.x0 + (room.x0 > inner.x0 + 0.01 ? half : 0), x1: room.x1 - (room.x1 < inner.x1 - 0.01 ? half : 0), z0: room.z0 + (room.z0 > inner.z0 + 0.01 ? half : 0), z1: room.z1 - (room.z1 < inner.z1 - 0.01 ? half : 0) } : room;
       furniture.push(...venueFurniture(room.venue ? { ...venue, kind: room.venue } : venue, { room: r, floor: lv[0]!.floor, ceiling: lv[0]!.ceiling, doors, blocked }));
     }
-    else furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked, { home: room.storey === 0 ? householdOf(b.id) : null, tenant: tenantOf(b), company: tenantOf(b) === 'corporate' ? companyOf(b, room.storey) : undefined });
+    else furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked, { home: (room.storey === 0 ? householdOf(b.id) : null) ?? (tenantOf(b) === 'residential' && b.kind !== 'house' && room.storey > 0 ? flatStyleOf(b.id, room.storey) : null), tenant: tenantOf(b), company: tenantOf(b) === 'corporate' ? companyOf(b, room.storey) : undefined });
   }
   return { building: b, storeys: s, base, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
 }
@@ -738,7 +738,7 @@ function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }, flavou
       const company = flavour.company ?? 'bank';
       const deskWood = company === 'law' || company === 'bank' ? 0x4a2f20 : company === 'startup' ? 0xe9e6dc : 0x9aa3a8;
       const out: Group[] = [];
-      const pods = Math.max(2, Math.round((roomW * roomD) / 16));
+      const pods = Math.max(2, Math.round((roomW * roomD) / 26));
       for (let i = 0; i < pods; i++) {
         if (company === 'call-centre') out.push({ w: 3.2, d: 1.7, free: true, spread: true, items: [
           { kind: 'cubicle', w: 1.6, d: 1.6, h: 1.3, solid: true, tint: 0x6a7480, ox: -0.8, oz: 0 },
@@ -809,6 +809,10 @@ function householdGroups(home: Household, use: RoomUse, room: PlanRect, rng: { n
   const tv = one({ kind: 'tv', w: 1.7, d: 0.45, h: 0.55, solid: true, tint: wood }, false);
   const board = (tint: number): Group => one({ kind: 'surfboard', w: 2.0, d: 0.08, h: 0.52, solid: false, tint }, false);
   switch (home.kind) {
+    case 'modern':
+    case 'retro':
+      // Furnished as usual, in the style's palette.
+      return null;
     case 'beach-family':
       if (use === 'living') return [sofa(fabric), tv, one({ kind: 'toys', w: 1.4, d: 1.0, h: 0.3, solid: false, tint: 0xf2c14e }, false), board(0x3d7dd9), one({ kind: 'plant', w: 0.5, d: 0.5, h: 1.4, solid: false, tint: 0x4f7a3c }, false), one({ kind: 'rug', w: 1.8, d: 1.3, h: 0.01, solid: false, tint: 0x9fd0d6 }, false)];
       if (use === 'bedroom') return [

@@ -1,4 +1,4 @@
-import { createRng, furnitureOwners, householdOf, venueOf, INNER_DOOR_HEIGHT, PARTITION_THICKNESS, SLAB_THICKNESS, type Chunk, type DestructibleBuilding, type Furniture, type PlanRect } from '@game/shared';
+import { createRng, flatStyleOf, furnitureOwners, householdOf, tenantOf, venueOf, INNER_DOOR_HEIGHT, PARTITION_THICKNESS, SLAB_THICKNESS, type Chunk, type DestructibleBuilding, type Furniture, type PlanRect } from '@game/shared';
 import { hexToLinear } from './assemble';
 import { VERTEX_STRIDE, type ChunkedPart } from './chunk-skin';
 
@@ -160,7 +160,8 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const wall = (storey: number) => WALL_PAINTS[(h + storey * 3) % WALL_PAINTS.length]!;
     const venue = venueOf(id);
     const home = householdOf(id);
-    const floor = (storey: number) => (storey === 0 && (venue || home) ? lin((venue ?? home)!.floor) : plan.rooms.some((r) => r.storey === storey && SHOP_USES.has(r.use)) ? SHOP_FLOOR : WOOD_FLOORS[(h + storey) % WOOD_FLOORS.length]!);
+    const flats = tenantOf(plan.building) === 'residential' && plan.building.kind !== 'house';
+    const floor = (storey: number) => (storey === 0 && (venue || home) ? lin((venue ?? home)!.floor) : storey > 0 && flats && plan.rooms.some((r) => r.storey === storey && r.use !== 'office') ? lin(flatStyleOf(id, storey).floor) : plan.rooms.some((r) => r.storey === storey && SHOP_USES.has(r.use)) ? SHOP_FLOOR : WOOD_FLOORS[(h + storey) % WOOD_FLOORS.length]!);
     // The street floor, just above the ground.
     const { x0, x1, z0, z1 } = plan.inner;
     if (plan.building.kind !== 'cafe') soup.quad('tile', fixed(0), [[x0, 0.015, z1], [x1, 0.015, z1], [x1, 0.015, z0], [x0, 0.015, z0]], [0, 1, 0], floor(0));
