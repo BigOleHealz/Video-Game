@@ -73,13 +73,17 @@ test('a diver spears a reef fish and is paid; the other diver sees it gone from 
   const cash = await game(a, (g) => g.cash);
 
   // Swim at the nearest fish, holding Fire once it's in reach: the speargun fires each reload until one is speared.
+  // A diver who drifts up to the surface, or swims into the jetty and climbs out, dives again: the speargun only
+  // works under water.
   await expect
     .poll(
       async () => {
         await game(a, (g) => {
           const d = g.aimFish();
+          const ready = /^Speargun/.test(g.reef.prompt ?? '');
+          g.press('KeyC', !ready);
           g.press('KeyW', d > 4);
-          g.press('Mouse0', d < 7);
+          g.press('Mouse0', ready && d < 7);
         });
         return game(a, (g) => g.reef.state?.you.catches ?? 0);
       },
@@ -88,6 +92,7 @@ test('a diver spears a reef fish and is paid; the other diver sees it gone from 
     .toBeGreaterThan(0);
   await game(a, (g) => g.press('Mouse0', false));
   await game(a, (g) => g.press('KeyW', false));
+  await game(a, (g) => g.press('KeyC', false));
 
   // A's banner, wallet and tally; B is told the fish is gone (it restocks in 45 s).
   await expect.poll(() => game(a, (g) => g.reef.lastCatch)).toMatch(/cm · \+\d+ pts · \+\$\d+/);

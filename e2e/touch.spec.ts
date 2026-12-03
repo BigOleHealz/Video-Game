@@ -4,7 +4,7 @@ interface GameDebug {
   snapshots: number;
   self: { x: number; z: number; vx: number; vz: number } | null;
   boardable: number;
-  vehicles: { id: number; x: number; z: number }[];
+  vehicles: { id: number; x: number; z: number; wrecked: boolean }[];
   setYaw(yaw: number): void;
   press(code: string, down: boolean): void;
   touch: { driving: boolean; stance: number };
@@ -114,7 +114,8 @@ test('phone: MORE opens the grenade, drones and weapon slots, and a slot tap swi
 });
 
 test('phone: ENTER shows beside a car, tapping it swaps to the driving buttons, and EXIT gets out', async ({ browser }) => {
-  test.setTimeout(120_000);
+  // Up to 45 s for a wreck to clear and 65 s of walking on top of the join and the drive.
+  test.setTimeout(180_000);
   const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
   const page = await context.newPage();
   const errors: string[] = [];
@@ -123,7 +124,15 @@ test('phone: ENTER shows beside a car, tapping it swaps to the driving buttons, 
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
   const game = <T>(fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
-  // Walk to the car nearest the spawn (the stick would do it, but the page's own keys are steadier on a slow runner).
+  // Walk to the Cheetah (the stick would do it, but the page's own keys are steadier on a slow runner). On a shared
+  // shard server an earlier spec may have driven it off up the avenue, so steer at where it is now, sprint while far
+  // off and walk the last metres (a sprint's momentum circles a car), and stop as soon as a car can be boarded: that
+  // is what this test is about. Time for the distance at a conservative 4 m/s, on top of 20 s.
+  await expect.poll(() => game((g) => g.vehicles.find((c) => c.id === 1)?.wrecked ?? true), { timeout: 45_000 }).toBe(false);
+  const start = await game((g) => {
+    const v = g.vehicles.find((c) => c.id === 1)!;
+    return Math.hypot(v.x - g.self!.x, v.z - g.self!.z);
+  });
   await game((g) => g.press('KeyW', true));
   await expect
     .poll(
@@ -132,13 +141,20 @@ test('phone: ENTER shows beside a car, tapping it swaps to the driving buttons, 
           const g = (window as unknown as { __game: GameDebug }).__game;
           const s = g.self!;
           const v = g.vehicles.find((c) => c.id === 1)!;
+          const d = Math.hypot(v.x - s.x, v.z - s.z);
           g.setYaw(Math.atan2(-(v.x - s.x), -(v.z - s.z)));
-          return Math.hypot(v.x - s.x, v.z - s.z);
+          g.press('ShiftLeft', d > 14);
+          g.press('AltLeft', d < 7);
+          return g.boardable > 0;
         }),
-      { timeout: 45_000, intervals: [200] },
+      { timeout: 20_000 + Math.min(45_000, (start / 4) * 1000), intervals: [200], message: `never got beside the Cheetah (${start.toFixed(0)} m off at the start)` },
     )
-    .toBeLessThan(3);
-  await game((g) => g.press('KeyW', false));
+    .toBe(true);
+  await game((g) => {
+    g.press('KeyW', false);
+    g.press('ShiftLeft', false);
+    g.press('AltLeft', false);
+  });
 
   await expect(page.locator('.tc-use')).toBeVisible();
   await expect(page.locator('.tc-use')).toHaveText('ENTER');
