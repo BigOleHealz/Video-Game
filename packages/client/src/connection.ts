@@ -1,5 +1,5 @@
 import { serverOrigin } from './server-origin';
-import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from '@game/shared';
+import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number, hello: HelloMessage): void;
@@ -14,6 +14,7 @@ export interface ConnectionEvents {
   onProps?(state: PropStateMessage): void;
   onWalls?(state: WallStateMessage): void;
   onRebuild?(message: RebuildMessage): void;
+  onTopple?(message: ToppleMessage): void;
   onGear?(state: GearStateMessage): void;
   onDrink?(state: DrinkStateMessage): void;
   /** Players' looks: the whole room after joining, then one entry whenever someone changes. */
@@ -143,6 +144,7 @@ export class Connection {
     else if (message.type === MessageType.PropState) this.events.onProps?.(message);
     else if (message.type === MessageType.WallState) this.events.onWalls?.(message);
     else if (message.type === MessageType.Rebuild) this.events.onRebuild?.(message);
+    else if (message.type === MessageType.Topple) this.events.onTopple?.(message);
     else if (message.type === MessageType.GearState) this.events.onGear?.(message);
     else if (message.type === MessageType.DrinkState) this.events.onDrink?.(message);
     else if (message.type === MessageType.Looks) this.events.onLooks?.(message);

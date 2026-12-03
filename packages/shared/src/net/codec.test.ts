@@ -5,7 +5,7 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -867,6 +867,19 @@ describe('rebuild', () => {
     expect(decode(encode({ ...m, buildings: [] }))).toEqual({ ...m, buildings: [] });
     const bytes = new Uint8Array(encode(m));
     expect(() => decode(bytes.slice(0, bytes.length - 1).buffer)).toThrow(ProtocolError);
+  });
+});
+
+describe('topple', () => {
+  it('round-trips the towers toppling, and refuses a truncated list or a bad direction', () => {
+    const m: ToppleMessage = { type: MessageType.Topple, topples: [{ building: 3, storey: 0, dir: 2, seed: 51234, start: 987654, stop: 90 }, { building: 40, storey: 7, dir: 1, seed: 0, start: 12, stop: 131 }] };
+    expect(decode(encode(m))).toEqual(m);
+    expect(decode(encode({ ...m, topples: [] }))).toEqual({ ...m, topples: [] });
+    const bytes = new Uint8Array(encode(m));
+    expect(() => decode(bytes.slice(0, bytes.length - 1).buffer)).toThrow(ProtocolError);
+    // The second topple's direction byte (header 2, count 1, first topple 10, then building and storey).
+    bytes[2 + 1 + 10 + 2] = 4;
+    expect(() => decode(bytes.buffer)).toThrow(ProtocolError);
   });
 });
 

@@ -72,8 +72,9 @@ export class CollapseView {
     for (const [index, list] of byBuilding) {
       this.sync(index);
       if (!live) continue;
-      // Dust when floors come down (a slab or the roof), over where the fallen pieces stood.
-      const chunks = list.map((id) => this.destruction.chunks[id]!);
+      // Dust when floors come down (a slab or the roof), over where the fallen pieces stood (a toppling block's dust
+      // comes where it lands: landed).
+      const chunks = list.filter((id) => !this.destruction.toppled(id)).map((id) => this.destruction.chunks[id]!);
       if (!chunks.some((c) => c.kind === 'slab' || c.kind === 'roof')) continue;
       let [x0, x1, z0, z1, top] = [Infinity, -Infinity, Infinity, -Infinity, 0];
       for (const c of chunks) {
@@ -92,7 +93,42 @@ export class CollapseView {
   /** A building stood up again: its mound goes, and its smoke. */
   restore(index: number): void {
     this.sync(index);
+    this.syncField(index);
     this.stopSmoulder(index);
+  }
+
+  /**
+   * A toppled building's block came down (Destruction.landTopple): its debris field is drawn, and, `live`, a cloud of
+   * dust rolls up along it.
+   */
+  landed(index: number, live: boolean): void {
+    const m = this.syncField(index);
+    if (!m || !live) return;
+    this.fx.dust(m.x - m.hx - m.spread, m.x + m.hx + m.spread, m.z - m.hz - m.spread, m.z + m.hz + m.spread, m.h + 6, 0);
+  }
+
+  /** Toppled buildings' debris fields, by building index. */
+  private fields = new Map<number, { key: string; mesh: THREE.Mesh }>();
+
+  private syncField(index: number): Mound | null {
+    const b = this.destruction.buildings[index];
+    if (!b) return null;
+    const m = this.destruction.field(b);
+    const key = m ? `${m.x},${m.z},${m.hx},${m.hz},${m.h}` : '';
+    const had = this.fields.get(index);
+    if ((had?.key ?? '') === key) return m;
+    if (had) {
+      this.group.remove(had.mesh);
+      had.mesh.geometry.dispose();
+      this.fields.delete(index);
+    }
+    if (!m) return null;
+    const mesh = new THREE.Mesh(moundGeometry(m, index + 1000, buildingTint(b.footprint)), this.material);
+    mesh.name = `field:${b.id}`;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+    this.fields.set(index, { key, mesh });
+    return m;
   }
 
   /** Per frame: the heaps' smoke. */
@@ -145,12 +181,14 @@ export class CollapseView {
   }
 
   get count(): number {
-    return this.meshes.size;
+    return this.meshes.size + this.fields.size;
   }
 
   dispose(): void {
     for (const { mesh } of this.meshes.values()) mesh.geometry.dispose();
+    for (const { mesh } of this.fields.values()) mesh.geometry.dispose();
     this.meshes.clear();
+    this.fields.clear();
     this.smoulders.clear();
     this.group.clear();
   }

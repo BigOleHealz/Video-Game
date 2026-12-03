@@ -257,6 +257,7 @@ export class Room {
       this.fallenSeen = remap(this.fallenSeen);
       // It stands up with every window whole.
       this.glass.mendBuilding(building.id);
+      this.combat.topples.restore(building.index);
       for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
     }, options.rebuildAfter);
     this.sim.spawnVehicles();
@@ -578,6 +579,7 @@ export class Room {
     this.birds.join(id);
     this.props.join(id);
     this.walls.join(id);
+    this.combat.topples.join(id);
     this.gear.join(id);
     this.drinks.join(id);
     this.looks.join(id);
@@ -637,6 +639,7 @@ export class Room {
     this.birds.remove(id);
     this.props.remove(id);
     this.walls.remove(id);
+    this.combat.topples.leave(id);
     this.gear.remove(id);
     this.drinks.remove(id);
     this.looks.remove(id);
@@ -661,6 +664,7 @@ export class Room {
     this.glass.forget(id);
     this.props.join(id);
     this.walls.join(id);
+    this.combat.topples.join(id);
     this.looks.resend(id);
   }
 

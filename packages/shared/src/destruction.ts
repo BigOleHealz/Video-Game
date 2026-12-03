@@ -7,6 +7,7 @@ import { HOUSES, housesIn, type House, type HouseId } from './estates/houses';
 import { CAFE, CAFE_ROOF_TOP, cafeChunks, cafeFixtures } from './world/lantern-cafe';
 import { bankChunks, bankFixtures } from './bank/chunks';
 import { BACK_WALL_Z, BANK_BUILDING_ID, BANK_ROOF, GROUND_TOP } from './bank/geometry';
+import { TOPPLE_OFFSET, toppleBlock, toppleField, type Topple, type ToppleDir } from './topple';
 
 export type ChunkKind = 'wall' | 'slab' | 'roof' | 'partition';
 
@@ -547,6 +548,16 @@ export const STOREY_HOLD = 0.5;
 /** This many storeys coming down at once smash through everything under them to the street. */
 export const STOREY_CRUSH = 3;
 
+/** A side with no more than this share of its walls standing counts as gone (a topple falls toward it). */
+const TOPPLE_GONE = 0.15;
+/** ...and only falls toward it while at least this share of the side across from it stands. */
+const TOPPLE_HOLD = 0.5;
+
+/** Whether a chunk is in the block that falls when storey `storey` fails: it and everything over it, bar its own floor. */
+function inBlock(c: Chunk, storey: number): boolean {
+  return c.storey > storey || (c.storey === storey && c.kind !== 'slab');
+}
+
 /** Chunks are found through a grid of this cell size, m. */
 const GRID = 8;
 
@@ -569,6 +580,14 @@ export class Destruction {
   private unders = new Map<number, number>();
   /** Each tower's load-bearing walls per storey (storeyWalls), by building index. */
   private towerWalls = new Map<number, { ids: number[][]; length: number[] }>();
+  /**
+   * Towers toppling or toppled (phase 5b), by building index, until their rebuild. The server's rule starts one (with
+   * `stop` 90 until the server works out where it lands, setTopple); a client hears of it from the server (setTopple).
+   * `landed`: its block has come down, and its debris field stands.
+   */
+  readonly topples = new Map<number, Topple & { landed: boolean }>();
+  /** Topples the rule started since takeTopples last asked (building indices). */
+  private freshTopples: number[] = [];
   /** Every destroyed chunk id still down, in the order it fell. The server streams this to clients; a restore takes a building's ids out. */
   readonly order: number[] = [];
 
@@ -636,7 +655,43 @@ export class Destruction {
   /** How many of a building's chunks are down. */
   /** The mound building `b`'s fallen upper storeys leave (moundOf), or null. */
   mound(b: DestructibleBuilding): Mound | null {
-    return moundOf(b, this.chunks, (id) => !this.alive[id]);
+    const t = this.topples.get(b.index);
+    // A toppled block came down somewhere else (its field): it leaves no heap over the footprint.
+    return moundOf(b, this.chunks, t ? (id) => !this.alive[id] && !inBlock(this.chunks[id]!, t.storey) : (id) => !this.alive[id]);
+  }
+
+  /** The debris field a toppled building's block left along the line it fell, once it has landed (toppleField). */
+  field(b: DestructibleBuilding): Mound | null {
+    const t = this.topples.get(b.index);
+    if (!t?.landed) return null;
+    const f = toppleField(toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir), t.stop);
+    return { x: f.x, y: 0, z: f.z, hx: f.hx, hz: f.hz, h: f.h, spread: f.spread };
+  }
+
+  /** Whether a chunk went with its building's toppled block (and so lands in the field, not over the footprint). */
+  toppled(id: number): boolean {
+    const t = this.topples.get(this.owner[id]!);
+    return !!t && inBlock(this.chunks[id]!, t.storey);
+  }
+
+  /** Sets a topple as the server decided it (the server, once it knows where it lands; a client, from the server). */
+  setTopple(t: Topple, landed = false): void {
+    this.topples.set(t.building, { ...t, landed });
+  }
+
+  /** A topple's block has come down: its field stands. Returns whether that changed anything. */
+  landTopple(index: number): boolean {
+    const t = this.topples.get(index);
+    if (!t || t.landed) return false;
+    t.landed = true;
+    return true;
+  }
+
+  /** Buildings whose storey rule started a topple since the last call. */
+  takeTopples(): number[] {
+    const out = this.freshTopples;
+    this.freshTopples = [];
+    return out;
   }
 
   downIn(building: DestructibleBuilding): number {
@@ -731,7 +786,9 @@ export class Destruction {
    */
   private failedStoreys(b: DestructibleBuilding, supported: Uint8Array, out: number[]): void {
     const walls = this.storeyWalls(b);
-    const top = b.plan.storeys.floors;
+    // A toppled tower's block is gone: only its stump's storeys are left to fail.
+    const toppled = this.topples.get(b.index);
+    const top = toppled ? toppled.storey - 1 : b.plan.storeys.floors;
     let failed = -1;
     for (let storey = 0; storey <= top && failed < 0; storey++) {
       let standing = 0;
@@ -739,7 +796,13 @@ export class Destruction {
       if (standing < STOREY_HOLD * walls.length[storey]!) failed = storey;
     }
     if (failed < 0) return;
-    const all = top - failed + 1 >= STOREY_CRUSH;
+    // Lopsided: the block over it tips toward the weak side instead (once: a toppled tower's stump only drops).
+    const dir = toppled ? -1 : this.lopsided(b, walls.ids[failed]!, supported);
+    if (dir >= 0) {
+      this.topples.set(b.index, { building: b.index, storey: failed, dir: dir as ToppleDir, seed: 0, start: 0, stop: 90, landed: false });
+      this.freshTopples.push(b.index);
+    }
+    const all = dir < 0 && top - failed + 1 >= STOREY_CRUSH;
     for (let id = b.first; id < b.first + b.count; id++) {
       if (!this.alive[id] || !supported[id - b.first]) continue;
       const c = this.chunks[id]!;
@@ -749,6 +812,43 @@ export class Destruction {
       supported[id - b.first] = 0;
       out.push(id);
     }
+  }
+
+  /**
+   * Which way a failing storey's block falls (ToppleDir), or -1 to drop straight: toward a side whose walls are all but
+   * gone, or away from where the standing walls' centre sits when that is more than TOPPLE_OFFSET of the half-width off.
+   */
+  private lopsided(b: DestructibleBuilding, walls: readonly number[], supported: Uint8Array): number {
+    const f = b.footprint;
+    // Per side (+x, -x, +z, -z): intact and standing length; and the standing walls' length-weighted centre.
+    const whole = [0, 0, 0, 0];
+    const up = [0, 0, 0, 0];
+    let [sx, sz, sl] = [0, 0, 0];
+    for (const id of walls) {
+      const c = this.chunks[id]!;
+      const len = this.wallLength(id);
+      const side = c.hx >= c.hz ? (c.z > f.z ? 2 : 3) : c.x > f.x ? 0 : 1;
+      whole[side]! += len;
+      if (!this.alive[id] || !supported[id - b.first]) continue;
+      up[side]! += len;
+      sx += c.x * len;
+      sz += c.z * len;
+      sl += len;
+    }
+    const ox = sl ? (sx / sl - f.x) / (f.w / 2) : 0;
+    const oz = sl ? (sz / sl - f.z) / (f.d / 2) : 0;
+    // How far toward each side the centre sits away from it (the fall's lean).
+    const lean = [-ox, ox, -oz, oz];
+    let best = -1;
+    for (let d = 0; d < 4; d++) {
+      if (!whole[d] || up[d]! / whole[d]! > TOPPLE_GONE) continue;
+      if (best < 0 || up[d]! / whole[d]! < up[best]! / whole[best]! - 1e-6 || (Math.abs(up[d]! / whole[d]! - up[best]! / whole[best]!) <= 1e-6 && lean[d]! > lean[best]!)) best = d;
+    }
+    if (best < 0) for (let d = 0; d < 4; d++) if (lean[d]! > TOPPLE_OFFSET && (best < 0 || lean[d]! > lean[best]!)) best = d;
+    // It tips over only while the far side still stands to push it over (gone all round, it drops straight).
+    const far = best ^ 1;
+    if (best < 0 || !whole[far] || up[far]! / whole[far]! < TOPPLE_HOLD) return -1;
+    return best;
   }
 
   /** A wall panel's length along its facade. */
@@ -895,6 +995,7 @@ export class Destruction {
       this.alive[id] = 1;
       ids.push(id);
     }
+    this.topples.delete(index);
     if (ids.length === 0) return { ids, remap: (c) => c };
     // kept[i]: how many of the first i entries of the old order stay.
     const kept = new Uint32Array(this.order.length + 1);

@@ -689,7 +689,7 @@ export class ChunkSkin {
 
   /** The falling block's meshes, one per part, made on first use and kept (their index is rewritten for each fall). */
   private blockParts: { source: SkinPart; index: THREE.BufferAttribute; geometry: THREE.BufferGeometry }[] | null = null;
-  private block: { pivot: THREE.Group; t: number; depth: number; tilt: THREE.Vector3 } | null = null;
+  private block: { pivot: THREE.Group; t: number; depth: number; tilt: THREE.Vector3; topple: SkinTopple | null } | null = null;
 
   /**
    * Building `index`'s chunks `ids` fell together (a storey failed): draws them as one block that drops into the ground
@@ -697,7 +697,7 @@ export class ChunkSkin {
    * buffers with an index of its own (no copy, no upload): one draw per material while it falls, none after. False if
    * this skin doesn't draw the building cut into its chunks.
    */
-  fall(index: number, ids: ReadonlySet<number>, seed: number): boolean {
+  fall(index: number, ids: ReadonlySet<number>, seed: number, topple?: SkinTopple): boolean {
     if (!this.chunked.has(index) || this.level !== 0) return false;
     this.endFall();
     if (!this.blockParts) {
@@ -723,7 +723,7 @@ export class ChunkSkin {
       }
       pivot.visible = false;
       this.group.add(pivot);
-      this.block = { pivot, t: 0, depth: 0, tilt: new THREE.Vector3() };
+      this.block = { pivot, t: 0, depth: 0, tilt: new THREE.Vector3(), topple: null };
     }
     const b = this.destruction.buildings[index]!;
     let top = 0;
@@ -744,9 +744,12 @@ export class ChunkSkin {
     if (!drawn) return false;
     const block = this.block!;
     const f = b.footprint;
-    // Turned about its foot's middle: the block leans a little one way as it goes (seeded, so every client agrees).
-    block.pivot.position.set(f.x, 0, f.z);
-    (block.pivot.children[0] as THREE.Group).position.set(-f.x, 0, -f.z);
+    // Turned about its foot's middle (a drop: it leans a little one way as it goes, seeded, so every client agrees), or
+    // about its hinge (a topple).
+    const [px, py, pz] = topple ? [topple.x, topple.y, topple.z] : [f.x, 0, f.z];
+    block.pivot.position.set(px, py, pz);
+    (block.pivot.children[0] as THREE.Group).position.set(-px, -py, -pz);
+    block.topple = topple ?? null;
     const a = ((seed * 2654435761) >>> 0) / 4294967296 * Math.PI * 2;
     block.tilt.set(Math.cos(a), 0, Math.sin(a)).multiplyScalar(BLOCK_LEAN);
     block.t = 0;
@@ -761,6 +764,14 @@ export class ChunkSkin {
     const block = this.block;
     if (!block?.pivot.visible) return;
     block.t += dt;
+    const topple = block.topple;
+    if (topple) {
+      if (topple.done()) return this.endFall();
+      // Toward +x the top turns about -z; toward +z, about +x.
+      const theta = topple.angle();
+      block.pivot.rotation.set(topple.dir === 2 ? theta : topple.dir === 3 ? -theta : 0, 0, topple.dir === 0 ? -theta : topple.dir === 1 ? theta : 0);
+      return;
+    }
     const drop = blockDrop(block.t);
     if (drop > block.depth) return this.endFall();
     const lean = Math.min(1, block.t / 1.5);
@@ -777,6 +788,16 @@ export class ChunkSkin {
   dispose(): void {
     for (const g of this.geometries) g.dispose();
   }
+}
+
+/** A falling block tipping over (topple.ts): its hinge, which way it falls, its angle now, and whether it has landed. */
+export interface SkinTopple {
+  x: number;
+  y: number;
+  z: number;
+  dir: 0 | 1 | 2 | 3;
+  angle: () => number;
+  done: () => boolean;
 }
 
 /** How far the falling block leans by the time it is well down (rad). */
