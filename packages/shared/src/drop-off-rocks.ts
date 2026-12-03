@@ -1,6 +1,7 @@
 import { createRng } from './rng';
 import { seabedOutcrops } from './seabed-outcrops';
 import { archRockAt, nearArches } from './sea-arches';
+import { debrisSolids, inDebrisFootprint } from './debris-field';
 import { deepSeabedY, SHELF_BOUNDS } from './water';
 import type { Land } from './world/block';
 
@@ -43,6 +44,8 @@ export function wallRocks(seed = 0xd20f): WallRock[] {
     const py = deepSeabedY(px, pz) - sy * 0.25;
     // Not inside the Arches' stone (the rolls above are spent either way, so the rest of the wall is unchanged).
     if (nearArches(px, pz, 4) && archRockAt(px, py, pz) < Math.max(sx, sy, sz)) return;
+    // Nor in the debris field (the containers lie where they fell, on clear sand).
+    if (inDebrisFootprint(px, pz, 2 + Math.max(sx, sz) / 2)) return;
     out.push({ x: px, y: py, z: pz, sx, sy, sz, yaw, tilt });
   };
   const column = (x: number, z: number, nx: number, nz: number) => {
@@ -106,7 +109,14 @@ type RockGrid = ReadonlyMap<number, readonly RockBox[]>;
 
 function addRock(grid: Map<number, RockBox[]>, r: WallRock): void {
   if (Math.max(r.sx, r.sz) < SOLID_ROCK) return;
-  const box: RockBox = { x: r.x, z: r.z, cos: Math.cos(r.yaw), sin: Math.sin(r.yaw), hx: r.sx * 0.36, hz: r.sz * 0.36, top: r.y + r.sy * 0.42 };
+  addBox(grid, { x: r.x, z: r.z, cos: Math.cos(r.yaw), sin: Math.sin(r.yaw), hx: r.sx * 0.36, hz: r.sz * 0.36, top: r.y + r.sy * 0.42 });
+}
+
+/** How much bigger (m) than the steel a container or the plane is to a swimmer's middle: about a body's half width. */
+const DEBRIS_PAD = 0.3;
+
+function addBox(grid: Map<number, RockBox[]>, box: RockBox): void {
+  const r = box;
   const key = gridKey(Math.floor(r.x / GRID_CELL), Math.floor(r.z / GRID_CELL));
   const list = grid.get(key);
   if (list) list.push(box);
@@ -128,6 +138,8 @@ function rockGrid(lands: readonly Land[]): RockGrid {
     const g = new Map<number, RockBox[]>();
     for (const [k, list] of WALL_GRID) g.set(k, [...list]);
     for (const r of seabedOutcrops(lands).rocks) addRock(g, r);
+    // The debris field's containers and plane, a swimmer's width bigger all round (they're drawn to their true size).
+    for (const b of debrisSolids(lands)) addBox(g, { x: b.x, z: b.z, cos: Math.cos(b.yaw), sin: Math.sin(b.yaw), hx: b.hx + DEBRIS_PAD, hz: b.hz + DEBRIS_PAD, top: b.top });
     grids.set(lands, (grid = g));
   }
   return grid;

@@ -79,6 +79,7 @@ export * from './reef';
 export * from './reefs';
 export * from './water';
 export * from './sea-arches';
+export * from './debris-field';
 export * from './drop-off-rocks';
 export * from './seabed-critters';
 export * from './morays';
