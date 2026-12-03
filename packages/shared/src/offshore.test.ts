@@ -46,8 +46,8 @@ describe('the open sea past the islands', () => {
     for (let o = 0; o <= 1200; o += 0.5) {
       const y = deepSeabedY(SHELF_BOUNDS.east + o, -200);
       expect(y).toBeLessThanOrEqual(last + 1e-9);
-      // No cliff: never steeper than about 45 degrees.
-      expect(last - y).toBeLessThan(0.5 * 1.05);
+      // A steep reef wall, but never steeper than about 60 degrees (the seabed meshes' rings stay close enough).
+      expect(last - y).toBeLessThan(0.5 * Math.tan((60 * Math.PI) / 180));
       last = y;
     }
     // Deep past the wall, and deepest far out.

@@ -23,6 +23,7 @@ import {
 } from 'three/tsl';
 import { BAY_BOUNDS, OCEAN_CLEARS, outsideShelf, seabedY, SHELF_BOUNDS, WATER_LEVEL, waterClarity, type Land } from '@game/shared';
 import { deepBedGeometry } from './water/deep-bed';
+import { DropOffRocks } from './reef/drop-off-rocks';
 import { grassCover } from './reef/seagrass';
 import { causticLight, ocean, throughWater } from './reef/water-light';
 
@@ -82,6 +83,8 @@ export class Underwater {
   private bed: THREE.Mesh;
   private deepBed: THREE.Mesh;
   private deepMaterial: THREE.MeshStandardNodeMaterial;
+  /** Rocks down the drop-off's wall, the ones near the camera. */
+  private rocks = new DropOffRocks();
   private surface: THREE.Mesh;
   private surfaceMaterial: THREE.MeshBasicNodeMaterial;
   /** Exponential fog, always on the scene (density 0 above water) so diving doesn't recompile shaders. */
@@ -142,7 +145,7 @@ export class Underwater {
     this.motes.name = 'motes';
     this.motes.frustumCulled = false;
     this.motes.renderOrder = 3;
-    this.group.add(this.bed, this.deepBed, this.surface, this.shafts, this.motes);
+    this.group.add(this.bed, this.deepBed, this.rocks.mesh, this.surface, this.shafts, this.motes);
     this.group.visible = false;
   }
 
@@ -157,6 +160,7 @@ export class Underwater {
     // From above, only where the water is clear enough for the bottom to show through it (not off the murky city).
     this.group.visible = depth > -0.6 || (this.quality.fromAbove && depth > -40 && waterClarity(camera.position.x, camera.position.z) > SEE_THROUGH);
     this.surface.visible = this.shafts.visible = this.motes.visible = depth > 0;
+    if (this.group.visible) this.rocks.update(camera.position.x, camera.position.z);
     if (depth > 0) {
       const p = camera.position;
       const clarity = waterClarity(p.x, p.z);
@@ -201,6 +205,7 @@ export class Underwater {
     this.bed.geometry.dispose();
     this.deepBed.geometry.dispose();
     this.deepMaterial.dispose();
+    this.rocks.dispose();
     this.surface.geometry.dispose();
     this.shafts.geometry.dispose();
     this.motes.geometry.dispose();
