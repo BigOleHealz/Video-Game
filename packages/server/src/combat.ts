@@ -253,6 +253,7 @@ import {
   MINIGUN,
   DRONE_REMOTES,
   ROBOT_GUN,
+  type Drone,
   ROBOT_CAM_BACK,
   ROBOT_CAM_UP,
   robotCameraEye,
