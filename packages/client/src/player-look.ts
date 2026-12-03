@@ -32,6 +32,18 @@ export function saveLook(look: Look, storage: Pick<Storage, 'setItem'> | null = 
 /** The body a look draws (the default one for anything unknown). */
 export const bodyOf = (look: Look): PlayerBody => PLAYER_BODIES[look.body] ?? PLAYER_BODIES[0]!;
 
+/** A body's number among its sex's bodies, from 1 (the editor's tiles). */
+export function bodyNumber(index: number): number {
+  const body = PLAYER_BODIES[index] ?? PLAYER_BODIES[0]!;
+  return PLAYER_BODIES.filter((b) => b.sex === body.sex).indexOf(body) + 1;
+}
+
+/** A body's name in the editor and on the home screen: "Woman 3 · Business". */
+export function lookLabel(index: number): string {
+  const body = PLAYER_BODIES[index] ?? PLAYER_BODIES[0]!;
+  return `${body.sex === 'male' ? 'Man' : 'Woman'} ${bodyNumber(index)} · ${body.style[0]!.toUpperCase()}${body.style.slice(1)}`;
+}
+
 /** The clip set a body's skeleton plays. */
 export const clipsOf = (body: PlayerBody): 'rocketbox/female' | 'rocketbox/male' => (body.sex === 'male' ? 'rocketbox/male' : 'rocketbox/female');
 
@@ -41,4 +53,26 @@ function safeStorage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * On sign-in: an account's saved look replaces the browser's; with none saved, the browser's look (if it has one) is
+ * saved to the account. Returns which way it went.
+ */
+export function syncAccountLook(
+  accountLook: string | null | undefined,
+  saveToAccount: (hex: string) => Promise<unknown>,
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null = safeStorage(),
+): 'account' | 'browser' | 'none' {
+  const saved = lookFromHex(accountLook);
+  if (saved) {
+    saveLook(saved, storage);
+    return 'account';
+  }
+  let local: string | null = null;
+  try { local = storage?.getItem(LOOK_KEY) ?? null; } catch { /* storage off */ }
+  const mine = lookFromHex(local);
+  if (!mine) return 'none';
+  void saveToAccount(lookToHex(mine)).catch(() => { /* tried again next sign-in */ });
+  return 'browser';
 }

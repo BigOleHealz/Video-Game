@@ -8,6 +8,8 @@ export interface RoomSave {
   unlocks: string[];
   kills: number;
   deaths: number;
+  /** The look the player wears now (16 hex characters). */
+  look?: string;
 }
 
 /** A signed-in player who is in a room on this server. */
@@ -92,10 +94,11 @@ export class Sessions {
       deaths: s.base.deaths + now.deaths,
       secondsPlayed: s.base.secondsPlayed + Math.floor((this.clock.now() - s.since) / 1000),
       unlocks: [...new Set([...s.base.unlocks, ...now.unlocks])].sort(),
+      look: now.look ?? s.latest.look ?? null,
       version: s.latest.version,
     };
     // Time played alone ticks every second; it rides along with the next real change or the leave save.
-    const changed = next.cash !== s.latest.cash || next.kills !== s.latest.kills || next.deaths !== s.latest.deaths || next.unlocks.join() !== s.latest.unlocks.join();
+    const changed = next.cash !== s.latest.cash || next.kills !== s.latest.kills || next.deaths !== s.latest.deaths || next.unlocks.join() !== s.latest.unlocks.join() || (next.look ?? null) !== (s.latest.look ?? null);
     s.latest = next;
     if (changed && !this.timers.has(account)) this.timers.set(account, this.clock.setTimeout(() => { this.timers.delete(account); void this.save(account); }, this.debounceMs));
   }

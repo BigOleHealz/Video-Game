@@ -62,6 +62,8 @@ export const MIGRATIONS: readonly string[] = [
    alter table blocks enable row level security;`,
   // O5: player feature requests (docs/FEATURE-REQUESTS.md).
   FEATURE_REQUESTS_MIGRATION,
+  // Character customization: the look, as 16 hex characters (shared/look.ts).
+  `alter table progress add column look text`,
 ];
 
 interface AccountRow {
@@ -170,21 +172,22 @@ export class PostgresStore implements Store {
   }
 
   async progress(id: string): Promise<Progress> {
-    const [row] = await this.sql<{ cash: string; kills: number; deaths: number; seconds_played: number; unlocks: string[]; version: number }[]>`
-      select cash, kills, deaths, seconds_played, unlocks, version from progress where account_id = ${id}`;
+    const [row] = await this.sql<{ cash: string; kills: number; deaths: number; seconds_played: number; unlocks: string[]; look: string | null; version: number }[]>`
+      select cash, kills, deaths, seconds_played, unlocks, look, version from progress where account_id = ${id}`;
     if (!row) return { ...EMPTY_PROGRESS, unlocks: [] };
-    return { cash: Number(row.cash), kills: row.kills, deaths: row.deaths, secondsPlayed: row.seconds_played, unlocks: row.unlocks, version: row.version };
+    return { cash: Number(row.cash), kills: row.kills, deaths: row.deaths, secondsPlayed: row.seconds_played, unlocks: row.unlocks, ...(row.look ? { look: row.look } : {}), version: row.version };
   }
 
   async saveProgress(id: string, p: Progress, now: number): Promise<number | null> {
     const unlocks = [...p.unlocks].sort();
     const at = new Date(now);
     const cash = Math.max(0, Math.floor(p.cash));
+    const look = p.look ?? null;
     if (p.version === 0) {
       // The first save makes the row; a clash means another session saved first.
       const rows = await this.sql<{ version: number }[]>`
-        insert into progress (account_id, cash, kills, deaths, seconds_played, unlocks, version, updated_at)
-        select ${id}, ${cash}, ${p.kills}, ${p.deaths}, ${p.secondsPlayed}, ${unlocks}, 1, ${at}
+        insert into progress (account_id, cash, kills, deaths, seconds_played, unlocks, look, version, updated_at)
+        select ${id}, ${cash}, ${p.kills}, ${p.deaths}, ${p.secondsPlayed}, ${unlocks}, ${look}, 1, ${at}
         where exists (select 1 from accounts where id = ${id})
         on conflict (account_id) do nothing
         returning version`;
@@ -192,7 +195,7 @@ export class PostgresStore implements Store {
     }
     const rows = await this.sql<{ version: number }[]>`
       update progress set cash = ${cash}, kills = ${p.kills}, deaths = ${p.deaths}, seconds_played = ${p.secondsPlayed},
-        unlocks = ${unlocks}, version = version + 1, updated_at = ${at}
+        unlocks = ${unlocks}, look = ${look}, version = version + 1, updated_at = ${at}
       where account_id = ${id} and version = ${p.version}
       returning version`;
     return rows[0]?.version ?? null;
