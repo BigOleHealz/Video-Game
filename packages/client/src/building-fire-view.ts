@@ -120,6 +120,17 @@ export class BuildingFireView {
     for (const b of shown) this.columns.add(b);
   }
 
+  /** Where the nearest burning rooms roar (at most `most`), for the fire sound: ids clear of the other fires'. */
+  sounds(most = 3): { id: number; x: number; y: number; z: number }[] {
+    const out: { id: number; x: number; y: number; z: number }[] = [];
+    for (const id of this.drawnHeat.keys()) {
+      if (out.length >= most) break;
+      const c = this.cells.cells[id]!;
+      out.push({ id: 0x40000 + id, x: (c.x0 + c.x1) / 2, y: c.y0 + 1, z: (c.z0 + c.z1) / 2 });
+    }
+    return out;
+  }
+
   /**
    * The flame sheets (fire-sheets.ts) in the rooms drawn in flames: a fire spread over each room's floor, licking up
    * toward its ceiling, seen through the windows and the breaches, and one out at a seeded window of its facade.

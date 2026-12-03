@@ -2068,6 +2068,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       burnSounds.push({ id, x: at.x, y: at.y + (isDogId(id) ? 0.4 : 1), z: at.z, dx: 0, dy: 0, dz: 0 });
     }
     for (const f of throwablesView.fireSounds(buffer.latestTick)) if (Math.hypot(f.x - camera.position.x, f.z - camera.position.z) < 60) burnSounds.push({ ...f, dx: 0, dy: 0, dz: 0 });
+    for (const f of buildingFireView?.sounds() ?? []) if (Math.hypot(f.x - camera.position.x, f.z - camera.position.z) < 60) burnSounds.push({ ...f, dx: 0, dy: 0, dz: 0 });
     // A body in a flamethrower's stream catches too.
     if (spraying.size) {
       for (const b of ragdolls.bodies()) {
