@@ -1,5 +1,5 @@
 import { serverOrigin } from './server-origin';
-import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from '@game/shared';
+import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number, hello: HelloMessage): void;
@@ -16,6 +16,8 @@ export interface ConnectionEvents {
   onRebuild?(message: RebuildMessage): void;
   onGear?(state: GearStateMessage): void;
   onDrink?(state: DrinkStateMessage): void;
+  /** Players' looks: the whole room after joining, then one entry whenever someone changes. */
+  onLooks?(message: LooksMessage): void;
   onVolley?(state: VolleyStateMessage): void;
   onSprint?(state: SprintStateMessage): void;
   onZombie?(state: ZombieStateMessage): void;
@@ -94,6 +96,11 @@ export class Connection {
     if (this.open) this.ws!.send(encode({ type: MessageType.ZombieAction, spot }));
   }
 
+  /** The look this player wants everyone to see (character customization). */
+  sendLook(look: Look): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.SetLook, look }));
+  }
+
   sendGear(action: number, item: number): void {
     if (this.open) this.ws!.send(encode({ type: MessageType.GearAction, action, item }));
   }
@@ -133,6 +140,7 @@ export class Connection {
     else if (message.type === MessageType.Rebuild) this.events.onRebuild?.(message);
     else if (message.type === MessageType.GearState) this.events.onGear?.(message);
     else if (message.type === MessageType.DrinkState) this.events.onDrink?.(message);
+    else if (message.type === MessageType.Looks) this.events.onLooks?.(message);
     else if (message.type === MessageType.VolleyState) this.events.onVolley?.(message);
     else if (message.type === MessageType.SprintState) this.events.onSprint?.(message);
     else if (message.type === MessageType.ZombieState) this.events.onZombie?.(message);

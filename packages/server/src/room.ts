@@ -91,6 +91,7 @@ import { Spearfishing } from './spearfish';
 import { Birds } from './birds';
 import { Props } from './props';
 import { Walls } from './walls';
+import { Looks } from './looks';
 import { Gear } from './gear';
 import { Drinks } from './drinks';
 import { Combat } from './combat';
@@ -220,6 +221,8 @@ export class Room {
   private readonly tallies = new Map<number, { kills: number; deaths: number }>();
   /** The bars: drinks served, drunkenness, passing out. */
   readonly drinks: Drinks;
+  /** Every player's look (character customization): sent as events, never in the snapshot. */
+  readonly looks = new Looks();
   /** Broken windows on the kit buildings. */
   readonly glass: Glass;
   /** How far into the destruction log glass has been broken for. */
@@ -564,6 +567,7 @@ export class Room {
     this.walls.join(id);
     this.gear.join(id);
     this.drinks.join(id);
+    this.looks.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0 };
     this.players.set(id, player);
     return player;
@@ -620,6 +624,7 @@ export class Room {
     this.walls.remove(id);
     this.gear.remove(id);
     this.drinks.remove(id);
+    this.looks.remove(id);
     this.marina.remove(id);
     this.combat.remove(id);
     this.glass.forget(id);
@@ -641,6 +646,7 @@ export class Room {
     this.glass.forget(id);
     this.props.join(id);
     this.walls.join(id);
+    this.looks.resend(id);
   }
 
   /** Frees the room's physics world. The room is unusable afterwards; the room manager drops it. */

@@ -4,6 +4,8 @@ import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor } from '@game/shared';
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
+import { DEFAULT_LOOK, normalizeLook, type Look } from '@game/shared';
+import { bodyOf, clipsOf, loadLook } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ZOMBIE_ARMOR_MAX } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
@@ -350,6 +352,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Its bridges, in the order the room's bridge states come in (bridge.ts bridgesOf). */
   const spans = layout.lands.filter((l) => l.kind === 'bridge').map(bridgeSpec);
   const params = new URLSearchParams(location.search);
+  /** The look this browser plays as (the editor's save, or ?look=). */
+  let myLook = loadLook(location.search);
   const profile = resolveQuality((params.get('quality') as ReturnType<typeof loadQualitySetting> | null) ?? loadQualitySetting(), deviceHints());
   const scale = renderScale(profile, (params.get('resolution') as ResolutionSetting | null) ?? loadResolutionSetting(), devicePixelRatio);
   // The canvas' MSAA and the scene pass' (which inherits the renderer's samples) follow the drawn pixel ratio; SMAA follows the tier (post.ts).
@@ -799,7 +803,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let playSeconds = 0;
   /** Once the player has been in the water, the seawall stops telling them how to get in. */
   let beenInWater = false;
-  const gaitInfo = anims && GAITS.every((g) => anims.info[g]) && anims.clips.has('idle') ? (anims.info as Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>) : null;
   const locomotion = new Map<number, Locomotion>();
 
   /** Avatars by player id. Built from the scanned model when the asset build exists, otherwise a dev-only capsule. */
@@ -864,6 +867,63 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** Where a player's tracer starts: their gun's muzzle once it is posed, else the old shoulder point. */
   const tracerFrom = (id: number, fallback: [number, number, number]): [number, number, number] => (weapons.muzzle(id, muzzle) ? [muzzle.x, muzzle.y, muzzle.z] : fallback);
+  /** Players' looks as the server last sent them (character customization); ours is `myLook` until it echoes back. */
+  const looks = new Map<number, Look>();
+  /** The body index each avatar was built (or is being built) as, so a new look rebuilds only a changed body. */
+  const builtBody = new Map<number, number>();
+  const lookOf = (id: number): Look => looks.get(id) ?? (id === playerId ? myLook : DEFAULT_LOOK);
+  /** The male clip set, fetched the first time anyone plays a male body. */
+  let maleAnims: Promise<Awaited<typeof animsReady>> | null = null;
+  const gaitsOf = (set: Awaited<typeof animsReady>): Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }> | null =>
+    set && GAITS.every((g) => set.info[g]) && set.clips.has('idle') ? (set.info as Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>) : null;
+  /** A player's body from their look: the model and its sex's clip set, swapped in once both are loaded (the old body stays until then). */
+  const buildBody = (id: number, holder: THREE.Object3D): void => {
+    const look = lookOf(id);
+    builtBody.set(id, look.body);
+    let body = bodyOf(look);
+    if (!assets.has(body.model)) body = bodyOf(DEFAULT_LOOK);
+    const clips = body.sex === 'male' ? (maleAnims ??= assets.clipSet(clipsOf(body)).catch(() => null)) : Promise.resolve(anims);
+    void Promise.all([assets.instantiate(body.model, profile.tier === 'low' ? 2 : 0), clips]).then(([model, set]) => {
+      // Gone, or another look asked for since: this body is not wanted.
+      if (avatars.get(id) !== holder || builtBody.get(id) !== look.body) {
+        releaseClone(model);
+        return;
+      }
+      castCharacterShadows(model, profile.cardShadows);
+      const old = holder.userData.body as THREE.Object3D | undefined;
+      if (old) {
+        // Everything posed from the old body's bones lets go of them.
+        holder.remove(old);
+        locomotion.get(id)?.dispose();
+        locomotion.delete(id);
+        weapons.remove(id);
+        scubaView.remove(id);
+        chuteView.remove(id);
+        wetness.remove(id);
+        releaseClone(old);
+      }
+      holder.add(model);
+      holder.userData.body = model;
+      model.userData.modelId = body.model;
+      const gaits = gaitsOf(set);
+      if (set && gaits) {
+        const loco = new Locomotion(model, set.clips, gaits);
+        // The rest of the clip sets are the female ones for now: the rig's bones share their axes, so they play on a
+        // male body too (proper male sets come with C5).
+        if (diveAnims) loco.addDiveClips(diveAnims);
+        if (jumpAnims) loco.addJumpClips(jumpAnims);
+        if (hoopsAnims) loco.addHoopsClips(hoopsAnims);
+        if (partyAnims) loco.addPartyClips(partyAnims);
+        if (kickAnims) loco.addKickClips(kickAnims);
+        if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
+        if (stanceAnims) loco.addStanceClips(stanceAnims.clips, stanceAnims.info);
+        if (ledgeAnims) loco.addLedgeClips(ledgeAnims);
+        if (seatAnims) loco.addSeatClips(seatAnims);
+        loco.upperBodyPunches = true; // players throw punches on the move
+        locomotion.set(id, loco);
+      }
+    }).catch((e: unknown) => console.warn('player body failed to load', e));
+  };
   const avatarFor = (id: number): THREE.Object3D => {
     let avatar = avatars.get(id);
     if (avatar) return avatar;
@@ -873,25 +933,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.add(avatar);
     const holder = avatar;
     if (haveAssets && assets.has(PLAYER_MODEL)) {
-      void assets.instantiate(PLAYER_MODEL, profile.tier === 'low' ? 2 : 0).then((model) => {
-        castCharacterShadows(model, profile.cardShadows);
-        if (avatars.get(id) !== holder) return;
-        holder.add(model);
-        if (anims && gaitInfo) {
-          const loco = new Locomotion(model, anims.clips, gaitInfo);
-          if (diveAnims) loco.addDiveClips(diveAnims);
-          if (jumpAnims) loco.addJumpClips(jumpAnims);
-          if (hoopsAnims) loco.addHoopsClips(hoopsAnims);
-          if (partyAnims) loco.addPartyClips(partyAnims);
-          if (kickAnims) loco.addKickClips(kickAnims);
-          if (strafeAnims) loco.addStrafeClips(strafeAnims.clips, strafeAnims.info);
-          if (stanceAnims) loco.addStanceClips(stanceAnims.clips, stanceAnims.info);
-          if (ledgeAnims) loco.addLedgeClips(ledgeAnims);
-          if (seatAnims) loco.addSeatClips(seatAnims);
-          loco.upperBodyPunches = true; // players throw punches on the move
-          locomotion.set(id, loco);
-        }
-      });
+      buildBody(id, holder);
     } else {
       const capsule = new THREE.Mesh(placeholder, placeholderMaterial);
       capsule.castShadow = true;
@@ -899,12 +941,24 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     return holder;
   };
+  /** A look arrived: rebuild the body of anyone drawn whose body changed. */
+  const applyLooks = (entries: readonly { id: number; look: Look }[]): void => {
+    for (const { id, look } of entries) {
+      const next = normalizeLook(look);
+      looks.set(id, next);
+      if (id === playerId) myLook = next;
+      const avatar = avatars.get(id);
+      if (avatar && haveAssets && assets.has(PLAYER_MODEL) && builtBody.get(id) !== next.body) buildBody(id, avatar);
+    }
+  };
   const removeAvatar = (id: number): void => {
     const avatar = avatars.get(id);
     if (!avatar) return;
     bodyTurn.forget(id);
     world.scene.remove(avatar);
     avatars.delete(id);
+    builtBody.delete(id);
+    looks.delete(id);
     locomotion.get(id)?.dispose();
     locomotion.delete(id);
     weapons.remove(id);
@@ -1893,6 +1947,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Remembered for this tab only, so a reload (or iOS discarding the tab) comes back to the same player.
       saveRejoin({ room: hello.room, resume: hello.resume });
       try { sessionStorage.removeItem('reloadedForVersion'); } catch { /* storage off */ }
+      // Everyone sees the look this browser saved (the server checks it and sends it round).
+      connection.sendLook(myLook);
       status = 'connected';
     },
     onSnapshot(snapshot) {
@@ -2177,6 +2233,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     onDrink(state) {
       drunkUi.update(state);
     },
+    onLooks(message) {
+      applyLooks(message.looks);
+    },
     onMarket(state) {
       marketUi.update(state);
     },
@@ -2299,6 +2358,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     mortarPan(dx: number, dy: number) { const me = predictor?.state; if (me) mortarAimer.pan(me.x, me.z, dx * 0.0025, dy * 0.0025); },
     /** Player bodies dropped and handed back to the renderer so far: a player who left, or our own old body after the grace ran out. */
     get avatarsReleased() { return avatarsReleased; },
+    /** Each drawn player's look body as the server sent it, and the model their avatar has on now (tests). */
+    bodies: (): { id: number; look: number; model: string | null }[] =>
+      [...avatars.keys()].map((id) => ({ id, look: lookOf(id).body, model: ((avatars.get(id)?.userData.body as THREE.Object3D | undefined)?.userData.modelId as string | undefined) ?? null })),
     /** Hides cars, drivers and people (see {@link trafficWorst}). */
     set hideTraffic(on: boolean) { hideTraffic = on; },
     /** Drops every drawn person and the drivers' spare bodies while on (see holdPeople above). */
