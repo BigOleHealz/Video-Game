@@ -99,11 +99,34 @@ function maskGeometry(): { rubber: THREE.BufferGeometry; glass: THREE.BufferGeom
   return { rubber, glass };
 }
 
+/**
+ * A swim fin in the foot's frame: +Z along the foot (heel to toes), +Y out of the instep, +X to the side, the origin at the ankle bone.
+ * A rubber foot pocket round the shoe, and a blade that starts past the toes, widens, and dips a little: about 70 triangles.
+ */
+function finGeometry(): { rubber: THREE.BufferGeometry; blade: THREE.BufferGeometry } {
+  const blade = new THREE.BoxGeometry(0.2, 0.012, 0.36, 1, 1, 3);
+  const p = blade.attributes.position!;
+  for (let i = 0; i < p.count; i++) {
+    const t = (p.getZ(i) + 0.18) / 0.36;
+    p.setX(i, p.getX(i) * (0.62 + 0.38 * t));
+    p.setY(i, p.getY(i) - 0.05 * t * t);
+  }
+  blade.translate(0, -0.055, 0.36);
+  const rubber = merge([
+    new THREE.BoxGeometry(0.115, 0.085, 0.3).translate(0, -0.035, 0.1),
+    new THREE.BoxGeometry(0.02, 0.022, 0.4).translate(0.085, -0.05, 0.35),
+    new THREE.BoxGeometry(0.02, 0.022, 0.4).translate(-0.085, -0.05, 0.35),
+    new THREE.BoxGeometry(0.13, 0.014, 0.014).translate(0, 0.02, 0.0),
+  ]);
+  return { rubber, blade: merge([blade]) };
+}
+
 interface Rig {
   avatar: THREE.Object3D;
   tank: THREE.Group;
   mask: THREE.Group;
   hose: THREE.Group;
+  fins: { group: THREE.Group; side: 'L' | 'R'; foot: THREE.Bone | null; toe: THREE.Bone | null }[];
   bones: { pelvis: THREE.Bone; chest: THREE.Bone; neck: THREE.Bone; head: THREE.Bone; right: THREE.Bone; left: THREE.Bone } | null;
 }
 
@@ -131,12 +154,24 @@ const v = {
   q: new THREE.Quaternion(),
   m: new THREE.Matrix4(),
   inv: new THREE.Matrix4(),
+  foot: new THREE.Vector3(),
+  toe: new THREE.Vector3(),
+  fwd: new THREE.Vector3(),
+  side: new THREE.Vector3(),
+  out: new THREE.Vector3(),
+};
+
+/** Whether `o` hangs somewhere under `root`. */
+const within = (o: THREE.Object3D, root: THREE.Object3D): boolean => {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === root) return true;
+  return false;
 };
 
 export class ScubaView {
   private readonly rigs = new Map<number, Rig>();
   private readonly tankParts = tankGeometry();
   private readonly maskParts = maskGeometry();
+  private readonly finParts = finGeometry();
   /** Yellow-painted shoulder, bare aluminium, brass and stainless fittings, black rubber, dark webbing, and tinted mask glass. */
   private readonly paint = new THREE.MeshStandardNodeMaterial({ color: 0xe2b928, roughness: 0.4, metalness: 0.15 });
   private readonly alu = new THREE.MeshStandardNodeMaterial({ color: 0xa7b0b5, roughness: 0.45, metalness: 0.7 });
@@ -162,6 +197,10 @@ export class ScubaView {
     }
     if (!on) return;
     rig ??= this.build(id, avatar);
+    // The body is swapped into the avatar when its model has loaded, so the set can be asked for before there are any bones: look again.
+    // A look change swaps in a new body too: bones of the old one are no longer on the avatar.
+    if (rig.bones && !within(rig.bones.pelvis, avatar)) this.unresolve(rig);
+    if (!rig.bones) this.resolve(rig);
     if (!rig.bones || !avatar.visible) return;
     const b = rig.bones;
     avatar.updateMatrixWorld(true);
@@ -193,6 +232,19 @@ export class ScubaView {
     // The mouthpiece sits 8.5 cm below the mask's centre and 1 cm out; the hose runs over the right shoulder to it.
     v.end.set(0, -0.085, 0.015).applyMatrix4(v.m);
     this.layHose(rig.hose);
+    // The fins: along each foot (ankle to toes), flat to the sole, whatever the clip is doing with the legs.
+    v.right.subVectors(v.r, v.l).normalize();
+    for (const fin of rig.fins) {
+      if (!fin.foot || !fin.toe) continue;
+      fin.foot.getWorldPosition(v.foot);
+      fin.toe.getWorldPosition(v.toe);
+      v.fwd.subVectors(v.toe, v.foot);
+      if (v.fwd.lengthSq() < 1e-6) continue;
+      v.fwd.normalize();
+      v.out.crossVectors(v.fwd, v.right).normalize();
+      v.side.crossVectors(v.out, v.fwd);
+      this.place(fin.group, v.side, v.out, v.fwd, v.foot);
+    }
   }
 
   /** Lays the hose as a quadratic curve from the first stage via a point over the right shoulder to the mouthpiece. */
@@ -223,12 +275,13 @@ export class ScubaView {
     rig.tank.removeFromParent();
     rig.mask.removeFromParent();
     rig.hose.removeFromParent();
+    for (const f of rig.fins) f.group.removeFromParent();
     this.rigs.delete(id);
   }
 
   dispose(): void {
     for (const id of [...this.rigs.keys()]) this.remove(id);
-    for (const g of [...Object.values(this.tankParts), this.maskParts.rubber, this.maskParts.glass, this.hoseSegment]) g.dispose();
+    for (const g of [...Object.values(this.tankParts), this.maskParts.rubber, this.maskParts.glass, this.hoseSegment, this.finParts.rubber, this.finParts.blade]) g.dispose();
     for (const m of [this.paint, this.alu, this.brass, this.steel, this.webbing, this.rubber, this.glass]) m.dispose();
   }
 
@@ -237,6 +290,31 @@ export class ScubaView {
     v.m.makeBasis(x, y, z).setPosition(at);
     o.matrix.multiplyMatrices(v.inv, v.m);
     o.matrixWorldNeedsUpdate = true;
+  }
+
+  private unresolve(rig: Rig): void {
+    rig.bones = null;
+    rig.tank.visible = rig.mask.visible = rig.hose.visible = false;
+    for (const f of rig.fins) f.group.visible = false;
+  }
+
+  /** Finds the bones to wear the set on, showing it once they are all there (a dev capsule or a body still loading has none). */
+  private resolve(rig: Rig): void {
+    const get = (n: string) => rig.avatar.getObjectByName(n) as THREE.Bone | undefined;
+    const pelvis = get('Bip01_Pelvis');
+    const chest = get('Bip01_Spine2') ?? get('Bip01_Spine1');
+    const neck = get('Bip01_Neck');
+    const head = get('Bip01_Head');
+    const right = get('Bip01_R_UpperArm');
+    const left = get('Bip01_L_UpperArm');
+    if (!(pelvis && chest && neck && head && right && left)) return;
+    rig.bones = { pelvis, chest, neck, head, right, left };
+    rig.tank.visible = rig.mask.visible = rig.hose.visible = true;
+    for (const f of rig.fins) {
+      f.foot = get(`Bip01_${f.side}_Foot`) ?? null;
+      f.toe = get(`Bip01_${f.side}_Toe0`) ?? null;
+      f.group.visible = !!(f.foot && f.toe);
+    }
   }
 
   private build(id: number, avatar: THREE.Object3D): Rig {
@@ -254,20 +332,15 @@ export class ScubaView {
     const t = this.tankParts;
     const tank = group([[t.alu, this.alu], [t.paint, this.paint], [t.boot, this.rubber], [t.brass, this.brass], [t.steel, this.steel], [t.webbing, this.webbing], [t.rubber, this.rubber]]);
     const mask = group([[this.maskParts.rubber, this.rubber], [this.maskParts.glass, this.glass]]);
-    const get = (n: string) => avatar.getObjectByName(n) as THREE.Bone | undefined;
-    const pelvis = get('Bip01_Pelvis');
-    const chest = get('Bip01_Spine2') ?? get('Bip01_Spine1');
-    const neck = get('Bip01_Neck');
-    const head = get('Bip01_Head');
-    const right = get('Bip01_R_UpperArm');
-    const left = get('Bip01_L_UpperArm');
-    const bones = pelvis && chest && neck && head && right && left ? { pelvis, chest, neck, head, right, left } : null;
-    // A dev capsule has no rig: nothing to wear it on.
     // The regulator hose from the first stage over the shoulder to the mouth: short rubber segments re-laid each frame, since the head turns.
     const hose = group(Array.from({ length: HOSE_SEGMENTS }, () => [this.hoseSegment, this.rubber] as [THREE.BufferGeometry, THREE.Material]));
     for (const m of hose.children) m.matrixAutoUpdate = false;
-    tank.visible = mask.visible = hose.visible = !!bones;
-    const rig: Rig = { avatar, tank, mask, hose, bones };
+    // A fin on each foot, laid on the ankle and toe bones once the body has them.
+    const fins: Rig['fins'] = (['L', 'R'] as const).map((side) => ({ group: group([[this.finParts.rubber, this.rubber], [this.finParts.blade, this.paint]]), side, foot: null, toe: null }));
+    const rig: Rig = { avatar, tank, mask, hose, fins, bones: null };
+    tank.visible = mask.visible = hose.visible = false;
+    for (const f of fins) f.group.visible = false;
+    this.resolve(rig);
     this.rigs.set(id, rig);
     return rig;
   }

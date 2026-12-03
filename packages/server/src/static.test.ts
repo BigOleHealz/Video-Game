@@ -20,6 +20,8 @@ describe('static client', () => {
     writeFileSync(join(dir, 'model.glb'), script);
     writeFileSync(join(dir, 'model.glb.br'), brotliCompressSync(script));
     writeFileSync(join(dir, 'raw.glb'), script);
+    writeFileSync(join(dir, 'manifest.webmanifest'), '{}');
+    writeFileSync(join(dir, 'favicon.ico'), 'ico');
     const handle = createStaticHandler(dir);
     server = createServer((req, res) => void handle(req, res).then((ok) => { if (!ok) res.writeHead(404).end(); }));
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -30,6 +32,13 @@ describe('static client', () => {
   afterAll(() => {
     server.close();
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('serves the web manifest and favicon with their own content types', async () => {
+    const manifest = await fetch(base + '/manifest.webmanifest');
+    expect(manifest.headers.get('content-type')).toBe('application/manifest+json');
+    const ico = await fetch(base + '/favicon.ico');
+    expect(ico.headers.get('content-type')).toBe('image/x-icon');
   });
 
   // node:http, not fetch: fetch decodes the body and hides which encoding came back.

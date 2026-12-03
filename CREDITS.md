@@ -1655,3 +1655,16 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Used as the light machine gun in Zombie Survival. Converted with `tools/assets/src/import-model.ts` (turned muzzle-forward, sized to 1.04 m). Nothing was remodelled or repainted.
+
+## weapon-icons (holster selector)
+
+The weapon and gear icons in the holster selector (Tab, or the WEAPONS chip on a phone) are from
+[game-icons.net](https://game-icons.net), licensed under
+[Creative Commons Attribution 3.0 Unported (CC BY 3.0)](https://creativecommons.org/licenses/by/3.0/):
+
+- by [Lorc](https://lorcblog.blogspot.com): fist, rocket, grenade, molotov, time-bomb, land-mine, jetpack, parachute
+- by [Delapouite](https://delapouite.com): baseball-bat, katana, uzi, sawed-off-shotgun, missile-launcher, flamethrower, mortar, delivery-drone, falling-bomb, sitting-dog, jet-fighter, hang-glider
+- by Skoll: glock, ak47, machine-gun, winchester-rifle
+
+Taken from the @iconify-json/game-icons 1.2.4 package. The long guns and blades are rotated to lie level and the
+paths are inlined in packages/client/src/weapon-icons.ts; otherwise unchanged.
