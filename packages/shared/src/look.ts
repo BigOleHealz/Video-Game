@@ -36,6 +36,12 @@ export const PLAYER_BODIES: readonly PlayerBody[] = [
   { model: 'characters/civilian-20', sex: 'female', style: 'sporty' },
   { model: 'characters/civilian-22', sex: 'male', style: 'sporty' },
   { model: 'characters/civilian-21', sex: 'female', style: 'sporty' },
+  { model: 'characters/civilian-27', sex: 'female', style: 'business' },
+  { model: 'characters/civilian-31', sex: 'male', style: 'casual' },
+  { model: 'characters/civilian-28', sex: 'female', style: 'casual' },
+  { model: 'characters/civilian-32', sex: 'male', style: 'casual' },
+  { model: 'characters/civilian-29', sex: 'female', style: 'casual' },
+  { model: 'characters/civilian-30', sex: 'male', style: 'business' },
 ];
 
 /** Bytes in a look on the wire and in a save. */
