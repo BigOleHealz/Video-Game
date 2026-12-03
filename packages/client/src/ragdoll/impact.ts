@@ -11,6 +11,8 @@ export type Impact =
     }
   /** Crushed under falling rubble (the server says so: snapshot `squashed`): driven down and flattened where they stand. */
   | { kind: 'crush' }
+  /** Killed by a fall (the server says so: snapshot `splatted`): slammed down and flattened where they land. */
+  | { kind: 'splat' }
   | { kind: 'none' };
 
 export interface ShotRecord { tick: number; target: number; from: readonly [number, number, number]; to: readonly [number, number, number]; head: boolean }

@@ -1,5 +1,7 @@
 import { createRng } from './rng';
+import { seabedOutcrops } from './seabed-outcrops';
 import { deepSeabedY, SHELF_BOUNDS } from './water';
+import type { Land } from './world/block';
 
 /** A rock on the drop-off: where it sits (its base on the seabed), how big, and how it's turned. */
 export interface WallRock {
@@ -98,28 +100,51 @@ interface RockBox {
 const GRID_CELL = 10;
 const gridKey = (cx: number, cz: number): number => (cx + 1000) * 4096 + (cz + 1000);
 
-/** The solid rocks in a grid of GRID_CELL squares by centre: a pure lookup table, built once at load. */
-const ROCK_GRID: ReadonlyMap<number, readonly RockBox[]> = (() => {
+type RockGrid = ReadonlyMap<number, readonly RockBox[]>;
+
+function addRock(grid: Map<number, RockBox[]>, r: WallRock): void {
+  if (Math.max(r.sx, r.sz) < SOLID_ROCK) return;
+  const box: RockBox = { x: r.x, z: r.z, cos: Math.cos(r.yaw), sin: Math.sin(r.yaw), hx: r.sx * 0.36, hz: r.sz * 0.36, top: r.y + r.sy * 0.42 };
+  const key = gridKey(Math.floor(r.x / GRID_CELL), Math.floor(r.z / GRID_CELL));
+  const list = grid.get(key);
+  if (list) list.push(box);
+  else grid.set(key, [box]);
+}
+
+/** The drop-off's solid rocks in a grid of GRID_CELL squares by centre: a pure lookup table, built once at load. */
+const WALL_GRID: RockGrid = (() => {
   const grid = new Map<number, RockBox[]>();
-  for (const r of wallRocks()) {
-    if (Math.max(r.sx, r.sz) < SOLID_ROCK) continue;
-    const box: RockBox = { x: r.x, z: r.z, cos: Math.cos(r.yaw), sin: Math.sin(r.yaw), hx: r.sx * 0.36, hz: r.sz * 0.36, top: r.y + r.sy * 0.42 };
-    const key = gridKey(Math.floor(r.x / GRID_CELL), Math.floor(r.z / GRID_CELL));
-    const list = grid.get(key);
-    if (list) list.push(box);
-    else grid.set(key, [box]);
-  }
+  for (const r of wallRocks()) addRock(grid, r);
   return grid;
 })();
 
-/** The top of the solid rock under (x, z), or -Infinity where there is none (most places: off the drop-off). */
-export function rockTopY(x: number, z: number): number {
+/** Every solid rock (the drop-off's and the outcrops' on the open floor) by lands array: a lookup table built once each. */
+const grids = new WeakMap<readonly Land[], RockGrid>();
+function rockGrid(lands: readonly Land[]): RockGrid {
+  let grid = grids.get(lands);
+  if (!grid) {
+    const g = new Map<number, RockBox[]>();
+    for (const [k, list] of WALL_GRID) g.set(k, [...list]);
+    for (const r of seabedOutcrops(lands).rocks) addRock(g, r);
+    grids.set(lands, (grid = g));
+  }
+  return grid;
+}
+
+/** Builds the rock lookup for these lands now (a room does it at start, so the first swimmer's tick doesn't). */
+export function warmRocks(lands: readonly Land[]): void {
+  rockGrid(lands);
+}
+
+/** The top of the solid rock under (x, z), or -Infinity where there is none (most places). */
+export function rockTopY(lands: readonly Land[], x: number, z: number): number {
+  const grid = rockGrid(lands);
   let top = -Infinity;
   const cx = Math.floor(x / GRID_CELL);
   const cz = Math.floor(z / GRID_CELL);
   for (let i = -1; i <= 1; i++) {
     for (let j = -1; j <= 1; j++) {
-      const list = ROCK_GRID.get(gridKey(cx + i, cz + j));
+      const list = grid.get(gridKey(cx + i, cz + j));
       if (!list) continue;
       for (const b of list) {
         if (b.top <= top) continue;
