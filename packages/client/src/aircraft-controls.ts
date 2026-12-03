@@ -1,4 +1,5 @@
 import { ROTATE_SPEED, TRANSITION_SPEED } from '@game/shared';
+import { deskKey, HINTS } from './input-hints';
 
 /**
  * The military aircraft's controls on screen: a key card when the pilot boards (H shows it again) and a small weapon
@@ -48,7 +49,7 @@ export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
           ...common,
         ],
         weapons: [{ key: 'LMB', name: 'CANNON' }, { key: 'RMB', name: 'MISSILE' }, FLARES],
-        note: 'Hovering: hold Space to lift off, then press Q to fly on the wings.',
+        note: `Hovering: hold ${deskKey('Space')} to lift off, then press ${deskKey('Q')} to fly on the wings.`,
       };
     }
     return {
@@ -63,7 +64,7 @@ export function controlsFor(kind: AircraftKind, hover = false): ControlsCard {
         ...common,
       ],
       weapons: [{ key: 'LMB', name: 'CANNON' }, { key: 'RMB', name: 'MISSILE' }, FLARES],
-      note: `Runway take-off: full throttle, then move the mouse up (or hold Space) at ${Math.round(ROTATE_SPEED * 3.6)} km/h. Let go and it flies straight on, wings easing level.`,
+      note: `Runway take-off: full throttle, then move the mouse up (or hold ${deskKey('Space')}) at ${Math.round(ROTATE_SPEED * 3.6)} km/h. Let go and it flies straight on, wings easing level.`,
     };
   }
   const base: [string, string][] = [
@@ -143,6 +144,12 @@ export interface AircraftPanelState {
 
 const SHOW_MS = 14000;
 
+/** What a weapon's badge says: the mouse button on a keyboard, the on-screen button on a phone (touch-ui.ts names them). Pure, for tests. */
+export function weaponBadge(key: AircraftWeapon['key'], kind: AircraftKind, touch: boolean): string {
+  if (!touch) return key;
+  return key === 'LMB' ? HINTS.fire.touch : key === 'X' ? HINTS.flare.touch : kind === 'f35' ? 'MISSILE' : HINTS.rockets.touch;
+}
+
 export class AircraftPanel {
   private style = document.createElement('style');
   private card = document.createElement('div');
@@ -161,7 +168,7 @@ export class AircraftPanel {
     this.card.classList.toggle('on', this.pinned || performance.now() < this.hideAt);
   };
 
-  constructor(parent: HTMLElement) {
+  constructor(parent: HTMLElement, private readonly touch = false) {
     this.style.textContent = CSS;
     document.head.appendChild(this.style);
     this.card.className = 'ac-card';
@@ -196,7 +203,7 @@ export class AircraftPanel {
       this.hideAt = this.pinned ? Infinity : now + SHOW_MS;
       this.card.classList.remove('fade');
       this.card.innerHTML = `<h4>${card.title} · CONTROLS</h4>${card.rows.map(([k, w]) => `<div class="r${k === 'LMB' || k === 'RMB' || k === 'X' ? ' w' : ''}"><b>${k}</b><span>${w}</span></div>`).join('')}<p>${card.note} H hides this.</p>`;
-      if (fresh) this.wpn.innerHTML = card.weapons.map((w) => `<div data-k="${w.key}"><b>${w.key}</b>${w.name}<i>∞</i></div>`).join('');
+      if (fresh) this.wpn.innerHTML = card.weapons.map((w) => { const badge = weaponBadge(w.key, s.kind, this.touch); return `<div data-k="${w.key}">${badge === w.name ? '' : `<b>${badge}</b>`}${w.name}<i>∞</i></div>`; }).join('');
       this.card.classList.add('on');
       this.wpn.classList.add('on');
       this.hint.style.display = 'block';

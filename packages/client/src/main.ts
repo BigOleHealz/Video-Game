@@ -20,9 +20,11 @@ import { poseDockLadder, poseLadder, unposeLadder } from './ladder-pose';
 import { BirdsView } from './birds-view';
 import { DogsView } from './dogs-view';
 import { DogVoices } from './audio/dog-voices';
-import { DogAct, isDogId, meleeTarget, type DogSnapshot } from '@game/shared';
+import { DogAct, HitZone, isDogId, meleeTarget, STOMP_DOG_DISTANCE, type DogSnapshot } from '@game/shared';
 import { DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
-import { dogPrompt } from './dog-prompt';
+import { dogPrompt, stompable } from './dog-prompt';
+import { StompDirector, stompShot } from './stomp-view';
+import { dropStompPose, poseStomp, unposeStomp } from './stomp-pose';
 import { holdsSpeargun, Spears, SPEAR_SPEED } from './speargun';
 import { FISH, fishOf, fishPose, SCHOOLS, SpearHit, TICK_HZ as SPEAR_TICK_HZ, WATER_LEVEL as SPEAR_WATER_LEVEL, type FishPose } from '@game/shared';
 import { GearUi } from './gear-ui';
@@ -1339,7 +1341,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
-  const aircraftPanel = new AircraftPanel(document.body);
+  const aircraftPanel = new AircraftPanel(document.body, touchUi);
   const lockHud = new LockHud();
   const seatHud = new SeatHud();
   /** Who sits where in the multi-seat aircraft we're in (seat → player id), as last drawn: number keys take only free seats. */
@@ -1467,6 +1469,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Picking up, throwing and putting down a dog. */
   const dogLine = new PromptLine();
   disposers.push(() => dogLine.dispose());
+  /** The head-stomp finisher (X on foot at a dog): who is stomping and how far in; our own press holds us still until the server confirms. */
+  const stomps = new StompDirector();
+  disposers.push(() => stomps.clear());
+  let stompLock = 0;
+  /** How long our own press holds us still waiting for the server to say the stomp began (it was refused after that). */
+  const STOMP_LOCK_TICKS = 24;
+  /** For tests: the stomps seen start, and the ticks the boot came down. */
+  let stompsSeen = 0;
+  let stompLandings = 0;
+  const stompTemp = { dog: new THREE.Vector3(), eye: new THREE.Vector3(), look: new THREE.Vector3(), quat: new THREE.Quaternion(), cut: new THREE.Quaternion() };
   const marketView = new MarketView(profile.tier !== 'low');
   world.scene.add(marketView.group);
   /** Harbor Key basketball: the court and its ball, and the scoreboard, meter and prompts. */
@@ -1875,6 +1887,30 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // (Room enough for a sea animal blown apart too: its guts float up and lie at the surface.)
   const gibs = goreSetting === 'full' ? new Gibs(profile.tier === 'low' ? 36 : 90, (x, y, z, amount) => fx.blood(x, y, z, amount, BAY_CURRENT)) : null;
   if (gibs) world.scene.add(gibs.mesh);
+  /** A boot-crushed head throws more than a round's worth of skull and brain. */
+  const STOMP_BURST_FORCE = 2.4;
+  /**
+   * The mess a head-stomp adds to the burst the dismemberment draws (the skull shards, the brain and the wall behind):
+   * blood thrown out low all round the crushed head, and pools spreading under it. The thud and the wet crunch play
+   * whatever the gore setting; the blood is the setting's (none when gore is off).
+   */
+  const stompGore = (x: number, y: number, z: number, dx: number, dz: number): void => {
+    audio.bodyCrush({ x, y, z });
+    audio.bodySplat({ x, y, z });
+    if (!gore) return;
+    const ground = gore.ground(x, y + 0.4, z, 3)?.y ?? y - 0.1;
+    const away = Math.atan2(dz, dx);
+    // Out from under the boot in a ring, weighted away from the stomper.
+    for (let i = 0; i < 7; i++) {
+      const a = away + (i / 7) * Math.PI * 2;
+      fx.burst(x, ground + 0.2, z, Math.cos(a), Math.sin(a), (i === 0 ? 2.2 : 1.3) * gore.profile.spray, ground);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = away + i * 1.05;
+      const r = 0.25 + 0.18 * i;
+      gore.mark(x + Math.cos(a) * r, ground, z + Math.sin(a) * r, 0, 1, 0, 0.55 + 0.1 * ((i * 7) % 5));
+    }
+  };
   // Sharks, dolphins and manatees blown apart by guns and blasts: blood, guts floating up, the same on every client.
   const seaGore = new SeaGore();
   const seaGoreLevel: SeaGoreLevel = goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full';
@@ -2328,6 +2364,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           if (s.kind === 'person') flinch(s.target);
           continue;
         }
+        // The head-stomp finisher begins: both play the timeline from here (the head bursts when the kill arrives).
+        if (s.kind === 'stomp') {
+          stomps.start(s.attacker, s.target);
+          stompsSeen++;
+          if (s.attacker === playerId) stompLock = 0;
+          continue;
+        }
+        const stomped = s.kind === 'person' && s.sever === HitZone.Head && isDogId(s.target) && stomps.has(s.attacker);
         const weapon = snapshot.players.find((p) => p.id === s.attacker)?.weapon ?? 0;
         if (s.kind === 'swing') {
           // Ours started the moment we pressed.
@@ -2349,8 +2393,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const from = cutPart ? whereIs(s.attacker, snapshot) : null;
         if (dismember && cutPart && at && from) {
           const h = Math.hypot(at.x - from.x, at.z - from.z) || 1;
-          dismember.call(bodyKey(s.target, snapshot), cutPart, [(at.x - from.x) / h, 0.2, (at.z - from.z) / h], 0.8);
+          dismember.call(bodyKey(s.target, snapshot), cutPart, [(at.x - from.x) / h, stomped ? -0.4 : 0.2, (at.z - from.z) / h], stomped ? STOMP_BURST_FORCE : 0.8);
         }
+        if (stomped && at) stompGore(at.x, at.y, at.z, from ? (at.x - from.x) : 0, from ? (at.z - from.z) : 0);
         if (at) audio.meleeHit(weapon, at, s.kind === 'vehicle');
         if (s.kind === 'person') flinch(s.target);
       }
@@ -2706,6 +2751,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return { drawn: jetWingView.wearers, sounding: jetWingSounds.length, own: me && isJetWing(me) ? { y: me.y, vy: me.vy ?? 0, speed: Math.hypot(me.vx, me.vz), throttle: me.wingThrottle ?? 0, fuel: me.wingFuel ?? 0 } : null };
     },
     get dogPrompt() { return dogLine.text; },
+    /** Holds every stomp at this many seconds in (null lets them run): for frame-by-frame screenshots. */
+    stompHold: (t: number | null) => { stomps.hold = t; },
+    /** The head-stomp finisher: stomps under way (player, dog, seconds in), started and landed since the page loaded, and our hold. */
+    get stomp() { return { active: [...stomps.players].map((id) => ({ player: id, dog: stomps.dogOf(id), t: stomps.timeOf(id) })), started: stompsSeen, landed: stompLandings, lock: stompLock }; },
     get dogsThrownSeen() { return [...dogsThrownSeen]; },
     /** Zombie Survival: the room's and our own state, the buy offer showing, and the reply to the last buy. */
     get zombies() { return { state: zombieUi.latest, prompt: zombieUi.prompting, notice: zombieUi.notice }; },
@@ -3348,6 +3397,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const myRide = predictor?.state?.ride ? sim.rides.get(predictor.state.ride) : undefined;
     input.touch.riding = !!predictor?.state?.ride;
     input.touch.gliding = !!predictor?.state && isWing(predictor.state);
+    input.touch.stomp = !stomps.has(playerId) && !!selfSnap && selfSnap.health > 0 && !selfSnap.down && stompable(predictor?.state, debug.dogs, playerId);
     input.touch.jetWing = !predictor?.state ? 0 : isJetWing(predictor.state) ? 2 : wantsJetWing(predictor.state, { buttons: Buttons.Flare }) ? 1 : 0;
     input.touch.board = (myRide?.kind ?? RideKind.Board) === RideKind.Board;
     input.touch.drone = droneNow ? (droneNow.kind === DroneKind.Robot ? 3 : droneNow.kind === DroneKind.Bomb ? 2 : 1) : 0;
@@ -3356,6 +3406,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
       const raw = drunkInput.bend(input.sample(), drunkShown, localTick, predictor.state?.vehicle !== 0 && !!predictor.state?.vehicle);
+      // X beside a dog starts the head-stomp: the press goes to the server, and from then we stand still (as the server holds us) until it's over.
+      if ((raw.buttons & Buttons.Flare) !== 0 && !stomps.has(playerId) && selfSnap && selfSnap.health > 0 && !selfSnap.down && stompable(predictor.state, debug.dogs, playerId)) stompLock = STOMP_LOCK_TICKS;
+      else if (stompLock > 0 || stomps.has(playerId)) {
+        raw.moveX = 0;
+        raw.moveZ = 0;
+        raw.buttons = 0;
+        if (stompLock > 0) stompLock--;
+      }
       // On the gaming floor nobody fires; at the table you stay put (the server holds the seat too).
       // Playing roulette at the rail holds the player there too: E steps up to the table and away again.
       const seated = casinoUi.seat >= 0 || casinoUi.playingRoulette;
@@ -4145,6 +4203,30 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       camera.position.fromArray(debug.view);
       camera.lookAt(debug.view[3]!, debug.view[4]!, debug.view[5]!);
     }
+    // The head-stomp finisher's cut: a low three-quarter shot, over the shoulder as the boot rises, pushed in on the head as it lands.
+    const ownStomp = stomps.timeOf(playerId);
+    const stomper = ownStomp !== null && !debug.view ? avatars.get(playerId) : undefined;
+    if (stomper && ownStomp !== null) {
+      const shot = stompShot(ownStomp);
+      if (shot.weight > 0.001) {
+        const h = stomper.rotation.y;
+        const fx0 = -Math.sin(h);
+        const fz0 = -Math.cos(h);
+        const rx0 = -fz0;
+        const rz0 = fx0;
+        const at = (p: readonly number[], out: THREE.Vector3): THREE.Vector3 => out.set(stomper.position.x + rx0 * p[0]! + fx0 * p[2]!, stomper.position.y + p[1]!, stomper.position.z + rz0 * p[0]! + fz0 * p[2]!);
+        const eye = at(shot.eye, stompTemp.eye);
+        eye.x += Math.sin(ownStomp * 83) * shot.shake;
+        eye.y += Math.cos(ownStomp * 71) * shot.shake;
+        // From our own view to the cut's: the position and the aim each eased by the shot's weight.
+        stompTemp.quat.copy(camera.quaternion);
+        camera.position.lerp(eye, shot.weight);
+        camera.lookAt(at(shot.look, stompTemp.look));
+        stompTemp.cut.copy(camera.quaternion);
+        camera.quaternion.copy(stompTemp.quat).slerp(stompTemp.cut, shot.weight);
+        stomper.visible = true;
+      }
+    }
     // A screenshot camera that keeps up with our own body: offset (right, up, back) in its heading's frame, looking at the hips.
     const follow = debug.follow;
     const followed = follow ? avatars.get(playerId) : undefined;
@@ -4489,6 +4571,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     for (const id of mortarSetAt.keys()) if (!remotes.some((p) => p.id === id)) mortarSetAt.delete(id);
     if (predictor?.state && selfSnap && selfSnap.health > 0 && !selfSnap.down) layMortar(playerId, selfSnap.weapon, predictor.state, mortarAimer.set(performance.now() / 1000), input.yaw, input.pitch);
+    stomps.update(frameDt);
     jetWingSounds = [];
     for (const [id, loco] of locomotion) {
       const avatar = avatars.get(id);
@@ -4534,6 +4617,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (avatar) {
         unposeLedgeHands(avatar);
         unposeLadder(avatar);
+        unposeStomp(avatar);
       }
       wingsuitView.unpose(id);
       jetPose.unpose(id);
@@ -4642,7 +4726,25 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     } else if (!(seatings.has(playerId) && drivingBy())) weapons.remove(playerId);
     // Both hands on the door and the driver: no gun.
     for (const id of jackers.keys()) weapons.remove(id);
+    // Both hands on the dog, a boot on its head: no gun.
+    for (const id of stomps.players) weapons.remove(id);
     weapons.update(frameDt);
+    // The head-stomp's body, over the clips and the guns' arms.
+    for (const id of stomps.players) {
+      const avatar = avatars.get(id);
+      const t = stomps.timeOf(id);
+      if (!avatar) continue;
+      if (!avatar.visible || t === null || !locomotion.has(id) || (modes.get(id) ?? 'anim') !== 'anim') {
+        dropStompPose(avatar);
+        continue;
+      }
+      const heading = avatar.rotation.y;
+      // Where the server pinned the dog: STOMP_DOG_DISTANCE ahead of them, facing them.
+      stompTemp.dog.set(avatar.position.x - Math.sin(heading) * STOMP_DOG_DISTANCE, avatar.position.y, avatar.position.z - Math.cos(heading) * STOMP_DOG_DISTANCE);
+      stompTemp.dog.y += 0.4;
+      poseStomp(avatar, heading, t, stompTemp.dog);
+    }
+    stompLandings += stomps.takeLanded().length;
     for (const [id, m] of laidMortars) mortarView.lay(id, m.x, m.y, m.z, m.yaw, mortarAim(m.x, m.y, m.z, m.yaw, m.pitch, mortarGround).pitch, m.set);
     mortarView.end();
     for (const p of remotes) {

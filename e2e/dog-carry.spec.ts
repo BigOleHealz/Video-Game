@@ -78,14 +78,14 @@ test('one player picks up the dog and throws it: the other sees it in their arms
     .poll(async () => {
       await game(a, (g) => g.aim(-2, 0.3, 9));
       const prompt = await game(a, (g) => g.dogPrompt);
-      if (prompt !== 'Press E to pick up the dog') {
+      if (prompt !== 'Press E to pick up the dog · X to stomp') {
         await game(a, (g) => g.press('KeyW', true));
         await a.waitForTimeout(90);
         await game(a, (g) => g.press('KeyW', false));
       }
       return prompt;
     }, { intervals: [400] })
-    .toBe('Press E to pick up the dog');
+    .toBe('Press E to pick up the dog · X to stomp');
   await game(a, (g) => g.press('KeyE', true));
   await a.waitForTimeout(150);
   await game(a, (g) => g.press('KeyE', false));

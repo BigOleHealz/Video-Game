@@ -1,18 +1,19 @@
 import { inSkatePark, rideInReach, RideKind, SKATE_CALLS, SkateCall, type Ride, type SkateRunMessage } from '@game/shared';
+import { control, pressHint } from './input-hints';
 
 /** What to tell someone on foot by a ride, or on one: null when there's nothing to say. Pure, for tests. */
 export function ridePrompt(rides: ReadonlyMap<number, Ride>, me: number, p: { x: number; y: number; z: number; ride?: number | undefined; airborne?: boolean | undefined }, onFoot: boolean, touch: boolean): string | null {
   if (p.ride) {
     const kind = rides.get(p.ride)?.kind ?? RideKind.Board;
     if (!inSkatePark(p.x, p.z)) return null;
-    if (kind === RideKind.Bike) return touch ? 'HOP to bunny hop · land on a rail to grind' : 'Space to bunny hop · land on a rail to grind';
-    return touch ? 'OLLIE, then FLIP or SHOVE in the air · land on a rail to grind' : 'Space to ollie · in the air, click to kickflip, C to shove-it';
+    if (kind === RideKind.Bike) return `${control('jump', touch, 'HOP')} to bunny hop · land on a rail to grind`;
+    return touch ? 'OLLIE, then FLIP or SHOVE in the air · land on a rail to grind' : `${control('jump', false)} to ollie · in the air, ${control('fire', false)} to kickflip, ${control('crouch', false)} to shove-it · land on a rail to grind`;
   }
   if (!onFoot) return null;
   const near = rideInReach(rides, me, p.x, p.y, p.z);
   if (!near) return null;
   const name = near.kind === RideKind.Bike ? 'bicycle' : 'skateboard';
-  return touch ? `Tap RIDE for the ${name}` : `Press E to ride the ${name}`;
+  return `${pressHint('use', touch, 'RIDE')} to ride the ${name}`;
 }
 
 /** The run line: the clock, the score and the best. Pure, for tests. */

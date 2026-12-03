@@ -1,5 +1,6 @@
 import { DIAL_MISSES, SAFE_DIAL_STEPS, SAFE_SITES, safeSiteAt, SAFE_DIAL_STOP, SAFE_NOTICES, type EstateStateMessage, type SafeView } from '@game/shared';
 import { DialPanel } from './dial-panel';
+import { pressHint } from './input-hints';
 
 const CSS = `
 .es{position:fixed;inset:0;z-index:29;pointer-events:none;font:600 13px system-ui,sans-serif;color:#f4efe4;text-shadow:0 1px 2px rgba(0,0,0,.6)}
@@ -20,7 +21,7 @@ const NOTICE_TEXT: Partial<Record<(typeof SAFE_NOTICES)[number], string>> = {
 /** What Use would do here at a dial safe (an estate's, or the shipwreck's strongbox), as a line for the player; null when nothing. Pure, so it is unit-tested. */
 export function estatePrompt(x: number, z: number, touch: boolean, self: number, safes: readonly SafeView[], y = 0): string | null {
   const site = safeSiteAt(x, z, y);
-  const key = touch ? 'Tap ENTER' : 'Press E';
+  const key = pressHint('use', touch);
   if (!site) {
     // Working the dial but moved off the pad: say why it stopped turning.
     const working = SAFE_SITES.find((s) => safes[s.index]?.cracker === self && s.within(x, z, y));

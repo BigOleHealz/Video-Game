@@ -1,4 +1,5 @@
 import { DIAL_FEEL, DIAL_RANGE, dialDistance } from '@game/shared';
+import { keyTag } from './input-hints';
 
 const CSS = `
 .dp{position:absolute;left:50%;top:50%;transform:translate(-50%,-56%);display:none;flex-direction:column;align-items:center;gap:10px;background:rgba(10,16,14,.82);border:1px solid rgba(214,180,106,.6);border-radius:16px;padding:14px 18px;pointer-events:auto;max-width:calc(100vw - 24px);font:600 13px system-ui,sans-serif;color:#f1f4f2;text-shadow:0 1px 2px rgba(0,0,0,.6)}
@@ -94,7 +95,7 @@ export class DialPanel {
     row.append(this.button(options.touch ? '◀' : '◀ A', () => this.turn(-1)), this.valueEl, this.button(options.touch ? '▶' : 'D ▶', () => this.turn(1)));
     const actions = document.createElement('div');
     actions.className = 'row';
-    actions.append(this.button(options.touch ? 'Try it' : 'Try it (E)', () => this.tryDial()), this.button(options.touch ? 'Step away' : 'Step away (Esc)', () => this.stepAway(), true));
+    actions.append(this.button(`Try it${keyTag('E', options.touch)}`, () => this.tryDial()), this.button(`Step away${keyTag('Esc', options.touch)}`, () => this.stepAway(), true));
     this.element.append(this.titleEl, help, feelBar, row, actions);
     this.element.addEventListener('wheel', this.onWheel, { passive: false });
     // Ahead of the game's own key handling (capture on window runs first), so the dial keeps its keys.
