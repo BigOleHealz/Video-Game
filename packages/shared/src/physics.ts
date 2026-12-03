@@ -109,6 +109,10 @@ export interface RayHit {
   chunk?: number;
   /** The vehicle that was hit, if any. */
   vehicle?: number;
+  /** The street prop (palm, lamp, bench) that was hit, if any. */
+  prop?: number;
+  /** The breakable wall panel that was hit, if any. */
+  wall?: number;
 }
 
 /**
@@ -1310,7 +1314,11 @@ export class PhysicsWorld {
     const chunk = this.chunkByHandle.get(hit.collider.handle);
     if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };
     const vehicle = this.boxByHandle.get(hit.collider.handle);
-    return vehicle === undefined ? { t: hit.timeOfImpact } : { t: hit.timeOfImpact, vehicle };
+    if (vehicle !== undefined) return { t: hit.timeOfImpact, vehicle };
+    const prop = this.propByHandle.get(hit.collider.handle);
+    if (prop !== undefined) return { t: hit.timeOfImpact, prop };
+    const wall = this.wallByHandle.get(hit.collider.handle);
+    return wall === undefined ? { t: hit.timeOfImpact } : { t: hit.timeOfImpact, wall };
   }
 
   /**

@@ -3,7 +3,7 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
-import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
+import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
@@ -29,7 +29,7 @@ import { holdsSpeargun, Spears, SPEAR_SPEED } from './speargun';
 import { FISH, fishOf, fishPose, SCHOOLS, SpearHit, TICK_HZ as SPEAR_TICK_HZ, WATER_LEVEL as SPEAR_WATER_LEVEL, type FishPose } from '@game/shared';
 import { GearUi } from './gear-ui';
 import { HolsterUi } from './holster-ui';
-import type { HolsterId } from './holsters';
+import type { CardAmmo, HolsterId } from './holsters';
 import { DrunkUi } from './drunk-ui';
 import { DrinkView } from './drink-view';
 import { bodySway, cameraWobble, DrunkInput, easeStrength } from './drunk-fx';
@@ -196,6 +196,7 @@ import { loadQualitySetting, loadResolutionSetting, renderScale, resolveQuality,
 import { World } from './world';
 import { createFrame } from './post';
 import { CollapseView } from './collapse-view';
+import { SCAR_BUDGET, WallScars } from './wall-scars';
 import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
@@ -211,6 +212,7 @@ import { growthQuality, SeabedGrowth } from './reef/seabed-growth';
 import { AmbientFish } from './reef/ambient-fish';
 import { critterQuality, SeabedLife } from './reef/seabed-life';
 import { rayQuality, SeaRays } from './sea-life/rays';
+import { jellyQuality, SeaJellies } from './sea-life/jellyfish';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
@@ -330,6 +332,18 @@ function deviceHints(): DeviceHints {
 
 /** Interpolates a drawn pose; a jump over 4 m (teleport, getting in or out) snaps. */
 /** Where each holster is worn: a bone, or the midpoint of two (holster-ui.ts draws a line from its card to here). */
+/** Each weapon's rounds for the holster cards: the snapshot's own count for the one in hand, the mags for the rest. */
+function cardAmmo(mags: readonly number[], self: PlayerSnapshot | null, reserve: ((weapon: number) => number | undefined) | null): CardAmmo[] {
+  const out: CardAmmo[] = [];
+  for (let w = 0; w < WEAPONS.length; w++) {
+    const rounds = self && w === self.weapon ? self.ammo : mags[w];
+    if (rounds === undefined) continue;
+    const spare = reserve?.(w);
+    out[w] = spare === undefined ? { rounds } : { rounds, reserve: spare };
+  }
+  return out;
+}
+
 const HOLSTER_BONES: Record<HolsterId, readonly string[]> = {
   back: ['Bip01_Spine2'],
   pack: ['Bip01_Neck'],
@@ -1168,6 +1182,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Reef mantas, spotted eagle rays and southern stingrays (built in code, nothing to download).
   const seaRays = new SeaRays(layout.lands, rayQuality(profile.tier, profile.water.refraction));
   world.scene.add(seaRays.group);
+  // Moon jelly blooms and sea nettles (built in code, nothing to download).
+  const seaJellies = new SeaJellies(layout.lands, jellyQuality(profile.tier, profile.water.refraction));
+  world.scene.add(seaJellies.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
   /** The boats as drawn: the snapshot's, with any screenshot override (debug.boatPose) on top. */
@@ -1627,6 +1644,23 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     smoulder: (key, x, y, z, strength, dt) => fx.rubbleSmoke(key, x, y, z, strength, dt),
   });
   world.scene.add(collapseView.group);
+  /** Bullet pocks and blast soot on walls (wall-scars.ts). */
+  const wallScars = new WallScars({
+    surface: (ox, oy, oz, dx, dy, dz, max) => sim.physics.surfaceRay(ox, oy, oz, dx, dy, dz, max),
+    hit: (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max),
+    inPane: (x, y, z) => {
+      const pane = glassMap.paneAt(x, y, z);
+      return pane !== null && glassMap.inOpening(pane, x, y, z);
+    },
+  }, SCAR_BUDGET[profile.tier]);
+  world.scene.add(wallScars.group);
+  disposers.push(() => wallScars.dispose());
+  /** A round from `from` ended at `to`: a pock and a puff of chips if it struck a wall. */
+  const roundEnded = (from: readonly number[], to: readonly number[]) => {
+    const at = wallScars.round(from, to);
+    if (at) fx.wallChip(at.x, at.y, at.z, at.nx, at.ny, at.nz, sim.physics.carGround(at.x, at.z).y);
+    return at;
+  };
   disposers.push(() => {
     collapseView?.dispose();
     moundMaterial.dispose();
@@ -1681,6 +1715,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** Players the server says are winding up a throw, last snapshot: one that stops has thrown (their arm whips through). */
   let windingNow = new Set<number>();
+  // Our own magazine counts by weapon (the server sends what changed), for the holster cards.
+  const ownMags: number[] = [];
   /** Our own throw held ready: the local tick Fire went down (a grenade's fuse is running from then), and which weapon. */
   let localCook: { at: number; weapon: number } | null = null;
   // Mortars laid on the ground, and our own mortar's aim (the landing ring and the arc).
@@ -2259,6 +2295,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const fell = sim.applyDestroyed(snapshot.chunks);
       // Joining late catches up on old damage: mounds, but no dust for floors that fell before we came.
       if (fell.length) collapseView?.fell(fell, snapshotCount > 5);
+      wallScars.fell(fell);
       // The first few snapshots catch a joiner up on windows broken before they came: no shards or sound for those.
       // Rounds that stopped in a window hole it where they hit; then the panes' levels (holed, webbed, gone, mended).
       glassView.shots(snapshot.shots);
@@ -2350,6 +2387,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         } else {
           weapons.fire(shot.shooter);
           tracers.add(tracerFrom(shot.shooter, shot.from), shot.to);
+          if (!shot.target) roundEnded(shot.from, shot.to);
         }
       }
       rocketsView.sync(snapshot.rockets ?? [], playerId);
@@ -2365,6 +2403,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       flaresView.sync(snapshot.flares ?? [], snapshot.tick);
       smokeView.sync(snapshot.smoke ?? [], snapshot.tick);
       chargesView.sync(snapshot.charges ?? []);
+      for (const m of snapshot.mags ?? []) ownMags[m.weapon] = m.rounds;
       dronesView.sync(snapshot.drones ?? []);
       robotsView.sync(snapshot.drones ?? []);
       threats = snapshot.threats ?? [];
@@ -2373,6 +2412,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       serverBurning = new Set(snapshot.burning ?? []);
       for (const b of snapshot.blasts) {
         fx.blast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
+        wallScars.blast(b.x, b.y, b.z);
         // A HIMARS warhead (one of its rockets came down here): the bigger blast on top.
         if (rocketsView.landed.some((l) => Math.hypot(l.x - b.x, l.z - b.z) < 12)) fx.heavyBlast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
@@ -3028,6 +3068,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     /** The seabed critters (crabs, lobsters, turtles...): how many animals are drawn now and in the world. */
+    get jellies() { return { drawn: seaJellies.drawn, total: seaJellies.jellies.length, group: seaJellies.group.visible, poseOf: (kind: number, n = 0) => seaJellies.poseOf(kind as JellyKind, n), freeze: (t: number | null) => { seaJellies.frozen = t; } }; },
     get rays() { return { drawn: seaRays.drawn, total: seaRays.rays.length, group: seaRays.group.visible, poseOf: (kind: number, n = 0) => seaRays.poseOf(kind as RayKind, n), freeze: (t: number | null) => { seaRays.frozen = t; } }; },
     get seabed() { return { drawn: seabedLife.drawn, total: seabedLife.critters.length, group: seabedLife.group.visible, meshes: seabedLife.group.children.map((c) => c.name), poseOf: (kind: number, n = 0) => seabedLife.poseOf(kind as CritterKind, n), freeze: (t: number | null) => { seabedLife.frozen = t; } }; },
     get reef() { return { drawn: reefFish.drawn, dead: reefFish.dead, stuck: spears.stuck, spearsDrawn: spears.mesh.count, state: spearUi.latest, prompt: spearUi.prompting, lastCatch: spearUi.lastCatch }; },
@@ -3065,9 +3106,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         onTopple({ type: MessageType.Topple, topples: [{ building: index, storey: t.storey, dir: t.dir, seed: index * 7919, start: Math.round(serverTick()), stop }] });
       }
       collapseView?.fell(fell, true);
+      wallScars.fell(fell);
       return fell.length;
     },
     get mounds() { return collapseView?.count ?? 0; },
+    /** Scars on walls (wall-scars.ts): pocks and blast soot showing. */
+    get scars() { return wallScars.counts; },
+    /** For screenshots: a round fired from one world point toward another, as far as it goes (pock and chips where it strikes). */
+    scarRound: (from: number[], toward: number[]) => {
+      const [dx, dy, dz] = [toward[0]! - from[0]!, toward[1]! - from[1]!, toward[2]! - from[2]!];
+      const d = Math.hypot(dx, dy, dz) || 1;
+      const t = sim.physics.raycast(from[0]!, from[1]!, from[2]!, dx / d, dy / d, dz / d, 80)?.t;
+      return { t, at: t === undefined ? null : roundEnded(from, [from[0]! + (dx / d) * t, from[1]! + (dy / d) * t, from[2]! + (dz / d) * t]) };
+    },
+    /** For screenshots: soot on the walls round a blast here (this client only). */
+    scarBlast: (x: number, y: number, z: number) => wallScars.blast(x, y, z),
     get smouldering() { return collapseView?.smouldering ?? 0; },
     /** For screenshots: stands a destructible building up again here, as its rebuild does. */
     rebuild(index: number) { rebuild(index); },
@@ -3179,6 +3232,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get dayClock() { return dayClock; },
     /** Screenshots only (with swingSpeed 0): freezes every melee swing at this many seconds in. */
     set swingAge(a: number) { for (const id of avatars.keys()) weapons.swingTo(id, a); },
+    /** Screenshots only (with swingSpeed 0): holds every draw from the holster at this many seconds in. */
+    set drawAge(a: number) { for (const id of avatars.keys()) weapons.drawTo(id, a); },
     set photoYaw(a: number) { photoYaw = a; },
     setYaw: (yaw: number) => { input.yaw = yaw; input.noteLook(); },
     /** The camera's heading (the orbit yaw), for tests of the free-look camera. */
@@ -3640,7 +3695,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // A shotgun's pellets each get a tracer, in the server's pattern (its seed differs, so the spread does too).
           for (const ray of weapon.pellets ? pelletRays(aim, weapon.pellets, weapon.spread ?? 0, localTick) : [aim]) {
             const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
-            tracers.add(from, [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+            const end = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
+            tracers.add(from, end);
+            if (t < weapon.range) roundEnded([ray.ox, ray.oy, ray.oz], end);
           }
         }
       } else if (armed && me?.vehicle && selfSnap && selfSnap.driveBy !== undefined && (cmd.buttons & Buttons.Aim) !== 0 && !selfSnap.reloading && selfSnap.ammo > 0) {
@@ -4341,6 +4398,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     reefLife.update(performance.now() / 1000, frameDt, camera);
     seabedLife.update(performance.now() / 1000, camera);
     seaRays.update(performance.now() / 1000, camera);
+    seaJellies.update(performance.now() / 1000, camera);
     // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
     // In the club nothing outside can be seen past the vestibule, and nothing at all from the main room, where the
     // partition hides the door: the far plane comes in to the room's size so the city round it isn't drawn behind its walls.
@@ -4955,7 +5013,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const seat = me?.vehicle ? predictor?.vehicle : undefined;
       const busy = !selfSnap || selfSnap.health <= 0 || !!selfSnap.down || !me || flying || !!droneNow || isWing(me) || seatedNow || mapUi.isOpen || input.mortarLaid || (!!seat && (isTank(seat) || isHimars(seat)) && seat.driver === playerId);
       const mode = busy ? 'off' : me.vehicle ? 'compact' : 'body';
-      holsterUi.frame({ mode, owned: selfSnap?.owned ?? 0, inHand: selfSnap?.weapon ?? -1, hasJetpack: gearUi.owns('jetpack'), jetpackOn: gearUi.wears('jetpack'), anchors: mode === 'body' && holsterUi.open ? holsterAnchors(avatars.get(playerId), camera) : null }, frameDt);
+      holsterUi.frame({ mode, owned: selfSnap?.owned ?? 0, inHand: selfSnap?.weapon ?? -1, ammo: holsterUi.open ? cardAmmo(ownMags, selfSnap, zombieRoom ? (w) => zombieUi.reserve(w) : null) : [], hasJetpack: gearUi.owns('jetpack'), jetpackOn: gearUi.wears('jetpack'), anchors: mode === 'body' && holsterUi.open ? holsterAnchors(avatars.get(playerId), camera) : null }, frameDt);
       input.lookSink = holsterUi.open && !touchUi ? holsterLook : null;
     }
     if (self) {
@@ -5213,6 +5271,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     });
     flames(frameDt * debug.fxSpeed);
     collapseView?.update(frameDt * debug.fxSpeed);
+    wallScars.update();
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night), world.night);
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
@@ -5406,6 +5465,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     reefLife.dispose();
     seabedLife.dispose();
     seaRays.dispose();
+    seaJellies.dispose();
     wetness.dispose();
     burns.dispose();
     policeLights.dispose();

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, carcassBites, CITY, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { aimRay, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
-import { HAMMERHEAD_SCHOOL, HAMMERHEAD_SHY, HAMMERHEAD_SITES, BURST_SHOWN, FRENZY_BURST, FRENZY_SHARKS, GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
+import { DEAD_RISE, HAMMERHEAD_SCHOOL, HAMMERHEAD_SHY, HAMMERHEAD_SITES, BURST_SHOWN, FRENZY_BURST, FRENZY_SHARKS, GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
 
 beforeAll(() => initPhysics());
 
@@ -398,6 +398,43 @@ describe('sea life', () => {
     // Once it's gone they hang about a few seconds, then go back to cruising.
     for (let i = 0; i < ticks(EATEN_LINGER_TEST); i++) room.step();
     expect(sharks.some((s) => s.phase === MarinePhase.Frenzy || s.phase === MarinePhase.Tear)).toBe(false);
+  });
+
+  it('a body killed deep rises at a steady pace whatever the depth, and is still there to float once it is up', () => {
+    const room = new Room(CITY);
+    const marine = new Marine(room.sim, createRng(3), { sharks: 1, pods: 0, manateeGroups: 0 });
+    const shark = marine.animals[0]!;
+    // Down by the deep wreck, 30 m under.
+    Object.assign(shark, { x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z + 30, y: WATER_LEVEL - 30 });
+    marine.damage(shark.id, 1000, 10, false);
+    let last = shark.y;
+    let t = 11;
+    // The same speed all the way up (it never jumps, however deep), no faster than DEAD_RISE.
+    for (; shark.y < WATER_LEVEL - 1.5; t++) {
+      marine.step(t);
+      const rate = (shark.y - last) / TICK_DT;
+      expect(rate).toBeCloseTo(DEAD_RISE, 5);
+      last = shark.y;
+    }
+    // About 57 s to come up from 30 m (it was 3 s at the old ease), and still shown, floating, for a good while after.
+    expect((t - 11) * TICK_DT).toBeGreaterThan(55);
+    for (let i = 0; i < ticks(40); i++) marine.step(t++);
+    expect(shark.y).toBeCloseTo(WATER_LEVEL - 0.25, 1);
+    expect(shark.hidden).toBe(false);
+  });
+
+  it('sharks feed on a body still rising from deep water where it is, not up at the surface', () => {
+    const room = new Room(CITY);
+    const marine = new Marine(room.sim, createRng(5), { sharks: 4, pods: 0, manateeGroups: 0, hammerheads: 0 });
+    const victim = marine.animals[0]!;
+    Object.assign(victim, { x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z + 30, y: WATER_LEVEL - 35 });
+    marine.damage(victim.id, 1000, 10, false);
+    let deepTear = false;
+    for (let t = 11; t < 11 + ticks(50) && !deepTear; t++) {
+      marine.step(t);
+      for (const s of marine.animals) if (s.phase === MarinePhase.Tear && victim.y < WATER_LEVEL - 6 && Math.abs(s.y - victim.y) < 1.6) deepTear = true;
+    }
+    expect(deepTear).toBe(true);
   });
 
   it('a body blown apart leaves nothing to feed on: the sharks circle and lunge through the blood', () => {
