@@ -486,12 +486,13 @@ export class ChunkSkin {
     const index = new THREE.BufferAttribute(new Uint32Array(vertices), 1);
     geometry.setIndex(index);
     geometry.setDrawRange(0, 0);
+    // The sphere of every vertex, which the standing ones never leave: the shadow camera culls the cell like any mesh.
+    geometry.computeBoundingSphere();
     this.geometries.push(geometry);
     const mesh = new THREE.Mesh(geometry, kit.shadowCasterMaterial);
     mesh.name = 'kit-chunks:shadow';
     mesh.castShadow = true;
     mesh.receiveShadow = false;
-    mesh.frustumCulled = false;
     mesh.layers.set(SHADOW_ONLY_LAYER);
     this.group.add(mesh);
     this.shadow = { geometry, index, mesh, casters: entries };
