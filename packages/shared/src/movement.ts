@@ -46,6 +46,9 @@ export interface PlayerState {
   stanceTicks?: number;
   /** Climbing or vaulting a ledge (ledge.ts, MoveMode.Ledge): where the move ends. Missing otherwise. */
   ledge?: Ledge;
+  /** Flying a wingsuit (wingsuit.ts): the body's held pitch and bank, -1..1. Missing otherwise (its sink rate is `vy`). */
+  wingPitch?: number;
+  wingBank?: number;
 }
 
 export const MoveMode = { Walk: 0, Swim: 1, Vault: 2, Climb: 3, Jump: 4, Dive: 5, Fall: 6, Ledge: 7 } as const;

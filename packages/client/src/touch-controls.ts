@@ -63,6 +63,8 @@ export class TouchState {
   /** True while the local player is on a skateboard or bicycle (and which); set by the game each frame. */
   riding = false;
   board = true;
+  /** True while flying a wingsuit (shared/wingsuit.ts): the stick is analog, pitch and bank, like a car's. Set by the game each frame. */
+  gliding = false;
   /** DIVE and RISE, held while swimming (on a ride: SHOVE and OLLIE). */
   dive = false;
   rise = false;
@@ -97,7 +99,7 @@ export class TouchState {
 
   axes(): TouchAxes {
     // A ride steers like a car: the stick's sides turn, up pushes, down brakes.
-    const a = stickToAxes(this.stickX, this.stickY, this.driving || this.riding);
+    const a = stickToAxes(this.stickX, this.stickY, this.driving || this.riding || this.gliding);
     let { moveZ } = a;
     let buttons = a.buttons;
     if (this.flying) {

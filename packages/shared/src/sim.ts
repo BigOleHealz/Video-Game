@@ -7,6 +7,7 @@ import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
 import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
 import { canDeploy, deployChute } from './chute';
 import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
+import { foldWing, isWing, spreadWing, wantsWing, WING_MIN_CLEARANCE } from './wingsuit';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, stick, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
 import { poolSurfaceAt } from './pools';
@@ -121,7 +122,7 @@ export interface SimPlayer extends PlayerState {
 }
 
 /** Every SimPlayer field, in one order: the simulation's players start from this so they share one shape (shape.ts). */
-export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined, pilot: undefined };
+export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, wingPitch: undefined, wingBank: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined, pilot: undefined };
 
 /** Longest walk round to the driver's door (2 s) before the carjack is called off (blocked, or the car got away). */
 export const JACK_APPROACH_TICKS = 60;
@@ -194,6 +195,8 @@ export class Simulation {
   onRide?: (id: number, event: RideEvent) => void;
   /** Server only: someone landed hard after a drop of `drop` metres (they're down; the server hurts them and holds them down). */
   onHardLanding?: (id: number, drop: number) => void;
+  /** A wingsuit flight ended hard against the ground or a wall (wingsuit.ts) at `speed` m/s: the sim has them down. */
+  onWingCrash?: (id: number, speed: number) => void;
   /** Server only: a driver bailed out of a car moving at `speed` m/s (they're down and sliding; the server hurts them and holds them down). */
   onBail?: (id: number, speed: number) => void;
   /** A carjacker has hauled the driver of `v` out of their seat and thrown them (shared carjack.ts JACK_EJECT): the server lets go of them here. */
@@ -664,6 +667,9 @@ export class Simulation {
       unset(existing, 'seat');
       clearStance(existing);
       unset(existing, 'ledge');
+      // A wingsuit's attitude rides only in a glide's snapshot.
+      unset(existing, 'wingPitch');
+      unset(existing, 'wingBank');
       // The wire carries the scuba flag only when set, so a snapshot of someone out of the water must clear it.
       unset(existing, 'scuba');
       unset(existing, 'pilot');
@@ -720,7 +726,8 @@ export class Simulation {
         p.move = 0;
         p.side = 0;
       }
-      // Knocked off a ledge, or down while falling: the fall carries on.
+      // Knocked off a ledge, or down while falling: the fall carries on (out of a wingsuit's glide, limp).
+      if (isWing(p)) foldWing(p);
       if (isFalling(p)) return this.fall(id, p, dt);
       const speed = Math.hypot(p.vx, p.vz);
       if (speed === 0) return;
@@ -956,15 +963,26 @@ export class Simulation {
    * server, which hurts them by the drop; coming down in the bay is soft.
    */
   private fall(id: number, p: SimPlayer, dt: number, input?: InputCommand): void {
-    // Jump in a fall opens the parachute (chute.ts).
+    // Jump in a fall opens the parachute (chute.ts); Sprint with room below spreads the wingsuit (wingsuit.ts).
     if (input && canDeploy(p, input)) deployChute(p);
+    else if (input && wantsWing(p, input) && this.roomToFly(id, p)) spreadWing(p);
     const landing = stepFall(id, p, this.physics, dt, input);
+    if (landing?.crash !== undefined) {
+      p.down = true;
+      this.onWingCrash?.(id, landing.crash);
+      return;
+    }
     if (!landing || landing.drop < HARD_LANDING) return;
     if (landing.floor && !onLand(this.layout, p.x, p.z)) return;
     p.vx *= 0.5;
     p.vz *= 0.5;
     p.down = true;
     this.onHardLanding?.(id, landing.drop);
+  }
+
+  /** Air enough under a faller for a wingsuit to fly in: nothing to land on within WING_MIN_CLEARANCE. */
+  private roomToFly(id: number, p: SimPlayer): boolean {
+    return p.y - this.physics.floorAt(p.x, p.z) > WING_MIN_CLEARANCE && this.physics.groundBelow(id, WING_MIN_CLEARANCE) === null;
   }
 
   /** Puts a driver out beside their car (the dead can't drive). */

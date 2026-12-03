@@ -71,6 +71,7 @@ import {
   openWater,
   WATER_LEVEL,
   PANE_GONE,
+  isWing,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -505,6 +506,7 @@ export class Room {
     this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
     this.sim.onHardLanding = (id, drop) => this.combat.hardLanding(id, drop, this.tick);
     this.sim.onBail = (id, speed) => this.combat.bail(id, speed, this.tick);
+    this.sim.onWingCrash = (id, speed) => this.combat.wingCrash(id, speed, this.tick);
     // Halfway through a carjack the driver is out of the seat and thrown: they're a person on the street from here.
     this.sim.onJackEject = (id, v) => {
       this.jackedOut.add(v.id);
@@ -955,6 +957,12 @@ export class Room {
       if (s.move) snap.move = s.move;
       if (s.side !== undefined) snap.side = s.side;
       if (s.push) snap.push = s.push;
+      // A wingsuit flight's sink rate rides with it (wingsuit.ts).
+      if (isWing(s)) {
+        snap.vy = s.vy ?? 0;
+        snap.wingPitch = s.wingPitch ?? 0;
+        snap.wingBank = s.wingBank ?? 0;
+      }
       if (s.ride) {
         snap.ride = s.ride;
         snap.speed = s.speed ?? 0;

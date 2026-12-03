@@ -8,6 +8,7 @@ import { RocketSounds, ROCKET_LOOP, type RocketSound } from './rockets';
 import { Screams, type Screamer } from './screams';
 import { RotorSounds, type RotorSound } from './rotors';
 import { DroneSounds, type DroneSound } from './drone-buzz';
+import { WindRush, type WindSound } from './wind-rush';
 import { JetSounds, type JetSound } from './jets';
 import { LockTone } from './lock-tone';
 import { EngineSounds, type CarSound } from './engines';
@@ -117,6 +118,8 @@ export interface AudioFrame {
   helis?: readonly RotorSound[];
   /** Drones in the air (drone-buzz.ts), ours in the feed included. */
   drones?: readonly DroneSound[];
+  /** The local player's own airspeed falling or flying a wingsuit (wind-rush.ts). Left out on the ground. */
+  wind?: WindSound | null;
   /** The listener is inside a building (a house, the bank, the club, the casino): gunfire gets a real indoor range's reverberant tail. */
   indoors?: boolean;
   /** The F-35 pilot's seeker (0 searching, 1 acquiring, 2 locked), and whether a missile is coming at us: the cockpit's tones. */
@@ -198,6 +201,7 @@ export class GameAudio {
   private roundHits = 0;
   private rotors: RotorSounds | null = null;
   private droneSounds: DroneSounds | null = null;
+  private wind: WindRush | null = null;
   private jets: JetSounds | null = null;
   private lockTone: LockTone | null = null;
   private rockets: RocketSounds | null = null;
@@ -311,6 +315,7 @@ export class GameAudio {
     this.fires = new FireSounds(this.bus, this.bank);
     this.rotors = new RotorSounds(this.bus, this.bank);
     this.droneSounds = new DroneSounds(this.bus);
+    this.wind = new WindRush(this.bus);
     this.jets = new JetSounds(this.bus, this.bank);
     this.lockTone = new LockTone(this.bus);
     this.rockets = new RocketSounds(this.bus, this.bank, ROCKET_LOOP(ROCKET_SPEED));
@@ -1060,6 +1065,7 @@ export class GameAudio {
     this.fires?.update(frame.aircraftFires?.length ? [...frame.cars, ...frame.aircraftFires] : frame.cars, frame.listener);
     this.rotors?.update(frame.helis ?? [], frame.listener);
     this.droneSounds?.update(frame.drones ?? [], frame.listener);
+    this.wind?.update(frame.wind ?? null);
     this.jets?.update(frame.jets ?? [], frame.listener);
     this.lockTone?.update(frame.lock ?? 0, frame.warning ?? (frame.incoming ? 3 : 0), frame.dt);
     this.rockets?.update(frame.rockets ?? [], frame.listener);
@@ -1142,6 +1148,7 @@ export class GameAudio {
     this.fires?.dispose();
     this.rotors?.dispose();
     this.droneSounds?.dispose();
+    this.wind?.dispose();
     this.jets?.dispose();
     this.lockTone?.dispose();
     this.rockets?.dispose();

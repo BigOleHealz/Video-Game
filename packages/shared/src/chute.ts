@@ -1,6 +1,7 @@
 import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import { stick } from './swim';
+import { clearWing, fallTicks, WING } from './wingsuit';
 
 /**
  * The parachute. Someone falling (fall.ts, MoveMode.Fall) presses Jump (Space, or the touch JUMP button) to open a
@@ -35,13 +36,21 @@ export const sinkSpeed = (ticks: number): number => ticks * GRAVITY * DT;
 
 export const isChute = (p: Pick<PlayerState, 'mode' | 'side'>): boolean => p.mode === MoveMode.Fall && p.side === CHUTE_OPEN;
 
-/** Whether Jump pressed now would open a canopy: a free fall that has been going a moment. */
+/** Whether Jump pressed now would open a canopy: a free fall that has been going a moment, or a wingsuit flight (wingsuit.ts). */
 export function canDeploy(p: Pick<PlayerState, 'mode' | 'side' | 'move'>, input: Pick<InputCommand, 'buttons'>): boolean {
-  return p.mode === MoveMode.Fall && !p.side && (p.move ?? 0) >= CHUTE_MIN_TICKS && (input.buttons & Buttons.Jump) !== 0;
+  if (p.mode !== MoveMode.Fall || (input.buttons & Buttons.Jump) === 0) return false;
+  return p.side === WING || (!p.side && (p.move ?? 0) >= CHUTE_MIN_TICKS);
 }
 
-/** Opens the canopy: the fall's speed index carries on, and the canopy takes it down from there. */
+/**
+ * Opens the canopy: the fall's speed index carries on, and the canopy takes it down from there. Out of a wingsuit the
+ * glide's sink becomes the index, and the canopy brakes the forward speed as it steers.
+ */
 export function deployChute(p: PlayerState): void {
+  if (p.side === WING) {
+    p.move = fallTicks(p.vy ?? 0);
+    clearWing(p);
+  }
   p.side = CHUTE_OPEN;
 }
 

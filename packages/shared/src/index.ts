@@ -73,6 +73,7 @@ export * from './water';
 export * from './jump';
 export * from './fall';
 export * from './chute';
+export * from './wingsuit';
 export * from './bail';
 export * from './stance';
 export * from './ledge';
