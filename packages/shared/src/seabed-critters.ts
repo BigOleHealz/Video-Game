@@ -1,7 +1,7 @@
 import { createRng, type Rng } from './rng';
 import { REEF_SITES, CoralKind, reefPieces, type ReefPiece, WRECKS } from './reefs';
 import { treasureSpots } from './reef';
-import { BRIDGE_TOP, HOUSE, MAIN_DECK, sectionToWorld, TANK_TOP, WRECK_SECTIONS, WRECK_REACH, wreckFloorY, wreckTouches, hullHalfBeam, type WreckSection } from './shipwreck';
+import { BRIDGE_TOP, HOUSE, MAIN_DECK, sectionToWorld, TANK_TOP, WRECK_SECTIONS, WRECK_REACH, wreckFloorY, wreckTouches, hullHalfBeam, insideWreck, type WreckSection } from './shipwreck';
 import { deepSeabedY, seabedY, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
 import type { FishSpecies } from './spearfish';
@@ -44,7 +44,7 @@ export const CRITTERS: readonly CritterSpecies[] = [
 /** What a critter does between its two ends: scuttle sideways (crabs), crawl forward and back, hold still, or loop. */
 export const CritterMove = { Still: 0, Sideways: 1, Crawl: 2, Loop: 3 } as const;
 export type CritterMove = (typeof CritterMove)[keyof typeof CritterMove];
-const MOVES: readonly CritterMove[] = [CritterMove.Sideways, CritterMove.Still, CritterMove.Crawl, CritterMove.Still, CritterMove.Still, CritterMove.Crawl, CritterMove.Loop];
+const MOVES: readonly CritterMove[] = [CritterMove.Sideways, CritterMove.Crawl, CritterMove.Crawl, CritterMove.Still, CritterMove.Still, CritterMove.Crawl, CritterMove.Loop];
 
 /** Where a critter lives: the big wreck, a reef, or the old wooden wreck. */
 export type CritterSite = 'wreck' | 'reef' | 'wooden-wreck';
@@ -166,7 +166,18 @@ export function seabedCritters(lands: readonly Land[]): Critter[] {
       const side = i % 2 ? 1 : -1;
       const p = sectionToWorld(s, u, side * (hullHalfBeam(u) + 0.55), 0);
       // Sat on the berm: its top is a little over the sand and the hull leans in over it.
-      add(CritterKind.SpinyLobster, 'wreck', p.x, deepSeabedY(p.x, p.z) + 0.3, p.z, rand(rng, 0.9, 1.2), 0, s.yaw + (side > 0 ? 0 : Math.PI) + rand(rng, -0.35, 0.35));
+      const yaw = s.yaw + (side > 0 ? 0 : Math.PI) + rand(rng, -0.35, 0.35);
+      // It walks only as far as stays clear of the hull on both sides.
+      let reach = 0.6;
+      for (const sign of [1, -1]) {
+        for (let d = 0.1; d <= reach; d += 0.1) {
+          if (insideWreck(p.x - Math.sin(yaw) * d * sign, deepSeabedY(p.x, p.z) + 0.4, p.z - Math.cos(yaw) * d * sign)) {
+            reach = Math.max(0, d - 0.3);
+            break;
+          }
+        }
+      }
+      add(CritterKind.SpinyLobster, 'wreck', p.x, deepSeabedY(p.x, p.z) + 0.3, p.z, rand(rng, 0.9, 1.2), reach, yaw);
     }
   }
 
@@ -256,6 +267,11 @@ function shuttle(t: number, go: number, rest: number): { at: number; speed: numb
   return { at, speed: moving ? Math.sin(Math.PI * s) * 1.5 : 0, dir: leg === 0 ? 1 : -1, since: m - leg * half };
 }
 
+/** A turtle's rhythm: a stroke takes this many seconds, a swim-and-glide cycle this many, and `moving` while gliding. */
+const TURTLE_STROKE = 2.6;
+const TURTLE_CYCLE = 15;
+const TURTLE_GLIDE = 0.12;
+
 /** Where `c` is at `seconds` of world time. */
 export function critterPose(c: Critter, seconds: number, out: CritterPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, scale: 1, moving: 0, phase: 0 }): CritterPose {
   const move = MOVES[c.kind]!;
@@ -269,29 +285,39 @@ export function critterPose(c: Critter, seconds: number, out: CritterPose = { x:
   out.moving = 0;
   out.phase = c.seed * TAU;
   if (move === CritterMove.Loop) {
-    // A slow ellipse, a couple of turns a minute at cruising speed, with a lazy rise and fall and a bank into the turn.
+    // A slow ellipse, a couple of turns a minute at cruising speed. It swims in bursts of flipper strokes (about 2.6 s
+    // each) between longer glides; each stroke lifts and pitches the body, and the bank follows the turn.
     const pace = 0.55 / ((c.reach + c.reach2) / 2);
     const t = seconds * pace + c.seed * TAU;
+    const tilt = c.seed * 9;
+    const yawAt = (tt: number): number => Math.atan2(c.reach * Math.sin(tt), -c.reach2 * Math.cos(tt));
     out.x = c.x + c.reach * Math.cos(t);
     out.z = c.z + c.reach2 * Math.sin(t);
-    out.y = c.y + 0.5 * Math.sin(t * 0.7 + c.seed * 9);
-    out.yaw = Math.atan2(c.reach * Math.sin(t), -c.reach2 * Math.cos(t));
-    out.pitch = 0.07 * Math.cos(t * 0.7 + c.seed * 9);
-    out.roll = -0.14;
-    out.moving = 1;
-    out.phase = seconds * 1.1 + c.seed * TAU;
+    out.yaw = yawAt(t);
+    // Turn rate in rad/s, from a short step along the path (wrapped, since yaw jumps at +-pi).
+    let dyaw = yawAt(t + 0.02) - out.yaw;
+    dyaw -= TAU * Math.round(dyaw / TAU);
+    const yawRate = (dyaw / 0.02) * pace;
+    const u = (((seconds / TURTLE_CYCLE + c.seed * 7) % 1) + 1) % 1;
+    const burst = smooth(0, 0.08, u) * (1 - smooth(0.5, 0.58, u));
+    out.moving = TURTLE_GLIDE + (1 - TURTLE_GLIDE) * burst;
+    out.phase = seconds * (TAU / TURTLE_STROKE) + c.seed * TAU;
+    const heave = Math.sin(out.phase - 0.8) * burst;
+    out.y = c.y + 0.45 * Math.sin(t * 0.7 + tilt) + 0.05 * heave;
+    out.pitch = 0.07 * Math.cos(t * 0.7 + tilt) + 0.07 * Math.cos(out.phase) * burst;
+    out.roll = Math.max(-0.3, Math.min(0.3, 2.5 * yawRate));
     return out;
   }
   if (move === CritterMove.Still || c.reach <= 0) return out;
-  const period = 9 + c.seed * 8;
-  const s = shuttle(seconds + c.seed * 97, move === CritterMove.Sideways ? 2.2 : 6, period);
+  // Short rests and unhurried walks, so something is nearly always on the move.
+  const s = shuttle(seconds + c.seed * 97, move === CritterMove.Sideways ? 3 : 5, 1.5 + c.seed * 3.5);
   if (move === CritterMove.Sideways) {
     // Along its own right (a crab walks sideways), the body keeping its heading.
     const along = s.at * c.reach;
     out.x = c.x + Math.cos(c.yaw) * along;
     out.z = c.z - Math.sin(c.yaw) * along;
     out.moving = Math.min(1, s.speed);
-    out.phase = seconds * 14 + c.seed * TAU;
+    out.phase = seconds * 11 + c.seed * TAU;
   } else {
     // Forward and back along its heading, turning round at each end.
     const along = s.at * c.reach;

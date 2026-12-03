@@ -656,12 +656,15 @@ describe('codec', () => {
       { id: 3, species: Species.Shark, phase: MarinePhase.Feed, x: 120.25, y: -2.4, z: -310.5, yaw: -2.1, pitch: -0.25, target: 7 },
       { id: 200, species: Species.Dolphin, phase: MarinePhase.Leap, x: -40, y: 0.62, z: 12, yaw: 0.5, pitch: 1.1, target: 0 },
       { id: 17, species: Species.ManateeCalf, phase: MarinePhase.Graze, x: 4, y: -3.1, z: 9, yaw: 0, pitch: 0.12, target: 0 },
+      // The last phase with the widest species: both fit the byte.
+      { id: 255, species: Species.Hammerhead, phase: MarinePhase.Tear, x: 1, y: -9, z: 2, yaw: 0, pitch: 0, target: 40 },
     ];
     const base = { type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] } satisfies SnapshotMessage;
     const decoded = decode(encode({ ...base, marine }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
-    expect(decoded.marine).toHaveLength(3);
-    const [shark, dolphin, calf] = decoded.marine!;
+    expect(decoded.marine).toHaveLength(4);
+    const [shark, dolphin, calf, hammerhead] = decoded.marine!;
+    expect(hammerhead).toMatchObject({ id: 255, species: Species.Hammerhead, phase: MarinePhase.Tear, target: 40 });
     expect(calf).toMatchObject({ id: 17, species: Species.ManateeCalf, phase: MarinePhase.Graze });
     expect(shark).toMatchObject({ id: 3, species: Species.Shark, phase: MarinePhase.Feed, x: 120.25, y: -2.4, z: -310.5, pitch: -0.24, target: 7 });
     expect(shark!.yaw).toBeCloseTo(-2.1, 3);
