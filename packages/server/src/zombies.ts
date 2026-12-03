@@ -31,7 +31,20 @@ import {
   ZOMBIE_SPAWN_NEAR,
   ZOMBIE_WALK_SPEED,
   ZOMBIE_WALKER_HEALTH,
-  ZOMBIE_WAVE_BONUS,
+  ZOMBIE_ARMOR_MAX,
+  ZOMBIE_HIT_POINTS,
+  ZOMBIE_KILL_POINTS,
+  ZOMBIE_WAVE_POINTS,
+  ZOMBIE_SHOP,
+  ZombieNotice,
+  CRATE_ROLL_TICKS,
+  catchUpPoints,
+  crateRoll,
+  reserveFull,
+  shopOffer,
+  SHOP_REACH,
+  type KillHow,
+  type ZombieReserve,
   ZOMBIE_CAP,
   ZOMBIE_DESPAWN_FAR,
   ZOMBIE_PLAYER_RISE_TICKS,
@@ -56,8 +69,12 @@ import { PED_LOOKS } from './pedestrians';
 export interface ZombieHost {
   /** Damage to a player (credited to nobody); the room's combat applies it. */
   hurt(id: number, amount: number, tick: number): void;
-  /** Cash for a player. */
-  give(id: number, amount: number, reason: string): void;
+  /** What a player carries, the weapon in hand, and their spare rounds (null where reloads are free). */
+  kit?(id: number): { owned: number; weapon: number; reserve: readonly number[] | null } | null;
+  /** Gives a player a gun (and draws it); false if they can't take it. */
+  arm?(id: number, weapon: number, tick: number): boolean;
+  /** Fills a carried gun's magazine and spare rounds; false if it was full. */
+  refill?(id: number, weapon: number): boolean;
   /** An outbreak officer's shot, for everyone to see (the zombies apply its damage themselves). */
   shot(shot: ShotEvent): void;
   /** Pedestrians and police officers on foot, as prey (the room's; none in tests that don't wire them). */
@@ -84,6 +101,16 @@ export interface Turned {
 }
 
 type Send = (id: number, message: ZombieStateMessage) => void;
+
+/** A player's own side of the game: points, kills, armor, a crate roll, and the reply to their last buy. */
+interface Purse {
+  points: number;
+  kills: number;
+  armor: number;
+  roll: { weapon: number; at: number };
+  notice: number;
+  noticeSeq: number;
+}
 
 interface Zombie {
   id: number;
@@ -210,6 +237,10 @@ export class Zombies {
   private prey: Prey[] = [];
   private sent = -1;
   private lastPhase = this.waves.phase;
+  /** Each player's points, kills and armor this game (never saved: points are not cash). */
+  private readonly purses = new Map<number, Purse>();
+  /** What each player was last sent of their own side, so it goes again only when it changes. */
+  private readonly ownSent = new Map<number, string>();
 
   constructor(
     private readonly sim: Simulation,
@@ -226,6 +257,8 @@ export class Zombies {
   }
 
   remove(id: number): void {
+    this.purses.delete(id);
+    this.ownSent.delete(id);
     this.joined.delete(id);
     this.fallen.delete(id);
     this.routes.delete(id);
@@ -289,13 +322,21 @@ export class Zombies {
     return ((this.zombies.get(id) ?? this.allies.get(id))?.health ?? 0) > 0;
   }
 
-  /** Returns true when it killed it (a zombie or an allied officer). */
-  damage(id: number, amount: number, tick: number): boolean {
+  /**
+   * Returns true when it killed it (a zombie or an allied officer). A player in the game who hurts one of the infected
+   * earns points for the hit, and a bonus by `how` for the kill.
+   */
+  damage(id: number, amount: number, tick: number, attacker = 0, how: KillHow = 'other'): boolean {
     const a = this.allies.get(id);
     if (a) return this.hurtAlly(a, amount, tick);
     const z = this.zombies.get(id);
     if (!z || z.health <= 0) return false;
     z.health = Math.max(0, z.health - amount);
+    const purse = attacker && this.joined.has(attacker) ? this.purse(attacker) : null;
+    if (purse) {
+      purse.points += ZOMBIE_HIT_POINTS + (z.health > 0 ? 0 : ZOMBIE_KILL_POINTS[how]);
+      if (z.health <= 0) purse.kills++;
+    }
     if (z.health > 0) {
       if (!z.crawling && z.health < z.maxHealth * ZOMBIE_CRAWL_BELOW) {
         z.crawling = true;
@@ -330,6 +371,7 @@ export class Zombies {
       this.joined.clear();
       this.fallen.clear();
       this.routes.clear();
+      this.purses.clear();
       for (const id of this.sim.players.keys()) this.dirty.add(id);
     }
     this.lastPhase = this.waves.phase;
@@ -338,7 +380,9 @@ export class Zombies {
     const up = this.upPlayers();
     const out = this.waves.step(tick, this.living.length, up.length, this.joined.size);
     for (let i = 0; i < out.spawn && this.living.length < ZOMBIE_CAP; i++) this.spawn(up);
-    if (out.cleared) for (const p of up) this.host.give(p.id, ZOMBIE_WAVE_BONUS * out.cleared, 'zombie wave');
+    // A small team bonus in points (not cash: account cash can't be banked from a mode where it buys nothing).
+    if (out.cleared) for (const p of up) this.purse(p.id).points += ZOMBIE_WAVE_POINTS * out.cleared;
+    this.settleRolls(tick);
     this.riseFallen(tick);
     this.callAllies(up, tick);
     // Only the infected hunt: with none on the street (any free-roam room), nobody needs gathering.
@@ -421,7 +465,11 @@ export class Zombies {
    */
   private bite(target: Prey, tick: number): void {
     if (target.kind === 'player') {
-      this.host.hurt(target.id, ZOMBIE_DAMAGE, tick);
+      // Armor takes the bite first; what it can't hold goes through to health.
+      const purse = this.purses.get(target.id);
+      const soaked = purse ? Math.min(purse.armor, ZOMBIE_DAMAGE) : 0;
+      if (purse) purse.armor -= soaked;
+      if (soaked < ZOMBIE_DAMAGE) this.host.hurt(target.id, ZOMBIE_DAMAGE - soaked, tick);
       const p = this.sim.players.get(target.id);
       if (p && isDead(p)) this.rising.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, at: tick + ZOMBIE_PLAYER_RISE_TICKS });
       return;
@@ -454,10 +502,94 @@ export class Zombies {
     const changed = this.waves.revision !== this.sent;
     this.sent = this.waves.revision;
     for (const id of ids) {
-      if (!changed && !this.dirty.has(id)) continue;
+      const own = this.ownSig(id);
+      if (!changed && !this.dirty.has(id) && this.ownSent.get(id) === own) continue;
+      this.ownSent.set(id, own);
       send(id, this.stateFor(id));
     }
     this.dirty.clear();
+  }
+
+  /** A player's own side of the state as a short key: it changes when anything they're shown of it does. */
+  private ownSig(id: number): string {
+    const p = this.purses.get(id);
+    const kit = this.host.kit?.(id);
+    let reserve = '';
+    if (kit?.reserve) for (let w = 0; w < kit.reserve.length; w++) if (kit.owned & (1 << w) && reserveFull(w)) reserve += `${w}:${kit.reserve[w]},`;
+    return p ? `${p.points}|${p.kills}|${p.armor}|${p.roll.weapon}|${p.noticeSeq}|${reserve}` : `|${reserve}`;
+  }
+
+  private reserves(id: number): ZombieReserve[] {
+    const kit = this.host.kit?.(id);
+    const out: ZombieReserve[] = [];
+    if (kit?.reserve) for (let w = 0; w < kit.reserve.length; w++) if (kit.owned & (1 << w) && reserveFull(w)) out.push({ weapon: w, rounds: kit.reserve[w]! });
+    return out;
+  }
+
+  private purse(id: number): Purse {
+    let p = this.purses.get(id);
+    if (!p) {
+      p = { points: 0, kills: 0, armor: 0, roll: { weapon: -1, at: 0 }, notice: 0, noticeSeq: 0 };
+      this.purses.set(id, p);
+    }
+    return p;
+  }
+
+  /** A player's points this game (0 when they have none). */
+  points(id: number): number {
+    return this.purses.get(id)?.points ?? 0;
+  }
+
+  /** A player's armor (zombie damage only). */
+  armor(id: number): number {
+    return this.purses.get(id)?.armor ?? 0;
+  }
+
+  /**
+   * A player uses a buy point (ZOMBIE_SHOP): on foot, within reach, in the game and up, with the points for what it
+   * offers them. The reply goes back as a notice. Returns true when something was bought.
+   */
+  buy(id: number, spot: number, tick: number): boolean {
+    const s = ZOMBIE_SHOP[spot];
+    const p = this.sim.players.get(id);
+    if (!this.on || !s || !p || isDead(p) || p.vehicle || !this.joined.has(id)) return false;
+    if (Math.hypot(p.x - s.x, p.z - s.z) > SHOP_REACH + 0.5) return false;
+    const kit = this.host.kit?.(id);
+    if (!kit) return false;
+    const offer = shopOffer(spot, kit.owned, kit.weapon);
+    if (!offer) return false;
+    const purse = this.purse(id);
+    const reply = (notice: number): boolean => {
+      purse.notice = notice;
+      purse.noticeSeq = (purse.noticeSeq + 1) & 0xff;
+      return notice === ZombieNotice.Bought || notice === ZombieNotice.Armored || notice === ZombieNotice.Refilled || notice === ZombieNotice.Rolling;
+    };
+    if (offer.what === 'crate' && purse.roll.weapon >= 0) return reply(ZombieNotice.Rolling) && false;
+    if (purse.points < offer.price) return reply(ZombieNotice.Poor);
+    if (offer.what === 'armor') {
+      if (purse.armor >= ZOMBIE_ARMOR_MAX) return reply(ZombieNotice.ArmorFull);
+      purse.armor = ZOMBIE_ARMOR_MAX;
+    } else if (offer.what === 'ammo') {
+      if (!this.host.refill?.(id, offer.weapon)) return reply(ZombieNotice.AmmoFull);
+    } else if (offer.what === 'gun') {
+      if (!this.host.arm?.(id, offer.weapon, tick)) return false;
+    } else {
+      const weapon = crateRoll(this.rng, kit.owned);
+      if (weapon < 0) return reply(ZombieNotice.CrateEmpty);
+      purse.roll = { weapon, at: tick + CRATE_ROLL_TICKS };
+    }
+    purse.points -= offer.price;
+    return reply(offer.what === 'armor' ? ZombieNotice.Armored : offer.what === 'ammo' ? ZombieNotice.Refilled : offer.what === 'crate' ? ZombieNotice.Rolling : ZombieNotice.Bought);
+  }
+
+  /** Crate rolls that have settled hand over their gun (to a player still up; one who went down meanwhile loses it). */
+  private settleRolls(tick: number): void {
+    for (const [id, purse] of this.purses) {
+      if (purse.roll.weapon < 0 || tick < purse.roll.at) continue;
+      const weapon = purse.roll.weapon;
+      purse.roll = { weapon: -1, at: 0 };
+      if (this.joined.has(id)) this.host.arm?.(id, weapon, tick);
+    }
   }
 
   stateFor(id: number): ZombieStateMessage {
@@ -471,6 +603,13 @@ export class Zombies {
       kills: w.kills,
       joined: this.joined.has(id),
       board: w.results.slice(),
+      points: this.purses.get(id)?.points ?? 0,
+      myKills: this.purses.get(id)?.kills ?? 0,
+      armor: this.purses.get(id)?.armor ?? 0,
+      reserve: this.reserves(id),
+      roll: { ...(this.purses.get(id)?.roll ?? { weapon: -1, at: 0 }) },
+      notice: this.purses.get(id)?.notice ?? 0,
+      noticeSeq: this.purses.get(id)?.noticeSeq ?? 0,
     };
   }
 
@@ -491,6 +630,12 @@ export class Zombies {
     if (!this.on || phase === 'over') return;
     for (const [id, p] of this.sim.players) {
       if (this.joined.has(id) || this.fallen.has(id) || isDead(p)) continue;
+      // Joining a game already under way: a start on points, so wave 6 isn't hopeless.
+      if (phase === 'wave' || phase === 'breather') {
+        const others = [...this.joined].map((o) => this.points(o));
+        const purse = this.purse(id);
+        purse.points = Math.max(purse.points, catchUpPoints(others));
+      }
       this.joined.add(id);
       this.dirty.add(id);
       this.waves.revision++;

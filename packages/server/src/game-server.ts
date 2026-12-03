@@ -335,6 +335,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         else if (message.type === MessageType.MarketAction) room.market.action(id, message.action, message.stall, message.item);
         else if (message.type === MessageType.GearAction) room.gear.action(id, message.action, message.item);
         else if (message.type === MessageType.DrinkAction) room.drinks.order(id, message.bar, room.tick);
+        else if (message.type === MessageType.ZombieAction) room.zombies.buy(id, message.spot, room.tick);
       } catch (error) {
         if (error instanceof ProtocolError) ws.close(1002, error.message.slice(0, 100));
         else throw error;

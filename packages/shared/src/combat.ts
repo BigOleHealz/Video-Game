@@ -162,13 +162,17 @@ export const STARTING_WEAPONS = weaponBit(Weapon.Carbine) | weaponBit(Weapon.Sid
  * sidearm. `street` is the planned launch rule: everyone starts with a bat (and fists), and guns are found: lying on
  * the map (STREET_GUN_SPOTS) or dropped by police officers who go down. Switched by the server's ARMORY env.
  */
-export type Armory = 'testing' | 'street';
+export type Armory = 'testing' | 'street' | 'zombies';
+/** The armories a server can be started with (ARMORY env). `zombies` is set per room by its mode, never by env. */
 export const ARMORIES: readonly Armory[] = ['testing', 'street'];
 
 /** What each armory starts and respawns people with, and the weapon in their hands. Fists are always carried. */
 export const LOADOUTS: Record<Armory, { owned: number; weapon: number }> = {
   testing: { owned: STARTING_WEAPONS, weapon: Weapon.Carbine },
   street: { owned: weaponBit(Weapon.Bat) | weaponBit(Weapon.Fists), weapon: Weapon.Bat },
+  // Zombie Survival rooms, whatever the server's ARMORY: the sidearm (with finite spare magazines) and a bat, and
+  // better guns are bought with points (zombies/shop.ts).
+  zombies: { owned: weaponBit(Weapon.Sidearm) | weaponBit(Weapon.Bat) | weaponBit(Weapon.Fists), weapon: Weapon.Sidearm },
 };
 
 /** The weapon a police officer drops when they go down, under the street armory. */

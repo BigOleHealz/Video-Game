@@ -295,7 +295,8 @@ export class Room {
     // Zombie Survival starts everyone at the plaza its waves were laid out around.
     this.spawn = options.spawn ?? (this.mode === 'zombies' ? { x: ZOMBIE_ZONE.x, z: ZOMBIE_ZONE.z, yaw: 0 } : undefined);
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
-    this.combat.armory = options.armory ?? 'testing';
+    // A Zombie Survival room earns its guns: the sidearm and a bat to start, whatever the server's armory.
+    this.combat.armory = this.mode === 'zombies' ? 'zombies' : options.armory ?? 'testing';
     this.combat.dogs = this.dogs;
     this.glass = new Glass(layout);
     this.combat.glass = this.glass;
@@ -406,7 +407,13 @@ export class Room {
     // The infected go for anyone near them: a pedestrian or officer they bite rises as one of them.
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
       hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
-      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      kit: (id) => this.combat.kit(id),
+      arm: (id, weapon, tick) => {
+        if (!this.combat.give(id, weapon, tick)) return false;
+        this.combat.draw(id, weapon, tick);
+        return true;
+      },
+      refill: (id, weapon) => this.combat.refill(id, weapon),
       shot: (shot) => this.combat.addShot(shot),
       people: (out) => {
         for (const p of this.peds.targets()) out.push({ id: p.id, x: p.x, y: p.y, z: p.z, vehicle: false, kind: 'npc' });

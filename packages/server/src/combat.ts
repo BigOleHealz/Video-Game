@@ -251,12 +251,16 @@ import {
   DRONE_BLAST_POWER,
   MAX_C4,
   MAX_MINES,
+  reserveFull,
+  type KillHow,
 } from '@game/shared';
 
 export interface Arms {
   weapon: number;
-  /** Rounds in each weapon's magazine. Reserves are unlimited for now. */
+  /** Rounds in each weapon's magazine. */
   ammo: number[];
+  /** Spare rounds per weapon under the zombies armory (finite reloads); undefined elsewhere, where reloads are free. */
+  reserve?: number[];
   /** Tick a reload finishes, 0 when not reloading. */
   reloadUntil: number;
   /** The room tick the trigger is next ready on (or `nextShotClock` on `clock`, whichever comes first: see `ready`). */
@@ -592,7 +596,7 @@ export class Combat {
 
   add(id: number): void {
     const start = LOADOUTS[this.armory];
-    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), reloadUntil: 0, nextShot: 0, nextShotClock: 0, clock: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, pitch: 0, swing: null });
+    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), ...this.startReserve(start.owned), reloadUntil: 0, nextShot: 0, nextShotClock: 0, clock: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, pitch: 0, swing: null });
     const p = this.sim.players.get(id);
     if (p) p.health = MAX_HEALTH;
   }
@@ -844,7 +848,15 @@ export class Combat {
     return out;
   }
 
+  /** Under the zombies armory, reloads draw on spare rounds: the starting guns' are full. Elsewhere, nothing (free reloads). */
+  private startReserve(owned: number): { reserve?: number[] } {
+    if (this.armory !== 'zombies') return {};
+    return { reserve: WEAPONS.map((_, w) => (owned & weaponBit(w) ? reserveFull(w) : 0)) };
+  }
+
   private reload(arms: Arms, slot: number, tick: number): void {
+    // Out of spare rounds (zombie rooms): no reload, the trigger just clicks.
+    if (arms.reserve && reserveFull(slot) > 0 && (arms.reserve[slot] ?? 0) <= 0) return;
     arms.reloadUntil = tick + WEAPONS[slot]!.reloadTicks;
     arms.reloadSlot = slot;
   }
@@ -869,8 +881,32 @@ export class Combat {
     if (!arms || !p || isDead(p) || p.vehicle || !WEAPONS[weapon] || arms.owned & weaponBit(weapon)) return false;
     arms.owned |= weaponBit(weapon);
     arms.ammo[weapon] = WEAPONS[weapon]!.magazine;
+    if (arms.reserve) arms.reserve[weapon] = reserveFull(weapon);
     if (arms.weapon === Weapon.Fists) this.equip(arms, weapon, tick);
     return true;
+  }
+
+  /** Puts a weapon straight into someone's hands (a gun bought in a zombie room). */
+  draw(id: number, weapon: number, tick: number): void {
+    const arms = this.arms.get(id);
+    if (arms && arms.owned & weaponBit(weapon) && !this.sim.players.get(id)?.vehicle) this.equip(arms, weapon, tick);
+  }
+
+  /** Fills a carried gun's magazine and spare rounds (a zombie room's ammo buy). False if it was full or isn't carried. */
+  refill(id: number, weapon: number): boolean {
+    const arms = this.arms.get(id);
+    const full = reserveFull(weapon);
+    if (!arms?.reserve || !full || !(arms.owned & weaponBit(weapon))) return false;
+    if (arms.reserve[weapon]! >= full && arms.ammo[weapon]! >= WEAPONS[weapon]!.magazine) return false;
+    arms.reserve[weapon] = full;
+    arms.ammo[weapon] = WEAPONS[weapon]!.magazine;
+    return true;
+  }
+
+  /** What someone carries, the weapon in hand, and their spare rounds (null where reloads are free). */
+  kit(id: number): { owned: number; weapon: number; reserve: readonly number[] | null } | null {
+    const arms = this.arms.get(id);
+    return arms ? { owned: arms.owned, weapon: arms.weapon, reserve: arms.reserve ?? null } : null;
   }
 
   /** The tick a shooter's client was drawing others at, clamped to how far the server rewinds. */
@@ -902,11 +938,11 @@ export class Combat {
         this.dogs?.alarm(p.x, p.z, MELEE_SCARE, tick, id);
         // A dog met bare-handed is kicked: sent sprawling and whimpering rather than punched.
         if (arms.weapon === Weapon.Fists && this.dogs?.owns(hit.id)) {
-          this.dogs.kick(hit.id, id, arms.aim, tick, (dog, amount) => this.hurt(dog, amount, tick, id));
+          this.dogs.kick(hit.id, id, arms.aim, tick, (dog, amount) => this.hurt(dog, amount, tick, id, 'melee'));
           return;
         }
         // A killing sword cut takes a head or a limb off.
-        if (this.hurt(hit.id, weapon.damage, tick, id) && arms.weapon === Weapon.Sword) swing.sever = swordCut(id, hit.id, tick);
+        if (this.hurt(hit.id, weapon.damage, tick, id, 'melee') && arms.weapon === Weapon.Sword) swing.sever = swordCut(id, hit.id, tick);
         return;
       }
     }
@@ -1084,7 +1120,7 @@ export class Combat {
       // Already dropped by an earlier pellet of this shell: it lands in the body, nothing more to take.
       return { shot, t, killed: false };
     } else if (hit) {
-      const killed = this.hurt(hit.id, damage * (hit.head ? weapon.headshot : 1), tick, id);
+      const killed = this.hurt(hit.id, damage * (hit.head ? weapon.headshot : 1), tick, id, hit.head ? 'head' : 'body');
       if (killed && severs(zone)) shot.sever = true;
       return { shot, t, killed };
     } else if (wall?.vehicle !== undefined) {
@@ -1940,8 +1976,11 @@ export class Combat {
     return wheel;
   }
 
-  /** Damage to anyone by id (player, pedestrian or officer), credited to `attacker` (a player id, or 0). */
-  hurt(id: number, amount: number, tick: number, attacker = 0): boolean {
+  /**
+   * Damage to anyone by id (player, pedestrian or officer), credited to `attacker` (a player id, or 0). `how` is the
+   * kind of hit (a body or head shot, a melee blow, anything else), for the points a zombie kill pays.
+   */
+  hurt(id: number, amount: number, tick: number, attacker = 0, how: KillHow = 'other'): boolean {
     let killed: boolean;
     let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
@@ -1952,7 +1991,7 @@ export class Combat {
     } else if (this.zombies?.owns(id)) {
       // Killing one of the infected is no crime; killing an officer on outbreak duty is, like any officer.
       crime = this.zombies.isAlly(id) ? 'officer' : null;
-      killed = this.zombies.damage(id, amount, tick);
+      killed = this.zombies.damage(id, amount, tick, attacker, how);
     } else if (this.police?.isOfficer(id)) {
       const at = this.police.officer(id);
       killed = this.police.damage(id, amount, tick);
@@ -2499,6 +2538,7 @@ export class Combat {
           const at = this.respawn(id);
           this.sim.setPlayer(id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0, health: MAX_HEALTH, down: false });
           arms.ammo = WEAPONS.map((w) => w.magazine);
+          if (arms.reserve) arms.reserve = this.startReserve(arms.owned).reserve ?? arms.reserve;
           arms.lastHit = -Infinity;
         }
         continue;
@@ -2512,7 +2552,12 @@ export class Combat {
       if (p.down && tick >= arms.downUntil) p.down = false;
       if (arms.reloadUntil && tick >= arms.reloadUntil) {
         const slot = arms.reloadSlot ?? arms.weapon;
-        arms.ammo[slot] = WEAPONS[slot]!.magazine;
+        if (arms.reserve && reserveFull(slot) > 0) {
+          // Finite spare rounds: what the magazine lacks comes out of the reserve, as far as it goes.
+          const take = Math.min(WEAPONS[slot]!.magazine - arms.ammo[slot]!, arms.reserve[slot]!);
+          arms.ammo[slot]! += take;
+          arms.reserve[slot]! -= take;
+        } else arms.ammo[slot] = WEAPONS[slot]!.magazine;
         arms.reloadUntil = 0;
       }
       if (p.health !== undefined && p.health < MAX_HEALTH && tick - arms.lastHit >= REGEN_DELAY_TICKS) p.health = Math.min(MAX_HEALTH, p.health + REGEN_PER_SECOND * TICK_DT);
