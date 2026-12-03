@@ -114,7 +114,7 @@ import { Burns, CORPSE_FLAME, type BurnBody } from './burn-view';
 import type { Screamer } from './audio/screams';
 import { Gore, goreProfile, loadGoreSetting } from './gore';
 import { blastParts, Dismember, DISMEMBER, zonePart } from './dismember';
-import { crushGore } from './crush-gore';
+import { crushGore, splatGore } from './crush-gore';
 import { MESS_PELLETS, MESS_RANGE, Wounds, WOUNDS } from './wounds';
 import { BAY_CURRENT, WaterBlood } from './water-blood';
 import { propMass, surfaceCrossing } from './water-impact';
@@ -1754,6 +1754,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       ...(gibs ? { chunks: (x: number, y: number, z: number, count: number, size: number) => gibs.burst(x, y, z, count, size) } : {}),
     }, profile.tier === 'low');
   };
+  // Killed by a fall (snapshot `splatted`): flattened where they land in a burst of blood and a spreading pool.
+  ragdolls.onSplatDeath = (key) => {
+    if (!gore) return;
+    const at = ragdolls.pelvis(key, new THREE.Vector3());
+    if (!at) return;
+    const ground = gore.ground(at.x, at.y + 0.4, at.z, 3)?.y ?? at.y - 0.15;
+    splatGore(key, at.x, at.y, at.z, ground, {
+      burst: (x, y, z, dx, dz, amount, floor) => fx.burst(x, y, z, dx, dz, amount * gore.profile.spray, floor),
+      splat: (x, y, z, size) => gore.mark(x, y, z, 0, 1, 0, size),
+      bleedOut: () => gore.bleedOut(key),
+    }, profile.tier === 'low');
+  };
   // Shark kills: blood pulses, limbs torn off and gibs drifting down (full gore), the same on every client.
   // A dog thrown to the sharks: its body held in a frenzied shark's jaws, torn apart, the blood spreading.
   const maul = new MaulDirector(goreSetting === 'off' ? null : goreSetting === 'reduced' ? 'reduced' : 'full');
@@ -2184,6 +2196,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (gore) ragdolls.crush(id, snapshot.tick);
         const at = whereIs(id, snapshot);
         if (at) audio.bodyCrush(at);
+      }
+      for (const id of snapshot.splatted ?? []) {
+        if (gore) ragdolls.splat(id, snapshot.tick);
+        const at = whereIs(id, snapshot);
+        if (at) audio.bodySplat(at);
       }
       bags.set(snapshot.drops ?? []);
       pickupsView.sync(snapshot.pickups ?? [], snapshot.players.find((q) => q.id === playerId)?.owned ?? 0);
