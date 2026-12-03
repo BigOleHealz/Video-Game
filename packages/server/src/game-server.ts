@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createAccessGate } from './access-code';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes, randomInt } from 'node:crypto';
-import { BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode } from '@game/shared';
+import { ACCESS_CODE_CLOSE, BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { warmUp } from './warmup';
@@ -81,6 +82,8 @@ export interface GameServerOptions {
   dayStartHour?: number | undefined;
   /** Directory holding the built client. When set, the server also serves the page and assets. */
   staticDir?: string | undefined;
+  /** The invite code players must give (GAME_ACCESS_CODE). Unset or blank: the game is open. */
+  accessCode?: string | undefined;
   /** Accounts (O2): sign-in, usernames, join tickets and saved progress. Unset: everyone plays as a guest. */
   accounts?: AccountService | undefined;
   /** Player feature requests (O5, needs accounts). Unset: off. */
@@ -452,6 +455,9 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const accountRoutes = createAccountRoutes(service ?? null, cors);
   const featureRoutes = options.featureRequests && service ? createFeatureRequestRoutes(options.featureRequests, service, cors, options.allowedOrigins ?? []) : null;
   options.featureRequests?.start();
+  const gate = createAccessGate(options.accessCode);
+  /** The caller's address: Render's proxy puts it first in X-Forwarded-For. */
+  const addressOf = (req: IncomingMessage): string => String(req.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim() || req.socket.remoteAddress || '';
   const serveStatic = options.staticDir ? createStaticHandler(options.staticDir) : undefined;
   const http = createServer((req: IncomingMessage, res: ServerResponse) => {
     const path = req.url?.split('?')[0] ?? '/';
@@ -473,6 +479,20 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         ...(sessions ? { accounts: sessions.size, saveFailures: sessions.failures } : {}),
         rooms: [...rooms.slots.values()].map((slot) => ({ id: slot.id, players: slot.room.players.size, away: netOf(slot).away.size, meanTickMs: +netOf(slot).meanTickMs.toFixed(3) })),
       });
+    }
+    // The invite gate: GET says whether a code is needed, POST (the code as plain text) checks one before the player presses Play.
+    if (path === '/api/access') {
+      if (req.method === 'POST') {
+        let body = '';
+        req.on('data', (chunk: Buffer) => { if (body.length < 256) body += chunk.toString('utf8'); });
+        req.on('end', () => {
+          const result = gate.check(body.slice(0, 200), addressOf(req));
+          res.writeHead(result === 'ok' ? 200 : result === 'limited' ? 429 : 403, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors(req) });
+          res.end(JSON.stringify({ ok: result === 'ok', ...(result === 'limited' ? { limited: true } : {}) }));
+        });
+        return;
+      }
+      return json({ required: gate.required });
     }
     // The home screen's room browser.
     // `open` is the room id a "Create room" would start in each mode, while there's space for another room.
@@ -500,8 +520,11 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
     // `?v=<protocol>` means the client sends a Join first. A bare /ws quick-joins at once (dev tools, bots, tests).
     const version = url.searchParams.get('v');
+    // Checked on the socket itself, so the home screen's prompt can't be skipped (a bare /ws included).
+    const access = gate.required ? gate.check(url.searchParams.get('code') ?? '', addressOf(req)) : 'ok';
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.binaryType = 'arraybuffer';
+      if (access !== 'ok') return ws.close(ACCESS_CODE_CLOSE, 'access code');
       if (version === null) return join(ws, { room: '', mode: 'free', resume: '', ticket: '' });
       // A client from another build gets told so before it decodes anything (close codes don't depend on the protocol).
       if (version !== String(PROTOCOL_VERSION)) return ws.close(CloseCode.Version, `server protocol v${PROTOCOL_VERSION}`);

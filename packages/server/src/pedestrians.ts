@@ -575,13 +575,14 @@ export class Pedestrians {
     return this.peds.has(id);
   }
 
-  /** Moves a posted person who plays a part (a court regular): where they stand and which way they face. */
-  steer(id: number, x: number, z: number, yaw: number): void {
+  /** Moves a posted person who plays a part (a court regular): where they stand, which way they face and (in a jump) how high. */
+  steer(id: number, x: number, z: number, yaw: number, y?: number): void {
     const p = this.peds.get(id);
     if (!p?.posted || p.party || p.health <= 0 || p.downUntil || p.knockAt || p.fight) return;
     p.x = x;
     p.z = z;
     p.yaw = yaw;
+    if (y !== undefined) p.y = y;
   }
 
   isAlive(id: number): boolean {

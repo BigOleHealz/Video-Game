@@ -1,6 +1,7 @@
 export { createRng } from './rng';
 export type { Rng } from './rng';
 export * from './constants';
+export { ACCESS_CODE_CLOSE } from './access-close';
 export * from './input';
 export * from './movement';
 export * from './prediction';
@@ -118,3 +119,4 @@ export * from './drones';
 export * from './robot';
 export * from './sea-rays';
 export * from './jellyfish';
+export * from './whale-shark';
