@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { manateeStroke, openWater } from './marine';
+import { fromBodyFrame, manateeStroke, openWater, toBodyFrame } from './marine';
 import { BAY_BOUNDS, beachProfile, deepSeabedY, distanceOut, FLOOR_DEPTH, inBay, onLandOrWall, SEAWALL_THICKNESS, seabedY, SHELF_BOUNDS, SHELF_DEPTH, SHELF_REACH, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 import { createRng } from './rng';
@@ -75,5 +75,21 @@ describe('manatee strokes', () => {
       expect(effort.filter((e) => e === 0).length).toBeGreaterThan(effort.length / 2);
     }
     expect(manateeStroke(12, 3)).not.toBe(manateeStroke(13, 3));
+  });
+});
+
+describe('body frame', () => {
+  it('round-trips an offset through an animal\'s heading and pitch, and puts its nose along local -z', () => {
+    for (const [yaw, pitch] of [[0, 0], [1.2, 0.3], [-2.5, -0.6], [3, 0.9]] as const) {
+      const out = fromBodyFrame(yaw, pitch, ...toBodyFrame(yaw, pitch, 1.5, -0.4, 2.2));
+      expect(out[0]).toBeCloseTo(1.5, 9);
+      expect(out[1]).toBeCloseTo(-0.4, 9);
+      expect(out[2]).toBeCloseTo(2.2, 9);
+      // The way it faces in the world is local forward (0, 0, -1).
+      const nose = toBodyFrame(yaw, pitch, -Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+      expect(nose[0]).toBeCloseTo(0, 9);
+      expect(nose[1]).toBeCloseTo(0, 9);
+      expect(nose[2]).toBeCloseTo(-1, 9);
+    }
   });
 });

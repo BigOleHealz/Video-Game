@@ -4,7 +4,7 @@ import { Simulation } from './sim';
 import { TICK_DT } from './constants';
 import { Buttons, MoveMode } from './movement';
 import type { InputCommand } from './input';
-import { BREATH, CLIMB_TICKS, PUSH_TICKS, SWIM_DRAFT, SWIM_REST_Y, SWIM_SPEED, VAULT_TICKS, startSwimming, swimDepth } from './swim';
+import { BREATH, FIN_BOOST, CLIMB_TICKS, PUSH_TICKS, SWIM_DRAFT, SWIM_REST_Y, SWIM_SPEED, VAULT_TICKS, startSwimming, swimDepth } from './swim';
 import { SEAWALL_THICKNESS, seabedY, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 import { CITY_WITH_BASE, MILITARY_ISLAND } from './world/military';
@@ -84,6 +84,20 @@ describe('swimming', () => {
     expect((p.x - x0) / 3).toBeLessThan(SWIM_SPEED * 1.05);
     expect(p.y).toBeCloseTo(SWIM_REST_Y, 5);
     sim.dispose();
+  });
+
+  it('swims faster in fins, which come with the scuba set', () => {
+    const a = intoWater();
+    const a0 = a.sim.players.get(1)!.x;
+    const bare = a.run(east(), 90).x - a0;
+    const b = intoWater();
+    b.sim.players.get(1)!.scuba = true;
+    const x0 = b.sim.players.get(1)!.x;
+    const finned = b.run(east(), 90).x - x0;
+    expect(finned / bare).toBeGreaterThan(FIN_BOOST * 0.95);
+    expect(finned / bare).toBeLessThan(FIN_BOOST * 1.05);
+    a.sim.dispose();
+    b.sim.dispose();
   });
 
   it('Shift (Sprint with Dive) descends instead of sprint-swimming, and Sprint alone still sprints', () => {

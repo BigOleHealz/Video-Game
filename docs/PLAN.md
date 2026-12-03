@@ -563,9 +563,9 @@ A first-person camera from the head bone, with a separate arms-and-weapon view m
 **D5. More impacts**
 Hydrants, posts, signs, small trees and street furniture knock over (the HANDOFF list), reusing the glass event path. Blood and damage in the water reuse the sea-life blood cloud.
 
-### Weapon and gadget selector (planned, not built)
+### Weapon and gadget selector (C, holsters: built)
 
-The owner's ask from 2026-12-03: rethink how a player picks a weapon or gadget, without copying the radial wheel other open-world games use. Mockups only so far; nothing is built until the owner picks one.
+The owner's ask from 2026-12-03: rethink how a player picks a weapon or gadget, without copying the radial wheel other open-world games use. Four options were mocked up; the owner picked **C, holsters** (2026-12-03), and it is built (see Status below).
 
 **Today.** 20 carried things share one row of small labels above the ammo (`hud.ts` `showSlots`) and a key each: 1 to 0, minus, equals and the right bracket for the first thirteen, F for the next throwable, J, K and L for the drones, Q for the next weapon. Jetpack (V), jet wing (X), wingsuit (Shift in the air) and parachute (Space) are separate. On phones the row is hidden behind the MORE panel. The mouse wheel is already camera zoom, and the game can't pause (rooms are live), so any picker has to be quick and must not freeze time.
 
@@ -604,7 +604,18 @@ Four pockets are always on screen (bottom centre, replacing the ammo readout), a
 
 **Recommendation: D, pockets and stash.** With 20 things carried no single-gesture picker stays quick, and in a fight players use three or four of them. Pockets make that switch one key or one tap with nothing covering the screen, the phone layout comes out cleanest, and the stash is B's grid, so it also covers "show me everything". B on its own is the fallback if we want the smallest build. A is the closest to a wheel; C is the most original but breaks in vehicles and costs the most.
 
-**Build notes (when approved).** Client only apart from one change: pockets are a per-player list of four weapon indices the server keeps (so a rejoin keeps them), sent on join and changed by a small event, not in the snapshot. The select path (`input.select`, `combat.equip`) stays as is. Pockets and the stash are DOM, not 3D, so no draw calls. Tab needs `preventDefault` while pointer-locked. The old slot row and the number keys past 4 go once pockets land, so `slotKey` and the MORE panel's slot row change with it. Tests: a unit test for pocket fill and swap rules, and an e2e that drops a weapon into a pocket and draws it.
+**Owner's pick: C, holsters.** The recommendation above was D; the owner chose C. Its two weak spots are handled as follows.
+
+**Status (`holster-selector`, built).** Client only, no protocol change: picking goes through the existing select path (`input.select`, `combat.equip`).
+- `client/src/holsters.ts` holds the rules: the seven holsters, which weapon is worn where, the 45 degree flick sectors (straight down picks nothing), what each mode allows, and `FlickPicker`, a sprung virtual stick fed by mouse movement. A push past 55 px picks the holster it points at; the stick springs back by itself, and the next push the same way steps to the next thing in it. The first flick into a holster skips the weapon already in hand.
+- `client/src/holster-ui.ts` draws it as plain DOM in the lobby's look (no draw calls). Hold Tab: the camera comes in 30% on foot, the cards sit in two columns and the pack above, and each card has a callout line to where it's worn, from the avatar's bones projected each frame (`holsterAnchors` in main.ts: spine for the back, neck for the pack, right upper arm, right thigh and pelvis, right hand, left forearm, spine and left upper arm for the chest rig). Letting go of Tab draws the pick. While it's open the mouse flicks instead of turning the view (`InputSampler.lookSink`). The number keys, Q, F and J/K/L still work.
+- **Phone:** a WEAPONS chip with the weapon in hand sits over the ammo. Drag from it onto a weapon and let go, or tap it and then tap a weapon. A tap anywhere else closes it. The MORE panel's slots are unchanged.
+- **In a seat** (car, boat, passenger) the body is hidden, so it opens in compact mode: just the hip and chest rig, beside the crosshair, with no body lines, and only the window weapons (sidearm, grenade, Molotov; shared `drive-by.ts`). It's off in aircraft (the number keys move seats there), flying a drone, in a wingsuit, at a tank's or HIMARS's guns, seated at the casino, with the map open, and with the mortar laid.
+- **Gear:** the pack holds the jetpack, if owned. Picking it switches it on or off, as V does (`GearUi.switchItem`). The wingsuit, jet wing and parachute stay contextual in the air.
+- The desktop slot row above the ammo now just reads TAB HOLSTERS.
+- The icons are game-icons.net (CC BY 3.0, by Lorc, Delapouite and Skoll), inlined in `client/src/weapon-icons.ts` and credited in CREDITS.md and on the credits screen.
+- `window.__game.holsters` (open and pick) and `holsterFlick(id)` are for tests, since headless browsers have no pointer lock.
+- Not yet: a draw animation from the holster itself (the weapon still comes out the usual way), and per-weapon ammo on the cards (only the weapon in hand's ammo is on the wire).
 
 ## Risks
 
