@@ -1,10 +1,13 @@
 import { LOOK_SENSITIVITY, STICK_RADIUS, type TouchState } from './touch-controls';
 import { layoutKey, SPOTS, visibleButtons, type ButtonId, type LayoutState } from './touch-layout';
 
+/** How long the stance button is held before it means prone. */
+const PRONE_HOLD_MS = 350;
+
 const CSS = `
 .tc-layer{--sl:calc(env(safe-area-inset-left,0px) + 14px);--sr:calc(env(safe-area-inset-right,0px) + 14px);--sb:calc(env(safe-area-inset-bottom,0px) + 10px);position:fixed;inset:0;z-index:10;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .tc-zone{position:absolute;top:0;bottom:0;touch-action:none}
-.tc-left{left:0;width:50%}.tc-right{right:0;width:50%}
+.tc-left{left:0;width:50%;bottom:calc(var(--sb) + 80px)}.tc-right{right:0;width:50%}
 .tc-base,.tc-knob{position:absolute;border-radius:50%;pointer-events:none;display:none}
 .tc-base{width:${STICK_RADIUS * 2}px;height:${STICK_RADIUS * 2}px;margin:-${STICK_RADIUS}px 0 0 -${STICK_RADIUS}px;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35)}
 .tc-knob{width:56px;height:56px;margin:-28px 0 0 -28px;background:rgba(255,255,255,.4)}
@@ -14,16 +17,16 @@ const CSS = `
 .tc-fire,.tc-fire2,.tc-gas{background:rgba(180,40,30,.42);border-color:rgba(255,200,190,.6)}
 .tc-gas{background:rgba(40,150,70,.42);border-color:rgba(200,255,210,.6)}
 .tc-fire.on,.tc-fire2.on,.tc-gas.on{background:rgba(255,255,255,.45)}
-.tc-crouch.low,.tc-prone.low{background:rgba(255,255,255,.3)}
+.tc-crouch.low{background:rgba(255,255,255,.3)}
 .tc-boom{background:rgba(170,30,20,.55)}
 .tc-use{background:rgba(30,90,170,.5);border-color:rgba(190,220,255,.8);animation:tc-ping 1.4s ease-in-out infinite}
 .tc-more{font-size:18px;letter-spacing:0}
-.tc-map{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);right:calc(env(safe-area-inset-right,0px) + 176px);width:auto;height:40px;padding:0 14px;border-radius:20px;font-size:12px;letter-spacing:.06em;display:flex}
 .tc-fs{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);right:calc(env(safe-area-inset-right,0px) + 128px);width:40px;height:40px;font-size:18px;display:flex}
 /* The minimap's keyboard hint means nothing on a phone, and the room beside it is the left fire button's. */
 .mm-hint{display:none}
-/* The sound and radio buttons sit under MAP, left of the wallet and the stars. */
-html body .snd{top:calc(env(safe-area-inset-top,0px) + 54px);right:calc(env(safe-area-inset-right,0px) + 136px)}
+/* Tapping the minimap opens the map. It hugs the left edge, and sound sits all the way right. */
+html body .mm{left:calc(env(safe-area-inset-left,0px) * .25 + 4px)}
+html body .snd{top:calc(env(safe-area-inset-top,0px) + 54px);right:calc(env(safe-area-inset-right,0px) + 6px)}
 html body .snd.radio{top:calc(env(safe-area-inset-top,0px) + 84px)}
 .tc-panel{position:absolute;left:calc(var(--sl) + 112px);right:calc(var(--sr) + 24px);bottom:calc(var(--sb) + 58px);display:none;flex-direction:column;gap:6px;padding:8px;border-radius:14px;background:rgba(10,14,18,.82);border:1px solid rgba(255,255,255,.25);max-height:calc(100vh - 190px);overflow:hidden}
 .tc-panel.open{display:flex}
@@ -41,7 +44,7 @@ html body .snd.radio{top:calc(env(safe-area-inset-top,0px) + 84px)}
 type LockableOrientation = ScreenOrientation & { lock?: (o: string) => Promise<void> };
 
 /** Builds the on-screen controls. Returns a dispose function that removes every listener and element. */
-export function mountTouchControls(state: TouchState, onMap?: () => void): () => void {
+export function mountTouchControls(state: TouchState): () => void {
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.appendChild(style);
@@ -53,7 +56,8 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   const base = el('div', 'tc-base');
   const knob = el('div', 'tc-knob');
   layer.append(left, right, base, knob);
-  const sprint = button('tc-sprint', 'SPRINT');
+  // SPRINT only exists where it is a weapon (aircraft rockets, a drone's boost); on foot a full push of the stick sprints.
+  const sprint = button('tc-sprint', 'ROCKETS');
   const use = button('tc-use', 'ENTER');
   const fire = button('tc-fire', 'FIRE');
   // PUBG's second trigger on the left, for the thumb that isn't looking.
@@ -65,9 +69,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   const rise = button('tc-rise', 'RISE');
   const jump = button('tc-jump', 'JUMP');
   const crouch = button('tc-crouch', 'CROUCH');
-  const prone = button('tc-prone', 'PRONE');
   const fs = button('tc-fs', '⛶');
-  const map = button('tc-map', 'MAP');
   const swap = button('tc-switch', 'WEAPON');
   const reload = button('tc-reload', 'RELOAD');
   // AIM toggles aiming down the sights of the gun in hand (any gun that has them).
@@ -82,8 +84,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   const actions = el('div', 'tc-row');
   const slotRow = el('div', 'tc-row');
   panel.append(actions, slotRow);
-  const buttons: Record<ButtonId, HTMLElement> = { fire, fire2, sprint, use, gas, brake, drift, dive, rise, jump, crouch, prone, swap, reload, scope, flare, boom, more };
-  if (onMap) layer.append(map);
+  const buttons: Record<ButtonId, HTMLElement> = { fire, fire2, sprint, use, gas, brake, drift, dive, rise, jump, crouch, swap, reload, scope, flare, boom, more };
   layer.append(...Object.values(buttons), panel);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
@@ -178,14 +179,26 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   });
 
   // Buttons. Hold buttons track their own pointer.
-  const hold = (node: HTMLElement, set: (down: boolean) => void): void => {
+  // `look` buttons (the triggers) also turn the view while held, like PUBG: the finger on FIRE can drag to aim.
+  const hold = (node: HTMLElement, set: (down: boolean) => void, look = false): void => {
     let id = -1;
+    let px = 0;
+    let py = 0;
     on(node, 'pointerdown', (e: PointerEvent) => {
       e.stopPropagation();
       id = e.pointerId;
+      px = e.clientX;
+      py = e.clientY;
       node.setPointerCapture(id);
       node.classList.add('on');
       set(true);
+    });
+    if (look) on(node, 'pointermove', (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      state.lookDx += (e.clientX - px) * LOOK_SENSITIVITY;
+      state.lookDy += (e.clientY - py) * LOOK_SENSITIVITY;
+      px = e.clientX;
+      py = e.clientY;
     });
     for (const t of ['pointerup', 'pointercancel']) on(node, t, (e: PointerEvent) => {
       if (e.pointerId !== id) return;
@@ -198,8 +211,8 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   // Either trigger fires; a finger lifting off one doesn't let go while the other is down.
   let fireA = false;
   let fireB = false;
-  hold(fire, (d) => { fireA = d; state.fire = fireA || fireB; });
-  hold(fire2, (d) => { fireB = d; state.fire = fireA || fireB; });
+  hold(fire, (d) => { fireA = d; state.fire = fireA || fireB; }, true);
+  hold(fire2, (d) => { fireB = d; state.fire = fireA || fireB; }, true);
   hold(gas, (d) => { state.gas = d; });
   hold(brake, (d) => { state.brake = d; });
   hold(drift, (d) => { state.handbrake = d; });
@@ -208,8 +221,17 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   // In a drone's seat the button is the way back to the body (Escape does that).
   hold(use, (d) => { if (d) { if (state.drone) state.taps.push('Escape'); else state.usePressed = true; } });
   hold(jump, (d) => { if (d) state.jumpPressed = true; });
-  hold(crouch, (d) => { if (d) state.crouchPressed = true; });
-  hold(prone, (d) => { if (d) state.pronePressed = true; });
+  // One stance button: a tap crouches (or stands), holding it goes prone.
+  let proneTimer = 0;
+  let wentProne = false;
+  hold(crouch, (d) => {
+    clearTimeout(proneTimer);
+    if (d) {
+      wentProne = false;
+      proneTimer = window.setTimeout(() => { wentProne = true; state.pronePressed = true; }, PRONE_HOLD_MS);
+    } else if (!wentProne) state.crouchPressed = true;
+  });
+  cleanups.push(() => clearTimeout(proneTimer));
   hold(swap, (d) => { if (d) state.switchPressed = true; });
   hold(reload, (d) => { if (d) state.reloadPressed = true; });
   hold(flare, (d) => { if (d) state.flarePressed = true; });
@@ -244,10 +266,6 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     const open = panel.classList.toggle('open');
     more.classList.toggle('on', open);
     if (open) renderSlots();
-  });
-  on(map, 'pointerdown', (e: PointerEvent) => {
-    e.stopPropagation();
-    onMap?.();
   });
   on(fs, 'pointerdown', (e: PointerEvent) => {
     e.stopPropagation();
@@ -294,8 +312,9 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     layer.classList.toggle('tc-fly', state.flying);
     layer.classList.toggle('tc-foot', !state.driving && !state.riding);
     layer.classList.toggle('tc-swim', !state.driving && !state.riding && state.swimming);
-    crouch.classList.toggle('low', state.stance === 1);
-    prone.classList.toggle('low', state.stance === 2);
+    crouch.classList.toggle('low', state.stance !== 0);
+    const stance = state.stance === 2 ? 'PRONE' : 'CROUCH';
+    if (crouch.textContent !== stance) crouch.textContent = stance;
     const ride = state.flying || state.drone ? 'CLIMB' : state.riding ? (state.board ? 'OLLIE' : 'HOP') : 'RISE';
     if (rise.textContent !== ride) rise.textContent = ride;
     const under = state.flying || state.drone ? 'DESCEND' : state.riding ? 'SHOVE' : 'DIVE';
@@ -308,7 +327,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     fire.textContent = fire2.textContent = fireLabel;
     const again = state.flying ? 'GEAR' : state.reloadLabel || 'RELOAD';
     if (reload.textContent !== again) reload.textContent = again;
-    const sprintLabel = state.drone ? 'BOOST' : state.flying ? (state.jet ? 'MISSILE' : 'ROCKETS') : 'SPRINT';
+    const sprintLabel = state.drone ? 'BOOST' : state.jet ? 'MISSILE' : 'ROCKETS';
     if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
     const counter = state.driving && state.tank && !state.flying ? 'SMOKE' : 'FLARE';
     if (flare.textContent !== counter) flare.textContent = counter;
