@@ -2,16 +2,18 @@ import type { StaticBox } from '../casino/geometry';
 import { TICK_DT } from '../constants';
 
 /**
- * Pickup basketball on Harbor Key's beach, ported from the old game's basketball-game.js and basketball-layout.js,
- * and grown to two a side.
+ * Pickup basketball on Harbor Key's beach: three on three on a half court, the street game's rules.
  *
- * A half court with one hoop at its north end. Two sides (Tide and Sunset) take turns with the ball, two players
- * each: a slot without a person in it is played by a court regular. Whoever has the ball holds Fire to charge a shot
- * and lets go inside the gold window, which narrows and moves up with distance, or passes to their teammate. A make
- * scores 2, or 3 from 5.8 m out; from under the rim the shot is a dunk, worth 2. Three makes in a row heat a side
- * up: each make after that is worth a bonus point until they miss. First to 11 wins. The regulars shoot, pass, drive
- * to the rim, guard the ball and can steal it. A person who wins, having scored (or assisted) at least 6 points, is
- * paid $40 against the regulars and $60 if a person played on the other side.
+ * Two sides (Tide and Sunset), three a side: a slot without a person in it is played by a court regular. Whoever has
+ * the ball can move, pass (to the teammate they face) or hold Fire to charge a shot and let go inside the gold window,
+ * which narrows with distance and with a defender in their face. A make scores 2, or 3 from beyond the arc
+ * (LONG_SHOT); from under the rim the shot is a dunk, worth 2. First to 21 wins.
+ *
+ * The ball is live. A miss comes off the rim and whoever gets to it first has it (an offensive rebound keeps the
+ * possession and resets the shot clock). After a make, a defensive rebound, a steal or an interception the new side
+ * has to take the ball back past the arc before it can shoot. The defence guards: standing between a shooter and the
+ * rim contests the shot (a smaller window), jumping into it can block it, Fire reaches for a steal, and standing in a
+ * passing lane intercepts. The shot clock (SHOT_CLOCK) turns the ball over if nobody shoots.
  *
  * Everything here is deterministic: the server resolves shots with it, and clients replay a shot's flight from its
  * launch with the same functions, so everyone sees the ball the server scored.
@@ -24,40 +26,84 @@ export const HOOP = { x: COURT.x, z: COURT.z - 5.7, y: COURT.y + 3.05, radius: 0
 export const BALL_RADIUS = 0.119;
 /** Charge per second while Fire is held (0..1). */
 export const CHARGE_RATE = 0.66;
-/** A make from this far out (m, feet to rim) scores 3. */
+/** A make from this far out (m, feet to rim) scores 3. The arc a new possession has to take the ball back past. */
 export const LONG_SHOT = 5.8;
-export const GAME_TO = 11;
-export const HOT_STREAK = 3;
+export const GAME_TO = 21;
 export const PRIZE = { npc: 40, human: 60 } as const;
-/** Points a winner must have scored themselves to be paid. */
-export const PRIZE_EFFORT = 6;
+/** Points a winner must have scored themselves (or passed for) to be paid. */
+export const PRIZE_EFFORT = 8;
 export const BALL_GRAVITY = 11.8;
 /** Seconds the final score shows before a rematch. */
 export const FINAL_SECONDS = 4.5;
-/** Seconds a holder may keep the ball without shooting before it goes to the other side. */
-export const HOLD_SECONDS = 15;
+/** Seconds a side has to get a shot up (off the rim resets it). */
+export const SHOT_CLOCK = 14;
 /** Join from within this far outside the court's lines (m). */
 export const JOIN_PAD = 1;
 /** A player who wanders this far off the court leaves the game. */
 export const LEAVE_PAD = 2;
 
-/** Each side's two court regulars (pedestrian looks), in slot order. */
+/** Each side's three court regulars (pedestrian looks), in slot order. */
 export const SIDES = [
-  { name: 'Tide', regulars: ['Maya', 'Andre'], color: '#6edbd5', looks: [4, 3] },
-  { name: 'Sunset', regulars: ['Nico', 'Lena'], color: '#ffc17c', looks: [9, 8] },
+  { name: 'Tide', regulars: ['Maya', 'Andre', 'Jules'], color: '#6edbd5', looks: [4, 3, 1] },
+  { name: 'Sunset', regulars: ['Nico', 'Lena', 'Rosa'], color: '#ffc17c', looks: [9, 8, 6] },
 ] as const;
 
-/** Two a side: slot `side * 2 + k`. A slot nobody has joined is played by its court regular. */
-export const SLOTS = 4;
-export const teamOf = (slot: number): number => slot >> 1;
-export const teammateOf = (slot: number): number => slot ^ 1;
-export const regularName = (slot: number): string => SIDES[teamOf(slot)]!.regulars[slot & 1]!;
+/** Players a side. */
+export const PER_SIDE = 3;
+/** Three a side: slot `side * 3 + k`. A slot nobody has joined is played by its court regular. */
+export const SLOTS = PER_SIDE * 2;
+export const teamOf = (slot: number): number => (slot >= PER_SIDE ? 1 : 0);
+/** The slots of a side. */
+export const sideSlots = (side: number): number[] => [side * PER_SIDE, side * PER_SIDE + 1, side * PER_SIDE + 2];
+/** A slot's two teammates. */
+export const teammatesOf = (slot: number): number[] => sideSlots(teamOf(slot)).filter((s) => s !== slot);
+export const regularName = (slot: number): string => SIDES[teamOf(slot)]!.regulars[slot % PER_SIDE]!;
 
 /** Seconds a pass takes to leave the hands (the pass clip's push), and its speed through the air (m/s). */
 export const PASS_WINDUP = 0.25;
 export const PASS_SPEED = 10;
 /** Ticks from a pass to the catch, for passer and receiver `distance` m apart. */
 export const passTicks = (distance: number): number => Math.max(1, Math.round((PASS_WINDUP + Math.max(1, distance) / PASS_SPEED) / TICK_DT));
+
+/** True from (x, z) when the feet are beyond the arc: a new possession's ball is cleared, and a make there scores 3. */
+export const beyondArc = (x: number, z: number): boolean => Math.hypot(HOOP.x - x, HOOP.z - z) >= LONG_SHOT;
+
+/** A defender within this far (m) of a shooter, between them and the rim, contests the shot. */
+export const CONTEST_RANGE = 1.8;
+/** How much a full contest (0..1) narrows the gold window: at 1 it is this share narrower. */
+export const CONTEST_SHRINK = 0.5;
+/** A defender in the air adds this to their contest. */
+export const CONTEST_JUMP = 0.3;
+
+/**
+ * How hard a shot from `shooter` is contested (0..1) by defenders at `defenders`: the closest one squarely between
+ * the shooter and the rim counts most; one off to the side or behind barely counts. `air` is how high a defender's
+ * feet are off the floor (a jump in their face adds CONTEST_JUMP).
+ */
+export function contestOf(shooter: { x: number; z: number }, defenders: readonly { x: number; z: number; air?: number }[]): number {
+  const toRim = Math.atan2(HOOP.x - shooter.x, HOOP.z - shooter.z);
+  let best = 0;
+  for (const d of defenders) {
+    const gap = Math.hypot(d.x - shooter.x, d.z - shooter.z);
+    if (gap > CONTEST_RANGE) continue;
+    const off = Math.abs(Math.atan2(Math.sin(Math.atan2(d.x - shooter.x, d.z - shooter.z) - toRim), Math.cos(Math.atan2(d.x - shooter.x, d.z - shooter.z) - toRim)));
+    // Square on: full weight; 90° to the side: a quarter; behind: nothing.
+    const facing = gap < 0.35 ? 1 : Math.max(0, Math.cos(off) * 0.75 + 0.25);
+    const near = Math.min(1, (CONTEST_RANGE - gap) / (CONTEST_RANGE - 0.5));
+    const c = near * facing + ((d.air ?? 0) > 0.15 && facing > 0.3 ? CONTEST_JUMP : 0);
+    best = Math.max(best, c);
+  }
+  return Math.min(1, best);
+}
+
+/** How high (m over the feet) a hand reaches to take a rebound or block a shot: standing, and on top of a jump. */
+export const REACH = 2.45;
+/** A rebound is taken by whoever's hands come within this far (m, across the floor) of the ball. */
+export const GRAB_RANGE = 0.75;
+/** A pass is taken by a defender this close (m) to the ball in the air. */
+export const INTERCEPT_RANGE = 0.6;
+/** A defender reaching for the ball takes it from this close (m, hand to ball). */
+export const STEAL_RANGE = 0.95;
 
 /** A shot from within this far of the rim (feet, in front of the board) is a dunk. */
 export const DUNK_RANGE = 1.85;
@@ -80,10 +126,11 @@ export function hoopHeading(x: number, z: number): number {
   return Math.atan2(-(HOOP.x - x), -(HOOP.z - z));
 }
 
-/** The gold window for a shot from (x, z): its centre (0..1 charge) and half width. Further out is harder. */
-export function shotWindow(x: number, z: number): { center: number; halfWidth: number } {
+/** The gold window for a shot from (x, z): its centre (0..1 charge) and half width. Further out is harder, and a contest (0..1) narrows it. */
+export function shotWindow(x: number, z: number, contest = 0): { center: number; halfWidth: number } {
   const distance = Math.hypot(HOOP.x - x, HOOP.z - z);
-  return { center: Math.max(0.28, Math.min(0.81, 0.29 + distance * 0.04)), halfWidth: Math.max(0.078, 0.12 - distance * 0.0027) };
+  const open = Math.max(0.078, 0.12 - distance * 0.0027);
+  return { center: Math.max(0.28, Math.min(0.81, 0.29 + distance * 0.04)), halfWidth: open * (1 - CONTEST_SHRINK * Math.max(0, Math.min(1, contest))) };
 }
 
 /** Where the ball sits in a holder's hands: in front of the chest. */
@@ -115,10 +162,10 @@ export interface Launch extends Ball {
  * The ball leaving a shooter at (x, y, z) facing `yaw` with `power` (0..1 charge). Inside the window it drops
  * through the rim (a little off centre the further it is from the window's middle); outside it, it falls short or
  * long by more the further out. Facing more than about 11° off the hoop pulls it sideways. `assist` (the regulars)
- * aims straight at the hoop.
+ * aims straight at the hoop. `contest` narrows the window (shotWindow).
  */
-export function launch(x: number, y: number, z: number, yaw: number, power: number, assist = false): Launch {
-  const { center, halfWidth } = shotWindow(x, z);
+export function launch(x: number, y: number, z: number, yaw: number, power: number, assist = false, contest = 0): Launch {
+  const { center, halfWidth } = shotWindow(x, z, contest);
   const error = power - center;
   const rate = Math.abs(error) / halfWidth;
   const forward = hoopHeading(x, z);
@@ -152,8 +199,8 @@ export function launch(x: number, y: number, z: number, yaw: number, power: numb
  * and is thrown down. Inside the gold window it goes through (a little off centre the further from the middle);
  * outside it the hand comes in off to the side and the ball catches the rim, as in the old game.
  */
-export function dunkLaunch(x: number, z: number, power: number, assist = false): Launch {
-  const { center, halfWidth } = shotWindow(x, z);
+export function dunkLaunch(x: number, z: number, power: number, assist = false, contest = 0): Launch {
+  const { center, halfWidth } = shotWindow(x, z, contest);
   const error = assist ? Math.max(-halfWidth, Math.min(halfWidth, power - center)) : power - center;
   const rate = Math.abs(error) / halfWidth;
   const offset = rate <= 1 ? error * 0.4 : Math.sign(error) * Math.min(0.32, 0.18 + (rate - 1) * 0.065);
@@ -208,7 +255,8 @@ export interface Flight {
   age: number;
 }
 
-export const startFlight = (l: Ball): Flight => ({ ball: { x: l.x, y: l.y, z: l.z, vx: l.vx, vy: l.vy, vz: l.vz }, made: null, age: 0 });
+/** A flight from a launch; a loose ball (a block, a tip) can't score, so it starts as a miss. */
+export const startFlight = (l: Ball, loose = false): Flight => ({ ball: { x: l.x, y: l.y, z: l.z, vx: l.vx, vy: l.vy, vz: l.vz }, made: loose ? false : null, age: 0 });
 
 /** Seconds after which an unresolved shot is a miss, and after which the play is over. */
 export const FLIGHT_RESOLVE = 2;
@@ -259,14 +307,16 @@ export function stepFlight(f: Flight, dt: number): Contact[] {
   }
   if (b.y < COURT.y + BALL_RADIUS) {
     b.y = COURT.y + BALL_RADIUS;
+    // Off the court it lands in the sand: a dead bounce, and it soon stops.
+    const sand = !onCourt(b.x, b.z);
     if (b.vy < -1.1) {
-      b.vy *= -0.72; // a basketball on a hard court
-      b.vx *= 0.77;
-      b.vz *= 0.77;
+      b.vy *= sand ? -0.3 : -0.72; // a basketball on a hard court
+      b.vx *= sand ? 0.45 : 0.77;
+      b.vz *= sand ? 0.45 : 0.77;
       contacts.push('floor');
     } else {
       b.vy = 0;
-      const k = Math.exp(-3 * dt);
+      const k = Math.exp(-(sand ? 9 : 3) * dt);
       b.vx *= k;
       b.vz *= k;
     }
@@ -327,12 +377,40 @@ export function rimBounce(b: Ball, pending: boolean): boolean {
   return true;
 }
 
-/** The play is over: long enough after the release, or the ball has rolled off the court. */
-export const flightOver = (f: Flight): boolean => f.age > FLIGHT_END || (f.age > 1.4 && !onCourt(f.ball.x, f.ball.z, 1.2));
+/** Seconds a loose ball (off the rim or a block) can stay live before the nearest player is given it. */
+export const LOOSE_SECONDS = 6;
+
+/** The ball is out of bounds: past the lines and low enough to have landed there. */
+export const outOfBounds = (b: Ball): boolean => !onCourt(b.x, b.z, OUT_PAD) && b.y < 1.2;
+/** How far past the lines (m) a loose ball can roll and still be chased down: the court sits on open sand. */
+export const OUT_PAD = 1.2;
+
+/** The play is over for drawing it: a long time after the release, or the ball has rolled off the court. */
+export const flightOver = (f: Flight): boolean => f.age > LOOSE_SECONDS + 0.5 || (f.age > 0.6 && !onCourt(f.ball.x, f.ball.z, 1.2));
+
+/**
+ * The ball after a block: knocked back out from the rim the way it came (and to one side by `side`, -1..1), and down.
+ * Deterministic for the same inputs, so every client replays the same deflection.
+ */
+export function blockedBall(b: Ball, side: number): Ball {
+  const dx = b.x - HOOP.x;
+  const dz = b.z - HOOP.z;
+  const d = Math.max(0.3, Math.hypot(dx, dz));
+  const [ux, uz] = [dx / d, dz / d];
+  return { x: b.x, y: b.y, z: b.z, vx: ux * 3.6 + uz * side * 1.6, vy: -0.6, vz: uz * 3.6 - ux * side * 1.6 };
+}
 
 /** Where a regular drives to for a dunk, relative to the court's centre: just in front of the rim, a little to the side. */
 export const DRIVE_SPOT = [0.55, -4.45] as const;
-/** Where the court regulars wait for their shot, relative to the court's centre. */
-export const REGULAR_SPOTS: readonly (readonly [number, number])[] = [[-1.6, -1.3], [2.1, 0.6], [-2.9, 2.6], [3.2, -1.6], [1, 1.9], [-2.9, -0.34]];
-/** How far off the window's centre a regular's shots land, in turn: mostly in, some early or late. */
-export const REGULAR_OFFSETS = [0.016, -0.205, -0.025, 0.045, 0.183, 0.012] as const;
+/**
+ * Where the regulars spread out on offence, relative to the court's centre: the top and a wing beyond the arc, both
+ * elbows and both blocks inside it. Each possession deals them out differently.
+ */
+export const OFFENSE_SPOTS: readonly (readonly [number, number])[] = [
+  [0, 1.2],
+  [3.4, -3.9],
+  [-5.2, -1.6],
+  [2.4, -2.3],
+  [-2.2, -2.6],
+  [-3.4, -4.6],
+];

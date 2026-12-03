@@ -5,7 +5,11 @@ import {
   BALL_RADIUS,
   CHARGE_RATE,
   COURT,
+  CourtEvent,
   CourtPhase,
+  GAME_TO,
+  HoopShot,
+  PER_SIDE,
   DUNK_LANDING,
   DUNK_RELEASE,
   dunkFeet,
@@ -18,6 +22,7 @@ import {
   ResultFlag,
   shotWindow,
   SIDES,
+  SLOTS,
   startFlight,
   stepFlight,
   teamOf,
@@ -126,16 +131,37 @@ export function heldBall(p: Pose, lift: number): { x: number; y: number; z: numb
   return { x: p.x - forward * Math.sin(p.yaw), y: b.y + lift * 0.62, z: p.z - forward * Math.cos(p.yaw) };
 }
 
-/** What the court tells the player at (x, z): the prompt to join or leave, or nothing. Pure, for tests. */
+/** The side `id` plays on, or -1. */
+function sideOf(state: CourtStateMessage, id: number): number {
+  const slot = state.players.indexOf(id);
+  return slot < 0 ? -1 : teamOf(slot);
+}
+
+/** What the court tells the player at (x, z): how to play from where they are in the game, or how to join. Pure, for tests. */
 export function courtPrompt(state: CourtStateMessage | null, me: number, x: number, z: number, onFoot: boolean, touch: boolean): string | null {
   if (!state || !onFoot) return null;
-  const playing = state.players.includes(me);
-  if (playing) {
-    const shoot = state.holder === me && inDunkRange(x, COURT.y, z) ? 'let go to dunk' : 'let go in the gold';
-    return touch ? `${holdHint('fire', true, 'SHOOT')}, ${shoot} · ${control('pass', true)} · ${control('leave', true, 'LEAVE')} to stop` : `${holdHint('fire', false)}, ${shoot} · ${control('pass', false)} to pass · ${control('leave', false)} to leave`;
+  const side = sideOf(state, me);
+  if (side >= 0) {
+    const leave = touch ? `${control('leave', true, 'LEAVE')} to stop` : `${control('leave', false)} to leave`;
+    if (state.phase === CourtPhase.Final) return `Rematch in a moment · ${leave}`;
+    if (state.turn !== side) {
+      return touch
+        ? `Defence: ${control('fire', true, 'STEAL')} to reach in · ${control('jump', true, 'BLOCK')} to block`
+        : `Defence: ${control('fire', false)} to reach in · ${control('jump', false)} to block · stay between them and the rim`;
+    }
+    if (state.holder === me && !state.cleared) {
+      return touch ? `Take it back past the arc · ${control('pass', true)}` : `Take it back past the arc to shoot · ${control('pass', false)} to pass`;
+    }
+    if (state.holder === me) {
+      const shoot = inDunkRange(x, COURT.y, z) ? 'let go to dunk' : 'let go in the gold';
+      return touch
+        ? `${holdHint('fire', true, 'SHOOT')}, ${shoot} · ${control('pass', true)} · ${leave}`
+        : `${holdHint('fire', false)}, ${shoot} · ${control('pass', false)} to pass (to who you face) · ${leave}`;
+    }
+    return touch ? `${control('pass', true, 'CALL')} for the ball · ${leave}` : `Get open · ${control('pass', false)} to call for the ball · ${leave}`;
   }
   if (!onCourt(x, z, JOIN_PAD) || !state.players.includes(0)) return null;
-  return `${pressHint('use', touch, 'PLAY')} to play pickup basketball`;
+  return `${pressHint('use', touch, 'PLAY')} to play 3-on-3 basketball`;
 }
 
 /** What `id` is called on the court as `me` sees it: You, a regular by name, or the side of another player. */
@@ -147,30 +173,40 @@ function nameOf(state: CourtStateMessage, id: number, me: number): string {
   return slot >= 0 ? `${SIDES[teamOf(slot)]!.name} player` : 'Someone';
 }
 
-/** The toasts a new court state brings: a shot's result (ours or our side's), an assist, a steal, a final score. */
+/** The toasts a new court state brings: a shot's result, an assist, a steal, a block, a rebound, a turnover, a final score. */
 export function courtNews(prev: CourtStateMessage | null, next: CourtStateMessage, me: number): string[] {
   const out: string[] = [];
   const slot = next.players.indexOf(me);
   if (slot < 0) return out;
   const mine = teamOf(slot);
+  const e = next.event && next.event.serial !== prev?.event?.serial && prev ? next.event : null;
   if (next.result && next.result.serial !== prev?.result?.serial) {
     const r = next.result;
     const shot = prev?.shot?.serial === r.serial ? prev.shot : next.shot?.serial === r.serial ? next.shot : null;
     const made = (r.flags & ResultFlag.Made) !== 0;
-    if (shot?.side === mine) {
-      const kind = shot.dunk ? 'Dunk' : shot.timing;
-      const bonus = r.flags & ResultFlag.Bonus ? ' (hot)' : '';
-      if (shot.by === me) {
-        if (made) out.push(`${kind} · +${r.points}${bonus}`);
-        else out.push(shot.dunk ? 'Dunk rimmed out' : shot.timing === 'Perfect' ? 'Rimmed out' : `${shot.timing} · no good`);
-      } else if (made) out.push(r.assist === me ? `Assist · ${nameOf(next, shot.by, me)} +${r.points}` : `${nameOf(next, shot.by, me)} · +${r.points}${bonus}`);
-      if (r.flags & ResultFlag.Heated) out.push('Heating up! Makes are worth a bonus point');
-      if (r.flags & ResultFlag.Cooled) out.push('Cooled off');
+    // A block says so itself.
+    if (shot && e?.kind !== CourtEvent.Block) {
+      const dunk = shot.kind === HoopShot.Dunk;
+      const kind = dunk ? 'Dunk' : shot.points === 3 ? `${shot.timing} three` : shot.timing;
+      if (shot.side === mine) {
+        if (shot.by === me) {
+          if (made) out.push(`${kind} · +${r.points}`);
+          else out.push(dunk ? 'Dunk rimmed out' : shot.timing === 'Perfect' ? 'Off the rim' : `${shot.timing} · no good`);
+        } else if (made) out.push(r.assist === me ? `Assist · ${nameOf(next, shot.by, me)} +${r.points}` : `${nameOf(next, shot.by, me)} · +${r.points}`);
+      } else if (made) out.push(`${nameOf(next, shot.by, me)} scores ${r.points} for ${SIDES[shot.side]!.name}`);
     }
   }
-  if (next.steal && next.steal.serial !== prev?.steal?.serial && prev) {
-    const by = nameOf(next, next.steal.by, me);
-    out.push(next.steal.side === mine ? `Steal! ${by} took it` : `${by} stole it`);
+  if (e) {
+    const by = nameOf(next, e.by, me);
+    const ours = e.side === mine;
+    if (e.kind === CourtEvent.Steal) out.push(e.by === me ? 'Steal! Take it back past the arc' : ours ? `Steal! ${by} took it` : `${by} stole it`);
+    else if (e.kind === CourtEvent.Intercept) out.push(e.by === me ? 'Picked it off! Take it back past the arc' : ours ? `Intercepted by ${by}` : `Picked off by ${by}`);
+    // A block leaves the ball with the shooting side for now: `side` is theirs.
+    else if (e.kind === CourtEvent.Block) out.push(e.by === me ? 'Blocked it!' : ours ? `Blocked by ${by}` : `Rejected! ${by} blocked it`);
+    else if (e.kind === CourtEvent.Rebound && e.by === me) out.push('Rebound · take it back past the arc');
+    else if (e.kind === CourtEvent.OffensiveRebound && ours) out.push(e.by === me ? 'Offensive rebound · put it back up' : `Offensive rebound · ${by}`);
+    else if (e.kind === CourtEvent.ShotClock) out.push(ours ? 'Shot clock! Your ball' : 'Shot clock violation');
+    else if (e.kind === CourtEvent.OutOfBounds) out.push(ours ? 'Out of bounds · your ball' : 'Out of bounds · their ball');
   }
   if (next.final && next.final.serial !== prev?.final?.serial && prev) {
     const f = next.final;
@@ -183,17 +219,63 @@ export function courtNews(prev: CourtStateMessage | null, next: CourtStateMessag
 
 const CSS = `
 .hp{position:fixed;inset:0;z-index:27;pointer-events:none;font:700 13px system-ui,sans-serif;color:#f4f6f2;text-shadow:0 1px 2px rgba(0,0,0,.65)}
-.hp-board{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translateX(-50%);display:none;gap:10px;align-items:center;background:rgba(8,14,16,.72);border-radius:999px;padding:6px 14px;letter-spacing:.04em;white-space:nowrap}
-.hp-side{display:flex;gap:6px;align-items:center}
-.hp-score{font-size:17px;min-width:20px;text-align:center}
-.hp-ball{width:8px;height:8px;border-radius:50%;background:#e7762e;visibility:hidden}
-.hp-hot{color:#ffb04a;font-size:11px;display:none}
-.hp-meter{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 150px);transform:translateX(-50%);width:min(260px,60vw);height:14px;border-radius:7px;background:rgba(8,14,16,.7);border:1px solid rgba(255,255,255,.35);display:none;overflow:hidden}
-.hp-gold{position:absolute;top:0;bottom:0;background:rgba(244,196,72,.85)}
+.hp-board{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 8px);transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:3px;background:rgba(8,14,16,.74);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:5px 12px 6px;letter-spacing:.04em;white-space:nowrap}
+.hp-row{display:flex;gap:12px;align-items:center}
+.hp-side{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:78px}
+.hp-top{display:flex;gap:7px;align-items:center}
+.hp-name{font-size:11px;letter-spacing:.1em}
+.hp-score{font-size:20px;min-width:24px;text-align:center;font-variant-numeric:tabular-nums}
+.hp-ball{width:8px;height:8px;border-radius:50%;background:#e7762e;box-shadow:0 0 4px #e7762e;visibility:hidden}
+.hp-pips{display:flex;gap:4px}
+.hp-pip{width:7px;height:7px;border-radius:50%;opacity:.9}
+.hp-pip.you{width:9px;height:9px;box-shadow:0 0 0 1.5px #fff}
+.hp-pip.player{box-shadow:0 0 0 1px rgba(255,255,255,.85)}
+.hp-mid{display:flex;flex-direction:column;align-items:center;min-width:44px}
+.hp-clock{font-size:18px;font-variant-numeric:tabular-nums;line-height:1}
+.hp-clock.low{color:#ff6b5b}
+.hp-to{font-size:9px;opacity:.7;letter-spacing:.12em}
+.hp-status{font-size:10px;letter-spacing:.14em;padding:1px 8px;border-radius:999px;display:none}
+.hp-status.off{background:rgba(110,219,213,.22)}
+.hp-status.def{background:rgba(255,120,90,.28)}
+.hp-status.neutral{background:rgba(255,255,255,.14)}
+.hp-meterwrap{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 150px);transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:3px}
+.hp-mlabel{font-size:10px;letter-spacing:.14em}
+.hp-mlabel.hard{color:#ff9a7a}
+.hp-mlabel.open{color:#9ef0b0}
+.hp-meter{position:relative;width:min(260px,60vw);height:14px;border-radius:7px;background:rgba(8,14,16,.7);border:1px solid rgba(255,255,255,.35);overflow:hidden}
+.hp-meter.locked{opacity:.4}
+.hp-gold{position:absolute;top:0;bottom:0;background:rgba(244,196,72,.85);transition:left .12s,width .12s}
 .hp-fill{position:absolute;left:0;top:0;bottom:0;background:#f4f6f2;opacity:.85}
-.hp-prompt{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 172px);transform:translateX(-50%);background:rgba(8,14,16,.7);border-radius:999px;padding:6px 14px;display:none;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;font-weight:600}
-.hp-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 52px);transform:translateX(-50%);background:rgba(8,14,16,.8);border-radius:10px;padding:6px 14px;display:none;font-size:15px;white-space:nowrap}
+.hp-prompt{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 192px);transform:translateX(-50%);background:rgba(8,14,16,.7);border-radius:999px;padding:6px 14px;display:none;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.hp-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 74px);transform:translateX(-50%);background:rgba(8,14,16,.8);border-radius:10px;padding:6px 14px;display:none;font-size:15px;white-space:nowrap}
 `;
+
+/** True when `id` is on the side defending a live possession: they sit down in a guard's stance. */
+export function guarding(state: CourtStateMessage, id: number): boolean {
+  if (state.phase !== CourtPhase.Held && state.phase !== CourtPhase.Pass) return false;
+  const slot = state.players.indexOf(id) >= 0 ? state.players.indexOf(id) : state.regulars.indexOf(id);
+  return slot >= 0 && teamOf(slot) !== state.turn;
+}
+
+/** The status line under the scoreboard for a player: whose ball it is and what they should be doing. Pure, for tests. */
+export function courtStatus(state: CourtStateMessage, me: number): { text: string; kind: 'off' | 'def' | 'neutral' } | null {
+  const slot = state.players.indexOf(me);
+  if (slot < 0) return null;
+  if (state.phase === CourtPhase.Final) return { text: 'FINAL', kind: 'neutral' };
+  if (state.phase === CourtPhase.Flight && state.shot?.kind === HoopShot.Loose) return { text: 'LOOSE BALL', kind: 'neutral' };
+  if (state.phase === CourtPhase.Flight) return { text: 'SHOT UP · REBOUND', kind: 'neutral' };
+  const ours = state.turn === teamOf(slot);
+  if (!ours) return { text: 'DEFENCE', kind: 'def' };
+  if (!state.cleared) return { text: 'TAKE IT BACK', kind: 'off' };
+  return { text: state.holder === me ? 'YOUR BALL' : 'OFFENCE', kind: 'off' };
+}
+
+/** What the meter says about the defence on a shot: open, contested or smothered. */
+export function contestLabel(contest: number): { text: string; kind: 'open' | 'hard' | '' } {
+  if (contest < 0.12) return { text: 'OPEN', kind: 'open' };
+  if (contest < 0.55) return { text: 'CONTESTED', kind: '' };
+  return { text: 'HEAVILY CONTESTED', kind: 'hard' };
+}
 
 /**
  * The client side of Harbor Key basketball: draws the ball where the server says (in the holder's hands, or replaying
@@ -232,7 +314,11 @@ export class Hoops {
   private readonly board = document.createElement('div');
   private readonly scores: HTMLElement[] = [];
   private readonly marks: HTMLElement[] = [];
-  private readonly hots: HTMLElement[] = [];
+  private readonly pips: HTMLElement[] = [];
+  private readonly clockEl = document.createElement('div');
+  private readonly statusEl = document.createElement('div');
+  private readonly meterWrap = document.createElement('div');
+  private readonly meterLabel = document.createElement('div');
   private readonly meter = document.createElement('div');
   private readonly gold = document.createElement('div');
   private readonly fill = document.createElement('div');
@@ -250,10 +336,15 @@ export class Hoops {
     this.style.textContent = CSS;
     this.root.className = 'hp';
     this.board.className = 'hp-board';
-    for (const side of [0, 1]) {
+    const row = document.createElement('div');
+    row.className = 'hp-row';
+    const sideBlock = (side: number): HTMLElement => {
       const wrap = document.createElement('div');
       wrap.className = 'hp-side';
+      const top = document.createElement('div');
+      top.className = 'hp-top';
       const name = document.createElement('span');
+      name.className = 'hp-name';
       name.textContent = SIDES[side]!.name.toUpperCase();
       name.style.color = SIDES[side]!.color;
       const score = document.createElement('span');
@@ -261,28 +352,42 @@ export class Hoops {
       score.textContent = '0';
       const mark = document.createElement('span');
       mark.className = 'hp-ball';
-      const hot = document.createElement('span');
-      hot.className = 'hp-hot';
-      hot.textContent = 'HOT';
-      if (side === 0) wrap.append(mark, name, hot, score);
-      else wrap.append(score, hot, name, mark);
+      if (side === 0) top.append(mark, name, score);
+      else top.append(score, name, mark);
+      const pips = document.createElement('div');
+      pips.className = 'hp-pips';
+      for (let k = 0; k < PER_SIDE; k++) {
+        const pip = document.createElement('span');
+        pip.className = 'hp-pip';
+        pip.style.background = SIDES[side]!.color;
+        pips.append(pip);
+        this.pips.push(pip);
+      }
+      wrap.append(top, pips);
       this.scores.push(score);
       this.marks.push(mark);
-      this.hots.push(hot);
-      this.board.append(wrap);
-      if (side === 0) {
-        const dot = document.createElement('span');
-        dot.textContent = '·';
-        this.board.append(dot);
-      }
-    }
+      return wrap;
+    };
+    const mid = document.createElement('div');
+    mid.className = 'hp-mid';
+    this.clockEl.className = 'hp-clock';
+    const to = document.createElement('div');
+    to.className = 'hp-to';
+    to.textContent = `TO ${GAME_TO}`;
+    mid.append(this.clockEl, to);
+    row.append(sideBlock(0), mid, sideBlock(1));
+    this.statusEl.className = 'hp-status';
+    this.board.append(row, this.statusEl);
+    this.meterWrap.className = 'hp-meterwrap';
+    this.meterLabel.className = 'hp-mlabel';
     this.meter.className = 'hp-meter';
     this.gold.className = 'hp-gold';
     this.fill.className = 'hp-fill';
     this.meter.append(this.gold, this.fill);
+    this.meterWrap.append(this.meterLabel, this.meter);
     this.promptEl.className = 'hp-prompt';
     this.toastEl.className = 'hp-toast';
-    this.root.append(this.board, this.meter, this.promptEl, this.toastEl);
+    this.root.append(this.board, this.meterWrap, this.promptEl, this.toastEl);
     document.head.append(this.style);
     document.body.append(this.root);
   }
@@ -293,13 +398,22 @@ export class Hoops {
     this.latest = state;
     if (state.shot && state.shot.serial !== this.flightSerial) {
       this.flightSerial = state.shot.serial;
-      this.flight = startFlight(state.shot);
+      this.flight = startFlight(state.shot, state.shot.kind === HoopShot.Loose);
       this.flightTick = state.shot.tick;
       this.steps = 0;
       this.before = { ...this.flight.ball };
       this.launchAt = { x: state.shot.x, y: state.shot.y, z: state.shot.z };
       this.releaseFrom = null;
     }
+  }
+
+  /** What we're doing on the court: with the ball, on offence without it, on defence, or not playing (null). */
+  role(me: number): 'ball' | 'offence' | 'defence' | null {
+    const s = this.latest;
+    const slot = s && me ? s.players.indexOf(me) : -1;
+    if (!s || slot < 0) return null;
+    if (s.turn !== teamOf(slot) && s.phase !== CourtPhase.Final) return 'defence';
+    return s.holder === me ? 'ball' : 'offence';
   }
 
   isPlaying(me: number): boolean {
@@ -309,7 +423,7 @@ export class Hoops {
   /** True while it's our ball to shoot. */
   myShot(me: number): boolean {
     const s = this.latest;
-    return !!s && s.phase === CourtPhase.Held && me !== 0 && s.holder === me;
+    return !!s && s.phase === CourtPhase.Held && me !== 0 && s.holder === me && s.cleared;
   }
 
   /**
@@ -337,7 +451,7 @@ export class Hoops {
   poseFor(id: number, renderTick: number, me: number, now = performance.now()): HoopPose | null {
     const s = this.latest;
     if (!s || !id || !(s.players.includes(id) || s.regulars.includes(id))) return null;
-    const pose = (over: Partial<HoopPose>): HoopPose => ({ dribble: false, shot: null, pass: null, dunk: null, ...over });
+    const pose = (over: Partial<HoopPose>): HoopPose => ({ dribble: false, shot: null, pass: null, dunk: null, guard: false, ...over });
     const shotFor = (t: number, dunk: boolean): HoopPose | null => {
       if (dunk) return DUNK_START + t < DUNK_CLIP.end ? pose({ dunk: DUNK_START + Math.max(0, t) }) : null;
       return t < SHOT_END - SHOT_SET ? pose({ shot: SHOT_SET + Math.max(0, t) }) : null;
@@ -353,10 +467,10 @@ export class Hoops {
       this.myPassAt = null;
     }
     const f = this.flight;
-    if (f && s.shot && s.shot.by === id && id !== me) {
+    if (f && s.shot && s.shot.kind !== HoopShot.Loose && s.shot.by === id && id !== me) {
       const t = (renderTick - this.flightTick) * TICK_DT;
       if (t < 0 && s.phase === CourtPhase.Flight) return pose({ shot: SHOT_SET });
-      const p = t >= 0 ? shotFor(t, s.shot.dunk) : null;
+      const p = t >= 0 ? shotFor(t, s.shot.kind === HoopShot.Dunk) : null;
       if (p) return p;
     }
     const pass = s.pass;
@@ -369,7 +483,8 @@ export class Hoops {
       const charge = id === me ? this.localCharge : s.charge;
       return charge > 0 ? pose({ shot: SHOT_SET * liftFor(charge) }) : pose({ dribble: true });
     }
-    return pose({});
+    // The defence sits down in its stance while the other side has the ball.
+    return pose({ guard: guarding(s, id) });
   }
 
   /**
@@ -379,7 +494,7 @@ export class Hoops {
   dunkOffset(id: number, at: { x: number; z: number }, renderTick: number, me: number, now = performance.now()): { x: number; y: number; z: number } | null {
     const s = this.latest;
     const shot = s?.shot;
-    if (!shot?.dunk || shot.by !== id) return null;
+    if (shot?.kind !== HoopShot.Dunk || shot.by !== id) return null;
     const age = id === me && this.myReleaseAt !== null ? (now - this.myReleaseAt) / 1000 : (renderTick - shot.tick) * TICK_DT;
     if (age < 0 || age > DUNK_LANDING) return null;
     const feet = dunkFeet(at, shot, age);
@@ -402,14 +517,15 @@ export class Hoops {
     const s = this.latest;
     if (!s) return null;
     const f = this.flight;
-    if (f && !flightOver(f) && s.shot) {
-      const shooter = s.shot.by;
+    if (f && !flightOver(f) && s.shot && (s.phase === CourtPhase.Flight || s.phase === CourtPhase.Final)) {
+      const loose = s.shot.kind === HoopShot.Loose;
+      const shooter = loose ? 0 : s.shot.by;
       const held = shooter ? hands(shooter) : null;
       // With the shot clip, the ball leaves the hands at its release: the flight is drawn that much later (ours less,
       // since we're drawn without the render delay and our clip started when we let go). A dunk's ball leaves the
       // hand over the rim, DUNK_RELEASE after the dunker let go, on the server too.
       const mine = shooter === me ? renderDelay : 0;
-      const lag = s.shot.dunk ? DUNK_RELEASE - mine : held ? Math.max(0, SHOT_RELEASE - SHOT_SET - mine) : 0;
+      const lag = s.shot.kind === HoopShot.Dunk ? DUNK_RELEASE - mine : held ? Math.max(0, SHOT_RELEASE - SHOT_SET - mine) : 0;
       const age = (renderTick - this.flightTick) * TICK_DT - lag;
       if (age < 0 && held) {
         this.releaseFrom = { x: held.x, y: held.y, z: held.z };
@@ -439,7 +555,7 @@ export class Hoops {
           }
           return out;
         }
-      } else if (s.phase === CourtPhase.Flight) {
+      } else if (s.phase === CourtPhase.Flight && shooter) {
         // The release hasn't reached our drawn time yet: keep it in the shooter's hands, up at the set point.
         const p = holderPose(shooter);
         if (p) return { ...heldBall(p, 1), spin: 0 };
@@ -514,14 +630,35 @@ export class Hoops {
       for (const side of [0, 1]) {
         const text = String(s.scores[side]);
         if (this.scores[side]!.textContent !== text) this.scores[side]!.textContent = text;
-        this.marks[side]!.style.visibility = s.phase === CourtPhase.Held && s.turn === side ? 'visible' : 'hidden';
-        this.hots[side]!.style.display = s.streaks[side]! >= 3 ? 'inline' : 'none';
+        this.marks[side]!.style.visibility = s.phase !== CourtPhase.Final && s.turn === side ? 'visible' : 'hidden';
+      }
+      for (let slot = 0; slot < SLOTS; slot++) {
+        const pip = this.pips[slot]!;
+        const id = s.players[slot]!;
+        const cls = `hp-pip${id && id === me ? ' you' : id ? ' player' : ''}`;
+        if (pip.className !== cls) pip.className = cls;
+        pip.style.opacity = id || s.regulars[slot] ? '0.95' : '0.25';
+      }
+      const clock = s.phase === CourtPhase.Final ? '' : String(Math.ceil(s.clock));
+      if (this.clockEl.textContent !== clock) this.clockEl.textContent = clock;
+      this.clockEl.classList.toggle('low', s.clock < 4 && s.phase !== CourtPhase.Flight);
+      const status = courtStatus(s, me);
+      this.statusEl.style.display = status ? 'block' : 'none';
+      if (status) {
+        if (this.statusEl.textContent !== status.text) this.statusEl.textContent = status.text;
+        const cls = `hp-status ${status.kind}`;
+        if (this.statusEl.className !== cls) this.statusEl.className = cls;
       }
     }
-    const mine = this.myShot(me);
-    this.meter.style.display = mine ? 'block' : 'none';
-    if (mine) {
-      const w = shotWindow(x, z);
+    const holding = !!s && s.phase === CourtPhase.Held && me !== 0 && s.holder === me;
+    this.meterWrap.style.display = holding ? 'flex' : 'none';
+    if (s && holding) {
+      const locked = !s.cleared;
+      this.meter.classList.toggle('locked', locked);
+      const label = locked ? { text: 'TAKE IT BACK PAST THE ARC', kind: '' } : contestLabel(s.contest);
+      if (this.meterLabel.textContent !== label.text) this.meterLabel.textContent = label.text;
+      this.meterLabel.className = `hp-mlabel ${label.kind}`;
+      const w = shotWindow(x, z, s.contest);
       this.gold.style.left = `${(w.center - w.halfWidth) * 100}%`;
       this.gold.style.width = `${w.halfWidth * 200}%`;
       this.fill.style.width = `${this.localCharge * 100}%`;
