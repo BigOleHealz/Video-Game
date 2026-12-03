@@ -71,7 +71,7 @@ const BLOCK_DEPTH = 52;
 /** Where the ground is cut across, inland from the waterline (m). */
 const GROUND_BREAKS = [60, 110, 170, 240, 320, 420, 540, 700, 900, 1150, 1500, 2000];
 /** On Low the whole far shore is squeezed, where the squeeze has flattened out, so coarse cells stay flat enough. */
-const COARSE_BREAKS = [240, 700, 1500];
+const COARSE_BREAKS = [700];
 const STREET = 16;
 /** Deeper than this past the waterline (m), no aircraft gets behind a building (the airspace stops 250 m past the walls). */
 const UNSEEN_BACK = 270;
@@ -148,7 +148,7 @@ function planSide(s: Side, rows: number, fill: boolean, rng: Rng, parts: SkyPart
       const vb = vs[j + 1]!;
       const ya = v1 === v0 ? y0 : y0 + ((y1 - y0) * (va - v0)) / (v1 - v0);
       const yb = v1 === v0 ? y1 : y0 + ((y1 - y0) * (vb - v0)) / (v1 - v0);
-      const stepU = fill ? (va < 700 ? 80 : 240) : va < 700 ? 240 : 600;
+      const stepU = fill ? (va < 700 ? 80 : 240) : 600;
       const n = Math.max(1, Math.ceil((u1 - u0) / stepU));
       for (let i = 0; i < n; i++) {
         const ua = u0 + ((u1 - u0) * i) / n;
@@ -178,7 +178,7 @@ function planSide(s: Side, rows: number, fill: boolean, rng: Rng, parts: SkyPart
     u = end;
   }
   const away = { x: s.vx, z: s.vz };
-  const backRows = rows + 3;
+  const backRows = rows + (fill ? 3 : 1);
   for (let r = 0; r < backRows; r++) {
     const step = r * (BLOCK_DEPTH + STREET);
     let bu = s.u0 + rng.next() * 30;
@@ -277,7 +277,7 @@ function planLot(
       y += sh;
     }
     // Aviation beacon: big enough to read as a red dot a kilometre off.
-    if (h > (fill ? 110 : 150)) box(u, cv, 3.5, 3.5, y, 3.5, SkyStyle.Beacon);
+    if (fill && h > 110) box(u, cv, 3.5, 3.5, y, 3.5, SkyStyle.Beacon);
     return;
   }
   if (back) return;
