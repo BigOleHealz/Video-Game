@@ -40,7 +40,7 @@ const shotOf = (over: Partial<NonNullable<CourtStateMessage['shot']>> = {}): Non
 describe('basketball overlay', () => {
   it('offers a game on the court with a free slot, and says how to play from where you are in it', () => {
     expect(courtPrompt(base(), 7, COURT.x, COURT.z, true, false)).toBe('Press E to play 3-on-3 basketball');
-    expect(courtPrompt(base(), 7, COURT.x, COURT.z, true, true)).toBe('Tap PLAY for 3-on-3 basketball');
+    expect(courtPrompt(base(), 7, COURT.x, COURT.z, true, true)).toBe('Tap PLAY to play 3-on-3 basketball');
     expect(courtPrompt(base(), 7, COURT.x + 20, COURT.z, true, false)).toBeNull();
     expect(courtPrompt(base(), 7, COURT.x, COURT.z, false, false)).toBeNull();
     expect(courtPrompt(base({ players: [3, 4, 5, 6, 8, 9] }), 7, COURT.x, COURT.z, true, false)).toBeNull();

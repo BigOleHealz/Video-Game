@@ -32,6 +32,7 @@ import {
   type CourtStateMessage,
   type Flight,
 } from '@game/shared';
+import { control, holdHint, pressHint } from './input-hints';
 
 /** The basketball clips' timing (locomotion.ts): when the dribble hand lets go and meets the ball, and the shot's set point and release. */
 export const DRIBBLE = { catches: [0, 0.9, 1.75, 2.63, 3.53], releases: [0.38, 1.22, 2.08, 2.93] } as const;
@@ -141,18 +142,26 @@ export function courtPrompt(state: CourtStateMessage | null, me: number, x: numb
   if (!state || !onFoot) return null;
   const side = sideOf(state, me);
   if (side >= 0) {
-    const leave = touch ? 'LEAVE to stop' : 'E to leave';
+    const leave = touch ? `${control('leave', true, 'LEAVE')} to stop` : `${control('leave', false)} to leave`;
     if (state.phase === CourtPhase.Final) return `Rematch in a moment · ${leave}`;
-    if (state.turn !== side) return touch ? 'Defence: STEAL to reach in · JUMP to block' : 'Defence: click to reach in · Space to block · stay between them and the rim';
-    if (state.holder === me && !state.cleared) return touch ? 'Take it back past the arc · PASS' : 'Take it back past the arc to shoot · R to pass';
+    if (state.turn !== side) {
+      return touch
+        ? `Defence: ${control('fire', true, 'STEAL')} to reach in · ${control('jump', true, 'BLOCK')} to block`
+        : `Defence: ${control('fire', false)} to reach in · ${control('jump', false)} to block · stay between them and the rim`;
+    }
+    if (state.holder === me && !state.cleared) {
+      return touch ? `Take it back past the arc · ${control('pass', true)}` : `Take it back past the arc to shoot · ${control('pass', false)} to pass`;
+    }
     if (state.holder === me) {
       const shoot = inDunkRange(x, COURT.y, z) ? 'let go to dunk' : 'let go in the gold';
-      return touch ? `Hold SHOOT, ${shoot} · PASS · ${leave}` : `Hold click, ${shoot} · R to pass (to who you face) · ${leave}`;
+      return touch
+        ? `${holdHint('fire', true, 'SHOOT')}, ${shoot} · ${control('pass', true)} · ${leave}`
+        : `${holdHint('fire', false)}, ${shoot} · ${control('pass', false)} to pass (to who you face) · ${leave}`;
     }
-    return touch ? `CALL for the ball · ${leave}` : `Get open · R to call for the ball · ${leave}`;
+    return touch ? `${control('pass', true, 'CALL')} for the ball · ${leave}` : `Get open · ${control('pass', false)} to call for the ball · ${leave}`;
   }
   if (!onCourt(x, z, JOIN_PAD) || !state.players.includes(0)) return null;
-  return touch ? 'Tap PLAY for 3-on-3 basketball' : 'Press E to play 3-on-3 basketball';
+  return `${pressHint('use', touch, 'PLAY')} to play 3-on-3 basketball`;
 }
 
 /** What `id` is called on the court as `me` sees it: You, a regular by name, or the side of another player. */

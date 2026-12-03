@@ -301,7 +301,7 @@ export function mountTouchControls(state: TouchState): () => void {
     const ls: LayoutState = {
       driving: state.driving, flying: state.flying, jet: state.jet, gun: state.gun, driveBy: state.driveBy, tank: state.tank, himars: state.himars,
       swimming: state.swimming, riding: state.riding, board: state.board, drone: state.drone, usable: state.usable, useLabel: state.useLabel,
-      melee: w.melee, sights: w.scope, reloadLabel: state.reloadLabel, charges: state.charges, jetWing: state.jetWing,
+      melee: w.melee, sights: w.scope, reloadLabel: state.reloadLabel, charges: state.charges, jetWing: state.jetWing, stomp: state.stomp,
     };
     const key = layoutKey(ls);
     const ids = visibleButtons(ls);
@@ -331,7 +331,7 @@ export function mountTouchControls(state: TouchState): () => void {
     if (reload.textContent !== again) reload.textContent = again;
     const sprintLabel = state.drone === 3 ? 'TROT' : state.drone ? 'BOOST' : state.jet ? 'MISSILE' : 'ROCKETS';
     if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
-    const counter = state.driving && state.tank && !state.flying ? 'SMOKE' : !state.driving && !state.flying && state.jetWing === 1 ? 'JET' : 'FLARE';
+    const counter = state.driving && state.tank && !state.flying ? 'SMOKE' : !state.driving && !state.flying && state.jetWing === 1 ? 'JET' : !state.driving && !state.flying && state.stomp ? 'STOMP' : 'FLARE';
     if (flare.textContent !== counter) flare.textContent = counter;
     const hop = state.jetpack ? 'THRUST' : state.jumpLabel || 'JUMP';
     if (jump.textContent !== hop) jump.textContent = hop;

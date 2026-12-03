@@ -134,7 +134,7 @@ This is the game as it stands on main, described as players experience it. It is
 
 - Named Brickell residents with routines and neighborhood dialogue, dog walkers, shopkeepers, bank staff, casino dealer, resort guests, athletes, beach club cast and club dancers. Most use realistic scanned bodies.
 - Civilians react to gunfire and violence: they flee, cry out and take cover.
-- Dogs (realistic Shiba scan) can be taken, kicked or thrown. A dog whose owner is shot attacks the shooter. Owners chase thieves and recover their dogs.
+- Dogs (realistic Shiba scan) can be taken, kicked or thrown. A dog whose owner is shot attacks the shooter. Owners chase thieves and recover their dogs. X on foot beside a dog is the head-stomp finisher: a short cutscene (stomper grabs and pins the dog, boot up, boot down) ends with the head bursting in heavy gore. The server pins the dog and kills it (`Combat.stomp`, `shared/dogs.ts` STOMP_*), every client plays the same timeline (`client/src/stomp-view.ts`, `stomp-pose.ts`), and the stomper's camera cuts in for the shot. For screenshots, `__game.stompHold(t)` freezes the timeline for frame-by-frame screenshots.
 - Traffic drivers obey signals, signal turns, queue and travel between islands to named destinations.
 - Police: optional per-player wanted level (five stars). Officers patrol, respond by car, follow, take cover and only target their suspect. Rural county deputies on the Outpost map.
 - Military guards patrol the base.

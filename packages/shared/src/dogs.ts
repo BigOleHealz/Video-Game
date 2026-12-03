@@ -46,6 +46,8 @@ export const DogAct = {
   Thrown: 8,
   /** Paddling in the bay (thrown off a bridge or a quay), head up, making for the shore. */
   Swim: 9,
+  /** Held down under someone's boot (`owner` is the player stomping it), head low, whimpering: the stomp finisher's windup. */
+  Pinned: 10,
 } as const;
 export type DogAct = (typeof DogAct)[keyof typeof DogAct];
 
@@ -172,3 +174,27 @@ export const DOG_SWIM_DRAFT = 0.42;
 export const DOG_WALK = 1.35;
 export const DOG_TROT = 3.2;
 export const DOG_RUN = 7.5;
+
+/**
+ * The head-stomp finisher (X on foot beside a dog): the stomper grabs the dog by the scruff, pins it ahead of them
+ * facing them, plants a boot on the back of its head, and the head bursts. The server holds both in place for
+ * STOMP_TICKS (the dog snapped to STOMP_DOG_DISTANCE ahead of the stomper, facing them, so its head sits STOMP_HEAD_DISTANCE
+ * ahead) and kills the dog at STOMP_IMPACT_TICKS; the clients play the same timeline from the start event.
+ */
+export const STOMP_REACH = 1.5;
+export const STOMP_TICKS = 45;
+export const STOMP_IMPACT_TICKS = 27;
+export const STOMP_DOG_DISTANCE = 0.95;
+/** Where the pinned dog's head is ahead of the stomper: its centre ahead, less the head's reach back towards them. */
+export const STOMP_HEAD_DISTANCE = STOMP_DOG_DISTANCE - DOG_HEAD;
+
+/**
+ * Whether a dog at (dx, dz) from someone facing `yaw` is one they can stomp: within `reach` and in front of them (or
+ * right at their feet). The server uses the full STOMP_REACH; the prompt a little less, so it never offers what the
+ * press won't do.
+ */
+export function inStompReach(dx: number, dz: number, yaw: number, reach = STOMP_REACH): boolean {
+  const dist = Math.hypot(dx, dz);
+  if (dist > reach) return false;
+  return dist <= 0.5 || (dx * -Math.sin(yaw) + dz * -Math.cos(yaw)) / dist >= -0.1;
+}
