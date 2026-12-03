@@ -228,6 +228,52 @@ Order (one PR each, with screenshots by day and night):
 7. Tuning pass on all three tiers.
 Open questions for the owner: whether the south-west reclaimed quay is acceptable (it moves the mainland coast), and whether the interior stays a pocket room or becomes walk-in from the street (the old game was walk-in, which costs server collision and streaming).
 
+**M6b. Zombie Survival progression** (scoped 2026-12-03, not built; player ask: "start with a pistol and a bat in zombie mode and earn better guns")
+Classes were considered and rejected: a free kit every life makes pickups and earned gear pointless. Zombie rooms instead follow the Call of Duty Zombies loop: start with a sidearm and a bat, earn points for kills, spend them between and during waves on better guns, ammo and armor, and lose everything when you go down. Free Roam is unchanged.
+
+What the code does today (checked against `main`):
+- A zombie room is a Free Roam room with `mode: 'zombies'`. `ZombieWaves` (`shared/zombies/rules.ts`) runs the phases; `Zombies` (`server/src/zombies.ts`) runs the bodies. A wave is `4 + 3 x wave` zombies (cap 80, 20 alive at once), 50 HP walkers and 30 HP runners from wave 3. A wave clear pays every player still up a flat `ZOMBIE_WAVE_BONUS x wave` in **cash** through `host.give`.
+- Kills credit nobody: `Combat.hurt` knows the attacker and whether it was a headshot (line ~1087), but `Zombies.damage(id, amount, tick)` takes neither.
+- Players who go down are out until the next game (`fallen`), and rise as zombies after `ZOMBIE_PLAYER_RISE_TICKS`. So "lose your loadout on death" is already how the mode works; only the starting kit needs to change.
+- Everyone starts with `LOADOUTS[armory]`, set per server by the `ARMORY` env (`testing` gives the carbine, sidearm, sniper, shotgun, RPG, flamethrower, C4, mines, grenades, Molotovs and drones; `street` gives a bat). Zombie rooms inherit it, so today they start with a full test armory.
+- There is no reserve ammo: a gun has a magazine and reloads are free. Players have 100 HP and no armor (armor exists only for vehicles). Weapons use 17 of the 32 ids the snapshot's 5-bit weapon field and 32-bit `owned` mask allow.
+- Cash is account-keyed and saved (`Economy`, `Wallet`), so it must not be the points currency.
+
+**Design**
+1. **Points, not cash.** A per-match, per-player balance owned by the room's `Zombies` and disposed with it (online-ready rules 1, 2 and 5). It is never saved and never touches the Wallet. Account-keyed stats (best wave, total kills) can ride on the existing stats path later.
+2. **Earning.** 10 per hit on a zombie, plus a bonus on the kill: 60 body, 100 headshot, 130 melee, 70 for fire or explosives (CoD's numbers, to be tuned). Killing an outbreak officer or a pedestrian pays nothing. The flat wave-clear cash bonus goes away in zombie rooms (it would let a player bank account cash from a mode where cash does nothing) and becomes a small points bonus. This needs `Zombies.damage` to take the attacker and the hit zone, threaded from `Combat.hurt`.
+3. **Starting kit.** Sidearm (with spare magazines) and bat, plus fists, regardless of `ARMORY`. This is a new per-room `loadout` option passed to `Room` (online-ready rule 3), not an env read inside the sim. Late joiners get the same kit and a catch-up balance (half the room's median, rounded to 50) so joining wave 6 is not hopeless.
+4. **Spending** (all server-authoritative: the client sends a buy request, the server checks distance, points and ownership, then deducts and grants, like `GearActionCode.Buy`).
+   - **Wall buys.** 5 or 6 on shop fronts of Harbor Key near `ZOMBIE_ZONE`, each selling one gun for its price, ammo for it at half price, and nothing else. Interact (E; a contextual button on touch).
+   - **Mystery crate.** One fixed crate, 950 points for a random gun weighted toward the better ones. It stays in one place in v1 (CoD's moving box is later).
+   - **Armor.** A 50-point plate that absorbs zombie damage first. Applied inside the zombie host's `hurt` path, so the generic combat code is untouched. Rebuy between waves.
+   - **Ammo.** Zombie rooms get reserve ammo (see risks); a refill is 500 for the gun in hand, and an ammo drop item can come later.
+   - **Heavy tier, later.** The LMG robot dog (built separately) and a bought-per-life drone or turret. Out of this scope.
+5. **Loss on death.** Points, guns and armor are all dropped with the player. Nothing carries to the next game.
+
+**Starting price table** (first guess, to be tuned with a simulated run in the unit tests, not by feel): sidearm and bat free; shotgun 500; SMG 1000; carbine 1500; sniper 2500; flamethrower 3000; RPG only from the crate; armor 1000; ammo 500; crate 950. Cumulative kills through wave 5 are about 65, or 4,000 to 5,000 points solo, so the carbine is a wave-3 or 4 purchase and the sniper wave 6 or later. Co-op splits kills, so prices should scale mildly with the room's player count (+15 % per extra player, decided in the balance pass).
+
+**New weapons.** Existing: sidearm, bat, shotgun, carbine, sniper, flamethrower, RPG, grenades. Missing for a proper ladder: a **SMG** (cheap, fast, low damage, so wave 2 to 5 has a gun between sidearm and carbine) and an **LMG** (large magazine, wave 8+). Optionally a revolver as the crate's long shot. Each needs a free model (CC0 first, then CC BY, recorded in `CREDITS.md`), a first-person and third-person pose, a `WEAPONS` entry (the bit and id room exists) and sound from the recordings we already hold. Sketchfab downloads need `SKETCHFAB_API_TOKEN` in the environment. Gun feel (recoil, sounds, aim down sights) follows `docs/GUN-AUDIO.md`.
+
+**Wire and UI.**
+- Points, armor, reserve ammo and the shop prompts are per-player, so they go in the existing per-player `ZombieStateMessage` (sent when `dirty`), not the 15 Hz snapshot (online-ready rule 6: no strings there either). Weapon names and prices come from shared constant tables. Adding fields is a protocol bump with a round-trip test, so that PR gets the `full-ci` label.
+- HUD: points under the wave banner (`client/src/zombie-ui.ts`), an interact prompt with the price when near a wall buy or the crate, an armor bar next to health, reserve ammo beside the magazine count. Phone: one contextual BUY button that appears near a buy point; no other new controls. Check on iPhone Chrome, since the user plays there.
+
+**Phases** (one PR each; sizes are rough Claude build effort):
+1. *Points and kill credit* (small): thread attacker and zone into `Zombies.damage`, per-player points on the room, HUD line, drop the cash bonus, tests for the earn table. Screenshot of the HUD.
+2. *Starting kit* (small): per-room `loadout` option, zombie rooms start with sidearm and bat, a test that `ARMORY` no longer changes zombie rooms.
+3. *Reserve ammo* (medium, `full-ci`): spare magazines per weapon in zombie rooms only, finite reloads, HUD counter, ammo wall buy. Free Roam keeps free reloads.
+4. *Wall buys and phone button* (medium, `full-ci`): server buy request, the six locations placed from layout lands (`mapPois` entries so they show on the map), interact prompt, the BUY button on touch, a Playwright spec with two clients buying.
+5. *Armor and mystery crate* (medium): armor in the zombie hurt path, the crate with a weighted table and a roll animation, tests that a bought gun is lost on death.
+6. *New guns* (large, mostly assets): SMG, then LMG, with models, sounds, poses and credits, then the price and crate-table balance pass using the simulated run.
+7. *Polish and hand-off*: late-joiner catch-up, price scaling by player count, scoreboard shows points and kills, then the LMG robot dog and other heavy items as their own milestones.
+
+**Risks and open questions.**
+- Reserve ammo is a real combat change in a shared system; it is limited to zombie rooms behind the loadout option so Free Roam does not change.
+- A fixed crate and few wall buys mean players camp the start plaza. The zone is small (4 m radius) and the map is large, so buys spread out, but that needs a playtest.
+- Free Roam still starts everyone with the testing armory (`ARMORY=testing`). The earlier open item stands: switch to `ARMORY=street` (bat only, guns are pickups) before any public launch. This scope does not depend on it, and zombie rooms ignore the setting after phase 2.
+- Questions for the owner: (a) should a teammate be able to revive a downed player (CoD does, and the mode is co-op), or is down final as it is today? (b) free sidearm ammo forever, or finite from the start? (c) should points be shared in a co-op room or individual (recommended: individual, with a small team bonus)?
+
 **M7. Polish**
 A credits screen (required by CC BY), phone controls, quality tuning, and a 30-minute soak test with 16 bot players.
 
