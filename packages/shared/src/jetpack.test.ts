@@ -36,9 +36,9 @@ const idle = { moveX: 0, moveZ: 0, yaw: 0, buttons: 0 };
 const SPACE = Buttons.Rise;
 const LIFT = { ...idle, buttons: Buttons.Jump | SPACE };
 
-function wearer(at: Partial<SimPlayer> = {}) {
+function wearer(at: { [K in keyof SimPlayer]?: SimPlayer[K] | undefined } = {}) {
   const sim = new Simulation(CITY);
-  sim.setPlayer(1, { x: street.x, y: 0, z: street.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, jetpack: true, ...at });
+  sim.setPlayer(1, { x: street.x, y: 0, z: street.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, jetpack: true, ...at } as SimPlayer);
   let seq = 0;
   const hard: number[] = [];
   sim.onHardLanding = (_id, d) => hard.push(d);
@@ -193,7 +193,7 @@ describe('jetpack', () => {
     run({ moveX: 0.4, moveZ: -1, yaw: 0.3, buttons: SPACE }, 20);
     me().jetCut = 3;
     const s = me();
-    const snap: PlayerSnapshot = { id: 1, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: 0, health: 100, weapon: 0, ammo: 0, reloading: false, down: false, mode: s.mode, side: s.side, vy: s.vy, jetpack: true, jetFuel: s.jetFuel, jetCut: s.jetCut, jetThrust: s.jetThrust };
+    const snap = { id: 1, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, vehicle: 0, health: 100, weapon: 0, ammo: 0, reloading: false, down: false, mode: s.mode, side: s.side, vy: s.vy, jetpack: true, jetFuel: s.jetFuel, jetCut: s.jetCut, jetThrust: s.jetThrust } as PlayerSnapshot;
     const back = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 0, players: [snap, { ...snap, id: 2, jetpack: undefined, jetFuel: undefined, jetCut: undefined, jetThrust: undefined, mode: undefined, side: undefined, vy: undefined }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] } as never));
     if (back.type !== MessageType.Snapshot) throw new Error('not a snapshot');
     const p = back.players[0]!;

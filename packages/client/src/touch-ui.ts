@@ -207,8 +207,8 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   hold(rise, (d) => { state.rise = d; });
   // In a drone's seat the button is the way back to the body (Escape does that).
   hold(use, (d) => { if (d) { if (state.drone) state.taps.push('Escape'); else state.usePressed = true; } });
-  hold(jump, (d) => { if (d) state.jumpPressed = true; });
-  hold(crouch, (d) => { if (d) state.crouchPressed = true; });
+  hold(jump, (d) => { if (d) state.jumpPressed = true; state.jumpHeld = d; });
+  hold(crouch, (d) => { if (d) state.crouchPressed = true; state.crouchHeld = d; });
   hold(prone, (d) => { if (d) state.pronePressed = true; });
   hold(swap, (d) => { if (d) state.switchPressed = true; });
   hold(reload, (d) => { if (d) state.reloadPressed = true; });
@@ -312,6 +312,8 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
     const counter = state.driving && state.tank && !state.flying ? 'SMOKE' : 'FLARE';
     if (flare.textContent !== counter) flare.textContent = counter;
+    const hop = state.jetpack ? 'THRUST' : 'JUMP';
+    if (jump.textContent !== hop) jump.textContent = hop;
     const label = state.flying ? 'HOVER' : w.name.toUpperCase() || 'WEAPON';
     if (swap.textContent !== label) swap.textContent = label;
     if (panel.classList.contains('open')) renderSlots();

@@ -190,7 +190,7 @@ Two flyable drones and a way to shoot them down. Both are flown from a handheld 
 
 **Order** (one PR each, labelled `full-ci` because they touch netcode): (1) the camera drone with the remote, the FPV view and the wire; (2) shooting drones down; (3) the bomb drone and its detonation.
 
-**M5b. Jetpack and powered flight suit** (the owner's ask, 2026-12-03; scoped, not built. Two items, jetpack first)
+**M5b. Jetpack and powered flight suit** (the owner's ask, 2026-12-03. The jetpack is built: `shared/jetpack.ts`, PRs 1 and 2 below in one PR; the suit is planned, not built)
 The owner asked for an Iron Man suit. That is Marvel's character, so nothing here uses its name, colours, arc-reactor chest or faceplate silhouette; the suit is our own design (below). The bigger risk is balance: a flying, armored, missile-firing player beats every aircraft, tank and cop already built, and in a room of 10 ruins the game for the other nine. So both items are limited by fuel, heat and counters, and the suit is rare.
 
 What the code gives us (checked against `main`):

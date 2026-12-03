@@ -5,7 +5,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A quiet world of its own (no traffic, pedestrians, police or sea life), the testing armory, where everyone owns a
 // jetpack, players starting on the military base's spine road.
-const PORT = 8799;
+const PORT = 8851;
 const SERVER = `http://127.0.0.1:${PORT}`;
 const FALL = 6;
 const JET_SIDE = 2;
