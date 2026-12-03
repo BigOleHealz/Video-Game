@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, ChargeHold, DOG_BODY_Y, DOG_CARRY_FORWARD, DOG_CARRY_HEIGHT, DOG_KICK_DAMAGE, DOG_HEALTH, MINE_ARM_TICKS, TICK_HZ, Weapon, DOG_HEAD, DOG_HEAD_Y, DogAct, HitZone, initPhysics, isDogId, MAINLAND, MAX_HEALTH, CITY_WITH_BASE, WATER_LEVEL, traceDog, dogZone, WEAPONS, type InputCommand } from '@game/shared';
+import { Buttons, ChargeHold, DOG_BODY_Y, DOG_CARRY_FORWARD, DOG_CARRY_HEIGHT, DOG_KICK_DAMAGE, DOG_HEALTH, MINE_ARM_TICKS, STOMP_DOG_DISTANCE, STOMP_IMPACT_TICKS, STOMP_TICKS, TICK_HZ, Weapon, DOG_HEAD, DOG_HEAD_Y, DogAct, HitZone, initPhysics, isDogId, MAINLAND, MAX_HEALTH, CITY_WITH_BASE, WATER_LEVEL, traceDog, dogZone, WEAPONS, type InputCommand } from '@game/shared';
 import { BITE_DAMAGE, LEASH } from './dogs';
 import { DOG_K9_COAT } from '@game/shared';
 import { Room } from './room';
@@ -504,6 +504,81 @@ describe('kicking, carrying and throwing dogs', () => {
     }
     expect(burnt).toBe(true);
     expect(room.dogs.carrying(a.id)).toBe(0);
+  });
+});
+
+describe('head-stomp finisher', () => {
+  it('X beside a dog pins it ahead of them, holds both still, and the boot kills it with a head-bursting swing', () => {
+    const { room, a, id, send } = dogAtFeet(1.1);
+    send(Buttons.Flare);
+    const start = room.combat.takeSwings();
+    expect(start).toContainEqual({ attacker: a.id, kind: 'stomp', target: id });
+    expect(room.combat.stomping(a.id)).toBe(true);
+    expect(room.dogs.pinned(a.id)).toBe(id);
+    // Pinned: the dog is drawn held down, owned by the stomper, and can't be picked up.
+    const snap = room.dogs.snapshot().find((d) => d.id === id)!;
+    expect(snap.act).toBe(DogAct.Pinned);
+    expect(snap.owner).toBe(a.id);
+    // Trying to walk away does nothing, and the dog isn't harmed before the boot lands.
+    const before = { ...room.state(a.id)! };
+    send(0, STOMP_IMPACT_TICKS - 4, { moveZ: -1 });
+    const mid = { ...room.state(a.id)! };
+    expect(Math.hypot(mid.x - before.x, mid.z - before.z)).toBeLessThan(0.02);
+    const d = room.dogs.dogs.get(id)!;
+    expect(d.health).toBe(DOG_HEALTH);
+    // Its head sits under the boot: STOMP_DOG_DISTANCE ahead, less the head's reach back toward them.
+    expect(Math.hypot(d.x - mid.x, d.z - mid.z)).toBeCloseTo(STOMP_DOG_DISTANCE, 1);
+    const swings = [...room.combat.takeSwings()];
+    for (let i = 0; i < 8; i++) {
+      send(0);
+      swings.push(...room.combat.takeSwings());
+    }
+    expect(d.health).toBe(0);
+    expect(swings).toContainEqual({ attacker: a.id, kind: 'person', target: id, sever: HitZone.Head });
+    // Over a moment later: free to move again, and the dead dog is no one's.
+    send(0, STOMP_TICKS);
+    expect(room.combat.stomping(a.id)).toBe(false);
+    const free = { ...room.state(a.id)! };
+    send(0, 10, { moveZ: -1 });
+    expect(Math.hypot(room.state(a.id)!.x - free.x, room.state(a.id)!.z - free.z)).toBeGreaterThan(0.3);
+  });
+
+  it('works on a dog that is knocked down, not one out of reach, behind them, or while you are in a car', () => {
+    const down = dogAtFeet(1);
+    down.room.dogs.knockDown(down.id, down.room.tick, 0, 0, 90);
+    down.send(Buttons.Flare);
+    expect(down.room.combat.stomping(down.a.id)).toBe(true);
+    const far = dogAtFeet(2.6);
+    far.send(Buttons.Flare);
+    expect(far.room.combat.stomping(far.a.id)).toBe(false);
+    const behind = dogAtFeet(-1.2);
+    behind.send(Buttons.Flare);
+    expect(behind.room.combat.stomping(behind.a.id)).toBe(false);
+    const nowhere = dogAtFeet(1);
+    nowhere.room.sim.players.get(nowhere.a.id)!.down = true;
+    nowhere.send(Buttons.Flare);
+    expect(nowhere.room.combat.stomping(nowhere.a.id)).toBe(false);
+  });
+
+  it('is called off, the dog let go, if the stomper is knocked down first', () => {
+    const { room, a, id, send } = dogAtFeet(1);
+    send(Buttons.Flare);
+    send(0, 6);
+    room.sim.players.get(a.id)!.down = true;
+    send(0, 2);
+    expect(room.combat.stomping(a.id)).toBe(false);
+    expect(room.dogs.pinned(a.id)).toBe(0);
+    const d = room.dogs.dogs.get(id)!;
+    expect(d.health).toBe(DOG_HEALTH);
+    expect(d.mode).not.toBe('pinned');
+  });
+
+  it('leaves nothing pinned or held if the stomper leaves the room mid-stomp', () => {
+    const { room, a, id, send } = dogAtFeet(1);
+    send(Buttons.Flare);
+    room.dogs.leave(a.id, room.tick);
+    expect(room.dogs.pinned(a.id)).toBe(0);
+    expect(room.dogs.dogs.get(id)!.mode).not.toBe('pinned');
   });
 });
 

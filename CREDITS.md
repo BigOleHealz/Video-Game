@@ -454,7 +454,7 @@ Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shu
 - Country Healy Trap
 - Scoopin Dung (Poppin) — Trash Thug Healz
 
-The home screen plays **Final Stand**, the owner's menu theme made with Suno and supplied by them, re-encoded to 128 kbps MP3 as `assets/audio/menu-final-stand.mp3`. Behind the menu loops a camera flight round the casino and the bay rendered from the game itself (`assets/video/menu-flight.mp4`, made by `tools/menu/`), and its type is [Saira Semi Condensed](https://fonts.google.com/specimen/Saira+Semi+Condensed) by the Saira Project Authors, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org) (the 600 and 800 Latin weights from Fontsource, in `packages/client/src/fonts/`).
+The home screen plays **Final Stand**, the owner's menu theme made with Suno and supplied by them, re-encoded to 128 kbps MP3 as `assets/audio/menu-final-stand.mp3`. Behind the menu loops one slow turn round all the islands, rendered from the game itself (`assets/video/menu-flight.mp4`, made by `tools/menu/`), and its type is [Saira Semi Condensed](https://fonts.google.com/specimen/Saira+Semi+Condensed) by the Saira Project Authors, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org) (the 600 and 800 Latin weights from Fontsource, in `packages/client/src/fonts/`).
 
 The sound effects listed below use edited mono recordings. Their source recordings carry the [CC0 1.0 public domain dedication](https://creativecommons.org/publicdomain/zero/1.0/).
 
@@ -1655,6 +1655,55 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Used as the light machine gun in Zombie Survival. Converted with `tools/assets/src/import-model.ts` (turned muzzle-forward, sized to 1.04 m). Nothing was remodelled or repainted.
+
+## Seabed life (assets/models/seabed)
+
+Built by tools/assets/src/make-seabed-life.ts from sources downloaded through the Sketchfab download API.
+
+### seabed/loggerhead
+
+"Loggerhead Turtle" by Ra_in_coat
+https://sketchfab.com/3d-models/loggerhead-turtle-42aaed2a8085424b9aeaa3f3394eeb3a
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A loggerhead sea turtle, rig and swim animation baked to the rest pose (flippers out) and removed. The game flaps the flippers in the vertex shader. Turned nose to -Z.
+
+### seabed/spiny-lobster
+
+"Panulirus longipes" by The Smithsonian Institution
+https://sketchfab.com/3d-models/panulirus-longipes-d7cc2b585ad943ef81274e014e6f745b
+Public domain (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A spiny lobster (Smithsonian specimen scan). The display board it was scanned on is cut away; reduced from 100k to 3.2k triangles, turned nose to -Z and tinted in game.
+
+### seabed/blue-crab
+
+"Blue crab" by C.J..Goldman
+https://sketchfab.com/3d-models/blue-crab-6cf206cdd27c4b42a0fc439ffb2e7505
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+An Atlantic blue crab (photogrammetry scan). Stray scan pieces removed, reduced from 421k to 3.2k triangles, turned to face -Z; coloured in game.
+
+### seabed/hermit-crab
+
+"CC0 ツメナガヨコバサミ Blue-stripped Hermit Crab" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-blue-stripped-hermit-crab-5ebe7794183346e998afb97b68021158
+Public domain (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A hermit crab in its shell (photogrammetry scan). The colour-calibration chart is cut away, the texture baked to vertex colours and the mesh reduced from 495k to 2.2k triangles.
+
+### seabed/cushion-star
+
+"Starfish" by Ian Christopher
+https://sketchfab.com/3d-models/starfish-645b4a2217ef452581428e0510d7e607
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A starfish (sea star), reduced from 204k to 1.2k triangles; coloured and patterned in game.
 
 ## weapon-icons (holster selector)
 

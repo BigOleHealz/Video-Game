@@ -16,6 +16,7 @@ import {
   type VolleyStateMessage,
 } from '@game/shared';
 import type { Pose } from './hoops';
+import { control, pressHint } from './input-hints';
 
 /** How far from the court (m) the scoreboard shows. */
 export const VOLLEY_WATCH_RADIUS = 24;
@@ -26,9 +27,9 @@ export type VolleySound = 'hit' | 'spike' | 'land';
 /** What the court tells the player standing at (x, y, z): the prompt to join or leave, or nothing. Pure, for tests. */
 export function volleyPrompt(s: VolleyStateMessage | null, me: number, x: number, y: number, z: number, onFoot: boolean, touch: boolean): string | null {
   if (!s || !onFoot) return null;
-  if (s.players.includes(me as never)) return touch ? 'HIT to serve and play the ball · LEAVE to stop' : 'Click to serve and play the ball · E to leave';
+  if (s.players.includes(me as never)) return `${control('fire', touch, 'HIT')} to serve and play the ball · ${control('leave', touch, 'LEAVE')} to stop`;
   if (!atVolleyCourt(x, y, z, JOIN_MARGIN) || !s.players.includes(0 as never)) return null;
-  return touch ? 'Tap PLAY for beach volleyball' : 'Press E to play beach volleyball';
+  return `${pressHint('use', touch, 'PLAY')} to play beach volleyball`;
 }
 
 /**
