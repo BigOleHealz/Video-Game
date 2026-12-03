@@ -25,6 +25,8 @@ import { DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PIT
 import { dogPrompt } from './dog-prompt';
 import { holdsSpeargun, Spears } from './speargun';
 import { GearUi } from './gear-ui';
+import { HolsterUi } from './holster-ui';
+import type { HolsterId } from './holsters';
 import { DrunkUi } from './drunk-ui';
 import { DrinkView } from './drink-view';
 import { bodySway, cameraWobble, DrunkInput, easeStrength } from './drunk-fx';
@@ -46,6 +48,7 @@ import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/ca
 import { heightAt } from './water/waves';
 import { VenueProps } from './venue-props';
 import { buildCity, ChunkSkin, INTERIOR_RANGE, Kit } from './kit/kit-view';
+import { SkinStore } from './kit/skin-store';
 import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
 import { GlassView, paneWallChunks } from './glass-view';
 import { CarGlassView } from './car-glass-view';
@@ -320,6 +323,43 @@ function deviceHints(): DeviceHints {
 }
 
 /** Interpolates a drawn pose; a jump over 4 m (teleport, getting in or out) snaps. */
+/** Where each holster is worn: a bone, or the midpoint of two (holster-ui.ts draws a line from its card to here). */
+const HOLSTER_BONES: Record<HolsterId, readonly string[]> = {
+  back: ['Bip01_Spine2'],
+  pack: ['Bip01_Neck'],
+  shoulder: ['Bip01_R_UpperArm'],
+  hip: ['Bip01_R_Thigh', 'Bip01_Pelvis'],
+  hands: ['Bip01_R_Hand'],
+  wrist: ['Bip01_L_Forearm'],
+  chest: ['Bip01_Spine1', 'Bip01_L_UpperArm'],
+};
+const boneAt = new THREE.Vector3();
+const boneSum = new THREE.Vector3();
+
+/** Our holsters on screen (px), from the avatar's bones; null without a body. Each holster left out if it's behind the camera. */
+function holsterAnchors(avatar: THREE.Object3D | undefined, camera: THREE.Camera): Partial<Record<HolsterId, { x: number; y: number }>> | null {
+  if (!avatar || !avatar.visible) return null;
+  avatar.updateMatrixWorld(true);
+  camera.updateMatrixWorld();
+  const out: Partial<Record<HolsterId, { x: number; y: number }>> = {};
+  for (const [id, names] of Object.entries(HOLSTER_BONES) as [HolsterId, readonly string[]][]) {
+    boneSum.set(0, 0, 0);
+    let n = 0;
+    for (const name of names) {
+      const bone = avatar.getObjectByName(name) ?? avatar.getObjectByName(name.replace(/_/g, ' '));
+      if (!bone) continue;
+      bone.getWorldPosition(boneAt);
+      boneSum.add(boneAt);
+      n++;
+    }
+    if (!n) continue;
+    boneSum.divideScalar(n).project(camera);
+    if (boneSum.z >= 1 || boneSum.z <= -1) continue;
+    out[id] = { x: ((boneSum.x + 1) / 2) * innerWidth, y: ((1 - boneSum.y) / 2) * innerHeight };
+  }
+  return out;
+}
+
 /** Our own airspeed for the wind's roar (audio/wind-rush.ts): falling, flying a wingsuit or under canopy. Null on the ground. */
 function windOf(p: PlayerState | undefined): WindSound | null {
   if (!p || !isFalling(p)) return null;
@@ -489,6 +529,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let streamer: CellStreamer | null = null;
   /** Rebuilds the cells whose towers were damaged or rebuilt since the last call (set up with the kit). */
   let reloadCells = (): void => {};
+  let skinStore: SkinStore | null = null;
+  disposers.push(() => skinStore?.dispose());
   /** For tests: how many tower cells were rebuilt, and how long the last batch took (ms, on the main thread). */
   const towerReloads = { count: 0, ms: 0 };
   // Without the kit (dev capsules, e2e without built assets) every chunk is a plain box: nothing is chunked.
@@ -515,10 +557,24 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const reloads = new Set<string>();
     // Damaged, or a window shot out (a hole to climb in through): its upper floors are drawn as chunks with their rooms.
     const opened = (b: (typeof towers)[number]): boolean => sim.destruction.downIn(b) > 0 || sim.windowOpenIn(b.id);
+    // Each walk-in's chunked walls and rooms, kept while its cell is loaded; a tower hit for the first time has its walls
+    // cut in a worker before its cell is rebuilt, so the hit doesn't stall the frame (kit/skin-store.ts).
+    // (Rooms as the cell skin draws them: Low's lean furniture, kit-view.ts.)
+    skinStore = new SkinStore(kit.pieces, layout, sim.destruction, { ...VenueProps.models(assets, profile.tier), lean: profile.tier === 'low' }, () => new Worker(new URL('./kit/skin-worker.ts', import.meta.url), { type: 'module' }));
+    const preparing = new Set<number>();
     refreshTowers = () => {
       for (const b of towers) {
         if (opened(b) === chunkedTowers.has(b.index)) continue;
         const { cx, cz } = cellOf(b.footprint.x, b.footprint.z);
+        if (opened(b) && skinStore?.async && !skinStore.ready(b) && streamer?.has(cx, cz)) {
+          if (preparing.has(b.index)) continue;
+          preparing.add(b.index);
+          void skinStore.prepare(b).then(() => {
+            preparing.delete(b.index);
+            refreshTowers();
+          });
+          continue;
+        }
         reloads.add(`${cx},${cz}`);
       }
     };
@@ -534,6 +590,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       reloads.clear();
       towerReloads.ms = performance.now() - t;
     };
+    const cellWalkIns = new Map<string, { owner: object; ids: number[] }>();
+    const retainSkins = (): void => skinStore?.retain(new Set([...cellWalkIns.values()].flatMap((c) => c.ids)));
     towerState = () => towers.map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: chunkedTowers.has(b.index) }));
     streamer = new CellStreamer((cx, cz) => {
       const inCell = byCell.get(cellKey(cx, cz)) ?? [];
@@ -557,7 +615,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         return w ? [[b.id, w] as const] : [];
       }));
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged, stairs) : null;
-      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier)) : null;
+      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier), skinStore ?? undefined) : null;
+      // A cell with a tower is rebuilt when the tower is hit or rebuilt: it keeps its walk-ins' skins in the store, so
+      // that rebuild reuses them (a rebuild of the cell takes over the entry first). Other cells keep nothing there.
+      const owner = {};
+      const key = cellKey(cx, cz);
+      if (walkIns.some((b) => b.ground > 0)) cellWalkIns.set(key, { owner, ids: walkIns.map((b) => b.index) });
+      retainSkins();
       if (city) group.add(city.group);
       if (chunked) {
         group.add(chunked.group);
@@ -575,6 +639,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           chunked?.update(distance);
         },
         dispose: () => {
+          if (cellWalkIns.get(key)?.owner === owner) {
+            cellWalkIns.delete(key);
+            retainSkins();
+          }
           if (city) glassView.detach(city.group);
           if (chunked) glassView.detach(chunked.group);
           city?.dispose();
@@ -1322,6 +1390,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
   /** Gear: the dive desk's scuba set and the quartermaster's jetpack, their switches, and the tank and mask (or the pack) on whoever wears one. */
   const gearUi = new GearUi((action, item) => connection.sendGear(action, item), detectTouch(location.search), hasBase(layout));
+  // Tab (or the phone's weapon chip): every holster on the body, a flick to pick, let go to draw (holster-ui.ts).
+  const holsterUi = new HolsterUi({ equip: (weapon) => { input.touch.pick = weapon; }, toggleJetpack: () => gearUi.switchItem('jetpack') }, touchUi);
+  input.onHolster = (down) => holsterUi.key(down);
+  const holsterLook = (dx: number, dy: number): void => holsterUi.look(dx, dy);
   const scubaView = new ScubaView();
   /** The jetpack (shared jetpack.ts): the pack and its flames on every wearer, the flying pose's lean, and our fuel gauge. */
   const jetpackView = new JetpackView(profile.water.refraction);
@@ -2613,6 +2685,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Use a buy point (an index into ZOMBIE_SHOP), as E or the BUY button does. */
     zombieBuy: (spot: number) => connection.sendZombieBuy(spot),
     get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
+    /** The holster selector: open, and what's picked. `holsterFlick` picks a holster as a mouse flick would (headless has no pointer lock). */
+    get holsters() { return { open: holsterUi.open, ...holsterUi.picked }; },
+    holsterFlick: (id: HolsterId) => holsterUi.flick(id),
     /** The jetpack: ours (worn, flying, fuel units, exhaust thrust), the gauge on screen, and how many packs are drawn. */
     get jetpack() {
       const me = predictor?.state;
@@ -2871,7 +2946,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get walkIns() { return sim.destruction.buildings.map((b) => ({ id: b.id, index: b.index, x: b.footprint.x, z: b.footprint.z, w: b.footprint.w, d: b.footprint.d, h: b.footprint.h, doors: b.plan.doors, rooms: b.plan.rooms.length, furniture: b.plan.furniture.length, chunks: b.count, down: sim.destruction.downIn(b) })); },
     get skins() { return skins.size; },
     /** The towers (destructible upper floors): how much of each is down, and whether its cell draws it chunked. */
-    get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms }; },
+    get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms, skins: skinStore ? { ...skinStore.counts, ...skinStore.cached } : null }; },
     breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); refreshDoorGlass(); return ids.length; },
     /** A round landing at a point, on this client only (screenshots): a hole if it's on a standing pane. */
     shootGlass(x: number, y: number, z: number) { return glassView.shots([{ to: [x, y, z], target: 0 }]); },
@@ -3920,7 +3995,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
     const baseDistance = zoomMode ? cameraZoom.distance(zoomMode, frameDt) : 3.2;
     const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
-    const distance = ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance;
+    // The holster selector open on foot brings the camera in a little, so the body (and where each holster is worn) reads.
+    const holsterIn = zoomMode === 'foot' || zoomMode === 'indoor' ? 1 - 0.3 * holsterUi.blend : 1;
+    const distance = (ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance) * holsterIn;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
@@ -4675,6 +4752,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
     if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reserve: zombieRoom ? zombieUi.reserve(selfSnap.weapon) : undefined, armor: zombieRoom ? (zombieUi.latest?.armor ?? 0) / ZOMBIE_ARMOR_MAX : undefined, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own ? fuelOf(own) : undefined, pump: own ? fuelSiteAt(own, isBoat(own))?.name : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow || !!droneNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, sport: hoops.isPlaying(playerId) || volley.isPlaying(playerId), swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    // The holster selector: on foot everything, in a seat the window weapons, off where the hands or keys are busy.
+    {
+      const me = predictor?.state;
+      const seat = me?.vehicle ? predictor?.vehicle : undefined;
+      const busy = !selfSnap || selfSnap.health <= 0 || !!selfSnap.down || !me || flying || !!droneNow || isWing(me) || seatedNow || mapUi.isOpen || input.mortarLaid || (!!seat && (isTank(seat) || isHimars(seat)) && seat.driver === playerId);
+      const mode = busy ? 'off' : me.vehicle ? 'compact' : 'body';
+      holsterUi.frame({ mode, owned: selfSnap?.owned ?? 0, inHand: selfSnap?.weapon ?? -1, hasJetpack: gearUi.owns('jetpack'), jetpackOn: gearUi.wears('jetpack'), anchors: mode === 'body' && holsterUi.open ? holsterAnchors(avatars.get(playerId), camera) : null }, frameDt);
+      input.lookSink = holsterUi.open && !touchUi ? holsterLook : null;
+    }
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
         const v = id === driving ? own : vehicles.find((q) => q.id === id);
@@ -5136,6 +5222,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     wingsuitView.dispose();
     jetWingView.dispose();
     gearUi.dispose();
+    holsterUi.dispose();
+    input.onHolster = input.lookSink = null;
     drunkUi.dispose();
     drinkView.dispose();
     audio.dispose();

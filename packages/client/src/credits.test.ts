@@ -13,7 +13,7 @@ describe('credits search', () => {
   });
 
   it('has the generated data the screen shows', () => {
-    expect(data.groups.map((g) => g.id)).toEqual(['models', 'characters', 'materials', 'sounds', 'music', 'software']);
+    expect(data.groups.map((g) => g.id)).toEqual(['models', 'characters', 'materials', 'sounds', 'music', 'icons', 'software']);
     expect(data.groups.every((g) => g.entries.length > 0)).toBe(true);
   });
 });
