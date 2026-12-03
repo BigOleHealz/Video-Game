@@ -158,7 +158,7 @@ export function showHome(options: HomeOptions): () => void {
     <button type="button" class="home-music" aria-pressed="true" hidden></button></header>
   <div class="home-in">
     <section class="home-main">
-      <div class="home-hero"><div class="home-advisory">Radar online</div><h1></h1></div>
+      <div class="home-hero"><div class="home-advisory">New Gretna · Radar online</div><h1></h1></div>
       <div class="home-pick">
         <div class="home-notice" hidden></div>
         <div class="home-invites"></div>
