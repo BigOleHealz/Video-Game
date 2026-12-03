@@ -1,0 +1,208 @@
+name: Feature request build
+
+# Builds one player feature request (docs/FEATURE-REQUESTS.md, "Builds"). Started only by the
+# game server's dispatcher (workflow_dispatch with a token that can do nothing else), with the
+# owner-approved spec, never the player's own words. Not part of the merge gate.
+#
+# Two jobs on two throwaway runners, so code the agent wrote never runs next to a credential that
+# can push:
+# - `build` runs the agent and the checks. Its only secret is FR_ANTHROPIC_API_KEY (a separate
+#   Anthropic workspace with its own spend limit). The checkout keeps no git credentials and the
+#   job's token can only read. It hands over the change as a patch artifact.
+# - `publish` runs none of that code: on a clean checkout it applies the patch, refuses protected
+#   paths and new dependencies, pushes a branch, opens the PR and tells the game server.
+# Every input reaches scripts through env vars, never pasted into a script.
+#
+# Repository settings it needs: secrets FR_ANTHROPIC_API_KEY and FR_CALLBACK_SECRET, variable
+# FR_SERVER_URL (the game server's https URL), and a `feature-request` label.
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id: { description: Feature request id (UUID), required: true, type: string }
+      run_key: { description: Run key the server matches the callback to, required: true, type: string }
+      tier: { description: small, medium or large, required: true, type: string }
+      budget_usd: { description: Compute cap in dollars, required: true, type: string }
+      max_turns: { description: Agent turn cap, required: true, type: string }
+      timeout_minutes: { description: Job time cap, required: true, type: string }
+      spec_b64: { description: The owner-approved spec, base64, required: true, type: string }
+      requester: { description: Username to credit, required: false, type: string, default: '' }
+
+# One build at a time; a second waits rather than cancelling the first.
+concurrency:
+  group: feature-build
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REQUEST_ID: ${{ inputs.request_id }}
+  RUN_KEY: ${{ inputs.run_key }}
+  TIER: ${{ inputs.tier }}
+  BUDGET_USD: ${{ inputs.budget_usd }}
+  MAX_TURNS: ${{ inputs.max_turns }}
+  TIMEOUT_MINUTES: ${{ inputs.timeout_minutes }}
+  SPEC_B64: ${{ inputs.spec_b64 }}
+  REQUESTER: ${{ inputs.requester }}
+
+jobs:
+  build:
+    name: Build with Claude Code
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+    permissions:
+      contents: read
+    outputs:
+      cost: ${{ steps.agent.outputs.cost }}
+      reason: ${{ steps.agent.outputs.reason || steps.checks.outputs.reason }}
+    steps:
+      - name: Check inputs
+        run: |
+          [[ "$REQUEST_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "::error::bad request_id"; exit 1; }
+          [[ "$RUN_KEY" =~ ^fr[0-9]{1,7}-[0-9a-f]{8}$ ]] || { echo "::error::bad run_key"; exit 1; }
+          [[ "$TIER" =~ ^(small|medium|large)$ ]] || { echo "::error::bad tier"; exit 1; }
+          [[ "$BUDGET_USD" =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ ]] || { echo "::error::bad budget"; exit 1; }
+          [[ "$MAX_TURNS" =~ ^[0-9]{1,4}$ ]] || { echo "::error::bad max_turns"; exit 1; }
+          [[ "$TIMEOUT_MINUTES" =~ ^[0-9]{1,3}$ ]] || { echo "::error::bad timeout"; exit 1; }
+          echo "$SPEC_B64" | base64 -d > "$RUNNER_TEMP/spec.md"
+          [ -s "$RUNNER_TEMP/spec.md" ] && [ "$(wc -c < "$RUNNER_TEMP/spec.md")" -le 24000 ] || { echo "::error::bad spec"; exit 1; }
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build with Claude Code
+        id: agent
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.FR_ANTHROPIC_API_KEY }}
+        run: |
+          cat .github/feature-request/prompt.md "$RUNNER_TEMP/spec.md" > "$RUNNER_TEMP/prompt.md"
+          # Leave time after the agent for the checks and the hand-over.
+          agent_minutes=$(( TIMEOUT_MINUTES > 20 ? TIMEOUT_MINUTES - 12 : TIMEOUT_MINUTES / 2 ))
+          set +e
+          timeout "${agent_minutes}m" npx -y @anthropic-ai/claude-code@2.1.335 -p "$(cat "$RUNNER_TEMP/prompt.md")" \
+            --model claude-opus-5-5 \
+            --output-format json \
+            --max-turns "$MAX_TURNS" \
+            --max-budget-usd "$BUDGET_USD" \
+            --dangerously-skip-permissions \
+            --disallowedTools "WebFetch WebSearch" \
+            > "$RUNNER_TEMP/agent.json"
+          status=$?
+          set -e
+          cost=$(jq -r '.total_cost_usd // 0' "$RUNNER_TEMP/agent.json" 2>/dev/null || echo 0)
+          subtype=$(jq -r '.subtype // "unknown"' "$RUNNER_TEMP/agent.json" 2>/dev/null || echo unknown)
+          echo "cost=$cost" >> "$GITHUB_OUTPUT"
+          echo "Agent exit $status, result $subtype, cost \$$cost"
+          if [ "$status" -ne 0 ] || [ "$subtype" != "success" ]; then
+            echo "reason=The build agent stopped early ($subtype)" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Typecheck, lint and unit tests
+        id: checks
+        run: |
+          if ! (pnpm typecheck && pnpm lint && pnpm test); then
+            echo "reason=Typecheck, lint or unit tests failed" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Hand over the change
+        run: |
+          mkdir -p "$RUNNER_TEMP/handover"
+          git add -A
+          git diff --cached --binary HEAD > "$RUNNER_TEMP/handover/change.patch"
+          jq -r '.result // empty' "$RUNNER_TEMP/agent.json" | head -c 20000 > "$RUNNER_TEMP/handover/summary.md" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feature-request-change
+          path: ${{ runner.temp }}/handover
+          retention-days: 7
+
+  publish:
+    name: Open the pull request
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      FR_SERVER_URL: ${{ vars.FR_SERVER_URL }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # Copies of the trusted scripts from main, taken before the patch can change anything.
+      - run: cp -r .github/feature-request "$RUNNER_TEMP/trusted"
+
+      - uses: actions/download-artifact@v4
+        if: needs.build.result == 'success'
+        with:
+          name: feature-request-change
+          path: ${{ runner.temp }}/handover
+
+      - name: Apply, check, push and open the pull request
+        id: pr
+        if: needs.build.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RUN_KEY" =~ ^fr[0-9]{1,7}-[0-9a-f]{8}$ ]] || exit 1
+          [[ -z "$REQUESTER" || "$REQUESTER" =~ ^[A-Za-z0-9_]{1,24}$ ]] || REQUESTER=""
+          branch="feature-request-${RUN_KEY#fr}"
+          if ! git apply --index --binary "$RUNNER_TEMP/handover/change.patch"; then
+            echo "reason=The change didn't apply cleanly" >> "$GITHUB_OUTPUT"; exit 1
+          fi
+          if ! node "$RUNNER_TEMP/trusted/check-diff.mjs" > "$RUNNER_TEMP/paths.txt"; then
+            cat "$RUNNER_TEMP/paths.txt"
+            echo "reason=Refused: $(head -c 200 "$RUNNER_TEMP/paths.txt" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"; exit 1
+          fi
+          cat "$RUNNER_TEMP/paths.txt"
+          echo "$SPEC_B64" | base64 -d > "$RUNNER_TEMP/spec.md"
+          title=$(head -n 1 "$RUNNER_TEMP/spec.md" | tr -d '\r' | cut -c1-72)
+          git config user.name "feature-request-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b "$branch"
+          git commit -q -m "Feature request: $title" -m "Built from the owner-approved spec for request $REQUEST_ID."
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$branch"
+          credit=""
+          [ -n "$REQUESTER" ] && credit="Requested by **$REQUESTER**. "
+          {
+            echo "Player feature request, built by Claude Code from the owner-approved spec. ${credit}**Only the owner merges this PR.**"
+            echo
+            echo "Tier: $TIER · compute cap \$$BUDGET_USD · cost \$${{ needs.build.outputs.cost }} · [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            echo
+            echo "## Approved spec"
+            echo
+            cat "$RUNNER_TEMP/spec.md"
+            echo
+            echo "## What the agent says it did"
+            echo
+            cat "$RUNNER_TEMP/handover/summary.md"
+          } > "$RUNNER_TEMP/body.md"
+          number=$(jq -n --arg t "Feature request: $title" --arg h "$branch" --rawfile b "$RUNNER_TEMP/body.md" '{title: $t, head: $h, base: "main", body: $b}' \
+            | gh api "repos/$GITHUB_REPOSITORY/pulls" --input - --jq .number)
+          gh api "repos/$GITHUB_REPOSITORY/issues/$number/labels" -f "labels[]=feature-request" > /dev/null || true
+          # Pushes made with the workflow token don't start other workflows; a dispatch does.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" -f ref="$branch" || true
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Tell the game server
+        if: always()
+        env:
+          FR_CALLBACK_SECRET: ${{ secrets.FR_CALLBACK_SECRET }}
+          BUILD_OK: ${{ steps.pr.outputs.number != '' }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          COST_USD: ${{ needs.build.outputs.cost }}
+          REASON: ${{ needs.build.outputs.reason || steps.pr.outputs.reason || (needs.build.result == 'cancelled' && 'The build was cancelled or ran out of time') || (needs.build.result != 'success' && 'The build job failed') || '' }}
+        run: node "$RUNNER_TEMP/trusted/callback.mjs"
