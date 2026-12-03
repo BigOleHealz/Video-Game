@@ -385,7 +385,7 @@ export class ChunkSkin {
   /** The storey the camera is in, by building index, for the buildings it is inside (or -1: near, outside). */
   private storeyOf = new Map<number, number>();
 
-  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity, chunked: (b: DestructibleBuilding) => boolean = () => true) {
+  constructor(kit: Kit, layout: BlockLayout, private destruction: Destruction, buildings: readonly DestructibleBuilding[], private lod: { distance: number } = { distance: Infinity }, private interiorRange = Infinity, chunked: (b: DestructibleBuilding) => boolean = () => true, furnitureShadows = true) {
     this.group.name = 'kit-destructible';
     this.buildings = buildings;
     this.ids = new Set(buildings.map((b) => b.index));
@@ -405,7 +405,9 @@ export class ChunkSkin {
     // Fixed dressing (the café's counter and tables) never falls.
     const inside = assemble(kit.pieces, placements.filter((p) => p.interior));
     meshes(this.group, kit, inside, this.geometries);
-    for (const [name, part] of buildInteriors(buildings, chunks)) this.interior.push(this.add(name === 'plaster' || name === 'tile' ? kit.roomMaterial(name) : kit.material(name), part, `room-${name}`, true));
+    // Furniture and floors (everything but the plaster walls and ceilings) cast shadows only on Medium and up: on Low the
+    // sun's shadow pass would draw every room's furniture a second time, for shadows that only fall through windows.
+    for (const [name, part] of buildInteriors(buildings, chunks)) this.interior.push(this.add(name === 'plaster' || name === 'tile' ? kit.roomMaterial(name) : kit.material(name), part, `room-${name}`, furnitureShadows || name === 'plaster'));
     this.caps = buildCaps(chunks.filter((c) => c.kind !== 'partition' && this.chunked.has(destruction.buildingOf(c.id).index)));
     // Only faces that are real cuts (something touches across them) need a core cap.
     const keep = this.caps.part.keys.map((k) => (this.caps.across.get(k)?.length ?? 0) > 0);

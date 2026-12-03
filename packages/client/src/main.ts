@@ -523,7 +523,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
-      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id)) : null;
+      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low') : null;
       if (city) group.add(city.group);
       if (chunked) {
         group.add(chunked.group);
