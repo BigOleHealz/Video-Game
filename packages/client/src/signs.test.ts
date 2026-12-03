@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { MAINLAND } from '@game/shared';
+import { MAINLAND, venueOf } from '@game/shared';
 import { signPoses } from './signs';
 
 describe('signPoses', () => {
   const poses = signPoses(MAINLAND);
 
   it('signs every named building except Club Lucero (which has its own neon), destructible ones included', () => {
-    const named = MAINLAND.buildings.filter((b) => b.name && b.kind !== 'club').map((b) => b.id);
+    const named = MAINLAND.buildings.filter((b) => (b.name || (b.destructible && venueOf(b.id))) && b.kind !== 'club').map((b) => b.id);
     expect(new Set(poses.map((p) => p.id))).toEqual(new Set(named));
     // A walk-in building's sign comes down while it is damaged (Signs.setHidden), so it can carry one.
     expect(poses.some((p) => p.id === 'cafe')).toBe(true);
