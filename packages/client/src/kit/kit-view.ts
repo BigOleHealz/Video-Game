@@ -5,7 +5,7 @@ import type { AssetLibrary } from '../assets';
 import type { QualityProfile } from '../quality';
 import { assemble, hexToLinear, type KitPieces, type MergedPart, type PiecePart } from './assemble';
 import { compactIndex, cutOut, VERTEX_STRIDE, type Caps, type ChunkedPart, type CutBox } from './chunk-skin';
-import { planBuilding, storeys, walkInBase, walkInFloor } from './plan';
+import { planBuilding, storeys, towerWalkIn } from './plan';
 import { SHADOW_ONLY_LAYER, shadowProxy } from '../shadow-casters';
 import { lodLevel, shellGeometry } from './shell';
 import { buildInteriors, fixedOf, NO_MODELS, type Modelled } from './interior';
@@ -283,10 +283,9 @@ export function buildCity(kit: Kit, layout: BlockLayout, lod: { distance: number
   const group = new THREE.Group();
   group.name = 'kit-city';
   // Walk-in buildings (Lantern Point's mansions) and bespoke ones draw themselves. An intact tower is drawn whole here,
-  // like any other building; a damaged one only up to its destructible floors (`lower`), which a ChunkSkin draws.
-  const buildings = layout.buildings.filter((b) => (!b.destructible || walkInBase(b) > 0) && !b.open && !b.bespoke);
+  // like any other building; a damaged one (`lower`) not at all: a ChunkSkin draws it, cut into its chunks.
+  const buildings = layout.buildings.filter((b) => (!b.destructible || towerWalkIn(b)) && !b.open && !b.bespoke && !lower.has(b.id));
   const slices = new Map<string, readonly [number, number]>();
-  for (const b of buildings) if (lower.has(b.id)) slices.set(b.id, [0, walkInFloor(b)]);
   // An intact tower's stair comes out on its roof: its roof units keep clear of the bulkhead (as its ChunkSkin's do when
   // it is damaged), and the opening is cut out of the kit's roof deck. The bulkhead itself is drawn with its rooms.
   const holes: CutBox[] = [];
@@ -415,8 +414,7 @@ export class ChunkSkin {
     // part, kept per building by the session's SkinStore so a cell rebuilt for one tower doesn't redo its neighbours.
     const shells = cut.map((b) => source.shell(b));
     for (const [name, part] of mergeByMaterial(shells.map((s) => s.shell))) this.parts.push(this.add(kit.material(name), part, name, true));
-    // Fixed dressing (the café's counter and tables) never falls. (A tower's upper floors only: its storeys below are
-    // drawn whole with the kit city, buildCity's `lower`.)
+    // Fixed dressing (the café's counter and tables) never falls.
     const inside = assemble(kit.pieces, cut.flatMap((b) => chunkedPlacements(b, layout)).filter((p) => p.interior));
     meshes(this.group, kit, inside, this.geometries);
     // Furniture and floors (everything but the plaster walls and ceilings) cast shadows only on Medium and up: on Low the
@@ -436,15 +434,15 @@ export class ChunkSkin {
     this.group.userData.realRooms = true;
     for (const b of buildings) {
       const light = new THREE.PointLight(0xffc690, 0, Math.max(b.footprint.w, b.footprint.d) * 1.2, 2);
-      // In a damaged tower, on its first destructible floor; otherwise in the street floor (a tower's lobby).
-      light.position.set(b.footprint.x, b.ground > 0 && this.chunked.has(b.index) ? b.ground + 2.2 : storeys(b.footprint.h).ground - 1.3, b.footprint.z);
+      // In the street floor (a tower's lobby).
+      light.position.set(b.footprint.x, storeys(b.footprint.h).ground - 1.3, b.footprint.z);
       // Point lights may come and go freely: the scene's light pool (light-pool.ts) only ever draws its fixed slots.
       this.group.add(light);
       this.lights.push({ light, building: b });
     }
     // The far level: a shell box per building, drawn only for the intact ones. (A tower drawn here is damaged: an intact
     // one is the kit city's.)
-    this.shelled = cut.filter((b) => b.ground === 0);
+    this.shelled = cut.filter((b) => !b.plan.tower);
     if (Number.isFinite(lod.distance) && this.shelled.length) {
       const sg = shellGeometry(layout, this.shelled.map((b) => b.footprint));
       const g = new THREE.BufferGeometry();
@@ -584,7 +582,7 @@ export class ChunkSkin {
         const f = b.footprint;
         const flat = Math.hypot(Math.max(0, Math.abs(x - f.x) - f.w / 2), Math.max(0, Math.abs(z - f.z) - f.d / 2));
         const range = this.interiorRange + (this.inside.has(b.index) || this.storeyOf.has(b.index) ? 4 : 0);
-        if (b.ground > 0) {
+        if (b.plan.tower) {
           // A tower: its lobby when near, and the storeys round the camera's when the camera is inside.
           const r = b.plan.inner;
           const lv = b.plan.levels;
@@ -595,10 +593,10 @@ export class ChunkSkin {
             while (storey + 1 < lv.length && y >= lv[storey + 1]!.floor) storey++;
             storeyOf.set(b.index, storey);
           } else if (flat < range && y < lv[1]!.floor + 6) storeyOf.set(b.index, -1);
-          // A damaged tower's cut upper floors show their rooms through the breach: how far the camera is from them, height included.
+          // A damaged tower, cut here, shows its rooms through the breach: how far the camera is from them, height included.
           if (!this.chunked.has(b.index)) continue;
         }
-        const dy = b.ground > 0 ? Math.max(0, b.ground - y, y - f.h) : 0;
+        const dy = b.plan.tower ? Math.max(0, y - f.h) : 0;
         if (Math.hypot(flat, dy) < range) near.add(b.index);
       }
     }
@@ -612,7 +610,7 @@ export class ChunkSkin {
 
   /** The buildings (layout ids) whose street-floor rooms are drawn now: their storefronts' painted rooms hide. */
   nearIds(out: Set<string>): void {
-    for (const b of this.buildings) if (b.ground === 0 ? this.inside.has(b.index) : this.storeyShows(b.index, 0)) out.add(b.id);
+    for (const b of this.buildings) if (!b.plan.tower ? this.inside.has(b.index) : this.inside.has(b.index) || this.storeyShows(b.index, 0)) out.add(b.id);
   }
 
   /** Whether storey `storey` of a tower shows: round the camera's storey when it is inside, the lobby when it is near. */
@@ -658,29 +656,25 @@ export class ChunkSkin {
     };
     const visible = (key: number) => {
       if (key < 0) {
-        // A storey that never falls (fixedKey): a low-rise building's street floor, or a tower's fixed storeys.
+        // A storey that never falls (fixedKey): the street floor and what stands on it.
         const { building: index, storey } = fixedOf(key);
         const b = d.buildings[index]!;
-        if (b.ground === 0) return this.inside.has(index) && !isBuried(index);
-        // A tower's floor under its destructible part is buried under its collapse mound once the floors above have
-        // come down on it, and shows from anywhere while they are cut here (the kit block below it has no top).
-        if (storey === b.plan.base) {
-          if (isBuried(index)) return false;
-          if (this.chunked.has(index) && (this.inside.has(index) || this.damaged.has(index))) return true;
-        }
-        return this.storeyShows(index, storey);
+        if (isBuried(index)) return false;
+        if (this.inside.has(index)) return true;
+        return b.plan.tower && this.storeyShows(index, storey);
       }
       // Otherwise the chunk the surface belongs to.
       if (!d.isAlive(key)) return false;
       const index = d.buildingOf(key).index;
       if (this.inside.has(index)) return true;
       const b = d.buildings[index]!;
-      if (b.ground === 0) return false;
+      if (!b.plan.tower) return false;
       // An intact tower's roof bulkhead stands out on its roof, over the kit city's: it shows whenever the cell is near.
       const c = d.chunks[key]!;
       if (this.level === 0 && c.kind === 'partition' && c.y - c.hy >= b.plan.storeys.roof - 0.01) return true;
-      // Its upper rooms (behind the kit city's walls): only round the camera inside it.
-      return this.storeyShows(index, c.storey);
+      // Its rooms (behind the kit city's walls): only round the camera inside it, or its lobby from near outside. A slab
+      // is the floor of its storey and the ceiling of the one below.
+      return this.storeyShows(index, c.storey) || (c.kind === 'slab' && this.storeyShows(index, c.storey - 1));
     };
     for (const p of this.interior) this.write(p, visible);
     this.writeShadow();
@@ -693,7 +687,127 @@ export class ChunkSkin {
     p.mesh.visible = n > 0;
   }
 
+  /** The falling block's meshes, one per part, made on first use and kept (their index is rewritten for each fall). */
+  private blockParts: { source: SkinPart; index: THREE.BufferAttribute; geometry: THREE.BufferGeometry }[] | null = null;
+  private block: { pivot: THREE.Group; t: number; depth: number; tilt: THREE.Vector3; topple: SkinTopple | null } | null = null;
+
+  /**
+   * Building `index`'s chunks `ids` fell together (a storey failed): draws them as one block that drops into the ground
+   * (blockDrop) with a seeded lean, instead of leaving them to vanish. The block's geometry is the skin's own vertex
+   * buffers with an index of its own (no copy, no upload): one draw per material while it falls, none after. False if
+   * this skin doesn't draw the building cut into its chunks.
+   */
+  fall(index: number, ids: ReadonlySet<number>, seed: number, topple?: SkinTopple): boolean {
+    if (!this.chunked.has(index) || this.level !== 0) return false;
+    this.endFall();
+    if (!this.blockParts) {
+      this.blockParts = [];
+      const pivot = new THREE.Group();
+      pivot.name = 'kit-chunks:block';
+      const inner = new THREE.Group();
+      pivot.add(inner);
+      for (const source of [...this.parts, this.capPart, ...this.interior]) {
+        const geometry = new THREE.BufferGeometry();
+        for (const name of ['position', 'normal', 'uv', 'color']) geometry.setAttribute(name, source.geometry.getAttribute(name));
+        const index = new THREE.BufferAttribute(new Uint32Array(source.part.vertices.length / VERTEX_STRIDE), 1);
+        geometry.setIndex(index);
+        geometry.setDrawRange(0, 0);
+        geometry.boundingSphere = source.geometry.boundingSphere?.clone() ?? null;
+        this.geometries.push(geometry);
+        const mesh = new THREE.Mesh(geometry, source.mesh.material);
+        mesh.name = `${source.mesh.name}:block`;
+        mesh.frustumCulled = false;
+        mesh.receiveShadow = true;
+        inner.add(mesh);
+        this.blockParts.push({ source, index, geometry });
+      }
+      pivot.visible = false;
+      this.group.add(pivot);
+      this.block = { pivot, t: 0, depth: 0, tilt: new THREE.Vector3(), topple: null };
+    }
+    const b = this.destruction.buildings[index]!;
+    let top = 0;
+    for (const id of ids) {
+      const c = this.destruction.chunks[id]!;
+      top = Math.max(top, c.y + c.hy);
+    }
+    const rooms = this.inside.has(index);
+    let drawn = 0;
+    for (const p of this.blockParts) {
+      const isRoom = this.interior.includes(p.source);
+      const isCap = p.source === this.capPart;
+      const n = isRoom && !rooms ? 0 : compactIndex(p.source.part, (key) => ids.has(isCap ? Math.floor(key / 6) : key), p.index.array as Uint32Array);
+      p.index.needsUpdate = true;
+      p.geometry.setDrawRange(0, n);
+      drawn += n;
+    }
+    if (!drawn) return false;
+    const block = this.block!;
+    const f = b.footprint;
+    // Turned about its foot's middle (a drop: it leans a little one way as it goes, seeded, so every client agrees), or
+    // about its hinge (a topple).
+    const [px, py, pz] = topple ? [topple.x, topple.y, topple.z] : [f.x, 0, f.z];
+    block.pivot.position.set(px, py, pz);
+    (block.pivot.children[0] as THREE.Group).position.set(-px, -py, -pz);
+    block.topple = topple ?? null;
+    const a = ((seed * 2654435761) >>> 0) / 4294967296 * Math.PI * 2;
+    block.tilt.set(Math.cos(a), 0, Math.sin(a)).multiplyScalar(BLOCK_LEAN);
+    block.t = 0;
+    block.depth = top + 1;
+    block.pivot.rotation.set(0, 0, 0);
+    block.pivot.visible = true;
+    return true;
+  }
+
+  /** Moves the falling block on (the debris view calls this every frame). */
+  step(dt: number): void {
+    const block = this.block;
+    if (!block?.pivot.visible) return;
+    block.t += dt;
+    const topple = block.topple;
+    if (topple) {
+      if (topple.done()) return this.endFall();
+      // Toward +x the top turns about -z; toward +z, about +x.
+      const theta = topple.angle();
+      block.pivot.rotation.set(topple.dir === 2 ? theta : topple.dir === 3 ? -theta : 0, 0, topple.dir === 0 ? -theta : topple.dir === 1 ? theta : 0);
+      return;
+    }
+    const drop = blockDrop(block.t);
+    if (drop > block.depth) return this.endFall();
+    const lean = Math.min(1, block.t / 1.5);
+    block.pivot.position.y = -drop;
+    block.pivot.rotation.set(block.tilt.x * lean, 0, block.tilt.z * lean);
+  }
+
+  private endFall(): void {
+    if (!this.block) return;
+    this.block.pivot.visible = false;
+    for (const p of this.blockParts ?? []) p.geometry.setDrawRange(0, 0);
+  }
+
   dispose(): void {
     for (const g of this.geometries) g.dispose();
   }
 }
+
+/** A falling block tipping over (topple.ts): its hinge, which way it falls, its angle now, and whether it has landed. */
+export interface SkinTopple {
+  x: number;
+  y: number;
+  z: number;
+  dir: 0 | 1 | 2 | 3;
+  angle: () => number;
+  done: () => boolean;
+}
+
+/** How far the falling block leans by the time it is well down (rad). */
+const BLOCK_LEAN = 0.035;
+
+/**
+ * How far (m) a falling block has dropped `t` seconds after its storey failed: under gravity, a little slowed (it
+ * crushes what's under it on the way). Shared by the skin's block and the debris it spills at its foot.
+ */
+export function blockDrop(t: number): number {
+  return 0.5 * BLOCK_FALL * t * t;
+}
+const BLOCK_FALL = 6.5;

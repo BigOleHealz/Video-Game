@@ -909,8 +909,8 @@ export function wreckSchools(): { x: number; y: number; z: number; radius: numbe
     { ...at(stern, -18.6, 0.4, MAIN_DECK + 1.6), radius: 0.9, species: 3, count: 10, room: 0.5 },
     { ...at(stern, -18.2, 0, DECK_A_TOP + 1.6), radius: 0.9, species: 3, count: 8, room: 0.5 },
     // Round the outside: a bait ball of chromis over the forward hatch, jacks wheeling over the bridge, grunts and
-    // spadefish along the hull, snapper by the stern and in the debris, groupers in the shadows at the break and the
-    // forefoot, and barracuda hanging over it all.
+    // spadefish along the hull, snapper by the stern and in the debris, and barracuda hanging over it all (the goliath
+    // groupers in the shadows are their own view, reef/goliath.ts).
     { ...at(bow, 6, 0, MAIN_DECK + 7), radius: 3, species: 3, count: 90 },
     { ...at(stern, -16, 0, BRIDGE_TOP + 6), radius: 5, species: 4, count: 40 },
     { ...at(bow, 0, 8.5, TANK_TOP + 1.2), radius: 2.2, species: 2, count: 28 },
@@ -918,9 +918,6 @@ export function wreckSchools(): { x: number; y: number; z: number; radius: numbe
     { ...at(bow, 16, -7.5, MAIN_DECK + 1), radius: 2.4, species: 8, count: 16 },
     { ...at(stern, -20, 8.5, TANK_TOP + 2), radius: 2, species: 6, count: 12 },
     { ...at(bow, -10, -6, TANK_TOP + 2.5), radius: 2, species: 6, count: 10 },
-    { ...at(bow, -8.2, 2, TANK_TOP + 0.9), radius: 1.2, species: 5, count: 2, room: 0.8 },
-    { ...at(stern, -6, 4, TANK_TOP + 1), radius: 1, species: 5, count: 1, room: 0.8 },
-    { ...at(bow, 23, 5, TANK_TOP + 1.2), radius: 0.8, species: 5, count: 1, room: 0.8 },
     { ...at(bow, 2, 0, MAIN_DECK + 11), radius: 4, species: 7, count: 4 },
     { ...at(stern, -14, 7.5, MAIN_DECK + 3), radius: 3, species: 7, count: 3 },
   ];

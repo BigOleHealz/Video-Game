@@ -54,7 +54,7 @@ describe('hung furniture', () => {
     expect(['slab', 'roof']).toContain(chunks.find((c) => c.id === owners[i])?.kind);
   });
 
-  it('in every walk-in, every piece lifted off its floor hangs from a chunk that can fall, unless that storey never falls', () => {
+  it('in every walk-in, every piece lifted off its floor hangs from a chunk that can fall', () => {
     for (const b of walkIns) {
       const chunks = d.chunks.slice(b.first, b.first + b.count);
       const owners = furnitureOwners(b.plan, chunks);
@@ -63,8 +63,6 @@ describe('hung furniture', () => {
         const hold = furnitureHold(f, b.plan, chunks);
         if (f.y - b.plan.levels[f.storey]!.floor <= 0.25) return;
         expect(hold, `${b.id} ${f.kind}`).not.toBe('floor');
-        // A tower's fixed storeys (below its destructible floors, and the top fixed one's ceiling) hold their own.
-        if (f.storey + 1 <= b.plan.base) return;
         expect(owners[i], `${b.id} ${f.kind} storey ${f.storey}`).toBeGreaterThanOrEqual(0);
       });
     }

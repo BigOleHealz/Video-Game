@@ -1,4 +1,4 @@
-import { chunkLumps, LUMP_GRAVITY, LUMP_LETHAL_SPEED, lumpCrushes, lumpLandTime, OUTER_WALL, TICK_HZ, type Chunk, type LumpPusher, type LumpTarget } from '@game/shared';
+import { chunkLumps, LUMP_GRAVITY, LUMP_LETHAL_SPEED, lumpCrushes, lumpLandTime, TICK_HZ, type Chunk, type LumpPusher, type LumpTarget } from '@game/shared';
 
 /** One lump in flight, kept as where and how it started: its place at any tick is worked out, never stepped. */
 interface Flying {
@@ -37,6 +37,8 @@ export interface RubbleTarget extends LumpTarget {
 
 /** Most lumps kept in flight at once (a whole tower's floors is a few thousand): past it the oldest batch goes. */
 const MAX_LUMPS = 6000;
+/** A batch of more chunks than this (a tower coming down) splits each into at most 2 x 2 lumps: a quarter of the work, still covering the ground it falls on. */
+const BIG_BATCH = 150;
 
 /**
  * Falling rubble (owner's rule, 2026-12-02): a piece of a collapsing building kills whoever it actually lands on, and
@@ -64,18 +66,9 @@ export class FallingRubble {
     let floor = Infinity;
     let ends = 0;
     for (const c of chunks) {
-      for (const l of chunkLumps(c, pushers)) {
+      for (const l of chunkLumps(c, pushers, chunks.length > BIG_BATCH ? 2 : undefined)) {
         const r = Math.max(l.hx, l.hy, l.hz);
-        // A tower's pieces land on its floor (or the top of the fixed walls round it), unless they drift out past its
-        // edge: then they go on down to the street (as drawn: DestructionView.floorAt).
-        let ground = c.on?.y ?? 0;
-        if (c.on) {
-          const t = lumpLandTime(l, ground, r * 0.9);
-          const x = l.x + l.vx * t;
-          const z = l.z + l.vz * t;
-          if (x < c.on.x0 - OUTER_WALL || x > c.on.x1 + OUTER_WALL || z < c.on.z0 - OUTER_WALL || z > c.on.z1 + OUTER_WALL) ground = 0;
-        }
-        const lands = Math.ceil(lumpLandTime(l, ground, r * 0.9) * TICK_HZ);
+        const lands = Math.ceil(lumpLandTime(l, 0, r * 0.9) * TICK_HZ);
         if (lands <= 0) continue;
         const t = lands / TICK_HZ;
         // The box it can reach on the way down (it only drifts sideways, at a steady speed).
@@ -84,7 +77,7 @@ export class FallingRubble {
         z0 = Math.min(z0, l.z - r, l.z + l.vz * t - r);
         z1 = Math.max(z1, l.z + r, l.z + l.vz * t + r);
         top = Math.max(top, l.y + r + (l.vy > 0 ? (l.vy * l.vy) / (2 * LUMP_GRAVITY) : 0));
-        floor = Math.min(floor, ground);
+        floor = 0;
         ends = Math.max(ends, lands);
         lumps.push({ x: l.x, y: l.y, z: l.z, vx: l.vx, vy: l.vy, vz: l.vz, r, lands });
       }

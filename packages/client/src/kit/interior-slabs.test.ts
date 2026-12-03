@@ -44,8 +44,8 @@ describe('the edge of every slab round a stairwell faces into the opening', () =
   const d = new Destruction(CITY);
   const buildings = d.buildings.filter((b) => b.plan.stairwell);
   it('has stairwells to check', () => {
-    expect(buildings.some((b) => b.plan.base > 0)).toBe(true);
-    expect(buildings.some((b) => b.plan.base === 0)).toBe(true);
+    expect(buildings.some((b) => b.plan.tower)).toBe(true);
+    expect(buildings.some((b) => !b.plan.tower)).toBe(true);
   });
   for (const b of buildings) {
     it(b.id, () => {

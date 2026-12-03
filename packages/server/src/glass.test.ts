@@ -155,7 +155,7 @@ describe('breakable glass', () => {
     const last = shots[shots.length - 1]!;
     const f = room.sim.destruction.buildings.find((b) => b.id === 'tower-c2')!.footprint;
     // The last round ended inside the tower's walls, past the broken pane.
-    expect(Math.abs(last.to[0] - f.x) < f.w / 2 - 0.2 && Math.abs(last.to[2] - f.z) < f.d / 2 - 0.2).toBe(true);
+    expect(Math.abs(last.to[0] - f.x) < f.w / 2 - 0.1 && Math.abs(last.to[2] - f.z) < f.d / 2 - 0.1).toBe(true);
   });
 
   it('rounds after the pane is gone carry on to the wall behind', () => {

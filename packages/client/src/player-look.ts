@@ -3,29 +3,75 @@ import { DEFAULT_LOOK, lookFromHex, lookToHex, normalizeLook, PLAYER_BODIES, typ
 /** Where a guest's look lives in the browser (an account's is saved on the server too). */
 export const LOOK_KEY = 'look';
 
+/** Where the owner's code lives in this browser, once entered with `?owner=` (see loadOwnerCode). */
+export const OWNER_CODE_KEY = 'owner-code';
+
+/** Longest code the server takes; a longer one from the address bar is ignored. */
+const MAX_OWNER_CODE = 64;
+
+/**
+ * The owner code this browser sends on each join. Open the game once with `?owner=<code>`: the code is stored on this
+ * device and dropped from the address bar. Without one, hidden bodies are simply unavailable.
+ */
+export function loadOwnerCode(search = '', storage: Pick<Storage, 'getItem' | 'setItem'> | null = safeStorage()): string | null {
+  const flag = new URLSearchParams(search).get('owner');
+  if (flag && flag.length <= MAX_OWNER_CODE) {
+    try {
+      storage?.setItem(OWNER_CODE_KEY, flag);
+    } catch {
+      /* storage off: the code lasts this page */
+      return flag;
+    }
+  }
+  try {
+    return storage?.getItem(OWNER_CODE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Drops `?owner=` from the address bar, so the code is not left in a bookmark or the history. */
+export function stripOwnerCodeFlag(href: string): string | null {
+  const url = new URL(href);
+  if (!url.searchParams.has('owner')) return null;
+  url.searchParams.delete('owner');
+  return url.toString();
+}
+
 /**
  * The look this browser plays as: `?look=` (a body index, or 16 hex characters) for tests and screenshots, else the one
  * saved by the editor, else the default body.
  */
 export function loadLook(search = '', storage: Pick<Storage, 'getItem'> | null = safeStorage()): Look {
+  // A browser with the owner code may wear the hidden bodies; the server checks the code itself.
+  const allowHidden = ownerUnlockedHere(storage);
   const flag = new URLSearchParams(search).get('look');
   if (flag !== null) {
-    const fromHex = lookFromHex(flag);
+    const fromHex = lookFromHex(flag, allowHidden);
     if (fromHex) return fromHex;
-    if (/^\d{1,3}$/.test(flag)) return normalizeLook({ body: Number(flag) });
+    if (/^\d{1,3}$/.test(flag)) return normalizeLook({ body: Number(flag) }, allowHidden);
   }
   try {
-    return lookFromHex(storage?.getItem(LOOK_KEY)) ?? { ...DEFAULT_LOOK };
+    return lookFromHex(storage?.getItem(LOOK_KEY), allowHidden) ?? { ...DEFAULT_LOOK };
   } catch {
     return { ...DEFAULT_LOOK };
   }
 }
 
-export function saveLook(look: Look, storage: Pick<Storage, 'setItem'> | null = safeStorage()): void {
+export function saveLook(look: Look, storage: Pick<Storage, 'getItem' | 'setItem'> | null = safeStorage()): void {
   try {
-    storage?.setItem(LOOK_KEY, lookToHex(normalizeLook(look)));
+    storage?.setItem(LOOK_KEY, lookToHex(normalizeLook(look, ownerUnlockedHere(storage))));
   } catch {
     /* storage off: the look lasts this session */
+  }
+}
+
+/** True when this browser holds an owner code (the editor offers the hidden bodies then). */
+export function ownerUnlockedHere(storage: Pick<Storage, 'getItem'> | null = safeStorage()): boolean {
+  try {
+    return !!storage?.getItem(OWNER_CODE_KEY);
+  } catch {
+    return false;
   }
 }
 

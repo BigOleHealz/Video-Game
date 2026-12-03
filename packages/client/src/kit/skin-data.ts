@@ -12,9 +12,9 @@ export interface BuildingShell {
   caps: Caps;
 }
 
-/** The kit placements ChunkSkin draws chunked for `b`: a tower's upper floors only (its storeys below are the kit city's). */
+/** The kit placements ChunkSkin draws chunked for `b`: all of them (a tower's too, once it is damaged). */
 export function chunkedPlacements(b: DestructibleBuilding, layout: BlockLayout) {
-  return planBuilding(b.footprint, layout, b.plan.stairwell ? [b.plan.stairwell.shaft] : []).filter((p) => p.y >= b.ground - 0.01);
+  return planBuilding(b.footprint, layout, b.plan.stairwell ? [b.plan.stairwell.shaft] : []);
 }
 
 export function buildingShell(pieces: KitPieces, layout: BlockLayout, b: DestructibleBuilding, chunks: readonly Chunk[]): BuildingShell {

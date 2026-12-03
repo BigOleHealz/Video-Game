@@ -1,0 +1,9 @@
+"Sunken plane in the Morrison Quarry" by christian.remillard
+https://sketchfab.com/3d-models/sunken-plane-in-the-morrison-quarry-4afaf7f755dd41d2963dc6bdcf79c6b5
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. A photogrammetry scan of a twin-engine plane on a quarry floor. The scanned
+quarry floor round it was cut away (by its teal and dark colour, its height under the wings and tail, and small loose
+pieces), then the model was turned nose to -Z and decimated to 30k triangles with tools/assets/src/import-model.ts.
+Lies on the plateau's edge in the debris field off the east side.

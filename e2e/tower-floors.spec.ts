@@ -75,7 +75,7 @@ test("a blast takes a hole out of a tower's upper floors, for the player there a
   const before = await tower(a);
   if (before.down === 0) expect(before.chunked).toBe(false);
   await expect.poll(async () => (await tower(a)).down, { timeout: 90_000 }).toBeGreaterThan(0);
-  // Its cell now draws the upper floors chunked (rooms behind the hole), the storeys below still whole.
+  // Its cell now draws the whole tower chunked (rooms behind the hole).
   if (kit) await expect.poll(async () => (await tower(a)).chunked).toBe(true);
   const down = (await tower(a)).down;
   const towers = await game(a, (g) => g.towers);

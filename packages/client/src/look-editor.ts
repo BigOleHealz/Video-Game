@@ -4,7 +4,7 @@ import { disposeAccessories, dressBody } from './accessories';
 import { disposeDyes, dyeBody, tonesOf } from './outfit-dye';
 import { AssetLibrary } from './assets';
 import { releaseClone } from './release';
-import { bodyNumber, bodyOf, clipsOf, lookLabel } from './player-look';
+import { bodyNumber, bodyOf, clipsOf, lookLabel, ownerUnlockedHere } from './player-look';
 
 /**
  * The character editor (docs/PLAN.md, character customization C2): a turntable preview and the choices, over the home
@@ -71,7 +71,11 @@ export interface LookEditorOptions {
 }
 
 /** Bodies of one sex, with their place in PLAYER_BODIES. */
-const bodiesOf = (sex: PlayerBody['sex']): { index: number; body: PlayerBody }[] => PLAYER_BODIES.map((body, index) => ({ index, body })).filter((b) => b.body.sex === sex && !b.body.hidden);
+const bodiesOf = (sex: PlayerBody['sex']): { index: number; body: PlayerBody }[] => {
+  // The hidden bodies are the owner's: offered only where this browser holds the owner code.
+  const allowHidden = ownerUnlockedHere();
+  return PLAYER_BODIES.map((body, index) => ({ index, body })).filter((b) => b.body.sex === sex && (allowHidden || !b.body.hidden));
+};
 
 /** Opens the editor; returns a function that closes it (without saving). */
 export function openLookEditor(options: LookEditorOptions): () => void {
@@ -104,7 +108,7 @@ export function openLookEditor(options: LookEditorOptions): () => void {
   const colours = root.querySelector<HTMLDivElement>('.look-colours')!;
   const extras = root.querySelector<HTMLDivElement>('.look-extras')!;
   let page: 'body' | 'colours' | 'extras' = 'body';
-  let look = normalizeLook(options.initial);
+  let look = normalizeLook(options.initial, ownerUnlockedHere());
   let sex: PlayerBody['sex'] = bodyOf(look).sex;
   let closed = false;
 

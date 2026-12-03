@@ -48,7 +48,8 @@ export const PLAYER_BODIES: readonly PlayerBody[] = [
   { model: 'characters/civilian-29', sex: 'female', style: 'casual' },
   { model: 'characters/civilian-30', sex: 'male', style: 'business' },
   // A Hasidic man: long black coat (rekel), white shirt, full beard, peyos and tzitzit. Hats and kippot from HATS.
-  { model: 'characters/civilian-33', sex: 'male', style: 'hasidic' },
+  // Hidden from the picker: only the owner, who has unlocked hidden bodies with OWNER_CODE, can wear him.
+  { model: 'characters/civilian-33', sex: 'male', style: 'hasidic', hidden: true },
 ];
 
 /** Bytes in a look on the wire and in a save. */
@@ -134,10 +135,13 @@ export const LOOK_CHOICES = { head: 0, outfit: OUTFIT_COLOURS.length, hair: HAIR
 
 const pick = (v: number, choices: number): number => (Number.isInteger(v) && v >= 0 && v <= choices ? v : 0);
 
-/** A valid look from anything: out-of-range fields go back to their defaults, so an old save never breaks a body. */
-export function normalizeLook(look: Partial<Look> | null | undefined): Look {
+/**
+ * A valid look from anything: out-of-range fields go back to their defaults, so an old save never breaks a body.
+ * A hidden body falls back to the default unless `allowHidden` (the server has unlocked this player as the owner).
+ */
+export function normalizeLook(look: Partial<Look> | null | undefined, allowHidden = false): Look {
   const l = look ?? {};
-  const body = Number.isInteger(l.body) && l.body! >= 0 && l.body! < PLAYER_BODIES.length && !PLAYER_BODIES[l.body!]!.hidden ? l.body! : 0;
+  const body = Number.isInteger(l.body) && l.body! >= 0 && l.body! < PLAYER_BODIES.length && (allowHidden || !PLAYER_BODIES[l.body!]!.hidden) ? l.body! : 0;
   return {
     body,
     head: pick(l.head ?? 0, LOOK_CHOICES.head),
@@ -179,9 +183,9 @@ export function lookToHex(look: Look): string {
 }
 
 /** The look in `hex`, normalized, or null if it isn't 16 hex characters. */
-export function lookFromHex(hex: string | null | undefined): Look | null {
+export function lookFromHex(hex: string | null | undefined, allowHidden = false): Look | null {
   if (typeof hex !== 'string' || !/^[0-9a-f]{16}$/i.test(hex)) return null;
   const bytes = new Uint8Array(LOOK_BYTES);
   for (let i = 0; i < LOOK_BYTES; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return normalizeLook(readLook(new DataView(bytes.buffer), 0));
+  return normalizeLook(readLook(new DataView(bytes.buffer), 0), allowHidden);
 }

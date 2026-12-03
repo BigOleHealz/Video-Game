@@ -8,7 +8,8 @@ import { CITY } from './world/city';
 import { GlassMap } from './glass';
 import { HOUSES } from './estates/houses';
 import { LEDGE_TICKS, LedgeKind } from './ledge';
-import { cutPanel, paneHoles, type PanelBox } from './window-holes';
+import { cutPanel, paneHoles, WindowHoles, type PanelBox } from './window-holes';
+import { Destruction } from './destruction';
 
 beforeAll(() => initPhysics());
 
@@ -47,7 +48,9 @@ function upperWindow(sim: Simulation, map: GlassMap) {
     const o = map.opening(id);
     const r = map.rect(id);
     if (!o || !r || o.piece !== 'wall-window' || r.y < 3 || r.y > 6 || !paneHoles(map, id).length) continue;
-    // Its wall is a destructible panel (not a tower's solid lower block).
+    // A low-rise walk-in's (a tower's street front has its canopy under the first floor's windows).
+    if (sim.destruction.buildings.find((b) => b.id === map.buildingOf(id))?.plan.tower) continue;
+    // Its wall is a destructible panel.
     if (!sim.setPaneGone(id, true)) continue;
     sim.setPaneGone(id, false);
     const mid = (o.a0 + o.a1) / 2;
@@ -193,6 +196,26 @@ function paneMid(map: GlassMap, id: number): { x: number; z: number } {
   const m = (o.a0 + o.a1) / 2;
   return o.axis === 'x' ? { x: m, z: r.z } : { x: r.x, z: m };
 }
+
+describe('WindowHoles', () => {
+  it("cuts a gone pane's hole only through its own facade's panels (regression: the wall across the building got the same hole)", () => {
+    const destruction = new Destruction(CITY);
+    const map = new GlassMap(CITY);
+    const holes = new WindowHoles(map, destruction.chunks);
+    let checked = 0;
+    for (const id of map.ids()) {
+      const r = map.rect(id);
+      if (!r || !paneHoles(map, id).length) continue;
+      for (const c of holes.set(id, true)) {
+        const k = destruction.chunks[c]!;
+        // The panel's plane is the pane's, give or take the wall's thickness.
+        expect(Math.abs(r.nx) > 0.5 ? Math.abs(k.x - r.x) : Math.abs(k.z - r.z), `pane ${id} chunk ${c}`).toBeLessThan(1);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(500);
+  });
+});
 
 describe('hand-placed glass walls', () => {
   it('a gone mansion glass pane is open to the body: a ray through its middle hits the wall when whole, and no wall chunk when gone', () => {
