@@ -9,6 +9,8 @@ export interface PlayerBody {
   model: string;
   /** Which Rocketbox clip set its skeleton plays: every female avatar shares one, every male the other. */
   sex: 'female' | 'male';
+  /** What the outfit is, for the editor's tiles. */
+  style: 'casual' | 'business' | 'sporty';
 }
 
 /**
@@ -17,23 +19,23 @@ export interface PlayerBody {
  * Append only: a saved look is an index into this list.
  */
 export const PLAYER_BODIES: readonly PlayerBody[] = [
-  { model: 'characters/civilian-1', sex: 'female' },
-  { model: 'characters/civilian-2', sex: 'male' },
-  { model: 'characters/civilian-3', sex: 'female' },
-  { model: 'characters/civilian-4', sex: 'male' },
-  { model: 'characters/civilian-5', sex: 'female' },
-  { model: 'characters/civilian-9', sex: 'male' },
-  { model: 'characters/civilian-10', sex: 'female' },
-  { model: 'characters/civilian-13', sex: 'male' },
-  { model: 'characters/civilian-14', sex: 'female' },
-  { model: 'characters/civilian-17', sex: 'male' },
-  { model: 'characters/civilian-15', sex: 'female' },
-  { model: 'characters/civilian-18', sex: 'male' },
-  { model: 'characters/civilian-16', sex: 'female' },
-  { model: 'characters/civilian-19', sex: 'male' },
-  { model: 'characters/civilian-20', sex: 'female' },
-  { model: 'characters/civilian-22', sex: 'male' },
-  { model: 'characters/civilian-21', sex: 'female' },
+  { model: 'characters/civilian-1', sex: 'female', style: 'casual' },
+  { model: 'characters/civilian-2', sex: 'male', style: 'casual' },
+  { model: 'characters/civilian-3', sex: 'female', style: 'business' },
+  { model: 'characters/civilian-4', sex: 'male', style: 'casual' },
+  { model: 'characters/civilian-5', sex: 'female', style: 'casual' },
+  { model: 'characters/civilian-9', sex: 'male', style: 'business' },
+  { model: 'characters/civilian-10', sex: 'female', style: 'casual' },
+  { model: 'characters/civilian-13', sex: 'male', style: 'casual' },
+  { model: 'characters/civilian-14', sex: 'female', style: 'business' },
+  { model: 'characters/civilian-17', sex: 'male', style: 'business' },
+  { model: 'characters/civilian-15', sex: 'female', style: 'casual' },
+  { model: 'characters/civilian-18', sex: 'male', style: 'casual' },
+  { model: 'characters/civilian-16', sex: 'female', style: 'casual' },
+  { model: 'characters/civilian-19', sex: 'male', style: 'sporty' },
+  { model: 'characters/civilian-20', sex: 'female', style: 'sporty' },
+  { model: 'characters/civilian-22', sex: 'male', style: 'sporty' },
+  { model: 'characters/civilian-21', sex: 'female', style: 'sporty' },
 ];
 
 /** Bytes in a look on the wire and in a save. */
