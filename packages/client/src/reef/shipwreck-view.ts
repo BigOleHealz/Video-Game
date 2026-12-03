@@ -805,7 +805,7 @@ export class ShipwreckView {
       else byKind.set(g.kind, [g.matrix]);
     }
     // (The fans' texture is drawn on a canvas: none outside a browser, as in unit tests.)
-    const fanTexture = byKind.has(CoralKind.SeaFan) && typeof document !== 'undefined' ? seaFanTexture() : null;
+    const fanTexture = byKind.has(CoralKind.SeaFan) && canDraw2d() ? seaFanTexture() : null;
     if (fanTexture) this.textures.push(fanTexture);
     for (const [kind, matrices] of byKind) {
       const model = REEF_MODELS[kind];
@@ -853,4 +853,11 @@ export class ShipwreckView {
     if (this.assets) for (const t of this.held) this.assets.releaseTexture(t);
     this.group.clear();
   }
+}
+
+/** A 2D canvas to paint the fan texture on (not in the unit tests, whose DOM shims may lack one). */
+function canDraw2d(): boolean {
+  if (typeof document === 'undefined') return false;
+  const c = document.createElement('canvas') as { getContext?: unknown };
+  return typeof c.getContext === 'function';
 }
