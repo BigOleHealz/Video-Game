@@ -266,8 +266,11 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
     let best = -1;
     let bestD = Infinity;
     const { x, z } = f.anchor ?? f;
+    // Up on the roof (the bulkhead's door and frame): held by the bulkhead's nearest wall, so it goes when that does.
+    const roof = plan.storeys.roof;
+    const onRoof = f.y >= roof - 0.01;
     for (const c of chunks) {
-      if (c.kind !== 'slab' || c.storey !== f.storey) continue;
+      if (onRoof ? c.kind !== 'partition' || c.y - c.hy < roof - 0.01 : c.kind !== 'slab' || c.storey !== f.storey) continue;
       const d = Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) + Math.hypot(x - c.x, z - c.z) * 1e-3;
       if (d < bestD) {
         bestD = d;
