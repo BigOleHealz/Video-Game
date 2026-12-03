@@ -187,4 +187,25 @@ describe('detail ranges', () => {
     expect(PROFILES.medium.detailScale).toBeGreaterThan(1);
     expect(PROFILES.high.detailScale).toBe(Infinity);
   });
+
+  // A mansion's interior: the whole of it from inside the house, only what's near a window from the street outside.
+  it('changes a detail range as the camera goes in or out of a building', () => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const cull = new SmallFeatureCull(scene, 0, 1);
+    const house = new THREE.Group();
+    const room = at(-18);
+    house.add(room);
+    scene.add(house);
+    scene.updateMatrixWorld();
+    cull.addRange(house, 10);
+    cull.update(camera);
+    expect(drawn(room)).toBe(false);
+    cull.setRange(house, 24);
+    cull.update(camera);
+    expect(drawn(room)).toBe(true);
+    cull.setRange(house, 10);
+    cull.update(camera);
+    expect(drawn(room)).toBe(false);
+  });
 });

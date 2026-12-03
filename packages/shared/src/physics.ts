@@ -323,8 +323,7 @@ export class PhysicsWorld {
     }
     for (const b of layout.buildings) {
       if (b.open || b.kind === 'base') continue; // walk-in (below), or the base's own solids (BASE_STATICS)
-      // A destructible building is built from chunks by addChunk, and a tower's lower storeys (which never fall) from
-      // its fixed walls, slabs and partitions by addStatic.
+      // A destructible building is built from chunks by addChunk.
       if (b.destructible) continue;
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
     }
@@ -673,6 +672,7 @@ export class PhysicsWorld {
     const box = (b: PanelBox): RAPIER.Collider => {
       const c = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
       this.chunkByHandle.set(c.handle, chunk.id);
+      if (chunk.carSkip) this.carSkips.add(c.handle);
       return c;
     };
     // A panel that is all hole (a glass pane gone) keeps a 1 cm speck at its top edge, so the chunk still has a collider to stand for it.
@@ -700,6 +700,7 @@ export class PhysicsWorld {
     for (const c of [this.chunks.get(id), ...(this.chunkExtras.get(id) ?? [])]) {
       if (!c) continue;
       this.chunkByHandle.delete(c.handle);
+      this.carSkips.delete(c.handle);
       this.world.removeCollider(c, false);
     }
     this.chunks.delete(id);
@@ -729,7 +730,7 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** A box that never moves or falls: a tower's fixed lower storeys (destruction fixedParts). */
+  /** A box that never moves or falls; `only` makes it solid to road vehicles only ('cars') or to everything else ('people'). */
   addStatic(b: { x: number; y: number; z: number; hx: number; hy: number; hz: number; only?: 'cars' | 'people' }): void {
     const c = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // A tower's footprint, solid to road vehicles only; its walls, solid to everything else (destruction FixedBox).

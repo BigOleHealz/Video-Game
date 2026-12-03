@@ -14,6 +14,7 @@ import { buildClipSet, clipSetKey, listClipSets } from './animations';
 import { precompress } from './precompress';
 import { Ktx2Cache } from './ktx2-cache';
 import { nameTexturesByContent } from './texture-names';
+import { FAR_LODS, sloppySimplify } from './sloppy-lod';
 import { encoderPool, KTX2_VERSION, SAME_DETAIL_DB, upscaleFidelity } from './ktx2';
 import { MAX_KTX2_GROWTH, originalImages, texturesToKtx2 } from './ktx2-gltf';
 
@@ -67,7 +68,7 @@ async function build(): Promise<void> {
   for (const file of files) {
     const id = assetId(modelsRoot, file);
     const source = readFileSync(file);
-    const key = createHash('sha256').update(source).update(`v${PIPELINE_VERSION} ktx2=false`).digest('hex');
+    const key = createHash('sha256').update(source).update(`v${PIPELINE_VERSION} ktx2=false${FAR_LODS[id] ? ` far=${FAR_LODS[id]}` : ''}`).digest('hex');
     const cached = cache[id];
     if (cached?.key === key && cached.entry.lods.every((l) => existsSync(join(outRoot, l.file)))) {
       manifest.models[id] = cached.entry;
@@ -75,12 +76,16 @@ async function build(): Promise<void> {
     }
     const lods: Manifest['models'][string]['lods'] = [];
     const sourceTriangles = triangles(await nodeIO.readBinary(source));
-    for (const [lod, ratio] of modelLodRatios(id, sourceTriangles).entries()) {
+    const ratios = modelLodRatios(id, sourceTriangles);
+    const far = FAR_LODS[id];
+    for (const [lod, ratio] of [...ratios, ...(far ? [far] : [])].entries()) {
       const doc = await nodeIO.readBinary(source);
       const originals = originalImages(doc);
       const steps = [dedup(), prune(), weld()];
+      // A model whose regular LODs stall gets one more, sloppy simplified (sloppy-lod.ts).
+      if (lod >= ratios.length) steps.push(sloppySimplify(MeshoptSimplifier, ratio));
       // The last LOD is only seen from far away, so it may drift further from the source to reach its ratio.
-      if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error: lod >= 2 ? 0.2 : 0.01 }));
+      else if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error: lod >= 2 ? 0.2 : 0.01 }));
       // Lower LODs are seen from further away, so they get smaller textures.
       const size = lodTextureSize(id, lod, MAX_TEXTURE);
       steps.push(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size] }));

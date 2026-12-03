@@ -91,6 +91,11 @@ export class AssetLibrary {
     return !!this.manifest?.models[id];
   }
 
+  /** How many LODs a model has (0 if it isn't in the manifest). */
+  lods(id: string): number {
+    return this.manifest?.models[id]?.lods.length ?? 0;
+  }
+
   /** A model's triangles at `lod` (the simplest it has past its last), from the manifest; 0 if it isn't there. */
   triangles(id: string, lod = 0): number {
     const lods = this.manifest?.models[id]?.lods;

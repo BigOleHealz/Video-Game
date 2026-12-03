@@ -1,4 +1,4 @@
-import { ceilingOver, createRng, flatStyleOf, furnitureOwners, wallPatches, householdOf, tenantOf, venueOf, INNER_DOOR_HEIGHT, PARTITION_THICKNESS, SLAB_THICKNESS, type Chunk, type DestructibleBuilding, type Furniture, type PlanRect, type WallPatch } from '@game/shared';
+import { ceilingOver, createRng, flatStyleOf, furnitureOwners, wallPatches, householdOf, tenantOf, venueOf, PARTITION_THICKNESS, type Chunk, type DestructibleBuilding, type Furniture, type WallPatch } from '@game/shared';
 import { hexToLinear } from './assemble';
 import { VERTEX_STRIDE, type ChunkedPart } from './chunk-skin';
 
@@ -19,17 +19,6 @@ const SLOTS = 64;
 export const fixedKey = (building: number, storey: number): number => -1 - (building * SLOTS + storey);
 /** A fixed key's building index and storey. */
 export const fixedOf = (key: number): { building: number; storey: number } => ({ building: Math.floor((-1 - key) / SLOTS), storey: (-1 - key) % SLOTS });
-
-/** A plan rectangle less an opening inside it, as up to four strips. */
-function less(r: PlanRect, hole: PlanRect | null): PlanRect[] {
-  if (!hole) return [r];
-  return [
-    { x0: r.x0, x1: r.x1, z0: r.z0, z1: hole.z0 },
-    { x0: r.x0, x1: r.x1, z0: hole.z1, z1: r.z1 },
-    { x0: r.x0, x1: hole.x0, z0: hole.z0, z1: hole.z1 },
-    { x0: hole.x1, x1: r.x1, z0: hole.z0, z1: hole.z1 },
-  ].filter((q) => q.x1 - q.x0 > 0.01 && q.z1 - q.z0 > 0.01);
-}
 
 type Material = 'plaster' | 'tile' | 'metal' | 'paint' | 'concrete';
 
@@ -187,48 +176,6 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     // The street floor, just above the ground.
     const { x0, x1, z0, z1 } = plan.inner;
     if (plan.building.kind !== 'cafe') soup.quad('tile', fixed(0), [[x0, 0.015, z1], [x1, 0.015, z1], [x1, 0.015, z0], [x0, 0.015, z0]], [0, 1, 0], floor(0));
-    // A tower's fixed slabs: under each storey above the lobby, up to the floor its destructible storeys stand on. The
-    // top is that storey's floor; the plaster under it is the ceiling of the storey below.
-    const hole = plan.stairwell?.hole ?? null;
-    for (let f = 1; f <= plan.base; f++) {
-      const top = plan.levels[f]!.floor;
-      const under = top - SLAB_THICKNESS;
-      for (const q of less(plan.inner, hole)) {
-        soup.quad('tile', fixed(f), [[q.x0, top, q.z1], [q.x1, top, q.z1], [q.x1, top, q.z0], [q.x0, top, q.z0]], [0, 1, 0], floor(f));
-        soup.quad('plaster', fixed(f - 1), [[q.x0, under, q.z0], [q.x1, under, q.z0], [q.x1, under, q.z1], [q.x0, under, q.z1]], [0, -1, 0], CEILING);
-      }
-      if (hole) {
-        // The opening's edges, facing into it (wound as Soup.box's faces): with the camera up the stairwell level with
-        // the slab, they are all that hides the storey below. Not along an exterior wall, which is the kit city's.
-        const r = plan.inner;
-        if (hole.x0 > r.x0 + 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x0, under, hole.z1], [hole.x0, under, hole.z0], [hole.x0, top, hole.z0], [hole.x0, top, hole.z1]], [1, 0, 0], CEILING);
-        if (hole.x1 < r.x1 - 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x1, under, hole.z0], [hole.x1, under, hole.z1], [hole.x1, top, hole.z1], [hole.x1, top, hole.z0]], [-1, 0, 0], CEILING);
-        if (hole.z0 > r.z0 + 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x0, under, hole.z0], [hole.x1, under, hole.z0], [hole.x1, top, hole.z0], [hole.x0, top, hole.z0]], [0, 0, 1], CEILING);
-        if (hole.z1 < r.z1 - 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x1, under, hole.z1], [hole.x0, under, hole.z1], [hole.x0, top, hole.z1], [hole.x1, top, hole.z1]], [0, 0, -1], CEILING);
-      }
-    }
-    // A tower's fixed partitions, below its destructible storeys (fracture cuts only the ones above).
-    for (const p of plan.partitions) {
-      if (p.storey >= plan.base) continue;
-      const { floor: fy, ceiling } = plan.levels[p.storey]!;
-      const half = PARTITION_THICKNESS / 2;
-      const t = half + 0.012;
-      const skirt = lin(0xe9e4da);
-      const panel = (a: number, c: number, y0: number, y1: number): void => {
-        if (c - a < 0.02) return;
-        const [bx0, bx1, bz0, bz1] = p.axis === 'x' ? [a, c, p.at - half, p.at + half] : [p.at - half, p.at + half, a, c];
-        soup.box('plaster', fixed(p.storey), WORLD, bx0, y0 - SEAM, bz0, bx1, y1 + SEAM, bz1, wall(p.storey), 'pyny');
-        if (y0 > fy + 0.05) return;
-        if (p.axis === 'x') soup.box('paint', fixed(p.storey), WORLD, a, fy, p.at - t, c, fy + 0.1, p.at + t, skirt, 'pxnxny');
-        else soup.box('paint', fixed(p.storey), WORLD, p.at - t, fy, a, p.at + t, fy + 0.1, c, skirt, 'pznzny');
-      };
-      if (!p.door) panel(p.from, p.to, fy, ceiling);
-      else {
-        panel(p.from, p.door[0], fy, ceiling);
-        panel(p.door[0], p.door[1], fy + INNER_DOOR_HEIGHT, ceiling);
-        panel(p.door[1], p.to, fy, ceiling);
-      }
-    }
     for (const c of mine) {
       const [cx0, cx1, cy0, cy1, cz0, cz1] = [c.x - c.hx, c.x + c.hx, c.y - c.hy, c.y + c.hy, c.z - c.hz, c.z + c.hz];
       if (c.kind === 'slab' || c.kind === 'roof') {

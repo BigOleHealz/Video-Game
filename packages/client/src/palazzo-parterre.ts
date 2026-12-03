@@ -17,7 +17,7 @@ import { FoliageView } from './foliage';
  */
 
 /** The boxwood draws (and first builds) this close to the parterre (m); beyond it the hedges are plain boxes. */
-const DETAIL = { low: 70, other: 120 } as const;
+const DETAIL = { low: 35, other: 120 } as const;
 /** Where the bed's mulch stands (its top), over the 4 cm travertine walk. */
 const MULCH_TOP = 0.08;
 /** The standard: its bare stem from the urn's soil, and its clipped head. */

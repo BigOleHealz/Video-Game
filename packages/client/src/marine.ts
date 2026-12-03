@@ -497,6 +497,8 @@ export interface BoatWreckPiece {
 interface BoatView {
   root: THREE.Group;
   hull: THREE.Group;
+  /** Drawn with its hull's far model (see Marine.farModels). */
+  far: boolean;
   /** Seen afloat and whole: its going up is news (otherwise it was a wreck already when we got here). */
   seenWhole: boolean;
   /** Its blast has been set off (once per wreck). */
@@ -538,6 +540,11 @@ export class Marine {
   private boats = new Map<number, BoatView>();
   /** Each hull's loaded model, fetched the first time a boat of that kind is seen; null while it loads or if it failed. */
   private models = new Map<number, THREE.Object3D | null>();
+  /**
+   * Each hull's far model (the LOD after the tier's, where the build has one: the cruiser's sloppy 28k-triangle LOD),
+   * drawn past `farRange`. A whole hull never needs the near one from across the marina.
+   */
+  private farModels = new Map<number, THREE.Object3D | null>();
   /** What a hull's merged shadow mesh casts with, and the geometry of each (see mergeHullShadows). */
   private readonly shadowMaterial = new THREE.MeshBasicNodeMaterial();
   private readonly shadowGeometries: THREE.BufferGeometry[] = [];
@@ -592,6 +599,8 @@ export class Marine {
     private dry?: (x: number, z: number) => boolean,
     /** Hulls cast shadows only on tiers with prop shadows: the cruiser is tens of thousands of triangles a pass. */
     shadows = true,
+    /** Whole hulls further than this from the viewer (m) are drawn with the next LOD, where the build has one. */
+    private readonly farRange = Infinity,
   ) {
     this.group.name = 'marine';
     this.assets = assets;
@@ -631,13 +640,7 @@ export class Marine {
       .instantiate(hull.asset, this.lod)
       .then((m) => {
         if (this.disposed) return disposeObject(m);
-        m.scale.setScalar(hull.scale);
-        m.rotation.y = hull.turn;
-        m.position.y = boatSpec({ model }).keel - WATER_LEVEL;
-        m.traverse((o) => {
-          o.castShadow = this.shadows;
-          o.receiveShadow = true;
-        });
+        this.place(model, m);
         if (model === POLICE_HULL) {
           policeLivery(m);
           this.decals ??= policeDecals(m);
@@ -649,6 +652,30 @@ export class Marine {
         for (const b of this.boats.values()) if (b.model === model) this.dress(b);
       })
       .catch((e: unknown) => console.warn('boat failed to load', hull.asset, e));
+    if (Number.isFinite(this.farRange) && this.assets.lods(hull.asset) > this.lod + 1) {
+      this.farModels.set(model, null);
+      void this.assets
+        .instantiate(hull.asset, this.lod + 1)
+        .then((m) => {
+          if (this.disposed) return disposeObject(m);
+          this.place(model, m);
+          if (this.shadows) this.mergeHullShadows(m);
+          this.farModels.set(model, m);
+        })
+        .catch((e: unknown) => console.warn('boat far LOD failed to load', hull.asset, e));
+    }
+  }
+
+  /** Scales, turns and sits a hull's model as its boat is drawn. */
+  private place(model: number, m: THREE.Object3D): void {
+    const hull = hullOf(model);
+    m.scale.setScalar(hull.scale);
+    m.rotation.y = hull.turn;
+    m.position.y = boatSpec({ model }).keel - WATER_LEVEL;
+    m.traverse((o) => {
+      o.castShadow = this.shadows;
+      o.receiveShadow = true;
+    });
   }
 
   /**
@@ -685,10 +712,12 @@ export class Marine {
     m.add(proxy);
   }
 
-  private dress(b: BoatView): void {
+  private dress(b: BoatView, far = false): void {
     if (b.wreck) this.mend(b);
     for (const c of [...b.hull.children]) b.hull.remove(c);
-    const model = this.models.get(b.model);
+    const farModel = far ? this.farModels.get(b.model) : null;
+    b.far = !!farModel;
+    const model = farModel ?? this.models.get(b.model);
     if (model) {
       b.hull.add(model.clone());
       return;
@@ -718,7 +747,7 @@ export class Marine {
     bow.renderOrder = 1;
     root.add(bow);
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
+    b = { root, hull, wake, bow, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -798,6 +827,11 @@ export class Marine {
       b.root.rotateZ(-(v.roll + sw.roll * calm) + (sink?.list ?? 0));
       const far = Math.hypot(v.x - viewer.x, v.z - viewer.z);
       b.drop = Math.max(0, sink?.drop ?? 0);
+      // Whole and far off: the far model (with a margin each way, so one at the edge doesn't swap back and forth).
+      if (this.models.get(b.model)) {
+        const wantFar = !v.wrecked && !b.wreck && !!this.farModels.get(b.model) && far > this.farRange * (b.far ? 0.9 : 1.1);
+        if (wantFar !== b.far) this.dress(b, wantFar);
+      }
       if (v.wrecked) this.wrecked(b, v, spec, age, dt);
       b.root.visible = far < this.drawDistance + spec.halfLength;
       if (sink && this.bubbles && b.root.visible && far < WAKE_RANGE) {
@@ -1009,6 +1043,8 @@ export class Marine {
     this.disposed = true;
     for (const m of this.models.values()) if (m) disposeObject(m);
     this.models.clear();
+    for (const m of this.farModels.values()) if (m) disposeObject(m);
+    this.farModels.clear();
     this.decals?.dispose();
   }
 }

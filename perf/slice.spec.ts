@@ -17,14 +17,22 @@ const BUDGETS = {
 const FIRST_DOWNLOAD_MB = 15;
 /**
  * Screenshot cameras ([x, y, z, targetX, targetY, targetZ]) out on the water and up in the air, where the whole bay is in
- * view. Each looks at a point 25 m ahead, where a player would stand: cells stream and the sun's shadow box centres there.
+ * view, and on Lantern Point's streets. Each looks at a point 25 m ahead, where a player would stand: cells stream and the sun's shadow box centres there.
  * Low read 1.2M triangles at the north drop-off before detail ranges (small-cull.ts addRange).
  */
-const FAR_VIEWS = {
+const VIEWS = {
   'the bay off the city': [-30, 3, -100, -22, 2, -76],
   'the north drop-off': [-60, 2, -600, -60, 1, -575],
   'a jetpack over the spawn': [10, 62, 40, 5, 56, 18],
   'a helicopter over the bay': [-100, 150, -200, -85, 141, -182],
+  // At street level on Lantern Point, among the mansions, palms, park beds and the marina: Low read 1.1-1.9M here
+  // (Palazzo Mare's interior drawn from the street, every park plant and dock cleat in one draw, cruisers at full LOD).
+  'Lantern Point: Palazzo Mare from the south street': [31, 3, -500, 31, 2, -476],
+  'Lantern Point: the east avenue by Palazzo Mare': [49, 3, -500, 49, 2, -470],
+  'Lantern Point: the middle street looking east': [-10, 3, -437, 15, 2, -437],
+  'Lantern Point: Casa Luma from the north street': [-43, 3, -375, -43, 2, -400],
+  'Lantern Point: the marina spine': [70, 3, -440, 82, 2, -460],
+  'Lantern Point: the west avenue': [-49, 3, -380, -49, 2, -410],
 } as const;
 /** Heap may settle a little (caches, JIT); a leak grows with every chunk and lap. */
 const HEAP_GROWTH_MB = 5;
@@ -262,7 +270,7 @@ for (const tier of ['low', 'medium'] as const) {
     // test has taken 2.2 to over 3 minutes for the same commit, and ran into the 3-minute config timeout
     // inside the (reported, never gated) frame-time sample. The timeout only guards against a hang.
     // Low waits for its background loads first (settle), about a minute and a half under SwiftShader.
-    test.setTimeout(tier === 'medium' ? 360_000 : 420_000);
+    test.setTimeout(tier === 'medium' ? 360_000 : 600_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const { bytes, loadMs } = await open(page, tier);
@@ -291,7 +299,7 @@ for (const tier of ['low', 'medium'] as const) {
     let trafficWorst = 0;
     // Draws without cars and people: the same every run, so a PR's report compares like with like (traffic moves ±10).
     let worldDraws = 0;
-    const farViews: Record<string, { triangles: number; drawCalls: number }> = {};
+    const views: Record<string, { triangles: number; drawCalls: number }> = {};
     if (tier === 'low') {
       trafficWorst = await game<number>(page, 'return g.trafficWorst()');
       await game(page, 'g.hideTraffic = true');
@@ -305,14 +313,23 @@ for (const tier of ['low', 'medium'] as const) {
       }
       // The whole bay is in view from the water and the air: every bed of plants, cleat and palm in it would count.
       await game(page, 'g.setTime(12)');
-      for (const [name, view] of Object.entries(FAR_VIEWS)) {
+      for (const [name, view] of Object.entries(VIEWS)) {
         await game(page, `g.view = ${JSON.stringify(view)}`);
         // Cells stream round the view, detail ranges and small-feature culling settle over a few frames.
         await page.evaluate(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(() => r(null))); });
         await page.waitForTimeout(2000);
         await buildView();
-        const frame = await worstFrame(page, 1000);
-        farViews[name] = { triangles: frame.triangles, drawCalls: frame.drawCalls };
+        // What builds as the camera comes near (a mansion's interior, seats, the boxwood) lands over a few more seconds:
+        // count once the triangles stop changing, or a slow runner counts before them and under-reports.
+        let frame = await worstFrame(page, 1000);
+        for (let tries = 0; tries < 8; tries++) {
+          await page.waitForTimeout(1500);
+          const again = await worstFrame(page, 1000);
+          const settled = Math.abs(again.triangles - frame.triangles) < frame.triangles * 0.02;
+          frame = again;
+          if (settled) break;
+        }
+        views[name] = { triangles: frame.triangles, drawCalls: frame.drawCalls };
       }
       await game(page, 'g.view = null');
       await game(page, 'g.hideTraffic = false');
@@ -325,7 +342,7 @@ for (const tier of ['low', 'medium'] as const) {
       noon: frames[12],
       night: frames[21],
       groups: { noon: groups[12], night: groups[21] },
-      ...(tier === 'low' ? { worldDraws, worldTriangles, trafficWorst, farViews } : {}),
+      ...(tier === 'low' ? { worldDraws, worldTriangles, trafficWorst, views } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       // Where the texture memory goes when it's over: the largest textures on the GPU (client/src/texture-ledger.ts).
       largestTextures: (await game<{ bytes: number; width: number; height: number; label: string; kind: string }[]>(page, 'return g.textures()'))
@@ -342,7 +359,7 @@ for (const tier of ['low', 'medium'] as const) {
       expect(trafficWorst, 'Low caps traffic').toBeLessThan(Infinity);
       expect(worldTriangles + trafficWorst, 'triangles: the world without traffic, plus the most capped traffic can add').toBeLessThan(budget.triangles);
       // Out on the water or up in the air, Low draws cars only within `carRange` of the camera, so the world is the cost.
-      for (const [name, view] of Object.entries(farViews)) expect(view.triangles, `triangles from ${name}`).toBeLessThan(budget.triangles);
+      for (const [name, view] of Object.entries(views)) expect(view.triangles, `triangles from ${name}`).toBeLessThan(budget.triangles);
     }
     expect(result.textureMb, 'texture memory (MB)').toBeLessThan(budget.textureMb);
   });

@@ -47,6 +47,15 @@ const MODELS: Record<string, { id: string; turn?: number; fit?: 'length' }> = {
   // The kitchen's lanterns over the island (Poly Haven, CC0: see CREDITS.md).
   'kitchen-lantern': { id: 'props/palazzo/lantern' },
 };
+/**
+ * Lean (Low) stand-ins for models that don't thin with the asset build's LODs: the crystal chandeliers are thousands of
+ * separate drops (121k triangles for the hall's, 30k for each room's, at every LOD), so Low hangs the room chandelier in
+ * the hall and the brass one (6k) in the rooms.
+ */
+const LEAN_MODELS: Record<string, { id: string; turn?: number; fit?: 'length' }> = {
+  'chandelier-grand': { id: 'props/estate/chandelier-crystal' },
+  'chandelier-crystal': { id: 'props/estate/chandelier-brass' },
+};
 
 /** Sun loungers along the pool's south deck (the shared colliders stand in the same places). */
 export const LOUNGER_SPOTS: readonly Placement[] = [22, 24.2, 26.4, 33.6, 35.8, 38].map((x) => ({ x, z: -478.0, yaw: Math.PI }));
@@ -446,7 +455,7 @@ export class PalazzoMareView {
       }
     }
     merge.key = -1;
-    addCourtyardStone(merge, this.palette.of('travertine'));
+    addCourtyardStone(merge, this.palette.of('travertine'), opts.lean);
     const built = merge.build(this.shell);
     if (house) for (const g of built) {
       const runs = merge.runs.get(g);
@@ -997,11 +1006,12 @@ export class PalazzoMareView {
       });
       const groups = await Promise.all([
         ...[...byKind].map(([kind, places]) => {
-          const spec = MODELS[kind];
+          const spec = (this.opts.lean ? LEAN_MODELS[kind] : undefined) ?? MODELS[kind];
           if (!spec) return Promise.resolve(null);
           const size = heights.get(kind)!;
           const fit = spec.fit === 'length' ? { length: size, turn: spec.turn ?? 0 } : { height: size, turn: spec.turn ?? 0 };
-          return instanceModel(this.assets!, spec.id, places, fit)
+          // Low draws the build's lighter LOD: seen through the windows from the street, the rooms were ~350k triangles.
+          return instanceModel(this.assets!, spec.id, places, fit, this.opts.lean ? 1 : 0)
             .then((g) => {
               // Upstairs pieces go with the floor under them.
               g?.traverse((o) => {
@@ -1011,7 +1021,7 @@ export class PalazzoMareView {
             })
             .catch(() => null);
         }),
-        instanceModel(this.assets, 'palma-lounge-chair', LOUNGER_SPOTS, { length: 1.95 }).catch(() => null),
+        instanceModel(this.assets, 'palma-lounge-chair', LOUNGER_SPOTS, { length: 1.95 }, this.opts.lean ? 1 : 0).catch(() => null),
       ]);
       for (const g of groups) {
         if (!g) continue;

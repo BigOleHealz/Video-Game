@@ -3,7 +3,7 @@ import type { BlockLayout, Footprint } from './world/block';
 import { venueFurniture } from './walk-in-venues';
 import { HOTEL_BUILDING, hotelLobbyFurniture } from './towers/hotel-lobby';
 import { flatStyleOf, householdOf, venueOf, type Household, type VenueKind } from './world/venues';
-import { DOOR_OPENINGS, planBuilding, sides, storeys, walkInBase, type Side, type Storeys } from './world/kit-plan';
+import { DOOR_OPENINGS, planBuilding, sides, storeys, towerWalkIn, type Side, type Storeys } from './world/kit-plan';
 
 /**
  * The inside of a walk-in kit building (every destructible one): its open street doors, a floor slab under each upper
@@ -157,12 +157,8 @@ export interface WalkInLevel {
 export interface WalkInPlan {
   building: Footprint;
   storeys: Storeys;
-  /**
-   * The first destructible storey (kit-plan walkInBase): 0 for a low-rise building. A tower's destructible upper floors
-   * start higher, on a floor (levels[base].floor) that never falls. Every storey has rooms: a tower's storeys below
-   * `base` (its lobby and lower floors) are planned like the rest, but they are fixed (`fixedParts`): no chunks.
-   */
-  base: number;
+  /** A tower (kit-plan towerWalkIn): an open lobby on the street floor, light partitions, drawn whole until damaged. */
+  tower: boolean;
   /** Inside the exterior walls. */
   inner: PlanRect;
   levels: WalkInLevel[];
@@ -342,10 +338,10 @@ function flights(sh: Shaft, f: number, lv: WalkInLevel[], anchor: { x: number; z
 export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
   const s = storeys(b.h);
   const lv = walkInLevels(s);
-  const base = walkInBase(b, s);
+  const tower = towerWalkIn(b, s);
   const faces = sides(b, layout);
   const inner: PlanRect = { x0: b.x - b.w / 2 + OUTER_WALL, x1: b.x + b.w / 2 - OUTER_WALL, z0: b.z - b.d / 2 + OUTER_WALL, z1: b.z + b.d / 2 - OUTER_WALL };
-  // Every walk-in building has open street doors, towers included (their lobbies never fall).
+  // Every walk-in building has open street doors, towers included.
   const doors = doorways(b, layout);
   const rng = createRng(hash(b.id + ':inside'));
   const alongX = b.w >= b.d;
@@ -377,7 +373,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
   };
 
   for (let storey = 0; storey < lv.length; storey++) {
-    if (base > 0 && storey === 0) {
+    if (tower && storey === 0) {
       // A tower's street floor: one open lobby.
       rooms.push({ ...rect(l0, l1, s0, s1), storey, use: 'lobby' });
       continue;
@@ -563,7 +559,7 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     }
     else furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked, { home: (room.storey === 0 ? householdOf(b.id) : null) ?? (tenantOf(b) === 'residential' && b.kind !== 'house' && room.storey > 0 ? flatStyleOf(b.id, room.storey) : null), tenant: tenantOf(b), company: tenantOf(b) === 'corporate' ? companyOf(b, room.storey) : undefined });
   }
-  return { building: b, storeys: s, base, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
+  return { building: b, storeys: s, tower, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
 }
 
 /**

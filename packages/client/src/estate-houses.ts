@@ -455,7 +455,8 @@ export class EstateHousesView {
           if (f.view) return null;
           const id = modelOf(f.kind);
           if (!id || !this.assets!.has(id)) return null;
-          const model = await this.assets!.instantiate(id).catch(() => null);
+          // Low draws the build's lighter LOD: Casa Luma's rooms are in full view through its glass from the street.
+          const model = await this.assets!.instantiate(id, this.opts.tier === 'low' ? 1 : 0).catch(() => null);
           if (!model) return null;
           // Sized to the piece's declared height, so the collider and the model agree.
           const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());

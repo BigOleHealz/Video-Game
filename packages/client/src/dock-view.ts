@@ -68,6 +68,20 @@ function piling(x: number, z: number, rng: ReturnType<typeof createRng>): THREE.
   return tint(g, dark, dark * 0.97, dark * 0.93);
 }
 
+/** Cleats and ladders are instanced per square of this side (m), so each square culls on its own. */
+export const FITTING_CELL = 20;
+
+/** Dock fittings grouped by the FITTING_CELL square they stand in: one instanced draw each. */
+export function fittingCells<T extends { x: number; z: number }>(fixtures: readonly T[]): T[][] {
+  const cells = new Map<string, T[]>();
+  for (const f of fixtures) {
+    const key = `${Math.floor(f.x / FITTING_CELL)}:${Math.floor(f.z / FITTING_CELL)}`;
+    const list = cells.get(key);
+    if (list) list.push(f);
+    else cells.set(key, [f]);
+  }
+  return [...cells.values()];
+}
 export const CLEAT_MODEL = 'props/docks/cleat';
 export const LADDER_MODEL = 'props/docks/ladder';
 /** The sourced ladder is 1.2 m tall with its feet at y 0; hung so they stand just under the water line (-0.9), its top a hand's reach over the deck. */
@@ -137,23 +151,29 @@ export function buildDocks(layout: Pick<BlockLayout, 'lands'>, materials: { deck
         if (!assets.has(id) || !fixtures.length) return;
         const gltf = await assets.gltf(id);
         gltf.scene.updateMatrixWorld(true);
+        // One instanced draw per FITTING_CELL square of docks, not one for every dock in the bay: each has its own bounds,
+        // so three culls the ones out of view and detail ranges (small-cull.ts) the ones far off. One for all of them
+        // drew every cleat in the marina (88k triangles on Low) whenever any was in range.
+        const cells = fittingCells(fixtures);
         gltf.scene.traverse((o) => {
           const src = o as THREE.Mesh;
           if (!src.isMesh) return;
-          const inst = new THREE.InstancedMesh(src.geometry, src.material, fixtures.length);
-          inst.name = name;
-          fixtures.forEach((f, i) => {
-            const theta = f.axis === 'x' ? (f.out > 0 ? 0 : Math.PI) : f.out > 0 ? Math.PI / 2 : -Math.PI / 2;
-            // In the edge frame (X along it, +Z to the water).
-            m.makeTranslation(...offset);
-            r.makeRotationY(theta);
-            r.setPosition(f.x, 0, f.z);
-            inst.setMatrixAt(i, r.clone().multiply(m).multiply(src.matrixWorld));
-          });
-          inst.receiveShadow = true;
-          inst.computeBoundingSphere();
-          group.add(inst);
-          instances.push(inst);
+          for (const cell of cells) {
+            const inst = new THREE.InstancedMesh(src.geometry, src.material, cell.length);
+            inst.name = name;
+            cell.forEach((f, i) => {
+              const theta = f.axis === 'x' ? (f.out > 0 ? 0 : Math.PI) : f.out > 0 ? Math.PI / 2 : -Math.PI / 2;
+              // In the edge frame (X along it, +Z to the water).
+              m.makeTranslation(...offset);
+              r.makeRotationY(theta);
+              r.setPosition(f.x, 0, f.z);
+              inst.setMatrixAt(i, r.clone().multiply(m).multiply(src.matrixWorld));
+            });
+            inst.receiveShadow = true;
+            inst.computeBoundingSphere();
+            group.add(inst);
+            instances.push(inst);
+          }
         });
       };
       await Promise.all([

@@ -80,4 +80,11 @@ describe('palmSets', () => {
   it('without the lighter model, every palm is the full one', () => {
     expect(palmSets(palms, new THREE.Vector3(), Infinity, 70, false, ahead, sets())).toEqual({ near: [0, 1, 2, 3, 4], far: [] });
   });
+
+  // From Lantern Point's streets Low saw ~60 lighter palms, mostly past 60 m: 145k triangles.
+  it('Low: lighter palms past the distant range are the lightest model', () => {
+    const out = { near: [] as number[], far: [] as number[], distant: [] as number[] };
+    const row = [palm(0, -10), palm(0, -40), palm(0, -90), palm(0, -150)];
+    expect(palmSets(row, new THREE.Vector3(), 130, 32, true, ahead, out, 60)).toEqual({ near: [0], far: [1], distant: [2] });
+  });
 });

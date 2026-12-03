@@ -3,16 +3,16 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
-import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
+import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
-import { FireCells } from '@game/shared';
+import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
-import { TICK_HZ, type WallStateMessage } from '@game/shared';
+import { MessageType, TICK_HZ, type ToppleMessage, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
 import { fishOfKind, nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -93,6 +93,7 @@ import { captureTowerViews, TowerRoomView, towerDoors, viewKey, type ViewFace } 
 import { HotelLobbyView } from './hotel-lobby';
 import { HotelFloorView } from './hotel-floors';
 import { EstateHousesView } from './estate-houses';
+import { distanceToBounds } from './casa-luma-view';
 import { PalazzoMareView } from './palazzo-mare-view';
 import { EstateUi } from './estate-ui';
 import { SprintUi, nearSprintStart } from './sprint-ui';
@@ -219,6 +220,7 @@ import { AmbientFish } from './reef/ambient-fish';
 import { critterQuality, SeabedLife } from './reef/seabed-life';
 import { MorayView, morayQuality } from './reef/morays';
 import { octoQuality, OctopusView } from './reef/octopus';
+import { GoliathView, goliathQuality } from './reef/goliath';
 import { rayQuality, SeaRays } from './sea-life/rays';
 import { jellyQuality, SeaJellies } from './sea-life/jellyfish';
 import { WhaleSharkView, whaleSharkRange } from './sea-life/whale-shark';
@@ -236,11 +238,29 @@ import { downloadWorld, setupOfflineCache } from './offline/register';
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
  * though from the water or the air every bed and cleat in the bay is in view.
  */
-const DETAIL = { plants: 90, foliage: 150, fittings: 60, baseModels: 150 } as const;
+const DETAIL = { plants: 40, foliage: 150, fittings: 40, baseModels: 150, interiors: 24, interiorsOutside: 10, glassInteriors: 40, terraceFurniture: 150 } as const;
 /** Planting under a view's group: instanced plant models, foliage beds and hedges (not the architecture beside them). */
 const PLANTING = /^instances:|-foliage$|:hedges$|^lantern-cafe:/;
 const isPlanting = (mesh: THREE.Object3D): boolean => {
   for (let o = mesh.parent; o; o = o.parent) if (PLANTING.test(o.name)) return true;
+  return false;
+};
+/**
+ * A mansion's interior (its furniture, chandeliers, kitchen and safe), built within 45 m of the house: from the street
+ * it is behind walls and glass, and was over half a million triangles at Lantern Point (the chandeliers alone 358k).
+ */
+const INTERIOR = /:interior$|^estate-interior:/;
+/**
+ * The interior's range by where the camera is: inside the house's footprint the whole of it (rooms beyond the walls are
+ * hidden anyway), outside only what is close enough to see through a window. Walking past Palazzo Mare on its avenue
+ * drew every room (~250k triangles on Low).
+ */
+const interiorRange = (houses: readonly { west: number; east: number; north: number; south: number }[], x: number, z: number): number =>
+  houses.some((b) => distanceToBounds(b, x, z) === 0) ? DETAIL.interiors : DETAIL.interiorsOutside;
+/** Palazzo Mare's roofed blocks: its lot (`house.bounds`) takes in the lawns and the street side too. */
+const PALAZZO_ROOMS = [MARE_MAIN, MARE_WING] as const;
+const isInterior = (mesh: THREE.Object3D): boolean => {
+  for (let o = mesh.parent; o; o = o.parent) if (INTERIOR.test(o.name)) return true;
   return false;
 };
 const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -508,12 +528,27 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   /** Collapsed buildings' rubble mounds and dust (collapse-view.ts); made once the effects are (below). */
   let collapseView: CollapseView | null = null;
+  /** Toppling towers' blocks: the tick each lands (its field stands from then), by building index. */
+  const toppleLands = new Map<number, number>();
+  /** Lands the toppling blocks whose tick has come: their fields are solid and drawn, with dust if it's happening now. */
+  let landTopples = (): void => {};
+  /** Towers toppling (or, joining, toppled): their blocks' pieces, coming in the snapshots, tip over; their fields stand from the tick they land. */
+  const onTopple = (message: ToppleMessage): void => {
+    for (const t of message.topples) {
+      const b = sim.destruction.buildings[t.building];
+      if (!b) continue;
+      sim.destruction.setTopple(t);
+      toppleLands.set(t.building, t.start + toppleLandTicks(toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir).height, t.stop));
+    }
+    landTopples();
+  };
   /** Burning buildings' flames and smoke columns (building-fire-view.ts); made with the effects (below). */
   let buildingFireView: BuildingFireView | null = null;
   /** Soot on burnt rooms (soot-view.ts). */
   let sootView: SootView | null = null;
   /** A destructible building stood up again (the server's rebuild, or the debug hook). */
   const rebuild = (index: number): void => {
+    toppleLands.delete(index);
     const b = sim.destruction.buildings[index];
     if (!b) return;
     const { ids, remap } = sim.restoreBuilding(index);
@@ -585,7 +620,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const towerReloads = { count: 0, ms: 0 };
   // Without the kit (dev capsules, e2e without built assets) every chunk is a plain box: nothing is chunked.
   let towerState = (): { id: string; index: number; down: number; chunked: boolean }[] =>
-    sim.destruction.buildings.filter((b) => b.ground > 0).map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: false }));
+    sim.destruction.buildings.filter((b) => b.plan.tower).map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: false }));
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
   let baseView: BaseView | null = null;
@@ -602,7 +637,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Towers lose only their upper floors. An intact tower is drawn whole in its cell's merged kit city, like any other
     // building, so it costs no extra draws; once damaged its cell is built again with the tower's lower storeys in the
     // city and its upper floors cut into chunks, with real rooms, in the cell's ChunkSkin (and back on its rebuild).
-    const towers = sim.destruction.buildings.filter((b) => b.ground > 0);
+    const towers = sim.destruction.buildings.filter((b) => b.plan.tower);
     const chunkedTowers = new Set<number>();
     const reloads = new Set<string>();
     // Damaged, or a window shot out (a hole to climb in through): its upper floors are drawn as chunks with their rooms.
@@ -648,13 +683,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const damaged = new Set<string>();
       for (const b of inCell) {
         const t = destructibleById.get(b.id);
-        if (!t || t.ground === 0) continue;
+        if (!t || !t.plan.tower) continue;
         if (opened(t)) {
           damaged.add(b.id);
           chunkedTowers.add(t.index);
         } else chunkedTowers.delete(t.index);
       }
-      const buildings = inCell.filter((b) => !b.destructible || walkInBase(b) > 0);
+      const buildings = inCell.filter((b) => !b.destructible || towerWalkIn(b));
       // Every walk-in building has rooms in the cell's skin; an intact tower's walls are the kit city's (only its rooms are here).
       const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !ownDrawn(b));
       if (!buildings.length && !walkIns.length) return null;
@@ -665,12 +700,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         return w ? [[b.id, w] as const] : [];
       }));
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged, stairs) : null;
-      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier), skinStore ?? undefined) : null;
+      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => !b.plan.tower || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier), skinStore ?? undefined) : null;
       // A cell with a tower is rebuilt when the tower is hit or rebuilt: it keeps its walk-ins' skins in the store, so
       // that rebuild reuses them (a rebuild of the cell takes over the entry first). Other cells keep nothing there.
       const owner = {};
       const key = cellKey(cx, cz);
-      if (walkIns.some((b) => b.ground > 0)) cellWalkIns.set(key, { owner, ids: walkIns.map((b) => b.index) });
+      if (walkIns.some((b) => b.plan.tower)) cellWalkIns.set(key, { owner, ids: walkIns.map((b) => b.index) });
       retainSkins();
       if (city) group.add(city.group);
       if (chunked) {
@@ -740,7 +775,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const signed = signs;
     // A tower's sign is up at its roof: it goes with the roof or the top floor's walls, not with a hole lower down.
     const signHeld = (b: (typeof sim.destruction.buildings)[number]): boolean => {
-      if (b.ground === 0) return sim.destruction.downIn(b) === 0;
+      if (!b.plan.tower) return sim.destruction.downIn(b) === 0;
       for (let id = b.first; id < b.first + b.count; id++) {
         const c = sim.destruction.chunks[id]!;
         if ((c.kind === 'roof' || (c.kind === 'wall' && c.storey === b.plan.storeys.floors)) && !sim.destruction.isAlive(id)) return false;
@@ -753,7 +788,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       world.scene.add(venueProps.group);
     }
     const shopProps = venueProps;
-    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) { signed.setHidden(b.id, !signHeld(b)); shopProps?.setHidden(b.id, b.ground === 0 && sim.destruction.downIn(b) > 0); } } });
+    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) { signed.setHidden(b.id, !signHeld(b)); shopProps?.setHidden(b.id, !b.plan.tower && sim.destruction.downIn(b) > 0); } } });
     resortLights = new ResortLights();
     world.scene.add(resortLights.group);
     resortTower = new ResortTower();
@@ -828,6 +863,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => garden.dispose());
   const terrace = new CasinoTerraceView(layout.lands, { shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, models: profile.tier !== 'low', lean: profile.tier === 'low', shimmer: profile.water.refraction }, haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(terrace.group);
+  // The terrace's furniture (bar, cabanas, loungers, daybeds) is a few pixels from across the bay: Lantern Point drew it
+  // from 500 m (23k triangles, 7 draws on Low). Its paving and seawall stay.
+  smallCull.addRange(terrace.group, DETAIL.terraceFurniture, (m) => m.parent?.name === 'palma-terrace:solids');
   disposers.push(() => terrace.dispose());
   const estateGrounds = new EstateGroundsView(profile.tier !== 'low');
   world.scene.add(estateGrounds.group);
@@ -859,6 +897,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 2, shadows: profile.tier !== 'low', tier: profile.tier, destruction: sim.destruction },
   );
   world.scene.add(estateHouses.group);
+  // Interiors and loose seats are range-culled on Low only: Medium and High draw rooms whole through the windows.
+  // Casa Luma is glass from floor to ceiling: its rooms keep the full range from the street (each piece culled on its own).
+  if (profile.tier === 'low') smallCull.addRange(estateHouses.group, DETAIL.glassInteriors, isInterior);
   glassView.attach(estateHouses.group);
   disposers.push(() => { glassView.detach(estateHouses.group); estateHouses.dispose(); });
   {
@@ -882,6 +923,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     : null;
   if (palazzo) {
     world.scene.add(palazzo.group);
+    if (profile.tier === 'low') smallCull.addRange(palazzo.group, DETAIL.interiorsOutside, isInterior);
     glassView.attach(palazzo.group);
     disposers.push(() => { glassView.detach(palazzo.group); palazzo.dispose(); });
     // Mansions are destructible: the house hides its fallen chunks' triangles (and what stood on them).
@@ -1171,6 +1213,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     placeholderMaterial,
     (x, z) => onLandOrWall(layout.lands, x, z),
     profile.propShadows,
+    // Past this the cruiser draws its sloppy far LOD (28k triangles): moored across the marina, ~57k each on Low.
+    profile.tier === 'low' ? 35 : profile.tier === 'medium' ? 70 : 110,
   );
   world.scene.add(marine.group);
   marine.drawDistance = profile.drawDistance;
@@ -1214,6 +1258,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(morays.group);
   const octos = new OctopusView(layout.lands, octoQuality(profile.tier, profile.water.refraction));
   world.scene.add(octos.group);
+  const groupers = new GoliathView(layout.lands, haveAssets ? assets : null, goliathQuality(profile.tier, profile.water.refraction));
+  world.scene.add(groupers.group);
   // Reef mantas, spotted eagle rays and southern stingrays (built in code, nothing to download).
   const seaRays = new SeaRays(layout.lands, rayQuality(profile.tier, profile.water.refraction));
   world.scene.add(seaRays.group);
@@ -1600,12 +1646,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Bins, hydrants, meters, benches and café tables on the sidewalks (sourced models, loaded after the first download). */
   const streetFurniture = new StreetFurnitureView(sim.props.props, profile.furnitureRange, profile.propShadows);
   // Into the scene once its models are in and its pipelines built (StreetFurnitureView.load).
-  const showFurniture = async (group: THREE.Group): Promise<void> => {
+  const showFurniture = async (group: THREE.Group, into: THREE.Object3D = world.scene): Promise<void> => {
     await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
-    world.scene.add(group);
+    into.add(group);
   };
   /** The loose chairs and stools in the houses and the bank (built as the camera nears them). */
-  const seatsView = new SeatsView(sim.props.props);
+  const seatsView = new SeatsView(sim.props.props, profile.tier === 'low' ? 1 : 0);
+  // Indoor chairs and stools (~90k on Low at once): seen through the cafe's and Casa Luma's glass from the street, and
+  // Palazzo Mare's (behind its walls) on the same in-or-out range as the rest of its interior.
+  const seatsRoot = new THREE.Group();
+  seatsRoot.name = 'seats';
+  const palazzoSeats = new THREE.Group();
+  palazzoSeats.name = 'seats:palazzo';
+  world.scene.add(seatsRoot, palazzoSeats);
+  if (profile.tier === 'low') {
+    smallCull.addRange(seatsRoot, DETAIL.glassInteriors);
+    smallCull.addRange(palazzoSeats, DETAIL.interiorsOutside);
+  }
+  const showSeats = (group: THREE.Group): Promise<void> => {
+    const at = (group.children[0] as THREE.InstancedMesh | undefined)?.boundingSphere?.center;
+    const inPalazzo = !!at && !!palazzoEstate && PALAZZO_ROOMS.some((b) => distanceToBounds(b, at.x, at.z) === 0);
+    return showFurniture(group, inPalazzo ? palazzoSeats : seatsRoot);
+  };
   const propsView = new PropsView(sim, layout.lands, (id, pose) => {
     const prop = sim.props.props[id]!;
     if (isSeatKind(prop.kind)) seatsView.place(id, pose);
@@ -1880,7 +1942,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   seaLife.onBreath = (x, z, size) => fx.breath(x, z, size);
   /** The reef's fish schools and the speargun's overlay. */
-  const reefFish = new ReefFish(haveAssets ? assets : null, Math.min(80, profile.marine.range));
+  // Fish are a few thousand triangles each with no LODs: Low draws a school within 40 m (about 2 px a fish beyond).
+  const reefFish = new ReefFish(haveAssets ? assets : null, profile.tier === 'low' ? 40 : Math.min(80, profile.marine.range));
   world.scene.add(reefFish.group);
   const spearUi = new SpearUi(detectTouch(location.search));
   const speared: FishPose = { x: 0, z: 0, depth: 0, yaw: 0, roll: 0, scale: 1 };
@@ -2223,6 +2286,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Our estimate of the server's current tick (fractional). Knocks are stamped and tumbles timed with it. */
   const serverTick = (): number => buffer.latestTick + (performance.now() - lastSnapshotAt) / 1000 / TICK_DT;
   sim.clock = () => Math.round(serverTick());
+  destructionView.tickNow = serverTick;
+  landTopples = () => {
+    if (!toppleLands.size) return;
+    const now = serverTick();
+    for (const [index, at] of toppleLands) {
+      if (now < at) continue;
+      toppleLands.delete(index);
+      if (!sim.landTopple(index)) continue;
+      // Seen as it happens (not caught up on joining): dust along the field and the roar of it.
+      const live = now - at < 30;
+      collapseView?.landed(index, live);
+      const m = sim.destruction.field(sim.destruction.buildings[index]!);
+      if (live && m) audio.masonryBreak({ x: m.x, y: 1, z: m.z }, 40, 1);
+    }
+  };
   let snapshotCount = 0;
 
   /** The room we're in and the token that takes our player back after a drop. */
@@ -2656,6 +2734,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Buildings standing whole again: chunks, collision and furniture back, rubble gone.
       for (const index of message.buildings) rebuild(index);
     },
+    onTopple,
     onSpear(state) {
       spearUi.update(state);
       /** Seconds until the shaft of the newest shot at each animal lands there, which is when its stuck spear shows. */
@@ -3130,6 +3209,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
     /** The seabed critters (crabs, lobsters, turtles...): how many animals are drawn now and in the world. */
+    get groupers() { return { drawn: groupers.drawn, all: groupers.all, stateOf: (i: number) => groupers.stateOf(i), place: (i: number, x: number, y: number, z: number, yaw: number) => groupers.place(i, x, y, z, yaw), minds: groupers.minds, freeze: (on: boolean) => { groupers.frozen = on; } }; },
     get octopuses() { return { drawn: octos.drawn, all: octos.all, stateOf: (i: number) => octos.stateOf(i), scare: (i: number) => octos.scare(i), minds: octos.minds, freeze: (t: number | null) => { octos.frozen = t; } }; },
     get morays() { return { drawn: morays.drawn, dens: morays.densDrawn, all: morays.dens, eelOf: (i: number) => morays.eelOf(i), lunge: (i: number) => morays.lunge(i), pose: (i: number, p: { out: number; gape: number; yaw: number; pitch: number } | null) => morays.pose(i, p), freeze: (t: number | null) => { morays.frozen = t; } }; },
     get whaleShark() { return { drawn: whaleShark.drawn, where: whaleShark.where, freeze: (t: number | null) => { whaleShark.frozen = t; } }; },
@@ -3162,6 +3242,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** For screenshots: breaks this client's chunks within `r` of a point, as a blast would (the server never hears of it). */
     breakAt(x: number, y: number, z: number, r = 3.2) {
       const fell = sim.breakChunks(sim.destruction.near(x, y, z, r));
+      // A storey that failed lopsided topples, here as the server would start it (topples.ts).
+      for (const index of sim.destruction.takeTopples()) {
+        const t = sim.destruction.topples.get(index)!;
+        const b = sim.destruction.buildings[index]!;
+        const block = toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir);
+        const { stop } = toppleStop(block, toppleObstacles(sim.destruction, layout.buildings, index, block.y0 + TOPPLE_SOFT * block.height).obstacles);
+        onTopple({ type: MessageType.Topple, topples: [{ building: index, storey: t.storey, dir: t.dir, seed: index * 7919, start: Math.round(serverTick()), stop }] });
+      }
       collapseView?.fell(fell, true);
       wallScars.fell(fell);
       return fell.length;
@@ -4467,7 +4555,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seabedLife.update(performance.now() / 1000, camera);
     // Any diver near a den draws its eel out (its body's middle, a little over the feet the state carries).
     morays.update(performance.now() / 1000, frameDt, camera, estatePeople(self, remotes).map((p) => ({ x: p.x, y: (p.y ?? 0) + 0.4, z: p.z })));
-    octos.update(performance.now() / 1000, frameDt, camera, estatePeople(self, remotes).map((p) => ({ x: p.x, y: (p.y ?? 0) + 0.4, z: p.z })));
+    const reefDivers = estatePeople(self, remotes).map((p) => ({ x: p.x, y: (p.y ?? 0) + 0.4, z: p.z }));
+    octos.update(performance.now() / 1000, frameDt, camera, reefDivers);
+    groupers.update(frameDt, camera, reefDivers);
     seaRays.update(performance.now() / 1000, camera);
     seaJellies.update(performance.now() / 1000, camera);
     whaleShark.update(performance.now() / 1000, camera);
@@ -4631,7 +4721,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     playSeconds += frameDt;
     // The street furniture's models, once the first download is well over (they'd push it over budget).
     seatsView.inPocket = casinoRoom !== null;
-    if (haveAssets) seatsView.update(assets, camera.position.x, camera.position.z, showFurniture);
+    if (haveAssets) seatsView.update(assets, camera.position.x, camera.position.z, showSeats);
     if (haveAssets && playSeconds > JUMP_CLIPS_AFTER) void streetFurniture.load(assets, showFurniture).catch((e: unknown) => console.warn('street furniture failed to load', e));
     streetFurniture.update(camera.position.x, camera.position.z);
     if (haveAssets && !jumpAnimsRequested && (playSeconds > JUMP_CLIPS_AFTER || isJumping(predictor?.state ?? {}) || isFalling(predictor?.state ?? {}) || remotes.some((p) => isJumping(p) || isFalling(p)))) {
@@ -4977,6 +5067,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const own = driving ? sim.vehicles.get(driving) : undefined;
     if (own) movers.push({ x: own.x, z: own.z, vx: -Math.sin(own.yaw) * own.speed, vz: -Math.cos(own.yaw) * own.speed });
     destructionView.update(frameDt, movers);
+    landTopples();
     // A tower that just took damage (or was rebuilt) changes how its cell is drawn.
     reloadCells();
     glassView.update(frameDt, !loading.finished);
@@ -5455,6 +5546,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     lamps.update(target);
     pointLights.update(camera, frameDt);
     diveView.update(camera.position);
+    if (palazzo && palazzoEstate) {
+      const range = interiorRange(PALAZZO_ROOMS, camera.position.x, camera.position.z);
+      smallCull.setRange(palazzo.group, range);
+      smallCull.setRange(palazzoSeats, range);
+    }
     smallCull.update(camera);
     render();
     if (!connection.started) {
@@ -5562,6 +5658,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seabedLife.dispose();
     morays.dispose();
     octos.dispose();
+    groupers.dispose();
     seaRays.dispose();
     seaJellies.dispose();
     whaleShark.dispose();

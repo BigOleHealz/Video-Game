@@ -68,7 +68,13 @@ export class SmallFeatureCull {
     if (Number.isFinite(r)) this.ranges.set(object, { range: r, only });
   }
 
-  removeRange(object: THREE.Object3D): void {
+  /** Changes a registered range (metres, before the tier's scale), e.g. as the camera goes in or out of a building. */
+  setRange(object: THREE.Object3D, range: number): void {
+    const rule = this.ranges.get(object);
+    if (rule) rule.range = range * this.rangeScale;
+  }
+
+    removeRange(object: THREE.Object3D): void {
     this.ranges.delete(object);
     for (const [o, c] of this.culled) {
       if (this.isUnder(o, object)) {

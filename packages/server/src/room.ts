@@ -116,6 +116,9 @@ import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
 
+/** More pieces than this down since the last tick break their glass in one pass (Glass.breakNearBoxes). */
+const FALL_GLASS_BATCH = 24;
+
 /** Dent (shared/dents.ts) per point of damage a heavy knockable prop does to the car that knocks it over. */
 const KNOCK_DENT_PER_DAMAGE = 9;
 
@@ -262,6 +265,7 @@ export class Room {
       this.fallenSeen = remap(this.fallenSeen);
       // It stands up with every window whole.
       this.glass.mendBuilding(building.id);
+      this.combat.topples.restore(building.index);
       for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
       this.buildingFire.restore(building.index);
     }, options.rebuildAfter);
@@ -596,6 +600,7 @@ export class Room {
     this.birds.join(id);
     this.props.join(id);
     this.walls.join(id);
+    this.combat.topples.join(id);
     this.buildingFire.join(id);
     this.gear.join(id);
     this.drinks.join(id);
@@ -656,6 +661,7 @@ export class Room {
     this.birds.remove(id);
     this.props.remove(id);
     this.walls.remove(id);
+    this.combat.topples.leave(id);
     this.buildingFire.remove(id);
     this.gear.remove(id);
     this.drinks.remove(id);
@@ -682,6 +688,7 @@ export class Room {
     this.glass.forget(id);
     this.props.join(id);
     this.walls.join(id);
+    this.combat.topples.join(id);
     this.buildingFire.join(id);
     this.looks.resend(id);
   }
@@ -842,6 +849,13 @@ export class Room {
   /** A chunk coming down takes the glass round it with it. */
   private breakFallenGlass(): void {
     const { order, chunks } = this.sim.destruction;
+    if (order.length - this.fallenSeen > FALL_GLASS_BATCH) {
+      // A big collapse: one pass over the panes near all its pieces.
+      const boxes = [];
+      for (; this.fallenSeen < order.length; this.fallenSeen++) boxes.push(chunks[order[this.fallenSeen]!]!);
+      this.glass.breakNearBoxes(boxes, FALL_GLASS_MARGIN);
+      return;
+    }
     for (; this.fallenSeen < order.length; this.fallenSeen++) {
       const c = chunks[order[this.fallenSeen]!]!;
       this.glass.breakNear(c.x, c.y, c.z, Math.max(c.hx, c.hy, c.hz) + FALL_GLASS_MARGIN);

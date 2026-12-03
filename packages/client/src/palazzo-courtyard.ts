@@ -118,9 +118,10 @@ const PLINTH_TOP = 0.75;
 const URN_SCALE = 1.25;
 
 /** Adds the fountain's stone, the four carved plinths with their urns, to the house's merged travertine. */
-export function addCourtyardStone(merge: MergeBuilder, stone: THREE.Material): void {
+export function addCourtyardStone(merge: MergeBuilder, stone: THREE.Material, lean = false): void {
+  // Lean (Low): fewer segments round the turned stone (the fountain, the urns), about half its triangles.
   // The fountain.
-  const f = lathe(FOUNTAIN_PROFILE, 56, 16, 1.28, 1.5);
+  const f = lathe(FOUNTAIN_PROFILE, lean ? 32 : 56, 16, 1.28, 1.5);
   merge.add(stone, f, C.x, 0, C.z);
   // A raised rosette round the basin floor, and a carved rim step inside the ring's top.
   merge.add(stone, new THREE.CylinderGeometry(1.2, 1.2, 0.06, 40, 1), C.x, 0.08, C.z);
@@ -133,7 +134,7 @@ export function addCourtyardStone(merge: MergeBuilder, stone: THREE.Material): v
   merge.add(stone, new THREE.CylinderGeometry(0.2, 0.26, 0.18, 24, 1), C.x, 2.31, C.z);
 
   // Urn plinths: a stepped base, a panelled dado, a cornice and a cap, each with an urn on top.
-  const urn = lathe(URN_PROFILE.map(([r, y]) => [r * URN_SCALE, y * URN_SCALE] as [number, number]), 32, 12, 0.18 * URN_SCALE, 0.62 * URN_SCALE);
+  const urn = lathe(URN_PROFILE.map(([r, y]) => [r * URN_SCALE, y * URN_SCALE] as [number, number]), lean ? 24 : 32, 12, 0.18 * URN_SCALE, 0.62 * URN_SCALE);
   const spots = [...MARE_URNS];
   for (const { x, z } of spots) {
     merge.add(stone, metreBox(0.84, 0.12, 0.84), x, 0.06, z);
@@ -150,7 +151,7 @@ export function addCourtyardStone(merge: MergeBuilder, stone: THREE.Material): v
   // The parterre: a smaller urn on a low square plinth at the centre of each bed, its lip at MARE_PARTERRE.urnTop.
   const base = 0.26;
   const k = (MARE_PARTERRE.urnTop - base) / 0.74;
-  const small = lathe(URN_PROFILE.map(([r, y]) => [r * k, y * k] as [number, number]), 28, 12, 0.18 * k, 0.62 * k);
+  const small = lathe(URN_PROFILE.map(([r, y]) => [r * k, y * k] as [number, number]), lean ? 24 : 28, 12, 0.18 * k, 0.62 * k);
   for (const { x, z } of MARE_PARTERRE_POTS) {
     merge.add(stone, metreBox(0.56, 0.06, 0.56), x, 0.03, z);
     merge.add(stone, metreBox(0.46, 0.15, 0.46), x, 0.135, z);

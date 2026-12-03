@@ -391,8 +391,9 @@ export async function instanceModel(
       inst.setMatrixAt(i, tmp);
     });
     inst.instanceMatrix.needsUpdate = true;
+    // Bounded by every placement as built: hiding fallen ones zeroes matrices (keyed-mesh.ts), which only shrinks it, so
+    // three's own frustum culling holds. Unculled, a park's beds and a house's chandeliers drew behind the camera.
     inst.computeBoundingSphere();
-    inst.frustumCulled = false;
     group.add(inst);
   });
   return group;
