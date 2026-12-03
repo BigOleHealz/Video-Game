@@ -232,6 +232,6 @@ The step-by-step checklist lives in the project files as `feature-requests/SETUP
 1. Choose the final game name (Stripe reviews the business).
 2. **Anthropic:** a Console workspace for triage (key as `ANTHROPIC_API_KEY` on Render) and a separate workspace with a monthly spend limit for builds (key as the `FR_ANTHROPIC_API_KEY` GitHub Actions secret).
 3. **GitHub:** a fine-grained token with Actions: write on this repo only (`FR_GITHUB_TOKEN` on Render, with `FR_GITHUB_REPO=BigOleHealz/Video-Game`); a random `FR_CALLBACK_SECRET` set both on Render and as a GitHub secret; the repo variable `FR_SERVER_URL`; a `feature-request` label.
-4. **Stripe:** create the account, finish business verification, and in test mode copy the secret key (`STRIPE_SECRET_KEY`), add a webhook endpoint `https://<server>/api/stripe/webhook` for the four events above and copy its signing secret (`STRIPE_WEBHOOK_SECRET`). Test with Stripe's test cards, then repeat with live keys.
+4. **Stripe:** create the account, finish business verification, and in test mode copy the secret key (`STRIPE_SECRET_KEY`), add a webhook endpoint `https://<server>/api/stripe/webhook` for the five events above (checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, charge.refunded, charge.dispute.created) and copy its signing secret (`STRIPE_WEBHOOK_SECRET`). Test with Stripe's test cards, then repeat with live keys.
 5. **Render:** set `FEATURE_REQUESTS=1` and the keys above on the game service.
 6. Review and publish the terms of sale and privacy additions.
