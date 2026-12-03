@@ -26,7 +26,7 @@ import {
   ROBOT_DROWN_DEPTH,
   ROBOT_FALL_DAMAGE,
   ROBOT_FALL_SPEED,
-  ROBOT_GUN,
+  ROBOT_SHOT_GAPS,
   ROBOT_HIT_RADIUS,
   ROBOT_HIT_Y,
   ROBOT_RAM_DAMAGE,
@@ -215,7 +215,7 @@ export class Drones {
     if (!this.list.includes(d) || d.state !== DroneState.Flying) return;
     if (d.y < WATER_LEVEL - ROBOT_DROWN_DEPTH) return this.drown(d);
     if (input.buttons & Buttons.Fire && (d.ammo ?? 0) > 0 && tick >= (this.nextShot.get(d.id) ?? 0)) {
-      this.nextShot.set(d.id, tick + ROBOT_GUN.interval);
+      this.nextShot.set(d.id, tick + ROBOT_SHOT_GAPS[(ROBOT_AMMO - (d.ammo ?? 0)) % ROBOT_SHOT_GAPS.length]!);
       d.ammo = (d.ammo ?? 0) - 1;
       // A seeded scatter, the same for a given robot and tick.
       const a = Math.sin(tick * 12.9898 + d.id * 78.233) * 43758.5453;
