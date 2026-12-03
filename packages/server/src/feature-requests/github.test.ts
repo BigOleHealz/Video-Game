@@ -97,6 +97,10 @@ describe('GitHub builds', () => {
     await writeFile(resolve(bad, 'packages/game/package.json'), JSON.stringify({ name: 'g', dependencies: { a: '1', evil: '6.6.6' } }));
     const out = await check(bad);
     expect(out).toContain('protected path: .github/workflows/evil.yml');
+    const ui = await repo();
+    await mkdir(resolve(ui, 'packages/client/src'), { recursive: true });
+    await writeFile(resolve(ui, 'packages/client/src/feature-requests-panel.ts'), 'export {};\n');
+    expect(await check(ui)).toContain('protected path: packages/client/src/feature-requests-panel.ts');
     expect(out).toContain('dependency change: packages/game/package.json dependencies');
     expect(await check(await repo())).toContain('no changes');
   });
@@ -114,5 +118,7 @@ describe('GitHub builds', () => {
     expect(publish.indexOf('trusted"')).toBeLessThan(publish.indexOf('git apply'));
     // Inputs reach scripts through env vars only.
     for (const line of yml.split('\n')) if (/\$\{\{\s*inputs\./.test(line)) expect(line).toMatch(/^\s+(\w+: \$\{\{ inputs\.\w+ \}\}|timeout-minutes: \$\{\{ fromJSON\(inputs\.timeout_minutes\) \}\})$/);
+    // So do the build job's outputs (the agent can write to GITHUB_OUTPUT): never pasted into a script.
+    for (const line of publish.split('\n')) if (line.includes('needs.build.outputs')) expect(line).toMatch(/^\s+[A-Z_]+: \$\{\{/);
   });
 });
