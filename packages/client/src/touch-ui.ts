@@ -11,6 +11,9 @@ const CSS = `
 .tc-btn.on{background:rgba(255,255,255,.4)}
 .tc-foot .tc-sprint,.tc-foot .tc-fire{display:flex}.tc-swim .tc-fire{display:none}.tc-swim .tc-dive,.tc-swim .tc-rise{display:flex}.tc-car .tc-gas,.tc-car .tc-brake,.tc-car .tc-drift{display:flex}.tc-ride .tc-rise{display:flex}.tc-ride.tc-board .tc-dive,.tc-ride.tc-board .tc-fire{display:flex}.tc-ride .tc-dive{bottom:calc(env(safe-area-inset-bottom) + 28px)}
 .tc-use,.tc-fs{display:flex}
+.tc-robot{top:calc(env(safe-area-inset-top) + 12px);right:calc(env(safe-area-inset-right) + 66px);width:auto;height:30px;padding:0 12px;border-radius:15px;font-size:11px;letter-spacing:.06em}
+.tc-foot .tc-robot,.tc-robo .tc-robot{display:flex}.tc-swim .tc-robot{display:none}
+.tc-robo .tc-switch,.tc-robo .tc-reload,.tc-robo .tc-scope,.tc-robo .tc-jump,.tc-robo .tc-crouch,.tc-robo .tc-prone,.tc-robo .tc-use{display:none}
 .tc-car.tc-tank .tc-scope{display:flex;right:calc(env(safe-area-inset-right) + 214px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:56px;height:56px}
 .tc-car.tc-driveby .tc-fire,.tc-car.tc-tank .tc-fire{display:flex;right:calc(env(safe-area-inset-right) + 30px);bottom:calc(env(safe-area-inset-bottom) + 196px);width:64px;height:64px;font-size:11px}
 .tc-car.tc-tank .tc-fire{right:calc(env(safe-area-inset-right) + 200px);bottom:calc(env(safe-area-inset-bottom) + 100px);width:80px;height:80px;font-size:12px}
@@ -81,8 +84,10 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   const flare = button('tc-flare', 'FLARE');
   // The C4 detonator: every charge we have out goes off.
   const boom = button('tc-boom', 'BOOM');
+  // The robot dog (robot.ts): out from the remote, and back to the body.
+  const robot = button('tc-robot', 'ROBOT');
   if (onMap) layer.append(map);
-  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, flare, boom, dive, rise, jump, crouch, prone);
+  layer.append(sprint, use, fire, gas, brake, drift, swap, reload, scope, flare, boom, dive, rise, jump, crouch, prone, robot);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
   document.body.append(layer, rotate);
@@ -205,6 +210,7 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
   hold(reload, (d) => { if (d) state.reloadPressed = true; });
   hold(flare, (d) => { if (d) state.flarePressed = true; });
   hold(boom, (d) => { if (d) state.detonatePressed = true; });
+  hold(robot, (d) => { if (d) state.robotPressed = true; });
   on(scope, 'pointerdown', (e: PointerEvent) => {
     e.stopPropagation();
     state.scope = !state.scope;
@@ -234,6 +240,9 @@ export function mountTouchControls(state: TouchState, onMap?: () => void): () =>
     layer.classList.toggle('tc-ride', state.riding);
     layer.classList.toggle('tc-c4', state.charges);
     layer.classList.toggle('tc-board', state.riding && state.board);
+    layer.classList.toggle('tc-robo', state.robot);
+    const robotLabel = state.robot ? 'BACK' : 'ROBOT';
+    if (robot.textContent !== robotLabel) robot.textContent = robotLabel;
     crouch.classList.toggle('low', state.stance === 1);
     prone.classList.toggle('low', state.stance === 2);
     const ride = state.flying ? 'CLIMB' : state.riding ? (state.board ? 'OLLIE' : 'HOP') : 'RISE';

@@ -966,7 +966,7 @@ export class Weapons {
     } else if (weapon === Weapon.Bat) mesh(this.bat, this.ash);
     else if (weapon === Weapon.C4) mesh(this.c4Geometry, this.chargeMaterial);
     else if (weapon === Weapon.Mine) mesh(this.mineGeometry, this.chargeMaterial);
-    else if (weapon === Weapon.CameraDrone || weapon === Weapon.BombDrone) mesh(this.remoteGeometry, this.remoteMaterial);
+    else if (weapon === Weapon.CameraDrone || weapon === Weapon.BombDrone || weapon === Weapon.RobotDog) mesh(this.remoteGeometry, this.remoteMaterial);
     else if (weapon === Weapon.Sword) {
       mesh(this.sword.blade, this.blade);
       mesh(this.sword.hilt, this.steel);
@@ -993,7 +993,7 @@ export class Weapons {
     const sword = this.model(Weapon.Sword);
     bat.position.z = sword.position.z = MELEE_GRIP;
     // Indexed by weapon: fists hold nothing, and the shotgun fills in once its model has loaded (like the carbine).
-    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar), this.model(Weapon.C4), this.model(Weapon.Mine), this.model(Weapon.Grenade), this.model(Weapon.Molotov), this.model(Weapon.CameraDrone), this.model(Weapon.BombDrone)];
+    const guns = [carbine, pistol, rifle, bat, sword, new THREE.Group(), this.model(Weapon.Shotgun), this.model(Weapon.Launcher), this.model(Weapon.Flamethrower), this.model(Weapon.Stinger), this.model(Weapon.Mortar), this.model(Weapon.C4), this.model(Weapon.Mine), this.model(Weapon.Grenade), this.model(Weapon.Molotov), this.model(Weapon.CameraDrone), this.model(Weapon.BombDrone), this.model(Weapon.RobotDog)];
     for (const g of guns) g.visible = false;
     root.add(...guns, flash);
     avatar.add(root);

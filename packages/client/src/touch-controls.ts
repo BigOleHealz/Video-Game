@@ -67,6 +67,10 @@ export class TouchState {
   dive = false;
   rise = false;
   usePressed = false;
+  /** ROBOT: the robot dog out (or back to the body while walking it). An edge. */
+  robotPressed = false;
+  /** Walking the robot dog: its button shows, and nothing for the body does. */
+  robot = false;
   /** JUMP, on foot: an edge, like ENTER. */
   jumpPressed = false;
   /** CROUCH and PRONE, on foot: edges that toggle the stance. */

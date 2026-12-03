@@ -99,3 +99,4 @@ export * from './pools';
 export * from './shape';
 export * from './dogs';
 export * from './drones';
+export * from './robot';
