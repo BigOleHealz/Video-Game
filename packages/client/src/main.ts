@@ -74,6 +74,7 @@ import { TreasureView } from './treasure-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { CHUTE_LOOK } from './chute-prompt';
 import { jumpInPrompt } from './jump-prompt';
+import { ABOARD_HINT_SECONDS, aboardPrompt, boardPrompt } from './vehicle-prompt';
 import { CasinoForecourtView } from './casino-forecourt';
 import { ClubLuceroView } from './club-lucero';
 import { LanternCafeView } from './lantern-cafe';
@@ -1498,6 +1499,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** At the seawall looking out: how to get into the bay. */
   const jumpLine = new PromptLine();
   disposers.push(() => jumpLine.dispose());
+  // Getting into a vehicle: a boat's helm, or a ride along beside a player at the wheel; then, for a few seconds, how
+  // to shoot out of it (vehicle-prompt.ts).
+  const vehicleLine = new PromptLine();
+  disposers.push(() => vehicleLine.dispose());
+  let aboardVid = 0;
+  let aboardFor = 0;
   const rentals = rentalBerths(layout.boats);
   const hoops = new Hoops(detectTouch(location.search), (contact, at) => audio.ball(contact, at));
   /** Harbor Key beach volleyball beside it: the net, the ball and its landing marker, the scoreboard and prompts. */
@@ -3076,6 +3083,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     remotes: [] as PlayerSnapshot[],
     /** The seat panel's rows while in a multi-seat aircraft (null otherwise). */
     seats: null as SeatRow[] | null,
+    /** The getting-in or shooting-out line by a vehicle (vehicle-prompt.ts), null when none shows. */
+    vehiclePrompt: null as string | null,
     press: (code: string, down: boolean) => input.press(code, down),
     /** The on-screen controls' state, for tests that drive the phone layouts. */
     touch: input.touch,
@@ -4924,6 +4933,26 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Not while dead or knocked down (the snapshot knows; the predicted state doesn't).
       dogLine.show(dive || !selfSnap || selfSnap.health <= 0 || selfSnap.down ? null : dogPrompt(me, debug.dogs, playerId, touchUi));
       jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !inside, touchUi, layout.lands, beenInWater) : null);
+      {
+        const alive = !!selfSnap && selfSnap.health > 0 && !selfSnap.down;
+        const vid = me?.vehicle ?? 0;
+        if (vid !== aboardVid) {
+          aboardVid = vid;
+          aboardFor = 0;
+        } else aboardFor += frameDt;
+        let line: string | null = null;
+        if (me && alive && vid) {
+          const v = sim.vehicles.get(vid);
+          const armed = driveByWeapon(selfSnap!.weapon, selfSnap!.owned ?? 0) !== null;
+          if (v && !v.wrecked && aboardFor < ABOARD_HINT_SECONDS) line = aboardPrompt(v, !me.seat, armed, touchUi);
+        } else if (me && alive && !dive && !dockUi.prompting && !jumpLine.text && !me.ride) {
+          const v = sim.boardableVehicle(me);
+          const taken = v ? remotes.filter((r) => r.vehicle === v.id && r.seat).length : 0;
+          line = boardPrompt(v, taken, touchUi);
+        }
+        vehicleLine.show(line);
+        debug.vehiclePrompt = line;
+      }
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     // Snapshots carry no height for people on foot: stand them on the Beach Club's deck, a bridge's deck, a beach.
