@@ -82,6 +82,7 @@ export * from './sea-arches';
 export * from './drop-off-rocks';
 export * from './seabed-critters';
 export * from './morays';
+export * from './octopuses';
 export * from './seabed-outcrops';
 export * from './shipwreck';
 export * from './jump';
