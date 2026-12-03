@@ -19,6 +19,7 @@ import {
   DOG_TROT,
   DogAct,
   dogZone,
+  inStompReach,
   isAircraft,
   isBoat,
   inWater,
@@ -27,6 +28,8 @@ import {
   onLand,
   PERSON_RADIUS,
   RUNOVER_SPEED,
+  STOMP_DOG_DISTANCE,
+  STOMP_REACH,
   TICK_DT,
   traceDog,
   WATER_LEVEL,
@@ -122,8 +125,10 @@ const K9_GIVE_UP = 60;
 export const K9_TAKEDOWN = 3;
 /** How long (ticks) a dog put down or landing whimpers before it goes back to what it was doing. */
 const SHAKEN_TICKS = 60;
+/** How fast a dog is dragged onto its mark when it's pinned for a stomp (m/s). */
+const PIN_SPEED = 6;
 
-type Mode = 'leash' | 'attack' | 'lost' | 'carried' | 'thrown' | 'swim';
+type Mode = 'leash' | 'attack' | 'lost' | 'carried' | 'thrown' | 'swim' | 'pinned';
 
 interface Dog {
   id: number;
@@ -411,7 +416,7 @@ export class Dogs {
     if (attacker && this.sim.players.has(attacker)) {
       d.culprit = attacker;
       d.alarmAt = tick;
-      if (d.brave && d.mode !== 'attack' && d.mode !== 'swim') this.attack(d, attacker, tick);
+      if (d.brave && d.mode !== 'attack' && d.mode !== 'swim' && d.mode !== 'pinned') this.attack(d, attacker, tick);
     }
     if (d.mode !== 'attack') {
       d.act = DogAct.Whimper;
@@ -430,7 +435,7 @@ export class Dogs {
   /** Knocks a living dog off its feet for `ticks`, sliding at (vx, vz) (a car, a blast). */
   knockDown(id: number, tick: number, vx = 0, vz = 0, ticks = KNOCKDOWN_TICKS): void {
     const d = this.dogs.get(id);
-    if (!d || d.health <= 0 || d.mode === 'carried' || d.mode === 'thrown') return;
+    if (!d || d.health <= 0 || d.mode === 'carried' || d.mode === 'thrown' || d.mode === 'pinned') return;
     d.downUntil = tick + ticks;
     d.kvx = vx;
     d.kvz = vz;
@@ -444,7 +449,7 @@ export class Dogs {
    */
   alarm(x: number, z: number, radius: number, tick: number, culprit = 0): void {
     for (const d of this.alive) {
-      if (d.downUntil || d.mode === 'swim') continue;
+      if (d.downUntil || d.mode === 'swim' || d.mode === 'pinned') continue;
       const dist = Math.hypot(d.x - x, d.z - z);
       if (dist >= radius) continue;
       if (culprit && this.sim.players.has(culprit)) {
@@ -505,6 +510,12 @@ export class Dogs {
       if (d.mode === 'carried' || d.mode === 'thrown') {
         if (d.mode === 'carried') this.carry(d, tick);
         else this.fly(d, tick);
+        d.speed = 0;
+        this.record(d, tick);
+        continue;
+      }
+      if (d.mode === 'pinned') {
+        this.hold(d, tick);
         d.speed = 0;
         this.record(d, tick);
         continue;
@@ -820,6 +831,7 @@ export class Dogs {
   leave(player: number, tick: number): void {
     this.latched.delete(player);
     this.putDown(player, tick);
+    this.unpin(player, tick);
   }
 
   /** The dog `player` has in their arms, or 0. */
@@ -864,6 +876,86 @@ export class Dogs {
     this.record(best, tick, true);
     if (owner) this.hooks.stolen?.(best.id, owner, player, tick);
     return true;
+  }
+
+  /**
+   * The head-stomp finisher's grab: the nearest living dog within STOMP_REACH in front of `player` (one that's down, or
+   * going for them, too) is pinned ahead of them. Returns its id, or 0 when there's none (or they can't: in a car, in the
+   * water, hurt down, with a dog already in their arms).
+   */
+  pin(player: number, tick: number): number {
+    const p = this.sim.players.get(player);
+    if (!p || isDead(p) || p.vehicle || p.down || p.mode || p.ride || p.jack || inWater(p) || this.carrying(player) || this.pinned(player)) return 0;
+    let best: Dog | null = null;
+    let bestDist = STOMP_REACH;
+    for (const d of this.alive) {
+      if (d.mode === 'swim' || d.mode === 'pinned' || d.mode === 'carried' || d.mode === 'thrown' || Math.abs(d.y - p.y) > 1) continue;
+      const dx = d.x - p.x;
+      const dz = d.z - p.z;
+      if (!inStompReach(dx, dz, p.yaw)) continue;
+      const dist = Math.hypot(dx, dz);
+      if (dist >= bestDist) continue;
+      best = d;
+      bestDist = dist;
+    }
+    if (!best) return 0;
+    const owner = best.mode === 'leash' ? best.owner : 0;
+    best.mode = 'pinned';
+    best.tied = false;
+    best.carrier = player;
+    best.culprit = player;
+    best.alarmAt = tick;
+    best.target = 0;
+    best.biteAt = 0;
+    best.downUntil = 0;
+    best.speed = 0;
+    best.act = DogAct.Pinned;
+    best.actUntil = 0;
+    if (owner) this.hooks.stolen?.(best.id, owner, player, tick);
+    // The stomper turns to face the dog they've got hold of.
+    p.yaw = Math.atan2(-(best.x - p.x), -(best.z - p.z));
+    return best.id;
+  }
+
+  /** The dog `player` has pinned under their boot, or 0. */
+  pinned(player: number): number {
+    for (const d of this.dogs.values()) if (d.mode === 'pinned' && d.carrier === player && d.health > 0) return d.id;
+    return 0;
+  }
+
+  /** Lets go of the dog `player` has pinned (the stomp was called off): back on its feet, shaken. True when they had one. */
+  unpin(player: number, tick: number): boolean {
+    const d = this.dogs.get(this.pinned(player));
+    if (!d) return false;
+    d.carrier = 0;
+    this.loose(d, tick);
+    this.record(d, tick, true);
+    return true;
+  }
+
+  /** Held where the stomper put it: eased onto its mark ahead of them, facing them. Let go if they can't hold it. */
+  private hold(d: Dog, tick: number): void {
+    const p = this.sim.players.get(d.carrier);
+    if (!p || isDead(p) || p.down || inWater(p) || p.vehicle) {
+      d.carrier = 0;
+      this.loose(d, tick);
+      return;
+    }
+    const tx = p.x - Math.sin(p.yaw) * STOMP_DOG_DISTANCE;
+    const tz = p.z - Math.cos(p.yaw) * STOMP_DOG_DISTANCE;
+    const dx = tx - d.x;
+    const dz = tz - d.z;
+    const dist = Math.hypot(dx, dz);
+    const step = PIN_SPEED * TICK_DT;
+    if (dist <= step) {
+      d.x = tx;
+      d.z = tz;
+    } else {
+      d.x += (dx / dist) * step;
+      d.z += (dz / dist) * step;
+    }
+    d.yaw = turn(d.yaw, p.yaw + Math.PI, 0.5);
+    d.act = DogAct.Pinned;
   }
 
   /** Puts down the dog `player` is carrying, at their feet in front of them. True when they had one. */
@@ -1159,7 +1251,7 @@ export class Dogs {
     const out: DogSnapshot[] = [];
     for (const d of this.dogs.values()) {
       const alive = d.health > 0;
-      const owner = !alive ? 0 : d.mode === 'leash' ? d.owner : d.mode === 'carried' ? d.carrier : 0;
+      const owner = !alive ? 0 : d.mode === 'leash' ? d.owner : d.mode === 'carried' || d.mode === 'pinned' ? d.carrier : 0;
       out.push({ id: d.id, x: d.x, y: d.y, z: d.z, yaw: d.yaw, speed: alive && !d.downUntil ? d.speed : 0, act: alive && !d.downUntil ? d.act : DogAct.Move, health: d.health, down: alive && d.downUntil > 0, coat: d.coat, owner });
     }
     return out;

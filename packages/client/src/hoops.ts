@@ -27,6 +27,7 @@ import {
   type CourtStateMessage,
   type Flight,
 } from '@game/shared';
+import { control, holdHint, pressHint } from './input-hints';
 
 /** The basketball clips' timing (locomotion.ts): when the dribble hand lets go and meets the ball, and the shot's set point and release. */
 export const DRIBBLE = { catches: [0, 0.9, 1.75, 2.63, 3.53], releases: [0.38, 1.22, 2.08, 2.93] } as const;
@@ -131,10 +132,10 @@ export function courtPrompt(state: CourtStateMessage | null, me: number, x: numb
   const playing = state.players.includes(me);
   if (playing) {
     const shoot = state.holder === me && inDunkRange(x, COURT.y, z) ? 'let go to dunk' : 'let go in the gold';
-    return touch ? `Hold SHOOT, ${shoot} · PASS · LEAVE to stop` : `Hold click, ${shoot} · R to pass · E to leave`;
+    return touch ? `${holdHint('fire', true, 'SHOOT')}, ${shoot} · ${control('pass', true)} · ${control('leave', true, 'LEAVE')} to stop` : `${holdHint('fire', false)}, ${shoot} · ${control('pass', false)} to pass · ${control('leave', false)} to leave`;
   }
   if (!onCourt(x, z, JOIN_PAD) || !state.players.includes(0)) return null;
-  return touch ? 'Tap PLAY for pickup basketball' : 'Press E to play pickup basketball';
+  return `${pressHint('use', touch, 'PLAY')} to play pickup basketball`;
 }
 
 /** What `id` is called on the court as `me` sees it: You, a regular by name, or the side of another player. */

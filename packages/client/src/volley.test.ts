@@ -27,7 +27,7 @@ const shot = (over: Partial<VolleyShot> = {}): VolleyShot => ({ serial: 1, tick:
 describe('volleyball overlay', () => {
   it('offers a game on the sand with a free slot, and says how to play once in', () => {
     expect(volleyPrompt(base(), 7, C.x, 0, C.z + 3, true, false)).toBe('Press E to play beach volleyball');
-    expect(volleyPrompt(base(), 7, C.x, 0, C.z + 3, true, true)).toBe('Tap PLAY for beach volleyball');
+    expect(volleyPrompt(base(), 7, C.x, 0, C.z + 3, true, true)).toBe('Tap PLAY to play beach volleyball');
     expect(volleyPrompt(base(), 7, C.x + 10, 0, C.z, true, false)).toBeNull();
     expect(volleyPrompt(base(), 7, C.x, 0, C.z, false, false)).toBeNull();
     expect(volleyPrompt(base({ players: [1, 2, 3, 4] }), 7, C.x, 0, C.z, true, false)).toBeNull();
@@ -39,8 +39,8 @@ describe('volleyball overlay', () => {
     const s = base({ players: [7, 0, 0, 0], server: 0, until: 100 + 30 * 12 });
     expect(volleyStatus(s, 7, C.x, 0, C.z - 3, 100)).toBe('Step behind your back line to serve · 12s');
     const spot = serviceSpot(0);
-    expect(volleyStatus(s, 7, spot.x, 0, spot.z, 100)).toBe('Your serve · hold click, let go in the gold · 12s');
-    expect(volleyStatus(s, 7, spot.x, 0, spot.z, 100, true)).toContain('hold SERVE');
+    expect(volleyStatus(s, 7, spot.x, 0, spot.z, 100)).toBe('Your serve · Hold click, let go in the gold · 12s');
+    expect(volleyStatus(s, 7, spot.x, 0, spot.z, 100, true)).toContain('Hold SERVE');
     expect(volleyStatus({ ...s, server: 1 }, 7, spot.x, 0, spot.z, 100)).toContain('Partner serving');
     expect(volleyStatus({ ...s, server: 2 }, 7, spot.x, 0, spot.z, 100)).toContain('Other team serving');
     expect(volleyStatus({ ...s, server: 2, scores: [20, 4] }, 7, spot.x, 0, spot.z, 100)).toMatch(/^Game point Surf · /);

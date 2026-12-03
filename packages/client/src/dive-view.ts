@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BOARD_END_Z, BOARD_TIP, DIVE_HEIGHT, DIVE_SPRING_TICKS, DIVE_TOWER, DivePhase, LADDER_Z, MoveMode, RUNG_COUNT, RUNG_HALF, RUNG_PITCH, STILE_TOP, TICK_DT, WATER_LEVEL } from '@game/shared';
 import type { DivePose } from './locomotion';
+import { pressHint } from './input-hints';
 
 /** A player's place in the high-dive, for the clips; null when they aren't on it. */
 export function divePose(p: { mode?: number; side?: number; move?: number; y: number }, height = p.y): DivePose | null {
@@ -12,7 +13,7 @@ export function divePose(p: { mode?: number; side?: number; move?: number; y: nu
 /** What the high-dive tells the player: how to jump at the end of the board. The ladder needs no prompt: walking into it climbs. Pure, for tests. */
 export function divePrompt(p: { mode?: number; side?: number }, onFoot: boolean, touch: boolean): string | null {
   if (!onFoot || p.mode !== MoveMode.Dive || p.side !== DivePhase.Ready) return null;
-  return touch ? 'Tap JUMP, or push forward, to jump' : 'Space, E or forward to jump';
+  return `${pressHint('jump', touch)}, or push forward, to jump`;
 }
 
 const std = (color: number, roughness: number, metalness = 0): THREE.MeshStandardNodeMaterial => new THREE.MeshStandardNodeMaterial({ color, roughness, metalness });

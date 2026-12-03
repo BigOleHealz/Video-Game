@@ -25,6 +25,7 @@ import {
 } from '@game/shared';
 import type { Pose } from './hoops';
 import type { VolleySoundKind } from './audio/game-audio';
+import { control, holdHint, pressHint } from './input-hints';
 
 /** How far from the court (m) the scoreboard shows. */
 export const VOLLEY_WATCH_RADIUS = 24;
@@ -33,9 +34,11 @@ const JOIN_MARGIN = 1.65;
 /** What the court tells the player standing at (x, y, z): the prompt to join or leave, or nothing. Pure, for tests. */
 export function volleyPrompt(s: VolleyStateMessage | null, me: number, x: number, y: number, z: number, onFoot: boolean, touch: boolean): string | null {
   if (!s || !onFoot) return null;
-  if (s.players.includes(me as never)) return touch ? 'HIT plays the next touch · OVER sends it over · JUMP at the net blocks · LEAVE to stop' : 'Click: bump, set, spike · R: straight over · Space at the net: block · aim with the camera · E to leave';
+  if (s.players.includes(me as never)) {
+    return `${control('fire', touch, 'HIT')}: bump, set, spike · ${control('reload', touch, 'OVER')}: straight over · ${control('jump', touch)} at the net: block · aim with the camera · ${control('leave', touch, 'LEAVE')} to stop`;
+  }
   if (!atVolleyCourt(x, y, z, JOIN_MARGIN) || !s.players.includes(0 as never)) return null;
-  return touch ? 'Tap PLAY for beach volleyball' : 'Press E to play beach volleyball';
+  return `${pressHint('use', touch, 'PLAY')} to play beach volleyball`;
 }
 
 /** The side that has the ball to play: whose half the flight comes down in. */
@@ -122,7 +125,7 @@ export function volleyStatus(s: VolleyStateMessage, me: number, x: number, y: nu
     else if (s.server !== slot) line = slotSide(s.server) === side ? 'Partner serving · get to the net to block' : 'Other team serving · get ready to bump';
     else {
       const left = Math.max(0, Math.ceil((s.until - tick) / 30));
-      line = canServe(slot, x, y, z, s.swapped) ? `Your serve · hold ${touch ? 'SERVE' : 'click'}, let go in the gold · ${left}s` : `Step behind your back line to serve · ${left}s`;
+      line = canServe(slot, x, y, z, s.swapped) ? `Your serve · ${holdHint('fire', touch, 'SERVE')}, let go in the gold · ${left}s` : `Step behind your back line to serve · ${left}s`;
     }
     const gp = gamePoint(s.scores);
     return gp >= 0 ? `Game point ${team(gp)} · ${line}` : line;
@@ -140,14 +143,14 @@ export function volleyStatus(s: VolleyStateMessage, me: number, x: number, y: nu
       const cue = timingCue(s, me, x, y, z, tick);
       const mine = !!cue;
       const what = cue ? { pass: 'Bump it to your partner', dig: 'Dig it', set: 'Set your partner', spike: 'Spike it!', shot: 'Play it over', free: 'Bump it over', serve: '', block: '' }[cue.kind] : '';
-      if (mine && cue) line = cue.left <= 2 && cue.left >= -3 ? `${what} · NOW` : cue.near ? `${what} · ${touch ? 'HIT' : 'click'} as the ring closes` : `${what} · get to the ring`;
+      if (mine && cue) line = cue.left <= 2 && cue.left >= -3 ? `${what} · NOW` : cue.near ? `${what} · ${control('fire', touch, 'HIT')} as the ring closes` : `${what} · get to the ring`;
       else line = touches === 0 ? 'Partner’s ball' : touches === 1 ? 'Partner setting · get ready to attack' : 'Partner attacking';
     }
   } else {
     const theirs = touchesOf(s, 1 - side);
     const atNet = Math.abs(z - C.z) < 1.4;
     if (slotSide(f.slot) === side) line = 'Ball across the net';
-    else if (theirs >= 1 && f.kind === 'set') line = atNet ? `They’re attacking · ${touch ? 'JUMP' : 'Space'} to block` : 'They’re attacking · dig it';
+    else if (theirs >= 1 && f.kind === 'set') line = atNet ? `They’re attacking · ${control('jump', touch)} to block` : 'They’re attacking · dig it';
     else line = 'Watch the ball';
   }
   return touches > 0 && playing === side ? `${line} · touch ${Math.min(touches + 1, 3)} of 3` : line;

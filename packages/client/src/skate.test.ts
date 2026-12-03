@@ -12,7 +12,7 @@ describe('skate park client', () => {
     const board = r.get(1)!;
     const bike = [...r.values()].find((x) => x.kind === RideKind.Bike)!;
     expect(ridePrompt(r, 1, { x: board.x, y: 0, z: board.z + 0.5 }, true, false)).toBe('Press E to ride the skateboard');
-    expect(ridePrompt(r, 1, { x: bike.x, y: 0, z: bike.z + 0.5 }, true, true)).toBe('Tap RIDE for the bicycle');
+    expect(ridePrompt(r, 1, { x: bike.x, y: 0, z: bike.z + 0.5 }, true, true)).toBe('Tap RIDE to ride the bicycle');
     expect(ridePrompt(r, 1, { x: board.x, y: 0, z: board.z + 0.5 }, false, false)).toBeNull();
     expect(ridePrompt(r, 1, { x: 0, y: 0, z: 0 }, true, false)).toBeNull();
     // Taken by someone else: not offered.

@@ -1,4 +1,5 @@
 import { nearestShore, type Land } from '@game/shared';
+import { pressHint } from './input-hints';
 
 /** Within this of a seawall (m in from the land's edge), facing the water, the prompt shows. */
 const NEAR = 2;
@@ -15,5 +16,5 @@ export function jumpInPrompt(p: { x: number; z: number; yaw: number; mode?: numb
   if (!shore || shore.land.kind === 'bridge' || shore.distance > 0 || -shore.distance > NEAR) return null;
   const facing = -Math.sin(p.yaw) * shore.nx - Math.cos(p.yaw) * shore.nz;
   if (facing < FACING) return null;
-  return touch ? 'Tap JUMP to jump in' : 'Press Space to jump in';
+  return `${pressHint('jump', touch)} to jump in`;
 }

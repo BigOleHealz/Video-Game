@@ -21,6 +21,7 @@ import {
   TICK_HZ,
   type CasinoStateMessage,
 } from '@game/shared';
+import { keyTag, pressHint } from './input-hints';
 
 const CSS = `
 .cj{position:fixed;inset:0;z-index:30;pointer-events:none;font:600 13px system-ui,sans-serif;color:#f4efe2;text-shadow:0 1px 2px rgba(0,0,0,.6)}
@@ -108,7 +109,7 @@ export interface PromptInput {
 
 /** What the Use button would do here, as a line for the player; null when it does nothing. Pure, so it is unit-tested. */
 export function casinoPrompt(p: PromptInput): string | null {
-  const key = p.touch ? 'Tap ENTER' : 'Press E';
+  const key = pressHint('use', p.touch);
   // The street door and the lobby doorway open on approach, so they need no prompt (the Use button still works at them).
   if (!p.inside) return null;
   if (p.seated || p.atWheel) return null;
@@ -418,7 +419,7 @@ export class CasinoUi {
     bar.append(
       msg,
       this.button('Clear my chips', () => this.send(CasinoActionCode.ClearChips, 0), { disabled: r.phase !== 'betting' || r.bets.length === 0, alt: true }),
-      this.button(this.touch ? 'Step away' : 'Step away (E)', () => this.setRoulette(false), { alt: true }),
+      this.button(`Step away${keyTag('E', this.touch)}`, () => this.setRoulette(false), { alt: true }),
     );
 
     res.replaceChildren();
@@ -533,18 +534,18 @@ export class CasinoUi {
         for (const stake of STAKES) controls.append(this.button(stake ? `$${stake}` : 'Practice', () => this.send(CasinoActionCode.Bet, stake), { disabled: stake - previous > s.you.cash, alt: mine.state === 'bet' && mine.bet === stake }));
       } else if (myTurn) {
         controls.append(
-          this.button('Hit (H)', () => this.send(CasinoActionCode.Hit, 0)),
-          this.button('Stand (S)', () => this.send(CasinoActionCode.Stand, 0)),
-          this.button('Double (D)', () => this.send(CasinoActionCode.Double, 0), { disabled: mine.cards.length !== 2 || mine.bet > s.you.cash }),
+          this.button(`Hit${keyTag('H', this.touch)}`, () => this.send(CasinoActionCode.Hit, 0)),
+          this.button(`Stand${keyTag('S', this.touch)}`, () => this.send(CasinoActionCode.Stand, 0)),
+          this.button(`Double${keyTag('D', this.touch)}`, () => this.send(CasinoActionCode.Double, 0), { disabled: mine.cards.length !== 2 || mine.bet > s.you.cash }),
         );
       }
-      controls.append(this.button('Stand up (L)', () => this.send(CasinoActionCode.Leave, 0), { alt: true }));
+      controls.append(this.button(`Stand up${keyTag('L', this.touch)}`, () => this.send(CasinoActionCode.Leave, 0), { alt: true }));
     }
 
     const msg = document.createElement('div');
     msg.className = 'cj-msg';
     const mine = me >= 0 ? s.seats[me] : undefined;
-    msg.textContent = this.notice || (mine && s.phase === 'result' ? resultLine(mine) : me < 0 ? 'Walk up to the table and press E, or tap Sit. Walk to the door at the back to leave.' : '');
+    msg.textContent = this.notice || (mine && s.phase === 'result' ? resultLine(mine) : me < 0 ? `Walk up to the table and ${pressHint('use', this.touch).toLowerCase()}. Walk to the door at the back to leave.` : '');
     // Seated, the cards are on the felt in front of you: the panel shrinks to the totals and the buttons, out of the view.
     p.classList.toggle('seated', me >= 0);
     if (me >= 0) {

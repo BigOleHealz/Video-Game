@@ -1,5 +1,6 @@
 import { barAt, BARS, DRINK_NOTICES, DRINK_PRICE, type DrinkStateMessage } from '@game/shared';
 import { blurPx, vignette } from './drunk-fx';
+import { keyTag } from './input-hints';
 
 const CSS = `
 .dk{position:fixed;inset:0;z-index:27;pointer-events:none;font:600 13px system-ui,sans-serif;color:#fff3e0;text-shadow:0 1px 2px rgba(0,0,0,.6)}
@@ -7,6 +8,7 @@ const CSS = `
 .dk-vig{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(20,8,0,0) 25%,rgba(20,8,0,.9) 85%)}
 .dk-dark{position:absolute;inset:0;opacity:0;background:#000}
 .dk-order{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 84px);transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:6px}
+.dk.touch .dk-order{bottom:calc(env(safe-area-inset-bottom) + 150px)}
 .dk-title{background:rgba(30,14,4,.76);border:1px solid rgba(242,180,90,.6);border-radius:999px;padding:8px 16px;white-space:nowrap}
 .dk-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 52px);transform:translateX(-50%);background:rgba(30,14,4,.8);border-radius:10px;padding:6px 12px;display:none}
 `;
@@ -16,7 +18,7 @@ export function orderPanel(x: number, z: number, onFoot: boolean, cooling: boole
   const bar = barAt(x, z);
   if (bar < 0 || !onFoot) return null;
   const price = DRINK_PRICE > 0 ? `$${DRINK_PRICE}` : 'on the house';
-  return { bar, title: BARS[bar]!.name, label: cooling ? 'Finish that first…' : `Order a drink, ${price}${touch ? '' : ' (E)'}` };
+  return { bar, title: BARS[bar]!.name, label: cooling ? 'Finish that first…' : `Order a drink, ${price}${keyTag('E', touch)}` };
 }
 
 /**
@@ -50,7 +52,7 @@ export class DrunkUi {
   ) {
     this.style.textContent = CSS;
     document.head.appendChild(this.style);
-    this.root.className = 'dk';
+    this.root.className = this.touch ? 'dk touch' : 'dk';
     this.vig.className = 'dk-vig';
     this.dark.className = 'dk-dark';
     this.order.className = 'dk-order';
