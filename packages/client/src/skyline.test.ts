@@ -1,14 +1,68 @@
+import { BAY_BOUNDS, FAR_REGIONS, insidePolygon, regionCoast } from '@game/shared';
 import { describe, expect, it } from 'vitest';
-import { skylineAnchor } from './skyline';
+import { planSkyline, SkyStyle } from './skyline-plan';
+import { buildGeometry } from './skyline';
 
-describe('skylineAnchor', () => {
-  it('follows the player', () => {
-    expect(skylineAnchor({ x: 3, z: -4 }, null)).toEqual({ x: 3, z: -4 });
+const insideBay = (x: number, z: number) => x > BAY_BOUNDS.west + 0.01 && x < BAY_BOUNDS.east - 0.01 && z > BAY_BOUNDS.north + 0.01 && z < BAY_BOUNDS.south - 0.01;
+
+describe('the land across the bay', () => {
+  const plan = planSkyline({ rows: 5 });
+  const coasts = FAR_REGIONS.map((r) => ({ r, coast: regionCoast(r, 30) }));
+  const regionOf = (x: number, z: number) => coasts.find((c) => insidePolygon(c.coast, x, z))?.r;
+
+  it('stands outside the bay, so no island, boat or swimmer is ever inside it', () => {
+    // Regression: the first skyline was a ring centred on the player, so it slid along with you and, during a far
+    // screenshot, covered the place shot.
+    for (const p of plan.parts) expect(insideBay(p.x, p.z), `${p.style} at ${p.x},${p.z}`).toBe(false);
+    for (let i = 0; i < plan.land.positions.length; i += 3) expect(insideBay(plan.land.positions[i]!, plan.land.positions[i + 2]!)).toBe(false);
   });
 
-  it('follows the screenshot camera’s target, so a far shot is never inside the ring', () => {
-    // Regression: Low screenshots of Lantern Park (460 m from spawn) came out washed-out grey because the ring
-    // (356 m out on Low) stayed on the player at the spawn and its shore covered the park.
-    expect(skylineAnchor({ x: 0, z: 0 }, [-24, 30, -420, -24, 0, -470])).toEqual({ x: -24, z: -470 });
+  it('builds on land, never in the water (bridges aside)', () => {
+    for (const p of plan.parts) {
+      if (p.style === SkyStyle.Plant && p.base !== 0.4) continue;
+      expect(regionOf(p.x, p.z), `${p.style} at ${p.x.toFixed(0)},${p.z.toFixed(0)}`).toBeDefined();
+    }
+  });
+
+  it('gives each region its character: downtown towers west, wild keys left wild', () => {
+    const tallest = new Map<string, number>();
+    for (const p of plan.parts) {
+      const r = regionOf(p.x, p.z);
+      if (r && p.style !== SkyStyle.Lamp) tallest.set(r.id, Math.max(tallest.get(r.id) ?? 0, p.y0 + p.h));
+    }
+    expect(tallest.get('westshore')).toBeGreaterThan(200);
+    for (const [id, h] of tallest) expect(h, id).toBeLessThanOrEqual(tallest.get('westshore')!);
+    for (const id of ['northgate', 'north-beach', 'south-beach', 'coral-key', 'palm-isle']) expect(tallest.get(id), id).toBeGreaterThan(20);
+    for (const id of ['bird-key', 'pelican-key', 'heron-key']) expect(tallest.get(id) ?? 0, id).toBe(0);
+  });
+
+  it('is the same land every time (seeded)', () => {
+    const again = planSkyline({ rows: 5 });
+    expect(again.parts.length).toBe(plan.parts.length);
+    expect(again.parts[123]).toEqual(plan.parts[123]);
+    expect(again.land.positions.length).toBe(plan.land.positions.length);
+  });
+
+  it('lights the tall towers with beacons and the key with its lighthouse', () => {
+    expect(plan.parts.filter((p) => p.style === SkyStyle.Beacon).length).toBeGreaterThan(15);
+    expect(plan.parts.some((p) => p.style === SkyStyle.Lamp)).toBe(true);
+  });
+
+  it('still shows towers in every direction on Low', () => {
+    const towers = planSkyline({ rows: 1, fill: false }).parts.filter((p) => p.y0 + p.h > 60);
+    expect(towers.some((p) => p.x < BAY_BOUNDS.west)).toBe(true);
+    expect(towers.some((p) => p.x > BAY_BOUNDS.east)).toBe(true);
+    expect(towers.some((p) => p.z < BAY_BOUNDS.north)).toBe(true);
+    expect(towers.some((p) => p.z > BAY_BOUNDS.south)).toBe(true);
+  });
+
+  it('stays cheap on every tier: five vertex buffers and a bounded triangle count', () => {
+    for (const [rows, fill, cap] of [[1, false, 1_450], [5, true, 32_000], [6, true, 34_000]] as const) {
+      const p = planSkyline({ rows, fill });
+      const g = buildGeometry(p.parts, p.land);
+      expect(Object.keys(g.attributes).length).toBeLessThanOrEqual(8);
+      // Low's triangle budget (800k) is spent: towers only, on coarse flat land, with the sea in 900 m cells.
+      expect(g.index!.count / 3 + p.sea.positions.length / 9, `rows ${rows}`).toBeLessThan(cap);
+    }
   });
 });

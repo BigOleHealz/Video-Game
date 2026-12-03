@@ -21,11 +21,11 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { BAY_BOUNDS, OCEAN_CLEARS, outsideShelf, seabedY, SHELF_BOUNDS, WATER_LEVEL, waterClarity, type Land } from '@game/shared';
+import { BAY_BOUNDS, OCEAN_CLEARS, outsideShelf, seabedOutcrops, seabedY, SHELF_BOUNDS, WATER_LEVEL, wallRocks, waterClarity, type Land } from '@game/shared';
 import { deepBedGeometry } from './water/deep-bed';
 import { DropOffRocks } from './reef/drop-off-rocks';
 import { grassCover } from './reef/seagrass';
-import { causticLight, ocean, throughWater } from './reef/water-light';
+import { causticLight, depthBelow, ocean, throughWater } from './reef/water-light';
 
 /** Seabed grid spacing (m). The bed is a smooth ramp from the seawall shelf to the floor, so coarse is fine. */
 const BED_STEP = 6;
@@ -83,8 +83,8 @@ export class Underwater {
   private bed: THREE.Mesh;
   private deepBed: THREE.Mesh;
   private deepMaterial: THREE.MeshStandardNodeMaterial;
-  /** Rocks down the drop-off's wall, the ones near the camera. */
-  private rocks = new DropOffRocks();
+  /** Rocks down the drop-off's wall and the outcrops on the open floor, the ones near the camera. */
+  private rocks: DropOffRocks;
   private surface: THREE.Mesh;
   private surfaceMaterial: THREE.MeshBasicNodeMaterial;
   /** Exponential fog, always on the scene (density 0 above water) so diving doesn't recompile shaders. */
@@ -118,6 +118,7 @@ export class Underwater {
     const { west, east, north, south } = SHELF_BOUNDS;
     const cw = Math.ceil((east - west) / COVER_STEP);
     const ch = Math.ceil((south - north) / COVER_STEP);
+    this.rocks = new DropOffRocks([...wallRocks(), ...seabedOutcrops(lands).rocks]);
     this.cover = new THREE.DataTexture(new Uint8Array(cw * ch * 4), cw, ch, THREE.RGBAFormat);
     this.cover.magFilter = this.cover.minFilter = THREE.LinearFilter;
     this.cover.needsUpdate = true;
@@ -145,7 +146,7 @@ export class Underwater {
     this.motes.name = 'motes';
     this.motes.frustumCulled = false;
     this.motes.renderOrder = 3;
-    this.group.add(this.bed, this.deepBed, this.rocks.mesh, this.surface, this.shafts, this.motes);
+    this.group.add(this.bed, this.deepBed, this.rocks.group, this.surface, this.shafts, this.motes);
     this.group.visible = false;
   }
 
@@ -160,7 +161,10 @@ export class Underwater {
     // From above, only where the water is clear enough for the bottom to show through it (not off the murky city).
     this.group.visible = depth > -0.6 || (this.quality.fromAbove && depth > -40 && waterClarity(camera.position.x, camera.position.z) > SEE_THROUGH);
     this.surface.visible = this.shafts.visible = this.motes.visible = depth > 0;
-    if (this.group.visible) this.rocks.update(camera.position.x, camera.position.z);
+    // The rocks only once under (or where the bed shows through the surface): at the surface the water hides them, and
+    // above-water frames are where the triangle budget is tight.
+    this.rocks.group.visible = depth > 0 || (this.quality.fromAbove && this.group.visible);
+    if (this.rocks.group.visible) this.rocks.update(camera.position.x, camera.position.z);
     if (depth > 0) {
       const p = camera.position;
       const clarity = waterClarity(p.x, p.z);
@@ -230,7 +234,7 @@ function bedGeometry(lands: readonly Land[]): THREE.BufferGeometry {
 }
 
 /** Sand, darkened under the sea grass in `cover` (a map over the plateau); bare where there is no cover map. */
-function sandMaterial(cover: THREE.Texture | null): THREE.MeshStandardNodeMaterial {
+export function sandMaterial(cover: THREE.Texture | null): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   const p = positionWorld.xz;
   const { west, east, north, south } = SHELF_BOUNDS;
@@ -241,16 +245,28 @@ function sandMaterial(cover: THREE.Texture | null): THREE.MeshStandardNodeMateri
   const near = smoothstep(28, 6, positionWorld.sub(cameraPosition).length());
   const patchy = smoothstep(-0.3, 0.4, mx_noise_float(vec2(p.x.mul(0.05).add(9), p.y.mul(0.05))));
   const ripple = pow(sin(across).mul(0.5).add(0.5), 1.6).sub(0.5).mul(near).mul(patchy).add(0.5);
+  // Sand waves: long low ridges a few metres apart, seen as soft bands of light and shade much further than the ripples.
+  const waveWarp = mx_noise_float(vec2(p.x.mul(0.03).add(4), p.y.mul(0.03))).mul(5);
+  const sandWave = sin(p.x.mul(0.3).sub(p.y.mul(0.8)).mul((Math.PI * 2) / 4.2).add(waveWarp)).mul(smoothstep(80, 20, positionWorld.sub(cameraPosition).length())).mul(smoothstep(-0.4, 0.2, mx_noise_float(vec2(p.x.mul(0.02), p.y.mul(0.02).add(5)))));
   // Mottling: darker drifts of shell grit and weed, and paler bare patches.
   const mottle = mx_noise_float(vec2(p.x.mul(0.08), p.y.mul(0.08))).mul(0.5).add(mx_noise_float(vec2(p.x.mul(0.5), p.y.mul(0.5))).mul(0.18));
   // Toward the city (the south of the bay) the bottom is silt, greyer and greener; out north it's clean coral sand.
   // Out in the open sea past the plateau it's clean sand again, whichever side of the islands.
   const north01 = clamp(p.y.negate().sub(40).div(300).add(ocean()), 0, 1);
-  const sand = mix(vec3(0.27, 0.28, 0.21), vec3(0.44, 0.41, 0.32), north01);
+  const clean = mix(vec3(0.27, 0.28, 0.21), vec3(0.44, 0.41, 0.32), north01);
+  // Deep down past the drop-off the sand turns to a finer, greyer ooze (the colour loss is the water's, on top).
+  const sand = mix(clean, vec3(0.3, 0.31, 0.3), smoothstep(14, 45, depthBelow()).mul(0.6));
   // Under the meadows: dark with roots, detritus and the grass's own shade.
   const coverUv = vec2(p.x.sub(west).div(east - west), p.y.sub(north).div(south - north));
-  const bed = cover ? mix(sand, vec3(0.2, 0.22, 0.13), smoothstep(0.05, 0.7, texture(cover, coverUv).r)) : sand;
-  const color = bed.mul(mottle.mul(0.4).add(0.9)).mul(ripple.mul(0.22).add(0.88));
+  const grassBed = cover ? mix(sand, vec3(0.2, 0.22, 0.13), smoothstep(0.05, 0.7, texture(cover, coverUv).r)) : sand;
+  // Patches of shell hash and coral rubble: coarse, pale and speckled, tens of metres apart.
+  const hashAt = smoothstep(0.28, 0.45, mx_noise_float(vec2(p.x.mul(0.07).add(21), p.y.mul(0.07).sub(7))));
+  const speckle = smoothstep(0.25, 0.6, mx_noise_float(vec2(p.x.mul(13), p.y.mul(13)))).mul(smoothstep(16, 3, positionWorld.sub(cameraPosition).length()));
+  const shell = mix(vec3(0.58, 0.55, 0.47), vec3(0.34, 0.31, 0.26), speckle.mul(0.6));
+  // And mats of brown-green algae and diatom film, darker, in the hollows between.
+  const matAt = smoothstep(0.22, 0.42, mx_noise_float(vec2(p.x.mul(0.09).sub(13), p.y.mul(0.09).add(29)))).mul(float(1).sub(hashAt));
+  const bed = mix(mix(grassBed, shell, hashAt.mul(0.85)), vec3(0.13, 0.15, 0.08), matAt.mul(0.75));
+  const color = bed.mul(mottle.mul(0.4).add(0.9)).mul(ripple.mul(0.22).add(0.88)).mul(sandWave.mul(0.1).add(1));
   m.colorNode = throughWater(color);
   // Caustics are sunlight: they light the sand by its own colour, and the ripple crests catch more of them.
   m.emissiveNode = causticLight(1.5).mul(color).mul(ripple.mul(0.5).add(0.75));

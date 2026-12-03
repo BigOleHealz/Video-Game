@@ -62,3 +62,29 @@ describe('wingsuit crashes on the server', () => {
     r.dispose();
   });
 });
+
+describe('fatal falls', () => {
+  const drop = (from: number, water = false) => {
+    const r = room();
+    const me = r.addPlayer();
+    const at = water ? { x: -2000, z: -2000 } : SPAWN;
+    r.sim.setPlayer(me.id, { ...at, y: from, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Fall, move: 0, vy: 0 });
+    fly(r, me.id, 150);
+    const dead = isDead(r.sim.players.get(me.id)!);
+    const out = { dead, splat: r.combat.takeSplatted().includes(me.id), gib: r.combat.takeSquashed().includes(me.id) };
+    r.dispose();
+    return out;
+  };
+  it('a lethal drop splats the body for everyone', () => {
+    expect(drop(22)).toEqual({ dead: true, splat: true, gib: false });
+  });
+  it('a very high drop bursts it as under rubble', () => {
+    expect(drop(60)).toEqual({ dead: true, splat: false, gib: true });
+  });
+  it('a drop that is survived does neither', () => {
+    expect(drop(8)).toEqual({ dead: false, splat: false, gib: false });
+  });
+  it('into the bay there is no splat', () => {
+    expect(drop(40, true)).toEqual({ dead: false, splat: false, gib: false });
+  });
+});

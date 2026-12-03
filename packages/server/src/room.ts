@@ -95,7 +95,7 @@ import { Birds } from './birds';
 import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
-import { lookFromHex, lookToHex } from '@game/shared';
+import { lookFromHex, lookToHex, warmRocks } from '@game/shared';
 import { Gear } from './gear';
 import { Drinks } from './drinks';
 import { Combat } from './combat';
@@ -245,6 +245,8 @@ export class Room {
   constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
+    // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
+    warmRocks(layout.lands);
     this.sim.clock = () => this.tick;
     this.props = new Props(this.sim);
     this.walls = new Walls(this.sim);

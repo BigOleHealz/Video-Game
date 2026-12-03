@@ -5,6 +5,7 @@ import { screenOnly } from './screen-only';
 import { CAR_ROOF, createRng, SMOKE_HEALTH, WATER_LEVEL } from '@game/shared';
 import { CHURN_TIME, DitchTracker } from './ditch-fx';
 import { BULLET_MASS, splashSize, SplashBudget } from './water-impact';
+import { sprayColour } from './water-spray';
 import { tyreLevel } from './audio/vehicle-sound';
 import { LandingWatch } from './car-landing';
 import { DebrisLayer, fireRamp, MarkLayer, SparkLayer } from './explosion-fx';
@@ -51,6 +52,13 @@ interface Puff {
  * sky reads as grey smoke. Brighter, it reads as spray.
  */
 const WHITE_WATER = 2.3;
+
+/**
+ * How white the spray's crests are: a splash's fresh puffs are mostly foam and take on more of the water's colour as
+ * they age, so it reads as water thrown up and not as smoke. `foam` 1 is pure white.
+ */
+const FOAM_FRESH = 0.5;
+const FOAM_AGED = 0.2;
 
 /** Over this depth (m) a soft puff fades in from where it meets the scene behind it. */
 const SOFT_DEPTH = 1.2;
@@ -320,6 +328,8 @@ const GROUND_FIRE_KEY = -5_000_000;
 /** Emission keys for boat wrecks' deck fires and slicks, below the pieces' (PIECE_KEY) in the shared emit maps. */
 const DECK_KEY = -3_000_000;
 const SLICK_KEY = -4_000_000;
+/** Emission keys for collapsed buildings' smouldering heaps (rubbleSmoke), below the ground fires'. */
+const SMOULDER_KEY = -6_000_000;
 /** How long the slick's mark lies on the water from the blast (s): the boat's wreck life. */
 const SLICK_LIFE = 45;
 
@@ -388,6 +398,8 @@ export class Effects {
   /** Aircraft going into the bay (Effects.ditch), and each one's emitter remainders for churn and bubbles. */
   private ditches = new DitchTracker();
   private ditchEmit = new Map<number, number>();
+  /** How dark the night is (0 day, 1 night), from the last update(): spray is dimmed with it. */
+  private night = 0;
   /** How many splashes may be drawn: a shotgun's nine pellets or a body's worth of parts mustn't flood the pools. */
   private splashes: SplashBudget;
   /** Told of each splash drawn (bullets' spouts excepted), for its sound: where, and its size. */
@@ -584,6 +596,7 @@ export class Effects {
       const dark = this.r() < 0.5;
       s.c0.set(water ? 0xeef2f4 : dark ? 0x3a3530 : 0x8a7f70);
       s.c1.set(water ? 0xdfe6ea : dark ? 0x5a544c : 0xa49a8b);
+      if (water) this.tintSpray(s, 1, 1.5);
     }
     // A wide skirt of dust racing out along the ground.
     for (let i = 0, n = this.count(14); i < n; i++) {
@@ -593,6 +606,7 @@ export class Effects {
       Object.assign(s, { x, y: base + 0.5, z, vx: Math.cos(a) * speed, vy: 0.6 + this.r(), vz: Math.sin(a) * speed, life: 3 + this.r() * 2.5, s0: 1.5, s1: 6 + this.r() * 3, alpha: 0.5, lift: 0.15, drag: 1.8, spin: (this.r() - 0.5) * 0.5, floor: base + 0.2 });
       s.c0.set(water ? 0xf2f5f6 : 0x9a8e7c);
       s.c1.set(water ? 0xe3e8ea : 0xb7ac9a);
+      if (water) this.tintSpray(s, 1, 1.5);
     }
     this.shock.spawn(x, base + 0.14, z, 1, 44, 0.55, 0.8, true, 0);
     if (!water) this.scorch.spawn(x, base + 0.03, z, 0, 7 + this.r() * 2, 120, 0.95, true, this.r() * Math.PI * 2);
@@ -903,8 +917,7 @@ export class Effects {
         life: 1.3 + this.r() * 0.8, s0: 0.7 * s, s1: (2.2 + this.r() * 1.4) * s, alpha: 0.85, lift: -9.8, drag: 0.7, spin: (this.r() - 0.5) * 1.2,
         floor: base - 0.2, e0: 0, e1: 0.5,
       });
-      sp.c0.set(0xf2f6f8);
-      sp.c1.set(0xd6e0e6);
+      this.tintSpray(sp, 1, 1.6);
     }
     this.shock.spawn(e.x, base + 0.06, e.z, 2 * s, 38 * s, 0.7, 0.75, true, 0);
     this.shock.spawn(e.x, deckY + 0.5, e.z, 1, 24 * s, 0.4, 0.45, false, 0);
@@ -1111,6 +1124,35 @@ export class Effects {
 
   }
 
+  /**
+   * A collapsed building's heap smouldering at vent (x, y, z): a thin, lazy thread of grey smoke and brick dust that
+   * rises and drifts, thinning as `strength` (0..1) falls. Call every frame while it smoulders; `key` keeps each vent's
+   * emission steady (collapse-view.ts).
+   */
+  rubbleSmoke(key: number, x: number, y: number, z: number, strength: number, dt: number): void {
+    const k = SMOULDER_KEY - key;
+    if (strength <= 0) {
+      this.emit.delete(k);
+      return;
+    }
+    let acc = (this.emit.get(k) ?? 0) + (2 + 4 * strength) * this.detail * dt;
+    while (acc >= 1) {
+      acc -= 1;
+      const s = this.smoke.spawn();
+      // Rising steadily (little drag, some lift) and leaning off on the breeze: a column 15 to 25 m tall.
+      Object.assign(s, {
+        x: x + (this.r() - 0.5) * 1.2, y: y + 0.3, z: z + (this.r() - 0.5) * 1.2,
+        vx: 0.5 + (this.r() - 0.5) * 0.4, vy: 1.6 + this.r() * 0.8, vz: 0.25 + (this.r() - 0.5) * 0.4,
+        life: 9 + this.r() * 4, s0: 1, s1: 5 + this.r() * 3 + 3 * strength, alpha: 0.28 + 0.27 * strength, lift: 0.12, drag: 0.08,
+        spin: (this.r() - 0.5) * 0.3, floor: y, e0: 0.05, e1: 0.55,
+      });
+      s.rot = this.r() * Math.PI * 2;
+      s.c0.set(0x9a948a);
+      s.c1.set(0xd2cdc4);
+    }
+    this.emit.set(k, acc);
+  }
+
   /** Forgets a piece's emission (it's gone). */
   forgetPiece(key: number): void {
     this.emit.delete(PIECE_KEY - key);
@@ -1128,7 +1170,7 @@ export class Effects {
     const depth = Math.max(0, WATER_LEVEL - y);
     const size = 3 * Math.max(0.7, 1 - depth * 0.05);
     this.waterColumn(x, z, size);
-    this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 34, 0.7, 0.55, true, 0);
+    this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 34, 0.7, 0.55, true, 0, true);
     this.flash = 0.35;
     this.glow = 0.3;
     const d = camera.position.distanceTo(this.v.set(x, y, z));
@@ -1164,10 +1206,9 @@ export class Effects {
         vx: Math.cos(a) * out, vy: (4 + this.r() * 4) * k, vz: Math.sin(a) * out,
         life: 0.55 + this.r() * 0.35, s0: 0.14 * k, s1: (0.55 + this.r() * 0.25) * k, alpha: 0.9, lift: -9.8, drag: 0.7, spin: 0, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
       });
-      s.c0.setRGB(1.9, 1.95, 2);
-      s.c1.setRGB(1.5, 1.6, 1.65);
+      this.tintSpray(s);
     }
-    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.15 * k, 1.4 * k, 0.7, 0.4, true, this.r() * Math.PI * 2);
+    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.15 * k, 1.4 * k, 0.7, 0.4, true, this.r() * Math.PI * 2, true);
     // No sound here: the gun-handling set plays the round's plop (GameAudio.impact).
   }
 
@@ -1184,11 +1225,7 @@ export class Effects {
     for (const e of this.ditches.step(id, x, y, z, half, water, dt)) {
       if (e.kind === 'hit') {
         const size = e.size;
-        const white = (p: Puff, a: number, b: number) => {
-          p.c0.set(a).multiplyScalar(WHITE_WATER);
-          p.c1.set(b).multiplyScalar(WHITE_WATER);
-        };
-        // A crown of spray thrown up and out all round the hull, falling back in a second or so: frayed, white.
+                // A crown of spray thrown up and out all round the hull, falling back in a second or so: frayed, white.
         for (let i = 0, n = this.count(36 + 22 * size); i < n; i++) {
           const a = this.r() * Math.PI * 2;
           const ca = Math.cos(a);
@@ -1204,7 +1241,7 @@ export class Effects {
             life: 0.9 + this.r() * 0.7, s0: 0.35 * size, s1: (1.2 + this.r()) * size, alpha: 0.95, lift: -9.8, drag: 0.6, spin: (this.r() - 0.5) * 2,
             floor: WATER_LEVEL - 0.3, e0: 0.1, e1: 0.75,
           });
-          white(p, 0xf6fafc, 0xe2ecf0);
+          this.tintSpray(p);
         }
         // Going in hard: a plume straight up from the middle.
         for (let i = 0, n = e.speed > 20 ? this.count(6 + size * 4) : 0; i < n; i++) {
@@ -1215,7 +1252,7 @@ export class Effects {
             life: 1.3 + this.r() * 0.6, s0: 0.8 * size, s1: (1.8 + this.r()) * size, alpha: 0.9, lift: -9.8, drag: 0.4, spin: (this.r() - 0.5),
             floor: WATER_LEVEL - 0.3, e0: 0.05, e1: 0.7,
           });
-          white(p, 0xf6fafc, 0xe2ecf0);
+          this.tintSpray(p);
         }
         // White water rolling out across the surface from it, slow to clear.
         for (let i = 0, n = this.count(16 + half * 1.5); i < n; i++) {
@@ -1227,9 +1264,9 @@ export class Effects {
             vx: Math.cos(a) * speed, vy: 0.6 + this.r() * 0.6, vz: Math.sin(a) * speed,
             life: 2.2 + this.r() * 1.2, s0: 0.8 * size, s1: (2.6 + this.r() * 1.4) * size, alpha: 0.7, lift: -3, drag: 1.2, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.6,
           });
-          white(p, 0xf0f6f8, 0xdce8ec);
+          this.tintSpray(p);
         }
-        this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 6 + half * 1.6 * Math.sqrt(size), 0.8, 0.5, true, 0);
+        this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 6 + half * 1.6 * Math.sqrt(size), 0.8, 0.5, true, 0, true);
         // A sheet of white water thrown on ahead the way it was going, the faster the further.
         const ground = Math.hypot(e.vx, e.vz);
         if (ground > 4) {
@@ -1245,8 +1282,7 @@ export class Effects {
               life: 1.2 + this.r() * 0.9, s0: 0.7 * size, s1: (2 + this.r() * 1.5) * size, alpha: 0.85, lift: -9.8, drag: 0.7, spin: (this.r() - 0.5) * 1.5,
               floor: WATER_LEVEL - 0.2, e0: 0, e1: 0.55,
             });
-            p.c0.set(0xf2f7f9).multiplyScalar(WHITE_WATER);
-            p.c1.set(0xd6e2e8).multiplyScalar(WHITE_WATER);
+            this.tintSpray(p);
           }
         }
       } else if (e.kind === 'churn') {
@@ -1264,8 +1300,7 @@ export class Effects {
             vx: Math.cos(a) * 0.8, vy: 0.6 + this.r() * 1.2, vz: Math.sin(a) * 0.8,
             life: 1.2 + this.r() * 0.8, s0: 0.6, s1: 2 + this.r() * 1.2, alpha: 0.65 * (0.4 + 0.6 * k), lift: -6, drag: 1.5, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.5,
           });
-          p.c0.set(0xeef4f6).multiplyScalar(WHITE_WATER);
-          p.c1.set(0xd4e0e6).multiplyScalar(WHITE_WATER);
+          this.tintSpray(p);
         }
         this.ditchEmit.set(id, acc);
       } else if (e.kind === 'sinking') {
@@ -1286,10 +1321,9 @@ export class Effects {
             vx: Math.cos(a) * 1.5, vy: 1.5 + this.r() * 2, vz: Math.sin(a) * 1.5,
             life: 1 + this.r() * 0.6, s0: 0.6, s1: 2 + this.r(), alpha: 0.7, lift: -6, drag: 1.4, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.5,
           });
-          p.c0.set(0xeef4f6).multiplyScalar(WHITE_WATER);
-          p.c1.set(0xd4e0e6).multiplyScalar(WHITE_WATER);
+          this.tintSpray(p);
         }
-        this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 3 + half, 1.2, 0.45, true, 0);
+        this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 3 + half, 1.2, 0.45, true, 0, true);
       }
     }
   }
@@ -1308,10 +1342,17 @@ export class Effects {
         life: 0.7 + this.r() * 0.5, s0: 0.12 * size, s1: (0.7 + this.r() * 0.4) * size, alpha: 0.35, lift: -1.5, drag: 1.6, spin: (this.r() - 0.5),
         floor: WATER_LEVEL, e0: 0, e1: 0.5,
       });
-      s.c0.set(0xf2f6f8);
-      s.c1.set(0xdde6ea);
+      this.tintSpray(s, 1, 1.4);
     }
-    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.3 * size, 4 * size, 1.4, 0.3, true, this.r() * Math.PI * 2);
+    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.3 * size, 4 * size, 1.4, 0.3, true, this.r() * Math.PI * 2, true);
+  }
+
+  /** Colours a puff of water spray from the water under it: foamy white when fresh, the water's own colour as it ages. `foam` scales both (1 is as foamy as splashes get, 0.5 a thin mist). */
+  private tintSpray(p: Puff, foam = 1, boost = WHITE_WATER * 0.85): void {
+    // Spray at night is lit by a dark sky, like the water under it.
+    const lit = 1 - 0.8 * this.night;
+    sprayColour(p.x, p.z, FOAM_FRESH * foam, boost * lit, p.c0);
+    sprayColour(p.x, p.z, FOAM_AGED * foam, boost * lit * 0.85, p.c1);
   }
 
   /** A blast at the water: a column of white water thrown up and falling back, and spray across the surface (`size` scales it). */
@@ -1327,8 +1368,7 @@ export class Effects {
         floor: WATER_LEVEL - 0.2, e0: 0, e1: 0.55,
       });
       // Brighter than 1: the puff texture is shaded grey, and white water has to read white.
-      s.c0.setRGB(1.9, 1.95, 2);
-      s.c1.setRGB(1.5, 1.6, 1.65);
+      this.tintSpray(s);
     }
     for (let i = 0, n = this.count(14 * size); i < n; i++) {
       const a = ((i + this.r()) / n) * Math.PI * 2;
@@ -1338,10 +1378,9 @@ export class Effects {
         x, y: WATER_LEVEL + 0.15, z, vx: Math.cos(a) * speed, vy: 1 + this.r(), vz: Math.sin(a) * speed,
         life: 1 + this.r() * 0.6, s0: 0.6 * size, s1: 2.4 * size, alpha: 0.75, lift: -3, drag: 2.2, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.5,
       });
-      s.c0.setRGB(1.9, 1.95, 2);
-      s.c1.setRGB(1.5, 1.6, 1.65);
+      this.tintSpray(s);
     }
-    this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 20 * size, 0.6, 0.6, true, 0);
+    this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 20 * size, 0.6, 0.6, true, 0, true);
   }
 
   /**
@@ -1688,7 +1727,7 @@ export class Effects {
         s.c0.set(0xf6fafc).multiplyScalar(1.7);
         s.c1.set(0xdce6ec).multiplyScalar(1.5);
       }
-      this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 11, 0.6, 0.6, true, 0);
+      this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 11, 0.6, 0.6, true, 0, true);
       return;
     }
     const onGround = y - ground < 0.6;
@@ -1751,6 +1790,55 @@ export class Effects {
         s.wz = drift.z;
       }
     }
+  }
+
+  /**
+   * A shark's bite on someone swimming: a bright red cloud billowing from the wound, a slick of red staining the surface
+   * above it, and drops thrown up out of the water that fall back in. `amount` 1 is a bite; the killing bite is about 3
+   * and adds white water thrashed up through the red. Brighter than `blood`, which reads as murk from above: this must read
+   * as blood from the surface and from the water. `drift` is the current carrying the cloud (m/s).
+   */
+  biteBlood(x: number, y: number, z: number, amount = 1, drift?: { x: number; z: number }): void {
+    const top = WATER_LEVEL - 0.1;
+    // The cloud: big, saturated puffs that spread, rise and thin out slowly.
+    for (let i = 0, n = this.count(10 * Math.pow(amount, 0.75)); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const speed = 0.5 + this.r() * 1.5;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x + (this.r() - 0.5) * 0.6, y: Math.min(top, y + (this.r() - 0.5) * 0.5), z: z + (this.r() - 0.5) * 0.6, vx: Math.cos(a) * speed, vy: 0.1 + this.r() * 0.4, vz: Math.sin(a) * speed, life: 5 + this.r() * 4, s0: 0.5, s1: (1.8 + this.r() * 1.8) * Math.pow(amount, 0.35), alpha: 0.66, lift: 0, drag: 0.9, spin: (this.r() - 0.5) * 0.4, floor: -30 });
+      s.c0.set(i % 3 ? 0xc4141c : 0xe0242c);
+      s.c1.set(0x7a1014);
+      if (drift) {
+        s.wx = drift.x;
+        s.wz = drift.z;
+      }
+    }
+    // The stain on the surface: wide, flat-lying red that spreads out and hangs about.
+    for (let i = 0, n = this.count(2.5 * amount); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const speed = 0.4 + this.r() * 1.1;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x + Math.cos(a) * 0.3, y: top, z: z + Math.sin(a) * 0.3, vx: Math.cos(a) * speed, vy: 0, vz: Math.sin(a) * speed, life: 7 + this.r() * 5, s0: 0.7, s1: (1.6 + this.r() * 1.4) * Math.sqrt(amount), alpha: 0.6, lift: 0, drag: 1.4, spin: (this.r() - 0.5) * 0.3, floor: top - 0.02 });
+      s.c0.set(i % 2 ? 0xd01c24 : 0xb81018);
+      s.c1.set(0x8a1218);
+      if (drift) {
+        s.wx = drift.x;
+        s.wz = drift.z;
+      }
+    }
+    // Drops thrown up through the surface that fall back in.
+    if (y > WATER_LEVEL - 1.6) {
+      for (let i = 0, n = this.count(14 * amount); i < n; i++) {
+        const a = this.r() * Math.PI * 2;
+        const out = 0.6 + this.r() * 1.8;
+        const s = this.smoke.spawn();
+        Object.assign(s, { x, y: WATER_LEVEL + 0.05, z, vx: Math.cos(a) * out, vy: 2.2 + this.r() * 3.2 * Math.sqrt(amount), vz: Math.sin(a) * out, life: 0.6 + this.r() * 0.5, s0: 0.1 + this.r() * 0.07, s1: 0.2 + this.r() * 0.14, alpha: 0.97, lift: -9.8, drag: 0.7, spin: 0, floor: WATER_LEVEL - 0.05 });
+        s.c0.set(i % 3 ? 0xc0121a : 0xe42a30);
+        s.c1.set(0x7a0c10);
+      }
+    }
+    // The killing bite throws up white water too, stained red.
+    if (amount >= 2) this.thrash(x, z, 0.9);
   }
 
   /**
@@ -1847,6 +1935,7 @@ export class Effects {
       });
       s.c0.set(water ? 0xf4f8fa : 0xb9ab92);
       s.c1.set(water ? 0xdde8ee : 0xcfc5b2);
+      if (water) this.tintSpray(s, 1, 1.4);
     }
     this.emit.set(-1000 - id, acc);
   }
@@ -1993,8 +2082,7 @@ export class Effects {
           vx: Math.cos(a) * out + fx * speed * 0.3, vy: up * (0.6 + this.r() * 0.6), vz: Math.sin(a) * out + fz * speed * 0.3,
           life: 0.5 + this.r() * 0.5, s0: size * 0.4, s1: size, alpha: 0.85, lift: -9.8, drag: 1.2, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1,
         });
-        s.c0.set(0xf2f6f8);
-        s.c1.set(0xd8e4ea);
+        this.tintSpray(s, 1, 1.6);
       }
     };
     // In deep, fast: one big burst.
@@ -2062,8 +2150,7 @@ export class Effects {
         });
       }
       // Sunlit white, brighter than the puff texture's shading alone, so it reads as spray and not grey smoke.
-      s.c0.setRGB(1.5, 1.55, 1.58);
-      s.c1.setRGB(1.25, 1.3, 1.35);
+      this.tintSpray(s, 1, 1.7);
     }
   }
 
@@ -2082,10 +2169,9 @@ export class Effects {
         life: 0.7 + this.r() * 0.7, s0: 0.4, s1: 1.2 + this.r() * 1.2 * (0.5 + power), alpha: 0.95, lift: -9.8, drag: 0.8, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
       });
       // Brighter than 1: the puff texture is shaded grey, and white water has to read white.
-      s.c0.setRGB(1.9, 1.95, 2);
-      s.c1.setRGB(1.5, 1.6, 1.65);
+      this.tintSpray(s);
     }
-    this.shock.spawn(e.x, WATER_LEVEL + 0.05, e.z, 1, 2 + 2.5 * power, 0.4, 0.4, true, 0);
+    this.shock.spawn(e.x, WATER_LEVEL + 0.05, e.z, 1, 2 + 2.5 * power, 0.4, 0.4, true, 0, true);
   }
 
   /** Something big thrashing at the surface (a shark lunging in a frenzy): low white spray thrown out all round and a ring. */
@@ -2099,10 +2185,9 @@ export class Effects {
         vx: Math.cos(a) * out, vy: (1.5 + this.r() * 2.2) * size, vz: Math.sin(a) * out,
         life: 0.5 + this.r() * 0.5, s0: 0.25 * size, s1: (0.8 + this.r() * 0.6) * size, alpha: 0.95, lift: -9.8, drag: 1.2, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
       });
-      s.c0.set(0xf4f8fa);
-      s.c1.set(0xe2eaee);
+      this.tintSpray(s, 1, 1.6);
     }
-    this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 3 * size, 0.35, 0.45, true, 0);
+    this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 3 * size, 0.35, 0.45, true, 0, true);
   }
 
   /** Air let go by a sinking hull at (x, y, z), spread across `width`: bubbles that rise to the surface. */
@@ -2274,6 +2359,7 @@ export class Effects {
   /** `tint` darkens unlit smoke at night (0..1). */
   update(dt: number, camera: THREE.Camera, tint: number, night = 0): void {
     this.time += dt;
+    this.night = night;
     this.splashes.refill(dt);
     this.ditches.sweep();
     if (this.ditchEmit.size > 64) this.ditchEmit.clear();

@@ -337,7 +337,7 @@ export class GameAudio {
     this.droneSounds = new DroneSounds(this.bus);
     this.wind = new WindRush(this.bus);
     this.jetWings = new JetWingSounds(this.bus);
-    this.jetpackSounds = new JetpackSounds(this.bus);
+    this.jetpackSounds = new JetpackSounds(this.bus, this.bank);
     this.jets = new JetSounds(this.bus, this.bank);
     this.lockTone = new LockTone(this.bus);
     this.rockets = new RocketSounds(this.bus, this.bank, ROCKET_LOOP(ROCKET_SPEED));
@@ -996,6 +996,15 @@ export class GameAudio {
     this.play('body-crush', at, PROFILES.impact, { level: 1.5 });
     this.play('body-crush', at, PROFILES.impact, { level: 0.7, rate: 0.72, after: 0.16 });
     this.play('bat-hit', at, PROFILES.impact, { level: 0.9, rate: 0.45 });
+  }
+
+  /** Someone who fell too far landing: a heavy wet thud of the body hitting the ground, the crunch of bone a beat behind it. */
+  bodySplat(at: { x: number; y?: number; z: number }): void {
+    this.wantCrush();
+    if (!this.listener) return;
+    this.play('bat-hit', at, PROFILES.impact, { level: 1.1, rate: 0.38 });
+    this.play('body-crush', at, PROFILES.impact, { level: 1.3, rate: 0.85, after: 0.05 });
+    this.play('body-crush', at, PROFILES.impact, { level: 0.6, rate: 0.65, after: 0.2 });
   }
 
   /**

@@ -41,7 +41,7 @@ describe('parachute prompt', () => {
   });
   it('shows the jet wing\'s fuel and keys while there is height, then only the parachute', () => {
     const jet = { mode: MoveMode.Fall, side: WING, move: 40, wingFuel: WING_FUEL_FULL / 2 };
-    expect(chutePrompt(jet, 200, false)).toBe('Fuel 50% · Shift boost · C glide · W/S pitch · A/D bank · Space parachute');
+    expect(chutePrompt(jet, 200, false)).toBe('Fuel 50% · W/S throttle · mouse pitch · A/D roll · C nose down · Space parachute');
     expect(chutePrompt({ ...jet, wingFuel: 0 }, null, true)).toBe('Out of fuel · glide · JUMP for parachute');
     expect(chutePrompt(jet, 20, false)).toBe('Press Space to open parachute');
   });

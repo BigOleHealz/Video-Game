@@ -181,6 +181,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const shots = room.combat.takeShots();
     const blasts = room.combat.takeBlasts();
     const squashed = room.combat.takeSquashed();
+    const splatted = room.combat.takeSplatted();
     const peds = room.snapshotPeds();
     const dogs = room.dogs.snapshot();
     // The Beach Club's party and Club Lucero's people go only to players near enough to see them: the rest get the snapshot without them.
@@ -221,7 +222,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     for (const [id, ws] of sockets) {
       if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) continue;
       const ack = room.players.get(id)?.ack ?? 0;
-      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds: pedsFor(id), drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id), helis, treasures: room.treasuresFor(id), bridges: room.sim.bridgeStates, glass: room.takeGlass(id), rockets: room.combat.rocketList(), flares: room.combat.flareList(), burning, flaming, squashed, threats: room.combat.threatList(room.tick), smoke: room.combat.smokeList(), charges: room.combat.charges.snapshot(), thrown: room.combat.throwables.thrownList(), fires: room.combat.throwables.fireList(), winding: room.combat.windingList(), dogs, drones: room.combat.drones.snapshot() }));
+      ws.send(encode({ type: MessageType.Snapshot, tick: room.tick, ack, players, vehicles, chunks: room.takeChunks(id), shots, blasts, peds: pedsFor(id), drops: room.dropsFor(id), swings, pickups, marine: room.snapshotMarine(id), helis, treasures: room.treasuresFor(id), bridges: room.sim.bridgeStates, glass: room.takeGlass(id), rockets: room.combat.rocketList(), flares: room.combat.flareList(), burning, flaming, squashed, splatted, threats: room.combat.threatList(room.tick), smoke: room.combat.smokeList(), charges: room.combat.charges.snapshot(), thrown: room.combat.throwables.thrownList(), fires: room.combat.throwables.fireList(), winding: room.combat.windingList(), dogs, drones: room.combat.drones.snapshot() }));
     }
   };
 
@@ -339,6 +340,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         if (message.type === MessageType.Input) room.receiveInputs(id, message.inputs);
         else if (message.type === MessageType.CasinoAction) room.casino.action(id, message.action, message.arg, room.tick);
         else if (message.type === MessageType.BankAction) room.bank.action(id, message.action, message.item, room.tick);
+        else if (message.type === MessageType.EstateAction) room.estates.action(id, message.item, room.tick);
         else if (message.type === MessageType.MarketAction) room.market.action(id, message.action, message.stall, message.item);
         else if (message.type === MessageType.GearAction) room.gear.action(id, message.action, message.item);
         else if (message.type === MessageType.DrinkAction) room.drinks.order(id, message.bar, room.tick);

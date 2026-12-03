@@ -44,7 +44,7 @@ type FloatNode = THREE.Node<'float'>;
 type Vec2Node = THREE.Node<'vec2'>;
 type Vec3Node = THREE.Node<'vec3'>;
 
-/** The water runs this far out from the camera, past the skyline ring, so no edge ever shows. */
+/** The water runs this far out from the camera (to the far plane on every tier; past it the skyline's sea apron carries on to the far shore). */
 const FAR_WATER = 1500;
 /** Radius of the tessellated part of the surface grid (the rest is one ring out to the horizon). */
 const GRID_RADIUS = 250;
@@ -435,8 +435,8 @@ const box = new THREE.Box3();
 
 /** Whether an object belongs in the reflection: every light, and meshes that rise above street clutter. */
 export function reflects(object: THREE.Object3D): boolean {
-  // Lights on layer 0 light the city; a light kept off it (the bank's lamps, which light only the bank's own
-  // materials) would join the reflection camera's light set and rebuild every reflected shader.
+  // Lights on layer 0 light the city; a light kept off it would join the reflection camera's light set and rebuild
+  // every reflected shader.
   if ((object as THREE.Light).isLight) return object.layers.isEnabled(0);
   // A mesh that reads the frame (heat shimmer) mustn't draw in the reflection pass: see screen-only.ts.
   if (isScreenOnly(object)) return false;

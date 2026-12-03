@@ -7,7 +7,7 @@ import { poolFloorAt, poolSurfaceAt } from './pools';
 import { startSwimming, swimRestY } from './swim';
 import { beachGround, onLandOrWall } from './water';
 import { clearWing, flyWing, foldWing, groundImpact, isJetWing, isWing, KD_BODY, RUN_OUT, SOFT_IMPACT, WALL_CRASH } from './wingsuit';
-import { JET_WING_PARAMS, stepJets } from './jet-wing';
+import { JET_WING_PARAMS, jetWingAxes, stepJets } from './jet-wing';
 
 /**
  * Falling on foot. The walk's character controller only snaps down 0.3 m, so walking off anything higher (a deck's
@@ -55,6 +55,9 @@ export const HARD_LANDING = 3;
 export const FALL_HARM = 4;
 export const FALL_DAMAGE_PER_M = 8;
 
+/** A fatal fall from this deep or more (m: about ten storeys) bursts the body, not only splats it. */
+export const FALL_GIB_DROP = 30;
+
 /** Damage from landing after a drop of `drop` metres. */
 export const fallDamage = (drop: number): number => Math.max(0, (drop - FALL_HARM) * FALL_DAMAGE_PER_M);
 
@@ -79,7 +82,7 @@ function overOpenWater(pid: number, p: PlayerState, physics: PhysicsWorld, reach
 }
 
 /** One tick of falling: across at the speed they left with, down by gravity, landing on whatever is below. Returns the landing on the tick it happens. */
-export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt: number, input?: Pick<InputCommand, 'moveX' | 'moveZ' | 'yaw' | 'buttons'>): Landing | null {
+export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt: number, input?: Pick<InputCommand, 'moveX' | 'moveZ' | 'yaw' | 'buttons' | 'stick'>): Landing | null {
   // Under canopy (chute.ts) the descent follows the canopy's own speed, and the stick steers the drift.
   const chute = isChute(p);
   // In a wingsuit (wingsuit.ts) the glide sets the velocity, up and down included.
@@ -87,7 +90,7 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
   const before = p.move ?? 0;
   const tick = before + 1;
   // The jet wing flies on the same step with its own coefficients and the turbines' thrust (jet-wing.ts).
-  if (wing && isJetWing(p)) flyWing(p, input ?? { moveX: 0, moveZ: 0 }, dt, JET_WING_PARAMS, stepJets(p, input ?? { buttons: 0 }));
+  if (wing && isJetWing(p)) flyWing(p, jetWingAxes(input ?? { moveX: 0, buttons: 0 }), dt, JET_WING_PARAMS, stepJets(p, input ?? { moveZ: 0 }));
   else if (wing) flyWing(p, input ?? { moveX: 0, moveZ: 0 }, dt);
   else if (!chute) {
     // The air slows a body thrown sideways (out of a fast aircraft): little at a run, hard at a jet's speed.
