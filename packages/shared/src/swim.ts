@@ -2,7 +2,7 @@ import { unset } from './shape';
 import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import { PLAYER_RADIUS, type PhysicsWorld } from './physics';
-import { beachGround, nearestShore, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
+import { beachGround, nearestShore, outsideShelf, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
 import { rockTopY } from './drop-off-rocks';
 import { wreckCeilingY, wreckFloorY } from './shipwreck';
 import type { Land } from './world/block';
@@ -427,13 +427,18 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   const rest = swimRestY(p.x, p.z);
   const pool = poolSurfaceAt(p.x, p.z) !== undefined;
   // (On a rock the feet rest on its top: a diver holding still floats upright there, and would stand in it otherwise.)
-  // In the shipwreck the feet rest on its decks, and the head stops under the deck over it.
+  // In the shipwreck the feet rest on its decks, and the head stops under the deck over it; so in the Arches' tunnel.
   const floor = pool
     ? poolFloorAt(p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT
-    : Math.max(seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT, rockTopY(world.lands, p.x, p.z) + ROCK_CLEARANCE, wreckFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE);
+    : Math.max(
+        seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT,
+        rockTopY(world.lands, p.x, p.z) + ROCK_CLEARANCE,
+        wreckFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE,
+        world.physics.archFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE,
+      );
   let y = Math.min(rest, Math.max(floor, p.y + (rise * DIVE_SPEED + lift) * dt));
   if (!pool) {
-    const deckhead = wreckDeckhead(p.x, p.z, p.y);
+    const deckhead = Math.min(wreckDeckhead(p.x, p.z, p.y), archDeckhead(world, p.x, p.z, p.y));
     if (y > deckhead) y = Math.max(deckhead, Math.min(p.y, y));
   }
   // Never up into a hull: at a boat, the head stops under its keel.
@@ -458,16 +463,19 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // A rock on the drop-off's wall standing higher than the swimmer stops them (sliding along it if it can): they swim up
   // and over it. One a little higher than them they ride up onto.
   let [mx, mz] = [vx * dt, vz * dt];
-  if (!pool && rockBlocks(world.lands, p.x + mx, p.z + mz, y)) {
-    if (!rockBlocks(world.lands, p.x + mx, p.z, y)) mz = 0;
-    else if (!rockBlocks(world.lands, p.x, p.z + mz, y)) mx = 0;
+  // So does a cliff in the reef wall: a step in the seabed itself higher than that.
+  const blocked = (x: number, z: number) => rockBlocks(world.lands, x, z, y) || cliffBlocks(world.lands, p.x, p.z, x, z, y);
+  if (!pool && (mx !== 0 || mz !== 0) && blocked(p.x + mx, p.z + mz)) {
+    if (!blocked(p.x + mx, p.z)) mz = 0;
+    else if (!blocked(p.x, p.z + mz)) mx = 0;
     else mx = mz = 0;
   }
   if (!pool) y = Math.min(rest, Math.max(y, rockTopY(world.lands, p.x + mx, p.z + mz) + ROCK_CLEARANCE));
   // A coaming, sill or step of the wreck a little higher than the feet: up onto it, if there's headroom there.
   if (!pool) {
-    const step = wreckFloorY(p.x + mx, p.z + mz, y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE;
-    if (step > y && step <= wreckDeckhead(p.x + mx, p.z + mz, y)) y = Math.min(rest, step);
+    const [tx, tz] = [p.x + mx, p.z + mz];
+    const step = Math.max(wreckFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS), world.physics.archFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS)) + WRECK_CLEARANCE;
+    if (step > y && step <= Math.min(wreckDeckhead(tx, tz, y), archDeckhead(world, tx, tz, y))) y = Math.min(rest, step);
   }
   const resolved = world.physics.moveSwimmer(pid, mx, mz, y);
   p.vx = (resolved.x - p.x) / dt;
@@ -494,9 +502,37 @@ function wreckDeckhead(x: number, z: number, y: number): number {
   return wreckCeilingY(x, z, y + SWIM_HEIGHT - 1e-3, PLAYER_RADIUS) - SWIM_HEIGHT - WRECK_CLEARANCE;
 }
 
+/** The highest the feet of a diver at (x, z) can go before the head meets the Arches' stone over them (Infinity away from it). */
+function archDeckhead(world: SwimWorld, x: number, z: number, y: number): number {
+  return world.physics.archCeilingY(x, z, y + SWIM_HEIGHT * 0.5, PLAYER_RADIUS) - SWIM_HEIGHT - WRECK_CLEARANCE;
+}
+
 /** A rock at (x, z) whose top stands more than ROCK_STEP over the floor a swimmer with feet at `y` is held above. */
 function rockBlocks(lands: readonly Land[], x: number, z: number, y: number): boolean {
   return rockTopY(lands, x, z) + ROCK_CLEARANCE > y + ROCK_STEP;
+}
+
+/** How far ahead (m) a swimmer feels for a cliff, and the steepest rise (rise over run) they're carried up rather than stopped by. */
+const CLIFF_PROBE = 0.4;
+const CLIFF_SLOPE = 1.4;
+
+/**
+ * Moving from (x0, z0) to (x, z), a swimmer with feet at `y` meets a cliff in the reef wall (water.ts strata): the
+ * seabed just ahead rises steeper than CLIFF_SLOPE and stands over the feet, or the bed at (x, z) stands more than
+ * ROCK_STEP over them. Gentle slopes (the wall's ledges) are ridden up.
+ */
+function cliffBlocks(lands: readonly Land[], x0: number, z0: number, x: number, z: number, y: number): boolean {
+  // Only out on the wall: the shores' slopes (beaches, where a swimmer wades out) are all well inside the plateau.
+  if (outsideShelf(x, z) <= 0) return false;
+  const lift = SEABED_CLEARANCE - SWIM_DRAFT;
+  if (seabedY(lands, x, z) + lift > y + ROCK_STEP) return true;
+  const dx = x - x0;
+  const dz = z - z0;
+  const length = Math.hypot(dx, dz);
+  if (length < 1e-6) return false;
+  const here = seabedY(lands, x0, z0);
+  const ahead = seabedY(lands, x0 + (dx / length) * CLIFF_PROBE, z0 + (dz / length) * CLIFF_PROBE);
+  return ahead - here > CLIFF_PROBE * CLIFF_SLOPE && ahead + lift > y + 0.05;
 }
 
 function underHull(h: Hull, x: number, z: number): boolean {
