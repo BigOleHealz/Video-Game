@@ -184,11 +184,13 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
         soup.quad('plaster', fixed(f - 1), [[q.x0, under, q.z0], [q.x1, under, q.z0], [q.x1, under, q.z1], [q.x0, under, q.z1]], [0, -1, 0], CEILING);
       }
       if (hole) {
-        // The opening's edges.
-        soup.quad('plaster', fixed(f - 1), [[hole.x0, under, hole.z0], [hole.x0, under, hole.z1], [hole.x0, top, hole.z1], [hole.x0, top, hole.z0]], [1, 0, 0], CEILING);
-        soup.quad('plaster', fixed(f - 1), [[hole.x1, under, hole.z1], [hole.x1, under, hole.z0], [hole.x1, top, hole.z0], [hole.x1, top, hole.z1]], [-1, 0, 0], CEILING);
-        soup.quad('plaster', fixed(f - 1), [[hole.x1, under, hole.z0], [hole.x0, under, hole.z0], [hole.x0, top, hole.z0], [hole.x1, top, hole.z0]], [0, 0, 1], CEILING);
-        soup.quad('plaster', fixed(f - 1), [[hole.x0, under, hole.z1], [hole.x1, under, hole.z1], [hole.x1, top, hole.z1], [hole.x0, top, hole.z1]], [0, 0, -1], CEILING);
+        // The opening's edges, facing into it (wound as Soup.box's faces): with the camera up the stairwell level with
+        // the slab, they are all that hides the storey below. Not along an exterior wall, which is the kit city's.
+        const r = plan.inner;
+        if (hole.x0 > r.x0 + 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x0, under, hole.z1], [hole.x0, under, hole.z0], [hole.x0, top, hole.z0], [hole.x0, top, hole.z1]], [1, 0, 0], CEILING);
+        if (hole.x1 < r.x1 - 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x1, under, hole.z0], [hole.x1, under, hole.z1], [hole.x1, top, hole.z1], [hole.x1, top, hole.z0]], [-1, 0, 0], CEILING);
+        if (hole.z0 > r.z0 + 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x0, under, hole.z0], [hole.x1, under, hole.z0], [hole.x1, top, hole.z0], [hole.x0, top, hole.z0]], [0, 0, 1], CEILING);
+        if (hole.z1 < r.z1 - 0.01) soup.quad('plaster', fixed(f - 1), [[hole.x1, under, hole.z1], [hole.x0, under, hole.z1], [hole.x0, top, hole.z1], [hole.x1, top, hole.z1]], [0, 0, -1], CEILING);
       }
     }
     // A tower's fixed partitions, below its destructible storeys (fracture cuts only the ones above).
