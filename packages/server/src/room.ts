@@ -411,7 +411,7 @@ export class Room {
     };
     // Sea life; tests ask for it (or build their own) so sharks don't come for every swimmer.
     this.drawbridges = options.drawbridges ?? true;
-    const sea = options.marine ? {} : { sharks: 0, pods: 0, manateeGroups: 0 };
+    const sea = options.marine ? {} : { sharks: 0, pods: 0, manateeGroups: 0, hammerheads: 0 };
     this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
     this.combat.marine = this.marine;
     // A dog thrown into the bay is what a frenzy goes for.

@@ -194,6 +194,7 @@ export const CREDITS_MANUAL: Record<string, CreditEntry[]> = {
     { title: 'Ceramic Vase 03', author: 'Poly Haven', license: 'CC0 1.0', url: 'https://polyhaven.com/a/ceramic_vase_03' },
     { title: 'Modern Coffee Table 02', author: 'Poly Haven', license: 'CC0 1.0', url: 'https://polyhaven.com/a/modern_coffee_table_02' },
     { title: 'Rigged T-Pose Human Male w 50 Face Blendshapes', author: 'Mike Alger (scan by Doob; optimization and rig by High Fidelity)', license: 'CC BY 4.0', url: 'https://sketchfab.com/3d-models/rigged-t-pose-human-male-w-50-face-blendshapes-cc7e4596bcd145208a6992c757854c07' },
+    { title: 'Realistic Shark Hammer (base mesh)', author: 'WildMesh 3D Free', license: 'CC BY 4.0', url: 'https://skfb.ly/pvrpU' },
     { title: 'Common Dolphin (base mesh)', author: 'CGreature (Modbuff)', license: 'CC BY 4.0', url: 'https://sketchfab.com/3d-models/common-dolphin-26f38bee544346918d432cc54fe9678d' },
     { title: 'Rose bush (textures)', author: 'RosticOstafi', license: 'CC BY 4.0', url: 'https://sketchfab.com/3d-models/rose-bush-3f97dc47b0fd4b1382f169d2f1d3b309' },
   ],
