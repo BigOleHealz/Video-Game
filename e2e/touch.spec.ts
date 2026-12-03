@@ -3,6 +3,11 @@ import { devices, expect, test, type CDPSession, type Page } from './fixtures';
 interface GameDebug {
   snapshots: number;
   self: { x: number; z: number; vx: number; vz: number } | null;
+  boardable: number;
+  vehicles: { id: number; x: number; z: number }[];
+  setYaw(yaw: number): void;
+  press(code: string, down: boolean): void;
+  touch: { driving: boolean };
 }
 const self = (page: Page) => page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.self);
 
@@ -19,7 +24,11 @@ test('phone: left stick walks, right drag looks, buttons show', async ({ browser
 
   await expect(page.locator('.tc-layer')).toBeVisible();
   await expect(page.locator('.tc-sprint')).toBeVisible();
-  await expect(page.locator('.tc-use')).toHaveText('ENTER');
+  // ENTER shows only while something is in reach to enter (the spawn is a few metres from a parked car, so either way
+  // the button agrees with what the game says a press would do).
+  await expect.poll(async () => (await page.locator('.tc-use').isVisible()) === ((await page.evaluate(() => (window as unknown as { __game: { boardable: number } }).__game.boardable)) > 0)).toBe(true);
+  await expect(page.locator('.tc-fire2')).toBeVisible();
+  await expect(page.locator('.tc-jump')).toBeVisible();
 
   const cdp = await context.newCDPSession(page);
   const start = (await self(page))!;
@@ -78,6 +87,74 @@ test('phone: the WEAPON button switches weapons and RELOAD shows for guns', asyn
   await page.locator('.tc-switch').tap();
   await expect.poll(weapon, { timeout: 10_000 }).not.toBe(before);
   await expect(page.locator('.tc-switch')).toHaveText('SIDEARM');
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('phone: MORE opens the grenade, drones and weapon slots, and a slot tap switches weapon', async ({ browser }) => {
+  const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('http://127.0.0.1:5173/?play&quality=low');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  const weapon = () => page.evaluate(() => (window as unknown as { __game: { weapon: number } }).__game.weapon);
+
+  await expect(page.locator('.tc-panel')).toBeHidden();
+  await page.locator('.tc-more').tap();
+  await expect(page.locator('.tc-panel')).toBeVisible();
+  await expect(page.locator('.tc-chip', { hasText: 'GRENADE' })).toBeVisible();
+  await expect(page.locator('.tc-chip', { hasText: 'DRONE' }).first()).toBeVisible();
+  const before = await weapon();
+  await page.locator('.tc-chip', { hasText: 'SIDEARM' }).tap();
+  await expect.poll(weapon, { timeout: 10_000 }).not.toBe(before);
+  // A pick closes the panel.
+  await expect(page.locator('.tc-panel')).toBeHidden();
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('phone: ENTER shows beside a car, tapping it swaps to the driving buttons, and EXIT gets out', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('http://127.0.0.1:5173/?play&quality=low');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  const game = <T>(fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
+
+  // Walk to the car nearest the spawn (the stick would do it, but the page's own keys are steadier on a slow runner).
+  await game((g) => g.press('KeyW', true));
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const g = (window as unknown as { __game: GameDebug }).__game;
+          const s = g.self!;
+          const v = g.vehicles.find((c) => c.id === 1)!;
+          g.setYaw(Math.atan2(-(v.x - s.x), -(v.z - s.z)));
+          return Math.hypot(v.x - s.x, v.z - s.z);
+        }),
+      { timeout: 45_000, intervals: [200] },
+    )
+    .toBeLessThan(3);
+  await game((g) => g.press('KeyW', false));
+
+  await expect(page.locator('.tc-use')).toBeVisible();
+  await expect(page.locator('.tc-use')).toHaveText('ENTER');
+  await page.locator('.tc-use').tap();
+  await expect.poll(() => game((g) => g.touch.driving), { timeout: 15_000 }).toBe(true);
+  // At the wheel: the driving buttons only, and the way out.
+  await expect(page.locator('.tc-gas')).toBeVisible();
+  await expect(page.locator('.tc-brake')).toBeVisible();
+  await expect(page.locator('.tc-use')).toHaveText('EXIT');
+  await expect(page.locator('.tc-fire2')).toBeHidden();
+  await expect(page.locator('.tc-jump')).toBeHidden();
+  await expect(page.locator('.tc-more')).toBeHidden();
+  await page.locator('.tc-use').tap();
+  await expect.poll(() => game((g) => g.touch.driving), { timeout: 15_000 }).toBe(false);
+  await expect(page.locator('.tc-jump')).toBeVisible();
   expect(errors).toEqual([]);
   await context.close();
 });
