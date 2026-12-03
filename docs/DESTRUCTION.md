@@ -108,7 +108,11 @@ The last open item of phase 3. Buildings catch fire, it spreads room to room and
 
 ![The smoke columns from across the bay](../reference/destruction/fire-smoke-far.png)
 
-Next: scorch (burnt-out rooms and the facade over their windows darkened), fire sounds, and the debug hook `FIRE_AT=x,y,z,seconds` on the server lights the room nearest that point (screenshots).
+- **Soot** (`client/src/soot-view.ts`): as a room's fire dies down, every standing chunk of it gets a shell a hair bigger than it, near-black and patchy (world-space noise), blackening to burnt out, inside and out, so its windows go dark. One instanced draw for the city, only while anything is sooted; a falling chunk takes its shell, a rebuild clears them.
+- **Sound:** the nearest three burning rooms within 60 m join the fire roar (the burning-people loop).
+- Debug: `FIRE_AT=x,y,z,seconds` on the server lights the room nearest that point that long after a room opens; `__game.buildingFires`, `__game.soot`.
+
+![Burnt out: the bank's facade blackened round its windows, roof burnt open, the building next door greying as its fire dies](../reference/destruction/fire-soot.png)
 
 **Firefighting:** not in the first cut. A burning building burns out by itself in a few minutes. Later: fire trucks that drive to a fire and hose it down (cells they spray stop spreading and go out), and a hand extinguisher. Water already puts out burning people.
 

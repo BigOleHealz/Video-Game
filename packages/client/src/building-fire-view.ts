@@ -37,7 +37,9 @@ interface Column {
  */
 export class BuildingFireView {
   /** Burning cells: the tick each was lit. */
-  private readonly lit = new Map<number, number>();
+  readonly lit = new Map<number, number>();
+  /** Burnt-out cells. */
+  readonly burnt = new Set<number>();
   private readonly drawn = new Set<number>();
   /** The rooms drawn in flames this frame and how hot, for the flame sheets (flames). */
   private readonly drawnHeat = new Map<number, number>();
@@ -52,7 +54,12 @@ export class BuildingFireView {
   /** The server's state: every burning cell (burnt-out ones draw nothing yet). */
   apply(message: BuildingFireMessage): void {
     this.lit.clear();
-    for (const c of message.cells) if (!c.burnt && c.id < this.cells.cells.length) this.lit.set(c.id, c.lit);
+    this.burnt.clear();
+    for (const c of message.cells) {
+      if (c.id >= this.cells.cells.length) continue;
+      if (c.burnt) this.burnt.add(c.id);
+      else this.lit.set(c.id, c.lit);
+    }
   }
 
   /** How many cells burn. */
@@ -62,7 +69,10 @@ export class BuildingFireView {
 
   /** A building stood up again: its fire is out. */
   restore(index: number): void {
-    for (const id of this.cells.inBuilding(index)) this.lit.delete(id);
+    for (const id of this.cells.inBuilding(index)) {
+      this.lit.delete(id);
+      this.burnt.delete(id);
+    }
   }
 
   update(tick: number, cx: number, cy: number, cz: number, dt: number): void {
@@ -163,6 +173,7 @@ export class BuildingFireView {
     for (const id of this.drawn) this.fx.cellFire(id, 0, 0, 0, 0, 0, 0, 0, 0);
     for (const b of this.columns) this.fx.column(b, 0, 0, 0, 0, 0, 0);
     this.lit.clear();
+    this.burnt.clear();
     this.drawn.clear();
     this.columns.clear();
   }

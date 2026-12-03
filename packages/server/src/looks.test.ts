@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LOOK, type Look, type LooksMessage } from '@game/shared';
+import { DEFAULT_LOOK, PLAYER_BODIES, type Look, type LooksMessage } from '@game/shared';
 import { LOOK_CHANGE_TICKS, Looks } from './looks';
 
 const look = (body: number): Look => ({ ...DEFAULT_LOOK, body });
@@ -49,5 +49,35 @@ describe('Looks', () => {
     looks.resend(1);
     expect(sent(looks, [1]).get(1)?.looks).toEqual([{ id: 1, look: look(1) }]);
     expect(looks.set(2, look(3), 0)).toBe(false);
+  });
+});
+
+describe('owner unlock', () => {
+  const HIDDEN = PLAYER_BODIES.findIndex((b) => b.hidden);
+  const hidden = (body: number): Look => ({ ...DEFAULT_LOOK, body });
+
+  it('lets only the right code unlock a player, and only where it is configured', () => {
+    const looks = new Looks();
+    looks.join(1);
+    looks.join(2);
+    expect(looks.unlock(1, 'wrong', 'open-sesame')).toBe(false);
+    expect(looks.unlock(1, 'open-sesame', undefined)).toBe(false);
+    expect(looks.unlock(1, 'open-sesame', '')).toBe(false);
+    expect(looks.unlock(1, 'open-sesame', 'open-sesame')).toBe(true);
+    looks.set(1, hidden(HIDDEN), 100);
+    expect(looks.get(1)).toEqual(hidden(HIDDEN));
+    // Player 2 never unlocked: the same body falls back to the default.
+    looks.set(2, hidden(HIDDEN), 100);
+    expect(looks.get(2)).toEqual(DEFAULT_LOOK);
+  });
+
+  it('drops the unlock when the player leaves', () => {
+    const looks = new Looks();
+    looks.join(1);
+    looks.unlock(1, 'open-sesame', 'open-sesame');
+    looks.remove(1);
+    looks.join(1);
+    looks.set(1, hidden(HIDDEN), 100);
+    expect(looks.get(1)).toEqual(DEFAULT_LOOK);
   });
 });
