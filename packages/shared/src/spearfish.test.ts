@@ -11,13 +11,15 @@ import {
   fishContact,
   fishKey,
   fishOf,
+  fishById,
   fishPose,
+  fishWeightKg,
   liveStartle,
   SCHOOLS,
   STARTLE_TICKS,
   streakMultiplier,
 } from './spearfish';
-import { WATER_LEVEL } from './water';
+import { deepSeabedY, outsideShelf, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 
 describe('spearfish schools', () => {
@@ -69,6 +71,48 @@ describe('spearfish schools', () => {
   });
 });
 
+describe('fish species', () => {
+  it('lists every kind once, in order, with unique ids and sensible ranges', () => {
+    expect(FISH.length).toBe(Object.keys(FishKind).length);
+    expect(new Set(FISH.map((f) => f.id)).size).toBe(FISH.length);
+    for (const f of FISH) {
+      expect(f.depth[0], f.id).toBeLessThan(f.depth[1]);
+      expect(f.sizeCm[0], f.id).toBeLessThan(f.sizeCm[1]);
+      // A school's fish (0.84..1.08 of the body length) sit inside the species' size range.
+      expect(f.length * 100 * 0.84, f.id).toBeGreaterThanOrEqual(f.sizeCm[0]);
+      expect(f.length * 100 * 1.08, f.id).toBeLessThanOrEqual(f.sizeCm[1]);
+      expect(fishById(f.id)).toBe(f);
+    }
+  });
+
+  it('weighs fish by length, heavier the longer, and a big yellowfin in the right range', () => {
+    expect(fishWeightKg(FishKind.YellowfinTuna, 150)).toBeGreaterThan(50);
+    expect(fishWeightKg(FishKind.YellowfinTuna, 150)).toBeLessThan(80);
+    expect(fishWeightKg(FishKind.Marlin, 300)).toBeGreaterThan(120);
+    expect(fishWeightKg(FishKind.Marlin, 300)).toBeLessThan(250);
+    for (const f of FISH) expect(fishWeightKg(FISH.indexOf(f) as FishKind, f.sizeCm[1])).toBeGreaterThan(fishWeightKg(FISH.indexOf(f) as FishKind, f.sizeCm[0]));
+  });
+
+  it('puts pelagics past the drop-off and reef fish in the bay', () => {
+    for (const s of SCHOOLS) {
+      const f = FISH[s.kind]!;
+      if (s.kind === FishKind.YellowfinTuna || s.kind === FishKind.BluefinTuna || s.kind === FishKind.Marlin) {
+        // Open sea: past the plateau's rim, in water deeper than the fish swim.
+        expect(outsideShelf(s.x, s.z), `${f.id} school at ${s.x}, ${s.z}`).toBeGreaterThan(25);
+        expect(s.depth, f.id).toBeGreaterThanOrEqual(f.depth[0]);
+      } else {
+        expect(outsideShelf(s.x, s.z), `${f.id} school at ${s.x}, ${s.z}`).toBeLessThan(25);
+      }
+      expect(s.depth + 0.6 + 0.5, f.id).toBeLessThan(-deepSeabedY(s.x, s.z) + WATER_LEVEL);
+    }
+  });
+
+  it('keeps fish keys and the spear message inside a byte', () => {
+    expect(FISH_TOTAL).toBeLessThanOrEqual(255);
+    expect(SCHOOLS.length).toBeLessThanOrEqual(255);
+  });
+});
+
 describe('spear contact', () => {
   const pose = { x: 0, z: 0, depth: 1.5, yaw: 0.7, roll: 0, scale: 1 };
   const y = WATER_LEVEL - 1.5;
@@ -105,7 +149,8 @@ describe('spearfish scoring', () => {
     expect(bountyKind(0)).toBe(0);
     expect(bountyKind(BOUNTY_TICKS)).toBe(1);
     expect(bountyKind(BOUNTY_TICKS * 2 + 5)).toBe(2);
-    expect(bountyKind(BOUNTY_TICKS * 3)).toBe(0);
+    expect(bountyKind(BOUNTY_TICKS * FISH.length)).toBe(0);
+    expect(bountyKind(BOUNTY_TICKS * (FISH.length - 1))).toBe(FISH.length - 1);
     expect(bountyKind(-50)).toBe(0);
   });
 });
