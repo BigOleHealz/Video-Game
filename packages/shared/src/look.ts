@@ -50,11 +50,11 @@ export interface Look {
   outfit: number;
   /** 0 = as scanned; else 1 + an index into HAIR_COLOURS. */
   hair: number;
-  /** 0 = none; later 1 + a hat (C4). */
+  /** 0 = none; else 1 + an index into HATS. */
   hat: number;
-  /** 0 = none; later 1 + eyewear (C4). */
+  /** 0 = none; else 1 + an index into EYEWEAR. */
   eyes: number;
-  /** Bit mask of extras (C4). */
+  /** Bit mask over EXTRAS. */
   extras: number;
   /** 0 = as scanned; else 1 + an index into OUTFIT_COLOURS for the outfit's second colour. */
   outfit2: number;
@@ -72,10 +72,43 @@ export const HAIR_COLOURS: readonly string[] = [
   '#e0559a', '#3a6fe0', '#2fa36b',
 ];
 
+/** One accessory: what the editor calls it, and the kind of thing the client draws (its shape and material). */
+export interface Accessory {
+  name: string;
+  kind: string;
+}
+
+/** Hats (C4). Append only: a saved look is an index into this list. */
+export const HATS: readonly Accessory[] = [
+  { name: 'Black cap', kind: 'cap-black' },
+  { name: 'Red cap', kind: 'cap-red' },
+  { name: 'Navy cap', kind: 'cap-navy' },
+  { name: 'White cap', kind: 'cap-white' },
+  { name: 'Black beanie', kind: 'beanie-black' },
+  { name: 'Grey beanie', kind: 'beanie-grey' },
+  { name: 'Khaki bucket hat', kind: 'bucket-khaki' },
+  { name: 'Straw fedora', kind: 'fedora-straw' },
+  { name: 'Black fedora', kind: 'fedora-black' },
+];
+
+/** Eyewear (C4). Append only. */
+export const EYEWEAR: readonly Accessory[] = [
+  { name: 'Sunglasses', kind: 'shades' },
+  { name: 'Aviators', kind: 'aviators' },
+  { name: 'Round glasses', kind: 'round' },
+  { name: 'Tortoiseshell glasses', kind: 'tortoise' },
+];
+
+/** Extras (C4), each one bit of `extras`. Append only, at most 8. */
+export const EXTRAS: readonly Accessory[] = [
+  { name: 'Gold chain', kind: 'chain' },
+  { name: 'Watch', kind: 'watch' },
+];
+
 export const DEFAULT_LOOK: Readonly<Look> = Object.freeze({ body: 0, head: 0, outfit: 0, hair: 0, hat: 0, eyes: 0, extras: 0, outfit2: 0 });
 
 /** How many choices each later field has today (0 extras = none). Grows as each phase lands. */
-export const LOOK_CHOICES = { head: 0, outfit: OUTFIT_COLOURS.length, hair: HAIR_COLOURS.length, hat: 0, eyes: 0, extras: 0 } as const;
+export const LOOK_CHOICES = { head: 0, outfit: OUTFIT_COLOURS.length, hair: HAIR_COLOURS.length, hat: HATS.length, eyes: EYEWEAR.length, extras: EXTRAS.length } as const;
 
 const pick = (v: number, choices: number): number => (Number.isInteger(v) && v >= 0 && v <= choices ? v : 0);
 

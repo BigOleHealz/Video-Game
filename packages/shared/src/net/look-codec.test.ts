@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decode, encode, MessageType, ProtocolError } from './codec';
-import { DEFAULT_LOOK, HAIR_COLOURS, lookFromHex, lookToHex, normalizeLook, OUTFIT_COLOURS, PLAYER_BODIES, type Look } from '../look';
+import { DEFAULT_LOOK, EXTRAS, EYEWEAR, HAIR_COLOURS, HATS, lookFromHex, lookToHex, normalizeLook, OUTFIT_COLOURS, PLAYER_BODIES, type Look } from '../look';
 
 const look = (body: number): Look => ({ ...DEFAULT_LOOK, body });
 
@@ -27,13 +27,20 @@ describe('look messages', () => {
 
 describe('looks', () => {
   it('normalizes out-of-range fields back to defaults', () => {
-    expect(normalizeLook({ body: 200, hat: 9, extras: 255 })).toEqual(DEFAULT_LOOK);
+    expect(normalizeLook({ body: 200, hat: HATS.length + 1, eyes: EYEWEAR.length + 1 })).toEqual(DEFAULT_LOOK);
     expect(normalizeLook({ body: 3 })).toEqual(look(3));
     expect(normalizeLook(null)).toEqual(DEFAULT_LOOK);
     expect(normalizeLook({ body: 1.5 })).toEqual(DEFAULT_LOOK);
     // Colours: 0 is as scanned, then 1 + a palette index; past the palette goes back to 0.
     expect(normalizeLook({ outfit: OUTFIT_COLOURS.length, outfit2: 1, hair: HAIR_COLOURS.length })).toMatchObject({ outfit: OUTFIT_COLOURS.length, outfit2: 1, hair: HAIR_COLOURS.length });
     expect(normalizeLook({ outfit: OUTFIT_COLOURS.length + 1, outfit2: 99, hair: HAIR_COLOURS.length + 1 })).toMatchObject({ outfit: 0, outfit2: 0, hair: 0 });
+    // Accessories: 0 is none, then 1 + an index; extras keep only the bits that name one.
+    expect(normalizeLook({ hat: HATS.length, eyes: 1, extras: 255 })).toMatchObject({ hat: HATS.length, eyes: 1, extras: (1 << EXTRAS.length) - 1 });
+  });
+
+  it('keeps accessory names unique and extras within one byte', () => {
+    for (const list of [HATS, EYEWEAR, EXTRAS]) expect(new Set(list.map((a) => a.name)).size).toBe(list.length);
+    expect(EXTRAS.length).toBeLessThanOrEqual(8);
   });
 
   it('keeps the default body first and every body a character model', () => {

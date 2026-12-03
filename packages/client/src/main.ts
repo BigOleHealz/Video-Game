@@ -6,6 +6,7 @@ import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINI
 import { cellOf, walkInBase, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
+import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ZOMBIE_ARMOR_MAX } from '@game/shared';
@@ -856,7 +857,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(treasureView.group);
   disposers.push(() => treasureView.dispose());
   // Players' dyed outfits and hair (shared by everyone in the same colours).
-  disposers.push(() => disposeDyes());
+  disposers.push(() => {
+    disposeDyes();
+    disposeAccessories();
+  });
   /** Where a melee sound plays: someone's drawn position, else their snapshot one. */
   /** A body's ragdoll key: pedestrians, officers and the infected are drawn as 'n<id>', dogs as 'd<id>', players as 'p<id>'. */
   const bodyKey = (id: number, snap: { peds: readonly PedSnapshot[] }): string => (isDogId(id) ? `d${id}` : snap.peds.some((p) => p.id === id) ? `n${id}` : `p${id}`);
@@ -896,6 +900,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         return;
       }
       dyeBody(model, look);
+      dressBody(model, look);
       castCharacterShadows(model, profile.cardShadows);
       const old = holder.userData.body as THREE.Object3D | undefined;
       if (old) {
