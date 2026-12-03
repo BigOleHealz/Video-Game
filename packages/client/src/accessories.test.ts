@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { DEFAULT_LOOK, EXTRAS, EYEWEAR, HATS, PLAYER_BODIES, type Look } from '@game/shared';
 import { disposeAccessories, dressBody } from './accessories';
+import { hatFit, tonesOf } from './outfit-dye';
 
 /** A stand-in body: the three bones accessories hang from, posed like a real rig's bind pose. */
 function rig(): THREE.Object3D {
@@ -60,5 +61,22 @@ describe('accessories', () => {
     expect(hat!.y).toBeCloseTo(1.661, 2);
     expect(glasses!.y).toBeCloseTo(1.612, 2);
     disposeAccessories();
+  });
+
+  // Regressions for the C4 rough edges: hats lifted off the head by an afro or dreadlocks, and a watch strap stretched
+  // round a long sleeve.
+  it('fits hats to the skull and watches to the wrist on every body', () => {
+    for (const body of PLAYER_BODIES) {
+      const t = tonesOf(body.model)!;
+      const h = hatFit(t.fit);
+      // 5.5 cm above the eyes, or a little more under a tall afro (MAX_CROWN), not the 9 cm it rode up before.
+      expect(h.band - t.fit.eyeY, body.model).toBeLessThanOrEqual(0.08);
+      expect(h.rx - t.fit.skullX, body.model).toBeLessThanOrEqual(0.0121);
+      expect(h.rz - t.fit.skullZ, body.model).toBeLessThanOrEqual(0.0121);
+      expect(h.crown, body.model).toBeLessThanOrEqual(0.1051);
+      expect(t.fit.watch.a, body.model).toBeLessThan(0.045);
+      expect(t.fit.watch.b, body.model).toBeLessThan(0.035);
+      expect(t.ankle, body.model).toBeGreaterThan(0.05);
+    }
   });
 });
