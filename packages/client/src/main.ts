@@ -198,6 +198,7 @@ import { loadQualitySetting, loadResolutionSetting, renderScale, resolveQuality,
 import { World } from './world';
 import { createFrame } from './post';
 import { CollapseView } from './collapse-view';
+import { SCAR_BUDGET, WallScars } from './wall-scars';
 import { DestructionView } from './destruction-view';
 import { StreetLights } from './street-lights';
 import { FrameStats, mountStatsOverlay } from './frame-stats';
@@ -1630,6 +1631,23 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     smoulder: (key, x, y, z, strength, dt) => fx.rubbleSmoke(key, x, y, z, strength, dt),
   });
   world.scene.add(collapseView.group);
+  /** Bullet pocks and blast soot on walls (wall-scars.ts). */
+  const wallScars = new WallScars({
+    surface: (ox, oy, oz, dx, dy, dz, max) => sim.physics.surfaceRay(ox, oy, oz, dx, dy, dz, max),
+    hit: (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max),
+    inPane: (x, y, z) => {
+      const pane = glassMap.paneAt(x, y, z);
+      return pane !== null && glassMap.inOpening(pane, x, y, z);
+    },
+  }, SCAR_BUDGET[profile.tier]);
+  world.scene.add(wallScars.group);
+  disposers.push(() => wallScars.dispose());
+  /** A round from `from` ended at `to`: a pock and a puff of chips if it struck a wall. */
+  const roundEnded = (from: readonly number[], to: readonly number[]) => {
+    const at = wallScars.round(from, to);
+    if (at) fx.wallChip(at.x, at.y, at.z, at.nx, at.ny, at.nz, sim.physics.carGround(at.x, at.z).y);
+    return at;
+  };
   disposers.push(() => {
     collapseView?.dispose();
     moundMaterial.dispose();
@@ -2249,6 +2267,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const fell = sim.applyDestroyed(snapshot.chunks);
       // Joining late catches up on old damage: mounds, but no dust for floors that fell before we came.
       if (fell.length) collapseView?.fell(fell, snapshotCount > 5);
+      wallScars.fell(fell);
       // The first few snapshots catch a joiner up on windows broken before they came: no shards or sound for those.
       // Rounds that stopped in a window hole it where they hit; then the panes' levels (holed, webbed, gone, mended).
       glassView.shots(snapshot.shots);
@@ -2340,6 +2359,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         } else {
           weapons.fire(shot.shooter);
           tracers.add(tracerFrom(shot.shooter, shot.from), shot.to);
+          if (!shot.target) roundEnded(shot.from, shot.to);
         }
       }
       rocketsView.sync(snapshot.rockets ?? [], playerId);
@@ -2364,6 +2384,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       serverBurning = new Set(snapshot.burning ?? []);
       for (const b of snapshot.blasts) {
         fx.blast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
+        wallScars.blast(b.x, b.y, b.z);
         // A HIMARS warhead (one of its rockets came down here): the bigger blast on top.
         if (rocketsView.landed.some((l) => Math.hypot(l.x - b.x, l.z - b.z) < 12)) fx.heavyBlast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
@@ -3053,9 +3074,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     breakAt(x: number, y: number, z: number, r = 3.2) {
       const fell = sim.breakChunks(sim.destruction.near(x, y, z, r));
       collapseView?.fell(fell, true);
+      wallScars.fell(fell);
       return fell.length;
     },
     get mounds() { return collapseView?.count ?? 0; },
+    /** Scars on walls (wall-scars.ts): pocks and blast soot showing. */
+    get scars() { return wallScars.counts; },
+    /** For screenshots: a round fired from one world point toward another, as far as it goes (pock and chips where it strikes). */
+    scarRound: (from: number[], toward: number[]) => {
+      const [dx, dy, dz] = [toward[0]! - from[0]!, toward[1]! - from[1]!, toward[2]! - from[2]!];
+      const d = Math.hypot(dx, dy, dz) || 1;
+      const t = sim.physics.raycast(from[0]!, from[1]!, from[2]!, dx / d, dy / d, dz / d, 80)?.t;
+      return { t, at: t === undefined ? null : roundEnded(from, [from[0]! + (dx / d) * t, from[1]! + (dy / d) * t, from[2]! + (dz / d) * t]) };
+    },
+    /** For screenshots: soot on the walls round a blast here (this client only). */
+    scarBlast: (x: number, y: number, z: number) => wallScars.blast(x, y, z),
     get smouldering() { return collapseView?.smouldering ?? 0; },
     /** For screenshots: stands a destructible building up again here, as its rebuild does. */
     rebuild(index: number) { rebuild(index); },
@@ -3630,7 +3663,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // A shotgun's pellets each get a tracer, in the server's pattern (its seed differs, so the spread does too).
           for (const ray of weapon.pellets ? pelletRays(aim, weapon.pellets, weapon.spread ?? 0, localTick) : [aim]) {
             const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range)?.t ?? weapon.range;
-            tracers.add(from, [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t]);
+            const end = [ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t];
+            tracers.add(from, end);
+            if (t < weapon.range) roundEnded([ray.ox, ray.oy, ray.oz], end);
           }
         }
       } else if (armed && me?.vehicle && selfSnap && selfSnap.driveBy !== undefined && (cmd.buttons & Buttons.Aim) !== 0 && !selfSnap.reloading && selfSnap.ammo > 0) {
@@ -5203,6 +5238,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     });
     flames(frameDt * debug.fxSpeed);
     collapseView?.update(frameDt * debug.fxSpeed);
+    wallScars.update();
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night), world.night);
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
