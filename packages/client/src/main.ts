@@ -1154,7 +1154,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // The minimap and the full map (M, or the MAP button on a phone), drawn from the layout.
   const mapUi = new MapUi(layout);
   disposers.push(() => mapUi.dispose());
-  const unmountTouch = touchUi ? mountTouchControls(input.touch, () => mapUi.toggle()) : null;
+  const unmountTouch = touchUi ? mountTouchControls(input.touch) : null;
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();

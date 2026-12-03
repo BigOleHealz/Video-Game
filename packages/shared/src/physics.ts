@@ -24,9 +24,9 @@ import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { PARK_STATICS } from './world/lantern-park';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
-import { edgeOf, shoreEdges, type BlockLayout, type Land } from './world/block';
+import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
-import { BAY_BOUNDS, BEACH_SLOPE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
+import { BAY_BOUNDS, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
 
@@ -283,13 +283,19 @@ export class PhysicsWorld {
       this.rails.add(this.world.createCollider(rail).handle);
     }
     this.lands = layout.lands;
-    // The edge of the bay: invisible walls far out on the water, for swimmers and boats.
+    // The edge of the sea: invisible walls far out on the water, for swimmers and boats, from below the deepest seabed
+    // to well over a boat. And the fence round the pocket rooms south of the mainland (the client marks it with buoys).
     {
-      const { west, east, north, south } = BAY_BOUNDS;
-      const [cx, cz, hx, hz] = [(west + east) / 2, (north + south) / 2, (east - west) / 2, (south - north) / 2];
-      for (const [x, z, wx, wz] of [[east + 1, cz, 1, hz + 2], [west - 1, cz, 1, hz + 2], [cx, south + 1, hx + 2, 1], [cx, north - 1, hx + 2, 1]] as const) {
-        this.bayWalls.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(wx, 16, wz).setTranslation(x, 0, z)).handle);
-      }
+      const [bottom, top] = [WATER_LEVEL - DEEP_DEPTH - 3, 16];
+      const [hy, y] = [(top - bottom) / 2, (top + bottom) / 2];
+      const ring = ({ west, east, north, south }: Bounds, out: number) => {
+        const [cx, cz, hx, hz] = [(west + east) / 2, (north + south) / 2, (east - west) / 2, (south - north) / 2];
+        for (const [x, z, wx, wz] of [[east + out, cz, 1, hz + 2], [west - out, cz, 1, hz + 2], [cx, south + out, hx + 2, 1], [cx, north - out, hx + 2, 1]] as const) {
+          this.bayWalls.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(wx, hy, wz).setTranslation(x, y, z)).handle);
+        }
+      };
+      ring(BAY_BOUNDS, 1);
+      ring(POCKET_ZONE, -1);
     }
     for (const b of layout.buildings) {
       if (b.open || b.kind === 'base') continue; // walk-in (below), or the base's own solids (BASE_STATICS)

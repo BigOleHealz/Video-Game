@@ -12,6 +12,8 @@ export type AuthMode = 'off' | 'google' | 'dev';
 export interface PublicAuthConfig {
   auth: AuthMode;
   googleClientId?: string;
+  /** Present when player feature requests are on (O5); `paid` when payments are set up. */
+  featureRequests?: { paid: boolean };
 }
 
 /** The signed-in player's own view of their account (GET /api/me). */
