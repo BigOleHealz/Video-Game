@@ -156,8 +156,12 @@ jobs:
         if: needs.build.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          # The build job's outputs are only as trustworthy as the agent (it can write to GITHUB_OUTPUT), so they
+          # arrive as env vars, get checked, and are never pasted into a script.
+          COST_USD: ${{ needs.build.outputs.cost }}
         run: |
           [[ "$RUN_KEY" =~ ^fr[0-9]{1,7}-[0-9a-f]{8}$ ]] || exit 1
+          [[ "$COST_USD" =~ ^[0-9]{1,4}(\.[0-9]{1,6})?$ ]] || COST_USD="?"
           [[ -z "$REQUESTER" || "$REQUESTER" =~ ^[A-Za-z0-9_]{1,24}$ ]] || REQUESTER=""
           branch="feature-request-${RUN_KEY#fr}"
           if ! git apply --index --binary "$RUNNER_TEMP/handover/change.patch"; then
@@ -180,7 +184,7 @@ jobs:
           {
             echo "Player feature request, built by Claude Code from the owner-approved spec. ${credit}**Only the owner merges this PR.**"
             echo
-            echo "Tier: $TIER · compute cap \$$BUDGET_USD · cost \$${{ needs.build.outputs.cost }} · [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            echo "Tier: $TIER · compute cap \$$BUDGET_USD · cost \$$COST_USD · [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
             echo
             echo "## Approved spec"
             echo
