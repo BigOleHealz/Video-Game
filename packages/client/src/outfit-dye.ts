@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { Node } from 'three/webgpu';
 import { clamp, exp, float, max, mix, positionGeometry, pow, smoothstep, step, texture, vec3 } from 'three/tsl';
-import { HAIR_COLOURS, OUTFIT_COLOURS, type Look } from '@game/shared';
+import { HAIR_COLOURS, HATS, OUTFIT_COLOURS, type Look } from '@game/shared';
 import TONES from './body-tones.json';
 import { bodyOf } from './player-look';
 
@@ -163,7 +163,7 @@ function hairDye(src: THREE.MeshStandardMaterial, t: BodyTones, hex: string | nu
  * the hat's outline, a little wider than the hat so no strand pokes through its side.
  */
 interface Tuck { band: number; cx: number; cz: number; rx: number; rz: number; key: string }
-function tuckLine(geometry: THREE.BufferGeometry, t: BodyTones, hat: HatFit): Tuck | null {
+function tuckLine(geometry: THREE.BufferGeometry, t: BodyTones, hat: HatFit, kippah: boolean): Tuck | null {
   const c = t.cards;
   if (!c) return null;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
@@ -173,12 +173,33 @@ function tuckLine(geometry: THREE.BufferGeometry, t: BodyTones, hat: HatFit): Tu
     return lo + ((m - c.min[axis]!) / Math.max(c.max[axis]! - c.min[axis]!, 1e-4)) * (hi - lo);
   };
   const per = (axis: 0 | 1 | 2): number => (box.max.getComponent(axis) - box.min.getComponent(axis)) / Math.max(c.max[axis]! - c.min[axis]!, 1e-4);
-  const tuck = { band: map(1, hat.band - 0.02), cx: map(0, hat.cx), cz: map(2, hat.cz), rx: hat.rx * 1.35 * per(0), rz: hat.rz * 1.35 * per(2) };
+  // A kippah hides only the cards under its own outline (its rim is 50 degrees round the dome); a hat a third wider.
+  const wide = kippah ? Math.sin((kippahDegrees(hat.rx) * Math.PI) / 180) * 1.02 : 1.35;
+  const tuck = { band: map(1, kippah ? hat.band + kippahRim(hat.band, hat.crown, hat.rx) - 0.003 : hat.band - 0.02), cx: map(0, hat.cx), cz: map(2, hat.cz), rx: hat.rx * wide * per(0), rz: hat.rz * wide * per(2) };
   return { ...tuck, key: [tuck.band, tuck.cx, tuck.cz, tuck.rx, tuck.rz].map((v) => v.toFixed(4)).join() };
 }
 
 /** Where a hat sits on a body, in its bind pose (m): the band's height and centre, its half widths, and how far over the band its crown must clear. */
 export interface HatFit { band: number; cx: number; cz: number; rx: number; rz: number; crown: number }
+
+/**
+ * A kippah's cap on this body: the hat's skull outline, but lying on the scalp (3 mm of cloth over the hair hugging
+ * the head, not a hat's centimetre of room) and set a little back, where a kippah is worn.
+ */
+export function kippahFit(fit: BodyFit, faceZ: number): HatFit {
+  const h = hatFit(fit);
+  // 3 mm over the head mesh, or over the cards hugging it (the cards under the cap are hidden, see tuckLine).
+  const top = fit.scalpTop + Math.min(fit.crown - fit.scalpTop, 0.01) + 0.004;
+  const crown = Math.max(top - h.band, 0.04);
+  return { ...h, crown, cz: h.cz - 0.008 * (faceZ < 0 ? -1 : 1) };
+}
+
+/**
+ * How far a kippah's cap reaches from the top of the dome (whole degrees, so bodies share a shape): 7.8 cm from the
+ * middle, about 16 cm across, whatever the width of the head or of the hair under it (50 degrees on a skull 10 cm
+ * wide, less on a wider one).
+ */
+export const kippahDegrees = (rx: number): number => Math.round(Math.max(32, Math.min(43, (Math.asin(Math.min(1, 0.078 / Math.max(rx, 0.078))) * 180) / Math.PI)));
 
 /** The tallest crown a hat stretches to over the band (m): over hair modelled higher still (an afro) the hat rides up. */
 const MAX_CROWN = 0.105;
@@ -232,6 +253,7 @@ export function dyeBody(model: THREE.Object3D, look: Look): void {
   const second = look.outfit2 ? OUTFIT_COLOURS[look.outfit2 - 1] ?? null : null;
   const hair = look.hair ? HAIR_COLOURS[look.hair - 1] ?? null : null;
   const hat = look.hat ? hatFit(t.fit) : null;
+  const cap = look.hat && HATS[look.hat - 1]?.kind.startsWith('kippah') ? kippahFit(t.fit, t.faceZ) : null;
   if (!first && !second && !hair && !hat) return;
   model.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -239,7 +261,7 @@ export function dyeBody(model: THREE.Object3D, look: Look): void {
     const src = mesh.material as THREE.MeshStandardMaterial;
     if (!src.map) return;
     if ((first || second) && src.name.endsWith('_body')) mesh.material = bodyDye(src, t, first, second, shoeLine(mesh.geometry, t));
-    else if ((hair || hat) && src.name.endsWith('_opacity')) mesh.material = hairDye(src, t, hair, true, undefined, hat && tuckLine(mesh.geometry, t, hat));
+    else if ((hair || hat) && src.name.endsWith('_opacity')) mesh.material = hairDye(src, t, hair, true, undefined, cap ? tuckLine(mesh.geometry, t, cap, true) : hat && tuckLine(mesh.geometry, t, hat, false));
     else if (hair && src.name.endsWith('_head')) mesh.material = hairDye(src, t, hair, false, scalpLine(mesh.geometry, t));
   });
 }
@@ -249,3 +271,9 @@ export function disposeDyes(): void {
   for (const m of cache.values()) m.dispose();
   cache.clear();
 }
+
+/** How round a kippah's dome is, from its top (reference head units): a skull is nearer a sphere than the 7.8 cm dome hats use. */
+export const KIPPAH_RISE = 0.082;
+/** The height of a kippah's rim (m, in the head's frame), from its band and crown. */
+export const kippahRim = (band: number, crown: number, rx: number): number =>
+  band + crown * (1 - (KIPPAH_RISE / 0.078) * (1 - Math.cos((kippahDegrees(rx) * Math.PI) / 180)));
