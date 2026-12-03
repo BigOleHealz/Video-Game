@@ -1339,7 +1339,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const buffer = new SnapshotBuffer();
   let predictor: Predictor | null = null;
   const hud = new Hud();
-  const aircraftPanel = new AircraftPanel(document.body);
+  const aircraftPanel = new AircraftPanel(document.body, touchUi);
   const lockHud = new LockHud();
   const seatHud = new SeatHud();
   /** Who sits where in the multi-seat aircraft we're in (seat → player id), as last drawn: number keys take only free seats. */

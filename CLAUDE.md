@@ -106,6 +106,7 @@ The game is becoming an online game with rooms, accounts and friends (`docs/ONLI
 - Units are metres, seconds and radians. +Y is up. The world origin is the mainland spawn.
 - Shared simulation code is deterministic for a given input: no `Math.random()` (use the seeded RNG) and no wall-clock time (use the tick).
 - Network messages are binary and versioned. Change the schema in one place in `shared/net`, with a round-trip test.
+- On-screen prompts never name a key by hand: say it through `client/src/input-hints.ts` (`pressHint`, `holdHint`, `control`, `keyTag`), which prints "Press E" on a keyboard and "Tap ENTER" (the touch button's label) on a phone. Every action a prompt names needs a phone button. A test fails on raw key names.
 - Quality tiers (Low, Medium, High, Auto) are read from one settings object. Don't branch on device type anywhere else.
 - Assets are referenced by manifest id, never by raw path.
 - Branches: short descriptive names for what the branch does, like `ci-pipeline` or `vehicle-handling`. No `claude/` prefix or session ids. Small PRs, one milestone step each.

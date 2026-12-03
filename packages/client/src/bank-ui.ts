@@ -12,6 +12,7 @@ import {
   type BankStateMessage,
 } from '@game/shared';
 import { DialPanel, dialFeel } from './dial-panel';
+import { keyTag } from './input-hints';
 
 export { dialFeel };
 
@@ -134,8 +135,8 @@ export class BankUi {
       this.prompt.style.display = text ? 'flex' : 'none';
       this.line.textContent = text;
       this.buttons.replaceChildren();
-      if (p?.action) this.buttons.append(this.button(`${p.label}${this.touch ? '' : ' (E)'}`, () => this.fire(p.action)));
-      if (p?.alt) this.buttons.append(this.button(`Plant charge${this.touch ? '' : ' (G)'}`, () => this.fire(p.alt), true));
+      if (p?.action) this.buttons.append(this.button(`${p.label}${keyTag('E', this.touch)}`, () => this.fire(p.action)));
+      if (p?.alt) this.buttons.append(this.button(`Plant charge${keyTag('G', this.touch)}`, () => this.fire(p.alt), true));
     }
     // The dial closes when you step away, the vault opens or the keycard is gone.
     if (this.dial.open && p?.action !== 'dial') this.closeDial();

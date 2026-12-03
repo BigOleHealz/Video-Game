@@ -1,4 +1,5 @@
 import { DOG_K9_COAT, DOG_PICKUP_REACH, DogAct, type DogSnapshot } from '@game/shared';
+import { control, pressHint } from './input-hints';
 
 interface Walker {
   x: number;
@@ -16,9 +17,7 @@ interface Walker {
  */
 export function dogPrompt(me: Walker | null | undefined, dogs: readonly DogSnapshot[], self: number, touch: boolean): string | null {
   if (!me || me.vehicle || me.down || (me.health !== undefined && me.health <= 0)) return null;
-  const fire = touch ? 'Tap FIRE' : 'Click';
-  const use = touch ? 'ENTER' : 'E';
-  if (dogs.some((d) => d.act === DogAct.Carried && d.owner === self && d.health > 0)) return `${fire} to throw the dog · ${use} to put it down`;
+  if (dogs.some((d) => d.act === DogAct.Carried && d.owner === self && d.health > 0)) return `${pressHint('fire', touch)} to throw the dog · ${control('use', touch)} to put it down`;
   const fx = -Math.sin(me.yaw);
   const fz = -Math.cos(me.yaw);
   for (const d of dogs) {
@@ -30,7 +29,7 @@ export function dogPrompt(me: Walker | null | undefined, dogs: readonly DogSnaps
     const dist = Math.hypot(dx, dz);
     // A little short of the server's reach, so the prompt never offers what the press won't do.
     if (dist > DOG_PICKUP_REACH - 0.15 || (dist > 0.5 && (dx * fx + dz * fz) / dist < 0)) continue;
-    return touch ? 'Tap ENTER to pick up the dog' : 'Press E to pick up the dog';
+    return `${pressHint('use', touch)} to pick up the dog`;
   }
   return null;
 }
