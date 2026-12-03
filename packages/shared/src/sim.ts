@@ -5,7 +5,8 @@ import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, 
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
 import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
-import { canDeploy, deployChute } from './chute';
+import { canDeploy, deployChute, isChute } from './chute';
+import { canIgnite, cutToFall, ignite, isJetting, refillJet, stepJet } from './jetpack';
 import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
 import { foldWing, isWing, spreadWing, wantsWing, WING_MIN_CLEARANCE } from './wingsuit';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, stick, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
@@ -122,7 +123,7 @@ export interface SimPlayer extends PlayerState {
 }
 
 /** Every SimPlayer field, in one order: the simulation's players start from this so they share one shape (shape.ts). */
-export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, wingPitch: undefined, wingBank: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined, pilot: undefined };
+export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, jetpack: undefined, jetFuel: undefined, jetCut: undefined, jetThrust: undefined, wingPitch: undefined, wingBank: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined, pilot: undefined };
 
 /** Longest walk round to the driver's door (2 s) before the carjack is called off (blocked, or the car got away). */
 export const JACK_APPROACH_TICKS = 60;
@@ -673,6 +674,12 @@ export class Simulation {
       // The wire carries the scuba flag only when set, so a snapshot of someone out of the water must clear it.
       unset(existing, 'scuba');
       unset(existing, 'pilot');
+      // The same for the jetpack's fields: the wire leaves each out when it's off, empty or full.
+      unset(existing, 'jetpack');
+      unset(existing, 'jetFuel');
+      unset(existing, 'jetCut');
+      unset(existing, 'jetThrust');
+      unset(existing, 'vy');
       Object.assign(existing, state);
     } else {
       this.players.set(id, shaped(PLAYER_FIELDS, state));
@@ -726,6 +733,8 @@ export class Simulation {
         p.move = 0;
         p.side = 0;
       }
+      // Knocked out of the sky on the pack: the thrust cuts and they fall.
+      if (isJetting(p)) cutToFall(p);
       // Knocked off a ledge, or down while falling: the fall carries on (out of a wingsuit's glide, limp).
       if (isWing(p)) foldWing(p);
       if (isFalling(p)) return this.fall(id, p, dt);
@@ -750,6 +759,9 @@ export class Simulation {
     // The high-dive: up the ladder, out on the board, and off (scripted, so prediction matches).
     if (isDiving(p)) return stepDive(id, p, input, this.layout.lands, this.physics);
     if (!p.vehicle && tryDive(p, input, this.layout.lands)) return stepDive(id, p, input, this.layout.lands, this.physics);
+    // The jetpack (jetpack.ts): Jump lights it from a jump or a fall, and flying is its own step until it lands or runs dry.
+    if ((isJumping(p) || (isFalling(p) && !isJetting(p) && !isChute(p) && !isWing(p))) && canIgnite(p, input)) ignite(p);
+    if (isJetting(p)) return this.jet(id, p, dt, input);
     // In the air: no getting into cars, no new jumps, until the landing.
     if (isJumping(p)) return stepJump(id, p, this.layout.lands, this.physics, dt);
     if (isFalling(p)) return this.fall(id, p, dt, input);
@@ -869,9 +881,15 @@ export class Simulation {
         [p.vx, p.vz] = [s.dx * RUN_SPEED, s.dz * RUN_SPEED];
       }
     }
+    // Jump with the jetpack on lifts off instead (a walker on dry land, not crouched: a crouch's jump stands them up first).
+    if (!p.mode && !p.vehicle && !p.stance && canIgnite(p, walk)) {
+      ignite(p);
+      return this.jet(id, p, dt, walk);
+    }
     if (tryJump(p, walk, this.layout.lands)) return isJumping(p) ? stepJump(id, p, this.layout.lands, this.physics, dt) : stepVault(id, p, this.water, dt);
     if (!p.stance && !stanceBusy(p) && tryVault(p, walk, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
+    refillJet(p);
     // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
     const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL), low.speed);
     // Standing on a casino turntable: carried round with it (the walk is on top of the turn).
@@ -983,6 +1001,19 @@ export class Simulation {
   /** Air enough under a faller for a wingsuit to fly in: nothing to land on within WING_MIN_CLEARANCE. */
   private roomToFly(id: number, p: SimPlayer): boolean {
     return p.y - this.physics.floorAt(p.x, p.z) > WING_MIN_CLEARANCE && this.physics.groundBelow(id, WING_MIN_CLEARANCE) === null;
+  }
+
+  /**
+   * One tick on the jetpack. Running dry drops them into a fall this same tick (Space then opens the canopy); a landing
+   * at speed (a flinch close to the ground) hurts as a fall would.
+   */
+  private jet(id: number, p: SimPlayer, dt: number, input: InputCommand): void {
+    const out = stepJet(id, p, input, this.physics, dt);
+    if (out.kind === 'empty') return this.fall(id, p, dt, input);
+    if (out.kind !== 'landed' || out.landing.drop < HARD_LANDING) return;
+    if (out.landing.floor && !onLand(this.layout, p.x, p.z)) return;
+    p.down = true;
+    this.onHardLanding?.(id, out.landing.drop);
   }
 
   /** Puts a driver out beside their car (the dead can't drive). */

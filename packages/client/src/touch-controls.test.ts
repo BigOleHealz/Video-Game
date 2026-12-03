@@ -57,6 +57,15 @@ describe('TouchState', () => {
     t.handbrake = false;
     expect(t.axes().buttons & Buttons.Handbrake).toBe(0);
   });
+  it('wearing the jetpack, THRUST held climbs and CROUCH held lets down', () => {
+    const t = new TouchState();
+    t.jumpHeld = t.crouchHeld = true;
+    expect(t.axes().buttons & (Buttons.Rise | Buttons.Dive)).toBe(0);
+    t.jetpack = true;
+    expect(t.axes().buttons & (Buttons.Rise | Buttons.Dive)).toBe(Buttons.Rise | Buttons.Dive);
+    t.reset();
+    expect(t.axes().buttons & (Buttons.Rise | Buttons.Dive)).toBe(0);
+  });
   it('look deltas are consumed once', () => {
     const t = new TouchState();
     t.lookDx = 0.2;

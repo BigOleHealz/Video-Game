@@ -67,6 +67,7 @@ import {
   type DayClock,
   GEAR,
   hasGear,
+  isJetting,
   K9_STARS,
   starsFor,
   openWater,
@@ -490,7 +491,7 @@ export class Room {
     });
     this.economy.onItems = (id, items) => this.market.give(id, items);
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
-    this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) });
+    this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) }, undefined, { freeJetpack: this.combat.armory === 'testing', jetpack: this.mode !== 'zombies' });
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
       ? new Basketball(this.sim, {
           post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -982,6 +983,13 @@ export class Room {
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
       if (s.scuba) snap.scuba = true;
+      if (s.jetpack) {
+        snap.jetpack = true;
+        if (s.jetFuel !== undefined) snap.jetFuel = s.jetFuel;
+      }
+      if (s.jetCut) snap.jetCut = s.jetCut;
+      if (s.jetThrust) snap.jetThrust = s.jetThrust;
+      if (s.vy && isJetting(s)) snap.vy = s.vy;
       const drink = this.drinks.view(id, this.tick);
       if (drink.drunk) snap.drunk = drink.drunk;
       if (drink.drinking) snap.drinking = true;

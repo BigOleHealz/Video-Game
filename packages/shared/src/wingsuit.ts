@@ -29,7 +29,7 @@ import { unset } from './shape';
 const GRAVITY = 9.81;
 const DT = 1 / 30;
 /** `side` while the wingsuit is spread. */
-export const WING = 2;
+export const WING = 3;
 /** A free fall this many ticks old can spread the suit (the first moments off a ledge are a jump, not a flight). */
 export const WING_MIN_TICKS = 8;
 /** No spreading it with less than this much air under the feet (m): the suit can't fly in that, and it saves a stumble off a wall from turning into a glide. */

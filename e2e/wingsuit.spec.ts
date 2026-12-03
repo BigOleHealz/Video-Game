@@ -55,7 +55,7 @@ test('a wingsuit spread by one player flies, and the other player sees the suit 
   await expect.poll(() => b.evaluate(() => {
     const g = (window as unknown as { __game: GameDebug; aId: number }).__game;
     const them = g.remotes.find((p) => p.id === (window as unknown as { aId: number }).aId);
-    return them?.side === 2 && typeof them.vy === 'number';
+    return them?.side === 3 && typeof them.vy === 'number';
   }), { message: 'the other client gets the glide in the snapshot', timeout: 90_000 }).toBe(true);
   await expect.poll(() => game(b, (g) => g.wingsuits.flying), { message: 'the other client draws the suit', timeout: 90_000 }).toBeGreaterThanOrEqual(1);
   // Space opens the parachute out of the glide; the other client sees the canopy.

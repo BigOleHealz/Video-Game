@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY_WITH_BASE, initPhysics, isDead, MAX_HEALTH, MoveMode, WING, WING_OPEN_TICKS } from '@game/shared';
+import { Buttons, CHUTE_OPEN, CITY_WITH_BASE, initPhysics, isDead, JET_SIDE, MAX_HEALTH, MoveMode, WING, WING_OPEN_TICKS } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -47,6 +47,18 @@ describe('wingsuit crashes on the server', () => {
     expect(snap.side).toBe(WING);
     expect(snap.vy).toBeLessThan(-10);
     expect(snap.wingPitch).toBe(0);
+    r.dispose();
+  });
+
+  it('Space out of a glide opens the canopy even for someone wearing the jetpack', () => {
+    // The pack flies on the fall's mode too; its side must be its own, and a glider's Space is the parachute.
+    expect(WING).not.toBe(JET_SIDE);
+    const r = room();
+    const me = r.addPlayer();
+    r.sim.setPlayer(me.id, { ...SPAWN, y: 300, vx: 0, vz: -40, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Fall, side: WING, move: WING_OPEN_TICKS, vy: -15, wingPitch: 0, wingBank: 0, jetpack: true });
+    r.receiveInputs(me.id, [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Jump }]);
+    r.step();
+    expect(r.sim.players.get(me.id)!.side).toBe(CHUTE_OPEN);
     r.dispose();
   });
 });
