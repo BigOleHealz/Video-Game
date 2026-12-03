@@ -1,5 +1,5 @@
 import { balconyFixtures } from './balconies';
-import { INNER_DOOR_HEIGHT, facadeRect, PARTITION_THICKNESS, SLAB_THICKNESS, walkInPlan, OUTER_WALL, type PlanRect, type WalkInPlan } from './walk-in';
+import { INNER_DOOR_HEIGHT, facadeRect, PARTITION_THICKNESS, SLAB_THICKNESS, walkInPlan, OUTER_WALL, type Furniture, type PlanRect, type WalkInPlan } from './walk-in';
 import type { BlockLayout, Footprint } from './world/block';
 import { sides } from './world/kit-plan';
 import { HOUSE_TOUCH, houseChunks, houseFixtures, houseLevels } from './estates/house-chunks';
@@ -259,9 +259,90 @@ export interface ChunkFixture {
   hz: number;
 }
 
-/** The chunk each piece of a plan's furniture stands on: the slab tile under it, or -1 on the street floor. */
+/** A piece lifted this far off its floor is hung (on a wall, or from the ceiling), not standing. */
+const HUNG_ABOVE = 0.25;
+/** How close a piece's back must come to a wall panel to be fixed to it. */
+const WALL_TOUCH = 0.12;
+/** Skins and dressing fixed flat to a wall whatever their height off the floor (wall paint, flyers, a barber's mirror). */
+const ON_WALL = new Set<string>(['lining', 'flyers', 'mirror']);
+
+/** A piece's plan footprint (furniture turns by quarter turns only). */
+function plan2d(f: Furniture): PlanRect {
+  const turned = Math.abs(Math.sin(f.yaw)) > 0.5;
+  const hw = (turned ? f.d : f.w) / 2;
+  const hd = (turned ? f.w : f.d) / 2;
+  return { x0: f.x - hw, x1: f.x + hw, z0: f.z - hd, z1: f.z + hd };
+}
+
+/** Whether chunk `c` is a wall or partition panel of the piece's storey that its footprint touches, at its height. */
+function wallBehind(f: Furniture, r: PlanRect, c: Chunk): boolean {
+  if ((c.kind !== 'wall' && c.kind !== 'partition') || c.storey !== f.storey) return false;
+  if (f.y >= c.y + c.hy - 0.01 || f.y + f.h <= c.y - c.hy + 0.01) return false;
+  return r.x0 < c.x + c.hx + WALL_TOUCH && r.x1 > c.x - c.hx - WALL_TOUCH && r.z0 < c.z + c.hz + WALL_TOUCH && r.z1 > c.z - c.hz - WALL_TOUCH;
+}
+
+/** How a piece is held up: standing on its floor, fixed to the wall behind it, or hung from the ceiling over it. */
+export function furnitureHold(f: Furniture, plan: WalkInPlan, chunks: readonly Chunk[]): 'floor' | 'wall' | 'ceiling' {
+  if (f.anchor || f.kind.startsWith('stair') || f.kind.startsWith('floor-')) return 'floor';
+  const lv = plan.levels[f.storey]!;
+  const lifted = f.y - lv.floor > HUNG_ABOVE;
+  const r = plan2d(f);
+  if ((lifted || ON_WALL.has(f.kind)) && chunks.some((c) => wallBehind(f, r, c))) return 'wall';
+  // Lifted clear of every wall (a strip light, string lights, a range target), or a wall built as furniture from floor
+  // to ceiling (the gun range's): it goes when the ceiling over it comes down.
+  if (lifted || (f.solid && f.h >= lv.ceiling - lv.floor - 0.3)) return 'ceiling';
+  return 'floor';
+}
+
+/** The ceiling tile over a point of storey `storey`: the slab of the storey above, or the roof deck over the top storey. */
+export function ceilingOver(chunks: readonly Chunk[], storey: number, x: number, z: number): number {
+  let best = -1;
+  let bestD = Infinity;
+  for (const c of chunks) {
+    if (!((c.kind === 'slab' && c.storey === storey + 1) || (c.kind === 'roof' && c.storey === storey))) continue;
+    const d = Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) + Math.hypot(x - c.x, z - c.z) * 1e-3;
+    if (d < bestD) {
+      bestD = d;
+      best = c.id;
+    }
+  }
+  return best;
+}
+
+/**
+ * The chunk each piece of a plan's furniture goes with: the slab tile under it (-1 on the street floor, which never
+ * falls); for a piece hung on a wall (wall paint, a TV, a surfboard, a mirror), the wall or partition panel behind it;
+ * for one hung from the ceiling (lights) or a floor-to-ceiling furniture wall, the slab or roof tile over it. So nothing
+ * is left floating where its wall or ceiling has gone (docs/DESTRUCTION.md), and it comes back with that chunk's rebuild.
+ */
 export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): number[] {
   return plan.furniture.map((f) => {
+    const hold = furnitureHold(f, plan, chunks);
+    if (hold === 'wall') {
+      // The panel most of it is on (a piece near a corner touches the side wall's end too).
+      let best = -1;
+      let most = 0;
+      for (const p of wallPatches(f, chunks)) {
+        const area = (p.u1 - p.u0) * (p.y1 - p.y0);
+        if (area > most) {
+          most = area;
+          best = p.owner;
+        }
+      }
+      if (best >= 0) return best;
+      const r = plan2d(f);
+      let bestD = Infinity;
+      for (const c of chunks) {
+        if (!wallBehind(f, r, c)) continue;
+        const d = Math.hypot(f.x - c.x, f.y + f.h / 2 - c.y, f.z - c.z);
+        if (d < bestD) {
+          bestD = d;
+          best = c.id;
+        }
+      }
+      return best;
+    }
+    if (hold === 'ceiling') return ceilingOver(chunks, f.storey, f.x, f.z);
     if (f.storey <= plan.base) return -1;
     let best = -1;
     let bestD = Infinity;
@@ -276,6 +357,46 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
     }
     return best;
   });
+}
+
+/** A part of a wall skin (a lining) over one wall panel: in the piece's own x (across it) and y (up from its foot). */
+export interface WallPatch {
+  owner: number;
+  u0: number;
+  u1: number;
+  y0: number;
+  y1: number;
+}
+
+/**
+ * A wall-hung piece cut along the panels behind it, each part going with its own panel: a lining runs the whole wall,
+ * and a blast that takes two panels should take the paint off those two, not leave it all standing or strip it all.
+ * Empty when no panel stands behind it (a tower's fixed storeys).
+ */
+export function wallPatches(f: Furniture, chunks: readonly Chunk[]): WallPatch[] {
+  const r = plan2d(f);
+  const c = Math.round(Math.cos(f.yaw));
+  const s = Math.round(Math.sin(f.yaw));
+  // The piece's own x in the world is (c, -s) (the client's Frame).
+  const u = (x: number, z: number): number => (x - f.x) * c - (z - f.z) * s;
+  const out: WallPatch[] = [];
+  for (const k of chunks) {
+    if (!wallBehind(f, r, k)) continue;
+    const x0 = Math.max(r.x0, k.x - k.hx);
+    const x1 = Math.min(r.x1, k.x + k.hx);
+    const z0 = Math.max(r.z0, k.z - k.hz);
+    const z1 = Math.min(r.z1, k.z + k.hz);
+    // Along the wall the overlap; across it (the thin way) the panel is beside the piece, not over it.
+    const alongX = Math.abs(c) === 1;
+    const [a, b] = alongX ? [u(Math.max(x0, r.x0), f.z), u(Math.min(x1, r.x1), f.z)] : [u(f.x, Math.max(z0, r.z0)), u(f.x, Math.min(z1, r.z1))];
+    const u0 = Math.max(-f.w / 2, Math.min(a, b));
+    const u1 = Math.min(f.w / 2, Math.max(a, b));
+    const y0 = Math.max(0, k.y - k.hy - f.y);
+    const y1 = Math.min(f.h, k.y + k.hy - f.y);
+    if (u1 - u0 < 0.01 || y1 - y0 < 0.01) continue;
+    out.push({ owner: k.id, u0, u1, y0, y1 });
+  }
+  return out;
 }
 
 /** The solid furniture of a walk-in building as collision boxes. */
