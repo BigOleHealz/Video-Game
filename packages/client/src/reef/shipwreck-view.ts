@@ -33,6 +33,7 @@ import {
   CoralKind,
   type WreckBox,
   type WreckSection,
+  STRONGBOX,
   SUNKEN_CAR,
 } from '@game/shared';
 import type { AssetLibrary } from '../assets';
@@ -527,6 +528,46 @@ function silt(soup: Soup, u0: number, u1: number, y: number, wall: number, h: nu
   }
 }
 
+/** The captain's strongbox: a heavy steel safe, open at the front (its door is a mesh of its own that swings). */
+const SAFE_PAINT: Tint = [0.28, 0.33, 0.27];
+const SAFE_DARK: Tint = [0.06, 0.06, 0.06];
+const BRASS: Tint = [0.95, 0.78, 0.42];
+function strongboxBody(soup: Soup): void {
+  const B = STRONGBOX;
+  const t = 0.06;
+  const cu = (B.u0 + B.u1) / 2;
+  const hu = (B.u1 - B.u0) / 2;
+  const hy = (B.y1 - B.y0) / 2;
+  const cy = B.y0 + hy;
+  const hv = (B.v1 - B.v0) / 2;
+  const cv = (B.v0 + B.v1) / 2;
+  // Back, sides, top and bottom; a dark cavity inside, and a plinth bolted to the deck.
+  soup.box(cu, cy, B.v0 + t / 2, hu, hy, t / 2, SAFE_PAINT);
+  for (const s of [-1, 1]) soup.box(cu + s * (hu - t / 2), cy, cv, t / 2, hy, hv, SAFE_PAINT);
+  soup.box(cu, B.y1 - t / 2, cv, hu, t / 2, hv, SAFE_PAINT);
+  soup.box(cu, B.y0 + t / 2, cv, hu, t / 2, hv, SAFE_PAINT);
+  soup.box(cu, cy, B.v0 + t + 0.005, hu - t, hy - t, 0.004, SAFE_DARK);
+  soup.box(cu, B.y0 + t + 0.005, cv, hu - t, 0.004, hv - t, SAFE_DARK);
+  soup.box(cu, B.y0 - 0.02, cv, hu + 0.05, 0.04, hv + 0.05, TINT.dark);
+}
+
+/** The strongbox's door, built about its hinge (the aft front edge) so the mesh turns it open: a plate, a dial and a handle. */
+function strongboxDoor(): Soup {
+  const soup = new Soup();
+  const B = STRONGBOX;
+  const w = B.u1 - B.u0;
+  const h = B.y1 - B.y0;
+  const t = 0.07;
+  // Hinge at (B.u0, B.v1); the door's local x runs along u toward the bow, local z out into the room.
+  soup.box(w / 2, h / 2, t / 2, w / 2, h / 2, t / 2, SAFE_PAINT);
+  soup.cylinder(v3(w * 0.55, h * 0.58, t), v3(w * 0.55, h * 0.58, t + 0.05), 0.085, BRASS, 14);
+  soup.cylinder(v3(w * 0.55, h * 0.58, t + 0.05), v3(w * 0.55, h * 0.58, t + 0.07), 0.02, SAFE_DARK, 6);
+  soup.cylinder(v3(w * 0.55, h * 0.3, t), v3(w * 0.55, h * 0.3, t + 0.06), 0.015, BRASS, 6);
+  soup.box(w * 0.55, h * 0.3, t + 0.065, 0.11, 0.015, 0.012, BRASS);
+  for (const y of [0.15, 0.85]) soup.cylinder(v3(-0.01, h * y - 0.06, t / 2), v3(-0.01, h * y + 0.06, t / 2), 0.025, TINT.dark, 6);
+  return soup;
+}
+
 /** Paint for the cargo and furniture inside: weathered timber, faded canvas, old enamel. */
 const WOOD: Tint = [0.62, 0.5, 0.36];
 const CANVAS: Tint = [0.7, 0.66, 0.52];
@@ -677,6 +718,7 @@ function sternInterior(soup: Soup): void {
   soup.cylinder(v3(front - 2.1, DECK_A_TOP + 1.1, 0), v3(front - 2.1, DECK_A_TOP + 1.3, 0), 0.2, TINT.dark, 10, 0.12);
   soup.box(front - 0.5, DECK_A_TOP + 1.3, 1.9, 0.3, 0.25, 0.45, TINT.dark);
   soup.box(-18.4, DECK_A_TOP + 0.3, -2.2, 0.3, 0.3, 0.25, TINT.fixture, 0.6, 1.3);
+  strongboxBody(soup);
   // Silt along the engine room's sides, and a skim of it in the corners of deck A.
   for (const side of [-1, 1]) silt(soup, -23.4, -9.4, TANK_TOP, side * (SHIP_HALF_BEAM - SHELL - 0.02), 0.26, 1.2);
   silt(soup, -17.6, -14.6, MAIN_DECK, -(H.v1 - BULKHEAD - 0.02), 0.12, 0.7);
@@ -894,6 +936,8 @@ export class ShipwreckView {
   private instanced: THREE.InstancedMesh[] = [];
   /** Built (for tests and the debug hook). */
   built = false;
+  private strongboxDoor: THREE.Mesh | null = null;
+  private doorTarget = 0;
 
   constructor(
     private readonly assets: AssetLibrary | null,
@@ -911,6 +955,9 @@ export class ShipwreckView {
     const visible = near && (c.y < WATER_LEVEL || (this.quality.fromAbove && c.y < WATER_LEVEL + 40));
     this.group.visible = visible;
     if (visible && !this.requested) this.load();
+    // The door swings to where it should be (a cracked box's falls open slowly, as heavy steel does under water).
+    const d = this.strongboxDoor;
+    if (d && d.rotation.y !== this.doorTarget) d.rotation.y += (this.doorTarget - d.rotation.y) * 0.05 + Math.sign(this.doorTarget - d.rotation.y) * Math.min(0.002, Math.abs(this.doorTarget - d.rotation.y));
   }
 
   private load(): void {
@@ -982,6 +1029,7 @@ export class ShipwreckView {
     this.berm();
     this.shafts();
     this.finds();
+    this.door(material);
     this.car(material);
     this.dress();
     this.built = true;
@@ -1102,6 +1150,34 @@ export class ShipwreckView {
     mesh.renderOrder = 2;
     mesh.frustumCulled = true;
     this.group.add(mesh);
+  }
+
+  /** The strongbox's door: shut, or swung open once it has been cracked (setStrongboxOpen). */
+  private door(material: THREE.Material): void {
+    const stern = WRECK_SECTIONS[1]!;
+    const g = strongboxDoor().geometry();
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    const shade = new Float32Array(pos.count);
+    // Lit as the bridge is where the door stands.
+    shade.fill(daylight(stern, STRONGBOX.u0 + 0.3, STRONGBOX.v1 + 0.2, STRONGBOX.y0 + 0.4));
+    g.setAttribute('shade', new THREE.BufferAttribute(shade, 1));
+    g.computeBoundingSphere();
+    this.geometries.push(g);
+    const hinge = new THREE.Group();
+    hinge.name = 'shipwreck-strongbox';
+    hinge.position.copy(sectionToWorld(stern, STRONGBOX.u0, STRONGBOX.v1, STRONGBOX.y0));
+    hinge.rotation.y = stern.yaw;
+    const mesh = new THREE.Mesh(g, material);
+    mesh.name = 'shipwreck-strongbox-door';
+    hinge.add(mesh);
+    this.strongboxDoor = mesh;
+    mesh.rotation.y = this.doorTarget;
+    this.group.add(hinge);
+  }
+
+  /** The strongbox cracked and emptied (its door hangs open) or restocked and shut. */
+  setStrongboxOpen(open: boolean): void {
+    this.doorTarget = open ? -1.9 : 0;
   }
 
   /** The skeleton, the bales, the moray and the octopus (wreck-finds.ts): one mesh. */

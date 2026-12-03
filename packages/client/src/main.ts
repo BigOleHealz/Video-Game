@@ -10,7 +10,7 @@ import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ZOMBIE_ARMOR_MAX } from '@game/shared';
-import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt } from '@game/shared';
+import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
 import { TICK_HZ, type WallStateMessage } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
 import { nearestFish, ReefFish } from './reef-fish';
@@ -1291,8 +1291,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => hotelLobby.dispose());
   /** Lantern Point's estates: the safe-cracking overlay (the houses themselves are walked into). */
   const estateUi = new EstateUi(detectTouch(location.search), (item) => connection.sendEstate(item), (index, strength, found) => {
-    const safe = ESTATES[index]?.safe;
-    if (safe) audio.dialTick({ x: safe.x, y: 0.5, z: safe.z }, strength, found);
+    const site = SAFE_SITES[index];
+    if (site) audio.dialTick({ x: site.x, y: site.y, z: site.z }, strength, found);
   });
   /** Marina Sprint: the gates on the road and the lap clock. */
   const sprintView = new SprintView();
@@ -2364,6 +2364,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onEstate(state) {
       estateUi.update(state);
+      shipwreck.setStrongboxOpen(state.safes[WRECK_STRONGBOX.index]?.phase === 'empty');
       estateHouses.show(state.safes);
       palazzo?.show(state.safes);
     },

@@ -1,4 +1,4 @@
-import { DIAL_MISSES, estateAction, estateAt, ESTATES, SAFE_DIAL_STEPS, SAFE_DIAL_STOP, SAFE_NOTICES, type EstateStateMessage, type SafeView } from '@game/shared';
+import { DIAL_MISSES, SAFE_DIAL_STEPS, SAFE_SITES, safeSiteAt, SAFE_DIAL_STOP, SAFE_NOTICES, type EstateStateMessage, type SafeView } from '@game/shared';
 import { DialPanel } from './dial-panel';
 
 const CSS = `
@@ -14,23 +14,30 @@ const NOTICE_TEXT: Partial<Record<(typeof SAFE_NOTICES)[number], string>> = {
   empty: 'The safe is empty',
   missed: 'Wrong number',
   tumbler: 'A tumbler falls into place',
+  jammed: 'The old dial jams: the numbers are lost',
 };
 
-/** What Use would do here at an estate (only a safe: the houses are walked into), as a line for the player; null when nothing. Pure, so it is unit-tested. */
+/** What Use would do here at a dial safe (an estate's, or the shipwreck's strongbox), as a line for the player; null when nothing. Pure, so it is unit-tested. */
 export function estatePrompt(x: number, z: number, touch: boolean, self: number, safes: readonly SafeView[], y = 0): string | null {
-  const action = estateAction(x, z, y);
+  const site = safeSiteAt(x, z, y);
   const key = touch ? 'Tap ENTER' : 'Press E';
-  if (!action) {
-    // Working the dial but stepped off the pad: say why it stopped turning.
-    const inside = estateAt(x, z);
-    return inside && safes[inside.index]?.cracker === self ? 'Get back to the safe to keep working the dial' : null;
+  if (!site) {
+    // Working the dial but moved off the pad: say why it stopped turning.
+    const working = SAFE_SITES.find((s) => safes[s.index]?.cracker === self && s.within(x, z, y));
+    return working ? `Get back to the ${thing(working.alarm)} to keep working the dial` : null;
   }
-  const safe = safes[action.estate.index];
-  if (!safe || safe.phase === 'empty') return 'The safe is empty';
-  if (safe.cracker === self) return `Cracking the safe · number ${Math.min(safe.dial + 1, SAFE_DIAL_STEPS)} of ${SAFE_DIAL_STEPS}`;
-  if (safe.cracker) return 'Someone is working this safe';
-  return `${key} to crack the safe${safe.dial > 0 ? ` (${safe.dial} of ${SAFE_DIAL_STEPS} found)` : ''}`;
+  const what = thing(site.alarm);
+  const safe = safes[site.index];
+  if (!safe || safe.phase === 'empty') return `The ${what} is empty`;
+  if (safe.cracker === self) return `Cracking the ${what} · number ${Math.min(safe.dial + 1, SAFE_DIAL_STEPS)} of ${SAFE_DIAL_STEPS}`;
+  if (safe.cracker) return `Someone is working this ${what}`;
+  return `${key} to crack the ${what}${safe.dial > 0 ? ` (${safe.dial} of ${SAFE_DIAL_STEPS} found)` : ''}`;
 }
+
+const HOUSE_HELP = `Turn the dial until it clicks loudest, then try that number. ${DIAL_MISSES} wrong tries trip the silent alarm.`;
+
+/** A house's wall safe, or the wreck's strongbox (the one without an alarm). */
+const thing = (alarm: boolean) => (alarm ? 'safe' : 'strongbox');
 
 /**
  * The estates' overlay: the prompt where you stand, the vault dial (the bank's DialPanel) while you crack a safe, and the replies. The
@@ -66,7 +73,7 @@ export class EstateUi {
     this.noticeEl.className = 'es-notice';
     this.panel = new DialPanel({
       touch,
-      help: `Turn the dial until it clicks loudest, then try that number. ${DIAL_MISSES} wrong tries trip the silent alarm.`,
+      help: HOUSE_HELP,
       target: () => this.state?.you.dialTarget ?? -1,
       onTick: (strength) => this.onDial(this.cracking, strength, false),
       onTry: (value) => this.send(value),
@@ -113,7 +120,8 @@ export class EstateUi {
       this.away = false;
       if (this.panel.open) this.panel.close();
     } else if (!this.panel.open && !this.away) this.panel.show();
-    if (this.panel.open) this.panel.setTitle(`${ESTATES[mine]?.name ?? 'Safe'} · number ${Math.min((safes[mine]?.dial ?? 0) + 1, SAFE_DIAL_STEPS)} of ${SAFE_DIAL_STEPS}`);
+    if (this.panel.open) this.panel.setHelp(SAFE_SITES[mine]?.alarm === false ? `Turn the dial until it clicks loudest, then try that number. ${DIAL_MISSES} wrong tries jam the old dial and lose the numbers found.` : HOUSE_HELP);
+    if (this.panel.open) this.panel.setTitle(`${SAFE_SITES[mine]?.name ?? 'Safe'} · number ${Math.min((safes[mine]?.dial ?? 0) + 1, SAFE_DIAL_STEPS)} of ${SAFE_DIAL_STEPS}`);
     const line = onFoot && !this.panel.open ? estatePrompt(x, z, this.touch, self, safes, y) : null;
     this.prompting = line;
     if (line !== this.shown) {

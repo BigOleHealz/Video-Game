@@ -6,7 +6,8 @@ import { DIAL_STEPS } from '../bank/rules';
  * house's silent alarm, which reaches the police (heat goes to the cracker), so they're waiting at the front door when
  * you come out. Stepping away from the safe puts the dial down with the numbers found so far kept; getting hurt, knocked
  * down, leaving the house or dying loses them. One cracker per safe. An opened safe pays its cash straight into the
- * cracker's wallet (which they drop if they die), then stays empty until it is restocked.
+ * cracker's wallet (which they drop if they die), then stays empty until it is restocked. The shipwreck's strongbox
+ * (estates/safe-sites.ts) works the same, but has no alarm: its old dial jams instead, losing the numbers found.
  */
 
 export type SafePhase = 'ready' | 'cracking' | 'empty';
@@ -20,7 +21,7 @@ export const SAFE_DIAL_STEPS = DIAL_STEPS;
 export const SAFE_DIAL_STOP = 254;
 
 /** Replies to the player who used the safe. */
-export const SAFE_NOTICES = ['none', 'started', 'stopped', 'interrupted', 'opened', 'taken', 'empty', 'alarm', 'missed', 'tumbler'] as const;
+export const SAFE_NOTICES = ['none', 'started', 'stopped', 'interrupted', 'opened', 'taken', 'empty', 'alarm', 'missed', 'tumbler', 'jammed'] as const;
 export type SafeNotice = (typeof SAFE_NOTICES)[number];
 
 export interface SafeView {
