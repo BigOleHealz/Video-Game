@@ -36,6 +36,7 @@ import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
 import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/causeway';
 import { heightAt } from './water/waves';
+import { VenueProps } from './venue-props';
 import { buildCity, ChunkSkin, INTERIOR_RANGE, Kit } from './kit/kit-view';
 import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
 import { GlassView, paneWallChunks } from './glass-view';
@@ -454,6 +455,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const nearWalkIns = new Set<string>();
   let props: StreetProps | null = null;
   let signs: Signs | null = null;
+  let venueProps: VenueProps | null = null;
   let resortLights: ResortLights | null = null;
   let resortTower: ResortTower | null = null;
   let towerNearSince = 0;
@@ -529,7 +531,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (!buildings.length && !walkIns.length) return null;
       const group = new THREE.Group();
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged) : null;
-      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low') : null;
+      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier)) : null;
       if (city) group.add(city.group);
       if (chunked) {
         group.add(chunked.group);
@@ -599,7 +601,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       return true;
     };
-    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) signed.setHidden(b.id, !signHeld(b)); } });
+    // The shops' real props (barber chairs, tills), near the camera only.
+    if (VenueProps.available(assets)) {
+      venueProps = new VenueProps(assets, sim.destruction.buildings, INTERIOR_RANGE[profile.tier], profile.tier === 'low' ? 1 : 0, VenueProps.models(assets, profile.tier));
+      world.scene.add(venueProps.group);
+    }
+    const shopProps = venueProps;
+    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) { signed.setHidden(b.id, !signHeld(b)); shopProps?.setHidden(b.id, b.ground === 0 && sim.destruction.downIn(b) > 0); } } });
     resortLights = new ResortLights();
     world.scene.add(resortLights.group);
     resortTower = new ResortTower();
@@ -616,7 +624,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Its models download as the camera comes near (view.approach, each frame).
       disposers.push(() => view.dispose());
     }
-    disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => docks.dispose(), () => props?.dispose(), () => signs?.dispose(), () => resortLights?.dispose(), () => resortTower?.dispose(), () => kit.dispose());
+    disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => docks.dispose(), () => props?.dispose(), () => signs?.dispose(), () => venueProps?.dispose(), () => resortLights?.dispose(), () => resortTower?.dispose(), () => kit.dispose());
   } else {
     const block = buildBlockGreybox(layout);
     world.scene.add(block.group);
@@ -2681,6 +2689,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     marine: [] as MarineSnapshot[],
     /** The tick `marine` was sampled at (what this client was drawing then). */
     marineTick: 0,
+    /** Sea life interpolated at a chosen server tick, so two clients can be compared at the same tick. */
+    marineAt: (tick: number) => buffer.sampleMarine(tick, TICK_DT).map((a) => ({ id: a.id, species: a.species, x: a.x, y: a.y, z: a.z })),
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
     /** Ids of the people drawn now: the nearest few, with the infected first. */
@@ -3939,6 +3949,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else if (mortarAimer.laid) streamer?.update((target.x + mortarAimer.spot.x) / 2, (target.z + mortarAimer.spot.z) / 2);
     else streamer?.update(target.x, target.z);
     for (const s of skins) s.view(camera.position.x, camera.position.y, camera.position.z);
+    venueProps?.view(camera.position.x, camera.position.z);
     {
       nearWalkIns.clear();
       for (const s of skins) s.nearIds(nearWalkIns);
