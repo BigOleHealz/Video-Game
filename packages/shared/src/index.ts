@@ -80,6 +80,7 @@ export * from './jump';
 export * from './fall';
 export * from './chute';
 export * from './wingsuit';
+export * from './jet-wing';
 export * from './jetpack';
 export * from './bail';
 export * from './stance';

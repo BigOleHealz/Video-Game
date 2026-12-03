@@ -74,6 +74,8 @@ export class TouchState {
   board = true;
   /** True while flying a wingsuit (shared/wingsuit.ts): the stick is analog, pitch and bank, like a car's. Set by the game each frame. */
   gliding = false;
+  /** The jet wing: 1 in a fall where JET lights it, 2 flying it (shared/jet-wing.ts). Set by the game each frame. */
+  jetWing = 0;
   /** DIVE and RISE, held while swimming (on a ride: SHOVE and OLLIE). */
   dive = false;
   rise = false;

@@ -132,6 +132,22 @@ describe('deferShaderBuilds', () => {
     builds.dispose();
   });
 
+  it('builds and draws at once a mesh under an urgent root (a player\'s body), however deep, while others still wait', () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const avatar = { name: 'player', parent: SCENE };
+    builds.urgent(avatar as never);
+    const body = { name: 'body', parent: { name: 'model', parent: avatar }, geometry: { drawRange: {} } };
+    draw(r, mesh('street'), { name: 'stucco', side: 0 });
+    draw(r, body, { name: 'skin', side: 0 });
+    // The body drew this frame (its shader built in the draw, as three does); the street waits in the queue.
+    expect(r.backend.draw).toHaveBeenCalledTimes(1);
+    expect(r.backend.draw.mock.calls[0]![0]).toMatchObject({ object: body });
+    expect(builds.pending).toBe(1);
+    builds.dispose();
+  });
+
   it('draws at once a mesh whose shader another mesh already built', async () => {
     const { r, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);

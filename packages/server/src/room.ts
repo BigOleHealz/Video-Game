@@ -74,6 +74,7 @@ import {
   WATER_LEVEL,
   PANE_GONE,
   isWing,
+  isJetWing,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -1004,6 +1005,11 @@ export class Room {
         snap.vy = s.vy ?? 0;
         snap.wingPitch = s.wingPitch ?? 0;
         snap.wingBank = s.wingBank ?? 0;
+        // The jet wing's turbines and fuel (jet-wing.ts).
+        if (isJetWing(s)) {
+          snap.wingThrottle = s.wingThrottle ?? 0;
+          snap.wingFuel = s.wingFuel ?? 0;
+        }
       }
       if (s.ride) {
         snap.ride = s.ride;

@@ -65,6 +65,12 @@ export interface WingParams {
   /** Ticks to pressurise after it's spread, and the share of its drag the body has before. */
   openTicks: number;
   foldedDrag: number;
+  /**
+   * How much the flyer holds the body's pitch against the horizon rather than against the air, 0..1. A suit's soft
+   * wing follows the air (0); a rigid wing's pilot holds an attitude (jet-wing.ts), so a climb lowers the angle of
+   * attack and a dive raises it, which damps the swoops a high lift-to-drag wing would otherwise make.
+   */
+  attitudeHold?: number;
 }
 
 /** A large wingsuit: 80 kg, 1.6 m², about 2.8:1 at neutral. */
@@ -94,7 +100,13 @@ export const WING_OPEN_TICKS = WINGSUIT.openTicks;
 /** The angle of attack (rad) the suit stalls at. */
 export const STALL_ALPHA = WINGSUIT.stallAlpha;
 
+/** Gliding on a wing: the wingsuit, or the jet wing (both fly on flyWing). */
 export const isWing = (p: Pick<PlayerState, 'mode' | 'side'>): boolean => p.mode === MoveMode.Fall && p.side === WING;
+/**
+ * Flying the jet wing (jet-wing.ts): a wing that carries fuel. It has no `side` of its own (the two bits are full), so
+ * its fuel marks it, set when it's lit and cleared with the rest of the wing by clearWing.
+ */
+export const isJetWing = (p: Pick<PlayerState, 'mode' | 'side' | 'wingFuel'>): boolean => isWing(p) && p.wingFuel !== undefined;
 
 /** How far open the suit is, 0..1, from the ticks since it was spread. */
 export const wingOpen = (p: Pick<PlayerState, 'move'>, params: WingParams = WINGSUIT): number => Math.min(1, (p.move ?? 0) / params.openTicks);
@@ -125,6 +137,9 @@ export function clearWing(p: PlayerState): void {
   unset(p, 'vy');
   unset(p, 'wingPitch');
   unset(p, 'wingBank');
+  // The jet wing's turbines and fuel last one flight (jet-wing.ts).
+  unset(p, 'wingThrottle');
+  unset(p, 'wingFuel');
 }
 
 /** The free-fall tick count (or the canopy's speed index, chute.ts) for a vertical speed: how far into a fall from rest someone going that fast would be. */
@@ -147,10 +162,17 @@ export function wingCoefficients(alpha: number, params: WingParams = WINGSUIT): 
   return { cl: attachedCl + (plateCl - attachedCl) * s, cd: attachedCd + (plateCd - attachedCd) * s, stalled: s >= 0.5 };
 }
 
-/** The angle of attack (rad) held at `wingPitch` (-1 dived .. 1 pulled). */
-export const angleOfAttack = (p: Pick<PlayerState, 'wingPitch'>, params: WingParams = WINGSUIT): number => {
+/** The band of path angle (rad) an attitude hold corrects for: deeper than HOLD_DIVE it adds no more angle of attack (short of a stall at neutral). */
+const HOLD_DIVE = 0.12;
+const HOLD_CLIMB = 0.3;
+/** The angle of attack (rad) held at `wingPitch` (-1 dived .. 1 pulled), less the path's climb where the flyer holds an attitude. */
+export const angleOfAttack = (p: Pick<PlayerState, 'wingPitch'> & Partial<Pick<PlayerState, 'vx' | 'vz' | 'vy'>>, params: WingParams = WINGSUIT): number => {
   const c = p.wingPitch ?? 0;
-  return params.trimAlpha + c * (c > 0 ? params.pullRange : params.diveRange);
+  const held = params.trimAlpha + c * (c > 0 ? params.pullRange : params.diveRange);
+  if (!params.attitudeHold) return held;
+  // Only through a band of climb and dive: falling straight down the body is still flat to the air and flies out of it.
+  const gamma = Math.max(-HOLD_DIVE, Math.min(HOLD_CLIMB, pathAngle({ vx: p.vx ?? 0, vz: p.vz ?? 0, vy: p.vy ?? 0 })));
+  return held - params.attitudeHold * gamma;
 };
 /** The flight path's angle (rad, up positive). */
 export const pathAngle = (p: Pick<PlayerState, 'vx' | 'vz' | 'vy'>): number => Math.atan2(p.vy ?? 0, Math.hypot(p.vx, p.vz));

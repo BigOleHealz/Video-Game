@@ -19,6 +19,11 @@ export interface DeferredBuilds {
    * build is done, so a count taken while builds wait read a late first draw as growth (the memory checks after #424).
    */
   hurry: Hurry;
+  /**
+   * Marks `root` so that meshes under it build at once the first time they are met, never waiting in the queue: bodies
+   * the player watches (their own, other players') would otherwise vanish for seconds behind whatever else came into view.
+   */
+  urgent(root: THREE.Object3D): void;
   /** Puts the renderer's synchronous builds back. */
   dispose(): void;
 }
@@ -126,7 +131,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   const state = { pending: 0, scene: null as unknown };
   const original = r._renderObjectDirect;
   const { _objects: objects, _nodes: nodes, _bindings: bindings, _geometries: geometries } = r;
-  const none: DeferredBuilds = { get pending() { return 0; }, log, enable: () => {}, hurry: (draw) => draw(), dispose: () => {} };
+  const none: DeferredBuilds = { get pending() { return 0; }, log, enable: () => {}, hurry: (draw) => draw(), urgent: () => {}, dispose: () => {} };
   if (
     THREE_REVISION !== '187' || typeof original !== 'function' || !objects || typeof objects.get !== 'function' || !nodes || typeof nodes.getForRender !== 'function' || !(nodes.nodeBuilderCache instanceof Map) || !bindings || typeof bindings.deleteForRender !== 'function' ||
     !geometries || typeof geometries.deleteNodeAttributes !== 'function'
@@ -171,6 +176,13 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   /** Render objects already checked and built: the common case skips the cache lookups. */
   const built = new WeakSet<RenderObjectLike>();
   const queue: { ro: RenderObjectLike; side: number }[] = [];
+  /** Roots whose meshes build at once ({@link DeferredBuilds.urgent}). */
+  const urgentRoots = new WeakSet<object>();
+  /** Only walked for an unbuilt render object, so once per new mesh and pass, not every draw. */
+  const isUrgent = (o: THREE.Object3D | null): boolean => {
+    for (; o; o = o.parent) if (urgentRoots.has(o)) return true;
+    return false;
+  };
 
   const deleteForRender = bindings.deleteForRender;
   // A deferred render object can be disposed before it was ever drawn: never built, or built in the background but
@@ -244,7 +256,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   const wrapped: DrawFn = function (object, material, scene, camera, lightsNode, group, clippingContext, passId) {
     const renderObject = objects.get(object, material, scene, camera, lightsNode, rr._currentRenderContext, clippingContext, passId) as RenderObjectLike & Record<string, unknown>;
     if (scene === state.scene && hurried === 0 && !object.isQuadMesh && !built.has(renderObject)) {
-      if (unbuilt(renderObject) && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey)) {
+      if (unbuilt(renderObject) && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey) && !isUrgent(object)) {
         if (!passes.has(renderObject)) {
           passes.set(renderObject, { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext });
           queue.push({ ro: renderObject, side: material.side });
@@ -298,6 +310,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
         hurried--;
       }
     },
+    urgent: (root) => { urgentRoots.add(root); },
     dispose: () => {
       r._renderObjectDirect = original;
       bindings.deleteForRender = deleteForRender;

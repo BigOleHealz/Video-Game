@@ -6,7 +6,8 @@ import type { PhysicsWorld } from './physics';
 import { poolFloorAt, poolSurfaceAt } from './pools';
 import { startSwimming, swimRestY } from './swim';
 import { beachGround, onLandOrWall } from './water';
-import { clearWing, flyWing, foldWing, groundImpact, isWing, KD_BODY, RUN_OUT, SOFT_IMPACT, WALL_CRASH } from './wingsuit';
+import { clearWing, flyWing, foldWing, groundImpact, isJetWing, isWing, KD_BODY, RUN_OUT, SOFT_IMPACT, WALL_CRASH } from './wingsuit';
+import { JET_WING_PARAMS, stepJets } from './jet-wing';
 
 /**
  * Falling on foot. The walk's character controller only snaps down 0.3 m, so walking off anything higher (a deck's
@@ -85,7 +86,9 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
   const wing = isWing(p);
   const before = p.move ?? 0;
   const tick = before + 1;
-  if (wing) flyWing(p, input ?? { moveX: 0, moveZ: 0 }, dt);
+  // The jet wing flies on the same step with its own coefficients and the turbines' thrust (jet-wing.ts).
+  if (wing && isJetWing(p)) flyWing(p, input ?? { moveX: 0, moveZ: 0 }, dt, JET_WING_PARAMS, stepJets(p, input ?? { buttons: 0 }));
+  else if (wing) flyWing(p, input ?? { moveX: 0, moveZ: 0 }, dt);
   else if (!chute) {
     // The air slows a body thrown sideways (out of a fast aircraft): little at a run, hard at a jet's speed.
     const k = 1 - Math.min(1, KD_BODY * Math.hypot(p.vx, p.vz) * dt);

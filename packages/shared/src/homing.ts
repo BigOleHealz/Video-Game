@@ -3,6 +3,8 @@ import { aircraftSpec, airVelocity, isAircraft, noseVector } from './aircraft';
 import { isTank } from './armor';
 import { aimRay } from './combat';
 import type { VehicleState } from './vehicle';
+import { WING } from './wingsuit';
+import { MoveMode } from './movement';
 
 /**
  * The F-35's missiles lock on and home. Shared so the server's lock and steering and the pilot's HUD agree.
@@ -28,6 +30,8 @@ export const MISSILE_TURN = 1.8;
 export const MISSILE_FUSE = 4.5;
 /** Police helicopters are lockable too: their ids are moved up past every vehicle id. */
 export const HELI_TARGET = 0x10000;
+/** Jet wing flyers with their turbines lit (jet-wing.ts): player ids moved up past the helicopters'. */
+export const FLYER_TARGET = 0x18000;
 
 /**
  * The shoulder-fired Stinger's seeker (combat.ts Weapon.Stinger). Aimed down (right-click) at an aircraft or a tank, it
@@ -239,4 +243,31 @@ export function addThreat(out: Threat[], vehicle: number, level: number, rocket 
     at.level = level;
     at.rocket = rocket;
   }
+}
+
+/** Someone who may be flying the jet wing, as the sim or the snapshot has them (keyed by player id). */
+interface Flyer {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  vy?: number | undefined;
+  mode?: number | undefined;
+  side?: number | undefined;
+  wingThrottle?: number | undefined;
+  wingFuel?: number | undefined;
+}
+
+/**
+ * Jet wing flyers a heat seeker can lock (the Stinger, the jets' missiles): only while the turbines burn, at the body's
+ * middle and moving as it flies. With the turbines at idle or the tanks dry it's a glider, cold to a seeker.
+ */
+export function flyerTargets(players: Iterable<readonly [number, Flyer]>): LockTarget[] {
+  const out: LockTarget[] = [];
+  for (const [id, p] of players) {
+    if (p.mode !== MoveMode.Fall || p.side !== WING || p.wingFuel === undefined || !(p.wingThrottle ?? 0)) continue;
+    out.push({ id: FLYER_TARGET + id, x: p.x, y: p.y + 0.3, z: p.z, vx: p.vx, vy: p.vy ?? 0, vz: p.vz });
+  }
+  return out;
 }

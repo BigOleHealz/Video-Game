@@ -1415,6 +1415,24 @@ export class Effects {
     s.floor = ground;
   }
 
+  /**
+   * One puff of a jet wing's display smoke at a wingtip, laid while it boosts: a thin white streak that hangs in the air
+   * behind it and spreads out, as display flyers' tip smoke does. Shares the flares' trail layer, so it costs no draw of its own.
+   */
+  jetWingSmoke(x: number, y: number, z: number): void {
+    const s = this.trails.spawn();
+    Object.assign(s, { x, y, z, vx: (this.r() - 0.5) * 0.2, vy: 0.08 + this.r() * 0.1, vz: (this.r() - 0.5) * 0.2, life: 4 + this.r() * 1.5, s0: 0.6, s1: 2.6 + this.r() * 0.6, alpha: 1, lift: 0.04, drag: 1.2, spin: (this.r() - 0.5) * 0.4 });
+    s.c0.setRGB(1.55, 1.55, 1.5);
+    s.c1.setRGB(1.3, 1.29, 1.25);
+    s.e1 = 0.5;
+    s.floor = -30;
+  }
+
+  /** How far apart (m) a jet wing lays its tip smoke: further on the low tier. */
+  get jetWingSmokeStep(): number {
+    return 1 / Math.min(1, this.detail);
+  }
+
   /** A smoke grenade in flight: a small grey puff behind it, every frame. */
   grenadeTrail(x: number, y: number, z: number): void {
     const s = this.trails.spawn();
