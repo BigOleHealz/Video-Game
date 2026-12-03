@@ -52,7 +52,10 @@ export class AssetLibrary {
   ormSize: 512 | 1024 = 1024;
 
   constructor(renderer: THREE.WebGPURenderer) {
-    this.ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
+    // The loader defaults to 4 transcoder threads. ETC1S transcodes in ~10 ms a map, so one or two keep up, and four
+    // (per client) starved the main thread on small CPUs: two e2e clients on a CI runner fell behind on snapshots.
+    const cores = typeof navigator === 'undefined' ? 4 : navigator.hardwareConcurrency || 4;
+    this.ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).setWorkerLimit(cores >= 8 ? 2 : 1);
     this.ktx2.detectSupport(renderer);
     this.loader = new GLTFLoader().setKTX2Loader(this.ktx2).setMeshoptDecoder(MeshoptDecoder);
   }
