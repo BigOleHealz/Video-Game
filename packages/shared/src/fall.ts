@@ -6,6 +6,7 @@ import type { PhysicsWorld } from './physics';
 import { poolFloorAt, poolSurfaceAt } from './pools';
 import { startSwimming, swimRestY } from './swim';
 import { beachGround, onLandOrWall } from './water';
+import { clearWing, flyWing, foldWing, groundImpact, isWing, KD_BODY, RUN_OUT, SOFT_IMPACT, WALL_CRASH } from './wingsuit';
 
 /**
  * Falling on foot. The walk's character controller only snaps down 0.3 m, so walking off anything higher (a deck's
@@ -60,6 +61,11 @@ export const fallDamage = (drop: number): number => Math.max(0, (drop - FALL_HAR
 export interface Landing {
   drop: number;
   floor: boolean;
+  /**
+   * A wingsuit flight that ended hard (wingsuit.ts): the impact speed, m/s. Into the ground the flight is over; into a
+   * wall the flyer is still falling (a plain free fall now) and may land again later.
+   */
+  crash?: number;
 }
 
 /**
@@ -75,29 +81,58 @@ function overOpenWater(pid: number, p: PlayerState, physics: PhysicsWorld, reach
 export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt: number, input?: Pick<InputCommand, 'moveX' | 'moveZ' | 'yaw' | 'buttons'>): Landing | null {
   // Under canopy (chute.ts) the descent follows the canopy's own speed, and the stick steers the drift.
   const chute = isChute(p);
+  // In a wingsuit (wingsuit.ts) the glide sets the velocity, up and down included.
+  const wing = isWing(p);
   const before = p.move ?? 0;
   const tick = before + 1;
-  const down = chute ? stepChute(p, input ?? { moveX: 0, moveZ: 0, yaw: p.yaw, buttons: 0 }, dt) : fallDistance(tick) - fallDistance(before);
-  const moved = physics.moveAirborne(pid, p.vx * dt, p.vz * dt, p.y);
+  if (wing) flyWing(p, input ?? { moveX: 0, moveZ: 0 }, dt);
+  else if (!chute) {
+    // The air slows a body thrown sideways (out of a fast aircraft): little at a run, hard at a jet's speed.
+    const k = 1 - Math.min(1, KD_BODY * Math.hypot(p.vx, p.vz) * dt);
+    p.vx *= k;
+    p.vz *= k;
+  }
+  const down = wing ? -(p.vy ?? 0) * dt : chute ? stepChute(p, input ?? { moveX: 0, moveZ: 0, yaw: p.yaw, buttons: 0 }, dt) : fallDistance(tick) - fallDistance(before);
+  const [wantX, wantZ] = [p.vx * dt, p.vz * dt];
+  const moved = physics.moveAirborne(pid, wantX, wantZ, p.y);
   p.vx = (moved.x - p.x) / dt;
   p.vz = (moved.z - p.z) / dt;
+  const lost = Math.hypot(wantX - (moved.x - p.x), wantZ - (moved.z - p.z)) / dt;
   p.x = moved.x;
   p.z = moved.z;
+  // Flown into a wall: the flight is over, and they drop down its face.
+  if (wing && lost > WALL_CRASH) {
+    foldWing(p);
+    p.vx *= 0.2;
+    p.vz *= 0.2;
+    physics.placeCharacter(pid, p.x, p.y, p.z);
+    return { drop: 0, floor: false, crash: lost };
+  }
   const floor = physics.floorAt(p.x, p.z);
   if (splashDown(pid, p, physics, down)) return null;
-  const drop = physics.groundBelow(pid, down);
+  const drop = down > 0 ? physics.groundBelow(pid, down) : null;
   let landing: Landing | null = null;
   if (drop !== null || p.y - down <= floor) {
     const y = Math.fround(Math.max(floor, drop !== null ? p.y - drop : floor));
-    // A canopy lands soft from any height.
-    landing = { drop: chute ? 0 : fallDistance(before) + (p.y - y), floor: y <= floor };
+    // A canopy lands soft from any height. A wingsuit lands by how fast it meets the ground.
+    landing = { drop: chute || wing ? 0 : fallDistance(before) + (p.y - y), floor: y <= floor };
+    if (wing) {
+      const speed = Math.hypot(p.vx, p.vz);
+      const impact = groundImpact(p.vy ?? 0, speed);
+      if (impact > SOFT_IMPACT) landing.crash = impact;
+      // Run out (or skid) what's left: no faster than a sprint.
+      const keep = speed > RUN_OUT ? RUN_OUT / speed : 1;
+      p.vx *= keep;
+      p.vz *= keep;
+      clearWing(p);
+    }
     p.y = y;
     unset(p, 'mode');
     unset(p, 'move');
     unset(p, 'side');
   } else {
     p.y = Math.fround(p.y - down);
-    if (!chute) p.move = Math.min(tick, MAX_TICK);
+    if (!chute && !wing) p.move = Math.min(tick, MAX_TICK);
   }
   physics.placeCharacter(pid, p.x, p.y, p.z);
   return landing;
@@ -111,8 +146,10 @@ export function splashDown(pid: number, p: PlayerState, physics: PhysicsWorld, d
   const floor = physics.floorAt(p.x, p.z);
   // Into the deep end of the Beach Club's pool: swimming from where they meet its swimming depth.
   if (poolSurfaceAt(p.x, p.z) !== undefined && poolFloorAt(p.x, p.z) < swimRestY(p.x, p.z) && p.y - down <= swimRestY(p.x, p.z)) {
-    const [vx, vz] = [p.vx, p.vz];
+    const wing = isWing(p);
+    const [vx, vz] = wing ? [p.vx * 0.1, p.vz * 0.1] : [p.vx, p.vz];
     startSwimming(p, p.x, p.z);
+    clearWing(p);
     p.vx = vx;
     p.vz = vz;
     physics.placeCharacter(pid, p.x, p.y, p.z);
@@ -122,8 +159,10 @@ export function splashDown(pid: number, p: PlayerState, physics: PhysicsWorld, d
   // Into the bay (off a bridge's parapet): swimming from where they meet the floor's height, which over open water is
   // only there for the walk. Water breaks the fall.
   if (p.y - down <= floor && overOpenWater(pid, p, physics, down)) {
-    const [vx, vz] = [p.vx * 0.5, p.vz * 0.5];
+    const wing = isWing(p);
+    const [vx, vz] = [p.vx * (wing ? 0.1 : 0.5), p.vz * (wing ? 0.1 : 0.5)];
     startSwimming(p, p.x, p.z);
+    clearWing(p);
     p.vx = vx;
     p.vz = vz;
     physics.placeCharacter(pid, p.x, p.y, p.z);

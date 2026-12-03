@@ -79,6 +79,7 @@ export * from './drop-off-rocks';
 export * from './jump';
 export * from './fall';
 export * from './chute';
+export * from './wingsuit';
 export * from './jetpack';
 export * from './bail';
 export * from './stance';

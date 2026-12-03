@@ -262,6 +262,9 @@ import {
   DRONE_BLAST_POWER,
   MAX_C4,
   MAX_MINES,
+  wingCrashDamage,
+  WING_GORE_SPEED,
+  isWing,
   reserveFull,
   type KillHow,
 } from '@game/shared';
@@ -672,6 +675,13 @@ export class Combat {
       arms.sights = false;
       arms.lock = null;
       if (!p.down) this.doorGunFire(id, flying, gun, input, tick, arms);
+      return;
+    }
+    // Flying a wingsuit: both arms are holding the wings out, so no weapon comes out or fires.
+    if (isWing(p)) {
+      arms.sights = false;
+      arms.lock = null;
+      arms.fireHeld = (input.buttons & Buttons.Fire) !== 0;
       return;
     }
     // In the Black Hawk's cabin Q and the number keys move seats (sim.ts), so they don't switch weapons.
@@ -2066,6 +2076,17 @@ export class Combat {
    */
   bail(id: number, speed: number, tick: number): void {
     this.holdDown(id, bailDamage(speed), tick);
+  }
+
+  /**
+   * A wingsuit flight that ended against the ground or a wall (wingsuit.ts): the sim already has them down. Hurt by the
+   * impact speed; fast enough, the body comes apart as under rubble (the squashed list's gore).
+   */
+  wingCrash(id: number, speed: number, tick: number): void {
+    const p = this.sim.players.get(id);
+    const alive = !!p && !isDead(p);
+    this.holdDown(id, wingCrashDamage(speed), tick);
+    if (alive && p && isDead(p) && speed >= WING_GORE_SPEED && this.squashed.length < 255) this.squashed.push(id);
   }
 
   /** Someone the sim already put down: held down for a knockdown, and hurt by `damage`. */
