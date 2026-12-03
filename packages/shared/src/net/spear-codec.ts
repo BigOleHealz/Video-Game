@@ -47,8 +47,8 @@ export const MAX_SPEAR_SHOTS = 16;
 const STARTLE_BYTES = 4 + 4 + 4;
 const SPEARED_BYTES = 1 + 4;
 const SHOT_BYTES = 2 + 4 + 6 * 4 + 1;
-const CATCH_BYTES = 1 + 1 + 1 + 2 + 2 + 1 + 1;
-const TALLY_BYTES = 1 + CATCH_BYTES + 4 + 2 + 1 + FISH.length;
+const CATCH_BYTES = 1 + 2 + 1 + 2 + 2 + 1 + 1;
+const TALLY_BYTES = 1 + CATCH_BYTES + 4 + 2 + 1 + FISH.length * 2;
 const CATCH_TROPHY = 1;
 const CATCH_BOUNTY = 2;
 const CATCH_BEST = 4;
@@ -92,7 +92,7 @@ export function writeSpear(m: SpearStateMessage, view: DataView, start: number):
   view.setUint8(o++, y.seq & 0xff);
   const c = y.last;
   view.setUint8(o++, c ? c.kind : 0);
-  view.setUint8(o++, c ? u8(c.lengthCm) : 0);
+  view.setUint16(o, c ? u16(c.lengthCm) : 0); o += 2;
   view.setUint8(o++, c ? (CATCH_SOME | (c.trophy ? CATCH_TROPHY : 0) | (c.bounty ? CATCH_BOUNTY : 0) | (c.best ? CATCH_BEST : 0)) : 0);
   view.setUint16(o, c ? u16(c.points) : 0); o += 2;
   view.setUint16(o, c ? u16(c.cash) : 0); o += 2;
@@ -101,7 +101,7 @@ export function writeSpear(m: SpearStateMessage, view: DataView, start: number):
   view.setUint32(o, y.points >>> 0); o += 4;
   view.setUint16(o, u16(y.catches)); o += 2;
   view.setUint8(o++, u8(y.streak));
-  for (let k = 0; k < FISH.length; k++) view.setUint8(o++, u8(y.best[k] ?? 0));
+  for (let k = 0; k < FISH.length; k++) { view.setUint16(o, u16(y.best[k] ?? 0)); o += 2; }
 }
 
 /** `need(n)` throws if fewer than n bytes remain after the body's start. */
@@ -146,7 +146,7 @@ export function readSpear(view: DataView, start: number, need: (bytes: number) =
   }
   const seq = view.getUint8(o++);
   const kind = view.getUint8(o++);
-  const lengthCm = view.getUint8(o++);
+  const lengthCm = view.getUint16(o); o += 2;
   const flags = view.getUint8(o++);
   const points = view.getUint16(o); o += 2;
   const cash = view.getUint16(o); o += 2;
@@ -158,6 +158,6 @@ export function readSpear(view: DataView, start: number, need: (bytes: number) =
   const catches = view.getUint16(o); o += 2;
   const run = view.getUint8(o++);
   const best: number[] = [];
-  for (let k = 0; k < FISH.length; k++) best.push(view.getUint8(o++));
+  for (let k = 0; k < FISH.length; k++) { best.push(view.getUint16(o)); o += 2; }
   return { type: SPEAR_STATE_TYPE, revision, startles, speared, shots, you: { seq, last, points: total, catches, streak: run, best } };
 }

@@ -13,24 +13,80 @@ import { WATER_LEVEL } from './water';
  * fish are speared (and when they come back), the schools' startles, recent spear shots and each diver's tally.
  */
 
-/** Body sizes in metres. `value` turns a speared fish's length in centimetres into points. */
+/** How often a species turns up: the rarer, the fewer and the further out. */
+export type Rarity = 'common' | 'uncommon' | 'rare';
+
+/**
+ * A species. `length`, `height` and `width` are the body drawn and speared, in metres (`height` and `width` are the
+ * model's own proportions, fins included, so the picture isn't squashed); `value` turns a speared fish's length in
+ * centimetres into points. The rest describes the species as a catch, for spearfishing now and the boat fishing
+ * mini-game later: where it lives, how big it grows and what it weighs and sells for.
+ */
 export interface FishSpecies {
+  /** Stable id, kebab-case: for saves, the fishing game and the manifest (`model` is the manifest id of its body). */
+  id: string;
   name: string;
+  model: string;
   length: number;
   height: number;
   width: number;
   value: number;
+  /** Reef fish live over the coral; pelagics cruise the open sea past the drop-off. */
+  habitat: 'reef' | 'pelagic';
+  /** Water depth (m below the surface) the species is found at, shallowest to deepest. */
+  depth: readonly [number, number];
+  rarity: Rarity;
+  /** Smallest and biggest fish of the species, centimetres: a school's fish are 0.84..1.08 of `length`, a record fish is the top. */
+  sizeCm: readonly [number, number];
+  /** Weight in kilograms is `a * lengthCm ** b` (length-weight relationship; see fishWeightKg). */
+  weight: readonly [a: number, b: number];
+  /** What a kilogram sells for, dollars (the fishing game's market; spearfishing pays by points). */
+  pricePerKg: number;
+  /** How fast its school loops, radians a second (cruisers are slow turners). */
+  pace: number;
 }
 
-export const FishKind = { Coral: 0, Spadefish: 1, Barracuda: 2 } as const;
+export const FishKind = {
+  Coral: 0,
+  Spadefish: 1,
+  Barracuda: 2,
+  YellowfinTuna: 3,
+  BluefinTuna: 4,
+  Marlin: 5,
+  SpanishMackerel: 6,
+  Amberjack: 7,
+  GiantTrevally: 8,
+  Grouper: 9,
+  Snapper: 10,
+} as const;
 export type FishKind = (typeof FishKind)[keyof typeof FishKind];
 
-/** The scarce, fast barracuda is the prize; spadefish sit between it and the common coral fish. */
+/**
+ * Every species, in FishKind order (the wire sends the index). The scarce, fast barracuda and the big open-sea fish
+ * are the prizes; the grouper and snapper of the patch reefs sit between them and the common coral fish.
+ */
 export const FISH: readonly FishSpecies[] = [
-  { name: 'Coral fish', length: 0.58, height: 0.4, width: 0.12, value: 1 },
-  { name: 'Atlantic spadefish', length: 0.52, height: 0.37, width: 0.103, value: 1.4 },
-  { name: 'Great barracuda', length: 1.2, height: 0.18, width: 0.139, value: 2.2 },
+  { id: 'coral-fish', name: 'Coral fish', model: 'coral_fish', length: 0.58, height: 0.4, width: 0.12, value: 1, habitat: 'reef', depth: [0.5, 8], rarity: 'common', sizeCm: [30, 70], weight: [2.4e-5, 3], pricePerKg: 4, pace: 0.26 },
+  { id: 'atlantic-spadefish', name: 'Atlantic spadefish', model: 'bream-fish', length: 0.52, height: 0.37, width: 0.103, value: 1.4, habitat: 'reef', depth: [1, 10], rarity: 'common', sizeCm: [25, 90], weight: [4.6e-5, 2.95], pricePerKg: 6, pace: 0.26 },
+  { id: 'great-barracuda', name: 'Great barracuda', model: 'barracuda-fish', length: 1.2, height: 0.18, width: 0.139, value: 2.2, habitat: 'reef', depth: [1, 25], rarity: 'uncommon', sizeCm: [60, 170], weight: [1.0e-6, 3.3], pricePerKg: 9, pace: 0.18 },
+  { id: 'yellowfin-tuna', name: 'Yellowfin tuna', model: 'fish/yellowfin-tuna', length: 1.25, height: 0.375, width: 0.46, value: 2.6, habitat: 'pelagic', depth: [3, 40], rarity: 'uncommon', sizeCm: [60, 200], weight: [2.15e-5, 2.98], pricePerKg: 22, pace: 0.12 },
+  { id: 'bluefin-tuna', name: 'Bluefin tuna', model: 'fish/bluefin-tuna', length: 1.6, height: 0.59, width: 0.42, value: 3.4, habitat: 'pelagic', depth: [5, 60], rarity: 'rare', sizeCm: [80, 300], weight: [1.9e-5, 3.0], pricePerKg: 60, pace: 0.1 },
+  { id: 'marlin', name: 'Marlin', model: 'fish/marlin', length: 3, height: 0.93, width: 0.69, value: 4.2, habitat: 'pelagic', depth: [2, 40], rarity: 'rare', sizeCm: [150, 450], weight: [2.1e-6, 3.2], pricePerKg: 14, pace: 0.085 },
+  { id: 'spanish-mackerel', name: 'Spanish mackerel', model: 'fish/spanish-mackerel', length: 0.8, height: 0.192, width: 0.12, value: 1.8, habitat: 'pelagic', depth: [1, 20], rarity: 'common', sizeCm: [35, 110], weight: [8e-6, 3.05], pricePerKg: 11, pace: 0.16 },
+  { id: 'amberjack', name: 'Greater amberjack', model: 'fish/amberjack', length: 1, height: 0.31, width: 0.23, value: 2.3, habitat: 'reef', depth: [3, 60], rarity: 'uncommon', sizeCm: [40, 160], weight: [1.5e-5, 3.0], pricePerKg: 13, pace: 0.14 },
+  { id: 'giant-trevally', name: 'Giant trevally', model: 'fish/giant-trevally', length: 0.9, height: 0.432, width: 0.387, value: 2.1, habitat: 'reef', depth: [1, 40], rarity: 'uncommon', sizeCm: [30, 150], weight: [2.0e-5, 3.0], pricePerKg: 10, pace: 0.2 },
+  { id: 'grouper', name: 'Grouper', model: 'fish/grouper', length: 0.8, height: 0.296, width: 0.192, value: 2.4, habitat: 'reef', depth: [2, 60], rarity: 'uncommon', sizeCm: [25, 150], weight: [1.6e-5, 3.0], pricePerKg: 18, pace: 0.2 },
+  { id: 'snapper', name: 'Snapper', model: 'fish/snapper', length: 0.45, height: 0.225, width: 0.243, value: 1.6, habitat: 'reef', depth: [1, 40], rarity: 'common', sizeCm: [20, 70], weight: [2.0e-5, 2.95], pricePerKg: 14, pace: 0.24 },
 ];
+
+/** A species by its stable id. */
+export const fishById = (id: string): FishSpecies | undefined => FISH.find((f) => f.id === id);
+
+/** What a fish of `kind` and `lengthCm` weighs, kilograms (one decimal). */
+export function fishWeightKg(kind: FishKind, lengthCm: number): number {
+  const [a, b] = FISH[kind]!.weight;
+  return Math.round(a * lengthCm ** b * 10) / 10;
+}
 
 export interface School {
   kind: FishKind;
@@ -58,6 +114,30 @@ export const SCHOOLS: readonly School[] = [
   { kind: FishKind.Spadefish, x: 103, z: -414, depth: 1.56, rx: 4.5, rz: 2.4, count: 6 },
   { kind: FishKind.Barracuda, x: 150, z: -488, depth: 1.71, rx: 6.4, rz: 3.2, count: 3 },
   { kind: FishKind.Coral, x: 92, z: -388, depth: 1.12, rx: 4, rz: 2.3, count: 8 },
+  // Groupers and snappers sit over the patch reefs and the wreck (the wreck at 196, -392 holds the big ones).
+  { kind: FishKind.Grouper, x: 192, z: -392, depth: 4.2, rx: 3, rz: 2, count: 3 },
+  { kind: FishKind.Snapper, x: 188, z: -340, depth: 3.4, rx: 4, rz: 2.4, count: 7 },
+  { kind: FishKind.Grouper, x: -150, z: -482, depth: 4.6, rx: 3.4, rz: 2.2, count: 3 },
+  { kind: FishKind.Snapper, x: -152, z: -470, depth: 3.6, rx: 4.4, rz: 2.4, count: 7 },
+  { kind: FishKind.Snapper, x: -208, z: -420, depth: 3.5, rx: 3.6, rz: 2, count: 6 },
+  { kind: FishKind.Grouper, x: 205, z: -212, depth: 4, rx: 3, rz: 2, count: 2 },
+  // Trevally and amberjack patrol the reef edges and the shelf's rim; Spanish mackerel streak along the rim.
+  { kind: FishKind.GiantTrevally, x: 150, z: -460, depth: 3.4, rx: 8, rz: 4.5, count: 4 },
+  { kind: FishKind.GiantTrevally, x: -80, z: -525, depth: 3.2, rx: 8, rz: 4.5, count: 3 },
+  { kind: FishKind.Amberjack, x: 10, z: -552, depth: 5.6, rx: 9, rz: 5, count: 4 },
+  { kind: FishKind.Amberjack, x: 230, z: -520, depth: 5.4, rx: 9, rz: 5, count: 3 },
+  { kind: FishKind.SpanishMackerel, x: -60, z: -566, depth: 2.6, rx: 10, rz: 5, count: 6 },
+  { kind: FishKind.SpanishMackerel, x: 150, z: -566, depth: 3, rx: 10, rz: 5, count: 5 },
+  // The open sea past the drop-off (the lip is at the shelf's edge, z -580 to the north, x 270 to the east): the
+  // tuna run in tight packs, the marlin cruise alone on wide loops. Kept clear of the wreck site at (-60, -680).
+  { kind: FishKind.YellowfinTuna, x: 150, z: -700, depth: 7, rx: 16, rz: 9, count: 5 },
+  { kind: FishKind.YellowfinTuna, x: -200, z: -720, depth: 9, rx: 14, rz: 8, count: 4 },
+  { kind: FishKind.YellowfinTuna, x: 370, z: -300, depth: 8, rx: 14, rz: 8, count: 4 },
+  { kind: FishKind.BluefinTuna, x: 40, z: -780, depth: 11, rx: 18, rz: 10, count: 3 },
+  { kind: FishKind.BluefinTuna, x: 420, z: -120, depth: 12, rx: 16, rz: 9, count: 2 },
+  { kind: FishKind.Marlin, x: -120, z: -820, depth: 6, rx: 30, rz: 14, count: 2 },
+  { kind: FishKind.Marlin, x: 260, z: -800, depth: 7, rx: 28, rz: 14, count: 1 },
+  { kind: FishKind.Marlin, x: 460, z: -250, depth: 6.5, rx: 26, rz: 12, count: 1 },
 ];
 
 /** Every fish in the bay, in key order: school by school. */
@@ -107,7 +187,7 @@ const wrapAngle = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * M
 /** Where fish `index` of `school` is at `seconds` of world time, bolting from `startle` if one is recent. */
 export function fishPose(school: School, index: number, seconds: number, startle?: Startle | null, out: FishPose = { x: 0, z: 0, depth: 0, yaw: 0, roll: 0, scale: 1 }): FishPose {
   const phase = index * 2.39996 + school.z * 0.13;
-  const t = seconds * (school.kind === FishKind.Barracuda ? 0.18 : 0.26) + school.x * 0.18 + index * 0.14;
+  const t = seconds * FISH[school.kind]!.pace + school.x * 0.18 + index * 0.14;
   const rx = school.rx * (1 + 0.19 * Math.cos(phase));
   const rz = school.rz * (1 + 0.22 * Math.sin(phase));
   out.x = school.x + rx * Math.cos(t) + 0.36 * Math.sin(phase);
