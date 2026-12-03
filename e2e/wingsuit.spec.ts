@@ -4,7 +4,7 @@ import { expect as baseExpect, test, type Page } from './fixtures';
 const expect = baseExpect.configure({ timeout: 60_000 });
 
 // A world of its own where everyone starts 900 m over the mainland, falling: room to spread a wingsuit and fly it.
-const PORT = 8798;
+const PORT = 8830;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
