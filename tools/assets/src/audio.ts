@@ -140,6 +140,17 @@ export const SOUNDS: Record<string, SoundSource> = {
   gurgle: { files: n('water', 'gurgle', 2) },
   /** Water splashes (credited under impacts/): pitched down for big ones. (Bullets landing in the bay plop through the gun-handling set.) */
   splash: { files: n('impacts', 'splash', 2) },
+  /** Beach volleyball (CC0, see CREDITS.md): real ball touches, from a soft bump to a hard spike; the ball into the sand; the referee's whistle; the crowd. */
+  'volley-bump': { files: n('volley', 'bump', 2) },
+  'volley-set': { files: n('volley', 'set', 2), gain: 0.9 },
+  'volley-serve': { files: n('volley', 'serve', 2), gain: 1.1 },
+  'volley-spike': { files: n('volley', 'spike', 2), gain: 1.3 },
+  'volley-block': { files: n('volley', 'block', 1), gain: 1.2 },
+  'volley-sand': { files: n('volley', 'sand', 3), gain: 1.2 },
+  'volley-whistle': { files: n('volley', 'whistle', 1), gain: 0.6 },
+  'volley-final': { files: n('volley', 'whistle-long', 1), gain: 0.6 },
+  'volley-clap': { files: n('volley', 'clap', 1), gain: 0.9 },
+  'volley-cheer': { files: n('volley', 'cheer', 1) },
 };
 
 /** Recordings that exist in one format only (MP3 plays everywhere). Paths under assets/audio. */

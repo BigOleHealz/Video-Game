@@ -24,6 +24,8 @@ import {
   WATER_LEVEL,
   wreckTopNear,
   wreckTouches,
+  archTouches,
+  ARCH_CENTRE,
   type MarineSnapshot,
   type Ray,
   type Rng,
@@ -67,6 +69,7 @@ export const HAMMERHEAD_SITES: readonly { x: number; z: number; radius: number }
   DEEP_WRECK_SITE,
   ...WRECKS.map((w) => ({ x: w.x, z: w.z, radius: 16 })),
   ...REEF_SITES.filter((r) => r.style === 'reef'),
+  { x: ARCH_CENTRE.x, z: ARCH_CENTRE.z, radius: 30 },
 ];
 /** A swimmer this close (m) turns a hammerhead away, and it keeps going this fast (m/s) until clear. */
 export const HAMMERHEAD_SHY = 7;
@@ -996,13 +999,13 @@ export class Marine {
     return 0.25 + SPECIES[a.species].length * a.scale * 0.08;
   }
 
-  /** Whether an animal at (x, y, z) would be in the shipwreck's steel: its middle, nose or tail. */
+  /** Whether an animal at (x, y, z) would be in the shipwreck's steel or the Arches' rock: its middle, nose or tail. */
   private inWreck(a: Animal, x: number, y: number, z: number): boolean {
     const r = this.girth(a);
     const half = (SPECIES[a.species].length * a.scale) / 2;
     const fx = -Math.sin(a.yaw) * half;
     const fz = -Math.cos(a.yaw) * half;
-    return wreckTouches(x, y, z, r) || wreckTouches(x + fx, y, z + fz, r) || wreckTouches(x - fx, y, z - fz, r);
+    return solid(x, y, z, r) || solid(x + fx, y, z + fz, r) || solid(x - fx, y, z - fz, r);
   }
 
   /** Open water `look` metres ahead of an animal on `heading` (a method, not a closure made every tick). */
@@ -1431,4 +1434,9 @@ export class Marine {
     }
     return out;
   }
+}
+
+/** The shipwreck's steel or the Arches' rock within `r` of (x, y, z). */
+function solid(x: number, y: number, z: number, r: number): boolean {
+  return wreckTouches(x, y, z, r) || archTouches(x, y, z, r);
 }

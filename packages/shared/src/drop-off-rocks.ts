@@ -1,5 +1,6 @@
 import { createRng } from './rng';
 import { seabedOutcrops } from './seabed-outcrops';
+import { archRockAt, nearArches } from './sea-arches';
 import { deepSeabedY, SHELF_BOUNDS } from './water';
 import type { Land } from './world/block';
 
@@ -38,7 +39,11 @@ export function wallRocks(seed = 0xd20f): WallRock[] {
     const sz = big * (0.6 + rng.next() * 0.5);
     // Turned to lie along the wall (its long side across the slope), leaning back into it.
     const yaw = Math.atan2(nx, nz) + (rng.next() - 0.5) * 0.6;
-    out.push({ x: px, y: deepSeabedY(px, pz) - sy * 0.25, z: pz, sx, sy, sz, yaw, tilt: -0.35 + (rng.next() - 0.5) * 0.4 });
+    const tilt = -0.35 + (rng.next() - 0.5) * 0.4;
+    const py = deepSeabedY(px, pz) - sy * 0.25;
+    // Not inside the Arches' stone (the rolls above are spent either way, so the rest of the wall is unchanged).
+    if (nearArches(px, pz, 4) && archRockAt(px, py, pz) < Math.max(sx, sy, sz)) return;
+    out.push({ x: px, y: py, z: pz, sx, sy, sz, yaw, tilt });
   };
   const column = (x: number, z: number, nx: number, nz: number) => {
     // Along the lip: a few small rocks.

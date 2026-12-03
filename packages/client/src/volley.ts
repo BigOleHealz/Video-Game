@@ -24,6 +24,7 @@ import {
   type VolleyStateMessage,
 } from '@game/shared';
 import type { Pose } from './hoops';
+import type { VolleyPose } from './locomotion';
 import type { VolleySoundKind } from './audio/game-audio';
 import { control, holdHint, pressHint } from './input-hints';
 
@@ -234,6 +235,51 @@ const QUALITY_COLOURS = ['#7cf29a', '#f4f6f2', '#ff9a7a'];
  * crowd, the scoreboard (teams, who's on them, the serve and the touches used) with what to do now, the join prompt,
  * the call on each of our touches and toasts. Plain DOM.
  */
+/** Seconds into each `-volley` clip where the hands meet the ball (from tools/rig's hand-height pass over the takes). */
+export const VOLLEY_CONTACT = { block: 0.35, dig: 0.24, spike: 1.05, serve: 0.95 } as const;
+/** The clips' lengths (s), as assets/animations/rocketbox/*-volley.json has them. */
+export const VOLLEY_CLIP_LENGTH = { block: 1.1667, dig: 0.3333, spike: 2.0, serve: 1.8 } as const;
+/**
+ * The dig is the last third of a second of CMU's run-and-dive, the launch onto the hands (the take rolls over after
+ * it): the body stretches out through it after the touch, stays down a moment and hands back (s).
+ */
+export const DIG_HOLD = 0.35;
+export const DIG_FADE = 0.3;
+
+/**
+ * Volley.motionFor's rule, given the flight drawn at `renderTick` and the newest one the server has sent (a serve is
+ * known a few ticks before it is drawn).
+ */
+export function volleyMotion(s: VolleyStateMessage, f: VolleyShot | null, newest: VolleyShot | null, id: number, renderTick: number): VolleyPose | null | undefined {
+  if (!id) return undefined;
+  let slot = s.players.indexOf(id as never);
+  if (slot < 0) slot = s.athletes.indexOf(id as never);
+  if (slot < 0) return undefined;
+  const at = (clip: VolleyPose['clip'], since: number): VolleyPose | null => {
+    const time = since / 30 + VOLLEY_CONTACT[clip];
+    return time >= 0 && time < VOLLEY_CLIP_LENGTH[clip] ? { clip, time } : null;
+  };
+  const dig = (t: number): VolleyPose | null =>
+    t < DIG_HOLD + DIG_FADE
+      ? { clip: 'dig', time: Math.min(VOLLEY_CLIP_LENGTH.dig, VOLLEY_CONTACT.dig + t * 0.3), weight: t < DIG_HOLD ? 1 : 1 - (t - DIG_HOLD) / DIG_FADE }
+      : null;
+  if (f && f.slot === slot && renderTick >= f.tick) {
+    const since = renderTick - f.tick;
+    const move =
+      f.kind === 'spike' || f.kind === 'shot' ? at('spike', since)
+      : f.kind === 'block' ? at('block', since)
+      : f.kind === 'serve' ? at('serve', since)
+      : f.dive ? dig(since / 30)
+      : null;
+    if (move) return move;
+  }
+  // Jumping for a spike: the clip's run-up and take-off, so its reach meets the ball SPIKE_WINDUP ticks on.
+  if (s.windup?.slot === slot && renderTick >= s.windup.tick) return at('spike', renderTick - s.windup.tick - SPIKE_WINDUP);
+  // About to serve: the toss and swing lead into the contact.
+  if (newest && newest.kind === 'serve' && newest.slot === slot && renderTick < newest.tick) return at('serve', renderTick - newest.tick);
+  return null;
+}
+
 export class Volley {
   latest: VolleyStateMessage | null = null;
   /** The flight before the latest, still drawn until the render tick reaches the new one's start. */
@@ -418,6 +464,16 @@ export class Volley {
     const f = this.flightAt(renderTick);
     if (f && f.slot === slot && renderTick - f.tick < 9 && f.kind !== 'serve') return f.kind === 'pass' || f.kind === 'dig' || f.kind === 'free' ? 0 : 1;
     return -1;
+  }
+
+  /**
+   * The whole-body move (the `-volley` clips) for anyone in the game, player or athlete, at `renderTick`: the spike's
+   * jump from the windup on, a block at the net, a dive for a dig and the serve, each timed so the clip's contact lands
+   * on the tick the ball is hit. Null between moves (a bump or a set is the arms alone, see poseFor); undefined for
+   * someone not in the game.
+   */
+  motionFor(id: number, renderTick: number): VolleyPose | null | undefined {
+    return this.latest ? volleyMotion(this.latest, this.flightAt(renderTick), this.current, id, renderTick) : undefined;
   }
 
   private flightAt(renderTick: number): VolleyShot | null {
