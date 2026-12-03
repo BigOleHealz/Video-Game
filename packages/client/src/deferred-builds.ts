@@ -5,6 +5,8 @@ import type * as THREE from 'three/webgpu';
 export interface DeferredBuilds {
   /** Builds queued or running. */
   readonly pending: number;
+  /** Shaders rebuilt at once for meshes already on screen whose material changed (see REDRAW_BUDGET_MS). */
+  readonly redraws: number;
   /** Builds finished, with their material and the main-thread milliseconds each took (the last 200, for `__game`). */
   readonly log: readonly { material: string; object: string; ms: number; at: number }[];
   /**
@@ -33,6 +35,11 @@ export type Hurry = <T>(draw: () => Promise<T>) => Promise<T>;
 
 /** Main-thread milliseconds a frame may spend on background shader builds before the rest waits for the next frame. */
 export const BUILD_BUDGET_MS = 4;
+/**
+ * Main-thread milliseconds a frame may spend rebuilding, at once, the shaders of meshes already on screen whose material
+ * changed (late textures, a swapped lights node). Past it, the rest wait in the queue like new meshes.
+ */
+export const REDRAW_BUDGET_MS = 8;
 
 interface RenderObjectLike {
   initialCacheKey: unknown;
@@ -115,6 +122,11 @@ type DrawFn = (object: THREE.Object3D & { isQuadMesh?: boolean }, material: THRE
  *
  * Full-screen passes (QuadMesh) always build at once: skipping one would blank the frame.
  *
+ * A mesh already drawn whose material then changes (its maps arrived late, a lazy surface woke) gets a new shader key,
+ * and skipping it would make something on screen vanish until its turn: the Harbor Key bank's plinth, the docks' decks,
+ * whole estates blinked out as their textures landed. Those rebuild at once, up to REDRAW_BUDGET_MS a frame; any past
+ * that (a mass change, which shouldn't happen: see light-pool.ts) queue like new meshes.
+ *
  * This replaces the renderer's private `_renderObjectDirect` with a copy of its three r187 body and wraps
  * `_bindings.deleteForRender` and `_geometries.deleteNodeAttributes`. On any other three
  * revision it logs once and does nothing, so drawing stays as it was: re-check the copy after an upgrade.
@@ -128,10 +140,10 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     _geometries?: GeometriesLike;
   };
   const log: { material: string; object: string; ms: number; at: number }[] = [];
-  const state = { pending: 0, scene: null as unknown };
+  const state = { pending: 0, redraws: 0, scene: null as unknown };
   const original = r._renderObjectDirect;
   const { _objects: objects, _nodes: nodes, _bindings: bindings, _geometries: geometries } = r;
-  const none: DeferredBuilds = { get pending() { return 0; }, log, enable: () => {}, hurry: (draw) => draw(), urgent: () => {}, dispose: () => {} };
+  const none: DeferredBuilds = { get pending() { return 0; }, redraws: 0, log, enable: () => {}, hurry: (draw) => draw(), urgent: () => {}, dispose: () => {} };
   if (
     THREE_REVISION !== '187' || typeof original !== 'function' || !objects || typeof objects.get !== 'function' || !nodes || typeof nodes.getForRender !== 'function' || !(nodes.nodeBuilderCache instanceof Map) || !bindings || typeof bindings.deleteForRender !== 'function' ||
     !geometries || typeof geometries.deleteNodeAttributes !== 'function'
@@ -175,6 +187,35 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   const dropped = new WeakSet<RenderObjectLike>();
   /** Render objects already checked and built: the common case skips the cache lookups. */
   const built = new WeakSet<RenderObjectLike>();
+  /**
+   * The materials each object has been drawn in, and in which passes (render contexts): a new shader for a triple seen
+   * before is a change on screen. A mesh's first draw in another pass (the water's reflection) still queues.
+   */
+  const drawnIn = new WeakMap<object, WeakMap<object, WeakSet<object>>>();
+  const passKey = (): object => {
+    const c = rr._currentRenderContext;
+    return typeof c === 'object' && c !== null ? c : drawnIn;
+  };
+  /** Milliseconds spent this frame rebuilding shaders of meshes already on screen, and the frame it counts for. */
+  let redrawSpent = 0;
+  let redrawFrame = -1;
+  /** Builds a changed on-screen mesh's shader now if the frame's redraw budget allows; false to defer it. */
+  const redrawNow = (object: object, material: object, ro: RenderObjectLike): boolean => {
+    if (!drawnIn.get(object)?.get(material)?.has(passKey())) return false;
+    if (redrawFrame !== frameNo) {
+      redrawFrame = frameNo;
+      redrawSpent = 0;
+    }
+    if (redrawSpent >= REDRAW_BUDGET_MS) return false;
+    const start = performance.now();
+    nodes.getForRender(ro);
+    const spent = performance.now() - start;
+    redrawSpent += spent;
+    state.redraws++;
+    log.push({ material: ro.material.name || ro.material.type || '?', object: ro.object.name || ro.object.parent?.name || '', ms: Math.round(spent * 10) / 10, at: Math.round(performance.now()) });
+    if (log.length > 200) log.shift();
+    return true;
+  };
   const queue: { ro: RenderObjectLike; side: number }[] = [];
   /** Roots whose meshes build at once ({@link DeferredBuilds.urgent}). */
   const urgentRoots = new WeakSet<object>();
@@ -256,7 +297,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   const wrapped: DrawFn = function (object, material, scene, camera, lightsNode, group, clippingContext, passId) {
     const renderObject = objects.get(object, material, scene, camera, lightsNode, rr._currentRenderContext, clippingContext, passId) as RenderObjectLike & Record<string, unknown>;
     if (scene === state.scene && hurried === 0 && !object.isQuadMesh && !built.has(renderObject)) {
-      if (unbuilt(renderObject) && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey) && !isUrgent(object)) {
+      if (unbuilt(renderObject) && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey) && !isUrgent(object) && !redrawNow(object, material, renderObject)) {
         if (!passes.has(renderObject)) {
           passes.set(renderObject, { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext });
           queue.push({ ro: renderObject, side: material.side });
@@ -266,6 +307,11 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
         return;
       }
       built.add(renderObject);
+      let byMaterial = drawnIn.get(object);
+      if (!byMaterial) drawnIn.set(object, (byMaterial = new WeakMap()));
+      let contexts = byMaterial.get(material);
+      if (!contexts) byMaterial.set(material, (contexts = new WeakSet()));
+      contexts.add(passKey());
     }
     renderObject.drawRange = (object as unknown as THREE.Mesh).geometry.drawRange;
     renderObject.group = group;
@@ -297,6 +343,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
 
   return {
     get pending() { return state.pending; },
+    get redraws() { return state.redraws; },
     log,
     enable: (scene) => { state.scene = scene; },
     hurry: async (draw) => {

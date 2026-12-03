@@ -9,6 +9,7 @@ import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
 import { DIVE_TOWER } from '../dive';
 import { REEF } from '../reef';
+import { DEEP_WRECK_SITE } from '../water';
 import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
 
@@ -100,5 +101,7 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
     out.push({ id: 'jetty', kind: PoiKind.Jetty, name: 'East Quay Jetty', note: 'spearfishing', ...centre(jetty) });
     out.push({ id: 'rental-dock', kind: PoiKind.Rental, name: 'Dive & boat rentals', note: 'jet skis, scuba gear', x: RENTAL_DESK.x, z: RENTAL_DESK.z });
   }
+  // The freighter wreck on the deep floor offshore (shipwreck.ts): a scuba dive, with a cache hidden inside.
+  if (lands.length) out.push({ id: 'shipwreck', kind: PoiKind.Reef, name: 'Shipwreck', note: '43 m down: scuba, treasure inside', x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z, sea: true });
   return out;
 }

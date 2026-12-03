@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { instancedDynamicBufferAttribute, texture } from 'three/tsl';
 import { WATER_LEVEL } from '@game/shared';
+import { sprayColour } from './water-spray';
 import { ringTexture, scorchTexture, streakTexture } from './fx-textures';
 
 /**
@@ -304,6 +305,8 @@ interface Mark {
   alpha: number;
   /** Lies on the ground (else turns to face the camera). */
   flat: boolean;
+  /** A splash's ring, coloured from the water. */
+  water: boolean;
 }
 
 export type MarkKind = 'shock' | 'scorch' | 'slick';
@@ -339,8 +342,9 @@ export class MarkLayer extends Layer<Mark> {
     this.mesh.renderOrder = kind === 'shock' ? 3 : 1;
   }
 
-  spawn(x: number, y: number, z: number, s0: number, s1: number, life: number, alpha: number, flat: boolean, yaw: number): void {
-    this.add({ x, y, z, s0, s1, life, alpha, flat, yaw, age: 0 });
+  /** `water` colours a shock ring from the water it spreads on (a splash's ring), not the warm flash of a blast. */
+  spawn(x: number, y: number, z: number, s0: number, s1: number, life: number, alpha: number, flat: boolean, yaw: number, water = false): void {
+    this.add({ x, y, z, s0, s1, life, alpha, flat, yaw, age: 0, water });
   }
 
   update(dt: number, camera: THREE.Camera, tint: number): void {
@@ -352,7 +356,8 @@ export class MarkLayer extends Layer<Mark> {
         // Out fast, then slowing as it spreads; fading as it goes.
         size = m.s0 + (m.s1 - m.s0) * (1 - (1 - t) ** 3);
         fade = m.alpha * (1 - t) ** 1.5;
-        this.c.setRGB(1.3 * tint, 1.18 * tint, 1.0 * tint);
+        if (m.water) sprayColour(m.x, m.z, 0.45, 1.3 * tint ** 1.5, this.c);
+        else this.c.setRGB(1.3 * tint, 1.18 * tint, 1.0 * tint);
       } else if (this.kind === 'slick') {
         // Spreading out over its first seconds, then creeping on; fading out over its last ten.
         const k = Math.min(1, m.age / 5);

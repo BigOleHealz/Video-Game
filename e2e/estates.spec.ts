@@ -28,7 +28,8 @@ interface GameDebug {
   self: { x: number; z: number; vx: number; vz: number } | null;
   estateRoom: string | null;
   estateInteriors: string[];
-  estates: { safes: { phase: string; cracker: number; progress: number }[] } | null;
+  estates: { safes: { phase: string; cracker: number; dial: number }[]; you: { dialTarget: number } } | null;
+  estateDial: { open: boolean; value: number };
   cash: number;
   shownRemotes: number[];
   press(code: string, down: boolean): void;
@@ -96,6 +97,32 @@ const tapUse = async (page: Page): Promise<void> => {
   await game(page, (g) => g.press('KeyE', false));
 };
 
+/**
+ * Works the dial that came up with Use, like a player: A and D turn it (Shift for fives) to the number the safe is listening
+ * for, and E tries it. Each number waits for the server to move the dial on (or open the safe) before the next.
+ */
+async function crackDial(page: Page, index: number, shot?: (step: number) => Promise<void>): Promise<void> {
+  await expect.poll(() => game(page, (g) => g.estateDial.open)).toBe(true);
+  for (let step = 0; step < 3; step++) {
+    const progress = () => page.evaluate((i) => { const s = (window as unknown as { __game: GameDebug }).__game.estates!.safes[i]!; return s.dial + (s.phase === 'empty' ? 10 : 0); }, index);
+    const found = await progress();
+    const target = await game(page, (g) => g.estates!.you.dialTarget);
+    expect(target).toBeGreaterThanOrEqual(0);
+    if (shot) await shot(step);
+    let value = await game(page, (g) => g.estateDial.value);
+    while (value !== target) {
+      const forward = (target - value + 100) % 100;
+      const by = forward <= 50 ? forward : 100 - forward;
+      const key = forward <= 50 ? 'KeyD' : 'KeyA';
+      if (by >= 5) await page.keyboard.press(`Shift+${key}`);
+      else await page.keyboard.press(key);
+      value = await game(page, (g) => g.estateDial.value);
+    }
+    await page.keyboard.press('KeyE');
+    await expect.poll(progress, { timeout: 30_000 }).toBeGreaterThan(found);
+  }
+}
+
 test('a player walks into Casa Luma, cracks its safe and is paid, and walks out to the court', async ({ browser }) => {
   test.setTimeout(240_000);
   const viewport = { width: 480, height: 270 };
@@ -127,7 +154,9 @@ test('a player walks into Casa Luma, cracks its safe and is paid, and walks out 
   await walkTo(a, -26.15, -401.4, 0.8);
   await tapUse(a);
   await expect.poll(() => game(a, (g) => g.estates?.safes[1]?.cracker)).toBe(idA);
+  await crackDial(a, 1);
   await expect.poll(() => game(a, (g) => g.estates?.safes[1]?.phase), { timeout: 60_000 }).toBe('empty');
+  await expect.poll(() => game(a, (g) => g.estateDial.open)).toBe(false);
   await expect.poll(() => game(a, (g) => g.cash)).toBe(cash + 600);
   // B gets the safes too.
   await expect.poll(() => game(b, (g) => g.estates?.safes[1]?.phase)).toBe('empty');

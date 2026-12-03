@@ -46,7 +46,7 @@ export interface LayoutState {
   /** Something sets the reload button's name (PASS on the court). */
   reloadLabel: string;
   charges: boolean;
-  /** The jet wing (shared/jet-wing.ts): 1 in a fall where it can be lit (FLARE becomes JET), 2 flying it (SPRINT becomes BOOST). Optional, 0 when left out. */
+  /** The jet wing (shared/jet-wing.ts): 1 in a fall where it can be lit (FLARE becomes JET), 2 flying it (the stick is the throttle and roll, as in the F-35B; no extra button). Optional, 0 when left out. */
   jetWing?: number;
 }
 
@@ -75,8 +75,6 @@ export const SPOTS: Record<LayoutKey, Partial<Record<ButtonId, Spot>>> = {
     boom: { r: 240, b: 84, s: 50 },
     more: { r: 150, b: 4, s: 46 },
     fire2: { l: 10, b: 70, s: 64 },
-    // BOOST: the jet wing's throttle up, only while flying it.
-    sprint: { l: 84, b: 84, s: 48 },
     // JET: lights the jet wing in a fall (it sends the flare button).
     flare: { r: 240, b: 144, s: 50 },
   },
@@ -143,7 +141,6 @@ export function visibleButtons(s: LayoutState): ButtonId[] {
       if (s.sights) add('scope');
       if (s.usable || s.useLabel) add('use');
       if (s.jetWing === 1) add('flare');
-      if (s.jetWing === 2) add('sprint');
       break;
     case 'swim':
       add('dive', 'rise');

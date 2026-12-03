@@ -80,6 +80,11 @@ export class Connection {
     if (this.open) this.ws!.send(encode({ type: MessageType.CasinoAction, action, arg }));
   }
 
+  /** A number tried at the safe being cracked, or SAFE_DIAL_STOP. */
+  sendEstate(item: number): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.EstateAction, item }));
+  }
+
   /** A bank prompt button (Rob, Collect, Drill, Charge, Restart, Cut, Grab); `item` is the loot id for Grab. */
   sendBank(action: number, item = 0): void {
     if (this.open) this.ws!.send(encode({ type: MessageType.BankAction, action, item }));

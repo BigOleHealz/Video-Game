@@ -339,6 +339,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         if (message.type === MessageType.Input) room.receiveInputs(id, message.inputs);
         else if (message.type === MessageType.CasinoAction) room.casino.action(id, message.action, message.arg, room.tick);
         else if (message.type === MessageType.BankAction) room.bank.action(id, message.action, message.item, room.tick);
+        else if (message.type === MessageType.EstateAction) room.estates.action(id, message.item, room.tick);
         else if (message.type === MessageType.MarketAction) room.market.action(id, message.action, message.stall, message.item);
         else if (message.type === MessageType.GearAction) room.gear.action(id, message.action, message.item);
         else if (message.type === MessageType.DrinkAction) room.drinks.order(id, message.bar, room.tick);

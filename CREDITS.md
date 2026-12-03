@@ -434,6 +434,7 @@ civilian-29.glb  female-adult-12     (player body)
 civilian-30.glb  business-male-05    (player body)
 civilian-31.glb  male-adult-04       (player body)
 civilian-32.glb  male-adult-10       (player body)
+civilian-33.glb  male-adult-15       (player body: Hasidic, rebuilt by tools/rig/hasidic.py with a new coat, beard, peyos and tzitzit)
 
 Pinewatch fitted these assets to its pedestrian animation rig for real-time rendering.
 
@@ -893,6 +894,7 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 | sand | Ground093C | https://ambientcg.com/view?id=Ground093C |
 | deck (East Quay marina deck boards) | Wood059 | https://ambientcg.com/view?id=Wood059 |
 | piling (marina pilings, stringers, fascia) | Wood062 | https://ambientcg.com/view?id=Wood062 |
+| rust (the shipwreck's hull, decks and bulkheads) | Metal064 | https://ambientcg.com/view?id=Metal064 |
 | travertine (Palazzo Mare trim, columns, balustrades; Casa Luma cladding, terraces, floors; the Harbor Key bank's facades) | Travertine009 | https://ambientcg.com/view?id=Travertine009 |
 | teak (Casa Luma soffits, screens, deck furniture) | Wood049 | https://ambientcg.com/view?id=Wood049 |
 | pool-tile (Casa Luma infinity pool) | Tiles132A | https://ambientcg.com/view?id=Tiles132A |

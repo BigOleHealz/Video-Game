@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EXTRAS, EYEWEAR, HATS, type Look } from '@game/shared';
-import { hatFit, tonesOf, type BodyFit } from './outfit-dye';
+import { hatFit, KIPPAH_RISE, kippahDegrees, kippahFit, tonesOf, type BodyFit } from './outfit-dye';
 import { bodyOf } from './player-look';
 
 /**
@@ -164,8 +164,81 @@ function fedoraGeometry(): { crown: THREE.BufferGeometry; brim: THREE.BufferGeom
   return { crown: merge([smooth(crown)]), brim: merge([smooth(brim)]), band: merge([band]) };
 }
 
-function hatParts(kind: string): Part[] {
+/**
+ * The Hasidic weekday hat: a black felt crown standing well over the head, rounded on top with no pinch, and a wide
+ * flat brim turned up a touch at its edge, with a grosgrain band.
+ */
+function brimGeometry(): { crown: THREE.BufferGeometry; brim: THREE.BufferGeometry; band: THREE.BufferGeometry } {
+  const crown = lathe([[0.108, -0.012], [0.107, 0.03], [0.104, 0.07], [0.099, 0.097], [0.088, 0.112], [0.065, 0.119], [0.035, 0.121], [0.001, 0.121]], 56);
+  deepen(crown);
+  const brim = lathe([[0.108, -0.012], [0.13, -0.0125], [0.152, -0.012], [0.168, -0.0095], [0.175, -0.005], [0.176, -0.002]], 56);
+  deepen(brim);
+  const band = deepen(new THREE.CylinderGeometry(0.1072, 0.1082, 0.026, 56, 1, true).translate(0, 0.001, 0));
+  for (const g of [crown, brim, band]) g.translate(0, -0.022, 0);
+  return { crown: merge([smooth(crown)]), brim: merge([smooth(brim)]), band: merge([band]) };
+}
+
+/**
+ * A shtreimel: a broad ring of fur round a black velvet cap, worn on Shabbat and festivals. The fur is the shape: the
+ * tails stand in soft flutes round the ring, uneven in height, so it needs no texture.
+ */
+function shtreimelGeometry(): { fur: THREE.BufferGeometry; velvet: THREE.BufferGeometry } {
+  // Outside up from the band, over the rounded top and down the inside to the velvet: 14 cm across the head, 30 cm
+  // across the fur, about 9 cm high (taller on a body whose crown stands higher).
+  const fur = lathe([[0.104, -0.016], [0.12, -0.02], [0.137, -0.011], [0.148, 0.008], [0.152, 0.03], [0.149, 0.05], [0.14, 0.066], [0.125, 0.074], [0.112, 0.071], [0.105, 0.063], [0.101, 0.052]], 160);
+  const p = fur.attributes.position!;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const r = Math.hypot(x, z);
+    const a = Math.atan2(x, z);
+    // How far out on the ring: the tails stand up most on its outer top, least where it meets the head.
+    const out = Math.max(0, Math.min(1, (r - 0.104) / 0.05));
+    const flute = 0.005 * Math.cos(a * 36 + 2.2 * Math.sin(a * 5) + y * 18) + 0.003 * Math.cos(a * 83 + 1.7) + 0.0025 * Math.sin(a * 151 + 4 * Math.sin(a * 3));
+    const lift = (0.006 * Math.sin(a * 7 + 1.3) + 0.004 * Math.sin(a * 13)) * out * Math.max(0, (y - 0.03) / 0.045);
+    const k = 1 + (flute * out) / Math.max(r, 1e-4);
+    p.setXYZ(i, x * k, y + lift, z * k);
+  }
+  deepen(fur);
+  const velvet = lathe([[0.104, 0.05], [0.09, 0.056], [0.06, 0.06], [0.001, 0.061]], 48);
+  deepen(velvet);
+  for (const g of [fur, velvet]) g.translate(0, -0.016, 0);
+  return { fur: merge([smooth(fur)]), velvet: merge([smooth(velvet)]) };
+}
+
+/**
+ * A kippah (yarmulke): a thin skullcap lying on the crown, not a band round the head. A cap of the same dome the
+ * skull makes (10 by 12 cm, 7.8 cm high), up to 50 degrees either side of the top (kippahDegrees): about 16 cm
+ * across, a couple of millimetres thick with a rolled edge. Reference-head units, y 0 the band like every hat.
+ */
+function kippahGeometry(degrees: number): THREE.BufferGeometry {
+  const KIPPAH_ANGLE = (degrees * Math.PI) / 180;
+  const steps = 14;
+  const thick = 0.0025;
+  // The dome is a sphere-like skull 9.5 cm high from its middle, its top at the crown's height.
+  const at = (a: number, r: number, h: number): [number, number] => [r * Math.sin(a), h - KIPPAH_RISE * (1 - Math.cos(a)) * (h / REF_CROWN)];
+  const profile: [number, number][] = [];
+  // Up the inside from the crown's top to the rim, over the rolled edge, and back up the outside to the top.
+  for (let i = 0; i <= steps; i++) {
+    const [x, y] = at(KIPPAH_ANGLE * (i / steps), REF_X - thick, REF_CROWN - thick);
+    profile.push([x, y]);
+  }
+  const [rx, ry] = at(KIPPAH_ANGLE, REF_X, REF_CROWN);
+  profile.push([rx - 0.0006, ry - 0.0016], [rx, ry]);
+  for (let i = steps - 1; i >= 0; i--) profile.push(at(KIPPAH_ANGLE * (i / steps), REF_X, REF_CROWN));
+  profile[0] = [0.0001, profile[0]![1]];
+  profile[profile.length - 1] = [0.0001, profile[profile.length - 1]![1]];
+  const g = lathe(profile, 72);
+  deepen(g);
+  return merge([smooth(g)]);
+}
+
+function hatParts(kind: string, degrees = 50): Part[] {
   const [shape, colour] = kind.split('-') as [string, string];
+  if (shape === 'kippah') {
+    const hex = ({ black: 0x16171a, white: 0xeeece4, navy: 0x1b2a4e, blue: 0x2456c8, burgundy: 0x5e1a24 } as Record<string, number>)[colour] ?? 0x16171a;
+    // Suede in black, knit in the rest.
+    return [[geometry(`kippah-${degrees}`, () => kippahGeometry(degrees)), cloth(hex, colour === 'black' ? 0.78 : 0.97)]];
+  }
   if (shape === 'cap') {
     const hex = ({ black: 0x1d1e21, red: 0xa8232a, navy: 0x1d2a48, white: 0xe9e7e1 } as Record<string, number>)[colour] ?? 0x1d1e21;
     const g = geometry('cap', () => {
@@ -177,6 +250,24 @@ function hatParts(kind: string): Part[] {
   }
   if (shape === 'beanie') return [[geometry('beanie', beanieGeometry), cloth(colour === 'grey' ? 0x6d6f73 : 0x1b1c1e, 1)]];
   if (shape === 'bucket') return [[geometry('bucket', bucketGeometry), cloth(0xa69a78)]];
+  if (shape === 'brim') {
+    const g = geometry('brim', () => {
+      const { crown, brim, band } = brimGeometry();
+      geometries.set('brim-brim', brim);
+      geometries.set('brim-band', band);
+      return crown;
+    });
+    const felt = cloth(0x141416, 0.75);
+    return [[g, felt], [geometries.get('brim-brim')!, felt], [geometries.get('brim-band')!, cloth(0x0b0b0c, 0.5)]];
+  }
+  if (shape === 'shtreimel') {
+    const g = geometry('shtreimel', () => {
+      const { fur, velvet } = shtreimelGeometry();
+      geometries.set('shtreimel-velvet', velvet);
+      return fur;
+    });
+    return [[g, cloth(0x5a361c, 1)], [geometries.get('shtreimel-velvet')!, cloth(0x101012, 0.95)]];
+  }
   const g = geometry('fedora', () => {
     const { crown, brim, band } = fedoraGeometry();
     geometries.set('fedora-brim', brim);
@@ -320,10 +411,16 @@ export function dressBody(model: THREE.Object3D, look: Look): void {
     // Round the skull and the hair hugging it (thick hair goes under it, see hatFit). A few millimetres of room: knit
     // ribs and seams must not dip into the forehead. A bun pokes out of the back, as it does from a real cap.
     const h = hatFit(fit);
+    if (hat.kind.startsWith('kippah')) {
+      // Snug to the scalp, a little toward the back like a worn kippah: 6 mm of room under the cap's shell, not the hat's 1 cm.
+      const k = kippahFit(fit, t.faceZ);
+      attach(model, 'Bip01_Head', hatParts(hat.kind, kippahDegrees(k.rx)), new THREE.Matrix4().compose(new THREE.Vector3(k.cx, k.band, k.cz), turn, new THREE.Vector3(k.rx / REF_X, k.crown / REF_CROWN, k.rz / REF_Z)));
+    } else {
     const sx = (h.rx + 0.004) / REF_X, sz = (h.rz + 0.006) / REF_Z;
     // Taller only where the head stands up under it.
     const sy = Math.max(1, h.crown / REF_CROWN);
     attach(model, 'Bip01_Head', hatParts(hat.kind), new THREE.Matrix4().compose(new THREE.Vector3(h.cx, h.band, h.cz), turn, new THREE.Vector3(sx, sy, sz)));
+    }
   }
   const eyes = look.eyes ? EYEWEAR[look.eyes - 1] : undefined;
   if (eyes) attach(model, 'Bip01_Head', glassesParts(eyes.kind, fit), new THREE.Matrix4().compose(new THREE.Vector3(fit.cx, fit.eyeY, fit.eyeZ), turn, new THREE.Vector3(1, 1, 1)));

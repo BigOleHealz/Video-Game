@@ -10,7 +10,7 @@ export interface PlayerBody {
   /** Which Rocketbox clip set its skeleton plays: every female avatar shares one, every male the other. */
   sex: 'female' | 'male';
   /** What the outfit is, for the editor's tiles. */
-  style: 'casual' | 'business' | 'sporty';
+  style: 'casual' | 'business' | 'sporty' | 'hasidic';
 }
 
 /**
@@ -42,6 +42,8 @@ export const PLAYER_BODIES: readonly PlayerBody[] = [
   { model: 'characters/civilian-32', sex: 'male', style: 'casual' },
   { model: 'characters/civilian-29', sex: 'female', style: 'casual' },
   { model: 'characters/civilian-30', sex: 'male', style: 'business' },
+  // A Hasidic man: long black coat (rekel), white shirt, full beard, peyos and tzitzit. Hats and kippot from HATS.
+  { model: 'characters/civilian-33', sex: 'male', style: 'hasidic' },
 ];
 
 /** Bytes in a look on the wire and in a save. */
@@ -95,6 +97,15 @@ export const HATS: readonly Accessory[] = [
   { name: 'Khaki bucket hat', kind: 'bucket-khaki' },
   { name: 'Straw fedora', kind: 'fedora-straw' },
   { name: 'Black fedora', kind: 'fedora-black' },
+  // Kippot (yarmulkes): small skullcaps worn on the crown.
+  { name: 'Black kippah', kind: 'kippah-black' },
+  { name: 'White kippah', kind: 'kippah-white' },
+  { name: 'Navy kippah', kind: 'kippah-navy' },
+  { name: 'Blue kippah', kind: 'kippah-blue' },
+  { name: 'Burgundy kippah', kind: 'kippah-burgundy' },
+  // Hasidic hats: the black wide-brimmed weekday hat, and the fur shtreimel of Shabbat and festivals.
+  { name: 'Black wide-brim hat', kind: 'brim-black' },
+  { name: 'Shtreimel', kind: 'shtreimel-brown' },
 ];
 
 /** Eyewear (C4). Append only. */

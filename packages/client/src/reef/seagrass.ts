@@ -36,7 +36,7 @@ export function grassCover(lands: readonly Land[], x: number, z: number): number
   const n = valueNoise(x / 16, z / 16) * 0.65 + valueNoise(x / 5.5 + 31, z / 5.5 - 17) * 0.35;
   // On the shelves, meadows with sandy blowouts; out on the deep floor, only scattered patches.
   const deep = depth > 7;
-  let patch = Math.min(1, Math.max(0, deep ? (n - 0.56) / 0.1 : (n - 0.4) / 0.2));
+  let patch = Math.min(1, Math.max(0, deep ? (n - 0.5) / 0.1 : (n - 0.4) / 0.2));
   for (const s of REEF_SITES) {
     const d = Math.hypot(s.x - x, s.z - z);
     if (d < s.radius + 6) patch *= Math.min(1, Math.max(0, (d - s.radius) / 6));

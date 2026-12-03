@@ -94,3 +94,12 @@ The player's kick (`female-kick.glb`, fetched the first time a dog is drawn) is 
 curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/010/10_02.bvh
 .venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-kick.glb kick=10_02.bvh@2.5-3.75
 ```
+
+The Hasidic body (`civilian-33`) is Male_Adult_15 rebuilt by `hasidic.py`: its cap comes off and a scalp closes the head, the kurta is repainted as a black coat over a white shirt, and a full beard, curled peyos (on an alpha-tested strand texture, so the hair colour dyes them) and tzitzit are added in code:
+
+```
+pnpm --filter @game/assets exec tsx src/slim-character.ts decode male-adult-15.glb ma15-dec.glb   # the codepawl GLB
+.venv/bin/python -I tools/rig/hasidic.py Male_Adult_15.fbx ma15-dec.glb hasidic-raw.glb
+pnpm --filter @game/assets exec tsx src/slim-character.ts slim hasidic-raw.glb assets/models/characters/civilian-33.glb
+pnpm --filter @game/assets exec tsx src/body-tones.ts
+```

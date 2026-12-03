@@ -2,16 +2,39 @@
 
 Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo Mare and Casa Luma break, lose storeys and come down. **Towers built** (2026-12-02): every mainland tower and apartment block loses its upper floors. Phase 2 (2026-12-02): collapse crush damage, the wanted-level hit, rubble mounds that block cars, collapse dust and stairs. Phase 1 (walk-ins, rebuild) is described below.
 
+### Rubble, smoke and rebuild polish (2026-12-03)
+
+- **A collapsed heap smoulders** (`CollapseView.update`, `fx.rubbleSmoke`): when floors come down live, one to three thin smoke columns (by the heap's size) rise out of the mound, at seeded points so every client agrees, for `SMOULDER_SECONDS` (150 s), thinning over the last minute. A rebuild stops them; a joiner catching up on old damage sees none. From the smoke particle budget, no new draws.
+- **Rubble takes the building's colour** (`buildingTint` in `kit-plan.ts`): debris lumps from a wall are its paint, some of them the concrete inside (`instanceColor` on the white debris material); slab and roof lumps are concrete. The heap's faces are mostly concrete with a share of painted wall, and the pieces strewn over it mostly painted.
+- **The heap is rubble all over**, not a plinth with smooth ramps: one lumpy grid from the foot to the top (`moundGeometry`), following the collision hull within about 0.4 m, its outline wandering a little in and out.
+- **A rebuild clears the building's debris** (`DestructionView.restore`): settled lumps used to stay where they lay, inside the rebuilt rooms and through its walls.
+- **Debris lies flat** (`DestructionView.tipOver`): a lump on the ground tips over onto a broad face as it slows, and settles lying on it. Thin slabs of wall used to come to rest balanced on an edge, a row of standing crystals across the sidewalk.
+
+![Before: wall debris standing on its edges like crystals](../reference/destruction/debris-on-edge-before.png)
+
+![After: the same blast, the slabs lying flat in a spill](../reference/destruction/debris-lies-flat.png)
+
+- **Mansion first damage is in the server warm-up** (`warmup.ts`): 20 ms cold, about 10 ms warm in the container.
+- **Rerouting traffic and pedestrians round rubble isn't needed:** a full collapse's mound stays inside the building's outline plus its slope, and no mound reaches a sidewalk walk or a traffic lane (checked for every destructible building, 2026-12-03). Loose debris is client-only and never blocks anyone.
+
+![Before: a grey plinth-shaped heap, plain grey debris](../reference/destruction/rubble-before.png)
+
+![After: the heap lumpy all over, debris in the building's pale blue, the heap smouldering](../reference/destruction/rubble-smoke.png)
+
+![Close up: the heap's lumpy sides and painted wall pieces](../reference/destruction/rubble-heap-close.png)
+
+![The smoke column from across the block](../reference/destruction/rubble-smoke-far.png)
+
 ### Mansions as built
 
 - **Chunks from the houses' own boxes** (`shared/estates/house-chunks.ts`): a house is already a list of solid boxes (`House.parts`), so its chunks are those boxes. Long walls and glass runs are cut into panels about 2.6 m wide, floor slabs into 3 m tiles, and a piece drawn as one shape (an arch, a column, a hip roof: `HousePart.whole`) stays whole. Low pieces on the ground (steps, kerbs, the pool's coping) never fall and stay plain colliders; a chunk standing on one is `footed` (grounded). Palazzo Mare has 802 chunks, Casa Luma 407, appended after every kit building so no other chunk id moved.
 - **Support** (`Destruction.unsupportedHouse`): plain connection would let one wing hold up the whole house, so a house uses its own rule. A piece is held by what it stands on (or the ground, or a footed piece), and at most one piece out sideways from that (more if it reached further when whole: Casa Luma's cantilever over the pool). Nothing hangs from what's over it. A piece needs at least half of what it stood on when whole, so an upper wall whose storey is gone isn't held up by the edge of a wing's roof slab. Big pieces (over 30 m² in plan: the roofs' strips) need support under three of their four quarters, are never held from the side, and side-by-side strips under one drawn roof fall together. The result: one rocket blows a hole (about 15 chunks at the portico), and knocking out the ground storey brings the upper floor and the roof down, bar the ends that still reach a standing wing.
-- **Furniture:** upstairs it goes with the slab under it; a hanging lamp with the ceiling over it; downstairs, indoors, it is buried with the ceiling over it; outdoors it stays. Solid pieces are fixtures, so their colliders go too.
+- **Furniture:** upstairs it goes with the slab under it; a hanging lamp with the ceiling over it; downstairs, indoors, it is buried with the ceiling over it; outdoors it stays. Solid pieces are fixtures, so their colliders go too. Anything fixed to a wall (wall paint and boards, TVs, surfboards, mirrors, flyers) goes with the wall or partition panel behind it, a lining cut into a patch per panel; strip and string lights, range targets and floor-to-ceiling furniture walls (the gun range's) go with the slab or roof tile over them (`furnitureHold`, `furnitureOwners`, `wallPatches` in `shared/destruction.ts`). Nothing is left floating where its wall fell, and it all comes back with the rebuild.
 - **Drawing, no extra draw calls:** each house is still a few merged meshes. `MergeBuilder` keys every piece with its chunk and lays each mesh out in key order; `KeyedIndex` (`client/keyed-mesh.ts`) packs the index with only the standing chunks' runs, so a fallen piece vanishes without rebuilding geometry, and the rebuild puts it back. The shadow proxy is keyed the same way (`concatRuns`), and instanced furniture, paintings and balusters hide per instance (`hideFallenInstances`). Walls and slabs are drawn cut where their chunks meet, with world-space UVs so the texture runs on; trim, a floor's finish and anything not a collider go with the chunk they overlap most (`dressOwner`, `dressPieces`), a drawn roof with its own roof strips, and a piece that touches no chunk with what it sits on (`marePieces`).
 - **Everything else is shared with the kit buildings:** debris, dust, rubble and mounds, crush damage, the wanted-level hit, the 10-minute rebuild.
 - **Cost:** `new Destruction` about 26 ms in the container with both houses (28 ms before, within noise); a house's first damage works out its neighbours and its intact reach once (about 10 to 20 ms in the container, cold), and each later break costs 1 to 8 ms.
 - **The safes never fall** (owner's rule, 2026-12-02): the wall panel each safe is set in is a `fixed` chunk (`Destruction` never marks it; it holds up what stands on it like the ground), so the safe stands alone in the rubble and is cracked as before. The collapse heap stops short of the safe's pad (`SAFE_CLEAR` plus half the heap's slope), so you work it standing on the floor. Server tests bring each house down and crack its safe.
-- **Not yet:** a mansion's first-damage setup isn't in the server warm-up; client debris lumps can land in front of a safe (they're only for show and don't block it).
+- **Not yet:** client debris lumps can land in front of a safe (they're only for show and don't block it).
 
 ![Palazzo Mare: a rocket's hole in the portico, the hall behind it (Low, headless)](../reference/destruction/mansion-hole.png)
 
@@ -81,7 +104,10 @@ Status: **mansions built** (2026-12-02, branch `mansion-destruction`): Palazzo M
 - **Drawing (no draw calls while intact):** an intact tower is drawn whole in its cell's merged kit city, exactly as before. When it first takes damage, the client builds its cell again (`CellStreamer.reload`): the kit city draws the tower only up to its destructible floors (`buildCity`'s `lower`, a sliced far shell), and the cell's `ChunkSkin` draws the upper floors cut into chunks, with their rooms (drawn within `INTERIOR_RANGE` of the camera, height included). The rebuild swaps back. Broken windows on an intact tower still show the painted shop rooms; on a damaged one, the real rooms (`realRooms` on the skin's group).
 - **Cost:** 3,039 chunks in all (1,619 before); `new Destruction` about 28 ms in the container. Rebuilding a damaged tower's cell on the main thread took 39 to 118 ms in the headless software renderer (it re-cuts the cell's walk-ins too); the same follow-up as phase 1 applies (cut chunks in a worker).
 - **Debug:** `__game.towers` (each tower's fallen chunk count and whether it is drawn chunked, plus cell rebuilds and their last cost). An e2e server can set off a blast with `BLAST_AT=x,y,z,seconds` (`e2e/tower-floors.spec.ts`).
-- **Not yet:** a way up to the upper floors other than a breach or the air (roof access from the stair head-house), the hero towers' pocket rooms reacting when their storey fails, and full tower collapse (phase 5).
+- **Up to the roof (2026-12-03):** a tower's stair goes on from its top floor to the roof like a low-rise building's: the last flight climbs through an opening in the roof deck into a bulkhead (walls, a doorway off the landing, a cap, all `partition` chunks over the roof) and out onto the roof inside the parapet. While the tower is intact its kit-city roof has the opening cut out of the drawing (`cutOut` in `kit/chunk-skin.ts`, from `buildCity`'s `stairs`), its roof units keep clear of the bulkhead, and the bulkhead is drawn with its rooms whenever its cell is near (`ChunkSkin.writeInterior`). The camera rises up the top flight into the bulkhead (`walkInRoomAt`). The roof's chunks changed, so the chunk ids after the towers moved (protocol 108). The bulkhead's doorway is a door's width (1 m), with a steel frame and a steel door standing open against the wall outside (`door-frame`, `door-leaf` furniture, held by the bulkhead's walls), the low-rise buildings' too.
+
+![tower-c2's roof: the bulkhead and its open door](../reference/destruction/tower-roof-bulkhead.png)
+- **Not yet:** the hero towers' pocket rooms reacting when their storey fails, and full tower collapse (phase 5).
 
 ![Hotel Maravela breached: hotel rooms behind the hole (Low, headless)](../reference/destruction/tower-breach-rooms.png)
 
