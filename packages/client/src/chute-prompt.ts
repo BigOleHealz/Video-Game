@@ -1,4 +1,4 @@
-import { CHUTE_MIN_TICKS, FALL_HARM, fallDistance, FLARE_TICKS, isChute, MoveMode, sinkSpeed } from '@game/shared';
+import { CHUTE_MIN_TICKS, FALL_HARM, fallDistance, FLARE_TICKS, isChute, isWing, MoveMode, sinkSpeed, WING_MIN_CLEARANCE, WING_MIN_TICKS } from '@game/shared';
 
 /** How far below the feeler looks for the ground to judge a fall (m). Past it, the ground is "far" and so is the sea. */
 export const CHUTE_LOOK = 120;
@@ -6,6 +6,8 @@ export const CHUTE_LOOK = 120;
 const TOO_LATE = 4;
 /** Under canopy and this close to the ground, remind them to flare. */
 const FLARE_HEIGHT = 14;
+/** In a wingsuit this close to the ground (m), the only thing worth saying is the parachute. */
+const PULL_HEIGHT = 70;
 
 interface Faller {
   mode?: number;
@@ -26,7 +28,15 @@ export const flared = (p: Faller): boolean => isChute(p) && (p.move ?? 99) <= FL
 export function chutePrompt(p: Faller, clearance: number | null, touch: boolean): string | null {
   // Under canopy: a hint to flare near the ground (there's no held button on a phone; the 4.9 m/s sink lands soft anyway).
   if (isChute(p)) return !touch && clearance !== null && clearance < FLARE_HEIGHT ? 'Hold Space to flare' : null;
+  // Flying the wingsuit: how to fly it while there's height, then only the parachute.
+  if (isWing(p)) {
+    if (clearance !== null && clearance < TOO_LATE) return null;
+    if (clearance !== null && clearance < PULL_HEIGHT) return touch ? 'Tap JUMP to open parachute' : 'Press Space to open parachute';
+    return touch ? 'Stick to fly · JUMP for parachute' : 'W dive · S pull up · A/D bank · Space parachute';
+  }
   if (p.mode !== MoveMode.Fall || (p.move ?? 0) < CHUTE_MIN_TICKS) return null;
+  // Room below to fly: the wingsuit is offered too.
+  if ((p.move ?? 0) >= WING_MIN_TICKS && (clearance === null || clearance > WING_MIN_CLEARANCE + 8)) return touch ? 'Push stick fully for wingsuit · JUMP for parachute' : 'Hold Shift for wingsuit · Space for parachute';
   // What a fall from here would be: what they've dropped so far plus what's left to the ground.
   if (clearance !== null && (clearance < TOO_LATE || fallDistance(p.move ?? 0) + clearance <= FALL_HARM + 2)) return null;
   // Falling fast with no ground in sight (the sea, or far above it) still wants the offer.

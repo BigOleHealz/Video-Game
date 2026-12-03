@@ -46,6 +46,9 @@ export interface PlayerState {
   stanceTicks?: number;
   /** Climbing or vaulting a ledge (ledge.ts, MoveMode.Ledge): where the move ends. Missing otherwise. */
   ledge?: Ledge;
+  /** Flying a wingsuit (wingsuit.ts): the body's held pitch and bank, -1..1. Missing otherwise (its sink rate is `vy`). */
+  wingPitch?: number;
+  wingBank?: number;
   /** Wearing the jetpack (jetpack.ts, gear.ts): Jump lights it. Set by the server from the wearer's gear. */
   jetpack?: boolean;
   /** The pack's fuel in units (JET_FUEL_FULL). Missing means full. */

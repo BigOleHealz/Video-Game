@@ -96,3 +96,14 @@ describe('touch controls in an aircraft', () => {
     expect(t.axes().buttons & (Buttons.Fire | Buttons.Aim)).toBe(0);
   });
 });
+
+describe('touch wingsuit', () => {
+  it('flies on an analog stick while gliding: half a push is half the pitch', () => {
+    const t = new TouchState();
+    t.gliding = true;
+    t.stickY = STICK_RADIUS * 0.5;
+    const a = t.axes();
+    expect(a.moveZ).toBeGreaterThan(0.3);
+    expect(a.moveZ).toBeLessThan(0.7);
+  });
+});
