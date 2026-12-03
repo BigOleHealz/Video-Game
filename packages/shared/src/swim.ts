@@ -30,6 +30,8 @@ export const SWIM_REST_Y = Math.fround(WATER_LEVEL - SWIM_DRAFT);
 /** Breast stroke, and a hard crawl (Sprint), m/s. Doubled from 1.9 and 3 (the old game swam at 3.05). */
 export const SWIM_SPEED = 3.8;
 export const SWIM_SPRINT = 6;
+/** Swim fins come with the scuba set (gear.ts): the same kick goes this much further. */
+export const FIN_BOOST = 1.12;
 /** Rising and diving, m/s. */
 export const DIVE_SPEED = 1.8;
 /** Seconds of breath, and how many seconds of it come back per second at the surface. */
@@ -426,7 +428,7 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
 
   // Horizontal: like walking, but slower to respond.
   // Shift is also the dive key (Dive and Sprint arrive together), so a sprint stroke needs Sprint without Dive.
-  const speed = input.buttons & Buttons.Sprint && !(input.buttons & Buttons.Dive) ? SWIM_SPRINT : SWIM_SPEED;
+  const speed = (input.buttons & Buttons.Sprint && !(input.buttons & Buttons.Dive) ? SWIM_SPRINT : SWIM_SPEED) * (p.scuba ? FIN_BOOST : 1);
   const blend = 1 - Math.exp(-SWIM_ACCELERATION * dt);
   const vx = p.vx + (s.dx * s.amount * speed - p.vx) * blend;
   const vz = p.vz + (s.dz * s.amount * speed - p.vz) * blend;
