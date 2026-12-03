@@ -19,9 +19,12 @@ describe('destructible buildings on the server', () => {
   it('opens a room with every low-rise building destructible in a few milliseconds', () => {
     // Per-building, lazy neighbour lists: no all-pairs pass over the city (that took 220 ms, about 270 calibration runs).
     // Timed against a fixed workload run beside it, not the wall clock: a 40 ms limit failed at 42 ms on a busy CI runner
-    // while a warm build takes ~20 ms on a quiet one. A build costs about 25 calibration runs (24 to 31 locally).
+    // while a warm build takes ~20 ms on a quiet one. A build costs 25 to 60 calibration runs on a quiet machine (24 to
+    // 31 on a fast laptop, 39 to 59 on a 4-core sandbox), so 80 left almost no margin. Best of three runs, limit 120:
+    // a neighbouring process spoils a run, rarely all three, and the regression this guards against costs ~270.
     for (let i = 0; i < 2; i++) new Destruction(CITY_WITH_BASE); // warm up the JIT
-    expect(relativeCost(() => new Destruction(CITY_WITH_BASE), 15, 1)).toBeLessThan(80);
+    const best = Math.min(...[0, 1, 2].map(() => relativeCost(() => new Destruction(CITY_WITH_BASE), 15, 1)));
+    expect(best).toBeLessThan(120);
   });
 
   it('a blast breaches a shop wall and the room sends the fallen chunks', () => {
