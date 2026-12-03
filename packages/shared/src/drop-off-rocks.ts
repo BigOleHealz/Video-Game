@@ -1,0 +1,136 @@
+import { createRng } from './rng';
+import { deepSeabedY, SHELF_BOUNDS } from './water';
+
+/** A rock on the drop-off: where it sits (its base on the seabed), how big, and how it's turned. */
+export interface WallRock {
+  x: number;
+  y: number;
+  z: number;
+  /** Size along x, y and z (m), before the turn. */
+  sx: number;
+  sy: number;
+  sz: number;
+  yaw: number;
+  tilt: number;
+}
+
+/** Metres along the plateau's edge between columns of rocks. */
+const COLUMN = 4;
+
+/**
+ * Rocks down the drop-off past the plateau's edge (shared deepSeabedY), so it reads as a reef wall rather than a sand
+ * slope: big ledges bedded into the steep middle of the wall, smaller ones along the lip, and boulders fallen onto the
+ * deep floor at its foot. Seeded, so every client places the same rocks. The bigger ones are solid to swimmers
+ * (rockTopY); each is bedded well into the slope.
+ */
+export function wallRocks(seed = 0xd20f): WallRock[] {
+  const rng = createRng(seed);
+  const { west, east, north, south } = SHELF_BOUNDS;
+  const out: WallRock[] = [];
+  // Distance out from the edge, size and how deep it's bedded, by band: lip, wall, foot.
+  const place = (x: number, z: number, nx: number, nz: number, o: number, big: number, along = 1) => {
+    const px = x + nx * o;
+    const pz = z + nz * o;
+    // Long along the wall (strata ledges), shorter down it.
+    const sx = big * (0.8 + rng.next() * 0.7) * along;
+    const sy = big * (0.4 + rng.next() * 0.35);
+    const sz = big * (0.6 + rng.next() * 0.5);
+    // Turned to lie along the wall (its long side across the slope), leaning back into it.
+    const yaw = Math.atan2(nx, nz) + (rng.next() - 0.5) * 0.6;
+    out.push({ x: px, y: deepSeabedY(px, pz) - sy * 0.25, z: pz, sx, sy, sz, yaw, tilt: -0.35 + (rng.next() - 0.5) * 0.4 });
+  };
+  const column = (x: number, z: number, nx: number, nz: number) => {
+    // Along the lip: a few small rocks.
+    if (rng.next() < 0.6) place(x, z, nx, nz, 5 + rng.next() * 8, 1 + rng.next() * 1.4);
+    // Down the wall: big ledges, overlapping into a rough face where it's steepest (12..40 m out).
+    const ledges = 4 + rng.int(0, 3);
+    for (let i = 0; i < ledges; i++) place(x, z, nx, nz, 12 + ((i + rng.next()) / ledges) * 28, 3 + rng.next() * 3.5, 1.6);
+    // At its foot, now and then a fallen boulder.
+    if (rng.next() < 0.4) place(x, z, nx, nz, 42 + rng.next() * 40, 1.8 + rng.next() * 3);
+  };
+  // The four straight sides, each with its outward normal.
+  const sides: [number, number, number, number, number, number][] = [
+    [west, north, east, north, 0, -1],
+    [east, north, east, south, 1, 0],
+    [east, south, west, south, 0, 1],
+    [west, south, west, north, -1, 0],
+  ];
+  for (const [x0, z0, x1, z1, nx, nz] of sides) {
+    const length = Math.hypot(x1 - x0, z1 - z0);
+    for (let d = rng.next() * COLUMN; d < length; d += COLUMN * (0.7 + rng.next() * 0.6)) {
+      column(x0 + ((x1 - x0) * d) / length, z0 + ((z1 - z0) * d) / length, nx, nz);
+    }
+  }
+  // The rounded corners: columns fanned round each corner, as many as its arc halfway down the wall is long.
+  const corners: [number, number, number][] = [
+    [east, north, -Math.PI / 2],
+    [east, south, 0],
+    [west, south, Math.PI / 2],
+    [west, north, Math.PI],
+  ];
+  for (const [cx, cz, a0] of corners) {
+    const n = Math.round(((Math.PI / 2) * 35) / COLUMN);
+    for (let i = 0; i < n; i++) {
+      const a = a0 + ((i + rng.next()) / n) * (Math.PI / 2);
+      column(cx, cz, Math.cos(a), Math.sin(a));
+    }
+  }
+  return out;
+}
+
+/** Rocks at least this long (m) are solid to swimmers; smaller ones are only drawn. */
+export const SOLID_ROCK = 2;
+
+/**
+ * A solid rock as swimmers meet it: a flat-topped box inside the drawn lump (centre, turn, half footprint, top). A
+ * little smaller than the rock, so a diver settles onto it rather than hovering beside it.
+ */
+interface RockBox {
+  x: number;
+  z: number;
+  cos: number;
+  sin: number;
+  hx: number;
+  hz: number;
+  top: number;
+}
+
+const GRID_CELL = 10;
+const gridKey = (cx: number, cz: number): number => (cx + 1000) * 4096 + (cz + 1000);
+
+/** The solid rocks in a grid of GRID_CELL squares by centre: a pure lookup table, built once at load. */
+const ROCK_GRID: ReadonlyMap<number, readonly RockBox[]> = (() => {
+  const grid = new Map<number, RockBox[]>();
+  for (const r of wallRocks()) {
+    if (Math.max(r.sx, r.sz) < SOLID_ROCK) continue;
+    const box: RockBox = { x: r.x, z: r.z, cos: Math.cos(r.yaw), sin: Math.sin(r.yaw), hx: r.sx * 0.36, hz: r.sz * 0.36, top: r.y + r.sy * 0.42 };
+    const key = gridKey(Math.floor(r.x / GRID_CELL), Math.floor(r.z / GRID_CELL));
+    const list = grid.get(key);
+    if (list) list.push(box);
+    else grid.set(key, [box]);
+  }
+  return grid;
+})();
+
+/** The top of the solid rock under (x, z), or -Infinity where there is none (most places: off the drop-off). */
+export function rockTopY(x: number, z: number): number {
+  let top = -Infinity;
+  const cx = Math.floor(x / GRID_CELL);
+  const cz = Math.floor(z / GRID_CELL);
+  for (let i = -1; i <= 1; i++) {
+    for (let j = -1; j <= 1; j++) {
+      const list = ROCK_GRID.get(gridKey(cx + i, cz + j));
+      if (!list) continue;
+      for (const b of list) {
+        if (b.top <= top) continue;
+        // Into the rock's own frame (yaw turns +z toward -x, as Object3D.rotation.y does).
+        const dx = x - b.x;
+        const dz = z - b.z;
+        const u = dx * b.cos - dz * b.sin;
+        const v = dx * b.sin + dz * b.cos;
+        if (Math.abs(u) <= b.hx && Math.abs(v) <= b.hz) top = b.top;
+      }
+    }
+  }
+  return top;
+}

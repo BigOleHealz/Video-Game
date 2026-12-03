@@ -9,7 +9,8 @@ import { Buttons } from './movement';
 import { initPhysics } from './physics';
 import { REEF_SITES, waterClarity, WRECKS } from './reefs';
 import { Simulation } from './sim';
-import { startSwimming, SWIM_DRAFT } from './swim';
+import { startSwimming, SWIM_DRAFT, swimFloor } from './swim';
+import { rockTopY, SOLID_ROCK, wallRocks } from './drop-off-rocks';
 import {
   BAY_BOUNDS,
   DEEP_DEPTH,
@@ -118,6 +119,58 @@ describe('the open sea past the islands', () => {
     expect(floor).toBeLessThan(WATER_LEVEL - 35);
     expect(q.y + SWIM_DRAFT).toBeGreaterThan(floor);
     expect(q.y + SWIM_DRAFT).toBeLessThan(floor + 0.5);
+    sim.dispose();
+  });
+});
+
+describe('rocks on the drop-off', () => {
+  // The biggest solid rock along the north side, where a swimmer can come at it from out at sea.
+  const rock = wallRocks()
+    .filter((r) => Math.max(r.sx, r.sz) >= SOLID_ROCK && r.z < SHELF_BOUNDS.north - 15 && r.x > -200 && r.x < 100)
+    .sort((a, b) => b.sx * b.sy * b.sz - a.sx * a.sy * a.sz)[0]!;
+
+  function diver(x: number, y: number, z: number) {
+    const sim = new Simulation(CITY_WITH_BASE);
+    sim.setPlayer(1, { x, y: WATER_LEVEL, z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    const p = sim.players.get(1)!;
+    startSwimming(p, x, z);
+    p.scuba = true;
+    p.y = y;
+    let seq = 0;
+    const run = (input: Omit<InputCommand, 'seq'>, ticks: number) => {
+      for (let i = 0; i < ticks; i++) sim.applyInput(1, { seq: ++seq, ...input }, TICK_DT);
+      return sim.players.get(1)!;
+    };
+    return { sim, run };
+  }
+
+  it('stand under a swimmer: diving onto one stops on its top', () => {
+    const top = rockTopY(rock.x, rock.z);
+    expect(top).toBeGreaterThan(deepSeabedY(rock.x, rock.z) + 0.5);
+    const { sim, run } = diver(rock.x, WATER_LEVEL - 2, rock.z);
+    const p = run({ moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Dive }, 30 * 40);
+    // Feet on the rock.
+    expect(p.y).toBeGreaterThan(top);
+    expect(p.y).toBeLessThan(top + 0.1);
+    expect(swimFloor(lands, p.x, p.z)).toBe(top);
+    sim.dispose();
+  });
+
+  it('stop a swimmer coming at one low from the open sea, who can then rise and swim over it', () => {
+    // Out from the rock (north, past the wall), low enough that the rock stands well above the swimmer.
+    const top = rockTopY(rock.x, rock.z);
+    const start = { x: rock.x, z: rock.z - 25 };
+    const y = Math.max(top - 2.5, deepSeabedY(start.x, start.z) - 0.5);
+    const { sim, run } = diver(start.x, y, start.z);
+    // Swim south at it, holding depth: never into the rock's box.
+    const south: Omit<InputCommand, 'seq'> = { moveX: 0, moveZ: 1, yaw: 0, buttons: 0 };
+    let p = run(south, 30 * 12);
+    expect(rockTopY(p.x, p.z)).toBeLessThan(p.y + 0.5);
+    expect(p.z).toBeLessThan(rock.z);
+    // Rise and carry on: over it.
+    run({ ...south, buttons: Buttons.Rise }, 30 * 3);
+    p = run(south, 30 * 12);
+    expect(p.z).toBeGreaterThan(rock.z);
     sim.dispose();
   });
 });
