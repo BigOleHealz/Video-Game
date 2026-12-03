@@ -18,6 +18,13 @@ function setup(cash: number) {
 }
 
 describe('Gear', () => {
+  it('puts a saved scuba set on automatically for a returning owner (no switch needed on a phone)', () => {
+    const { room, id, sent, flush } = setup(0);
+    room.gear.restore(id, 'scuba');
+    flush();
+    expect(sent.at(-1)).toMatchObject({ owned: 1, worn: 1 });
+  });
+
   it('sells a scuba set at the dive desk, once, and puts it on', () => {
     const { room, id, sent, flush, at } = setup(1000);
     flush();
