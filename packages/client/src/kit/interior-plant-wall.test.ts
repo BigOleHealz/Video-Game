@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CITY, Destruction } from '@game/shared';
 import { VERTEX_STRIDE } from './chunk-skin';
-import { buildInteriors } from './interior';
+import { buildInteriors, NO_MODELS } from './interior';
 
 // The lobby plant wall is real foliage geometry (folded leaves, vines, a frame and a trough), not a grid of cubes. It
 // stays inside its footprint and its triangle budget, and every placement keeps it.
@@ -35,6 +35,30 @@ describe('lobby plant wall', () => {
       }
       expect(Math.round(tris)).toBeGreaterThan(2_000);
       expect(Math.round(tris)).toBeLessThan(11_000);
+    });
+  }
+});
+
+describe('lobby plant wall on Low', () => {
+  const d = new Destruction(CITY);
+  const trisOf = (id: string, lean: boolean): number => {
+    const b = d.buildings.find((x) => x.id === id)!;
+    const wall = b.plan.furniture.find((f) => f.kind === 'plant-wall')!;
+    const plan = { ...b.plan, furniture: [wall] };
+    const bare = { ...b.plan, furniture: [] };
+    const count = (p: typeof plan, lean: boolean): number => {
+      let n = 0;
+      for (const part of buildInteriors([{ plan: p, index: 0 }], [], { ...NO_MODELS, lean }).values()) n += part.vertices.length / VERTEX_STRIDE / 3;
+      return n;
+    };
+    return count(plan, lean) - count(bare, lean);
+  };
+  for (const id of ['tower-w2', 'tower-c1', 'biscayne-tower', 'hero-810']) {
+    it(`${id} costs under 2.5k triangles and a third of the full wall`, () => {
+      const lean = trisOf(id, true);
+      expect(lean).toBeGreaterThan(300);
+      expect(lean).toBeLessThan(2_500);
+      expect(lean).toBeLessThan(trisOf(id, false) / 3);
     });
   }
 });
