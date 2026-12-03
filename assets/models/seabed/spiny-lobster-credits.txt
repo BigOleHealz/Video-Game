@@ -1,0 +1,7 @@
+"Panulirus longipes" by The Smithsonian Institution
+https://sketchfab.com/3d-models/panulirus-longipes-d7cc2b585ad943ef81274e014e6f745b
+
+Public domain (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A spiny lobster (Smithsonian specimen scan). The display board it was scanned on is cut away; reduced from 100k to 3.2k triangles, turned nose to -Z and tinted in game.

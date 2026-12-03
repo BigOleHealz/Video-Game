@@ -8,6 +8,7 @@ A browser-based, open-world multiplayer crime sandbox in a fictional Miami bay, 
 - **Player feature requests (paid and free, triage, Stripe, sandboxed builds):** `docs/FEATURE-REQUESTS.md`
 - **Destructible buildings (built: low-rise walk-ins, collapses, rebuild, towers' upper floors, mansions):** `docs/DESTRUCTION.md`
 - **Gun audio (reloads, casings, surface impacts, indoor reverb, hooks for new weapons):** `docs/GUN-AUDIO.md`
+- **Seabed life (crabs, lobsters, turtles, urchins; species data, placement, client view, models):** `docs/SEABED-LIFE.md`
 - **Old game (reference implementation):** https://github.com/BigOleHealz/crowd-sourced-game. Read it for exact gameplay and sync behaviour. Don't copy its rendering. Its Claude-made systems are copied to `reference/claude-systems/`, and the map sketch is in `reference/map/`.
 
 ## Status
