@@ -48,8 +48,7 @@ export const PLAYER_BODIES: readonly PlayerBody[] = [
   { model: 'characters/civilian-29', sex: 'female', style: 'casual' },
   { model: 'characters/civilian-30', sex: 'male', style: 'business' },
   // A Hasidic man: long black coat (rekel), white shirt, full beard, peyos and tzitzit. Hats and kippot from HATS.
-  // Hidden for now: not selectable. Remove `hidden` to offer him again.
-  { model: 'characters/civilian-33', sex: 'male', style: 'hasidic', hidden: true },
+  { model: 'characters/civilian-33', sex: 'male', style: 'hasidic' },
 ];
 
 /** Bytes in a look on the wire and in a save. */
