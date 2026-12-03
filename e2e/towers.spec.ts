@@ -55,7 +55,11 @@ async function walkTo(page: Page, x: number, z: number, reach = 1, until?: { x: 
       },
       { timeout: 90_000, intervals: [100] },
     )
-    .toBeLessThan(reach);
+    .toBeLessThan(reach)
+    .catch(async (e: Error) => {
+      const s = (await game(page, (g) => g.self))!;
+      throw new Error(`stuck at (${s.x.toFixed(2)}, ${s.z.toFixed(2)}) on the way to (${x}, ${z})\n${e.message}`);
+    });
   await game(page, (g) => g.press('KeyW', false));
 }
 
@@ -78,8 +82,13 @@ test('a player goes into Hotel Maravela, rides the lift, and comes back down; th
 
   // The hotel's street door is a walk-in doorway on avenue 0's sidewalk (shared/towers TOWERS[0].door); the lobby is the
   // real ground floor, so the other player still sees us there.
+  // Square up on the doorway's axis outside, walk straight through it into the lobby, and only then turn for the
+  // middle of the lobby. Stopping "within 0.8 m" of the doorway let a lagging page stop beside it on the sidewalk, and
+  // the diagonal from there ran into the facade north of the door and slid up it (at 6x CPU throttling, stuck at
+  // (-8.68, -24.00) against the wall for the whole 90 s).
   await walkTo(a, -6, -27.75, 1.5);
-  await walkTo(a, -9.15, -27.75, 0.8);
+  await walkTo(a, -7.5, -27.75, 0.6);
+  await walkTo(a, -11, -27.75, 0.8);
   await walkTo(a, -13, -24, 1.2);
   await expect.poll(() => game(a, (g) => g.towerRoom)).toBeNull();
   await expect.poll(() => game(b, (g) => g.shownRemotes)).toContain(idA);
@@ -88,7 +97,11 @@ test('a player goes into Hotel Maravela, rides the lift, and comes back down; th
   // Waypoints come from the tower's own data: hard-coded ones went stale when #523 moved the core for the wider stair,
   // and the walk ran into the core's side.
   const hotel = TOWERS.find((t) => t.id === 'maravela')!;
-  await walkTo(a, hotel.liftOut.x, hotel.liftOut.z, 1);
+  // First square up in front of the core's doors, 1.6 m out from its north face: from there the walk at the doors meets
+  // that face. Stopping within 1 m of the lift-out spot (1 m out) let a lagging page overrun past the core's corner and
+  // down its side, and the walk at the doors then pushed on the side wall (CI: stuck at (-21.82, -22.26), beside the
+  // west wall, for 90 s).
+  await walkTo(a, hotel.lift.x, hotel.core.z0 - 1.6, 0.6);
   // Then walk at a point inside the core, just behind its doors, and let its wall stop us on the lift's spot. Stopping on
   // an open-floor target overshot: each check waits on a software-rendered frame (about a second on CI), so a player
   // released "within 0.5 m" had walked on to 1.5 m. Walking into the wall slides along it to the doors and can't overshoot.
