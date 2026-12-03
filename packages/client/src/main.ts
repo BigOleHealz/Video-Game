@@ -46,6 +46,7 @@ import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/ca
 import { heightAt } from './water/waves';
 import { VenueProps } from './venue-props';
 import { buildCity, ChunkSkin, INTERIOR_RANGE, Kit } from './kit/kit-view';
+import { SkinStore } from './kit/skin-store';
 import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
 import { GlassView, paneWallChunks } from './glass-view';
 import { CarGlassView } from './car-glass-view';
@@ -489,6 +490,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let streamer: CellStreamer | null = null;
   /** Rebuilds the cells whose towers were damaged or rebuilt since the last call (set up with the kit). */
   let reloadCells = (): void => {};
+  let skinStore: SkinStore | null = null;
+  disposers.push(() => skinStore?.dispose());
   /** For tests: how many tower cells were rebuilt, and how long the last batch took (ms, on the main thread). */
   const towerReloads = { count: 0, ms: 0 };
   // Without the kit (dev capsules, e2e without built assets) every chunk is a plain box: nothing is chunked.
@@ -515,10 +518,24 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const reloads = new Set<string>();
     // Damaged, or a window shot out (a hole to climb in through): its upper floors are drawn as chunks with their rooms.
     const opened = (b: (typeof towers)[number]): boolean => sim.destruction.downIn(b) > 0 || sim.windowOpenIn(b.id);
+    // Each walk-in's chunked walls and rooms, kept while its cell is loaded; a tower hit for the first time has its walls
+    // cut in a worker before its cell is rebuilt, so the hit doesn't stall the frame (kit/skin-store.ts).
+    // (Rooms as the cell skin draws them: Low's lean furniture, kit-view.ts.)
+    skinStore = new SkinStore(kit.pieces, layout, sim.destruction, { ...VenueProps.models(assets, profile.tier), lean: profile.tier === 'low' }, () => new Worker(new URL('./kit/skin-worker.ts', import.meta.url), { type: 'module' }));
+    const preparing = new Set<number>();
     refreshTowers = () => {
       for (const b of towers) {
         if (opened(b) === chunkedTowers.has(b.index)) continue;
         const { cx, cz } = cellOf(b.footprint.x, b.footprint.z);
+        if (opened(b) && skinStore?.async && !skinStore.ready(b) && streamer?.has(cx, cz)) {
+          if (preparing.has(b.index)) continue;
+          preparing.add(b.index);
+          void skinStore.prepare(b).then(() => {
+            preparing.delete(b.index);
+            refreshTowers();
+          });
+          continue;
+        }
         reloads.add(`${cx},${cz}`);
       }
     };
@@ -534,6 +551,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       reloads.clear();
       towerReloads.ms = performance.now() - t;
     };
+    const cellWalkIns = new Map<string, { owner: object; ids: number[] }>();
+    const retainSkins = (): void => skinStore?.retain(new Set([...cellWalkIns.values()].flatMap((c) => c.ids)));
     towerState = () => towers.map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: chunkedTowers.has(b.index) }));
     streamer = new CellStreamer((cx, cz) => {
       const inCell = byCell.get(cellKey(cx, cz)) ?? [];
@@ -557,7 +576,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         return w ? [[b.id, w] as const] : [];
       }));
       const city = buildings.length ? buildCity(kit, { ...layout, buildings }, lod, damaged, stairs) : null;
-      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier)) : null;
+      const chunked = walkIns.length ? new ChunkSkin(kit, layout, sim.destruction, walkIns, lod, INTERIOR_RANGE[profile.tier], (b) => b.ground === 0 || damaged.has(b.id), profile.tier !== 'low', VenueProps.models(assets, profile.tier), skinStore ?? undefined) : null;
+      // A cell with a tower is rebuilt when the tower is hit or rebuilt: it keeps its walk-ins' skins in the store, so
+      // that rebuild reuses them (a rebuild of the cell takes over the entry first). Other cells keep nothing there.
+      const owner = {};
+      const key = cellKey(cx, cz);
+      if (walkIns.some((b) => b.ground > 0)) cellWalkIns.set(key, { owner, ids: walkIns.map((b) => b.index) });
+      retainSkins();
       if (city) group.add(city.group);
       if (chunked) {
         group.add(chunked.group);
@@ -575,6 +600,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           chunked?.update(distance);
         },
         dispose: () => {
+          if (cellWalkIns.get(key)?.owner === owner) {
+            cellWalkIns.delete(key);
+            retainSkins();
+          }
           if (city) glassView.detach(city.group);
           if (chunked) glassView.detach(chunked.group);
           city?.dispose();
@@ -2864,7 +2893,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get walkIns() { return sim.destruction.buildings.map((b) => ({ id: b.id, index: b.index, x: b.footprint.x, z: b.footprint.z, w: b.footprint.w, d: b.footprint.d, h: b.footprint.h, doors: b.plan.doors, rooms: b.plan.rooms.length, furniture: b.plan.furniture.length, chunks: b.count, down: sim.destruction.downIn(b) })); },
     get skins() { return skins.size; },
     /** The towers (destructible upper floors): how much of each is down, and whether its cell draws it chunked. */
-    get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms }; },
+    get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms, skins: skinStore ? { ...skinStore.counts, ...skinStore.cached } : null }; },
     breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); refreshDoorGlass(); return ids.length; },
     /** A round landing at a point, on this client only (screenshots): a hole if it's on a standing pane. */
     shootGlass(x: number, y: number, z: number) { return glassView.shots([{ to: [x, y, z], target: 0 }]); },

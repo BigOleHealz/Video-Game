@@ -69,71 +69,110 @@ export function chunkPart(part: MergedPart, chunks: readonly Chunk[], skip?: (x:
   // A coarse grid of chunk boxes, so each triangle meets only the chunks near it: their faces are the only planes that
   // can cut it, and one of them owns each piece.
   const CELL = 2;
-  const grid = new Map<number, Chunk[]>();
+  const grid = new Map<number, number[]>();
   const keyOf = (gx: number, gy: number, gz: number) => (gx + 512) * 1048576 + (gy + 64) * 4096 + (gz + 512);
-  for (const c of chunks) {
+  chunks.forEach((c, ci) => {
     for (let gx = Math.floor((c.x - c.hx) / CELL); gx <= Math.floor((c.x + c.hx) / CELL); gx++)
       for (let gy = Math.floor((c.y - c.hy) / CELL); gy <= Math.floor((c.y + c.hy) / CELL); gy++)
         for (let gz = Math.floor((c.z - c.hz) / CELL); gz <= Math.floor((c.z + c.hz) / CELL); gz++) {
           const k = keyOf(gx, gy, gz);
           const list = grid.get(k);
-          if (list) list.push(c);
-          else grid.set(k, [c]);
+          if (list) list.push(ci);
+          else grid.set(k, [ci]);
         }
-  }
-  const near = (min: number[], max: number[], pad: number): Chunk[] => {
-    const out = new Set<Chunk>();
-    for (let gx = Math.floor((min[0]! - pad) / CELL); gx <= Math.floor((max[0]! + pad) / CELL); gx++)
-      for (let gy = Math.floor((min[1]! - pad) / CELL); gy <= Math.floor((max[1]! + pad) / CELL); gy++)
-        for (let gz = Math.floor((min[2]! - pad) / CELL); gz <= Math.floor((max[2]! + pad) / CELL); gz++) for (const c of grid.get(keyOf(gx, gy, gz)) ?? []) out.add(c);
-    return [...out];
+  });
+  // The chunks in the grid cells round a box, each once, in the order the cells are walked (which decides ties for the
+  // nearest chunk, so it must not change). A stamp per chunk instead of a set: this runs for every triangle.
+  const stamp = new Uint32Array(chunks.length);
+  let epoch = 0;
+  const found: Chunk[] = [];
+  const near = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, pad: number): Chunk[] => {
+    found.length = 0;
+    epoch++;
+    for (let gx = Math.floor((x0 - pad) / CELL); gx <= Math.floor((x1 + pad) / CELL); gx++)
+      for (let gy = Math.floor((y0 - pad) / CELL); gy <= Math.floor((y1 + pad) / CELL); gy++)
+        for (let gz = Math.floor((z0 - pad) / CELL); gz <= Math.floor((z1 + pad) / CELL); gz++) {
+          const list = grid.get(keyOf(gx, gy, gz));
+          if (!list) continue;
+          for (const ci of list) {
+            if (stamp[ci] === epoch) continue;
+            stamp[ci] = epoch;
+            found.push(chunks[ci]!);
+          }
+        }
+    return found;
   };
   const byChunk = new Map<number, number[]>();
-  const vert = (i: number): number[] => [
-    part.position[i * 3]!, part.position[i * 3 + 1]!, part.position[i * 3 + 2]!,
-    part.normal[i * 3]!, part.normal[i * 3 + 1]!, part.normal[i * 3 + 2]!,
-    part.uv[i * 2]!, part.uv[i * 2 + 1]!,
-    part.color[i * 3]!, part.color[i * 3 + 1]!, part.color[i * 3 + 2]!,
-  ];
+  const { position: P, normal: N, uv: U, color: C, index: I } = part;
+  const vert = (i: number): number[] => [P[i * 3]!, P[i * 3 + 1]!, P[i * 3 + 2]!, N[i * 3]!, N[i * 3 + 1]!, N[i * 3 + 2]!, U[i * 2]!, U[i * 2 + 1]!, C[i * 3]!, C[i * 3 + 1]!, C[i * 3 + 2]!];
+  /** Appends vertex `i` of the part, as `vert` would give it. */
+  const put = (list: number[], i: number): void => {
+    list.push(P[i * 3]!, P[i * 3 + 1]!, P[i * 3 + 2]!, N[i * 3]!, N[i * 3 + 1]!, N[i * 3 + 2]!, U[i * 2]!, U[i * 2 + 1]!, C[i * 3]!, C[i * 3 + 1]!, C[i * 3 + 2]!);
+  };
+  const nearest = (candidates: readonly Chunk[], cx: number, cy: number, cz: number): number[] => {
+    let best = candidates[0]!;
+    let bestD = Infinity;
+    for (const c of candidates) {
+      const d = boxDistance(c, cx, cy, cz);
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    let list = byChunk.get(best.id);
+    if (!list) byChunk.set(best.id, (list = []));
+    return list;
+  };
   const min = [0, 0, 0];
   const max = [0, 0, 0];
-  for (let t = 0; t < part.index.length; t += 3) {
-    const tri = [vert(part.index[t]!), vert(part.index[t + 1]!), vert(part.index[t + 2]!)];
+  for (let t = 0; t < I.length; t += 3) {
+    const ia = I[t]!;
+    const ib = I[t + 1]!;
+    const ic = I[t + 2]!;
     for (let a = 0; a < 3; a++) {
-      min[a] = Math.min(tri[0]![a]!, tri[1]![a]!, tri[2]![a]!);
-      max[a] = Math.max(tri[0]![a]!, tri[1]![a]!, tri[2]![a]!);
+      min[a] = Math.min(P[ia * 3 + a]!, P[ib * 3 + a]!, P[ic * 3 + a]!);
+      max[a] = Math.max(P[ia * 3 + a]!, P[ib * 3 + a]!, P[ic * 3 + a]!);
     }
-    let candidates = near(min, max, 0.05);
+    let candidates: readonly Chunk[] = near(min[0]!, min[1]!, min[2]!, max[0]!, max[1]!, max[2]!, 0.05);
     // Nothing near (a stray roof prop): every chunk competes for it.
-    if (candidates.length === 0) candidates = near(min, max, 6);
-    if (candidates.length === 0) candidates = chunks as Chunk[];
-    let polys: Poly[] = [tri];
+    if (candidates.length === 0) candidates = near(min[0]!, min[1]!, min[2]!, max[0]!, max[1]!, max[2]!, 6);
+    if (candidates.length === 0) candidates = chunks;
     // Small details (frames, mullions, sills) go whole to one chunk: cutting them buys nothing a viewer sees and
     // triples the triangle count. Only triangles that span a chunk boundary by a real distance are cut.
     const small = Math.max(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!) < SMALL;
+    let cuts: number[][] | null = null;
     for (let axis = 0; axis < 3 && !small; axis++) {
-      const values = new Set<number>();
+      let values: Set<number> | null = null;
       for (const c of candidates) {
-        const [centre, half] = axis === 0 ? [c.x, c.hx] : axis === 1 ? [c.y, c.hy] : [c.z, c.hz];
-        for (const v of [centre - half, centre + half]) if (v > min[axis]! + 1e-5 && v < max[axis]! - 1e-5) values.add(+v.toFixed(4));
+        const centre = axis === 0 ? c.x : axis === 1 ? c.y : c.z;
+        const half = axis === 0 ? c.hx : axis === 1 ? c.hy : c.hz;
+        for (const v of [centre - half, centre + half]) if (v > min[axis]! + 1e-5 && v < max[axis]! - 1e-5) (values ??= new Set()).add(+v.toFixed(4));
       }
-      for (const value of [...values].sort((p, q) => p - q)) polys = polys.flatMap((p) => split(p, axis, value));
+      if (values) (cuts ??= [[], [], []])[axis] = [...values].sort((p, q) => p - q);
     }
+    if (!cuts) {
+      // Nothing cuts it (most triangles): whole, to the chunk nearest its middle.
+      const cx = (P[ia * 3]! + P[ib * 3]! + P[ic * 3]!) / 3;
+      const cy = (P[ia * 3 + 1]! + P[ib * 3 + 1]! + P[ic * 3 + 1]!) / 3;
+      const cz = (P[ia * 3 + 2]! + P[ib * 3 + 2]! + P[ic * 3 + 2]!) / 3;
+      // A cut-out (the stairwell's opening through the roof deck) draws nothing.
+      if (skip?.(cx, cy, cz)) continue;
+      const list = nearest(candidates, cx, cy, cz);
+      put(list, ia);
+      put(list, ib);
+      put(list, ic);
+      continue;
+    }
+    let polys: Poly[] = [[vert(ia), vert(ib), vert(ic)]];
+    for (let axis = 0; axis < 3; axis++) for (const value of cuts[axis]!) polys = polys.flatMap((p) => split(p, axis, value));
     for (const p of polys) {
       let cx = 0, cy = 0, cz = 0;
       for (const v of p) { cx += v[0]!; cy += v[1]!; cz += v[2]!; }
       cx /= p.length; cy /= p.length; cz /= p.length;
-      // A cut-out (the stairwell's opening through the roof deck) draws nothing.
       if (skip?.(cx, cy, cz)) continue;
-      let best = candidates[0]!;
-      let bestD = Infinity;
-      for (const c of candidates) {
-        const d = boxDistance(c, cx, cy, cz);
-        if (d < bestD) { bestD = d; best = c; }
+      const list = nearest(candidates, cx, cy, cz);
+      for (let i = 1; i < p.length - 1; i++) {
+        for (const x of p[0]!) list.push(x);
+        for (const x of p[i]!) list.push(x);
+        for (const x of p[i + 1]!) list.push(x);
       }
-      let list = byChunk.get(best.id);
-      if (!list) byChunk.set(best.id, (list = []));
-      for (let i = 1; i < p.length - 1; i++) list.push(...p[0]!, ...p[i]!, ...p[i + 1]!);
     }
   }
   const keys = [...byChunk.keys()].sort((a, b) => a - b);
