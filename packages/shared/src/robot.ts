@@ -1,4 +1,5 @@
 import type { Ray, WeaponDef } from './combat';
+import { TICK_DT } from './constants';
 import type { InputCommand } from './input';
 import { Buttons } from './movement';
 import type { PhysicsWorld } from './physics';
@@ -66,7 +67,14 @@ export const ROBOT_DROWN_DEPTH = 0.35;
 export const ROBOT_DEPLOY_AHEAD = 1.3;
 /** Rounds in a full belt (its box), and the robot's light machine gun: a 7.62 mm belt-fed gun, ten rounds a second. */
 export const ROBOT_AMMO = 400;
-export const ROBOT_GUN: WeaponDef = { name: 'robot gun', kind: 'gun', damage: 24, headshot: 2, interval: 3, magazine: 0, reloadTicks: 0, range: 400 };
+/**
+ * Ticks between rounds, in turn: the server ticks at 30 Hz, so 2 then 3 averages 2.5 ticks, a steady 720 rounds a minute
+ * (a light machine gun's cyclic rate; a flat 2 or 3 would be 900 or 600).
+ */
+export const ROBOT_SHOT_GAPS: readonly number[] = [2, 3];
+/** Seconds per round, averaged over the cycle (the client spaces the report by it). */
+export const ROBOT_SHOT_PERIOD = (ROBOT_SHOT_GAPS.reduce((a, b) => a + b, 0) / ROBOT_SHOT_GAPS.length) * TICK_DT;
+export const ROBOT_GUN: WeaponDef = { name: 'robot gun', kind: 'gun', damage: 20, headshot: 2, interval: 2.5, magazine: 0, reloadTicks: 0, range: 400 };
 /** How far its rounds scatter (rad either way). */
 export const ROBOT_SPREAD = 0.012;
 /** Sitting down or standing up takes this long (ticks). */
