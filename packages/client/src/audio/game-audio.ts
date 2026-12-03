@@ -49,6 +49,8 @@ export const HANDLING_SOUNDS = ['reload-carbine', 'reload-sidearm', 'reload-shot
  * earshot (`wantDogs`), with the dog model, so they stay out of the first download.
  */
 export const DOG_SOUNDS = ['dog-bark', 'dog-growl', 'dog-whimper', 'dog-yelp', 'dog-bite'];
+/** Beach volleyball's recordings, fetched when the court first comes near (see GameAudio.wantVolley). */
+export const VOLLEY_SOUNDS = ['volley-bump', 'volley-set', 'volley-serve', 'volley-spike', 'volley-block', 'volley-sand', 'volley-whistle', 'volley-final', 'volley-clap', 'volley-cheer'];
 
 /** Share of a gunshot or blast sent to the room reverb while the listener is inside a building. */
 const ROOM_SEND = 0.5;
@@ -872,14 +874,28 @@ export class GameAudio {
     else this.play('step/concrete', at, PROFILES.step, { level: contact === 'backboard' ? 1.2 : 1.6, rate: 0.8 });
   }
 
+  /** Fetches the volleyball recordings, once: called when the court first comes near. */
+  wantVolley(): void {
+    if (this.volleyLoading || !this.bank) return;
+    this.volleyLoading = true;
+    void this.bank.load(VOLLEY_SOUNDS);
+  }
+
   /**
    * Beach volleyball: a touch on the ball (soft forearm bump to an open-hand spike), the ball into the sand, the
-   * referee's whistle, and the crowd's reaction to a point (`big` for an ace, a kill, a stuff block or a long rally).
-   * All rendered (volley-sounds.ts): we have no recordings of these.
+   * referee's whistle, and the crowd's reaction to a point (`cheer` for an ace, a kill, a stuff block or a long rally).
+   * Recordings (CC0, see CREDITS.md) once they're in; until then, or if they fail to load, the rendered stand-ins
+   * (volley-sounds.ts).
    */
   volley(kind: VolleySoundKind, at: { x: number; y: number; z: number }): void {
+    this.wantVolley();
     const bus = this.bus;
-    if (!bus) return;
+    if (!bus || !this.listener) return;
+    const recorded = VOLLEY_RECORDINGS[kind];
+    if (this.bank?.pick(recorded.name, 0)) {
+      this.play(recorded.name, at, recorded.profile, { level: recorded.level });
+      return;
+    }
     const v = (this.volleyBuffers ??= {});
     const make = (key: string, render: () => AudioBuffer): AudioBuffer => (v[key] ??= render());
     switch (kind) {
@@ -906,6 +922,7 @@ export class GameAudio {
     }
   }
 
+  private volleyLoading = false;
   private volleyBuffers: Record<string, AudioBuffer> | undefined;
 
   /** A skateboard's or bike's wheels coming down (the old game's skate-touchdown.js clack), louder for a bigger drop. */
@@ -1296,6 +1313,20 @@ export class GameAudio {
 }
 
 export type VolleySoundKind = 'bump' | 'set' | 'serve' | 'spike' | 'block' | 'land' | 'whistle' | 'final' | 'clap' | 'cheer';
+
+/** Each volleyball sound's recording, how it carries, and its level. */
+const VOLLEY_RECORDINGS: Record<VolleySoundKind, { name: string; profile: Profile; level: number }> = {
+  bump: { name: 'volley-bump', profile: PROFILES.melee, level: 0.8 },
+  set: { name: 'volley-set', profile: PROFILES.melee, level: 0.7 },
+  serve: { name: 'volley-serve', profile: PROFILES.melee, level: 0.9 },
+  spike: { name: 'volley-spike', profile: PROFILES.impact, level: 1 },
+  block: { name: 'volley-block', profile: PROFILES.impact, level: 0.9 },
+  land: { name: 'volley-sand', profile: PROFILES.step, level: 1.3 },
+  whistle: { name: 'volley-whistle', profile: PROFILES.bird, level: 0.8 },
+  final: { name: 'volley-final', profile: PROFILES.bird, level: 0.8 },
+  clap: { name: 'volley-clap', profile: PROFILES.fire, level: 0.9 },
+  cheer: { name: 'volley-cheer', profile: PROFILES.fire, level: 1 },
+};
 
 /**
  * A flare salvo, rendered once: FLARES_PER_SALVO cartridge pops FLARE_RIPPLE_TICKS apart (a sharp crack over a low

@@ -1,0 +1,18 @@
+{
+  "block": {
+    "duration": 1.1667,
+    "groundSpeed": 0.096
+  },
+  "dig": {
+    "duration": 0.3333,
+    "groundSpeed": 3.599
+  },
+  "spike": {
+    "duration": 2.0,
+    "groundSpeed": 1.811
+  },
+  "serve": {
+    "duration": 1.8,
+    "groundSpeed": 0.621
+  }
+}
