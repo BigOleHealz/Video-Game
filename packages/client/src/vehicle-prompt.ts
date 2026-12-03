@@ -1,0 +1,37 @@
+import { isAircraft, isBoat, isHimars, isTank, seatCount, VehicleModel, type VehicleState } from '@game/shared';
+import { control, holdHint, pressHint } from './input-hints';
+
+type Craft = Pick<VehicleState, 'id' | 'model' | 'police' | 'driver' | 'occupant'>;
+
+/** How long the shooting hint stays up after getting in (s). */
+export const ABOARD_HINT_SECONDS = 6;
+
+/**
+ * What Use would do at the vehicle in reach, for someone on foot: take a boat's helm (nobody stops to ask about a
+ * parked car; a boat is easy to miss as something you can drive), or ride along in any vehicle a player is driving, with
+ * how many seats are left. `taken` is how many passenger seats are filled. Null when there's nothing to say. Pure.
+ */
+export function boardPrompt(v: Craft | null, taken: number, touch: boolean): string | null {
+  if (!v) return null;
+  const use = pressHint('use', touch);
+  if (v.driver) {
+    const free = seatCount(v) - 1 - taken;
+    if (free <= 0) return null;
+    return `${use} to ride along · ${free} ${free === 1 ? 'seat' : 'seats'} free`;
+  }
+  if (!isBoat(v) || v.occupant) return null;
+  return `${use} to ${v.model === VehicleModel.JetSki ? 'ride the jet ski' : 'take the helm'}`;
+}
+
+/**
+ * For a few seconds after getting in: how to shoot out of it (the handgun out of a window or over a hull's side), and
+ * for a passenger how to get out. No window gun in an aircraft (the Black Hawk's door gunners have their own panel),
+ * or for a tank's or the HIMARS's driver (they work their own weapons), or with nothing to shoot with. Pure.
+ */
+export function aboardPrompt(v: Craft, atControls: boolean, armed: boolean, touch: boolean): string | null {
+  const window = armed && !isAircraft(v) && !(atControls && (isTank(v) || isHimars(v)));
+  const out = atControls ? null : `${control('leave', touch)} to get out`;
+  if (!window) return out ? `${pressHint('leave', touch)} to get out` : null;
+  const shoot = touch ? `${holdHint('fire', true)} to shoot` : `${holdHint('aim', false)} to aim, click to shoot`;
+  return out ? `${shoot} · ${out}` : shoot;
+}
