@@ -360,7 +360,7 @@ Every walk-in piece of furniture is a box (or a few boxes) in one untextured ver
 | `deco-e1` | Pharmacy | Harbor Key's high street | Bright aisles, a pharmacy counter at the back, a blood-pressure kiosk, a photo counter |
 | `deco-w1` (Ocean Deco) | Gun store with a range | Deep building (18 m), across from the bank | Glass display counters, a gun wall behind them (back wall), three range lanes along the long axis with booths and targets |
 | `shops-c1` | Barber (west half) and pawn shop (east half) | 20 m strip with two street doors; split by a party wall | Barber: two chairs, mirrors, a waiting bench, a pole by the door. Pawn: glass cases, guitars and TVs on the back wall, a counter cage |
-| `shops-s1` | Fish market and bait shop | Mainland waterfront by the moored cruisers | Iced display tables, a scale, chest freezers, rods and tackle on the back wall; sells your speared catch (see Interactions) |
+| `shops-s1` | Fish market and bait shop | Mainland waterfront by the moored cruisers | Iced display tables, a scale, chest freezers, rods and tackle on the back wall |
 | `shops-s2` | Laundromat (flats above) | Mainland waterfront strip | Washers along the back wall, stacked dryers, a folding table, plastic chairs, a change machine |
 | `cafe` (Mangle Café) | Cuban diner with a ventanita | Today it's empty | Counter with stools, booths along the windows, a walk-up coffee window on the street, pastry case. Different from Caffè Lanterna (Italian espresso and gelato) |
 | `garage` | Auto repair | Already a garage | A two-post lift, a car body on it (a traffic model at its lowest LOD, static), tool chests, tyre racks, an office corner |
@@ -387,7 +387,7 @@ Every walk-in piece of furniture is a box (or a few boxes) in one untextured ver
 - **Cap:** at most four instanced models per venue, loaded when the venue first comes within `INTERIOR_RANGE` and disposed with the cell.
 
 **Performance** (budgets don't move):
-- **Draws:** box furniture adds none (same soups). The retail atlas adds one material, so at most one draw per cell with a shop in range. Instanced hero models add one draw each, only inside `INTERIOR_RANGE`. The spawn view must not move: the Mangle Café is about 15 m from the perf spawn, so on Low its diner draws at the perf check. **The café diner gets a hard cap of 2 extra Low draws and 15k triangles**, measured by the draw-calls workflow and `perf/slice.spec.ts` in its PR.
+- **Draws:** box furniture adds none (same soups). The retail atlas adds one material, so at most one draw per cell with a shop in range. Instanced hero models add one draw each, only inside `INTERIOR_RANGE`. The spawn view must not move: the Mangle Café is about 20 m from the spawn, which faces it, so on Low its diner draws at the perf check. **The café diner gets a hard cap of 2 extra Low draws and 15k triangles**, measured by the draw-calls workflow and `perf/slice.spec.ts` in its PR.
 - **Triangles:** Low is about 700k of 800k at the perf spawn. Each venue is capped at 15k Low triangles inside range (product boxes are Medium-up only; on Low stock is the atlas quad). A test sums each venue's furniture triangles from the plan so a template can't creep past it.
 - **Server:** every solid piece is a static collider in every room. Templates merge rows (an aisle is one collider, not six shelves) so solid pieces per building stay within 1.5x today's. Check `new Destruction` and room start time in the container before and after (today about 28 ms); no per-tick cost.
 - **Memory:** nothing new stays loaded past the cell. The leak test's GPU-resource baseline covers the atlas and the instanced models.
@@ -399,7 +399,7 @@ Every walk-in piece of furniture is a box (or a few boxes) in one untextured ver
 - **Beach bar:** a bartender, drinks through `BARS`, patrons seated on the out-facing stools (the seated pose from blackjack), the radio playing. The pool table is decorative at first.
 - **Gun store:** a clerk. With `ARMORY=street` this is where guns and ammo are bought (the open "guns as pickups" item). The range scores shots at its targets.
 - **Pawn shop:** sells random street items and buys heist loot.
-- **Fish market:** sells your speared catch for `catchCash`, which today only pays at the reef.
+- **Fish market:** a fishmonger. Spearfishing pays the moment you land a catch (`server/src/spearfish.ts`); carrying it here to sell instead is an option for the owner.
 - **Auto repair and boat service:** pay to repair your car or boat.
 - **Diner:** a waiter, patrons in booths, food restores health (the market's snack good). Coffee from the ventanita.
 - **Barber:** the hook for the online track's character customization later; a barber and a customer in the chair now.
@@ -414,7 +414,7 @@ Every walk-in piece of furniture is a box (or a few boxes) in one untextured ver
 5. **Harbor Key and Lantern venues** (Sonnet, about 1.5 to 2, maybe two PRs): gun store and range, pharmacy, surf shop, boat service, the four households.
 6. **Towers** (Sonnet, about 1): lobbies by tenant, flat and office styles, the bank's offices.
 7. **Far windows** (Sonnet, about 0.5): venue profiles in `shop-rooms.ts`.
-8. **Staff and interactions** (Sonnet or Opus, about 0.5 to 1 each, after sign-off): keepers first, then bodega buy and hold-up, bar patrons, gun store with `ARMORY=street`, fish selling, repairs.
+8. **Staff and interactions** (Sonnet or Opus, about 0.5 to 1 each, after sign-off): keepers first, then bodega buy and hold-up, bar patrons, gun store with `ARMORY=street`, repairs.
 
 The look (1 to 7) is about 8 to 10 thread-days. Interactions are extra and come one at a time.
 
