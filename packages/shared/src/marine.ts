@@ -39,6 +39,11 @@ export const MarinePhase = {
   Frenzy: 11,
   /** A charging shark struck by a well-timed spear: it jerks away from the swimmer, drops the pass, and later circles back. */
   Flinch: 12,
+  /**
+   * A frenzied shark with its jaws in a floating body (`target` is the body's animal id): it shakes its head side to
+   * side and tears a chunk off, then peels away and comes round for another run.
+   */
+  Tear: 13,
 } as const;
 export type MarinePhase = (typeof MarinePhase)[keyof typeof MarinePhase];
 
@@ -55,8 +60,24 @@ export interface MarineSnapshot {
   yaw: number;
   /** Nose up (+) or down, radians. */
   pitch: number;
-  /** The player a shark is stalking, charging, biting or holding; 0 for none. */
+  /**
+   * The player a shark is stalking, charging, biting or holding; the body a tearing shark has its jaws in; and for a
+   * floating body, the chunks the sharks have torn off it so far. 0 for none.
+   */
   target: number;
+}
+
+/**
+ * How many chunks the sharks tear off a floating body before nothing is left of it: the bigger the animal, the more
+ * runs it takes. The server counts them and every client shrinks the body by the same amount.
+ */
+export function carcassBites(species: Species): number {
+  return species === Species.Manatee ? 9 : species === Species.Shark ? 7 : species === Species.Dolphin ? 6 : 4;
+}
+
+/** How much of a floating body is left (1 whole .. 0 eaten) after `bites` chunks. */
+export function carcassLeft(species: Species, bites: number): number {
+  return Math.max(0, 1 - bites / carcassBites(species));
 }
 
 /** Body lengths (m) and how far below the surface each keeps its back, roughly. */

@@ -133,6 +133,41 @@ describe('bomb drone', () => {
     expect(room.sim.players.get(a.id)!.pilot).toBeUndefined();
   });
 
+  it('after one goes off, clicking with the remote in hand sends up a fresh drone instead of blowing up the pilot', () => {
+    const { room, a, send, drones } = field();
+    send(a.id, 0, { select: Weapon.BombDrone });
+    send(a.id, Buttons.Rise, {}, 20);
+    send(a.id, 0, { moveZ: -1 }, 30);
+    send(a.id, Buttons.Fire);
+    send(a.id, 0);
+    expect(drones()).toHaveLength(0);
+    room.combat.takeBlasts();
+    const health = room.sim.players.get(a.id)!.health ?? 0;
+    // The remote is still in hand: a click (held for a few ticks, like a real mouse press) launches another one.
+    send(a.id, Buttons.Fire, {}, 4);
+    send(a.id, 0, {}, 2);
+    expect(room.combat.takeBlasts()).toHaveLength(0);
+    expect(drones()).toHaveLength(1);
+    expect(drones()[0]).toMatchObject({ kind: DroneKind.Bomb, state: DroneState.Flying });
+    expect(room.sim.players.get(a.id)!.pilot).toBe(drones()[0]!.id);
+    expect(room.sim.players.get(a.id)!.health).toBeGreaterThanOrEqual(health);
+    // A fresh click after letting go is what sets the new one off.
+    send(a.id, Buttons.Fire);
+    expect(drones()).toHaveLength(0);
+    expect(room.combat.takeBlasts()).toHaveLength(1);
+  });
+
+  it('a Fire held while K launches it does not set it off until it is pressed again', () => {
+    const { room, a, send, drones } = field();
+    send(a.id, Buttons.Fire, { select: Weapon.BombDrone });
+    send(a.id, Buttons.Fire, {}, 5);
+    expect(drones()).toHaveLength(1);
+    expect(room.combat.takeBlasts()).toHaveLength(0);
+    send(a.id, 0);
+    send(a.id, Buttons.Fire);
+    expect(drones()).toHaveLength(0);
+  });
+
   it('flies where its camera looks and goes off flying into a wall', () => {
     const { room, a, send, drones } = field();
     send(a.id, 0, { select: Weapon.BombDrone });
