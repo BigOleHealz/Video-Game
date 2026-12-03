@@ -31,8 +31,11 @@ export interface WreckSection {
   to: number;
 }
 
-/** What a box is: the shell's side and end walls (the client draws the curved shell over them), or a plate it draws as it is. */
-export type WreckPart = 'shell' | 'plate' | 'deck' | 'house' | 'fixture';
+/**
+ * What a box is: the shell's side and end walls (the client draws the curved shell over them), a plate it draws as it
+ * is, or furniture (bunks, lockers, tables) it draws as the real thing inside the same box.
+ */
+export type WreckPart = 'shell' | 'plate' | 'deck' | 'house' | 'fixture' | 'furniture';
 
 /** A solid box in a section's frame: u, v and y ranges, turned `turn` (rad, about +y) round its own centre. */
 export interface WreckBox {
@@ -242,6 +245,10 @@ export const WRECK_BOXES: readonly WreckBox[] = (() => {
   box(bow, 'fixture', 12.4, 13.8, -4.3, -2.9, TANK_TOP, TANK_TOP + 1.2);
   box(bow, 'fixture', 12.4, 13.8, -2.7, -1.3, TANK_TOP, TANK_TOP + 1.2);
   box(bow, 'fixture', 12.5, 13.7, -4.0, -2.5, TANK_TOP + 1.2, TANK_TOP + 2.4, 0.1);
+  // More cargo: crates broken loose in the aft hold's corner, and a pallet of sacks in the forward hold.
+  box(bow, 'fixture', -5.6, -4.4, 3.3, 4.5, TANK_TOP, TANK_TOP + 1.1, 0.2);
+  box(bow, 'fixture', -4.2, -3.2, 3.6, 4.6, TANK_TOP, TANK_TOP + 0.9, -0.3);
+  box(bow, 'fixture', 5.0, 6.4, 2.9, 4.3, TANK_TOP, TANK_TOP + 0.75, 0.05);
   // A windlass on the fo'c'sle deck.
   box(bow, 'fixture', 21, 22.6, -1.3, 1.3, FOCSLE_DECK, FOCSLE_DECK + 0.9);
 
@@ -306,6 +313,19 @@ export const WRECK_BOXES: readonly WreckBox[] = (() => {
   // The bridge roof, and the console along the front windows.
   box(st, 'deck', H.u0, H.u1, H.v0, H.v1, bTop, BRIDGE_TOP);
   box(st, 'fixture', H.u1 - W - 0.75, H.u1 - W, -2.6, 2.6, DECK_A_TOP, DECK_A_TOP + 1.05);
+  // Furniture: deck A's crew bunks and lockers along the sides and a mess table at the back, the bridge's chart
+  // table, and in the engine room grated catwalks along both sides over the machinery.
+  const iv = H.v1 - W;
+  box(st, 'furniture', -23.65, -21.65, iv - 0.95, iv, MAIN_DECK, MAIN_DECK + 1.75);
+  box(st, 'furniture', -21.25, -19.25, iv - 0.95, iv, MAIN_DECK, MAIN_DECK + 1.75);
+  box(st, 'furniture', -20.6, -17.8, -iv, -iv + 0.5, MAIN_DECK, MAIN_DECK + 1.95);
+  box(st, 'furniture', -23.6, -22.4, -0.5, 0.9, MAIN_DECK, MAIN_DECK + 0.78);
+  box(st, 'furniture', -20.5, -19.3, 2.6, 3.6, DECK_A_TOP, DECK_A_TOP + 1.0);
+  for (const side of [-1, 1]) {
+    const v0 = side > 0 ? 3.55 : -hullHalfBeam(-20) + SHELL;
+    const v1 = side > 0 ? hullHalfBeam(-20) - SHELL : -3.55;
+    box(st, 'fixture', -23.6, -9.2, v0, v1, 3.45, 3.55);
+  }
   // The funnel.
   box(st, 'fixture', -22.6, -19.8, -1.25, 1.25, BRIDGE_TOP, BRIDGE_TOP + 3.2);
   return out;
