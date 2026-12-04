@@ -1,7 +1,8 @@
 import { Chain, type Bus } from './chain';
 import type { SoundBank } from './sound-bank';
 import { closingSpeed, dopplerFactor, PROFILES, placement, type Listener } from './spatial';
-import { boatSpec, isAircraft, isBoat, VehicleModel } from '@game/shared';
+import { boatSpec, isAircraft, isBoat, subSubmerged, VehicleModel } from '@game/shared';
+import { SubVoice } from './sub-hum';
 import { boatEngine, engineState, jetskiEngine, jetskiRev, hullWash, tankEngine, tankLayers, trafficEngine, squealOn, type BoatEngine } from './vehicle-sound';
 
 export interface CarSound {
@@ -40,7 +41,7 @@ export interface CarSound {
 export function boatKind(model: number | undefined): BoatEngine {
   if (model === VehicleModel.JetSki) return 'jetski';
   if (model === VehicleModel.Paloma) return 'inboard';
-  // The submarine's electric thrusters: the inboard's low hum is the nearest of the three.
+  // The submarine has its own synthesised drive (sub-hum.ts); this is only a fallback.
   if (model === VehicleModel.Sub) return 'inboard';
   return 'outboard';
 }
@@ -199,7 +200,7 @@ class Voice {
 }
 
 export class EngineSounds {
-  private voices = new Map<number, Voice>();
+  private voices = new Map<number, Voice | SubVoice>();
   private lastListener: { x: number; z: number } | null = null;
   private velocity = { x: 0, z: 0 };
 
@@ -223,7 +224,7 @@ export class EngineSounds {
     // Voices built before the recordings decode would stay silent for good.
     if (!this.bank.has('engine-sedan') || !this.bank.has('engine-supercar')) return;
     // Boats and the tank load theirs the first time one is moving within earshot, and stay silent until they land.
-    const boatReady = (c: CarSound): boolean => boatSounds(boatKind(c.model)).every((n) => this.bank.has(n));
+    const boatReady = (c: CarSound): boolean => c.model === VehicleModel.Sub || boatSounds(boatKind(c.model)).every((n) => this.bank.has(n));
     const tankReady = TANK_ENGINE_SOUNDS.every((n) => this.bank.has(n));
     if (this.lastListener && dt > 0) {
       const k = Math.min(1, dt * 6);
@@ -237,6 +238,7 @@ export class EngineSounds {
     for (const c of all) {
       const heard = c.id === driving || ((Math.abs(c.speed) > 0.5 || c.driver !== 0) && Math.hypot(c.x - listener.x, c.z - listener.z) < RANGE);
       if (!heard || c.wrecked) continue;
+      if (c.model === VehicleModel.Sub) continue;
       if (isBoat(c)) this.want(boatSounds(boatKind(c.model)));
       else if (c.model === VehicleModel.Tank) this.want(TANK_ENGINE_SOUNDS);
     }
@@ -254,8 +256,23 @@ export class EngineSounds {
     }
     for (const { c } of candidates) {
       let v = this.voices.get(c.id);
+      if (c.model === VehicleModel.Sub) {
+        // The sub's drive is synthesised (sub-hum.ts): nothing to download.
+        if (v && !(v instanceof SubVoice)) {
+          v.release();
+          v = undefined;
+        }
+        if (!v) {
+          v = new SubVoice(this.bus, c.id);
+          this.voices.set(c.id, v);
+        }
+        const own = c.id === driving;
+        const doppler = own ? 1 : dopplerFactor(closingSpeed(listener, c, -Math.sin(c.yaw) * c.speed - this.velocity.x, -Math.cos(c.yaw) * c.speed - this.velocity.z));
+        (v as SubVoice).update(c, subSubmerged(c), own, listener, doppler);
+        continue;
+      }
       const boat = isBoat(c) ? boatKind(c.model) : null;
-      if (v && v.boat !== boat) {
+      if (v && (v instanceof SubVoice || v.boat !== boat)) {
         v.release();
         v = undefined;
       }
