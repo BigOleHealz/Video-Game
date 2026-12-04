@@ -903,6 +903,111 @@ A dark, branching tunnel network bored into the reef wall, separate from the Arc
 3. Reward: about $15k plus a weapon case, once per player every 20 minutes. Bigger, smaller, or first-come only (more competitive, more griefing)?
 4. Name on the map: "Blackwater Caves" unless you prefer another.
 
+### Boat rod fishing (spec, not built)
+
+The owner's ask (2026-12-04): "drive out on boats and go fishing". Rod and reel fishing from any boat (or a pier), built on the species table (`shared/src/spearfish.ts`, `docs/FISH.md`) and the **fish market** spec above, so a rod catch goes into the same catch bag and sells at the same stall. **Spec only. Nothing here is built until the owner says go.** The fish market (its bag, prices and stall) is a hard dependency: build it first, or as phase R0 of this.
+
+**Phases** (the owner's priorities first)
+- **R1 Core loop:** a rod, cast, wait, bite, the tension fight, landing the fish into the bag. Fishing from any boat seat or a pier end.
+- **R2 Where to fish:** fishing grounds by habitat (reef, wreck, shelf rim, offshore), bottom fishing against trolling, the boat fishfinder, bird flocks over feeding tuna, a fishing charter boat at the East Quay rental berths.
+- **R3 Payoff:** record-sized fish only a rod finds, a trophy wall at the stall, a room leaderboard, and per-account bests.
+- **R4 Tournaments:** a 10-minute room event, entry fee into a pot, heaviest single fish wins.
+- **Later (not v1):** gear progression (R5), crew play and rod holders (R6), shark steals and dynamite fishing (R7). Phone controls are in R1, not later: every action needs a phone button from day one.
+
+**R1. The core loop**
+1. **Get a rod.** A rod is a holster item (the Tab selector, `#630`): bought at the fish market stall for $100 and kept for the session, or lent free with the fishing charter (R2). It is not a weapon; with it out, the fire button casts and reels.
+2. **Cast.** Hold fire to charge (a power arc on the HUD), release to cast in the aim direction: 8 to 35 m from a boat or pier, further with better gear later. The lure splashes and sinks to the chosen depth: **bottom** (it sinks to the seabed, for reef and wreck fish) or **mid-water** (it stops at 8 m, for pelagics). The scroll wheel or a phone toggle picks which before the cast. You can't cast while driving a moving boat, swimming, or from the street (the lure must land in water deeper than 1.5 m).
+3. **Wait for a bite.** The server rolls a bite chance once a second from the fishing ground under the lure (R2 sets the odds; R1 ships with one table for the whole sea). Typical waits: 5 to 25 s. A nibble first (the bobber dips, a tick sound, the rod tip twitches), then a strike: "Fish on!". Holding fire within 1.5 s of the strike sets the hook; miss it and the fish is gone.
+4. **Fight.** Hold fire to reel, let go to give line. A tension bar sits by the crosshair, green to red:
+   - Reeling while the fish swims away raises tension; reeling while it tires or turns brings line in.
+   - **Snap:** tension at 100% for 0.4 s breaks the line (fish and lure lost).
+   - **Throw:** tension under 10% for 2.5 s lets the hook fall out.
+   - **Runs:** every few seconds the fish surges, telegraphed by a shake and a "RUN" cue, and line screams off. Ease off during a run, reel hard between them.
+   - **Leaps:** marlin, tuna, barracuda and amberjack jump clear of the water on runs (client-only animation from the fight state). A marlin fight lasts about 90 s; a snapper about 10 s.
+   - **Line out:** the spool holds 200 m; a fish that runs it out snaps the line. A boat driver can chase the fish to win line back (a real tactic, and a reason to fish with a friend).
+   - **Steer:** moving the aim left or right of the fish's bearing turns it and tires it faster (a small stamina bonus, optional on phones).
+5. **Land it.** When the line is under 3 m the fish is at the boat; it is gaffed automatically and goes into the catch bag (fish market rules: 60 kg or 8 fish). A marlin or bluefin is a **trophy haul** under the market spec. A full bag: the fish is released with "Bag full, sell your catch", after you still see its length and weight. Landing shows the same "Caught!" banner as spearfishing (species, cm, kg, value, trophy and record flags).
+
+**The fight model** (`shared/src/fishing.ts`, pure and deterministic)
+- Each hooked fish gets a seed from the room RNG. Its species and length come from the bite roll; from those come `stamina` (proportional to weight), `pull` (top swim speed against the line), `runEvery` and `runPower` per species (a table appended beside `FISH`, never reordered: wire indices).
+- State per angler: `lineOut` (m), `tension` (0..1), `stamina`, `bearing` (where the fish is, relative to the rod tip), `runTicks`, and the snap and slack timers. One `fightStep(state, reel, aimYaw, boatVelocity, dt)` updates it. The server runs it every tick for each fighting angler.
+- **Prediction:** the reel is the fire button, already in the input stream, so the angler's client runs the same `fightStep` on its own inputs and replays unacknowledged ones on each correction, as movement does. The tension bar never lags by a round trip. The server's result (landed, snapped, thrown) is authoritative; a mismatch is rare because the fight depends only on the seed and the inputs.
+- **Bite roll:** `biteChance(ground, method, lureDepth, boatSpeed, tick)` and `rollFish(ground, method, rng)` return a species and length. Lengths reach the top of `sizeCm`, which school fish never do (they are 0.84 to 1.08 of `length`), so the record fish of every species come from the rod.
+- **Rod fish are not school fish.** A hooked fish is a new, virtual fish drawn from the ground's table, not one of the `SCHOOLS` fish. Nothing changes in the spearfishing wire (still one byte per fish key, `FISH_TOTAL <= 255`), spearfishing stock is untouched, and a lure can hook a tuna where no school happens to be. A school near the lure raises the odds for its species (its pose is a pure function of the tick, so the server checks this cheaply), and the fish on the line is drawn with that species' model.
+
+**R2. Where to fish**
+- **Fishing grounds** (`shared/src/fishing-grounds.ts`): areas in world coordinates with a species table each, reusing the layout's constants so they follow the world: **the bay and patch reefs** (snapper, grouper, coral fish, spadefish; bottom), **the wreck** (grouper, amberjack, barracuda, the biggest groupers; bottom), **the shelf rim** (mackerel, trevally, amberjack, barracuda; trolling or mid-water), **offshore past the drop-off** (yellowfin, bluefin, marlin; trolling), and **piers** (snapper, coral fish, mackerel only, slow bites). The seabed depth under the lure (the existing seabed query) decides bottom fishing reach: a bottom rig can't reach past 60 m.
+- **Trolling:** with the lure set to mid-water, a boat moving at 3 to 9 m/s drags it behind and the odds for pelagics triple; faster than 12 m/s and nothing bites. The angler is a passenger, or the driver with the boat at trolling speed (driving and trolling at once is allowed, but a strike must be fought from a stopped helm or by a passenger).
+- **Fishfinder:** a HUD panel while aboard any boat with a rod out: a scrolling sonar strip with the seabed profile under the hull, marks for school fish within 40 m (real `SCHOOLS` poses) and a depth readout. It is a canvas on the HUD, no 3D. The full map shows the grounds as soft tinted areas with names ("Wreck grounds", "Blue water") once you own a rod.
+- **Bird flocks:** every few minutes one offshore ground gets a **feeding frenzy**: a gull flock (the existing `birds.ts` flocks, a second offshore flock with its own perches on the water) wheels and dives over a patch about 40 m across for 90 s, with white-water splashes. Bites there are five times as likely and favour yellowfin and bluefin. Visible from about 400 m. The frenzy's place and time are a pure function of the tick and the room seed, so nothing is streamed.
+- **Fishing charter:** one speedboat (the ZEFIRO model we already have) added to `RENTAL_BERTHS` beside the jet skis, hired like them ($100 plus a $200 deposit), with two rods lent while hired. Rod holders on the transom are drawn in code. No new boat model in v1 (see the open questions).
+
+**R3. Payoff**
+- **Sale:** everything goes through the fish market spec unchanged: same bag, same `fishPrice`, same stall, the same "Keep trophies" button.
+- **Records:** a fish within 3% of its species' top `sizeCm` is a **record** (its own banner and a fanfare). Rod-only, so fishing has a prize spearfishing can't reach.
+- **Trophy wall:** at the stall, a board showing the room's heaviest fish of each species today (name, kg, the angler's display name), redrawn as a canvas texture when it changes. The heaviest fish ever landed in the room also hangs on the stall's hook rack as a model (the species GLB, already loaded nearby).
+- **Leaderboard:** a "Fishing" tab on the existing scoreboard: heaviest fish, total kg and dollars sold this session per player. Per-account bests (heaviest per species) go through the progress interface (Online-ready rule 5), saved async outside the tick; guests keep session bests only. A cross-room, all-time board waits for accounts to be configured (O2).
+
+**R4. Tournaments**
+- Any player at the stall can call one (cooldown 20 minutes per room), or the room starts one every 30 minutes while at least 2 players own rods. A 2-minute warning banner for everyone, then a **10-minute** window.
+- Entry is $100 at the stall during the warning; the house adds $500. The heaviest single fish **landed** during the window (weighed by the server on landing, not on sale) wins the pot; second gets the entry fees back. A live top-3 strip on the HUD for entrants. Ties go to whoever landed first.
+- On in free-roam rooms; off in zombie rooms (fishing itself stays on there).
+
+**Later phases (R5 to R7)**
+- **R5 Gear:** rods (spinning $100: 35 m cast, 30 kg drag; deep-sea $1,500: 50 m, 80 kg, 400 m spool; fighting chair on the charter, stamina drains faster). Lures pick the species: a jig for reef, a skirted trolling lure for marlin, live bait for anything at slower bites. Saved per account through the same unlocks interface.
+- **R6 Crew:** rod holders on the charter: up to two trolling rods set while driving; on a strike, the rod bends and anyone aboard presses the interact button to take it. A big fish **tows the boat**: a pull on the hull toward the fish, computed in shared from the fight state so the driver's prediction includes it (this is why it waits: it touches boat prediction and needs the full suite).
+- **R7 Chaos:** **shark steals**: hooked fish fought inside a shark area (the marine unit's sharks, `server/src/marine.ts`) can be hit by a shark mid-fight, leaving a head worth 20%, and a shark can take the whole fish if you reel too slowly. **Dynamite fishing:** a grenade, C4 or mine set off in water kills fish in a 12 m radius: virtual fish float up as pickups (touch to bag, any swimmer or boat), school fish in range are marked speared. Seen by a police boat, it is a crime (1 star; police are per-player opt-in as today).
+
+**Controls**
+| Action | Keyboard and mouse | Phone |
+|---|---|---|
+| Rod out | Tab holster (rod slot) | Holster wheel |
+| Bottom or mid-water | Scroll wheel while not cast | DEPTH chip beside the fire button |
+| Cast | Hold fire to charge, release | Hold CAST (the fire button relabels), release |
+| Set the hook | Hold fire on the strike | Hold REEL |
+| Reel / give line | Hold fire / release | Hold REEL / release; the button's ring shows tension and pulses red near a snap |
+| Steer the fish | Aim left or right | Look drag (optional) |
+| Reel in an unhooked lure | Hold fire | Hold REEL |
+| Cancel cast | Holster or a holster key | Holster wheel |
+| Take a rod from a holder (R6) | Interact | the interact button |
+
+All prompts go through `input-hints.ts` ("Hold fire to reel" prints the touch label on a phone). Haptics on Android via `navigator.vibrate` on strikes and near-snaps; iPhone Chrome has no vibration API, so the ring and a sound carry it there.
+
+**Server and network design** (Online-ready rules apply)
+- `server/src/fishing.ts`, a room-owned `Fishing` like `Spearfish`: per-angler cast state, the fight step, bite rolls once a second, grounds, frenzy schedule, tournament; disposed through the room. It hands landed fish to `FishMarket.store(id, catch)` and pays nothing directly.
+- **Messages** (appended at the next free type, one round-trip test, one protocol bump, taken last on a fresh rebase because sibling specs bump too): `FishingAction` client to server (cast with power and depth mode, cancel); `FishingState` server to the angler on change (lure landed point, hooked with the fight seed, species and length, landed or lost with the reason); `FishingEvent` to the room on change (a landing worth a banner, records, frenzy start, tournament state and its top 3 with names, never in the snapshot). The client never sends a fish, a length or a price.
+- **Snapshot:** per player, only while fishing, a 2-bit state (idle, cast, hooked, landing) plus the lure's offset from the player (two bytes, quantized), so others see the line and the splashing fish at 15 Hz. No strings, nothing for non-anglers.
+- **Server checks:** a living player with a rod out, in water reach (boat seat, pier end, or standing in shallows), the lure point in water; casts rate-limited; the fight runs only on the server's copy.
+- **Tick cost:** a fighting angler costs one `fightStep` (a few dozen flops); a waiting angler costs one bite roll a second, folded into the once-a-second step. Measure with `pnpm perf:server` with 10 bots fishing; it should not move the mean tick.
+- **Death and leaving:** dying, leaving or entering a vehicle's helm mid-fight loses the fish; the bag follows the fish market's rules.
+
+**Assets** (budget-aware)
+- **Rod and reel:** one free model (CC0 first, else CC BY), about 3k triangles, one material, about 0.15 MB built, loaded on first rod equip so it costs nothing at spawn. Recorded in `CREDITS.md`.
+- **Line:** one thin line or ribbon per angler with a sag, drawn from the rod tip to the lure (one draw each, client-only). **Lure and bobber:** tiny merged meshes in code.
+- **Fish on the line:** the existing species GLBs; the jumping fish is a single instance per fight.
+- **Birds:** the existing gull model and flock system. **Splashes:** the existing water spray particles. **Charter rod holders:** code-built cylinders on the speedboat.
+- **Sound (CC0):** cast whoosh, reel click, drag scream, line snap, splash, gaff. Each credited.
+- No new boat model in v1, no lights (the point-light pool and `lightKeyChanges` stay unchanged).
+
+**Performance.** Nothing new at the Low spawn view, so the 800k triangle and 270 draw-call marks don't move; the rod loads lazily, the line and lure are 2 draws per visible angler, the frenzy is the existing flock. The fishfinder is a HUD canvas updated at 10 Hz only while shown. The first download doesn't grow (rod, sounds and the charter's rod holders load on first use). Server: as above, measured.
+
+**Tests**
+- Shared: `fightStep` (snap, slack throw, runs, line out, landing distance; same seed and inputs give the same outcome on server and client), `biteChance` and `rollFish` per ground (no reef fish offshore, trolling speed window), record lengths, the frenzy schedule is a pure function of tick and seed, codec round trips.
+- Server: cast checks (no cast on land, while driving, under water), bite roll timing, the fight landing into the bag, a full bag releasing the fish, losing the fish on death, tournament entry, scoring and payout once, a double claim doing nothing.
+- E2E: two real clients on the charter, one driving and one trolling; a scripted strike, the angler fights and lands it, the other sees the line, the jump and the banner. Screenshots: casting from the boat, the tension bar mid-run, a marlin leap, the fishfinder, a frenzy from 200 m, the trophy wall, the phone controls (CAST and REEL), the tournament strip.
+
+**Open questions for the owner** (recommended answer first; these are built if unanswered)
+1. **Build order:** build the fish market first, then fishing on top? Recommended yes: fishing pays nothing without it.
+2. **Rod:** buy at the stall for $100 (kept for the session), or free for everyone? Recommended $100, plus free loan rods with the charter.
+3. **Fishing boat:** reuse the speedboat as the charter, or source a real centre-console sportfisher model? Recommended: reuse now, and look for a free CC sportfisher model later (cost: one boat model at about 1 MB, loaded on sight).
+4. **Fight feel:** one button (hold to reel) with tension, as specced, or a richer reel plus drag-setting control? Recommended one button; it works the same on a phone.
+5. **Fishing from piers and the shore:** allowed (reef fish only, slow) or boats only? Recommended allowed: it teaches the game before the boat trip.
+6. **Overfishing:** soft depletion (a ground's odds drop 10% per fish landed there in 5 minutes, recovering over 10) to stop one spot being camped? Recommended yes.
+7. **Tournaments:** $100 entry plus a $500 house pot, every 30 minutes, 10 minutes long? Numbers are one table.
+8. **Dynamite fishing (R7):** a police crime and kills school fish too? Recommended yes to both.
+
+**Rough size.** R1 core loop with the fight model, prediction, codec and protocol bump, rod model and phone controls: about three days (medium-high risk: it adds a predicted mini-sim). R2 grounds, trolling, fishfinder, frenzy and charter: about two days. R3 records, trophy wall, leaderboard and account bests: about a day and a half. R4 tournaments: about a day. R5 to R7: about a day each, with R6's boat towing the riskiest (boat prediction; label `full-ci`). On top of the fish market's two to three days.
+
 ## Risks
 
 | Risk | Why it matters | What we do |
