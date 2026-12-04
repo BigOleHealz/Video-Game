@@ -5740,10 +5740,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
     }
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
-    // The cash truck's armoured box rides its cab, drawn only while the cab is (its own model, not a stand-in while it loads).
+    // The cash truck's armoured box rides its cab, drawn only while the cab is (its own model, not a stand-in while that loads).
     truckCar = truckState?.vehicle ? carPoses.find((c) => c.id === truckState!.vehicle) : undefined;
     truckWhy.shown = !!truckCar && shownCars.includes(truckCar);
-    truckWhy.cab = !!truckCar && fleets[styleIndexFor(truckCar.id, truckCar.police, profile.carStyles)]!.loaded;
+    // Its own model, or the stand-in when that model will never come (no built assets: dev capsules, e2e).
+    const truckFleet = truckCar ? fleets[styleIndexFor(truckCar.id, truckCar.police, profile.carStyles)]! : undefined;
+    truckWhy.cab = !!truckFleet && (truckFleet.loaded || !haveAssets || !assets.has(truckFleet.style.model));
     const truckShown = truckCar && truckWhy.shown && truckWhy.cab ? fleet.bodyMatrix(truckCar, truckBody) : null;
     truckView.update(hideTraffic ? null : truckShown, truckState?.phase === TruckPhase.Open, truckState?.bags ?? 0, frameDt);
     props?.cullPalms(camera);
