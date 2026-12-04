@@ -573,6 +573,16 @@ export class Combat {
   private nextRocket = 1;
   /** Fire in the buildings (building-fire.ts): blasts and the flamethrower may set them alight. Set by the room. */
   buildingFire?: { blast(x: number, y: number, z: number, power: number, tick: number, by: number): void; spray(x: number, y: number, z: number, tick: number, by: number): void };
+  /**
+   * The cash truck (armored-truck.ts): its armour, its run-flat tyres, who attacks it and the blasts that might open its
+   * doors. Set by the room; unset, every vehicle is an ordinary one.
+   */
+  truck?: {
+    armor(id: number, kind: DamageKind): number;
+    hit(id: number, attacker: number, tick: number): void;
+    tyre(id: number, wheel: number): boolean;
+    blast(x: number, y: number, z: number, attacker: number, tick: number): void;
+  };
   /** Grenades and Molotovs in the air, and the fires they start (throwables.ts). */
   readonly throwables: Throwables;
   /** C4 and landmines out in the room (charges.ts). */
@@ -2116,6 +2126,8 @@ export class Combat {
     const side = dx * Math.cos(v.yaw) - dz * Math.sin(v.yaw);
     const wheel = wheelHit(along, side, at[1] - v.y, CHEETAH.axles, CHEETAH.halfWidth);
     if (!wheel || (v.flats ?? 0) & wheel) return 0;
+    // The cash truck's run-flats take several rounds each.
+    if (this.truck && !this.truck.tyre(id, wheel)) return 0;
     v.flats = (v.flats ?? 0) | wheel;
     return wheel;
   }
@@ -2293,6 +2305,10 @@ export class Combat {
     if (!v || v.wrecked) return;
     // Armour (armor.ts): the Humvee shrugs off most of it, the tank all but explosions.
     amount *= armorFactor(v, kind);
+    if (this.truck) {
+      amount *= this.truck.armor(id, kind);
+      this.truck.hit(id, attacker, tick);
+    }
     if (amount <= 0) return;
     if (attacker && attacker !== v.driver) this.vehicleAttacker.set(id, attacker);
     v.health = Math.max(0, (v.health ?? VEHICLE_HEALTH) - amount);
@@ -2313,6 +2329,7 @@ export class Combat {
     // `reach` scales how far it reaches (a HIMARS warhead's against a rocket's), `power` how hard it hits.
     const radius = BLAST_RADIUS * reach;
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
+    this.truck?.blast(x, y, z, attacker, tick);
     this.charges.caughtIn(x, y, z, tick);
     this.drones.caughtIn(x, y, z, tick, attacker);
     this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS * reach);

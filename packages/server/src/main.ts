@@ -46,6 +46,10 @@ const [gx, gy, gz, gr] = (process.env.GLASS_AT ?? '').split(',').map(Number);
 const [fx, fy, fz, fs] = (process.env.FIRE_AT ?? '').split(',').map(Number);
 const fireAt = process.env.FIRE_AT && [fx, fy, fz, fs].every(Number.isFinite) ? { x: fx!, y: fy!, z: fz!, tick: Math.round(fs! * TICK_HZ) } : undefined;
 const glassAt = process.env.GLASS_AT && [gx, gy, gz, gr].every(Number.isFinite) ? { x: gx!, y: gy!, z: gz!, r: gr! } : undefined;
+// TRUCK_FIRST=seconds: how soon each room's first cash truck leaves the bank (local testing; default 3 minutes).
+const truckFirstSeconds = process.env.TRUCK_FIRST ? Number(process.env.TRUCK_FIRST) : undefined;
+// TRUCK_OPEN=1: each truck stops with its doors open as it leaves (the e2e grab test).
+const truckOpen = process.env.TRUCK_OPEN === '1';
 // DOG_AT=x,z[,yaw] ties one dog up there (the e2e dog test shoots a dog that stays put).
 const [dx, dz, dyaw] = (process.env.DOG_AT ?? '').split(',').map(Number);
 const dogAt = Number.isFinite(dx) && Number.isFinite(dz) && process.env.DOG_AT ? { x: dx!, z: dz!, yaw: Number.isFinite(dyaw) ? dyaw! : 0 } : undefined;
@@ -85,7 +89,7 @@ archMesh(ARCH_COLLISION_CELL);
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
 
-const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
+const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
 console.log(`${accessCode ? 'Access code required. ' : ''}Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

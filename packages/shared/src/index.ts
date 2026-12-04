@@ -20,6 +20,7 @@ export * from './dents';
 export * from './crush';
 export * from './drive-by';
 export * from './tyres';
+export * from './armored-truck';
 export * from './runover';
 export * from './sim';
 export * from './carjack';

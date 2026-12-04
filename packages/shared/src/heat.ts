@@ -31,6 +31,10 @@ export const HEAT_POINTS = {
   demolition: 2,
   /** Bringing a building's floors down (owner's rule: about like a bank job). */
   collapse: 6,
+  /** Attacking the cash truck (the first shot, ram or blast on it): two stars at once. */
+  truckHit: 3,
+  /** Blowing the cash truck's doors: on top of the attack, four stars (roadblocks). */
+  truckBreach: 7,
 } as const;
 export type Crime = keyof typeof HEAT_POINTS;
 

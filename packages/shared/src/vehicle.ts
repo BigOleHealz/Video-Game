@@ -369,8 +369,21 @@ export const POLICE_CAR: CarSpec = car('police', 1700, 17000, 220000, 42);
  */
 export const SUPERCAR_IDS = 3;
 
+/**
+ * The cash truck's vehicle ids (armored-truck.ts): a block of its own, clear of traffic (which wraps below 0xe000), the
+ * police cruisers, patrol boats, dogs and helicopters. One truck runs at a time; the id moves on for each run so a
+ * client never mistakes a new truck for the last one's wreck.
+ */
+export const ARMORED_TRUCK_ID_BASE = 0xec00;
+export const ARMORED_TRUCK_IDS = 16;
+/** The class (CAR_CLASSES) the truck drives and is cut as: the pickup. */
+export const ARMORED_TRUCK_CLASS = 4;
+export const isArmoredTruckId = (id: number): boolean => id >= ARMORED_TRUCK_ID_BASE && id < ARMORED_TRUCK_ID_BASE + ARMORED_TRUCK_IDS;
+
 /** Which of CAR_CLASSES a car is: stable for a car id, spread so neighbouring ids differ, weighted by TRAFFIC_SHARES. */
 export function carClassIndex(id: number): number {
+  // The cash truck (armored-truck.ts) is a pickup underneath: its chassis, cab and seat.
+  if (isArmoredTruckId(id)) return ARMORED_TRUCK_CLASS;
   // The layout's own cars (the spawn's and Club Lucero's) and the casino's turntable cars are Cheetahs.
   if ((id >= 1 && id <= SUPERCAR_IDS) || isShowroomCar(id)) return 0;
   let total = 0;
