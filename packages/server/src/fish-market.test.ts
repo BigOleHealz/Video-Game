@@ -99,7 +99,8 @@ describe('FishMarket', () => {
     room.fishMarket.store(id, snapper);
     room.fishMarket.sell(id, FishSale.All);
     expect(room.economy.cash(id) - first).toBeLessThan(fishValue(snapper));
-    for (let i = 0; i < 30 * 200; i++) room.step();
+    // Recovery runs inside the market's own step; call it directly rather than ticking the whole room 6000 times.
+    for (let t = room.tick + 1; t <= room.tick + 30 * 200; t++) room.fishMarket.step(t);
     const before = room.economy.cash(id);
     room.fishMarket.store(id, snapper);
     room.fishMarket.sell(id, FishSale.All);

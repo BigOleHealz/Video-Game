@@ -9,7 +9,7 @@ import { BANK_DOOR } from '../bank/geometry';
 import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
 import { DIVE_TOWER } from '../dive';
-import { FISHMONGER } from '../fish-market';
+import { FISHMONGER } from './fish-stall';
 import { CAVE_NAME, CAVE_SITE } from '../sea-caves';
 import { ARCH_CENTRE } from '../sea-arches';
 import { DEBRIS_SITE } from '../debris-field';

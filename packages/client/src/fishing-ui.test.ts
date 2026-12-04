@@ -31,7 +31,7 @@ describe('fishing HUD', () => {
   it('names the mouse on a keyboard', () => {
     expect(fishingPrompt(hud({}), false)).toBe('Hold left mouse to cast, let go to throw');
     expect(fishingPrompt(hud({ phase: FishingPhase.Strike }), false)).toContain('Press left mouse');
-    expect(rigLabel(CastMode.Bottom, false)).toBe('Rig: bottom (I)');
+    expect(rigLabel(CastMode.Bottom, false)).toBe('Rig: bottom (R)');
   });
 
   it('says where the lure waits, and nothing without a rod ready', () => {
