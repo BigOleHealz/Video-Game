@@ -6,7 +6,7 @@ import { ALARM_PANEL, BANK_DESK, DROP_OFFS, DROP_RADIUS, inBankLobby, inManagerO
  *
  * Two jobs share the branch. The teller job: rob the counter, wait out the alarm while the teller gets the cash,
  * then collect it. The vault job: drill the door (it jams twice and needs restarting) or plant a charge, bag cash
- * carts and gold bars, and carry the bag to a drop-off. Cutting the alarm panel first keeps a drill quiet for a
+ * carts and gold bars; each pays out the moment it is grabbed, with no drop-off to reach. Cutting the alarm panel first keeps a drill quiet for a
  * while. Hostages crouch while the alarm sounds, and bolt if no robber watches the lobby.
  *
  * The quiet way in: aim a gun inside to hold the branch up (everyone gets down, and the silent alarm goes off
@@ -43,7 +43,6 @@ export const DIAL_MISSES = 3;
 /** A Dial action with this `item` puts the keycard in and starts cracking. */
 export const DIAL_START = 255;
 export const GRAB_SECONDS = 1.5;
-export const BAG_CAPACITY = 2000;
 export const CHARGE_RADIUS = 3.4;
 export const CHARGE_DAMAGE = 70;
 /** A drill after the alarm is cut stays quiet this long. */
@@ -251,7 +250,6 @@ export function bankPrompt(view: BankView, you: BankYou, self: number, x: number
   if (you.bagging >= 0) return { action: null, label: '', detail: 'Bagging…' };
   const item = lootInReach(x, z, view.loot);
   if (!item) return null;
-  if (you.bag + item.value > BAG_CAPACITY) return { action: null, label: '', detail: `Bag full · $${you.bag} · Get to a drop-off` };
   const what = item.kind === 'gold' ? 'gold bar' : 'cash cart';
-  return { action: 'grab', item: item.id, label: `Bag ${what}`, detail: `Bag ${what} · $${item.value}` };
+  return { action: 'grab', item: item.id, label: `Take ${what}`, detail: `Take ${what} · $${item.value}` };
 }
