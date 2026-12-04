@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { float, normalView, positionLocal, positionViewDirection, uniform, vec3 } from 'three/tsl';
+import { attribute, float, normalView, positionLocal, positionViewDirection, uniform, vec3 } from 'three/tsl';
 import { CAVE_COLLISION_CELL, CAVE_NODES, CAVE_POCKETS, CAVE_SITE, caveDark, caveMeshSteps, cavePocketAt, caveStone, type CaveMesh, type CaveNodeName } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { archesQuality, enclosure, TriplanarRock, type ArchesQuality } from './arches-view';
@@ -32,17 +32,20 @@ export function* caveGeometrySteps(cell: number): Generator<void, THREE.BufferGe
   const n = g.getAttribute('normal') as THREE.BufferAttribute;
   const count = p.length / 3;
   const shade = new Float32Array(count);
+  const deep = new Float32Array(count);
   const band = new Float32Array(count);
   for (let i = 0; i < count; i++) {
     const x = p[i * 3]!;
     const y = p[i * 3 + 1]!;
     const z = p[i * 3 + 2]!;
-    // Shut in by the stone round it, and darker the further in along the tunnels (no daylight gets round the bends).
-    shade[i] = Math.max(enclosure(x, y, z, n.getX(i), n.getY(i), n.getZ(i), caveStone), caveDark(x, y, z));
+    // Shut in by the stone round it (crevices), and how far in along the tunnels it is (no daylight round the bends).
+    shade[i] = enclosure(x, y, z, n.getX(i), n.getY(i), n.getZ(i), caveStone);
+    deep[i] = caveDark(x, y, z);
     band[i] = Math.floor(y / 2.6);
     if (i % 150 === 149) yield;
   }
   g.setAttribute('shade', new THREE.BufferAttribute(shade, 1));
+  g.setAttribute('deep', new THREE.BufferAttribute(deep, 1));
   g.setAttribute('band', new THREE.BufferAttribute(band, 1));
   g.computeBoundingSphere();
   g.computeBoundingBox();
@@ -72,25 +75,32 @@ export class CavesView {
   private readonly line: THREE.Mesh;
   private readonly lineMaterial: THREE.MeshStandardNodeMaterial;
   private disposed = false;
+  /** 1 while the camera is outside the caves, 0 once it's well in (setCameraDark). */
+  private readonly outside = uniform(1);
 
   constructor(
     assets: AssetLibrary | null = null,
     private readonly quality: ArchesQuality = archesQuality('medium'),
   ) {
     this.group.name = 'blackwater caves';
-    // Shut-in points go nearly black (the Arches stop at 0.9: daylight gets into their short tunnel).
-    this.rock = new TriplanarRock(assets, quality.textureSize, 1.15, 'blackwater caves');
-    // The pockets' water from below: a dark mirror, a little see-through, catching the dive light.
-    this.pocketMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x0b2a30, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false });
+    this.rock = new TriplanarRock(assets, quality.textureSize, 0.6, 'blackwater caves');
+    // Seen from outside, the tunnels go black a little way in (the sun has no shadow under the plateau to do it). From
+    // inside, the daylight itself fades (World.setCaveDark), and the stone keeps its colour for the dive lights.
+    const m = this.rock.material;
+    const gone = float(1).sub(attribute<'float'>('deep', 'float').mul(this.outside).mul(0.94));
+    if (m.colorNode) m.colorNode = (m.colorNode as THREE.Node<'vec3'>).mul(gone);
+    if (m.emissiveNode) m.emissiveNode = (m.emissiveNode as THREE.Node<'vec3'>).mul(gone);
+    // The pockets' water from below: a dark mirror, a little see-through, catching the dive light as a soft glint (a sharp one reads as a floating bulb).
+    this.pocketMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x0b2a30, roughness: 0.32, metalness: 0.1, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false });
     const discs: THREE.BufferGeometry[] = [];
     for (const p of CAVE_POCKETS) discs.push(new THREE.CircleGeometry(p.radius - 0.15, 28).rotateX(-Math.PI / 2).translate(p.x, p.surface, p.z));
     this.pockets = new THREE.Mesh(mergeAll(discs), this.pocketMaterial);
     this.pockets.name = 'cave air pockets';
     this.pockets.visible = false;
     // The guideline: a thin white line, faintly self-lit so a light catches it from far off.
-    this.lineMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xe8e4d6, roughness: 0.7, emissive: 0x3a3a34 });
+    this.lineMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xe8e4d6, roughness: 0.7, emissive: 0x24241f });
     const curve = new THREE.CatmullRomCurve3(guidelinePoints(), false, 'centripetal');
-    const tube = new THREE.TubeGeometry(curve, 160, 0.03, 5, false);
+    const tube = new THREE.TubeGeometry(curve, 160, 0.018, 5, false);
     // Pegs where it's tied off: a short stake at each node.
     const pegs = guidelinePoints().map((v) => new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6).translate(v.x, v.y + 0.05, v.z));
     this.line = new THREE.Mesh(mergeAll([tube, ...pegs]), this.lineMaterial);
@@ -138,6 +148,11 @@ export class CavesView {
   private *steps(): Generator<void, THREE.BufferGeometry> {
     if (this.quality.cell !== CAVE_COLLISION_CELL) yield* caveMeshSteps(CAVE_COLLISION_CELL);
     return yield* caveGeometrySteps(this.quality.cell);
+  }
+
+  /** How deep in the caves the camera is (Underwater.caveDark). */
+  setCameraDark(dark: number): void {
+    this.outside.value = 1 - dark;
   }
 
   get ready(): boolean {
@@ -231,6 +246,9 @@ export function diveLightOn(x: number, y: number, z: number, surface: number): b
  * light that the fixed light pool (light-pool.ts) picks up, so nothing changes any shader's key; it hangs a few metres
  * out along the beam. The beam itself is an additive cone, brightest at the lamp, that fades out along its length.
  */
+/** How far (m) short of the stone ahead a dive light hangs. */
+const WALL_GAP = 1.3;
+
 export class DiveLights {
   readonly group = new THREE.Group();
   private readonly lights: THREE.PointLight[] = [];
@@ -270,12 +288,12 @@ export class DiveLights {
    * Places the lights: mine (with where the beam lands, so the light can hang there) and the nearest others whose
    * lights are on, up to OTHER_LIGHTS.
    */
-  update(mine: (Diver & { reach: number }) | null, others: readonly Diver[]): void {
-    this.place(0, mine, mine ? Math.min(LIGHT_AHEAD, Math.max(0.5, mine.reach - 0.8)) : 0);
-    for (let i = 0; i < OTHER_LIGHTS; i++) this.place(i + 1, others[i] ?? null, LIGHT_AHEAD);
+  update(mine: (Diver & { reach: number }) | null, others: readonly (Diver & { reach: number })[]): void {
+    this.place(0, mine);
+    for (let i = 0; i < OTHER_LIGHTS; i++) this.place(i + 1, others[i] ?? null);
   }
 
-  private place(i: number, d: Diver | null, ahead: number): void {
+  private place(i: number, d: (Diver & { reach: number }) | null): void {
     const light = this.lights[i]!;
     const beam = this.beams[i]!;
     if (!d) {
@@ -283,7 +301,11 @@ export class DiveLights {
       beam.visible = false;
       return;
     }
-    light.intensity = LIGHT_INTENSITY;
+    // Hung at least WALL_GAP short of the stone the beam lands on, and dimmed when even that can't be had: a point light
+    // right against the rock blows it out into a white blob.
+    const ahead = Math.min(LIGHT_AHEAD, Math.max(0.3, d.reach - WALL_GAP));
+    const gap = Math.max(0.05, d.reach - ahead);
+    light.intensity = LIGHT_INTENSITY * Math.min(1, (gap / WALL_GAP) ** 2);
     light.position.set(d.x + d.dx * ahead, d.y + d.dy * ahead, d.z + d.dz * ahead);
     beam.visible = true;
     beam.position.set(d.x, d.y, d.z);
@@ -301,6 +323,13 @@ export class DiveLights {
     this.beamMaterial.dispose();
     this.group.clear();
   }
+}
+
+/** How far (m) a beam from (x, y, z) along unit (dx, dy, dz) goes before it meets the caves' stone, up to where a light hangs freely. */
+export function beamReach(h: { x: number; y: number; z: number }, dx: number, dy: number, dz: number): number {
+  const most = LIGHT_AHEAD + WALL_GAP;
+  for (let s = 0.4; s < most; s += 0.4) if (caveStone(h.x + dx * s, h.y + dy * s, h.z + dz * s) < 0) return s;
+  return most;
 }
 
 /** Whether the camera at (x, y, z) is in an air pocket's air (above its water), where it's not under water. */

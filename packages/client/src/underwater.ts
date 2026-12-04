@@ -220,6 +220,7 @@ export class Underwater {
       // dark stays, but you're out of the water).
       const dark = caveDark(p.x, p.y, p.z);
       this.caveDark = dark;
+      this.caves.setCameraDark(dark);
       if (dark > 0) {
         const pocket = inPocketAir(p.x, p.y, p.z);
         this.color.multiplyScalar(1 - 0.94 * dark);
@@ -237,6 +238,7 @@ export class Underwater {
     } else {
       this.fog.density = 0;
       this.caveDark = 0;
+      this.caves.setCameraDark(0);
     }
     return murkOverride ?? Math.max(0, Math.min(1, depth * 1.5));
   }
