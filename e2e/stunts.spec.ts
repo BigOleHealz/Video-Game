@@ -6,7 +6,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own with the player standing beside a parked car 36 m short of the Airfield South stunt ramp (x -251,
 // z -100, pointing north), no traffic, pedestrians or police.
-const PORT = 8797;
+const PORT = 8870;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
