@@ -1,4 +1,4 @@
-import { inCave, swimFloor, type Land } from '@game/shared';
+import { caveStone, inCave, nearCaves, swimFloor, type Land } from '@game/shared';
 
 /**
  * The on-foot camera against walls, ceilings and furniture, as modern third-person games do it. Two sweeps of a small
@@ -109,4 +109,33 @@ export function seabedClearance(lands: readonly Land[], from: V3, to: V3): numbe
     clear = t;
   }
   return 1;
+}
+
+/** How close (m) the camera may come to the caves' stone as its formula has it (the drawn mesh can bulge past the physics one). */
+const CAVE_STONE_CLEAR = 0.15;
+/** The shortest step (m) the march along the boom takes, so knobbly walls can't stall it. */
+const CAVE_MIN_STEP = 0.06;
+
+/**
+ * How far a ball of `radius` gets from o along the unit d before it meets Blackwater Caves' stone, from the cave's own
+ * distance formula (caveStone) rather than its physics mesh: a sphere-trace along the boom. Used with the physics
+ * sweep, so the camera stays inside the bore whether or not the trimesh is built yet and wherever the drawn mesh
+ * (finer than the physics one on higher tiers) bulges in.
+ */
+export function caveStoneCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, radius: number): number {
+  if (!nearCaves(ox, oz, max + 1)) return max;
+  const clear = Math.min(radius, CAVE_STONE_CLEAR);
+  let t = 0;
+  while (t < max) {
+    const free = caveStone(ox + dx * t, oy + dy * t, oz + dz * t) - clear;
+    if (free <= 0) return t;
+    // The formula's noise makes it steeper than a true distance: step a little short of it.
+    t += Math.max(CAVE_MIN_STEP, free * 0.7);
+  }
+  return max;
+}
+
+/** A sweep that stops at whichever comes first: `cast`'s colliders or the caves' stone. */
+export function withCaveStone(cast: SphereCast): SphereCast {
+  return (ox, oy, oz, dx, dy, dz, max, radius) => Math.min(cast(ox, oy, oz, dx, dy, dz, max, radius), caveStoneCast(ox, oy, oz, dx, dy, dz, max, radius));
 }

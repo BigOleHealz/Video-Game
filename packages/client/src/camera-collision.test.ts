@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CAMERA_RADIUS, CameraCollision, NEAREST, seabedClearance, type SphereCast } from './camera-collision';
-import { CITY_WITH_BASE, swimFloor, wallPoint } from '@game/shared';
+import { CAMERA_RADIUS, CameraCollision, caveStoneCast, NEAREST, seabedClearance, withCaveStone, type SphereCast } from './camera-collision';
+import { CAVE_NODES, caveStone, CITY_WITH_BASE, inCave, swimFloor, wallPoint } from '@game/shared';
 
 /** A wall across x = wallX (the ball stops when its edge meets it). */
 const wallAt = (wallX: number): SphereCast => (ox, _oy, _oz, dx, _dy, _dz, max, radius) => {
@@ -83,5 +83,41 @@ describe('seabedClearance', () => {
     // Out over open water, nothing to pull in for.
     const out = wallPoint(s, 80);
     expect(seabedClearance(lands, head, { x: out.x, y: head.y, z: out.z })).toBe(1);
+  });
+});
+
+describe('caveStoneCast', () => {
+  const open: SphereCast = (_ox, _oy, _oz, _dx, _dy, _dz, max) => max;
+
+  it("keeps a diver's camera inside the tunnel: a boom across the bore stops short of its wall", () => {
+    const a = CAVE_NODES.a3;
+    // From the bore's middle, straight out sideways (east), well past its 2.6 m radius.
+    const t = caveStoneCast(a.x, a.y, a.z, 1, 0, 0, 8, CAMERA_RADIUS);
+    expect(t).toBeGreaterThan(1);
+    expect(t).toBeLessThan(8);
+    expect(caveStone(a.x + t, a.y, a.z)).toBeGreaterThan(0);
+    // Stopped at the wall, not somewhere short of it.
+    expect(caveStone(a.x + t + 0.4, a.y, a.z)).toBeLessThan(0.15);
+    expect(inCave(a.x + t, a.y, a.z)).toBe(true);
+  });
+
+  it('lets a boom along the tunnel run its full length', () => {
+    const a = CAVE_NODES.a3;
+    const b = CAVE_NODES.a4;
+    const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    expect(caveStoneCast(a.x, a.y, a.z, (b.x - a.x) / d, (b.y - a.y) / d, (b.z - a.z) / d, 3, CAMERA_RADIUS)).toBe(3);
+  });
+
+  it('never pulls in out in the open sea, far from the caves', () => {
+    expect(caveStoneCast(0, -5, 0, 0, 0, 1, 5, CAMERA_RADIUS)).toBe(5);
+  });
+
+  it('a camera over the roof is impossible: the boom up from a diver stops under the tunnel ceiling', () => {
+    // The bug: the open-water camera stayed over the seabed, which in the caves is the rock over the diver.
+    const a = CAVE_NODES.a5;
+    const cast = withCaveStone(open);
+    const t = cast(a.x, a.y, a.z, 0, 1, 0, 6, CAMERA_RADIUS);
+    expect(t).toBeLessThan(6);
+    expect(a.y + t).toBeLessThan(swimFloor(CITY_WITH_BASE.lands, a.x, a.z));
   });
 });
