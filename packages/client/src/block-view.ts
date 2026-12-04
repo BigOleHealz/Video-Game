@@ -3,7 +3,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { sandParts, shoreMaterial } from './beach-shore';
-import { coastGround } from './coast-ground';
 import { coastCliffParts } from './coast-cliff-view';
 
 
@@ -197,12 +196,13 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     return rects;
   };
   add(layout.lands.filter((l) => l.kind !== 'sand' && !l.coast && !DOCK_LANDS.includes(l)).flatMap(paving).map(([w, e, n, s]) => rect(w, e, n, s, 0.01)), materials.sidewalk, 'sidewalk');
-  const stoneCoasts = layout.lands.filter((l) => l.coast && l.kind !== 'sand');
-  if (stoneCoasts.length) add(stoneCoasts.map((l) => coastGround(l)), materials.concrete, 'coast-ground');
   // Beaches: sand, and the slope walkers wade down into the water (beach-shore.ts).
   const sands = layout.lands.filter((l) => l.kind === 'sand');
   const shore = sands.length ? shoreMaterial(materials.sand) : null;
-  if (shore) add(sandParts(layout.lands), shore, 'sand');
+  if (shore) {
+    const parts = sandParts(layout.lands);
+    if (parts.length) add(parts, shore, 'sand');
+  }
   add([
     // A cul-de-sac's straight part stops at its circle's centre, so its corners don't poke out past the circle.
     ...layout.roads.map((r) => {

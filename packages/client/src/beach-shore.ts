@@ -1,7 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, mix } from 'three/tsl';
 import { BEACH_REACH, BEACH_TOE, BEACH_WATERLINE, beachProfile, CLUB_PIT, edgeOf, shoreEdges, type Land, type ShoreEdge } from '@game/shared';
-import { coastGround } from './coast-ground';
 
 /** Wet sand: dark and glossy from just above the waterline (where the swash reaches) down. */
 const wetness = (y: number): number => Math.min(1, Math.max(0, (-0.35 - y) / 0.5));
@@ -140,13 +139,7 @@ export function sandParts(lands: readonly Land[]): THREE.BufferGeometry[] {
   const edges = shoreEdges(lands);
   for (const l of lands.filter((k) => k.kind === 'sand')) {
     if (l.coast) {
-      const g = coastGround(l);
-      const p = g.getAttribute('position');
-      const col = new Float32Array(p.count * 3);
-      for (let i = 0; i < p.count; i++) col.set(tint(0, sandTone(p.getX(i), p.getZ(i))), i * 3);
-      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      g.setAttribute('wet', new THREE.BufferAttribute(new Float32Array(p.count), 1));
-      parts.push(g);
+      // CoastGroundView owns the island's near/far surface; this module only owns old rectangular beaches.
       continue;
     }
     // The ground, in pieces round the Beach Club's pool where it's sunk into this sand.

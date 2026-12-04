@@ -46,6 +46,7 @@ import { JetWingView } from './jet-wing-view';
 import { chutePrompt, underCanopy, flared } from './chute-prompt';
 import { buildDocks } from './dock-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
+import { CoastGroundView } from './coast-ground-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
 import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/causeway';
@@ -623,6 +624,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let towerState = (): { id: string; index: number; down: number; chunked: boolean }[] =>
     sim.destruction.buildings.filter((b) => b.plan.tower).map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: false }));
   let bay: BayWater | null = null;
+  let coastGroundView: CoastGroundView | null = null;
   let causeway: Causeway | null = null;
   let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
@@ -813,6 +815,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const block = buildBlockGreybox(layout);
     world.scene.add(block.group);
     disposers.push(() => block.dispose());
+  }
+  if (layout.lands.some((l) => l.coast)) {
+    const fallback = kit ? null : new THREE.MeshStandardNodeMaterial({ color: 0xb9b4a4, roughness: 0.95 });
+    coastGroundView = new CoastGroundView(layout.lands, (l) => kit ? kit.material(l.kind === 'sand' ? 'sand' : 'concrete') : fallback!);
+    coastGroundView.update(layout.spawn.x, layout.spawn.z);
+    world.scene.add(coastGroundView.group);
+    disposers.push(() => { coastGroundView?.dispose(); fallback?.dispose(); });
   }
   const fuelView = new FuelView(profile.tier !== 'low');
   world.scene.add(fuelView.group);
@@ -5567,6 +5576,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       smallCull.setRange(palazzoSeats, range);
     }
     smallCull.update(camera);
+    coastGroundView?.update(camera.position.x, camera.position.z);
     render();
     if (!connection.started) {
       loading.step('join');
