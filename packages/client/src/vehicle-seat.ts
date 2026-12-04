@@ -74,6 +74,8 @@ const BOAT_SEATS: Record<number, Seat> = {
   [VehicleModel.Speedboat]: { kind: SeatKind.Wheel, hip: v3(0.5, 0.55, 0.6), grip: v3(0.5, 0.9, 0.17), spread: 0.16, tilt: 0.55 },
   // Standing at the centre console.
   [VehicleModel.Rib]: { kind: SeatKind.Stand, hip: v3(0, -0.1, 1.45), grip: v3(0, 0.75, 1.02), spread: 0.15, tilt: 0.9 },
+  // The sub's pilot, seated forward in its dome, hands on the joystick console before them.
+  [VehicleModel.Sub]: { kind: SeatKind.Wheel, hip: v3(0, -0.85, -1.9), grip: v3(0, -0.55, -2.3), spread: 0.17, tilt: 0.3 },
 };
 
 /**

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ammoLine, crosshairShown, flightLines, fuelLabel } from './hud';
+import { ammoLine, crosshairShown, depthLabel, flightLines, fuelLabel } from './hud';
+
+describe('submarine depth gauge', () => {
+  it('reads SURFACED afloat and whole metres under', () => {
+    expect(depthLabel(0)).toBe('SURFACED');
+    expect(depthLabel(0.3)).toBe('SURFACED');
+    expect(depthLabel(12.6)).toBe('DEPTH 13 M');
+  });
+});
 
 describe('fuel readout', () => {
   it('shows the tank, never 0% while there is any left, and the fill at a pump', () => {

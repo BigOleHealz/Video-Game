@@ -3,6 +3,7 @@ import { clearanceAt, type Bridge } from './bridge';
 import type { DriveInput, VehicleHooks, VehicleState } from './vehicle';
 import { seabedY, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
+import { SUB_DIVE_ACCEL, SUB_DIVE_SPEED, SUB_KEEL, SUB_PLANE, SUB_STEP, SUB_TOP, SUB_TURN, subFloor, subLowest } from './sub';
 
 /**
  * Boats. The helm is the old game's water-helm.js: the throttle chases a target speed (ahead or
@@ -17,7 +18,7 @@ import type { Land } from './world/block';
  */
 
 /** Land and sea vehicle kinds. Humvee and Tank are land vehicles on the car path (armor.ts); 7 and up are aircraft. */
-export const VehicleModel = { Cheetah: 0, Paloma: 1, JetSki: 2, Speedboat: 3, Rib: 4, Humvee: 5, Tank: 6, Apache: 7, BlackHawk: 8, F35B: 9, Himars: 10 } as const;
+export const VehicleModel = { Cheetah: 0, Paloma: 1, JetSki: 2, Speedboat: 3, Rib: 4, Humvee: 5, Tank: 6, Apache: 7, BlackHawk: 8, F35B: 9, Himars: 10, Sub: 11 } as const;
 
 export interface BoatSpec {
   halfWidth: number;
@@ -185,15 +186,45 @@ export const RIB: BoatSpec = {
   exitSide: 1,
 };
 
+/**
+ * The submarine (sub.ts): a 6.4 m three-seat submersible with a clear dome forward. Slow for a boat (7 m/s, about 14 kn,
+ * reached in about five seconds) but it goes down. The box runs from its keel to the top of its dome.
+ */
+export const SUB: BoatSpec = {
+  halfWidth: 1.25,
+  halfLength: 3.2,
+  halfHeight: (SUB_KEEL + SUB_TOP) / 2,
+  centre: WATER_LEVEL + (SUB_TOP - SUB_KEEL) / 2,
+  keel: WATER_LEVEL - SUB_KEEL,
+  ahead: 7,
+  astern: 2,
+  thrust: 1.4,
+  brake: 3,
+  drag: 0.8,
+  dragSpeed: 0.05,
+  rudder: SUB_TURN,
+  flow: 0,
+  response: 2,
+  grip: 6,
+  trim: 0,
+  heel: 0.02,
+  maxHeel: 0.12,
+  airDraft: SUB_TOP,
+  boardRange: 2.2,
+  exitSide: 0.8,
+};
+
 const BOATS: Record<number, BoatSpec> = {
   [VehicleModel.Paloma]: PALOMA,
   [VehicleModel.JetSki]: JET_SKI,
   [VehicleModel.Speedboat]: SPEEDBOAT,
   [VehicleModel.Rib]: RIB,
+  [VehicleModel.Sub]: SUB,
 };
 
 export const isBoat = (v: Pick<VehicleState, 'model'>): boolean => !!v.model && v.model in BOATS;
 export const boatSpec = (v: Pick<VehicleState, 'model'>): BoatSpec => BOATS[v.model ?? -1] ?? PALOMA;
+export const isSub = (v: Pick<VehicleState, 'model'>): boolean => v.model === VehicleModel.Sub;
 
 /** Most skid angle, rad (the old helm's ±0.14). */
 const MAX_SKID = 0.14;
@@ -260,6 +291,7 @@ export function createBoat(id: number, x: number, z: number, yaw: number, model:
 
 /** One step at the helm. Mutates and returns `v`. With `physics`, the hull sweeps against the world. */
 export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks): VehicleState {
+  if (isSub(v)) return stepSub(v, input, dt, physics, hooks);
   const spec = boatSpec(v);
   const throttle = clamp(input.throttle, -1, 1);
   const helm = clamp(input.steer, -1, 1);
@@ -321,6 +353,7 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
 
 /** True while a boat is under way or still settling, so an empty one needs stepping. */
 export function boatActive(v: VehicleState): boolean {
+  if (isSub(v)) return v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.steer !== 0 || v.pitchRate !== 0;
   // Aground, she rests on the sand's slope: pitched, but settled.
   if (v.y > WATER_LEVEL) return v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.roll !== 0 || v.steer !== 0;
   return v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.steer !== 0;
@@ -345,6 +378,8 @@ const HULL_POINTS: readonly (readonly [number, number])[] = [[1, 0], [1, 1], [1,
 
 function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: number, dt: number, physics: PhysicsWorld, hooks?: VehicleHooks): void {
   const [x0, z0] = [v.x, v.z];
+  // A sub under the water passes under a bridge's deck its dome is clear of.
+  if (isSub(v)) spec = { ...spec, airDraft: spec.airDraft + (v.y - WATER_LEVEL) };
   const clear0 = !underDeck(physics.bridges, spec, x0, z0, yaw0, physics.bridgeAngles);
   // A turn that would swing the hull into a wall doesn't happen.
   if (v.yaw !== yaw0 && physics.boxBlocked(v.id, v.x, v.z, v.yaw)) {
@@ -419,6 +454,90 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
   if (hardest > 0) hooks?.crash?.(v, hardest, hardestX, hardestZ, hardestAt);
   physics.placeBox(v.id, v.x, v.z, v.yaw);
 }
+
+/**
+ * One step of the submarine at the controls (sub.ts). Throttle and the thrusters' turn as a boat's, without the need for
+ * way on to turn and with no skid; rise and dive set the vertical speed (in `pitchRate`), held at zero (neutral buoyancy)
+ * when let go. It floats at the surface and never goes below the floor under its hull; a floor stepping up more than
+ * SUB_STEP stops it like a wall. The bow pitches toward a climb or a dive as it goes.
+ */
+function stepSub(v: VehicleState, input: DriveInput, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks): VehicleState {
+  const spec = SUB;
+  const throttle = clamp(input.throttle, -1, 1);
+  const helm = clamp(input.steer, -1, 1);
+  const rise = clamp(input.rise ?? 0, -1, 1);
+  v.steer = approach(v.steer, helm, 1 - Math.exp(-HELM_RATE * dt), STEER_GRID);
+  const target = throttle * (throttle < 0 ? spec.astern : spec.ahead);
+  const rate = !throttle ? spec.drag + spec.dragSpeed * Math.abs(v.speed) : target * v.speed < 0 ? spec.brake : spec.thrust;
+  v.speed = grid(v.speed + clamp(target - v.speed, -rate * dt, rate * dt), SPEED_GRID);
+  const pace = Math.min(1, Math.abs(v.speed) / spec.ahead);
+  v.spin = approach(v.spin, v.steer * SUB_TURN * (1 - 0.35 * pace), 1 - Math.exp(-spec.response * dt), SPIN_GRID);
+  v.lateral = approach(v.lateral, 0, 1 - Math.exp(-spec.grip * dt), SPEED_GRID);
+
+  // Ballast: the vertical speed eases to what the buttons ask (none: it holds its depth).
+  const want = rise * SUB_DIVE_SPEED;
+  v.pitchRate = grid(v.pitchRate + clamp(want - v.pitchRate, -SUB_DIVE_ACCEL * dt, SUB_DIVE_ACCEL * dt), VY_GRID);
+  let y = v.y + v.pitchRate * dt;
+  if (y >= WATER_LEVEL) {
+    y = WATER_LEVEL;
+    if (v.pitchRate > 0) v.pitchRate = 0;
+  }
+  if (physics) {
+    const lowest = subLowest(subFloor(physics, v.x, v.z, v.yaw, spec.halfWidth, spec.halfLength));
+    if (y < lowest) {
+      y = Math.min(WATER_LEVEL, lowest);
+      if (v.pitchRate < 0) v.pitchRate = 0;
+    }
+  }
+  v.y = y >= WATER_LEVEL ? WATER_LEVEL : Math.fround(y);
+
+  const yaw0 = v.yaw;
+  v.yaw = wrap(v.yaw - v.spin * dt);
+  const vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
+  const vz = -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral;
+  if (physics) {
+    // Its box goes down with it: it meets quay walls and piers at its depth, and passes under the boats above.
+    physics.setBoxLift(v.id, v.y - WATER_LEVEL);
+    const [x0, z0] = [v.x, v.z];
+    if (vx !== 0 || vz !== 0 || v.yaw !== yaw0) collide(v, spec, yaw0, vx, vz, dt, physics, hooks);
+    // The floor where it's got to: up onto a gentle rise, stopped by a steep one (a rock, the wreck's side, a reef cliff).
+    const floor = subLowest(subFloor(physics, v.x, v.z, v.yaw, spec.halfWidth, spec.halfLength));
+    if (floor > v.y + SUB_STEP) {
+      const into = Math.abs(v.speed);
+      v.x = x0;
+      v.z = z0;
+      // Turning on the spot into it: no turn either.
+      if (subLowest(subFloor(physics, v.x, v.z, v.yaw, spec.halfWidth, spec.halfLength)) > v.y + SUB_STEP) {
+        v.yaw = yaw0;
+        v.spin = 0;
+      }
+      v.speed = grid(-v.speed * 0.2, SPEED_GRID);
+      v.lateral = 0;
+      if (into > 0.5) hooks?.crash?.(v, into, Math.sin(v.yaw) * Math.sign(v.speed || 1), Math.cos(v.yaw) * Math.sign(v.speed || 1), { x: v.x, z: v.z, impulse: 0 });
+      physics.placeBox(v.id, v.x, v.z, v.yaw);
+    } else if (floor > v.y) {
+      v.y = floor >= WATER_LEVEL ? WATER_LEVEL : Math.fround(floor);
+      physics.setBoxLift(v.id, v.y - WATER_LEVEL);
+      physics.placeBox(v.id, v.x, v.z, v.yaw);
+    }
+  } else {
+    v.x += vx * dt;
+    v.z += vz * dt;
+  }
+
+  // Bow up into a climb, down into a dive, more so with way on; a little heel in a turn.
+  const plane = SUB_PLANE * (0.35 + 0.65 * pace);
+  const afloat = v.y >= WATER_LEVEL;
+  const pitchTarget = afloat ? 0 : -clamp(v.pitchRate / SUB_DIVE_SPEED, -1, 1) * plane;
+  const rollTarget = clamp(v.spin * v.speed * spec.heel, -spec.maxHeel, spec.maxHeel);
+  const k = 1 - Math.exp(-ATTITUDE_RATE * dt);
+  v.pitch = approach(v.pitch, pitchTarget, k, ATTITUDE_GRID);
+  v.roll = approach(v.roll, rollTarget, k, ATTITUDE_GRID);
+  v.rollRate = 0;
+  return v;
+}
+/** The sub's vertical speed (in `pitchRate`) is on the snapshot's attitude-rate grid. */
+const VY_GRID = 1000;
 
 /** Where the helmsman ends up stepping off: to port, beside the hull. */
 export function boatExitPoint(v: VehicleState): { x: number; z: number } {

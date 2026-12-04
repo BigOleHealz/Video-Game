@@ -82,6 +82,8 @@ export interface DriveInput {
   steer: number;
   /** Locks the rear wheels and cuts the drive. */
   handbrake?: boolean;
+  /** The submarine's ballast: -1 (dive) .. 1 (rise). Ignored by everything else. */
+  rise?: number;
 }
 
 /** Share of its speed a car keeps when it smashes through a wall panel. */

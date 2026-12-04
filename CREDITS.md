@@ -366,6 +366,17 @@ https://creativecommons.org/licenses/by/4.0/
 The model is displayed as Paloma at Lantern Point Marina. Its scale, placement,
 and collision and helm integration were adapted for Goy Theft Auto Brickell.
 
+## submarine
+
+"Atlantic Explorer Submarine(glb)" by JosephWPugsley
+https://sketchfab.com/3d-models/atlantic-explorer-submarineglb-f1645a6ec3b54e81aed7b2c105cdd6e2
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The submarine for hire at the East Quay jetty head (6.4 m, nose to -Z). Converted by tools/assets/src/import-model.ts: its
+interior seating dropped, scaled and sat on its keel, reduced from 120,000 to about 20,000 triangles, textures re-encoded as
+1024 px WebP.
+
 ## statue
 
 Palma de Sal fountain sculpture

@@ -335,6 +335,14 @@ describe('codec', () => {
     expect(decoded.vehicles[0]?.model).toBe(1);
   });
 
+  it('round-trips a submarine under the water: its depth, bow-down pitch and vertical speed on the sim\'s grids', () => {
+    const sub = { id: 64, x: 60, y: Math.fround(-14.25), z: -620, yaw: 0.5, speed: 6.5, lateral: 0, spin: -0.12, steer: -0.3, pitch: 0.21, pitchRate: -2.5, roll: 0.01, rollRate: 0, driver: 5, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100, model: VehicleModel.Sub };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [sub], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles[0]).toMatchObject({ model: VehicleModel.Sub, y: sub.y, pitch: 0.21, pitchRate: -2.5, speed: 6.5 });
+    expect(decoded.vehicles[0]!.vy).toBeUndefined();
+  });
+
   it('round-trips a car in the air (its vertical speed exactly) between cars on the ground, and the bridges\' leaf cycles', () => {
     const car = { id: 7, x: 3, y: 6.25, z: -107, yaw: 0, speed: 30, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 5, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 };
     const flying = { ...car, id: 8, vy: Math.fround(-3.1418919563293457) };

@@ -223,7 +223,7 @@ describe('boats', () => {
         kinds.add(v.model!);
         expect(sim.respawnVehicle(v.id)!.model).toBe(v.model);
       });
-      expect([...kinds].sort()).toEqual([VehicleModel.Paloma, VehicleModel.JetSki, VehicleModel.Speedboat, VehicleModel.Rib].sort());
+      expect([...kinds].sort()).toEqual([VehicleModel.Paloma, VehicleModel.JetSki, VehicleModel.Speedboat, VehicleModel.Rib, VehicleModel.Sub].sort());
       sim.dispose();
     });
   });
