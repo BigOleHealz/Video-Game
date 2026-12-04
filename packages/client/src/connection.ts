@@ -1,12 +1,13 @@
 import { serverOrigin } from './server-origin';
 import { storedAccessCode } from './access';
-import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage } from '@game/shared';
+import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type TruckStateMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number, hello: HelloMessage): void;
   onSnapshot(snapshot: SnapshotMessage): void;
   onCasino?(state: CasinoStateMessage): void;
   onBank?(state: BankStateMessage): void;
+  onTruck?(state: TruckStateMessage): void;
   onMarket?(state: MarketStateMessage): void;
   onEstate?(state: EstateStateMessage): void;
   onCourt?(state: CourtStateMessage): void;
@@ -97,6 +98,11 @@ export class Connection {
   }
 
   /** A market button: Buy, Take or TakeAll at counter `stall`, or Use one of your goods (`item` indexes GOODS). */
+  /** A cash truck button (TruckActionCode: Grab). */
+  sendTruck(action: number): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.TruckAction, action }));
+  }
+
   /** Order a drink at bar `bar` (an index into BARS). */
   sendDrink(bar: number): void {
     if (this.open) this.ws!.send(encode({ type: MessageType.DrinkAction, bar }));
@@ -141,6 +147,7 @@ export class Connection {
     else if (message.type === MessageType.Snapshot) this.events.onSnapshot(message);
     else if (message.type === MessageType.CasinoState) this.events.onCasino?.(message);
     else if (message.type === MessageType.BankState) this.events.onBank?.(message);
+    else if (message.type === MessageType.TruckState) this.events.onTruck?.(message);
     else if (message.type === MessageType.MarketState) this.events.onMarket?.(message);
     else if (message.type === MessageType.EstateState) this.events.onEstate?.(message);
     else if (message.type === MessageType.CourtState) this.events.onCourt?.(message);

@@ -2,7 +2,7 @@ import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelin
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
+import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, type TruckStateMessage, TruckPhase, TruckActionCode, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
@@ -101,6 +101,8 @@ import { SprintView } from './sprint-view';
 import { ZombieUi } from './zombie-ui';
 import { ZombieShopView } from './zombie-shop-view';
 import { BankUi } from './bank-ui';
+import { TruckUi } from './truck-ui';
+import { ArmoredTruckView } from './armored-truck-view';
 import { BankBuildingView } from './bank-building';
 import { MarketUi } from './market-ui';
 import { MarketView } from './market-view';
@@ -137,7 +139,7 @@ import { castCharacterShadows, ViewShadowTest } from './shadow-casters';
 import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
 import { CameraCollision, HIDE_BODY_WITHIN, seabedClearance, type SphereCast } from './camera-collision';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
-import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
+import { cabinFor, driverFit, policeFleetIndex, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
 import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
@@ -1203,8 +1205,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low'));
   for (const fleet of fleets) fleet.buildsPending = () => shaderBuilds.pending;
   const fleet = fleets[0]!;
-  /** The patrol sedan's fleet (the last): police cruisers ride in it, and the light bar sits on its roof. */
-  const policeFleet = fleets[fleets.length - 1]!;
+  /** The patrol sedan's fleet (after the traffic styles): police cruisers ride in it, and the light bar sits on its roof. */
+  const policeFleet = fleets[policeFleetIndex(profile.carStyles)]!;
   for (const f of fleets) world.scene.add(f.group);
   // Cars on a beach's slope lean with it (the shared ground the simulation drives them on).
   // Up a bridge's ramps they pitch with its grade.
@@ -1511,6 +1513,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
   let bank: BankStateMessage | null = null;
+  /** The cash truck's run, as the server last told us (truck-ui.ts). */
+  let truckState: TruckStateMessage | null = null;
   const bankView = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)
     ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, destruction: sim.destruction })
     : null;
@@ -1524,6 +1528,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   }
   const bankUi = new BankUi((action, item) => connection.sendBank(action, item), detectTouch(location.search), (strength, found) => audio.dialTick({ x: VAULT_DOOR.x, y: 1.2, z: VAULT_DOOR.z + 0.4 }, strength, found));
   const heistBags = new HeistBags();
+  // The cash truck: its prompt and whereabouts, the armoured box over its cab, its bags on carriers' backs and on the ground.
+  const truckUi = new TruckUi((action) => connection.sendTruck(action), detectTouch(location.search), (text) => hud.say(text));
+  const truckView = new ArmoredTruckView();
+  world.scene.add(truckView.group);
+  const truckBags = new HeistBags();
+  const looseTruckBags = new CashBags();
+  world.scene.add(looseTruckBags.mesh);
+  const truckBody = new THREE.Matrix4();
+  /** The truck's car this frame (its drawn pose), when it's out and in the snapshot. */
+  let truckCar: CarPose | undefined;
   /** Harbor Key Market: counters, your goods and the server's replies. */
   const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
   /** Gear: the dive desk's scuba set and the quartermaster's jetpack, their switches, and the tank and mask (or the pack) on whoever wears one. */
@@ -2698,6 +2712,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       sim.physics.setVaultOpen(state.vault === 'open');
       bankView?.show(state);
     },
+    onTruck(state) {
+      // The cab is locked on the run: our prediction refuses to get in exactly when the server does.
+      if (truckState?.vehicle) sim.locked.delete(truckState.vehicle);
+      if (state.vehicle) sim.locked.add(state.vehicle);
+      truckState = state;
+      truckUi.update(state);
+      looseTruckBags.set(state.loose.map((b, i) => ({ id: 0xf000 + i, x: b.x, y: b.y, z: b.z, cash: b.value })));
+    },
     onGear(state) {
       gearUi.update(state);
     },
@@ -2957,9 +2979,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get bankPrompt() { return bankUi.prompting; },
     get bankDial() { return bankUi.dialing; },
     bankAction: (action: number, item = 0) => connection.sendBank(action, item),
+    /** Presses the cash truck's grab, as its button does (tests: headless pages can't always reach it by key). */
+    truckGrab: () => connection.sendTruck(TruckActionCode.Grab),
     /** For screenshots: draws the bank as if the server sent this (the vault open, say), until the next real update. */
     showBank: (patch: Partial<BankStateMessage>) => { if (bank) bankView?.show({ ...bank, ...patch }); },
     get heistBags() { return heistBags.count; },
+    /** The cash truck as this client has it: the server's state, the prompt where we stand, how open its doors are drawn. */
+    get truck() { return { state: truckState, prompt: truckUi.prompting, doors: truckView.doors, drawn: truckView.group.visible, carriers: truckBags.count, loose: looseTruckBags.count, car: truckCar ? { x: truckCar.x, y: truckCar.y, z: truckCar.z, yaw: truckCar.yaw } : null }; },
     /** The market as the server last sent it (counters, your goods), the counter panel where we stand, the reply on screen, and its buttons. */
     get market() { return marketUi.latest; },
     get marketPanel() { return marketUi.prompting; },
@@ -5211,6 +5237,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       dockUi.update(self.x, self.z, driving, selfSnap?.cash ?? 0, boats);
       const me = predictor?.state;
       if (me && inWater(me)) beenInWater = true;
+      // The cash truck on the map while it's out with bags in it.
+      mapUi.live = truckCar && truckState && truckState.phase !== TruckPhase.Idle && truckState.bags ? [{ x: truckCar.x, z: truckCar.z, colour: '#d9822b', glyph: '🚚', name: 'Cash truck' }] : [];
       mapUi.update({ x: self.x, z: self.z, yaw: input.yaw, driving: driving !== 0, speed: own?.speed ?? 0 }, frameDt);
       // The high-dive's climb and jump prompt wins, then the dock's hire prompt, which sits in the same spot.
       const dive = me && !me.ride ? divePrompt(me, !inside, touchUi) : null;
@@ -5335,6 +5363,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
     }
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
+    // The cash truck's armoured box rides its cab, drawn only while the cab is.
+    truckCar = truckState?.vehicle ? carPoses.find((c) => c.id === truckState!.vehicle) : undefined;
+    const truckShown = truckCar && shownCars.includes(truckCar) ? fleet.bodyMatrix(truckCar, truckBody) : null;
+    truckView.update(hideTraffic ? null : truckShown, truckState?.phase === TruckPhase.Open, truckState?.bags ?? 0, frameDt);
     props?.cullPalms(camera);
     // Hulls are drawn round the viewer: the screenshot camera's target when it's set, like the streamed cells.
     tankRide.apply(armorPoses, carPoses, frameDt);
@@ -5463,6 +5495,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const avatar = avatars.get(id);
       return avatar?.visible ? avatar : undefined;
     });
+    truckBags.sync(truckState?.carriers ?? [], (id) => {
+      const avatar = avatars.get(id);
+      return avatar?.visible ? avatar : undefined;
+    });
+    looseTruckBags.update(frameDt);
     flames(frameDt * debug.fxSpeed);
     collapseView?.update(frameDt * debug.fxSpeed);
     buildingFireView?.update(serverTick(), camera.position.x, camera.position.y, camera.position.z, frameDt * debug.fxSpeed);
@@ -5526,6 +5563,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (predictor?.state) {
       const car = predictor.state.vehicle ? sim.vehicles.get(predictor.state.vehicle) : undefined;
       bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
+      truckUi.frame(truckCar, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
       marketUi.frame(predictor.state.x, predictor.state.z, !car);
       gearUi.frame(predictor.state.x, predictor.state.z, !car, selfSnap?.cash ?? 0);
       jetpackHud.update(selfSnap && selfSnap.health > 0 ? jetGauge(predictor.state, atJetPump(predictor.state)) : null);
@@ -5541,7 +5579,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const dive = divePromptLine.text ? (me.mode ? 'JUMP' : 'CLIMB') : '';
       // The ENTER button shows only with something to use in reach: a car to get into, or one of the prompts that ends in E.
-      input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
+      input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting?.action || truckUi.prompting?.action || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       const charge = !car && selfSnap?.weapon === Weapon.C4 ? 'THROW' : !car && selfSnap?.weapon === Weapon.Mine ? 'LAY' : '';
       // On the basketball court: SHOOT and PASS with the ball, CALL for it off the ball, STEAL and BLOCK on defence.
@@ -5629,6 +5667,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     sprintView.dispose();
     bankUi.dispose();
     heistBags.dispose();
+    truckUi.dispose();
+    truckView.dispose();
+    truckBags.dispose();
+    looseTruckBags.dispose();
     hoops.dispose();
     courtView.dispose();
     volley.dispose();

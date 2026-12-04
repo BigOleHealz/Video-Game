@@ -78,6 +78,7 @@ import {
   fireRadius,
 } from '@game/shared';
 import { Bank } from './bank';
+import { ArmoredTruck } from './armored-truck';
 import { Market } from './market';
 import { LanternCafe } from './lantern-cafe';
 import { LuceroCrowd } from './club-lucero';
@@ -231,6 +232,8 @@ export class Room {
   readonly economy: Economy;
   /** Biscayne Mutual: the teller job and the vault heist. */
   readonly bank: Bank;
+  /** The cash truck's runs (free roam with traffic, or a test that asks for it); null in rooms without one. */
+  readonly truck: ArmoredTruck | null;
   /** Harbor Key Market: counters, shopkeepers and inventories. */
   readonly market: Market;
   /** Caffè Lanterna's barista, scooper and customer. */
@@ -264,7 +267,7 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
@@ -384,6 +387,7 @@ export class Room {
       if (player) {
         if (this.players.has(id)) this.tallyOf(id).deaths++;
         this.bank.playerDied(id, player.x, player.y, player.z, tick);
+        this.truck?.playerDied(id, player.x, player.y, player.z, tick);
         return this.economy.playerDied(id, player.x, player.y, player.z, tick, this.market.takeAll(id));
       }
       const npc = this.peds.peds.get(id) ?? this.police.officers.get(id);
@@ -496,6 +500,26 @@ export class Room {
         take: (id) => void this.peds.take(id),
       },
     });
+    // The cash truck: rooms that ask for it (the game server does in rooms with traffic); never in zombie rooms.
+    this.truck = this.mode !== 'zombies' && (options.truck ?? options.truckFirstSeconds !== undefined)
+      ? new ArmoredTruck(this.sim, this.traffic, createRng((options.seed ?? 1) + 47), {
+        record: (id, crime, tick) => this.police.record(id, crime, tick),
+        give: (id, amount, reason) => this.economy.give(id, amount, reason),
+        guard: (x, z, yaw, tick) => this.police.deployGuard(x, z, yaw, tick),
+        repost: (ids, x, z) => this.police.repostGuards(ids, x, z),
+        removeGuard: (id) => this.police.remove(id),
+      }, { ...(options.truckFirstSeconds !== undefined ? { firstSeconds: options.truckFirstSeconds } : {}), openAtStart: !!options.truckOpen })
+      : null;
+    if (this.truck) {
+      const truck = this.truck;
+      this.combat.truck = {
+        armor: (id, kind) => truck.armor(id, kind),
+        hit: (id, attacker, tick) => truck.hit(id, attacker, tick),
+        tyre: (id, wheel) => truck.tyre(id, wheel),
+        blast: (x, y, z, attacker, tick) => truck.blast(x, y, z, attacker, tick),
+      };
+      this.police.guardFoe = (x, z) => truck.foe(x, z);
+    }
     this.showroom = new Showroom(this.sim);
     this.marina = new Marina(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -604,6 +628,7 @@ export class Room {
     this.police.join(id, this.policeDefault);
     this.economy.join(id);
     this.bank.join(id);
+    this.truck?.join(id);
     this.market.join(id);
     this.estates.join(id);
     this.sprint.join(id);
@@ -665,6 +690,7 @@ export class Room {
     this.volleyball?.remove(id);
     this.skatePark?.remove(id);
     this.bank.remove(id, this.tick);
+    this.truck?.remove(id, this.tick);
     this.market.remove(id);
     this.estates.remove(id);
     this.sprint.remove(id);
@@ -708,6 +734,7 @@ export class Room {
   /** Frees the room's physics world. The room is unusable afterwards; the room manager drops it. */
   dispose(): void {
     for (const id of [...this.players.keys()]) this.removePlayer(id);
+    this.truck?.dispose();
     this.buildingFire.dispose();
     this.sim.dispose();
   }
@@ -847,6 +874,7 @@ export class Room {
     this.clerks.step(this.tick);
     this.skatePark?.step(this.tick);
     this.bank.step(this.tick);
+    this.truck?.step(this.tick);
     this.market.step(this.tick);
     this.cafe.step(this.tick);
     this.estates.step(this.tick);

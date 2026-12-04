@@ -186,6 +186,8 @@ export class Simulation {
   readonly physics: PhysicsWorld;
   readonly players = new Map<number, SimPlayer>();
   readonly vehicles = new Map<number, VehicleState>();
+  /** Vehicles nobody can get into (the cash truck on its run). The client fills it from the truck's state, so prediction agrees. */
+  readonly locked = new Set<number>();
   readonly destruction: Destruction;
   /** Server only: vehicle crash impacts, for damage. The client's prediction leaves it unset. */
   onCrash?: CrashHandler;
@@ -1055,6 +1057,8 @@ export class Simulation {
     for (const v of this.vehicles.values()) {
       // Someone at the controls already: in beside them if there's a free seat.
       if (v.wrecked || (v.driver !== 0 && !this.freeSeat(v, p.x, p.z))) continue;
+      // The cash truck on its run: the crew keep the cab locked (armored-truck.ts).
+      if (this.locked.has(v.id)) continue;
       // Boats board from the water or from the seawall beside them, within reach of the hull. Cars only from the street,
       // aircraft only standing on the ground beside them.
       const air = isAircraft(v);

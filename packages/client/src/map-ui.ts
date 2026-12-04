@@ -33,6 +33,15 @@ export interface MapFrame {
   speed: number;
 }
 
+export interface LiveMarker {
+  x: number;
+  z: number;
+  colour: string;
+  glyph: string;
+  /** Shown beside it on the full map. */
+  name: string;
+}
+
 export interface Waypoint {
   x: number;
   z: number;
@@ -98,6 +107,11 @@ export class MapUi {
   private radius = 70;
   isOpen = false;
   waypoint: Waypoint | null = null;
+  /**
+   * Things on the move worth finding (the cash truck), set by their systems each frame: drawn over the places, and pinned
+   * to the minimap's rim when out of its view so the player can head for them.
+   */
+  live: readonly LiveMarker[] = [];
   route: Route | null = null;
 
   constructor(private readonly layout: BlockLayout) {
@@ -397,6 +411,14 @@ export class MapUi {
       c.fillStyle = '#fff';
       fillGlyph(c, poiStyle(p).glyph, s.x, s.z);
     }
+    // Live markers (the cash truck), pinned to the rim when out of sight.
+    for (const m of this.live) {
+      const { pt, clamped } = clampToRim(project(m.x, m.z), rim);
+      this.disc(c, pt.x, pt.z, (clamped ? 6 : 8) * this.dpr, m.colour);
+      c.font = `${icon * (clamped ? 1 : 1.25)}px ${GLYPH_FONT}`;
+      c.fillStyle = '#fff';
+      fillGlyph(c, m.glyph, pt.x, pt.z);
+    }
     // The waypoint, pinned to the rim when it is out of sight.
     if (this.waypoint) {
       const { pt, clamped } = clampToRim(project(this.waypoint.x, this.waypoint.z), rim);
@@ -543,6 +565,19 @@ export class MapUi {
       c.font = `${r + 1}px ${GLYPH_FONT}`;
       c.fillStyle = '#fff';
       fillGlyph(c, st.glyph, x, z);
+    }
+    for (const m of this.live) {
+      const s = worldToScreen(v, w, h, m.x, m.z);
+      this.disc(c, s.x, s.z, r + 2, m.colour);
+      c.font = `${r + 1}px ${GLYPH_FONT}`;
+      c.fillStyle = '#fff';
+      fillGlyph(c, m.glyph, s.x, s.z);
+      c.font = '700 12px system-ui,sans-serif';
+      c.strokeStyle = 'rgba(0,0,0,.8)';
+      c.lineWidth = 3;
+      c.strokeText(m.name, s.x, s.z + r + 14);
+      c.fillStyle = '#ffd27a';
+      c.fillText(m.name, s.x, s.z + r + 14);
     }
     if (this.waypoint) {
       const s = worldToScreen(v, w, h, this.waypoint.x, this.waypoint.z);

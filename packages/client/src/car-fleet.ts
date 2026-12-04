@@ -1036,7 +1036,7 @@ export class CarFleet {
       // In the air or off its wheels (thrown over by a blast) the wheels go round with the body; on them they stay on the road.
       if (car.vy !== undefined || offWheels({ pitch: car.pitch ?? 0, roll: car.roll ?? 0 })) this.base.copy(this.m);
       const turns = this.roll(car, dt);
-      const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;
+      const paint = car.police ? POLICE_PAINT : this.style.paint ?? (this.style.repaint ? paintFor(car.id) : ORIGINAL);
       const d = car.dents;
       const o = i * PER_CAR;
       per[o + PerCar.Sides] = (d?.[Dent.Front] ?? 0) / DENT_FULL;
