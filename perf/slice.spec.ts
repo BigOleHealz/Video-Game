@@ -299,7 +299,6 @@ for (const tier of ['low', 'medium'] as const) {
     let trafficWorst = 0;
     // Draws without cars and people: the same every run, so a PR's report compares like with like (traffic moves ±10).
     let worldDraws = 0;
-    const views: Record<string, { triangles: number; drawCalls: number }> = {};
     if (tier === 'low') {
       trafficWorst = await game<number>(page, 'return g.trafficWorst()');
       await game(page, 'g.hideTraffic = true');
@@ -311,27 +310,6 @@ for (const tier of ['low', 'medium'] as const) {
         worldTriangles = Math.max(worldTriangles, frame.triangles);
         worldDraws = Math.max(worldDraws, frame.drawCalls);
       }
-      // The whole bay is in view from the water and the air: every bed of plants, cleat and palm in it would count.
-      await game(page, 'g.setTime(12)');
-      for (const [name, view] of Object.entries(VIEWS)) {
-        await game(page, `g.view = ${JSON.stringify(view)}`);
-        // Cells stream round the view, detail ranges and small-feature culling settle over a few frames.
-        await page.evaluate(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(() => r(null))); });
-        await page.waitForTimeout(2000);
-        await buildView();
-        // What builds as the camera comes near (a mansion's interior, seats, the boxwood) lands over a few more seconds:
-        // count once the triangles stop changing, or a slow runner counts before them and under-reports.
-        let frame = await worstFrame(page, 1000);
-        for (let tries = 0; tries < 8; tries++) {
-          await page.waitForTimeout(1500);
-          const again = await worstFrame(page, 1000);
-          const settled = Math.abs(again.triangles - frame.triangles) < frame.triangles * 0.02;
-          frame = again;
-          if (settled) break;
-        }
-        views[name] = { triangles: frame.triangles, drawCalls: frame.drawCalls };
-      }
-      await game(page, 'g.view = null');
       await game(page, 'g.hideTraffic = false');
     }
     const worst = Object.values(frames).reduce((a, b) => (b.drawCalls > a.drawCalls ? b : a));
@@ -342,7 +320,7 @@ for (const tier of ['low', 'medium'] as const) {
       noon: frames[12],
       night: frames[21],
       groups: { noon: groups[12], night: groups[21] },
-      ...(tier === 'low' ? { worldDraws, worldTriangles, trafficWorst, views } : {}),
+      ...(tier === 'low' ? { worldDraws, worldTriangles, trafficWorst } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       // Where the texture memory goes when it's over: the largest textures on the GPU (client/src/texture-ledger.ts).
       largestTextures: (await game<{ bytes: number; width: number; height: number; label: string; kind: string }[]>(page, 'return g.textures()'))
@@ -358,12 +336,51 @@ for (const tier of ['low', 'medium'] as const) {
     if (tier === 'low') {
       expect(trafficWorst, 'Low caps traffic').toBeLessThan(Infinity);
       expect(worldTriangles + trafficWorst, 'triangles: the world without traffic, plus the most capped traffic can add').toBeLessThan(budget.triangles);
-      // Out on the water or up in the air, Low draws cars only within `carRange` of the camera, so the world is the cost.
-      for (const [name, view] of Object.entries(views)) expect(view.triangles, `triangles from ${name}`).toBeLessThan(budget.triangles);
     }
     expect(result.textureMb, 'texture memory (MB)').toBeLessThan(budget.textureMb);
   });
 }
+
+// The views from the water, the air and Lantern Point's streets, apart from the spawn's counts above: each view waits for
+// what streams and builds round it, minutes of SwiftShader frames on CI. Together in one test they ran a slow runner past
+// its 10-minute timeout (main at 0a93d2c), so they have a test and a CI job of their own. The timeout only guards a hang.
+test("low views: triangles from the water, the air and Lantern Point's streets", async ({ page }) => {
+  test.setTimeout(900_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const { bytes } = await open(page, 'low');
+  const buildView = () => game<void>(page, 'return g.buildView()');
+  const budget = BUDGETS.low;
+  // The world fully loaded, as the spawn's count above has it, without the cars and people: out on the water or up in
+  // the air, Low draws cars only within `carRange` of the camera, so the world is the cost.
+  await settle(page, bytes);
+  await game(page, 'g.hideTraffic = true');
+  const views: Record<string, { triangles: number; drawCalls: number }> = {};
+  // The whole bay is in view from the water and the air: every bed of plants, cleat and palm in it would count.
+  await game(page, 'g.setTime(12)');
+  for (const [name, view] of Object.entries(VIEWS)) {
+    await game(page, `g.view = ${JSON.stringify(view)}`);
+    // Cells stream round the view, detail ranges and small-feature culling settle over a few frames.
+    await page.evaluate(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(() => r(null))); });
+    await page.waitForTimeout(2000);
+    await buildView();
+    // What builds as the camera comes near (a mansion's interior, seats, the boxwood) lands over a few more seconds:
+    // count once the triangles stop changing, or a slow runner counts before them and under-reports.
+    let frame = await worstFrame(page, 1000);
+    for (let tries = 0; tries < 8; tries++) {
+      await page.waitForTimeout(1500);
+      const again = await worstFrame(page, 1000);
+      const settled = Math.abs(again.triangles - frame.triangles) < frame.triangles * 0.02;
+      frame = again;
+      if (settled) break;
+    }
+    views[name] = { triangles: frame.triangles, drawCalls: frame.drawCalls };
+  }
+  await game(page, 'g.view = null');
+  results.lowViews = views;
+  expect(errors).toEqual([]);
+  for (const [name, view] of Object.entries(views)) expect(view.triangles, `triangles from ${name}`).toBeLessThan(budget.triangles);
+});
 
 test('low: unloading every streaming cell returns GPU resources to baseline, every cycle', async ({ page }) => {
   const errors: string[] = [];
