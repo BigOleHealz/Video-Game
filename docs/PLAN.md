@@ -716,6 +716,70 @@ The owner's ask from 2026-12-04: a vehicle for going deep fast, so the far dive 
 
 **Build order if approved:** S1 scooter (one PR), then S2a, S2b, S2c. S1 is independent of the cave and smuggling threads; S2's collision rule (nothing over 2.5 m wide fits a cave or the wreck) should be agreed with the cave thread before either merges.
 
+### Fish market: sell your catch (spec, not built)
+
+The owner's pick (2026-12-04): a fishmonger on the docks buys speared fish by species and size, so marlin and bluefin become prizes. **Spec only. Nothing here is built until the owner says go.**
+
+**Today.** Spearfishing pays cash the moment a fish is landed (`server/src/spearfish.ts` `cast()`: `catchCash(points)`, about a dollar for every ten points), plus points, a streak and a bounty species that rotates every three minutes. The species table already carries what a market needs: `sizeCm`, `weight` (`fishWeightKg`), `rarity` and `pricePerKg` (the "future market" column in `docs/FISH.md`). The `Catch` record has the species, length and a trophy flag. Nothing is carried: a fish is gone once speared.
+
+**Gameplay loop**
+1. Spear a fish. It goes into your **catch bag** (a stringer on your belt) instead of paying out. Points, streak, bounty and the "Speared!" banner stay as they are: points are the score, cash now comes from selling.
+2. The bag is limited, so you choose what to keep. Capacity is **60 kg or 8 fish, whichever comes first** (tunable constants). A bluefin (about 78 kg) or a marlin (about 177 kg) is bigger than the bag, so a prize fish is a **trophy haul**: it is carried alone, slung over the shoulder and slowing you a little, and you can't dive with it (the "heavy" rule below). Full bag: the spear still fires, but the new fish is refused with "Bag full, sell your catch" and stays in the water.
+3. Surface, swim or boat to the fish market, walk to the stall and sell. A sale pays by species and size, shows a **receipt** line by line, and highlights trophies.
+4. Dying drops nothing at first (decision below), but the bag is lost on death or leaving the room. That is the risk: sharks, and the long swim back with a full bag.
+
+**Pricing.** `price = round(kg * pricePerKg * RATE * quality)`. Weight comes from `fishWeightKg(kind, lengthCm)` (the same value on server and client). `quality` is 1.0, plus a **trophy** bonus (the fish is at or above `TROPHY_SCALE`, +50%), plus a **bounty** bonus (+100% while the fish's species is the rotating bounty, matching the reef's existing double). Stall prices also swing: a **demand** that drops 8% for each fish of one species you sell in a row and recovers over a few minutes, so dumping twelve snappers pays less than a mixed bag. Raw numbers from the table with `RATE = 1` (typical size, no bonuses):
+
+| Fish | Size | Weight | Pays |
+|---|---|---|---|
+| Snapper | 45 cm | 1.5 kg | $21 |
+| Coral fish | 58 cm | 4.7 kg | $19 |
+| Mackerel | 80 cm | 5.1 kg | $56 |
+| Grouper | 80 cm | 8.2 kg | $147 |
+| Amberjack | 100 cm | 15 kg | $195 |
+| Yellowfin tuna | 125 cm | 38 kg | $839 |
+| Marlin | 300 cm | 177 kg | $2,484 |
+| Bluefin tuna | 160 cm | 78 kg | $4,669 |
+
+Two things to settle (see open questions): the tuna prices dwarf spearfishing's old payout (a yellowfin was about $32), so `RATE` is set so a yellowfin pays about $150 and a marlin about $1,000 to start, and **marlin's `pricePerKg` of 14 is low next to bluefin's 60** (a marlin should be the bigger prize). Proposed retune: marlin 30, bluefin 40, so the two trophy species land near $5,300 and $3,100 unscaled. Prices are one table, so this is a number change.
+
+**Controls**
+- **Stall:** walk up to the counter and a prompt appears, "Press E to sell your catch (3 fish, 12.4 kg)", through `input-hints.ts` (`pressHint`; a phone shows a "SELL" button chip in the action slot, like the bar's order button). E opens the **sale panel**: a receipt of your bag, one row per fish (name, cm, kg, price, a trophy star), the total and two buttons: **Sell all** and **Keep trophies** (sells everything but marlin and bluefin, for people who want to keep one for a future mount or display). Enter or tap Sell all confirms. A phone gets large tap rows; no key is needed.
+- **Bag:** a small fish-count chip next to the ammo ("3/8 fish · 12 kg"), phone and desktop, only while the bag has something in it. No menu to manage it; selling is the only way out. No drop key in v1.
+- **Heavy fish:** hauling a trophy makes the player walk at half speed and unable to dive below the surface (they can float and swim on top, like a body in tow). Phones need no new control for this.
+
+**Server and network design** (Online-ready rules apply)
+- `server/src/fish-market.ts`, a room-owned `FishMarket` like `Drinks`: per-player bag (`FishBag`: array of `{ kind, lengthCm, trophy, bounty }`, capped), per-species demand, the stall's service zone check (`shared/fish-market.ts`: the zone, `FISH_BAG_KG`, `FISH_BAG_COUNT`, `RATE`, `fishPrice(...)`, `saleTotal(...)`), disposal through the room.
+- **Spearfishing change:** `cast()` calls a hook `store(id, catch)` instead of `give(...)`. If the bag refuses it, the spear still kills nothing: the fish is not marked speared, so it stays. The tally keeps `points` and `catches`; `cash` in the `Catch` banner becomes the fish's sale value ("worth about $140") so the banner still teaches the price.
+- **Wallet:** the sale pays through the existing economy hook (`give`, reason "fish market"), so persistence and the cash display are unchanged. Nothing is saved to accounts in v1: the bag is session-only.
+- **Messages:** one pair, appended to the codec at the next free type, with a round-trip test and a protocol bump (`FishMarketAction` client to server: sell all / keep trophies; `FishMarketState` server to that player: the bag, demand multipliers while at the stall, and the last receipt). The state goes to the player only when the bag or the sale changes, and the bag's contents ride in event messages, not the 15 Hz snapshot (no strings there). The snapshot gets one bit per player ("hauling a trophy") so other players see the fish on their shoulder. The server checks the zone, a living player, not in a vehicle, then sells what the *server* holds; the client never sends prices or fish.
+- **Tick cost:** nothing runs per tick except the demand recovery, folded into the existing one-per-second step. No database or network calls in the tick.
+- **Death and leaving:** the bag clears on death, on leaving the room and on a room change.
+
+**Assets and the stall**
+- A **fishmonger stall** on the East Quay jetty head next to the rental shack, the water side, so it is the first thing a diver sees when they climb out. Built in code from the kit's parts: a striped awning, a crushed-ice counter with a few whole fish laid out (reusing the existing fish GLBs, shared geometry, no new models), a hanging scale, a chalkboard price list that reads off the live price table (a canvas texture), crates and a hook rack where a hauled trophy hangs on a sale. A fishmonger ped posts behind it (the marina's `Post` pattern), gives the receipt line a voice bubble, and can be robbed like a shop clerk (reuse `shop-clerks`: a small cash drawer, 1 heat).
+- A second stall on Harbor Key's docks (a later option, not v1) would reuse the same service zone data with a second row.
+- Map: a `mapPois` entry "Fish market" on the jetty (`shared/world/map.ts`).
+- Sound: ice scoop, a till bell on a sale, a bigger fanfare line for a trophy. No new licenses expected (free CC0 samples; each added one recorded in `CREDITS.md`).
+
+**Performance.** The stall is a few dozen merged draws and has no lights (the fixed point-light pool must not change, `lightKeyChanges` stays 0). It builds only within about 60 m of the jetty and tears down with the world session. The Low tier already sits near its triangle budget (about 800k at spawn), but the jetty head is out of view from the spawn, so it is gated like the other sea and jetty content (`#636`): the stall counts only where the camera can see it. No budget is raised. A cut elsewhere pays for anything that does enter the Low spawn view. The server cost is a bag per player and a table lookup per sale; the message is rare.
+
+**Tests**
+- Shared: `fishPrice` and `saleTotal` across every species and size (monotonic with length, trophy and bounty bonuses, demand decay), the zone, the codec round trip.
+- Server: a catch lands in the bag, a full bag refuses and leaves the fish alive in the water, selling pays the wallet once, a double sale does nothing, selling away from the stall is refused, a dead or in-vehicle player can't sell, the bag clears on death.
+- E2E: two real clients, one spears a fish (a scripted catch), walks to the stall, sells and sees the cash; the other sees the fishmonger and the haul bit. Screenshots of the stall by day and night, the sale panel on desktop and on a phone, a trophy haul, the "bag full" prompt.
+
+**Open questions for the owner**
+1. **Payout while spearing:** keep the small instant cash too, or points only until you sell? Recommended: points only, so the stall is the reason to come back, and the fish are not worth twice.
+2. **Economy scale:** the recommended `RATE` puts a yellowfin near $150 and a marlin near $1,000. Is a prize catch worth that much against the other money sources (the bank heist, casino, mansion safes)?
+3. **Trophies:** carried alone and slowing you (recommended, it makes a marlin an event), or normal carrying with the bag limit only?
+4. **Death:** lose the bag (recommended, with a shark risk) or keep it?
+5. **Marlin and bluefin prices:** retune `pricePerKg` (marlin 30, bluefin 40) so marlin is the top prize, as proposed?
+6. **Mounts:** should "Keep trophies" lead to a display (a trophy wall at the stall or in a mansion) later? Not in v1.
+7. **Where else:** only the jetty stall to start, or a second stall on Harbor Key too?
+
+**Rough size.** About two to three days for one thread: shared module, codec and protocol bump (half a day); the server `FishMarket` and the spearfishing hook change, with tests (one day); the client stall, the sale panel, bag chip and phone controls (one day); the e2e, screenshots and fixes (half a day). Medium risk: none to netcode, a small economy-balance call, and the protocol bump will conflict with sibling threads' bumps, so the message type and version are taken last, on a fresh rebase.
+
 ## Risks
 
 | Risk | Why it matters | What we do |
