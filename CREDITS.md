@@ -365,6 +365,18 @@ Based on "Realistic Shark Hammer 3D Model" by WildMesh 3D Free (https://skfb.ly/
 also CC BY 4.0. Goy Theft Auto drops the unused extra UV sets, names the swim clip,
 and rotates and scales the model.
 
+## whale-shark
+
+"Whale Shark 3D Model.zip" by CanYuTsai
+https://sketchfab.com/3d-models/whale-shark-3d-modelzip-f9a2d0397d79403b82c57a2df59732d5
+
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto (assets/models/whale-shark.glb, built by tools/assets/src/make-whale-shark.ts) the model is
+turned nose forward and scaled, reduced from 40,128 to 9,000 triangles, and its textures are removed. The skin is
+shaded procedurally in game.
+
 ## ss-minnow
 
 SS Minnow III by gogiart
