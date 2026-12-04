@@ -12,14 +12,20 @@ import { ARMORED_PAINT } from './car-styles';
  */
 
 const HALF_W = CHEETAH.halfWidth - 0.02;
-/** The box runs from just behind the cab to the tail, from the bed floor up past the cab roof. */
+/**
+ * The box's walls run from behind the front doors to the tail, from the bed floor up past the cab roof. The hold inside
+ * starts behind the pickup's cab (its back window reaches z 0.69) and has a raised deck over the bed's rails and
+ * tailgate (up to y 1.16), so no part of the pickup shows inside when the doors are open.
+ */
 const FRONT = 0.1;
+const HOLD_FRONT = 0.72;
 const BACK = CHEETAH.halfLength + 0.02;
 const FLOOR = 0.66;
-const TOP = 2.08;
+const DECK = 1.2;
+const TOP = 2.3;
 const WALL = 0.05;
 const DOOR_W = HALF_W - 0.01;
-const DOOR_H = TOP - FLOOR - 0.1;
+const DOOR_H = TOP - DECK - 0.1;
 const DOOR_T = 0.05;
 /** How far the blown doors swing out (rad), and how fast. */
 const OPEN_ANGLE = 1.95;
@@ -54,26 +60,32 @@ export class ArmoredTruckView {
     const mid = (FRONT + BACK) / 2;
     const h = TOP - FLOOR;
     const cy = (FLOOR + TOP) / 2;
-    // Walls, roof and the bulkhead over the cab: an open-backed box, so the hold shows when the doors go.
+    const holdLen = BACK - HOLD_FRONT;
+    const holdMid = (HOLD_FRONT + BACK) / 2;
+    const holdH = TOP - DECK;
+    const holdY = (DECK + TOP) / 2;
+    // Walls, roof, the bulkhead over the cab, the hold's deck and the panel under the doors that hides the tailgate: an
+    // open-backed box, so the hold shows when the doors go.
     this.shell = mergeGeometries([
       box(WALL, h, len, -HALF_W + WALL / 2, cy, mid),
       box(WALL, h, len, HALF_W - WALL / 2, cy, mid),
       box(HALF_W * 2, WALL, len, 0, TOP - WALL / 2, mid),
       box(HALF_W * 2, h, WALL, 0, cy, FRONT + WALL / 2),
-      box(HALF_W * 2, WALL, len, 0, FLOOR + WALL / 2, mid),
+      box(HALF_W * 2, WALL, holdLen, 0, DECK - WALL / 2, holdMid),
+      box(HALF_W * 2, DECK - FLOOR, WALL, 0, (FLOOR + DECK) / 2, BACK - WALL / 2),
       // The door frame's posts and header at the tail.
-      box(0.06, h, 0.08, -HALF_W + 0.03, cy, BACK - 0.04),
-      box(0.06, h, 0.08, HALF_W - 0.03, cy, BACK - 0.04),
+      box(0.06, holdH, 0.08, -HALF_W + 0.03, holdY, BACK - 0.04),
+      box(0.06, holdH, 0.08, HALF_W - 0.03, holdY, BACK - 0.04),
       box(HALF_W * 2, 0.08, 0.08, 0, TOP - 0.04, BACK - 0.04),
     ])!;
     // Dark rubbing strips down both sides, the roof rail, the rear step and the hinges: one draw in the trim colour.
     const strips: THREE.BufferGeometry[] = [];
-    for (const y of [FLOOR + 0.28, FLOOR + 0.78]) for (const side of [-1, 1]) strips.push(box(0.03, 0.07, len - 0.1, side * (HALF_W + 0.012), y, mid));
+    for (const y of [FLOOR + 0.34, DECK + 0.45]) for (const side of [-1, 1]) strips.push(box(0.03, 0.07, len - 0.1, side * (HALF_W + 0.012), y, mid));
     for (const side of [-1, 1]) strips.push(box(0.04, 0.04, len - 0.2, side * (HALF_W - 0.1), TOP + 0.02, mid));
     strips.push(box(HALF_W * 2 - 0.1, 0.06, 0.24, 0, FLOOR - 0.12, BACK + 0.1));
-    for (const y of [FLOOR + 0.3, TOP - 0.35]) for (const side of [-1, 1]) strips.push(box(0.05, 0.12, 0.06, side * (HALF_W - 0.01), y, BACK + 0.03));
+    for (const y of [DECK + 0.25, TOP - 0.3]) for (const side of [-1, 1]) strips.push(box(0.05, 0.12, 0.06, side * (HALF_W - 0.01), y, BACK + 0.03));
     this.trimGeo = mergeGeometries(strips)!;
-    this.holdGeo = box(HALF_W * 2 - WALL * 2 - 0.01, h - WALL * 2 - 0.01, len - WALL - 0.04, 0, cy, mid + 0.01);
+    this.holdGeo = box(HALF_W * 2 - WALL * 2 - 0.01, holdH - WALL - 0.01, holdLen - 0.04, 0, holdY - 0.005, holdMid + 0.01);
     // A door hangs from its hinge at the origin and reaches across toward the middle (+X for the left one).
     const door: THREE.BufferGeometry[] = [
       box(DOOR_W, DOOR_H, DOOR_T, DOOR_W / 2, 0, DOOR_T / 2),
@@ -96,7 +108,7 @@ export class ArmoredTruckView {
     add(this.beaconGeo, this.amber, false);
     const hinge = (side: number): THREE.Group => {
       const g = new THREE.Group();
-      g.position.set(side * HALF_W, FLOOR + 0.05 + DOOR_H / 2, BACK);
+      g.position.set(side * HALF_W, DECK + 0.03 + DOOR_H / 2, BACK);
       const mesh = new THREE.Mesh(this.doorGeo, this.steel);
       mesh.castShadow = true;
       // The right door is the left one mirrored: it reaches across toward -X.
@@ -146,8 +158,8 @@ export class ArmoredTruckView {
     for (let i = 0; i < n; i++) {
       // Two rows across the floor, front to back, a little askew.
       const x = (i % 2 ? 0.32 : -0.32) + ((i * 37) % 7) * 0.01;
-      const z = FRONT + 0.45 + Math.floor(i / 2) * 0.55;
-      this.m.makeRotationY(0.15 * ((i % 3) - 1)).setPosition(x, FLOOR + WALL + 0.13, z);
+      const z = HOLD_FRONT + 0.3 + Math.floor(i / 2) * 0.55;
+      this.m.makeRotationY(0.15 * ((i % 3) - 1)).setPosition(x, DECK + 0.13, z);
       this.bags.setMatrixAt(i, this.m);
     }
     this.bags.count = n;

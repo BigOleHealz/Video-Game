@@ -17,6 +17,7 @@ const CSS = `
 .tk button{pointer-events:auto;font:inherit;color:#1a1206;background:#f2b84b;border:0;border-radius:8px;padding:8px 14px;min-height:44px;min-width:44px;touch-action:manipulation;cursor:pointer;text-shadow:none}
 .tk-prompt{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 84px);transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:6px;max-width:calc(100vw - 24px)}
 .tk-line{background:rgba(16,13,8,.76);border:1px solid rgba(242,184,75,.6);border-radius:999px;padding:8px 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tk.touch .tk-prompt{bottom:calc(env(safe-area-inset-bottom) + 110px)}
 .tk-bar{width:180px;height:5px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;display:none}
 .tk-bar i{display:block;height:100%;background:#f2b84b;width:0}
 .tk-chip{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 112px);background:rgba(16,13,8,.72);border-radius:10px;padding:6px 10px;display:none;font-size:12px;text-align:right;max-width:calc(100vw - 200px)}
@@ -68,7 +69,8 @@ export class TruckUi {
   ) {
     this.style.textContent = CSS;
     document.head.appendChild(this.style);
-    this.root.className = 'tk';
+    // On a phone the prompt sits above the weapon chip and the thumbs; its own button is the grab control.
+    this.root.className = touch ? 'tk touch' : 'tk';
     this.prompt.className = 'tk-prompt';
     this.line.className = 'tk-line';
     this.bar.className = 'tk-bar';

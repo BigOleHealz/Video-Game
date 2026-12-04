@@ -1538,6 +1538,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const truckBody = new THREE.Matrix4();
   /** The truck's car this frame (its drawn pose), when it's out and in the snapshot. */
   let truckCar: CarPose | undefined;
+  /** Why the truck's box is or isn't drawn, for tests: its car is among the cars shown, and its cab's model has loaded. */
+  const truckWhy = { shown: false, cab: false };
   /** Harbor Key Market: counters, your goods and the server's replies. */
   const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
   /** Gear: the dive desk's scuba set and the quartermaster's jetpack, their switches, and the tank and mask (or the pack) on whoever wears one. */
@@ -2985,7 +2987,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     showBank: (patch: Partial<BankStateMessage>) => { if (bank) bankView?.show({ ...bank, ...patch }); },
     get heistBags() { return heistBags.count; },
     /** The cash truck as this client has it: the server's state, the prompt where we stand, how open its doors are drawn. */
-    get truck() { return { state: truckState, prompt: truckUi.prompting, doors: truckView.doors, drawn: truckView.group.visible, carriers: truckBags.count, loose: looseTruckBags.count, car: truckCar ? { x: truckCar.x, y: truckCar.y, z: truckCar.z, yaw: truckCar.yaw } : null }; },
+    get truck() { return { state: truckState, prompt: truckUi.prompting, doors: truckView.doors, drawn: truckView.group.visible, why: { ...truckWhy }, carriers: truckBags.count, loose: looseTruckBags.count, car: truckCar ? { x: truckCar.x, y: truckCar.y, z: truckCar.z, yaw: truckCar.yaw } : null }; },
     /** The market as the server last sent it (counters, your goods), the counter panel where we stand, the reply on screen, and its buttons. */
     get market() { return marketUi.latest; },
     get marketPanel() { return marketUi.prompting; },
@@ -5363,9 +5365,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
     }
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
-    // The cash truck's armoured box rides its cab, drawn only while the cab is.
+    // The cash truck's armoured box rides its cab, drawn only while the cab is (its own model, not a stand-in while it loads).
     truckCar = truckState?.vehicle ? carPoses.find((c) => c.id === truckState!.vehicle) : undefined;
-    const truckShown = truckCar && shownCars.includes(truckCar) ? fleet.bodyMatrix(truckCar, truckBody) : null;
+    truckWhy.shown = !!truckCar && shownCars.includes(truckCar);
+    truckWhy.cab = !!truckCar && fleets[styleIndexFor(truckCar.id, truckCar.police, profile.carStyles)]!.loaded;
+    const truckShown = truckCar && truckWhy.shown && truckWhy.cab ? fleet.bodyMatrix(truckCar, truckBody) : null;
     truckView.update(hideTraffic ? null : truckShown, truckState?.phase === TruckPhase.Open, truckState?.bags ?? 0, frameDt);
     props?.cullPalms(camera);
     // Hulls are drawn round the viewer: the screenshot camera's target when it's set, like the streamed cells.
@@ -5579,7 +5583,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const dive = divePromptLine.text ? (me.mode ? 'JUMP' : 'CLIMB') : '';
       // The ENTER button shows only with something to use in reach: a car to get into, or one of the prompts that ends in E.
-      input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting?.action || truckUi.prompting?.action || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
+      input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting?.action || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       const charge = !car && selfSnap?.weapon === Weapon.C4 ? 'THROW' : !car && selfSnap?.weapon === Weapon.Mine ? 'LAY' : '';
       // On the basketball court: SHOOT and PASS with the ball, CALL for it off the ball, STEAL and BLOCK on defence.

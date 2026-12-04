@@ -1008,7 +1008,7 @@ All prompts go through `input-hints.ts` ("Hold fire to reel" prints the touch la
 
 **Rough size.** R1 core loop with the fight model, prediction, codec and protocol bump, rod model and phone controls: about three days (medium-high risk: it adds a predicted mini-sim). R2 grounds, trolling, fishfinder, frenzy and charter: about two days. R3 records, trophy wall, leaderboard and account bests: about a day and a half. R4 tournaments: about a day. R5 to R7: about a day each, with R6's boat towing the riskiest (boat prediction; label `full-ci`). On top of the fish market's two to three days.
 
-### Armored truck heists (spec, not built)
+### Armored truck heists (built, PR open, not merged)
 
 The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash truck drives a route through the city, players stop it, blow the back doors and run with the bags while the police come. **Spec only. Nothing here is built until the owner says go.**
 
@@ -1060,6 +1060,15 @@ The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash 
 7. **Truck model:** if no good free armored van turns up, accept the kit-built box truck on the pickup chassis, or pay for a model (we'd record the licence)?
 
 **Rough size.** About three to four days for one thread: the shared `Carry` module and moving the bank onto it, with the bank's tests passing unchanged (one day); the truck's route, schedule, door rule, guards and heat (one day); the client truck model or kit body, doors debris, map marker, prompts and phone button (one day); e2e, screenshots and fixes (half to one day). Medium risk: the truck model may not exist for free, and the protocol bump and the bank refactor will touch code sibling threads also change, so it lands on a fresh rebase.
+
+**Status (`armored-truck-heist`, built; the owner tests it before merge).** Built with the recommended answers above. Where it differs from the plan:
+- **Code:** `shared/armored-truck.ts` (stops, numbers, doors, grab spot, prompt), `shared/net/truck-codec.ts` (TruckState 57, TruckAction 58, protocol 120), `server/src/armored-truck.ts` (the run), `server/src/carry.ts` (carrying, reusable), `client/src/armored-truck-view.ts` (the box), `client/src/truck-ui.ts` (prompt, chip, phone button). The truck's ids are 0xec00 to 0xec0f; it drives and is cut as the pickup class (`ARMORED_TRUCK_CLASS`), so its physics, cab glass and seat are the pickup's.
+- **Route:** Biscayne Mutual, Pelican Fuel, Lantern Park, the Bayfront casino and home, driven by the traffic code toward each stop's lane (`Traffic.spawnOwned`, `costTo`). A lap takes about five minutes. With someone near the bank when it gets home, it goes round again rather than vanish in front of them.
+- **The look:** no free armored van model was used. The cab is the traffic pickup in gunmetal (its own fleet on every tier, `ARMORED_STYLE`), and the armoured cargo box, rear doors, hold and bags are built in code over its bed. The amber roof bar is emissive only (no light).
+- **Guards:** the two crew are police officers with a `guard` post (`Police.deployGuard`): they fight whoever attacked the truck within 35 m, whatever that player's police setting, aren't part of any dispatch, and walk back to the truck. They look like police for now. Killing one counts as killing an officer (3 heat), not 2.
+- **Grab:** one press of E (or the GRAB button on a phone) starts a 1.5 s grab that you lose by walking off, like the bank's bagging, not a held key.
+- **Not yet:** the bank's bags still use their own code (moving them onto `Carry` is a follow-up); a carrier isn't slowed and can still sprint or use the jetpack (that needs a predicted flag in the sim); the doors swing open rather than fly off as debris.
+- **Testing:** `TRUCK_FIRST=seconds` brings the first truck sooner; `TRUCK_OPEN=1` makes each truck stop with its doors open as it leaves (the e2e grab test, `e2e/armored-truck.spec.ts`).
 
 ### Skydiving, base jumps and ring courses (spec, not approved to build)
 
