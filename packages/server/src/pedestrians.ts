@@ -1,6 +1,7 @@
 import {
   PUNCH_WINDUP,
   buildSidewalks,
+  onFarIsland,
   parkWalks,
   VENDOR,
   CHEETAH,
@@ -238,6 +239,8 @@ const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, p
  */
 export class Pedestrians {
   readonly nodes: WalkNode[];
+  /** The nodes people start at: the city's, not the far islands'. */
+  private readonly homes: number[];
   readonly peds = new Map<number, Ped>();
   private rng: Rng;
   private nextId = PED_ID_BASE;
@@ -268,6 +271,8 @@ export class Pedestrians {
     private readonly beat = 0,
   ) {
     this.nodes = buildSidewalks(sim.layout);
+    // People start in the city, not on the far islands' sidewalks (Isla Larga, 4.5 km out).
+    this.homes = this.nodes.flatMap((n, i) => (onFarIsland(sim.layout, n.x, n.z) ? [] : [i]));
     this.spots = errandSpots(sim.layout, this.nodes);
     // Lantern Park's walks join the graph (where the layout has the park), with places to stop along them.
     const park = parkWalks(this.nodes);
@@ -279,7 +284,7 @@ export class Pedestrians {
 
   populate(): void {
     if (this.hasPark && !this.vendor.id) this.vendor.id = this.post(VENDOR.x, VENDOR.z, VENDOR.yaw, VENDOR_LOOK);
-    for (let tries = 0; this.peds.size - this.posts < this.count && tries < this.count * 20; tries++) this.spawn(this.rng.int(0, this.nodes.length), false);
+    for (let tries = 0; this.peds.size - this.posts < this.count && tries < this.count * 20; tries++) this.spawn(this.homes[this.rng.int(0, this.homes.length)]!, false);
   }
 
   /** Puts a person on node `at`, heading to a random neighbour. Returns the id, or 0 when a player is too close (unless `force`). */
@@ -873,7 +878,7 @@ export class Pedestrians {
       p.y = p.fixedY ?? this.sim.physics.roadAt(p.x, p.z);
       if (p.health > 0) this.alive.push(p);
     }
-    if (this.peds.size - this.posts < this.count && tick % 20 === 0) this.spawn(this.rng.int(0, this.nodes.length), false);
+    if (this.peds.size - this.posts < this.count && tick % 20 === 0) this.spawn(this.homes[this.rng.int(0, this.homes.length)]!, false);
   }
 
   /**

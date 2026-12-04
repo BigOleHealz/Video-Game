@@ -763,6 +763,23 @@ describe('loose chairs and stools', () => {
     expect(far).toBeLessThan(room.north);
   });
 
+  it('no seat in a room ends a knock with its foot through a wall, whichever way it goes over', () => {
+    const seats = knockableProps(CITY).filter((p) => isSeatKind(p.kind) && p.seat?.room);
+    expect(seats.length).toBeGreaterThan(10);
+    for (const chair of seats) {
+      const room = chair.seat!.room!;
+      for (const [vx, vz] of [[11, 0], [-11, 0], [0, 11], [0, -11]] as const) {
+        const frames = simulateKnock(chair, { at: 1, vx, vz }, ground);
+        for (let i = 0; i < frames.length; i += 7) {
+          expect(frames[i]!, `seat ${chair.id}`).toBeGreaterThan(room.west);
+          expect(frames[i]!, `seat ${chair.id}`).toBeLessThan(room.east);
+          expect(frames[i + 2]!, `seat ${chair.id}`).toBeGreaterThan(room.north);
+          expect(frames[i + 2]!, `seat ${chair.id}`).toBeLessThan(room.south);
+        }
+      }
+    }
+  });
+
   it('the sidewalk café chairs and tables go over when someone runs into them', () => {
     const sim = new Simulation(MAINLAND);
     for (const kind of [PropKind.CafeChair, PropKind.CafeTable]) {

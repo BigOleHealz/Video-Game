@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BEACH_WATERLINE, beachProfile, CITY, HARBOR_BEACH, edgeOf, shoreEdges, WATER_LEVEL } from '@game/shared';
-import { sandParts, SHORE_PROFILE } from './beach-shore';
+import { BEACH_WATERLINE, beachProfile, CITY, HARBOR_BEACH, ISLA_LARGA, edgeOf, polygonDistance, shoreEdges, WATER_LEVEL } from '@game/shared';
+import { coastNormals, isleParts, ISLE_DRY_SAND, sandParts, SHORE_PROFILE } from './beach-shore';
 import { bayLands } from './water/lands';
 
 /** Height of the profile at offset o (linear between its points). */
@@ -37,6 +37,32 @@ describe('beach shore', () => {
       expect(p.getAttribute('color')).toBeDefined();
       expect(p.getAttribute('wet')).toBeDefined();
       p.dispose();
+    }
+  });
+});
+
+describe('a natural island (Isla Larga)', () => {
+  it('sweeps its beach outward all round the coast, the dry sand and grass inside it', () => {
+    const ring = ISLA_LARGA.outline!;
+    const normals = coastNormals(ring);
+    ring.forEach(([x, z], i) => {
+      const [nx, nz] = normals[i]!;
+      // 4 m out along the normal is in the water; 4 m in is on the island.
+      expect(polygonDistance(ring, x + nx * 4, z + nz * 4)).toBeGreaterThan(0);
+      expect(polygonDistance(ring, x - nx * 4, z - nz * 4)).toBeLessThan(0);
+    });
+    const { sand, grass } = isleParts(ISLA_LARGA);
+    // The grass's edge is the dry sand's inner edge: inside the coast by about its width, nowhere out on the beach.
+    const p = grass[0]!.getAttribute('position');
+    for (let i = 0; i < p.count; i++) expect(polygonDistance(ring, p.getX(i), p.getZ(i))).toBeLessThan(-ISLE_DRY_SAND * 0.6);
+    expect(grass[0]!.getIndex()!.count / 3).toBeGreaterThanOrEqual(ring.length - 2);
+    // Every grass and sand face looks up.
+    for (const g of [...sand, ...grass]) {
+      g.computeVertexNormals();
+      const n = g.getAttribute('normal');
+      let down = 0;
+      for (let i = 0; i < n.count; i++) if (n.getY(i) < 0) down++;
+      expect(down).toBe(0);
     }
   });
 });

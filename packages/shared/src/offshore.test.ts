@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AIRSPACE_MARGIN } from './aircraft';
+import { CROSSING_LANDS } from './world/isla-larga';
 import { CASINO_STATICS } from './casino/geometry';
 import { TOWER_STATICS } from './towers/geometry';
 import { TICK_DT } from './constants';
@@ -35,7 +36,8 @@ const inside = (b: { west: number; east: number; north: number; south: number },
 
 describe('the open sea past the islands', () => {
   it('keeps every land well inside the plateau, so past it no shore shapes the seabed', () => {
-    for (const l of lands) {
+    // (The crossing's islands, the airport and Isla Larga, stand out in the deep on their own shelves: below.)
+    for (const l of lands.filter((k) => !CROSSING_LANDS.includes(k))) {
       expect(inside(SHELF_BOUNDS, l.west, l.north, LAND_REACH + 10), `${l.west},${l.north}`).toBe(true);
       expect(inside(SHELF_BOUNDS, l.east, l.south, LAND_REACH + 10), `${l.east},${l.south}`).toBe(true);
     }
@@ -62,9 +64,12 @@ describe('the open sea past the islands', () => {
 
   it('runs out to about the airspace edge on every side', () => {
     const [w, e, n, s] = [Math.min(...lands.map((l) => l.west)), Math.max(...lands.map((l) => l.east)), Math.min(...lands.map((l) => l.north)), Math.max(...lands.map((l) => l.south))];
-    for (const [edge, land] of [[BAY_BOUNDS.west, w], [BAY_BOUNDS.east, e], [BAY_BOUNDS.north, n], [BAY_BOUNDS.south, s]] as const) {
+    for (const [edge, land] of [[BAY_BOUNDS.west, w], [BAY_BOUNDS.east, e], [BAY_BOUNDS.north, n]] as const) {
       expect(Math.abs(Math.abs(edge - land) - AIRSPACE_MARGIN)).toBeLessThan(50);
     }
+    // The south wall stands closer: the far keys south of the airport island are just beyond it (regions.ts).
+    expect(BAY_BOUNDS.south - s).toBeGreaterThan(60);
+    expect(BAY_BOUNDS.south - s).toBeLessThan(AIRSPACE_MARGIN);
     expect(inBay(-500, -780)).toBe(true);
     expect(inBay(420, 400)).toBe(true);
     expect(inBay(BAY_BOUNDS.east + 1, 0)).toBe(false);

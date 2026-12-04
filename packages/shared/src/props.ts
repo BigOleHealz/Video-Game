@@ -736,6 +736,23 @@ export function simulateTumble(prop: KnockableProp, knock: Knock, ground: (x: nu
       qy /= n;
       qz /= n;
       qw /= n;
+      // Nor does any of it poke through a wall once it has turned over: the legs and the foot stay inside too.
+      if (room) {
+        const [fx0, , fz0] = rot(0, -spec.com, 0);
+        let [lo, hi, nlo, nhi] = [Math.min(0, fx0), Math.max(0, fx0), Math.min(0, fz0), Math.max(0, fz0)];
+        for (const c of spec.contacts) {
+          const [rx, , rz] = rot(c[0], c[1], c[2]);
+          lo = Math.min(lo, rx);
+          hi = Math.max(hi, rx);
+          nlo = Math.min(nlo, rz);
+          nhi = Math.max(nhi, rz);
+        }
+        const inset = 0.05;
+        if (px + lo < room.west + inset) { px = room.west + inset - lo; if (vx < 0) vx *= -0.3; }
+        if (px + hi > room.east - inset) { px = room.east - inset - hi; if (vx > 0) vx *= -0.3; }
+        if (pz + nlo < room.north + inset) { pz = room.north + inset - nlo; if (vz < 0) vz *= -0.3; }
+        if (pz + nhi > room.south - inset) { pz = room.south - inset - nhi; if (vz > 0) vz *= -0.3; }
+      }
       const floor = ground(px, pz);
       let deepest = 0;
       for (const c of spec.contacts) {

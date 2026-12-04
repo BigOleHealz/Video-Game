@@ -63,7 +63,10 @@ export interface Bounds {
 /** A piece of ground: an island, a beach, or a bridge deck. Where two touch, people and cars cross; elsewhere the edge is the shore. */
 export interface Land extends Bounds {
   name: string;
-  kind: 'land' | 'sand' | 'bridge';
+  /** 'isle': a natural island with an irregular coast (`outline`) and a beach all round; its bounds are the outline's box. */
+  kind: 'land' | 'sand' | 'bridge' | 'isle';
+  /** An isle's shoreline: a closed polygon, counter-clockwise in x/z. Inside it the ground is at street level. */
+  outline?: readonly (readonly [number, number])[];
   /** A timber deck on piles (the marina's piers): walkable land, but the water runs under it, so no surf foams along it. */
   piled?: boolean;
 }
@@ -156,6 +159,8 @@ export function shoreEdges(lands: readonly Land[]): ShoreEdge[] {
   const subtract = (spans: [number, number][], a: number, b: number): [number, number][] =>
     spans.flatMap(([s, e]): [number, number][] => (b <= s || a >= e ? [[s, e]] : [...(a > s ? [[s, a] as [number, number]] : []), ...(b < e ? [[b, e] as [number, number]] : [])]));
   for (const l of lands) {
+    // An isle's coast is its outline, all beach: no straight seawalled edges.
+    if (l.outline) continue;
     const sides: { axis: 'x' | 'z'; at: number; from: number; to: number; out: 1 | -1 }[] = [
       { axis: 'x', at: l.north, from: l.west, to: l.east, out: -1 },
       { axis: 'x', at: l.south, from: l.west, to: l.east, out: 1 },
@@ -165,7 +170,7 @@ export function shoreEdges(lands: readonly Land[]): ShoreEdge[] {
     for (const side of sides) {
       let spans: [number, number][] = [[side.from, side.to]];
       for (const o of lands) {
-        if (o === l) continue;
+        if (o === l || o.outline) continue;
         // The neighbour covers this edge where it spans the strip just outside it.
         const probe = side.at + side.out * 0.01;
         if (side.axis === 'x' && probe > o.north && probe < o.south) spans = subtract(spans, o.west, o.east);
@@ -192,4 +197,35 @@ export function landBounds(lands: readonly Land[]): Bounds {
     north: Math.min(...lands.map((l) => l.north)),
     south: Math.max(...lands.map((l) => l.south)),
   };
+}
+
+/** Signed distance from (x, z) to a closed polygon's boundary: negative inside, positive outside. */
+export function polygonDistance(poly: readonly (readonly [number, number])[], x: number, z: number): number {
+  let best = Infinity;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i]!;
+    const [xj, zj] = poly[j]!;
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    const [ex, ez] = [xi - xj, zi - zj];
+    const len2 = ex * ex + ez * ez;
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - xj) * ex + (z - zj) * ez) / len2)) : 0;
+    const d = Math.hypot(x - (xj + ex * t), z - (zj + ez * t));
+    if (d < best) best = d;
+  }
+  return inside ? -best : best;
+}
+
+/**
+ * Whether (x, z) is on one of the far natural islands (a land with an outline: Isla Larga, 4.5 km out). Traffic and
+ * people are counted and spawned for the city; out there they appear only round a player who goes (docs/PLAN.md).
+ */
+export function onFarIsland(layout: Pick<BlockLayout, 'lands'>, x: number, z: number): boolean {
+  return layout.lands.some((l) => l.outline && insideLand(l, x, z));
+}
+
+/** Whether (x, z) is on a land: inside its outline for an isle, its rectangle otherwise. */
+export function insideLand(l: Land, x: number, z: number): boolean {
+  if (x < l.west || x > l.east || z < l.north || z > l.south) return false;
+  return l.outline ? polygonDistance(l.outline, x, z) <= 0 : true;
 }

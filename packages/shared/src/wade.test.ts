@@ -318,7 +318,7 @@ describe('nearestShore', () => {
   function everyLand(lands: readonly Land[], x: number, z: number, reach: number): ShoreSide | null {
     let best: ShoreSide | null = null;
     for (const land of lands) {
-      if (land.kind === 'sand') continue;
+      if (land.kind === 'sand' || land.kind === 'isle') continue;
       if (x < land.west - reach || x > land.east + reach || z < land.north - reach || z > land.south + reach) continue;
       const distances = [land.north - z, z - land.south, land.west - x, x - land.east];
       for (let side = 0; side < 4; side++) {

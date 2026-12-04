@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_RUNWAY, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
-import { sandParts, shoreMaterial } from './beach-shore';
+import { isleParts, sandParts, shoreMaterial } from './beach-shore';
 
 
 /**
@@ -194,11 +194,23 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     }
     return rects;
   };
-  add(layout.lands.filter((l) => l.kind !== 'sand' && !DOCK_LANDS.includes(l)).flatMap(paving).map(([w, e, n, s]) => rect(w, e, n, s, 0.01)), materials.sidewalk, 'sidewalk');
+  // A natural island (an outline) is beach and grass, not paving; the airport island is grass round its runway and apron.
+  const isles = layout.lands.filter((l) => l.outline);
+  const airport = layout.lands.includes(AIRPORT_ISLAND);
+  const paved = layout.lands.filter((l) => l.kind !== 'sand' && !l.outline && l !== AIRPORT_ISLAND && !DOCK_LANDS.includes(l));
+  add([
+    ...paved.flatMap(paving).map(([w, e, n, s]) => rect(w, e, n, s, 0.01)),
+    ...(airport ? airportApron().map(([w, e, n, s]) => rect(w, e, n, s, 0.01)) : []),
+    // Isla Larga's sidewalks: a strip each side of its streets, over the grass.
+    ...(isles.length ? ISLA_ROADS.flatMap((r) => islaSidewalks(r).map(([w, e, n, s]) => rect(w, e, n, s, 0.018))) : []),
+  ], materials.sidewalk, 'sidewalk');
   // Beaches: sand, and the slope walkers wade down into the water (beach-shore.ts).
   const sands = layout.lands.filter((l) => l.kind === 'sand');
-  const shore = sands.length ? shoreMaterial(materials.sand) : null;
-  if (shore) add(sandParts(layout.lands), shore, 'sand');
+  const isleGround = isles.map(isleParts);
+  const shore = sands.length || isles.length ? shoreMaterial(materials.sand) : null;
+  if (shore) add([...sandParts(layout.lands), ...isleGround.flatMap((g) => g.sand)], shore, 'sand');
+  const wild = [...isleGround.flatMap((g) => g.grass), ...(airport ? airportGrass().map(([w, e, n, so]) => rect(w, e, n, so, 0.01)) : [])];
+  if (wild.length) add(wild, materials.grass, 'island-grass');
   add([
     // A cul-de-sac's straight part stops at its circle's centre, so its corners don't poke out past the circle.
     ...layout.roads.map((r) => {
@@ -208,6 +220,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     }),
     ...layout.roads.flatMap((r) => (r.culDeSac ? [turningCircle(r)] : [])),
     ...cornerFills(layout.roads, layout.lands.filter((l) => l.kind === 'bridge')),
+    ...(airport ? airportPavement().map(([w, e, n, s]) => rect(w, e, n, s, 0.022)) : []),
   ], materials.asphalt, 'roads');
   // Lawns on the open ground (ground-zones.ts), a few centimetres proud of the paving, inside a low concrete edging.
   const lawns = lawnRects(layout);
@@ -279,6 +292,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
       }
     }
   }
+  if (airport) for (const [w, e, n, so] of airportMarkings()) stripe(w, e, n, so, 'ew', white);
   // Paint and asphalt sit a centimetre or two over the ground; polygon offset keeps them from flickering far away.
   const paintMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
   add(paint, paintMaterial, 'road-paint');
@@ -291,6 +305,53 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
       shore?.dispose();
     },
   };
+}
+
+type Rect = [west: number, east: number, north: number, south: number];
+
+/** A sidewalk each side of one of Isla Larga's streets (3 m wide, out to the road's ends). */
+function islaSidewalks(r: Road): Rect[] {
+  const [a, b] = [r.at - r.width / 2, r.at + r.width / 2];
+  const W = 3;
+  return r.axis === 'ew' ? [[r.from, r.to, a - W, a], [r.from, r.to, b, b + W]] : [[a - W, a, r.from, r.to], [b, b + W, r.from, r.to]];
+}
+
+/** The airport's runway and the two taxiways from the apron road down to it. */
+const TAXIWAYS = [300, 610] as const;
+const TAXI_WIDTH = 18;
+export function airportPavement(): Rect[] {
+  const R = AIRPORT_RUNWAY;
+  const [n, s] = [R.z - R.width / 2, R.z + R.width / 2];
+  return [[R.west, R.east, n, s], ...TAXIWAYS.map((x): Rect => [x - TAXI_WIDTH / 2, x + TAXI_WIDTH / 2, AIRPORT_APRON_Z, n])];
+}
+
+/** The apron: concrete between the island's north edge and the apron road, where the terminal and hangars will stand. */
+export function airportApron(): Rect[] {
+  return [[AIRPORT_ISLAND.west + 20, AIRPORT_ISLAND.east - 10, AIRPORT_ISLAND.north + 6, AIRPORT_APRON_Z - 5]];
+}
+
+/** The airport island's grass: all of it but the apron (side by side, not overlapping, so they can't flicker). */
+export function airportGrass(): Rect[] {
+  const L = AIRPORT_ISLAND;
+  const [aw, ae, an, as] = airportApron()[0]!;
+  return [[L.west, L.east, L.north, an], [L.west, L.east, as, L.south], [L.west, aw, an, as], [ae, L.east, an, as]];
+}
+
+/** Runway paint (ICAO): edge lines, a dashed centre line, and threshold "piano keys" at both ends. */
+export function airportMarkings(): Rect[] {
+  const R = AIRPORT_RUNWAY;
+  const [n, s] = [R.z - R.width / 2, R.z + R.width / 2];
+  const out: Rect[] = [[R.west + 1, R.east - 1, n + 1, n + 1.9], [R.west + 1, R.east - 1, s - 1.9, s - 1]];
+  // Centre line: 30 m dashes with 20 m gaps, between the thresholds.
+  for (let x = R.west + 40; x + 30 <= R.east - 40; x += 50) out.push([x, x + 30, R.z - 0.45, R.z + 0.45]);
+  // Thresholds: 12 keys, 1.8 m wide and 30 m long, across the runway at each end.
+  for (const [x0, x1] of [[R.west + 6, R.west + 36], [R.east - 36, R.east - 6]] as const) {
+    for (let k = 0; k < 12; k++) {
+      const z = n + 3 + k * ((R.width - 6) / 12) + 0.6;
+      out.push([x0, x1, z, z + 1.8]);
+    }
+  }
+  return out;
 }
 
 /** Lawn surface height, and the concrete edging strip round each lawn. */

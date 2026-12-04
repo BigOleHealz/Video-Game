@@ -1,4 +1,4 @@
-import { edgeOf, shoreEdges, type Bounds, type Land } from './world/block';
+import { edgeOf, insideLand, polygonDistance, shoreEdges, type Bounds, type Land } from './world/block';
 
 /**
  * The bay: one flat water level (the swell is a few centimetres and stays visual), a seawall along
@@ -31,8 +31,15 @@ export const SHELF_BOUNDS: Bounds = { west: -320, east: 270, north: -580, south:
  * so anywhere an aircraft flies freely it has sea under it to ditch in.
  */
 // Pulled in from { west: -850, east: 700, north: -1110, south: 690 } so the far land stands half as far off; the north
-// wall still leaves the deep wreck (DEEP_WRECK_SITE) 50 m of open water beyond its rim.
-export const BAY_BOUNDS: Bounds = { west: -536, east: 452, north: -810, south: 428 };
+// wall still leaves the deep wreck (DEEP_WRECK_SITE) 50 m of open water beyond its rim. Since the Isla Larga crossing
+// the sea runs east past Isla Larga, and south past the airport island (docs/PLAN.md).
+export const BAY_BOUNDS: Bounds = { west: -536, east: 5165, north: -810, south: 520 };
+
+/**
+ * The bay the far land (regions.ts) is drawn round: the sea's walls before it ran east to Isla Larga. The core of the
+ * bay's sea life, rocks, grass and smuggling drops stays inside it too: the long crossing beyond is open deep water.
+ */
+export const BACKDROP_BAY: Bounds = { west: -536, east: 452, north: -810, south: 520 };
 
 /**
  * The pocket rooms south of the mainland (the casino and its wings, the hero towers' floors) stand over the bay here,
@@ -364,6 +371,13 @@ export function beachProfile(o: number): number {
 
 /** Metres from (x, z) out to the nearest point of `l` (0 inside it). */
 export function distanceOut(l: Land, x: number, z: number): number {
+  if (l.outline) {
+    // Far from the box, the box's distance will do (and saves walking the coast).
+    const bx = Math.max(l.west - x, 0, x - l.east);
+    const bz = Math.max(l.north - z, 0, z - l.south);
+    if (bx > BEACH_REACH + LAND_REACH || bz > BEACH_REACH + LAND_REACH) return Math.hypot(bx, bz);
+    return Math.max(0, polygonDistance(l.outline, x, z));
+  }
   const dx = Math.max(l.west - x, 0, x - l.east);
   const dz = Math.max(l.north - z, 0, z - l.south);
   return Math.hypot(dx, dz);
@@ -376,8 +390,9 @@ export function distanceOut(l: Land, x: number, z: number): number {
 export function beachGround(lands: readonly Land[], x: number, z: number): number | undefined {
   let best: number | undefined;
   for (const l of nearLands(lands, x, z)) {
-    if (x >= l.west && x <= l.east && z >= l.north && z <= l.south) return undefined;
-    if (l.kind !== 'sand') continue;
+    if (insideLand(l, x, z)) return undefined;
+    // An isle's whole coast is beach.
+    if (l.kind !== 'sand' && l.kind !== 'isle') continue;
     const o = distanceOut(l, x, z);
     if (o > BEACH_REACH) continue;
     const y = beachProfile(o);
@@ -396,7 +411,7 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
   for (const l of nearLands(lands, x, z)) {
     // A bridge stands over the water on its piers: the bay goes on under it.
     if (l.kind === 'bridge') continue;
-    if (l.kind === 'sand') {
+    if (l.kind === 'sand' || l.kind === 'isle') {
       beach = Math.max(beach, beachProfile(distanceOut(l, x, z)));
       continue;
     }
@@ -413,7 +428,7 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
 
 /** True when (x, z) is inside some land or its seawall (anywhere the bay isn't). */
 export function onLandOrWall(lands: readonly Land[], x: number, z: number, pad = SEAWALL_THICKNESS): boolean {
-  return lands.some((l) => x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad);
+  return lands.some((l) => x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad && (!l.outline || polygonDistance(l.outline, x, z) <= pad));
 }
 
 /** The nearest shore edge to a point, as the land it bounds, which side, and how far the point is from the edge (+ out to sea). */
@@ -447,7 +462,7 @@ export function nearestShore(lands: readonly Land[], x: number, z: number, reach
   // A land in reach of the point is in reach of its grid cell, so the cell's short list (in the same order) will do.
   const candidates = reach <= LAND_REACH ? nearLands(lands, x, z) : lands;
   for (const land of candidates) {
-    if (land.kind === 'sand') continue;
+    if (land.kind === 'sand' || land.kind === 'isle') continue;
     // Only lands whose seawall band (plus reach) contains the point along the edge.
     if (x < land.west - reach || x > land.east + reach || z < land.north - reach || z > land.south + reach) continue;
     const distances = [land.north - z, z - land.south, land.west - x, x - land.east];
@@ -520,7 +535,7 @@ export function carGround(lands: readonly Land[], x: number, z: number): CarGrou
   const slope = beachGround(lands, x, z);
   if (slope !== undefined) return { y: slope, sand: true };
   for (const l of nearLands(lands, x, z)) {
-    if (x >= l.west && x <= l.east && z >= l.north && z <= l.south) return { y: 0, sand: l.kind === 'sand' };
+    if (insideLand(l, x, z)) return { y: 0, sand: l.kind === 'sand' };
   }
   // Out in the bay (driven off a beach): the seabed.
   return { y: seabedY(lands, x, z), sand: true };

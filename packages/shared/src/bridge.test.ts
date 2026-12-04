@@ -18,8 +18,8 @@ const bridges = bridgesOf(CITY.lands);
 const causeway = bridges.find((b) => b.name === 'Causeway')!;
 
 describe('bridges', () => {
-  it('finds the causeway and the Lantern Bridge', () => {
-    expect(bridges.map((b) => b.name).sort()).toEqual(['Causeway', 'Lantern Bridge']);
+  it('finds the causeway, the Lantern Bridge and the airport drawbridge', () => {
+    expect(bridges.map((b) => b.name).sort()).toEqual(['Airport bridge', 'Causeway', 'Lantern Bridge']);
   });
 
   it('climbs smoothly from street level to the crest and down again, no steeper than about 8.5%', () => {

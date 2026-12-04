@@ -109,7 +109,7 @@ export class MapUi {
   private readonly canvas = document.createElement('canvas');
   private readonly chips = document.createElement('div');
   private readonly clearBtn = document.createElement('button');
-  private readonly baked: BakedMap;
+  private readonly baked: BakedMap & { tiles: BakedMap[] };
   private readonly graph;
   readonly pois: readonly MapPoi[];
   private readonly cleanups: (() => void)[] = [];
@@ -440,11 +440,15 @@ export class MapUi {
     c.save();
     c.translate(half, half);
     c.rotate(f.yaw);
-    const k = px / this.baked.scale;
-    c.scale(k, k);
-    c.translate(-(f.x - this.baked.x0) * this.baked.scale, -(f.z - this.baked.z0) * this.baked.scale);
     c.imageSmoothingQuality = 'high';
-    c.drawImage(this.baked.canvas, 0, 0);
+    for (const b of [this.baked, ...this.baked.tiles]) {
+      const k = px / b.scale;
+      c.save();
+      c.scale(k, k);
+      c.translate(-(f.x - b.x0) * b.scale, -(f.z - b.z0) * b.scale);
+      c.drawImage(b.canvas, 0, 0);
+      c.restore();
+    }
     c.restore();
 
     const project = (x: number, z: number): { x: number; z: number } => minimapPoint(x, z, f.x, f.z, f.yaw, px);
@@ -587,10 +591,12 @@ export class MapUi {
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.fillStyle = '#16394f';
     c.fillRect(0, 0, w, h);
-    const o = worldToScreen(v, w, h, this.baked.x0, this.baked.z0);
-    const k = v.scale / this.baked.scale;
     c.imageSmoothingQuality = 'high';
-    c.drawImage(this.baked.canvas, o.x, o.z, this.baked.canvas.width * k, this.baked.canvas.height * k);
+    for (const b of [this.baked, ...this.baked.tiles]) {
+      const o = worldToScreen(v, w, h, b.x0, b.z0);
+      const k = v.scale / b.scale;
+      c.drawImage(b.canvas, o.x, o.z, b.canvas.width * k, b.canvas.height * k);
+    }
 
     // District names, down each island's west shore.
     c.textAlign = 'right';

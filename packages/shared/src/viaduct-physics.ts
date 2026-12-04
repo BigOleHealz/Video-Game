@@ -1,3 +1,5 @@
+import { beachProfile, BEACH_REACH, distanceOut } from './water';
+import type { Land } from './world/block';
 import { hasBarrier, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, ViaductIndex, viaductRuns, type Viaduct } from './viaduct';
 
 export { ViaductIndex };
@@ -72,4 +74,26 @@ export function viaductColliders(viaducts: readonly Viaduct[]): ViaductCollider[
     }
   }
   return out;
+}
+
+/** Grid spacing of an isle's ground heightfield (m). */
+export const ISLE_FIELD_STEP = 2;
+
+/**
+ * An isle's ground as a heightfield: street level inside its coast, the beach's profile outside it (water.ts
+ * beachProfile, as carGround and seabedY answer), out to where the beach meets the shelf. `rows` samples along x and
+ * `cols` along z, centred on (cx, cz), `sizeX` by `sizeZ` metres; stored as Rapier reads a heightfield (its rows run
+ * along z, its columns along x, column-major).
+ */
+export function isleField(l: Land): { rows: number; cols: number; heights: Float32Array; sizeX: number; sizeZ: number; cx: number; cz: number } {
+  const pad = BEACH_REACH + 2;
+  const [x0, z0] = [l.west - pad, l.north - pad];
+  const rows = Math.ceil((l.east - l.west + 2 * pad) / ISLE_FIELD_STEP) + 1;
+  const cols = Math.ceil((l.south - l.north + 2 * pad) / ISLE_FIELD_STEP) + 1;
+  const heights = new Float32Array(rows * cols);
+  for (let i = 0; i < rows; i++)
+    for (let j = 0; j < cols; j++) heights[i * cols + j] = beachProfile(distanceOut(l, x0 + i * ISLE_FIELD_STEP, z0 + j * ISLE_FIELD_STEP));
+  const sizeX = (rows - 1) * ISLE_FIELD_STEP;
+  const sizeZ = (cols - 1) * ISLE_FIELD_STEP;
+  return { rows, cols, heights, sizeX, sizeZ, cx: x0 + sizeX / 2, cz: z0 + sizeZ / 2 };
 }

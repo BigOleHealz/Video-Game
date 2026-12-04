@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, cos, mix, smoothstep, normalWorld, positionLocal, sin, time, uv, vec3 } from 'three/tsl';
-import { BAY_BOUNDS, grassDensity, onLandOrWall, REEF_SITES, seabedY, WATER_LEVEL, waterClarity, WRECK_REACH, wreckFloorY, type Land } from '@game/shared';
+import { BACKDROP_BAY, grassDensity, onLandOrWall, REEF_SITES, seabedY, WATER_LEVEL, waterClarity, WRECK_REACH, wreckFloorY, type Land } from '@game/shared';
 import { SEE_THROUGH } from '../underwater';
 import { causticLight, throughWater } from './water-light';
 
@@ -51,7 +51,7 @@ const COVER_STEP = 2;
 
 /** The cover over the whole bay as a texture: red = cover. Sampled at (x - west, z - north) / size. */
 export function grassCoverTexture(lands: readonly Land[]): THREE.DataTexture {
-  const { west, east, north, south } = BAY_BOUNDS;
+  const { west, east, north, south } = BACKDROP_BAY;
   const w = Math.ceil((east - west) / COVER_STEP);
   const h = Math.ceil((south - north) / COVER_STEP);
   const data = new Uint8Array(w * h * 4);
@@ -216,7 +216,7 @@ export class Seagrass {
       return seed / 4294967296;
     };
     const tries = Math.round(CELL * CELL * this.quality.density);
-    const { west, east, north, south } = BAY_BOUNDS;
+    const { west, east, north, south } = BACKDROP_BAY;
     for (let t = 0; t < tries; t++) {
       const x = (i + rnd()) * CELL;
       const z = (j + rnd()) * CELL;

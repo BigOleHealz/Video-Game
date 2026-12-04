@@ -29,7 +29,7 @@ import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
-import { buildViaductIndex, viaductColliders } from './viaduct-physics';
+import { buildViaductIndex, isleField, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
@@ -274,6 +274,13 @@ export class PhysicsWorld {
     if (quay) this.pits.push(TERRACE_PIT);
     for (const l of layout.lands) {
       if (l.kind === 'bridge') continue;
+      // An isle's ground and beaches are one heightfield over its coast (isleGround).
+      if (l.outline) {
+        const f = isleField(l);
+        const collider = this.world.createCollider(RAPIER.ColliderDesc.heightfield(f.cols - 1, f.rows - 1, f.heights, { x: f.sizeX, y: 1, z: f.sizeZ }).setTranslation(f.cx, 0, f.cz));
+        this.ground.add(collider.handle);
+        continue;
+      }
       // The slab, in pieces round every pit inside it (Lantern Point holds two: Palazzo Mare's and Casa Luma's).
       let pieces: [number, number, number, number][] = [[l.west, l.east, l.north, l.south]];
       for (const pit of this.pits.filter((p) => p.west >= l.west && p.east <= l.east && p.north >= l.north && p.south <= l.south)) {
