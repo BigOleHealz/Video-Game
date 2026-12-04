@@ -1402,6 +1402,111 @@ The owner's pick from the cheap-wins list (2026-12-04): freeze the action, fly a
 
 **Rough size.** K0 about two to three days, medium risk (the capture path on WebGPU and iOS Safari is where surprises live). K1 about two days, medium risk, `full-ci` label for the protocol bump. K2 about a day. The first useful version (K0 with desktop and phone controls, then K1) is about five days.
 
+### Isla Larga fixed highway, high bridge and airport interchange (spec, not approved to build)
+
+The owner's brief (2026-12-04): a long fixed highway east from the mainland to a new island, Isla Larga, with a separate exit to an airport island, crossing a cruise-ship channel on a tall bridge. Later features rely on this geography: the Isla Larga city, airport facilities, the Mudshark Tunnel and a drivable cruise ship. Diagram: [`isla-larga-crossing.svg`](isla-larga-crossing.svg) (plan, interchange and road profile, to scale).
+
+**Owner changes to the brief:** the crossing is 0.75 mi (1,207 m) shorter than the first drawing, so Isla Larga moves west by that much. The airport interchange in the first drawing is dropped and redesigned below. The work starts from `main`, not from the earlier local branch.
+
+#### What main has today (and what the brief assumed)
+
+- **No airport island exists on main.** The brief's "existing" airport (x 160..750, z 240..445) came from the earlier local branch. This plan builds it new, as a placeholder: made land, runway, apron road and the drawbridge. It sits past today's south sea wall (z 428).
+- **The Cheetah's top speed is 55 m/s (123 mph), not 200 mph,** and there is no boost. The brief's bridge run needs either a faster Cheetah or a run at its real top speed. This is the owner's call; see Open questions.
+- **Car ground is one height per (x, z)** (`Physics.carGround`, the bridge deck or the land). A ramp passing under the highway would snap a car up onto the deck. Stacked roads need level-aware ground first (phase 1).
+- **Roads are axis-aligned** (`Road.axis` `ns`/`ew`), and traffic lanes come from them (`world/lanes.ts`). Curved ramps need a new road type with its own lanes.
+- **Lands are rectangles.** Isla Larga's irregular coast needs polygon lands (ground, seawall/beach edge, seabed shelf, map drawing).
+- **Bridges are low bascules** (`shared/bridge.ts`: 2.55 m rise, 18 m opening). The airport drawbridge reuses this unchanged. The highway is a new fixed structure with its own profile.
+- **The sea is about 1 km by 1.2 km** (`BAY_BOUNDS` x -536..452, z -810..428), with backdrop islands just outside it (`world/regions.ts`). The east backdrop islands (North Beach, South Beach, Bird Key) sit right across the new corridor.
+- **Low draws to 720 m** (`drawDistance` 180 x 4). At 89 m/s that is 8 s of road ahead, so the bridge needs a far proxy that is always drawn.
+
+#### Geometry (x east, z south, metres; water level -0.9)
+
+| Piece | Where and what |
+| --- | --- |
+| Highway | Street -9 carries on east from avenue 32 through the bayfront promenade to an abutment at x 43, then over water to Isla Larga's west shore at x 4593 (4.55 km), centred on z -9. Dual carriageway: westbound (WB) north, eastbound (EB) south, each 2 x 3.65 m lanes, a 3.0 m outer shoulder and a 1.2 m inner shoulder, with a 1.2 m concrete median. That is 24.2 m wide (z -21.1..3.1), and 27 m on the cable-stayed span, where the median widens to 4 m for the stay anchorages. |
+| Mainland transition | Street -9 is one lane each way. EB gains its second lane at x 60 and WB drops its second lane at x 150 ("right lane ends, merge left" signs), all at street level before the climb. |
+| Profile | Street level (+0.6) at x 43; 3.0 % to +34.5 at x 1200; 4.5 % to the crest; level crest +84.5 over x 2380..2620; 4.4 % down to +1.5 at x 4593. Vertical curves of at least 8 km radius at every grade change (under 0.1 g at 89 m/s), so there are no humps at speed. 4.5 % matches real high bridges (the Sunshine Skyway climbs at 4 %, the Gerald Desmond at 5 %). |
+| Cruise channel | x 2400..2600, open from the north sea wall to the south one. The seabed is held at least 15 m under reserved low water (water level - 1 m), so deeper than -16.9 m, across that strip and 50 m either side. No piers, shoals, wrecks or backdrop land in it. |
+| Main span | Cable-stayed, 400 m between pylons at x 2300 and x 2700, with 200 m back spans to anchor piers at x 2100 and x 2900. A single central plane of stays in the median (semi-fan, about 22 stays a side per pylon). The pylons are inverted-Y concrete, about 185 m above the water, about 100 m above the deck. The deck is a 3.5 m deep steel-concrete box girder. Soffit at +81.0 over the whole 200 m channel, which leaves 80.9 m of air over reserved high water (water level + 1 m). |
+| Approaches | Precast segmental box girder on single hammerhead piers, at 60 m spans. One 90 m span over the spur underpass (x 640..730) and longer spans over the reef wall (about x 270) so no pier lands on the debris-field dive site. Parapets: 1.1 m concrete barrier with a metal rail on top, solid to cars and people. |
+| Airport island (new placeholder) | Made land x 160..750, z 240..445 (rectangular, as an airport platform is), with its own seawall and shelf (it sits past today's drop-off). Runway 09/27 runs east-west: 520 x 45 m on z 342. One apron, a ring road from the drawbridge, and one placeholder terminal block. The detailed airport is a later feature. |
+| Isla Larga | The drawing's irregular coast moved 1,207 m west: about x 4588..4843, z -166..154, as a polygon land with seawall stretches and two beaches. The highway lands at x 4593 and carries on as a 2+2 boulevard into a first grid of 3 east-west streets and 2 north-south avenues, with placeholder blocks. The full city is a later feature. |
+| Sea bounds | `BAY_BOUNDS` grows to x -536..5250, z -810..520. The east backdrop islands move beyond x 5300 (and some small keys go north and south of the corridor so 4.5 km of sea isn't empty). The channel's north and south mouths stay open to the backdrop sea. |
+
+**Reference vessel check:** 362 m long, 66 m wide, 72 m air draft, 12 m draught. That leaves 67 m of beam margin each side in the 200 m channel, 8.9 m of air and 3 m under the keel at the worst tide. A Vitest test sweeps that box north to south through the channel against every collider and the seabed.
+
+**Floating-point precision at 4.8 km is not a real risk.** float32 resolves 0.5 mm there, positions are float32 on the wire, and bridge meshes are built in cell-local coordinates. Nothing needs re-centring.
+
+#### Airport interchange: a trumpet (diagram panel B)
+
+The airport is a single spur off the highway, so the textbook answer is a trumpet. It serves all four movements with free-flowing ramps and only merges and diverges, never a crossing at road level. It also uses what the high highway gives us for free: the spur passes straight under it.
+
+- **Spur:** a 2+2 low viaduct on x 680 (southbound on x 675, northbound on x 689). It runs from a small landing pad (x 655..705, z 122..150) north under the highway at +6 m. The highway is at +17 there, which leaves 8.5 m clear under the deck.
+- **The drawbridge** is a standard bascule (`shared/bridge.ts`) on x 680, from the pad (z 150) to the island (z 240), 90 m long like the causeway. It opens on the room's bridge schedule; its gates stop cars and traffic.
+- **EB → airport:** a right exit off EB at x 380 (+10). It curves right (135 m radius, 40 mph advisory), drops to +4 and merges into the southbound spur from the right just before the pad.
+- **Airport → EB:** northbound spur traffic bears right (100 m radius) onto an on-ramp alongside EB. It climbs 4.6 % and merges at x 1250 (+36) on a 250 m acceleration lane.
+- **WB → airport (the loop):** a right exit off WB at x 800. The entry flies over the spur (+17 over +6), then a 60 m loop (25 mph advisory) turns 270 degrees down to the southbound spur north of the highway. It passes under the highway with the spur (lower crossing 1).
+- **Airport → WB (outer connector):** the northbound spur passes under the highway (lower crossing 2). It splits north of it, sweeps round outside the loop (80..90 m radius, 35 mph) and merges onto WB from the right at x 380 (+10).
+- **Footprint:** x 330..1310, z -205..150, clear of the casino pocket rooms (x <= 112) and the debris field (x <= 362).
+
+#### Driving
+
+- **Bridge run:** at 89.4 m/s, 15 s is 1.34 km. Flat-out driving works from x 1300 to x 4593 (3.3 km, 37 s) in either direction, so the run fits entirely on the high bridge, not just the crossing. Starting from the mainland or from Isla Larga's first street, the Cheetah reaches top speed about 1.1 km out (it has no aerodynamic drag today; power does the limiting). Grades get a small gravity pull along the road, like beaches already have, so the climb and descent feel right. The pull doesn't stop the top speed being held.
+- **At 89 m/s a car moves 3 m per tick,** so barrier and pier contacts use swept tests (the car's box cast along its move), not overlap checks. Otherwise it would tunnel through a 0.4 m parapet.
+- **Signs (code-built canvas textures, MUTCD style, mph):** "SPEED LIMIT 65" on the highway; "EXIT 1 Airport 1/2 MILE" and "EXIT 1 Airport" overhead gantries both ways; ramp advisories 40, 35 and 25 mph; "Isla Larga" and "Mainland / Downtown" guide signs; "CRUISE CHANNEL" markers on the main-span fenders; and "DRAWBRIDGE: STOP WHEN FLASHING" on the spur.
+
+#### Traffic
+
+- **New road type, a `Viaduct`:** a centreline polyline with a height profile, a width and lane offsets. Highway, ramps and spur are all viaducts. `lanes.ts` gains polyline lanes with merge and diverge nodes, so the existing routing (Dijkstra on routable lanes) covers every movement.
+- **Merges:** traffic on a ramp yields to the nearest mainline car within a time gap and uses the full acceleration lane.
+- **Speeds:** highway traffic cruises at 29 m/s (65 mph) with per-driver pace. Ramps run at their advisory speed (`turnSpeed()` from each curve's radius).
+- **Server cost:** total traffic stays capped at `TRAFFIC_MAX`. Highway cars only live within 450 m of a player and are recycled beyond 650 m out of sight, so 4.55 km of lanes doesn't multiply the car count or the tick.
+- **Police:** pursuit routing uses the same lane graph, so chases follow players across.
+
+#### Rendering, streaming and performance
+
+- **Code-built geometry, no new downloads.** The bridge, ramps and islands are built in code from the shared profile, using the existing concrete, asphalt and steel material sets. Medium first download stays at about 14.35 MB (15 MB budget); only code grows (about 50 KB).
+- **Three detail levels in 300 m cells along the crossing:**
+  - *Near* (Low 250 m, Medium 400 m, High 600 m): full barriers, lane markings, lamp heads, signs and stay cables.
+  - *Mid* (to 1.5 km): girder, piers, pylons and stays as flat ribbons, no lamps or markings.
+  - *Far proxy:* about 4k triangles for the whole crossing and both islands. It is drawn in the skyline's squeezed far layer (`skyline.ts`), so it never pops out past the far plane.
+  - Cells ahead of a fast car are fetched by speed x 6 s, with hysteresis so nothing flickers at a boundary.
+- **Low budgets hold without raising them.** Spawn is 60 m from the abutment, so the near highway adds to the Low spawn triangle count (about 719k of 800k now). Target: under 25k triangles and under 6 draws added at spawn, with a matching cut if the draw report goes past 270. New perf positions: bridge crest, airport exit, Isla Larga arrival.
+- **No new scene lights.** Lamp heads are emissive, light pools on the road are baked into a decal, and aviation red lights on the pylon tops are emissive sprites blinking from shader time. `__game.lightKeyChanges` stays 0. Each merged mesh uses position, normal and uv (3 vertex buffers, under WebGPU's 8). Piers and lamp heads are instanced.
+- **Server: the extra cost is small.** The deck is an analytic profile (carGround), not a mesh. Colliders are a few hundred cuboids (barriers per segment, piers, pylons). Memory goes up by under 2 MB. The real server risks are systems that scale with sea area once the bounds grow 5x: seabed outcrops, smuggling drops, sea life, sharks and police boats. Each gets a density cap or proximity spawning, measured with `pnpm perf:server` before and after. Render Starter's memory (about 340..400 MB in use at 3 players) is the limit to watch.
+- **Map:** the minimap and full map already pan and zoom. The baked map canvas has to cap its resolution, since a 5.8 km world baked at today's scale would be about 25x the pixels. New map features: highway, ramps, airport, Isla Larga, a dashed channel band labelled "Cruise channel", and POIs for the airport and Isla Larga.
+
+#### Test plan
+
+- **Vitest (shared):**
+  - Profile: grade at most 4.6 %, vertical curves under 0.1 g at 89 m/s, crest at least +84, soffit 80 m over reserved high water across x 2400..2600.
+  - Channel: depth at least 15 m at reserved low water along the whole strip, connected to both sea walls.
+  - Reference-vessel sweep with no hits.
+  - No pier inside the channel or on dive sites.
+  - Lane graph: all four airport movements and both mainline directions are routable; no two lanes of different roads cross in plan within 5 m of the same height.
+- **Vitest (shared and server sim):**
+  - Cheetah runs EB and WB from a standing start off the bridge, holding top speed for 15 s entirely on the bridge.
+  - An autopilot drives each airport movement: no height step over 0.3 m, no barrier hit, no wrong-level ground under the highway.
+  - A car on the spur under the highway stays at spur level.
+  - Traffic completes each movement; the raised drawbridge stops traffic at the gates.
+  - Server tick and memory with the bigger sea.
+- **e2e (label `full-ci`; this changes prediction):** two clients, one drives the bridge at top speed; the other sees it smooth, with no snapbacks over 150 ms latency.
+- **Perf:** Low and Medium at spawn within budget; the new crest, airport exit and arrival positions; a scripted 89 m/s camera run over the bridge with no missing near cell ahead of the car.
+- **Screenshots (the quality rule), Low and Medium, day and night:** mainland approach, airport exit, central ship passage from the water, bridge deck at the crest, Isla Larga arrival, and the map.
+
+#### Phases (one PR each)
+
+1. **Engine groundwork:** level-aware ground for cars and people (`carGround(x, z, y)` picks the highest drivable surface at or under the wheels plus a step), the `Viaduct` road type with polyline lanes, and polygon lands (ground, edges, shelf). No visible change. Label `full-ci`.
+2. **Geography:** bounds to x 5250 and z 520, moved backdrop islands, the channel depth guarantee, the airport island with its drawbridge, Isla Larga's coast and first grid, and density caps for sea systems.
+3. **The highway and high bridge:** profile, structure, barriers, lamps, signs, near, mid and far LODs and streaming, plus the Cheetah decision and the bridge-run tests.
+4. **The airport trumpet:** ramps, spur, merges and traffic on viaducts.
+5. **Map, night look and perf pass,** then the screenshot review at every checkpoint and a long Low-tier return trip.
+
+#### Open questions for the owner
+
+1. **Cheetah top speed.** The brief says 200 mph (89.4 m/s), but it's 123 mph today. Recommended: raise it to 200 mph, with power to match, so the bridge run means what the brief says. City handling below 120 mph is unchanged, police stay well below it, and the swept collisions above cover the new speed.
+2. **Isla Larga's position.** This plan reads "shorten by 0.75 mi" as moving the island west to x 4593 and keeping the channel near the middle (x 2400..2600).
+
 ## Risks
 
 | Risk | Why it matters | What we do |
