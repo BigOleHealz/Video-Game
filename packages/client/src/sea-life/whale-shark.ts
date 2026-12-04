@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, color, dot, float, Fn, fract, instancedDynamicBufferAttribute, length, mix, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
+import { abs, attribute, bumpMap, color, dot, float, Fn, fract, instancedDynamicBufferAttribute, length, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, positionView, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
 import { WATER_LEVEL, WHALE_SHARK, whaleSharkPose, type WhaleSharkPose } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from '../reef/water-light';
@@ -390,30 +390,55 @@ export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseA
   const isBody = float(1).sub(a.z);
   const isPect = a.w;
   const sculpted = look.sculpted;
-  // Slate blue-grey on top, the belly white, the line between them low on the flank and soft (on the body by the
-  // angle round it, so the inside of the mouth isn't lit as belly; on the fins by which way they face).
-  const back = color(0x3a4a58).mul(mx_noise_float(p.mul(14)).mul(0.08).add(0.96));
-  const belly = color(0xe4e2dc);
+  // Noise in body space at a few scales (1 unit is the whole 12 m animal), shared by the colour and the relief.
+  const n1 = mx_noise_float(p.mul(9));
+  const n2 = mx_noise_float(p.mul(37).add(11.3));
+  const n3 = mx_noise_float(p.mul(140).add(4.7));
+  // Dark grey with a brown cast on top, not blue (the water adds the blue), mottled in broad patches, darkest
+  // along the spine; the belly an off-white that greys towards the flanks. The line between them sits low on the
+  // flank and wanders (on the body by the angle round it, so the inside of the mouth isn't lit as belly; on the fins
+  // by which way they face).
+  const mottle = mx_fractal_noise_float(p.mul(6), 3, 2, 0.5).mul(0.5).add(0.5);
+  const spine = float(1).sub(smoothstep(0.02, 0.3, a.y)).mul(isBody);
+  const back = mix(color(0x2f3538), color(0x474b4a), mottle).mul(n2.mul(0.05).add(n3.mul(0.03)).add(1)).mul(float(1).sub(spine.mul(0.18)));
+  const belly = mix(color(0xc9c8c1), color(0xa9adaa), smoothstep(0.85, 0.6, a.y).mul(0.6).add(n1.mul(0.15)).clamp(0, 1));
+  const head = float(1).sub(smoothstep(0.08, 0.2, t));
   // At the front of the sculpt's head the line is the mouth: dark upper jaw, white lower jaw.
   const jaw = float(1).sub(smoothstep(-0.45, -0.41, p.z)).mul(look.sculpted);
-  const bodyUnder = mix(smoothstep(0.6, 0.74, a.y), float(1).sub(smoothstep(MOUTH_Y - 0.004, MOUTH_Y + 0.0005, p.y)), jaw);
+  const flankLine = a.y.add(n1.mul(0.035)).add(n2.mul(0.012));
+  const bodyUnder = mix(smoothstep(mix(float(0.63), float(0.56), head), mix(float(0.71), float(0.76), head), flankLine), float(1).sub(smoothstep(MOUTH_Y - 0.004, MOUTH_Y + 0.0005, p.y)), jaw);
   const under = mix(smoothstep(0.3, 0.65, up.negate()), bodyUnder, isBody);
-  // The checkerboard: rows of pale spots between thin pale bars across the body and lines along it; on the head
-  // the spots crowd smaller and closer.
-  const head = float(1).sub(smoothstep(0.08, 0.2, t));
-  const density = mix(float(55), float(110), head);
-  const uv = vec2(t.mul(density), ang.mul(density.mul(0.085)));
-  const cell = mx_worley_noise_float(uv.add(vec2(3.1, 7.7)));
-  const spot = float(1).sub(smoothstep(0.18, 0.3, cell));
-  const bars = float(1).sub(smoothstep(0.02, 0.05, abs(fract(t.mul(26).add(mx_noise_float(p.mul(9)).mul(0.25))).sub(0.5)))).mul(smoothstep(0.12, 0.2, t)).mul(float(1).sub(smoothstep(0.7, 0.8, t)));
-  const lines = float(1).sub(smoothstep(0.015, 0.04, abs(fract(ang.mul(1.15)).sub(0.5)))).mul(smoothstep(0.12, 0.2, t)).mul(float(1).sub(smoothstep(0.75, 0.85, t)));
-  const marks = spot.max(bars.mul(0.7)).max(lines.mul(0.55)).mul(float(1).sub(under));
+  // The checkerboard: rows of pale spots between pale bars across the body and lines along it, each animal's own.
+  // Nothing in it is regular: the grid is warped, the spots vary in size and brightness and have ragged edges, the
+  // bars wave, thin out and break, and the lines along the flank come and go. On the head the spots crowd smaller.
+  const density = mix(float(85), float(150), head);
+  const warp = vec2(mx_noise_float(p.mul(28)), mx_noise_float(p.mul(28).add(19.1))).mul(0.22);
+  // Spots from cells in 3D, so they stay round over the snout and round the fins' roots where the body's own
+  // coordinates bunch up.
+  const cell = mx_worley_noise_float(p.mul(density.mul(0.95)).add(vec3(warp, 0)).add(vec3(3.1, 7.7, 1.3))).add(n3.mul(0.04));
+  const radius = n2.mul(0.06).add(0.25);
+  const spot = float(1).sub(smoothstep(radius.sub(0.04), radius.add(0.025), cell)).mul(mx_noise_float(p.mul(61).add(2.2)).mul(0.15).add(0.85));
+  const body = smoothstep(0.12, 0.2, t).mul(float(1).sub(smoothstep(0.72, 0.82, t)));
+  const barX = abs(fract(t.mul(26).add(n1.mul(0.3)).add(n2.mul(0.1))).sub(0.5));
+  const barW = mx_noise_float(p.mul(15).add(5.5)).mul(0.014).add(0.034);
+  const barBreak = smoothstep(-0.35, 0.15, mx_noise_float(p.mul(21).add(8.8)));
+  const bars = float(1).sub(smoothstep(barW.sub(0.022), barW, barX)).mul(body).mul(barBreak);
+  const lineX = abs(fract(ang.mul(1.15).add(n2.mul(0.08))).sub(0.5));
+  const lines = float(1).sub(smoothstep(0.012, 0.032, lineX)).mul(body).mul(smoothstep(-0.2, 0.3, mx_noise_float(p.mul(13).add(3.3))));
+  // The pectorals carry spots only, even where they join the body.
+  const striped = float(1).sub(isPect);
+  const marks = spot.max(bars.mul(0.7).mul(striped)).max(lines.mul(0.5).mul(striped)).mul(float(1).sub(under.mul(0.9)));
   let col: THREE.Node<'vec3'> = mix(back, belly, under);
-  // Fins: the back's colour (spotted on top, but no bars or lines), a pectoral's underside paler.
-  const finSpot = float(1).sub(smoothstep(0.15, 0.27, mx_worley_noise_float(p.xz.add(p.yy).mul(70))));
-  const marked = mix(marks, finSpot.mul(0.7).mul(float(1).sub(isPect.mul(smoothstep(0.1, 0.4, up.negate())))), float(1).sub(isBody));
-  col = mix(col, color(0xd9dcd8), marked);
+  // Fins: the back's colour, spotted (no bars or lines), a pectoral's underside paler.
+  const finSpot = float(1).sub(smoothstep(0.14, 0.26, mx_worley_noise_float(p.xz.add(p.yy).mul(70).add(warp)).add(n3.mul(0.05))));
+  const marked = mix(marks, finSpot.mul(0.65).mul(float(1).sub(isPect.mul(smoothstep(0.1, 0.4, up.negate())))), float(1).sub(isBody));
+  // The spots are cream-grey, a little uneven, never white.
+  const spotColour = mix(color(0xb9bdb5), color(0xd6d3c6), mx_noise_float(p.mul(48)).mul(0.5).add(0.5));
+  col = mix(col, spotColour, marked.mul(0.92));
   col = mix(col, belly.mul(0.85), isPect.mul(smoothstep(0.2, 0.6, up.negate())));
+  // Old scars: a few thin pale scratches and nicks, the kind boats and rough water leave, faint.
+  const scratch = float(1).sub(smoothstep(0.0, 0.03, abs(mx_noise_float(p.mul(vec3(5, 26, 3)).add(31.7))))).mul(smoothstep(0.55, 0.75, mx_noise_float(p.mul(4).add(12.1)))).mul(isBody);
+  col = mix(col, color(0x9aa09d), scratch.mul(0.35).mul(float(1).sub(under)));
   // The stand-in's face is painted: five gill slits down each flank behind the head, and the mouth, a dark line
   // straight across the front. The sculpt has them in its shape, and its baked occlusion darkens them.
   const painted = float(1).sub(sculpted);
@@ -436,6 +461,15 @@ export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseA
   const gape = float(1).sub(smoothstep(0.0012, 0.003, abs(p.y.sub(MOUTH_Y)))).mul(float(1).sub(smoothstep(-0.466, -0.458, p.z))).mul(sculpted);
   col = mix(col, color(0x101316), gape.mul(0.9));
   m.colorNode = throughWater(col);
+  // The skin's relief: thick, rough hide, finely pitted, with shallow folds and the scratches pressed in. In metres.
+  // It fades out with distance before it can shimmer.
+  const near = float(1).sub(smoothstep(8, 30, positionView.z.negate()));
+  const pits = mx_worley_noise_float(p.mul(800)).mul(0.002);
+  const folds = n2.mul(0.008).add(n3.mul(0.003));
+  const relief = pits.add(folds).sub(scratch.mul(0.002)).mul(near);
+  m.normalNode = bumpMap(relief, float(1));
+  // Wet but not glossy: denticles keep the hide fairly matte, a little shinier where it's smoother.
+  m.roughnessNode = n2.mul(0.06).add(0.56).sub(scratch.mul(0.05));
   m.emissiveNode = causticLight(0.5).mul(col).mul(normalWorld.y.max(0)).add(throughWater(col).mul(normalWorld.y.negate().max(0)).mul(0.18));
   m.side = THREE.DoubleSide;
   return m;
