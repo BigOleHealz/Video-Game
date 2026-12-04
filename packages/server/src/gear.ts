@@ -1,4 +1,4 @@
-import { cutToFall, gearShopAt, inWater, isJetting, unset, GEAR, GEAR_INFO, GEAR_STATE_TYPE, GearActionCode, gearBit, gearNotice, isDead, type GearItem, type GearNotice, type GearStateMessage, type Simulation } from '@game/shared';
+import { cutToFall, gearSoldAt, inWater, isJetting, unset, GEAR, GEAR_INFO, GEAR_STATE_TYPE, GearActionCode, gearBit, gearNotice, isDead, type GearItem, type GearNotice, type GearStateMessage, type Simulation } from '@game/shared';
 
 /**
  * What each player owns. Ownership is an unlock that should outlive a session, so it lives behind this one
@@ -99,11 +99,12 @@ export class Gear {
     if (jet && this.options.jetpack === false) return this.reply(kit, 'Not sold in this room.');
     if (code === GearActionCode.Buy) {
       if (owned) return this.reply(kit, 'You already own that.');
-      if (p.vehicle || gearShopAt(p.x, p.z) !== item) return this.reply(kit, jet ? 'Walk up to the quartermaster’s hatch.' : 'Walk up to the dive desk.');
+      if (p.vehicle || !gearSoldAt(item, p.x, p.z)) return this.reply(kit, jet ? 'Walk up to the quartermaster’s hatch.' : 'Walk up to the dive desk.');
       if (!this.hooks.pay(id, GEAR_INFO[item].price, `bought ${GEAR_INFO[item].name}`)) return this.reply(kit, 'You need more cash for that.');
       this.locker.grant(id, item);
       kit.worn |= bit;
       this.apply(id, kit);
+      if (item === 'rod') return this.reply(kit, 'Bought a rod. Hold fire to cast into the water.');
       return this.reply(kit, jet ? 'Bought it. Space lifts off. Refuel at a fuel station.' : 'Bought it. It goes on when you enter the water.');
     }
     if (code === GearActionCode.Wear || code === GearActionCode.TakeOff) {
@@ -112,6 +113,7 @@ export class Gear {
       this.apply(id, kit);
       const on = code === GearActionCode.Wear;
       if (jet) return this.reply(kit, on ? 'Jetpack on. Space lifts off.' : 'Jetpack off. Stowed in your kit.');
+      if (item === 'rod') return this.reply(kit, on ? 'Rod out. Hold fire to cast.' : 'Rod away.');
       return this.reply(kit, on ? 'Scuba on. It goes on in the water.' : 'Scuba off. Stowed in your kit.');
     }
   }

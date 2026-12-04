@@ -12,9 +12,9 @@ const CSS = `
 .gr-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 52px);transform:translateX(-50%);background:rgba(6,22,30,.78);border-radius:10px;padding:6px 12px;display:none}
 `;
 
-/** U buys at a desk, and otherwise switches the scuba set; V switches the jetpack. */
-const KEYS: Partial<Record<string, GearItem>> = { KeyU: 'scuba', KeyV: 'jetpack' };
-const KEY_HINT: Record<GearItem, string> = { scuba: 'U', jetpack: 'V' };
+/** U buys at a desk, and otherwise switches the scuba set; V switches the jetpack and Y takes the rod out or puts it away. */
+const KEYS: Partial<Record<string, GearItem>> = { KeyU: 'scuba', KeyV: 'jetpack', KeyY: 'rod' };
+const KEY_HINT: Record<GearItem, string> = { scuba: 'U', jetpack: 'V', rod: 'Y' };
 
 export interface GearButton {
   label: string;
@@ -32,7 +32,7 @@ const money = (n: number): string => n.toLocaleString('en-US');
  */
 export function deskPanel(state: GearStateMessage | null, x: number, z: number, onFoot: boolean, cash: number, touch: boolean, base = true): { title: string; button: GearButton | null } | null {
   if (!state || !onFoot) return null;
-  const item = gearShopAt(x, z);
+  const item = gearShopAt(x, z, state.owned);
   if (!item || (item === 'jetpack' && !base)) return null;
   const info = GEAR_INFO[item];
   if (hasGear(state.owned, item)) return { title: `${GEAR_SHOPS[item].name}: your ${info.name.toLowerCase()} is in your kit`, button: null };
@@ -45,8 +45,8 @@ export function deskPanel(state: GearStateMessage | null, x: number, z: number, 
 export function gearToggle(state: GearStateMessage | null, item: GearItem, touch: boolean): GearButton | null {
   if (!state || !hasGear(state.owned, item)) return null;
   const on = hasGear(state.worn, item);
-  const name = item === 'scuba' ? 'Scuba' : 'Jetpack';
-  const shown = on ? (item === 'scuba' ? 'auto' : 'on') : 'off';
+  const name = item === 'scuba' ? 'Scuba' : item === 'rod' ? 'Rod' : 'Jetpack';
+  const shown = item === 'rod' ? (on ? 'out' : 'away') : on ? (item === 'scuba' ? 'auto' : 'on') : 'off';
   return { label: `${name} ${shown}${touch ? '' : ` (${KEY_HINT[item]})`}`, action: on ? GearActionCode.TakeOff : GearActionCode.Wear, item };
 }
 

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAccessGate } from './access-code';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes, randomInt } from 'node:crypto';
-import { ACCESS_CODE_CLOSE, BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage } from '@game/shared';
+import { ACCESS_CODE_CLOSE, BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type FishingStateMessage, type FishingLinesMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { warmUp } from './warmup';
@@ -131,7 +131,7 @@ interface RoomNet {
   meanTickMs: number;
 }
 
-type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage | GearStateMessage | DrinkStateMessage | LooksMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage;
+type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage | GearStateMessage | DrinkStateMessage | LooksMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | FishingStateMessage | FishingLinesMessage;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
@@ -258,6 +258,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       room.sprint.flush(room.players.keys(), sendEvent);
       room.zombies.flush(room.players.keys(), sendEvent);
       room.spearfish.flush(room.players.keys(), sendEvent);
+      room.fishing.flush(room.players.keys(), room.tick, sendEvent);
       room.gear.flush(room.players.keys(), sendEvent);
       room.drinks.flush(room.players.keys(), sendEvent);
       room.looks.flush(room.players.keys(), sendEvent);
@@ -352,6 +353,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         else if (message.type === MessageType.EstateAction) room.estates.action(id, message.item, room.tick);
         else if (message.type === MessageType.MarketAction) room.market.action(id, message.action, message.stall, message.item);
         else if (message.type === MessageType.GearAction) room.gear.action(id, message.action, message.item);
+        else if (message.type === MessageType.FishingAction) room.fishing.action(id, message.action, message.mode);
         else if (message.type === MessageType.DrinkAction) room.drinks.order(id, message.bar, room.tick);
         else if (message.type === MessageType.ZombieAction) room.zombies.buy(id, message.spot, room.tick);
         else if (message.type === MessageType.OwnerUnlock) room.looks.unlock(id, message.code, options.ownerCode);

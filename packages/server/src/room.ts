@@ -67,6 +67,7 @@ import {
   type DayClock,
   GEAR,
   hasGear,
+  rodCatchValue,
   isJetting,
   K9_STARS,
   starsFor,
@@ -93,6 +94,7 @@ import { Estates } from './estates';
 import { Sprint } from './sprint';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
+import { Fishing } from './fishing';
 import { Birds } from './birds';
 import { Props } from './props';
 import { Walls } from './walls';
@@ -215,6 +217,8 @@ export class Room {
   readonly zombies: Zombies;
   /** Spearfishing over the East Quay reef. */
   readonly spearfish: Spearfishing;
+  /** Rod and reel fishing from boats, piers and the shore. */
+  readonly fishing: Fishing;
   /** Gulls over the water: posed from the tick; the room keeps their scares and who's been shot. */
   readonly birds = new Birds();
   /** Knockable props (the beach's sunbeds): the simulation knocks them; this stands them up again and syncs them. */
@@ -535,6 +539,19 @@ export class Room {
     this.economy.onItems = (id, items) => this.market.give(id, items);
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) }, undefined, { freeJetpack: this.combat.armory === 'testing', jetpack: this.mode !== 'zombies' });
+    this.fishing = new Fishing(
+      this.sim,
+      {
+        rodOut: (id) => hasGear(this.gear.worn(id), 'rod'),
+        // Until the fish market's catch bag lands, a rod catch pays its value at once.
+        store: (id, fish) => {
+          const value = rodCatchValue(fish.kind, fish.lengthCm);
+          this.economy.give(id, value, 'fishing');
+          return { kept: true, value };
+        },
+      },
+      (options.seed ?? 1) + 53,
+    );
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
       ? new Basketball(this.sim, {
           post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -609,6 +626,7 @@ export class Room {
     this.sprint.join(id);
     this.zombies.join(id);
     this.spearfish.join(id);
+    this.fishing.join(id);
     this.birds.join(id);
     this.props.join(id);
     this.walls.join(id);
@@ -670,6 +688,7 @@ export class Room {
     this.sprint.remove(id);
     this.zombies.remove(id);
     this.spearfish.remove(id);
+    this.fishing.remove(id);
     this.birds.remove(id);
     this.props.remove(id);
     this.walls.remove(id);
@@ -709,6 +728,7 @@ export class Room {
   dispose(): void {
     for (const id of [...this.players.keys()]) this.removePlayer(id);
     this.buildingFire.dispose();
+    this.fishing.dispose();
     this.sim.dispose();
   }
 
@@ -789,12 +809,14 @@ export class Room {
         if (volleying) this.volleyball!.input(player.id, fire, (input.buttons & Buttons.Reload) !== 0, input.yaw, input.view ?? 0, this.tick);
         // Head under with breath left, Fire fires the speargun.
         const spearing = this.spearfish.input(player.id, input, fire, this.tick);
+        // A rod out where they can fish: Fire casts and reels.
+        const fishing = !spearing && this.fishing.input(player.id, fire, input.yaw, this.tick);
         // Nobody fires guns on the gaming floor, with a ball in hand, while swimming or on a ride (both hands are busy;
         // on a board, Fire is the kickflip). Hands on the high-dive's ladder (or arms out off the board) count as busy too.
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
         // Arms full of dog: Fire throws it, and stays a throw until it's let go (not a shot the moment the dog leaves).
         const throwing = this.dogs.fireInput(player.id, fire, input.yaw, input.pitch ?? 0, this.tick);
-        const unarmed = throwing || spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
+        const unarmed = throwing || spearing || fishing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping || volleying ? Buttons.Reload : 0)) } : input, this.tick);
         // A gun drawn (aimed or fired) inside the bank holds it up.
         if (!unarmed && input.buttons & (Buttons.Aim | Buttons.Fire) && WEAPONS[this.combat.arms.get(player.id)?.weapon ?? -1]?.kind === 'gun') {
@@ -853,6 +875,7 @@ export class Room {
     this.sprint.step(this.tick);
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
+    this.fishing.step(this.tick);
     this.birds.step(this.tick);
     this.props.step(this.tick);
     this.walls.step(this.tick);
