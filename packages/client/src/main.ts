@@ -157,7 +157,7 @@ import { CameraCollision, HIDE_BODY_WITHIN, seabedClearance, withCaveStone, type
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, policeFleetIndex, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
-import { PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
+import { GUARD_CAST, PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { AircraftPanel, type AircraftKind } from './aircraft-controls';
@@ -1400,7 +1400,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
   /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
   let pedsWarm = !haveAssets;
-  if (haveAssets) void pedView.warm(renderer, world.scene, camera, shaderBuilds.hurry).then(() => weapons.warm(renderer, world.scene, camera, shaderBuilds.hurry)).finally(() => { pedsWarm = true; });
+  const pedsWarmed = haveAssets ? pedView.warm(renderer, world.scene, camera, shaderBuilds.hurry).then(() => weapons.warm(renderer, world.scene, camera, shaderBuilds.hurry)).catch((e: unknown) => console.warn('cast warm-up failed', e)).finally(() => { pedsWarm = true; }) : Promise.resolve();
+  /** The cash truck's guard bodies, warmed once (after the street cast) the first time a truck sets out. */
+  let guardsWarm: Promise<void> | null = null;
+  const warmGuards = (): Promise<void> => (guardsWarm ??= pedsWarmed.catch(() => undefined).then(() => (haveAssets ? pedView.warm(renderer, world.scene, camera, shaderBuilds.hurry, GUARD_CAST) : undefined)));
   /** Traffic drivers seated in their cars: posed once, no mixer, so cheaper than walkers. */
   const driverLimit = profile.tier === 'low' ? 4 : profile.tier === 'high' ? 10 : 8;
   const driverRange = profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60;
@@ -2952,6 +2955,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (truckState?.vehicle) sim.locked.delete(truckState.vehicle);
       if (state.vehicle) sim.locked.add(state.vehicle);
       truckState = state;
+      // A truck is out: its guards' and driver's bodies load and reach the GPU now, not as a hitch when it comes near.
+      if (state.vehicle) void warmGuards();
       truckUi.update(state);
       looseTruckBags.set(state.loose.map((b, i) => ({ id: 0xf000 + i, x: b.x, y: b.y, z: b.z, cash: b.value })));
     },
@@ -3557,6 +3562,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get seaWarm() { return !haveAssets || seaLife.allWarm; },
     /** Warms sea life up now (tests that count GPU resources), resolving once it's done. */
     warmSea: () => warmSea(),
+    /** Loads the cash truck guards' bodies onto the GPU (done when the first truck sets out; the soak does it up front). */
+    warmGuards: () => warmGuards(),
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },

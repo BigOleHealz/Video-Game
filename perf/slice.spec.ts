@@ -462,6 +462,9 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // The pedestrian and officer cast loads and compiles in the background, which takes a while under
   // SwiftShader. Counting before it lands made a late warm-up look like growth between laps.
   await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
+  // The cash truck's guards (and its driver) wear their own two bodies, loaded when the first truck sets out (three
+  // minutes into the room, so during the laps): +2 geometries on CI when they weren't warmed before counting.
+  await game<void>(page, 'return g.warmGuards()');
   mark('people warm');
   // Car styles load on first sight, and the police cruiser's (10 geometries, 6 textures) arrives with the first patrol, which
   // the crash can bring in any lap. Load them all before counting so a late patrol isn't read as a leak.
