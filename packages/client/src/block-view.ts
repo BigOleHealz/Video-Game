@@ -4,6 +4,7 @@ import { bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frame
 import { isDockEdge } from './dock-plan';
 import { sandParts, shoreMaterial } from './beach-shore';
 import { coastGround } from './coast-ground';
+import { coastCliffParts } from './coast-cliff-view';
 
 
 /**
@@ -239,6 +240,8 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     return e.axis === 'x' ? slab(a0, a1, b0, b1, SEAWALL_TOP - 0.02, SEAWALL_TOP + COPING_HEIGHT) : slab(b0, b1, a0, a1, SEAWALL_TOP - 0.02, SEAWALL_TOP + COPING_HEIGHT);
   });
   add([...walls.map(metreUvs), ...coping], materials.concrete, 'seawall');
+  const cliffs = coastCliffParts(layout.lands, SEAWALL_FOOT);
+  if (cliffs.length) add(cliffs, materials.concrete, 'coast-cliffs');
 
   // Paint: per-vertex colour so white and yellow share one draw call.
   const paint: THREE.BufferGeometry[] = [];

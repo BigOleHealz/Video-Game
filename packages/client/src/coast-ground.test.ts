@@ -7,6 +7,10 @@ describe('polygon ground rendering', () => {
     const land: Land = {
       name: 'concave coast', kind: 'land', west: 0, east: 20, north: 0, south: 20,
       terrainHeight: (x, z) => Math.min(x, z) * 0.12,
+      terrainCutouts: [{ vertices: [
+        { x: 2, z: 6, edge: 'limestone' }, { x: 5, z: 6, edge: 'limestone' },
+        { x: 5, z: 9, edge: 'limestone' }, { x: 2, z: 9, edge: 'limestone' },
+      ] }],
       coast: { vertices: [
         { x: 0, z: 0, edge: 'sand' }, { x: 20, z: 0, edge: 'sand' },
         { x: 20, z: 20, edge: 'limestone' }, { x: 12, z: 20, edge: 'limestone' },
@@ -14,7 +18,7 @@ describe('polygon ground rendering', () => {
         { x: 8, z: 20, edge: 'sand' }, { x: 0, z: 20, edge: 'sand' },
       ] },
     };
-    const collision = buildCoastMesh(land.coast!, land.terrainHeight!, 4);
+    const collision = buildCoastMesh(land.coast!, land.terrainHeight!, 4, land.terrainCutouts);
     const visual = coastGround(land);
     try {
       const pos = visual.getAttribute('position');

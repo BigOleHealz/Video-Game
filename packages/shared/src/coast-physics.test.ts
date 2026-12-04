@@ -9,7 +9,10 @@ describe('polygon ground collider', () => {
     const layout: BlockLayout = {
       bounds: { west: 500, east: 550, north: -200, south: -180 },
       lands: [
-        { name: 'test coast', kind: 'land', west: 500, east: 520, north: -200, south: -180, terrainHeight: () => 1, coast: { vertices: [
+        { name: 'test coast', kind: 'land', west: 500, east: 520, north: -200, south: -180, terrainHeight: () => 1, terrainCutouts: [{ vertices: [
+          { x: 502, z: -198, edge: 'limestone' }, { x: 506, z: -198, edge: 'limestone' },
+          { x: 506, z: -194, edge: 'limestone' }, { x: 502, z: -194, edge: 'limestone' },
+        ] }], coast: { vertices: [
           { x: 500, z: -200, edge: 'sand' }, { x: 520, z: -200, edge: 'limestone' },
           { x: 520, z: -180, edge: 'limestone' }, { x: 512, z: -180, edge: 'mangrove' },
           { x: 512, z: -195, edge: 'mangrove' }, { x: 508, z: -195, edge: 'sand' },
@@ -27,6 +30,7 @@ describe('polygon ground collider', () => {
       expect(dry?.ny).toBeGreaterThan(0.7);
       expect(dry?.t).toBeLessThan(4);
       expect(physics.surfaceRay(510, 4, -185, 0, -1, 0, 6)).toBeNull();
+      expect(physics.surfaceRay(504, 4, -196, 0, -1, 0, 6)).toBeNull();
       expect(physics.surfaceRay(545, 4, -195, 0, -1, 0, 6)?.t).toBeCloseTo(4, 1);
     } finally {
       physics.dispose();

@@ -4,7 +4,7 @@ import { buildCoastMesh, type Land } from '@game/shared';
 /** The render surface uses the same triangles and height query as the Rapier ground collider. */
 export function coastGround(l: Land, spacing = 4): THREE.BufferGeometry {
   if (!l.coast) throw new Error('coast ground needs a polygon');
-  const mesh = buildCoastMesh(l.coast, l.terrainHeight ?? (() => 0), spacing);
+  const mesh = buildCoastMesh(l.coast, l.terrainHeight ?? (() => 0), spacing, l.terrainCutouts);
   const positions = mesh.positions.slice();
   const uvs = new Float32Array((positions.length / 3) * 2);
   for (let i = 0; i < positions.length / 3; i++) {

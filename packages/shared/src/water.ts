@@ -1,6 +1,7 @@
 import { edgeOf, landContains, shoreEdges, type Bounds, type Land } from './world/block';
 import { sampleCoast } from './world/coast-polygon';
 import { coastApronAtDistance, coastApronY } from './world/coast-apron';
+import { coastMouthAt } from './world/coast-cliff';
 
 /**
  * The bay: one flat water level (the swell is a few centimetres and stays visual), a seawall along
@@ -468,9 +469,17 @@ export function nearestShore(lands: readonly Land[], x: number, z: number, reach
   // A land in reach of the point is in reach of its grid cell, so the cell's short list (in the same order) will do.
   const candidates = reach <= LAND_REACH ? nearLands(lands, x, z) : lands;
   for (const land of candidates) {
-    if (land.kind === 'sand') continue;
     // Only lands whose seawall band (plus reach) contains the point along the edge.
     if (x < land.west - reach || x > land.east + reach || z < land.north - reach || z > land.south + reach) continue;
+    if (land.coast) {
+      const s = sampleCoast(land.coast, x, z);
+      if (s.edge !== 'limestone' || Math.abs(s.distance) > reach || coastMouthAt(land, s.edgeIndex, s.x, s.z)) continue;
+      if (lands.some((o) => o !== land && landContains(o, s.x + s.nx * 0.01, s.z + s.nz * 0.01))) continue;
+      const side = Math.abs(s.nx) > Math.abs(s.nz) ? (s.nx < 0 ? 2 : 3) : (s.nz < 0 ? 0 : 1);
+      if (!best || Math.abs(s.distance) < Math.abs(best.distance)) best = { land, side, nx: s.nx, nz: s.nz, distance: s.distance };
+      continue;
+    }
+    if (land.kind === 'sand') continue;
     const distances = [land.north - z, z - land.south, land.west - x, x - land.east];
     for (let side = 0; side < 4; side++) {
       const distance = distances[side]!;

@@ -28,6 +28,7 @@ import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { buildCoastMesh } from './world/coast-mesh';
+import { coastCliffPanels } from './world/coast-cliff';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { BAY_BOUNDS, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
@@ -265,7 +266,7 @@ export class PhysicsWorld {
     for (const l of layout.lands) {
       if (l.kind === 'bridge') continue;
       if (l.coast) {
-        const mesh = buildCoastMesh(l.coast, l.terrainHeight ?? (() => 0), 4);
+        const mesh = buildCoastMesh(l.coast, l.terrainHeight ?? (() => 0), 4, l.terrainCutouts);
         this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.positions, mesh.indices)).handle);
         continue;
       }
@@ -311,6 +312,15 @@ export class PhysicsWorld {
       const rt = t + RAIL_PROUD;
       const rail = e.axis === 'x' ? RAPIER.ColliderDesc.cuboid(half, railHalf, rt).setTranslation(mid, railMid, at) : RAPIER.ColliderDesc.cuboid(rt, railHalf, half).setTranslation(at, railMid, mid);
       this.rails.add(this.world.createCollider(rail).handle);
+    }
+    for (const land of layout.lands) for (const panel of coastCliffPanels(land, foot)) {
+      const dx = panel.x1 - panel.x0;
+      const dz = panel.z1 - panel.z0;
+      const angle = -Math.atan2(dz, dx);
+      const halfHeight = (panel.topY - panel.bottomY) / 2;
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(Math.hypot(dx, dz) / 2, halfHeight, 0.25)
+        .setTranslation((panel.x0 + panel.x1) / 2, (panel.topY + panel.bottomY) / 2, (panel.z0 + panel.z1) / 2)
+        .setRotation({ x: 0, y: Math.sin(angle / 2), z: 0, w: Math.cos(angle / 2) }));
     }
     this.lands = layout.lands;
     // The edge of the sea: invisible walls far out on the water, for swimmers and boats, from below the deepest seabed

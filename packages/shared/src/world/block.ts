@@ -3,6 +3,7 @@
  * (north is -Z). Ground is flat at y = 0; sidewalk curbs are visual only until terrain arrives.
  */
 import { sampleCoast, type CoastPolygon } from './coast-polygon';
+import type { CoastMouth } from './coast-cliff';
 
 export type FootprintKind = 'tower' | 'hero' | 'bank' | 'club' | 'casino' | 'garage' | 'storefront' | 'cafe' | 'apartments' | 'house' | 'market' | 'fuel' | 'beachclub' | 'base';
 
@@ -69,6 +70,10 @@ export interface Land extends Bounds {
   coast?: CoastPolygon;
   /** One deterministic terrain query for the coast's visual mesh and ground collider. */
   terrainHeight?: (x: number, z: number) => number;
+  /** Surface skylights or dry cave entrances; only the top terrain mesh is cut. */
+  terrainCutouts?: readonly CoastPolygon[];
+  /** Limestone sea and dry openings, shared by cliff rendering and collision. */
+  coastMouths?: readonly CoastMouth[];
   /** A timber deck on piles (the marina's piers): walkable land, but the water runs under it, so no surf foams along it. */
   piled?: boolean;
 }

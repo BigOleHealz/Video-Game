@@ -38,6 +38,7 @@ export * from './world/coast-polygon';
 export * from './world/coast-mesh';
 export * from './world/coast-route';
 export * from './world/coast-apron';
+export * from './world/coast-cliff';
 export * from './world/kit-plan';
 export * from './world/venues';
 export * from './world/shop-clerks';

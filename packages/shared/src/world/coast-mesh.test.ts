@@ -10,6 +10,37 @@ const cove: CoastPolygon = { vertices: [
 ] };
 
 describe('coast terrain mesh', () => {
+  it('opens a locally refined skylight without losing the surrounding surface', () => {
+    const outer: CoastPolygon = { vertices: [
+      { x: 0, z: 0, edge: 'limestone' }, { x: 30, z: 0, edge: 'limestone' },
+      { x: 30, z: 30, edge: 'limestone' }, { x: 0, z: 30, edge: 'limestone' },
+    ] };
+    const hole: CoastPolygon = { vertices: [
+      { x: 10, z: 10, edge: 'limestone' }, { x: 20, z: 10, edge: 'limestone' },
+      { x: 20, z: 20, edge: 'limestone' }, { x: 10, z: 20, edge: 'limestone' },
+    ] };
+    const mesh = buildCoastMesh(outer, () => 3, 4, [hole]);
+    const pointInTriangle = (x: number, z: number, a: number, b: number, c: number): boolean => {
+      const p = (i: number) => [mesh.positions[i * 3]!, mesh.positions[i * 3 + 2]!] as const;
+      const [ax, az] = p(a); const [bx, bz] = p(b); const [cx, cz] = p(c);
+      const sign = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) => (px - rx) * (qz - rz) - (qx - rx) * (pz - rz);
+      const d1 = sign(x, z, ax, az, bx, bz);
+      const d2 = sign(x, z, bx, bz, cx, cz);
+      const d3 = sign(x, z, cx, cz, ax, az);
+      return !((d1 < -1e-6 || d2 < -1e-6 || d3 < -1e-6) && (d1 > 1e-6 || d2 > 1e-6 || d3 > 1e-6));
+    };
+    const contains = (x: number, z: number) => {
+      for (let i = 0; i < mesh.indices.length; i += 3)
+        if (pointInTriangle(x, z, mesh.indices[i]!, mesh.indices[i + 1]!, mesh.indices[i + 2]!)) return true;
+      return false;
+    };
+    expect(contains(15, 15)).toBe(false);
+    expect(contains(5, 15)).toBe(true);
+    expect(mesh.triangles).toBeLessThan(10_000);
+    expect(() => buildCoastMesh(outer, () => 0, 4, [{ vertices: [
+      { x: 40, z: 40, edge: 'sand' }, { x: 43, z: 40, edge: 'sand' }, { x: 43, z: 43, edge: 'sand' },
+    ] }])).toThrow('meet dry ground');
+  });
   it('leaves a concave water cove open and winds walkable triangles upward', () => {
     const mesh = buildCoastMesh(cove, (x, z) => Math.min(x, z) / 10, 0.5);
     expect(mesh.triangles).toBeGreaterThan(100);
