@@ -1061,6 +1061,97 @@ The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash 
 
 **Rough size.** About three to four days for one thread: the shared `Carry` module and moving the bank onto it, with the bank's tests passing unchanged (one day); the truck's route, schedule, door rule, guards and heat (one day); the client truck model or kit body, doors debris, map marker, prompts and phone button (one day); e2e, screenshots and fixes (half to one day). Medium risk: the truck model may not exist for free, and the protocol bump and the bank refactor will touch code sibling threads also change, so it lands on a fresh rebase.
 
+### Skydiving, base jumps and ring courses (spec, not approved to build)
+
+The owner's ask from 2026-12-04, idea 8 of the "cheap wins" list: a helicopter drop with rings to fly through, using the wingsuit, jetpack and parachute we already have. Specced first; nothing here is built until the owner says go.
+
+**Why it's cheap.** The flight is done: `wingsuit.ts` (glide, stall, bank, crash damage), `chute.ts` (canopy, flare, no landing damage), `jetpack.ts` (12 s of fuel, 80 m ceiling) and `fall.ts` all run in the shared sim and are predicted by the client. A course adds no new movement. It adds rings, a run timer, a start, a finish and a reward.
+
+#### The loop
+
+1. **Start.** Walk to a course marker (a pad with a floating ring on the minimap and map, a `mapPois` entry), or ride the **drop shuttle** to altitude. Pressing the prompt arms the run: "Fly the first ring to start the clock."
+2. **Fly.** Each ring is a gate in order. The next ring is bright, the one after it dim, the rest hidden. A direction arrow at the screen edge points at the next one. The clock starts when you cross ring 1, so the climb and the jump are free.
+3. **Land.** After the last ring, a landing pad (a painted target, 20 m wide, bullseye 4 m) is the finish. **Touching down inside the pad ends the run**, which means the parachute is part of the course: a wingsuit landing is fatal (`groundImpact`, `WING_CRASH_PER_MS`), so you pull the canopy and steer in. Missing the pad doesn't fail the run; you can walk or glide to it, but the clock keeps running (60 s limit after the last ring).
+4. **Result.** Time, rings in the centre, landing distance and a medal (bronze, silver, gold, set per course), then the cash. Retry is one prompt press, which puts you back at the start.
+5. **Fail.** Dying, a wall crash, drowning or leaving the course corridor (see below) ends the run with no reward. No penalty beyond the fall itself.
+
+#### Start points
+
+| Kind | Where | Start | Notes |
+|---|---|---|---|
+| Base jump | Casino tower roof (96 m), Hotel Maravela roof, Harbor Key bank roof | Step off the marker | Short (20 to 40 s), low, tight: rings between towers and over streets. The chute has to open early, so landing is the test. |
+| Drop | Helicopter shuttle over the bay | Jump from the cabin | The long, scenic courses: 400 m up, 60 to 90 s of glide, pad on the beach, a barge or Lantern Point. |
+| Jet run (phase 2) | A pad on the mainland | Take off with the jetpack | Low rings over the bay and rooftops, 12 s of fuel, so about 8 to 10 rings and a refuel gate. Parachute when it runs dry. |
+
+Launch set: **4 courses** (two base jumps, two drops), tuned in the real game with screenshots. The jet wing is owner-only today and stays out of v1.
+
+**Drop shuttle.** A scripted Black Hawk on the existing helicopter autopilot (`heli.ts`, the one the police helicopter uses), with a new `DROP_ALT` (recommended 400 m; `HELI_CRUISE_ALT` is 34 m). It sits on a helipad (one at the East Quay, one at the military base), loads up to 4 players with the cabin seats that already exist, climbs, flies the course's start line and holds. Anyone presses the jump prompt to leave; the heli goes home when the cabin is empty or after 25 s. Player-flown helicopters work too: **a run arms anywhere** because ring 1 is the start, so a friend who flies you up in the Apache or Black Hawk needs nothing special.
+
+#### Scoring and rewards
+
+- **Time** is the score (ticks from ring 1 to touchdown, shown to 0.01 s). Medals are time cut-offs per course.
+- **Ring quality.** Each ring has a rim (the ring) and a core (the inner third of the radius). A core hit gives a flash, a sound and counts toward "perfect run". Missing a ring (passing it on the wrong side or flying around it) adds **+2 s** and voids gold, but you can carry on. The run only fails from the list above, so a miss never forces a restart.
+- **Landing:** bullseye (inside 4 m) takes 1 s off; inside the pad takes 0.5 s off.
+- **Cash** (all tunable in one table): first bronze $500, silver $1,500, gold $4,000 per course, paid once per medal tier. Repeats pay $100 flat at most once every 5 minutes per course, so the ring courses aren't a money loop (the economy starts at $0 and the heist loops pay far more per minute). Races pay a purse by finishing order; see the shared-code section.
+- **Leaderboard:** best time per course per account (the "longest jump" list from idea 10 can read the same stat). Shown in the course's map popup and on a board beside each marker: top 5 names, times, "you". Account-less guests rank for the session only.
+- **Wallet.** Payouts go through `Wallet`, the medals and best times through the per-account stats interface (CLAUDE.md online-ready rule 5). Nothing here mutates cash directly.
+
+#### Controls
+
+No new keys: the course rides on the controls players already know.
+- **Desktop:** the air prompt as now. Shift spreads the wingsuit, W dives, S flares and pulls up, A and D bank, Space opens the chute. Jetpack courses use V and Space as now. The start prompt is E on the marker or in the shuttle's cabin ("Press E to jump" through `input-hints.ts`, never a raw key).
+- **Phone:** the same buttons that exist for the air: SPRINT spreads the wingsuit, JUMP opens the chute (`chute-prompt.ts`), the left floating stick steers. Two additions: the **start/jump prompt** gets a context button (the ENTER button's label changes, as it does elsewhere) and **RETRY** appears on the result card.
+- **Phone-sized rings.** Touch steering is coarser than a mouse. We can't branch on device (CLAUDE.md), so ring radii are sized once for the worse input: 14 m radius on drop courses, 9 m on tight base-jump gaps, never under 7 m. A "ring size" setting (Normal / Large) is an open question.
+- **HUD:** one timer, ring counter and distance-to-next, in DOM like the holster UI (no draw calls). The arrow is a DOM element rotated from the camera yaw.
+
+#### Server design
+
+All of it lives in a `SkydiveSystem` owned by the `Room` and disposed through it (rules 1 and 2); mode and course set come in the `Room` options, not env (rule 3).
+- **Course data** is pure and static in `shared/world/skydive.ts` (a table like the races' `shared/world/races.ts`): id, kind, start marker, ordered gates (position, facing, radius), landing pad, medal times, cash table. Seeded by nothing; deterministic. Gates are authored by hand, then checked by a unit test (each ring at least 12 m clear of buildings, gate spacing within wingsuit reach from the previous one by the glide model, pad on flat ground, no ring under water).
+- **Run state** per active player (`CourseRun`): course id, next gate, start tick, misses, core hits. At most one run per player. State is per session; only the best times and medals are saved, asynchronously and batched outside the tick (rule 7).
+- **Gate test**, each tick, only against the player's *next* gate: does the segment from last tick's position to this tick's cross the gate's disc, in the facing direction? A 60 m/s dive moves 2 m a tick, so a point-in-ring test would tunnel; the segment test does not. Cost is one ray-disc test per runner per tick, which is not measurable, and zero for players without a run.
+- **Authority:** the server decides gate hits, time and rewards from its own sim; the client only draws and predicts movement as now. A client can't claim a time. The 60 s post-ring limit and a corridor check (more than 150 m from the line between the previous and next gates ends the run) stop a run being left open forever.
+- **Wire:** gates are not sent, since both sides know the course by id. The snapshot is unchanged. New event messages (no strings, rule 6): `RunStart(course)`, `GateHit(index, core)`, `GateMiss(index)`, `RunEnd(result, ticks, medal)`, plus a roster-style leaderboard message when the board is opened. Network message types take the next free ids after 32 (BuildingFire 30, OwnerUnlock 31, Topple 32); the races spec adds `RaceState`, `RaceAction` and `StuntEvent` the same way, so ids and the protocol bump are taken last on a fresh rebase. Protocol bump with a round-trip test.
+- **Others see:** other players' wingsuits already render from the snapshot. Rings are drawn only for the runner's own run. In a group drop everyone gets their own run on the same course; the result card lists the others' times so it plays as a race with no extra server code.
+
+#### Overlap with checkpoint races (shared ring code)
+
+The checkpoint-races spec (next section) already plans this machinery, so it is shared, not copied. Recommendation: build it first as its own small PR (the swept `crossedGate` test and the gate shape from the races spec, in `shared/race.ts` or a small `shared/gate.ts` split out of it, whichever feature gets the go first) and have both features use it.
+- **Shared:** the `Gate` shape and segment-disc crossing test, `CourseRun` (next gate, start tick, finish, times), medal and best-time bookkeeping, the event messages for run start, gate hit and run end, the leaderboard key (`courseId`), the client `gates-view.ts` (instanced ring meshes, next/after-next tinting, arrow, timer, minimap marker) and the ring sounds.
+- **Skydive only:** the air flight rules, the landing pad finish, the core/rim scoring and misses, the shuttle and the base-jump markers.
+- **Races only:** vehicles (cars, jet skis, jets), laps, many players ranked against each other live, grid starts.
+- A race gate is the same gate with a bigger radius and a vertical limit; a skydive ring is a gate with the full 3D facing. So `Gate` carries a `radius` and a `facing` vector, nothing skydive-specific.
+
+#### Performance
+
+- **Rings:** one `InstancedMesh` per course with at most three rings visible (next, after next, a faint far one), about 100 triangles each, one draw call, no lights (the point-light pool re-keys every shader if it changes, `lightKeyChanges` must stay 0), glow by emissive and a billboard halo. Created when a run arms and disposed through the world session when it ends or you leave the room.
+- **Markers:** the start pads and boards sit away from the Low perf spawn positions; each is under 2 draw calls and loads on approach (nothing in the first download, Medium's 15 MB gate is untouched).
+- **Streaming is the real risk.** A wingsuit crosses cells at 42 to 60 m/s, faster than any ground play, and drop courses fly over the whole bay. Cell loads and the sea LOD must keep up from 400 m without hitches. Before building the long drops, measure current wingsuit streaming in a real browser with `?stats` (existing wingsuit flights are the baseline). The Low triangle cap (800k) applies to the view from 400 m down; if it blows, long courses get a shorter drop height on Low, not a higher budget.
+- **Server:** no new per-tick cost beyond the runners' gate test. The shuttle is one scripted aircraft per room, off when empty.
+- **Tests:** unit tests for the segment crossing (including a 60 m/s dive that would tunnel a point test), run lifecycle, medals, course validity (the checks above); an e2e with two real clients on a base-jump course; screenshots of rings, HUD and the landing pad in the real game (the quality rule).
+
+#### Rough size
+
+About 8 to 10 days of thread work in 4 PRs, less if the gate module is already in from the races:
+1. **Shared course module** (gates, crossing test, run tracker, events, protocol, tests): 1.5 days. Shared with races.
+2. **Skydive system and courses** (server system, the 4 courses, medals, leaderboard, wallet): 2 days.
+3. **Client** (rings, HUD, arrow, markers, pad, phone prompt, sounds, minimap): 3 days.
+4. **Drop shuttle and tuning** (scripted Black Hawk, helipads, flying every course with screenshots, streaming check): 2.5 days.
+Phase 2, not counted: jet run courses (fuel gates), ghost replay of your best run, group "last one down" mode.
+
+#### Open questions (recommendations first)
+
+1. **Drop height.** 400 m (about 45 s of free fall, and a glide of well over a kilometre). Check the sky, fog and sea at that height first; if the world has a height cap, stay under it.
+2. **Is landing on the pad part of the run?** Yes: it makes the parachute matter and it's the satisfying end. The 60 s grace stops a hard-to-reach pad from voiding a good run.
+3. **Does a missed ring fail the run?** No, +2 s and no gold. Failing on a miss feels bad on a phone.
+4. **Can you open the chute mid-course?** Yes, it's slow and will lose the medal on time alone, so no rule is needed.
+5. **Payouts.** $500 / $1,500 / $4,000 first clears, $100 repeats on a 5 minute timer. Tunable in one table; the owner's call on what feels right against the other money loops.
+6. **Ring size setting (Normal / Large).** Skip for v1; ship one phone-friendly size and add the setting if playtests show it's needed.
+7. **Do police react to a wingsuit pilot over a crime scene?** No: heat 0 on these courses, no change to police.
+8. **Player-made courses.** No. Hand-authored only; user-submitted course data would be untrusted input (rule 9) and is a feature-request-sized project.
+9. **Who builds the shared module first, races or skydive?** Whichever gets the go first; the module is the same either way, and the races spec recommends stunts, then races, so the gate code will likely land with races.
+10. **Jet run in v1?** No, phase 2. Jet fuel (12 s) makes the course design its own problem and the base jumps and drops already show off the wingsuit.
+
 ### Stunt jumps and checkpoint races (spec, not built)
 
 The owner's pick (2026-12-04): ramps placed around the city that pay cash for a clean jump, and checkpoint races for cars, jet skis and aircraft that friends can join. **Spec only. Nothing here is built until the owner says go.** Skydiving rings are a separate thread and will reuse the gate code described below.
@@ -1124,6 +1215,71 @@ The owner's pick (2026-12-04): ramps placed around the city that pay cash for a 
 8. **Build order:** ship stunt jumps first (one thread, a few days, and it proves the ramp collision), then races in a second PR on the shared gate code. Recommended.
 
 **Rough size.** About 5 to 7 days for one thread, in two PRs. Stunts (ramp collision prototype, table, state machine, server hook, banner and camera, map icons, tests, screenshots): 2 to 3 days. Races (gate math, race server, messages, instanced rings, HUD and phone buttons, four routes, e2e and screenshots): 3 to 4 days. Risk: medium. The ramp-as-ground collision and prediction is the only unknown; routes through the air need playtesting for fairness; and the protocol bump will conflict with sibling threads, so the message types and version are taken last on a fresh rebase.
+
+### Player bounties (spec, not built)
+
+The owner asked for a spec on 2026-12-04 (idea 1 of the "cheap wins" list). **Spec only. Nothing here is built until the owner says go.**
+
+**Idea.** In a Free Roam room the player who is winning gets hunted. Kill streaks and kill totals put a cash bounty on someone's head, the bounty grows while they stay alive, everyone sees who it is and where, and whoever kills them collects it. It is a catch-up mechanic as much as a reward: the leader becomes the target.
+
+**Where it runs.** Free Roam rooms only (`mode === 'free'`, including the military start). Zombie rooms are off: kills there are zombies and the points shop already pays. Needs at least `BOUNTY_MIN_PLAYERS` (2) humans in the room, or there is nobody to claim it.
+
+**Gameplay loop**
+1. A player's **streak** is player kills since they last died (NPC and animal kills don't count, so nobody farms pedestrians). Player kills are those `Room.tallyOf(attacker).kills++` already counts, taken in the same `combat.onDeath` hook.
+2. At **3 streak kills** (`BOUNTY_STREAK_START`) a bounty is placed on them: $1,000 to start. Each further kill adds $500, and each minute alive on the board adds $100, capped at $10,000 (`BOUNTY_CAP`). All numbers are constants in `shared/bounty.ts`.
+3. Only one **top bounty** is public at a time (the largest). Others that qualify are kept silently and take over when the top one is claimed or the holder leaves. This keeps one clear target and one marker.
+4. **Everyone** gets an announcement banner ("BOUNTY: Dana, $1,500") and sees a marker on the minimap and full map and a gold skull-and-arrow over the target in the world. The target gets a warning toast ("You have a bounty: $1,500") and a HUD chip with the amount, and is **not** shown their own marker.
+5. **Claim:** whoever kills the target is paid the whole amount by the server, with a banner for the room ("Dana claimed Sam's $1,500 bounty"). Kills by explosion, car, fall or fire credit the attacker through the same `attacker` id combat already tracks, so they count. A death with no player attacker (suicide, drowning, NPC, zombie) pays nothing and **clears** the bounty.
+6. **Survive:** the target can also lose the bounty by leaving the room (it vanishes, no payout) or by dying to nobody. There is no payout for surviving in v1 (see open questions).
+7. A claimed bounty resets the target's streak, and the claimer starts their own streak at 1, so a revenge chain is natural.
+
+**Anti-abuse**
+- **No bounty trading.** The claimer can't be the target's friend-list entry or the same account (a signed-in player's friends are known to the server): a kill on a friend pays nothing and the bounty stays. Same account on two sockets is already refused by room joins.
+- **Spawn and respawn protection** already exist; kills inside them don't count toward the streak.
+- **Kill-trading cooldown:** the same victim killed again by the same attacker within 60 s doesn't add to a streak or place a bounty (stops two friends farming each other).
+- **Min lifetime:** a bounty can't be claimed in the first 10 s after placement, so a kill that places it and a teammate's kill in the same breath don't double-pay.
+- Cash is paid through the existing economy (`Economy.pay`) and so through the account `Wallet`; the bounty money is **new money** in v1 (not taken from the target), which is simplest and keeps targets from going negative. See open question 3.
+
+**Controls and phone.** There are **no new controls**. Bounties are information, not an action, so nothing needs a phone button.
+- Banners and the target chip are text/HUD only. Any hint that names a key goes through `input-hints.ts` (`pressHint`), though none is planned. The map marker works on touch exactly like the existing minimap (tap MAP to open the full map).
+- The HUD chip is small (top centre under the wanted stars) and has to clear the iPhone notch and the PUBG-style controls: it sits in the safe area, not over the thumb zones. Checked on a phone-sized viewport.
+
+**Server and network design** (Online-ready rules apply)
+- `server/src/bounties.ts`, a room-owned `Bounties` class like `Drinks`: `streak` per player id, `board` (candidates with their amount and `placedAt` tick), and the public `top`. It takes `{ pay(id, amount), isFriend(a, b), now(): tick }` in its constructor, so no process globals. A `dispose()` is added to the room's disposal path.
+- **Hooks into existing code:** `combat.onDeath` in `Room` (already there for tallies) calls `bounties.killed(victim, attacker, tick)`; `Room.removePlayer` calls `bounties.left(id)`. Nothing else changes in combat.
+- **Growth** runs from the existing once-per-second step, not every tick. No database or network calls in the tick (rule 7). Bounties are **session-only**: not saved to accounts. Only the cash paid out goes through the `Wallet`.
+- **Message:** one new server-to-client message, `BountyState`, appended at the **next free message type taken last, on a fresh rebase** (siblings are adding messages and a protocol bump too; today's highest is 32 `Topple`, `Join` is 64). Body: `kind u8` (0 = state, 1 = claimed, 2 = cleared), `target u16` (0 = none), `amount u32`, and for claimed also `killer u16`. Sent to the whole room on change only (placement, growth each ~5 s while a bounty is live, claim, clear) and as a **baseline to a joiner**. Round-trip test in `shared/net`. Names are not on the wire: the client resolves ids through the roster it already has (rule 6, no strings in the snapshot).
+- **Marker position:** none sent. The client already interpolates every player in range from snapshots, so the marker follows the target. For a target out of snapshot range, the full map needs a position, so `BountyState` carries a coarse `x i16 / z i16` (4 m cells, refreshed each growth update, about 3 s stale), enough for a map pin and an arrow at the screen edge.
+- **Authority:** the client never says who claimed what; the server decides from the kill. A forged message does nothing (the client sends none).
+- **Tick cost:** one map lookup per player death and a loop over at most a handful of board entries once per second. Immeasurable against the budget, but a `perf:server` run with 10 bots is part of the PR.
+
+**Client**
+- `client/src/bounty-view.ts`, a world-session system that disposes with the world (rule 8): handles `BountyState`, draws the in-world marker (a billboard sprite from the existing HUD marker atlas, no new texture), adds the pin to the map (`map-ui.ts` already draws pins; a `bountyTarget` is one more layer, recoloured gold), and drives the banners and chip through `hud.ts`'s toast.
+- Marker occlusion: shown through walls with a distance fade (the point is to find them), capped to one sprite so it adds one draw call.
+- The banner reuses the toast; the claim banner is longer and uses the cash colour.
+- Sound: a short sting on placement and a till bell on claim, reusing existing CC0 samples if one fits. Any new sample is added to `CREDITS.md`.
+
+**Assets.** None new. One sprite from the existing atlas, one HUD chip in CSS, existing audio. No models, so no new texture memory and no change to the asset manifest.
+
+**Performance.** One marker sprite and one map pin: well under one draw call to the Low budget (the spawn view stays under the 300 cap and main under 270). No lights are added (`lightKeyChanges` stays 0). No budget is raised. Medium first-download size is unchanged (no new assets). Server cost is above.
+
+**Tests**
+- Shared: constants, the amount curve (`bountyAt(streak, secondsAlive)` monotonic and capped), the codec round trip for every kind, truncation and a bad kind.
+- Server (`bounties.test.ts`, `room.test.ts`): a streak of 3 places $1,000; each kill adds $500; time adds $100 a minute; the cap holds; a claim pays once and clears the board; an NPC kill doesn't count; a friend kill pays nothing; a repeat victim inside 60 s doesn't count; a target who leaves clears it; the next-largest bounty takes over; zombie rooms never run it; a joiner receives the baseline; a death with no attacker clears without paying.
+- E2E: two real clients (plus a bot for the third kill): the bounty banner appears on both, the marker shows on the non-target and not on the target, the kill pays the claimer's cash and the claim banner shows. Screenshots: marker in the world, minimap pin, full map, target warning chip, claim banner, and all of it on a phone viewport.
+
+**Open questions for the owner (recommended answers first)**
+1. **Trigger:** 3-kill streak (recommended) or most kills in the room? A streak rewards skill in the moment; "most kills" makes one early leader a target forever. Recommended: streak, and a second tier for the room's overall kill leader later if wanted.
+2. **Who sees the marker:** everyone, including the target's friends (recommended, simplest), or only non-friends?
+3. **Where the money comes from:** new money (recommended, so the target never loses cash and there is no griefing) or taken from the target's wallet (more tension, more complaints)?
+4. **Survival reward:** none in v1 (recommended). A payout to a target who survives five minutes is a good follow-up but invites hiding in a boat or a locked room.
+5. **Hiding:** should a bounty target be revealed even in the casino, a mansion or on the military base? Recommended: yes, marker always on, since an unkillable hiding place would break the game. (Casino and base protections stay.)
+6. **Police stars:** keep bounty and heat separate (recommended). A claim is a normal murder for the police system.
+7. **Cap:** is $10,000 right against the other money sources (bank heist, safes, casino)? Recommended: start at that and tune after a play test.
+8. **Opt-out:** a "bounties on/off" room setting is not planned. Recommended: no, they are part of Free Roam.
+
+**Rough size.** About one to one and a half days for one thread: shared constants and codec with the protocol bump (two hours); the server `Bounties` class, room hooks and tests (half a day); the client marker, map pin, HUD chip and banners with phone checks (half a day); the e2e and screenshots (two hours). **Risk is low.** No new assets and no per-tick cost. The one real risk is the message type and protocol number clashing with the sibling threads' work (races, armored truck, photo mode and skydiving), so take the number last on a fresh rebase.
+
 
 ## Risks
 
