@@ -1,5 +1,9 @@
 import { FISH, FishKind, fishPose, fishWeightKg, SCHOOLS } from './spearfish';
 import type { Rng } from './rng';
+import type { PlayerState } from './movement';
+import { inWater } from './swim';
+import { isDiving } from './dive';
+import { isRiding } from './ride';
 import { DEEP_WRECK_SITE, onLandOrWall, seabedY, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
 import { WRECKS } from './reefs';
@@ -20,6 +24,15 @@ import { WRECKS } from './reefs';
 
 /** What the rod costs at the dive and rental desk (gear.ts). */
 export const ROD_PRICE = 100;
+
+/**
+ * Whether a player in state `p` could fish (with a rod out): alive, on their feet or in a boat (`inBoat`: the vehicle
+ * they're in is one), not swimming, diving or on a ride. The server's test, and the client's for its own prediction.
+ */
+export function fishable(p: Pick<PlayerState, 'mode' | 'ride'> & { vehicle?: number; health?: number }, inBoat: boolean): boolean {
+  if ((p.health !== undefined && p.health <= 0) || inWater(p as unknown as PlayerState) || isDiving(p) || isRiding(p)) return false;
+  return !p.vehicle || inBoat;
+}
 
 /** A cast lands this far ahead, at no and at full charge (m). */
 export const CAST_MIN = 6;

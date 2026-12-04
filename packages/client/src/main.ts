@@ -13,6 +13,7 @@ import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, l
 import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX } from '@game/shared';
 import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
 import { MessageType, TICK_HZ, type ToppleMessage, type WallStateMessage } from '@game/shared';
+import { CAST_CHARGE_SECONDS, fishable, FishingPhase, groundAt, lureWater } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
 import { fishOfKind, nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
@@ -29,6 +30,8 @@ import { dropStompPose, poseStomp, unposeStomp } from './stomp-pose';
 import { holdsSpeargun, Spears, SPEAR_SPEED } from './speargun';
 import { FISH, fishOf, fishPose, SCHOOLS, SpearHit, TICK_HZ as SPEAR_TICK_HZ, WATER_LEVEL as SPEAR_WATER_LEVEL, type FishPose } from '@game/shared';
 import { GearUi } from './gear-ui';
+import { FishingUi } from './fishing-ui';
+import { FishingView } from './fishing-view';
 import { HolsterUi } from './holster-ui';
 import type { CardAmmo, HolsterId } from './holsters';
 import { DrunkUi } from './drunk-ui';
@@ -1955,6 +1958,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const reefFish = new ReefFish(haveAssets ? assets : null, profile.tier === 'low' ? 40 : Math.min(80, profile.marine.range));
   world.scene.add(reefFish.group);
   const spearUi = new SpearUi(detectTouch(location.search));
+  /** Rod fishing: the lines, bobbers and fish on them, and the HUD. */
+  const fishingView = new FishingView(haveAssets ? assets : null);
+  world.scene.add(fishingView.group);
+  fishingView.onSplash = (x, z, size) => fx.splash(x, z, size);
+  const fishingUi = new FishingUi((action, power, mode) => connection.sendFishing(action, power, mode), detectTouch(location.search));
+  /** The local tick Fire went down to charge a cast (with the rod ready and nothing out), or -1. */
+  let castFrom = -1;
+  /** Whether we have a rod out where we can fish: Fire is the rod's, not the gun's. */
+  const rodReady = (): boolean => {
+    const me = predictor?.state;
+    if (!me || !gearUi.wears('rod') || (selfSnap?.health ?? 1) <= 0) return false;
+    const v = me.vehicle ? sim.vehicles.get(me.vehicle) : undefined;
+    return fishable(me, !!v && isBoat(v));
+  };
+  const fishingPhase = (): FishingPhase => fishingUi.latest?.phase ?? FishingPhase.Idle;
   const speared: FishPose = { x: 0, z: 0, depth: 0, yaw: 0, roll: 0, scale: 1 };
   const spearDir = new THREE.Vector3();
   /** A fish the server says was speared: it hangs on the shaft, rolls over and sinks (`delay` seconds on, when the shaft lands). */
@@ -2704,6 +2722,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     onDrink(state) {
       drunkUi.update(state);
     },
+    onFishing(state) {
+      fishingUi.update(state);
+      fishingView.setMine(playerId, state);
+    },
+    onFishingLines(message) {
+      fishingView.setLines(message);
+    },
     onLooks(message) {
       applyLooks(message.looks);
     },
@@ -3206,6 +3231,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
     /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
     get birds() { return { drawn: birds.drawn, state: birds.latest, feathers: birds.feathersFlying }; },
+    /** Rod fishing: our state, whether the rod is ready, the prompt and the landing banner. */
+    get fishing() { return { state: fishingUi.latest, ready: rodReady(), prompt: fishingUi.promptText, banner: fishingUi.bannerText, rodTip: weapons.rodTip(playerId)?.toArray() ?? null }; },
     /** Whether a street lamp is drawn standing at (x, z). */
     lampStanding: (x: number, z: number) => lamps.uprightNear(x, z),
     signalStanding: (i: number) => props?.signalStanding(i) ?? false,
@@ -3707,6 +3734,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       // In the water guns stay quiet; with the head under, Fire is the speargun's (the server decides what it hits).
       const unarmed = predictor.state && inWater(predictor.state) && !canSpearfish(predictor.state) ? { ...raw, buttons: raw.buttons & ~Buttons.Fire } : raw;
+      // A rod out: Fire charges a cast (counted here for the power bar as the server counts it) and reels.
+      const angling = rodReady();
+      if (angling && fishingPhase() === FishingPhase.Idle && raw.buttons & Buttons.Fire) {
+        if (castFrom < 0 && !fireWasDown) castFrom = localTick;
+      } else castFrom = -1;
       const cmd = quantizeInput(casino ? { ...unarmed, moveX: seated ? 0 : raw.moveX, moveZ: seated ? 0 : raw.moveZ, buttons: unarmed.buttons & ~(Buttons.Fire | Buttons.Aim | (seated ? Buttons.Sprint : 0)) } : unarmed);
       // In the Black Hawk a number key is a seat: a taken one isn't asked for (we'd predict the move and snap back).
       const craft = predictor.vehicle;
@@ -3728,7 +3760,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const me = predictor.state;
       const weapon = WEAPONS[selfSnap?.weapon ?? 0]!;
       // In the water Fire is the speargun (or nothing): the server's shot draws it.
-      const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot && !(predictor.state && inWater(predictor.state));
+      const armed = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot && !(predictor.state && inWater(predictor.state)) && !angling;
       const firePress = (cmd.buttons & Buttons.Fire) !== 0 && !fireWasDown;
       fireWasDown = (cmd.buttons & Buttons.Fire) !== 0;
       // A click on the laid mortar that can't fire (under cover, the last round just gone, the next still loading):
@@ -3736,7 +3768,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (firePress && weapon.mortar && mortarAimNow && (!mortarAimNow.clear || localTick < nextLocalShot || !!selfSnap?.reloading || (selfSnap?.ammo ?? 0) <= 0)) mortarRefused = performance.now() / 1000;
       // Pulling the trigger with nothing to fire (reloading or out of rounds) clicks, once per press.
       const fireHeld = (cmd.buttons & Buttons.Fire) !== 0;
-      if (fireHeld && !wasFireHeld && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !hooping && (weapon.kind === 'gun' || weapon.kind === 'launcher') && (selfSnap.reloading || selfSnap.ammo <= 0) && !stanceBusy(me) && !inWater(me)) audio.dryFire(selfSnap.weapon);
+      if (fireHeld && !wasFireHeld && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !hooping && !angling && (weapon.kind === 'gun' || weapon.kind === 'launcher') && (selfSnap.reloading || selfSnap.ammo <= 0) && !stanceBusy(me) && !inWater(me)) audio.dryFire(selfSnap.weapon);
       wasFireHeld = fireHeld;
       if ((cmd.buttons & Buttons.Fire) !== 0 && me && !me.vehicle && canSpearfish(me) && localTick >= nextLocalSpear) {
         // The speargun fires as the server will (it reloads on the same clock): kick, and a shaft out along the aim.
@@ -4649,6 +4681,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position, frameDt);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);
     spearUi.frame(predictor?.state ?? null, estimatedTick);
+    {
+      const ready = rodReady();
+      const fs = fishingUi.latest;
+      const water = fs && fs.phase === FishingPhase.Out ? lureWater(layout.lands, fs.lureX, fs.lureZ) : 0;
+      fishingUi.frame({ ready, phase: fishingPhase(), charge: castFrom >= 0 ? Math.min(1, (localTick - castFrom) / (CAST_CHARGE_SECONDS * TICK_HZ)) : null, fight: fs?.fight ?? null, mode: fs?.mode ?? 0, ground: fs && fs.phase === FishingPhase.Out ? groundAt(fs.lureX, fs.lureZ, water) : null, water });
+    }
     const jawHolding = new Set<string>();
     for (const a of animals) {
       if (a.phase !== MarinePhase.Feed || !a.target || !seaLife.jaws(a.id, jaw)) continue;
@@ -5021,6 +5059,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const ball = holding(p.id);
       // Swimmers holster: no gun, and no arm IK fighting the stroke. A diver with their head under holds the speargun instead.
       if (avatar && locomotion.has(p.id) && swimmers.has(p.id) && holdsSpeargun(p) && (modes.get(p.id) ?? 'anim') === 'anim') weapons.speargun(p.id, avatar, null, frameDt);
+      // A rod out on their feet: the rod instead of a gun (seated anglers get theirs after the seat's pose, below).
+      else if (avatar && fishingView.has(p.id) && !swimmers.has(p.id) && !seatings.has(p.id) && (modes.get(p.id) ?? 'anim') === 'anim') weapons.rod(p.id, avatar, fishingView.rodPose(p.id, avatar.position.x, avatar.position.z, avatar.rotation.y, null));
       // Climbing a ledge or a ladder holsters too: both hands are on the wall or the rungs.
       else if (avatar && locomotion.has(p.id) && !swimmers.has(p.id) && !riderFrames.has(p.id) && !seatings.has(p.id) && !onLedge(p) && !onLadder(p) && !isWing(p) && (modes.get(p.id) ?? 'anim') === 'anim') {
         const cradle = cradling(p.id);
@@ -5033,6 +5073,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     const myBall = holding(playerId);
     if (mine && locomotion.has(playerId) && swimmers.has(playerId) && predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.speargun(playerId, mine, input.pitch, frameDt);
+    else if (mine && rodReady() && !seatings.has(playerId) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.rod(playerId, mine, fishingView.rodPose(playerId, mine.position.x, mine.position.z, mine.rotation.y, castFrom >= 0 ? Math.min(1, (localTick - castFrom) / (CAST_CHARGE_SECONDS * TICK_HZ)) : null));
     else if (mine && locomotion.has(playerId) && !swimmers.has(playerId) && !riderFrames.has(playerId) && !seatings.has(playerId) && !onLedge(predictor?.state ?? {}) && !isWing(predictor?.state ?? {}) && !(predictor?.state && onLadder(predictor.state)) && (modes.get(playerId) ?? 'anim') === 'anim') {
       const cradle = cradling(playerId);
       if (cradle !== null) weapons.cradle(playerId, mine, cradle);
@@ -5388,7 +5429,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         pullDoorShut(avatar, m, fl.hinge, fl.style.door, jackClock.door(st.car.id) * DOOR_SWING, doorReach(jacked.u));
       }
       // The sidearm out of the window, over the hands on the wheel.
-      if (id === playerId) {
+      if (id === playerId && rodReady()) weapons.rod(id, avatar, fishingView.rodPose(id, avatar.position.x, avatar.position.z, avatar.rotation.y, castFrom >= 0 ? Math.min(1, (localTick - castFrom) / (CAST_CHARGE_SECONDS * TICK_HZ)) : null));
+      else if (id !== playerId && fishingView.has(id)) weapons.rod(id, avatar, fishingView.rodPose(id, avatar.position.x, avatar.position.z, avatar.rotation.y, null));
+      else if (id === playerId) {
         if (drivingBy()) weapons.driveBy(id, avatar, input.yaw, input.pitch, frameDt, driveByWeapon(selfSnap!.weapon, selfSnap!.owned ?? 0) ?? DRIVE_BY_WEAPON, !!selfSnap!.reloading);
         else weapons.remove(id);
       } else {
@@ -5397,6 +5440,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         else weapons.remove(id);
       }
     }
+    // Fishing lines from each rod tip, now every rod (standing or seated) is posed for this frame.
+    fishingView.update(frameDt, (id) => weapons.rodTip(id));
     for (const id of seatedLast) if (!seatings.has(id)) {
       const avatar = avatars.get(id);
       if (avatar) unseatAvatar(avatar);
@@ -5546,7 +5591,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const charge = !car && selfSnap?.weapon === Weapon.C4 ? 'THROW' : !car && selfSnap?.weapon === Weapon.Mine ? 'LAY' : '';
       // On the basketball court: SHOOT and PASS with the ball, CALL for it off the ball, STEAL and BLOCK on defence.
       const hoopRole = me.ride ? null : hoops.role(playerId);
-      input.touch.fireLabel = me.ride ? 'FLIP' : hoopRole === 'defence' ? 'STEAL' : hoopRole ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : charge;
+      const rodLabel = rodReady() ? (fishingPhase() === FishingPhase.Idle ? 'CAST' : 'REEL') : '';
+      input.touch.fireLabel = rodLabel ? rodLabel : me.ride ? 'FLIP' : hoopRole === 'defence' ? 'STEAL' : hoopRole ? 'SHOOT' : volley.myServe(playerId) ? 'SERVE' : volley.isPlaying(playerId) ? 'HIT' : charge;
       input.touch.reloadLabel = hoopRole === 'ball' ? 'PASS' : hoopRole === 'offence' ? 'CALL' : !me.ride && volley.isPlaying(playerId) ? 'OVER' : '';
       input.touch.jumpLabel = hoopRole === 'defence' ? 'BLOCK' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, predictor.state.y);
@@ -5690,6 +5736,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     reefFish.dispose();
     birds.dispose();
     spearUi.dispose();
+    fishingUi.dispose();
+    fishingView.dispose();
     pedView.dispose();
     dogView.dispose();
     pickupsView.dispose();

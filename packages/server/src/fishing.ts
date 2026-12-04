@@ -11,13 +11,11 @@ import {
   FishingActionCode,
   fishingNotice,
   FishingPhase,
+  fishable,
   groundAt,
-  inWater,
   isBoat,
   isDead,
-  isDiving,
   isRecord,
-  isRiding,
   isTrolling,
   LAND_LINE,
   LURE_MIN_WATER,
@@ -105,10 +103,9 @@ export class Fishing {
   /** Whether `id` can fish where they are: alive, rod out, on their feet (not swimming) or in a boat. */
   canFish(id: number): boolean {
     const p = this.sim.players.get(id);
-    if (!p || isDead(p) || !this.hooks.rodOut(id) || inWater(p) || isDiving(p) || isRiding(p)) return false;
-    if (!p.vehicle) return true;
-    const v = this.sim.vehicles.get(p.vehicle);
-    return !!v && isBoat(v);
+    if (!p || isDead(p) || !this.hooks.rodOut(id)) return false;
+    const v = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
+    return fishable(p, !!v && isBoat(v));
   }
 
   /** Whether Fire is the rod's for `id` now (the gun must not also fire). */
