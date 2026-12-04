@@ -1,0 +1,44 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { CAVE_LOOT_REFRESH_TICKS, CAVE_NODES, CITY, createRng, initPhysics, MoveMode, Simulation, STASH_SPOT, SWIM_DRAFT, TREASURE_VALUES, TreasureKind } from '@game/shared';
+import { CaveLoot } from './cave-loot';
+
+beforeAll(async () => {
+  await initPhysics();
+});
+
+describe('Blackwater Caves loot', () => {
+  function setup() {
+    const sim = new Simulation(CITY);
+    const paid: { id: number; amount: number }[] = [];
+    const guns: number[] = [];
+    const loot = new CaveLoot(sim, createRng(3), { give: (id, amount) => paid.push({ id, amount }), giveWeapon: (_id, w) => (guns.push(w), true) });
+    return { sim, loot, paid, guns };
+  }
+
+  it('pays the stash and a gun to each diver who reaches it, once per refresh, and shows it only to those yet to take it', () => {
+    const { sim, loot, paid, guns } = setup();
+    const stash = loot.near(1, STASH_SPOT.x, CAVE_NODES.stash.y, STASH_SPOT.z, 0).find((t) => t.kind === TreasureKind.CaveStash)!;
+    expect(stash).toBeDefined();
+    sim.setPlayer(1, { x: stash.x, y: stash.y - SWIM_DRAFT + 0.5, z: stash.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, mode: MoveMode.Swim });
+    sim.setPlayer(2, { x: CAVE_NODES.a3.x, y: CAVE_NODES.a3.y, z: CAVE_NODES.a3.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, mode: MoveMode.Swim });
+    loot.step(10);
+    loot.step(11);
+    expect(paid).toEqual([{ id: 1, amount: TREASURE_VALUES[TreasureKind.CaveStash] }]);
+    expect(guns).toHaveLength(1);
+    expect(loot.near(1, stash.x, stash.y + 1, stash.z, 12).some((t) => t.kind === TreasureKind.CaveStash)).toBe(false);
+    expect(loot.near(2, stash.x, stash.y + 1, stash.z, 12).some((t) => t.kind === TreasureKind.CaveStash)).toBe(true);
+    // Twenty minutes on, it's there for them again.
+    loot.step(10 + CAVE_LOOT_REFRESH_TICKS);
+    expect(paid).toHaveLength(2);
+    sim.dispose();
+  });
+
+  it('sends nothing to someone far from the cave', () => {
+    const { sim, loot } = setup();
+    expect(loot.near(1, 0, 0, 0, 0)).toEqual([]);
+    // On the plateau right over the stash: not in the cave, so nothing.
+    expect(loot.near(1, STASH_SPOT.x, -3, STASH_SPOT.z, 0)).toEqual([]);
+    expect(loot.near(1, STASH_SPOT.x, CAVE_NODES.stash.y, STASH_SPOT.z, 0)).toHaveLength(3);
+    sim.dispose();
+  });
+});

@@ -1,4 +1,4 @@
-import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, TICK_HZ } from '@game/shared';
+import { ARCH_COLLISION_CELL, archMesh, CAVE_COLLISION_CELL, caveMesh, ARMORIES, FROZEN_DAY_HOUR, TICK_HZ } from '@game/shared';
 import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
@@ -79,6 +79,8 @@ const featureRequests = featureRequestsFromEnv(process.env, accounts);
 // The Arches' collision mesh (a third of a second of work), built now rather than in the tick of the first swimmer
 // to go near (it's kept for every room).
 archMesh(ARCH_COLLISION_CELL);
+// So are Blackwater Caves' tunnels (about half a second).
+caveMesh(CAVE_COLLISION_CELL);
 
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;

@@ -8,6 +8,7 @@ import { BANK_DOOR } from '../bank/geometry';
 import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
 import { DIVE_TOWER } from '../dive';
+import { CAVE_NAME, CAVE_SITE } from '../sea-caves';
 import { ARCH_CENTRE } from '../sea-arches';
 import { DEBRIS_SITE } from '../debris-field';
 import { VENT_SITE } from '../vents';
@@ -111,6 +112,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (lands.length) out.push({ id: 'debris-field', kind: PoiKind.Reef, name: 'Plane & containers', note: 'sunken plane at 9 m, containers down to 41 m', x: DEBRIS_SITE.x, z: DEBRIS_SITE.z, sea: true });
   // The bubble vents (vents.ts): gas seeps and mineral chimneys on the deep floor northeast of the shipwreck.
   if (lands.length) out.push({ id: 'bubble-vents', kind: PoiKind.Reef, name: 'Bubble vents', note: '45 m down: gas seeps, bubble streams', x: VENT_SITE.x, z: VENT_SITE.z, sea: true });
+  // Blackwater Caves (sea-caves.ts): tunnels into the north wall, air pockets, a stash at the back.
+  if (lands.length) out.push({ id: 'caves', kind: PoiKind.Reef, name: CAVE_NAME, note: 'cave mouth 19 m down: bring air, stash at the back', x: CAVE_SITE.x, z: CAVE_SITE.z, sea: true });
   if (lands.length) out.push({ id: 'shipwreck', kind: PoiKind.Reef, name: 'Shipwreck', note: '43 m down: scuba, treasure inside', x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z, sea: true });
   return out;
 }

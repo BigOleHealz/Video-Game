@@ -11,8 +11,9 @@ import type { Land } from './world/block';
 export const REEF = { x: 115, z: -448, radius: 22 } as const;
 
 /** What a cache holds: a chest of coins, a jewellery box, or a gold bar. */
-export const TreasureKind = { Coins: 0, Jewels: 1, Gold: 2 } as const;
-export const TREASURE_VALUES: readonly number[] = [80, 200, 500];
+export const TreasureKind = { Coins: 0, Jewels: 1, Gold: 2, CaveStash: 3, CaveFind: 4 } as const;
+/** Cash in each kind. The cave's (sea-caves.ts) are per player and come back on a timer (server cave-loot.ts). */
+export const TREASURE_VALUES: readonly number[] = [80, 200, 500, 15000, 1500];
 /** Odds of each kind, out of 100 (coins most often, gold rarely). */
 export const TREASURE_ODDS: readonly number[] = [60, 30, 10];
 

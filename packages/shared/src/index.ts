@@ -82,6 +82,7 @@ export * from './reef';
 export * from './reefs';
 export * from './water';
 export * from './sea-arches';
+export * from './sea-caves';
 export * from './debris-field';
 export * from './vents';
 export * from './gardens';
