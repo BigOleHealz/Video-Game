@@ -733,6 +733,73 @@ Two things to settle (see open questions): the tuna prices dwarf spearfishing's 
 
 **Rough size.** About two to three days for one thread: shared module, codec and protocol bump (half a day); the server `FishMarket` and the spearfishing hook change, with tests (one day); the client stall, the sale panel, bag chip and phone controls (one day); the e2e, screenshots and fixes (half a day). Medium risk: none to netcode, a small economy-balance call, and the protocol bump will conflict with sibling threads' bumps, so the message type and version are taken last, on a fresh rebase.
 
+### Underwater cave system (the owner's pick, 2026-12-04. Spec only: not built until the owner says go)
+
+A dark, branching tunnel network bored into the reef wall, separate from the Arches' one tunnel. You swim in from the wall face, find your way with a dive light past dead ends and squeezes, catch your breath in air pockets, and reach a chamber at the back with a stash in it. It gives the ocean a place to explore that pays off, and it sits next to the other picks (the smuggling run, the fish market, the scooter or sub) without depending on them.
+
+**Where.** The north wall, east of the shipwreck and vents, around x 180, z -580 (water is clearest in the north, and it is about 230 m from the vents and 600 m from the Arches, so the dive sites stay spread out). The wall face drops from about 8 m at the lip to about 60 m. Open question 1 below.
+
+**Shape and route** (about 260 m of passage, all of it in rock that the wall already fills)
+- **Two entrances.** The main mouth is a wide opening in the wall face at about 18 m (a free diver can just reach it). A second, narrow chimney comes out on the plateau's lip at 8 m, for a way out that doesn't double back.
+- **Main passage.** It runs about 120 m into the wall and slopes down to about 38 m. A guideline (a thin white cave-diving rope on pegs) follows it, so a lost player can always find the way home.
+- **Branches.** Three side passages split off. One is a dead end with a small find (a lost diver's gear or a coin pouch). One is a squeeze (about 1.4 m across, so you have to line up) that shortcuts to the back. One loops back to the main passage.
+- **Two air pockets.** Each is a domed chamber with trapped air: a still water surface you can come up through, with the rock roof about 2 m above it. One is about halfway along the main passage and one is just before the last chamber.
+- **The stash chamber.** At the back, about 42 m deep, there is a larger room with a shaft of light from a crack in the roof, a smuggler's stash (cash crate and a weapon case) and bones for mood.
+
+**How it's built** (the Arches recipe, `shared/sea-arches.ts`, generalised from one tunnel to a graph)
+- **Shape.** `shared/sea-caves.ts` defines the network as a graph of nodes (position and radius) joined by tubes, plus domed chambers for the pockets and the stash room. All of it is one seeded SDF with value noise for rough walls. It is pure and deterministic, so the server and every client build the same rock.
+- **Mesh.** Naive surface nets, like the Arches, but only in cells within reach of the graph (a shell round each tube), not the whole box. A single mesh of the whole wall volume would cost far more for rock nobody can see. Cell size by tier is the same as the Arches (Low 0.8 m, Medium 0.6, High 0.5). The build is spread over frames with a generator, and it starts only when a swimmer is near.
+- **Seabed.** Where a mouth cuts the wall, `deepSeabedY` and the wall mesh have to give way, like `archFloorDrop`. The reef wall's "seabed only goes down" test skips the cut, as it does at the Arches.
+- **Collision.** The server builds a lazy Rapier trimesh from the Low mesh when a swimmer comes within reach, per section, so only the parts in use exist. It is freed through the room's disposal path. Swim floors and roofs come from ray probes, like `archFloorY` and `archCeilingY`. You can't swim through a wall, and the camera stays inside the tunnel (camera-collision probes against the same mesh).
+
+**Air, breath and scuba (the honest part)**
+- Today the scuba set never runs out (`gear.ts`), and a free diver's 25 s breath ends with being carried up, so nobody drowns. That means **air pockets only matter to free divers.** For anyone in scuba they are scenery.
+- **In a cave, "carried up" hits the roof.** The spec changes the rule inside the cave only: an out-of-breath swimmer is carried along the graph toward the nearest air pocket or exit, slowly and with the screen dimming, instead of straight up. Nobody drowns, and the walk is deterministic because it follows the shared graph.
+- **Air pockets.** A pocket is a local water surface at a height, inside the chamber's footprint. Swim treats a swimmer whose head is above it as surfaced: they float, and breath comes back at the usual rate. `pools.ts` already gives local surfaces, but only by x and z, so this needs a 3D test (inside the dome, under its roof) added to `swim.ts`, with tests.
+- **Recommendation.** If the owner wants caves to feel tense with scuba too, it needs finite tank air, which is idea 8 from the list (oxygen and depth stakes). That isn't picked, so the cave works without it and is ready for it. Open question 2.
+
+**Darkness and the dive light**
+- **Darkness.** Inside the cave the underwater fog fades to near black within a few metres, and the rock has baked enclosure shade (as the Arches has). Sunlight reaches only the mouths, the stash room's crack and the pockets' surfaces. Both are uniforms driven by how far in the camera is along the graph, so nothing re-keys a shader.
+- **The light.** Each diver's light is an ordinary `PointLight` on their head, about 14 m range, picked up by the fixed light pool (`light-pool.ts`): the pool hands its slots to the strongest lights at the camera, so `__game.lightKeyChanges` stays 0. No spot light: any light type other than point re-keys every shader. The beam is an additive cone mesh with drifting specks in it, which makes it read as a torch even though the light itself is round.
+- **When it's on.** It turns on by itself inside the cave (and deeper than about 30 m anywhere), so it needs no key and no phone button, and no snapshot bit: every client works it out from the diver's position. Other players' lights show too, up to the pool's slots (Low 4, Medium 5, High 8), nearest first.
+
+**Loot and the reward**
+- **Stash.** The stash rides as `Treasure` entries with new kinds (`reef.ts` already sends treasures with a kind and a position), so the snapshot schema doesn't change. Opening it is the existing interact prompt through `input-hints.ts` (Press E, or the phone's interact button).
+- **Payout.** It goes through the `Wallet`, like the reef caches and the shipwreck strongbox. The proposal: about $15,000 cash plus a weapon case (a random gun with ammo; in Zombie rooms it gives points instead, so it doesn't skip that mode's progression). Each player can claim it once per refresh, and it refreshes every 20 minutes per room, so a group can dive together without racing. The amounts are open question 3.
+- **Small finds.** The dead-end branch and the squeeze have small finds ($500 to $2,000), on the same refresh.
+
+**Around it**
+- **Map.** A `mapPois` entry (Reef kind, sea): "Blackwater Caves, 18 m down, bring a light". The name is open question 4.
+- **Sea life.** Sharks never go inside (as with the shipwreck). There are morays in a couple of alcoves (`morays.ts`) and a few cosmetic fish at the mouth. Add the site to `HAMMERHEAD_SITES` (circling outside, not inside).
+- **Phone.** It needs no new controls: dive and rise, the floating joystick and interact all exist. The light is automatic.
+
+**Network and server**
+- **Network.** There's no new message and no snapshot change. Treasures carry the stash, the light comes from position, and breath already rides in the snapshot.
+- **Server.** The SDF mesh is prebuilt at boot like the Arches, an estimated 1 to 3 MB of memory (to be measured: the 512 MB box is the limit). The trimesh exists only while someone is inside. The out-of-breath walk is one graph lookup per swimmer per tick, only for swimmers inside. No database calls in the tick.
+- **Rooms.** All state (stash claims, refresh timers, trimesh) belongs to the `Room`.
+
+**Performance**
+- **Download: about 0 MB.** The rock is generated in code with the already-loaded `reef-rock` material. The rope, pegs, crate and case reuse kit pieces and existing models. Bones need one small CC0 model (under 100 KB) or are left out.
+- **Triangles.** About 20k to 40k for the whole network at Medium cell size (260 m of tube about 15 m round), drawn only near the site. The wall's worst spot today is about 645k on Low, so there's room under 800k. Spawn is unchanged because it lazy-loads.
+- **Draw calls.** About 6 (rock, rope, finds, beam cones, specks, light shaft). The vertex buffers stay under 8 (a unit test counts them).
+
+**Tests**
+- **Unit.** The SDF is solid round the graph and open along every tube. Every node is reachable from both entrances. The pockets' surfaces sit under their roofs. Breath comes back in a pocket. The out-of-breath walk ends at a pocket or an exit. The mesh winding faces in. The trimesh is freed on room dispose.
+- **e2e.** A diver swims the main passage on the scripted path, surfaces in a pocket, opens the stash, and a second client sees the cash change and the stash state.
+- **Perf.** Triangles and draw calls on Low at the mouth and in the stash room. `lightKeyChanges` stays 0 with two lit divers.
+- **Screenshots.** In headless WebGL: the mouth from outside, the passage by torchlight, a pocket from below and above, the squeeze, and the stash room.
+
+**Size.** Three PRs, about a day and a half to two days of thread work:
+1. Shape, collision, the air-pocket and out-of-breath rules, and the tests.
+2. The client view: the mesh, darkness, the dive light and beam, the guideline, and screenshots.
+3. The stash and finds, the payout, the map, sea life and the e2e.
+
+**Open questions for the owner**
+1. Location: the north wall near x 180 (clear water, away from the other sites), or another spot you have in mind?
+2. Scuba air: keep the scuba set unlimited, so pockets matter only for free divers (my default), or add finite tank air now (idea 8), which makes the whole cave tense?
+3. Reward: about $15k plus a weapon case, once per player every 20 minutes. Bigger, smaller, or first-come only (more competitive, more griefing)?
+4. Name on the map: "Blackwater Caves" unless you prefer another.
+
 ## Risks
 
 | Risk | Why it matters | What we do |
