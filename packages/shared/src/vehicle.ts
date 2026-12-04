@@ -2,6 +2,7 @@ import { unset } from './shape';
 import type { PhysicsWorld, SweepHit } from './physics';
 import type { Fields } from './shape';
 import { alongGrade, bridgeSurface, LEAF_OPEN } from './bridge';
+import { rampSurface } from './world/stunts';
 import { dentPull, dentSpeedScale } from './dents';
 import { axleGrip, FLAT_DRAG, FLAT_PULL, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
 import { carTilt, WATER_LEVEL } from './water';
@@ -687,7 +688,10 @@ const LANDING_SPEED = 6;
  */
 function climbRate(physics: PhysicsWorld, y: number, x0: number, z0: number, dx: number, dz: number, dt: number): number | undefined {
   const s = bridgeSurface(physics.bridges, x0, z0, physics.bridgeAngles);
-  return s && y > s.h - ON_DECK ? (s.grade * alongGrade(s.bridge, dx, dz)) / dt : undefined;
+  if (s) return y > s.h - ON_DECK ? (s.grade * alongGrade(s.bridge, dx, dz)) / dt : undefined;
+  // A stunt ramp: the same, along the ramp's own direction.
+  const r = physics.ramps.length ? rampSurface(physics.ramps, x0, z0) : undefined;
+  return r && y > r.h - ON_DECK ? (r.grade * (dx * r.ramp.dx + dz * r.ramp.dz)) / dt : undefined;
 }
 
 /**
@@ -703,7 +707,9 @@ export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: n
   const climb = air ? undefined : climbRate(physics, v.y, x0, z0, v.x - x0, v.z - z0, dt);
   // Over a raised leaf's tip in one tick (a fast car steps right across the gap): the road ahead falls away, so it flies.
   const ahead = climb !== undefined && climb > 0 ? bridgeSurface(physics.bridges, v.x, v.z, physics.bridgeAngles) : undefined;
-  const tipped = !!ahead && ahead.grade * alongGrade(ahead.bridge, v.x - x0, v.z - z0) < 0;
+  // Off a stunt ramp's lip: the surface under the car's last position is the ramp, the one under its new position is not.
+  const offRamp = climb !== undefined && climb > 0 && physics.ramps.length > 0 && rampSurface(physics.ramps, x0, z0) !== undefined && rampSurface(physics.ramps, v.x, v.z) === undefined;
+  const tipped = offRamp || (!!ahead && ahead.grade * alongGrade(ahead.bridge, v.x - x0, v.z - z0) < 0);
   const hold = air || tipped ? 0 : climb !== undefined ? DECK_HOLD : AIR_GAP;
   // Off a raised leaf's end the car keeps only part of the leaf's climb (LAUNCH_LIFT), and in the air it falls with AIR_G.
   const rise = (ground: number) => (air ? v.vy! : climb === undefined ? (ground - v.y) / dt : climb > 0 ? launchSpeed(v, climb) : climb);

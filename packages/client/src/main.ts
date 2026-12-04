@@ -100,6 +100,10 @@ import { SprintUi, nearSprintStart } from './sprint-ui';
 import { SprintView } from './sprint-view';
 import { SkydiveUi } from './skydive-ui';
 import { SkydiveView, nearestCourse } from './skydive-view';
+import { StuntRampsView } from './stunt-ramps-view';
+import type { StuntEventMessage } from '@game/shared';
+import { StuntUi } from './stunt-ui';
+import { StuntCam, StuntFlight, STUNT_FOV, STUNT_PULL } from './stunt-cam';
 import { ZombieUi } from './zombie-ui';
 import { ZombieShopView } from './zombie-shop-view';
 import { BankUi } from './bank-ui';
@@ -1520,6 +1524,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const skydiveView = new SkydiveView();
   world.scene.add(skydiveView.group);
   const skydiveUi = new SkydiveUi(() => playerId);
+  /** Stunt ramps (the base's airfield): the wedges, the jump banner and the camera's swing out in flight. */
+  const stuntRamps = new StuntRampsView(sim.physics.ramps);
+  world.scene.add(stuntRamps.group);
+  const stuntUi = new StuntUi();
+  const stuntFlight = new StuntFlight();
+  const stuntCam = new StuntCam();
+  let lastStunt: StuntEventMessage | null = null;
   const zombieUi = new ZombieUi((spot) => connection.sendZombieBuy(spot), touchUi);
   /** Whether this room plays Zombie Survival (from Hello): only then does the overlay show. */
   let zombieRoom = false;
@@ -2821,6 +2832,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     onZombie(state) {
       if (zombieRoom) zombieUi.update(state);
     },
+    onStunt(event) {
+      lastStunt = event;
+      stuntUi.show(event);
+    },
     onSprint(state) {
       sprintUi.update(state);
       sprintView.show(state.you);
@@ -3144,6 +3159,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The local player's drawn position: the prediction plus the reconcile error still being blended out. */
     get visual() { return predictor?.state ? predictor.visual : null; },
     get driving() { return predictor?.state?.vehicle ?? 0; },
+    /** For tests: the last stunt jump the server judged, and whether the camera is swinging out for one. */
+    get stunt() { return { last: lastStunt, k: stuntCam.k }; },
     get health() { return selfSnap?.health ?? 0; },
     /** The predicted tank of the car we drive, 0..100, or null on foot. */
     get fuel() { const id = predictor?.state?.vehicle ?? 0; const v = id ? sim.vehicles.get(id) : undefined; return v ? fuelOf(v) : null; },
@@ -4476,7 +4493,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const adsFov = ads?.view === 'scope' && ads.zooms ? scopeNow.fov : (ads?.fov ?? 60);
     // Walking the robot dog, right mouse (or AIM) looks through its gun camera, zoomed.
     const robotSights = droneNow?.kind === DroneKind.Robot && input.wantsScope;
-    const fov = robotSights ? 32 : droneNow ? DRONE_SPECS[droneNow.kind].fov : ads ? 60 + (adsFov - 60) * adsK : 60;
+    // Off a stunt ramp the camera swings out and the view widens until the car is down (the server judges the jump itself).
+    const stuntK = stuntCam.update(stuntFlight.update(sim.physics.ramps, predictor?.vehicle ? predictor.vehicle : null), frameDt);
+    const fov = (robotSights ? 32 : droneNow ? DRONE_SPECS[droneNow.kind].fov : ads ? 60 + (adsFov - 60) * adsK : 60) + (ads || droneNow ? 0 : STUNT_FOV * stuntK);
     if (Math.abs(camera.fov - fov) > 0.01) {
       // Easing back from a zoom when the gun changes or the camera leaves the eye; following the raise exactly otherwise.
       camera.fov = adsK > 0 ? fov : camera.fov + (fov - camera.fov) * Math.min(1, frameDt * 18);
@@ -4522,7 +4541,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
     // The holster selector open on foot brings the camera in a little, so the body (and where each holster is worn) reads.
     const holsterIn = zoomMode === 'foot' || zoomMode === 'indoor' ? 1 - 0.3 * holsterUi.blend : 1;
-    const distance = (ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance) * holsterIn;
+    const distance = (ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance) * holsterIn * (zoomMode === 'car' ? 1 + STUNT_PULL * stuntK : 1);
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
@@ -5827,6 +5846,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     sprintUi.dispose();
     skydiveUi.dispose();
     skydiveView.dispose();
+    stuntUi.dispose();
+    stuntRamps.dispose();
     zombieUi.dispose();
     sprintView.dispose();
     bankUi.dispose();

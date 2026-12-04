@@ -92,6 +92,7 @@ import { Towers } from './towers';
 import { Estates } from './estates';
 import { Sprint } from './sprint';
 import { Skydive } from './skydive';
+import { Stunts } from './stunts';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
 import { Birds } from './birds';
@@ -215,6 +216,8 @@ export class Room {
   readonly sprint: Sprint;
   /** Skydiving ring courses: this room's runs and leaderboards. */
   readonly skydive: Skydive;
+  /** Stunt jumps off the base's ramps: cash and a tally per driver. */
+  readonly stunts: Stunts;
   /** Zombie Survival: this room's game, its infected and its board. */
   readonly zombies: Zombies;
   /** Spearfishing over the East Quay reef. */
@@ -469,6 +472,7 @@ export class Room {
     this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.sprint = new Sprint(this.sim);
     this.skydive = new Skydive(this.sim, this.wallet);
+    this.stunts = new Stunts(this.sim, this.wallet);
     // Only a Zombie Survival room runs waves, and everyone in it plays.
     // The infected go for anyone near them: a pedestrian or officer they bite rises as one of them.
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
@@ -700,6 +704,7 @@ export class Room {
     this.estates.remove(id);
     this.sprint.remove(id);
     this.skydive.remove(id);
+    this.stunts.remove(id);
     this.zombies.remove(id);
     this.spearfish.remove(id);
     this.birds.remove(id);
@@ -886,6 +891,7 @@ export class Room {
     this.estates.step(this.tick);
     this.sprint.step(this.tick);
     this.skydive.step(this.tick);
+    this.stunts.step(this.tick);
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
     this.birds.step(this.tick);

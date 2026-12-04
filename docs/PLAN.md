@@ -1229,6 +1229,14 @@ The owner's pick (2026-12-04): ramps placed around the city that pay cash for a 
 
 **Rough size.** About 5 to 7 days for one thread, in two PRs. Stunts (ramp collision prototype, table, state machine, server hook, banner and camera, map icons, tests, screenshots): 2 to 3 days. Races (gate math, race server, messages, instanced rings, HUD and phone buttons, four routes, e2e and screenshots): 3 to 4 days. Risk: medium. The ramp-as-ground collision and prediction is the only unknown; routes through the air need playtesting for fairness; and the protocol bump will conflict with sibling threads, so the message types and version are taken last on a fresh rebase.
 
+**Stunt jumps as built (branch `stunt-jumps`, awaiting the owner's go to merge).**
+- Ramps are ground, not colliders: `shared/world/stunts.ts` (a wedge, 19 degree grade, 8 m long and wide, eased foot) feeds `PhysicsWorld.carGround`, and `vehicle.ts settle()` carries a car off the lip exactly as off a drawbridge leaf (same tumble flight and landing). The client predicts it with the same code. A solid block of half the ramp's height stops people walking through it.
+- **Where:** the mainland and Harbor Key have no 80 m straight that is clear of buildings, props and traffic lanes (an automated sweep of the layout found none), so all four ramps stand on the base's airfield and runway edges (traffic can't launch off them, and a jet's wings clear them). A test checks every ramp's run-up, flanks and landing are clear. More ramps in town need either a traffic-free road or a closed street: the owner's call.
+- **Jump rules:** `server/src/stunts.ts` starts a jump when a driver's car is in the air within 4.5 m past a lip, judges it on landing (on the wheels, no crash, health loss under 5%, at least 14 m), and pays $100 + $8 per metre past the minimum to $500, +25% for the landing circle, a quarter for a repeat, and a $2,000 bonus for the last new ramp. Wire message `StuntEvent` (type 51, protocol 120). Per-session tallies, not saved to accounts.
+- **Slow-mo** is camera only (wider view and the camera swings out while the car is in the air); the sim is not slowed.
+- Cars and bikes only: jet skis would need the boat model to launch off a ramp, and aircraft don't count.
+- Marina Sprint (issue 717) was an existing five-gate time trial that the spec above missed; the races PR replaces it.
+
 ### Player bounties (built, in review)
 
 The owner asked for a spec on 2026-12-04 (idea 1 of the "cheap wins" list), then said go with the recommended answers below. Built on branch `player-bounties` (PR open, not merged: the owner is testing it with the other features on a combined branch).

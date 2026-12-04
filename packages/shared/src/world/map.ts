@@ -5,6 +5,7 @@ import { SKATE_PARK } from '../leisure/skate-park';
 import { VOLLEY_COURT } from '../leisure/volleyball';
 import { SPRINT_GATES } from '../sprint/rules';
 import { SKYDIVE_COURSES } from '../skydive/rules';
+import { RAMP_LENGTH, rampsIn } from './stunts';
 import { BANK_DOOR } from '../bank/geometry';
 import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
@@ -38,6 +39,7 @@ export const PoiKind = {
   Fuel: 'fuel',
   Base: 'base',
   Park: 'park',
+  Stunt: 'stunt',
 } as const;
 export type PoiKind = (typeof PoiKind)[keyof typeof PoiKind];
 
@@ -75,6 +77,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
     out.push({ id: 'lantern-park', kind: PoiKind.Park, name: 'Lantern Park', x: PARK_CENTRE.x, z: PARK_CENTRE.z });
     out.push({ id: 'sunset-overlook', kind: PoiKind.Park, name: 'Sunset Overlook', x: (overlook.west + overlook.east) / 2, z: (overlook.north + overlook.south) / 2 });
   }
+  // Stunt ramps, wherever the layout has them (the base's airfield).
+  for (const r of rampsIn(layout.lands)) out.push({ id: `stunt-${r.id}`, kind: PoiKind.Stunt, name: r.name, note: 'stunt jump', x: r.x + r.dx * RAMP_LENGTH, z: r.z + r.dz * RAMP_LENGTH });
   // Only in the military rooms' layout: the base, marked at its gate.
   const island = land('Military island');
   if (island) out.push({ id: 'military-base', kind: PoiKind.Base, name: 'Naval Air Station', note: 'restricted', x: island.east - 4, z: (island.north + island.south) / 2 });

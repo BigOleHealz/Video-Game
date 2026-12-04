@@ -28,6 +28,7 @@ import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
+import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
 import { BAY_BOUNDS, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
@@ -220,6 +221,8 @@ export class PhysicsWorld {
   readonly bridges: readonly Bridge[];
   /** Each bridge's leaf angle now (rad, 0 closed), by index: the room's bridge state sets it (setBridgeAngles). */
   readonly bridgeAngles: number[] = [];
+  /** The stunt ramps this layout has (world/stunts.ts): wedges of ground a car drives up and leaves off the lip. */
+  readonly ramps: readonly StuntRamp[];
   /** The leaves' deck and parapet slabs, with their closed pose, to turn about their hinges as the leaves lift. */
   private leaves: { collider: RAPIER.Collider; bridge: number; hinge: number; sense: number; x: number; y: number; z: number; phi: number }[] = [];
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
@@ -277,6 +280,14 @@ export class PhysicsWorld {
         const [cx, cz, hx, hz] = [(w + e) / 2, (n + s) / 2, (e - w) / 2, (s - n) / 2];
         this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz)).handle);
       }
+    }
+    this.ramps = rampsIn(layout.lands);
+    // People can't walk through a ramp's concrete (cars drive up it: carGround): a block of half its height, which they vault.
+    for (const r of this.ramps) {
+      const hx = r.dx === 0 ? RAMP_WIDTH / 2 : RAMP_LENGTH / 2;
+      const hz = r.dx === 0 ? RAMP_LENGTH / 2 : RAMP_WIDTH / 2;
+      const block = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, RAMP_HEIGHT / 2, hz).setTranslation(r.x + r.dx * (RAMP_LENGTH / 2), RAMP_HEIGHT / 2, r.z + r.dz * (RAMP_LENGTH / 2)));
+      this.carSkips.add(block.handle);
     }
     this.bridges = bridgesOf(layout.lands);
     this.bridges.forEach((b, i) => this.addBridge(b, i));
@@ -1026,6 +1037,8 @@ export class PhysicsWorld {
       const P = TERRACE_PIT;
       if (x > P.west && x < P.east && z > P.north && z < P.south) return { y: terracePoolFloor(x), sand: false };
     }
+    const ramp = this.ramps.length ? rampSurface(this.ramps, x, z) : undefined;
+    if (ramp) return { y: ramp.h, sand: false };
     const deck = deckHeight(this.bridges, x, z, this.bridgeAngles);
     // Over the gap between raised leaves: the water, or the seabed under it.
     if (deck === null) return { y: seabedY(this.lands, x, z), sand: true };
