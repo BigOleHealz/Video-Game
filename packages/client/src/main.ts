@@ -96,9 +96,9 @@ import { EstateHousesView } from './estate-houses';
 import { distanceToBounds } from './casa-luma-view';
 import { PalazzoMareView } from './palazzo-mare-view';
 import { EstateUi } from './estate-ui';
-import { SprintUi, nearSprintStart } from './sprint-ui';
-import { SprintView } from './sprint-view';
 import { ZombieUi } from './zombie-ui';
+import { RaceUi } from './race-ui';
+import { RacesView } from './races-view';
 import { ZombieShopView } from './zombie-shop-view';
 import { BankUi } from './bank-ui';
 import { BankBuildingView } from './bank-building';
@@ -1500,10 +1500,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const site = SAFE_SITES[index];
     if (site) audio.dialTick({ x: site.x, y: site.y, z: site.z }, strength, found);
   });
-  /** Marina Sprint: the gates on the road and the lap clock. */
-  const sprintView = new SprintView();
-  world.scene.add(sprintView.group);
-  const sprintUi = new SprintUi(() => playerId);
+  /** Checkpoint races: the rings on the course and the clock, place and buttons. */
+  const racesView = new RacesView();
+  world.scene.add(racesView.group);
+  const raceUi = new RaceUi(() => playerId, (action) => connection.sendRaceAction(action), touchUi);
   const zombieUi = new ZombieUi((spot) => connection.sendZombieBuy(spot), touchUi);
   /** Whether this room plays Zombie Survival (from Hello): only then does the overlay show. */
   let zombieRoom = false;
@@ -2719,9 +2719,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     onZombie(state) {
       if (zombieRoom) zombieUi.update(state);
     },
-    onSprint(state) {
-      sprintUi.update(state);
-      sprintView.show(state.you);
+    onRace(state) {
+      raceUi.update(state);
+      racesView.show(state);
     },
     onCourt(state) {
       hoops.update(state, playerId);
@@ -2984,6 +2984,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get stomp() { return { active: [...stomps.players].map((id) => ({ player: id, dog: stomps.dogOf(id), t: stomps.timeOf(id) })), started: stompsSeen, landed: stompLandings, lock: stompLock }; },
     get dogsThrownSeen() { return [...dogsThrownSeen]; },
     /** Zombie Survival: the room's and our own state, the buy offer showing, and the reply to the last buy. */
+    /** Checkpoint races: the room's state for us, the overlay's wording, and the rings drawn. Quit or reset as the buttons do. */
+    get race() { return { state: raceUi.latest, hud: raceUi.showing, rings: racesView.count }; },
+    raceAction: (action: number) => connection.sendRaceAction(action),
     get zombies() { return { state: zombieUi.latest, prompt: zombieUi.prompting, notice: zombieUi.notice }; },
     /** Use a buy point (an index into ZOMBIE_SHOP), as E or the BUY button does. */
     zombieBuy: (spot: number) => connection.sendZombieBuy(spot),
@@ -5550,9 +5553,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       input.touch.reloadLabel = hoopRole === 'ball' ? 'PASS' : hoopRole === 'offence' ? 'CALL' : !me.ride && volley.isPlaying(playerId) ? 'OVER' : '';
       input.touch.jumpLabel = hoopRole === 'defence' ? 'BLOCK' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, predictor.state.y);
-      sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
-      sprintView.frame(!!car && nearSprintStart(predictor.state.x, predictor.state.z));
       zombieUi.frame(estimatedTick);
+      raceUi.frame(estimatedTick);
       zombieUi.shopFrame(predictor.state.x, predictor.state.z, !car && !predictor.state.down, selfSnap?.owned ?? 0, selfSnap?.weapon ?? 0);
     }
     frame.setNight(world.night);
@@ -5624,9 +5626,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const t of towerViews.values()) t.dispose();
     doors.dispose();
     estateUi.dispose();
-    sprintUi.dispose();
     zombieUi.dispose();
-    sprintView.dispose();
+    raceUi.dispose();
+    racesView.dispose();
     bankUi.dispose();
     heistBags.dispose();
     hoops.dispose();

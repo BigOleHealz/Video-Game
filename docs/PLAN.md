@@ -244,7 +244,7 @@ Jetpack, PRs 1 and 2: roughly a small milestone. Suit, 3 and 4: about twice that
 **Open questions for the owner:** the jetpack's price and where it is sold; whether the one-suit contested case in the base is the right feel or you would rather the suit be a very expensive purchase; whether flying should add heat when police are on (proposal: no special rule); and the in-game name for each (code uses `jetpack` and `flightsuit`).
 
 **M6. Modes and venues**
-Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Lucero, and direct arrival links. Accounts and stats moved to the online track (O2). Modes run as rooms with a mode (O1).
+Team modes, Zombie Survival, the casino with blackjack, Club Lucero, and direct arrival links. Accounts and stats moved to the online track (O2). Modes run as rooms with a mode (O1).
 
 **M6a. Casino resort overhaul** (player ask, 2026-11-30: "make it the size of the old game's, fancy and gaudy, a $50 billion budget"; top priority, ahead of zombie polish)
 Today's casino is a 24 x 9 m, 40 m tower (216 m2) on a 30 x 18 m block, a 2.8 m-radius fountain forecourt, and a 24 x 30 m pocket room for the gaming floor south of the map. The old game's Palma de Sal resort (`public/palma-site.js`, `grand-resort-layout.js`, `resort-exterior.js` in the old repo) measured:
@@ -1215,6 +1215,13 @@ The owner's pick (2026-12-04): ramps placed around the city that pay cash for a 
 8. **Build order:** ship stunt jumps first (one thread, a few days, and it proves the ramp collision), then races in a second PR on the shared gate code. Recommended.
 
 **Rough size.** About 5 to 7 days for one thread, in two PRs. Stunts (ramp collision prototype, table, state machine, server hook, banner and camera, map icons, tests, screenshots): 2 to 3 days. Races (gate math, race server, messages, instanced rings, HUD and phone buttons, four routes, e2e and screenshots): 3 to 4 days. Risk: medium. The ramp-as-ground collision and prediction is the only unknown; routes through the air need playtesting for fairness; and the protocol bump will conflict with sibling threads, so the message types and version are taken last on a fresh rebase.
+
+**Checkpoint races as built (branch `checkpoint-races`, awaiting the owner's go to merge).**
+- Three routes in `shared/world/races.ts`: Harbor Loop (cars, two laps round the mainland's outer streets), Bay Dash (boats, three laps in the bay west of the causeway) and Skyline Run (aircraft, from the base's runway round the bay and the city towers; only in layouts with the base). Rings are `gate.ts` gates (swept crossing, so a fast jet can't skip one); each faces the way the course goes on, and at a corner the ring sits on the bisector.
+- **Flow** (`server/src/races.ts`, all server-timed): driving a vehicle of the route's class up to the start line (16 m) opens a 30 s lobby (a late joiner keeps it open at least 10 s more), then a 3 s countdown with everyone held on the line, then the race. At most 8 racers; gates count only in order; a racer out of their vehicle 10 s is out; 30 s after the first finisher (or 5 min) the race ends and the board shows 12 s. Alone it is a time trial: $200 inside the route's target time, once per 5 min.
+- **Pay:** $1,000 / $500 / $250 for the first three, $50 for the rest. **Reset** (T) puts a car or boat back on the last gate for a 5 s penalty (10 s cooldown, not for aircraft); **Quit** (Y) leaves (and a quitter on the line sits out 10 s). Both are buttons on a phone.
+- Wire: `RaceState` (52) to each racer, `RaceAction` (53) back, protocol 120. The client shows the next three rings (one instanced draw) and a clock, place, lap and gate overlay; map pins mark each start.
+- Marina Sprint (issue 717) is removed: its code, wire message and map pin are gone.
 
 ### Player bounties (spec, not built)
 

@@ -570,23 +570,6 @@ describe('codec', () => {
     expect(decode(encode(out))).toEqual(out);
   });
 
-  it('round-trips the Marina Sprint state and refuses a bad one', () => {
-    const state = {
-      type: MessageType.SprintState,
-      board: [{ player: 3, time: 2100 }, { player: 9, time: 2250 }],
-      you: { phase: 'running' as const, gate: 3, startTick: 400_000, lastTime: 2300, best: 2100, rank: 1 },
-    };
-    expect(decode(encode(state))).toEqual(state);
-    const empty = { type: MessageType.SprintState, board: [], you: { phase: 'idle' as const, gate: 0, startTick: 0, lastTime: 0, best: 0, rank: 0 } };
-    expect(decode(encode(empty))).toEqual(empty);
-    const bytes = new Uint8Array(encode(state));
-    expect(() => decode(bytes.slice(0, bytes.length - 2))).toThrow(ProtocolError);
-    // A phase that isn't one of ours is refused: it sits 15 bytes from the end.
-    const bad = bytes.slice();
-    bad[bytes.length - 15] = 99;
-    expect(() => decode(bad)).toThrow(ProtocolError);
-  });
-
   it('round-trips the Zombie Survival state and refuses a bad one', () => {
     const state = {
       type: MessageType.ZombieState,

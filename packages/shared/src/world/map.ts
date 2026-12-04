@@ -3,7 +3,6 @@ import { COURT } from '../leisure/basketball';
 import { CLUB_DECK } from '../leisure/beach-club';
 import { SKATE_PARK } from '../leisure/skate-park';
 import { VOLLEY_COURT } from '../leisure/volleyball';
-import { SPRINT_GATES } from '../sprint/rules';
 import { BANK_DOOR } from '../bank/geometry';
 import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
@@ -12,6 +11,7 @@ import { ARCH_CENTRE } from '../sea-arches';
 import { DEBRIS_SITE } from '../debris-field';
 import { VENT_SITE } from '../vents';
 import { REEF } from '../reef';
+import { routesIn } from './races';
 import { DEEP_WRECK_SITE } from '../water';
 import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
@@ -89,8 +89,11 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
     const here = f.kind === 'road' ? hasHarbor : !!land('East Quay jetty head');
     if (here) out.push({ id: f.kind === 'road' ? 'fuel-pelican' : 'fuel-dock', kind: PoiKind.Fuel, name: f.name, x: f.x, z: f.z, ...(f.kind === 'marine' ? { sea: true } : {}) });
   }
-  const mainland = land('Brickell mainland');
-  if (mainland) out.push({ id: 'marina-sprint', kind: PoiKind.Race, name: 'Marina Sprint start', x: SPRINT_GATES[0]!.x, z: SPRINT_GATES[0]!.z });
+  // Where each checkpoint race starts, for the routes this layout has (the sky race only with the base).
+  for (const r of routesIn(lands)) {
+    const at = r.waypoints[0]!;
+    out.push({ id: `race-${r.id}`, kind: PoiKind.Race, name: `${r.name} start`, note: r.class === 'car' ? 'checkpoint race, any car' : r.class === 'boat' ? 'checkpoint race, any boat' : 'checkpoint race, any aircraft', x: at.x, z: at.z, ...(r.class === 'boat' ? { sea: true } : {}) });
+  }
 
   const quay = spine(lands);
   if (quay) {
