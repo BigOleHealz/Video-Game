@@ -182,9 +182,11 @@ import { joinTicket, prefetchTicket } from './account';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
+import { KillCam, killCamShot } from './kill-cam';
+import { KillCamUi } from './kill-cam-ui';
 import { InGameFriends } from './friends-ingame';
 import { showCredits } from './credits';
-import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
+import { loadPolicePreference, policeSyncPress, savePolicePreference, loadKillCamPreference, saveKillCamPreference } from './settings';
 import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
 import { FrameGuard, type FrameError } from './frame-guard';
 import { SCREEN_ONLY_LAYER } from './screen-only';
@@ -1082,7 +1084,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const looks = new Map<number, Look>();
   /** The look each avatar was built (or is being built) in, as hex, so only a changed look rebuilds a body. */
   const builtBody = new Map<number, string>();
-  const lookOf = (id: number): Look => looks.get(id) ?? (id === playerId ? myLook : DEFAULT_LOOK);
+  /** The kill cam draws our own body as a stand-in under this id (the real one is dead where it fell): it wears our look. */
+  const killGhostId = (): number => 100_000 + playerId;
+  const lookOf = (id: number): Look => looks.get(id) ?? (id === playerId || id === killGhostId() ? myLook : DEFAULT_LOOK);
   /** The male clip set, fetched the first time anyone plays a male body. */
   let maleAnims: Promise<Awaited<typeof animsReady>> | null = null;
   const gaitsOf = (set: Awaited<typeof animsReady>): Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }> | null =>
@@ -1473,7 +1477,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const mapUi = new MapUi(layout);
   disposers.push(() => mapUi.dispose());
   const unmountTouch = touchUi ? mountTouchControls(input.touch) : null;
-  const buffer = new SnapshotBuffer();
+  // 48 frames is 3.2 s at 15 Hz: the kill cam replays the last 2.5 s of them (kill-cam.ts), and interpolation needs only the newest few.
+  const buffer = new SnapshotBuffer(48);
   let predictor: Predictor | null = null;
   const hud = new Hud();
   const aircraftPanel = new AircraftPanel(document.body, touchUi);
@@ -2345,6 +2350,29 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       showCredits();
     },
   });
+  // The kill cam (kill-cam.ts): after a death the last seconds replay from the held snapshot buffer, with who did it.
+  const killCam = new KillCam();
+  const killUi = new KillCamUi(touchUi);
+  /** The replay is on screen (the buffer is held and the HUD hidden): the next frame without one lets go. */
+  let killShown = false;
+  let killCamOn = loadKillCamPreference() ?? true;
+  const killEye = new THREE.Vector3();
+  const killLook = new THREE.Vector3();
+  const killOut = new THREE.Vector3();
+  const killSwitch = settings.addToggle({
+    id: 'killcam',
+    title: 'Kill cam',
+    detail: 'After you die, replay your last seconds from behind you and see who did it.',
+    onChange: (on) => {
+      killCamOn = on;
+      saveKillCamPreference(on);
+      killSwitch.set(on);
+      if (!on) killCam.cancel();
+    },
+  });
+  killSwitch.set(killCamOn);
+  /** Whether the player has never chosen: a Zombie Survival room (deaths come in bunches) then starts with it off. */
+  const killCamUnchosen = loadKillCamPreference() === null;
   /** Whether the server has the police against us, as the last snapshot showed (they start off). */
   let policeOn = false;
   /** Whether this player's saved choice has been carried to the server yet (once per join). */
@@ -2393,6 +2421,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       policeOn = false;
       // Zombie notices belong to zombie rooms; a Free Roam room's (an idle game nobody plays) would sit on screen for good.
       zombieRoom = hello.mode === 'zombies';
+      if (killCamUnchosen) {
+        killCamOn = !zombieRoom;
+        killSwitch.set(killCamOn);
+      }
       zombieShop.show(zombieRoom);
       if (!zombieRoom) zombieUi.update(null);
       // ?military starts a fresh character at the base: look the way it faces, across the motor pool to the helipads.
@@ -2703,6 +2735,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onDrink(state) {
       drunkUi.update(state);
+    },
+    onDeath(message) {
+      if (killCamOn) killCam.begin(message, performance.now(), buffer.latestTick);
     },
     onLooks(message) {
       applyLooks(message.looks);
@@ -3050,6 +3085,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get pickups() { return pickupsView.ids; },
     get treasures() { return treasureView.ids; },
     get fov() { return camera.fov; },
+    /** The kill cam, for tests: queued, playing, and its caption. */
+    get killCam() { return { on: killCamOn, pending: killCam.pending, playing: killCam.playing, shown: killUi.shown, caption: killUi.text, held: buffer.holding }; },
+    skipKillCam() { killCam.cancel(); },
+    pinKillCam(progress: number | null) { killCam.pinAt = progress; },
     /** Slows melee swings (e.g. 0.05) so a slow headless renderer can catch one mid-swing. */
     set swingSpeed(k: number) { weapons.timeScale = k; },
     /** For tests and screenshots: a scope with no sway, so a long shot lands where it was aimed at a frame a second. */
@@ -3639,7 +3678,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     last = now;
 
     // Remote players are drawn in the past; the server rewinds them to this tick when our shots arrive.
-    const estimatedTick = buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT;
+    // The kill cam: once the snapshot showing us dead has come in, the world is drawn from the buffer, held at the replay's tick.
+    const killFrame = killCam.pending ? killCam.update(now, selfSnap?.health ?? 100, buffer.oldestTick, buffer.latestTick) : null;
+    if (killFrame?.started) {
+      buffer.hold();
+      cameraCollision.reset();
+      killUi.show(killCam.death!, () => killCam.cancel());
+      killShown = true;
+    } else if (killShown && !killFrame) {
+      buffer.release();
+      killUi.hide();
+      killShown = false;
+    }
+    const estimatedTick = killFrame ? killFrame.tick + INTERP_DELAY_TICKS : buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT;
     input.viewTick = Math.max(0, Math.round(estimatedTick - INTERP_DELAY_TICKS));
 
     // A door gunner looks out of their door: the view turns only as far as the gun does (so the camera never swings
@@ -3876,7 +3927,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         }
       }
     }
-    const remotes = buffer.sample(estimatedTick - INTERP_DELAY_TICKS, TICK_DT).filter((p) => p.id !== playerId);
+    const sampled = buffer.sample(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
+    const remotes = sampled.filter((p) => p.id !== playerId);
+    // The replay shows us too: the buffer's pose of our own body, as another player (the real body is dead where it fell).
+    const killMe = killFrame ? sampled.find((p) => p.id === playerId) : undefined;
+    if (killMe) remotes.push({ ...killMe, id: killGhostId() });
     debug.remotes = remotes;
     // The seat panel: who's where in the aircraft we're in (our own seat as predicted, the pilot from the vehicle).
     {
@@ -4538,6 +4593,26 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       camera.rotateZ(w.roll);
       camera.rotateY(w.yaw);
       camera.rotateX(w.pitch);
+    }
+    // The kill cam's camera replaces the game's; our real body stays out of it.
+    if (killFrame) {
+      const killer = killCam.death?.killer ? remotes.find((p) => p.id === killCam.death!.killer) : undefined;
+      if (killMe) {
+        const shot = killCamShot({ x: killMe.x, y: killMe.y, z: killMe.z, yaw: killMe.yaw }, killer ? { x: killer.x, y: killer.y, z: killer.z } : null, killFrame.progress);
+        killLook.set(shot.look.x, shot.look.y, shot.look.z);
+        killEye.set(shot.eye.x, shot.eye.y, shot.eye.z);
+        // Pulled in short of any wall between the camera and what it watches.
+        cameraCollision.boomPoint(sphereCast, killLook, killEye, frameDt, killOut);
+        camera.position.copy(killOut);
+        camera.lookAt(killLook);
+      }
+      if (camera.fov !== 60 || camera.near !== 0.1) {
+        camera.fov = 60;
+        camera.near = 0.1;
+        camera.updateProjectionMatrix();
+      }
+      const real = avatars.get(playerId);
+      if (real) real.visible = false;
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
@@ -5605,6 +5680,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Closing the tab or leaving for the menu frees our slot at once; a page being discarded can still resume.
     connection.dispose(leave);
     badge.dispose();
+    killUi.dispose();
     settings.dispose();
     friendsUi.dispose();
     renderer.domElement.remove();

@@ -5,7 +5,7 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type DeathMessage, DeathCause, NO_WEAPON } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS, FISH } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -886,6 +886,31 @@ describe('topple', () => {
     // The second topple's direction byte (header 2, count 1, first topple 10, then building and storey).
     bytes[2 + 1 + 10 + 2] = 4;
     expect(() => decode(bytes.buffer)).toThrow(ProtocolError);
+  });
+});
+
+describe('death notice', () => {
+  it('round-trips who killed you, with what and their name, and refuses a short body, a long name or an unknown cause', () => {
+    const m: DeathMessage = { type: MessageType.Death, killer: 513, cause: DeathCause.Player, weapon: 6, name: 'Bat Yam 42' };
+    expect(decode(encode(m))).toEqual(m);
+    const fall: DeathMessage = { type: MessageType.Death, killer: 0, cause: DeathCause.Fall, weapon: NO_WEAPON, name: '' };
+    expect(decode(encode(fall))).toEqual(fall);
+    const bytes = new Uint8Array(encode(m));
+    expect(() => decode(bytes.slice(0, bytes.length - 1).buffer)).toThrow(ProtocolError);
+    const cause = new Uint8Array(bytes);
+    cause[2 + 2] = 9;
+    expect(() => decode(cause.buffer)).toThrow(ProtocolError);
+    const long = new Uint8Array(bytes);
+    long[2 + 4] = 200;
+    expect(() => decode(long.buffer)).toThrow(ProtocolError);
+    // Text that isn't printable ASCII goes out as '?', and a body that carries any is refused.
+    expect((decode(encode({ ...m, name: 'Bat ✡' })) as DeathMessage).name).toBe('Bat ?');
+    const raw = new Uint8Array(bytes);
+    raw[2 + 5] = 7;
+    expect(() => decode(raw.buffer)).toThrow(ProtocolError);
+    // A name over the limit is cut, not refused.
+    const cut = decode(encode({ ...m, name: 'x'.repeat(100) })) as DeathMessage;
+    expect(cut.name).toBe('x'.repeat(32));
   });
 });
 

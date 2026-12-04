@@ -97,7 +97,7 @@ import { Birds } from './birds';
 import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
-import { lookFromHex, lookToHex, warmRocks, type Mag } from '@game/shared';
+import { DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType } from '@game/shared';
 import { Gear } from './gear';
 import { Drinks } from './drinks';
 import { Combat } from './combat';
@@ -243,6 +243,8 @@ export class Room {
   private readonly tallies = new Map<number, { kills: number; deaths: number }>();
   /** The bars: drinks served, drunkenness, passing out. */
   readonly drinks: Drinks;
+  /** Players who died since the last flush: who credited, what killed them and with which gun (sent to each alone). */
+  private readonly deathNotices: { id: number; killer: number; cause: DeathMessage['cause']; weapon: number }[] = [];
   /** Every player's look (character customization): sent as events, never in the snapshot. */
   readonly looks = new Looks();
   /** Broken windows on the kit buildings. */
@@ -378,8 +380,15 @@ export class Room {
     this.peds.burning = (id) => this.combat.isBurning(id);
     this.police.burning = (id) => this.combat.isBurning(id);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
-    this.combat.onDeath = (id, tick, attacker) => {
+    this.combat.onDeath = (id, tick, attacker, cause) => {
       if (attacker && attacker !== id && this.players.has(attacker)) this.tallyOf(attacker).kills++;
+      // The one who died is told who did it and with what (the kill cam's caption), once, through the event flush.
+      if (this.players.has(id)) {
+        const credited = attacker && attacker !== id && this.players.has(attacker);
+        // A kill from a vehicle isn't the carried gun's.
+        const held = credited && !this.sim.players.get(attacker)?.vehicle ? this.combat.arms.get(attacker)?.weapon : undefined;
+        this.deathNotices.push({ id, killer: credited ? attacker : 0, cause: credited ? DeathCause.Player : cause, weapon: held ?? NO_WEAPON });
+      }
       const player = this.sim.players.get(id);
       if (player) {
         if (this.players.has(id)) this.tallyOf(id).deaths++;
@@ -420,7 +429,7 @@ export class Room {
       const p = this.sim.players.get(target);
       // In a car, the car takes the bullets. A killing round to a limb or the head takes it off.
       if (p?.vehicle) this.combat.damageVehicle(p.vehicle, damage, tick);
-      else if (p && this.combat.hurt(target, damage, tick) && shot.zone !== undefined && severs(shot.zone)) shot.sever = true;
+      else if (p && this.combat.hurt(target, damage, tick, 0, 'other', DeathCause.Police) && shot.zone !== undefined && severs(shot.zone)) shot.sever = true;
       this.combat.addShot(shot);
     };
     // A driver who went for the carjacker lands punches; in a car, the punch reaches through the door.
@@ -455,7 +464,7 @@ export class Room {
     // Only a Zombie Survival room runs waves, and everyone in it plays.
     // The infected go for anyone near them: a pedestrian or officer they bite rises as one of them.
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
-      hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
+      hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick, 0, 'other', DeathCause.Zombie),
       kit: (id) => this.combat.kit(id),
       arm: (id, weapon, tick) => {
         if (!this.combat.give(id, weapon, tick)) return false;
@@ -645,6 +654,12 @@ export class Room {
   }
 
   /** A K9 for each wanted suspect who hasn't one, with the nearest officer after them on their feet. */
+  /** Sends each player who died since the last call their death notice (kill cam). Costs nothing when nobody died. */
+  flushDeaths(send: (id: number, message: DeathMessage) => void): void {
+    // The killer's name is the game server's to add (names live with the sockets, not the room).
+    for (const d of this.deathNotices.splice(0)) send(d.id, { type: MessageType.Death, killer: d.killer, cause: d.cause, weapon: d.weapon, name: '' });
+  }
+
   private sendK9s(): void {
     if (this.dogs.k9s() >= K9_MAX) return;
     for (const [id, s] of this.police.sessions) {

@@ -280,8 +280,7 @@ import {
   isWing,
   reserveFull,
   reserveStart,
-  type KillHow,
-} from '@game/shared';
+  type KillHow, DeathCause, type DeathCauseId, } from '@game/shared';
 
 export interface Arms {
   weapon: number;
@@ -551,7 +550,7 @@ export class Combat {
   /** A car hit a person at `pace` m/s; (nx, nz) is the contact normal pointing at the car (the hit came from -nx, -nz). For dents. */
   onPersonHit?: (v: VehicleState, pace: number, nx: number, nz: number) => void;
   /** Someone (player, pedestrian or officer) was just killed: they drop their cash. `attacker` is the player credited, or 0. */
-  onDeath?: (id: number, tick: number, attacker: number) => void;
+  onDeath?: (id: number, tick: number, attacker: number, cause: DeathCauseId) => void;
   /** The room's windows: shots, blows, blasts and crashes break them. */
   glass?: Glass;
   /** Where guns come from (shared combat.ts): what people start and respawn with, and whether officers drop one. */
@@ -2123,9 +2122,10 @@ export class Combat {
 
   /**
    * Damage to anyone by id (player, pedestrian or officer), credited to `attacker` (a player id, or 0). `how` is the
-   * kind of hit (a body or head shot, a melee blow, anything else), for the points a zombie kill pays.
+   * kind of hit (a body or head shot, a melee blow, anything else), for the points a zombie kill pays. `cause` says what
+   * killed a player who dies with no attacker credited (the kill cam's caption).
    */
-  hurt(id: number, amount: number, tick: number, attacker = 0, how: KillHow = 'other'): boolean {
+  hurt(id: number, amount: number, tick: number, attacker = 0, how: KillHow = 'other', cause: DeathCauseId = DeathCause.Other): boolean {
     let killed: boolean;
     let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
@@ -2149,7 +2149,7 @@ export class Combat {
       this.peds?.char(id);
       this.police?.char(id);
     }
-    if (killed) this.onDeath?.(id, tick, attacker);
+    if (killed) this.onDeath?.(id, tick, attacker, cause);
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
     return killed;
   }
@@ -2190,7 +2190,7 @@ export class Combat {
     const p = this.sim.players.get(id);
     if (!arms || !p || isDead(p)) return;
     arms.downUntil = tick + KNOCKDOWN_TICKS;
-    if (damage > 0) this.hurt(id, damage, tick);
+    if (damage > 0) this.hurt(id, damage, tick, 0, 'other', DeathCause.Fall);
   }
 
   /** Out cold (a drink too many, drink.ts): on the ground, still, and held down for `ticks`. */
