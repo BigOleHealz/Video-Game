@@ -7,7 +7,7 @@ const CSS = `
 .fu-prompt{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 132px);transform:translateX(-50%);background:rgba(6,22,30,.7);border-radius:999px;padding:7px 16px;white-space:nowrap;display:none;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis}
 .fu-prompt.strike{background:rgba(190,60,30,.85);font-size:16px;animation:fu-pulse .35s ease-in-out infinite alternate}
 @keyframes fu-pulse{from{transform:translateX(-50%) scale(1)}to{transform:translateX(-50%) scale(1.08)}}
-.fu-meter{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 174px);transform:translateX(-50%);width:min(300px,70vw);display:none;flex-direction:column;gap:4px;align-items:stretch}
+.fu-meter{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 222px);transform:translateX(-50%);width:min(300px,70vw);display:none;flex-direction:column;gap:4px;align-items:stretch}
 .fu-bar{position:relative;height:14px;border-radius:7px;background:rgba(6,22,30,.7);border:1px solid rgba(255,255,255,.35);overflow:hidden}
 .fu-fill{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:7px}
 .fu-zone{position:absolute;top:0;bottom:0;right:0;width:15%;background:repeating-linear-gradient(45deg,rgba(255,60,40,.45) 0 4px,transparent 4px 8px)}

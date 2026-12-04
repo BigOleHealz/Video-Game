@@ -1901,18 +1901,19 @@ export class Weapons {
  */
 export function rodGeometry(): { grip: THREE.BufferGeometry; reel: THREE.BufferGeometry; seat: THREE.BufferGeometry; blanks: THREE.BufferGeometry[] } {
   const along = (g: THREE.BufferGeometry, from: number, length: number): THREE.BufferGeometry => g.rotateX(-Math.PI / 2).translate(0, 0, from - length / 2);
+  const flat = (g: THREE.BufferGeometry): THREE.BufferGeometry => (g.index ? g.toNonIndexed() : g);
   const grip = along(new THREE.CylinderGeometry(0.016, 0.018, ROD_GRIP, 10), 0, ROD_GRIP);
   const seat = along(new THREE.CylinderGeometry(0.013, 0.013, 0.1, 8), -0.1, 0.1);
   // The reel: a spool under the seat on a short stem, with its handle on the left.
   const spool = new THREE.CylinderGeometry(0.035, 0.035, 0.045, 14).rotateZ(Math.PI / 2).translate(0, -0.075, -0.15);
   const stem = new THREE.BoxGeometry(0.01, 0.06, 0.02).translate(0, -0.04, -0.15);
   const handle = new THREE.BoxGeometry(0.05, 0.006, 0.006).translate(-0.045, -0.075, -0.15);
-  const reel = mergeGeometries([spool.toNonIndexed(), stem.toNonIndexed(), handle.toNonIndexed()])!;
+  const reel = mergeGeometries([flat(spool), flat(stem), flat(handle)])!;
   const radii = [0.011, 0.0075, 0.0048, 0.0022];
   const blanks = ROD_LENGTHS.map((length, i) => {
     const blank = along(new THREE.CylinderGeometry(radii[i + 1]!, radii[i]!, length, 6), 0, length);
     const ring = new THREE.TorusGeometry(0.012 - i * 0.002, 0.0015, 4, 10).translate(0, -0.016 + i * 0.002, -length + 0.05);
-    return mergeGeometries([blank.toNonIndexed(), ring.toNonIndexed()])!;
+    return mergeGeometries([flat(blank), flat(ring)])!;
   });
   return { grip, reel, seat, blanks };
 }

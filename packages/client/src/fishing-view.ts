@@ -95,6 +95,11 @@ export class FishingView {
     }
   }
 
+  /** Everyone the server lists with a rod out (tests). */
+  anglers(): number[] {
+    return [...this.lines.keys()];
+  }
+
   /** Whether the server lists `id` with a rod out (a remote angler: draw the rod). */
   has(id: number): boolean {
     return this.lines.has(id);

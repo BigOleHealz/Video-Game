@@ -3232,7 +3232,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
     get birds() { return { drawn: birds.drawn, state: birds.latest, feathers: birds.feathersFlying }; },
     /** Rod fishing: our state, whether the rod is ready, the prompt and the landing banner. */
-    get fishing() { return { state: fishingUi.latest, ready: rodReady(), prompt: fishingUi.promptText, banner: fishingUi.bannerText, rodTip: weapons.rodTip(playerId)?.toArray() ?? null }; },
+    get fishing() { return { state: fishingUi.latest, ready: rodReady(), prompt: fishingUi.promptText, banner: fishingUi.bannerText, anglers: fishingView.anglers(), rodTip: weapons.rodTip(playerId)?.toArray() ?? null }; },
     /** Whether a street lamp is drawn standing at (x, z). */
     lampStanding: (x: number, z: number) => lamps.uprightNear(x, z),
     signalStanding: (i: number) => props?.signalStanding(i) ?? false,
