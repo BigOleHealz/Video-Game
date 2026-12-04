@@ -177,12 +177,15 @@ export class PedestrianView {
     this.castSize = Math.max(1, Math.min(PED_CAST.length, castSize));
   }
 
-  /** Loads the tier's cast and clip sets and compiles them against `scene`, ahead of the first person. */
+  /**
+   * Loads the tier's cast and clip sets and compiles them against `scene`, ahead of the first person; or only `only`
+   * (the cash truck's guards, warmed when a truck sets out rather than for everyone at the start).
+   */
   /** `hurry` draws its frames with every shader built at once (deferred-builds.ts), so the background build queue can't skip the cast. */
-  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, hurry: Hurry = (draw) => draw()): Promise<void> {
+  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, hurry: Hurry = (draw) => draw(), only?: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[]): Promise<void> {
     const assets = this.assets;
     if (!assets) return;
-    const cast = [...PED_CAST.slice(0, this.castSize), ...POLICE_CAST].filter((c) => assets.has(c.model));
+    const cast = (only ?? [...PED_CAST.slice(0, this.castSize), ...POLICE_CAST]).filter((c) => assets.has(c.model));
     const holder = new THREE.Group();
     const models = await Promise.all(cast.map((c) => assets.instantiate(c.model, this.lod).catch(() => null)));
     await Promise.all([...new Set(cast.map((c) => c.clips))].map((id) => this.clips(id)));
