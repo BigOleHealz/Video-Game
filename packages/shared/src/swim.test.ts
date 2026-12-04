@@ -4,7 +4,7 @@ import { Simulation } from './sim';
 import { TICK_DT } from './constants';
 import { Buttons, MoveMode } from './movement';
 import type { InputCommand } from './input';
-import { BREATH, FIN_BOOST, CLIMB_TICKS, PUSH_TICKS, SWIM_DRAFT, SWIM_REST_Y, SWIM_SPEED, VAULT_TICKS, startSwimming, swimDepth } from './swim';
+import { SCUBA_TANK, SCUBA_TANK_DEEP, SCUBA_TANK_DEEP_RATE, tankDrain, BREATH, FIN_BOOST, CLIMB_TICKS, PUSH_TICKS, SWIM_DRAFT, SWIM_REST_Y, SWIM_SPEED, VAULT_TICKS, startSwimming, swimDepth } from './swim';
 import { SEAWALL_THICKNESS, seabedY, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 import { CITY_WITH_BASE, MILITARY_ISLAND } from './world/military';
@@ -174,6 +174,57 @@ describe('swimming', () => {
     expect(p.surfacing).toBeUndefined();
     expect(p.air).toBeUndefined();
     expect(swimDepth(p)).toBeGreaterThan(1);
+    sim.dispose();
+  });
+
+  it('on scuba the tank runs down under water, then breath does, and the diver is carried up', () => {
+    const { sim, run } = intoWater();
+    run(east(), 150);
+    const s = sim.players.get(1)!;
+    s.scuba = true;
+    let p = run(still(Buttons.Dive), 60);
+    // Two seconds down: two seconds of the tank gone, breath untouched.
+    expect(p.tank).toBeCloseTo(SCUBA_TANK - 2 + 1 / 30, 1);
+    expect(p.air).toBeUndefined();
+    s.tank = 1;
+    p = run(still(Buttons.Dive), 45);
+    expect(p.tank).toBe(0);
+    // Now on their own breath, which runs out as without a tank.
+    expect(p.air).toBeLessThan(BREATH);
+    p = run(still(Buttons.Dive), Math.round(BREATH * 30) + 30);
+    expect(p.surfacing).toBe(true);
+    sim.dispose();
+  });
+
+  it('refills the tank at the surface once breath is back, and drops it from the state when full', () => {
+    const { sim, run } = intoWater();
+    run(east(), 150);
+    const s = sim.players.get(1)!;
+    s.scuba = true;
+    s.tank = 0;
+    s.air = 10;
+    let p = run(still(), 30);
+    // Breath first: the tank waits.
+    expect(p.tank).toBe(0);
+    p = run(still(), 120);
+    expect(p.air).toBeUndefined();
+    expect(p.tank).toBeGreaterThan(0);
+    p = run(still(), 31 * 30);
+    expect(p.tank).toBeUndefined();
+    sim.dispose();
+  });
+
+  it('drains the tank twice as fast deep down', () => {
+    expect(tankDrain(WATER_LEVEL - 5)).toBe(1);
+    expect(tankDrain(WATER_LEVEL - SCUBA_TANK_DEEP - 1)).toBe(SCUBA_TANK_DEEP_RATE);
+  });
+
+  it('keeps the tank on a grid a tick never leaves (exact on the wire)', () => {
+    const { sim, run } = intoWater();
+    run(east(), 150);
+    sim.players.get(1)!.scuba = true;
+    const p = run(still(Buttons.Dive), 37);
+    expect(Math.round(p.tank! * 90) / 90).toBe(p.tank);
     sim.dispose();
   });
 

@@ -140,8 +140,10 @@ export interface PlayerSnapshot {
   mode?: number;
   air?: number;
   surfacing?: boolean;
-  /** Wearing a scuba set: everyone draws the tank and mask, and the wearer never runs out of air. */
+  /** Wearing a scuba set: everyone draws the tank and mask; under water the tank breathes while it has air. */
   scuba?: boolean;
+  /** Seconds of air left in the scuba tank (swim.ts SCUBA_TANK). Left out when full. */
+  tank?: number;
   move?: number;
   side?: number;
   push?: number;
@@ -380,7 +382,7 @@ export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessag
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
-const SWIM_BYTES = 1 + 1 + 1 + 2;
+const SWIM_BYTES = 1 + 1 + 1 + 2 + 2;
 /** Riders only, after the swim fields: ride, bits, speed, vy, bars, trick ticks, takeoff. */
 /** A drive-by shooter's aim yaw (flag 0x20 of the weapon byte). */
 const DRIVE_BY_BYTES = 2;
@@ -533,6 +535,8 @@ export function snapPlayerToWire(p: { x: number; y: number; z: number; vx: numbe
 /** The sim keeps breath on this grid (swim.ts), so it crosses the wire exactly. */
 const AIR_SCALE = 1200;
 const AIR_FULL = 0xffff;
+/** The tank is on swim.ts's SCUBA_TANK_SCALE grid, so it crosses exactly too. */
+const TANK_WIRE_SCALE = 90;
 
 function writeSwim(view: DataView, o: number, p: PlayerSnapshot): number {
   // Mode in bits 0-1 and 5 (0..7), surfacing in bit 2, side (or the dive's phase) in bits 3-4, riding in bit 6, scuba worn in bit 7.
@@ -541,6 +545,7 @@ function writeSwim(view: DataView, o: number, p: PlayerSnapshot): number {
   view.setUint8(o++, Math.max(0, Math.min(255, p.move ?? 0)));
   view.setUint8(o++, Math.max(0, Math.min(255, p.push ?? 0)));
   view.setUint16(o, p.air === undefined ? AIR_FULL : Math.max(0, Math.min(AIR_FULL - 1, Math.round(p.air * AIR_SCALE)))); o += 2;
+  view.setUint16(o, p.tank === undefined ? AIR_FULL : Math.max(0, Math.min(AIR_FULL - 1, Math.round(p.tank * TANK_WIRE_SCALE)))); o += 2;
   if (!p.ride) return o;
   view.setUint8(o++, p.ride & 0xff);
   view.setUint8(o++, (p.airborne ? 1 : 0) | (p.fakie ? 2 : 0) | (((p.grind ?? 0) & 3) << 2) | (((p.trick ?? 0) & 3) << 4) | (p.takeoff !== undefined ? 0x40 : 0));
@@ -576,6 +581,7 @@ function readSwim(view: DataView, o: number, p: PlayerSnapshot): [number, boolea
   const move = view.getUint8(o++);
   const push = view.getUint8(o++);
   const air = view.getUint16(o); o += 2;
+  const tank = view.getUint16(o); o += 2;
   const mode = (bits & 3) | ((bits >> 3) & 4);
   if (mode) p.mode = mode;
   if (bits & 4) p.surfacing = true;
@@ -584,6 +590,7 @@ function readSwim(view: DataView, o: number, p: PlayerSnapshot): [number, boolea
   if (move) p.move = move;
   if (push) p.push = push;
   if (air !== AIR_FULL) p.air = air / AIR_SCALE;
+  if (tank !== AIR_FULL) p.tank = tank / TANK_WIRE_SCALE;
   return [o, (bits & RIDING) !== 0];
 }
 

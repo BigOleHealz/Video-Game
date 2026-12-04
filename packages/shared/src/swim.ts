@@ -37,6 +37,35 @@ export const DIVE_SPEED = 3.2;
 /** Seconds of breath, and how many seconds of it come back per second at the surface. */
 export const BREATH = 25;
 export const BREATH_RECOVERY = 5;
+/**
+ * The scuba set's tank (gear.ts): seconds of air under water before the diver is back on their own breath, how much
+ * faster it goes deeper than SCUBA_TANK_DEEP (m below the surface), and how many seconds come back per second out of the water
+ * (at the surface, in a cave's air pocket, or on land), once the diver's own breath is full. It refills for free.
+ */
+export const SCUBA_TANK = 300;
+export const SCUBA_TANK_DEEP = 30;
+export const SCUBA_TANK_DEEP_RATE = 2;
+export const SCUBA_TANK_REFILL = 10;
+/** The tank is kept on a 1/90 s grid: a tick's drain (3 or 6 steps) and refill (30 steps) are whole, so it crosses the wire exactly. */
+export const SCUBA_TANK_SCALE = 90;
+export const quantizeTank = (tank: number): number => Math.round(tank * SCUBA_TANK_SCALE) / SCUBA_TANK_SCALE;
+/** Air left in a player's tank, seconds (full when not tracked). */
+export const tankOf = (p: { tank?: number }): number => p.tank ?? SCUBA_TANK;
+
+/** How many seconds of tank air a second under water costs at feet height y (twice as much deeper than SCUBA_TANK_DEEP). */
+export const tankDrain = (y: number): number => (WATER_LEVEL - y > SCUBA_TANK_DEEP ? SCUBA_TANK_DEEP_RATE : 1);
+
+/** One step of the tank: drained under water while worn, refilled once breath is full out of the water. */
+function stepTank(p: PlayerState, under: boolean, rate: number, breathFull: boolean, dt: number): void {
+  const tank = tankOf(p);
+  let next = tank;
+  if (under && p.scuba) next = Math.max(0, tank - dt * rate);
+  else if (!under && breathFull) next = Math.min(SCUBA_TANK, tank + SCUBA_TANK_REFILL * dt);
+  next = quantizeTank(next);
+  if (next >= SCUBA_TANK) unset(p, 'tank');
+  else p.tank = next;
+}
+
 /** Breath needed back before an out-of-breath swimmer may dive again. */
 const BREATH_TO_DIVE = 4;
 /** Deeper than this (m below floating) is under water: breath runs down. */
@@ -160,7 +189,10 @@ export const quantizeAir = (air: number): number => Math.round(air * 1200) / 120
 
 /** On dry land, breath comes back (after a long dive and a climb out). */
 export function breathe(p: PlayerState, dt: number): void {
-  if (p.air === undefined) return;
+  if (p.air === undefined) {
+    if (p.tank !== undefined) stepTank(p, false, 1, true, dt);
+    return;
+  }
   const air = quantizeAir(Math.min(BREATH, p.air + BREATH_RECOVERY * dt));
   if (air >= BREATH) unset(p, 'air');
   else p.air = air;
@@ -449,8 +481,12 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   }
   if (Math.abs(rest - y) < 1e-4) y = rest;
   const under = rest - y > UNDERWATER;
-  // On scuba the tank breathes: air only ever comes back.
-  air = quantizeAir(under && !p.scuba ? Math.max(0, air - dt) : Math.min(BREATH, air + BREATH_RECOVERY * dt));
+  // On scuba the tank breathes while it has air: breath only comes back. Once it's empty, breath runs down as without one.
+  // Out of the water breath comes back first, then the tank refills.
+  const tankBreathes = !!p.scuba && tankOf(p) > 0;
+  const breathFull = air >= BREATH;
+  stepTank(p, under, tankDrain(y), breathFull, dt);
+  air = quantizeAir(under && !tankBreathes ? Math.max(0, air - dt) : Math.min(BREATH, air + BREATH_RECOVERY * dt));
   if (air === 0) surfacing = true;
 
   // Horizontal: like walking, but slower to respond.
