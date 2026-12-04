@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import type { CarPose } from './car-fleet';
-import { POLICE_LOOK } from '@game/shared';
+import { GUARD_LOOK, POLICE_LOOK } from '@game/shared';
 import { boatCrew, boatCrewSeat, BOAT_CREW_SEATS, DriversView } from './drivers-view';
+import { GUARD_CAST, officerCast, POLICE_CAST } from './pedestrians-view';
 
 const camera = new THREE.PerspectiveCamera();
 const car = (id: number, x: number, occupant = 1 + (id % 3)): CarPose => ({ id, x, y: 0, z: 0, yaw: 0, wrecked: false, occupant });
@@ -75,5 +76,18 @@ describe('drivers view', () => {
     expect(zs[0]).toBeCloseTo(BOAT_CREW_SEATS[1]!.z, 5);
     expect(zs[1]).toBeCloseTo(BOAT_CREW_SEATS[0]!.z, 5);
     view.dispose();
+  });
+});
+
+describe('officer bodies', () => {
+  it('draws cash truck guards in the Bayvault uniform and patrol officers in police blue', () => {
+    expect(GUARD_CAST).toHaveLength(POLICE_CAST.length);
+    for (let n = 0; n < POLICE_CAST.length; n++) {
+      expect(officerCast(POLICE_LOOK + n)).toBe(POLICE_CAST[n]);
+      expect(officerCast(GUARD_LOOK + n)).toBe(GUARD_CAST[n]);
+      // Same skeleton as the police body it was repainted from, so the officer clips fit.
+      expect(GUARD_CAST[n]!.clips).toBe(POLICE_CAST[n]!.clips);
+    }
+    for (const g of GUARD_CAST) expect(POLICE_CAST.some((p) => p.model === g.model)).toBe(false);
   });
 });

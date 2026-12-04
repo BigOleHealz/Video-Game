@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { deepWater, LUCERO_BODIES, LUCERO_INDOOR_BODY, LUCERO_LOOK, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
+import { deepWater, isGuardLook, LUCERO_BODIES, LUCERO_INDOOR_BODY, LUCERO_LOOK, officerBody, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
 import { dropBurnPose, poseBurning, unposeBurning } from './burn-pose';
 import { GAITS, groundIdleClip, Locomotion, type HoopPose, type VolleyPose } from './locomotion';
@@ -43,6 +43,21 @@ export const POLICE_CAST: readonly { model: string; clips: 'rocketbox/female' | 
   { model: 'characters/civilian-6', clips: 'rocketbox/male' },
   { model: 'characters/civilian-7', clips: 'rocketbox/female' },
 ];
+
+/**
+ * The cash truck's guards (the server's GUARD_LOOK up): the security scans repainted in the Bayvault uniform (grey
+ * shirt, navy BV shoulder patches and chest tab, BAYVAULT SECURITY on the back). Same length as POLICE_CAST.
+ */
+export const GUARD_CAST: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[] = [
+  { model: 'characters/civilian-34', clips: 'rocketbox/male' },
+  { model: 'characters/civilian-35', clips: 'rocketbox/female' },
+];
+
+/** An officer's body for their `look` (POLICE_LOOK and up): a patrol officer's, or a cash truck guard's. */
+export const officerCast = (look: number): { model: string; clips: 'rocketbox/female' | 'rocketbox/male' } => {
+  const cast = isGuardLook(look) ? GUARD_CAST : POLICE_CAST;
+  return cast[officerBody(look) % cast.length]!;
+};
 
 /** Club Lucero's people (the server's `look` from LUCERO_LOOK up to POLICE_LOOK): their body and the clip set for its skeleton. */
 const isClubLook = (look: number): boolean => look >= LUCERO_LOOK && look < POLICE_LOOK;
@@ -224,7 +239,7 @@ export class PedestrianView {
     const body = isInfected(look) ? zombieBody(look) : -1;
     const cast = isInfected(look)
       ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : PED_CAST[body % this.castSize]!
-      : isOfficer(look) ? POLICE_CAST[(look - POLICE_LOOK) % POLICE_CAST.length]! : isClubLook(look) ? clubCast(look) : PED_CAST[look % this.castSize]!;
+      : isOfficer(look) ? officerCast(look) : isClubLook(look) ? clubCast(look) : PED_CAST[look % this.castSize]!;
     const view: View = { root, loco: null, look, loading: true, clips: cast.clips, casters: [] };
     this.views.set(id, view);
     this.group.add(root);

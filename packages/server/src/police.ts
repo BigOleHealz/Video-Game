@@ -23,6 +23,7 @@ import {
   officerShotCooldown,
   officerShotDamage,
   onLand,
+  GUARD_LOOK,
   POLICE_LOOK,
   PURSUIT_TICKS,
   SENSE_TICKS,
@@ -49,6 +50,8 @@ import { panicStep } from './panic';
 
 /** How many bodies the client's police cast has. */
 export const POLICE_LOOKS = 2;
+/** How fast a guard at their post turns to face the street (rad/s). */
+const GUARD_TURN_RATE = 3;
 /** Eye height for sight checks, chest height of the suspect. */
 const EYE = 1.4;
 const CHEST = 1.0;
@@ -332,7 +335,7 @@ export class Police {
   snapshot(): PedSnapshot[] {
     const out: PedSnapshot[] = [];
     for (const o of this.officers.values()) {
-      out.push({ id: o.id, x: o.x, y: o.y, z: o.z, yaw: o.yaw, health: o.health, running: o.health > 0 && !o.downUntil && o.speed > OFFICER_WALK_SPEED * 1.5, look: POLICE_LOOK + o.look, down: o.health > 0 && o.downUntil > 0 });
+      out.push({ id: o.id, x: o.x, y: o.y, z: o.z, yaw: o.yaw, health: o.health, running: o.health > 0 && !o.downUntil && o.speed > OFFICER_WALK_SPEED * 1.5, look: (o.guard ? GUARD_LOOK : POLICE_LOOK) + o.look, down: o.health > 0 && o.downUntil > 0 });
     }
     return out;
   }
@@ -350,7 +353,15 @@ export class Police {
       const step = Math.min(gap, o.speed * TICK_DT);
       this.walk(o, ((post.x - o.x) / gap) * step, ((post.z - o.z) / gap) * step);
       o.yaw = Math.atan2(-(post.x - o.x), -(post.z - o.z));
-    } else o.speed = 0;
+    } else {
+      o.speed = 0;
+      // At the post (the truck's middle): turn to watch the street, back to the truck, not stare at its side.
+      if (gap > 0.2) {
+        const want = Math.atan2(-(o.x - post.x), -(o.z - post.z));
+        const turn = Math.atan2(Math.sin(want - o.yaw), Math.cos(want - o.yaw));
+        o.yaw += Math.sign(turn) * Math.min(Math.abs(turn), GUARD_TURN_RATE * TICK_DT);
+      }
+    }
   }
 
   private act(o: Officer, s: Session, tick: number): void {
@@ -631,7 +642,7 @@ export class Police {
     const o = this.officers.get(id);
     if (!o || o.health <= 0) return null;
     this.remove(id);
-    return { x: o.x, y: o.y, z: o.z, yaw: o.yaw, look: POLICE_LOOK + o.look };
+    return { x: o.x, y: o.y, z: o.z, yaw: o.yaw, look: (o.guard ? GUARD_LOOK : POLICE_LOOK) + o.look };
   }
 
   /**

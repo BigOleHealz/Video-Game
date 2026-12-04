@@ -11,6 +11,8 @@ import {
   isDown,
   isDead,
   CHEETAH,
+  isGuardLook,
+  officerBody,
   POLICE_LOOK,
   Buttons,
   WEAPONS,
@@ -504,7 +506,7 @@ export class Room {
       ? new ArmoredTruck(this.sim, this.traffic, createRng((options.seed ?? 1) + 47), {
         record: (id, crime, tick) => this.police.record(id, crime, tick),
         give: (id, amount, reason) => this.economy.give(id, amount, reason),
-        guard: (x, z, yaw, tick) => this.police.deployGuard(x, z, yaw, tick),
+        guard: (x, z, yaw, tick, look) => this.police.deployGuard(x, z, yaw, tick, look),
         repost: (ids, x, z) => this.police.repostGuards(ids, x, z),
         removeGuard: (id) => this.police.remove(id),
       }, { ...(options.truckFirstSeconds !== undefined ? { firstSeconds: options.truckFirstSeconds } : {}), openAtStart: !!options.truckOpen })
@@ -1012,7 +1014,8 @@ export class Room {
     v.siren = false;
     if (look < 0) return;
     if (look >= POLICE_LOOK) {
-      const officer = this.police.deploy(thief, at.x, at.z, at.yaw, this.tick, look - POLICE_LOOK);
+      // A dead cash truck driver stays in the firm's uniform.
+      const officer = isGuardLook(look) ? this.police.deployGuard(at.x, at.z, at.yaw, this.tick, officerBody(look)) : this.police.deploy(thief, at.x, at.z, at.yaw, this.tick, officerBody(look));
       this.police.damage(officer, Infinity, this.tick);
       return;
     }
