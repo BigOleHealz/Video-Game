@@ -251,7 +251,7 @@ As of 2026-12-04. Spec only; nothing below is built yet. The owner's ask: player
 5. **Small pledges lose to Stripe's fixed fee.** $0.30 per charge eats 30 % of a $1 pledge. Pledges need a minimum ($3 recommended), or players buy pledge credit in larger amounts (which turns into stored value, with its own legal questions; not recommended).
 6. **Public requests are public content.** A board shows player text to every other player, so moderation has to happen before a request is shown, not after someone reports it.
 
-## Decision: how automatic (owner to choose)
+## Decision: how automatic (owner chose A, 2026-12-04)
 
 | Option | What "automatic" means | For | Against |
 | --- | --- | --- | --- |
@@ -259,7 +259,7 @@ As of 2026-12-04. Spec only; nothing below is built yet. The owner's ask: player
 | B. Fully automatic, including merge | Same, but a green `CI passed` plus a second-model review merges and deploys without the owner. | Truly hands-off. | One bad merge reaches every player in minutes (Render deploys main). CI catches broken code, not a bad idea, an offensive asset, a balance wreck, or a subtle backdoor. Stripe and app-store-style reviewers expect a human responsible for shipped content. **Not recommended at any stage.** |
 | C. Votes only rank the queue | Votes and pledges order the owner's review queue; every build still needs the owner to approve the spec (Part 1 as built). | No new risk; ships now. | Not what was asked: nothing happens without the owner. |
 
-The rest of this part assumes **A**, with C as the fallback the switches give (`FR_AUTO_BUILD` off means votes only rank).
+The owner chose **A**; the rest of this part builds it, with C as the fallback the switches give (`FR_AUTO_BUILD` off means votes only rank).
 
 ## Who pays
 
@@ -426,7 +426,7 @@ Each is its own PR on `CI passed`; the ones touching the build workflow or e2e a
 
 ## Open questions, with recommendations
 
-1. **How automatic?** Recommend option A (auto-build to a PR and preview, owner merges, 24-hour veto). The owner chooses.
+1. **How automatic?** Decided 2026-12-04: option A (auto-build to a PR and preview after a 24-hour veto window; the owner always merges).
 2. **Pooled money in the MVP?** Recommend no: start with the community budget and single sponsors, apply to Stripe for crowdfunding approval in parallel, add pledges (FR10) once approved. Doing it without approval risks the whole Stripe account.
 3. **Charge pledges at goal or at ship?** Recommend at ship (no refunds for failed builds, fewer chargebacks), with the owner absorbing a small decline shortfall.
 4. **Thresholds.** Recommend floor 5, 20 % of active voters, 48 hours on the board, 2 hours played, 7-day-old account; tune after a month of real votes.
