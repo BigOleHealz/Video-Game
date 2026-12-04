@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALARM_PANEL, BANK_DESK, DROP_OFFS, inBankLobby, inBankRoom, inManagerOffice, inVault, VAULT_DOOR_SPOT, VAULT_LOOT } from './geometry';
-import { BAG_CAPACITY, bankPrompt, clock, dialDistance, DRILL_TICKS, drillPercent, dropOffAt, lootInReach, nearestDropOff, type BankView } from './rules';
+import { bankPrompt, clock, dialDistance, DRILL_TICKS, drillPercent, dropOffAt, lootInReach, nearestDropOff, type BankView } from './rules';
 
 const quiet: BankView = {
   teller: 'ready', tellerDeadline: 0, claimant: 0, outcome: 'none', vault: 'sealed', vaultDeadline: 0, method: 'none',
@@ -38,7 +38,6 @@ describe('bank rules', () => {
     const bar = VAULT_LOOT[8]!;
     const open = { ...quiet, vault: 'open' as const };
     expect(bankPrompt(open, empty, 1, bar.reachX, bar.reachZ, 0)).toMatchObject({ action: 'grab', item: bar.id });
-    expect(bankPrompt(open, { bag: BAG_CAPACITY, bagging: -1, dialTarget: -1 }, 1, bar.reachX, bar.reachZ, 0)?.action).toBeNull();
     expect(bankPrompt({ ...open, loot: 1 << bar.id }, empty, 1, bar.reachX, bar.reachZ, 0)?.item).not.toBe(bar.id);
     expect(bankPrompt(quiet, empty, 1, bar.reachX, bar.reachZ, 0)).toBeNull();
   });

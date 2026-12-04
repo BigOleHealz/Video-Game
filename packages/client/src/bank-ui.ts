@@ -6,7 +6,6 @@ import {
   DIAL_START,
   DIAL_STEPS,
   inBankRoom,
-  nearestDropOff,
   type BankPrompt,
   type BankPromptAction,
   type BankStateMessage,
@@ -25,7 +24,6 @@ const CSS = `
 .bk-buttons{display:flex;gap:8px}
 .bk-status{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 14px);transform:translateX(-50%);background:rgba(10,16,14,.7);border-radius:10px;padding:6px 12px;display:none;text-align:center;font-size:12px;max-width:calc(100vw - 180px)}
 .bk-status b{color:#ff8a7a}
-.bk-bag{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 82px);background:rgba(10,16,14,.7);border-radius:10px;padding:6px 10px;display:none;font-size:13px;color:#ffd978;text-align:right}
 `;
 
 const CODES: Record<BankPromptAction, number> = {
@@ -59,7 +57,7 @@ export function bankStatus(s: BankStateMessage, tick: number): string {
 
 /**
  * The bank's overlay: the prompt where you stand with its buttons (E and G on a keyboard), the
- * branch's status while inside, and your heist bag with the way to the nearest drop-off. Plain DOM; it only catches
+ * branch's status while inside. Plain DOM; it only catches
  * taps on its own buttons. Everything goes out through `send` as a BankAction.
  */
 export class BankUi {
@@ -69,7 +67,6 @@ export class BankUi {
   private readonly line = document.createElement('div');
   private readonly buttons = document.createElement('div');
   private readonly status = document.createElement('div');
-  private readonly bagEl = document.createElement('div');
   private readonly dial: DialPanel;
   private state: BankStateMessage | null = null;
   private current: BankPrompt | null = null;
@@ -88,7 +85,6 @@ export class BankUi {
     this.line.className = 'bk-line';
     this.buttons.className = 'bk-buttons';
     this.status.className = 'bk-status';
-    this.bagEl.className = 'bk-bag';
     this.prompt.append(this.line, this.buttons);
     this.dial = new DialPanel({
       touch,
@@ -100,7 +96,7 @@ export class BankUi {
         this.shownKey = '';
       },
     });
-    this.root.append(this.prompt, this.status, this.bagEl, this.dial.element);
+    this.root.append(this.prompt, this.status, this.dial.element);
     document.body.appendChild(this.root);
     window.addEventListener('keydown', this.onKey);
   }
@@ -148,12 +144,6 @@ export class BankUi {
     const status = s && inside ? bankStatus(s, tick) : '';
     this.status.style.display = status ? 'block' : 'none';
     if (status) this.status.innerHTML = status.replace('ALARM', '<b>ALARM</b>');
-    const bag = s?.you.bag ?? 0;
-    this.bagEl.style.display = bag ? 'block' : 'none';
-    if (bag) {
-      const drop = nearestDropOff(x, z);
-      this.bagEl.textContent = `Heist bag $${bag.toLocaleString('en-US')} · ${drop.name} ${Math.round(Math.hypot(drop.x - x, drop.z - z))} m`;
-    }
   }
 
   dispose(): void {
