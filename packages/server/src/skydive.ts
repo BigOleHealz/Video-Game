@@ -1,4 +1,4 @@
-import { Medal, MEDAL_PAYOUT, MessageType, REPEAT_COOLDOWN_TICKS, REPEAT_PAYOUT, SKYDIVE_PHASES, SkydiveRace, MoveMode, isDead, type Simulation, type SkydiveStateMessage, type Wallet } from '@game/shared';
+import { Medal, MEDAL_PAYOUT, MessageType, REPEAT_COOLDOWN_TICKS, REPEAT_PAYOUT, SKYDIVE_PHASES, SkydiveRace, MoveMode, isDead, type Simulation, type SkydivePlayer, type SkydiveStateMessage, type Wallet } from '@game/shared';
 
 type Send = (id: number, message: SkydiveStateMessage) => void;
 
@@ -76,9 +76,20 @@ export class Skydive {
     this.wallet.give(id, REPEAT_PAYOUT, 'skydive repeat');
   }
 
-  private *players() {
+  /** One scratch object, refilled for each player (the race reads it at once and keeps nothing), so a tick allocates nothing per player. */
+  private readonly scratch: SkydivePlayer = { id: 0, x: 0, y: 0, z: 0, airborne: false, dead: false };
+
+  private *players(): Iterable<SkydivePlayer> {
+    const out = this.scratch;
     for (const [id, p] of this.sim.players) {
-      if (this.joined.has(id)) yield { id, x: p.x, y: p.y, z: p.z, airborne: p.mode === MoveMode.Fall, dead: isDead(p) };
+      if (!this.joined.has(id)) continue;
+      out.id = id;
+      out.x = p.x;
+      out.y = p.y;
+      out.z = p.z;
+      out.airborne = p.mode === MoveMode.Fall;
+      out.dead = isDead(p);
+      yield out;
     }
   }
 }
