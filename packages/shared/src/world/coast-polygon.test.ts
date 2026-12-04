@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coastArea, coastBounds, coastGap, coastGapToBounds, coastProblems, sampleCoast, type CoastPolygon } from './coast-polygon';
+import { coastArea, coastBounds, coastGap, coastGapToBounds, coastProblems, sampleCoast, triangulateCoast, type CoastPolygon } from './coast-polygon';
 import { landContains, onLand, type Land } from './block';
 
 const cove: CoastPolygon = { vertices: [
@@ -57,5 +57,18 @@ describe('coast polygon', () => {
     expect(onLand({ lands: [island, old] }, 2, 6, 1.5)).toBe(false);
     expect(landContains(old, 25, 5)).toBe(true);
     expect(onLand({ lands: [old] }, 25, 5, 2)).toBe(true);
+  });
+
+  it('triangulates a concave coast without filling its water cove', () => {
+    const triangles = triangulateCoast(cove);
+    expect(triangles).toHaveLength(cove.vertices.length - 2);
+    const area = triangles.reduce((sum, [ai, bi, ci]) => {
+      const a = cove.vertices[ai]!;
+      const b = cove.vertices[bi]!;
+      const c = cove.vertices[ci]!;
+      expect(sampleCoast(cove, (a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3).distance).toBeLessThan(0);
+      return sum + ((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x)) / 2;
+    }, 0);
+    expect(area).toBe(coastArea(cove));
   });
 });

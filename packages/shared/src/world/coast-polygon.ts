@@ -155,3 +155,39 @@ export function coastGapToBounds(coast: CoastPolygon, bounds: Bounds): number {
   ] };
   return coastGap(coast, rect);
 }
+
+/** Concave-ring triangles in coast vertex indices, shared by visual and collider mesh builders. */
+export function triangulateCoast(coast: CoastPolygon): [number, number, number][] {
+  const problems = coastProblems(coast);
+  if (problems.length) throw new Error(`invalid coast: ${problems.join('; ')}`);
+  const v = coast.vertices;
+  const remaining = v.map((_, i) => i);
+  const triangles: [number, number, number][] = [];
+  while (remaining.length > 3) {
+    let cut = false;
+    for (let i = 0; i < remaining.length; i++) {
+      const ai = remaining[(i - 1 + remaining.length) % remaining.length]!;
+      const bi = remaining[i]!;
+      const ci = remaining[(i + 1) % remaining.length]!;
+      const a = v[ai]!;
+      const b = v[bi]!;
+      const c = v[ci]!;
+      if (cross(a.x, a.z, b.x, b.z, c.x, c.z) <= 1e-8) continue;
+      const containsVertex = remaining.some((vi) => {
+        if (vi === ai || vi === bi || vi === ci) return false;
+        const p = v[vi]!;
+        return cross(a.x, a.z, b.x, b.z, p.x, p.z) >= -1e-8 &&
+          cross(b.x, b.z, c.x, c.z, p.x, p.z) >= -1e-8 &&
+          cross(c.x, c.z, a.x, a.z, p.x, p.z) >= -1e-8;
+      });
+      if (containsVertex) continue;
+      triangles.push([ai, bi, ci]);
+      remaining.splice(i, 1);
+      cut = true;
+      break;
+    }
+    if (!cut) throw new Error('coast cannot be triangulated');
+  }
+  triangles.push([remaining[0]!, remaining[1]!, remaining[2]!]);
+  return triangles;
+}
