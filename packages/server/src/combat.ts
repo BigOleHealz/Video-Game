@@ -1448,7 +1448,7 @@ export class Combat {
         const out = exitPoint(v);
         p.x = out.x;
         p.z = out.z;
-        p.y = Math.fround(this.sim.physics.carGround(out.x, out.z).y);
+        p.y = Math.fround(this.sim.physics.carGround(out.x, out.z, v.y).y);
       }
     }
     if (v?.driver !== id) p.vehicle = 0;

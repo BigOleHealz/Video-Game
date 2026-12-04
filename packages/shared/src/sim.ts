@@ -627,8 +627,10 @@ export class Simulation {
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
       } else {
         this.physics.addBox(v.id, landShape(v), v.x, v.z, v.yaw);
-        // Spawned on a bridge or a beach: on its deck or the sand.
-        this.vehicles.get(v.id)!.y = Math.fround(this.physics.carGround(v.x, v.z).y);
+        // Spawned on a bridge or a beach: on its deck or the sand (on a viaduct, the road at the height it came with).
+        const car = this.vehicles.get(v.id)!;
+        car.y = Math.fround(this.physics.carGround(v.x, v.z, car.y).y);
+        this.physics.setBoxLevel(v.id, car.y);
       }
     }
     if (isAircraft(v)) this.physics.placeBoxAt(v.id, v.x, v.y + aircraftSpec(v).centre, v.z, attitudeQuat(v.yaw, v.pitch, v.roll));
@@ -653,7 +655,7 @@ export class Simulation {
     Object.assign(existing, VEHICLE_FIELDS, v);
     this.physics.setBoxLift(v.id, 0);
     // On a bridge or a beach: on its deck or the sand, as when it first spawned.
-    if (!isAircraft(existing) && !isBoat(existing)) existing.y = Math.fround(this.physics.carGround(existing.x, existing.z).y);
+    if (!isAircraft(existing) && !isBoat(existing)) existing.y = Math.fround(this.physics.carGround(existing.x, existing.z, existing.y).y);
     this.setVehicle(existing);
   }
 
@@ -985,7 +987,7 @@ export class Simulation {
       if (v.wrecked && (isBoat(v) || !vehicleActive(v))) continue;
       if (isBoat(v)) {
         if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
-      } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z).y !== v.y)) {
+      } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z, v.y).y !== v.y)) {
         if (isTank(v)) stepTank(v, IDLE, dt, this.physics, this.hooks);
         else stepVehicle(v, IDLE, dt, this.physics, this.hooks);
       } else if (!v.wrecked) this.turnParked(v, dt);
@@ -1004,7 +1006,7 @@ export class Simulation {
     v.z = at.z;
     v.yaw += TURNTABLE.spin * dt;
     if (v.yaw > Math.PI) v.yaw -= Math.PI * 2;
-    v.y = this.physics.carGround(v.x, v.z).y;
+    v.y = this.physics.carGround(v.x, v.z, v.y).y;
     this.physics.placeBox(v.id, v.x, v.z, v.yaw);
   }
 
@@ -1101,7 +1103,7 @@ export class Simulation {
           p.x = out.x;
           p.z = out.z;
           // Out onto the street, a bridge's deck, or the sand (or into the shallows) where the car stands on a beach.
-          p.y = Math.fround(this.physics.carGround(out.x, out.z).y);
+          p.y = Math.fround(this.physics.carGround(out.x, out.z, v.y).y);
           // Out of a car in deep water: swimming.
           if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);
         }
@@ -1308,7 +1310,7 @@ export class Simulation {
     p.x = out.x;
     p.z = out.z;
     if (airborne(v) || v.sinking) {
-      const ground = this.physics.carGround(out.x, out.z).y;
+      const ground = this.physics.carGround(out.x, out.z, v.y).y;
       p.y = Math.max(v.y, ground);
       if (p.y < SWIM_REST_Y + 0.5 && ground < SWIM_REST_Y) {
         startSwimming(p, out.x, out.z);
@@ -1318,7 +1320,7 @@ export class Simulation {
       checkFall(id, p, this.physics);
       return;
     }
-    p.y = Math.fround(this.physics.carGround(out.x, out.z).y);
+    p.y = Math.fround(this.physics.carGround(out.x, out.z, v.y).y);
   }
 
   /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. A passenger goes over their own side. */

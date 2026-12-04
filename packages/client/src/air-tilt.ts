@@ -2,7 +2,7 @@ import { offWheels } from '@game/shared';
 import type { CarPose } from './car-fleet';
 
 /** The ground's tilt under a car (nose-up pitch, right-side-up roll). */
-export type TiltGround = (x: number, z: number, yaw: number) => { pitch: number; roll: number };
+export type TiltGround = (x: number, z: number, yaw: number, y?: number) => { pitch: number; roll: number };
 
 /**
  * On its wheels the body follows the road's tilt through the suspension: a stiff, critically damped spring (rad/s),
@@ -57,7 +57,7 @@ export class AirTilt {
   }
 
   private step(car: CarPose, dt: number): { pitch: number; roll: number } {
-    const road = this.ground(car.x, car.z, car.yaw);
+    const road = this.ground(car.x, car.z, car.yaw, car.y);
     const bodyPitch = car.pitch ?? 0;
     const bodyRoll = car.roll ?? 0;
     // In the air, or thrown off its wheels, the body's own pitch and roll (the simulation's rigid body) are the whole of

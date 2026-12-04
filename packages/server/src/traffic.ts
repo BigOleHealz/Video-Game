@@ -884,7 +884,7 @@ export class Traffic {
     v.lateral = 0;
     v.spin = 0;
     v.steer = 0;
-    const ground = this.sim.physics.roadAt(v.x, v.z);
+    const ground = this.sim.physics.roadAt(v.x, v.z, v.y);
     this.sim.physics.placeBox(v.id, v.x, v.z, v.yaw, ground);
     v.y = Math.fround(ground);
   }

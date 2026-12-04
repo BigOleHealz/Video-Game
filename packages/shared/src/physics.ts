@@ -29,6 +29,8 @@ import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
+import { buildViaductIndex, viaductColliders } from './viaduct-physics';
+import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
 import { BAY_BOUNDS, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
@@ -225,6 +227,8 @@ export class PhysicsWorld {
   readonly bridgeAngles: number[] = [];
   /** The stunt ramps this layout has (world/stunts.ts): wedges of ground a car drives up and leaves off the lip. */
   readonly ramps: readonly StuntRamp[];
+  /** Roads on structure (viaduct.ts): the highway, its ramps and the airport spur, at any height, over and under one another. */
+  readonly viaducts: ViaductIndex;
   /** The leaves' deck and parapet slabs, with their closed pose, to turn about their hinges as the leaves lift. */
   private leaves: { collider: RAPIER.Collider; bridge: number; hinge: number; sense: number; x: number; y: number; z: number; phi: number }[] = [];
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
@@ -295,6 +299,12 @@ export class PhysicsWorld {
     }
     this.bridges = bridgesOf(layout.lands);
     this.bridges.forEach((b, i) => this.addBridge(b, i));
+    this.viaducts = buildViaductIndex(layout.viaducts ?? []);
+    for (const c of viaductColliders(this.viaducts.viaducts)) {
+      const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
+      // The deck is ground (people stand on it, cars ride its profile: carGround); its barriers stop everything.
+      if (c.kind === 'deck') this.ground.add(collider.handle);
+    }
     for (let i = 0; i < this.bridges.length; i++) this.bridgeAngles.push(0);
     const foot = WATER_LEVEL - FLOOR_DEPTH - 0.5;
     const wallHalf = (SEAWALL_TOP - foot) / 2;
@@ -663,8 +673,8 @@ export class PhysicsWorld {
   }
 
   /** Where a car's wheels (or a pedestrian's feet) stand at (x, z): a bridge's deck, a beach, else the street. */
-  roadAt(x: number, z: number): number {
-    return this.carGround(x, z).y;
+  roadAt(x: number, z: number, ref = Infinity): number {
+    return this.carGround(x, z, ref).y;
   }
 
   private character(id: number): { x: number; y: number; z: number } {
@@ -858,7 +868,7 @@ export class PhysicsWorld {
   addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number, hull?: readonly (readonly number[])[]): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
-    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, px: NaN, py: NaN, pz: NaN, pyaw: NaN, x: 0, y: 0, z: 0, q: { x: 0, y: 0, z: 0, w: 1 }, held: false });
+    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, level: Infinity, px: NaN, py: NaN, pz: NaN, pyaw: NaN, x: 0, y: 0, z: 0, q: { x: 0, y: 0, z: 0, w: 1 }, held: false });
     this.boxByHandle.set(collider.handle, id);
     if (hull) {
       const lift = centre ?? shape.halfHeight;
@@ -1020,8 +1030,14 @@ export class PhysicsWorld {
   }
 
   /** A box's centre height at (x, z): a car's rides on the ground there. */
-  private boxY(box: { centre: number; road: boolean; lift: number }, x: number, z: number): number {
-    return box.road ? box.centre + box.lift + this.carGround(x, z).y : box.centre;
+  private boxY(box: { centre: number; road: boolean; lift: number; level: number }, x: number, z: number): number {
+    return box.road ? box.centre + box.lift + this.carGround(x, z, box.level).y : box.centre;
+  }
+
+  /** Which road a car's box rides where several stand at one spot: the height its wheels are at (viaduct.ts). */
+  setBoxLevel(id: number, y: number): void {
+    const box = this.boxes.get(id);
+    if (box) box.level = y;
   }
 
   /**
@@ -1034,7 +1050,22 @@ export class PhysicsWorld {
   }
 
   /** What a car's wheels stand on at (x, z): a bridge's deck, else water.ts carGround (a beach, or the street). */
-  carGround(x: number, z: number): CarGround {
+  carGround(x: number, z: number, ref = Infinity): CarGround {
+    const base = this.baseGround(x, z);
+    if (this.viaducts.empty) return base;
+    const v = this.viaducts.surfaceAt(x, z, ref);
+    return v && v.h > base.y ? { y: v.h, sand: false } : base;
+  }
+
+  /** The road under something at height `ref` at (x, z), if it's a viaduct's and above the ground there. */
+  viaductUnder(x: number, z: number, ref = Infinity): ViaductSurface | undefined {
+    if (this.viaducts.empty) return undefined;
+    const v = this.viaducts.surfaceAt(x, z, ref);
+    return v && v.h > this.baseGround(x, z).y ? v : undefined;
+  }
+
+  /** The ground under a car leaving the viaducts out: a bridge's deck, else water.ts carGround. */
+  private baseGround(x: number, z: number): CarGround {
     // The Beach Club's deck, its stage's step, or down into its pool.
     const club = this.club ? beachClubFloor(x, z) : undefined;
     if (club !== undefined) return { y: club, sand: false };
@@ -1099,6 +1130,7 @@ export class PhysicsWorld {
   placeBox(id: number, x: number, z: number, yaw: number, ground?: number): void {
     const box = this.boxes.get(id);
     if (!box) return;
+    if (ground !== undefined) box.level = ground;
     const y = ground !== undefined && box.road ? box.centre + box.lift + ground : this.boxY(box, x, z);
     // Put back exactly where it already is (a car waiting at a light, one parked): nothing for the queries to update.
     if (box.px === x && box.py === y && box.pz === z && box.pyaw === yaw) return;
@@ -1553,6 +1585,8 @@ interface Box {
   centre: number;
   road: boolean;
   lift: number;
+  /** The height its wheels were last at: which of several roads at one spot it rides (viaduct.ts). */
+  level: number;
   px: number;
   py: number;
   pz: number;

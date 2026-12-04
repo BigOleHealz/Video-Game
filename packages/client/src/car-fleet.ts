@@ -975,11 +975,11 @@ export class CarFleet {
    * The ground's tilt under a car (nose-up pitch, right-side-up roll), where it isn't flat: a beach's slope. Unset,
    * every car stands level.
    */
-  ground?: (x: number, z: number, yaw: number) => { pitch: number; roll: number };
+  ground?: (x: number, z: number, yaw: number, y?: number) => { pitch: number; roll: number };
 
   /** The matrix that places a car's body (fitted frame) in the world: yaw, the ground's tilt, then suspension pitch and roll about its pivot. */
   bodyMatrix(car: CarPose, out: THREE.Matrix4): THREE.Matrix4 {
-    const tilt = car.tilt ?? this.ground?.(car.x, car.z, car.yaw);
+    const tilt = car.tilt ?? this.ground?.(car.x, car.z, car.yaw, car.y);
     let pitch = car.pitch ?? 0;
     let roll = car.roll ?? 0;
     let drop = 0;
@@ -1029,7 +1029,7 @@ export class CarFleet {
       // Yaw, then the body's pitch (about its right axis) and roll (about its length). The car's
       // forward is -Z, so a nose-down pitch is a negative rotation about +X, and a lean to the
       // right a negative one about +Z.
-      const tilt = car.tilt ?? this.ground?.(car.x, car.z, car.yaw);
+      const tilt = car.tilt ?? this.ground?.(car.x, car.z, car.yaw, car.y);
       this.q.setFromEuler(this.e.set(tilt?.pitch ?? 0, car.yaw, tilt?.roll ?? 0, 'YXZ'));
       this.base.compose(this.p.set(car.x, car.y, car.z), this.q, this.one);
       this.bodyMatrix(car, this.m);
