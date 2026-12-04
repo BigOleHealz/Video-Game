@@ -1008,6 +1008,59 @@ All prompts go through `input-hints.ts` ("Hold fire to reel" prints the touch la
 
 **Rough size.** R1 core loop with the fight model, prediction, codec and protocol bump, rod model and phone controls: about three days (medium-high risk: it adds a predicted mini-sim). R2 grounds, trolling, fishfinder, frenzy and charter: about two days. R3 records, trophy wall, leaderboard and account bests: about a day and a half. R4 tournaments: about a day. R5 to R7: about a day each, with R6's boat towing the riskiest (boat prediction; label `full-ci`). On top of the fish market's two to three days.
 
+### Armored truck heists (spec, not built)
+
+The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash truck drives a route through the city, players stop it, blow the back doors and run with the bags while the police come. **Spec only. Nothing here is built until the owner says go.**
+
+**Today.** Everything the job needs already exists in pieces: traffic drives `routableLanes()` with per-driver pace (`server/src/traffic.ts`), shot-out tyres slow and pull a car (`shared/tyres.ts`, `flats`), cars have health and wreck (`VEHICLE_HEALTH`), C4 is thrown and sticks to cars (`shared/charges.ts`), heat and stars drive the police and the pursuit (`shared/heat.ts`, `server/pursuit.ts`, roadblocks at 4+ stars), and the bank heist carries loot in a bag that spills on death and pays at a drop-off (`server/src/bank.ts` `bags`, `stepCarriers`, `DROP_OFFS`; `client/heist-bags.ts` draws the bag on a carrier's back).
+
+**Gameplay loop**
+1. **Announce.** Every 8 to 12 minutes (random within the window, seeded per room) a truck leaves the Harbor Key bank's loading bay. A banner says "Cash truck leaving Biscayne Mutual" to everyone in the room, and the map and minimap show it as a moving marker with its next stops. It visits three stops (a casino cash run, a shop row, the Lantern Point marina office) and returns to the bank, about four minutes at traffic pace. If nobody touches it, it finishes and the next one is scheduled.
+2. **Stop it.** The truck is a heavy car with two crew in the cab. It has three times a car's health and run-flat tyres: each tyre takes four hits before it goes flat (not one), and with two flats it pulls over and stops. Ramming it with enough speed (the existing crash damage) or blowing the cab also stops it. It never stops on its own for a player standing in the road; it brakes, then pushes through at walking pace, like a cruiser.
+3. **The crew.** When the truck stops under attack, the two guards climb out and fight (the police officer AI, with the guard look, sidearm and shotgun). The first shot or ram on the truck adds 3 heat (2 stars at once), so a cruiser is already on its way.
+4. **Blow the doors.** The rear doors only open to explosives: C4 stuck on the doors (one charge), a grenade or RPG hit within a metre of them, or a second charge anywhere on the body. Guns and melee do nothing to them. The blast throws the doors off (client debris, the existing car-door break) and adds 7 more heat (10 in all, 4 stars), which brings roadblocks.
+5. **Grab the bags.** The cargo holds six cash bags of $500 each (a $3,000 truck, about half a bank vault). Standing at the open back and holding Use grabs one bag in 1.5 s. A player carries **one bag at a time** and must run or drive it to a drop-off before going back for another, so a crew of two or three empties it far faster than one player, and solo players have to choose between greed and escape. Bags left in the truck stay for two minutes, then the truck is towed away (despawns out of view).
+6. **Carry and escape.** A carrier walks normally but cannot sprint, climb ladders or use the jetpack, wingsuit or jet wing; they can drive, ride and swim. Dying drops the bag where they fell (the bank's loose-cash path); anyone can pick it up, including other players, so a rival crew can let you do the work and then ambush you. A bag pays out at any existing heist drop-off (Bayfront Motor Works, Lantern Yacht Club Service), on foot or in a vehicle. Leaving the room drops the bag where you stood.
+7. **Rewards.** Cash through the wallet hook ("Armored truck"), the payout banner, and nothing else in v1.
+
+**Controls**
+- Shooting, ramming and explosives use the controls players already have. Nothing new to learn until the doors are open.
+- **Grab:** at the open back a prompt says "Hold E to grab a cash bag ($500)" through `input-hints.ts` (`holdHint`); a phone shows the action button labelled GRAB, held the same way. While carrying: "Carrying $500 · Get to a drop-off" with the nearest drop-off's distance, and a waypoint to it set automatically.
+- **Drop:** no drop key in v1 (decision below). A bag leaves your hands only by paying out, dying or leaving.
+- **Map:** the truck's marker (an orange van icon) and its route line show on the minimap and the full map while it runs. Drop-offs show as $ markers only while you carry a bag, so the map stays quiet otherwise.
+- Phones need one new button state (GRAB), which reuses the existing action slot. No new keyboard key.
+
+**Server and network design** (Online-ready rules apply)
+- **Carrying is its own module, not part of the truck,** so the planned smuggling run and the fish market's haul can share it: `server/src/carry.ts`, a room-owned `Carry` holding `{ kind, value }` per player, with `pickUp`, `drop(at)`, loose items on the ground, the movement limits (a `heavy` flag the shared sim reads, like stance), payout at a drop-off list passed in, and the drop on death and disconnect. The bank's `bags` move onto it in the same PR so there is one carrying path, and `client/heist-bags.ts` becomes the view for any carried item.
+- `server/src/armored-truck.ts`, a room-owned `ArmoredTruck`: the schedule, the route (the existing Dijkstra over routable lanes from `pursuit.ts`, between fixed stops), the truck's state (`driving`, `stopped`, `breached`, `towing`), its door health, the bag count and the crew. The truck is a real `VehicleState` driven by the traffic code with a fixed route instead of `pickTurn`, so it brakes for lights, yields to sirens and collides like any car. The crew are spawned through `Police.deploy` with a guard flag so they fight like officers but aren't counted as police kills (killing a guard is `defeat`, 2 heat).
+- `shared/armored-truck.ts`: the stops, `TRUCK_HEALTH`, `TRUCK_TYRE_HITS`, `BAG_VALUE`, `BAGS`, the grab zone behind the doors (`truckBackZone(vehicle)`), `canGrab(...)`, and the door rule (which hits breach). New heat entries in `HEAT_POINTS`: `truckHit: 3` (first shot or ram), `truckBreach: 7`.
+- **Wire:** the truck rides in the snapshot as a vehicle like any other, with a new vehicle kind (its model and run-flat tyre state) and one flag bit for "doors open". Everything else is an event: `TruckState` (server to everyone, only on change: phase, route stops, bags left) and the carry state (who carries what, in the existing bank-state pattern, generalised). The grab is the existing Use input; the server checks the zone, a living player on foot, the doors open, bags left and the player not already carrying. One protocol bump, one or two new message types, taken last on a fresh rebase because sibling threads bump too.
+- **Tick cost:** one extra car and two guards while a truck runs, which traffic and the police already pay per car and per officer (about 4 µs a car per tick). The schedule check folds into the once-per-second step. No database or network calls in the tick.
+- **Rooms:** free roam only in v1. Zombie rooms skip it (no police there). It respects the per-player police toggle: a player with police off still triggers the guards and the heat, but no cruisers come for them, as with the bank today.
+
+**Assets**
+- **The truck model is the one real gap.** We have the traffic pickup, the Humvee and 1980s sedans, nothing like a cash van. Plan: find a CC0 or CC BY armored cash truck on Sketchfab or Poly Haven (realistic, not low-poly; record it in `CREDITS.md`), with separable rear doors, under about 20k triangles at LOD0 so the pipeline's LODs fit Low. My confidence that a good free one exists is moderate, not certain. Fallback: a box body built in code from the kit's metal panels on the traffic pickup's chassis and cab. It would read as a utility truck rather than a proper armored van, which is the honest ceiling if no model turns up.
+- Doors flying off reuse the car debris path. Cash bags reuse `heist-bags.ts` (canvas-wrapped, no new model). The guards reuse the police officer bodies with a grey uniform dye (`outfit-dye.ts`).
+- Sound: a heavier engine (the pickup's, pitched down), the existing explosion, a door clang. No new licences expected beyond the truck.
+
+**Performance.** One extra vehicle and two people while a truck is out, inside the traffic budget (it replaces a traffic car while it runs, so the snapshot's vehicle count doesn't grow). No lights added: the truck has no beacon light, only an emissive amber bar, so the fixed point-light pool and `lightKeyChanges` stay at 0. The truck must stay within 8 vertex buffers per mesh (the WebGPU trap). It is a moving car, so it is culled by the per-tier car range like traffic and never sits in the Low spawn view for long; no budget is raised. The map marker is DOM and canvas only.
+
+**Tests**
+- Shared: the door rule (C4 on the doors breaches, guns don't), run-flat tyre counts, grab zone, codec round trips.
+- Server: the schedule fires in its window and is seeded per room, the truck follows its stops and returns, two flats stop it, guards deploy when it stops under attack, a breach sets heat, a grab moves $500 into one player's carry, a second grab while carrying is refused, a bag drops on death and can be picked up by someone else, payout at a drop-off pays once, the bank heist still works on the shared `Carry` (its tests unchanged), everything disposes with the room.
+- E2E (real clients): one player stops a scripted truck and breaches it, grabs a bag and drives it to a drop-off; the second client sees the truck, the open doors and the bag on the first player's back. Screenshots: the truck in traffic by day, the map marker, the breach, a player carrying a bag, the phone GRAB prompt.
+
+**Open questions for the owner** (recommended answer first)
+1. **How often?** Every 8 to 12 minutes per room (recommended), so a session usually sees one or two. Or only on demand from a phone call or job board.
+2. **How much?** $3,000 a truck in six $500 bags (recommended, about half the bank vault with much less setup). More would make it the best money in the game.
+3. **One bag at a time?** Yes (recommended): it makes it a team job and creates the race back to the truck. The alternative is the bank's bag capacity ($2,000), where one player cleans out most of it.
+4. **Doors: explosives only?** Yes (recommended), so the heist teaches C4 and grenades. Or allow a slow drill like the bank's.
+5. **Can other players steal your bag?** Yes, by killing you (recommended, it is the multiplayer drama). Or bags vanish on death.
+6. **A drop key?** Not in v1 (recommended). Throwing a bag to a teammate in a getaway car is a good v2.
+7. **Truck model:** if no good free armored van turns up, accept the kit-built box truck on the pickup chassis, or pay for a model (we'd record the licence)?
+
+**Rough size.** About three to four days for one thread: the shared `Carry` module and moving the bank onto it, with the bank's tests passing unchanged (one day); the truck's route, schedule, door rule, guards and heat (one day); the client truck model or kit body, doors debris, map marker, prompts and phone button (one day); e2e, screenshots and fixes (half to one day). Medium risk: the truck model may not exist for free, and the protocol bump and the bank refactor will touch code sibling threads also change, so it lands on a fresh rebase.
+
 ## Risks
 
 | Risk | Why it matters | What we do |
