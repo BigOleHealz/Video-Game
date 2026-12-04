@@ -4,7 +4,7 @@ import { VehicleModel } from '../boat';
 import { CITY, HARBOR_KEY, HARBOR_STREETS_Z } from './city';
 import { clearOfLuceroDoor } from './club-lucero';
 import { ROAD_WIDTH } from './mainland';
-import { ISLA_LANDS } from './isla-larga';
+import { ISLA_BRIDGE, ISLA_LANDS, withIslaRoads } from './isla-larga';
 
 /**
  * The military island (M5), west of Harbor Key, as in reference/map/world-map.json: a base with a north-south airstrip
@@ -115,9 +115,13 @@ export const BASE_BUILDINGS: Footprint[] = [
  */
 const ROADS: Road[] = CITY.roads.map((r) => (r.axis === 'ew' && r.at === BASE_ROAD_Z ? { ...r, from: SPINE_X - ROAD_WIDTH / 2 } : r));
 ROADS.push(...SPINE_ROADS);
+// The Isla Highway (isla-larga.ts): the mainland's street -9 carried east over its bridge, and Isla Larga's streets.
+const ALL_ROADS: Road[] = withIslaRoads(ROADS);
+/** Where the mainland's streets ended before the highway: avenue 32's far kerb. */
+const MAINLAND_ROAD_END = 37;
 
 // Isla Larga (isla-larga.ts) after the base's lands, so theirs keep their places.
-const LANDS: Land[] = [...CITY.lands, MILITARY_BRIDGE, ...BASE_LANDS, ...ISLA_LANDS];
+const LANDS: Land[] = [...CITY.lands, MILITARY_BRIDGE, ...BASE_LANDS, ...ISLA_LANDS, ISLA_BRIDGE];
 const BUILDINGS: Footprint[] = [...CITY.buildings, ...BASE_BUILDINGS];
 
 /** The fence line: FENCE_INSET in from the shore all round the island and the airfield, open at the gate. */
@@ -380,12 +384,13 @@ export const CITY_WITH_BASE: BlockLayout = {
   ...CITY,
   bounds: landBounds(LANDS),
   lands: LANDS,
-  roads: ROADS,
+  roads: ALL_ROADS,
   buildings: BUILDINGS,
   // The city's cars keep their ids (1 up); the motor pool's follow.
   vehicles: [...CITY.vehicles, ...MOTOR_POOL_VEHICLES],
   aircraft: [...BASE_AIRCRAFT],
   // The city's lamps, and the street lamps along the base road's new length and the spine road (curbLamps keeps
   // them off the bridges and building fronts).
-  lamps: [...CITY.lamps, ...clearOfLuceroDoor(curbLamps(ROADS, BUILDINGS)).filter((l) => l.x < HARBOR_KEY.west - 2 && !CITY.lamps.some((c) => Math.hypot(c.x - l.x, c.z - l.z) < 1))],
+  // The same for the highway's new length and Isla Larga's streets, east of the mainland's last avenue.
+  lamps: [...CITY.lamps, ...clearOfLuceroDoor(curbLamps(ALL_ROADS, BUILDINGS)).filter((l) => (l.x < HARBOR_KEY.west - 2 || l.x > MAINLAND_ROAD_END + 1) && !CITY.lamps.some((c) => Math.hypot(c.x - l.x, c.z - l.z) < 1))],
 };

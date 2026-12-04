@@ -460,6 +460,10 @@ Reports, mutes, admin kick, ban and rename, rate limits, then extra game service
 A signed-in player submits a request; a no-tools Claude call drafts a spec, a tier and a price; the owner approves or rejects on `/admin.html`; the player pays with Stripe Checkout (or uses a free request from their role's monthly quota); Claude Code builds the owner-approved spec in GitHub Actions on its own branch with no production secrets and a compute cap per tier; the owner reviews and merges the PR; failures and rejected results refund in full. Every outside service is optional on its own and the whole system is off in production until `FEATURE_REQUESTS=1`.
 - FR1 core (state machine, store, quotas, API, triage), FR2 payments (fake + Stripe), FR3 builds (fake, manual, GitHub workflow), FR4 player panel, admin page and e2e, FR5 owner setup and launch (testers first, then Stripe test mode, then live).
 
+**O5b. Upvotes, crowdfunding and automatic builds** (spec: `docs/FEATURE-REQUESTS.md` Part 2, 2026-12-04; not built)
+A public board of requests (triage-written titles and summaries, never the raw text) that eligible players upvote: signed in, 2+ hours played, account 7+ days old, 10 open votes each. A request that passes a vote threshold scaled to active players, has funding (an owner-set community budget, a single sponsor, or later pooled pledges) and passes automatic gates (triage ok, a second no-tools spec check, small or medium tier, budget, kill switch) is built automatically after a 24-hour owner veto window. Recommended: the build opens a PR with a playable preview, and the merge to the live game stays the owner's click. Pooled pledges wait for Stripe's approval (crowdfunding is on its restricted list), save the card and charge only when the feature ships.
+- FR6 board and votes (votes only rank the owner's queue), FR7 automatic queue (threshold, spec check, veto window, community budget), FR8 inbox and owner alerts, FR9 preview deploys, FR10 pledges (after Stripe approval), FR11 anti-abuse hardening, FR12 owner launch prep.
+
 Character customization is its own track (C1 to C5, below). It needs O2 only to save a look to an account; guests keep theirs in the browser.
 
 ### Character customization track (C1 to C5)
@@ -913,6 +917,456 @@ A dark, branching tunnel network bored into the reef wall, separate from the Arc
 2. ~~Scuba air~~ decided: finite tank air everywhere (see above).
 3. Reward: about $15k plus a weapon case, once per player every 20 minutes. Bigger, smaller, or first-come only (more competitive, more griefing)?
 4. Name on the map: "Blackwater Caves" unless you prefer another.
+
+### Boat rod fishing (spec, not built)
+
+The owner's ask (2026-12-04): "drive out on boats and go fishing". Rod and reel fishing from any boat (or a pier), built on the species table (`shared/src/spearfish.ts`, `docs/FISH.md`) and the **fish market** spec above, so a rod catch goes into the same catch bag and sells at the same stall. **Spec only. Nothing here is built until the owner says go.** The fish market (its bag, prices and stall) is a hard dependency: build it first, or as phase R0 of this.
+
+**Phases** (the owner's priorities first)
+- **R1 Core loop:** a rod, cast, wait, bite, the tension fight, landing the fish into the bag. Fishing from any boat seat or a pier end.
+- **R2 Where to fish:** fishing grounds by habitat (reef, wreck, shelf rim, offshore), bottom fishing against trolling, the boat fishfinder, bird flocks over feeding tuna, a fishing charter boat at the East Quay rental berths.
+- **R3 Payoff:** record-sized fish only a rod finds, a trophy wall at the stall, a room leaderboard, and per-account bests.
+- **R4 Tournaments:** a 10-minute room event, entry fee into a pot, heaviest single fish wins.
+- **Later (not v1):** gear progression (R5), crew play and rod holders (R6), shark steals and dynamite fishing (R7). Phone controls are in R1, not later: every action needs a phone button from day one.
+
+**R1. The core loop**
+1. **Get a rod.** A rod is a holster item (the Tab selector, `#630`): bought at the fish market stall for $100 and kept for the session, or lent free with the fishing charter (R2). It is not a weapon; with it out, the fire button casts and reels.
+2. **Cast.** Hold fire to charge (a power arc on the HUD), release to cast in the aim direction: 8 to 35 m from a boat or pier, further with better gear later. The lure splashes and sinks to the chosen depth: **bottom** (it sinks to the seabed, for reef and wreck fish) or **mid-water** (it stops at 8 m, for pelagics). The scroll wheel or a phone toggle picks which before the cast. You can't cast while driving a moving boat, swimming, or from the street (the lure must land in water deeper than 1.5 m).
+3. **Wait for a bite.** The server rolls a bite chance once a second from the fishing ground under the lure (R2 sets the odds; R1 ships with one table for the whole sea). Typical waits: 5 to 25 s. A nibble first (the bobber dips, a tick sound, the rod tip twitches), then a strike: "Fish on!". Holding fire within 1.5 s of the strike sets the hook; miss it and the fish is gone.
+4. **Fight.** Hold fire to reel, let go to give line. A tension bar sits by the crosshair, green to red:
+   - Reeling while the fish swims away raises tension; reeling while it tires or turns brings line in.
+   - **Snap:** tension at 100% for 0.4 s breaks the line (fish and lure lost).
+   - **Throw:** tension under 10% for 2.5 s lets the hook fall out.
+   - **Runs:** every few seconds the fish surges, telegraphed by a shake and a "RUN" cue, and line screams off. Ease off during a run, reel hard between them.
+   - **Leaps:** marlin, tuna, barracuda and amberjack jump clear of the water on runs (client-only animation from the fight state). A marlin fight lasts about 90 s; a snapper about 10 s.
+   - **Line out:** the spool holds 200 m; a fish that runs it out snaps the line. A boat driver can chase the fish to win line back (a real tactic, and a reason to fish with a friend).
+   - **Steer:** moving the aim left or right of the fish's bearing turns it and tires it faster (a small stamina bonus, optional on phones).
+5. **Land it.** When the line is under 3 m the fish is at the boat; it is gaffed automatically and goes into the catch bag (fish market rules: 60 kg or 8 fish). A marlin or bluefin is a **trophy haul** under the market spec. A full bag: the fish is released with "Bag full, sell your catch", after you still see its length and weight. Landing shows the same "Caught!" banner as spearfishing (species, cm, kg, value, trophy and record flags).
+
+**The fight model** (`shared/src/fishing.ts`, pure and deterministic)
+- Each hooked fish gets a seed from the room RNG. Its species and length come from the bite roll; from those come `stamina` (proportional to weight), `pull` (top swim speed against the line), `runEvery` and `runPower` per species (a table appended beside `FISH`, never reordered: wire indices).
+- State per angler: `lineOut` (m), `tension` (0..1), `stamina`, `bearing` (where the fish is, relative to the rod tip), `runTicks`, and the snap and slack timers. One `fightStep(state, reel, aimYaw, boatVelocity, dt)` updates it. The server runs it every tick for each fighting angler.
+- **Prediction:** the reel is the fire button, already in the input stream, so the angler's client runs the same `fightStep` on its own inputs and replays unacknowledged ones on each correction, as movement does. The tension bar never lags by a round trip. The server's result (landed, snapped, thrown) is authoritative; a mismatch is rare because the fight depends only on the seed and the inputs.
+- **Bite roll:** `biteChance(ground, method, lureDepth, boatSpeed, tick)` and `rollFish(ground, method, rng)` return a species and length. Lengths reach the top of `sizeCm`, which school fish never do (they are 0.84 to 1.08 of `length`), so the record fish of every species come from the rod.
+- **Rod fish are not school fish.** A hooked fish is a new, virtual fish drawn from the ground's table, not one of the `SCHOOLS` fish. Nothing changes in the spearfishing wire (still one byte per fish key, `FISH_TOTAL <= 255`), spearfishing stock is untouched, and a lure can hook a tuna where no school happens to be. A school near the lure raises the odds for its species (its pose is a pure function of the tick, so the server checks this cheaply), and the fish on the line is drawn with that species' model.
+
+**R2. Where to fish**
+- **Fishing grounds** (`shared/src/fishing-grounds.ts`): areas in world coordinates with a species table each, reusing the layout's constants so they follow the world: **the bay and patch reefs** (snapper, grouper, coral fish, spadefish; bottom), **the wreck** (grouper, amberjack, barracuda, the biggest groupers; bottom), **the shelf rim** (mackerel, trevally, amberjack, barracuda; trolling or mid-water), **offshore past the drop-off** (yellowfin, bluefin, marlin; trolling), and **piers** (snapper, coral fish, mackerel only, slow bites). The seabed depth under the lure (the existing seabed query) decides bottom fishing reach: a bottom rig can't reach past 60 m.
+- **Trolling:** with the lure set to mid-water, a boat moving at 3 to 9 m/s drags it behind and the odds for pelagics triple; faster than 12 m/s and nothing bites. The angler is a passenger, or the driver with the boat at trolling speed (driving and trolling at once is allowed, but a strike must be fought from a stopped helm or by a passenger).
+- **Fishfinder:** a HUD panel while aboard any boat with a rod out: a scrolling sonar strip with the seabed profile under the hull, marks for school fish within 40 m (real `SCHOOLS` poses) and a depth readout. It is a canvas on the HUD, no 3D. The full map shows the grounds as soft tinted areas with names ("Wreck grounds", "Blue water") once you own a rod.
+- **Bird flocks:** every few minutes one offshore ground gets a **feeding frenzy**: a gull flock (the existing `birds.ts` flocks, a second offshore flock with its own perches on the water) wheels and dives over a patch about 40 m across for 90 s, with white-water splashes. Bites there are five times as likely and favour yellowfin and bluefin. Visible from about 400 m. The frenzy's place and time are a pure function of the tick and the room seed, so nothing is streamed.
+- **Fishing charter:** one speedboat (the ZEFIRO model we already have) added to `RENTAL_BERTHS` beside the jet skis, hired like them ($100 plus a $200 deposit), with two rods lent while hired. Rod holders on the transom are drawn in code. No new boat model in v1 (see the open questions).
+
+**R3. Payoff**
+- **Sale:** everything goes through the fish market spec unchanged: same bag, same `fishPrice`, same stall, the same "Keep trophies" button.
+- **Records:** a fish within 3% of its species' top `sizeCm` is a **record** (its own banner and a fanfare). Rod-only, so fishing has a prize spearfishing can't reach.
+- **Trophy wall:** at the stall, a board showing the room's heaviest fish of each species today (name, kg, the angler's display name), redrawn as a canvas texture when it changes. The heaviest fish ever landed in the room also hangs on the stall's hook rack as a model (the species GLB, already loaded nearby).
+- **Leaderboard:** a "Fishing" tab on the existing scoreboard: heaviest fish, total kg and dollars sold this session per player. Per-account bests (heaviest per species) go through the progress interface (Online-ready rule 5), saved async outside the tick; guests keep session bests only. A cross-room, all-time board waits for accounts to be configured (O2).
+
+**R4. Tournaments**
+- Any player at the stall can call one (cooldown 20 minutes per room), or the room starts one every 30 minutes while at least 2 players own rods. A 2-minute warning banner for everyone, then a **10-minute** window.
+- Entry is $100 at the stall during the warning; the house adds $500. The heaviest single fish **landed** during the window (weighed by the server on landing, not on sale) wins the pot; second gets the entry fees back. A live top-3 strip on the HUD for entrants. Ties go to whoever landed first.
+- On in free-roam rooms; off in zombie rooms (fishing itself stays on there).
+
+**Later phases (R5 to R7)**
+- **R5 Gear:** rods (spinning $100: 35 m cast, 30 kg drag; deep-sea $1,500: 50 m, 80 kg, 400 m spool; fighting chair on the charter, stamina drains faster). Lures pick the species: a jig for reef, a skirted trolling lure for marlin, live bait for anything at slower bites. Saved per account through the same unlocks interface.
+- **R6 Crew:** rod holders on the charter: up to two trolling rods set while driving; on a strike, the rod bends and anyone aboard presses the interact button to take it. A big fish **tows the boat**: a pull on the hull toward the fish, computed in shared from the fight state so the driver's prediction includes it (this is why it waits: it touches boat prediction and needs the full suite).
+- **R7 Chaos:** **shark steals**: hooked fish fought inside a shark area (the marine unit's sharks, `server/src/marine.ts`) can be hit by a shark mid-fight, leaving a head worth 20%, and a shark can take the whole fish if you reel too slowly. **Dynamite fishing:** a grenade, C4 or mine set off in water kills fish in a 12 m radius: virtual fish float up as pickups (touch to bag, any swimmer or boat), school fish in range are marked speared. Seen by a police boat, it is a crime (1 star; police are per-player opt-in as today).
+
+**Controls**
+| Action | Keyboard and mouse | Phone |
+|---|---|---|
+| Rod out | Tab holster (rod slot) | Holster wheel |
+| Bottom or mid-water | Scroll wheel while not cast | DEPTH chip beside the fire button |
+| Cast | Hold fire to charge, release | Hold CAST (the fire button relabels), release |
+| Set the hook | Hold fire on the strike | Hold REEL |
+| Reel / give line | Hold fire / release | Hold REEL / release; the button's ring shows tension and pulses red near a snap |
+| Steer the fish | Aim left or right | Look drag (optional) |
+| Reel in an unhooked lure | Hold fire | Hold REEL |
+| Cancel cast | Holster or a holster key | Holster wheel |
+| Take a rod from a holder (R6) | Interact | the interact button |
+
+All prompts go through `input-hints.ts` ("Hold fire to reel" prints the touch label on a phone). Haptics on Android via `navigator.vibrate` on strikes and near-snaps; iPhone Chrome has no vibration API, so the ring and a sound carry it there.
+
+**Server and network design** (Online-ready rules apply)
+- `server/src/fishing.ts`, a room-owned `Fishing` like `Spearfish`: per-angler cast state, the fight step, bite rolls once a second, grounds, frenzy schedule, tournament; disposed through the room. It hands landed fish to `FishMarket.store(id, catch)` and pays nothing directly.
+- **Messages** (appended at the next free type, one round-trip test, one protocol bump, taken last on a fresh rebase because sibling specs bump too): `FishingAction` client to server (cast with power and depth mode, cancel); `FishingState` server to the angler on change (lure landed point, hooked with the fight seed, species and length, landed or lost with the reason); `FishingEvent` to the room on change (a landing worth a banner, records, frenzy start, tournament state and its top 3 with names, never in the snapshot). The client never sends a fish, a length or a price.
+- **Snapshot:** per player, only while fishing, a 2-bit state (idle, cast, hooked, landing) plus the lure's offset from the player (two bytes, quantized), so others see the line and the splashing fish at 15 Hz. No strings, nothing for non-anglers.
+- **Server checks:** a living player with a rod out, in water reach (boat seat, pier end, or standing in shallows), the lure point in water; casts rate-limited; the fight runs only on the server's copy.
+- **Tick cost:** a fighting angler costs one `fightStep` (a few dozen flops); a waiting angler costs one bite roll a second, folded into the once-a-second step. Measure with `pnpm perf:server` with 10 bots fishing; it should not move the mean tick.
+- **Death and leaving:** dying, leaving or entering a vehicle's helm mid-fight loses the fish; the bag follows the fish market's rules.
+
+**Assets** (budget-aware)
+- **Rod and reel:** one free model (CC0 first, else CC BY), about 3k triangles, one material, about 0.15 MB built, loaded on first rod equip so it costs nothing at spawn. Recorded in `CREDITS.md`.
+- **Line:** one thin line or ribbon per angler with a sag, drawn from the rod tip to the lure (one draw each, client-only). **Lure and bobber:** tiny merged meshes in code.
+- **Fish on the line:** the existing species GLBs; the jumping fish is a single instance per fight.
+- **Birds:** the existing gull model and flock system. **Splashes:** the existing water spray particles. **Charter rod holders:** code-built cylinders on the speedboat.
+- **Sound (CC0):** cast whoosh, reel click, drag scream, line snap, splash, gaff. Each credited.
+- No new boat model in v1, no lights (the point-light pool and `lightKeyChanges` stay unchanged).
+
+**Performance.** Nothing new at the Low spawn view, so the 800k triangle and 270 draw-call marks don't move; the rod loads lazily, the line and lure are 2 draws per visible angler, the frenzy is the existing flock. The fishfinder is a HUD canvas updated at 10 Hz only while shown. The first download doesn't grow (rod, sounds and the charter's rod holders load on first use). Server: as above, measured.
+
+**Tests**
+- Shared: `fightStep` (snap, slack throw, runs, line out, landing distance; same seed and inputs give the same outcome on server and client), `biteChance` and `rollFish` per ground (no reef fish offshore, trolling speed window), record lengths, the frenzy schedule is a pure function of tick and seed, codec round trips.
+- Server: cast checks (no cast on land, while driving, under water), bite roll timing, the fight landing into the bag, a full bag releasing the fish, losing the fish on death, tournament entry, scoring and payout once, a double claim doing nothing.
+- E2E: two real clients on the charter, one driving and one trolling; a scripted strike, the angler fights and lands it, the other sees the line, the jump and the banner. Screenshots: casting from the boat, the tension bar mid-run, a marlin leap, the fishfinder, a frenzy from 200 m, the trophy wall, the phone controls (CAST and REEL), the tournament strip.
+
+**Open questions for the owner** (recommended answer first; these are built if unanswered)
+1. **Build order:** build the fish market first, then fishing on top? Recommended yes: fishing pays nothing without it.
+2. **Rod:** buy at the stall for $100 (kept for the session), or free for everyone? Recommended $100, plus free loan rods with the charter.
+3. **Fishing boat:** reuse the speedboat as the charter, or source a real centre-console sportfisher model? Recommended: reuse now, and look for a free CC sportfisher model later (cost: one boat model at about 1 MB, loaded on sight).
+4. **Fight feel:** one button (hold to reel) with tension, as specced, or a richer reel plus drag-setting control? Recommended one button; it works the same on a phone.
+5. **Fishing from piers and the shore:** allowed (reef fish only, slow) or boats only? Recommended allowed: it teaches the game before the boat trip.
+6. **Overfishing:** soft depletion (a ground's odds drop 10% per fish landed there in 5 minutes, recovering over 10) to stop one spot being camped? Recommended yes.
+7. **Tournaments:** $100 entry plus a $500 house pot, every 30 minutes, 10 minutes long? Numbers are one table.
+8. **Dynamite fishing (R7):** a police crime and kills school fish too? Recommended yes to both.
+
+**Rough size.** R1 core loop with the fight model, prediction, codec and protocol bump, rod model and phone controls: about three days (medium-high risk: it adds a predicted mini-sim). R2 grounds, trolling, fishfinder, frenzy and charter: about two days. R3 records, trophy wall, leaderboard and account bests: about a day and a half. R4 tournaments: about a day. R5 to R7: about a day each, with R6's boat towing the riskiest (boat prediction; label `full-ci`). On top of the fish market's two to three days.
+
+### Armored truck heists (spec, not built)
+
+The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash truck drives a route through the city, players stop it, blow the back doors and run with the bags while the police come. **Spec only. Nothing here is built until the owner says go.**
+
+**Today.** Everything the job needs already exists in pieces: traffic drives `routableLanes()` with per-driver pace (`server/src/traffic.ts`), shot-out tyres slow and pull a car (`shared/tyres.ts`, `flats`), cars have health and wreck (`VEHICLE_HEALTH`), C4 is thrown and sticks to cars (`shared/charges.ts`), heat and stars drive the police and the pursuit (`shared/heat.ts`, `server/pursuit.ts`, roadblocks at 4+ stars), and the bank heist carries loot in a bag that spills on death and pays at a drop-off (`server/src/bank.ts` `bags`, `stepCarriers`, `DROP_OFFS`; `client/heist-bags.ts` draws the bag on a carrier's back).
+
+**Gameplay loop**
+1. **Announce.** Every 8 to 12 minutes (random within the window, seeded per room) a truck leaves the Harbor Key bank's loading bay. A banner says "Cash truck leaving Biscayne Mutual" to everyone in the room, and the map and minimap show it as a moving marker with its next stops. It visits three stops (a casino cash run, a shop row, the Lantern Point marina office) and returns to the bank, about four minutes at traffic pace. If nobody touches it, it finishes and the next one is scheduled.
+2. **Stop it.** The truck is a heavy car with two crew in the cab. It has three times a car's health and run-flat tyres: each tyre takes four hits before it goes flat (not one), and with two flats it pulls over and stops. Ramming it with enough speed (the existing crash damage) or blowing the cab also stops it. It never stops on its own for a player standing in the road; it brakes, then pushes through at walking pace, like a cruiser.
+3. **The crew.** When the truck stops under attack, the two guards climb out and fight (the police officer AI, with the guard look, sidearm and shotgun). The first shot or ram on the truck adds 3 heat (2 stars at once), so a cruiser is already on its way.
+4. **Blow the doors.** The rear doors only open to explosives: C4 stuck on the doors (one charge), a grenade or RPG hit within a metre of them, or a second charge anywhere on the body. Guns and melee do nothing to them. The blast throws the doors off (client debris, the existing car-door break) and adds 7 more heat (10 in all, 4 stars), which brings roadblocks.
+5. **Grab the bags.** The cargo holds six cash bags of $500 each (a $3,000 truck, about half a bank vault). Standing at the open back and holding Use grabs one bag in 1.5 s. A player carries **one bag at a time** and must run or drive it to a drop-off before going back for another, so a crew of two or three empties it far faster than one player, and solo players have to choose between greed and escape. Bags left in the truck stay for two minutes, then the truck is towed away (despawns out of view).
+6. **Carry and escape.** A carrier walks normally but cannot sprint, climb ladders or use the jetpack, wingsuit or jet wing; they can drive, ride and swim. Dying drops the bag where they fell (the bank's loose-cash path); anyone can pick it up, including other players, so a rival crew can let you do the work and then ambush you. A bag pays out at any existing heist drop-off (Bayfront Motor Works, Lantern Yacht Club Service), on foot or in a vehicle. Leaving the room drops the bag where you stood.
+7. **Rewards.** Cash through the wallet hook ("Armored truck"), the payout banner, and nothing else in v1.
+
+**Controls**
+- Shooting, ramming and explosives use the controls players already have. Nothing new to learn until the doors are open.
+- **Grab:** at the open back a prompt says "Hold E to grab a cash bag ($500)" through `input-hints.ts` (`holdHint`); a phone shows the action button labelled GRAB, held the same way. While carrying: "Carrying $500 · Get to a drop-off" with the nearest drop-off's distance, and a waypoint to it set automatically.
+- **Drop:** no drop key in v1 (decision below). A bag leaves your hands only by paying out, dying or leaving.
+- **Map:** the truck's marker (an orange van icon) and its route line show on the minimap and the full map while it runs. Drop-offs show as $ markers only while you carry a bag, so the map stays quiet otherwise.
+- Phones need one new button state (GRAB), which reuses the existing action slot. No new keyboard key.
+
+**Server and network design** (Online-ready rules apply)
+- **Carrying is its own module, not part of the truck,** so the planned smuggling run and the fish market's haul can share it: `server/src/carry.ts`, a room-owned `Carry` holding `{ kind, value }` per player, with `pickUp`, `drop(at)`, loose items on the ground, the movement limits (a `heavy` flag the shared sim reads, like stance), payout at a drop-off list passed in, and the drop on death and disconnect. The bank's `bags` move onto it in the same PR so there is one carrying path, and `client/heist-bags.ts` becomes the view for any carried item.
+- `server/src/armored-truck.ts`, a room-owned `ArmoredTruck`: the schedule, the route (the existing Dijkstra over routable lanes from `pursuit.ts`, between fixed stops), the truck's state (`driving`, `stopped`, `breached`, `towing`), its door health, the bag count and the crew. The truck is a real `VehicleState` driven by the traffic code with a fixed route instead of `pickTurn`, so it brakes for lights, yields to sirens and collides like any car. The crew are spawned through `Police.deploy` with a guard flag so they fight like officers but aren't counted as police kills (killing a guard is `defeat`, 2 heat).
+- `shared/armored-truck.ts`: the stops, `TRUCK_HEALTH`, `TRUCK_TYRE_HITS`, `BAG_VALUE`, `BAGS`, the grab zone behind the doors (`truckBackZone(vehicle)`), `canGrab(...)`, and the door rule (which hits breach). New heat entries in `HEAT_POINTS`: `truckHit: 3` (first shot or ram), `truckBreach: 7`.
+- **Wire:** the truck rides in the snapshot as a vehicle like any other, with a new vehicle kind (its model and run-flat tyre state) and one flag bit for "doors open". Everything else is an event: `TruckState` (server to everyone, only on change: phase, route stops, bags left) and the carry state (who carries what, in the existing bank-state pattern, generalised). The grab is the existing Use input; the server checks the zone, a living player on foot, the doors open, bags left and the player not already carrying. One protocol bump, one or two new message types, taken last on a fresh rebase because sibling threads bump too.
+- **Tick cost:** one extra car and two guards while a truck runs, which traffic and the police already pay per car and per officer (about 4 µs a car per tick). The schedule check folds into the once-per-second step. No database or network calls in the tick.
+- **Rooms:** free roam only in v1. Zombie rooms skip it (no police there). It respects the per-player police toggle: a player with police off still triggers the guards and the heat, but no cruisers come for them, as with the bank today.
+
+**Assets**
+- **The truck model is the one real gap.** We have the traffic pickup, the Humvee and 1980s sedans, nothing like a cash van. Plan: find a CC0 or CC BY armored cash truck on Sketchfab or Poly Haven (realistic, not low-poly; record it in `CREDITS.md`), with separable rear doors, under about 20k triangles at LOD0 so the pipeline's LODs fit Low. My confidence that a good free one exists is moderate, not certain. Fallback: a box body built in code from the kit's metal panels on the traffic pickup's chassis and cab. It would read as a utility truck rather than a proper armored van, which is the honest ceiling if no model turns up.
+- Doors flying off reuse the car debris path. Cash bags reuse `heist-bags.ts` (canvas-wrapped, no new model). The guards reuse the police officer bodies with a grey uniform dye (`outfit-dye.ts`).
+- Sound: a heavier engine (the pickup's, pitched down), the existing explosion, a door clang. No new licences expected beyond the truck.
+
+**Performance.** One extra vehicle and two people while a truck is out, inside the traffic budget (it replaces a traffic car while it runs, so the snapshot's vehicle count doesn't grow). No lights added: the truck has no beacon light, only an emissive amber bar, so the fixed point-light pool and `lightKeyChanges` stay at 0. The truck must stay within 8 vertex buffers per mesh (the WebGPU trap). It is a moving car, so it is culled by the per-tier car range like traffic and never sits in the Low spawn view for long; no budget is raised. The map marker is DOM and canvas only.
+
+**Tests**
+- Shared: the door rule (C4 on the doors breaches, guns don't), run-flat tyre counts, grab zone, codec round trips.
+- Server: the schedule fires in its window and is seeded per room, the truck follows its stops and returns, two flats stop it, guards deploy when it stops under attack, a breach sets heat, a grab moves $500 into one player's carry, a second grab while carrying is refused, a bag drops on death and can be picked up by someone else, payout at a drop-off pays once, the bank heist still works on the shared `Carry` (its tests unchanged), everything disposes with the room.
+- E2E (real clients): one player stops a scripted truck and breaches it, grabs a bag and drives it to a drop-off; the second client sees the truck, the open doors and the bag on the first player's back. Screenshots: the truck in traffic by day, the map marker, the breach, a player carrying a bag, the phone GRAB prompt.
+
+**Open questions for the owner** (recommended answer first)
+1. **How often?** Every 8 to 12 minutes per room (recommended), so a session usually sees one or two. Or only on demand from a phone call or job board.
+2. **How much?** $3,000 a truck in six $500 bags (recommended, about half the bank vault with much less setup). More would make it the best money in the game.
+3. **One bag at a time?** Yes (recommended): it makes it a team job and creates the race back to the truck. The alternative is the bank's bag capacity ($2,000), where one player cleans out most of it.
+4. **Doors: explosives only?** Yes (recommended), so the heist teaches C4 and grenades. Or allow a slow drill like the bank's.
+5. **Can other players steal your bag?** Yes, by killing you (recommended, it is the multiplayer drama). Or bags vanish on death.
+6. **A drop key?** Not in v1 (recommended). Throwing a bag to a teammate in a getaway car is a good v2.
+7. **Truck model:** if no good free armored van turns up, accept the kit-built box truck on the pickup chassis, or pay for a model (we'd record the licence)?
+
+**Rough size.** About three to four days for one thread: the shared `Carry` module and moving the bank onto it, with the bank's tests passing unchanged (one day); the truck's route, schedule, door rule, guards and heat (one day); the client truck model or kit body, doors debris, map marker, prompts and phone button (one day); e2e, screenshots and fixes (half to one day). Medium risk: the truck model may not exist for free, and the protocol bump and the bank refactor will touch code sibling threads also change, so it lands on a fresh rebase.
+
+### Skydiving, base jumps and ring courses (spec, not approved to build)
+
+The owner's ask from 2026-12-04, idea 8 of the "cheap wins" list: a helicopter drop with rings to fly through, using the wingsuit, jetpack and parachute we already have. Specced first; nothing here is built until the owner says go.
+
+**Why it's cheap.** The flight is done: `wingsuit.ts` (glide, stall, bank, crash damage), `chute.ts` (canopy, flare, no landing damage), `jetpack.ts` (12 s of fuel, 80 m ceiling) and `fall.ts` all run in the shared sim and are predicted by the client. A course adds no new movement. It adds rings, a run timer, a start, a finish and a reward.
+
+#### The loop
+
+1. **Start.** Walk to a course marker (a pad with a floating ring on the minimap and map, a `mapPois` entry), or ride the **drop shuttle** to altitude. Pressing the prompt arms the run: "Fly the first ring to start the clock."
+2. **Fly.** Each ring is a gate in order. The next ring is bright, the one after it dim, the rest hidden. A direction arrow at the screen edge points at the next one. The clock starts when you cross ring 1, so the climb and the jump are free.
+3. **Land.** After the last ring, a landing pad (a painted target, 20 m wide, bullseye 4 m) is the finish. **Touching down inside the pad ends the run**, which means the parachute is part of the course: a wingsuit landing is fatal (`groundImpact`, `WING_CRASH_PER_MS`), so you pull the canopy and steer in. Missing the pad doesn't fail the run; you can walk or glide to it, but the clock keeps running (60 s limit after the last ring).
+4. **Result.** Time, rings in the centre, landing distance and a medal (bronze, silver, gold, set per course), then the cash. Retry is one prompt press, which puts you back at the start.
+5. **Fail.** Dying, a wall crash, drowning or leaving the course corridor (see below) ends the run with no reward. No penalty beyond the fall itself.
+
+#### Start points
+
+| Kind | Where | Start | Notes |
+|---|---|---|---|
+| Base jump | Casino tower roof (96 m), Hotel Maravela roof, Harbor Key bank roof | Step off the marker | Short (20 to 40 s), low, tight: rings between towers and over streets. The chute has to open early, so landing is the test. |
+| Drop | Helicopter shuttle over the bay | Jump from the cabin | The long, scenic courses: 400 m up, 60 to 90 s of glide, pad on the beach, a barge or Lantern Point. |
+| Jet run (phase 2) | A pad on the mainland | Take off with the jetpack | Low rings over the bay and rooftops, 12 s of fuel, so about 8 to 10 rings and a refuel gate. Parachute when it runs dry. |
+
+Launch set: **4 courses** (two base jumps, two drops), tuned in the real game with screenshots. The jet wing is owner-only today and stays out of v1.
+
+**Drop shuttle.** A scripted Black Hawk on the existing helicopter autopilot (`heli.ts`, the one the police helicopter uses), with a new `DROP_ALT` (recommended 400 m; `HELI_CRUISE_ALT` is 34 m). It sits on a helipad (one at the East Quay, one at the military base), loads up to 4 players with the cabin seats that already exist, climbs, flies the course's start line and holds. Anyone presses the jump prompt to leave; the heli goes home when the cabin is empty or after 25 s. Player-flown helicopters work too: **a run arms anywhere** because ring 1 is the start, so a friend who flies you up in the Apache or Black Hawk needs nothing special.
+
+#### Scoring and rewards
+
+- **Time** is the score (ticks from ring 1 to touchdown, shown to 0.01 s). Medals are time cut-offs per course.
+- **Ring quality.** Each ring has a rim (the ring) and a core (the inner third of the radius). A core hit gives a flash, a sound and counts toward "perfect run". Missing a ring (passing it on the wrong side or flying around it) adds **+2 s** and voids gold, but you can carry on. The run only fails from the list above, so a miss never forces a restart.
+- **Landing:** bullseye (inside 4 m) takes 1 s off; inside the pad takes 0.5 s off.
+- **Cash** (all tunable in one table): first bronze $500, silver $1,500, gold $4,000 per course, paid once per medal tier. Repeats pay $100 flat at most once every 5 minutes per course, so the ring courses aren't a money loop (the economy starts at $0 and the heist loops pay far more per minute). Races pay a purse by finishing order; see the shared-code section.
+- **Leaderboard:** best time per course per account (the "longest jump" list from idea 10 can read the same stat). Shown in the course's map popup and on a board beside each marker: top 5 names, times, "you". Account-less guests rank for the session only.
+- **Wallet.** Payouts go through `Wallet`, the medals and best times through the per-account stats interface (CLAUDE.md online-ready rule 5). Nothing here mutates cash directly.
+
+#### Controls
+
+No new keys: the course rides on the controls players already know.
+- **Desktop:** the air prompt as now. Shift spreads the wingsuit, W dives, S flares and pulls up, A and D bank, Space opens the chute. Jetpack courses use V and Space as now. The start prompt is E on the marker or in the shuttle's cabin ("Press E to jump" through `input-hints.ts`, never a raw key).
+- **Phone:** the same buttons that exist for the air: SPRINT spreads the wingsuit, JUMP opens the chute (`chute-prompt.ts`), the left floating stick steers. Two additions: the **start/jump prompt** gets a context button (the ENTER button's label changes, as it does elsewhere) and **RETRY** appears on the result card.
+- **Phone-sized rings.** Touch steering is coarser than a mouse. We can't branch on device (CLAUDE.md), so ring radii are sized once for the worse input: 14 m radius on drop courses, 9 m on tight base-jump gaps, never under 7 m. A "ring size" setting (Normal / Large) is an open question.
+- **HUD:** one timer, ring counter and distance-to-next, in DOM like the holster UI (no draw calls). The arrow is a DOM element rotated from the camera yaw.
+
+#### Server design
+
+All of it lives in a `SkydiveSystem` owned by the `Room` and disposed through it (rules 1 and 2); mode and course set come in the `Room` options, not env (rule 3).
+- **Course data** is pure and static in `shared/world/skydive.ts` (a table like the races' `shared/world/races.ts`): id, kind, start marker, ordered gates (position, facing, radius), landing pad, medal times, cash table. Seeded by nothing; deterministic. Gates are authored by hand, then checked by a unit test (each ring at least 12 m clear of buildings, gate spacing within wingsuit reach from the previous one by the glide model, pad on flat ground, no ring under water).
+- **Run state** per active player (`CourseRun`): course id, next gate, start tick, misses, core hits. At most one run per player. State is per session; only the best times and medals are saved, asynchronously and batched outside the tick (rule 7).
+- **Gate test**, each tick, only against the player's *next* gate: does the segment from last tick's position to this tick's cross the gate's disc, in the facing direction? A 60 m/s dive moves 2 m a tick, so a point-in-ring test would tunnel; the segment test does not. Cost is one ray-disc test per runner per tick, which is not measurable, and zero for players without a run.
+- **Authority:** the server decides gate hits, time and rewards from its own sim; the client only draws and predicts movement as now. A client can't claim a time. The 60 s post-ring limit and a corridor check (more than 150 m from the line between the previous and next gates ends the run) stop a run being left open forever.
+- **Wire:** gates are not sent, since both sides know the course by id. The snapshot is unchanged. New event messages (no strings, rule 6): `RunStart(course)`, `GateHit(index, core)`, `GateMiss(index)`, `RunEnd(result, ticks, medal)`, plus a roster-style leaderboard message when the board is opened. Network message types take the next free ids after 32 (BuildingFire 30, OwnerUnlock 31, Topple 32); the races spec adds `RaceState`, `RaceAction` and `StuntEvent` the same way, so ids and the protocol bump are taken last on a fresh rebase. Protocol bump with a round-trip test.
+- **Others see:** other players' wingsuits already render from the snapshot. Rings are drawn only for the runner's own run. In a group drop everyone gets their own run on the same course; the result card lists the others' times so it plays as a race with no extra server code.
+
+#### Overlap with checkpoint races (shared ring code)
+
+The checkpoint-races spec (next section) already plans this machinery, so it is shared, not copied. Recommendation: build it first as its own small PR (the swept `crossedGate` test and the gate shape from the races spec, in `shared/race.ts` or a small `shared/gate.ts` split out of it, whichever feature gets the go first) and have both features use it.
+- **Shared:** the `Gate` shape and segment-disc crossing test, `CourseRun` (next gate, start tick, finish, times), medal and best-time bookkeeping, the event messages for run start, gate hit and run end, the leaderboard key (`courseId`), the client `gates-view.ts` (instanced ring meshes, next/after-next tinting, arrow, timer, minimap marker) and the ring sounds.
+- **Skydive only:** the air flight rules, the landing pad finish, the core/rim scoring and misses, the shuttle and the base-jump markers.
+- **Races only:** vehicles (cars, jet skis, jets), laps, many players ranked against each other live, grid starts.
+- A race gate is the same gate with a bigger radius and a vertical limit; a skydive ring is a gate with the full 3D facing. So `Gate` carries a `radius` and a `facing` vector, nothing skydive-specific.
+
+#### Performance
+
+- **Rings:** one `InstancedMesh` per course with at most three rings visible (next, after next, a faint far one), about 100 triangles each, one draw call, no lights (the point-light pool re-keys every shader if it changes, `lightKeyChanges` must stay 0), glow by emissive and a billboard halo. Created when a run arms and disposed through the world session when it ends or you leave the room.
+- **Markers:** the start pads and boards sit away from the Low perf spawn positions; each is under 2 draw calls and loads on approach (nothing in the first download, Medium's 15 MB gate is untouched).
+- **Streaming is the real risk.** A wingsuit crosses cells at 42 to 60 m/s, faster than any ground play, and drop courses fly over the whole bay. Cell loads and the sea LOD must keep up from 400 m without hitches. Before building the long drops, measure current wingsuit streaming in a real browser with `?stats` (existing wingsuit flights are the baseline). The Low triangle cap (800k) applies to the view from 400 m down; if it blows, long courses get a shorter drop height on Low, not a higher budget.
+- **Server:** no new per-tick cost beyond the runners' gate test. The shuttle is one scripted aircraft per room, off when empty.
+- **Tests:** unit tests for the segment crossing (including a 60 m/s dive that would tunnel a point test), run lifecycle, medals, course validity (the checks above); an e2e with two real clients on a base-jump course; screenshots of rings, HUD and the landing pad in the real game (the quality rule).
+
+#### Rough size
+
+About 8 to 10 days of thread work in 4 PRs, less if the gate module is already in from the races:
+1. **Shared course module** (gates, crossing test, run tracker, events, protocol, tests): 1.5 days. Shared with races.
+2. **Skydive system and courses** (server system, the 4 courses, medals, leaderboard, wallet): 2 days.
+3. **Client** (rings, HUD, arrow, markers, pad, phone prompt, sounds, minimap): 3 days.
+4. **Drop shuttle and tuning** (scripted Black Hawk, helipads, flying every course with screenshots, streaming check): 2.5 days.
+Phase 2, not counted: jet run courses (fuel gates), ghost replay of your best run, group "last one down" mode.
+
+#### Open questions (recommendations first)
+
+1. **Drop height.** 400 m (about 45 s of free fall, and a glide of well over a kilometre). Check the sky, fog and sea at that height first; if the world has a height cap, stay under it.
+2. **Is landing on the pad part of the run?** Yes: it makes the parachute matter and it's the satisfying end. The 60 s grace stops a hard-to-reach pad from voiding a good run.
+3. **Does a missed ring fail the run?** No, +2 s and no gold. Failing on a miss feels bad on a phone.
+4. **Can you open the chute mid-course?** Yes, it's slow and will lose the medal on time alone, so no rule is needed.
+5. **Payouts.** $500 / $1,500 / $4,000 first clears, $100 repeats on a 5 minute timer. Tunable in one table; the owner's call on what feels right against the other money loops.
+6. **Ring size setting (Normal / Large).** Skip for v1; ship one phone-friendly size and add the setting if playtests show it's needed.
+7. **Do police react to a wingsuit pilot over a crime scene?** No: heat 0 on these courses, no change to police.
+8. **Player-made courses.** No. Hand-authored only; user-submitted course data would be untrusted input (rule 9) and is a feature-request-sized project.
+9. **Who builds the shared module first, races or skydive?** Whichever gets the go first; the module is the same either way, and the races spec recommends stunts, then races, so the gate code will likely land with races.
+10. **Jet run in v1?** No, phase 2. Jet fuel (12 s) makes the course design its own problem and the base jumps and drops already show off the wingsuit.
+
+### Stunt jumps and checkpoint races (spec, not built)
+
+The owner's pick (2026-12-04): ramps placed around the city that pay cash for a clean jump, and checkpoint races for cars, jet skis and aircraft that friends can join. **Spec only. Nothing here is built until the owner says go.** Skydiving rings are a separate thread and will reuse the gate code described below.
+
+**Today.** Drawbridge leaves already launch cars (`shared/vehicle.ts` `launch()`, tumble flight, wheel-spring landings, about 27 m past the tip at 80 km/h and 66 m flat out), and `client/src/car-landing.ts` reads the sim's vertical speed for touchdown. Aircraft, boats and the jet wing exist. There is no shared "gate" or race concept, no timing, and no stunt scoring. Ramps are not ground: the sim only knows paving, sand and grass, so a new ramp needs a collision surface (see server design).
+
+**Gameplay loop: stunt jumps**
+1. About 10 stunt ramps around the map (a bridge lip, a quay ramp, the causeway rise, a rooftop-to-lot gap, a beach dune, a military runway ramp, a jet ski jump on the bay). Each has a launch zone, a landing zone, and a minimum distance. On the map they show as a faint "stunt" icon; a ramp's own paint (chevrons) marks the line.
+2. Hit the launch zone fast enough, fly, and land inside the landing zone on the wheels (or on the hull, for a jet ski) without crashing, rolling or being destroyed. That is a **clean jump**. Pay is by distance and airtime: `cash = round(base + distance * k)`, e.g. $100 at the minimum rising to about $500 for a long one, paid through the wallet. Bonus: +25% for a landing within a tight "bullseye" zone.
+3. **Slow-mo is a camera effect, not a sim change** (the server is authoritative, and slowing the sim would desync everyone): at launch the local player's camera pulls out to a cinematic chase, the sound low-passes and the view eases to about 0.35x *drawn* time for the effects and camera only (debris, particles, camera move). The car itself keeps its true speed. Anyone can skip it with a setting ("Stunt camera: off").
+4. **Unique stunt tally:** each ramp pays full cash once per player per session and a quarter on repeats. A "Stunts 4 / 10" counter shows on the map screen and a short banner on each success. Completing all ten pays a bonus ($2,000, a tunable). Signed-in players keep the tally on the account through the same interface as `Wallet` (a `StuntLog` the persistence layer can hook into); guests keep it for the session. v1 ships session-only unless the owner wants accounts now.
+5. Jumps count for any ground vehicle, bikes, and jet skis. Aircraft don't count (they fly).
+
+**Gameplay loop: races**
+1. **Four routes to start**, each with a start line (a ring and a timer board), 8 to 14 gates, and a finish:
+   - **Harbor Loop** (cars): a loop through the mainland streets and over the causeway.
+   - **Quay Sprint** (cars, short): a fast point-to-point along the East Quay and the Lantern Point road, with one stunt ramp in it.
+   - **Bay Dash** (jet skis and speedboats): around the bay's buoys and under the bridge.
+   - **Skyline Run** (aircraft: Black Hawk, Apache, F-35B, jet wing): from the military base up the coast, through the casino tower's gap and back, with gates in the air.
+2. **Join:** drive, ride or fly into a route's start ring in an eligible vehicle. A prompt reads "Race: Harbor Loop. Wait for racers (2 / 10)" and starts a **30 s lobby timer**; each new racer resets it to at least 10 s, and the race starts at zero (or at once if the room's racers all press ready). One racer is a **time trial**: same rules, no opponents, kept as a personal best. Other players see the ring pulse and a countdown above it, and the room can see "Harbor Loop race starting" in the event feed, so friends can pile in. Max 8 racers per route per room.
+3. **Race:** a 3-2-1 countdown with everyone held on the line (inputs ignored until GO). Gates are rings you must pass through in order. The next gate is lit, the one after is dim; a HUD shows the position (3rd of 6), lap time, checkpoint count and an arrow to the next gate. A gate missed isn't counted until you go back through it; there is no teleporting you forward. Laps: 1 for most routes (Harbor Loop can be set to 2).
+4. **Finish and prizes:** the first through the last gate wins. The purse is paid by the server through the wallet when the race ends: 1st $1,000, 2nd $500, 3rd $250, with a participation $50 for finishing. A time trial pays $200 on beating the posted target and $0 otherwise, so solo laps can't be farmed (also capped to one pay per route per 5 minutes). The race ends 30 s after the winner finishes: whoever is still out is DNF. A results board shows names, times and positions; the best time per route in the room's session is shown at the start line board.
+5. **Rules:** leaving your vehicle class for more than 10 s, dying, or driving more than 150 m off the route DNFs you. A destroyed or flipped vehicle gets a "Reset" (hold, 3 s) that respawns it at the last gate facing the next one, costing 5 s. No weapons restrictions in v1 (free roam is a sandbox; the police can still chase you). Ramming is allowed.
+
+**Controls**
+- Nothing new is needed to race: driving into the ring joins. A **Quit race** and a **Reset** action are held keys on desktop (a free key chosen at build time, and shown through `input-hints.ts`, never named by hand) and two small buttons on a phone shown only while racing (QUIT, RESET), each in the touch layout like the other contextual buttons. Prompts say "Drive into the ring to race" on every device.
+- The slow-mo stunt camera is automatic. No input.
+- Everything a prompt names has a phone control, as the rules require.
+
+**Server and network design** (Online-ready rules apply)
+- `shared/world/stunts.ts`: the ramp table (id, launch zone as an oriented box, landing zone, min distance, name) and `shared/world/races.ts`: the route table (id, name, vehicle classes, gates as a position, a facing (the pass direction) and a radius, laps, start line, purse). Both are constants and pure lookups, no state. A test checks every gate and ramp sits on a valid surface (ground, water or air) and that routes' gates are in a sane order and spacing (each within a max step).
+- `shared/stunt.ts` and `shared/race.ts`: pure logic, deterministic, no wall clock (ticks). `crossedGate(prev, next, gate)` is a **swept test**: the segment from last tick's position to this tick's crosses the gate's plane inside its radius in the right direction, so a fast jet can't skip a ring between ticks. Stunt detection is a small state machine per vehicle (grounded, launched from ramp N, airborne ticks, landed ok/crashed).
+- **Ramps as ground:** the cheapest correct approach is to model each ramp as a shared wedge in the same collision data the drawbridge leaves use, so prediction and the server agree. The sim's `launch()` already handles the departure from a raised surface; the spec reuses it and the existing tumble flight and landing code. A prototype step in the build must confirm cars leave a wedge at the right angle without a client misprediction, before more ramps are added. This is the main technical risk.
+- `server/src/stunts.ts` and `server/src/races.ts`: room-owned (`Stunts`, `Races`) with `dispose()`, `step(tick)`, a per-room list of active races (route, state lobby/countdown/running/done, racers with `lastGate`, `finishTick`, `dnf`), built from the room's options and disposed through the room. No module state. Per tick work: for each racer (up to 8 per active race, at most a few per room) one swept segment test against the next gate only; for each vehicle near a ramp zone a few comparisons. Players only count if in a vehicle of the route's class (the server knows the vehicle).
+- **Authority:** the server decides everything: join, gate passes, finish order, payouts. The client sends only `RaceAction` (quit, reset, ready). Positions come from the server's vehicles, never from client claims. Payouts go through `Wallet.give` with a reason string. Replays of an action are idempotent (the reset has a cooldown, quit twice does nothing).
+- **Messages** (two or three, appended at the next free type, with round-trip tests and a protocol bump taken last on a fresh rebase because sibling threads bump too): `RaceState` (server to racers in that race, and to nearby players for the lobby board: route, state, countdown ticks, your next gate index, your position and lap, racer count, plus a result board on finish; names ride in event messages, not the 15 Hz snapshot), `RaceAction` (client to server), `StuntEvent` (server to that player: ramp id, result, distance, cash, tally). A single bit in the player snapshot marks "racing" so other clients can show a tag over racers (no strings). Late joiners get the active race list in the Hello (one small table).
+- Disconnects: a racer who drops is DNF'd after the 30 s reconnect grace; a resumed player is back in the race if it still runs.
+- No database or network calls in the tick. Account saves for the stunt tally and best times are async and batched.
+
+**Client**
+- `client/src/gates-view.ts` (shared by the skydiving thread): a gate is one **instanced torus ring** (about 48 triangles) with an emissive material and a scrolling stripe, no lights (the fixed point-light pool must not change, `lightKeyChanges` stays 0). Only the next 3 gates of the player's race, plus start rings within about 150 m, are instanced. Other racers see the same rings. Gate pass: a quick pulse and a sound.
+- `client/src/race-hud.ts`: position, lap and gate counters, lap time, an arrow, the countdown and the results board. `client/src/stunt-view.ts`: the banner, the tally, the stunt camera ease.
+- Ramp meshes are plain merged world geometry built in code from the ramp table (a ramp is a few hundred triangles: a wedge, chevron paint, side rails), in the cell of its position so they stream in and out with the world. Map: `mapPois` entries "Stunt" (ramps) and "Race" (start lines), placed from the layout (`shared/world/map.ts`).
+- Audio: engine and a whoosh for the camera, a start tone, a gate beep, a cheer for a win. Free CC0 samples; each recorded in `CREDITS.md`.
+
+**Performance and budgets.** Server: a handful of swept tests per tick plus a state machine per vehicle near a ramp, expected under 0.02 ms at 10 players, gated by the existing perf job. Client: rings are one instanced draw call, ramps merged per cell. The Low tier sits near its 800k triangle budget at the spawn, so no ramp or start line goes in the spawn view: all routes begin out of the spawn's camera range (the same gating as the sea and street content, `#636` and `#649`). Any addition that does enter a Low spawn view is paid for by a matching cut. No budget is raised and the 300 draw-call budget stays under main's 270.
+
+**Tests**
+- Shared: `crossedGate` (fast crossings, wrong direction, skipping, edges of the radius), stunt state machine (clean, crash, roll, too short, wrong vehicle), ramp and gate tables sane, codec round trips.
+- Server: join and lobby timer, countdown holds inputs, order of gates enforced, finish order and payouts (once), DNF rules, reset and quit, dispose, time-trial payout cap, a stunt pays once then a quarter, aircraft don't count for stunts.
+- E2E (real clients): two clients enter a route's ring, race starts, both pass the gates (scripted driving, the slow software renderer), the winner is paid and both see the result board. Screenshots: a ramp by day and night, mid-jump with the stunt camera, a gate ring, the lobby ring, the race HUD on desktop and phone, the results board.
+
+**Open questions for the owner, with my recommendations**
+1. **Prize sizes:** $1,000 / $500 / $250 for a race, $100 to $500 per jump. Right against the bank heist and casino? Recommended: start here, tune from play.
+2. **Entry fee:** free to enter (recommended) or buy-in with a pot? A buy-in makes races feel serious but locks out broke players; skip in v1.
+3. **Session or account tallies:** keep stunt tallies and best times per session in v1 (recommended) and move to accounts later through the persistence interface.
+4. **Aircraft routes:** include Skyline Run in v1 (recommended, it is the showpiece, and the gate code is shared with skydiving), or cars and boats first?
+5. **Police during races:** leave police on for racers who have turned them on (recommended, it is the player's own setting) or pause heat for racers?
+6. **Slow-mo:** camera-only at 0.35x drawn time (recommended) or none?
+7. **Race lobby size:** 8 racers per route, min 1 (time trial). OK?
+8. **Build order:** ship stunt jumps first (one thread, a few days, and it proves the ramp collision), then races in a second PR on the shared gate code. Recommended.
+
+**Rough size.** About 5 to 7 days for one thread, in two PRs. Stunts (ramp collision prototype, table, state machine, server hook, banner and camera, map icons, tests, screenshots): 2 to 3 days. Races (gate math, race server, messages, instanced rings, HUD and phone buttons, four routes, e2e and screenshots): 3 to 4 days. Risk: medium. The ramp-as-ground collision and prediction is the only unknown; routes through the air need playtesting for fairness; and the protocol bump will conflict with sibling threads, so the message types and version are taken last on a fresh rebase.
+
+### Player bounties (spec, not built)
+
+The owner asked for a spec on 2026-12-04 (idea 1 of the "cheap wins" list). **Spec only. Nothing here is built until the owner says go.**
+
+**Idea.** In a Free Roam room the player who is winning gets hunted. Kill streaks and kill totals put a cash bounty on someone's head, the bounty grows while they stay alive, everyone sees who it is and where, and whoever kills them collects it. It is a catch-up mechanic as much as a reward: the leader becomes the target.
+
+**Where it runs.** Free Roam rooms only (`mode === 'free'`, including the military start). Zombie rooms are off: kills there are zombies and the points shop already pays. Needs at least `BOUNTY_MIN_PLAYERS` (2) humans in the room, or there is nobody to claim it.
+
+**Gameplay loop**
+1. A player's **streak** is player kills since they last died (NPC and animal kills don't count, so nobody farms pedestrians). Player kills are those `Room.tallyOf(attacker).kills++` already counts, taken in the same `combat.onDeath` hook.
+2. At **3 streak kills** (`BOUNTY_STREAK_START`) a bounty is placed on them: $1,000 to start. Each further kill adds $500, and each minute alive on the board adds $100, capped at $10,000 (`BOUNTY_CAP`). All numbers are constants in `shared/bounty.ts`.
+3. Only one **top bounty** is public at a time (the largest). Others that qualify are kept silently and take over when the top one is claimed or the holder leaves. This keeps one clear target and one marker.
+4. **Everyone** gets an announcement banner ("BOUNTY: Dana, $1,500") and sees a marker on the minimap and full map and a gold skull-and-arrow over the target in the world. The target gets a warning toast ("You have a bounty: $1,500") and a HUD chip with the amount, and is **not** shown their own marker.
+5. **Claim:** whoever kills the target is paid the whole amount by the server, with a banner for the room ("Dana claimed Sam's $1,500 bounty"). Kills by explosion, car, fall or fire credit the attacker through the same `attacker` id combat already tracks, so they count. A death with no player attacker (suicide, drowning, NPC, zombie) pays nothing and **clears** the bounty.
+6. **Survive:** the target can also lose the bounty by leaving the room (it vanishes, no payout) or by dying to nobody. There is no payout for surviving in v1 (see open questions).
+7. A claimed bounty resets the target's streak, and the claimer starts their own streak at 1, so a revenge chain is natural.
+
+**Anti-abuse**
+- **No bounty trading.** The claimer can't be the target's friend-list entry or the same account (a signed-in player's friends are known to the server): a kill on a friend pays nothing and the bounty stays. Same account on two sockets is already refused by room joins.
+- **Spawn and respawn protection** already exist; kills inside them don't count toward the streak.
+- **Kill-trading cooldown:** the same victim killed again by the same attacker within 60 s doesn't add to a streak or place a bounty (stops two friends farming each other).
+- **Min lifetime:** a bounty can't be claimed in the first 10 s after placement, so a kill that places it and a teammate's kill in the same breath don't double-pay.
+- Cash is paid through the existing economy (`Economy.pay`) and so through the account `Wallet`; the bounty money is **new money** in v1 (not taken from the target), which is simplest and keeps targets from going negative. See open question 3.
+
+**Controls and phone.** There are **no new controls**. Bounties are information, not an action, so nothing needs a phone button.
+- Banners and the target chip are text/HUD only. Any hint that names a key goes through `input-hints.ts` (`pressHint`), though none is planned. The map marker works on touch exactly like the existing minimap (tap MAP to open the full map).
+- The HUD chip is small (top centre under the wanted stars) and has to clear the iPhone notch and the PUBG-style controls: it sits in the safe area, not over the thumb zones. Checked on a phone-sized viewport.
+
+**Server and network design** (Online-ready rules apply)
+- `server/src/bounties.ts`, a room-owned `Bounties` class like `Drinks`: `streak` per player id, `board` (candidates with their amount and `placedAt` tick), and the public `top`. It takes `{ pay(id, amount), isFriend(a, b), now(): tick }` in its constructor, so no process globals. A `dispose()` is added to the room's disposal path.
+- **Hooks into existing code:** `combat.onDeath` in `Room` (already there for tallies) calls `bounties.killed(victim, attacker, tick)`; `Room.removePlayer` calls `bounties.left(id)`. Nothing else changes in combat.
+- **Growth** runs from the existing once-per-second step, not every tick. No database or network calls in the tick (rule 7). Bounties are **session-only**: not saved to accounts. Only the cash paid out goes through the `Wallet`.
+- **Message:** one new server-to-client message, `BountyState`, appended at the **next free message type taken last, on a fresh rebase** (siblings are adding messages and a protocol bump too; today's highest is 32 `Topple`, `Join` is 64). Body: `kind u8` (0 = state, 1 = claimed, 2 = cleared), `target u16` (0 = none), `amount u32`, and for claimed also `killer u16`. Sent to the whole room on change only (placement, growth each ~5 s while a bounty is live, claim, clear) and as a **baseline to a joiner**. Round-trip test in `shared/net`. Names are not on the wire: the client resolves ids through the roster it already has (rule 6, no strings in the snapshot).
+- **Marker position:** none sent. The client already interpolates every player in range from snapshots, so the marker follows the target. For a target out of snapshot range, the full map needs a position, so `BountyState` carries a coarse `x i16 / z i16` (4 m cells, refreshed each growth update, about 3 s stale), enough for a map pin and an arrow at the screen edge.
+- **Authority:** the client never says who claimed what; the server decides from the kill. A forged message does nothing (the client sends none).
+- **Tick cost:** one map lookup per player death and a loop over at most a handful of board entries once per second. Immeasurable against the budget, but a `perf:server` run with 10 bots is part of the PR.
+
+**Client**
+- `client/src/bounty-view.ts`, a world-session system that disposes with the world (rule 8): handles `BountyState`, draws the in-world marker (a billboard sprite from the existing HUD marker atlas, no new texture), adds the pin to the map (`map-ui.ts` already draws pins; a `bountyTarget` is one more layer, recoloured gold), and drives the banners and chip through `hud.ts`'s toast.
+- Marker occlusion: shown through walls with a distance fade (the point is to find them), capped to one sprite so it adds one draw call.
+- The banner reuses the toast; the claim banner is longer and uses the cash colour.
+- Sound: a short sting on placement and a till bell on claim, reusing existing CC0 samples if one fits. Any new sample is added to `CREDITS.md`.
+
+**Assets.** None new. One sprite from the existing atlas, one HUD chip in CSS, existing audio. No models, so no new texture memory and no change to the asset manifest.
+
+**Performance.** One marker sprite and one map pin: well under one draw call to the Low budget (the spawn view stays under the 300 cap and main under 270). No lights are added (`lightKeyChanges` stays 0). No budget is raised. Medium first-download size is unchanged (no new assets). Server cost is above.
+
+**Tests**
+- Shared: constants, the amount curve (`bountyAt(streak, secondsAlive)` monotonic and capped), the codec round trip for every kind, truncation and a bad kind.
+- Server (`bounties.test.ts`, `room.test.ts`): a streak of 3 places $1,000; each kill adds $500; time adds $100 a minute; the cap holds; a claim pays once and clears the board; an NPC kill doesn't count; a friend kill pays nothing; a repeat victim inside 60 s doesn't count; a target who leaves clears it; the next-largest bounty takes over; zombie rooms never run it; a joiner receives the baseline; a death with no attacker clears without paying.
+- E2E: two real clients (plus a bot for the third kill): the bounty banner appears on both, the marker shows on the non-target and not on the target, the kill pays the claimer's cash and the claim banner shows. Screenshots: marker in the world, minimap pin, full map, target warning chip, claim banner, and all of it on a phone viewport.
+
+**Open questions for the owner (recommended answers first)**
+1. **Trigger:** 3-kill streak (recommended) or most kills in the room? A streak rewards skill in the moment; "most kills" makes one early leader a target forever. Recommended: streak, and a second tier for the room's overall kill leader later if wanted.
+2. **Who sees the marker:** everyone, including the target's friends (recommended, simplest), or only non-friends?
+3. **Where the money comes from:** new money (recommended, so the target never loses cash and there is no griefing) or taken from the target's wallet (more tension, more complaints)?
+4. **Survival reward:** none in v1 (recommended). A payout to a target who survives five minutes is a good follow-up but invites hiding in a boat or a locked room.
+5. **Hiding:** should a bounty target be revealed even in the casino, a mansion or on the military base? Recommended: yes, marker always on, since an unkillable hiding place would break the game. (Casino and base protections stay.)
+6. **Police stars:** keep bounty and heat separate (recommended). A claim is a normal murder for the police system.
+7. **Cap:** is $10,000 right against the other money sources (bank heist, safes, casino)? Recommended: start at that and tune after a play test.
+8. **Opt-out:** a "bounties on/off" room setting is not planned. Recommended: no, they are part of Free Roam.
+
+**Rough size.** About one to one and a half days for one thread: shared constants and codec with the protocol bump (two hours); the server `Bounties` class, room hooks and tests (half a day); the client marker, map pin, HUD chip and banners with phone checks (half a day); the e2e and screenshots (two hours). **Risk is low.** No new assets and no per-tick cost. The one real risk is the message type and protocol number clashing with the sibling threads' work (races, armored truck, photo mode and skydiving), so take the number last on a fresh rebase.
+
+
+### Photo mode and kill cam (spec, not approved to build)
+
+The owner's pick from the cheap-wins list (2026-12-04): freeze the action, fly a camera, take a screenshot you can share, and a replay of how you died. **Spec only. Nothing here is built until the owner says go.** Both halves are client features: the server stays authoritative and gains one small event.
+
+**Honest limit first.** This is an online game, so there is no real pause. "Freeze" means *your screen* stops advancing while the server keeps simulating, and your character stays in the world, standing still and vulnerable. Everything below is built around that.
+
+**Phases**
+- **K0 Photo mode core:** enter and leave, frozen view, free camera, hide the HUD, capture to a file. Phone controls included.
+- **K1 Kill cam:** a short replay of your last seconds on the death screen, with the killer's name and weapon.
+- **K2 Photo polish:** depth of field, a few colour looks, a frame guide, the game's mark in a corner, share sheet on phones.
+- **Later (not v1):** clips (a replayed kill cam saved as a short video), a gallery of your shots, uploading to a shareable link.
+
+**K0. Photo mode**
+1. **Enter.** A key on desktop, an entry in the ☰ menu on phones (the HUD has no spare corner). Not available while dead, in a vehicle that is moving fast, in a casino game or a mini game that holds your input, or while under attack. It is a state of the client's input layer, not a new game mode.
+2. **What freezes.** The client stops advancing its interpolation clock, so other players, traffic, water, particles and animation hold still. The camera is free and detached from your character, within a leash of 40 m from where you stood (so it can't scout the map for a rival). Day and night, and wind, hold with the frame.
+3. **Your character** stands still and shows a small camera icon over its head to other players. The server marks you "photographing" (one bit in the player flags). If you take any damage, photo mode ends at once and the death or hit plays normally. No invulnerability: that would be an exploit.
+4. **Controls.**
+
+| Action | Keyboard and mouse | Phone |
+| --- | --- | --- |
+| Enter or leave | one key, picked from the free ones and printed by `input-hints.ts` | ☰ menu: Photo mode; a close button on screen |
+| Look | mouse | right-side drag |
+| Move the camera | WASD, Q and E for down and up | left floating stick, two buttons for down and up |
+| Speed | Shift for fast, Ctrl for slow | a slow/fast toggle |
+| Zoom (field of view) | mouse wheel | pinch |
+| Roll | two keys chosen at build time from the free ones | a roll slider in the tool strip |
+| Hide or show HUD and names | H | toggle in the tool strip |
+| Take the picture | click or Enter | a large shutter button |
+
+   Every prompt goes through `input-hints.ts` (`pressHint` and friends); no key is named by hand, and a test already fails on raw key names. Every action above needs a phone control, and the shutter and stick must clear the notch corners.
+5. **Capture.** On shutter, render one frame at the capture size into an offscreen render target (the same `renderer` plus `readRenderTargetPixelsAsync` path `main.ts` already uses for the tower window views), encode as PNG or JPEG on a canvas, then hand it to the browser. This avoids `preserveDrawingBuffer`, which would cost every frame, and avoids the WebGPU canvas being cleared before `toBlob`. Capture size: the display size at the tier's resolution cap by default; an optional 2x "high-res" that is allowed only where the render target fits (16 MB at 1080p half-float, about 66 MB at 4K). Low tier: no high-res option.
+6. **Delivery.** Desktop: a download (`game-photo-<time>.png`) and a copy-to-clipboard button. Phone: `navigator.share({ files })` where the browser supports it (iOS and Android Chrome do), otherwise the picture opens in a full-screen preview to long-press and save. No server upload in v1: it costs storage, moderation and bandwidth on a 0.5 CPU box, and none of it is needed to share a screenshot.
+7. **Privacy.** Player names are on by default only if "Show names" is on; a toggle hides every name tag and the map. The filename and image carry no account, room or position data.
+
+**K1. Kill cam**
+1. **When.** On death, after the MOGGED text has been on screen for about 1.2 s, the view cuts to a replay of the last 4 s from a low cinematic angle behind and above the victim, at half speed for the final second, with "KILLED BY <name> · <weapon>" under it. Any press skips to the respawn. It never delays respawn: it plays inside the existing wait and ends when respawn is available.
+2. **Self-kills and non-player kills** (a fall, drowning, a zombie, the police, a vehicle with no driver): the replay plays the same way and the caption names the cause ("Fell", "Zombie", "Police"). Zombie rooms: off by default, because deaths come quickly and in bunches.
+3. **How it works, client side.** The client already holds a short buffer of recent snapshots for interpolation (about 100 ms). Add a **ring buffer of the last 4 s of decoded snapshots** (15 Hz, 60 slots, preallocated and reused, so no per-frame allocation). The replay is the same view code driven from that buffer instead of the live one, with the camera placed by a small shot director (the victim, the killer if they are in the buffer, the bullet's line if known). Nothing is re-simulated, nothing goes to the server, and no extra server CPU is spent.
+4. **Limits of that approach, stated plainly.**
+   - The buffer has only what the client was *sent*, and interest culling drops far entities. A sniper beyond the cull range is not in it: the cut then shows the victim alone and the caption names the killer. This is fine, and matches what the player could have seen.
+   - Debris, gore and particles are client-side effects that were not recorded, so a replayed explosion shows the entities but not the exact fragments. K1 replays them by re-running the seeded events that are already deterministic (destruction events carry seeds), and anything not seeded is left out. This is the biggest visual risk: it may look a little bare, which is why the replay is short and cut with a fast fade.
+   - The first-person viewmodel and weapon sounds are not replayed; a short whoosh and the death sting play instead.
+5. **Protocol.** The server already knows the attacker (`attacker` is passed through damage and blast calls in `combat.ts`, `charges.ts`). It does not tell the victim. Add one event, `Death`: victim id, killer id (0 for none), cause code, weapon id. It goes to the victim and to nobody else, so it adds no snapshot bytes and no strings: the killer's name comes from the roster the client already has. This is a new message type and a protocol bump with a round-trip codec test, so the K1 PR carries the `full-ci` label once it is otherwise done.
+6. **Phone.** No controls: it is a view. A skip button in the corner, labelled through `input-hints.ts`.
+
+**K2. Polish**
+- Depth of field and a subtle vignette, **photo mode only**. Medium and High: a half-resolution bokeh pass built lazily on entering photo mode and released on leaving, so it costs nothing in play. Low: none.
+- Four colour looks (natural, warm, noir, vivid) as a final grade on the capture and the live preview; a rule-of-thirds guide; an optional 16:9 or 9:16 crop frame for social sharing.
+- A small, optional corner mark with the game's name from the single config string (never hard-coded; the name is going to change).
+- Time-of-day is fixed in a room (`FROZEN_DAY_HOUR` unless `DAYNIGHT=1`), so there is no sun slider in v1. A local lighting preview is a later idea.
+
+**Technical constraints**
+- **Rendering:** capture must not add lights or swap the environment (fixed point-light pool: any re-key blacks out the world; `__game.lightKeyChanges` must stay 0). The bokeh and grade passes are post passes only. Pipelines build async, so any first-use bake sits inside `withSyncPipelines`, and the photo mode pass is warmed on the loading screen of its first use, not at the shutter press. WebGPU allows 8 vertex buffers per mesh: no new meshes are added.
+- **Streaming:** a free camera can look at cells that are not loaded. The leash (40 m) keeps it inside the radius streamed for the player; cells are not force-loaded for it.
+- **Lifecycle:** the photo state, the ring buffer and the pass are owned by the world session and torn down with it, so leaving a room returns to the home screen without a reload. Dropped clones call `releaseClone()`.
+- **No server tick cost:** photo mode adds one flag bit; the kill cam adds one event per death.
+- **Performance:** never raise budgets. While frozen the frame cost is the static scene plus the pass, no worse than standing still. Measure the capture spike (the render target at capture size) on the Medium tier and a phone, and keep the ring buffer under 4 MB, with a unit test that it allocates nothing after warm-up.
+
+**Tests.** Vitest: the ring buffer (order, wrap, no allocation), the shot director's camera placement, the `Death` codec round trip, the photo-mode leash. Playwright (real clients, `?play`): enter photo mode, move the camera, take a shot and check the blob is a decodable PNG of the expected size, another client sees the camera icon and a hit ends it; kill a bot, check the kill cam caption names it. Per the quality rule, check both in the real game with screenshots: a framed photo at Medium and on a phone viewport, and a kill cam frame.
+
+**Open questions, with recommended answers**
+1. **Can you photograph while others can shoot you?** Recommend yes, with no invulnerability and an auto-exit on damage. Reject a pause or invulnerability: both break the shared world.
+2. **Free camera leash.** Recommend 40 m with no collision, so the camera can pass through walls (simpler, and lets you shoot interiors). Alternative: collide with the world.
+3. **Share to a link?** Recommend no in v1, share sheet and download only. Uploads need storage and moderation. Revisit with the feature-request system's account storage.
+4. **Kill cam on by default?** Recommend yes in Free Roam, off in Zombie Survival, with a setting.
+5. **Kill cam replay or live follow of the killer?** Recommend the replay above. A live follow of the killer is simpler but spoils where they are hiding, which the replay does not (it shows only what you were sent).
+6. **Show the killer's position to the victim?** Recommend no (it would let a dead player relay it to a living friend by voice). The replay's camera stays on the victim.
+7. **Watermark.** Recommend an off-by-default corner mark, configurable from the one name string.
+8. **Photo key.** `P` is police, `Tab` is holsters, `J`, `K` and `L` are drones. Recommend a free key chosen at K0 build time from `input.ts` and never named by hand.
+
+**Rough size.** K0 about two to three days, medium risk (the capture path on WebGPU and iOS Safari is where surprises live). K1 about two days, medium risk, `full-ci` label for the protocol bump. K2 about a day. The first useful version (K0 with desktop and phone controls, then K1) is about five days.
 
 ## Risks
 

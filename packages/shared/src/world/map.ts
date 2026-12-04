@@ -79,8 +79,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   const island = land('Military island');
   if (island) out.push({ id: 'military-base', kind: PoiKind.Base, name: 'Naval Air Station', note: 'restricted', x: island.east - 4, z: (island.north + island.south) / 2 });
 
-  // The two eastern islands: each marked where a boat lands, until the highway reaches them.
-  if (land(ISLA_LARGA.name)) out.push({ id: 'isla-larga', kind: PoiKind.Park, name: 'Isla Larga', note: 'by boat for now: the highway is coming', x: ISLA_LANDING.x, z: ISLA_LANDING.z });
+  // The two eastern islands, each marked on its west shore (the airport island is reached by boat until its bridge is built).
+  if (land(ISLA_LARGA.name)) out.push({ id: 'isla-larga', kind: PoiKind.Park, name: 'Isla Larga', note: 'east over the Isla Bridge: streets, nothing built yet', x: ISLA_LANDING.x, z: ISLA_LANDING.z });
   if (land(AIRPORT_ISLAND.name)) out.push({ id: 'airport-island', kind: PoiKind.Park, name: 'Airport island', note: 'by boat for now: bare ground', x: AIRPORT_LANDING.x, z: AIRPORT_LANDING.z });
 
   const hasHarbor = !!land('Harbor Key');

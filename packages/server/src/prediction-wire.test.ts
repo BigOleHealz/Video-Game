@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BOAT_ID_BASE, Buttons, CITY, decode, encode, initPhysics, MessageType, Predictor, quantizeInput, Simulation, MAINLAND, TICK_DT, type InputCommand, type SnapshotMessage } from '@game/shared';
+import { BOAT_ID_BASE, Buttons, CITY_WITH_BASE, decode, encode, initPhysics, MessageType, Predictor, quantizeInput, Simulation, MAINLAND, TICK_DT, type InputCommand, type SnapshotMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -18,7 +18,8 @@ function largestCorrection(frameInterval: number, oneWay = 0.075, script: Script
   const a = room.addPlayer();
   room.addPlayer();
   if (start) room.sim.setPlayer(a.id, { x: start.x, y: 0, z: start.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
-  const client = new Simulation(start ? CITY : MAINLAND);
+  // The client has the room's world, as a real one does (the Isla Highway crosses the east promenade these scripts use).
+  const client = new Simulation(start ? CITY_WITH_BASE : MAINLAND);
   if (start) client.spawnVehicles();
   prepare?.(room.sim);
   prepare?.(client);

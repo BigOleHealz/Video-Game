@@ -12,6 +12,11 @@ Three new places the owner asked for on 2026-12-04, each built as a group of sma
   - **What it cost:** the reef wall's far ring is coarser on Low (9 m, was 6) and High (5.5 m, was 4) to hold their triangle budgets on a perimeter two fifths longer.
   - **Not measured yet:** draw calls, frame time and server memory with the wider sea and the bare islands. Nothing here has been seen in a browser.
 
+- **The Isla Highway reaches Isla Larga** (`isla-larga.ts`: `ISLA_BRIDGE`, `ISLA_ROADS`, `withIslaRoads`). The mainland's street -9 runs on east across the bayfront promenade, over a 133 m bascule bridge (the fourth, built by the same `bridge.ts` as the others) and through the island to its east avenue. The island has a first grid: avenues at x 216, 301, 386 and streets at z -110, -9 (the highway) and 100. Traffic, signals, lamps and map routes follow from the layout's roads, so cars already cross and circulate.
+  - **It is two lanes, not a wide highway yet.** `lanes.ts` lays one lane each way whatever a road's width. A four-lane carriageway, an elevated section down the island and ramps need the lane builder changed first: that is the next highway step.
+  - **Traffic is spread thinner.** The 48-car cap is unchanged, over about twice the road.
+  - The prediction tests' client now has the room's world (it had the bare city, which only mattered once a road crossed the east promenade).
+
 ## What has to be settled first
 
 - **Room in the sea: done for groups B and C** (see above). Group A's private island still needs a place.
@@ -44,9 +49,9 @@ A small resort island with no bridge. Fourteen PRs.
 A long island with room for a large city, joined to the existing city by a highway. Seventeen PRs.
 
 1. ~~Wider sea bounds and the island's land.~~ Done (with the airport island's land).
-2. Highway: the bridge from the existing road network, the elevated road down the island, on and off ramps.
-3. Traffic on the highway and back (lanes and routing).
-4. Street grid for the neighbourhood off the highway.
+2. Highway: ~~the bridge from the existing road network~~ and a first street grid (done, two lanes). Still to do: four lanes, the elevated road down the island, on and off ramps.
+3. ~~Traffic on the highway and back.~~ Done with the roads; more cars need the cap raised and measured.
+4. Street grid for the neighbourhood off the highway (the first three avenues and streets are in; side streets come with the homes).
 5. Homes.
 6. Businesses (storefronts, a fuel station).
 7. Sports complex and fields.
