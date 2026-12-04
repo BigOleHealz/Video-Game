@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   BOAT_PACKAGE_REACH,
+  boatSpec,
   Buttons,
   buyerSpots,
   carryHeat,
@@ -115,6 +116,30 @@ describe('drop planning', () => {
     const spots = buyerSpots(CITY.lands);
     expect(spots.map((s) => s.name)).toEqual(['East Quay Jetty', 'Sunset Overlook']);
     for (const s of spots) expect(seabedY(CITY.lands, s.x, s.z)).toBeLessThan(WATER_LEVEL - 1);
+  });
+
+  it('moors the buyer’s speedboat clear of every moored boat and of the land', () => {
+    // A hull's footprint as corners, forward (-sin, -cos) yaw; two footprints overlap unless some edge normal separates them.
+    const hull = (x: number, z: number, yaw: number, hw: number, hl: number): [number, number][] => {
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      return [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => [x + fx * a! * hl - fz * b! * hw, z + fz * a! * hl + fx * b! * hw]);
+    };
+    const axes = (p: [number, number][]): [number, number][] => p.map((c, i) => { const n = p[(i + 1) % p.length]!; return [n[1] - c[1], c[0] - n[0]]; });
+    const overlap = (a: [number, number][], b: [number, number][]): boolean =>
+      [...axes(a), ...axes(b)].every(([ax, az]) => {
+        const pa = a.map(([x, z]) => x * ax + z * az), pb = b.map(([x, z]) => x * ax + z * az);
+        return Math.max(...pa) > Math.min(...pb) && Math.max(...pb) > Math.min(...pa);
+      });
+    const speed = boatSpec({ model: VehicleModel.Speedboat });
+    for (const s of buyerSpots(CITY.lands)) {
+      // Half a metre of water all round, so even a bobbing hull never touches.
+      const mine = hull(s.x, s.z, s.yaw, speed.halfWidth + 0.25, speed.halfLength + 0.25);
+      for (const c of mine) expect(seabedY(CITY.lands, c[0], c[1]), `${s.name} corner on land`).toBeLessThan(WATER_LEVEL - 1);
+      for (const m of CITY.boats ?? []) {
+        const spec = boatSpec({ model: m.model ?? VehicleModel.Paloma });
+        expect(overlap(mine, hull(m.x, m.z, m.yaw, spec.halfWidth + 0.25, spec.halfLength + 0.25)), `${s.name} overlaps the boat at ${m.x}, ${m.z}`).toBe(false);
+      }
+    }
   });
 });
 
