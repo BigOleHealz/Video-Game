@@ -40,6 +40,7 @@ export * from './world/coast-route';
 export * from './world/coast-apron';
 export * from './world/coast-cliff';
 export * from './world/coast-clearance';
+export * from './world/coast-landing';
 export * from './world/kit-plan';
 export * from './world/venues';
 export * from './world/shop-clerks';

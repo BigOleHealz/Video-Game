@@ -40,6 +40,8 @@ Dog swimming now tests the polygon instead of its rectangular envelope and can r
 
 `coast-clearance.ts` now accepts island coast polygons, apron reaches, a final shelf rectangle and named protected footprints. It checks exact polygon gaps after subtracting both aprons, airport/bridge/channel reservations after subtracting each apron, shelf containment, and that each broad-phase land box encloses its coast. A synthetic boundary-case test passes at exactly 120 m between apron rims, 90 m from airport/pier, and 75 m from a channel reserve; moving any boundary inward produces a named measured failure. Tests pass **2/2** with monorepo typecheck and focused lint. The actual bridge branch is still dirty, so this validator has **not** certified the proposed island footprints.
 
+`coast-landing.ts` now checks a boat centreline with 6 m clearance on either side, at least 40 m of final approach, a sampled 20 m turn circle, at least 1.5 m of water, and a sand-class dry exit within 25 m of the stop. Synthetic pass/fail tests pass **2/2**, with monorepo typecheck and focused lint. This preflight does not replace driving both existing hulls, disembarking, and returning in an integrated run.
+
 The lead owns `packages/shared/src/world/block.ts`, `water.ts`, `physics.ts`, `swim.ts`, the island registry, server room/dog/treasure integration, client ground/water/shore/map/main integration, all end-to-end tests, baseline comparisons and branch history. The separate island workers will own only new per-island definition, view, cave and focused test modules once the shared interface passes server/two-client checks:
 
 | Worker | Reserved new modules |
