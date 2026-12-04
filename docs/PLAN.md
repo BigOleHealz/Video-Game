@@ -682,6 +682,7 @@ Two things to settle (see open questions): the tuna prices dwarf spearfishing's 
 7. **Where else:** only the jetty stall to start, or a second stall on Harbor Key too?
 
 **Rough size.** About two to three days for one thread: shared module, codec and protocol bump (half a day); the server `FishMarket` and the spearfishing hook change, with tests (one day); the client stall, the sale panel, bag chip and phone controls (one day); the e2e, screenshots and fixes (half a day). Medium risk: none to netcode, a small economy-balance call, and the protocol bump will conflict with sibling threads' bumps, so the message type and version are taken last, on a fresh rebase.
+
 ### Underwater cave system (the owner's pick, 2026-12-04. Spec only: not built until the owner says go)
 
 A dark, branching tunnel network bored into the reef wall, separate from the Arches' one tunnel. You swim in from the wall face, find your way with a dive light past dead ends and squeezes, catch your breath in air pockets, and reach a chamber at the back with a stash in it. It gives the ocean a place to explore that pays off, and it sits next to the other picks (the smuggling run, the fish market, the scooter or sub) without depending on them.
