@@ -1,4 +1,4 @@
-import { BEACH_WATERLINE, type Land } from '@game/shared';
+import { BEACH_WATERLINE, type CoastPolygon, type Land } from '@game/shared';
 import type { LandRect } from './shore';
 
 /**
@@ -8,8 +8,9 @@ import type { LandRect } from './shore';
  * come in as structures (water/causeway.ts). Nor do the marina's piers (`piled`): the water runs under their decks, and a
  * surf line round them read as a pale band hugging every pier. Lands that touch share one shelf.
  */
-export function bayLands(world: readonly Land[], seawall: number, structures: readonly LandRect[] = []): { lands: LandRect[]; shelves: LandRect[] } {
-  const ground = world.filter((l) => l.kind !== 'bridge');
+export function bayLands(world: readonly Land[], seawall: number, structures: readonly LandRect[] = []): { lands: LandRect[]; shelves: LandRect[]; coasts: CoastPolygon[] } {
+  const ground = world.filter((l) => l.kind !== 'bridge' && !l.coast);
+  const coasts = world.flatMap((l) => l.kind !== 'bridge' && l.coast ? [l.coast] : []);
   const solid = ground.map((l) => {
     const pad = l.kind === 'sand' ? Math.max(seawall, BEACH_WATERLINE) : seawall;
     return { x0: l.west - pad, x1: l.east + pad, z0: l.north - pad, z1: l.south + pad };
@@ -26,5 +27,5 @@ export function bayLands(world: readonly Land[], seawall: number, structures: re
     }
     shelves.push(merged);
   }
-  return { lands: [...solid.filter((_, i) => !ground[i]!.piled), ...structures], shelves };
+  return { lands: [...solid.filter((_, i) => !ground[i]!.piled), ...structures], shelves, coasts };
 }

@@ -8,6 +8,7 @@ import {
   float,
   fwidth,
   max,
+  min,
   mix,
   normalize,
   positionLocal,
@@ -31,11 +32,13 @@ import {
 import { isScreenOnly } from '../screen-only';
 import { sceneViewZ } from '../scene-depth';
 import type { WaterQuality } from '../quality';
-import { SHELF_BOUNDS } from '@game/shared';
+import { SHELF_BOUNDS, type CoastPolygon } from '@game/shared';
 import { clarity } from '../reef/water-light';
 import { deepBedGeometry } from './deep-bed';
 import { PocketBuoys } from './pocket-buoys';
 import { bakeShoreField, type LandRect } from './shore';
+import { bakeLocalCoastField } from './coast-field';
+import { coastApronGeometryData } from './coast-apron-view';
 import { bakeWaveFrames } from './spectrum';
 import { SWELLS, swellTerms } from './waves';
 import { HULL_BOW, HULL_INSET, MAX_HULLS, nearestHulls, type HullFootprint } from './hull-mask';
@@ -85,6 +88,8 @@ export interface BayWaterOptions {
   lands: readonly LandRect[];
   /** Land with a sloping seabed apron round it (seen through the water on tiers with refraction). */
   shelves?: readonly LandRect[] | undefined;
+  /** Irregular coasts use local foam fields and a mesh apron instead of rectangular shelves. */
+  coasts?: readonly CoastPolygon[] | undefined;
   quality: WaterQuality;
 }
 
@@ -156,7 +161,7 @@ function surfaceGrid(segments: number): THREE.BufferGeometry {
  * seawall out to the bay floor, then the floor itself. Plain silty sand, darker with depth (less
  * light gets down there).
  */
-function buildSeabed(shelves: readonly LandRect[], level: number): { mesh: THREE.Mesh; dispose(): void } {
+function buildSeabed(shelves: readonly LandRect[], level: number, coasts: readonly CoastPolygon[] = []): { mesh: THREE.Mesh; dispose(): void } {
   const top = level - SHELF_DEPTH;
   const floor = BayWater.seabedFloor(level);
   // Short enough that the aprons of the mainland and Harbor Key don't overlap across the channel.
@@ -173,6 +178,12 @@ function buildSeabed(shelves: readonly LandRect[], level: number): { mesh: THREE
       const s1 = (s + 1) % 4;
       index.push(a + s, a + 4 + s, a + 4 + s1, a + s, a + 4 + s1, a + s1);
     }
+  }
+  for (const coast of coasts) {
+    const apron = coastApronGeometryData(coast, level);
+    const base = positions.length / 3;
+    for (const p of apron.positions) positions.push(p);
+    for (const i of apron.indices) index.push(base + i);
   }
   // The open floor over the plateau, just below where the aprons meet it.
   const f = positions.length / 3;
@@ -243,6 +254,15 @@ export class BayWater {
     shoreTex.wrapS = shoreTex.wrapT = THREE.ClampToEdgeWrapping;
     shoreTex.needsUpdate = true;
     this.disposables.push(shoreTex);
+    const localFields = (options.coasts ?? []).map((coast) => {
+      const field = bakeLocalCoastField(coast, 512, SHORE_RANGE, level, level - FLOOR_DEPTH, { x: 0.8, z: -0.6 });
+      const tex = new THREE.DataTexture(field.data, field.res, field.res, THREE.RGBAFormat, THREE.UnsignedByteType);
+      tex.minFilter = tex.magFilter = THREE.LinearFilter;
+      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.needsUpdate = true;
+      this.disposables.push(tex);
+      return { field, tex };
+    });
 
     // Physical only for the index of refraction: water reflects 2 % head on, not the 4 % of the standard default.
     const material = new WaterMaterial({ metalness: 0, ior: 1.333 });
@@ -296,12 +316,29 @@ export class BayWater {
 
     // Shore: distance to the nearest edge, foam along it, a lapping wash just off it, silty water close in.
     const shoreUv = p.xz.sub(vec2(shore.x0, shore.z0)).div(shore.size);
-    const toShore = texture(shoreTex, shoreUv).r.mul(SHORE_RANGE);
+    let toShore: FloatNode = texture(shoreTex, shoreUv).r.mul(SHORE_RANGE);
+    let localDepth: FloatNode = float(1);
+    let localSubstrate: FloatNode = float(0);
+    let localWind: FloatNode = float(0);
+    let localPresent: FloatNode = float(0);
+    for (const { field, tex } of localFields) {
+      const localUv = p.xz.sub(vec2(field.x0, field.z0)).div(field.size);
+      const sample = texture(tex, localUv);
+      const d = sample.r.mul(field.range);
+      const closer = d.lessThan(toShore);
+      localDepth = select(closer, sample.g, localDepth);
+      localSubstrate = select(closer, sample.b, localSubstrate);
+      localWind = select(closer, sample.a, localWind);
+      localPresent = select(closer, float(1), localPresent);
+      toShore = min(toShore, d);
+    }
     const breakup = smoothstep(0.38, 0.72, crest);
     const edge = smoothstep(0.9, 0.1, toShore);
     const wash = pow(sin(toShore.mul(1.7).sub(time.mul(1.25))).mul(0.5).add(0.5), 6).mul(smoothstep(5, 0.6, toShore));
-    const foam: FloatNode = clamp(edge.mul(breakup.mul(0.5).add(0.5)).add(wash.mul(breakup).mul(0.65)), 0, 1);
-    const body = mix(vec3(BODY_SHORE.r, BODY_SHORE.g, BODY_SHORE.b), vec3(BODY_DEEP.r, BODY_DEEP.g, BODY_DEEP.b), smoothstep(0, 28, toShore));
+    const foam: FloatNode = clamp(edge.mul(breakup.mul(0.5).add(0.5)).add(wash.mul(breakup).mul(0.65)).add(localWind.mul(localPresent).mul(edge).mul(0.08)), 0, 1);
+    const baseBody = mix(vec3(BODY_SHORE.r, BODY_SHORE.g, BODY_SHORE.b), vec3(BODY_DEEP.r, BODY_DEEP.g, BODY_DEEP.b), smoothstep(0, 28, toShore));
+    const coastBody = mix(vec3(0.035, 0.087, 0.066), vec3(0.022, 0.058, 0.052), localSubstrate);
+    const body = mix(baseBody, mix(coastBody, vec3(BODY_DEEP.r, BODY_DEEP.g, BODY_DEEP.b), localDepth), localPresent.mul(smoothstep(35, 4, toShore)));
 
     const fresnel = pow(float(1).sub(max(dot(normal, view), 0)), 5).mul(0.98).add(0.02);
     if (quality.refraction) {
@@ -379,8 +416,8 @@ export class BayWater {
     this.group.add(this.buoys.mesh);
     this.disposables.push(this.buoys);
 
-    if (quality.refraction && options.shelves?.length) {
-      const seabed = buildSeabed(options.shelves, level);
+    if (quality.refraction && (options.shelves?.length || options.coasts?.length)) {
+      const seabed = buildSeabed(options.shelves ?? [], level, options.coasts);
       this.group.add(seabed.mesh);
       this.disposables.push(seabed);
     }

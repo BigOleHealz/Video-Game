@@ -761,8 +761,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     };
     world.setGroundVisible(false);
     // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
-    const { lands, shelves } = bayLands(layout.lands, SEAWALL_THICKNESS, causewayFootprints(spans));
-    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, quality: profile.water });
+    const { lands, shelves, coasts } = bayLands(layout.lands, SEAWALL_THICKNESS, causewayFootprints(spans));
+    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water });
     world.scene.add(bay.group);
     disposers.push(() => bay?.dispose());
     causeway = new Causeway({ concrete: kit.material('concrete'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
