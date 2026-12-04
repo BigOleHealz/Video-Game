@@ -120,12 +120,14 @@ export class MangroveKeyView {
   readonly nearTriangleEstimate: number;
   readonly farTriangleEstimate: number;
   private readonly owned: { dispose(): void }[] = [];
+  private readonly instances: THREE.InstancedMesh[] = [];
   private readonly bounds: { west: number; east: number; north: number; south: number };
   private readonly birds: THREE.InstancedMesh;
   private readonly fish: THREE.InstancedMesh;
   private readonly overlook: { x: number; z: number };
   private readonly northNotch: { x: number; z: number };
   private readonly southNotch: { x: number; z: number };
+  private disposed = false;
 
   constructor(plan: TropicalIslandPlan, tier: MangroveTier) {
     this.group.name = 'Mangrove Key scenery';
@@ -149,38 +151,57 @@ export class MangroveKeyView {
     const farLeaf = new THREE.MeshStandardNodeMaterial({ color: 0x425946, roughness: 1 });
     this.owned.push(trunkGeometry, rootGeometry, crownGeometry, farGeometry, wood, leaf, farLeaf);
 
-    const trunks = new THREE.InstancedMesh(trunkGeometry, wood, this.trees.length);
-    const roots = new THREE.InstancedMesh(rootGeometry, wood, this.trees.filter((t) => t.red).length * 4);
-    const crowns = new THREE.InstancedMesh(crownGeometry, leaf, this.trees.length);
     const silhouettes = new THREE.InstancedMesh(farGeometry, farLeaf, this.trees.length);
     const up = new THREE.Vector3(0, 1, 0);
     const q = new THREE.Quaternion();
     const start = new THREE.Vector3(), end = new THREE.Vector3();
-    let rootIndex = 0;
+    let rootCount = 0;
+    const sector = (trees: readonly MangroveTree[], name: string): THREE.Group => {
+      const group = new THREE.Group();
+      group.name = name;
+      const trunks = new THREE.InstancedMesh(trunkGeometry, wood, trees.length);
+      const roots = new THREE.InstancedMesh(rootGeometry, wood, trees.filter((tree) => tree.red).length * 4);
+      const crowns = new THREE.InstancedMesh(crownGeometry, leaf, trees.length);
+      let rootIndex = 0;
+      for (let i = 0; i < trees.length; i++) {
+        const tree = trees[i]!;
+        put(trunks, i, tree.x, tree.y + tree.height * 0.5, tree.z, 1, tree.height, 1, tree.yaw);
+        put(crowns, i, tree.x, tree.y + tree.height * 0.83, tree.z, tree.crown, tree.crown * 0.62, tree.crown, tree.yaw);
+        crowns.setColorAt(i, new THREE.Color(tree.red ? 0x426f4c : i % 3 ? 0x70895e : 0x698066));
+        if (!tree.red) continue;
+        for (let k = 0; k < 4; k++) {
+          const angle = tree.yaw + k * Math.PI / 2 + (i % 3) * 0.13;
+          start.set(tree.x, tree.y + 0.85, tree.z);
+          end.set(tree.x + Math.cos(angle) * 1.35, tree.y - 0.12, tree.z + Math.sin(angle) * 1.35);
+          const delta = end.clone().sub(start);
+          q.setFromUnitVectors(up, delta.clone().normalize());
+          roots.setMatrixAt(rootIndex++, new THREE.Matrix4().compose(
+            start.clone().add(end).multiplyScalar(0.5), q, new THREE.Vector3(1, delta.length(), 1),
+          ));
+        }
+      }
+      rootCount += rootIndex;
+      for (const mesh of [trunks, roots, crowns]) {
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+        this.instances.push(mesh);
+      }
+      crowns.instanceColor!.needsUpdate = true;
+      group.add(trunks, roots, crowns);
+      return group;
+    };
+    const midX = (plan.land.west + plan.land.east) / 2;
+    this.near.add(
+      sector(this.trees.filter((tree) => tree.x < midX), 'west mangrove grove'),
+      sector(this.trees.filter((tree) => tree.x >= midX), 'east mangrove grove'),
+    );
     for (let i = 0; i < this.trees.length; i++) {
       const tree = this.trees[i]!;
-      put(trunks, i, tree.x, tree.y + tree.height * 0.5, tree.z, 1, tree.height, 1, tree.yaw);
-      put(crowns, i, tree.x, tree.y + tree.height * 0.83, tree.z, tree.crown, tree.crown * 0.62, tree.crown, tree.yaw);
       put(silhouettes, i, tree.x, tree.y + tree.height * 0.75, tree.z, tree.crown * 1.06, tree.crown * 0.65, tree.crown * 1.06, tree.yaw);
-      crowns.setColorAt(i, new THREE.Color(tree.red ? 0x426f4c : i % 3 ? 0x70895e : 0x698066));
-      if (!tree.red) continue;
-      for (let k = 0; k < 4; k++) {
-        const angle = tree.yaw + k * Math.PI / 2 + (i % 3) * 0.13;
-        start.set(tree.x, tree.y + 0.85, tree.z);
-        end.set(tree.x + Math.cos(angle) * 1.35, tree.y - 0.12, tree.z + Math.sin(angle) * 1.35);
-        const delta = end.clone().sub(start);
-        q.setFromUnitVectors(up, delta.clone().normalize());
-        roots.setMatrixAt(rootIndex++, new THREE.Matrix4().compose(
-          start.clone().add(end).multiplyScalar(0.5), q, new THREE.Vector3(1, delta.length(), 1),
-        ));
-      }
     }
-    for (const mesh of [trunks, roots, crowns, silhouettes]) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.frustumCulled = false;
-    }
-    crowns.instanceColor!.needsUpdate = true;
-    this.near.add(trunks, roots, crowns);
+    silhouettes.instanceMatrix.needsUpdate = true;
+    silhouettes.computeBoundingSphere();
+    this.instances.push(silhouettes);
     this.far.add(silhouettes);
     const birdGeometry = new THREE.BufferGeometry();
     birdGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
@@ -193,11 +214,16 @@ export class MangroveKeyView {
     this.owned.push(birdGeometry, fishGeometry, wildlifeMaterial, fishMaterial);
     this.birds = new THREE.InstancedMesh(birdGeometry, wildlifeMaterial, tier === 'low' ? 2 : 4);
     this.fish = new THREE.InstancedMesh(fishGeometry, fishMaterial, tier === 'low' ? 3 : 6);
-    this.birds.frustumCulled = false;
-    this.fish.frustumCulled = false;
+    // Their instance matrices move each frame; these conservative bounds cover the whole flight/swim loops.
+    this.birds.boundingSphere = new THREE.Sphere(new THREE.Vector3(this.overlook.x, 8, this.overlook.z), 28);
+    this.fish.boundingSphere = new THREE.Sphere(new THREE.Vector3(
+      (this.northNotch.x + this.southNotch.x) / 2, -1.15,
+      (this.northNotch.z + this.southNotch.z) / 2,
+    ), 56);
+    this.instances.push(this.birds, this.fish);
     this.near.add(this.birds, this.fish);
     this.nearTriangleEstimate = this.trees.length * (triangles(trunkGeometry) + triangles(crownGeometry))
-      + rootIndex * triangles(rootGeometry) + this.birds.count * triangles(birdGeometry) + this.fish.count * triangles(fishGeometry);
+      + rootCount * triangles(rootGeometry) + this.birds.count * triangles(birdGeometry) + this.fish.count * triangles(fishGeometry);
     this.farTriangleEstimate = this.trees.length * triangles(farGeometry);
     this.update(new THREE.Vector3(Infinity, 0, Infinity), 0);
   }
@@ -240,6 +266,9 @@ export class MangroveKeyView {
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const mesh of this.instances) mesh.dispose();
     for (const resource of this.owned) resource.dispose();
     this.group.clear();
   }
