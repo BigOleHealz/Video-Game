@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY_WITH_BASE, onLand, WATER_LEVEL } from '@game/shared';
-import { DogSwimField, dogCanWade } from './dog-swim';
+import { DogSwimField, dogCanWade, onSand } from './dog-swim';
 
 const lands = CITY_WITH_BASE.lands;
 const field = new DogSwimField(lands);
@@ -26,6 +26,21 @@ function paddle(x: number, z: number, max = 6000): { x: number; z: number }[] {
 }
 
 describe('a dog in the bay finds its way out', () => {
+  it('treats a flooded polygon notch as water and finds its sandy exit', () => {
+    const coast = { name: 'notched key', kind: 'land' as const, west: 500, east: 540, north: -220, south: -180,
+      coast: { vertices: [
+        { x: 500, z: -220, edge: 'limestone' as const }, { x: 540, z: -220, edge: 'limestone' as const },
+        { x: 540, z: -180, edge: 'limestone' as const }, { x: 528, z: -180, edge: 'limestone' as const },
+        { x: 528, z: -205, edge: 'limestone' as const }, { x: 512, z: -205, edge: 'limestone' as const },
+        { x: 512, z: -180, edge: 'sand' as const }, { x: 500, z: -180, edge: 'sand' as const },
+      ] },
+    };
+    const f = new DogSwimField([coast]);
+    expect(f.distance(520, -190)).toBeLessThan(Infinity);
+    expect(onSand([coast], 506, -183, 1)).toBe(true);
+    expect(onSand([coast], 520, -190)).toBe(false);
+    expect(dogCanWade([coast], 506, -179)).toBe(true);
+  });
   it('beside the causeway it makes for the Harbor Key beach, not up onto the bridge', () => {
     const path = paddle(12, -100);
     const end = path[path.length - 1]!;

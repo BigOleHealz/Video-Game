@@ -1,4 +1,4 @@
-import { SHELF_BOUNDS, beachGround, SEAWALL_THICKNESS, WATER_LEVEL, type Land } from '@game/shared';
+import { SHELF_BOUNDS, beachGround, sampleCoast, SEAWALL_THICKNESS, WATER_LEVEL, type Land } from '@game/shared';
 
 /**
  * Where a dog in the bay can get out, and the way there by water. A dog can't haul itself up a seawall, a pier's edge
@@ -42,7 +42,13 @@ export function dogCanWade(lands: readonly Land[], x: number, z: number): boolea
 
 /** On a beach's sand, at least `inset` in from its edges. */
 export function onSand(lands: readonly Land[], x: number, z: number, inset = 0): boolean {
-  return lands.some((l) => l.kind === 'sand' && x >= l.west + inset && x <= l.east - inset && z >= l.north + inset && z <= l.south - inset);
+  return lands.some((l) => {
+    if (l.coast) {
+      const s = sampleCoast(l.coast, x, z);
+      return s.edge === 'sand' && s.distance <= -inset;
+    }
+    return l.kind === 'sand' && x >= l.west + inset && x <= l.east - inset && z >= l.north + inset && z <= l.south - inset;
+  });
 }
 
 /** Up out of the water onto the beach: far enough up the sand to be out. */
@@ -77,15 +83,24 @@ export class DogSwimField {
     };
     for (const l of lands) {
       if (l.kind === 'bridge') continue;
-      const pad = l.kind === 'land' ? SEAWALL_THICKNESS + CLEARANCE : 0;
+      const pad = l.coast ? CLEARANCE : l.kind === 'land' ? SEAWALL_THICKNESS + CLEARANCE : 0;
       span(l, pad, (i, x, z) => {
-        if (x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad) water[i] = 0;
+        if (l.coast ? sampleCoast(l.coast, x, z).distance <= pad : x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad) water[i] = 0;
       });
     }
     // Up the beach: its sand is walkable, and the goal is a little way up it, clear of the waterline.
     for (const l of lands) {
-      if (l.kind !== 'sand') continue;
+      if (l.kind !== 'sand' && !l.coast) continue;
       span(l, 0, (i, x, z) => {
+        if (l.coast) {
+          const s = sampleCoast(l.coast, x, z);
+          if (s.edge !== 'sand' || s.distance > 0 || s.distance < -BEACH_INSET - CELL) return;
+          water[i] = 1;
+          if (s.distance > -BEACH_INSET) return;
+          this.dist[i] = 0;
+          heap.push(i, 0);
+          return;
+        }
         if (x < l.west || x > l.east || z < l.north || z > l.south) return;
         water[i] = 1;
         if (x - l.west < BEACH_INSET || l.east - x < BEACH_INSET || z - l.north < BEACH_INSET || l.south - z < BEACH_INSET) return;

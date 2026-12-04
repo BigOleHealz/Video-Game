@@ -62,7 +62,13 @@ const grids = new WeakMap<BlockLayout, Grid>();
 export function openGround(layout: BlockLayout): Grid {
   const cached = grids.get(layout);
   if (cached) return cached;
-  const lands = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name));
+  // Polygon islands dress their own terrain. Do not enlarge the 1 m city lawn grid to their distant envelopes.
+  const lands = layout.lands.filter((l) => l.kind === 'land' && !l.coast && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name));
+  if (!lands.length) {
+    const empty = { x0: 0, z0: 0, cols: 0, rows: 0, open: new Uint8Array(0) };
+    grids.set(layout, empty);
+    return empty;
+  }
   const x0 = Math.floor(Math.min(...lands.map((l) => l.west)));
   const z0 = Math.floor(Math.min(...lands.map((l) => l.north)));
   const cols = Math.ceil(Math.max(...lands.map((l) => l.east)) - x0) / CELL;
