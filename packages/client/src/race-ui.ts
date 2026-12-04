@@ -72,7 +72,7 @@ export class RaceUi {
     this.root.className = 'race-hud';
     this.buttons.className = 'race-btns';
     this.reset.textContent = `RESET${keyTag('T', touch)}`;
-    this.quit.textContent = `QUIT${keyTag('Y', touch)}`;
+    this.quit.textContent = `QUIT${keyTag('Backspace', touch)}`;
     this.reset.addEventListener('click', () => this.act(RaceActionCode.Reset));
     this.quit.addEventListener('click', () => this.act(RaceActionCode.Quit));
     this.buttons.append(this.reset, this.quit);
@@ -124,7 +124,7 @@ export class RaceUi {
     const t = e.target as HTMLElement | null;
     if (e.repeat || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable))) return;
     if (e.code === 'KeyT' && this.reset.style.display !== 'none') this.act(RaceActionCode.Reset);
-    else if (e.code === 'KeyY' && this.buttons.style.display !== 'none') this.act(RaceActionCode.Quit);
+    else if (e.code === 'Backspace' && this.buttons.style.display !== 'none') this.act(RaceActionCode.Quit);
   };
 
   dispose(): void {
