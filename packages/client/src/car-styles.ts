@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { ARMORED_TRUCK_CLASS, CABINS, CAR_CLASSES, carClassIndex, isArmoredTruckId, POLICE_CABIN, type CarCabin } from '@game/shared';
+import { ARMORED_CABIN, ARMORED_TRUCK_SHAPE, CABINS, CAR_CLASSES, carClassIndex, isArmoredTruckId, POLICE_CABIN, type CarCabin } from '@game/shared';
 import type { DriverFit } from './seated-pose';
 
 /**
@@ -20,8 +20,10 @@ export interface CarStyle {
   shadow?: string;
   /** False keeps the model's own paint (a taxi stays yellow). */
   repaint: boolean;
-  /** A fixed body colour every car of this style wears (the cash truck's), over repaint. */
+  /** A fixed body colour every car of this style wears, over repaint. */
   paint?: number;
+  /** The length (m) its model is fitted to, where it isn't the Cheetah's box (the cash truck's own, ARMORED_TRUCK_SHAPE). */
+  length?: number;
   /**
    * The driver's hip joint in the fitted car frame (forward -Z, road at y = 0), behind the steering wheel: 6 to 8 cm
    * over the cushion (sitting into it) and 12 cm ahead of the seatback.
@@ -100,13 +102,24 @@ export const POLICE_STYLE: CarStyle = {
 };
 
 /**
- * The cash truck (shared armored-truck.ts): the pickup's model, cab and seat, with the armoured cargo box built over its
- * bed (armored-truck-view.ts). Its own fleet after the police on every tier, so Low and Medium (which draw only the
- * sedan for other traffic) still show the truck as itself. Not in traffic's share.
+ * The cash truck (shared armored-truck.ts): a classic conventional-cab cash-in-transit van ("MD '84 Armored", Daniel
+ * Zhabotinsky, CC BY: see CREDITS.md), repainted silver with the fictional Bayvault livery and fitted to its own 6 m
+ * box. Its rear doors, hold and bags are armored-truck-view.ts's. Its own fleet after the police on every tier, so Low
+ * and Medium (which draw only the sedan for other traffic) still show the truck as itself. Not in traffic's share.
+ * The seat was measured off the fitted model's steering wheel (rim at y 1.38..1.66, z -1.07..-0.89).
  */
-/** The cash truck's cab: the same gunmetal as its cargo box. */
-export const ARMORED_PAINT = 0x4a525a;
-export const ARMORED_STYLE: CarStyle = { ...STYLES[ARMORED_TRUCK_CLASS]!, id: 'armored', repaint: false, paint: ARMORED_PAINT, share: 0 };
+export const ARMORED_STYLE: CarStyle = {
+  id: 'armored',
+  model: 'traffic-armored',
+  body: ['MD84Armored_Bodymat'],
+  glass: ['UCB_Lights_and_Glass_Transperent'],
+  repaint: false,
+  length: ARMORED_TRUCK_SHAPE.halfLength * 2,
+  seat: new THREE.Vector3(-0.545, 1.12, -0.55),
+  cabin: { wheel: new THREE.Vector3(-0.545, 1.52, -0.98), spread: 0.13, floor: 0.88, pedals: -1.42, recline: 0.3, roof: 2.15 },
+  share: 0,
+  door: { front: -1.48, rear: -0.48, sill: 0.95, top: 2.2 },
+};
 
 
 const fits = new WeakMap<CarStyle, DriverFit>();
@@ -149,7 +162,7 @@ export function styleFor(id: number, police: boolean, count: number): CarStyle {
 /** The glasshouse a style is drawn with (shared car-glass.ts): the server shoots through the same panes. */
 export function cabinFor(style: CarStyle): CarCabin {
   if (style.id === POLICE_STYLE.id) return POLICE_CABIN;
-  if (style.id === ARMORED_STYLE.id) return CABINS[ARMORED_TRUCK_CLASS]!;
+  if (style.id === ARMORED_STYLE.id) return ARMORED_CABIN;
   const i = CAR_CLASSES.findIndex((c) => c.id === style.id);
   return CABINS[i >= 0 ? i : 0]!;
 }

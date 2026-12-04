@@ -37,11 +37,11 @@ import {
   type TruckStateMessage,
   type VehicleState,
 } from '@game/shared';
-import { Carry } from './carry';
 import type { Traffic } from './traffic';
 
 export interface TruckHooks {
   record(id: number, crime: Crime, tick: number): void;
+  /** Pays a player (a grabbed bag is cash in hand at once: no drop-off). */
   give(id: number, amount: number, reason: string): void;
   /** Puts a guard on foot at (x, z), posted there; returns their id. */
   guard(x: number, z: number, yaw: number, tick: number): number;
@@ -54,7 +54,7 @@ export interface TruckHooks {
 export interface TruckOptions {
   /** Seconds before the room's first truck (TRUCK_FIRST_SECONDS); a test server sets it short. */
   firstSeconds?: number;
-  /** e2e: each truck stops with its doors open as soon as it leaves (the grab and carry without a fight). */
+  /** e2e: each truck stops with its doors open as soon as it leaves (the grab without a fight). */
   openAtStart?: boolean;
 }
 
@@ -70,8 +70,9 @@ const TRUCK_BRAKE = 6;
 /**
  * The cash truck (docs/PLAN.md "Armored truck heists"). One per room at a time: it leaves the bank on a schedule, is
  * driven by the traffic code toward each stop in turn, and stops when two run-flat tyres are gone or it's badly hurt.
- * Its crew of two get out as guards. Explosives at its back doors open it; players grab the bags one at a time and
- * carry them (Carry) to a drop-off. Server-authoritative: clients only ask to grab.
+ * Its crew of two get out as guards. Explosives at its back doors blow them open (and only them: the blast that breaches
+ * doesn't hurt the truck); players grab the bags one at a time, each paid out the moment it's grabbed. Server-
+ * authoritative: clients only ask to grab.
  */
 export class ArmoredTruck {
   phase: TruckPhase = TruckPhase.Idle;
@@ -79,7 +80,6 @@ export class ArmoredTruck {
   stop = 1;
   bags = 0;
   deadline: number;
-  readonly carry: Carry;
   /** Players who attacked this run's truck: the guards' foes. */
   readonly attackers = new Set<number>();
   private guards: number[] = [];
@@ -103,7 +103,6 @@ export class ArmoredTruck {
     private readonly hooks: TruckHooks,
     options: TruckOptions = {},
   ) {
-    this.carry = new Carry(sim, { give: (id, amount, reason) => hooks.give(id, amount, reason) }, 'Armored truck');
     this.deadline = Math.round((options.firstSeconds ?? TRUCK_FIRST_SECONDS) * SECOND_TICKS);
     this.openAtStart = !!options.openAtStart;
   }
@@ -118,23 +117,20 @@ export class ArmoredTruck {
     this.fresh.add(id);
   }
 
-  remove(id: number, tick: number): void {
+  remove(id: number): void {
     this.joined.delete(id);
     this.fresh.delete(id);
     this.attackers.delete(id);
     if (this.grabs.delete(id)) this.revision++;
-    this.carry.remove(id, tick);
   }
 
-  playerDied(id: number, x: number, y: number, z: number, tick: number): void {
+  playerDied(id: number): void {
     if (this.grabs.delete(id)) this.revision++;
-    this.carry.playerDied(id, x, y, z, tick);
   }
 
   /** Everything this run made goes (the room is closing). */
   dispose(): void {
     this.endRun(0);
-    this.carry.clear();
   }
 
   // ---- Combat's hooks ----
@@ -160,6 +156,15 @@ export class ArmoredTruck {
     return hits >= TRUCK_TYRE_HITS;
   }
 
+  /**
+   * Whether a blast at (x, y, z) is spent on vehicle `id`'s rear doors: the truck's, at its doors. Combat spares the truck
+   * that blast's damage, dents and shove, so a charge on the doors opens them and leaves the truck (and the cash) whole.
+   */
+  shields(id: number, x: number, y: number, z: number): boolean {
+    const v = id === this.vehicle ? this.truck() : undefined;
+    return !!v && breaches(v, x, y, z);
+  }
+
   /** An explosion at (x, y, z): at the back doors, it blows them. */
   blast(x: number, y: number, z: number, attacker: number, tick: number): void {
     const v = this.truck();
@@ -179,7 +184,7 @@ export class ArmoredTruck {
     if (action !== TruckActionCode.Grab || this.phase !== TruckPhase.Open || !this.bags) return;
     const p = this.sim.players.get(id);
     const v = this.truck();
-    if (!p || !v || p.vehicle || isDead(p) || this.grabs.has(id) || this.carry.carrying(id)) return;
+    if (!p || !v || p.vehicle || isDead(p) || this.grabs.has(id)) return;
     if (!atTruckBack(v, p.x, p.z)) return;
     this.grabs.set(id, tick + Math.round(TRUCK_GRAB_SECONDS * SECOND_TICKS));
     this.revision++;
@@ -206,7 +211,6 @@ export class ArmoredTruck {
   step(tick: number): void {
     this.brake();
     this.stepGrabs(tick);
-    if (tick % 5 === 0) this.carry.step(tick);
     if (tick % 10 !== 0) return;
     switch (this.phase) {
       case TruckPhase.Idle:
@@ -343,7 +347,8 @@ export class ArmoredTruck {
       }
       if (tick < done) continue;
       this.grabs.delete(id);
-      if (this.carry.pickUp(id, TRUCK_BAG_VALUE)) this.bags--;
+      this.bags--;
+      this.hooks.give(id, TRUCK_BAG_VALUE, 'Armored truck');
       this.revision++;
     }
   }
@@ -377,8 +382,8 @@ export class ArmoredTruck {
 
   /** Sends everyone the state when anything changed, and newcomers theirs. */
   flush(send: (id: number, message: TruckStateMessage) => void): void {
-    const changed = this.revision + this.carry.revision !== this.sentRevision;
-    this.sentRevision = this.revision + this.carry.revision;
+    const changed = this.revision !== this.sentRevision;
+    this.sentRevision = this.revision;
     for (const id of this.joined) {
       if (!changed && !this.fresh.has(id)) continue;
       send(id, this.stateFor(id));
@@ -394,9 +399,10 @@ export class ArmoredTruck {
       stop: this.stop,
       bags: this.bags,
       deadline: this.deadline,
-      carriers: [...this.carry.carried].map(([cid, value]) => ({ id: cid, value })),
-      loose: this.carry.loose.map((b) => ({ x: b.x, y: b.y, z: b.z, value: b.value })),
-      you: { carrying: this.carry.carrying(id), grabbing: this.grabs.get(id) ?? 0 },
+      // Nobody carries the truck's bags any more (each is paid as it's grabbed); the fields stay for the wire's sake.
+      carriers: [],
+      loose: [],
+      you: { carrying: 0, grabbing: this.grabs.get(id) ?? 0 },
     };
   }
 }

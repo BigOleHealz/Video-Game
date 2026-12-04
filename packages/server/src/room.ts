@@ -419,7 +419,7 @@ export class Room {
       if (player) {
         if (this.players.has(id)) this.tallyOf(id).deaths++;
         this.bank.playerDied(id);
-        this.truck?.playerDied(id, player.x, player.y, player.z, tick);
+        this.truck?.playerDied(id);
         this.smuggling.playerDied(id, player.x, player.y, player.z, tick, inWater(player));
         return this.economy.playerDied(id, player.x, player.y, player.z, tick, this.market.takeAll(id));
       }
@@ -552,6 +552,7 @@ export class Room {
         hit: (id, attacker, tick) => truck.hit(id, attacker, tick),
         tyre: (id, wheel) => truck.tyre(id, wheel),
         blast: (x, y, z, attacker, tick) => truck.blast(x, y, z, attacker, tick),
+        shields: (id, x, y, z) => truck.shields(id, x, y, z),
       };
       this.police.guardFoe = (x, z) => truck.foe(x, z);
     }
@@ -770,7 +771,7 @@ export class Room {
     this.volleyball?.remove(id);
     this.skatePark?.remove(id);
     this.bank.remove(id, this.tick);
-    this.truck?.remove(id, this.tick);
+    this.truck?.remove(id);
     this.market.remove(id);
     this.estates.remove(id);
     this.skydive.remove(id);
