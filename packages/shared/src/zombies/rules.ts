@@ -97,6 +97,11 @@ export const ZOMBIE_ALLY_ACCURACY = 0.5;
  * ZOMBIE_MAX_ALIVE). At the cap a bite mauls instead of turning, so the outbreak can't outgrow the server.
  */
 export const ZOMBIE_CAP = 32;
+/**
+ * How many pedestrians and officers the infected may turn in one wave (a fifth of the wave, and at least two). Past it a
+ * bite mauls them instead, so a crowd of bystanders can't feed the horde: the wave stays the size it was designed to be.
+ */
+export const zombieTurnBudget = (wave: number): number => Math.max(2, Math.floor(zombiesInWave(wave) / 5));
 /** One of the infected this far from every player is let go quietly (nobody can see it, and it costs a tick). */
 export const ZOMBIE_DESPAWN_FAR = 150;
 /** A zombie goes for a pedestrian or officer within this many metres when they're nearer than any player. */
