@@ -1,0 +1,7 @@
+"Sea Scooter yellow" by ivomiguelratinho
+https://sketchfab.com/3d-models/sea-scooter-yellow-5211b09ea3c54fdeb94e65499b423e24
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A handheld diver propulsion scooter (0.75 m, nose to -Z, the prop duct at +Z). Converted by tools/assets/src/import-model.ts:
+oriented, scaled to its length and centred, reduced from 9,500 to about 4,100 triangles, textures re-encoded as 512 px WebP.

@@ -318,6 +318,26 @@ describe('codec', () => {
     expect(decoded.vehicles[4]!.id).toBe(53);
   });
 
+  it('round-trips the diver scooter: out, motor, battery, and a stowed scooter still charging', () => {
+    const base = { x: 50, y: -8, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
+    const players = [
+      { ...base, id: 1, mode: 1, scooter: true, motor: true, battery: 7199 },
+      { ...base, id: 2, mode: 1, scooter: true },
+      { ...base, id: 3, battery: 120, jetpack: true, jetCut: 15, jetThrust: 2 },
+      { ...base, id: 4 },
+    ];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players, vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const [a, b, c, d] = decoded.players;
+    expect(a).toMatchObject({ scooter: true, motor: true, battery: 7199 });
+    expect(b).toMatchObject({ scooter: true });
+    expect(b?.battery).toBeUndefined();
+    expect(b?.motor).toBeUndefined();
+    expect(c).toMatchObject({ battery: 120, jetpack: true, jetCut: 15, jetThrust: 2 });
+    expect(c?.scooter).toBeUndefined();
+    expect(d?.scooter ?? d?.battery ?? d?.motor).toBeUndefined();
+  });
+
   it('round-trips swim state exactly, and a boat\'s model', () => {
     const swimmer = { id: 5, x: 50, y: -3.4, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 1, air: 12 + 7 / 30, surfacing: true, push: 3, scuba: true, tank: 187 + 11 / 90 };
     const vaulting = { id: 6, x: 43, y: 0.5, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 2, move: 12, side: 0 };

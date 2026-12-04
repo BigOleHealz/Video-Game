@@ -101,7 +101,7 @@ import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
 import { Bounties } from './bounties';
-import { BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType } from '@game/shared';
+import { BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem } from '@game/shared';
 import { Gear } from './gear';
 import { Drinks } from './drinks';
 import { Combat } from './combat';
@@ -276,7 +276,7 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
@@ -562,7 +562,7 @@ export class Room {
       at: (id) => this.sim.players.get(id),
     });
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
-    this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) }, undefined, { freeJetpack: this.combat.armory === 'testing', jetpack: this.mode !== 'zombies' });
+    this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) }, undefined, { freeJetpack: this.combat.armory === 'testing', jetpack: this.mode !== 'zombies', ...(options.startingGear ? { starting: options.startingGear } : {}) });
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
       ? new Basketball(this.sim, {
           post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -1121,6 +1121,9 @@ export class Room {
       if (s.surfacing) snap.surfacing = true;
       if (s.scuba) snap.scuba = true;
       if (s.tank !== undefined) snap.tank = s.tank;
+      if (s.scooter) snap.scooter = true;
+      if (s.motor) snap.motor = true;
+      if (s.battery !== undefined) snap.battery = s.battery;
       if (s.jetpack) {
         snap.jetpack = true;
         if (s.jetFuel !== undefined) snap.jetFuel = s.jetFuel;

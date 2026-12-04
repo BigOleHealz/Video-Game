@@ -8,6 +8,7 @@ import { wreckCeilingY, wreckFloorY } from './shipwreck';
 import type { Land } from './world/block';
 import { ladderAhead, type DockLadder } from './world/dock-ladders';
 import { poolFloorAt, poolSurfaceAt } from './pools';
+import { chargeScooter, runMotor, SCOOTER_RESPONSE, SCOOTER_SPEED, SCOOTER_SURFACE_SPEED, scooterThrust } from './scooter';
 
 /**
  * Swimming and diving, from the old game's world.js and scuba.js: a swimmer floats with the head
@@ -451,7 +452,10 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // looking up rises. At the surface the stroke stays flat (C or a downward stroke from under it is how you go under).
   const aim = Math.max(-1.5, Math.min(1.5, input.pitch ?? 0));
   const pitch = !surfacing && !wallRise && (!atSurface || aim > 0) ? aim : 0;
-  const speed = (input.buttons & Buttons.Sprint && !(input.buttons & Buttons.Dive) ? SWIM_SPRINT : SWIM_SPEED) * (p.scuba ? FIN_BOOST : 1);
+  // The diver scooter, out and pushed forward, pulls along the view instead of the kick (scooter.ts); not in the pool.
+  const thrust = inPool(p) ? 0 : scooterThrust(p, stickForward(input));
+  const kick = (input.buttons & Buttons.Sprint && !(input.buttons & Buttons.Dive) ? SWIM_SPRINT : SWIM_SPEED) * (p.scuba ? FIN_BOOST : 1);
+  const speed = thrust > 0 ? Math.max(kick, (atSurface && pitch === 0 ? SCOOTER_SURFACE_SPEED : SCOOTER_SPEED) * thrust) : kick;
   const lift = pitch === 0 ? 0 : stickForward(input) * Math.sin(pitch) * speed;
 
   // Vertical: the swimmer holds whatever depth they leave it at, between the surface and the seabed.
@@ -492,7 +496,7 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // Horizontal: like walking, but slower to respond.
   // Shift is also the dive key (Dive and Sprint arrive together), so a sprint stroke needs Sprint without Dive.
   const flat = pitch === 0 ? 1 : Math.cos(pitch);
-  const blend = 1 - Math.exp(-SWIM_ACCELERATION * dt);
+  const blend = 1 - Math.exp(-(thrust > 0 ? SCOOTER_RESPONSE : SWIM_ACCELERATION) * dt);
   const [gx, gz] = pitch === 0 ? [s.dx * s.amount, s.dz * s.amount] : flatten(input, flat);
   const vx = p.vx + (gx * speed - p.vx) * blend;
   const vz = p.vz + (gz * speed - p.vz) * blend;
@@ -524,7 +528,12 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   else unset(p, 'air');
   if (surfacing) p.surfacing = true;
   else unset(p, 'surfacing');
+  if (thrust > 0) runMotor(p, thrust);
+  else chargeScooter(p, false);
 }
+
+/** In the Beach Club's pool (the scooter stays off there). */
+const inPool = (p: PlayerState): boolean => poolSurfaceAt(p.x, p.z) !== undefined;
 
 
 

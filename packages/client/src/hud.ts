@@ -22,6 +22,8 @@ const CSS = `
 .hud-scuba{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 48px);width:180px;display:none;font:600 10px/1 system-ui,sans-serif;letter-spacing:.08em;color:#d8f6ff;text-shadow:0 1px 2px #000}
 .hud-scuba span{display:block;margin-bottom:3px}.hud-scuba b{display:block;height:6px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden}.hud-scuba i{display:block;height:100%;background:#f2d25a}
 .hud-scuba.low i{background:#ff5a3a;animation:hud-blink .5s steps(2) infinite}.hud-scuba.low span{color:#ffb4a0}.hud-air.low b{background:#ff8a2a;animation:hud-blink .5s steps(2) infinite}
+.hud-scooter{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 74px);width:180px;font:700 10px system-ui,sans-serif;letter-spacing:.08em;color:#ffd84a;text-shadow:0 1px 2px rgba(0,0,0,.7);display:none}
+.hud-scooter i{display:block;height:5px;margin-top:2px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden}.hud-scooter b{display:block;height:100%;background:#ffd84a}.hud-scooter.low b{background:#ff8a2a}
 .hud-deep{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 30%,rgba(20,90,95,0),rgba(3,28,34,.55));opacity:0;transition:opacity .25s}
 .hud-fuel{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 48px);font-size:12px;letter-spacing:.06em;display:none}
 .hud-fuel.low{color:#ffb02a}.hud-fuel.empty{color:#ff4b3a}
@@ -75,7 +77,7 @@ const CSS = `
 .hud-himars{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .hud-himars b{display:block;width:160px;height:4px;margin:5px auto 0;background:rgba(255,255,255,.2)}.hud-himars b i{display:block;height:100%;background:#fff}
 .hud-himars small{display:block;opacity:.7;font-size:11px;margin-top:4px}
-@media (pointer:coarse){.hud-slots{display:none}.hud-stick{display:none!important}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-scuba{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{left:44%;transform:translateX(-50%);text-align:center;white-space:nowrap;bottom:calc(env(safe-area-inset-bottom) + 34px)}.hud-health{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 18px)}.hud-armor{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 10px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
+@media (pointer:coarse){.hud-slots{display:none}.hud-stick{display:none!important}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-scuba{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-scooter{bottom:calc(env(safe-area-inset-bottom) + 186px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{left:44%;transform:translateX(-50%);text-align:center;white-space:nowrap;bottom:calc(env(safe-area-inset-bottom) + 34px)}.hud-health{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 18px)}.hud-armor{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 10px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
 `;
 
 export interface HudState {
@@ -100,6 +102,8 @@ export interface HudState {
   air?: number | undefined;
   /** Wearing scuba in the water: the tank's air left (0..1) and the seconds it stands for. */
   scuba?: { left: number; seconds: number } | undefined;
+  /** The diver scooter is out: its battery, 0..1 (scooter.ts). */
+  scooter?: number | undefined;
   /** How far under water the camera is, 0..1, for the murk over the view. */
   underwater?: number;
   cash?: number | undefined;
@@ -274,6 +278,8 @@ export class Hud {
   private scubaText: HTMLElement;
   private scubaShown = '';
   private airBar: HTMLElement;
+  private scooter: HTMLElement;
+  private scooterBar: HTMLElement;
   private deep: HTMLElement;
   private fuel: HTMLElement;
   private fuelText = '';
@@ -317,7 +323,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML =
       '<div class="hud-deep"></div><div class="hud-hurt"></div><div class="hud-scope"><i></i><i></i><i></i><u></u><s></s><b></b><b></b><b></b><em></em></div><div class="hud-cross"><i></i><i></i><i></i><i></i></div><div class="hud-hit"><i></i><i></i></div>' +
-      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-scuba"><span></span><b><i></i></b></div><div class="hud-health"><b></b></div><div class="hud-armor"><b></b></div><div class="hud-dead">MOGGED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-c4">RIGHT-CLICK / G: DETONATE</div><div class="hud-himars"><span></span><b><i></i></b><small>RIGHT-CLICK: LAY POD · MOUSE: AIM · FIRE: ROCKET (HOLD TO RIPPLE)</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
+      '<div class="hud-ammo"></div><div class="hud-fuel"></div><div class="hud-car"><b></b></div><div class="hud-air"><b></b></div><div class="hud-scuba"><span></span><b><i></i></b></div><div class="hud-scooter">SCOOTER<i><b></b></i></div><div class="hud-health"><b></b></div><div class="hud-armor"><b></b></div><div class="hud-dead">MOGGED</div><div class="hud-cash"><b></b><i></i></div><div class="hud-wanted"></div><div class="hud-slots"></div><div class="hud-toast"></div><div class="hud-gun"></div><div class="hud-tank"><span></span><b><i></i></b><small>FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE</small></div><div class="hud-flight"></div><div class="hud-mortar"><span></span><small></small></div><div class="hud-c4">RIGHT-CLICK / G: DETONATE</div><div class="hud-himars"><span></span><b><i></i></b><small>RIGHT-CLICK: LAY POD · MOUSE: AIM · FIRE: ROCKET (HOLD TO RIPPLE)</small></div><div class="hud-stick"><s></s><u></u><em>STICK</em></div>';
     const q = (c: string) => this.root.querySelector<HTMLElement>(c)!;
     this.cross = q('.hud-cross');
     this.hit = q('.hud-hit');
@@ -333,6 +339,8 @@ export class Hud {
     this.scuba = q('.hud-scuba');
     this.scubaBar = q('.hud-scuba i');
     this.scubaText = q('.hud-scuba span');
+    this.scooter = q('.hud-scooter');
+    this.scooterBar = q('.hud-scooter b');
     this.deep = q('.hud-deep');
     this.fuel = q('.hud-fuel');
     this.hurt = q('.hud-hurt');
@@ -399,6 +407,13 @@ export class Hud {
         this.scubaShown = text;
         this.scubaText.textContent = text;
       }
+    }
+    // The diver scooter's battery, while it's out.
+    const scooter = !dead && s.scooter !== undefined;
+    this.scooter.style.display = scooter ? 'block' : 'none';
+    if (scooter) {
+      this.scooterBar.style.width = `${(s.scooter! * 100).toFixed(1)}%`;
+      this.scooter.classList.toggle('low', s.scooter! < 0.15);
     }
     this.deep.style.opacity = (s.underwater ?? 0).toFixed(2);
     const car = s.driving && !dead && s.car !== undefined;

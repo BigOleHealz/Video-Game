@@ -19,6 +19,12 @@ export interface PlayerState {
   scuba?: boolean;
   /** Seconds of air left in the scuba tank (swim.ts SCUBA_TANK). Missing means full; it refills at the surface and on land. */
   tank?: number;
+  /** The diver scooter is out (scooter.ts, gear.ts): set by the server while its owner is in the water. */
+  scooter?: boolean;
+  /** Its battery in ticks of motor (SCOOTER_BATTERY). Missing means full; it stays with the player on land while it charges. */
+  battery?: number;
+  /** The scooter's motor is turning this tick. */
+  motor?: boolean;
   /** Ticks left in a vault into the water or a climb out of it; ticks into the phase on the high-dive. */
   move?: number;
   /** Which side of its land the shore being vaulted or climbed faces (0 north, 1 south, 2 west, 3 east); the high-dive's DivePhase. */

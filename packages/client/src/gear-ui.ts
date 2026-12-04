@@ -1,4 +1,4 @@
-import { GEAR, GEAR_INFO, GEAR_NOTICES, GEAR_SHOPS, GearActionCode, gearShopAt, hasGear, type GearItem, type GearStateMessage } from '@game/shared';
+import { GEAR, GEAR_INFO, GEAR_NOTICES, GEAR_SHOPS, GearActionCode, gearShopItems, hasGear, type GearItem, type GearStateMessage } from '@game/shared';
 
 const CSS = `
 .gr{position:fixed;inset:0;z-index:28;pointer-events:none;font:600 13px system-ui,sans-serif;color:#eaf6f8;text-shadow:0 1px 2px rgba(0,0,0,.6)}
@@ -12,9 +12,10 @@ const CSS = `
 .gr-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 52px);transform:translateX(-50%);background:rgba(6,22,30,.78);border-radius:10px;padding:6px 12px;display:none}
 `;
 
-/** U buys at a desk, and otherwise switches the scuba set; V switches the jetpack. */
-const KEYS: Partial<Record<string, GearItem>> = { KeyU: 'scuba', KeyV: 'jetpack' };
-const KEY_HINT: Record<GearItem, string> = { scuba: 'U', jetpack: 'V' };
+/** U buys at a desk, and otherwise switches the scuba set; V switches the jetpack, Y the diver scooter. */
+const KEYS: Partial<Record<string, GearItem>> = { KeyU: 'scuba', KeyV: 'jetpack', KeyY: 'scooter' };
+const KEY_HINT: Record<GearItem, string> = { scuba: 'U', jetpack: 'V', scooter: 'Y' };
+const SHORT: Record<GearItem, string> = { scuba: 'Scuba', jetpack: 'Jetpack', scooter: 'Scooter' };
 
 export interface GearButton {
   label: string;
@@ -32,10 +33,16 @@ const money = (n: number): string => n.toLocaleString('en-US');
  */
 export function deskPanel(state: GearStateMessage | null, x: number, z: number, onFoot: boolean, cash: number, touch: boolean, base = true): { title: string; button: GearButton | null } | null {
   if (!state || !onFoot) return null;
-  const item = gearShopAt(x, z);
-  if (!item || (item === 'jetpack' && !base)) return null;
+  // The dive desk sells the scuba set and the diver scooter: it offers the first one not yet owned.
+  const items = gearShopItems(x, z).filter((i) => i !== 'jetpack' || base);
+  if (!items.length) return null;
+  const item = items.find((i) => !hasGear(state.owned, i));
+  if (!item) {
+    const names = items.map((i) => GEAR_INFO[i].name.toLowerCase());
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} are` : `${names[0]} is`;
+    return { title: `${GEAR_SHOPS[items[0]!].name}: your ${list} in your kit`, button: null };
+  }
   const info = GEAR_INFO[item];
-  if (hasGear(state.owned, item)) return { title: `${GEAR_SHOPS[item].name}: your ${info.name.toLowerCase()} is in your kit`, button: null };
   const key = touch ? '' : ' (U)';
   const short = cash < info.price ? ` · you have $${money(cash)}` : '';
   return { title: `${info.name}: ${info.description}`, button: { label: `Buy ${info.name} $${money(info.price)}${short}${key}`, action: GearActionCode.Buy, item } };
@@ -45,8 +52,8 @@ export function deskPanel(state: GearStateMessage | null, x: number, z: number, 
 export function gearToggle(state: GearStateMessage | null, item: GearItem, touch: boolean): GearButton | null {
   if (!state || !hasGear(state.owned, item)) return null;
   const on = hasGear(state.worn, item);
-  const name = item === 'scuba' ? 'Scuba' : 'Jetpack';
-  const shown = on ? (item === 'scuba' ? 'auto' : 'on') : 'off';
+  const name = SHORT[item];
+  const shown = on ? (item === 'jetpack' ? 'on' : 'auto') : 'off';
   return { label: `${name} ${shown}${touch ? '' : ` (${KEY_HINT[item]})`}`, action: on ? GearActionCode.TakeOff : GearActionCode.Wear, item };
 }
 
