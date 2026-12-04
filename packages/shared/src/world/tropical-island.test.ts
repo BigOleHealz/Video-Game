@@ -39,6 +39,7 @@ describe('local island contract', () => {
 
   it('reports an unsafe route and an incompatible terrain edge', () => {
     expect(localIslandProblems({ ...local, walkRoute: [{ x: 2, z: 2 }, { x: 11, z: 2 }] })).toContainEqual(expect.stringContaining('safe dry inset'));
+    expect(localIslandProblems({ ...local, walkRoute: [{ x: 2, z: 2 }, { x: 5, z: 5 }] })).toContain('surface walking route crosses a cave cutout');
     expect(localIslandProblems({ ...local, land: { ...local.land, terrainHeight: () => 1 } })).toContain('terrain height must reach sea level at the coast');
   });
 });

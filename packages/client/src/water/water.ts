@@ -77,6 +77,7 @@ const CLEAR_ABSORPTION = new THREE.Vector3(0.42, 0.075, 0.07);
 /** Shore distance field: how far its gradient reaches, and texels per side. */
 const SHORE_RANGE = 40;
 const SHORE_RES = 512;
+const CHOP_WIND_ANGLE = 2.3;
 /** Depth of the seabed shelf at the foot of the seawall, and of the bay floor beyond it. */
 const SHELF_DEPTH = 2.4;
 const FLOOR_DEPTH = 9;
@@ -239,7 +240,7 @@ export class BayWater {
     this.grid = quality.grid > 0;
 
     // Chop: a looping 3D texture whose third axis is time.
-    const frames = bakeWaveFrames({ size: quality.chopSize, frames: quality.chopSize === 128 ? 32 : 24, loop: CHOP_LOOP, patch: CHOP_PATCH, wind: 5, windAngle: 2.3, rmsSlope: CHOP_RMS, seed: 7 });
+    const frames = bakeWaveFrames({ size: quality.chopSize, frames: quality.chopSize === 128 ? 32 : 24, loop: CHOP_LOOP, patch: CHOP_PATCH, wind: 5, windAngle: CHOP_WIND_ANGLE, rmsSlope: CHOP_RMS, seed: 7 });
     const chopTex = new THREE.Data3DTexture(frames.data, frames.size, frames.size, frames.frames);
     chopTex.format = THREE.RGBAFormat;
     chopTex.type = THREE.UnsignedByteType;
@@ -255,7 +256,7 @@ export class BayWater {
     shoreTex.needsUpdate = true;
     this.disposables.push(shoreTex);
     const localFields = (options.coasts ?? []).map((coast) => {
-      const field = bakeLocalCoastField(coast, 512, SHORE_RANGE, level, level - FLOOR_DEPTH, { x: 0.8, z: -0.6 });
+      const field = bakeLocalCoastField(coast, 512, SHORE_RANGE, level, level - FLOOR_DEPTH, { x: Math.cos(CHOP_WIND_ANGLE), z: Math.sin(CHOP_WIND_ANGLE) });
       const tex = new THREE.DataTexture(field.data, field.res, field.res, THREE.RGBAFormat, THREE.UnsignedByteType);
       tex.minFilter = tex.magFilter = THREE.LinearFilter;
       tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;

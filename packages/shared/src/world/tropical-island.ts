@@ -1,5 +1,5 @@
 import type { Land } from './block';
-import { coastBounds, coastProblems, type CoastPolygon } from './coast-polygon';
+import { coastBounds, coastProblems, sampleCoast, type CoastPolygon } from './coast-polygon';
 import { coastRouteStats, type RoutePoint } from './coast-route';
 import type { CoastLanding } from './coast-landing';
 
@@ -76,6 +76,22 @@ export function localIslandProblems(plan: TropicalIslandPlan): string[] {
     break;
   }
   const route = coastRouteStats(land.coast, land.terrainHeight, plan.walkRoute);
+  let crossesCutout = false;
+  routeCheck: for (let i = 1; i < plan.walkRoute.length; i++) {
+    const a = plan.walkRoute[i - 1]!;
+    const b = plan.walkRoute[i]!;
+    const samples = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z));
+    for (let j = 0; j <= samples; j++) {
+      const t = j / samples;
+      const x = a.x + (b.x - a.x) * t;
+      const z = a.z + (b.z - a.z) * t;
+      if (land.terrainCutouts?.some((cutout) => sampleCoast(cutout, x, z).distance <= 0)) {
+        crossesCutout = true;
+        break routeCheck;
+      }
+    }
+  }
+  if (crossesCutout) problems.push('surface walking route crosses a cave cutout');
   if (route.minInland < 1.1) problems.push(`walking route leaves its safe dry inset: ${route.minInland.toFixed(2)} m`);
   if (route.maxGrade > 0.2) problems.push(`walking route exceeds 1:5 grade: ${route.maxGrade.toFixed(3)}`);
   if (route.minHeight < -0.05 || route.maxHeight > 4.05) problems.push('walking route leaves the 0..4 m island height band');
