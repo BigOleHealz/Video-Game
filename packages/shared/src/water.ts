@@ -1,4 +1,6 @@
-import { edgeOf, shoreEdges, type Bounds, type Land } from './world/block';
+import { edgeOf, landContains, shoreEdges, type Bounds, type Land } from './world/block';
+import { sampleCoast } from './world/coast-polygon';
+import { coastApronAtDistance, coastApronY } from './world/coast-apron';
 
 /**
  * The bay: one flat water level (the swell is a few centimetres and stays visual), a seawall along
@@ -366,6 +368,7 @@ export function beachProfile(o: number): number {
 
 /** Metres from (x, z) out to the nearest point of `l` (0 inside it). */
 export function distanceOut(l: Land, x: number, z: number): number {
+  if (l.coast) return Math.max(0, sampleCoast(l.coast, x, z).distance);
   const dx = Math.max(l.west - x, 0, x - l.east);
   const dz = Math.max(l.north - z, 0, z - l.south);
   return Math.hypot(dx, dz);
@@ -378,7 +381,14 @@ export function distanceOut(l: Land, x: number, z: number): number {
 export function beachGround(lands: readonly Land[], x: number, z: number): number | undefined {
   let best: number | undefined;
   for (const l of nearLands(lands, x, z)) {
-    if (x >= l.west && x <= l.east && z >= l.north && z <= l.south) return undefined;
+    if (landContains(l, x, z)) return undefined;
+    if (l.coast) {
+      const shore = sampleCoast(l.coast, x, z);
+      if (shore.edge !== 'sand' || shore.distance > BEACH_REACH) continue;
+      const y = coastApronAtDistance(shore.edge, shore.distance, WATER_LEVEL, WATER_LEVEL - FLOOR_DEPTH);
+      if (y !== undefined && (best === undefined || y > best)) best = y;
+      continue;
+    }
     if (l.kind !== 'sand') continue;
     const o = distanceOut(l, x, z);
     if (o > BEACH_REACH) continue;
@@ -395,9 +405,15 @@ export function beachGround(lands: readonly Land[], x: number, z: number): numbe
 export function seabedY(lands: readonly Land[], x: number, z: number): number {
   let d = Infinity;
   let beach = -Infinity;
+  let islandApron = -Infinity;
   for (const l of nearLands(lands, x, z)) {
     // A bridge stands over the water on its piers: the bay goes on under it.
     if (l.kind === 'bridge') continue;
+    if (l.coast) {
+      const y = coastApronY(l.coast, x, z, WATER_LEVEL, deepSeabedY(x, z));
+      if (y !== undefined) islandApron = Math.max(islandApron, y);
+      continue;
+    }
     if (l.kind === 'sand') {
       beach = Math.max(beach, beachProfile(distanceOut(l, x, z)));
       continue;
@@ -407,7 +423,7 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
     const dz = Math.max(l.north - SEAWALL_THICKNESS - z, 0, z - l.south - SEAWALL_THICKNESS);
     d = Math.min(d, Math.max(dx, dz));
   }
-  const y = Math.max(shelfAt(d), beach);
+  const y = Math.max(shelfAt(d), beach, islandApron);
   // On the bay floor, the open seabed takes over (the same floor on the plateau, deeper past its edge).
   // (A hair's tolerance: the shelf's own sum lands on the floor's height give or take a rounding.)
   return y > WATER_LEVEL - FLOOR_DEPTH + 1e-9 ? y : deepSeabedY(x, z);
@@ -415,7 +431,10 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
 
 /** True when (x, z) is inside some land or its seawall (anywhere the bay isn't). */
 export function onLandOrWall(lands: readonly Land[], x: number, z: number, pad = SEAWALL_THICKNESS): boolean {
-  return lands.some((l) => x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad);
+  return lands.some((l) => {
+    if (x < l.west - pad || x > l.east + pad || z < l.north - pad || z > l.south + pad) return false;
+    return l.coast ? sampleCoast(l.coast, x, z).distance <= pad : true;
+  });
 }
 
 /** The nearest shore edge to a point, as the land it bounds, which side, and how far the point is from the edge (+ out to sea). */

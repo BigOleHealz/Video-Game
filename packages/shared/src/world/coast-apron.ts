@@ -7,12 +7,19 @@ const smooth = (t: number): number => t * t * (3 - 2 * t);
 export function coastApronY(
   coast: CoastPolygon, x: number, z: number, waterLevel: number, ordinaryBedY: number, reach = 45,
 ): number | undefined {
-  if (!(reach > 12 && reach <= 45)) throw new Error('coast apron reach must be above 12 m and at most 45 m');
   const sample = sampleCoast(coast, x, z);
-  if (sample.distance < 0) return undefined;
-  const d = sample.distance;
+  return coastApronAtDistance(sample.edge, sample.distance, waterLevel, ordinaryBedY, reach);
+}
+
+/** Profile from an already sampled coast point, avoiding another polygon scan when baking a local field. */
+export function coastApronAtDistance(
+  edge: CoastVertex['edge'], distance: number, waterLevel: number, ordinaryBedY: number, reach = 45,
+): number | undefined {
+  if (!(reach > 12 && reach <= 45)) throw new Error('coast apron reach must be above 12 m and at most 45 m');
+  if (distance < 0) return undefined;
+  const d = distance;
   if (d >= reach) return ordinaryBedY;
-  const section = shoreSection(sample.edge, waterLevel);
+  const section = shoreSection(edge, waterLevel);
   if (d <= section.waterline) return lerp(0, section.atWaterline, d / section.waterline);
   if (d <= 12) return lerp(section.atWaterline, section.atTwelve, (d - section.waterline) / (12 - section.waterline));
   return lerp(section.atTwelve, ordinaryBedY, smooth((d - 12) / (reach - 12)));

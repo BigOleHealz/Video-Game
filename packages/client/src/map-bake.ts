@@ -1,4 +1,4 @@
-import { CUL_DE_SAC_RADIUS, type BlockLayout } from '@game/shared';
+import { CUL_DE_SAC_RADIUS, type BlockLayout, type Land } from '@game/shared';
 
 /** The map's palette. Water is the background, so a bay shows as the dark between the islands. */
 export const MAP_COLOURS = {
@@ -21,6 +21,14 @@ export interface BakedMap {
 
 const PAD = 40;
 
+function coastPath(ctx: CanvasRenderingContext2D, land: Land): void {
+  const vertices = land.coast!.vertices;
+  ctx.beginPath();
+  ctx.moveTo(vertices[0]!.x, vertices[0]!.z);
+  for (let i = 1; i < vertices.length; i++) ctx.lineTo(vertices[i]!.x, vertices[i]!.z);
+  ctx.closePath();
+}
+
 /**
  * The layout drawn once to a canvas, top-down with north up: lands, roads and building footprints, straight from
  * the layout's own data so it can't drift from the world. The minimap and the full map both draw from this image.
@@ -40,10 +48,22 @@ export function bakeMap(layout: BlockLayout, scale = 2): BakedMap {
 
   // A lighter band in the shallows round every shore.
   ctx.fillStyle = MAP_COLOURS.shore;
-  for (const l of layout.lands) ctx.fillRect(l.west - 3, l.north - 3, l.east - l.west + 6, l.south - l.north + 6);
+  for (const l of layout.lands) {
+    if (l.coast) {
+      coastPath(ctx, l);
+      ctx.lineWidth = 6;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = MAP_COLOURS.shore;
+      ctx.fill();
+      ctx.stroke();
+    } else ctx.fillRect(l.west - 3, l.north - 3, l.east - l.west + 6, l.south - l.north + 6);
+  }
   for (const l of layout.lands) {
     ctx.fillStyle = l.kind === 'sand' ? MAP_COLOURS.sand : l.kind === 'bridge' ? MAP_COLOURS.bridge : MAP_COLOURS.land;
-    ctx.fillRect(l.west, l.north, l.east - l.west, l.south - l.north);
+    if (l.coast) {
+      coastPath(ctx, l);
+      ctx.fill();
+    } else ctx.fillRect(l.west, l.north, l.east - l.west, l.south - l.north);
   }
   ctx.fillStyle = MAP_COLOURS.road;
   for (const r of layout.roads) {
