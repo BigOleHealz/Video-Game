@@ -1,22 +1,39 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, color, cos, dot, float, Fn, fract, instancedDynamicBufferAttribute, mix, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, sin, smoothstep, vec2, vec3 } from 'three/tsl';
+import { abs, attribute, color, dot, float, Fn, fract, instancedDynamicBufferAttribute, length, mix, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
 import { WATER_LEVEL, WHALE_SHARK, whaleSharkPose, type WhaleSharkPose } from '@game/shared';
+import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from '../reef/water-light';
 
 /**
- * The whale shark, built in code: a broad, flat head with the wide mouth straight across its front, a body thickest
- * behind the gills with ridges running down its back, the tall first dorsal fin and a small second one, long swept
- * pectorals, a keeled tail stock and the crescent tail with its taller upper lobe. Two remoras ride under its belly.
+ * The whale shark. Its body is CanYuTsai's sculpt (CC BY, reduced by tools/assets/src/make-whale-shark.ts): the broad,
+ * flat head with the wide mouth straight across its front, small eyes low behind the mouth's corners, the gill slits,
+ * the ridges down the back, the tall first dorsal and small second one, long pectorals and the crescent tail with its
+ * taller upper lobe. The build bakes ambient occlusion, the angle round the body and which parts are fins into its
+ * vertex colours. Without the asset build a lofted stand-in of the same proportions is used, with the mouth and gill
+ * slits painted on.
+ *
  * Its skin is shaded from body coordinates: slate blue-grey above with the checkerboard of pale spots and thin pale
  * stripes that every whale shark carries (each one's own), smaller and denser spots on the head, a white belly, and
- * the five gill slits on each side.
+ * dark eyes.
  *
  * One mesh, 1 unit long nose (-Z) to tail; the vertex stage swims it: a wave of sideways bend running back along the
  * body, growing towards the tail, and the pectorals rising and falling a little.
  */
 
-/** Per vertex `shark`: how far back along the body (0 nose .. 1 tail tip), angle round the body (rad, 0 on top), part, top-or-under. */
-const Part = { Body: 0, Fin: 1, Pectoral: 2, Remora: 3 } as const;
+export const WHALE_SHARK_MODEL = 'whale-shark';
+
+/** Where the model's eyes are (one side; the other is mirrored), in its 1-unit body space. */
+const MODEL_EYE = new THREE.Vector3(0.0719, -0.0148, -0.4387);
+/** The height of the model's lips (its mouth's line across the front). */
+const MOUTH_Y = -0.022;
+/** The stand-in's eyes. */
+const STAND_IN_EYE = new THREE.Vector3(0.079, 0.017, -0.44);
+
+/**
+ * Per vertex `shark` (the model's COLOR_0): ambient occlusion (1 open .. 0 shut in), the angle round the body from
+ * the back (0) to the belly (1), how much of a fin it is (0..1), and whether it's a pectoral (0..1).
+ */
+const Part = { Body: 0, Fin: 1, Pectoral: 2 } as const;
 
 /** Stations along the body: t (0 nose .. 1 tail tip), half-width, half-height, centre height (shares of the length). */
 const BODY: readonly (readonly [number, number, number, number])[] = [
@@ -53,9 +70,11 @@ class Builder {
   pos: number[] = [];
   att: number[] = [];
   index: number[] = [];
-  vertex(x: number, y: number, z: number, t: number, ang: number, part: number, top: number): number {
+  vertex(x: number, y: number, z: number, ang: number, part: number): number {
     this.pos.push(x, y, z);
-    this.att.push(t, ang, part, top);
+    // The angle folded to the back-to-belly half turn (both flanks alike), as a share of it.
+    const folded = (Math.PI - Math.abs((((ang % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI)) / Math.PI;
+    this.att.push(1, folded, part === Part.Body ? 0 : 1, part === Part.Pectoral ? 1 : 0);
     return this.pos.length / 3 - 1;
   }
   quad(a: number, b: number, c: number, d: number): void {
@@ -76,7 +95,7 @@ function fin(b: Builder, part: number, at: (u: number, v: number) => THREE.Vecto
       for (let k = 0; k <= nu; k++) {
         const u = k / nu;
         const p = at(u, v).addScaledVector(normal, sign * thick * (1 - v) * Math.sin(Math.PI * Math.min(1, Math.max(0, u))) + sign * 0.0006);
-        row.push(b.vertex(p.x, p.y, p.z, Math.min(1, Math.max(0, p.z + 0.5)), 0, part, 1));
+        row.push(b.vertex(p.x, p.y, p.z, 0, part));
       }
       sides[si]!.push(row);
     }
@@ -90,6 +109,7 @@ function fin(b: Builder, part: number, at: (u: number, v: number) => THREE.Vecto
   }
 }
 
+/** The lofted stand-in, used until (or without) the model. */
 export function whaleSharkGeometry(): THREE.BufferGeometry {
   const b = new Builder();
   const around = 20;
@@ -110,7 +130,7 @@ export function whaleSharkGeometry(): THREE.BufferGeometry {
       // Ridges down the back: low keels along each side of the top, fading onto the tail.
       const ridge = Math.exp(-(((Math.abs(a - Math.PI) - Math.PI + 0.55) / 0.08) ** 2)) * h * 0.06 * (t > 0.1 && t < 0.8 ? 1 : 0);
       y += ridge;
-      row.push(b.vertex(x, cy + y, t - 0.5, t, a, Part.Body, sy > -0.25 ? 1 : 0));
+      row.push(b.vertex(x, cy + y, t - 0.5, a, Part.Body));
     }
     rows.push(row);
   }
@@ -122,11 +142,11 @@ export function whaleSharkGeometry(): THREE.BufferGeometry {
   }
   // Close the nose and the tail stock.
   const [, , ny] = station(0);
-  const nose = b.vertex(0, ny, -0.502, 0, 0, Part.Body, 1);
+  const nose = b.vertex(0, ny, -0.502, 0, Part.Body);
   for (let k = 0; k < around; k++) b.index.push(nose, rows[0]![k]!, rows[0]![(k + 1) % around]!);
   const last = rows.at(-1)!;
   const [, , ty] = station(0.96);
-  const tail = b.vertex(0, ty, 0.462, 0.96, 0, Part.Body, 1);
+  const tail = b.vertex(0, ty, 0.462, 0, Part.Body);
   for (let k = 0; k < around; k++) b.index.push(tail, last[(k + 1) % around]!, last[k]!);
 
   const side = new THREE.Vector3(1, 0, 0);
@@ -165,29 +185,40 @@ export function whaleSharkGeometry(): THREE.BufferGeometry {
       return new THREE.Vector3(s * (w * 0.9 + v * 0.16), cy - h * 0.55 - v * 0.085 - v * v * 0.02, z0 + v * v * 0.03);
     }, new THREE.Vector3(0, 1, 0), 0.006, 5, 6);
   }
-  // Two remoras under the belly: slim grey fish, heads forward, pressed to the skin.
-  for (const [x, z] of [[0.025, -0.18], [-0.03, -0.06]] as const) {
-    const [, h, cy] = station(z + 0.5);
-    const r: number[][] = [];
-    for (let i = 0; i <= 6; i++) {
-      const q = i / 6;
-      const rad = 0.008 * Math.sin(Math.PI * Math.min(1, q * 1.15 + 0.08)) + 0.001;
-      const row: number[] = [];
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        row.push(b.vertex(x + Math.cos(a) * rad, cy - h - 0.009 + Math.sin(a) * rad * 0.8, z + q * 0.055, z + 0.5, a, Part.Remora, Math.sin(a) > 0 ? 1 : 0));
-      }
-      r.push(row);
-    }
-    for (let i = 0; i < 6; i++) for (let k = 0; k < 6; k++) b.quad(r[i]![k]!, r[i]![(k + 1) % 6]!, r[i + 1]![(k + 1) % 6]!, r[i + 1]![k]!);
-  }
-
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
   g.setAttribute('shark', new THREE.Float32BufferAttribute(b.att, 4));
   g.setIndex(b.index);
   g.computeVertexNormals();
   return g;
+}
+
+/**
+ * The sculpt's body from the loaded model, in the 1-unit space the shader draws in, and its baked colours as the
+ * `shark` attribute. The build quantises positions to the unit cube and puts the scale back on the node (a 1-unit
+ * body comes in as -1..1 under a half scale), so the node's transform is baked into the positions; the colours
+ * arrive quantised too, and the shader reads plain floats like the stand-in's.
+ */
+export function sculptedBody(scene: THREE.Object3D): { body: THREE.BufferGeometry; shark: THREE.BufferAttribute } {
+  let found: THREE.Mesh | null = null;
+  scene.traverse((o) => {
+    if (!found && (o as THREE.Mesh).isMesh) found = o as THREE.Mesh;
+  });
+  const mesh = found as THREE.Mesh | null;
+  const baked = mesh?.geometry.getAttribute('color');
+  if (!mesh || !baked || baked.itemSize !== 4) throw new Error('whale shark model has no baked COLOR_0');
+  mesh.updateWorldMatrix(true, false);
+  const quantised = mesh.geometry.getAttribute('position');
+  const v = new THREE.Vector3();
+  const positions = new Float32Array(quantised.count * 3);
+  for (let i = 0; i < quantised.count; i++) v.fromBufferAttribute(quantised, i).applyMatrix4(mesh.matrixWorld).toArray(positions, i * 3);
+  const body = new THREE.BufferGeometry();
+  body.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  body.setAttribute('normal', mesh.geometry.getAttribute('normal'));
+  body.setIndex(mesh.geometry.getIndex());
+  const shark = new Float32Array(baked.count * 4);
+  for (let i = 0; i < baked.count; i++) for (let k = 0; k < 4; k++) shark[i * 4 + k] = baked.getComponent(i, k);
+  return { body, shark: new THREE.BufferAttribute(shark, 4) };
 }
 
 /** Metres within which it's drawn (it's big and seen from far off in clear water). */
@@ -203,8 +234,11 @@ export class WhaleSharkView {
   readonly group = new THREE.Group();
   private mesh?: THREE.Mesh;
   private geometry?: THREE.InstancedBufferGeometry;
-  private source?: THREE.BufferGeometry;
+  private source: THREE.BufferGeometry | undefined;
   private material?: THREE.Material;
+  private sculpt?: WhaleSharkLook;
+  private loading = false;
+  private disposed = false;
   private rows = [0, 1, 2].map(() => new THREE.InstancedBufferAttribute(new Float32Array(4), 4).setUsage(THREE.DynamicDrawUsage));
   private poseAttr = new THREE.InstancedBufferAttribute(new Float32Array(4), 4).setUsage(THREE.DynamicDrawUsage);
   private pose: WhaleSharkPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, phase: 0 };
@@ -212,7 +246,10 @@ export class WhaleSharkView {
   frozen: number | null = null;
   private clock = 0;
 
-  constructor(private readonly range: number) {
+  constructor(
+    private readonly range: number,
+    private readonly assets: AssetLibrary | null = null,
+  ) {
     this.group.name = 'whale-shark';
     this.group.visible = false;
   }
@@ -231,6 +268,7 @@ export class WhaleSharkView {
     this.drawn = visible ? 1 : 0;
     if (!visible) return;
     if (!this.mesh) this.build();
+    if (!this.loading) this.load();
     quat.setFromEuler(euler.set(p.pitch, p.yaw, p.roll));
     matrix.compose(at.set(p.x, p.y, p.z), quat, scl.setScalar(WHALE_SHARK.length));
     const e = matrix.elements;
@@ -239,23 +277,18 @@ export class WhaleSharkView {
     for (const a of [...this.rows, this.poseAttr]) a.needsUpdate = true;
   }
 
+  /** Whether the sculpted body has replaced the stand-in. */
+  get sculpted(): boolean {
+    return this.sculpt?.sculpted.value === 1;
+  }
+
   private build(): void {
     const source = whaleSharkGeometry();
     this.source = source;
-    const g = new THREE.InstancedBufferGeometry();
-    g.setAttribute('position', source.getAttribute('position'));
-    g.setAttribute('normal', source.getAttribute('normal'));
-    g.setAttribute('shark', source.getAttribute('shark'));
-    g.setIndex(source.getIndex());
-    g.setAttribute('mRow0', this.rows[0]!);
-    g.setAttribute('mRow1', this.rows[1]!);
-    g.setAttribute('mRow2', this.rows[2]!);
-    g.setAttribute('mPose', this.poseAttr);
-    g.instanceCount = 1;
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-    this.geometry = g;
-    this.material = whaleSharkMaterial(this.rows, this.poseAttr);
-    this.mesh = new THREE.Mesh(g, this.material);
+    this.geometry = this.wrap(source, source.getAttribute('shark') as THREE.BufferAttribute);
+    this.sculpt = { sculpted: uniform(0), eye: uniform(STAND_IN_EYE.clone()) };
+    this.material = whaleSharkMaterial(this.rows, this.poseAttr, this.sculpt);
+    this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.name = 'whale-shark';
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
@@ -263,7 +296,45 @@ export class WhaleSharkView {
     this.group.add(this.mesh);
   }
 
+  /** Downloads the sculpted body (once, the first time it's in range) and swaps it in for the stand-in. */
+  private load(): void {
+    this.loading = true;
+    const assets = this.assets;
+    if (!assets?.has(WHALE_SHARK_MODEL)) return;
+    assets
+      .gltf(WHALE_SHARK_MODEL)
+      .then((gltf) => {
+        if (this.disposed || !this.mesh) return;
+        const { body: source, shark } = sculptedBody(gltf.scene);
+        const old = this.geometry!;
+        this.geometry = this.wrap(source, shark);
+        this.mesh.geometry = this.geometry;
+        old.dispose();
+        this.source?.dispose();
+        this.source = source;
+        this.sculpt!.sculpted.value = 1;
+        this.sculpt!.eye.value.copy(MODEL_EYE);
+      })
+      .catch((e: unknown) => console.warn('whale shark failed to load', e));
+  }
+
+  private wrap(source: THREE.BufferGeometry, shark: THREE.BufferAttribute): THREE.InstancedBufferGeometry {
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', source.getAttribute('position'));
+    g.setAttribute('normal', source.getAttribute('normal'));
+    g.setAttribute('shark', shark);
+    g.setIndex(source.getIndex());
+    g.setAttribute('mRow0', this.rows[0]!);
+    g.setAttribute('mRow1', this.rows[1]!);
+    g.setAttribute('mRow2', this.rows[2]!);
+    g.setAttribute('mPose', this.poseAttr);
+    g.instanceCount = 1;
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+    return g;
+  }
+
   dispose(): void {
+    this.disposed = true;
     this.geometry?.dispose();
     this.source?.dispose();
     this.material?.dispose();
@@ -276,7 +347,13 @@ type F = THREE.Node<'float'>;
 /** The sideways bend at body position t (0 nose .. 1 tail tip) for stroke phase `phase`. */
 const bend = (t: F, phase: F): F => smoothstep(0.25, 1.05, t).pow(1.6).mul(0.075).mul(sin(phase.sub(t.mul(5.2)))).add(sin(phase.sub(1.2)).mul(0.006));
 
-export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseAttr: THREE.InstancedBufferAttribute): THREE.MeshStandardNodeMaterial {
+/** What differs between the sculpt and the stand-in: whether the face is sculpted (else painted on), and where the eye is. */
+export interface WhaleSharkLook {
+  sculpted: THREE.UniformNode<'float', number>;
+  eye: THREE.UniformNode<'vec3', THREE.Vector3>;
+}
+
+export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseAttr: THREE.InstancedBufferAttribute, look: WhaleSharkLook): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.62, metalness: 0 });
   const r0 = instancedDynamicBufferAttribute(rows[0]!, 'vec4' as const);
   const r1 = instancedDynamicBufferAttribute(rows[1]!, 'vec4' as const);
@@ -293,8 +370,7 @@ export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseA
     const dx = bend(t, phase);
     const slope = bend(t.add(0.01), phase).sub(bend(t.sub(0.01), phase)).div(0.02);
     // Pectorals rise and fall slowly as it cruises.
-    const pect = float(1).sub(att.z.sub(Part.Pectoral).abs().min(1));
-    const flap = pect.mul(abs(p.x).sub(0.08).max(0)).mul(sin(clock.mul(0.5)).mul(0.25));
+    const flap = att.w.mul(abs(p.x).sub(0.08).max(0)).mul(sin(clock.mul(0.5)).mul(0.25));
     const local = vec3(p.x.add(dx), p.y.add(flap), p.z);
     const nl = vec3(n.x, n.y, n.z.sub(slope.mul(n.x)));
     const kx = dot(r0.xyz, r0.xyz);
@@ -308,16 +384,20 @@ export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseA
   const a = att.toVarying('vWsA');
   const t = p.z.add(0.5);
   const up = normalGeometry.y.toVarying('vWsUp');
-  const part = a.z;
   // Round the body: angle from the top (0) down each flank (pi at the belly); unrolled, it's the spot grid's other axis.
-  const ang = abs(a.y.sub(Math.PI)).negate().add(Math.PI);
-  const isBody = float(1).sub(part.min(1));
-  const isRemora = float(1).sub(part.sub(Part.Remora).abs().min(1));
-  const isPect = float(1).sub(part.sub(Part.Pectoral).abs().min(1));
-  // Slate blue-grey on top, the belly white, the line between them low on the flank and soft.
+  const ang = a.y.mul(Math.PI);
+  const ao = a.x;
+  const isBody = float(1).sub(a.z);
+  const isPect = a.w;
+  const sculpted = look.sculpted;
+  // Slate blue-grey on top, the belly white, the line between them low on the flank and soft (on the body by the
+  // angle round it, so the inside of the mouth isn't lit as belly; on the fins by which way they face).
   const back = color(0x3a4a58).mul(mx_noise_float(p.mul(14)).mul(0.08).add(0.96));
   const belly = color(0xe4e2dc);
-  const under = smoothstep(0.3, 0.65, up.negate()).mul(isBody.add(isRemora).min(1));
+  // At the front of the sculpt's head the line is the mouth: dark upper jaw, white lower jaw.
+  const jaw = float(1).sub(smoothstep(-0.45, -0.41, p.z)).mul(look.sculpted);
+  const bodyUnder = mix(smoothstep(0.6, 0.74, a.y), float(1).sub(smoothstep(MOUTH_Y - 0.004, MOUTH_Y + 0.0005, p.y)), jaw);
+  const under = mix(smoothstep(0.3, 0.65, up.negate()), bodyUnder, isBody);
   // The checkerboard: rows of pale spots between thin pale bars across the body and lines along it; on the head
   // the spots crowd smaller and closer.
   const head = float(1).sub(smoothstep(0.08, 0.2, t));
@@ -332,21 +412,29 @@ export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseA
   // Fins: the back's colour (spotted on top, but no bars or lines), a pectoral's underside paler.
   const finSpot = float(1).sub(smoothstep(0.15, 0.27, mx_worley_noise_float(p.xz.add(p.yy).mul(70))));
   const marked = mix(marks, finSpot.mul(0.7).mul(float(1).sub(isPect.mul(smoothstep(0.1, 0.4, up.negate())))), float(1).sub(isBody));
-  col = mix(col, color(0xd9dcd8), marked.mul(float(1).sub(isRemora)));
+  col = mix(col, color(0xd9dcd8), marked);
   col = mix(col, belly.mul(0.85), isPect.mul(smoothstep(0.2, 0.6, up.negate())));
-  // Gill slits: five tall dark lines down each flank behind the head.
+  // The stand-in's face is painted: five gill slits down each flank behind the head, and the mouth, a dark line
+  // straight across the front. The sculpt has them in its shape, and its baked occlusion darkens them.
+  const painted = float(1).sub(sculpted);
   const gillT = float(1).sub(smoothstep(0.0016, 0.0034, abs(fract(t.sub(0.155).div(0.017)).sub(0.5).mul(0.017)))).mul(smoothstep(0.15, 0.155, t)).mul(float(1).sub(smoothstep(0.235, 0.24, t)));
   const gills = gillT.mul(smoothstep(1.0, 1.25, ang)).mul(float(1).sub(smoothstep(1.85, 2.1, ang))).mul(isBody).mul(0.75);
-  // The mouth: a dark line straight across the front of the head.
-  // (Across the front at the head's mid-height, curving back a little at the corners.)
   const mouthY = p.y.add(0.004).sub(abs(p.x).mul(0.12));
   const mouth = float(1).sub(smoothstep(0.003, 0.006, abs(mouthY))).mul(float(1).sub(smoothstep(0.012, 0.03, t))).mul(isBody);
-  // Eyes: small, dark, low on the head's sides.
-  const eyeD = vec2(t.sub(0.06), ang.sub(1.45).mul(0.08)).length();
-  const eye = float(1).sub(smoothstep(0.004, 0.007, eyeD)).mul(isBody);
-  col = mix(col, color(0x1a1f24), gills.mul(0.8).max(mouth.mul(0.9)).max(eye));
-  // Remoras: grey, a darker stripe along each side.
-  col = mix(col, mix(color(0x6d6f70), color(0x3a3c3e), smoothstep(0.6, 0.9, abs(cos(a.y)))), isRemora);
+  // Eyes: small and dark, low on the head's sides behind the mouth's corners, with a paler rim of skin.
+  const eyeD = length(vec3(abs(p.x), p.y, p.z).sub(look.eye));
+  const eye = float(1).sub(smoothstep(0.0028, 0.0036, eyeD));
+  const rim = float(1).sub(smoothstep(0.0036, 0.0052, eyeD)).sub(eye);
+  col = mix(col, color(0x8a949a), rim.mul(0.5));
+  col = mix(col, color(0x1a1f24), gills.mul(0.8).max(mouth.mul(0.9)).mul(painted).max(eye));
+  // Creases (the mouth's gape, the gill slits, round the fins' roots) darken with the baked occlusion; the mouth's
+  // gape goes nearly black.
+  col = col.mul(smoothstep(0.45, 0.97, ao).mul(0.7).add(0.3));
+  col = mix(col, color(0x14181c), float(1).sub(smoothstep(0.62, 0.88, ao)).mul(0.85));
+  // The sculpt's gape is a shallow groove: a dark line along it, straight across the front at the lips' height and
+  // round to the corners, so the mouth reads from any side.
+  const gape = float(1).sub(smoothstep(0.0012, 0.003, abs(p.y.sub(MOUTH_Y)))).mul(float(1).sub(smoothstep(-0.466, -0.458, p.z))).mul(sculpted);
+  col = mix(col, color(0x101316), gape.mul(0.9));
   m.colorNode = throughWater(col);
   m.emissiveNode = causticLight(0.5).mul(col).mul(normalWorld.y.max(0)).add(throughWater(col).mul(normalWorld.y.negate().max(0)).mul(0.18));
   m.side = THREE.DoubleSide;
