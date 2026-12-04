@@ -61,7 +61,8 @@ describe('bay water', () => {
 describe('causeway', () => {
   it('runs on the shared bridge lands, on the physics deck\'s raised profile', () => {
     const lands = CITY.lands.filter((l) => l.kind === 'bridge');
-    expect(lands).toHaveLength(2);
+    // The causeway, the Lantern Bridge and the airport drawbridge.
+    expect(lands).toHaveLength(3);
     for (const [spec, land] of [[CAUSEWAY, lands[0]!], [LANTERN_SPAN, lands[1]!]] as const) {
       expect([spec.south, spec.north, spec.x - spec.width / 2, spec.x + spec.width / 2]).toEqual([land.south, land.north, land.west, land.east]);
       // Past the abutments, the deck's underside clears the water at rest plus the highest swell.
@@ -184,9 +185,10 @@ describe('bay lands', () => {
   it('foams against solid land, not along the bridge, and gives touching lands one shelf', () => {
     const { lands, shelves } = bayLands(CITY.lands, 0.5);
     // Mainland, Harbor Key and its beach; the causeway is left to its piers, and the marina's piers to the water under them.
-    expect(lands.length).toBe(CITY.lands.filter((l) => l.kind !== 'bridge' && !l.piled).length);
-    // Harbor Key and the beach share an edge, so one shelf; Lantern Point and East Quay another; the mainland has its own.
-    expect(shelves.length).toBe(3);
+    expect(lands.length).toBe(CITY.lands.filter((l) => l.kind !== 'bridge' && !l.piled && !l.outline).length);
+    // Harbor Key and the beach share an edge, so one shelf; Lantern Point and East Quay another; the mainland has its own;
+    // and the airport island and the drawbridge's landing each have theirs.
+    expect(shelves.length).toBe(5);
     // The channel under the causeway stays open water.
     expect(lands.some((r) => r.x0 < 0 && r.x1 > 0 && r.z0 < -100 && r.z1 > -100)).toBe(false);
   });

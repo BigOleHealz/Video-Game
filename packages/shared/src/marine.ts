@@ -1,4 +1,4 @@
-import { deepSeabedY, FLOOR_DEPTH, inBay, LAND_REACH, nearLands, SEAWALL_THICKNESS, seabedY, SHELF_DEPTH, SHELF_REACH, WATER_LEVEL } from './water';
+import { deepSeabedY, distanceOut, FLOOR_DEPTH, inBay, LAND_REACH, nearLands, SEAWALL_THICKNESS, seabedY, SHELF_DEPTH, SHELF_REACH, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
 
 /**
@@ -135,12 +135,12 @@ export function openWater(lands: readonly Land[], x: number, z: number, depth: n
   let beach = false;
   // nearLands leaves out only lands past LAND_REACH, which can't be within `pad` either.
   for (const l of pad <= LAND_REACH ? nearLands(lands, x, z) : lands) {
-    const d = Math.max(l.west - x, 0, x - l.east, l.north - z, z - l.south);
+    const d = l.outline ? distanceOut(l, x, z) : Math.max(l.west - x, 0, x - l.east, l.north - z, z - l.south);
     if (d <= pad) return false;
     // A bridge stands over the bay on piers: no shelf under it (seabedY).
     if (l.kind === 'bridge') continue;
     // A beach shelves in its own way: answered from seabedY below.
-    if (l.kind === 'sand') beach = true;
+    if (l.kind === 'sand' || l.kind === 'isle') beach = true;
     else if (d < near) near = d;
   }
   if (beach) return WATER_LEVEL - seabedY(lands, x, z) >= depth;

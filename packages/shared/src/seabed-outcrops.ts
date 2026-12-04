@@ -2,7 +2,7 @@ import { createRng } from './rng';
 import type { WallRock } from './drop-off-rocks';
 import { treasureSpots } from './reef';
 import { CoralKind, REEF_SITES, WRECKS } from './reefs';
-import { BAY_BOUNDS, DEEP_WRECK_SITE, inBay, onLandOrWall, outsideShelf, POCKET_ZONE, seabedY, WATER_LEVEL } from './water';
+import { BACKDROP_BAY, DEEP_WRECK_SITE, inBay, onLandOrWall, outsideShelf, POCKET_ZONE, seabedY, WATER_LEVEL } from './water';
 import { nearArches } from './sea-arches';
 import { inDebrisFootprint, PLANE } from './debris-field';
 import { nearVents } from './vents';
@@ -62,7 +62,7 @@ export function seabedOutcrops(lands: readonly Land[]): Outcrops {
   const rocks: WallRock[] = [];
   const growth: OutcropGrowth[] = [];
   const treasure = treasureSpots(lands);
-  const { west, east, north, south } = BAY_BOUNDS;
+  const { west, east, north, south } = BACKDROP_BAY;
   const depthAt = (x: number, z: number) => WATER_LEVEL - seabedY(lands, x, z);
   const clear = (x: number, z: number, minDepth = MIN_DEPTH): boolean => {
     if (!inBay(x, z, 12)) return false;

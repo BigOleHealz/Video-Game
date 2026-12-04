@@ -239,6 +239,9 @@ export class World {
    * casters behind the camera aren't drawn into the shadow map.
    */
   follow(target: THREE.Vector3, camera?: THREE.Camera): void {
+    // The sky dome rides with the camera: it is 4.5 km across, and Isla Larga is 4.6 km out, where a dome left at the
+    // origin would be behind the camera and the sky black.
+    if (camera) this.sky.position.set(camera.position.x, 0, camera.position.z);
     const c = this.shadowCentre.copy(target);
     if (camera && this.shadowLead > 0) {
       const dx = target.x - camera.position.x;

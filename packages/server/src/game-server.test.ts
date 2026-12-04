@@ -286,7 +286,7 @@ describe('rooms', () => {
     const freeHello = await free.hello();
     expect(freeHello).toMatchObject({ room: 'bay-1', mode: 'free' });
     expect(hasBase(server.room.sim.layout)).toBe(true);
-    expect(server.room.sim.physics.bridges.map((b) => b.name)).toEqual(['Causeway', 'Lantern Bridge', 'Military Bridge']);
+    expect(server.room.sim.physics.bridges.map((b) => b.name)).toEqual(['Causeway', 'Lantern Bridge', 'Airport bridge', 'Military Bridge']);
     // A plain join starts at the mainland spawn, far from the base.
     expect(Math.hypot(server.room.state(freeHello.playerId)!.x - BASE_SPAWN.x, server.room.state(freeHello.playerId)!.z - BASE_SPAWN.z)).toBeGreaterThan(200);
     // ?military joins the same room, but starts beside the motor pool.

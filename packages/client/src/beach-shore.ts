@@ -184,6 +184,104 @@ export function sandParts(lands: readonly Land[]): THREE.BufferGeometry[] {
   return parts;
 }
 
+/** How wide the dry sand is at the top of a natural island's beach, inland of where the slope starts (m). */
+export const ISLE_DRY_SAND = 9;
+
+/**
+ * Outward normals round a closed coast, each averaged over its neighbours so that a tight bend in the shore doesn't
+ * fold the beach drawn along it. The coast may wind either way.
+ */
+export function coastNormals(ring: readonly (readonly [number, number])[]): [number, number][] {
+  const n = ring.length;
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = ring[i]!;
+    const [bx, bz] = ring[(i + 1) % n]!;
+    area += ax * bz - bx * az;
+  }
+  // Which side of each edge is out depends on the winding (the shoelace sum's sign).
+  const sign = area > 0 ? -1 : 1;
+  const edge: [number, number][] = ring.map((a, i) => {
+    const b = ring[(i + 1) % n]!;
+    const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
+    const len = Math.hypot(dx, dz) || 1;
+    return [(sign * -dz) / len, (sign * dx) / len];
+  });
+  const SMOOTH = 3;
+  return ring.map((_, i) => {
+    let [x, z] = [0, 0];
+    for (let k = -SMOOTH; k < SMOOTH; k++) {
+      const e = edge[(i + k + n) % n]!;
+      x += e[0];
+      z += e[1];
+    }
+    const len = Math.hypot(x, z) || 1;
+    return [x / len, z / len];
+  });
+}
+
+/**
+ * A natural island (a land with an `outline`): its beach swept all the way round the coast, a band of dry sand inland
+ * of it, and the grass inside that, at street level. Returns the sand parts (for `shoreMaterial`) and the grass.
+ */
+export function isleParts(l: Land): { sand: THREE.BufferGeometry[]; grass: THREE.BufferGeometry[] } {
+  const ring = l.outline!;
+  const normals = coastNormals(ring);
+  const stations: Station[] = [];
+  let s = 0;
+  for (let i = 0; i <= ring.length; i++) {
+    const [x, z] = ring[i % ring.length]!;
+    const [nx, nz] = normals[i % ring.length]!;
+    if (i > 0) {
+      const [px, pz] = ring[i - 1]!;
+      s += Math.hypot(x - px, z - pz);
+    }
+    stations.push({ x, z, nx, nz, s });
+  }
+  const sand: THREE.BufferGeometry[] = [sweep(stations)];
+  // The dry sand: a strip from the coast in to the grass, one quad per station.
+  const inner = stations.map((st) => [st.x - st.nx * ISLE_DRY_SAND, st.z - st.nz * ISLE_DRY_SAND] as const);
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const col: number[] = [];
+  stations.forEach((st, i) => {
+    const [ix, iz] = inner[i]!;
+    pos.push(st.x, 0.01, st.z, ix, 0.01, iz);
+    uv.push(st.x, -st.z, ix, -iz);
+    col.push(...tint(0, sandTone(st.x, st.z)), ...tint(0, sandTone(ix, iz)));
+  });
+  const index: number[] = [];
+  for (let i = 0; i + 1 < stations.length; i++) {
+    const [a, b, c, d] = [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 3];
+    index.push(a, c, b, b, c, d);
+  }
+  const strip = new THREE.BufferGeometry();
+  strip.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  strip.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  strip.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  strip.setAttribute('wet', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3), 1));
+  strip.setIndex(index);
+  faceUp(strip);
+  strip.computeVertexNormals();
+  sand.push(strip);
+  // The grass inside the dry sand.
+  const contour = inner.slice(0, -1).map(([x, z]) => new THREE.Vector2(x, z));
+  const tris = THREE.ShapeUtils.triangulateShape(contour, []);
+  const gpos: number[] = [];
+  const guv: number[] = [];
+  for (const v of contour) {
+    gpos.push(v.x, 0.015, v.y);
+    guv.push(v.x, -v.y);
+  }
+  const grass = new THREE.BufferGeometry();
+  grass.setAttribute('position', new THREE.Float32BufferAttribute(gpos, 3));
+  grass.setAttribute('uv', new THREE.Float32BufferAttribute(guv, 2));
+  grass.setIndex(tris.flat());
+  faceUp(grass);
+  grass.computeVertexNormals();
+  return { sand, grass: [grass] };
+}
+
 /**
  * The shore's material: the kit's sand textures with the vertex tint, and wet sand glossy.
  * Double-sided, since the swept corners and caps aren't wound consistently from every side.

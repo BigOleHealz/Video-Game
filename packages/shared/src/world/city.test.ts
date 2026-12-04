@@ -1,3 +1,5 @@
+import { AIRPORT_ISLAND, AIRPORT_LANDING } from './isla-larga';
+import { insideLand } from './block';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../physics';
 import { Simulation } from '../sim';
@@ -66,7 +68,7 @@ describe('city layout', () => {
   });
 
   it('runs no road into the bay or onto the beach: each end meets a crossing, carries on over land, or turns in a cul-de-sac', () => {
-    const solid = (x: number, z: number) => lands.some((l) => l.kind !== 'sand' && x > l.west && x < l.east && z > l.north && z < l.south);
+    const solid = (x: number, z: number) => lands.some((l) => l.kind !== 'sand' && x > l.west && x < l.east && z > l.north && z < l.south && (!l.outline || insideLand(l, x, z)));
     for (const r of roads) {
       for (const [end, dir] of [[r.from, -1], [r.to, 1]] as const) {
         const label = `${r.axis} ${r.at} end ${end}`;
@@ -124,7 +126,11 @@ describe('city layout', () => {
       }
     }
     expect(nodes.some((n, i) => n.z < HARBOR_KEY.south && seen.has(i))).toBe(true);
-    expect(seen.size).toBe(nodes.length);
+    // Every sidewalk west of the crossing is in one network (the airport's and Isla Larga's are their own: nobody walks
+    // the highway).
+    const core = nodes.filter((n) => n.x < AIRPORT_ISLAND.west - 50 && n.z < AIRPORT_LANDING.north - 30);
+    expect(core.length).toBeGreaterThan(100);
+    expect(nodes.filter((n, i) => seen.has(i) && n.x < AIRPORT_ISLAND.west - 50 && n.z < AIRPORT_LANDING.north - 30).length).toBe(core.length);
   });
 
   it('puts the two estates the safe heists hook into on Lantern Point, by their exact ids', () => {

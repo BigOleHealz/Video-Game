@@ -997,6 +997,8 @@ export class Marine {
     let dy = clamp(ty - a.y, -1.2 * TICK_DT, 1.2 * TICK_DT) * (hunting ? 2 : 1);
     if (walled) dy = 1.2 * TICK_DT * 2;
     if (this.inWreck(a, a.x, a.y + dy, a.z)) dy = 0;
+    // Up a slope faster than the easing climbs, it rides the bottom's rise rather than sinking into it.
+    if (a.y + dy < floor - 0.05 && !this.inWreck(a, a.x, floor - 0.05, a.z)) dy = floor - 0.05 - a.y;
     a.y += dy;
     const level = Math.atan2(dy / TICK_DT, Math.max(0.5, a.speed));
     a.pitch += (clamp(level, -0.6, 0.6) - a.pitch) * Math.min(1, 4 * TICK_DT);

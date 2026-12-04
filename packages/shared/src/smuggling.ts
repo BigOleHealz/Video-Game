@@ -1,7 +1,7 @@
 import { TICK_HZ } from './constants';
 import { HEAT_THRESHOLDS } from './heat';
 import type { Rng } from './rng';
-import { BAY_BOUNDS, inBay, onLandOrWall, seabedY, WATER_LEVEL } from './water';
+import { BACKDROP_BAY, inBay, onLandOrWall, seabedY, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
 
 /**
@@ -155,7 +155,7 @@ export function goodDropSpot(lands: readonly Land[], x: number, z: number): bool
 /** A drop zone's centre: open water at least ZONE_LAND_CLEARANCE from land, a good spot all round its middle. Null when none turns up. */
 export function pickDropZone(lands: readonly Land[], rng: Rng): { x: number; z: number } | null {
   if (!lands.length) return null;
-  const { west, east, north, south } = BAY_BOUNDS;
+  const { west, east, north, south } = BACKDROP_BAY;
   for (let tries = 0; tries < 400; tries++) {
     const x = west + rng.next() * (east - west);
     const z = north + rng.next() * (south - north);

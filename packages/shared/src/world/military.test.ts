@@ -27,7 +27,7 @@ describe('the military island layout', () => {
     CITY.buildings.forEach((b, i) => expect(CITY_WITH_BASE.buildings[i]).toBe(b));
     CITY.lands.forEach((l, i) => expect(CITY_WITH_BASE.lands[i]).toBe(l));
     expect(CITY_WITH_BASE.boats).toBe(CITY.boats);
-    expect(bridgesOf(CITY.lands).map((b) => b.name)).toEqual(['Causeway', 'Lantern Bridge']);
+    expect(bridgesOf(CITY.lands).map((b) => b.name)).toEqual(['Causeway', 'Lantern Bridge', 'Airport bridge']);
   });
 
   it('joins Harbor Key to the island with an east-west drawbridge no steeper than the others', () => {
