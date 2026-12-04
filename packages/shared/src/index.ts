@@ -87,6 +87,7 @@ export * from './fuel';
 export * from './world/rental-shack';
 export * from './dive';
 export * from './reef';
+export * from './smuggling';
 export * from './reefs';
 export * from './water';
 export * from './sea-arches';

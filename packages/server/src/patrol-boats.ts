@@ -66,7 +66,11 @@ const LEAVE_RANGE = 60;
 /** Contact this recent (ticks) counts as knowing where the suspect is. */
 const FRESH = 45;
 
-type Mode = 'chase' | 'leave';
+/** A guard boat circles its post this far out (m) and takes any wanted player it sees within PATROL_SIGHT of it. */
+const GUARD_ORBIT = 45;
+const GUARD_SPEED = 7;
+
+type Mode = 'chase' | 'leave' | 'guard';
 
 interface PatrolBoat {
   id: number;
@@ -81,6 +85,8 @@ interface PatrolBoat {
   reverse: number;
   /** Where it heads when leaving. */
   away: { x: number; z: number };
+  /** A guard boat's post (the smuggling run's drop zone) and when it stands down. */
+  post?: { x: number; z: number; until: number };
 }
 
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -157,7 +163,59 @@ export class PatrolBoats {
     this.dispatch(tick);
   }
 
+  /**
+   * Sends `count` boats (as many as MAX_PATROL_BOATS leaves room for) to hold off (x, z) until `until`: the smuggling
+   * run's drop zone. They circle it, and go after the first wanted player they see in the water or at a boat's helm.
+   */
+  guard(x: number, z: number, count: number, until: number, tick: number): void {
+    if (!this.enabled || !this.sim.layout.lands.length) return;
+    for (let i = 0; i < count && this.boats.size < MAX_PATROL_BOATS; i++) {
+      const id = this.spawn(0, x, z, tick);
+      const b = id === undefined ? undefined : this.boats.get(id);
+      if (!b) return;
+      b.mode = 'guard';
+      b.post = { x, z, until };
+    }
+  }
+
+  /** A guard boat: round its post, until it sees someone wanted to chase or its watch is over. */
+  private keepGuard(b: PatrolBoat, v: VehicleState, tick: number): void {
+    const post = b.post!;
+    if (tick >= post.until) {
+      this.standDown(b, v);
+      return;
+    }
+    v.siren = false;
+    if (tick >= b.nextSight) {
+      b.nextSight = tick + SIGHT_TICKS;
+      for (const [id, s] of this.police.sessions) {
+        const p = this.sim.players.get(id);
+        if (!p || !s.enabled || isDead(p) || !starsFor(s.heat)) continue;
+        const boat = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
+        if (!(boat ? isBoat(boat) : inWater(p)) || (!boat && submerged(p))) continue;
+        const tx = boat ? boat.x : p.x;
+        const tz = boat ? boat.z : p.z;
+        const ty = boat ? WATER_LEVEL + 1 : p.y;
+        if (Math.hypot(tx - v.x, tz - v.z) > PATROL_SIGHT) continue;
+        if (!this.clearLine(v.x, WATER_LEVEL + DECK_EYE, v.z, tx, ty + CHEST, tz, boat ? PALOMA.halfLength + 0.5 : 0.5)) continue;
+        b.mode = 'chase';
+        b.target = id;
+        b.seen = true;
+        b.nextShot = tick + OFFICER_FIRST_SHOT_TICKS;
+        this.police.spot(id, tx, tz, tick);
+        return;
+      }
+    }
+    // Round the post: aim a little ahead along the circle.
+    const a = Math.atan2(v.z - post.z, v.x - post.x) + 0.6;
+    this.steerTo(b, v, post.x + Math.cos(a) * GUARD_ORBIT, post.z + Math.sin(a) * GUARD_ORBIT, GUARD_SPEED);
+  }
+
   private think(b: PatrolBoat, v: VehicleState, tick: number): void {
+    if (b.mode === 'guard') {
+      this.keepGuard(b, v, tick);
+      return;
+    }
     const s = this.police.sessions.get(b.target);
     const p = this.sim.players.get(b.target);
     const stars = s?.enabled ? starsFor(s.heat) : 0;
@@ -317,7 +375,7 @@ export class PatrolBoats {
   }
 
   /** On open water between SPAWN_MIN and SPAWN_MAX from the suspect, clear of every player and boat, out of sight when possible. */
-  private spawn(target: number, x: number, z: number, tick: number): void {
+  private spawn(target: number, x: number, z: number, tick: number): number | undefined {
     let best: { x: number; z: number; score: number } | null = null;
     for (let r = SPAWN_MIN; r <= SPAWN_MAX; r += 15) {
       for (let k = 0; k < 24; k++) {
@@ -329,13 +387,14 @@ export class PatrolBoats {
         if (!best || score < best.score) best = { x: px, z: pz, score };
       }
     }
-    if (!best) return;
+    if (!best) return undefined;
     const id = this.newId();
-    if (id < 0) return;
+    if (id < 0) return undefined;
     const crew = [this.rng.int(0, 2), this.rng.int(0, 2)];
     const yaw = Math.atan2(-(x - best.x), -(z - best.z));
     this.sim.setVehicle({ ...createBoat(id, best.x, best.z, yaw, VehicleModel.Paloma), speed: 6, health: VEHICLE_HEALTH, ai: true, police: true, siren: true, occupant: 1 + POLICE_LOOK + crew[0]! });
     this.boats.set(id, { id, target, mode: 'chase', crew, nextSight: tick, seen: false, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, stuck: 0, reverse: 0, away: { x: best.x, z: best.z } });
+    return id;
   }
 
   private newId(): number {

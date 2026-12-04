@@ -720,9 +720,9 @@ The owner's ask from 2026-12-04: a vehicle for going deep fast, so the far dive 
 
 **Build order if approved:** S1 scooter (one PR), then S2a, S2b, S2c. S1 is independent of the cave and smuggling threads; S2's collision rule (nothing over 2.5 m wide fits a cave or the wreck) should be agreed with the cave thread before either merges.
 
-### Drug-drop smuggling run (spec, not built)
+### Drug-drop smuggling run (built, PR open for testing)
 
-The owner's pick from the ocean ideas (2026-12-04, idea 2): a plane drops packages into the sea and players race to grab them before the police boats arrive. This section is the spec; nothing is built until the owner says go.
+The owner's pick from the ocean ideas (2026-12-04, idea 2): a plane drops packages into the sea and players race to grab them before the police boats arrive. The owner said go on 2026-12-04 with the proposed answers below; it's built on `smuggling-run` and held unmerged so the owner can test it with the other ocean features.
 
 **The loop**
 1. **Warning.** About every 8 minutes in a free-roam room (the first one 3 minutes after the room opens), everyone gets a HUD banner: "Drop incoming: a plane is coming in low off Lantern Point". The drop zone shows on the minimap and the full map as a pulsing circle about 120 m across. The plane arrives 30 s later.
@@ -769,6 +769,13 @@ The owner's pick from the ocean ideas (2026-12-04, idea 2): a plane drops packag
 3. **The buyer won't deal during a pursuit.** Proposed yes, because it gives the chase a point. Without it the run is grab and drive straight to the dock.
 4. **Zombie rooms.** Proposed off.
 5. **The plane.** Proposed a twin-prop from Sketchfab, falling back to the Little Bird. Should players be able to shoot it down (a Stinger lock, so the drop comes early and scattered)? Proposed not in the first version.
+
+**Status (`smuggling-run`, built).** Every proposed answer above was taken.
+- Shared rules in `shared/smuggling.ts` (timings, `planDrop`, `pickDropZone`, `packageY`, `carryHeat`, `buyerSpots`); the `SmuggleState` message (type 36, `net/smuggle-codec.ts`), protocol 120. Server in `server/smuggling.ts` (`SmugglingRun`, owned by the room); `PatrolBoats.guard` sends two boats to circle the zone, and they chase the first wanted swimmer or boat they see.
+- Client: `smuggle-view.ts` (the plane, instanced bales, floats, chutes and strobes, the buyer's speedboat added to the boats and the buyer to the pedestrians), `smuggle-hud.ts` (the lines), live markers in `map-ui.ts` (the zone's pulsing ring, the plane, the buyer for carriers; the buyer becomes your waypoint while you carry), and `audio/plane-drone.ts` (a synthesised twin-engine drone with Doppler, so no recording to license). Carriers wear the heist duffel.
+- The plane is a Cessna 421 Golden Eagle (CC BY, Sketchfab), cockpit removed, 14k triangles at LOD0 and 5.6k at LOD1, 0.14 to 0.22 MB, fetched at the first warning, so it's not in the first download.
+- Knobs: `SMUGGLING=0` turns drops off (Playwright sets it, so no spec meets a plane, except `e2e/smuggling.spec.ts`, which forces one for two players); `SMUGGLE_AT=x,z,seconds` forces a drop over a spot that long after a room opens (screenshots).
+- Not done: no bubble trail over sinkers, the propellers don't spin (the model's are merged into the airframe), and the buyer's boat has no collision (it's drawn by clients only).
 
 ### Fish market: sell your catch (built)
 

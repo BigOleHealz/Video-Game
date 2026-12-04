@@ -33,7 +33,8 @@ export interface MapFrame {
   speed: number;
 }
 
-export interface LiveMarker {
+/** The cash truck on the move (armored-truck): a disc, a glyph and a name. */
+export interface TruckMarker {
   x: number;
   z: number;
   colour: string;
@@ -41,6 +42,23 @@ export interface LiveMarker {
   /** Shown beside it on the full map. */
   name: string;
 }
+
+/**
+ * Something on the map that moves or comes and goes, set by the game each frame it changes (setLive): the smuggling
+ * run's drop zone (a pulsing circle, `r` metres across), its plane, and its buyer.
+ */
+export interface LiveMarker {
+  kind: 'zone' | 'plane' | 'buyer';
+  x: number;
+  z: number;
+  r?: number;
+}
+
+const LIVE_STYLE = {
+  zone: { colour: '#ff7a1a', glyph: '📦' },
+  plane: { colour: '#5a6470', glyph: '✈' },
+  buyer: { colour: '#1f9d55', glyph: '💰' },
+} as const;
 
 export interface Waypoint {
   x: number;
@@ -111,11 +129,13 @@ export class MapUi {
   /** The player bounty's target, when there is one (set each frame by main): a gold pin on both maps. */
   bounty: { x: number; z: number } | null = null;
   /**
-   * Things on the move worth finding (the cash truck), set by their systems each frame: drawn over the places, and pinned
+   * The cash truck while it carries bags, set by their systems each frame: drawn over the places, and pinned
    * to the minimap's rim when out of its view so the player can head for them.
    */
-  live: readonly LiveMarker[] = [];
+  trucks: readonly TruckMarker[] = [];
   route: Route | null = null;
+  /** The live markers drawn over the places (setLive). */
+  live: readonly LiveMarker[] = [];
 
   constructor(private readonly layout: BlockLayout) {
     this.style.textContent = CSS;
@@ -182,6 +202,37 @@ export class MapUi {
     this.miniCanvas.width = this.miniCanvas.height = Math.round(this.mm * this.dpr);
     this.miniCanvas.style.width = this.miniCanvas.style.height = `${this.mm}px`;
     document.documentElement.style.setProperty('--mm', `${this.mm + 22}px`);
+  }
+
+  /** Replaces the live markers (the smuggling run's zone, plane and buyer). */
+  setLive(markers: readonly LiveMarker[]): void {
+    this.live = markers;
+  }
+
+  /** How strongly a zone's ring shows now: it pulses about once a second. */
+  private pulse(): number {
+    return 0.55 + 0.45 * Math.sin(performance.now() / 160);
+  }
+
+  /** A live marker's disc and glyph at (x, y), `r` the disc's radius. */
+  private liveIcon(c: CanvasRenderingContext2D, m: LiveMarker, x: number, y: number, r: number): void {
+    const st = LIVE_STYLE[m.kind];
+    this.disc(c, x, y, r, st.colour);
+    c.font = `${r * 1.25}px ${GLYPH_FONT}`;
+    c.fillStyle = '#fff';
+    fillGlyph(c, st.glyph, x, y);
+  }
+
+  /** A zone's ring and wash, `r` its radius on the canvas. */
+  private zoneRing(c: CanvasRenderingContext2D, x: number, y: number, r: number, line: number): void {
+    const a = this.pulse();
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fillStyle = `rgba(255,122,26,${(0.16 * a).toFixed(3)})`;
+    c.fill();
+    c.lineWidth = line;
+    c.strokeStyle = `rgba(255,150,60,${(0.55 + 0.45 * a).toFixed(3)})`;
+    c.stroke();
   }
 
   toggle(open = !this.isOpen): void {
@@ -414,13 +465,26 @@ export class MapUi {
       c.fillStyle = '#fff';
       fillGlyph(c, poiStyle(p).glyph, s.x, s.z);
     }
-    // Live markers (the cash truck), pinned to the rim when out of sight.
-    for (const m of this.live) {
+    // The cash truck, pinned to the rim when out of sight.
+    for (const m of this.trucks) {
       const { pt, clamped } = clampToRim(project(m.x, m.z), rim);
       this.disc(c, pt.x, pt.z, (clamped ? 6 : 8) * this.dpr, m.colour);
       c.font = `${icon * (clamped ? 1 : 1.25)}px ${GLYPH_FONT}`;
       c.fillStyle = '#fff';
       fillGlyph(c, m.glyph, pt.x, pt.z);
+    }
+    // The smuggling run: the zone's ring (or a disc on the rim when it's off the minimap), the plane, the buyer.
+    for (const m of this.live) {
+      const s = project(m.x, m.z);
+      const { pt, clamped } = clampToRim(s, rim);
+      if (m.kind === 'zone' && m.r) {
+        const r = m.r * px;
+        if (Math.hypot(s.x, s.z) - r < rim) this.zoneRing(c, s.x, s.z, r, 2 * this.dpr);
+        if (clamped) this.liveIcon(c, m, pt.x, pt.z, 6 * this.dpr);
+        continue;
+      }
+      if (m.kind === 'plane' && clamped) continue;
+      this.liveIcon(c, m, pt.x, pt.z, (clamped ? 6 : 7) * this.dpr);
     }
     // The waypoint, pinned to the rim when it is out of sight.
     if (this.waypoint) {
@@ -594,7 +658,7 @@ export class MapUi {
       c.textBaseline = 'middle';
       c.fillText('$', s.x, s.z + 1);
     }
-    for (const m of this.live) {
+    for (const m of this.trucks) {
       const s = worldToScreen(v, w, h, m.x, m.z);
       this.disc(c, s.x, s.z, r + 2, m.colour);
       c.font = `${r + 1}px ${GLYPH_FONT}`;
@@ -606,6 +670,11 @@ export class MapUi {
       c.strokeText(m.name, s.x, s.z + r + 14);
       c.fillStyle = '#ffd27a';
       c.fillText(m.name, s.x, s.z + r + 14);
+    }
+    for (const m of this.live) {
+      const s = worldToScreen(v, w, h, m.x, m.z);
+      if (m.kind === 'zone' && m.r) this.zoneRing(c, s.x, s.z, Math.max(10, m.r * v.scale), 2.5);
+      this.liveIcon(c, m, s.x, s.z, m.kind === 'zone' ? 12 : 13);
     }
     if (this.waypoint) {
       const s = worldToScreen(v, w, h, this.waypoint.x, this.waypoint.z);

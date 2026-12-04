@@ -545,9 +545,9 @@ export class Hud {
   }
 
   /** A short note in the middle of the screen ("POLICE ON"). */
-  say(text: string): void {
+  say(text: string, ms = 1400): void {
     this.toast.textContent = text;
-    this.flash(this.toast, 'on', 1400);
+    this.flash(this.toast, 'on', ms);
   }
 
   private flash(node: HTMLElement, cls: string, ms: number): void {
