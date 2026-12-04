@@ -5,7 +5,7 @@ import { expect as baseExpect, test, type Page } from './fixtures';
 const expect = baseExpect.configure({ timeout: 30_000 });
 
 // Like the casino test, the heist gets a world of its own: no traffic or pedestrians in the way, and police off,
-// so officers answering the alarm can't shoot the robber on the way to the drop-off (heat is covered by unit tests).
+// so officers answering the alarm can't shoot the robber (heat is covered by unit tests).
 // Players start on the avenue sidewalk outside Biscayne Mutual's Harbor Key branch (shared/bank/geometry.ts), facing
 // its bronze doors, with a getaway car parked at the kerb facing up avenue 0 towards the causeway.
 const PORT = 8789;
@@ -139,7 +139,7 @@ const inBank = async (page: Page): Promise<boolean> => {
   return !!s && s.x > -28 && s.x < -9 && s.z > -186 && s.z < -169;
 };
 
-test('a robber blows the vault, bags a cart and cashes it in at the garage while another player watches', async ({ browser }) => {
+test('a robber blows the vault, grabs a cart and is paid on the spot while another player watches', async ({ browser }) => {
   test.setTimeout(480_000);
   const viewport = { width: 480, height: 270 };
   const a = await (await browser.newContext({ viewport })).newPage();
@@ -182,47 +182,15 @@ test('a robber blows the vault, bags a cart and cashes it in at the garage while
   await walk(a, [[-25.95, -182.4]], 0.5);
   await prompted(a, 'grab');
   const item = (await game(a, (g) => g.bankPrompt?.item))!;
-  await bankAction(a, GRAB, item);
-  await expect.poll(() => game(a, (g) => g.bank?.you.bag), { timeout: 20_000 }).toBe(200);
-  const robber = await game(a, (g) => g.playerId);
-  // B sees the cart gone, A carrying the bag, and the bag on A's back.
-  await expect.poll(() => game(b, (g) => g.bank?.carriers)).toEqual([{ id: robber, value: 200 }]);
-  expect((await game(b, (g) => g.bank!.loot)) & (1 << item)).not.toBe(0);
-  await expect.poll(() => game(b, (g) => g.heistBags)).toBe(1);
-
-  // Out of the vault, back through the staff gate and the front doors, then down avenue 0 over the causeway to Bayfront
-  // Motor Works on the mainland.
-  await walk(a, [[-24, -180.9]], 0.5);
-  await walk(a, [[-24, -178.6]], 0.6);
-  await walk(a, [[-21.6, -179.45]], 0.5);
-  await walk(a, [[-18, -179.4]], 0.8);
-  await walk(a, [[-15, -174.5], [-7.4, -174.5]], 1);
-  await expect.poll(() => inBank(a)).toBe(false);
   const before = await game(a, (g) => g.cash);
-  // Into the getaway car and straight up avenue 0 over the causeway to the mainland, brake, and walk the last stretch.
-  await walk(a, [[-5.6, -177.5]], 1.2);
-  await game(a, (g) => g.press('KeyE', true));
-  await a.waitForTimeout(150);
-  await game(a, (g) => g.press('KeyE', false));
-  await expect.poll(() => game(a, (g) => g.self?.vehicle ?? 0)).toBeGreaterThan(0);
-  await game(a, (g) => g.press('KeyW', true));
-  await expect.poll(() => game(a, (g) => g.self?.z ?? -999), { timeout: 120_000, intervals: [200] }).toBeGreaterThan(-5);
-  await game(a, (g) => g.press('KeyW', false));
-  await game(a, (g) => g.press('KeyS', true));
-  await expect.poll(() => game(a, (g) => Math.hypot(g.self?.vx ?? 9, g.self?.vz ?? 9)), { timeout: 30_000, intervals: [100] }).toBeLessThan(2);
-  await game(a, (g) => g.press('KeyS', false));
-  await game(a, (g) => g.press('Space', true));
-  await expect.poll(() => game(a, (g) => Math.hypot(g.self?.vx ?? 9, g.self?.vz ?? 9)), { timeout: 30_000, intervals: [200] }).toBeLessThan(0.3);
-  await game(a, (g) => g.press('Space', false));
-  await game(a, (g) => g.press('KeyE', true));
-  await a.waitForTimeout(150);
-  await game(a, (g) => g.press('KeyE', false));
-  await expect.poll(() => game(a, (g) => g.self?.vehicle ?? 0)).toBe(0);
-  const parked = (await game(a, (g) => g.self))!;
-  await walk(a, [[parked.x + 3, parked.z], [3, 63], [12, 63]], 1.5, true);
-  await expect.poll(() => game(a, (g) => g.bank?.you.bag), { timeout: 20_000 }).toBe(0);
+  await bankAction(a, GRAB, item);
+  // The cart pays out the moment it is grabbed: no bag to carry, no drop-off to reach.
   await expect.poll(() => game(a, (g) => g.cash), { timeout: 20_000 }).toBe(before + 200);
-  await expect.poll(() => game(b, (g) => g.bank?.carriers.length)).toBe(0);
+  expect(await game(a, (g) => g.bank?.you.bag)).toBe(0);
+  // B sees the cart gone and nobody carrying anything.
+  await expect.poll(async () => (await b.evaluate(() => (window as unknown as { __game: GameDebug }).__game.bank!.loot)) & (1 << item)).not.toBe(0);
+  expect(await game(b, (g) => g.bank?.carriers.length)).toBe(0);
+  expect(await game(b, (g) => g.heistBags)).toBe(0);
 
   expect(errors).toEqual([]);
   await a.context().close();
@@ -307,9 +275,10 @@ test('the quiet job: cut the alarm, hold the bank up, take the manager\'s keycar
     await walk(a, [[-25.95, -182.4]], 0.5);
     await prompted(a, 'grab');
     const item = (await game(a, (g) => g.bankPrompt?.item))!;
+    const before = await game(a, (g) => g.cash);
     await bankAction(a, GRAB, item);
-    await expect.poll(() => game(a, (g) => g.bank?.you.bag), { timeout: 20_000 }).toBe(200);
-    await expect.poll(() => game(b, (g) => g.bank?.carriers)).toEqual([{ id: robber, value: 200 }]);
+    await expect.poll(() => game(a, (g) => g.cash), { timeout: 20_000 }).toBe(before + 200);
+    expect(await game(b, (g) => g.bank?.carriers.length)).toBe(0);
     expect(await game(b, (g) => g.bank?.alarm)).toBe(false);
 
     expect(errors).toEqual([]);
