@@ -1228,6 +1228,78 @@ The owner asked for a spec on 2026-12-04 (idea 1 of the "cheap wins" list). **Sp
 **Rough size.** About one to one and a half days for one thread: shared constants and codec with the protocol bump (two hours); the server `Bounties` class, room hooks and tests (half a day); the client marker, map pin, HUD chip and banners with phone checks (half a day); the e2e and screenshots (two hours). **Risk is low.** No new assets and no per-tick cost. The one real risk is the message type and protocol number clashing with the sibling threads' work (races, armored truck, photo mode and skydiving), so take the number last on a fresh rebase.
 
 
+### Photo mode and kill cam (spec, not approved to build)
+
+The owner's pick from the cheap-wins list (2026-12-04): freeze the action, fly a camera, take a screenshot you can share, and a replay of how you died. **Spec only. Nothing here is built until the owner says go.** Both halves are client features: the server stays authoritative and gains one small event.
+
+**Honest limit first.** This is an online game, so there is no real pause. "Freeze" means *your screen* stops advancing while the server keeps simulating, and your character stays in the world, standing still and vulnerable. Everything below is built around that.
+
+**Phases**
+- **K0 Photo mode core:** enter and leave, frozen view, free camera, hide the HUD, capture to a file. Phone controls included.
+- **K1 Kill cam:** a short replay of your last seconds on the death screen, with the killer's name and weapon.
+- **K2 Photo polish:** depth of field, a few colour looks, a frame guide, the game's mark in a corner, share sheet on phones.
+- **Later (not v1):** clips (a replayed kill cam saved as a short video), a gallery of your shots, uploading to a shareable link.
+
+**K0. Photo mode**
+1. **Enter.** A key on desktop, an entry in the ☰ menu on phones (the HUD has no spare corner). Not available while dead, in a vehicle that is moving fast, in a casino game or a mini game that holds your input, or while under attack. It is a state of the client's input layer, not a new game mode.
+2. **What freezes.** The client stops advancing its interpolation clock, so other players, traffic, water, particles and animation hold still. The camera is free and detached from your character, within a leash of 40 m from where you stood (so it can't scout the map for a rival). Day and night, and wind, hold with the frame.
+3. **Your character** stands still and shows a small camera icon over its head to other players. The server marks you "photographing" (one bit in the player flags). If you take any damage, photo mode ends at once and the death or hit plays normally. No invulnerability: that would be an exploit.
+4. **Controls.**
+
+| Action | Keyboard and mouse | Phone |
+| --- | --- | --- |
+| Enter or leave | one key, picked from the free ones and printed by `input-hints.ts` | ☰ menu: Photo mode; a close button on screen |
+| Look | mouse | right-side drag |
+| Move the camera | WASD, Q and E for down and up | left floating stick, two buttons for down and up |
+| Speed | Shift for fast, Ctrl for slow | a slow/fast toggle |
+| Zoom (field of view) | mouse wheel | pinch |
+| Roll | two keys chosen at build time from the free ones | a roll slider in the tool strip |
+| Hide or show HUD and names | H | toggle in the tool strip |
+| Take the picture | click or Enter | a large shutter button |
+
+   Every prompt goes through `input-hints.ts` (`pressHint` and friends); no key is named by hand, and a test already fails on raw key names. Every action above needs a phone control, and the shutter and stick must clear the notch corners.
+5. **Capture.** On shutter, render one frame at the capture size into an offscreen render target (the same `renderer` plus `readRenderTargetPixelsAsync` path `main.ts` already uses for the tower window views), encode as PNG or JPEG on a canvas, then hand it to the browser. This avoids `preserveDrawingBuffer`, which would cost every frame, and avoids the WebGPU canvas being cleared before `toBlob`. Capture size: the display size at the tier's resolution cap by default; an optional 2x "high-res" that is allowed only where the render target fits (16 MB at 1080p half-float, about 66 MB at 4K). Low tier: no high-res option.
+6. **Delivery.** Desktop: a download (`game-photo-<time>.png`) and a copy-to-clipboard button. Phone: `navigator.share({ files })` where the browser supports it (iOS and Android Chrome do), otherwise the picture opens in a full-screen preview to long-press and save. No server upload in v1: it costs storage, moderation and bandwidth on a 0.5 CPU box, and none of it is needed to share a screenshot.
+7. **Privacy.** Player names are on by default only if "Show names" is on; a toggle hides every name tag and the map. The filename and image carry no account, room or position data.
+
+**K1. Kill cam**
+1. **When.** On death, after the MOGGED text has been on screen for about 1.2 s, the view cuts to a replay of the last 4 s from a low cinematic angle behind and above the victim, at half speed for the final second, with "KILLED BY <name> · <weapon>" under it. Any press skips to the respawn. It never delays respawn: it plays inside the existing wait and ends when respawn is available.
+2. **Self-kills and non-player kills** (a fall, drowning, a zombie, the police, a vehicle with no driver): the replay plays the same way and the caption names the cause ("Fell", "Zombie", "Police"). Zombie rooms: off by default, because deaths come quickly and in bunches.
+3. **How it works, client side.** The client already holds a short buffer of recent snapshots for interpolation (about 100 ms). Add a **ring buffer of the last 4 s of decoded snapshots** (15 Hz, 60 slots, preallocated and reused, so no per-frame allocation). The replay is the same view code driven from that buffer instead of the live one, with the camera placed by a small shot director (the victim, the killer if they are in the buffer, the bullet's line if known). Nothing is re-simulated, nothing goes to the server, and no extra server CPU is spent.
+4. **Limits of that approach, stated plainly.**
+   - The buffer has only what the client was *sent*, and interest culling drops far entities. A sniper beyond the cull range is not in it: the cut then shows the victim alone and the caption names the killer. This is fine, and matches what the player could have seen.
+   - Debris, gore and particles are client-side effects that were not recorded, so a replayed explosion shows the entities but not the exact fragments. K1 replays them by re-running the seeded events that are already deterministic (destruction events carry seeds), and anything not seeded is left out. This is the biggest visual risk: it may look a little bare, which is why the replay is short and cut with a fast fade.
+   - The first-person viewmodel and weapon sounds are not replayed; a short whoosh and the death sting play instead.
+5. **Protocol.** The server already knows the attacker (`attacker` is passed through damage and blast calls in `combat.ts`, `charges.ts`). It does not tell the victim. Add one event, `Death`: victim id, killer id (0 for none), cause code, weapon id. It goes to the victim and to nobody else, so it adds no snapshot bytes and no strings: the killer's name comes from the roster the client already has. This is a new message type and a protocol bump with a round-trip codec test, so the K1 PR carries the `full-ci` label once it is otherwise done.
+6. **Phone.** No controls: it is a view. A skip button in the corner, labelled through `input-hints.ts`.
+
+**K2. Polish**
+- Depth of field and a subtle vignette, **photo mode only**. Medium and High: a half-resolution bokeh pass built lazily on entering photo mode and released on leaving, so it costs nothing in play. Low: none.
+- Four colour looks (natural, warm, noir, vivid) as a final grade on the capture and the live preview; a rule-of-thirds guide; an optional 16:9 or 9:16 crop frame for social sharing.
+- A small, optional corner mark with the game's name from the single config string (never hard-coded; the name is going to change).
+- Time-of-day is fixed in a room (`FROZEN_DAY_HOUR` unless `DAYNIGHT=1`), so there is no sun slider in v1. A local lighting preview is a later idea.
+
+**Technical constraints**
+- **Rendering:** capture must not add lights or swap the environment (fixed point-light pool: any re-key blacks out the world; `__game.lightKeyChanges` must stay 0). The bokeh and grade passes are post passes only. Pipelines build async, so any first-use bake sits inside `withSyncPipelines`, and the photo mode pass is warmed on the loading screen of its first use, not at the shutter press. WebGPU allows 8 vertex buffers per mesh: no new meshes are added.
+- **Streaming:** a free camera can look at cells that are not loaded. The leash (40 m) keeps it inside the radius streamed for the player; cells are not force-loaded for it.
+- **Lifecycle:** the photo state, the ring buffer and the pass are owned by the world session and torn down with it, so leaving a room returns to the home screen without a reload. Dropped clones call `releaseClone()`.
+- **No server tick cost:** photo mode adds one flag bit; the kill cam adds one event per death.
+- **Performance:** never raise budgets. While frozen the frame cost is the static scene plus the pass, no worse than standing still. Measure the capture spike (the render target at capture size) on the Medium tier and a phone, and keep the ring buffer under 4 MB, with a unit test that it allocates nothing after warm-up.
+
+**Tests.** Vitest: the ring buffer (order, wrap, no allocation), the shot director's camera placement, the `Death` codec round trip, the photo-mode leash. Playwright (real clients, `?play`): enter photo mode, move the camera, take a shot and check the blob is a decodable PNG of the expected size, another client sees the camera icon and a hit ends it; kill a bot, check the kill cam caption names it. Per the quality rule, check both in the real game with screenshots: a framed photo at Medium and on a phone viewport, and a kill cam frame.
+
+**Open questions, with recommended answers**
+1. **Can you photograph while others can shoot you?** Recommend yes, with no invulnerability and an auto-exit on damage. Reject a pause or invulnerability: both break the shared world.
+2. **Free camera leash.** Recommend 40 m with no collision, so the camera can pass through walls (simpler, and lets you shoot interiors). Alternative: collide with the world.
+3. **Share to a link?** Recommend no in v1, share sheet and download only. Uploads need storage and moderation. Revisit with the feature-request system's account storage.
+4. **Kill cam on by default?** Recommend yes in Free Roam, off in Zombie Survival, with a setting.
+5. **Kill cam replay or live follow of the killer?** Recommend the replay above. A live follow of the killer is simpler but spoils where they are hiding, which the replay does not (it shows only what you were sent).
+6. **Show the killer's position to the victim?** Recommend no (it would let a dead player relay it to a living friend by voice). The replay's camera stays on the victim.
+7. **Watermark.** Recommend an off-by-default corner mark, configurable from the one name string.
+8. **Photo key.** `P` is police, `Tab` is holsters, `J`, `K` and `L` are drones. Recommend a free key chosen at K0 build time from `input.ts` and never named by hand.
+
+**Rough size.** K0 about two to three days, medium risk (the capture path on WebGPU and iOS Safari is where surprises live). K1 about two days, medium risk, `full-ci` label for the protocol bump. K2 about a day. The first useful version (K0 with desktop and phone controls, then K1) is about five days.
+
 ## Risks
 
 | Risk | Why it matters | What we do |
