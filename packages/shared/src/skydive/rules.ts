@@ -209,13 +209,14 @@ export class SkydiveRace {
 
   takeChanged(): Set<number> {
     const out = this.changed;
-    this.changed = new Set();
+    // Nothing changed (nearly every tick): hand back the same empty set, allocate nothing.
+    if (out.size > 0) this.changed = new Set();
     return out;
   }
 
   takeResults(): SkydiveResult[] {
     const out = this.results;
-    this.results = [];
+    if (out.length > 0) this.results = [];
     return out;
   }
 
@@ -232,12 +233,19 @@ export class SkydiveRace {
 
   step(tick: number, players: Iterable<SkydivePlayer>): void {
     for (const p of players) {
-      const prev = this.last.get(p.id);
-      const here: Point3 = { x: p.x, y: p.y, z: p.z };
-      this.last.set(p.id, here);
-      const run = this.runOf(p.id);
-      if (run.phase === 'running') this.stepRun(tick, p, here, prev ?? here, run);
-      else if (prev && p.airborne && !p.dead) this.tryStart(tick, p, here, prev);
+      // Each player's last position is one object, updated in place: nothing is allocated for someone not on a course.
+      let prev = this.last.get(p.id);
+      const had = prev !== undefined;
+      if (prev) {
+        // tryStart and stepRun need where they were, so keep a copy only while they might use it.
+        const run = this.runs.get(p.id);
+        if (run?.phase === 'running') this.stepRun(tick, p, { x: p.x, y: p.y, z: p.z }, { x: prev.x, y: prev.y, z: prev.z }, run);
+        else if (p.airborne && !p.dead) this.tryStart(tick, p, { x: p.x, y: p.y, z: p.z }, prev);
+      } else prev = { x: p.x, y: p.y, z: p.z };
+      prev.x = p.x;
+      prev.y = p.y;
+      prev.z = p.z;
+      if (!had) this.last.set(p.id, prev);
     }
   }
 
