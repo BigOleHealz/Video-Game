@@ -4,6 +4,7 @@ import { isHumvee, isTank } from './armor';
 import { isHimars } from './himars';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
+import { SUB_PILOT_HIP } from './sub';
 import { WATER_LEVEL } from './water';
 import { CAR_CLASSES, carClassIndex, landShape, type VehicleState } from './vehicle';
 
@@ -46,11 +47,11 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
     { kind: 'seat', at: [-0.5, 0.5, 2.3] },
     { kind: 'seat', at: [0.5, 0.5, 2.3] },
   ],
-  // The sub's pilot forward in the dome, two riders on the bench behind them (sub.ts).
+  // The sub's pilot forward in the dome, two riders on the bench behind them (sub.ts; the hull at SUB_SCALE).
   [VehicleModel.Sub]: [
-    { kind: 'seat', at: [0, -0.85, -1.9] },
-    { kind: 'seat', at: [-0.5, -0.85, -0.6] },
-    { kind: 'seat', at: [0.5, -0.85, -0.6] },
+    { kind: 'seat', at: SUB_PILOT_HIP },
+    { kind: 'seat', at: [-0.75, -1.3, -0.9] },
+    { kind: 'seat', at: [0.75, -1.3, -0.9] },
   ],
   [VehicleModel.Rib]: [
     { kind: 'stand', at: [0, -0.1, 1.45] },

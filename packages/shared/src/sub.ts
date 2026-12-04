@@ -14,9 +14,24 @@ import { seabedY, WATER_LEVEL } from './water';
  * floor that steps up more than SUB_STEP stops it like a wall. It rides up gentler slopes.
  */
 
+/**
+ * The model is drawn this much bigger than the 6.4 m Atlantic Explorer it came as, so a seated pilot (a full-size body)
+ * fits inside the bow dome with their feet on its floor: at 1x the dome was 1.4 m across and the legs hung out under it.
+ * Every hull measure here, in boat.ts's SUB and in the client's seats, lamps and drawing is the model's times this.
+ */
+export const SUB_SCALE = 1.5;
 /** From its waterline mark down to the keel, and up to the top of the dome (m). Afloat, its deck and hatch tower are out. */
-export const SUB_KEEL = 1.6;
-export const SUB_TOP = 1;
+export const SUB_KEEL = 1.6 * SUB_SCALE;
+export const SUB_TOP = 1 * SUB_SCALE;
+/**
+ * The bow dome's inside, in the hull frame (the waterline mark amidships, bow -Z): its centre and radius. The pilot sits
+ * in it a little behind and below the middle, feet on its floor, head clear of its top, looking out through the glass.
+ */
+export const SUB_DOME = { y: -0.675, z: -3.15, radius: 1.0 } as const;
+/** Where the pilot's hip goes, and the floor and toe line their feet rest on, in the hull frame. */
+export const SUB_PILOT_HIP: readonly [number, number, number] = [0, SUB_DOME.y - 0.2, SUB_DOME.z + 0.3];
+export const SUB_PILOT_FLOOR = SUB_DOME.y - 0.78;
+export const SUB_PILOT_TOES = SUB_DOME.z - 0.3;
 /** Fastest climb and dive (m/s), and how quickly the ballast gets there (m/s²). */
 export const SUB_DIVE_SPEED = 2.5;
 export const SUB_DIVE_ACCEL = 1.6;
