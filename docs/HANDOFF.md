@@ -148,7 +148,7 @@ This is the game as it stands on main, described as players experience it. It is
 - **Zombie Survival**: co-op waves on Harbor Key, solo-capable, with a scoreboard and replay. Planned (`docs/PLAN.md` M6b): start with a sidearm and bat, earn points per kill and buy better guns, ammo and armor; everything is lost on death.
 - **Marina Sprint**: a five-gate driving time trial with a session leaderboard.
 - **Supply run** on the Outpost map, by road or air.
-- **Bank robbery** at Biscayne Mutual (full vault heist with drill or charge, loot bags and getaway drop-offs in #537).
+- **Bank robbery** at Biscayne Mutual (full vault heist with drill or charge, loot pays out the moment you grab it, no drop-off).
 - **Blackjack** at the casino, with spectating and wallet stakes.
 - **Beach volleyball** (play to a score, digs, spikes, callouts, winner's prize) and **pickup basketball** (play to 11, dunks, defender, hot streaks, cash prize).
 - **Skate park** tricks and scoring, **high dive** with a judging panel and personal records.
