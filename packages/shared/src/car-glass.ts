@@ -1,5 +1,5 @@
 import type { Ray } from './combat';
-import { CAR_CLASSES, carClassIndex, CHEETAH, type VehicleState } from './vehicle';
+import { ARMORED_TRUCK_SHAPE, CAR_CLASSES, carClassIndex, CHEETAH, isArmoredTruckId, type VehicleState } from './vehicle';
 
 /**
  * Car glass, and the people behind it. Every car shares the Cheetah's collision box for driving, but a bullet meets the
@@ -41,6 +41,8 @@ export interface CarCabin {
   /** Half the body's width, and the sill height (below it a round passes under the car). */
   bodyHalfWidth: number;
   sill: number;
+  /** Half the body's length where it isn't the shared Cheetah box (the cash truck's). */
+  bodyHalfLength?: number;
 }
 
 const cabin = (belt: number, roof: number, front: [number, number], rear: [number, number], halfWidth: number, bodyHalfWidth: number, seat: [number, number, number], split: number, rearRow = 0): CarCabin => ({
@@ -73,9 +75,21 @@ export const CABINS: readonly CarCabin[] = [
 ];
 export const POLICE_CABIN: CarCabin = cabin(0.8, 1.19, [-0.85, -0.42], [1.32, 1.21], 0.68, 0.84, [-0.33, 0.51, -0.09], 0.65, 0.68);
 
+/**
+ * The cash truck: armoured all over, its glass bulletproof. The body is its whole box (sill to the box roof, its own
+ * length), and the glasshouse is empty (the beltline above the roof), so every round stops on the truck and nobody
+ * inside can be shot. Its cab seat is where car-styles ARMORED_STYLE sits the crew's driver.
+ */
+export const ARMORED_CABIN: CarCabin = {
+  ...cabin(2.4, 2.35, [-1.5, -1.5], [-0.4, -0.4], 0.9, ARMORED_TRUCK_SHAPE.halfWidth, [-0.53, 1.12, -0.55], -1),
+  sill: 0.35,
+  bodyHalfLength: ARMORED_TRUCK_SHAPE.halfLength,
+};
+
 if (CABINS.length !== CAR_CLASSES.length) throw new Error('a cabin per car class');
 
 export function carCabin(v: Pick<VehicleState, 'id' | 'police'>): CarCabin {
+  if (isArmoredTruckId(v.id)) return ARMORED_CABIN;
   return v.police ? POLICE_CABIN : CABINS[carClassIndex(v.id)]!;
 }
 
@@ -211,8 +225,8 @@ function bodyPlanes(c: CarCabin): [number, number, number, number][] {
     [0, 1, 0, c.belt],
     [-1, 0, 0, c.bodyHalfWidth],
     [1, 0, 0, c.bodyHalfWidth],
-    [0, 0, -1, CHEETAH.halfLength],
-    [0, 0, 1, CHEETAH.halfLength],
+    [0, 0, -1, c.bodyHalfLength ?? CHEETAH.halfLength],
+    [0, 0, 1, c.bodyHalfLength ?? CHEETAH.halfLength],
   ];
 }
 
@@ -340,9 +354,9 @@ export function traceCar(ray: Ray, pose: { x: number; y: number; z: number; yaw:
   const my = pose.y + 0.7 - ray.oy;
   const mz = pose.z - ray.oz;
   const along = mx * ray.dx + my * ray.dy + mz * ray.dz;
-  if (along < -3 || along > max + 3) return null;
+  if (along < -3.6 || along > max + 3.6) return null;
   const miss = mx * mx + my * my + mz * mz - along * along;
-  if (miss > 3.2 * 3.2) return null;
+  if (miss > 3.6 * 3.6) return null;
   const o = toCarFrame(pose, ray.ox, ray.oy, ray.oz);
   const cs = Math.cos(pose.yaw);
   const sn = Math.sin(pose.yaw);

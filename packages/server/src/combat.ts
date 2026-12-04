@@ -23,6 +23,9 @@ import {
   BURN_TICKS,
   CHAIN_DELAY_TICKS,
   CHEETAH,
+  ARMORED_TRUCK_AXLES,
+  ARMORED_TRUCK_SHAPE,
+  isArmoredTruckId,
   boatSpec,
   isBoat,
   wheelHit,
@@ -583,6 +586,8 @@ export class Combat {
     hit(id: number, attacker: number, tick: number): void;
     tyre(id: number, wheel: number): boolean;
     blast(x: number, y: number, z: number, attacker: number, tick: number): void;
+    /** A blast at its rear doors only opens them: the truck takes none of its damage, dents or shove. */
+    shields(id: number, x: number, y: number, z: number): boolean;
   };
   /** Grenades and Molotovs in the air, and the fires they start (throwables.ts). */
   readonly throwables: Throwables;
@@ -619,7 +624,11 @@ export class Combat {
     this.charges = new Charges({
       sim,
       blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker),
-      damageVehicle: (id, amount, tick, attacker) => this.damageVehicle(id, amount, tick, attacker, 'blast'),
+      damageVehicle: (id, amount, tick, attacker, x, y, z) => {
+        // C4 on the cash truck's doors blows them open, not the truck.
+        if (this.truck?.shields(id, x, y, z)) return;
+        this.damageVehicle(id, amount, tick, attacker, 'blast');
+      },
       people: () => this.chargePeople(),
       glass: () => this.glass,
     });
@@ -2125,7 +2134,8 @@ export class Combat {
     const dz = at[2] - v.z;
     const along = dx * -Math.sin(v.yaw) + dz * -Math.cos(v.yaw);
     const side = dx * Math.cos(v.yaw) - dz * Math.sin(v.yaw);
-    const wheel = wheelHit(along, side, at[1] - v.y, CHEETAH.axles, CHEETAH.halfWidth);
+    const truck = isArmoredTruckId(v.id);
+    const wheel = wheelHit(along, side, at[1] - v.y, truck ? ARMORED_TRUCK_AXLES : CHEETAH.axles, truck ? ARMORED_TRUCK_SHAPE.halfWidth : CHEETAH.halfWidth);
     if (!wheel || (v.flats ?? 0) & wheel) return 0;
     // The cash truck's run-flats take several rounds each.
     if (this.truck && !this.truck.tyre(id, wheel)) return 0;
@@ -2369,6 +2379,8 @@ export class Combat {
       // From the middle of the body: a car's fuel tank, an aircraft's fuselage wherever it is in the sky.
       const d = Math.hypot(v.x - x, v.y + (isAircraft(v) ? aircraftSpec(v).centre : BLAST_HEIGHT) - y, v.z - z);
       if (d >= radius) continue;
+      // The cash truck's doors take a blast at them (truck.blast opened them above); the truck itself is spared.
+      if (this.truck?.shields(v.id, x, y, z)) continue;
       // A wreck takes no more damage, but it is thrown like anything else.
       if (v.wrecked) {
         this.shove(v, x, y, z, d, radius);

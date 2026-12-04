@@ -34,6 +34,7 @@ interface GameDebug {
   playerId: number;
   snapshots: number;
   self: { x: number; z: number } | null;
+  cash: number;
   truck: TruckDebug;
   press(code: string, down: boolean): void;
   setYaw(yaw: number): void;
@@ -41,7 +42,8 @@ interface GameDebug {
 }
 
 const OPEN = 3;
-const HALF_LENGTH = 2.283;
+/** Where to stand to grab: past the rear doors' face (shared TRUCK_DOOR_BACK, 2.7 m behind the truck's middle). */
+const GRAB_AT = 2.7 + 1.0;
 
 const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
@@ -74,7 +76,7 @@ async function walkTo(page: Page, x: number, z: number, reach: number): Promise<
   });
 }
 
-test('a player grabs a cash bag from the open truck, and the other player sees it on their back', async ({ browser }) => {
+test('a player grabs a cash bag from the open truck and is paid at once, and the other player sees the truck lighter', async ({ browser }) => {
   test.setTimeout(240_000);
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
@@ -85,7 +87,7 @@ test('a player grabs a cash bag from the open truck, and the other player sees i
   for (const page of [a, b]) {
     await expect.poll(() => game(page, (g) => g.truck.state?.phase ?? -1), { timeout: 60_000 }).toBe(OPEN);
     await expect.poll(() => game(page, (g) => !!g.truck.car && !!g.self)).toBe(true);
-    // Facing it (Low draws only the cars in view), drawn once the pickup model has loaded (the box never rides a stand-in).
+    // Facing it (Low draws only the cars in view), drawn once the truck's model has loaded (the doors never ride a stand-in).
     await game(page, (g) => {
       const c = g.truck.car!;
       const s = g.self!;
@@ -102,9 +104,8 @@ test('a player grabs a cash bag from the open truck, and the other player sees i
   const bags = (await game(a, (g) => g.truck.state!.bags))!;
   expect(bags).toBe(6);
 
-  // To the open back and grab one: a timed grab, then the bag is in A's hands.
-  const behind = HALF_LENGTH + 0.8;
-  await walkTo(a, car.x + Math.sin(car.yaw) * behind, car.z + Math.cos(car.yaw) * behind, 0.9);
+  // To the open back and grab one: a timed grab, then the bag's cash is A's at once (no drop-off).
+  await walkTo(a, car.x + Math.sin(car.yaw) * GRAB_AT, car.z + Math.cos(car.yaw) * GRAB_AT, 0.9);
   await expect
     .poll(() => game(a, (g) => g.truck.prompt?.action ?? null))
     .toBe('grab')
@@ -112,14 +113,14 @@ test('a player grabs a cash bag from the open truck, and the other player sees i
       throw new Error(`${e.message}\nplayer at ${JSON.stringify(await game(a, (g) => g.self))}, truck ${JSON.stringify(car)}, prompt ${JSON.stringify(await game(a, (g) => g.truck.prompt))}`);
     });
   expect(await game(a, (g) => g.truck.doors)).toBeGreaterThan(0.9);
+  const cash = await game(a, (g) => g.cash);
   await game(a, (g) => g.truckGrab());
-  await expect.poll(() => game(a, (g) => g.truck.state?.you.carrying ?? 0)).toBe(500);
-  const id = await game(a, (g) => g.playerId);
+  await expect.poll(() => game(a, (g) => g.cash)).toBe(cash + 500);
+  expect(await game(a, (g) => g.truck.state?.you.carrying ?? -1)).toBe(0);
 
-  // B is told: one fewer bag in the truck, and A carries one, drawn on A's back.
+  // B is told: one fewer bag in the truck, and nobody carries one.
   await expect.poll(() => game(b, (g) => g.truck.state?.bags ?? -1)).toBe(bags - 1);
-  await expect.poll(() => game(b, (g) => g.truck.state?.carriers.map((c) => c.id) ?? [])).toEqual([id]);
-  await expect.poll(() => game(b, (g) => g.truck.carriers)).toBe(1);
-  // Hands full: the prompt says so and offers no second grab.
-  await expect.poll(() => game(a, (g) => g.truck.prompt?.action ?? 'none')).not.toBe('grab');
+  expect(await game(b, (g) => g.truck.carriers)).toBe(0);
+  // Empty-handed still: A can grab the next one straight away.
+  await expect.poll(() => game(a, (g) => g.truck.prompt?.action ?? 'none')).toBe('grab');
 });

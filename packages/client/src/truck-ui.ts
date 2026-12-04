@@ -1,7 +1,7 @@
 import {
   clock,
-  nearestDropOff,
   SECOND_TICKS,
+  TRUCK_BAG_VALUE,
   TRUCK_GRAB_SECONDS,
   TRUCK_STOPS,
   TruckActionCode,
@@ -22,15 +22,10 @@ const CSS = `
 .tk-bar i{display:block;height:100%;background:#f2b84b;width:0}
 .tk-chip{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 112px);background:rgba(16,13,8,.72);border-radius:10px;padding:6px 10px;display:none;font-size:12px;text-align:right;max-width:calc(100vw - 200px)}
 .tk-chip b{color:#f2b84b;font-weight:700}
-.tk-carry{color:#ffd978;font-size:13px}
 `;
 
-/** The line top-right while a truck is out, or you carry one of its bags. Pure, for tests. */
+/** The line top-right while a truck is out. Pure, for tests. */
 export function truckChip(s: TruckStateMessage, truck: { x: number; z: number } | undefined, x: number, z: number, tick: number): string {
-  if (s.you.carrying) {
-    const drop = nearestDropOff(x, z);
-    return `Cash bag $${s.you.carrying.toLocaleString('en-US')} · ${drop.name} ${Math.round(Math.hypot(drop.x - x, drop.z - z))} m`;
-  }
   if (!truck) return '';
   const away = Math.round(Math.hypot(truck.x - x, truck.z - z));
   if (s.phase === TruckPhase.Driving) return `CASH TRUCK · to ${TRUCK_STOPS[s.stop]?.name ?? ''} · ${away} m`;
@@ -44,8 +39,8 @@ export function truckChip(s: TruckStateMessage, truck: { x: number; z: number } 
 
 /**
  * The cash truck's overlay: the prompt at its back with the grab button (E on a keyboard, a GRAB button on a phone), the
- * grab's progress bar, the truck's whereabouts while it's out, and the bag you carry with the way to the nearest
- * drop-off. Plain DOM; it only catches taps on its own button.
+ * grab's progress bar, the truck's whereabouts while it's out, and a word as each grabbed bag pays out (no drop-off:
+ * it's cash in hand). Plain DOM; it only catches taps on its own button.
  */
 export class TruckUi {
   private readonly style = document.createElement('style');
@@ -88,7 +83,8 @@ export class TruckUi {
     if (!was) return;
     if (was.phase === TruckPhase.Idle && message.phase === TruckPhase.Driving) this.say(`Cash truck leaving ${TRUCK_STOPS[0]!.name}`);
     else if (was.phase !== TruckPhase.Open && message.phase === TruckPhase.Open) this.say('Cash truck doors blown');
-    else if (!was.you.carrying && message.you.carrying) this.say(`Cash bag $${message.you.carrying} · get to a drop-off`);
+    // Our grab finished and a bag left the truck: it's paid.
+    else if (was.you.grabbing && !message.you.grabbing && message.bags < was.bags) this.say(`+$${TRUCK_BAG_VALUE} cash bag`);
   }
 
   get truckState(): TruckStateMessage | null {
@@ -121,7 +117,6 @@ export class TruckUi {
     if (chip !== this.shownChip) {
       this.shownChip = chip;
       this.chip.style.display = chip ? 'block' : 'none';
-      this.chip.className = s?.you.carrying ? 'tk-chip tk-carry' : 'tk-chip';
       this.chip.innerHTML = chip.replace('CASH TRUCK', '<b>CASH TRUCK</b>');
     }
   }

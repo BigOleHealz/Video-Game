@@ -3,11 +3,11 @@ import {
   ARMORED_TRUCK_CLASS,
   atTruckBack,
   carClassIndex,
-  DROP_OFFS,
+  Buttons,
+  ChargeHold,
   HEAT_POINTS,
   initPhysics,
   isArmoredTruckId,
-  LOOSE_BAG_SECONDS,
   TRUCK_BAG_VALUE,
   TRUCK_BAGS,
   TRUCK_GRAB_SECONDS,
@@ -17,6 +17,8 @@ import {
   truckDoors,
   TruckActionCode,
   TruckPhase,
+  VEHICLE_HEALTH,
+  Weapon,
   Wheel,
   type VehicleState,
 } from '@game/shared';
@@ -40,7 +42,7 @@ function setup() {
     room.sim.physics.placeCharacter(id, x, y, z);
   };
   /** A spot behind the truck's doors. */
-  const back = (v: VehicleState) => ({ x: v.x + Math.sin(v.yaw) * 3, z: v.z + Math.cos(v.yaw) * 3 });
+  const back = (v: VehicleState) => ({ x: v.x + Math.sin(v.yaw) * 3.8, z: v.z + Math.cos(v.yaw) * 3.8 });
   const depart = () => {
     run(2 * S);
     const v = truck.truck();
@@ -142,7 +144,62 @@ describe('armored truck', () => {
     expect(v.wrecked).toBeFalsy();
   });
 
-  it('gives one bag per grab, one at a time, and pays it at a drop-off', () => {
+  it('a C4 charge stuck on the back doors blows them open and leaves the truck whole', () => {
+    // The bug: a charge on the doors did the stuck-charge damage plus the blast's to the truck, and two of them set it
+    // burning and blew the whole truck up. Now the blast at the doors is spent on them.
+    const { room, truck, run, put, depart } = setup();
+    const id = room.addPlayer().id;
+    const v = depart();
+    // Pulled over by someone else, so its guards aren't after the player yet.
+    v.flats = Wheel.RearLeft | Wheel.RearRight;
+    room.combat.damageVehicle(v.id, 1, room.tick, 0, 'bullet');
+    run(3 * S);
+    expect(truck.phase).toBe(TruckPhase.Stopped);
+    v.speed = 0;
+    const health = v.health!;
+    // Five metres behind the doors, facing them, C4 in hand.
+    const d = truckDoors(v);
+    const sx = d.x + Math.sin(v.yaw) * 5;
+    const sz = d.z + Math.cos(v.yaw) * 5;
+    put(id, sx, sz);
+    const yaw = Math.atan2(-(d.x - sx), -(d.z - sz));
+    let seq = 0;
+    const send = (buttons: number, extra: Record<string, number> = {}, ticks = 1): void => {
+      for (let i = 0; i < ticks; i++) {
+        room.receiveInputs(id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw, view: room.tick, buttons, ...extra }]);
+        room.step();
+      }
+    };
+    send(0, { select: Weapon.C4 }, 10);
+    send(Buttons.Fire, { pitch: 0.05 });
+    send(0, {}, 30);
+    const charge = room.combat.charges.snapshot()[0]!;
+    expect(charge.hold).toBe(ChargeHold.Vehicle);
+    expect(charge.target).toBe(v.id);
+    // Stuck on the doors, not the roof or a side.
+    expect(Math.hypot(charge.x - d.x, charge.y - d.y, charge.z - d.z)).toBeLessThan(1.2);
+    send(Buttons.Detonate);
+    run(10 * S);
+    expect(truck.phase).toBe(TruckPhase.Open);
+    expect(v.wrecked).toBeFalsy();
+    expect(room.sim.vehicles.get(v.id)?.health).toBe(health);
+    expect(truck.bags).toBe(TRUCK_BAGS);
+    // A second charge on the open doors does no more to it.
+    const at = truckDoors(v);
+    room.combat.blast(at.x, at.y, at.z, room.tick, 0, id);
+    run(10 * S);
+    expect(v.wrecked).toBeFalsy();
+    expect(v.health).toBe(health);
+  });
+
+  it('elsewhere a blast still hurts it, through its armour', () => {
+    const { room, depart } = setup();
+    const v = depart();
+    room.combat.blast(v.x - Math.sin(v.yaw) * 3, v.y + 1, v.z - Math.cos(v.yaw) * 3, room.tick, 0, 0);
+    expect(v.health!).toBeLessThan(VEHICLE_HEALTH);
+  });
+
+  it('pays each bag the moment it is grabbed: no drop-off', () => {
     const { room, truck, run, put, back, depart } = setup();
     const id = room.addPlayer().id;
     const v = depart();
@@ -152,19 +209,21 @@ describe('armored truck', () => {
     const at = back(v);
     put(id, at.x, at.z);
     expect(atTruckBack(v, at.x, at.z)).toBe(true);
-    truck.action(id, TruckActionCode.Grab, room.tick);
-    run(Math.ceil(TRUCK_GRAB_SECONDS * S) + 2);
-    expect(truck.carry.carrying(id)).toBe(TRUCK_BAG_VALUE);
-    expect(truck.bags).toBe(TRUCK_BAGS - 1);
-    // Hands full: a second grab does nothing.
-    truck.action(id, TruckActionCode.Grab, room.tick);
-    run(Math.ceil(TRUCK_GRAB_SECONDS * S) + 2);
-    expect(truck.bags).toBe(TRUCK_BAGS - 1);
     const cash = room.economy.cash(id);
-    put(id, DROP_OFFS[0]!.x, DROP_OFFS[0]!.z);
-    run(10);
-    expect(truck.carry.carrying(id)).toBe(0);
+    truck.action(id, TruckActionCode.Grab, room.tick);
+    run(Math.ceil(TRUCK_GRAB_SECONDS * S) + 2);
+    expect(truck.bags).toBe(TRUCK_BAGS - 1);
     expect(room.economy.cash(id)).toBe(cash + TRUCK_BAG_VALUE);
+    // And the next, straight away, without going anywhere.
+    truck.action(id, TruckActionCode.Grab, room.tick);
+    run(Math.ceil(TRUCK_GRAB_SECONDS * S) + 2);
+    expect(truck.bags).toBe(TRUCK_BAGS - 2);
+    expect(room.economy.cash(id)).toBe(cash + 2 * TRUCK_BAG_VALUE);
+    // A grab takes its time: pressing again mid-grab doesn't take two.
+    truck.action(id, TruckActionCode.Grab, room.tick);
+    truck.action(id, TruckActionCode.Grab, room.tick);
+    run(Math.ceil(TRUCK_GRAB_SECONDS * S) + 2);
+    expect(truck.bags).toBe(TRUCK_BAGS - 3);
   });
 
   it('a grab is lost by walking away', () => {
@@ -179,38 +238,14 @@ describe('armored truck', () => {
     truck.action(id, TruckActionCode.Grab, room.tick);
     run(5);
     put(id, at.x + 10, at.z + 10);
+    const cash = room.economy.cash(id);
     run(Math.ceil(TRUCK_GRAB_SECONDS * S));
-    expect(truck.carry.carrying(id)).toBe(0);
+    expect(room.economy.cash(id)).toBe(cash);
     expect(truck.bags).toBe(TRUCK_BAGS);
   });
 
-  it('a dead carrier drops the bag, and anyone can pick it up', () => {
-    const { room, truck, run, put, depart } = setup();
-    const a = room.addPlayer().id;
-    const b = room.addPlayer().id;
-    depart();
-    put(a, 0, 30);
-    put(b, 0, 40);
-    truck.carry.pickUp(a, TRUCK_BAG_VALUE);
-    room.combat.hurt(a, 1000, room.tick, b);
-    run(2);
-    expect(truck.carry.carrying(a)).toBe(0);
-    expect(truck.carry.loose).toHaveLength(1);
-    put(b, 0, 30);
-    run(10);
-    expect(truck.carry.carrying(b)).toBe(TRUCK_BAG_VALUE);
-    expect(truck.carry.loose).toHaveLength(0);
-  });
-
-  it('dropped bags are gone after a while', () => {
-    const { room, truck, run } = setup();
-    truck.carry.loose.push({ x: 0, y: 0, z: 30, value: TRUCK_BAG_VALUE, until: room.tick + LOOSE_BAG_SECONDS * S });
-    run(LOOSE_BAG_SECONDS * S + 10);
-    expect(truck.carry.loose).toHaveLength(0);
-  });
-
   it('tells each player the run and their own part', () => {
-    const { room, truck, run, depart } = setup();
+    const { room, truck, depart } = setup();
     const id = room.addPlayer().id;
     const v = depart();
     const sent: { id: number; vehicle: number; carrying: number }[] = [];
@@ -219,10 +254,6 @@ describe('armored truck', () => {
     sent.length = 0;
     truck.flush((to, m) => sent.push({ id: to, vehicle: m.vehicle, carrying: m.you.carrying }));
     expect(sent).toHaveLength(0);
-    truck.carry.pickUp(id, TRUCK_BAG_VALUE);
-    run(1);
-    truck.flush((to, m) => sent.push({ id: to, vehicle: m.vehicle, carrying: m.you.carrying }));
-    expect(sent).toEqual([{ id, vehicle: v.id, carrying: TRUCK_BAG_VALUE }]);
   });
 
   it('is gone with the room', () => {
