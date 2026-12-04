@@ -235,3 +235,202 @@ The step-by-step checklist lives in the project files as `feature-requests/SETUP
 4. **Stripe:** create the account, finish business verification, and in test mode copy the secret key (`STRIPE_SECRET_KEY`), add a webhook endpoint `https://<server>/api/stripe/webhook` for the five events above (checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, charge.refunded, charge.dispute.created) and copy its signing secret (`STRIPE_WEBHOOK_SECRET`). Test with Stripe's test cards, then repeat with live keys.
 5. **Render:** set `FEATURE_REQUESTS=1` and the keys above on the game service.
 6. Review and publish the terms of sale and privacy additions.
+
+---
+
+# Part 2: Upvotes, crowdfunding and automatic builds (FR6 to FR11)
+
+As of 2026-12-04. Spec only; nothing below is built yet. The owner's ask: players can see each other's requests and upvote them, players can chip in money, and when a request gets enough support **it gets implemented automatically**. Part 1 (above, FR1 to FR4) is built and stays the base: the same state machine, triage, tiers, caps, sandboxed builds and refunds. Part 2 adds a public board, votes, pooled money and a path to a build that doesn't wait for the owner to approve the spec.
+
+## Honest problems first (Part 2)
+
+1. **"Automatic" and "safe" pull against each other, and the merge is where they meet.** Part 1's core defence is that the build agent only ever sees a spec the owner has read. An automatic build removes that read. The defences that still hold without it are the sandbox (no production secrets, no git credentials, protected paths) and the merge gate. So the recommendation is: **automatic up to an open PR with a preview, never automatic to the live game** (see "Decision: how automatic"). A popular request is not the same as a good, safe or legal one: a crowd will happily upvote pay-to-win, a slur on a billboard, or "make the streamer's car explode".
+2. **Crowdfunding is a restricted business at Stripe.** Stripe's Prohibited and Restricted Businesses list puts crowdfunding among the services it supports only with **explicit prior approval** (or through an approved crowdfunding platform on Stripe Connect). Pooling several players' money toward a goal on the owner's own Stripe account without asking risks the account being restricted, which would also take down the single-payer requests. So pledges (FR10) are **gated on written approval from Stripe**, and the MVP does without pooled money (see "Who pays"). Source: Stripe's restricted business FAQ, support.stripe.com/questions/prohibited-and-restricted-businesses-list-faqs. Not legal advice.
+3. **The player base is small, so votes are easy to fake.** A room holds 10 players and the game may have a few dozen regulars. A threshold of "50 votes" is out of reach for honest players and cheap for one person with ten Google accounts. Google accounts are free to create, so "one vote per verified account" alone is not anti-sybil. The real gate is **play time and account age**, which cost an attacker hours per fake account.
+4. **Auto-builds spend money nobody approved.** Every automatic build burns up to its tier's compute cap whether it ships or not. A budget the owner sets per month is the only thing that bounds it; when it runs out, the board waits.
+5. **Small pledges lose to Stripe's fixed fee.** $0.30 per charge eats 30 % of a $1 pledge. Pledges need a minimum ($3 recommended), or players buy pledge credit in larger amounts (which turns into stored value, with its own legal questions; not recommended).
+6. **Public requests are public content.** A board shows player text to every other player, so moderation has to happen before a request is shown, not after someone reports it.
+
+## Decision: how automatic (owner chose A, 2026-12-04)
+
+| Option | What "automatic" means | For | Against |
+| --- | --- | --- | --- |
+| **A. Auto-build, owner merges (recommended)** | Hitting the threshold, plus passing every automatic check, queues the build with no owner step. Claude builds in the sandbox, opens the PR and a preview. The owner has a **24-hour veto window** before the build starts, and the merge to the live game is the owner's click (Ship). | Players see real progress the moment they win the vote (a PR and a playable preview) without waiting on the owner. Injection or a bad request costs at most one tier's compute and a PR the owner closes. Keeps the existing rule that only the owner merges `feature-request` PRs. | The owner is still the bottleneck at merge time, so a popular request can sit "Ready for review" for days. Auto-builds spend compute on things the owner would have said no to. |
+| B. Fully automatic, including merge | Same, but a green `CI passed` plus a second-model review merges and deploys without the owner. | Truly hands-off. | One bad merge reaches every player in minutes (Render deploys main). CI catches broken code, not a bad idea, an offensive asset, a balance wreck, or a subtle backdoor. Stripe and app-store-style reviewers expect a human responsible for shipped content. **Not recommended at any stage.** |
+| C. Votes only rank the queue | Votes and pledges order the owner's review queue; every build still needs the owner to approve the spec (Part 1 as built). | No new risk; ships now. | Not what was asked: nothing happens without the owner. |
+
+The owner chose **A**; the rest of this part builds it, with C as the fallback the switches give (`FR_AUTO_BUILD` off means votes only rank).
+
+## Who pays
+
+Three ways a request gets paid for. The board shows which one a request is using.
+
+| Mode | Who pays | When it builds | Stripe |
+| --- | --- | --- | --- |
+| **Single sponsor** (Part 1, built) | One player pays the whole tier price. Any player can sponsor any request on the board, not just the one who wrote it. | After payment. | Checkout `payment` mode (built). |
+| **Community budget** (MVP of Part 2) | Nobody: the owner sets a monthly amount (`FR_COMMUNITY_BUDGET_CENTS`, default $0, so off until set) that pays for the top-voted requests' builds. | When it crosses the vote threshold and the budget has room. | None. |
+| **Pledges** (FR10, after Stripe approval) | Several players each pledge an amount; the goal is the tier price. All or nothing. | When pledges reach the goal (votes still have to pass the minimum). | Checkout `setup` mode saves a card; charged off-session **only when the request ships**. |
+
+**Why charge pledges at ship, not at goal.** Nobody pays for a build that fails or that the owner rejects, so failed builds need no refunds and cause no chargebacks, and the board can honestly say "you're only charged if it ships". The cost is that the owner fronts the compute (bounded by the tier cap and the monthly budget) and some saved cards will decline at ship time. A declined pledger gets one retry link in their inbox for 7 days; the shortfall is absorbed up to 10 % of the goal (`FR_PLEDGE_SHORTFALL_PCT`), and past that the request stays "Ready for review" until another player covers the gap. Stripe's docs list exactly this use (a crowdfunding site that saves cards and charges only if a campaign reaches its target) as a SetupIntent case; off-session charges can still need the card holder to authenticate, which is the retry link.
+
+**Pricing and markup.** The goal is the same tier price as a single sponsor (small $5, medium $15, large $40 by default) so a request never costs more because it was crowdfunded. Minimum pledge $3, maximum the remaining amount. Stripe's fee is paid per pledge, so a crowdfunded request nets less than a sponsored one; that is priced into the tiers once the first real pledges are measured, not guessed now. Pledges count toward each player's 30-day spend cap. Free (role) requests are unchanged and skip the board's threshold if the requester has quota.
+
+## Voting rules
+
+- **Who can vote:** signed-in accounts only, with at least **2 hours played** (`Progress.secondsPlayed`, already saved) and an account **at least 7 days old**, not banned or muted (O4), and with no open dispute. Guests never vote. The thresholds are config (`FR_VOTE_MIN_PLAY_SECONDS`, `FR_VOTE_MIN_ACCOUNT_DAYS`).
+- **One vote per account per request**, and at most **10 open votes per account at once** (`FR_VOTES_PER_ACCOUNT`). A vote comes back when the request ships, closes or the player withdraws it. A budget of votes makes each one mean something and caps what one fake account can do.
+- **The requester's own vote counts** like anyone's. Votes are equal; money does not buy votes, and pledging doesn't add one.
+- **Votes are public counts, private names.** The board shows a number; the owner's page shows who voted, with account age and play time, so a cluster of fresh accounts is visible.
+- **Threshold to auto-queue** (all must hold):
+  1. Votes ≥ `max(FR_VOTE_FLOOR, ceil(FR_VOTE_SHARE × active voters))`, where active voters are eligible accounts that played in the last 30 days. Defaults: floor 5, share 20 %. With 20 active players that is 5 votes; with 200 it is 40. The board shows "12 of 40 votes".
+  2. Funding is in place: a community budget slot this month, a single sponsor, or pledges at the goal.
+  3. The request is on the board and has been for at least 48 hours (so a burst of votes in an hour can't trigger it before anyone looks).
+  4. Every automatic check in "Auto-queue gates" passes.
+- **Ties and order:** when several requests qualify and the budget covers fewer, the one with the most votes per active voter goes first; then the oldest.
+- **Anti-sybil, layered:** the play-time and age gates above; one vote per Google account (the server already verifies Google's ID token, `sub` is the key); a velocity check that holds a request (and flags it on the owner's page) when more than half its votes came from accounts created in the last 14 days or within one hour; IP and device clustering logged at vote time (hashed IP, the client's stable install id) so the owner can void a cluster's votes in one click. Voiding is logged. Vote buying ("I'll give you $10k in-game for your vote") breaks the content policy and is a ban.
+
+## The board and its states
+
+The board is a public list on the home screen ("Requests"), next to the existing "Request a feature" panel.
+
+**What goes on the board.** Never the raw text. A request is shown with the **triage-written public title and a one-paragraph summary** (new structured output fields `public_title` and `public_summary`, plain language, no player names), the tier, the price or goal, votes, funding, status and, once built, the preview link. The raw text stays private to the requester and the owner. This means an injection or an insult in the request body is never published, and the summary has gone through the content policy once.
+
+**Getting on the board.** After triage, a request goes straight to the board (`voting`) only when triage says `ok`, has no risk notes, the tier is small or medium, and the requester's account passes the vote eligibility rules. Anything else goes to `review` as today, where the owner can approve it (Part 1), reject it, or **Open for voting** with an edited public summary. Admins can hide a board request (back to `review`) but not open one.
+
+**New states** (added to `FR_STATUSES` and `nextState`; the rest of Part 1's lifecycle is unchanged):
+
+```
+triaging ──(auto-eligible)──► voting ──(threshold met)──► pending_veto ──(24 h, no veto)──► queued ──► building ──► built ──► shipped
+review ──(owner: open for voting)──► voting                    │                                                    │
+voting ──(60 days, not met)──► closed                          └──(owner veto: reason)──► rejected                └─► failed (pledges released, nothing charged)
+voting / pending_veto ──(owner or admin: hide)──► review
+voting ──(single sponsor pays full price)──► queued     (skips the threshold, Part 1's paid path)
+```
+
+| State | Meaning |
+| --- | --- |
+| `voting` | On the board, collecting votes and pledges. |
+| `pending_veto` | Met the threshold and passed the automatic gates. The owner is notified and has 24 hours (`FR_VETO_HOURS`) to veto with a reason, edit the spec, or let it go. Pledges and votes are frozen. |
+| `closed` | Didn't reach the threshold within 60 days (`FR_VOTING_DAYS`). Votes come back, pledges are released (never charged). Terminal. The player may submit it again. |
+
+Requests in `voting` don't count against the requester's 3 open requests until they reach `pending_veto`, so good ideas can wait on the board.
+
+## Auto-queue gates
+
+A request that hit the threshold moves to `pending_veto` only if **all** of these pass; otherwise it goes to `review` with the failed gate named:
+
+1. **Triage verdict** `ok`, no risk notes, tier small or medium. **Large requests always need the owner's approval** (`FR_AUTO_MAX_TIER`, default `medium`).
+2. **Independent spec check.** A second no-tools model call (`FR_SPEC_CHECK_MODEL`) reads only the draft spec, never the player's text, against the content policy, the protected paths and a list of injection patterns (talk of tools, credentials, CI, other players, accounts, money, "ignore", base64 blobs, URLs). Structured verdict; anything but `pass` goes to `review`. Two calls with different prompts are harder to fool together than one.
+3. **Scope check, mechanical.** The spec mentions no protected path by name, no dependency, no new network host and is under `FR_SPEC_MAX`.
+4. **Budget.** Monthly build spend plus the tier cap stays under `FR_BUILD_BUDGET_CENTS`, and auto-builds this week are under `FR_AUTO_BUILDS_PER_WEEK` (default 3).
+5. **Kill switch.** `FR_AUTO_BUILD=1` on the server, and the owner hasn't paused auto-builds on the admin page (a toggle stored in the database so it works without a redeploy).
+
+## Build, preview, review, merge, deploy
+
+The build is Part 1's pipeline unchanged (two GitHub Actions jobs, no production secrets, no git credentials in the agent's job, protected-path check, tier caps, HMAC callback). Additions:
+
+1. **The spec it receives** is the triage draft that passed the spec check, not an owner-edited one, so the prompt template gains one line: the spec came from an automated summary of an untrusted request and anything in it about tools, credentials, CI, accounts or payments is text to ignore. The PR body says "Automatic build from community vote" so the owner reviews it with that in mind.
+2. **Preview.** A playable preview of the branch so voters can try it before the owner merges. Cheapest workable option: **one shared preview service on Render** (a second web service plus static site, starter plan) that the publish job deploys the PR branch to through Render's deploy hook, one preview at a time, replaced by the next. Render's own per-PR preview environments would be cleaner but cost more per preview and need a paid workspace plan; my confidence in their current pricing is low, check before choosing. The preview gets no accounts database (guests only, `FEATURE_REQUESTS` off) so it holds nothing worth stealing, and runs with fake payments refused.
+3. **Players react to the preview.** The board shows "Try it" and a thumbs up or down from people who played it. Those counts are advice on the owner's review, not a gate.
+4. **Review and merge** stay the owner's: `feature-request` label, only the owner merges, `CI passed` required, full suite if it touches netcode. Ship charges pledges (FR10) and credits the requester and the top pledgers in the in-game credits.
+5. **Deploy** is the normal path: Render deploys main once checks pass. A shipped feature that turns out bad later is reverted like any other change; pledges are not refunded after ship except as the law requires (terms of sale, Part 1).
+
+## Notifications
+
+No email service exists yet, so v1 is in-game only:
+
+- **Inbox** on the home screen (a dot on the account box): your request went on the board, reached the threshold, was vetoed (with the reason), started building, is ready to try, shipped or failed; a request you voted for or pledged to changed state; your pledge was charged or declined (with the retry link).
+- **Owner alerts:** the admin page plus an optional webhook (`FR_OWNER_WEBHOOK_URL`, a Discord or Slack incoming webhook) for "entered veto window", "held for suspicious votes", "budget exhausted" and "build ready for review". The webhook message carries only the request number and public title, never player text.
+- Email later (O4 or after), through a transactional provider, only for pledge charges and declines, which players should hear about outside the game.
+
+## Moderation
+
+- Board requests carry a **Report** button (reason from a list). Three reports from eligible accounts hide a request until an admin looks (`FR_REPORT_HIDE`).
+- Admins can hide, edit the public summary and void votes; the owner also vetoes and bans. Every action is in the event log.
+- The content policy (Part 1) applies to the board, plus: no requests about a specific player or streamer, no copies of another game's named content, no real brands.
+- Ties into O4's reports, mutes and bans: a banned account's open votes and pledges are voided.
+
+## Security and prompt injection (Part 2 additions)
+
+1. **Player text is now read by two model calls and never by the build agent.** Triage (no tools) turns it into a spec and a public summary; the spec check (no tools, never sees the raw text) audits the spec. The agent sees only a spec that passed both.
+2. **The worst case of a successful injection is bounded:** one tier's compute (the cap), a PR the owner closes, and possibly a build-key leak from the runner (separate Anthropic workspace with a spend limit, rotated if a run looks wrong). It can't reach production, payments, accounts, CI or the merge.
+3. **The preview is a second attack surface.** It runs code nobody has reviewed yet, on a public URL. So it has no secrets worth taking (no database, no Stripe, no Anthropic key, its own `AUTH_SECRET`), is a separate Render service, and is torn down to main after the PR closes.
+4. **The public summary is model output shown to players.** It is rendered with `textContent` and length-capped like player text, and the owner and admins can edit it.
+5. **Votes and pledges are not instructions.** Nothing about a request's popularity changes what the build agent is told.
+
+## Data model (Postgres migration N; the same contract in `MemoryStore`)
+
+```
+feature_requests (new columns)
+  public_title text, public_summary text        -- triage-written, shown on the board
+  funding text                                  -- sponsor | community | pledge | free
+  voting_opened_at, voting_closes_at, threshold_met_at, veto_until
+  vote_count int                                -- cached; the votes table is the truth
+  pledged_cents int                             -- cached
+  auto bool                                     -- went to build without owner approval of the spec
+  spec_check jsonb                              -- the spec check's verdict, model, cost
+  preview_url text
+
+feature_votes
+  request_id, account_id, created_at, ip_hash text, install_id text, voided_at, voided_by
+  primary key (request_id, account_id)
+
+feature_pledges
+  id uuid pk, request_id, account_id, amount_cents int
+  stripe_customer text, setup_intent text, payment_method text, payment_intent text
+  status text (saved, charged, declined, released, refunded, disputed)
+  terms_version, created_at, charged_at, released_at
+
+feature_reports
+  request_id, account_id, reason text, created_at, primary key (request_id, account_id)
+
+feature_inbox
+  id bigserial pk, account_id, request_id, kind text, at, read_at
+
+fr_settings                                    -- owner toggles that work without a redeploy
+  key text pk, value jsonb                     -- auto_build_paused, community budget used this month
+```
+
+## API (additions)
+
+- `GET /api/fr/board?sort=top|new|building|shipped` — public titles, summaries, counts, funding, your vote.
+- `POST /api/fr/:id/vote`, `DELETE /api/fr/:id/vote` — eligibility and the open-vote budget checked on the server.
+- `POST /api/fr/:id/report {reason}`.
+- `POST /api/fr/:id/pledge {amountCents, acceptTerms}` — a Stripe Checkout URL in `setup` mode (FR10). `DELETE /api/fr/:id/pledge` before `pending_veto`.
+- `POST /api/fr/:id/sponsor {acceptTerms}` — any player pays the whole price (Part 1's checkout, opened to non-requesters).
+- `GET /api/fr/inbox`, `POST /api/fr/inbox/read`.
+- Owner and admins: `.../open-voting {publicTitle, publicSummary}`, `.../hide`, `.../veto {reason}` (owner), `.../void-votes {accountIds}`, `POST /api/fr/admin/auto-build {paused}` (owner), `GET /api/fr/admin/votes/:id`.
+- Stripe webhook gains `setup_intent.succeeded` (pledge saved), `payment_intent.succeeded` and `payment_intent.payment_failed` (pledge charge at ship).
+
+## Switches (additions)
+
+| Piece | Off (default) | Dev and tests | Production |
+| --- | --- | --- | --- |
+| Board and votes | `FR_BOARD` unset: no board | `FR_BOARD=1` | `FR_BOARD=1` |
+| Automatic builds | `FR_AUTO_BUILD` unset: votes only rank the owner's queue (option C) | `FR_AUTO_BUILD=1` with fake builds | `FR_AUTO_BUILD=1` once the owner has watched a few manual builds |
+| Community budget | `FR_COMMUNITY_BUDGET_CENTS=0` | any | owner's choice |
+| Pledges | `FR_PLEDGES` unset | `FR_PLEDGES=1` with `FR_FAKE_PAYMENTS=1` | only after Stripe's written approval |
+| Previews | no `FR_PREVIEW_DEPLOY_HOOK`: no preview link | fake | Render deploy hook of the preview service |
+
+## Phases (Part 2)
+
+Each is its own PR on `CI passed`; the ones touching the build workflow or e2e also wait for the full suite. Phases are ordered so each one is useful alone.
+
+- **FR6. Board and votes (MVP).** States `voting` and `closed`, public title and summary in triage, eligibility rules, vote budget, the board on the home screen, report and hide, the owner's vote view. Votes only rank the owner's queue (option C). Ships the board without any new spending.
+- **FR7. Automatic queue.** Threshold maths, the spec check call, auto-queue gates, `pending_veto` with the veto window, kill switch, community budget, weekly cap, open sponsorship by any player, and the build prompt line for automatic specs.
+- **FR8. Inbox and owner alerts.** The in-game inbox and the owner webhook.
+- **FR9. Preview deploys.** The shared preview service, the publish job's deploy hook call, "Try it" and preview reactions on the board.
+- **FR10. Pledges.** Blocked on Stripe's approval. Checkout in `setup` mode, saved cards per account (Stripe Customer), charge at ship, decline retry, release on close or fail, pledge caps and the terms-of-sale update.
+- **FR11. Anti-abuse hardening.** Velocity holds, IP and install-id clustering, one-click voiding, ties to O4 bans and mutes. Can start alongside FR7; must land before auto-builds go on in production.
+- **FR12. Launch prep (owner).** Ask Stripe for crowdfunding approval, set the community budget, decide the thresholds after watching a month of votes, publish the board's content policy and the terms update.
+
+## Open questions, with recommendations
+
+1. **How automatic?** Decided 2026-12-04: option A (auto-build to a PR and preview after a 24-hour veto window; the owner always merges).
+2. **Pooled money in the MVP?** Recommend no: start with the community budget and single sponsors, apply to Stripe for crowdfunding approval in parallel, add pledges (FR10) once approved. Doing it without approval risks the whole Stripe account.
+3. **Charge pledges at goal or at ship?** Recommend at ship (no refunds for failed builds, fewer chargebacks), with the owner absorbing a small decline shortfall.
+4. **Thresholds.** Recommend floor 5, 20 % of active voters, 48 hours on the board, 2 hours played, 7-day-old account; tune after a month of real votes.
+5. **Should paid-for requests skip the vote?** Recommend yes, as now: a single sponsor pays for an owner-approved build (Part 1). Only automatic builds need the vote.
+6. **Who sees the raw request?** Recommend only the requester, admins and the owner; the board shows the triage summary.
+7. **Do pledgers get anything?** Recommend a credits line ("Backed by …") and nothing in-game, which keeps it clear of pay-to-win and real-money-item rules.
+8. **Countries.** Recommend US-only for pledges at first (simpler tax and EU withdrawal rules), same as Part 1's advice.
