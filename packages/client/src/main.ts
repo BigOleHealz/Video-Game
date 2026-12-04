@@ -183,6 +183,9 @@ import { joinTicket, prefetchTicket } from './account';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
+import { PhotoMode } from './photo-mode';
+import { grabFrame } from './photo-capture';
+import { photoShouldEnd } from './photo-camera';
 import { InGameFriends } from './friends-ingame';
 import { showCredits } from './credits';
 import { loadPolicePreference, policeSyncPress, savePolicePreference } from './settings';
@@ -2347,6 +2350,62 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       showCredits();
     },
   });
+  // Photo mode (photo-mode.ts): the view freezes, a free camera takes over and the shutter saves what the canvas shows.
+  /** The tick the world is held at while photo mode is on, and the health it opened with (a hit ends it). */
+  let photoTick = 0;
+  let photoHealth = 0;
+  /** Set by a shutter press: the next drawn frame is copied to a picture right after it renders, in the same task. */
+  let photoShot: ((blob: Blob | null) => void) | null = null;
+  const photoEuler = new THREE.Euler();
+  const photo = new PhotoMode({
+    touch: touchUi,
+    blocked: () => {
+      if (!selfSnap || !predictor?.state) return 'Photo mode opens once you are in the game';
+      if (selfSnap.health <= 0 || selfSnap.down) return 'You can’t take photos while down';
+      if (droneNow) return 'Land the drone first';
+      const craft = predictor.vehicle;
+      if (craft && isAircraft(craft)) return 'Not while flying';
+      if (predictor.state.vehicle && Math.abs(predictor.state.speed ?? 0) > 8) return 'Slow down first';
+      if (casinoUi.seat >= 0 || casinoUi.playingRoulette) return 'Finish the hand first';
+      return null;
+    },
+    pose: () => {
+      photoEuler.setFromQuaternion(camera.quaternion, 'YXZ');
+      const at = predictor?.state;
+      return {
+        camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw: photoEuler.y, pitch: photoEuler.x, fov: camera.fov },
+        origin: { x: at?.x ?? camera.position.x, y: at?.y ?? camera.position.y, z: at?.z ?? camera.position.z },
+      };
+    },
+    grabPointer: () => input.grabPointer(),
+    changed: (active) => {
+      // Nothing the player held goes on under it: let go of every key, and send no movement while it is open.
+      input.releaseAll();
+      if (active) {
+        buffer.hold();
+        photoTick = lastEstimatedTick;
+        photoHealth = selfSnap?.health ?? 0;
+      } else {
+        buffer.release();
+        photoShot?.(null);
+        photoShot = null;
+      }
+    },
+    capture: () => new Promise<Blob | null>((resolve) => {
+      photoShot?.(null);
+      photoShot = resolve;
+    }),
+  });
+  input.onPhoto = () => photo.toggle();
+  settings.addAction({
+    id: 'photo',
+    title: 'Photo mode',
+    detail: 'Freeze your view, fly a camera and take a picture to save or share. The world carries on, so stay somewhere safe.',
+    onClick: () => {
+      settings.close();
+      photo.enter();
+    },
+  });
   /** Whether the server has the police against us, as the last snapshot showed (they start off). */
   let policeOn = false;
   /** Whether this player's saved choice has been carried to the server yet (once per join). */
@@ -3055,6 +3114,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get pickups() { return pickupsView.ids; },
     get treasures() { return treasureView.ids; },
     get fov() { return camera.fov; },
+    /** Photo mode, for tests: whether it is open, and the free camera's pose. */
+    get photo() { return { active: photo.active, shots: photo.shots, notice: photo.noticeText, tick: photoTick, x: photo.camera.x, y: photo.camera.y, z: photo.camera.z, yaw: photo.camera.yaw, pitch: photo.camera.pitch, roll: photo.camera.roll, fov: photo.camera.fov, holding: buffer.holding }; },
+    openPhoto() { return photo.enter(); },
+    closePhoto() { photo.exit(); },
+    /** Takes a picture and returns its size in bytes and pixels (0 when none could be made). */
+    async takePhoto() {
+      await photo.shoot();
+      const img = photo.root.querySelector<HTMLImageElement>('.pm-card img');
+      return { bytes: await fetch(img?.src ?? '').then((r) => r.blob()).then((b) => b.size).catch(() => 0), w: img?.naturalWidth ?? 0, h: img?.naturalHeight ?? 0 };
+    },
     /** Slows melee swings (e.g. 0.05) so a slow headless renderer can catch one mid-swing. */
     set swingSpeed(k: number) { weapons.timeScale = k; },
     /** For tests and screenshots: a scope with no sway, so a long shot lands where it was aimed at a frame a second. */
@@ -3569,6 +3638,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const scope = new Scope();
   const adsEye = new THREE.Vector3();
   let accumulator = 0;
+  /** The estimated server tick of the last frame (photo mode holds the world at it). */
+  let lastEstimatedTick = 0;
   /** The local player's drawn pose before the latest tick; frames between ticks blend from it. */
   let previous: { x: number; z: number; yaw: number } | null = null;
   /** The driven car's body attitude before the last predicted step, blended like `previous`. */
@@ -3604,7 +3675,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // A subsystem that throws is logged and skipped for that frame; the frame is still drawn (frame-guard.ts).
   const frameGuard = new FrameGuard();
   debug.frameErrors = frameGuard.errors;
-  renderer.setAnimationLoop(() => frameGuard.run(gameFrame, () => frame.render()));
+  renderer.setAnimationLoop(() => {
+    frameGuard.run(gameFrame, () => frame.render());
+    // A shutter press: copy the canvas now, in the same task as the render (a WebGPU canvas is cleared once presented).
+    if (photoShot) {
+      const done = photoShot;
+      photoShot = null;
+      grabFrame(renderer.domElement).then(done, () => done(null));
+    }
+  });
   // The GPU process can drop the WebGPU device (a driver reset, the GPU out of memory). Nothing draws after that and
   // three only logs it, so the picture froze with the sound still playing. Reload into the same room instead: the
   // character waits 30 s for us. Once only per few minutes, so a device that keeps failing lands on the home screen.
@@ -3640,11 +3719,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       shaderBuilds.enable(world.scene);
     }
     // Allow catching up a few input samples after a slow frame, but not a long stall (tab in background).
-    const frameDt = debug.fixedDt ?? Math.min(0.25, (now - last) / 1000);
+    const realDt = debug.fixedDt ?? Math.min(0.25, (now - last) / 1000);
+    // Photo mode stops the world's clock (every system moves by frameDt) but not the input loop's, which keeps the
+    // character standing still and acknowledged.
+    const frameDt = photo.active ? 0 : realDt;
     last = now;
 
     // Remote players are drawn in the past; the server rewinds them to this tick when our shots arrive.
-    const estimatedTick = buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT;
+    const estimatedTick = photo.active ? photoTick : buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT;
+    lastEstimatedTick = estimatedTick;
     input.viewTick = Math.max(0, Math.round(estimatedTick - INTERP_DELAY_TICKS));
 
     // A door gunner looks out of their door: the view turns only as far as the gun does (so the camera never swings
@@ -3663,7 +3746,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
 
     // Fixed-rate input: each sample is one simulation step on both client and server.
-    accumulator += frameDt;
+    accumulator += realDt;
     input.touch.driving = (predictor?.state?.vehicle ?? 0) !== 0;
     // A toggled drive-by aim ends on exit, death or a seat change.
     input.aimContext = input.touch.driving && (selfSnap?.health ?? 0) > 0 ? (predictor?.state?.vehicle ?? 0) * 16 + (predictor?.state?.seat ?? 0) + 1 : 0;
@@ -4543,6 +4626,22 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       camera.rotateZ(w.roll);
       camera.rotateY(w.yaw);
       camera.rotateX(w.pitch);
+    }
+    // Photo mode: the free camera replaces the game's, and our own body is always drawn (it is in the picture).
+    if (photo.active) {
+      photo.update(realDt);
+      const pc = photo.camera;
+      camera.position.set(pc.x, pc.y, pc.z);
+      camera.rotation.set(pc.pitch, pc.yaw, pc.roll, 'YXZ');
+      if (camera.fov !== pc.fov || camera.near !== 0.1) {
+        camera.fov = pc.fov;
+        camera.near = 0.1;
+        camera.updateProjectionMatrix();
+      }
+      if (body) body.visible = true;
+      // Hurt, or dead, or somehow somewhere else: back to the game at once.
+      if (photoShouldEnd(selfSnap?.health, photoHealth)) photo.exit();
+      else photoHealth = Math.max(photoHealth, (selfSnap?.health ?? 0));
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
     bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
@@ -5614,6 +5713,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Closing the tab or leaving for the menu frees our slot at once; a page being discarded can still resume.
     connection.dispose(leave);
     badge.dispose();
+    photo.dispose();
     settings.dispose();
     friendsUi.dispose();
     renderer.domElement.remove();

@@ -4,6 +4,21 @@ import { SnapshotBuffer } from './interpolation';
 const p = (x: number, yaw = 0) => ({ id: 1, x, y: 0, z: 0, vx: 3, vz: 0, yaw, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false });
 
 describe('SnapshotBuffer', () => {
+  it('holds the world at one moment while snapshots keep arriving (photo mode)', () => {
+    const buffer = new SnapshotBuffer(4);
+    buffer.push(10, [p(0)]);
+    buffer.push(12, [p(2)]);
+    buffer.hold();
+    // Far more snapshots than the buffer keeps: the held frames survive them.
+    for (let tick = 14; tick <= 40; tick += 2) buffer.push(tick, [p(tick)]);
+    expect(buffer.holding).toBe(true);
+    expect(buffer.sample(11, 1 / 30)[0]?.x).toBeCloseTo(1);
+    expect(buffer.latestTick).toBe(40);
+    buffer.release();
+    expect(buffer.holding).toBe(false);
+    expect(buffer.sample(39, 1 / 30)[0]?.x).toBeCloseTo(39);
+  });
+
   it('interpolates between snapshots', () => {
     const buffer = new SnapshotBuffer();
     buffer.push(10, [p(0)]);
