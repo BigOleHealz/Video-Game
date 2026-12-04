@@ -8,7 +8,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 // in and stopping at once with its doors open (TRUCK_OPEN), so the test is the grab and what the other player sees. The
 // stop, the breach and the payout are covered by the server's unit tests. Players start on the street behind the bank's
 // loading bay, where the truck pulls out (shared armored-truck.ts TRUCK_STOPS[0]).
-const PORT = 8871;
+const PORT = 8872;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
