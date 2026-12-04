@@ -404,8 +404,8 @@ https://sketchfab.com/3d-models/atlantic-explorer-submarineglb-f1645a6ec3b54e81a
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The submarine for hire at the East Quay jetty head (6.4 m, nose to -Z). Converted by tools/assets/src/import-model.ts: its
-interior seating dropped, scaled and sat on its keel, reduced from 120,000 to about 20,000 triangles, textures re-encoded as
+The submarine for hire at the East Quay jetty head (6.4 m as imported and drawn 1.5x in game, nose to -Z). Converted by tools/assets/src/import-model.ts: its
+interior seating dropped, scaled and sat on its keel, reduced from about 90,000 outside triangles to 45,000, textures re-encoded as
 1024 px WebP.
 
 ## statue
