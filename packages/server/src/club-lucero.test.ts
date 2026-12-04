@@ -53,7 +53,8 @@ describe('Club Lucero crowd', () => {
     room.peds.damage(room.luceroCrowd.ids()[0]!, PED_HEALTH, room.tick);
     run(room, 70 * SECOND);
     expect(room.luceroCrowd.ids()[0]).toBe(0);
-    room.sim.players.get(body.id)!.x = bouncer.x + 60;
+    const me = room.sim.players.get(body.id)!;
+    room.sim.setPlayer(body.id, { ...me, x: bouncer.x + 60 });
     run(room, 2 * SECOND);
     expect(room.luceroCrowd.ids()[0]).not.toBe(0);
   });
