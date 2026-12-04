@@ -853,7 +853,12 @@ A dark, branching tunnel network bored into the reef wall, separate from the Arc
 - Today the scuba set never runs out (`gear.ts`), and a free diver's 25 s breath ends with being carried up, so nobody drowns. That means **air pockets only matter to free divers.** For anyone in scuba they are scenery.
 - **In a cave, "carried up" hits the roof.** The spec changes the rule inside the cave only: an out-of-breath swimmer is carried along the graph toward the nearest air pocket or exit, slowly and with the screen dimming, instead of straight up. Nobody drowns, and the walk is deterministic because it follows the shared graph.
 - **Air pockets.** A pocket is a local water surface at a height, inside the chamber's footprint. Swim treats a swimmer whose head is above it as surfaced: they float, and breath comes back at the usual rate. `pools.ts` already gives local surfaces, but only by x and z, so this needs a 3D test (inside the dome, under its roof) added to `swim.ts`, with tests.
-- **Recommendation.** If the owner wants caves to feel tense with scuba too, it needs finite tank air, which is idea 8 from the list (oxygen and depth stakes). That isn't picked, so the cave works without it and is ready for it. Open question 2.
+- **Decided (owner, 2026-12-04): finite tank air, everywhere.** The scuba set gets a tank that runs down under water anywhere in the sea, not just in the cave, so the pockets are real refills and deep loot is a real risk (idea 8, folded in here).
+  - **Tank.** About 5 minutes of air (tunable in `GEAR_INFO`), separate from the 25 s breath. It drains only under water, about 1.5x as fast deeper than 30 m. It refills at about 10x speed at the surface or in an air pocket. A full refill is free; there's no shop step, so nobody gets stranded.
+  - **Empty tank.** The diver falls back on their own 25 s breath, then the existing out-of-breath rule (carried up in open water, along the graph to a pocket or exit in the cave). Still nobody drowns.
+  - **Wire.** The tank level rides like `air` does, quantised, and only while it isn't full, so a full-tank diver costs nothing extra. It is a snapshot change, so the protocol is bumped (and the PR is labelled `full-ci`, since it touches prediction). Prediction runs the same drain, so the gauge never snaps.
+  - **HUD.** A tank gauge beside the breath bar, with a warning pulse and a low-air beep under 20%. It shows on phones too (no new button).
+  - **Existing sites.** The shipwreck (43 m) and the Arches (41 m) become timed dives as well. 5 minutes covers either one with room to spare, which the e2e checks.
 
 **Darkness and the dive light**
 - **Darkness.** Inside the cave the underwater fog fades to near black within a few metres, and the rock has baked enclosure shade (as the Arches has). Sunlight reaches only the mouths, the stash room's crack and the pockets' surfaces. Both are uniforms driven by how far in the camera is along the graph, so nothing re-keys a shader.
@@ -886,14 +891,15 @@ A dark, branching tunnel network bored into the reef wall, separate from the Arc
 - **Perf.** Triangles and draw calls on Low at the mouth and in the stash room. `lightKeyChanges` stays 0 with two lit divers.
 - **Screenshots.** In headless WebGL: the mouth from outside, the passage by torchlight, a pocket from below and above, the squeeze, and the stash room.
 
-**Size.** Three PRs, about a day and a half to two days of thread work:
-1. Shape, collision, the air-pocket and out-of-breath rules, and the tests.
-2. The client view: the mesh, darkness, the dive light and beam, the guideline, and screenshots.
-3. The stash and finds, the payout, the map, sea life and the e2e.
+**Size.** Four PRs, about two to two and a half days of thread work:
+1. Finite tank air: drain, refill, the gauge, the protocol bump and prediction tests (about half a day).
+2. Shape, collision, the air-pocket and out-of-breath rules, and the tests.
+3. The client view: the mesh, darkness, the dive light and beam, the guideline, and screenshots.
+4. The stash and finds, the payout, the map, sea life and the e2e.
 
 **Open questions for the owner**
 1. Location: the north wall near x 180 (clear water, away from the other sites), or another spot you have in mind?
-2. Scuba air: keep the scuba set unlimited, so pockets matter only for free divers (my default), or add finite tank air now (idea 8), which makes the whole cave tense?
+2. ~~Scuba air~~ decided: finite tank air everywhere (see above).
 3. Reward: about $15k plus a weapon case, once per player every 20 minutes. Bigger, smaller, or first-come only (more competitive, more griefing)?
 4. Name on the map: "Blackwater Caves" unless you prefer another.
 
