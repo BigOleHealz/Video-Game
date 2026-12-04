@@ -1,0 +1,73 @@
+# Islands roadmap
+
+Three new places the owner asked for on 2026-12-04, each built as a group of small PRs. Nothing here is built yet. Each PR is one step that works on its own; the order inside a group is the build order.
+
+## What has to be settled first
+
+- **Room in the sea.** The playable sea is `BAY_BOUNDS` (x -536..452, z -810..428) and the shallow plateau every land stands on is `SHELF_BOUNDS` (x -320..270, z -580..240). The existing city fills most of the plateau. A long city island and an airport with a full runway do not fit inside it: the first PR of groups B and C widens both bounds, and with them the reef wall, the deep floor and the dive sites' distances. That is the riskiest single step here.
+- **Performance.** Low tier's budget is 300 draw calls (main is kept under 270) and the server is 0.5 CPU / 512 MB. A second city cannot be drawn or simulated all at once. Every group relies on cell streaming: models load near the camera, and traffic, pedestrians and props only run in cells with a player near. Each PR that adds scenery reports draw calls and server tick time.
+- **Sea life reshuffles.** Manatee homes are picked among all lands, so every new land moves them (found while adding the sub's dock). Expect the marine tests to need real fixes, not new thresholds.
+- **Layout indices.** Buildings, boats and vehicles are numbered by their place in the layout. New ones go on the end, as `CITY_WITH_BASE` does.
+- **Art rules.** Reuse the kit and existing models first, then CC0 or CC BY models recorded in `CREDITS.md`. The airline names are parodies; their logos are original marks drawn in code, not copies of any real carrier's.
+
+## A. Private island (boat only)
+
+A small resort island with no bridge. Fourteen PRs.
+
+1. Land, beaches and shoreline; map marker.
+2. Residents' docks with moored boats and jet skis.
+3. Cart paths round the island.
+4. Golf cart (a new drivable vehicle) and its garage.
+5. Beach houses.
+6. Pools for the houses.
+7. Central courtyard garden.
+8. Main building with a rooftop patio.
+9. Stage and dance floor with a DJ and house music.
+10. Dancing crowd, and the bar with its patrons.
+11. Casino building.
+12. Casino games inside (the existing tables and wallet).
+13. Big-yacht docks, and a yacht to moor there.
+14. Cave mouth on the fourth side (after the cave PRs in `docs/PLAN.md`).
+
+## B. City island
+
+A long island with room for a large city, joined to the existing city by a highway. Seventeen PRs.
+
+1. Wider sea bounds and the island's land.
+2. Highway: the bridge from the existing road network, the elevated road down the island, on and off ramps.
+3. Traffic on the highway and back (lanes and routing).
+4. Street grid for the neighbourhood off the highway.
+5. Homes.
+6. Businesses (storefronts, a fuel station).
+7. Sports complex and fields.
+8. Beach: sand, chairs, umbrellas, lifeguard stands.
+9. Beachgoers and lifeguards.
+10. Boardwalk deck and promenade.
+11. Boardwalk casinos (one walk-in, on the existing casino floor; the rest facades).
+12. Resorts.
+13. Restaurants (one walk-in, built like Caffè Lanterna).
+14. Under the highway interchange: tents and the people who live there.
+15. Tunnel mouth under the interchange and the sewer below it.
+16. Marina docks.
+17. Yachts (shared with group A's yacht).
+
+## C. Airport island
+
+A large island further along the same highway, with an international airport. Nine PRs.
+
+1. The island's land and the highway's extension to it.
+2. Runway, taxiways and apron.
+3. Air traffic control tower.
+4. Four airline hangars with their names and logos on them: Shiett Airlines, Deport Air, Divided Airlines, Unamerican Airlines.
+5. Terminal building: check-in hall, concourse, gates and jet bridges out to the apron.
+6. Car park with parked cars and buses.
+7. Planting: lawns, trees and hedges round the terminal and roads.
+8. Mudshark Tunnel: an underwater road tunnel from the airport back to the existing city's roads, with a green highway sign reading "Mudshark Tunnel" over each portal.
+9. Traffic through the tunnel.
+
+## Open questions for the owner
+
+1. **Where.** Proposed: the city island east of the mainland, the airport island beyond it to the south-east, the private island north-west past the military base. Any of these can move before its first PR.
+2. **How big.** "A large city" and "a large runway" against the budgets above: proposed about 600 x 250 m for the city island (twice the mainland) and a 900 m runway. Bigger is possible only as more streamed cells, at more build time.
+3. **Airliners.** Parked airliners at the gates are in scope as scenery. Flyable ones are not in this list.
+4. **Sewer.** How far it goes: a short loop under the interchange, or a network under the island's streets.
