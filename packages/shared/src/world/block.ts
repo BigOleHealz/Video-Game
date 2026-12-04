@@ -216,6 +216,14 @@ export function polygonDistance(poly: readonly (readonly [number, number])[], x:
   return inside ? -best : best;
 }
 
+/**
+ * Whether (x, z) is on one of the far natural islands (a land with an outline: Isla Larga, 4.5 km out). Traffic and
+ * people are counted and spawned for the city; out there they appear only round a player who goes (docs/PLAN.md).
+ */
+export function onFarIsland(layout: Pick<BlockLayout, 'lands'>, x: number, z: number): boolean {
+  return layout.lands.some((l) => l.outline && insideLand(l, x, z));
+}
+
 /** Whether (x, z) is on a land: inside its outline for an isle, its rectangle otherwise. */
 export function insideLand(l: Land, x: number, z: number): boolean {
   if (x < l.west || x > l.east || z < l.north || z > l.south) return false;

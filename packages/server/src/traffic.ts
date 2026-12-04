@@ -1,6 +1,7 @@
 import {
   isBoat,
   buildLanes,
+  onFarIsland,
   CHEETAH,
   CITY,
   createRng,
@@ -50,11 +51,15 @@ export const TRAFFIC_SPACING = 85;
  */
 export const TRAFFIC_MAX = 48;
 
+/** A lane on one of the far natural islands (Isla Larga). */
+const farLane = (layout: BlockLayout, l: Lane): boolean => onFarIsland(layout, (l.ax + l.bx) / 2, (l.az + l.bz) / 2);
+
 /** Traffic cars for a layout: one per TRAFFIC_SPACING metres of lane a driver can keep going on, up to TRAFFIC_MAX. */
 export function trafficFor(layout: BlockLayout): number {
   const lanes = buildLanes(layout);
   const routable = routableLanes(lanes);
-  const length = lanes.reduce((n, l) => n + (routable[l.id] ? l.length : 0), 0);
+  // The far islands' streets don't count: their traffic comes with a player who goes there, not out of the city's.
+  const length = lanes.reduce((n, l) => n + (routable[l.id] && !farLane(layout, l) ? l.length : 0), 0);
   return Math.min(TRAFFIC_MAX, Math.round(length / TRAFFIC_SPACING));
 }
 
@@ -250,7 +255,7 @@ export class Traffic {
     // Only where traffic can drive to: a routable lane no routable lane turns into (the military island's base road
     // out of the gate, which traffic never drives in by) isn't a place for a car to appear.
     const reached = new Set(this.lanes.flatMap((l) => (this.routable[l.id] ? l.turns.map((t) => t.to) : [])));
-    this.spawnLanes = this.lanes.filter((l) => this.routable[l.id] && reached.has(l.id) && !l.entry && l.length >= 10);
+    this.spawnLanes = this.lanes.filter((l) => this.routable[l.id] && reached.has(l.id) && !l.entry && l.length >= 10 && !farLane(sim.layout, l));
     this.rng = createRng(seed);
   }
 
