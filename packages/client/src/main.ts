@@ -2,7 +2,7 @@ import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelin
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
+import { SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, inCave, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
@@ -136,7 +136,7 @@ import { drawBurst, drawTear, SeaGore, type SeaGoreLevel, type SeaGoreSinks } fr
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { castCharacterShadows, ViewShadowTest } from './shadow-casters';
 import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
-import { CameraCollision, HIDE_BODY_WITHIN, seabedClearance, type SphereCast } from './camera-collision';
+import { CameraCollision, HIDE_BODY_WITHIN, seabedClearance, withCaveStone, type SphereCast } from './camera-collision';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
@@ -3559,6 +3559,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const camTarget = new THREE.Vector3();
   const camWanted = new THREE.Vector3();
   const sphereCast: SphereCast = (ox, oy, oz, dx, dy, dz, max, radius) => sim.physics.sphereCast(ox, oy, oz, dx, dy, dz, max, radius);
+  /** In Blackwater Caves the sweeps also stop at the tunnels' stone as its formula has it (camera-collision.ts). */
+  const caveSphereCast = withCaveStone(sphereCast);
+  /** The camera's distance as drawn while swimming: it glides between the open water's and the tunnels' (cave zoom). */
+  let swimBase = 0;
   /** The walk-in buildings' storeys as the camera sees them (as the bank's): closer in, and under the ceiling. */
   const walkInPlans = sim.destruction.buildings.map((b) => b.plan);
   const walkInIndoors = (x: number, z: number, y: number): { room: { ceiling: number } } | null => {
@@ -4371,19 +4375,25 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Scroll, trackpad scroll or pinch and the touch pinch move the camera in and out; each way of getting about keeps its own distance.
     // Not with the map open (it zooms itself) or seated at a casino table.
     const gunning = flying && !!doorGun(predictor!.vehicle!, predictor!.state?.seat);
-    const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : casino || indoors ? 'indoor' : 'foot';
+    // Diving in Blackwater Caves the camera comes in close over the shoulder and keeps to the tunnel (its own zoom).
+    const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
+    const caveCam = !inside && !!swimmer && inCave(target.x, target.y, target.z, 1);
+    const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : caveCam ? 'cave' : casino || indoors ? 'indoor' : 'foot';
     // With the mortar laid the wheel or a pinch zooms the spotter's view instead.
     if (mortarAimer.laid) mortarAimer.zoomBy(zoomAsked);
     else if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
-    const baseDistance = zoomMode ? cameraZoom.distance(zoomMode, frameDt) : 3.2;
+    const zoomDistance = zoomMode ? cameraZoom.distance(zoomMode, frameDt) : 3.2;
+    // Swimming into or out of the caves the distance glides (about half a second) instead of jumping between zooms.
+    swimBase = swimmer && swimBase > 0 ? swimBase + (zoomDistance - swimBase) * Math.min(1, frameDt * 4) : zoomDistance;
+    const baseDistance = swimmer ? swimBase : zoomDistance;
     const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
     // The holster selector open on foot brings the camera in a little, so the body (and where each holster is worn) reads.
     const holsterIn = zoomMode === 'foot' || zoomMode === 'indoor' ? 1 - 0.3 * holsterUi.blend : 1;
     const distance = (ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance) * holsterIn;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
-    const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
-    const lowest = swimmer ? (inPool ? poolFloorAt(target.x, target.z) : swimFloor(layout.lands, target.x, target.z)) + 0.4 : 0.3;
+    // In the caves the seabed is the roof over the diver: the tunnels' walls (the sweeps below) hold the camera instead.
+    const lowest = caveCam ? -Infinity : swimmer ? (inPool ? poolFloorAt(target.x, target.z) : swimFloor(layout.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     const ceiling = casino ? CASINO_ROOM.height - 0.4 : indoors ? roomCeiling(indoors.room, target.x, target.z) - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
@@ -4391,7 +4401,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const aimingOut = drivingBy();
     // On foot the orbit's point comes in off a wall at the right shoulder (camera-collision.ts).
     const onFootCam = !inside;
-    if (onFootCam && shoulderCam) cameraCollision.shoulderPoint(sphereCast, headPoint, target, frameDt, camTarget);
+    const camCast = caveCam ? caveSphereCast : sphereCast;
+    if (onFootCam && shoulderCam) cameraCollision.shoulderPoint(camCast, headPoint, target, frameDt, camTarget);
     else camTarget.copy(target);
     if (!onFootCam) cameraCollision.reset();
     shoulderCam = false;
@@ -4400,10 +4411,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // On foot, indoors or out, a ball swept from the aim point pulls the camera in short of any wall, slab, window or
     // piece of furniture behind, and lets it back out smoothly once clear.
     let boomLength = Infinity;
-    if (onFootCam) boomLength = cameraCollision.boomPoint(sphereCast, camTarget, camWanted.copy(camera.position), frameDt, camera.position);
+    if (onFootCam) boomLength = cameraCollision.boomPoint(camCast, camTarget, camWanted.copy(camera.position), frameDt, camera.position);
     // A diver's camera never ends up inside the seabed behind them (the reef wall's cliffs and ledges): in along the view
     // to the last point of the boom clear of the rock.
-    if (swimmer && !inPool) {
+    if (swimmer && !inPool && !caveCam) {
       const clear = seabedClearance(layout.lands, camTarget, camera.position);
       if (clear < 1) camera.position.lerpVectors(camTarget, camera.position, clear);
     }
