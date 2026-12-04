@@ -138,7 +138,18 @@ export interface RoomPlayer {
   chunksSent: number;
   /** The magazine counts last sent to this player (magsFor), by weapon. Empty: none sent yet. */
   magsSent: number[];
+  /** Ticks in a row with no input to apply (QUIET_STEP_TICKS). */
+  quiet?: number;
 }
+
+/**
+ * After this many ticks with no input from a player (about a second), the server steps them on its own with a stand-in
+ * input that does nothing: no move, no buttons. A hidden tab (alt-tabbed to a chat app, a locked phone) draws no frames
+ * and so sends no inputs, and a player stepped only on their inputs hung wherever they were, mid-jump or mid-fall, in
+ * front of everyone else. A shorter stall is left alone: its late inputs are applied as the client predicted them.
+ * The stand-in steps acknowledge nothing, so the client replays all it sent from where the server put it.
+ */
+export const QUIET_STEP_TICKS = 30;
 
 /**
  * One authoritative world: the shared Simulation plus per-player input queues.
@@ -705,6 +716,13 @@ export class Room {
     return this.sim.players.get(id);
   }
 
+  /** One step for a player who has gone quiet (QUIET_STEP_TICKS): standing still, pressing nothing, facing the same way. */
+  private quietStep(player: RoomPlayer): void {
+    const p = this.sim.players.get(player.id);
+    if (!p) return;
+    this.sim.applyInput(player.id, { seq: player.ack, moveX: 0, moveZ: 0, yaw: p.yaw, buttons: 0 }, TICK_DT);
+  }
+
   /** Queues inputs newer than anything already applied or queued. Duplicates from redundant sends are ignored. */
   receiveInputs(id: number, inputs: readonly InputCommand[]): void {
     const player = this.players.get(id);
@@ -734,6 +752,8 @@ export class Room {
       // Each input is applied exactly once, whenever it arrives, so the server
       // replays precisely what the client predicted.
       const backlog = player.queue.length;
+      player.quiet = backlog === 0 ? (player.quiet ?? 0) + 1 : 0;
+      if (player.quiet >= QUIET_STEP_TICKS) this.quietStep(player);
       const count = backlog === 0 ? 0 : Math.min(backlog > 2 ? MAX_INPUTS_PER_TICK : 1, backlog);
       for (let i = 0; i < count; i++) {
         const queued = player.queue.shift()!;
