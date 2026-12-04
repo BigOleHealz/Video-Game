@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAccessGate } from './access-code';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes, randomInt } from 'node:crypto';
-import { ACCESS_CODE_CLOSE, BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage } from '@game/shared';
+import { ACCESS_CODE_CLOSE, BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { warmUp } from './warmup';
@@ -63,8 +63,14 @@ export interface GameServerOptions {
   drawbridges?: boolean;
   /** Cash each new player starts with (default $0; the e2e server gives a stake for the casino test). */
   startingCash?: number;
+  /** Gear everyone owns from joining (local testing). */
+  startingGear?: readonly GearItem[];
   /** Points everyone starts a Zombie Survival game with (local testing). */
   zombieStartPoints?: number | undefined;
+  /** Seconds before each room's first cash truck leaves the bank (TRUCK_FIRST; default TRUCK_FIRST_SECONDS). */
+  truckFirstSeconds?: number | undefined;
+  /** e2e: each cash truck stops with its doors open as it leaves the bank (TRUCK_OPEN=1). */
+  truckOpen?: boolean | undefined;
   /** Police heat each new player starts with (default 0; the helicopter's e2e starts everyone at four stars). */
   startingHeat?: number;
   /** Where players appear, instead of the layout's spawn (an e2e server that starts everyone on the basketball court). */
@@ -77,6 +83,10 @@ export interface GameServerOptions {
   blastAt?: { x: number; y: number; z: number; tick: number } | undefined;
   glassAt?: { x: number; y: number; z: number; r: number } | undefined;
   fireAt?: { x: number; y: number; z: number; tick: number } | undefined;
+  /** The smuggling run's drops in Free Roam rooms (SMUGGLING, on unless 0 in production; off by default here). */
+  smuggling?: boolean;
+  /** A drop forced over (x, z) at this tick after each room opens (SMUGGLE_AT, screenshots and e2e). */
+  smuggleAt?: { x: number; z: number; tick: number } | undefined;
   /** Where guns come from (shared combat.ts). Testing, the default, starts everyone armed; street starts them with a bat. */
   armory?: Armory | undefined;
   /** Real seconds per in-game day (DAY_MINUTES; default 48 minutes). 0 stops the clock. */
@@ -131,12 +141,12 @@ interface RoomNet {
   meanTickMs: number;
 }
 
-type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SprintStateMessage | GearStateMessage | DrinkStateMessage | LooksMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage;
+type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SkydiveStateMessage | GearStateMessage | DrinkStateMessage | LooksMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | BountyStateMessage | DeathMessage | StuntEventMessage | RaceStateMessage | FishMarketStateMessage | TruckStateMessage | SmuggleStateMessage | FishingStateMessage | FishingLinesMessage;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
   const clock = options.clock ?? systemClock;
-  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.fireAt ? { fireAt: options.fireAt } : {}), ...(options.armory ? { armory: options.armory } : {}), ...(options.zombieStartPoints ? { zombieStartPoints: options.zombieStartPoints } : {}) };
+  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.fireAt ? { fireAt: options.fireAt } : {}), ...(options.armory ? { armory: options.armory } : {}), ...(options.zombieStartPoints ? { zombieStartPoints: options.zombieStartPoints } : {}), ...(options.startingGear?.length ? { startingGear: options.startingGear } : {}), ...(options.truckFirstSeconds !== undefined ? { truckFirstSeconds: options.truckFirstSeconds } : {}), ...(options.truckOpen ? { truckOpen: true } : {}), smuggling: options.smuggling ?? false, ...(options.smuggleAt ? { smuggleAt: options.smuggleAt } : {}), truck: (options.traffic ?? 0) > 0 || options.truckFirstSeconds !== undefined };
   const dayLength = options.dayLength ?? DAY_LENGTH_S;
   // Server-side, at room creation only (never in the tick): a room made now picks up where the shared sky is.
   const dayClockNow = (): DayClock => wireDayClock({ length: dayLength, start: options.dayStartHour ?? hourOfEpoch(Date.now(), dayLength) });
@@ -252,14 +262,20 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       // Table changes go out at once (they are events, not a stream); costs nothing when nobody is inside.
       room.casino.flush(sendEvent);
       room.bank.flush(room.players.keys(), sendEvent);
+      room.truck?.flush(sendEvent);
       room.market.flush(room.players.keys(), sendEvent);
       room.skatePark?.flush(sendEvent);
       room.estates.flush(room.players.keys(), sendEvent);
-      room.sprint.flush(room.players.keys(), sendEvent);
+      room.skydive.flush(room.players.keys(), sendEvent);
+      room.stunts.flush(sendEvent);
+      room.races.flush(sendEvent);
       room.zombies.flush(room.players.keys(), sendEvent);
       room.spearfish.flush(room.players.keys(), sendEvent);
+      room.fishing.flush(room.players.keys(), room.tick, sendEvent);
       room.gear.flush(room.players.keys(), sendEvent);
       room.drinks.flush(room.players.keys(), sendEvent);
+      room.flushDeaths((id, message) => sendEvent(id, message.killer ? { ...message, name: net.names.get(message.killer) ?? '' } : message));
+      room.fishMarket.flush(room.players.keys(), sendEvent);
       room.looks.flush(room.players.keys(), sendEvent);
       room.birds.flush(room.players.keys(), sendEvent);
       room.props.flush(room.players.keys(), sendEvent);
@@ -268,6 +284,8 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       // After the rebuilds (a building rebuilt and toppled again in one tick reads in order), before the snapshot.
       room.combat.topples.flush(room.players.keys(), sendEvent);
       room.buildingFire.flush(room.players.keys(), sendEvent);
+      room.bounties.flush(room.players.keys(), sendEvent, room.tick, (id) => net.names.get(id) ?? '');
+      room.smuggling.flush(room.players.keys(), sendEvent);
       net.ticksSinceSnapshot += ran;
       if (net.ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
         net.ticksSinceSnapshot -= SNAPSHOT_EVERY_TICKS * Math.floor(net.ticksSinceSnapshot / SNAPSHOT_EVERY_TICKS);
@@ -349,10 +367,14 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         if (message.type === MessageType.Input) room.receiveInputs(id, message.inputs);
         else if (message.type === MessageType.CasinoAction) room.casino.action(id, message.action, message.arg, room.tick);
         else if (message.type === MessageType.BankAction) room.bank.action(id, message.action, message.item, room.tick);
+        else if (message.type === MessageType.TruckAction) room.truck?.action(id, message.action, room.tick);
         else if (message.type === MessageType.EstateAction) room.estates.action(id, message.item, room.tick);
         else if (message.type === MessageType.MarketAction) room.market.action(id, message.action, message.stall, message.item);
         else if (message.type === MessageType.GearAction) room.gear.action(id, message.action, message.item);
+        else if (message.type === MessageType.RaceAction) room.races.action(id, message.action);
+        else if (message.type === MessageType.FishingAction) room.fishing.action(id, message.action, message.mode);
         else if (message.type === MessageType.DrinkAction) room.drinks.order(id, message.bar, room.tick);
+        else if (message.type === MessageType.FishMarketAction) room.fishMarket.sell(id, message.sale);
         else if (message.type === MessageType.ZombieAction) room.zombies.buy(id, message.spot, room.tick);
         else if (message.type === MessageType.OwnerUnlock) room.looks.unlock(id, message.code, options.ownerCode);
         else if (message.type === MessageType.SetLook) room.looks.set(id, message.look, room.tick);

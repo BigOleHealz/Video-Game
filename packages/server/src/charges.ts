@@ -62,7 +62,8 @@ export interface ChargeHost {
   sim: Simulation;
   /** An explosion (server combat.ts blast). */
   blast(x: number, y: number, z: number, tick: number, attacker: number): void;
-  damageVehicle(id: number, amount: number, tick: number, attacker: number): void;
+  /** (x, y, z): where the charge goes off. */
+  damageVehicle(id: number, amount: number, tick: number, attacker: number, x: number, y: number, z: number): void;
   /** Everyone alive on foot this tick: players, pedestrians, officers, the infected. */
   people(): Iterable<ChargePerson>;
   /** The room's breakable building glass, where it has any: a charge flies on through a window that's gone. */
@@ -356,7 +357,7 @@ export class Charges {
     // Under a car, or stuck to one: the car takes the whole charge (as a rocket straight into one does), so it goes up
     // with the blast and is thrown by it.
     const on = mine ? under : c.hold === ChargeHold.Vehicle ? this.host.sim.vehicles.get(c.target) : undefined;
-    if (on && !on.wrecked) this.host.damageVehicle(on.id, BLAST_VEHICLE_DAMAGE, tick, attacker);
+    if (on && !on.wrecked) this.host.damageVehicle(on.id, BLAST_VEHICLE_DAMAGE, tick, attacker, x, y, z);
     this.host.blast(x, y, z, tick, attacker);
     if (mine && under && !isArmor(under) && !isAircraft(under)) launch(under, c.x, c.z);
   }

@@ -14,7 +14,7 @@ mini-game will reuse. Nothing here builds the fishing game.
 | `habitat`, `depth` | `reef` or `pelagic`, and the water depth (m below the surface) it is found at |
 | `rarity`, `sizeCm` | `common`, `uncommon` or `rare`; smallest to biggest fish. A school's fish are 0.84..1.08 of `length`, so the top of `sizeCm` is a record fish only a fishing rod or a lucky roll finds |
 | `weight` | `[a, b]`: kilograms are `a * lengthCm ** b` (`fishWeightKg`) |
-| `pricePerKg` | What the future market pays. Spearfishing pays by points (`value` per centimetre) instead |
+| `pricePerKg` | What the fish market pays per kilogram, times `FISH_PRICE_RATE` (`shared/fish-market.ts`). Spearfishing itself pays points (`value` per centimetre), not cash |
 | `pace` | How fast its school loops, radians a second |
 
 | Species | Body | Where | Rarity |
@@ -65,3 +65,12 @@ and `__game.reef.loaded` lists the species built, for screenshots and tests.
 - The Hong Kong grouper and blacktail snapper are Indo-Pacific species standing in for their Caribbean kin; the
   giant trevally stands in for the crevalle jack.
 - Scans are rigid meshes; swimming is the shader's bend, with no fins flapping.
+
+## The fish market
+
+A speared fish goes into the diver's catch bag (60 kg or 8 fish; `server/fish-market.ts`) instead of paying cash. The
+fishmonger's stall on the East Quay jetty head's north edge buys the bag by weight (`fishValue`: kilograms times
+`pricePerKg` times `FISH_PRICE_RATE`, half again for a trophy, double for the reef's bounty species, and a per-player demand
+that drops 8% for each fish of one species sold and recovers in three minutes). Marlin and bluefin are heavier than the
+bag: they are hauled alone, at half pace, with no sprint and no diving. The bag is session-only (lost on death or leaving).
+Local testing: spear for real, or drive `__game.fishMarket` and `__game.sellFish(0 | 1)`.

@@ -11,6 +11,8 @@ import {
   isDown,
   isDead,
   CHEETAH,
+  isGuardLook,
+  officerBody,
   POLICE_LOOK,
   Buttons,
   WEAPONS,
@@ -67,6 +69,7 @@ import {
   type DayClock,
   GEAR,
   hasGear,
+  fishValue,
   isJetting,
   K9_STARS,
   starsFor,
@@ -76,8 +79,10 @@ import {
   isWing,
   isJetWing,
   fireRadius,
+  routesIn,
 } from '@game/shared';
 import { Bank } from './bank';
+import { ArmoredTruck } from './armored-truck';
 import { Market } from './market';
 import { LanternCafe } from './lantern-cafe';
 import { LuceroCrowd } from './club-lucero';
@@ -90,16 +95,21 @@ import { Rebuilds } from './rebuilds';
 import { BuildingFire } from './building-fire';
 import { Towers } from './towers';
 import { Estates } from './estates';
-import { Sprint } from './sprint';
+import { Skydive } from './skydive';
+import { Stunts } from './stunts';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
+import { Races } from './races';
+import { Fishing } from './fishing';
 import { Birds } from './birds';
 import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
-import { lookFromHex, lookToHex, warmRocks, type Mag } from '@game/shared';
+import { Bounties } from './bounties';
+import { BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT } from '@game/shared';
 import { Gear } from './gear';
 import { Drinks } from './drinks';
+import { FishMarket } from './fish-market';
 import { Combat } from './combat';
 import { FALL_GLASS_MARGIN, Glass } from './glass';
 import { WeaponPickups } from './pickups';
@@ -112,6 +122,8 @@ import { Economy } from './economy';
 import { Marina } from './marina';
 import { Showroom } from './showroom';
 import { ReefTreasure } from './treasure';
+import { CaveLoot } from './cave-loot';
+import { SmugglingRun } from './smuggling';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
@@ -189,10 +201,15 @@ export class Room {
   readonly showroom: Showroom;
   /** Treasure on the East Quay reef. */
   readonly treasure: ReefTreasure;
+  readonly caveLoot: CaveLoot;
+  /** The drug-drop smuggling run (Free Roam): a plane drops packages at sea, police boats come for them. */
+  readonly smuggling: SmugglingRun;
   readonly peds: Pedestrians;
   /** Dogs walked on leashes by some of the pedestrians. */
   readonly dogs: Dogs;
   readonly casino: Casino;
+  /** Checkpoint races on this layout's routes (shared/world/races.ts). */
+  readonly races: Races;
   /** What this room plays: free roam, or Zombie Survival (free roam with waves of the infected for everyone in the room). */
   readonly mode: GameMode;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
@@ -209,12 +226,16 @@ export class Room {
   readonly towers: Towers;
   /** Lantern Point's estate safes. */
   readonly estates: Estates;
-  /** Marina Sprint: this room's time trial and leaderboard. */
-  readonly sprint: Sprint;
+  /** Skydiving ring courses: this room's runs and leaderboards. */
+  readonly skydive: Skydive;
+  /** Stunt jumps off the base's ramps: cash and a tally per driver. */
+  readonly stunts: Stunts;
   /** Zombie Survival: this room's game, its infected and its board. */
   readonly zombies: Zombies;
   /** Spearfishing over the East Quay reef. */
   readonly spearfish: Spearfishing;
+  /** Rod and reel fishing from boats, piers and the shore. */
+  readonly fishing: Fishing;
   /** Gulls over the water: posed from the tick; the room keeps their scares and who's been shot. */
   readonly birds = new Birds();
   /** Knockable props (the beach's sunbeds): the simulation knocks them; this stands them up again and syncs them. */
@@ -231,6 +252,8 @@ export class Room {
   readonly economy: Economy;
   /** Biscayne Mutual: the teller job and the vault heist. */
   readonly bank: Bank;
+  /** The cash truck's runs (free roam with traffic, or a test that asks for it); null in rooms without one. */
+  readonly truck: ArmoredTruck | null;
   /** Harbor Key Market: counters, shopkeepers and inventories. */
   readonly market: Market;
   /** Caffè Lanterna's barista, scooper and customer. */
@@ -243,6 +266,12 @@ export class Room {
   private readonly tallies = new Map<number, { kills: number; deaths: number }>();
   /** The bars: drinks served, drunkenness, passing out. */
   readonly drinks: Drinks;
+  /** Player bounties: a streak of player kills puts cash on the killer's head (Free Roam only). */
+  readonly bounties: Bounties;
+  /** Players who died since the last flush: who credited, what killed them and with which gun (sent to each alone). */
+  private readonly deathNotices: { id: number; killer: number; cause: DeathMessage['cause']; weapon: number }[] = [];
+  /** The fish market: catch bags, the stall's prices and the fishmonger. */
+  readonly fishMarket: FishMarket;
   /** Every player's look (character customization): sent as events, never in the snapshot. */
   readonly looks = new Looks();
   /** Broken windows on the kit buildings. */
@@ -264,7 +293,7 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number } } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
@@ -378,12 +407,22 @@ export class Room {
     this.peds.burning = (id) => this.combat.isBurning(id);
     this.police.burning = (id) => this.combat.isBurning(id);
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
-    this.combat.onDeath = (id, tick, attacker) => {
+    this.combat.onDeath = (id, tick, attacker, cause) => {
       if (attacker && attacker !== id && this.players.has(attacker)) this.tallyOf(attacker).kills++;
+      if (this.players.has(id)) this.bounties.killed(id, attacker, tick);
+      // The one who died is told who did it and with what (the kill cam's caption), once, through the event flush.
+      if (this.players.has(id)) {
+        const credited = attacker && attacker !== id && this.players.has(attacker);
+        // A kill from a vehicle isn't the carried gun's.
+        const held = credited && !this.sim.players.get(attacker)?.vehicle ? this.combat.arms.get(attacker)?.weapon : undefined;
+        this.deathNotices.push({ id, killer: credited ? attacker : 0, cause: credited ? DeathCause.Player : cause, weapon: held ?? NO_WEAPON });
+      }
       const player = this.sim.players.get(id);
       if (player) {
         if (this.players.has(id)) this.tallyOf(id).deaths++;
         this.bank.playerDied(id);
+        this.truck?.playerDied(id);
+        this.smuggling.playerDied(id, player.x, player.y, player.z, tick, inWater(player));
         return this.economy.playerDied(id, player.x, player.y, player.z, tick, this.market.takeAll(id));
       }
       const npc = this.peds.peds.get(id) ?? this.police.officers.get(id);
@@ -420,7 +459,7 @@ export class Room {
       const p = this.sim.players.get(target);
       // In a car, the car takes the bullets. A killing round to a limb or the head takes it off.
       if (p?.vehicle) this.combat.damageVehicle(p.vehicle, damage, tick);
-      else if (p && this.combat.hurt(target, damage, tick) && shot.zone !== undefined && severs(shot.zone)) shot.sever = true;
+      else if (p && this.combat.hurt(target, damage, tick, 0, 'other', DeathCause.Police) && shot.zone !== undefined && severs(shot.zone)) shot.sever = true;
       this.combat.addShot(shot);
     };
     // A driver who went for the carjacker lands punches; in a car, the punch reaches through the door.
@@ -439,7 +478,8 @@ export class Room {
     this.marine.prey = () => this.dogs.swimmers();
     this.combat.birds = this.birds;
     this.spearfish = new Spearfishing(this.sim, {
-      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      canStore: (id, kind, lengthCm) => this.fishMarket.canStore(id, kind, lengthCm),
+      store: (id, fish) => this.fishMarket.store(id, fish),
       traceAnimal: (ray, max) => this.marine.trace(ray, max),
       // A spear kills without blowing the animal apart: the body floats up.
       hurtAnimal: (id, amount, tick) => this.marine.damage(id, amount, tick, false),
@@ -449,13 +489,15 @@ export class Room {
     });
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
+    this.races = new Races(this.sim, this.wallet, routesIn(layout.lands));
     this.towers = new Towers(this.sim);
     this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
-    this.sprint = new Sprint(this.sim);
+    this.skydive = new Skydive(this.sim, this.wallet);
+    this.stunts = new Stunts(this.sim, this.wallet);
     // Only a Zombie Survival room runs waves, and everyone in it plays.
     // The infected go for anyone near them: a pedestrian or officer they bite rises as one of them.
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
-      hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick),
+      hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick, 0, 'other', DeathCause.Zombie),
       kit: (id) => this.combat.kit(id),
       arm: (id, weapon, tick) => {
         if (!this.combat.give(id, weapon, tick)) return false;
@@ -495,6 +537,27 @@ export class Room {
         take: (id) => void this.peds.take(id),
       },
     });
+    // The cash truck: rooms that ask for it (the game server does in rooms with traffic); never in zombie rooms.
+    this.truck = this.mode !== 'zombies' && (options.truck ?? options.truckFirstSeconds !== undefined)
+      ? new ArmoredTruck(this.sim, this.traffic, createRng((options.seed ?? 1) + 47), {
+        record: (id, crime, tick) => this.police.record(id, crime, tick),
+        give: (id, amount, reason) => this.economy.give(id, amount, reason),
+        guard: (x, z, yaw, tick, look) => this.police.deployGuard(x, z, yaw, tick, look),
+        repost: (ids, x, z) => this.police.repostGuards(ids, x, z),
+        removeGuard: (id) => this.police.remove(id),
+      }, { ...(options.truckFirstSeconds !== undefined ? { firstSeconds: options.truckFirstSeconds } : {}), openAtStart: !!options.truckOpen })
+      : null;
+    if (this.truck) {
+      const truck = this.truck;
+      this.combat.truck = {
+        armor: (id, kind) => truck.armor(id, kind),
+        hit: (id, attacker, tick) => truck.hit(id, attacker, tick),
+        tyre: (id, wheel) => truck.tyre(id, wheel),
+        blast: (x, y, z, attacker, tick) => truck.blast(x, y, z, attacker, tick),
+        shields: (id, x, y, z) => truck.shields(id, x, y, z),
+      };
+      this.police.guardFoe = (x, z) => truck.foe(x, z);
+    }
     this.showroom = new Showroom(this.sim);
     this.marina = new Marina(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -505,6 +568,16 @@ export class Room {
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
     });
     this.treasure = new ReefTreasure(this.sim, createRng((options.seed ?? 1) + 29), { give: (id, amount, reason) => this.economy.give(id, amount, reason) });
+    // Blackwater Caves' stash and finds. Zombie rooms earn their guns, so the stash's weapon case stays shut there.
+    this.caveLoot = new CaveLoot(this.sim, createRng((options.seed ?? 1) + 31), {
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      giveWeapon: (id, weapon) => this.mode !== 'zombies' && this.combat.give(id, weapon, this.tick),
+    });
+    this.smuggling = new SmugglingRun(this.sim, this.police, createRng((options.seed ?? 1) + 31), {
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      guard: (x, z, count, until, tick) => this.patrol.guard(x, z, count, until, tick),
+    }, { enabled: this.mode !== 'zombies' && (options.smuggling ?? true) });
+    this.smuggleAt = options.smuggleAt;
     this.market = new Market(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
       isAlive: (id) => this.peds.isAlive(id),
@@ -532,8 +605,31 @@ export class Room {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
     });
     this.economy.onItems = (id, items) => this.market.give(id, items);
+    this.bounties = new Bounties({
+      enabled: () => this.mode !== 'zombies' && this.players.size >= BOUNTY_MIN_PLAYERS,
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      human: (id) => this.players.has(id),
+      at: (id) => this.sim.players.get(id),
+    });
+    this.fishMarket = new FishMarket(
+      this.sim,
+      { post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look), isAlive: (id) => this.peds.isAlive(id), give: (id, amount, reason) => this.economy.give(id, amount, reason) },
+      layout.lands.some((l) => l.name === 'East Quay jetty head'),
+    );
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
-    this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) }, undefined, { freeJetpack: this.combat.armory === 'testing', jetpack: this.mode !== 'zombies' });
+    this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) }, undefined, { freeJetpack: this.combat.armory === 'testing', jetpack: this.mode !== 'zombies', ...(options.startingGear ? { starting: options.startingGear } : {}) });
+    this.fishing = new Fishing(
+      this.sim,
+      {
+        rodOut: (id) => hasGear(this.gear.worn(id), 'rod'),
+        // A landed fish goes into the fish market's catch bag (sold at the stall); a full bag lets it go.
+        store: (id, fish) => {
+          const bagged = { kind: fish.kind, lengthCm: fish.lengthCm, trophy: fish.record, bounty: false };
+          return { kept: this.fishMarket.store(id, bagged), value: fishValue(bagged) };
+        },
+      },
+      (options.seed ?? 1) + 53,
+    );
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
       ? new Basketball(this.sim, {
           post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
@@ -587,6 +683,8 @@ export class Room {
 
   /** Whether new players start with the police against them (a player's own switch: P or the settings menu). Off in tests unless asked for, like traffic; main.ts leaves it off. */
   private policeDefault: boolean;
+  /** A drop forced at this tick over this spot (a test and screenshot knob, SMUGGLE_AT). */
+  private smuggleAt: { x: number; z: number; tick: number } | undefined;
 
   /** Spawns spread along the sidewalk so two joiners don't stand inside each other. */
   spawnPoint(id: number): { x: number; z: number; yaw: number } {
@@ -603,19 +701,24 @@ export class Room {
     this.police.join(id, this.policeDefault);
     this.economy.join(id);
     this.bank.join(id);
+    this.truck?.join(id);
     this.market.join(id);
     this.estates.join(id);
-    this.sprint.join(id);
+    this.skydive.join(id);
     this.zombies.join(id);
     this.spearfish.join(id);
+    this.fishing.join(id);
     this.birds.join(id);
     this.props.join(id);
     this.walls.join(id);
     this.combat.topples.join(id);
     this.buildingFire.join(id);
+    this.smuggling.join(id);
     this.gear.join(id);
     this.drinks.join(id);
+    this.fishMarket.join(id);
     this.looks.join(id);
+    this.bounties.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0, magsSent: [] };
     this.players.set(id, player);
     return player;
@@ -644,6 +747,12 @@ export class Room {
   }
 
   /** A K9 for each wanted suspect who hasn't one, with the nearest officer after them on their feet. */
+  /** Sends each player who died since the last call their death notice (kill cam). Costs nothing when nobody died. */
+  flushDeaths(send: (id: number, message: DeathMessage) => void): void {
+    // The killer's name is the game server's to add (names live with the sockets, not the room).
+    for (const d of this.deathNotices.splice(0)) send(d.id, { type: MessageType.Death, killer: d.killer, cause: d.cause, weapon: d.weapon, name: '' });
+  }
+
   private sendK9s(): void {
     if (this.dogs.k9s() >= K9_MAX) return;
     for (const [id, s] of this.police.sessions) {
@@ -664,19 +773,27 @@ export class Room {
     this.volleyball?.remove(id);
     this.skatePark?.remove(id);
     this.bank.remove(id, this.tick);
+    this.truck?.remove(id);
     this.market.remove(id);
     this.estates.remove(id);
-    this.sprint.remove(id);
+    this.skydive.remove(id);
+    this.stunts.remove(id);
+    this.races.remove(id);
     this.zombies.remove(id);
     this.spearfish.remove(id);
+    this.fishing.remove(id);
     this.birds.remove(id);
     this.props.remove(id);
     this.walls.remove(id);
     this.combat.topples.leave(id);
     this.buildingFire.remove(id);
+    this.smuggling.remove(id);
     this.gear.remove(id);
+    this.caveLoot.remove(id);
     this.drinks.remove(id);
+    this.fishMarket.remove(id);
     this.looks.remove(id);
+    this.bounties.left(id, this.tick);
     this.marina.remove(id);
     this.combat.remove(id);
     this.glass.forget(id);
@@ -701,13 +818,18 @@ export class Room {
     this.walls.join(id);
     this.combat.topples.join(id);
     this.buildingFire.join(id);
+    this.smuggling.join(id);
     this.looks.resend(id);
+    this.bounties.join(id);
   }
 
   /** Frees the room's physics world. The room is unusable afterwards; the room manager drops it. */
   dispose(): void {
     for (const id of [...this.players.keys()]) this.removePlayer(id);
+    this.truck?.dispose();
     this.buildingFire.dispose();
+    this.smuggling.dispose();
+    this.fishing.dispose();
     this.sim.dispose();
   }
 
@@ -788,12 +910,14 @@ export class Room {
         if (volleying) this.volleyball!.input(player.id, fire, (input.buttons & Buttons.Reload) !== 0, input.yaw, input.view ?? 0, this.tick);
         // Head under with breath left, Fire fires the speargun.
         const spearing = this.spearfish.input(player.id, input, fire, this.tick);
+        // A rod out where they can fish: Fire casts and reels.
+        const fishing = !spearing && this.fishing.input(player.id, fire, input.yaw, this.tick);
         // Nobody fires guns on the gaming floor, with a ball in hand, while swimming or on a ride (both hands are busy;
         // on a board, Fire is the kickflip). Hands on the high-dive's ladder (or arms out off the board) count as busy too.
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
         // Arms full of dog: Fire throws it, and stays a throw until it's let go (not a shot the moment the dog leaves).
         const throwing = this.dogs.fireInput(player.id, fire, input.yaw, input.pitch ?? 0, this.tick);
-        const unarmed = throwing || spearing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
+        const unarmed = throwing || spearing || fishing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping || volleying ? Buttons.Reload : 0)) } : input, this.tick);
         // A gun drawn (aimed or fired) inside the bank holds it up.
         if (!unarmed && input.buttons & (Buttons.Aim | Buttons.Fire) && WEAPONS[this.combat.arms.get(player.id)?.weapon ?? -1]?.kind === 'gun') {
@@ -801,7 +925,8 @@ export class Room {
           // ...and a shop's till, in Free Roam.
           if (this.mode !== 'zombies') this.clerks.holdUp(player.id, this.tick);
         }
-        if (input.buttons & Buttons.Police) this.police.toggle(player.id);
+        // Carrying smuggled packages holds the police on until the load is sold or lost.
+        if (input.buttons & Buttons.Police && !this.smuggling.holdsPolice(player.id)) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
         // Riding along in someone else's car or boat takes it from nobody.
@@ -846,20 +971,29 @@ export class Room {
     this.clerks.step(this.tick);
     this.skatePark?.step(this.tick);
     this.bank.step(this.tick);
+    this.truck?.step(this.tick);
     this.market.step(this.tick);
     this.cafe.step(this.tick);
     this.estates.step(this.tick);
-    this.sprint.step(this.tick);
+    this.skydive.step(this.tick);
+    this.stunts.step(this.tick);
+    this.races.step(this.tick);
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
+    this.fishing.step(this.tick);
     this.birds.step(this.tick);
     this.props.step(this.tick);
     this.walls.step(this.tick);
+    this.bounties.step(this.tick);
     this.gear.step();
     this.drinks.step(this.tick);
+    this.fishMarket.step(this.tick);
     this.marina.step(this.tick);
     this.showroom.step(this.tick);
     this.treasure.step(this.tick);
+    this.caveLoot.step(this.tick);
+    if (this.smuggleAt && this.tick === this.smuggleAt.tick) this.smuggling.start(this.tick, this.smuggleAt);
+    this.smuggling.step(this.tick);
     this.breakFallenGlass();
     this.buildingFire.step(this.tick);
     this.rebuilds.step(this.tick);
@@ -983,7 +1117,8 @@ export class Room {
     v.siren = false;
     if (look < 0) return;
     if (look >= POLICE_LOOK) {
-      const officer = this.police.deploy(thief, at.x, at.z, at.yaw, this.tick, look - POLICE_LOOK);
+      // A dead cash truck driver stays in the firm's uniform.
+      const officer = isGuardLook(look) ? this.police.deployGuard(at.x, at.z, at.yaw, this.tick, officerBody(look)) : this.police.deploy(thief, at.x, at.z, at.yaw, this.tick, officerBody(look));
       this.police.damage(officer, Infinity, this.tick);
       return;
     }
@@ -1077,6 +1212,10 @@ export class Room {
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
       if (s.scuba) snap.scuba = true;
+      if (s.tank !== undefined) snap.tank = s.tank;
+      if (s.scooter) snap.scooter = true;
+      if (s.motor) snap.motor = true;
+      if (s.battery !== undefined) snap.battery = s.battery;
       if (s.jetpack) {
         snap.jetpack = true;
         if (s.jetFuel !== undefined) snap.jetFuel = s.jetFuel;
@@ -1128,7 +1267,7 @@ export class Room {
   /** The reef treasure a client sees: the caches near them. */
   treasuresFor(id: number): Treasure[] {
     const p = this.sim.players.get(id);
-    return p ? this.treasure.near(p.x, p.z) : [];
+    return p ? [...this.treasure.near(p.x, p.z), ...this.caveLoot.near(id, p.x, p.y + SWIM_DRAFT, p.z, this.tick)].slice(0, MAX_TREASURES_PER_SNAPSHOT) : [];
   }
 
   dropsFor(id: number): CashDrop[] {

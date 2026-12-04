@@ -1,6 +1,6 @@
 import { clearOfLuceroDoor, LUCERO_CARS } from './club-lucero';
 import { CAFE } from './lantern-cafe';
-import { boatSpec, JET_SKI, VehicleModel } from '../boat';
+import { boatSpec, JET_SKI, SUB, VehicleModel } from '../boat';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
 import { PALMA_QUAY, RESORT_BUILDINGS } from './resort';
@@ -100,6 +100,11 @@ export const RENTAL_BERTHS: Mooring[] = [
   { x: 87.9, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
   { x: 91.8, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
 ];
+/**
+ * The submarine's berth (sub.ts): along the jetty head's east face (x 97.5), port side to it, bow north, so the pilot
+ * steps off onto the head beside the rental shack. Hired on the same terms as the jet skis, at SUB_FEE and SUB_DEPOSIT.
+ */
+export const SUB_BERTHS: Mooring[] = [{ x: 97.5 + BERTH_GAP + SUB.halfWidth, z: -425.5, yaw: 0, model: VehicleModel.Sub }];
 /** Casa Luma's boat at its dock head (CASA_DOCK). */
 export const CASA_BERTH: Mooring = { x: -88 - BERTH_GAP - boatSpec({ model: VehicleModel.Paloma }).halfWidth, z: -402, yaw: Math.PI, model: VehicleModel.Paloma };
 /**
@@ -223,6 +228,8 @@ export const CITY: BlockLayout = {
     CASA_BERTH,
     // Palazzo Mare's boats at its private dock (MARE_BERTHS): ids BOAT_ID_BASE + 11 on.
     ...MARE_BERTHS,
+    // The submarine at the jetty head (SUB_BERTHS), last so no other boat's id moves.
+    ...SUB_BERTHS,
   ],
   lamps: clearOfLuceroDoor(curbLamps(ROADS, BUILDINGS)),
 };

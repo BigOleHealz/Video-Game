@@ -71,6 +71,8 @@ export class InputSampler {
   private policePressed = false;
   /** Called when the player presses P (not for the menu's own press). */
   onPolice: (() => void) | null = null;
+  /** The photo key (I): opens photo mode, which swallows every key and click while it is on (photo-mode.ts). */
+  onPhoto: (() => void) | null = null;
   /** F: which throw weapon to take out next (the one after the one in hand), or undefined for none carried. */
   nextThrowable: (() => number | undefined) | null = null;
   /** Flying a drone: its remote's weapon slot, which Escape sends to come back to the body (null when not flying). */
@@ -405,6 +407,7 @@ export class InputSampler {
       if (code === 'KeyX') this.flarePressed = true;
       if (code === 'KeyG') this.detonatePressed = true;
       if (code === 'Mouse2') this.rightDown();
+      if (code === 'KeyI') this.onPhoto?.();
       if (code === 'KeyP') {
         this.policePressed = true;
         this.onPolice?.();
@@ -476,6 +479,11 @@ export class InputSampler {
     return document.pointerLockElement === this.target;
   }
 
+  /** Takes the pointer back (photo mode, after the cursor was let go to reach its buttons). Needs a user gesture. */
+  grabPointer(): void {
+    this.lock();
+  }
+
   /** Asks for the pointer. Needs a user gesture; a refusal (no focus yet, too soon after Esc) is not an error. */
   private lock(retry = false): void {
     if (!retry) this.askedAt = performance.now();
@@ -504,8 +512,8 @@ export class InputSampler {
     // a key the browser never saw come up stays held for good.
     if (e.code === 'MetaLeft' || e.code === 'MetaRight') this.releaseAll();
   };
-  /** Lets go of every held key and button. */
-  private releaseAll(): void {
+  /** Lets go of every held key and button (photo mode too, on the way in and out: it swallows the key-ups). */
+  releaseAll(): void {
     if (this.keys.has('Tab')) this.onHolster?.(false);
     this.keys.clear();
     this.aiming = false;

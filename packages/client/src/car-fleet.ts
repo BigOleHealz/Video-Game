@@ -729,7 +729,7 @@ export class CarFleet {
     const size = carBounds(model, this.style.shadow).getSize(new THREE.Vector3());
     const root = new THREE.Group();
     root.add(model);
-    model.scale.setScalar((CHEETAH.halfLength * 2) / Math.max(size.x, size.z));
+    model.scale.setScalar((this.style.length ?? CHEETAH.halfLength * 2) / Math.max(size.x, size.z));
     if (size.x > size.z) model.rotation.y = Math.PI / 2;
     root.updateMatrixWorld(true);
     model.position.y -= carBounds(model, this.style.shadow).min.y;
@@ -1036,7 +1036,7 @@ export class CarFleet {
       // In the air or off its wheels (thrown over by a blast) the wheels go round with the body; on them they stay on the road.
       if (car.vy !== undefined || offWheels({ pitch: car.pitch ?? 0, roll: car.roll ?? 0 })) this.base.copy(this.m);
       const turns = this.roll(car, dt);
-      const paint = car.police ? POLICE_PAINT : this.style.repaint ? paintFor(car.id) : ORIGINAL;
+      const paint = car.police ? POLICE_PAINT : (this.style.paint ?? (this.style.repaint ? paintFor(car.id) : ORIGINAL));
       const d = car.dents;
       const o = i * PER_CAR;
       per[o + PerCar.Sides] = (d?.[Dent.Front] ?? 0) / DENT_FULL;

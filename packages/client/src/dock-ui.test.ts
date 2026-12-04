@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CITY, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE } from '@game/shared';
+import { CITY, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, SUB_BERTHS, SUB_DEPOSIT, SUB_FEE } from '@game/shared';
 import { dockPrompt, rentalBerths } from './dock-ui';
 
 const [first] = rentalBerths(CITY.boats);
@@ -7,7 +7,17 @@ const moored = { id: first!.id, x: first!.berth.x, z: first!.berth.z, yaw: first
 
 describe('rental dock prompt', () => {
   it('finds every rental berth in the city moorings', () => {
-    expect(rentalBerths(CITY.boats).map((r) => r.berth)).toEqual(RENTAL_BERTHS);
+    expect(rentalBerths(CITY.boats).map((r) => r.berth)).toEqual([...RENTAL_BERTHS, ...SUB_BERTHS]);
+  });
+
+  it('prices the submarine at its own hire, from the jetty head beside it', () => {
+    const sub = rentalBerths(CITY.boats).find((r) => r.berth.model === SUB_BERTHS[0]!.model)!;
+    const at = { id: sub.id, x: sub.berth.x, z: sub.berth.z, yaw: sub.berth.yaw, speed: 0, berth: sub.berth };
+    const line = dockPrompt(97, sub.berth.z, 0, 2000, [at], false)!;
+    expect(line).toContain('hire this submarine');
+    expect(line).toContain(`$${SUB_FEE + SUB_DEPOSIT}`);
+    expect(dockPrompt(97, sub.berth.z, 0, 100, [at], false)).toContain('Submarine hire');
+    expect(dockPrompt(97, sub.berth.z, sub.id, 0, [at], false)).toContain(`$${SUB_DEPOSIT} deposit`);
   });
 
   it('offers the hire on the pier beside a moored boat, and says when you can’t afford it', () => {

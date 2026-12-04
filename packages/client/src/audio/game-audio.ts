@@ -9,7 +9,9 @@ import { RocketSounds, ROCKET_LOOP, type RocketSound } from './rockets';
 import { Screams, type Screamer } from './screams';
 import { RotorSounds, type RotorSound } from './rotors';
 import { DroneSounds, type DroneSound } from './drone-buzz';
+import { PlaneSounds, type PlaneSound } from './plane-drone';
 import { WindRush, type WindSound } from './wind-rush';
+import { ScooterWhine, type ScooterSound } from './scooter-whine';
 import { JetWingSounds, type JetWingSound } from './jet-wing-sound';
 import { JetpackSounds, type JetpackSound } from './jetpack-roar';
 import { JetSounds, type JetSound } from './jets';
@@ -124,8 +126,12 @@ export interface AudioFrame {
   helis?: readonly RotorSound[];
   /** Drones in the air (drone-buzz.ts), ours in the feed included. */
   drones?: readonly DroneSound[];
+  /** The smuggling run's drop plane on its pass (plane-drone.ts), or null. */
+  plane?: PlaneSound | null;
   /** The local player's own airspeed falling or flying a wingsuit (wind-rush.ts). Left out on the ground. */
   wind?: WindSound | null;
+  /** The local player's diver scooter (scooter-whine.ts). Left out when it isn't out. */
+  scooter?: ScooterSound | null;
   /** Jet wings with their turbines running (jet-wing-sound.ts), ours included. */
   jetWings?: readonly JetWingSound[];
   /** Everyone flying on a jetpack (jetpack-roar.ts), ourselves included. */
@@ -221,7 +227,9 @@ export class GameAudio {
   private roundHits = 0;
   private rotors: RotorSounds | null = null;
   private droneSounds: DroneSounds | null = null;
+  private planeSounds: PlaneSounds | null = null;
   private wind: WindRush | null = null;
+  private scooterWhine: ScooterWhine | null = null;
   private jetWings: JetWingSounds | null = null;
   private jetpackSounds: JetpackSounds | null = null;
   private jets: JetSounds | null = null;
@@ -337,7 +345,9 @@ export class GameAudio {
     this.fires = new FireSounds(this.bus, this.bank);
     this.rotors = new RotorSounds(this.bus, this.bank);
     this.droneSounds = new DroneSounds(this.bus);
+    this.planeSounds = new PlaneSounds(this.bus);
     this.wind = new WindRush(this.bus);
+    this.scooterWhine = new ScooterWhine(this.bus);
     this.jetWings = new JetWingSounds(this.bus);
     this.jetpackSounds = new JetpackSounds(this.bus, this.bank);
     this.jets = new JetSounds(this.bus, this.bank);
@@ -1197,7 +1207,9 @@ export class GameAudio {
     this.fires?.update(frame.aircraftFires?.length ? [...frame.cars, ...frame.aircraftFires] : frame.cars, frame.listener);
     this.rotors?.update(frame.helis ?? [], frame.listener);
     this.droneSounds?.update(frame.drones ?? [], frame.listener);
+    this.planeSounds?.update(frame.plane ?? null, frame.listener);
     this.wind?.update(frame.wind ?? null);
+    this.scooterWhine?.update(frame.scooter ?? null);
     this.jetWings?.update(frame.jetWings ?? [], frame.listener);
     this.jetpackSounds?.update(frame.jetpacks ?? [], frame.listener);
     this.jets?.update(frame.jets ?? [], frame.listener);
@@ -1283,7 +1295,9 @@ export class GameAudio {
     this.fires?.dispose();
     this.rotors?.dispose();
     this.droneSounds?.dispose();
+    this.planeSounds?.dispose();
     this.wind?.dispose();
+    this.scooterWhine?.dispose();
     this.jetWings?.dispose();
     this.jetpackSounds?.dispose();
     this.jets?.dispose();

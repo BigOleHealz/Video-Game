@@ -77,6 +77,7 @@ export class ReefTreasure {
     else while (kind < TREASURE_ODDS.length - 1 && roll >= TREASURE_ODDS[kind]!) roll -= TREASURE_ODDS[kind++]!;
     const at = spots[spot]!;
     this.live.set(this.nextId, { id: this.nextId, kind, x: at.x, y: at.y, z: at.z, spot, wreck });
-    this.nextId = (this.nextId % 0xffff) + 1;
+    // Ids stay under the cave loot's (cave-loot.ts).
+    this.nextId = (this.nextId % 0xff00) + 1;
   }
 }

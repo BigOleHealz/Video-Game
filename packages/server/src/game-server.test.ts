@@ -54,6 +54,25 @@ describe('game server', () => {
     server = null;
   });
 
+  it('sends the player who died their death notice, with the killer\u2019s name, and no one else', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1' });
+    const killer = enter(server.url);
+    const victim = enter(server.url);
+    const k = await killer.hello();
+    const v = await victim.hello();
+    server.room.combat.arms.get(k.playerId)!.weapon = 6;
+    server.room.combat.hurt(v.playerId, 1000, server.room.tick, k.playerId, 'body');
+    await waitFor(() => victim.messages.some((m) => m.type === MessageType.Death));
+    const notice = victim.messages.find((m) => m.type === MessageType.Death);
+    expect(notice).toMatchObject({ type: MessageType.Death, killer: k.playerId, cause: 1, weapon: 6, name: k.name });
+    expect(k.name.length).toBeGreaterThan(0);
+    // Nobody else hears of it.
+    await new Promise((r) => setTimeout(r, 150));
+    expect(killer.messages.some((m) => m.type === MessageType.Death)).toBe(false);
+    killer.ws.close();
+    victim.ws.close();
+  });
+
   it('answers the health check', async () => {
     server = await startGameServer({ port: 0, host: '127.0.0.1' });
     const res = await fetch(server.url + '/healthz');

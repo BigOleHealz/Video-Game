@@ -2,6 +2,7 @@ import { unset } from './shape';
 import type { PhysicsWorld, SweepHit } from './physics';
 import type { Fields } from './shape';
 import { alongGrade, bridgeSurface, LEAF_OPEN } from './bridge';
+import { rampSurface } from './world/stunts';
 import { dentPull, dentSpeedScale } from './dents';
 import { axleGrip, FLAT_DRAG, FLAT_PULL, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
 import { carTilt, WATER_LEVEL } from './water';
@@ -82,6 +83,8 @@ export interface DriveInput {
   steer: number;
   /** Locks the rear wheels and cuts the drive. */
   handbrake?: boolean;
+  /** The submarine's ballast: -1 (dive) .. 1 (rise). Ignored by everything else. */
+  rise?: number;
 }
 
 /** Share of its speed a car keeps when it smashes through a wall panel. */
@@ -286,7 +289,7 @@ export const PERSON_RADIUS = 0.3;
  * through them. With `anyEnd` (a car at a standstill) either end will do.
  */
 export function carFootprintExit(
-  car: { x: number; z: number; yaw: number; speed: number },
+  car: { x: number; z: number; yaw: number; speed: number; id?: number; model?: number },
   x: number,
   z: number,
   r = PERSON_RADIUS,
@@ -298,8 +301,9 @@ export function carFootprintExit(
   const dz = z - car.z;
   const along = dx * fx + dz * fz;
   const side = dx * -fz + dz * fx;
-  const ha = CHEETAH.halfLength + r;
-  const hs = CHEETAH.halfWidth + r;
+  const shape = landShape(car);
+  const ha = shape.halfLength + r;
+  const hs = shape.halfWidth + r;
   if (along >= ha || along <= -ha || side >= hs || side <= -hs) return null;
   // A hair past the edge, so the next test finds them clear.
   const skin = 0.01;
@@ -368,8 +372,29 @@ export const POLICE_CAR: CarSpec = car('police', 1700, 17000, 220000, 42);
  */
 export const SUPERCAR_IDS = 3;
 
+/**
+ * The cash truck's vehicle ids (armored-truck.ts): a block of its own, clear of traffic (which wraps below 0xe000), the
+ * police cruisers, patrol boats, dogs and helicopters. One truck runs at a time; the id moves on for each run so a
+ * client never mistakes a new truck for the last one's wreck.
+ */
+export const ARMORED_TRUCK_ID_BASE = 0xec00;
+export const ARMORED_TRUCK_IDS = 16;
+/** The class (CAR_CLASSES) the truck drives and is cut as: the pickup. */
+export const ARMORED_TRUCK_CLASS = 4;
+export const isArmoredTruckId = (id: number): boolean => id >= ARMORED_TRUCK_ID_BASE && id < ARMORED_TRUCK_ID_BASE + ARMORED_TRUCK_IDS;
+/**
+ * The cash truck's own box: a 6 m conventional-cab van (client car-styles ARMORED_STYLE fits its model to this length),
+ * 2.1 m across the armoured body, so it collides, is shot and is breached where it's drawn. Its wheels drive as the
+ * pickup's (ARMORED_TRUCK_CLASS); only the box, the axles (for tyre hits) and the doors differ.
+ */
+export const ARMORED_TRUCK_SHAPE: LandShape = { halfWidth: 1.05, halfLength: 3.0, halfHeight: 1.22, boardRange: 2.6, exitSide: 1.6 };
+/** The truck's axles along the body from its middle (forward negative), measured off its fitted model's hubs. */
+export const ARMORED_TRUCK_AXLES: readonly [number, number] = [-2.2, 1.6];
+
 /** Which of CAR_CLASSES a car is: stable for a car id, spread so neighbouring ids differ, weighted by TRAFFIC_SHARES. */
 export function carClassIndex(id: number): number {
+  // The cash truck (armored-truck.ts) is a pickup underneath: its chassis, cab and seat.
+  if (isArmoredTruckId(id)) return ARMORED_TRUCK_CLASS;
   // The layout's own cars (the spawn's and Club Lucero's) and the casino's turntable cars are Cheetahs.
   if ((id >= 1 && id <= SUPERCAR_IDS) || isShowroomCar(id)) return 0;
   let total = 0;
@@ -396,8 +421,9 @@ export function carSpec(v: Pick<VehicleState, 'id' | 'police'> & { model?: numbe
   return v.police ? POLICE_CAR : CAR_CLASSES[carClassIndex(v.id)]!;
 }
 
-/** A land vehicle's box and doors: the Humvee's, the tank's or the HIMARS's, otherwise the Cheetah footprint every car shares. */
-export function landShape(v: { model?: number }): LandShape {
+/** A land vehicle's box and doors: the Humvee's, the tank's, the HIMARS's or the cash truck's, otherwise the Cheetah footprint every car shares. */
+export function landShape(v: { model?: number; id?: number }): LandShape {
+  if (v.id !== undefined && isArmoredTruckId(v.id)) return ARMORED_TRUCK_SHAPE;
   return isTank(v) ? TANK : isHumvee(v) ? HUMVEE : isHimars(v) ? HIMARS : CHEETAH;
 }
 
@@ -567,10 +593,11 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   return v;
 }
 
-/** The tumble's view of a car's body (every car shares the Cheetah's box). */
+/** The tumble's view of a car's body (every car but the cash truck shares the Cheetah's box). */
 export function tumbleBody(v: VehicleState): TumbleBody {
   const spec = carSpec(v);
-  return { mass: spec.mass, halfWidth: CHEETAH.halfWidth, halfLength: CHEETAH.halfLength, yawInertia: spec.inertia };
+  const shape = isArmoredTruckId(v.id) ? ARMORED_TRUCK_SHAPE : CHEETAH;
+  return { mass: spec.mass, halfWidth: shape.halfWidth, halfLength: shape.halfLength, yawInertia: spec.inertia };
 }
 
 /**
@@ -687,7 +714,10 @@ const LANDING_SPEED = 6;
  */
 function climbRate(physics: PhysicsWorld, y: number, x0: number, z0: number, dx: number, dz: number, dt: number): number | undefined {
   const s = bridgeSurface(physics.bridges, x0, z0, physics.bridgeAngles);
-  return s && y > s.h - ON_DECK ? (s.grade * alongGrade(s.bridge, dx, dz)) / dt : undefined;
+  if (s) return y > s.h - ON_DECK ? (s.grade * alongGrade(s.bridge, dx, dz)) / dt : undefined;
+  // A stunt ramp: the same, along the ramp's own direction.
+  const r = physics.ramps.length ? rampSurface(physics.ramps, x0, z0) : undefined;
+  return r && y > r.h - ON_DECK ? (r.grade * (dx * r.ramp.dx + dz * r.ramp.dz)) / dt : undefined;
 }
 
 /**
@@ -703,7 +733,9 @@ export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: n
   const climb = air ? undefined : climbRate(physics, v.y, x0, z0, v.x - x0, v.z - z0, dt);
   // Over a raised leaf's tip in one tick (a fast car steps right across the gap): the road ahead falls away, so it flies.
   const ahead = climb !== undefined && climb > 0 ? bridgeSurface(physics.bridges, v.x, v.z, physics.bridgeAngles) : undefined;
-  const tipped = !!ahead && ahead.grade * alongGrade(ahead.bridge, v.x - x0, v.z - z0) < 0;
+  // Off a stunt ramp's lip: the surface under the car's last position is the ramp, the one under its new position is not.
+  const offRamp = climb !== undefined && climb > 0 && physics.ramps.length > 0 && rampSurface(physics.ramps, x0, z0) !== undefined && rampSurface(physics.ramps, v.x, v.z) === undefined;
+  const tipped = offRamp || (!!ahead && ahead.grade * alongGrade(ahead.bridge, v.x - x0, v.z - z0) < 0);
   const hold = air || tipped ? 0 : climb !== undefined ? DECK_HOLD : AIR_GAP;
   // Off a raised leaf's end the car keeps only part of the leaf's climb (LAUNCH_LIFT), and in the air it falls with AIR_G.
   const rise = (ground: number) => (air ? v.vy! : climb === undefined ? (ground - v.y) / dt : climb > 0 ? launchSpeed(v, climb) : climb);

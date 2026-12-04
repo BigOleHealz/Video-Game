@@ -1,12 +1,13 @@
 import { serverOrigin } from './server-origin';
 import { storedAccessCode } from './access';
-import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage } from '@game/shared';
+import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type FishMarketStateMessage, type FishSale, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number, hello: HelloMessage): void;
   onSnapshot(snapshot: SnapshotMessage): void;
   onCasino?(state: CasinoStateMessage): void;
   onBank?(state: BankStateMessage): void;
+  onTruck?(state: TruckStateMessage): void;
   onMarket?(state: MarketStateMessage): void;
   onEstate?(state: EstateStateMessage): void;
   onCourt?(state: CourtStateMessage): void;
@@ -17,12 +18,21 @@ export interface ConnectionEvents {
   onRebuild?(message: RebuildMessage): void;
   onTopple?(message: ToppleMessage): void;
   onBuildingFire?(message: BuildingFireMessage): void;
+  onBounty?(message: BountyStateMessage): void;
+  onSmuggleState?(message: SmuggleStateMessage): void;
   onGear?(state: GearStateMessage): void;
   onDrink?(state: DrinkStateMessage): void;
+  /** You died: who did it and with what (kill cam). */
+  onDeath?(message: DeathMessage): void;
+  onFishMarket?(state: FishMarketStateMessage): void;
+  onFishing?(state: FishingStateMessage): void;
+  onFishingLines?(message: FishingLinesMessage): void;
   /** Players' looks: the whole room after joining, then one entry whenever someone changes. */
   onLooks?(message: LooksMessage): void;
   onVolley?(state: VolleyStateMessage): void;
-  onSprint?(state: SprintStateMessage): void;
+  onSkydive?(state: SkydiveStateMessage): void;
+  onStunt?(event: StuntEventMessage): void;
+  onRace?(state: RaceStateMessage): void;
   onZombie?(state: ZombieStateMessage): void;
   onRides?(message: RidesMessage): void;
   onSkateRun?(run: SkateRunMessage): void;
@@ -97,12 +107,27 @@ export class Connection {
   }
 
   /** A market button: Buy, Take or TakeAll at counter `stall`, or Use one of your goods (`item` indexes GOODS). */
+  /** A cash truck button (TruckActionCode: Grab). */
+  sendTruck(action: number): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.TruckAction, action }));
+  }
+
   /** Order a drink at bar `bar` (an index into BARS). */
   sendDrink(bar: number): void {
     if (this.open) this.ws!.send(encode({ type: MessageType.DrinkAction, bar }));
   }
 
+  /** Sell the catch bag at the fish stall: everything, or everything but the trophies. */
+  sendFishSale(sale: FishSale): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.FishMarketAction, sale }));
+  }
+
   /** Use a Zombie Survival buy point (an index into ZOMBIE_SHOP). */
+  /** Quit or reset the race you are in (RaceActionCode). */
+  sendRaceAction(action: number): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.RaceAction, action }));
+  }
+
   sendZombieBuy(spot: number): void {
     if (this.open) this.ws!.send(encode({ type: MessageType.ZombieAction, spot }));
   }
@@ -110,6 +135,11 @@ export class Connection {
   /** The look this player wants everyone to see (character customization). */
   sendLook(look: Look): void {
     if (this.open) this.ws!.send(encode({ type: MessageType.SetLook, look }));
+  }
+
+  /** A rod action: reel an unhooked lure in, or pick the rig (`mode`, a CastMode). Casting and reeling go with Fire. */
+  sendFishing(action: number, power: number, mode: number): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.FishingAction, action, power, mode }));
   }
 
   sendGear(action: number, item: number): void {
@@ -141,6 +171,7 @@ export class Connection {
     else if (message.type === MessageType.Snapshot) this.events.onSnapshot(message);
     else if (message.type === MessageType.CasinoState) this.events.onCasino?.(message);
     else if (message.type === MessageType.BankState) this.events.onBank?.(message);
+    else if (message.type === MessageType.TruckState) this.events.onTruck?.(message);
     else if (message.type === MessageType.MarketState) this.events.onMarket?.(message);
     else if (message.type === MessageType.EstateState) this.events.onEstate?.(message);
     else if (message.type === MessageType.CourtState) this.events.onCourt?.(message);
@@ -151,11 +182,19 @@ export class Connection {
     else if (message.type === MessageType.Rebuild) this.events.onRebuild?.(message);
     else if (message.type === MessageType.Topple) this.events.onTopple?.(message);
     else if (message.type === MessageType.BuildingFire) this.events.onBuildingFire?.(message);
+    else if (message.type === MessageType.BountyState) this.events.onBounty?.(message);
+    else if (message.type === MessageType.SmuggleState) this.events.onSmuggleState?.(message);
     else if (message.type === MessageType.GearState) this.events.onGear?.(message);
     else if (message.type === MessageType.DrinkState) this.events.onDrink?.(message);
+    else if (message.type === MessageType.Death) this.events.onDeath?.(message);
+    else if (message.type === MessageType.FishMarketState) this.events.onFishMarket?.(message);
+    else if (message.type === MessageType.FishingState) this.events.onFishing?.(message);
+    else if (message.type === MessageType.FishingLines) this.events.onFishingLines?.(message);
     else if (message.type === MessageType.Looks) this.events.onLooks?.(message);
     else if (message.type === MessageType.VolleyState) this.events.onVolley?.(message);
-    else if (message.type === MessageType.SprintState) this.events.onSprint?.(message);
+    else if (message.type === MessageType.SkydiveState) this.events.onSkydive?.(message);
+    else if (message.type === MessageType.StuntEvent) this.events.onStunt?.(message);
+    else if (message.type === MessageType.RaceState) this.events.onRace?.(message);
     else if (message.type === MessageType.ZombieState) this.events.onZombie?.(message);
     else if (message.type === MessageType.Rides) this.events.onRides?.(message);
     else if (message.type === MessageType.SkateRun) this.events.onSkateRun?.(message);

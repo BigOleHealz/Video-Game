@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CAR_CLASSES, TRAFFIC_SHARES } from '@game/shared';
-import { POLICE_STYLE, STYLES, styleFor, styleIndexFor, stylesFor } from './car-styles';
+import { ARMORED_STYLE, policeFleetIndex, POLICE_STYLE, STYLES, styleFor, styleIndexFor, stylesFor } from './car-styles';
 
 /** The material names inside a model file, read from the GLB's JSON chunk. */
 function materialNames(model: string): string[] {
@@ -14,7 +14,7 @@ function materialNames(model: string): string[] {
 
 describe('car styles', () => {
   it('names paint and glass materials that exist in each model (a stale name leaves a car unpainted or opaque)', () => {
-    for (const style of [...STYLES, POLICE_STYLE]) {
+    for (const style of [...STYLES, POLICE_STYLE, ARMORED_STYLE]) {
       const names = materialNames(style.model);
       for (const name of [...style.body, ...style.glass]) expect(names, `${style.id}: ${name}`).toContain(name);
     }
@@ -24,7 +24,9 @@ describe('car styles', () => {
     expect(STYLES[styleIndexFor(1)]!.id).toBe('cheetah');
     for (const count of [1, 2, 3, 6, 99]) {
       const fleets = stylesFor(count);
-      expect(fleets[fleets.length - 1]).toBe(POLICE_STYLE);
+      expect(fleets[policeFleetIndex(count)]).toBe(POLICE_STYLE);
+      // The cash truck draws as itself on every tier, police flag or not.
+      expect(fleets[styleIndexFor(0xec01, false, count)]).toBe(ARMORED_STYLE);
       expect(styleFor(1, false, count).id).toBe('cheetah');
       for (let id = 1; id < 200; id++) expect(styleFor(id, true, count)).toBe(POLICE_STYLE);
     }

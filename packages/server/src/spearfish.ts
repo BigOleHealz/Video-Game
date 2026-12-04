@@ -1,10 +1,10 @@
 import {
   bountyKind,
   canSpearfish,
-  catchCash,
   catchPoints,
   FISH,
   fishContact,
+  fishValue,
   fishKey,
   fishPose,
   liveStartle,
@@ -27,7 +27,9 @@ import {
   TICK_HZ,
   TROPHY_SCALE,
   WATER_LEVEL,
+  type BagFish,
   type Catch,
+  type FishKind,
   type FishPose,
   type InputCommand,
   type Ray,
@@ -40,7 +42,10 @@ import {
 
 /** What spearfishing needs from the rest of the room. */
 export interface SpearHooks {
-  give(id: number, amount: number, reason: string): void;
+  /** Whether the diver's catch bag takes a fish of this size now (and tells them why when it doesn't). */
+  canStore(id: number, kind: FishKind, lengthCm: number): boolean;
+  /** Puts a landed fish in the diver's bag. */
+  store(id: number, fish: BagFish): void;
   /** The nearest sea animal along a ray within `max` (Marine.trace). */
   traceAnimal(ray: Ray, max: number): { id: number; t: number } | null;
   /** Hurts an animal; returns whether the hit killed it. */
@@ -65,7 +70,7 @@ const SCHOOL_REACH = 0.25 + 0.4 + 1.6;
 /**
  * Spearfishing on the server (rules and fish in shared/spearfish.ts). Fire while `canSpearfish` casts a spear
  * instead of a gun: it stops at the surface, the seabed, a wall or a hull, and lands on the first fish (as the diver's
- * client drew them, up to MAX_REWIND_TICKS back) or sea animal in its path. A speared fish pays into the wallet and
+ * client drew them, up to MAX_REWIND_TICKS back) or sea animal in its path. A speared fish goes into the diver's catch bag (server/fish-market.ts; a full bag leaves it in the water) and
  * its place stays empty for RESTOCK_TICKS; the spear startles any school it passes. Everyone gets the reef's state
  * when it changes: at most a message a shot.
  */
@@ -204,6 +209,15 @@ export class Spearfishing {
       fish = null;
       reach = animal.t;
     }
+    // A fish the bag can't take is left in the water: the spear stops at it and counts as neither a hit nor a miss.
+    let refused = false;
+    if (fish) {
+      const lengthCm = Math.round(FISH[SCHOOLS[fish.school]!.kind]!.length * fish.scale * 100);
+      if (!this.hooks.canStore(id, SCHOOLS[fish.school]!.kind, lengthCm)) {
+        refused = true;
+        fish = null;
+      }
+    }
     const to: [number, number, number] = [ray.ox + ray.dx * reach, ray.oy + ray.dy * reach, ray.oz + ray.dz * reach];
     // A hit on an animal: it takes the spear, and a shark charging at the right moment flinches instead of biting.
     let parry = false;
@@ -219,7 +233,7 @@ export class Spearfishing {
     this.startleNear(ray, reach, tick);
     const tally = this.tally(id);
     if (!fish) {
-      if (tally.streak) {
+      if (tally.streak && !refused) {
         tally.streak = 0;
         this.dirty.add(id);
       }
@@ -232,13 +246,14 @@ export class Spearfishing {
     const bounty = bountyKind(tick) === school.kind;
     const streak = tally.streak + 1;
     const points = catchPoints(school.kind, lengthCm, trophy, streak, bounty);
-    const cash = catchCash(points);
     const best = lengthCm > tally.best[school.kind]!;
     if (best) tally.best[school.kind] = lengthCm;
-    const landed: Catch = { kind: school.kind, lengthCm, points, cash, trophy, bounty, best, streak };
+    const bagged: BagFish = { kind: school.kind, lengthCm, trophy, bounty };
+    // `cash` is what the fish will fetch at the stall (before the stall's own demand), not paid now.
+    const landed: Catch = { kind: school.kind, lengthCm, points, cash: fishValue(bagged), trophy, bounty, best, streak };
     Object.assign(tally, { seq: (tally.seq + 1) & 0xff, last: landed, points: tally.points + points, catches: tally.catches + 1, streak });
     this.dirty.add(id);
-    this.hooks.give(id, cash, `${FISH[school.kind]!.name} (spearfishing)`);
+    this.hooks.store(id, bagged);
   }
 
   /** Leaves the spear in animal `id`, tip a little inside where it struck, remembered in the animal's own frame. */

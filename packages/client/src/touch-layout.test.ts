@@ -18,6 +18,7 @@ const STATES: [string, LayoutState][] = [
   ['drive-by', s({ driving: true, driveBy: true })],
   ['tank', s({ driving: true, tank: true, charges: true })],
   ['himars', s({ driving: true, himars: true })],
+  ['submarine', s({ driving: true, sub: true, charges: true })],
   ['helicopter', s({ driving: true, flying: true, gun: true, charges: true })],
   ['jet', s({ driving: true, flying: true, jet: true, gun: true })],
   ['camera drone', s({ drone: 1 })],
@@ -42,6 +43,8 @@ describe('touch layout', () => {
     expect(layoutKey(s({ driving: true, flying: true }))).toBe('fly');
     expect(layoutKey(s({ driving: true, himars: true }))).toBe('tank');
     expect(layoutKey(s({ drone: 2 }))).toBe('drone');
+    expect(layoutKey(s({ driving: true, sub: true }))).toBe('sub');
+    expect(visibleButtons(s({ driving: true, sub: true }))).toEqual(expect.arrayContaining(['gas', 'brake', 'rise', 'dive', 'use']));
   });
 
   it('shows the ENTER button only when there is something to enter', () => {

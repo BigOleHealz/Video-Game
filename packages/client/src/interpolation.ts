@@ -24,19 +24,44 @@ interface Pose {
  * they move smoothly even though snapshots arrive at 15 Hz with jitter.
  */
 export class SnapshotBuffer {
-  private frames: Frame[] = [];
+  private live: Frame[] = [];
+  /** Photo mode: the frames as they were when it opened, so the world can stay at one moment while snapshots keep coming. */
+  private held: Frame[] | null = null;
+
+  /** The frames sampled: the held ones in photo mode, else the live ones. */
+  private get frames(): Frame[] {
+    return this.held ?? this.live;
+  }
+
+  /** Freezes what is sampled (the live buffer carries on filling and evicting behind it). */
+  hold(): void {
+    this.held = this.live.slice();
+  }
+
+  release(): void {
+    this.held = null;
+  }
+
+  get holding(): boolean {
+    return this.held !== null;
+  }
 
   constructor(private readonly capacity = 32) {}
 
   push(tick: number, players: readonly PlayerSnapshot[], vehicles: readonly VehicleSnapshot[] = [], peds: readonly PedSnapshot[] = [], marine: readonly MarineSnapshot[] = [], helis: readonly HeliSnapshot[] = [], dogs: readonly DogSnapshot[] = []): void {
-    const last = this.frames.at(-1);
+    const last = this.live.at(-1);
     if (last && tick <= last.tick) return;
-    this.frames.push({ tick, players: new Map(players.map((p) => [p.id, p])), vehicles: new Map(vehicles.map((v) => [v.id, v])), peds: new Map(peds.map((p) => [p.id, p])), marine: new Map(marine.map((a) => [a.id, a])), helis: new Map(helis.map((h) => [h.id, h])), dogs: new Map(dogs.map((d) => [d.id, d])) });
-    if (this.frames.length > this.capacity) this.frames.shift();
+    this.live.push({ tick, players: new Map(players.map((p) => [p.id, p])), vehicles: new Map(vehicles.map((v) => [v.id, v])), peds: new Map(peds.map((p) => [p.id, p])), marine: new Map(marine.map((a) => [a.id, a])), helis: new Map(helis.map((h) => [h.id, h])), dogs: new Map(dogs.map((d) => [d.id, d])) });
+    if (this.live.length > this.capacity) this.live.shift();
+  }
+
+  /** The tick of the oldest frame sampled (the held ones in photo mode and the kill cam). */
+  get oldestTick(): number {
+    return this.frames[0]?.tick ?? 0;
   }
 
   get latestTick(): number {
-    return this.frames.at(-1)?.tick ?? 0;
+    return this.live.at(-1)?.tick ?? 0;
   }
 
   /** Player poses at a fractional server tick. Extrapolates briefly (max ~0.25 s) when the next snapshot is late. */
@@ -149,7 +174,8 @@ export class SnapshotBuffer {
   }
 
   clear(): void {
-    this.frames = [];
+    this.live = [];
+    this.held = null;
   }
 
   private sampleOf<K extends 'players' | 'vehicles' | 'peds' | 'marine' | 'helis' | 'dogs', T extends Pose = Frame[K] extends Map<number, infer V> ? V & Pose : never>(

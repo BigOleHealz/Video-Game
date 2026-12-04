@@ -6,6 +6,7 @@ import { defineConfig, devices } from '@playwright/test';
  * Client perf check against the production build, served by the game server the way Render
  * serves it (same origin). `pnpm perf` builds first. Separate from `pnpm e2e` because it needs
  * the built client and assets, and because it destroys the café for the rest of the server's life.
+ * No smuggling drops: one comes three minutes in, and its plane and packages would count against the measurements.
  */
 export const PERF_PORT = 8788;
 
@@ -19,7 +20,7 @@ export default defineConfig({
   webServer: {
     command: 'pnpm --filter @game/server exec tsx src/main.ts',
     url: `http://127.0.0.1:${PERF_PORT}/healthz`,
-    env: { PORT: String(PERF_PORT), CAR_AT: `${CRASH_CAR.x},${CRASH_CAR.z},${CRASH_CAR.yaw},${CRASH_CAR.model}`, DAY_START_HOUR: '21.5', DAY_MINUTES: '0', STATIC_DIR: resolve(import.meta.dirname, 'packages/client/dist') },
+    env: { PORT: String(PERF_PORT), CAR_AT: `${CRASH_CAR.x},${CRASH_CAR.z},${CRASH_CAR.yaw},${CRASH_CAR.model}`, DAY_START_HOUR: '21.5', DAY_MINUTES: '0', SMUGGLING: '0', STATIC_DIR: resolve(import.meta.dirname, 'packages/client/dist') },
     reuseExistingServer: false,
     stdout: 'pipe',
     timeout: 120_000,

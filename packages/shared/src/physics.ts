@@ -5,6 +5,7 @@ import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { luceroStatics } from './world/club-interior';
 import { CAFE, cafeFixedStatics } from './world/lantern-cafe';
 import { rentalShackStatics } from './world/rental-shack';
+import { fishStallStatics } from './world/fish-stall';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
 import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
@@ -25,9 +26,11 @@ import { GROUNDS_STATICS } from './world/estates';
 import { PARK_STATICS } from './world/lantern-park';
 import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
+import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
+import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
 import { BAY_BOUNDS, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
@@ -220,11 +223,15 @@ export class PhysicsWorld {
   readonly bridges: readonly Bridge[];
   /** Each bridge's leaf angle now (rad, 0 closed), by index: the room's bridge state sets it (setBridgeAngles). */
   readonly bridgeAngles: number[] = [];
+  /** The stunt ramps this layout has (world/stunts.ts): wedges of ground a car drives up and leaves off the lip. */
+  readonly ramps: readonly StuntRamp[];
   /** The leaves' deck and parapet slabs, with their closed pose, to turn about their hinges as the leaves lift. */
   private leaves: { collider: RAPIER.Collider; bridge: number; hinge: number; sense: number; x: number; y: number; z: number; phi: number }[] = [];
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
   /** The Arches' rock, once built (ensureArches). */
   private arches: RAPIER.Collider | null = null;
+  /** Blackwater Caves' tunnels, once built (ensureCaves). */
+  private caves: RAPIER.Collider | null = null;
   private swimController: RAPIER.KinematicCharacterController;
   /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
   private skateRails = new Set<number>();
@@ -277,6 +284,14 @@ export class PhysicsWorld {
         const [cx, cz, hx, hz] = [(w + e) / 2, (n + s) / 2, (e - w) / 2, (s - n) / 2];
         this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz)).handle);
       }
+    }
+    this.ramps = rampsIn(layout.lands);
+    // People can't walk through a ramp's concrete (cars drive up it: carGround): a block of half its height, which they vault.
+    for (const r of this.ramps) {
+      const hx = r.dx === 0 ? RAMP_WIDTH / 2 : RAMP_LENGTH / 2;
+      const hz = r.dx === 0 ? RAMP_LENGTH / 2 : RAMP_WIDTH / 2;
+      const block = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, RAMP_HEIGHT / 2, hz).setTranslation(r.x + r.dx * (RAMP_LENGTH / 2), RAMP_HEIGHT / 2, r.z + r.dz * (RAMP_LENGTH / 2)));
+      this.carSkips.add(block.handle);
     }
     this.bridges = bridgesOf(layout.lands);
     this.bridges.forEach((b, i) => this.addBridge(b, i));
@@ -406,6 +421,8 @@ export class PhysicsWorld {
       for (const b of DOCK_PUMP_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
       // ...and the rental shack at the head's east end (world/rental-shack.ts).
       for (const b of rentalShackStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      // ...and the fish stall's counter on the head's north edge (fish-market.ts).
+      for (const b of fishStallStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     }
     this.probe = this.world.createCollider(RAPIER.ColliderDesc.capsule(PLAYER_HALF_HEIGHT, PLAYER_RADIUS).setTranslation(PROBE_PARK.x, PROBE_PARK.y, PROBE_PARK.z));
     this.controller = this.world.createCharacterController(CONTROLLER_OFFSET);
@@ -606,6 +623,7 @@ export class PhysicsWorld {
   moveSwimmer(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
     const t0 = this.character(id);
     if (nearArches(t0.x, t0.z, ARCH_REACH)) this.ensureArches();
+    if (nearCaves(t0.x, t0.z, ARCH_REACH)) this.ensureCaves();
     const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
     const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.poolFloors.has(other.handle));
     const next = centre(at.x + move.x, y, at.z + move.z);
@@ -1026,6 +1044,8 @@ export class PhysicsWorld {
       const P = TERRACE_PIT;
       if (x > P.west && x < P.east && z > P.north && z < P.south) return { y: terracePoolFloor(x), sand: false };
     }
+    const ramp = this.ramps.length ? rampSurface(this.ramps, x, z) : undefined;
+    if (ramp) return { y: ramp.h, sand: false };
     const deck = deckHeight(this.bridges, x, z, this.bridgeAngles);
     // Over the gap between raised leaves: the water, or the seabed under it.
     if (deck === null) return { y: seabedY(this.lands, x, z), sand: true };
@@ -1343,6 +1363,7 @@ export class PhysicsWorld {
   sphereCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, radius: number): number {
     this.flush();
     if (nearArches(ox, oz, ARCH_REACH)) this.ensureArches();
+    if (nearCaves(ox, oz, ARCH_REACH)) this.ensureCaves();
     let ball = this.balls.get(radius);
     if (!ball) this.balls.set(radius, (ball = new RAPIER.Ball(radius)));
     const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !thin(c));
@@ -1438,6 +1459,47 @@ export class PhysicsWorld {
     const mesh = archMesh(ARCH_COLLISION_CELL);
     this.arches = this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.positions, mesh.indices));
     return this.arches;
+  }
+
+  /** Blackwater Caves' tunnel walls (sea-caves.ts) as a trimesh, built the first time anyone comes near, like the Arches. */
+  private ensureCaves(): RAPIER.Collider {
+    if (this.caves) return this.caves;
+    const mesh = caveMesh(CAVE_COLLISION_CELL);
+    this.caves = this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.positions, mesh.indices));
+    // Into the query pipeline now: the first floor probe or sweep is usually this same tick.
+    this.refresh();
+    return this.caves;
+  }
+
+  /** The caves' stone along a vertical ray from (x, from, z), up or down (a face looking back at the ray), or undefined. */
+  private caveRay(x: number, from: number, z: number, up: boolean): number | undefined {
+    const rock = this.ensureCaves();
+    const hit = this.world.castRayAndGetNormal(new RAPIER.Ray({ x, y: from, z }, { x: 0, y: up ? 1 : -1, z: 0 }), ARCH_RAY, true, undefined, undefined, undefined, undefined, (c) => c.handle === rock.handle);
+    if (!hit) return undefined;
+    if (up ? hit.normal.y > 0 : hit.normal.y < 0) return undefined;
+    return from + (up ? hit.timeOfImpact : -hit.timeOfImpact);
+  }
+
+  /** The highest of the caves' stone at or under `from` for a body of radius `r` at (x, z). -Infinity away from them. */
+  caveFloorY(x: number, z: number, from: number, r: number): number {
+    if (!nearCaves(x, z, r)) return -Infinity;
+    let best = -Infinity;
+    for (const [ox, oz] of ARCH_PROBES) {
+      const y = this.caveRay(x + ox * r, from, z + oz * r, false);
+      if (y !== undefined && y > best) best = y;
+    }
+    return best;
+  }
+
+  /** The lowest of the caves' stone at or over `from` for a body of radius `r` at (x, z). Infinity away from them. */
+  caveCeilingY(x: number, z: number, from: number, r: number): number {
+    if (!nearCaves(x, z, r)) return Infinity;
+    let best = Infinity;
+    for (const [ox, oz] of ARCH_PROBES) {
+      const y = this.caveRay(x + ox * r, from, z + oz * r, true);
+      if (y !== undefined && y < best) best = y;
+    }
+    return best;
   }
 
   /** The Arches' rock along a vertical ray from (x, from, z), up or down: the height it meets the stone, or undefined. */

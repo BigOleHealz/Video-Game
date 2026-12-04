@@ -23,6 +23,9 @@ import {
   BURN_TICKS,
   CHAIN_DELAY_TICKS,
   CHEETAH,
+  ARMORED_TRUCK_AXLES,
+  ARMORED_TRUCK_SHAPE,
+  isArmoredTruckId,
   boatSpec,
   isBoat,
   wheelHit,
@@ -280,8 +283,7 @@ import {
   isWing,
   reserveFull,
   reserveStart,
-  type KillHow,
-} from '@game/shared';
+  type KillHow, DeathCause, type DeathCauseId, } from '@game/shared';
 
 export interface Arms {
   weapon: number;
@@ -551,7 +553,7 @@ export class Combat {
   /** A car hit a person at `pace` m/s; (nx, nz) is the contact normal pointing at the car (the hit came from -nx, -nz). For dents. */
   onPersonHit?: (v: VehicleState, pace: number, nx: number, nz: number) => void;
   /** Someone (player, pedestrian or officer) was just killed: they drop their cash. `attacker` is the player credited, or 0. */
-  onDeath?: (id: number, tick: number, attacker: number) => void;
+  onDeath?: (id: number, tick: number, attacker: number, cause: DeathCauseId) => void;
   /** The room's windows: shots, blows, blasts and crashes break them. */
   glass?: Glass;
   /** Where guns come from (shared combat.ts): what people start and respawn with, and whether officers drop one. */
@@ -574,6 +576,18 @@ export class Combat {
   private nextRocket = 1;
   /** Fire in the buildings (building-fire.ts): blasts and the flamethrower may set them alight. Set by the room. */
   buildingFire?: { blast(x: number, y: number, z: number, power: number, tick: number, by: number): void; spray(x: number, y: number, z: number, tick: number, by: number): void };
+  /**
+   * The cash truck (armored-truck.ts): its armour, its run-flat tyres, who attacks it and the blasts that might open its
+   * doors. Set by the room; unset, every vehicle is an ordinary one.
+   */
+  truck?: {
+    armor(id: number, kind: DamageKind): number;
+    hit(id: number, attacker: number, tick: number): void;
+    tyre(id: number, wheel: number): boolean;
+    blast(x: number, y: number, z: number, attacker: number, tick: number): void;
+    /** A blast at its rear doors only opens them: the truck takes none of its damage, dents or shove. */
+    shields(id: number, x: number, y: number, z: number): boolean;
+  };
   /** Grenades and Molotovs in the air, and the fires they start (throwables.ts). */
   readonly throwables: Throwables;
   /** C4 and landmines out in the room (charges.ts). */
@@ -609,7 +623,11 @@ export class Combat {
     this.charges = new Charges({
       sim,
       blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker),
-      damageVehicle: (id, amount, tick, attacker) => this.damageVehicle(id, amount, tick, attacker, 'blast'),
+      damageVehicle: (id, amount, tick, attacker, x, y, z) => {
+        // C4 on the cash truck's doors blows them open, not the truck.
+        if (this.truck?.shields(id, x, y, z)) return;
+        this.damageVehicle(id, amount, tick, attacker, 'blast');
+      },
       people: () => this.chargePeople(),
       glass: () => this.glass,
     });
@@ -2115,17 +2133,21 @@ export class Combat {
     const dz = at[2] - v.z;
     const along = dx * -Math.sin(v.yaw) + dz * -Math.cos(v.yaw);
     const side = dx * Math.cos(v.yaw) - dz * Math.sin(v.yaw);
-    const wheel = wheelHit(along, side, at[1] - v.y, CHEETAH.axles, CHEETAH.halfWidth);
+    const truck = isArmoredTruckId(v.id);
+    const wheel = wheelHit(along, side, at[1] - v.y, truck ? ARMORED_TRUCK_AXLES : CHEETAH.axles, truck ? ARMORED_TRUCK_SHAPE.halfWidth : CHEETAH.halfWidth);
     if (!wheel || (v.flats ?? 0) & wheel) return 0;
+    // The cash truck's run-flats take several rounds each.
+    if (this.truck && !this.truck.tyre(id, wheel)) return 0;
     v.flats = (v.flats ?? 0) | wheel;
     return wheel;
   }
 
   /**
    * Damage to anyone by id (player, pedestrian or officer), credited to `attacker` (a player id, or 0). `how` is the
-   * kind of hit (a body or head shot, a melee blow, anything else), for the points a zombie kill pays.
+   * kind of hit (a body or head shot, a melee blow, anything else), for the points a zombie kill pays. `cause` says what
+   * killed a player who dies with no attacker credited (the kill cam's caption).
    */
-  hurt(id: number, amount: number, tick: number, attacker = 0, how: KillHow = 'other'): boolean {
+  hurt(id: number, amount: number, tick: number, attacker = 0, how: KillHow = 'other', cause: DeathCauseId = DeathCause.Other): boolean {
     let killed: boolean;
     let crime: Crime | null = 'defeat';
     if (this.peds?.isPed(id)) killed = this.peds.damage(id, amount, tick);
@@ -2149,7 +2171,7 @@ export class Combat {
       this.peds?.char(id);
       this.police?.char(id);
     }
-    if (killed) this.onDeath?.(id, tick, attacker);
+    if (killed) this.onDeath?.(id, tick, attacker, cause);
     if (killed && crime && attacker && attacker !== id && this.sim.players.has(attacker)) this.onCrime?.(attacker, crime, tick);
     return killed;
   }
@@ -2190,7 +2212,7 @@ export class Combat {
     const p = this.sim.players.get(id);
     if (!arms || !p || isDead(p)) return;
     arms.downUntil = tick + KNOCKDOWN_TICKS;
-    if (damage > 0) this.hurt(id, damage, tick);
+    if (damage > 0) this.hurt(id, damage, tick, 0, 'other', DeathCause.Fall);
   }
 
   /** Out cold (a drink too many, drink.ts): on the ground, still, and held down for `ticks`. */
@@ -2293,6 +2315,10 @@ export class Combat {
     if (!v || v.wrecked) return;
     // Armour (armor.ts): the Humvee shrugs off most of it, the tank all but explosions.
     amount *= armorFactor(v, kind);
+    if (this.truck) {
+      amount *= this.truck.armor(id, kind);
+      this.truck.hit(id, attacker, tick);
+    }
     if (amount <= 0) return;
     if (attacker && attacker !== v.driver) this.vehicleAttacker.set(id, attacker);
     v.health = Math.max(0, (v.health ?? VEHICLE_HEALTH) - amount);
@@ -2313,6 +2339,7 @@ export class Combat {
     // `reach` scales how far it reaches (a HIMARS warhead's against a rocket's), `power` how hard it hits.
     const radius = BLAST_RADIUS * reach;
     if (this.blasts.length < 255) this.blasts.push({ x, y, z });
+    this.truck?.blast(x, y, z, attacker, tick);
     this.charges.caughtIn(x, y, z, tick);
     this.drones.caughtIn(x, y, z, tick, attacker);
     this.glass?.breakNear(x, y, z, BLAST_GLASS_RADIUS * reach);
@@ -2352,6 +2379,8 @@ export class Combat {
       // From the middle of the body: a car's fuel tank, an aircraft's fuselage wherever it is in the sky.
       const d = Math.hypot(v.x - x, v.y + (isAircraft(v) ? aircraftSpec(v).centre : BLAST_HEIGHT) - y, v.z - z);
       if (d >= radius) continue;
+      // The cash truck's doors take a blast at them (truck.blast opened them above); the truck itself is spared.
+      if (this.truck?.shields(v.id, x, y, z)) continue;
       // A wreck takes no more damage, but it is thrown like anything else.
       if (v.wrecked) {
         this.shove(v, x, y, z, d, radius);
