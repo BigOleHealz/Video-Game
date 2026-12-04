@@ -619,6 +619,56 @@ Four pockets are always on screen (bottom centre, replacing the ammo readout), a
 - Draw from the holster (`client/src/draw-pose.ts`): on a switch the weapon starts where its holster wears it (the long guns slung across the back, tubes up the right shoulder, pistols muzzle-down on the right hip, the remote at the left wrist, charges in a chest pouch) and comes up into the hold over 0.45 s, the right hand on it first and the left joining past halfway. Every player sees it (it runs off the weapon change in snapshots). `__game.drawAge` freezes it for screenshots. Throwables keep their own pose.
 - Ammo on every card: the snapshot carries the recipient's own magazine counts that changed (a mags section after the drones, protocol 114, `room.magsFor`), so each tile shows its rounds (fuel as a percentage, spares after a slash in zombie rooms) and the lit card reads "SHOTGUN · 5 / 5".
 
+### Drug-drop smuggling run (spec, not built)
+
+The owner's pick from the ocean ideas (2026-12-04, idea 2): a plane drops packages into the sea and players race to grab them before the police boats arrive. This section is the spec; nothing is built until the owner says go.
+
+**The loop**
+1. **Warning.** About every 8 minutes in a free-roam room (the first one 3 minutes after the room opens), everyone gets a HUD banner: "Drop incoming: a plane is coming in low off Lantern Point". The drop zone shows on the minimap and the full map as a pulsing circle about 120 m across. The plane arrives 30 s later.
+2. **The drop.** A twin-prop plane flies a straight line across the zone at about 120 m, low enough to see and hear from the shore, and pushes out 6 packages over about 6 s. Each falls on a short chute and splashes down. 3 are **floaters**: taped bales lashed to an orange float, bobbing on the swell with a blinking strobe. 3 are **sinkers**: they go to the seabed, which the zone picks at 8 to 25 m deep so a swimmer can reach them, and leave a short trail of bubbles at the surface for a minute so divers can find them.
+3. **The race.** Anyone can take a package by touching it: a swimmer or diver within reach, or the driver of a boat or jet ski passing over a floater. There's no button, like cash bags and reef treasure, so phones need nothing new. The server decides who got there first. If two players reach the same package on the same tick, the nearer one gets it, and on a tie the lower id does.
+4. **Police.** 60 s after splashdown, two police boats from the existing marine unit (`PatrolBoats`) head to the zone, and anyone carrying a package is their suspect. Carrying puts you at **at least 2 stars, plus one per extra package (most 4)** while you hold them, so the ordinary pursuit takes over on land too: cruisers, officers and the helicopter.
+5. **The buyer.** Holding a package shows the buyer on your map: a man waiting in a speedboat at one of two quiet spots, picked per drop (proposed: the end of East Quay Jetty and the seawall below Sunset Overlook). Get within 6 m of him on foot, swimming or in a boat and the deal happens by itself: "Sold 2 packages: $3,000". Proposed price is $1,500 a package. **He won't deal while the police are in pursuit** (contact in the last 1.5 s): lose the chase or get out of sight first.
+6. **Losing it.** A carrier who dies drops every package where they fell. In the water it floats or sinks as it would have, and on land it lies on the ground, so other players can kill a carrier and steal the load. A package nobody takes is gone 4 minutes after splashdown, and the zone circle clears when the last one goes. A player who leaves the room loses theirs.
+
+**Controls (desktop and phone).** No new keys or buttons: taking and selling happen on contact. HUD lines are plain text and name no key: "Package taken (2 held). Sell them to the buyer, marked on your map", "The buyer won't deal while the police are on you", "Drop missed: the packages are gone". Any later prompt goes through `input-hints.ts`.
+
+**What players see**
+- The plane: engines heard from about 600 m, the chutes opening, a splash (the existing water-impact effect) as each package lands.
+- Floaters bob with the swell (`heightAt`) and blink a strobe made from an emissive sprite, **not a light**, so the fixed light pool isn't re-keyed.
+- A carrier wears a taped duffel on their back (reusing `heist-bags.ts`), so other players can tell who to chase.
+- Map: the zone circle while packages are live, a plane marker while it's flying, and the buyer's marker for carriers only.
+
+**Server and network**
+- `server/src/smuggling.ts`: a `SmugglingRun` owned by the `Room`, built from options (on in free roam, off in zombie rooms; the period and price are parameters so tests can shorten them). It keeps the schedule, the plane's path, each package (position, floater or sinker, land tick), and the carriers' counts. Packages are plain points checked against players each tick while a drop is live (at most 10 players by 6 packages), with no Rapier bodies, so nothing extra needs disposing beyond the object. Seabed heights come from shared `seabedY`, and the zone is picked by the room's seeded RNG from open water inside `BAY_BOUNDS`, off the shelf edge, clear of the casino pocket.
+- Hooks into existing systems: `economy.give` for the payout, police heat (a new `smuggling` floor on stars while carrying, not a one-off crime), `PatrolBoats` gets a "patrol to point" order, the existing death drop, and room disposal.
+- **One new message type**, `Smuggle`, sent to the room only when something changes (warning, drop, take, death drop, sale, expiry) and to a player on join. It carries the phase, the zone, the plane's start point, heading, speed and start tick (the client flies it from the tick, so it needs no per-tick updates), each package (id, position, floater or sinker, land tick) and the carriers (player id and count). It's about 30 bytes plus 12 a package, has its own codec in `shared/net` with a round-trip test, has no strings (the HUD text is client-side), and **doesn't touch the 15 Hz snapshot**. It needs a protocol bump; the sibling ocean threads are bumping too, so whoever merges later takes the next number.
+- The buyer is server-side state, not a pedestrian, so he can't be killed or carjacked in the first version.
+
+**Assets**
+- **The plane** is the only download: a CC0 or CC BY twin-prop model (a Cessna 310 or Beechcraft Baron class plane) from Sketchfab, LODs through the pipeline, about 0.5 to 1 MB, fetched only when a warning starts, so it **stays out of the 15 MB first download**. The sunken plane scan is too fouled to fly, and the Little Bird is a helicopter. If nothing good and free turns up, the fallback is the Little Bird flying the drop.
+- Packages, floats and chutes are built in code (a taped box, a cylinder float, a cloth quad), one instanced draw each, with nothing to download.
+- Plane engine: a CC0 prop-plane loop from Freesound, credited in `CREDITS.md`.
+
+**Performance**
+- Draw calls: the plane (1 to 2, only while it's in view during a drop) plus 3 instanced draws for packages, floats and chutes, only near the zone. Nothing is added to the spawn view, so the draw-call gate and the 800k Low triangle budget at spawn don't move. The plane's Low LOD is aimed under 5k triangles.
+- Server: one loop over players times packages while a drop is live, and nothing between drops. The tick budget at 0.5 CPU is checked with the room perf test.
+- Memory: the plane model is released when the drop ends (`releaseClone`).
+
+**Tests**
+- Vitest (shared and server): the schedule, the first-to-grab rule including the same-tick tie, the star floor while carrying and its release on sale or death, the death drop (in water and on land), the buyer's refusal during a pursuit, the payout, expiry, zombie rooms having no drops, room disposal, and the codec round trip.
+- Playwright: two real clients. A drop is forced near both, one takes a package and the other sees it vanish and sees the duffel on them.
+- Screenshots in a headless browser: the warning banner, the plane overhead, a floater and a sinker in the water, the map with the zone and the buyer, and the duffel on a carrier.
+
+**Rough size.** One PR, about 1,500 lines with tests: shared rules and codec (about 300), server (about 400), client (about 600: the plane, packages, HUD, map and duffel), and the tests. About a day of thread work, plus finding the plane model.
+
+**Open questions for the owner** (each has a proposed default that will be built if there's no answer)
+1. **Players with police switched off.** Proposed: taking a package switches police on for you until you sell or lose the load, and the HUD says so. Otherwise the run has no risk for half the room. The alternative is that only the police boats chase carriers, whatever their setting.
+2. **Price and pace.** Proposed: $1,500 a package, 6 a drop, every 8 minutes, packages gone after 4 minutes.
+3. **The buyer won't deal during a pursuit.** Proposed yes, because it gives the chase a point. Without it the run is grab and drive straight to the dock.
+4. **Zombie rooms.** Proposed off.
+5. **The plane.** Proposed a twin-prop from Sketchfab, falling back to the Little Bird. Should players be able to shoot it down (a Stinger lock, so the drop comes early and scattered)? Proposed not in the first version.
+
 ## Risks
 
 | Risk | Why it matters | What we do |
