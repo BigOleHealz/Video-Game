@@ -1072,6 +1072,71 @@ The owner's pick (2026-12-04): ramps placed around the city that pay cash for a 
 
 **Rough size.** About 5 to 7 days for one thread, in two PRs. Stunts (ramp collision prototype, table, state machine, server hook, banner and camera, map icons, tests, screenshots): 2 to 3 days. Races (gate math, race server, messages, instanced rings, HUD and phone buttons, four routes, e2e and screenshots): 3 to 4 days. Risk: medium. The ramp-as-ground collision and prediction is the only unknown; routes through the air need playtesting for fairness; and the protocol bump will conflict with sibling threads, so the message types and version are taken last on a fresh rebase.
 
+### Player bounties (spec, not built)
+
+The owner asked for a spec on 2026-12-04 (idea 1 of the "cheap wins" list). **Spec only. Nothing here is built until the owner says go.**
+
+**Idea.** In a Free Roam room the player who is winning gets hunted. Kill streaks and kill totals put a cash bounty on someone's head, the bounty grows while they stay alive, everyone sees who it is and where, and whoever kills them collects it. It is a catch-up mechanic as much as a reward: the leader becomes the target.
+
+**Where it runs.** Free Roam rooms only (`mode === 'free'`, including the military start). Zombie rooms are off: kills there are zombies and the points shop already pays. Needs at least `BOUNTY_MIN_PLAYERS` (2) humans in the room, or there is nobody to claim it.
+
+**Gameplay loop**
+1. A player's **streak** is player kills since they last died (NPC and animal kills don't count, so nobody farms pedestrians). Player kills are those `Room.tallyOf(attacker).kills++` already counts, taken in the same `combat.onDeath` hook.
+2. At **3 streak kills** (`BOUNTY_STREAK_START`) a bounty is placed on them: $1,000 to start. Each further kill adds $500, and each minute alive on the board adds $100, capped at $10,000 (`BOUNTY_CAP`). All numbers are constants in `shared/bounty.ts`.
+3. Only one **top bounty** is public at a time (the largest). Others that qualify are kept silently and take over when the top one is claimed or the holder leaves. This keeps one clear target and one marker.
+4. **Everyone** gets an announcement banner ("BOUNTY: Dana, $1,500") and sees a marker on the minimap and full map and a gold skull-and-arrow over the target in the world. The target gets a warning toast ("You have a bounty: $1,500") and a HUD chip with the amount, and is **not** shown their own marker.
+5. **Claim:** whoever kills the target is paid the whole amount by the server, with a banner for the room ("Dana claimed Sam's $1,500 bounty"). Kills by explosion, car, fall or fire credit the attacker through the same `attacker` id combat already tracks, so they count. A death with no player attacker (suicide, drowning, NPC, zombie) pays nothing and **clears** the bounty.
+6. **Survive:** the target can also lose the bounty by leaving the room (it vanishes, no payout) or by dying to nobody. There is no payout for surviving in v1 (see open questions).
+7. A claimed bounty resets the target's streak, and the claimer starts their own streak at 1, so a revenge chain is natural.
+
+**Anti-abuse**
+- **No bounty trading.** The claimer can't be the target's friend-list entry or the same account (a signed-in player's friends are known to the server): a kill on a friend pays nothing and the bounty stays. Same account on two sockets is already refused by room joins.
+- **Spawn and respawn protection** already exist; kills inside them don't count toward the streak.
+- **Kill-trading cooldown:** the same victim killed again by the same attacker within 60 s doesn't add to a streak or place a bounty (stops two friends farming each other).
+- **Min lifetime:** a bounty can't be claimed in the first 10 s after placement, so a kill that places it and a teammate's kill in the same breath don't double-pay.
+- Cash is paid through the existing economy (`Economy.pay`) and so through the account `Wallet`; the bounty money is **new money** in v1 (not taken from the target), which is simplest and keeps targets from going negative. See open question 3.
+
+**Controls and phone.** There are **no new controls**. Bounties are information, not an action, so nothing needs a phone button.
+- Banners and the target chip are text/HUD only. Any hint that names a key goes through `input-hints.ts` (`pressHint`), though none is planned. The map marker works on touch exactly like the existing minimap (tap MAP to open the full map).
+- The HUD chip is small (top centre under the wanted stars) and has to clear the iPhone notch and the PUBG-style controls: it sits in the safe area, not over the thumb zones. Checked on a phone-sized viewport.
+
+**Server and network design** (Online-ready rules apply)
+- `server/src/bounties.ts`, a room-owned `Bounties` class like `Drinks`: `streak` per player id, `board` (candidates with their amount and `placedAt` tick), and the public `top`. It takes `{ pay(id, amount), isFriend(a, b), now(): tick }` in its constructor, so no process globals. A `dispose()` is added to the room's disposal path.
+- **Hooks into existing code:** `combat.onDeath` in `Room` (already there for tallies) calls `bounties.killed(victim, attacker, tick)`; `Room.removePlayer` calls `bounties.left(id)`. Nothing else changes in combat.
+- **Growth** runs from the existing once-per-second step, not every tick. No database or network calls in the tick (rule 7). Bounties are **session-only**: not saved to accounts. Only the cash paid out goes through the `Wallet`.
+- **Message:** one new server-to-client message, `BountyState`, appended at the **next free message type taken last, on a fresh rebase** (siblings are adding messages and a protocol bump too; today's highest is 32 `Topple`, `Join` is 64). Body: `kind u8` (0 = state, 1 = claimed, 2 = cleared), `target u16` (0 = none), `amount u32`, and for claimed also `killer u16`. Sent to the whole room on change only (placement, growth each ~5 s while a bounty is live, claim, clear) and as a **baseline to a joiner**. Round-trip test in `shared/net`. Names are not on the wire: the client resolves ids through the roster it already has (rule 6, no strings in the snapshot).
+- **Marker position:** none sent. The client already interpolates every player in range from snapshots, so the marker follows the target. For a target out of snapshot range, the full map needs a position, so `BountyState` carries a coarse `x i16 / z i16` (4 m cells, refreshed each growth update, about 3 s stale), enough for a map pin and an arrow at the screen edge.
+- **Authority:** the client never says who claimed what; the server decides from the kill. A forged message does nothing (the client sends none).
+- **Tick cost:** one map lookup per player death and a loop over at most a handful of board entries once per second. Immeasurable against the budget, but a `perf:server` run with 10 bots is part of the PR.
+
+**Client**
+- `client/src/bounty-view.ts`, a world-session system that disposes with the world (rule 8): handles `BountyState`, draws the in-world marker (a billboard sprite from the existing HUD marker atlas, no new texture), adds the pin to the map (`map-ui.ts` already draws pins; a `bountyTarget` is one more layer, recoloured gold), and drives the banners and chip through `hud.ts`'s toast.
+- Marker occlusion: shown through walls with a distance fade (the point is to find them), capped to one sprite so it adds one draw call.
+- The banner reuses the toast; the claim banner is longer and uses the cash colour.
+- Sound: a short sting on placement and a till bell on claim, reusing existing CC0 samples if one fits. Any new sample is added to `CREDITS.md`.
+
+**Assets.** None new. One sprite from the existing atlas, one HUD chip in CSS, existing audio. No models, so no new texture memory and no change to the asset manifest.
+
+**Performance.** One marker sprite and one map pin: well under one draw call to the Low budget (the spawn view stays under the 300 cap and main under 270). No lights are added (`lightKeyChanges` stays 0). No budget is raised. Medium first-download size is unchanged (no new assets). Server cost is above.
+
+**Tests**
+- Shared: constants, the amount curve (`bountyAt(streak, secondsAlive)` monotonic and capped), the codec round trip for every kind, truncation and a bad kind.
+- Server (`bounties.test.ts`, `room.test.ts`): a streak of 3 places $1,000; each kill adds $500; time adds $100 a minute; the cap holds; a claim pays once and clears the board; an NPC kill doesn't count; a friend kill pays nothing; a repeat victim inside 60 s doesn't count; a target who leaves clears it; the next-largest bounty takes over; zombie rooms never run it; a joiner receives the baseline; a death with no attacker clears without paying.
+- E2E: two real clients (plus a bot for the third kill): the bounty banner appears on both, the marker shows on the non-target and not on the target, the kill pays the claimer's cash and the claim banner shows. Screenshots: marker in the world, minimap pin, full map, target warning chip, claim banner, and all of it on a phone viewport.
+
+**Open questions for the owner (recommended answers first)**
+1. **Trigger:** 3-kill streak (recommended) or most kills in the room? A streak rewards skill in the moment; "most kills" makes one early leader a target forever. Recommended: streak, and a second tier for the room's overall kill leader later if wanted.
+2. **Who sees the marker:** everyone, including the target's friends (recommended, simplest), or only non-friends?
+3. **Where the money comes from:** new money (recommended, so the target never loses cash and there is no griefing) or taken from the target's wallet (more tension, more complaints)?
+4. **Survival reward:** none in v1 (recommended). A payout to a target who survives five minutes is a good follow-up but invites hiding in a boat or a locked room.
+5. **Hiding:** should a bounty target be revealed even in the casino, a mansion or on the military base? Recommended: yes, marker always on, since an unkillable hiding place would break the game. (Casino and base protections stay.)
+6. **Police stars:** keep bounty and heat separate (recommended). A claim is a normal murder for the police system.
+7. **Cap:** is $10,000 right against the other money sources (bank heist, safes, casino)? Recommended: start at that and tune after a play test.
+8. **Opt-out:** a "bounties on/off" room setting is not planned. Recommended: no, they are part of Free Roam.
+
+**Rough size.** About one to one and a half days for one thread: shared constants and codec with the protocol bump (two hours); the server `Bounties` class, room hooks and tests (half a day); the client marker, map pin, HUD chip and banners with phone checks (half a day); the e2e and screenshots (two hours). **Risk is low.** No new assets and no per-tick cost. The one real risk is the message type and protocol number clashing with the sibling threads' work (races, armored truck, photo mode and skydiving), so take the number last on a fresh rebase.
+
+
 ## Risks
 
 | Risk | Why it matters | What we do |
