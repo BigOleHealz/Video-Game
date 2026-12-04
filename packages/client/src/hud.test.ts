@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ammoLine, crosshairShown, flightLines, fuelLabel } from './hud';
+import { ammoLine, crosshairShown, flightLines, fuelLabel, tankClock } from './hud';
 
 describe('fuel readout', () => {
   it('shows the tank, never 0% while there is any left, and the fill at a pump', () => {
@@ -47,5 +47,14 @@ describe('ammo readout', () => {
     expect(ammoLine(9, 12, undefined, 'SIDEARM')).toBe('<span>9</span>/ 12 SIDEARM');
     expect(ammoLine(9, 12, 36, 'SIDEARM')).toBe('<span>9</span>/ 36 SIDEARM');
     expect(ammoLine(0, 12, 0, 'SIDEARM')).toBe('<span>0</span>NO AMMO · BUY MORE SIDEARM');
+  });
+});
+
+describe('the scuba tank gauge', () => {
+  it('reads the time left as minutes and seconds, rounded up so it never shows 0:00 with air left', () => {
+    expect(tankClock(300)).toBe('5:00');
+    expect(tankClock(59.2)).toBe('1:00');
+    expect(tankClock(0.4)).toBe('0:01');
+    expect(tankClock(0)).toBe('0:00');
   });
 });

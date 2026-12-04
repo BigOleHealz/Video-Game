@@ -5,7 +5,7 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage } from './codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type Message } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS, FISH } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -316,6 +316,25 @@ describe('codec', () => {
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     expect(decoded.vehicles.map((v) => v.wreckAge)).toEqual([12.5, WRECK_AGE_MAX, undefined, undefined, 0]);
     expect(decoded.vehicles[4]!.id).toBe(53);
+  });
+
+  it('round-trips the scuba tank exactly, costs nothing while it is full, and leaves breath alone', () => {
+    const base = { x: 50, y: -3.4, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 1 };
+    const snap = (players: object[]): Message => ({ type: MessageType.Snapshot, tick: 1, ack: 1, players: players as never[], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] });
+    const full = encode(snap([{ id: 5, ...base, scuba: true }]));
+    const low = encode(snap([{ id: 5, ...base, scuba: true, tankAir: 123 + 7 / 60 }, { id: 6, ...base, air: 3.5, tankAir: 0 }, { id: 7, ...base }]));
+    expect(low.byteLength - 3 * (full.byteLength - encode(snap([])).byteLength) - encode(snap([])).byteLength).toBe(4);
+    const decoded = decode(low);
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const [a, b, c] = decoded.players;
+    expect(a?.tankAir).toBe(Math.round((123 + 7 / 60) * 60) / 60);
+    expect(a?.air).toBeUndefined();
+    expect(b?.tankAir).toBe(0);
+    expect(b?.air).toBe(3.5);
+    expect(c?.tankAir).toBeUndefined();
+    const again = decode(full);
+    if (again.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(again.players[0]?.tankAir).toBeUndefined();
   });
 
   it('round-trips swim state exactly, and a boat\'s model', () => {

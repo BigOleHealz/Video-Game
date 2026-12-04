@@ -858,6 +858,7 @@ A dark, branching tunnel network bored into the reef wall, separate from the Arc
   - **Empty tank.** The diver falls back on their own 25 s breath, then the existing out-of-breath rule (carried up in open water, along the graph to a pocket or exit in the cave). Still nobody drowns.
   - **Wire.** The tank level rides like `air` does, quantised, and only while it isn't full, so a full-tank diver costs nothing extra. It is a snapshot change, so the protocol is bumped (and the PR is labelled `full-ci`, since it touches prediction). Prediction runs the same drain, so the gauge never snaps.
   - **HUD.** A tank gauge beside the breath bar, with a warning pulse and a low-air beep under 20%. It shows on phones too (no new button).
+  - **Status (built, `finite-tank-air`, protocol 120):** `TANK_AIR` 300 s in `shared/swim.ts`, 1.5x below 30 m, 10x refill at the surface, on land and aboard a vehicle. The level is `tankAir` on the player, on a 1/60 s grid, sent as two bytes only while it isn't full (the breath word's top bit says so). The HUD has the gauge with the time left, and a wrist-computer beep under 20%. Not yet: refilling in a cave's air pocket (it comes with the pockets), and the e2e that times the wreck and Arches dives.
   - **Existing sites.** The shipwreck (43 m) and the Arches (41 m) become timed dives as well. 5 minutes covers either one with room to spare, which the e2e checks.
 
 **Darkness and the dive light**

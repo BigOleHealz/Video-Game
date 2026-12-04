@@ -4,12 +4,13 @@ import { Simulation } from './sim';
 import { TICK_DT } from './constants';
 import { Buttons, MoveMode } from './movement';
 import type { InputCommand } from './input';
-import { BREATH, FIN_BOOST, CLIMB_TICKS, PUSH_TICKS, SWIM_DRAFT, SWIM_REST_Y, SWIM_SPEED, VAULT_TICKS, startSwimming, swimDepth } from './swim';
+import { BREATH, TANK_AIR, TANK_DEEP, TANK_DEEP_RATE, TANK_REFILL, FIN_BOOST, CLIMB_TICKS, PUSH_TICKS, SWIM_DRAFT, SWIM_REST_Y, SWIM_SPEED, VAULT_TICKS, startSwimming, swimDepth } from './swim';
 import { SEAWALL_THICKNESS, seabedY, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 import { CITY_WITH_BASE, MILITARY_ISLAND } from './world/military';
 import { MAINLAND_LAND } from './world/mainland';
 import { Predictor } from './prediction';
+import { decode, encode, MessageType } from './net/codec';
 
 beforeAll(() => initPhysics());
 
@@ -166,14 +167,71 @@ describe('swimming', () => {
     sim.dispose();
   });
 
-  it('on scuba stays down as long as it likes: the tank breathes', () => {
+  it('on scuba breathes from the tank: far longer than a breath, and the tank runs down a second a second', () => {
     const { sim, run } = intoWater();
     run(east(), 150);
     sim.players.get(1)!.scuba = true;
-    const p = run(still(Buttons.Dive), Math.round((BREATH * 3) * 30));
+    const ticks = Math.round(BREATH * 3 * 30);
+    const p = run(still(Buttons.Dive), ticks);
     expect(p.surfacing).toBeUndefined();
     expect(p.air).toBeUndefined();
     expect(swimDepth(p)).toBeGreaterThan(1);
+    // The first tick or so is the duck under; from there every tick is a thirtieth of a second of air.
+    expect(p.tankAir).toBeGreaterThan(TANK_AIR - ticks / 30 - 0.01);
+    expect(p.tankAir).toBeLessThan(TANK_AIR - ticks / 30 + 0.5);
+    sim.dispose();
+  });
+
+  it('an empty tank puts the diver back on their own breath, then carries them up; nobody drowns', () => {
+    const { sim, run } = intoWater();
+    run(east(), 150);
+    const me = sim.players.get(1)!;
+    me.scuba = true;
+    run(still(Buttons.Dive), 60);
+    me.tankAir = 1;
+    let p = run(still(Buttons.Dive), 45);
+    expect(p.tankAir).toBe(0);
+    expect(p.air).toBeLessThan(BREATH);
+    expect(p.surfacing).toBeUndefined();
+    p = run(still(Buttons.Dive), Math.round((BREATH + 1) * 30));
+    expect(p.surfacing).toBe(true);
+    p = run(still(), 300);
+    expect(swimDepth(p)).toBe(0);
+    expect(p.surfacing).toBeUndefined();
+    sim.dispose();
+  });
+
+  it('fills the tank at the surface, on land and aboard, ten times as fast as it empties', () => {
+    const { sim, run } = intoWater();
+    run(east(), 150);
+    const me = sim.players.get(1)!;
+    me.scuba = true;
+    me.tankAir = 100;
+    let p = run(still(), 30);
+    expect(swimDepth(p)).toBe(0);
+    expect(p.tankAir).toBeCloseTo(100 + TANK_REFILL, 5);
+    p = run(still(), Math.round(((TANK_AIR - 100) / TANK_REFILL) * 30));
+    expect(p.tankAir).toBeUndefined();
+    sim.dispose();
+
+    const land = world(0, 0);
+    land.sim.players.get(1)!.tankAir = 100;
+    expect(land.run(still(), 30).tankAir).toBeCloseTo(100 + TANK_REFILL, 5);
+    land.sim.dispose();
+  });
+
+  it('keeps the tank on its grid: a tick of drain or refill is a whole number of sixtieths', () => {
+    for (const rate of [1, TANK_DEEP_RATE, TANK_REFILL]) expect(Number.isInteger(Math.round(rate * TICK_DT * 60 * 1e6) / 1e6)).toBe(true);
+    expect(TANK_AIR * 60).toBeLessThan(0xffff);
+    expect(TANK_DEEP).toBeGreaterThan(0);
+  });
+
+  it('drops the tank level when a state without it overwrites the player (a snapshot of a full tank)', () => {
+    const sim = new Simulation(CITY);
+    sim.setPlayer(1, { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, tankAir: 12 });
+    expect(sim.players.get(1)!.tankAir).toBe(12);
+    sim.setPlayer(1, { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    expect(sim.players.get(1)!.tankAir).toBeUndefined();
     sim.dispose();
   });
 
@@ -280,6 +338,36 @@ describe('swimming', () => {
     for (const input of inputs.slice(0, 25)) server.sim.applyInput(1, input, TICK_DT);
     const before = { ...client.players.get(1)! };
     predictor.reconcile({ ...server.sim.players.get(1)! }, [], inputs[24]!.seq);
+    expect(client.players.get(1)).toEqual(before);
+    server.sim.dispose();
+    client.dispose();
+  });
+
+  it('predicts the tank through a snapshot as it crosses the wire: the gauge never snaps, even as it runs dry', () => {
+    const server = intoWater();
+    server.run(east(), 150);
+    Object.assign(server.sim.players.get(1)!, { scuba: true, tankAir: 0.5 });
+    const client = new Simulation(CITY);
+    client.setPlayer(1, { ...server.sim.players.get(1)! });
+    const predictor = new Predictor(client, 1);
+    let seq = 1000;
+    const inputs: InputCommand[] = [];
+    for (let i = 0; i < 60; i++) {
+      const input = { seq: ++seq, ...still(Buttons.Dive) };
+      inputs.push(input);
+      predictor.apply(input);
+    }
+    for (const input of inputs.slice(0, 35)) server.sim.applyInput(1, input, TICK_DT);
+    const before = { ...client.players.get(1)! };
+    expect(before.tankAir).toBe(0);
+    expect(before.air).toBeLessThan(BREATH);
+    // What the client gets is the server's state after the codec.
+    const sent = server.sim.players.get(1)!;
+    const wire = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [{ id: 1, x: sent.x, y: sent.y, z: sent.z, vx: sent.vx, vz: sent.vz, yaw: sent.yaw, vehicle: 0, health: 100, weapon: 0, ammo: 0, reloading: false, down: false, mode: sent.mode!, scuba: true, ...(sent.air !== undefined ? { air: sent.air } : {}), ...(sent.tankAir !== undefined ? { tankAir: sent.tankAir } : {}) }], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (wire.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const got = wire.players[0]!;
+    expect(got.tankAir).toBe(sent.tankAir);
+    predictor.reconcile({ ...sent }, [], inputs[34]!.seq);
     expect(client.players.get(1)).toEqual(before);
     server.sim.dispose();
     client.dispose();

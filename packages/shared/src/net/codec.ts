@@ -140,7 +140,9 @@ export interface PlayerSnapshot {
   mode?: number;
   air?: number;
   surfacing?: boolean;
-  /** Wearing a scuba set: everyone draws the tank and mask, and the wearer never runs out of air. */
+  /** Seconds of air left in the scuba tank (swim.ts). Left out when full. */
+  tankAir?: number;
+  /** Wearing a scuba set: everyone draws the tank and mask, and the wearer breathes from the tank while it has air. */
   scuba?: boolean;
   move?: number;
   side?: number;
@@ -530,9 +532,15 @@ export function snapPlayerToWire(p: { x: number; y: number; z: number; vx: numbe
   p.yaw = yawFrom(quantYaw(p.yaw));
 }
 
-/** The sim keeps breath on this grid (swim.ts), so it crosses the wire exactly. */
+/** The sim keeps breath on this grid (swim.ts), so it crosses the wire exactly. Breath takes the word's low 15 bits. */
 const AIR_SCALE = 1200;
-const AIR_FULL = 0xffff;
+const AIR_FULL = 0x7fff;
+/** The word's top bit: the scuba tank isn't full, and its level follows at the end of the player's record. */
+const TANK_BIT = 0x8000;
+/** Sixtieths of a second of tank air (swim.ts quantizeTank). */
+const TANK_SCALE = 60;
+const TANK_BYTES = 2;
+const hasTank = (p: { tankAir?: number }): boolean => p.tankAir !== undefined;
 
 function writeSwim(view: DataView, o: number, p: PlayerSnapshot): number {
   // Mode in bits 0-1 and 5 (0..7), surfacing in bit 2, side (or the dive's phase) in bits 3-4, riding in bit 6, scuba worn in bit 7.
@@ -540,7 +548,7 @@ function writeSwim(view: DataView, o: number, p: PlayerSnapshot): number {
   view.setUint8(o++, (mode & 3) | ((mode & 4) << 3) | (p.surfacing ? 4 : 0) | (((p.side ?? 0) & 3) << 3) | (p.ride ? RIDING : 0) | (p.scuba ? SCUBA : 0));
   view.setUint8(o++, Math.max(0, Math.min(255, p.move ?? 0)));
   view.setUint8(o++, Math.max(0, Math.min(255, p.push ?? 0)));
-  view.setUint16(o, p.air === undefined ? AIR_FULL : Math.max(0, Math.min(AIR_FULL - 1, Math.round(p.air * AIR_SCALE)))); o += 2;
+  view.setUint16(o, (p.air === undefined ? AIR_FULL : Math.max(0, Math.min(AIR_FULL - 1, Math.round(p.air * AIR_SCALE)))) | (hasTank(p) ? TANK_BIT : 0)); o += 2;
   if (!p.ride) return o;
   view.setUint8(o++, p.ride & 0xff);
   view.setUint8(o++, (p.airborne ? 1 : 0) | (p.fakie ? 2 : 0) | (((p.grind ?? 0) & 3) << 2) | (((p.trick ?? 0) & 3) << 4) | (p.takeoff !== undefined ? 0x40 : 0));
@@ -575,7 +583,10 @@ function readSwim(view: DataView, o: number, p: PlayerSnapshot): [number, boolea
   const bits = view.getUint8(o++);
   const move = view.getUint8(o++);
   const push = view.getUint8(o++);
-  const air = view.getUint16(o); o += 2;
+  const word = view.getUint16(o); o += 2;
+  const air = word & AIR_FULL;
+  // Until the level is read at the end of the record, the field marks that it follows.
+  if (word & TANK_BIT) p.tankAir = 0;
   const mode = (bits & 3) | ((bits >> 3) & 4);
   if (mode) p.mode = mode;
   if (bits & 4) p.surfacing = true;
@@ -612,7 +623,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
   else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
   else if (message.type === MessageType.SetLook || message.type === MessageType.Looks || message.type === MessageType.OwnerUnlock) size += lookSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + message.players.filter((p) => p.jetpack).length * JET_FUEL_BYTES + message.players.filter(jetFlying).length * JET_VY_BYTES + message.players.filter(hasWing).length * (WING_BYTES + WING_JET_FLAG_BYTES) + message.players.filter(hasJet).length * WING_JET_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.squashed?.length ?? 0) * 2 + 1 + (message.splatted?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES + droneBytes(message.drones) + magBytes(message.mags);
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + message.players.filter((p) => p.jetpack).length * JET_FUEL_BYTES + message.players.filter(jetFlying).length * JET_VY_BYTES + message.players.filter(hasWing).length * (WING_BYTES + WING_JET_FLAG_BYTES) + message.players.filter(hasJet).length * WING_JET_BYTES + message.players.filter(hasTank).length * TANK_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.squashed?.length ?? 0) * 2 + 1 + (message.splatted?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES + droneBytes(message.drones) + magBytes(message.mags);
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -729,6 +740,9 @@ export function encode(message: Message): ArrayBuffer {
       }
       if (hasJet(p)) {
         view.setUint16(o, Math.max(0, Math.min(0xffff, p.wingFuel ?? 0))); o += 2;
+      }
+      if (hasTank(p)) {
+        view.setUint16(o, Math.max(0, Math.min(0xffff, Math.round(p.tankAir! * TANK_SCALE)))); o += 2;
       }
     }
     if (message.vehicles.length > 255) throw new ProtocolError('too many vehicles in one snapshot');
@@ -1118,6 +1132,10 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
           player.wingThrottle = jets - 1;
           player.wingFuel = view.getUint16(o); o += 2;
         }
+      }
+      if (hasTank(player)) {
+        need(TANK_BYTES + (count - 1 - i) * PLAYER_BYTES);
+        player.tankAir = view.getUint16(o) / TANK_SCALE; o += 2;
       }
       players.push(player);
     }

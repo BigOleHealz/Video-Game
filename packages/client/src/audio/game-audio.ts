@@ -1,4 +1,4 @@
-import { CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, ROBOT_SHOT_PERIOD, TICK_DT, WATER_LEVEL, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
+import { TANK_LOW, CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, ROBOT_SHOT_PERIOD, TICK_DT, WATER_LEVEL, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
 import { Chain, type Bus } from './chain';
 import { robotSlot } from './robot-cadence';
 import { ClubMusic } from './club-music';
@@ -14,6 +14,7 @@ import { JetWingSounds, type JetWingSound } from './jet-wing-sound';
 import { JetpackSounds, type JetpackSound } from './jetpack-roar';
 import { JetSounds, type JetSound } from './jets';
 import { LockTone } from './lock-tone';
+import { TankAlarm } from './tank-alarm';
 import { ballHitBuffer, crowdBuffer, sandThudBuffer, whistleBuffer } from './volley-sounds';
 import { EngineSounds, type CarSound } from './engines';
 import { StepTracker, type Walker } from './footsteps';
@@ -135,6 +136,8 @@ export interface AudioFrame {
   /** The F-35 pilot's seeker (0 searching, 1 acquiring, 2 locked), and whether a missile is coming at us: the cockpit's tones. */
   lock?: 0 | 1 | 2;
   incoming?: boolean;
+  /** Breathing from the scuba tank under water: how full it is, 0..1 (the dive computer's low-air alarm). Left out otherwise. */
+  tankAir?: number | undefined;
   /** Someone's seeker on the vehicle we're in (lock-hud.ts WarnLevel): 1 looking, 2 locked, 3 a missile tracking us. */
   warning?: 0 | 1 | 2 | 3;
   /** The F-35Bs about, for the engine's roar. */
@@ -226,6 +229,7 @@ export class GameAudio {
   private jetpackSounds: JetpackSounds | null = null;
   private jets: JetSounds | null = null;
   private lockTone: LockTone | null = null;
+  private tankAlarm: TankAlarm | null = null;
   private rockets: RocketSounds | null = null;
   private flames: RocketSounds | null = null;
   /** Our own player id, from the latest snapshot (our flames are heard without travel time). */
@@ -342,6 +346,7 @@ export class GameAudio {
     this.jetpackSounds = new JetpackSounds(this.bus, this.bank);
     this.jets = new JetSounds(this.bus, this.bank);
     this.lockTone = new LockTone(this.bus);
+    this.tankAlarm = new TankAlarm(this.bus);
     this.rockets = new RocketSounds(this.bus, this.bank, ROCKET_LOOP(ROCKET_SPEED));
     this.flames = new RocketSounds(this.bus, this.bank, {
       name: 'flamethrower', max: 2, range: 90, profile: PROFILES.flame, speed: 0, attack: 0.45, lazy: ['flamethrower', 'flame-ignite', 'flame-tail'],
@@ -1202,6 +1207,7 @@ export class GameAudio {
     this.jetpackSounds?.update(frame.jetpacks ?? [], frame.listener);
     this.jets?.update(frame.jets ?? [], frame.listener);
     this.lockTone?.update(frame.lock ?? 0, frame.warning ?? (frame.incoming ? 3 : 0), frame.dt);
+    this.tankAlarm?.update(frame.tankAir, TANK_LOW, frame.dt);
     this.rockets?.update(frame.rockets ?? [], frame.listener);
     this.flames?.update(frame.flames ?? [], frame.listener);
     this.gunBursts?.update(frame.listener);
@@ -1288,6 +1294,7 @@ export class GameAudio {
     this.jetpackSounds?.dispose();
     this.jets?.dispose();
     this.lockTone?.dispose();
+    this.tankAlarm?.dispose();
     this.rockets?.dispose();
     this.flames?.dispose();
     this.gunBursts?.dispose();

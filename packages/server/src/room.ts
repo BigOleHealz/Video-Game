@@ -1078,6 +1078,7 @@ export class Room {
       if (s.air !== undefined) snap.air = s.air;
       if (s.surfacing) snap.surfacing = true;
       if (s.scuba) snap.scuba = true;
+      if (s.tankAir !== undefined) snap.tankAir = s.tankAir;
       if (s.jetpack) {
         snap.jetpack = true;
         if (s.jetFuel !== undefined) snap.jetFuel = s.jetFuel;
