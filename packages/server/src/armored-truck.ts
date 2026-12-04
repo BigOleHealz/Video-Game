@@ -6,7 +6,7 @@ import {
   CHEETAH,
   isDead,
   MessageType,
-  POLICE_LOOK,
+  GUARD_LOOK,
   SECOND_TICKS,
   TICK_DT,
   TRUCK_BAG_VALUE,
@@ -44,7 +44,7 @@ export interface TruckHooks {
   /** Pays a player (a grabbed bag is cash in hand at once: no drop-off). */
   give(id: number, amount: number, reason: string): void;
   /** Puts a guard on foot at (x, z), posted there; returns their id. */
-  guard(x: number, z: number, yaw: number, tick: number): number;
+  guard(x: number, z: number, yaw: number, tick: number, look: number): number;
   /** Moves the living guards' post. */
   repost(ids: readonly number[], x: number, z: number): void;
   /** Takes a guard off the street (the run is over); a dead one is left to the police's own clean-up. */
@@ -246,7 +246,8 @@ export class ArmoredTruck {
     }
     const id = ARMORED_TRUCK_ID_BASE + (this.run++ % ARMORED_TRUCK_IDS);
     this.sim.vehicles.delete(id);
-    this.traffic.spawnOwned(id, lane, s, goal, 1 + POLICE_LOOK);
+    // The driver's one of the firm's guards (an officer in its uniform).
+    this.traffic.spawnOwned(id, lane, s, goal, 1 + GUARD_LOOK);
     this.sim.locked.add(id);
     this.vehicle = id;
     this.phase = TruckPhase.Driving;
@@ -295,7 +296,8 @@ export class ArmoredTruck {
       const side = i === 0 ? 1 : -1;
       const x = v.x + fz * side * (CHEETAH.halfWidth + 0.7) + fx * 0.6;
       const z = v.z - fx * side * (CHEETAH.halfWidth + 0.7) + fz * 0.6;
-      this.guards.push(this.hooks.guard(x, z, v.yaw, tick));
+      // One of each of the firm's two uniforms (police.ts POLICE_LOOKS bodies), so the pair aren't twins.
+      this.guards.push(this.hooks.guard(x, z, v.yaw, tick, i));
     }
     // A wreck's back is open already.
     if (v.wrecked) this.open(v, tick);

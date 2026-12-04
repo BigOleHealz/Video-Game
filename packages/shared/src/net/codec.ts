@@ -302,6 +302,16 @@ export interface VehicleSnapshot {
 export const LUCERO_LOOK = 112;
 /** Officers ride in the pedestrian list with `look` from here up (an index into the police cast above it). */
 export const POLICE_LOOK = 128;
+/**
+ * The cash truck's guards (and its driver) are officers to every rule, but wear the security firm's uniform: their
+ * `look` runs from here, GUARD_LOOK + the body (below the infected's 192, so they're officers everywhere).
+ */
+export const GUARD_LOOK = 160;
+const GUARD_LOOK_END = 192;
+/** Whether an officer's `look` is a cash truck guard's. */
+export const isGuardLook = (look: number): boolean => look >= GUARD_LOOK && look < GUARD_LOOK_END;
+/** An officer's body (police or guard): the index into that cast. */
+export const officerBody = (look: number): number => look - (isGuardLook(look) ? GUARD_LOOK : POLICE_LOOK);
 
 export interface PedSnapshot {
   id: number;

@@ -42,4 +42,6 @@ civilian-30.glb  business-male-05    (player body)
 civilian-31.glb  male-adult-04       (player body)
 civilian-32.glb  male-adult-10       (player body)
 civilian-33.glb  male-adult-15       (player body: Hasidic, rebuilt by tools/rig/hasidic.py with a new coat, beard, peyos and tzitzit)
+civilian-34.glb  security-male-01    (cash truck guards: repainted in the fictional Bayvault uniform, navy BV shoulder patches, chest tab and back print)
+civilian-35.glb  security-female-01  (cash truck guards: vest recoloured grey, navy cap, Bayvault prints in place of SECURITY)
 

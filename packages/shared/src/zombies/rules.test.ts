@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bodyFromLook, runnerShare, ZOMBIE_DAMAGE, zombieBite, zombieHealthScale, zombieMaxAlive, zombieSpawnEvery, zombieWalkSpeed, ZOMBIE_BREATHER_TICKS, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_MAX_ALIVE, ZOMBIE_OVER_TICKS, ZOMBIE_POLICE_BODY, zombieBody, zombieLook, zombiesInWave, ZombieWaves } from './rules';
-import { POLICE_LOOK } from '../net/codec';
+import { GUARD_LOOK, isGuardLook, officerBody, POLICE_LOOK } from '../net/codec';
 
 /** Runs the waves with `alive` zombies on the street and everyone spawned at once dying as soon as it can. */
 function play(waves: ZombieWaves, from: number, until: number, up = 1): { tick: number; alive: number; spawned: number; cleared: number[] } {
@@ -131,6 +131,15 @@ describe('zombie looks', () => {
       expect(zombieBody(z)).toBe(look);
     }
     for (const n of [0, 1]) expect(zombieBody(zombieLook(bodyFromLook(POLICE_LOOK + n)))).toBe(ZOMBIE_POLICE_BODY + n);
+    // A cash truck guard is an officer underneath: bitten, they rise in that body's officer form.
+    for (const n of [0, 1]) {
+      expect(isGuardLook(GUARD_LOOK + n)).toBe(true);
+      expect(isGuardLook(POLICE_LOOK + n)).toBe(false);
+      expect(officerBody(GUARD_LOOK + n)).toBe(n);
+      expect(officerBody(POLICE_LOOK + n)).toBe(n);
+      expect(zombieBody(zombieLook(bodyFromLook(GUARD_LOOK + n)))).toBe(ZOMBIE_POLICE_BODY + n);
+    }
+    expect(GUARD_LOOK).toBeLessThan(ZOMBIE_LOOK);
     // Every body fits the snapshot's one byte.
     expect(zombieLook(999)).toBeLessThanOrEqual(255);
   });

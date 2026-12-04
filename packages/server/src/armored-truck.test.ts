@@ -5,6 +5,8 @@ import {
   carClassIndex,
   Buttons,
   ChargeHold,
+  GUARD_LOOK,
+  isGuardLook,
   HEAT_POINTS,
   initPhysics,
   isArmoredTruckId,
@@ -114,6 +116,32 @@ describe('armored truck', () => {
     const guards = [...room.police.officers.values()].filter((o) => o.guard && o.health > 0);
     expect(guards).toHaveLength(TRUCK_GUARDS);
     expect(truck.foe(v.x, v.z)).toBe(shooter);
+  });
+
+  it('dresses its driver and guards as the firm\'s guards on the wire, not as police', () => {
+    const { room, truck, run, depart } = setup();
+    room.addPlayer();
+    const v = depart();
+    expect(v.occupant).toBe(1 + GUARD_LOOK);
+    v.flats = Wheel.RearLeft | Wheel.RearRight;
+    run(S);
+    expect(truck.phase).toBe(TruckPhase.Stopped);
+    const sent = room.police.snapshot();
+    const guards = sent.filter((p) => room.police.officers.get(p.id)?.guard);
+    expect(guards).toHaveLength(TRUCK_GUARDS);
+    for (const g of guards) expect(isGuardLook(g.look)).toBe(true);
+    // One of each uniform, not twins.
+    expect(new Set(guards.map((g) => g.look)).size).toBe(TRUCK_GUARDS);
+    // With nobody to fight they stand by the truck facing the street, not its side.
+    run(3 * S);
+    for (const g of guards) {
+      const o = room.police.officers.get(g.id)!;
+      const out = { x: o.x - v.x, z: o.z - v.z };
+      expect(-Math.sin(o.yaw) * out.x - Math.cos(o.yaw) * out.z).toBeGreaterThan(0.5 * Math.hypot(out.x, out.z));
+    }
+    // A patrol officer still wears the police uniform.
+    const cop = room.police.deploy(0, v.x + 30, v.z, 0, room.tick);
+    expect(isGuardLook(room.police.snapshot().find((p) => p.id === cop)!.look)).toBe(false);
   });
 
   it('shrugs off most gunfire and puts the attacker on the police record', () => {
