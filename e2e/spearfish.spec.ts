@@ -4,7 +4,7 @@ import { expect as baseExpect, test, type BrowserContext, type Page } from './fi
 const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own: no traffic, pedestrians, police or sea life (a shark would make it a different test), and players
-// start on the East Quay jetty head (x 85..90, z -428..-423), facing the reef to the east (yaw -π/2 looks down +x).
+// start on the East Quay jetty head's south edge (x 85..97.5, z -428..-423; the fish stall is on the north edge), facing the reef to the east (yaw -π/2 looks down +x).
 const PORT = 8798;
 const SERVER = `http://127.0.0.1:${PORT}`;
 const MODE_SWIM = 1;
@@ -13,7 +13,7 @@ let server: ChildProcess | undefined;
 const contexts: BrowserContext[] = [];
 
 test.beforeAll(async () => {
-  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '88,-427.4,-1.5708' }, stdio: 'ignore' });
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '88,-423.7,-1.5708' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
@@ -27,6 +27,7 @@ interface GameDebug {
   snapshots: number;
   self: { x: number; y: number; z: number; mode?: number } | null;
   cash: number;
+  fishMarket: { bag: { kind: number; lengthCm: number }[]; stallBuilt: boolean };
   reef: { drawn: number; state: { speared: { key: number }[]; you: { catches: number; points: number } } | null; prompt: string | null; lastCatch: string | null };
   press(code: string, down: boolean): void;
   aimFish(): number;
@@ -53,7 +54,7 @@ async function dive(page: Page): Promise<void> {
   await game(page, (g) => g.press('KeyC', false));
 }
 
-test('a diver spears a reef fish and is paid; the other diver sees it gone from the school', async ({ browser }) => {
+test('a diver spears a reef fish and carries it in the catch bag; the other diver sees it gone from the school', async ({ browser }) => {
   test.setTimeout(180_000);
   const viewport = { width: 480, height: 270 };
   const open = async () => {
@@ -106,8 +107,11 @@ test('a diver spears a reef fish and is paid; the other diver sees it gone from 
   await game(a, (g) => g.press('ShiftLeft', false));
 
   // A's banner, wallet and tally; B is told the fish is gone (it restocks in 45 s).
-  await expect.poll(() => game(a, (g) => g.reef.lastCatch)).toMatch(/cm · \+\d+ pts · \+\$\d+/);
-  await expect.poll(() => game(a, (g) => g.cash)).toBeGreaterThan(cash);
+  await expect.poll(() => game(a, (g) => g.reef.lastCatch)).toMatch(/cm · \+\d+ pts · worth \$\d+/);
+  // Nothing is paid at the reef: the fish waits in the bag for the fish market's stall.
+  await expect.poll(() => game(a, (g) => g.fishMarket.bag.length)).toBeGreaterThan(0);
+  expect(await game(a, (g) => g.cash)).toBe(cash);
+  expect(await game(a, (g) => g.fishMarket.stallBuilt)).toBe(true);
   const speared = await game(a, (g) => g.reef.state!.speared.map((f) => f.key));
   expect(speared.length).toBeGreaterThan(0);
   await expect.poll(() => game(b, (g) => g.reef.state?.speared.map((f) => f.key) ?? [])).toEqual(expect.arrayContaining(speared));

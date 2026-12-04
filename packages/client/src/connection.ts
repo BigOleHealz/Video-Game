@@ -1,6 +1,6 @@
 import { serverOrigin } from './server-origin';
 import { storedAccessCode } from './access';
-import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage } from '@game/shared';
+import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type FishMarketStateMessage, type FishSale, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number, hello: HelloMessage): void;
@@ -19,6 +19,7 @@ export interface ConnectionEvents {
   onBuildingFire?(message: BuildingFireMessage): void;
   onGear?(state: GearStateMessage): void;
   onDrink?(state: DrinkStateMessage): void;
+  onFishMarket?(state: FishMarketStateMessage): void;
   /** Players' looks: the whole room after joining, then one entry whenever someone changes. */
   onLooks?(message: LooksMessage): void;
   onVolley?(state: VolleyStateMessage): void;
@@ -102,6 +103,11 @@ export class Connection {
     if (this.open) this.ws!.send(encode({ type: MessageType.DrinkAction, bar }));
   }
 
+  /** Sell the catch bag at the fish stall: everything, or everything but the trophies. */
+  sendFishSale(sale: FishSale): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.FishMarketAction, sale }));
+  }
+
   /** Use a Zombie Survival buy point (an index into ZOMBIE_SHOP). */
   sendZombieBuy(spot: number): void {
     if (this.open) this.ws!.send(encode({ type: MessageType.ZombieAction, spot }));
@@ -153,6 +159,7 @@ export class Connection {
     else if (message.type === MessageType.BuildingFire) this.events.onBuildingFire?.(message);
     else if (message.type === MessageType.GearState) this.events.onGear?.(message);
     else if (message.type === MessageType.DrinkState) this.events.onDrink?.(message);
+    else if (message.type === MessageType.FishMarketState) this.events.onFishMarket?.(message);
     else if (message.type === MessageType.Looks) this.events.onLooks?.(message);
     else if (message.type === MessageType.VolleyState) this.events.onVolley?.(message);
     else if (message.type === MessageType.SprintState) this.events.onSprint?.(message);

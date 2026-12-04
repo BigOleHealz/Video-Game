@@ -766,9 +766,9 @@ The owner's pick from the ocean ideas (2026-12-04, idea 2): a plane drops packag
 4. **Zombie rooms.** Proposed off.
 5. **The plane.** Proposed a twin-prop from Sketchfab, falling back to the Little Bird. Should players be able to shoot it down (a Stinger lock, so the drop comes early and scattered)? Proposed not in the first version.
 
-### Fish market: sell your catch (spec, not built)
+### Fish market: sell your catch (built)
 
-The owner's pick (2026-12-04): a fishmonger on the docks buys speared fish by species and size, so marlin and bluefin become prizes. **Spec only. Nothing here is built until the owner says go.**
+The owner's pick (2026-12-04): a fishmonger on the docks buys speared fish by species and size, so marlin and bluefin become prizes. **Built** on branch `fish-market` with the recommended answers: spearing pays points only, the bag is lost on death, a haul is carried alone and slows you, one stall on the East Quay jetty head. Differences from the spec: a hauler can't dive (the client strips the dive button, as it strips sprint) but can still float, and the "hauling" list rides the fish market's own state message to everyone (types 33 and 34, protocol 120) rather than a snapshot bit. Code: `shared/fish-market.ts`, `server/fish-market.ts`, `client/fish-market-ui.ts`, `client/fish-stall-view.ts`.
 
 **Today.** Spearfishing pays cash the moment a fish is landed (`server/src/spearfish.ts` `cast()`: `catchCash(points)`, about a dollar for every ten points), plus points, a streak and a bounty species that rotates every three minutes. The species table already carries what a market needs: `sizeCm`, `weight` (`fishWeightKg`), `rarity` and `pricePerKg` (the "future market" column in `docs/FISH.md`). The `Catch` record has the species, length and a trophy flag. Nothing is carried: a fish is gone once speared.
 
