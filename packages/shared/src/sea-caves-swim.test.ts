@@ -70,7 +70,7 @@ describe('swimming in Blackwater Caves', () => {
   it('comes up into an air pocket, floats at its surface and breathes', () => {
     const pocket = CAVE_POCKETS[0]!;
     const { sim, run } = diver({ ...CAVE_NODES.a4, x: pocket.x, z: pocket.z }, { air: 6 });
-    let p = run(() => ({ moveX: 0, moveZ: 0, yaw: 0, buttons: 0x0 }), 1);
+    let p;
     // Rise (and keep rising): up the shaft to the pocket's water.
     p = run(() => ({ moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Rise }), 150);
     expect(cavePocketAt(p.x, p.y + SWIM_DRAFT, p.z)).toBe(pocket);

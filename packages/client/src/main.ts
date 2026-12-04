@@ -2,7 +2,7 @@ import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelin
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
+import { caveStone, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
@@ -72,6 +72,7 @@ import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
 import { TreasureView } from './treasure-view';
+import { DiveLights, diveLightOn, type Diver } from './reef/caves-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { CHUTE_LOOK } from './chute-prompt';
 import { jumpInPrompt } from './jump-prompt';
@@ -1057,6 +1058,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const treasureView = new TreasureView();
   world.scene.add(treasureView.group);
   disposers.push(() => treasureView.dispose());
+  // Dive lights (Blackwater Caves, and deep anywhere): straight in the scene, so the light pool always meets them.
+  const diveLights = new DiveLights();
+  world.scene.add(diveLights.group);
+  disposers.push(() => {
+    diveLights.group.removeFromParent();
+    diveLights.dispose();
+  });
   // Players' dyed outfits and hair (shared by everyone in the same colours).
   disposers.push(() => {
     disposeDyes();
@@ -1466,6 +1474,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   const pelvis = new THREE.Vector3();
   const viewTarget = new THREE.Vector3();
+  const diveDir = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);
   const touchUi = detectTouch(location.search);
@@ -2836,6 +2845,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The Arches dive site: built yet, its triangles; archesNow() finishes the build at once (a slow headless renderer). */
     get arches() { return { ready: underwater.arches.ready, triangles: underwater.arches.triangles() }; },
     archesNow() { underwater.arches.finish(); },
+    /** Blackwater Caves: built yet, triangles, how dark at the camera, dive lights lit; cavesNow() finishes the build. */
+    get caves() { return { ready: underwater.caves.ready, triangles: underwater.caves.triangles(), dark: underwater.caveDark, lights: diveLights.lit }; },
+    cavesNow() { underwater.caves.finish(); },
     /** The debris field: whether the sunken plane is drawn. */
     get debrisField() { return { plane: underwater.debris.planeReady }; },
     /** Drones as drawn (shared drones.ts fields plus where each is drawn), and ours while we fly it (null on foot). */
@@ -4559,6 +4571,31 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     palazzo?.update(frameDt, camera.position, estatePeople(self, remotes));
     const wasSubmerged = underwater.submerged;
     const murk = underwater.update(camera, world.sunDir, world.night);
+    world.setCaveDark(underwater.caveDark);
+    {
+      // Dive lights: mine points where the camera looks; others' where they face. On by themselves in the caves and deep.
+      const head = (p: { x: number; y: number; z: number }) => ({ x: p.x, y: p.y + SWIM_DRAFT + 0.35, z: p.z });
+      let mine: (Diver & { reach: number }) | null = null;
+      if (self && isSwimming(self)) {
+        const h = head(self);
+        if (diveLightOn(h.x, h.y, h.z, WATER_LEVEL)) {
+          const d = camera.getWorldDirection(diveDir);
+          // Where the beam meets the cave's stone, so the light hangs in front of it, not behind it.
+          let reach = 3.4;
+          for (let s = 0.4; s < reach; s += 0.4) if (caveStone(h.x + d.x * s, h.y + d.y * s, h.z + d.z * s) < 0) reach = s;
+          mine = { ...h, dx: d.x, dy: d.y, dz: d.z, reach };
+        }
+      }
+      const lit: Diver[] = [];
+      for (const r of remotes) {
+        if (r.mode !== MoveMode.Swim) continue;
+        const h = head(r);
+        if (!diveLightOn(h.x, h.y, h.z, WATER_LEVEL) || Math.hypot(h.x - camera.position.x, h.y - camera.position.y, h.z - camera.position.z) > 40) continue;
+        lit.push({ ...h, dx: -Math.sin(r.yaw), dy: 0, dz: -Math.cos(r.yaw) });
+      }
+      lit.sort((a, b) => Math.hypot(a.x - camera.position.x, a.z - camera.position.z) - Math.hypot(b.x - camera.position.x, b.z - camera.position.z));
+      diveLights.update(mine, lit);
+    }
     reefs.update(camera);
     shipwreck.update(camera);
     seagrass.update(camera);

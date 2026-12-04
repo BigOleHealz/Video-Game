@@ -43,7 +43,7 @@ const LOOK_STEPS = [1.2, 2.5, 4.5, 8, 13];
  * How shut in the point (x, y, z) with outward normal n is, 0 (open water above) .. 1 (deep in a tunnel): the share of
  * the looks (bent toward the normal) that run into rock, the nearer the hit the more it counts.
  */
-export function enclosure(x: number, y: number, z: number, nx: number, ny: number, nz: number): number {
+export function enclosure(x: number, y: number, z: number, nx: number, ny: number, nz: number, rock: (x: number, y: number, z: number) => number = archRockAt): number {
   let shut = 0;
   for (const [lx, ly, lz] of LOOKS) {
     let dx = lx + nx;
@@ -55,7 +55,7 @@ export function enclosure(x: number, y: number, z: number, nx: number, ny: numbe
     dz /= len;
     for (let i = 0; i < LOOK_STEPS.length; i++) {
       const s = LOOK_STEPS[i]!;
-      if (archRockAt(x + dx * s, y + dy * s, z + dz * s) < 0) {
+      if (rock(x + dx * s, y + dy * s, z + dz * s) < 0) {
         shut += i < 4 ? 1 : 0.7;
         break;
       }
@@ -94,13 +94,13 @@ export function* archGeometrySteps(cell: number): Generator<void, THREE.BufferGe
 /** Every sample of one map (each projection, each scale), swapped in together. */
 type Triplanar = THREE.TextureNode[];
 
-export class ArchesView {
-  readonly group = new THREE.Group();
-  private mesh: THREE.Mesh | null = null;
-  private readonly material: THREE.MeshStandardNodeMaterial;
-  private readonly shaft: THREE.Mesh;
-  private readonly shaftMaterial: THREE.MeshBasicNodeMaterial;
-  private build: Generator<void, THREE.BufferGeometry> | null = null;
+/**
+ * The reef-rock paint mapped from three sides (for stone with no up or along: the Arches, the caves), with relief from
+ * the colour's light and dark and the crevice shade from a per-vertex `shade` attribute times `shadeScale`. Starts on
+ * flat placeholders; load() fetches the reef-rock set and swaps it into the texture nodes (no recompile).
+ */
+export class TriplanarRock {
+  readonly material: THREE.MeshStandardNodeMaterial;
   private readonly tile = uniform(3);
   private readonly maps: { color: Triplanar; ao: Triplanar };
   private readonly placeholders: THREE.Texture[];
@@ -109,10 +109,11 @@ export class ArchesView {
   private disposed = false;
 
   constructor(
-    private readonly assets: AssetLibrary | null = null,
-    private readonly quality: ArchesQuality = archesQuality('medium'),
+    private readonly assets: AssetLibrary | null,
+    private readonly textureSize: 512 | 1024,
+    shadeScale: number,
+    name: string,
   ) {
-    this.group.name = 'the arches';
     const flat = (r: number, g: number, b: number, srgb: boolean) => {
       const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1, THREE.RGBAFormat);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -141,10 +142,59 @@ export class ArchesView {
       color,
       ao: ao.value.r,
       normal: bumpMap(height, float(0.9)),
-      crevice: attribute<'float'>('shade', 'float').mul(0.9),
+      crevice: attribute<'float'>('shade', 'float').mul(shadeScale),
       band: attribute<'float'>('band', 'float'),
     });
-    this.material.name = 'the arches';
+    this.material.name = name;
+  }
+
+  /** Fetches the reef-rock set (once). */
+  load(): void {
+    if (this.requested) return;
+    this.requested = true;
+    const assets = this.assets;
+    const set = assets?.material('reef-rock');
+    if (!assets || !set) return;
+    this.tile.value = set.tile;
+    const files = assets.setMaps(set, this.textureSize);
+    const swap = (file: string | undefined, srgb: boolean, m: Triplanar) => {
+      if (!file) return;
+      void assets.setTexture(file, { srgb, tile: 1, anisotropy: this.textureSize < 1024 ? 2 : 8 }).then((t) => {
+        if (this.disposed) {
+          assets.releaseTexture(t);
+          return;
+        }
+        this.held.push(t);
+        for (const node of m) node.value = t;
+      });
+    };
+    swap(files.color, true, this.maps.color);
+    swap(files.orm, false, this.maps.ao);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const t of this.held) this.assets?.releaseTexture(t);
+    for (const t of this.placeholders) t.dispose();
+    this.material.dispose();
+  }
+}
+
+export class ArchesView {
+  readonly group = new THREE.Group();
+  private mesh: THREE.Mesh | null = null;
+  private readonly rock: TriplanarRock;
+  private readonly shaft: THREE.Mesh;
+  private readonly shaftMaterial: THREE.MeshBasicNodeMaterial;
+  private build: Generator<void, THREE.BufferGeometry> | null = null;
+  private disposed = false;
+
+  constructor(
+    assets: AssetLibrary | null = null,
+    private readonly quality: ArchesQuality = archesQuality('medium'),
+  ) {
+    this.group.name = 'the arches';
+    this.rock = new TriplanarRock(assets, quality.textureSize, 0.9, 'the arches');
     // Light down the blowhole: a faint column inside the chimney, from its top (the spur's back beside the hole) down
     // to the tunnel, brightest at the top and soft at its edges.
     const beside = archToWorld(BLOWHOLE.u + BLOWHOLE.r + 1.6, BLOWHOLE.v);
@@ -170,7 +220,7 @@ export class ArchesView {
   update(x: number, z: number): void {
     if (this.mesh || this.disposed) return;
     if (Math.hypot(x - ARCH_CENTRE.x, z - ARCH_CENTRE.z) > BUILD_RANGE) return;
-    if (!this.requested) this.load();
+    this.rock.load();
     // The physics' mesh first (a swimmer near the stone needs it), then this tier's.
     this.build ??= this.steps();
     const end = performance.now() + BUDGET_MS;
@@ -185,7 +235,7 @@ export class ArchesView {
   /** Builds the rest now, in one go (tests and screenshots on a slow renderer). */
   finish(): void {
     if (this.mesh || this.disposed) return;
-    if (!this.requested) this.load();
+    this.rock.load();
     this.build ??= this.steps();
     for (;;) {
       const step = this.build.next();
@@ -198,7 +248,7 @@ export class ArchesView {
 
   private place(geometry: THREE.BufferGeometry): void {
     this.build = null;
-    this.mesh = new THREE.Mesh(geometry, this.material);
+    this.mesh = new THREE.Mesh(geometry, this.rock.material);
     this.mesh.name = 'the arches rock';
     this.group.add(this.mesh);
     this.shaft.visible = true;
@@ -218,36 +268,12 @@ export class ArchesView {
     return this.mesh ? (this.mesh.geometry.index?.count ?? 0) / 3 : 0;
   }
 
-  private load(): void {
-    this.requested = true;
-    const assets = this.assets;
-    const set = assets?.material('reef-rock');
-    if (!assets || !set) return;
-    this.tile.value = set.tile;
-    const files = assets.setMaps(set, this.quality.textureSize);
-    const swap = (file: string | undefined, srgb: boolean, m: Triplanar) => {
-      if (!file) return;
-      void assets.setTexture(file, { srgb, tile: 1, anisotropy: this.quality.textureSize < 1024 ? 2 : 8 }).then((t) => {
-        if (this.disposed) {
-          assets.releaseTexture(t);
-          return;
-        }
-        this.held.push(t);
-        for (const node of m) node.value = t;
-      });
-    };
-    swap(files.color, true, this.maps.color);
-    swap(files.orm, false, this.maps.ao);
-  }
-
   dispose(): void {
     this.disposed = true;
     this.build = null;
-    for (const t of this.held) this.assets?.releaseTexture(t);
-    for (const t of this.placeholders) t.dispose();
     this.mesh?.geometry.dispose();
     this.shaft.geometry.dispose();
-    this.material.dispose();
+    this.rock.dispose();
     this.shaftMaterial.dispose();
     this.group.clear();
   }

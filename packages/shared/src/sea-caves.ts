@@ -242,8 +242,6 @@ function nearestEdge(x: number, y: number, z: number): { e: (typeof EDGES)[numbe
  */
 export function caveCarryTarget(x: number, y: number, z: number): CaveNode {
   const { e, t } = nearestEdge(x, y, z);
-  const a = CAVE_NODES[e.a];
-  const b = CAVE_NODES[e.b];
   const viaA = t * e.length + TO_AIR[e.a];
   const viaB = (1 - t) * e.length + TO_AIR[e.b];
   const name = viaA <= viaB ? e.a : e.b;
