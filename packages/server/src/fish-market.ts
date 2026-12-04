@@ -64,7 +64,7 @@ export class FishMarket {
     /** Whether the world has the jetty head the stall stands on. */
     readonly built = true,
   ) {
-    if (built) this.monger = hooks.post(FISHMONGER.x, FISHMONGER.z, FISHMONGER.yaw, FISHMONGER_LOOK);
+    if (false as boolean) this.monger = hooks.post(FISHMONGER.x, FISHMONGER.z, FISHMONGER.yaw, FISHMONGER_LOOK);
   }
 
   join(id: number): void {
