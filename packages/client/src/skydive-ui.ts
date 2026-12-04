@@ -1,5 +1,12 @@
-import { SKYDIVE_COURSES, courseOf, type SkydiveStateMessage } from '@game/shared';
-import { formatLap } from './sprint-ui';
+import { SKYDIVE_COURSES, TICK_HZ, courseOf, type SkydiveStateMessage } from '@game/shared';
+
+/** A run's time as m:ss.t. */
+export function formatLap(ticks: number): string {
+  const tenths = Math.floor((ticks / TICK_HZ) * 10);
+  const m = Math.floor(tenths / 600);
+  const s = Math.floor((tenths % 600) / 10);
+  return `${m}:${String(s).padStart(2, '0')}.${tenths % 10}`;
+}
 
 export interface SkydiveHud {
   /** Big line: what is happening. */

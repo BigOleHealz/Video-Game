@@ -76,6 +76,7 @@ import {
   isWing,
   isJetWing,
   fireRadius,
+  routesIn,
 } from '@game/shared';
 import { Bank } from './bank';
 import { Market } from './market';
@@ -90,11 +91,11 @@ import { Rebuilds } from './rebuilds';
 import { BuildingFire } from './building-fire';
 import { Towers } from './towers';
 import { Estates } from './estates';
-import { Sprint } from './sprint';
 import { Skydive } from './skydive';
 import { Stunts } from './stunts';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
+import { Races } from './races';
 import { Birds } from './birds';
 import { Props } from './props';
 import { Walls } from './walls';
@@ -196,6 +197,8 @@ export class Room {
   /** Dogs walked on leashes by some of the pedestrians. */
   readonly dogs: Dogs;
   readonly casino: Casino;
+  /** Checkpoint races on this layout's routes (shared/world/races.ts). */
+  readonly races: Races;
   /** What this room plays: free roam, or Zombie Survival (free roam with waves of the infected for everyone in the room). */
   readonly mode: GameMode;
   /** Where players appear instead of the layout's spawn (end-to-end tests that start somewhere else). */
@@ -212,8 +215,6 @@ export class Room {
   readonly towers: Towers;
   /** Lantern Point's estate safes. */
   readonly estates: Estates;
-  /** Marina Sprint: this room's time trial and leaderboard. */
-  readonly sprint: Sprint;
   /** Skydiving ring courses: this room's runs and leaderboards. */
   readonly skydive: Skydive;
   /** Stunt jumps off the base's ramps: cash and a tally per driver. */
@@ -468,9 +469,9 @@ export class Room {
     });
     this.wallet = options.wallet ?? this.economy;
     this.casino = new Casino(this.sim, this.wallet, options.casino);
+    this.races = new Races(this.sim, this.wallet, routesIn(layout.lands));
     this.towers = new Towers(this.sim);
     this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
-    this.sprint = new Sprint(this.sim);
     this.skydive = new Skydive(this.sim, this.wallet);
     this.stunts = new Stunts(this.sim, this.wallet);
     // Only a Zombie Survival room runs waves, and everyone in it plays.
@@ -633,7 +634,6 @@ export class Room {
     this.bank.join(id);
     this.market.join(id);
     this.estates.join(id);
-    this.sprint.join(id);
     this.skydive.join(id);
     this.zombies.join(id);
     this.spearfish.join(id);
@@ -702,9 +702,9 @@ export class Room {
     this.bank.remove(id, this.tick);
     this.market.remove(id);
     this.estates.remove(id);
-    this.sprint.remove(id);
     this.skydive.remove(id);
     this.stunts.remove(id);
+    this.races.remove(id);
     this.zombies.remove(id);
     this.spearfish.remove(id);
     this.birds.remove(id);
@@ -889,9 +889,9 @@ export class Room {
     this.market.step(this.tick);
     this.cafe.step(this.tick);
     this.estates.step(this.tick);
-    this.sprint.step(this.tick);
     this.skydive.step(this.tick);
     this.stunts.step(this.tick);
+    this.races.step(this.tick);
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
     this.birds.step(this.tick);
