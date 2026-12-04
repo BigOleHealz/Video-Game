@@ -27,6 +27,7 @@ import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
+import { buildCoastMesh } from './world/coast-mesh';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { BAY_BOUNDS, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
@@ -263,6 +264,11 @@ export class PhysicsWorld {
     if (quay) this.pits.push(TERRACE_PIT);
     for (const l of layout.lands) {
       if (l.kind === 'bridge') continue;
+      if (l.coast) {
+        const mesh = buildCoastMesh(l.coast, l.terrainHeight ?? (() => 0), 4);
+        this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.positions, mesh.indices)).handle);
+        continue;
+      }
       // The slab, in pieces round every pit inside it (Lantern Point holds two: Palazzo Mare's and Casa Luma's).
       let pieces: [number, number, number, number][] = [[l.west, l.east, l.north, l.south]];
       for (const pit of this.pits.filter((p) => p.west >= l.west && p.east <= l.east && p.north >= l.north && p.south <= l.south)) {

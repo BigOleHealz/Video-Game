@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, mix } from 'three/tsl';
 import { BEACH_REACH, BEACH_TOE, BEACH_WATERLINE, beachProfile, CLUB_PIT, edgeOf, shoreEdges, type Land, type ShoreEdge } from '@game/shared';
+import { coastGround } from './coast-ground';
 
 /** Wet sand: dark and glossy from just above the waterline (where the swash reaches) down. */
 const wetness = (y: number): number => Math.min(1, Math.max(0, (-0.35 - y) / 0.5));
@@ -138,6 +139,16 @@ export function sandParts(lands: readonly Land[]): THREE.BufferGeometry[] {
   const parts: THREE.BufferGeometry[] = [];
   const edges = shoreEdges(lands);
   for (const l of lands.filter((k) => k.kind === 'sand')) {
+    if (l.coast) {
+      const g = coastGround(l);
+      const p = g.getAttribute('position');
+      const col = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) col.set(tint(0, sandTone(p.getX(i), p.getZ(i))), i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.setAttribute('wet', new THREE.BufferAttribute(new Float32Array(p.count), 1));
+      parts.push(g);
+      continue;
+    }
     // The ground, in pieces round the Beach Club's pool where it's sunk into this sand.
     for (const [w, e, n, so] of groundPieces(l)) {
       const g = new THREE.PlaneGeometry(e - w, so - n, Math.max(1, Math.ceil((e - w) / STEP)), Math.max(1, Math.ceil((so - n) / STEP))).rotateX(-Math.PI / 2).translate((w + e) / 2, 0.01, (n + so) / 2);

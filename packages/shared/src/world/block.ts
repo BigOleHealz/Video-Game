@@ -67,6 +67,8 @@ export interface Land extends Bounds {
   kind: 'land' | 'sand' | 'bridge';
   /** Irregular dry-ground perimeter; Bounds remains its broad-phase envelope. */
   coast?: CoastPolygon;
+  /** One deterministic terrain query for the coast's visual mesh and ground collider. */
+  terrainHeight?: (x: number, z: number) => number;
   /** A timber deck on piles (the marina's piers): walkable land, but the water runs under it, so no surf foams along it. */
   piled?: boolean;
 }
@@ -163,6 +165,7 @@ export function shoreEdges(lands: readonly Land[]): ShoreEdge[] {
   const subtract = (spans: [number, number][], a: number, b: number): [number, number][] =>
     spans.flatMap(([s, e]): [number, number][] => (b <= s || a >= e ? [[s, e]] : [...(a > s ? [[s, a] as [number, number]] : []), ...(b < e ? [[b, e] as [number, number]] : [])]));
   for (const l of lands) {
+    if (l.coast) continue; // Irregular coasts have their own terrain and shore collision, never a box shoreline.
     const sides: { axis: 'x' | 'z'; at: number; from: number; to: number; out: 1 | -1 }[] = [
       { axis: 'x', at: l.north, from: l.west, to: l.east, out: -1 },
       { axis: 'x', at: l.south, from: l.west, to: l.east, out: 1 },
