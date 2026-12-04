@@ -6,7 +6,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own with the player beside a parked car on the Harbor Loop start line (x -38, z 20, facing +Z), no
 // traffic, pedestrians or police.
-const PORT = 8798;
+const PORT = 8871;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
