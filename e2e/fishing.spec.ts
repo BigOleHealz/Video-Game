@@ -29,6 +29,7 @@ interface GameDebug {
   playerId: number;
   snapshots: number;
   cash: number;
+  fishMarket: { bag: unknown[] };
   fishing: { state: { phase: number; fight: Fight | null } | null; ready: boolean; prompt: string; banner: string; anglers: number[]; rodTip: number[] | null };
   press(code: string, down: boolean): void;
 }
@@ -55,12 +56,14 @@ test('an angler buys a rod, casts off the jetty, fights a fish in and is paid; a
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   const [aId] = await Promise.all([join(a), join(b)]);
 
-  // The dive desk offers the scuba set first, then the rod: U buys each.
+  // The dive desk offers the scuba set first, then the diver scooter, then the rod: U buys each.
   await a.keyboard.press('KeyU');
   await expect.poll(() => game(a, (g) => g.cash)).toBe(700);
   await a.keyboard.press('KeyU');
+  await expect.poll(() => game(a, (g) => g.cash)).toBe(100);
+  await a.keyboard.press('KeyU');
   await expect.poll(() => game(a, (g) => g.fishing.ready)).toBe(true);
-  expect(await game(a, (g) => g.cash)).toBe(600);
+  expect(await game(a, (g) => g.cash)).toBe(0);
   await expect.poll(() => game(a, (g) => g.fishing.prompt)).toMatch(/to cast/);
 
   // Cast, wait for a strike, set the hook and play the fish (reel unless it runs or the line is near breaking). A fish lost
@@ -94,6 +97,8 @@ test('an angler buys a rod, casts off the jetty, fights a fish in and is paid; a
     await a.waitForTimeout(500);
   }
   await expect.poll(() => game(a, (g) => g.fishing.banner), { timeout: 5_000 }).toMatch(/cm · .* kg · \+\$/);
-  await expect.poll(() => game(a, (g) => g.cash)).toBeGreaterThan(cash);
+  // The catch goes into the fish market's bag, to be sold at the stall.
+  await expect.poll(() => game(a, (g) => g.fishMarket.bag.length)).toBeGreaterThan(0);
+  expect(await game(a, (g) => g.cash)).toBe(cash);
   expect(errors).toEqual([]);
 });

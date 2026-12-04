@@ -60,7 +60,7 @@ describe('Fishing', () => {
     expect(room.fishing.phase(id)).toBe(FishingPhase.Idle);
   });
 
-  it('casts into the water, gets a bite, sets the hook, fights and lands the fish for cash', () => {
+  it('casts into the water, gets a bite, sets the hook, fights and lands the fish into the catch bag', () => {
     const { room, id, tick, cast, waitForStrike, sent, flush } = setup();
     expect(room.fishing.armed(id)).toBe(true);
     cast();
@@ -80,7 +80,9 @@ describe('Fishing', () => {
     const last = lastState(sent)!;
     expect(notice(last)).toBe('Landed!');
     expect(last.landed?.kept).toBe(true);
-    expect(room.economy.cash(id)).toBe(cash + last.landed!.value);
+    // On the combined branch the catch goes into the fish market's bag (sold at the stall), not straight to cash.
+    expect(room.economy.cash(id)).toBe(cash);
+    expect(room.fishMarket.bag(id).length).toBe(1);
     // The fight was streamed to the angler while it lasted.
     expect(sent.some((m) => 'phase' in m && m.fight)).toBe(true);
     // Fire is still down from the last reel: letting go doesn't throw a cast.

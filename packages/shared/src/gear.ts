@@ -1,4 +1,3 @@
-import { ROD_PRICE } from './fishing';
 import { RENTAL_DESK } from './world/city';
 import { BASE_BUILDINGS } from './world/military';
 
@@ -14,6 +13,9 @@ import { BASE_BUILDINGS } from './world/military';
  */
 
 /** Gear in wire order: each item's bit is 1 << its index. */
+/** What the dive desk charges for a rod (fishing.ts re-exports it; kept here so gear.ts imports nothing from fishing, which would close an import cycle through swim.ts). */
+export const ROD_PRICE = 100;
+
 export const GEAR = ['scuba', 'jetpack', 'scooter', 'rod'] as const;
 export type GearItem = (typeof GEAR)[number];
 

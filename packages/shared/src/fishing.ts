@@ -23,7 +23,7 @@ import { WRECKS } from './reefs';
  */
 
 /** What the rod costs at the dive and rental desk (gear.ts). */
-export const ROD_PRICE = 100;
+export { ROD_PRICE } from './gear';
 
 /**
  * Whether a player in state `p` could fish (with a rod out): alive, on their feet or in a boat (`inBoat`: the vehicle

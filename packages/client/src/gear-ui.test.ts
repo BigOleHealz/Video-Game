@@ -15,8 +15,8 @@ describe('deskPanel', () => {
     expect(deskPanel(state(0, 0), GEAR_DESK.x, GEAR_DESK.z, true, 40, true)?.button?.label).toBe(`Buy Scuba set $${price} · you have $40`);
   });
   it('says it is yours once bought, and shows nothing away from the desk or in a boat', () => {
-    expect(deskPanel(state(SCUBA | SCOOTER, SCUBA), GEAR_DESK.x, GEAR_DESK.z, true, 0, false)).toEqual({ title: `${GEAR_DESK.name}: your scuba set and diver scooter are in your kit`, button: null });
-    expect(deskPanel(state(SCUBA | ROD, SCUBA), GEAR_DESK.x, GEAR_DESK.z, true, 0, false)?.button).toBeNull();
+    expect(deskPanel(state(SCUBA | SCOOTER | ROD, SCUBA), GEAR_DESK.x, GEAR_DESK.z, true, 0, false)).toEqual({ title: `${GEAR_DESK.name}: your scuba set, diver scooter and fishing rod are in your kit`, button: null });
+    expect(deskPanel(state(SCUBA | ROD, SCUBA), GEAR_DESK.x, GEAR_DESK.z, true, 0, false)?.button?.item).toBe('scooter');
     expect(deskPanel(state(0, 0), GEAR_DESK.x + 30, GEAR_DESK.z, true, 1000, false)).toBeNull();
     expect(deskPanel(state(0, 0), GEAR_DESK.x, GEAR_DESK.z, false, 1000, false)).toBeNull();
     expect(deskPanel(null, GEAR_DESK.x, GEAR_DESK.z, true, 1000, false)).toBeNull();
@@ -34,9 +34,9 @@ describe('deskPanel', () => {
 });
 
 describe('the fishing rod', () => {
-  it('is offered at the dive desk once the scuba set is owned, and switches out and away', () => {
-    expect(deskPanel(state(SCUBA, SCUBA), GEAR_DESK.x, GEAR_DESK.z, true, 500, false)?.button).toEqual({ label: `Buy Fishing rod $${GEAR_INFO.rod.price} (U)`, action: GearActionCode.Buy, item: 'rod' });
-    expect(gearToggle(state(ROD, ROD), 'rod', false)?.label).toBe('Rod out (Y)');
+  it('is offered at the dive desk once the scuba set and scooter are owned, and switches out and away', () => {
+    expect(deskPanel(state(SCUBA | SCOOTER, SCUBA), GEAR_DESK.x, GEAR_DESK.z, true, 500, false)?.button).toEqual({ label: `Buy Fishing rod $${GEAR_INFO.rod.price} (U)`, action: GearActionCode.Buy, item: 'rod' });
+    expect(gearToggle(state(ROD, ROD), 'rod', false)?.label).toBe('Rod out (H)');
     expect(gearToggle(state(ROD, 0), 'rod', true)).toEqual({ label: 'Rod away', action: GearActionCode.Wear, item: 'rod' });
   });
 });
