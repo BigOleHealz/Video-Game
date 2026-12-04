@@ -202,7 +202,10 @@ export class Underwater {
     if (this.group.visible) this.wall.update(camera.position.x, camera.position.z);
     // Built ahead of being seen (from the surface on the way out, too).
     this.arches.update(camera.position.x, camera.position.z);
-    this.caves.update(camera.position.x, camera.position.z);
+    // The caves only once under: their mouths are 19 m down in the wall, out of sight from the surface, so a boat or an
+    // aircraft passing over never pays for building or drawing them (a diver has the whole descent to build them in).
+    this.caves.group.visible = depth > 0;
+    if (depth > 0) this.caves.update(camera.position.x, camera.position.z);
     this.debris.update(camera.position.x, camera.position.z);
     this.vents.update(camera.position.x, camera.position.z);
     if (depth > 0) {
