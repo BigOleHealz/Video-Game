@@ -1,0 +1,84 @@
+import { coastProblems, triangulateCoast, type CoastPolygon } from './coast-polygon';
+
+export interface CoastMesh {
+  /** World-space (x, y, z) vertices, shared by visual and collider triangles. */
+  positions: Float32Array;
+  /** Wound upward for Three.js and Rapier trimeshes. */
+  indices: Uint32Array;
+  triangles: number;
+}
+
+interface Point { x: number; z: number; boundary: boolean }
+type Triangle = [number, number, number];
+
+const edgeKey = (a: number, b: number): string => a < b ? `${a}:${b}` : `${b}:${a}`;
+
+/**
+ * Triangulate the exact concave coast, then refine long edges with shared midpoints. Every triangle stays inside
+ * the coast; a regular grid can bridge a narrow cove even when its corner samples are on the shoreline.
+ * One deterministic height function produces both client vertices and server collision vertices.
+ */
+export function buildCoastMesh(coast: CoastPolygon, heightAt: (x: number, z: number) => number, spacing: number): CoastMesh {
+  if (!(spacing > 0) || !Number.isFinite(spacing)) throw new Error('coast mesh spacing must be finite and positive');
+  const problems = coastProblems(coast);
+  if (problems.length) throw new Error(`invalid coast: ${problems.join('; ')}`);
+  const points: Point[] = coast.vertices.map(({ x, z }) => ({ x, z, boundary: true }));
+  let triangles: Triangle[] = triangulateCoast(coast);
+  let boundaryEdges = new Set(coast.vertices.map((_, i) => edgeKey(i, (i + 1) % coast.vertices.length)));
+  const limit2 = spacing * spacing;
+
+  for (let round = 0; round < 24; round++) {
+    const mids = new Map<string, number>();
+    for (const [a, b, c] of triangles) for (const [u, v] of [[a, b], [b, c], [c, a]] as [number, number][]) {
+      const key = edgeKey(u, v);
+      if (mids.has(key)) continue;
+      const p = points[u]!;
+      const q = points[v]!;
+      if ((p.x - q.x) ** 2 + (p.z - q.z) ** 2 <= limit2) continue;
+      mids.set(key, points.length);
+      points.push({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, boundary: boundaryEdges.has(key) });
+    }
+    if (mids.size === 0) {
+      const positions = new Float32Array(points.length * 3);
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i]!;
+        const y = p.boundary ? 0 : heightAt(p.x, p.z);
+        if (!Number.isFinite(y)) throw new Error(`non-finite coast height at ${p.x},${p.z}`);
+        positions.set([p.x, y, p.z], i * 3);
+      }
+      const indices = new Uint32Array(triangles.length * 3);
+      triangles.forEach(([a, b, c], i) => indices.set([a, c, b], i * 3));
+      return { positions, indices, triangles: triangles.length };
+    }
+
+    const nextBoundary = new Set(boundaryEdges);
+    for (const [key, mid] of mids) if (boundaryEdges.has(key)) {
+      nextBoundary.delete(key);
+      const [a, b] = key.split(':').map(Number);
+      nextBoundary.add(edgeKey(a!, mid));
+      nextBoundary.add(edgeKey(mid, b!));
+    }
+    boundaryEdges = nextBoundary;
+
+    const next: Triangle[] = [];
+    const splitTwo = (a: number, b: number, c: number, ab: number, bc: number): void => {
+      next.push([b, bc, ab], [a, ab, c], [ab, bc, c]);
+    };
+    for (const [a, b, c] of triangles) {
+      const ab = mids.get(edgeKey(a, b));
+      const bc = mids.get(edgeKey(b, c));
+      const ca = mids.get(edgeKey(c, a));
+      if (ab !== undefined && bc !== undefined && ca !== undefined)
+        next.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]);
+      else if (ab !== undefined && bc !== undefined) splitTwo(a, b, c, ab, bc);
+      else if (bc !== undefined && ca !== undefined) splitTwo(b, c, a, bc, ca);
+      else if (ca !== undefined && ab !== undefined) splitTwo(c, a, b, ca, ab);
+      else if (ab !== undefined) next.push([a, ab, c], [ab, b, c]);
+      else if (bc !== undefined) next.push([b, bc, a], [bc, c, a]);
+      else if (ca !== undefined) next.push([c, ca, b], [ca, a, b]);
+      else next.push([a, b, c]);
+    }
+    triangles = next;
+  }
+  throw new Error('coast mesh did not reach its spacing');
+}
