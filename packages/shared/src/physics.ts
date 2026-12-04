@@ -268,6 +268,8 @@ export class PhysicsWorld {
       if (l.coast) {
         const mesh = buildCoastMesh(l.coast, l.terrainHeight ?? (() => 0), 4, l.terrainCutouts);
         this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.positions, mesh.indices)).handle);
+        for (const interior of l.interiorCollision ?? [])
+          this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.trimesh(interior.positions, interior.indices)).handle);
         continue;
       }
       // The slab, in pieces round every pit inside it (Lantern Point holds two: Palazzo Mare's and Casa Luma's).

@@ -4,6 +4,7 @@
  */
 import { sampleCoast, type CoastPolygon } from './coast-polygon';
 import type { CoastMouth } from './coast-cliff';
+import type { StaticTriangleMesh } from './tropical-island';
 
 export type FootprintKind = 'tower' | 'hero' | 'bank' | 'club' | 'casino' | 'garage' | 'storefront' | 'cafe' | 'apartments' | 'house' | 'market' | 'fuel' | 'beachclub' | 'base';
 
@@ -74,6 +75,8 @@ export interface Land extends Bounds {
   terrainCutouts?: readonly CoastPolygon[];
   /** Limestone sea and dry openings, shared by cliff rendering and collision. */
   coastMouths?: readonly CoastMouth[];
+  /** Cave floor, wall and roof triangles shared by server and replaying clients. */
+  interiorCollision?: readonly StaticTriangleMesh[];
   /** A timber deck on piles (the marina's piers): walkable land, but the water runs under it, so no surf foams along it. */
   piled?: boolean;
 }
