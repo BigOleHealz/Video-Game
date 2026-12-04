@@ -45,6 +45,7 @@ export interface Waypoint {
 const ARRIVE = 10;
 const ROUTE_EVERY = 0.5;
 const ROUTE_MOVED = 6;
+const BOUNTY_COLOUR = '#ffc21a';
 const WAYPOINT_COLOUR = '#ff3d6e';
 const MINI_FPS = 30;
 
@@ -98,6 +99,8 @@ export class MapUi {
   private radius = 70;
   isOpen = false;
   waypoint: Waypoint | null = null;
+  /** The player bounty's target, when there is one (set each frame by main): a gold pin on both maps. */
+  bounty: { x: number; z: number } | null = null;
   route: Route | null = null;
 
   constructor(private readonly layout: BlockLayout) {
@@ -402,6 +405,16 @@ export class MapUi {
       const { pt, clamped } = clampToRim(project(this.waypoint.x, this.waypoint.z), rim);
       this.disc(c, pt.x, pt.z, (clamped ? 5 : 6) * this.dpr, WAYPOINT_COLOUR);
     }
+    // The bounty target, pinned to the rim when out of range.
+    if (this.bounty) {
+      const { pt, clamped } = clampToRim(project(this.bounty.x, this.bounty.z), rim);
+      this.disc(c, pt.x, pt.z, (clamped ? 5 : 6.5) * this.dpr, BOUNTY_COLOUR);
+      c.font = `700 ${7 * this.dpr}px system-ui,sans-serif`;
+      c.fillStyle = '#2a1a00';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('$', pt.x, pt.z + 0.5 * this.dpr);
+    }
     // North, and the player (always facing up).
     const n = project(f.x, f.z - 1000);
     const nd = Math.hypot(n.x, n.z) || 1;
@@ -543,6 +556,21 @@ export class MapUi {
       c.font = `${r + 1}px ${GLYPH_FONT}`;
       c.fillStyle = '#fff';
       fillGlyph(c, st.glyph, x, z);
+    }
+    if (this.bounty) {
+      const s = worldToScreen(v, w, h, this.bounty.x, this.bounty.z);
+      c.beginPath();
+      c.arc(s.x, s.z, 11, 0, Math.PI * 2);
+      c.fillStyle = BOUNTY_COLOUR;
+      c.fill();
+      c.strokeStyle = '#fff';
+      c.lineWidth = 2;
+      c.stroke();
+      c.font = '800 14px system-ui,sans-serif';
+      c.fillStyle = '#2a1a00';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('$', s.x, s.z + 1);
     }
     if (this.waypoint) {
       const s = worldToScreen(v, w, h, this.waypoint.x, this.waypoint.z);

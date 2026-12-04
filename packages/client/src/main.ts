@@ -146,6 +146,7 @@ import { AircraftPanel, type AircraftKind } from './aircraft-controls';
 import { AircraftView, type AircraftBlast, type AircraftPose, type WreckPiece } from './aircraft-view';
 import type { DoorGunAim } from './door-gun-view';
 import type { BoatWreckPiece, DeckFire, Slick } from './marine';
+import { BountyView } from './bounty-view';
 import { LockHud, type HudSeeker, type WarnLevel } from './lock-hud';
 import { ArmorView, type ArmorPose } from './armor-view';
 import { TankRide } from './tank-ride';
@@ -1478,6 +1479,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const hud = new Hud();
   const aircraftPanel = new AircraftPanel(document.body, touchUi);
   const lockHud = new LockHud();
+  const bountyView = new BountyView(() => playerId);
   const seatHud = new SeatHud();
   /** Who sits where in the multi-seat aircraft we're in (seat → player id), as last drawn: number keys take only free seats. */
   let crew = new Map<number, number>();
@@ -2738,6 +2740,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onBuildingFire(message) {
       buildingFireView?.apply(message);
+    },
+    onBounty(message) {
+      bountyView.apply(message);
     },
     onRebuild(message) {
       // Buildings standing whole again: chunks, collision and furniture back, rubble gone.
@@ -5211,6 +5216,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       dockUi.update(self.x, self.z, driving, selfSnap?.cash ?? 0, boats);
       const me = predictor?.state;
       if (me && inWater(me)) beenInWater = true;
+      const bountyBody = bountyView.target ? avatars.get(bountyView.target)?.position : undefined;
+      const bountyLive = bountyBody ? { x: bountyBody.x, y: bountyBody.y, z: bountyBody.z } : null;
+      bountyView.update(camera, bountyLive, self);
+      mapUi.bounty = bountyView.pin(bountyLive);
       mapUi.update({ x: self.x, z: self.z, yaw: input.yaw, driving: driving !== 0, speed: own?.speed ?? 0 }, frameDt);
       // The high-dive's climb and jump prompt wins, then the dock's hire prompt, which sits in the same spot.
       const dive = me && !me.ride ? divePrompt(me, !inside, touchUi) : null;
@@ -5615,6 +5624,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     aircraftPanel.dispose();
     hud.dispose();
     lockHud.dispose();
+    bountyView.dispose();
     seatHud.dispose();
     renderer.domElement.removeEventListener('pointermove', onFeltMove);
     renderer.domElement.removeEventListener('pointerdown', onFeltDown);

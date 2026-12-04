@@ -1216,9 +1216,11 @@ The owner's pick (2026-12-04): ramps placed around the city that pay cash for a 
 
 **Rough size.** About 5 to 7 days for one thread, in two PRs. Stunts (ramp collision prototype, table, state machine, server hook, banner and camera, map icons, tests, screenshots): 2 to 3 days. Races (gate math, race server, messages, instanced rings, HUD and phone buttons, four routes, e2e and screenshots): 3 to 4 days. Risk: medium. The ramp-as-ground collision and prediction is the only unknown; routes through the air need playtesting for fairness; and the protocol bump will conflict with sibling threads, so the message types and version are taken last on a fresh rebase.
 
-### Player bounties (spec, not built)
+### Player bounties (built, in review)
 
-The owner asked for a spec on 2026-12-04 (idea 1 of the "cheap wins" list). **Spec only. Nothing here is built until the owner says go.**
+The owner asked for a spec on 2026-12-04 (idea 1 of the "cheap wins" list), then said go with the recommended answers below. Built on branch `player-bounties` (PR open, not merged: the owner is testing it with the other features on a combined branch).
+
+**As built, where it differs from the spec:** message type 48 (`BountyState`, `shared/net/bounty-codec.ts`, protocol 120) also carries the target's and killer's display names (printable ASCII, 16 chars), because the client has no roster of other players' names. The friend-kill rule is in `Bounties` (`hooks.friends`) but **not wired** to the accounts layer yet, so it is off. No sound yet. The marker is a DOM overlay (zero draw calls); the map pin is `MapUi.bounty`. Code: `shared/src/bounty.ts` (numbers), `server/src/bounties.ts`, `client/src/bounty-view.ts`.
 
 **Idea.** In a Free Roam room the player who is winning gets hunted. Kill streaks and kill totals put a cash bounty on someone's head, the bounty grows while they stay alive, everyone sees who it is and where, and whoever kills them collects it. It is a catch-up mechanic as much as a reward: the leader becomes the target.
 

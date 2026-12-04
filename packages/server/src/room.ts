@@ -97,7 +97,8 @@ import { Birds } from './birds';
 import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
-import { lookFromHex, lookToHex, warmRocks, type Mag } from '@game/shared';
+import { BOUNTY_MIN_PLAYERS, lookFromHex, lookToHex, warmRocks, type Mag } from '@game/shared';
+import { Bounties } from './bounties';
 import { Gear } from './gear';
 import { Drinks } from './drinks';
 import { Combat } from './combat';
@@ -243,6 +244,8 @@ export class Room {
   private readonly tallies = new Map<number, { kills: number; deaths: number }>();
   /** The bars: drinks served, drunkenness, passing out. */
   readonly drinks: Drinks;
+  /** Player bounties: a streak of player kills puts cash on the killer's head (Free Roam only). */
+  readonly bounties: Bounties;
   /** Every player's look (character customization): sent as events, never in the snapshot. */
   readonly looks = new Looks();
   /** Broken windows on the kit buildings. */
@@ -380,6 +383,7 @@ export class Room {
     this.economy = new Economy(this.sim, createRng((options.seed ?? 1) + 17), options.startingCash);
     this.combat.onDeath = (id, tick, attacker) => {
       if (attacker && attacker !== id && this.players.has(attacker)) this.tallyOf(attacker).kills++;
+      if (this.players.has(id)) this.bounties.killed(id, attacker, tick);
       const player = this.sim.players.get(id);
       if (player) {
         if (this.players.has(id)) this.tallyOf(id).deaths++;
@@ -533,6 +537,12 @@ export class Room {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
     });
     this.economy.onItems = (id, items) => this.market.give(id, items);
+    this.bounties = new Bounties({
+      enabled: () => this.mode !== 'zombies' && this.players.size >= BOUNTY_MIN_PLAYERS,
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      human: (id) => this.players.has(id),
+      at: (id) => this.sim.players.get(id),
+    });
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) }, undefined, { freeJetpack: this.combat.armory === 'testing', jetpack: this.mode !== 'zombies' });
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
@@ -617,6 +627,7 @@ export class Room {
     this.gear.join(id);
     this.drinks.join(id);
     this.looks.join(id);
+    this.bounties.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0, magsSent: [] };
     this.players.set(id, player);
     return player;
@@ -678,6 +689,7 @@ export class Room {
     this.gear.remove(id);
     this.drinks.remove(id);
     this.looks.remove(id);
+    this.bounties.left(id, this.tick);
     this.marina.remove(id);
     this.combat.remove(id);
     this.glass.forget(id);
@@ -703,6 +715,7 @@ export class Room {
     this.combat.topples.join(id);
     this.buildingFire.join(id);
     this.looks.resend(id);
+    this.bounties.join(id);
   }
 
   /** Frees the room's physics world. The room is unusable afterwards; the room manager drops it. */
@@ -856,6 +869,7 @@ export class Room {
     this.birds.step(this.tick);
     this.props.step(this.tick);
     this.walls.step(this.tick);
+    this.bounties.step(this.tick);
     this.gear.step();
     this.drinks.step(this.tick);
     this.marina.step(this.tick);

@@ -26,6 +26,7 @@ import { WALL_STATE_TYPE, WallCodecError, wallSize, readWalls, writeWalls, type 
 import { REBUILD_TYPE, RebuildCodecError, rebuildSize, readRebuild, writeRebuild, type RebuildMessage } from './rebuild-codec';
 import { TOPPLE_TYPE, ToppleCodecError, toppleSize, readTopple, writeTopple, type ToppleMessage } from './topple-codec';
 import { BUILDING_FIRE_TYPE, FireCodecError, buildingFireSize, readBuildingFire, writeBuildingFire, type BuildingFireMessage } from './fire-codec';
+import { BOUNTY_STATE_TYPE, BountyCodecError, bountySize, readBounty, writeBounty, type BountyStateMessage } from './bounty-codec';
 import { GEAR_ACTION_TYPE, GEAR_STATE_TYPE, GearCodecError, gearSize, readGear, writeGear, type GearActionMessage, type GearStateMessage } from './gear-codec';
 import { HELLO_TYPE, helloSize, JOIN_TYPE, joinSize, readHello, readJoin, SessionCodecError, writeHello, writeJoin, type HelloMessage, type JoinMessage } from './session-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
@@ -102,6 +103,7 @@ export const MessageType = {
   SetLook: SET_LOOK_TYPE,
   Looks: LOOKS_TYPE,
   OwnerUnlock: OWNER_UNLOCK_TYPE,
+  BountyState: BOUNTY_STATE_TYPE,
   Join: JOIN_TYPE,
 } as const;
 
@@ -376,7 +378,7 @@ export interface SnapshotMessage {
   mags?: readonly Mag[];
 }
 
-export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | OwnerUnlockMessage;
+export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | OwnerUnlockMessage | BountyStateMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -609,6 +611,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.Rebuild) size += rebuildSize(message);
   else if (message.type === MessageType.Topple) size += toppleSize(message);
   else if (message.type === MessageType.BuildingFire) size += buildingFireSize(message);
+  else if (message.type === MessageType.BountyState) size += bountySize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
   else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
   else if (message.type === MessageType.SetLook || message.type === MessageType.Looks || message.type === MessageType.OwnerUnlock) size += lookSize(message);
@@ -666,6 +669,8 @@ export function encode(message: Message): ArrayBuffer {
     writeTopple(message, view, o);
   } else if (message.type === MessageType.BuildingFire) {
     writeBuildingFire(message, view, o);
+  } else if (message.type === MessageType.BountyState) {
+    writeBounty(message, view, o);
   } else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) {
     writeGear(message, view, o);
   } else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) {
@@ -1627,6 +1632,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readBuildingFire(view, o, need);
     } catch (error) {
       if (error instanceof FireCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.BountyState) {
+    try {
+      return readBounty(view, o, need);
+    } catch (error) {
+      if (error instanceof BountyCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }
