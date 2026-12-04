@@ -24,6 +24,8 @@ function swimmer(off: number, heat = 1) {
   room.sim.setPlayer(p.id, { x: EAST, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
   const me = room.sim.players.get(p.id)!;
   startSwimming(me, EAST + off, 0);
+  // Its body goes with it: the server steps a player who sends nothing (QUIET_STEP_TICKS) from where the body is.
+  room.sim.physics.placeCharacter(p.id, me.x, me.y, me.z);
   room.step();
   for (let i = 0; i < heat; i++) room.police.record(p.id, 'theft', room.tick);
   return { room, p, me };

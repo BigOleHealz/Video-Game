@@ -104,7 +104,8 @@ describe('Room', () => {
     room.step();
     expect(room.snapshotVehicles().find((v) => v.id === 1)!.fuel).toBeGreaterThan(99.99);
     room.receiveInputs(p.id, Array.from({ length: 150 }, (_, i) => input(i + 2)));
-    for (let i = 0; i < 150; i++) room.step();
+    // Until all 150 are applied (a backlog goes MAX_INPUTS_PER_TICK a tick); after that the driver has gone quiet.
+    for (let i = 0; i < 150 && p.queue.length; i++) room.step();
     const fuel = room.snapshotVehicles().find((v) => v.id === 1)!.fuel;
     expect(fuel).toBeLessThan(100);
     expect(fuel).toBeGreaterThan(99);

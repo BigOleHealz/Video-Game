@@ -416,11 +416,24 @@ const TOWER_MOUND_CAP = 5;
 export const MOUND_MIN = 0.6;
 /** Heights move in steps this size (m), so a mound is rebuilt only when it really grows. */
 const MOUND_STEP = 0.2;
+/** Two slabs overlap (one over the other) when they share more than this (m) each way: tiles only touching edges don't (moundOf). */
+const OVERLAP = 0.1;
 /** The mound's sides: its foot spreads out this many metres per metre of height (about 33 degrees, walkable). */
 const MOUND_SLOPE = 1.5;
 
 /** The mound `down` chunks of building `b` leave, or null while too little has fallen to make one. */
 export function moundOf(b: DestructibleBuilding, chunks: readonly Chunk[], down: (id: number) => boolean): Mound | null {
+  // The heap lies on the street floor only where every floor over it has come down: over a fallen slab with no standing
+  // slab under it. Where a lower floor still stands, whatever fell from above lies on that, not in the room under it: a
+  // heap there was an invisible hill through an intact room, and everyone inside stood on it in mid-air (a mansion whose
+  // upper walls were blown out with its ground floor's ceiling still up).
+  const slabs: Chunk[] = [];
+  for (let id = b.first; id < b.first + b.count; id++) {
+    const c = chunks[id]!;
+    if ((c.kind === 'slab' || c.kind === 'roof') && c.y - c.hy >= 0.5) slabs.push(c);
+  }
+  const overlaps = (a: Chunk, c: Chunk): boolean => Math.abs(a.x - c.x) < a.hx + c.hx - OVERLAP && Math.abs(a.z - c.z) < a.hz + c.hz - OVERLAP;
+  const overStreet = (c: Chunk): boolean => !slabs.length || (slabs.includes(c) && !slabs.some((t) => t !== c && !down(t.id) && t.y + t.hy <= c.y - c.hy + 0.05 && overlaps(t, c)));
   let total = 0;
   let fallen = 0;
   let x0 = Infinity;
@@ -434,12 +447,13 @@ export function moundOf(b: DestructibleBuilding, chunks: readonly Chunk[], down:
     total += v;
     if (!down(id)) continue;
     fallen += v;
+    if (!overStreet(c)) continue;
     x0 = Math.min(x0, c.x - c.hx);
     x1 = Math.max(x1, c.x + c.hx);
     z0 = Math.min(z0, c.z - c.hz);
     z1 = Math.max(z1, c.z + c.hz);
   }
-  if (!total || !fallen) return null;
+  if (!total || !fallen || x0 > x1) return null;
   // A tower's heap is taller (half a metre a storey, up to TOWER_MOUND_CAP) and spills out over its sidewalk.
   const max = b.plan.tower ? Math.min(TOWER_MOUND_CAP, TOWER_MOUND_PER_STOREY * b.plan.storeys.floors + 1.5) : Math.min(MOUND_CAP, MOUND_PER_STOREY * b.plan.storeys.floors + 0.5);
   const h = Math.floor(((max * fallen) / total) / MOUND_STEP) * MOUND_STEP;
