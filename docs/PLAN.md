@@ -1008,6 +1008,97 @@ All prompts go through `input-hints.ts` ("Hold fire to reel" prints the touch la
 
 **Rough size.** R1 core loop with the fight model, prediction, codec and protocol bump, rod model and phone controls: about three days (medium-high risk: it adds a predicted mini-sim). R2 grounds, trolling, fishfinder, frenzy and charter: about two days. R3 records, trophy wall, leaderboard and account bests: about a day and a half. R4 tournaments: about a day. R5 to R7: about a day each, with R6's boat towing the riskiest (boat prediction; label `full-ci`). On top of the fish market's two to three days.
 
+### Skydiving, base jumps and ring courses (spec, not approved to build)
+
+The owner's ask from 2026-12-04, idea 8 of the "cheap wins" list: a helicopter drop with rings to fly through, using the wingsuit, jetpack and parachute we already have. Specced first; nothing here is built until the owner says go.
+
+**Why it's cheap.** The flight is done: `wingsuit.ts` (glide, stall, bank, crash damage), `chute.ts` (canopy, flare, no landing damage), `jetpack.ts` (12 s of fuel, 80 m ceiling) and `fall.ts` all run in the shared sim and are predicted by the client. A course adds no new movement. It adds rings, a run timer, a start, a finish and a reward.
+
+#### The loop
+
+1. **Start.** Walk to a course marker (a pad with a floating ring on the minimap and map, a `mapPois` entry), or ride the **drop shuttle** to altitude. Pressing the prompt arms the run: "Fly the first ring to start the clock."
+2. **Fly.** Each ring is a gate in order. The next ring is bright, the one after it dim, the rest hidden. A direction arrow at the screen edge points at the next one. The clock starts when you cross ring 1, so the climb and the jump are free.
+3. **Land.** After the last ring, a landing pad (a painted target, 20 m wide, bullseye 4 m) is the finish. **Touching down inside the pad ends the run**, which means the parachute is part of the course: a wingsuit landing is fatal (`groundImpact`, `WING_CRASH_PER_MS`), so you pull the canopy and steer in. Missing the pad doesn't fail the run; you can walk or glide to it, but the clock keeps running (60 s limit after the last ring).
+4. **Result.** Time, rings in the centre, landing distance and a medal (bronze, silver, gold, set per course), then the cash. Retry is one prompt press, which puts you back at the start.
+5. **Fail.** Dying, a wall crash, drowning or leaving the course corridor (see below) ends the run with no reward. No penalty beyond the fall itself.
+
+#### Start points
+
+| Kind | Where | Start | Notes |
+|---|---|---|---|
+| Base jump | Casino tower roof (96 m), Hotel Maravela roof, Harbor Key bank roof | Step off the marker | Short (20 to 40 s), low, tight: rings between towers and over streets. The chute has to open early, so landing is the test. |
+| Drop | Helicopter shuttle over the bay | Jump from the cabin | The long, scenic courses: 400 m up, 60 to 90 s of glide, pad on the beach, a barge or Lantern Point. |
+| Jet run (phase 2) | A pad on the mainland | Take off with the jetpack | Low rings over the bay and rooftops, 12 s of fuel, so about 8 to 10 rings and a refuel gate. Parachute when it runs dry. |
+
+Launch set: **4 courses** (two base jumps, two drops), tuned in the real game with screenshots. The jet wing is owner-only today and stays out of v1.
+
+**Drop shuttle.** A scripted Black Hawk on the existing helicopter autopilot (`heli.ts`, the one the police helicopter uses), with a new `DROP_ALT` (recommended 400 m; `HELI_CRUISE_ALT` is 34 m). It sits on a helipad (one at the East Quay, one at the military base), loads up to 4 players with the cabin seats that already exist, climbs, flies the course's start line and holds. Anyone presses the jump prompt to leave; the heli goes home when the cabin is empty or after 25 s. Player-flown helicopters work too: **a run arms anywhere** because ring 1 is the start, so a friend who flies you up in the Apache or Black Hawk needs nothing special.
+
+#### Scoring and rewards
+
+- **Time** is the score (ticks from ring 1 to touchdown, shown to 0.01 s). Medals are time cut-offs per course.
+- **Ring quality.** Each ring has a rim (the ring) and a core (the inner third of the radius). A core hit gives a flash, a sound and counts toward "perfect run". Missing a ring (passing it on the wrong side or flying around it) adds **+2 s** and voids gold, but you can carry on. The run only fails from the list above, so a miss never forces a restart.
+- **Landing:** bullseye (inside 4 m) takes 1 s off; inside the pad takes 0.5 s off.
+- **Cash** (all tunable in one table): first bronze $500, silver $1,500, gold $4,000 per course, paid once per medal tier. Repeats pay $100 flat at most once every 5 minutes per course, so the ring courses aren't a money loop (the economy starts at $0 and the heist loops pay far more per minute). Races pay a purse by finishing order; see the shared-code section.
+- **Leaderboard:** best time per course per account (the "longest jump" list from idea 10 can read the same stat). Shown in the course's map popup and on a board beside each marker: top 5 names, times, "you". Account-less guests rank for the session only.
+- **Wallet.** Payouts go through `Wallet`, the medals and best times through the per-account stats interface (CLAUDE.md online-ready rule 5). Nothing here mutates cash directly.
+
+#### Controls
+
+No new keys: the course rides on the controls players already know.
+- **Desktop:** the air prompt as now. Shift spreads the wingsuit, W dives, S flares and pulls up, A and D bank, Space opens the chute. Jetpack courses use V and Space as now. The start prompt is E on the marker or in the shuttle's cabin ("Press E to jump" through `input-hints.ts`, never a raw key).
+- **Phone:** the same buttons that exist for the air: SPRINT spreads the wingsuit, JUMP opens the chute (`chute-prompt.ts`), the left floating stick steers. Two additions: the **start/jump prompt** gets a context button (the ENTER button's label changes, as it does elsewhere) and **RETRY** appears on the result card.
+- **Phone-sized rings.** Touch steering is coarser than a mouse. We can't branch on device (CLAUDE.md), so ring radii are sized once for the worse input: 14 m radius on drop courses, 9 m on tight base-jump gaps, never under 7 m. A "ring size" setting (Normal / Large) is an open question.
+- **HUD:** one timer, ring counter and distance-to-next, in DOM like the holster UI (no draw calls). The arrow is a DOM element rotated from the camera yaw.
+
+#### Server design
+
+All of it lives in a `SkydiveSystem` owned by the `Room` and disposed through it (rules 1 and 2); mode and course set come in the `Room` options, not env (rule 3).
+- **Course data** is pure and static in `shared/world/skydive.ts` (a table like the races' `shared/world/races.ts`): id, kind, start marker, ordered gates (position, facing, radius), landing pad, medal times, cash table. Seeded by nothing; deterministic. Gates are authored by hand, then checked by a unit test (each ring at least 12 m clear of buildings, gate spacing within wingsuit reach from the previous one by the glide model, pad on flat ground, no ring under water).
+- **Run state** per active player (`CourseRun`): course id, next gate, start tick, misses, core hits. At most one run per player. State is per session; only the best times and medals are saved, asynchronously and batched outside the tick (rule 7).
+- **Gate test**, each tick, only against the player's *next* gate: does the segment from last tick's position to this tick's cross the gate's disc, in the facing direction? A 60 m/s dive moves 2 m a tick, so a point-in-ring test would tunnel; the segment test does not. Cost is one ray-disc test per runner per tick, which is not measurable, and zero for players without a run.
+- **Authority:** the server decides gate hits, time and rewards from its own sim; the client only draws and predicts movement as now. A client can't claim a time. The 60 s post-ring limit and a corridor check (more than 150 m from the line between the previous and next gates ends the run) stop a run being left open forever.
+- **Wire:** gates are not sent, since both sides know the course by id. The snapshot is unchanged. New event messages (no strings, rule 6): `RunStart(course)`, `GateHit(index, core)`, `GateMiss(index)`, `RunEnd(result, ticks, medal)`, plus a roster-style leaderboard message when the board is opened. Network message types take the next free ids after 32 (BuildingFire 30, OwnerUnlock 31, Topple 32); the races spec adds `RaceState`, `RaceAction` and `StuntEvent` the same way, so ids and the protocol bump are taken last on a fresh rebase. Protocol bump with a round-trip test.
+- **Others see:** other players' wingsuits already render from the snapshot. Rings are drawn only for the runner's own run. In a group drop everyone gets their own run on the same course; the result card lists the others' times so it plays as a race with no extra server code.
+
+#### Overlap with checkpoint races (shared ring code)
+
+The checkpoint-races spec (next section) already plans this machinery, so it is shared, not copied. Recommendation: build it first as its own small PR (the swept `crossedGate` test and the gate shape from the races spec, in `shared/race.ts` or a small `shared/gate.ts` split out of it, whichever feature gets the go first) and have both features use it.
+- **Shared:** the `Gate` shape and segment-disc crossing test, `CourseRun` (next gate, start tick, finish, times), medal and best-time bookkeeping, the event messages for run start, gate hit and run end, the leaderboard key (`courseId`), the client `gates-view.ts` (instanced ring meshes, next/after-next tinting, arrow, timer, minimap marker) and the ring sounds.
+- **Skydive only:** the air flight rules, the landing pad finish, the core/rim scoring and misses, the shuttle and the base-jump markers.
+- **Races only:** vehicles (cars, jet skis, jets), laps, many players ranked against each other live, grid starts.
+- A race gate is the same gate with a bigger radius and a vertical limit; a skydive ring is a gate with the full 3D facing. So `Gate` carries a `radius` and a `facing` vector, nothing skydive-specific.
+
+#### Performance
+
+- **Rings:** one `InstancedMesh` per course with at most three rings visible (next, after next, a faint far one), about 100 triangles each, one draw call, no lights (the point-light pool re-keys every shader if it changes, `lightKeyChanges` must stay 0), glow by emissive and a billboard halo. Created when a run arms and disposed through the world session when it ends or you leave the room.
+- **Markers:** the start pads and boards sit away from the Low perf spawn positions; each is under 2 draw calls and loads on approach (nothing in the first download, Medium's 15 MB gate is untouched).
+- **Streaming is the real risk.** A wingsuit crosses cells at 42 to 60 m/s, faster than any ground play, and drop courses fly over the whole bay. Cell loads and the sea LOD must keep up from 400 m without hitches. Before building the long drops, measure current wingsuit streaming in a real browser with `?stats` (existing wingsuit flights are the baseline). The Low triangle cap (800k) applies to the view from 400 m down; if it blows, long courses get a shorter drop height on Low, not a higher budget.
+- **Server:** no new per-tick cost beyond the runners' gate test. The shuttle is one scripted aircraft per room, off when empty.
+- **Tests:** unit tests for the segment crossing (including a 60 m/s dive that would tunnel a point test), run lifecycle, medals, course validity (the checks above); an e2e with two real clients on a base-jump course; screenshots of rings, HUD and the landing pad in the real game (the quality rule).
+
+#### Rough size
+
+About 8 to 10 days of thread work in 4 PRs, less if the gate module is already in from the races:
+1. **Shared course module** (gates, crossing test, run tracker, events, protocol, tests): 1.5 days. Shared with races.
+2. **Skydive system and courses** (server system, the 4 courses, medals, leaderboard, wallet): 2 days.
+3. **Client** (rings, HUD, arrow, markers, pad, phone prompt, sounds, minimap): 3 days.
+4. **Drop shuttle and tuning** (scripted Black Hawk, helipads, flying every course with screenshots, streaming check): 2.5 days.
+Phase 2, not counted: jet run courses (fuel gates), ghost replay of your best run, group "last one down" mode.
+
+#### Open questions (recommendations first)
+
+1. **Drop height.** 400 m (about 45 s of free fall, and a glide of well over a kilometre). Check the sky, fog and sea at that height first; if the world has a height cap, stay under it.
+2. **Is landing on the pad part of the run?** Yes: it makes the parachute matter and it's the satisfying end. The 60 s grace stops a hard-to-reach pad from voiding a good run.
+3. **Does a missed ring fail the run?** No, +2 s and no gold. Failing on a miss feels bad on a phone.
+4. **Can you open the chute mid-course?** Yes, it's slow and will lose the medal on time alone, so no rule is needed.
+5. **Payouts.** $500 / $1,500 / $4,000 first clears, $100 repeats on a 5 minute timer. Tunable in one table; the owner's call on what feels right against the other money loops.
+6. **Ring size setting (Normal / Large).** Skip for v1; ship one phone-friendly size and add the setting if playtests show it's needed.
+7. **Do police react to a wingsuit pilot over a crime scene?** No: heat 0 on these courses, no change to police.
+8. **Player-made courses.** No. Hand-authored only; user-submitted course data would be untrusted input (rule 9) and is a feature-request-sized project.
+9. **Who builds the shared module first, races or skydive?** Whichever gets the go first; the module is the same either way, and the races spec recommends stunts, then races, so the gate code will likely land with races.
+10. **Jet run in v1?** No, phase 2. Jet fuel (12 s) makes the course design its own problem and the base jumps and drops already show off the wingsuit.
+
 ### Stunt jumps and checkpoint races (spec, not built)
 
 The owner's pick (2026-12-04): ramps placed around the city that pay cash for a clean jump, and checkpoint races for cars, jet skis and aircraft that friends can join. **Spec only. Nothing here is built until the owner says go.** Skydiving rings are a separate thread and will reuse the gate code described below.
