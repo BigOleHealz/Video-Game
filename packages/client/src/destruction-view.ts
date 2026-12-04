@@ -86,6 +86,11 @@ export interface Mover {
   vz: number;
 }
 
+/** Whether a standing chunk gets a plain box without the kit: the shell (walls and roofs) only, the outside a player sees. */
+export function plainBox(c: Pick<Chunk, 'kind'>): boolean {
+  return c.kind === 'wall' || c.kind === 'roof';
+}
+
 /**
  * Draws destructible buildings chunk by chunk, and turns each chunk that falls into a few
  * pieces of client-only debris. Debris is seeded by chunk id, so every client sees the same
@@ -134,13 +139,47 @@ export class DestructionView {
   private seenFirst = false;
   /** The mansions and the café: their views draw their chunks, so they get no plain box even without the kit (a box per chunk cost CI a quarter of its frame rate). */
   private houses = new Set<string>();
+  /** Each chunk's instance in `intact`, or -1 for one drawn without a plain box. */
+  private slots: Int32Array;
+  /**
+   * One box per building while none of its chunks has fallen, in place of its chunks' boxes: a tower's hundreds of
+   * stacked wall boxes cost CI's software renderer far more to fill than its outside does.
+   */
+  private shells: THREE.InstancedMesh;
+  private wholes = new Map<string, { slot: number; whole: boolean; chunks: Chunk[]; center: THREE.Vector3; size: THREE.Vector3 }>();
 
   constructor(private destruction: Destruction, private capacity: number) {
     const chunks = destruction.chunks;
     for (const b of destruction.buildings) if (ownDrawn(b)) this.houses.add(b.id);
-    this.intact = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, chunks.length));
-    this.intact.count = chunks.length;
+    // Only the chunks that get a plain box take an instance: an instance scaled to nothing still costs its triangles.
+    this.slots = new Int32Array(chunks.length).fill(-1);
+    let boxes = 0;
+    const lo = new Map<string, THREE.Vector3>();
+    const hi = new Map<string, THREE.Vector3>();
+    for (const c of chunks) {
+      if (!plainBox(c) || this.houses.has(c.building)) continue;
+      this.slots[c.id] = boxes++;
+      const w = this.wholes.get(c.building) ?? { slot: this.wholes.size, whole: true, chunks: [], center: new THREE.Vector3(), size: new THREE.Vector3() };
+      this.wholes.set(c.building, w);
+      w.chunks.push(c);
+      const a = lo.get(c.building) ?? new THREE.Vector3(Infinity, Infinity, Infinity);
+      const b = hi.get(c.building) ?? new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+      a.min(new THREE.Vector3(c.x - c.hx, c.y - c.hy, c.z - c.hz));
+      b.max(new THREE.Vector3(c.x + c.hx, c.y + c.hy, c.z + c.hz));
+      lo.set(c.building, a);
+      hi.set(c.building, b);
+    }
+    for (const [id, w] of this.wholes) {
+      w.center.addVectors(lo.get(id)!, hi.get(id)!).multiplyScalar(0.5);
+      w.size.subVectors(hi.get(id)!, lo.get(id)!);
+    }
+    this.intact = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, boxes));
+    this.intact.count = boxes;
     this.intact.castShadow = this.intact.receiveShadow = true;
+    this.shells = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, this.wholes.size));
+    this.shells.count = this.wholes.size;
+    this.shells.castShadow = this.shells.receiveShadow = true;
+    for (const w of this.wholes.values()) this.place(this.shells, w.slot, w.center, this.q.identity(), w.size);
     for (const c of chunks) this.placeIntact(c);
     for (const b of destruction.buildings) this.tints.set(b.id, linear(buildingTint(b.footprint)));
     this.debris = new THREE.InstancedMesh(this.chunkGeometry, this.debrisMaterial, Math.max(1, capacity));
@@ -151,12 +190,13 @@ export class DestructionView {
     this.rubble = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
     this.rubble.receiveShadow = true;
     this.rubble.visible = false;
-    this.group.add(this.intact, this.debris, this.rubble);
+    this.group.add(this.intact, this.debris, this.rubble, this.shells);
   }
 
   /** Draws the chunks with kit geometry instead of plain boxes (the skins come and go with their cells); debris and rubble take kit materials (debris's white, tinted per lump). */
   useKit(debris: THREE.Material, rubble: THREE.Material): void {
     this.intact.visible = false;
+    this.shells.visible = false;
     this.debris.material = debris;
     this.rubble.material = rubble;
   }
@@ -195,6 +235,14 @@ export class DestructionView {
     for (const id of ids) {
       const c = this.destruction.chunks[id]!;
       this.placeIntact(c);
+    }
+    // Whole again: back to one box.
+    const w = this.wholes.get(building);
+    if (w && !w.whole && w.chunks.every((c) => this.destruction.isAlive(c.id))) {
+      w.whole = true;
+      this.place(this.shells, w.slot, w.center, this.q.identity(), w.size);
+      this.shells.instanceMatrix.needsUpdate = true;
+      for (const c of w.chunks) this.placeIntact(c);
     }
     this.intact.instanceMatrix.needsUpdate = true;
     for (const skin of this.skins) skin.refresh();
@@ -243,10 +291,11 @@ export class DestructionView {
       }
       for (; this.cursor < order.length; this.cursor++) {
         const c = this.destruction.chunks[order[this.cursor]!]!;
+        this.open(c.building);
         if (this.destruction.toppled(c.id)) {
           // Tipping over with its block (or, where no skin draws it, burst where it stood): its rubble is the field.
           if (!this.tipping.has(c.building)) this.shatter(c, movers, false);
-          else this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(0, 0, 0));
+          else this.setIntact(c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(0, 0, 0));
         } else if (blocks.has(this.destruction.buildingOf(c.id).index) && c.y - c.hy >= BLOCK_SPILL) this.heap(c);
         else this.shatter(c, movers);
         const near = fresh.find((f) => Math.hypot(f.x - c.x, f.z - c.z) < 8);
@@ -291,10 +340,14 @@ export class DestructionView {
     this.placeDebris();
   }
 
-  /** A standing chunk's plain box, or none for a mansion's chunk. */
+  /**
+   * A standing chunk's plain box, or none for a mansion's chunk or an inside one. Floors and partitions stand inside the
+   * walls and roof, where a plain box can't be seen. Since towers were cut into chunks storey by storey (#659) they were
+   * nearly half the boxes, and drawing them made CI's software-rendered frame 50% slower at the spawn.
+   */
   private placeIntact(c: Chunk): void {
-    const s = this.houses.has(c.building) ? 0 : 2;
-    this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(c.hx * s, c.hy * s, c.hz * s));
+    if (this.wholes.get(c.building)?.whole) return this.setIntact(c.id, this.zero, this.q.identity(), this.zero);
+    this.setIntact(c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(c.hx * 2, c.hy * 2, c.hz * 2));
   }
 
   /** Buildings (by id) whose block a skin is drawing tipping over now. */
@@ -332,7 +385,7 @@ export class DestructionView {
 
   /** A fallen chunk's plain box goes, and its rubble heap is laid. */
   private heap(c: Chunk): void {
-    this.place(this.intact, c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(0, 0, 0));
+    this.setIntact(c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(0, 0, 0));
     const heap = rubbleBox(c);
     const key = `${heap.x},${heap.y},${heap.z},${heap.hx},${heap.hz}`;
     if (!this.heapKeys.has(key)) {
@@ -477,6 +530,33 @@ export class DestructionView {
     if (this.debris.instanceColor) this.debris.instanceColor.needsUpdate = true;
   }
 
+  private zero = new THREE.Vector3();
+
+  /** A chunk of `building` fell: it is drawn chunk by chunk from now on, its standing ones in their own boxes. */
+  private open(building: string): void {
+    const w = this.wholes.get(building);
+    if (!w?.whole) return;
+    w.whole = false;
+    this.place(this.shells, w.slot, w.center, this.q.identity(), this.zero);
+    this.shells.instanceMatrix.needsUpdate = true;
+    for (const c of w.chunks) if (this.destruction.isAlive(c.id)) this.placeIntact(c);
+  }
+
+  /** Whether standing chunk `id` is drawn as a plain box now: in its building's one box, or its own. */
+  drawsBox(id: number): boolean {
+    const slot = this.slots[id] ?? -1;
+    if (slot < 0) return false;
+    if (this.wholes.get(this.destruction.chunks[id]!.building)?.whole) return true;
+    this.intact.getMatrixAt(slot, this.m);
+    return this.m.getMaxScaleOnAxis() > 0;
+  }
+
+  /** Sets chunk `id`'s plain box, if it has one. */
+  private setIntact(id: number, pos: THREE.Vector3, quat: THREE.Quaternion, size: THREE.Vector3): void {
+    const slot = this.slots[id] ?? -1;
+    if (slot >= 0) this.place(this.intact, slot, pos, quat, size);
+  }
+
   private place(mesh: THREE.InstancedMesh, i: number, pos: THREE.Vector3, quat: THREE.Quaternion, size: THREE.Vector3): void {
     mesh.setMatrixAt(i, this.m.compose(pos, quat, size));
   }
@@ -487,6 +567,7 @@ export class DestructionView {
     this.material.dispose();
     this.debrisMaterial.dispose();
     this.intact.dispose();
+    this.shells.dispose();
     this.debris.dispose();
     this.rubble.geometry.dispose();
   }
