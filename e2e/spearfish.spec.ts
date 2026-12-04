@@ -4,7 +4,7 @@ import { expect as baseExpect, test, type BrowserContext, type Page } from './fi
 const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own: no traffic, pedestrians, police or sea life (a shark would make it a different test), and players
-// start on the East Quay jetty head's south edge (x 85..97.5, z -428..-423; the fish stall is on the north edge), facing the reef to the east (yaw -π/2 looks down +x).
+// start on the East Quay jetty head (x 85..97.5, z -428..-423), on the deck south of the fish stall's counter (the second diver stands 1.2 m south of the first), and dive off its south edge, facing the reef to the east (yaw -π/2 looks down +x).
 const PORT = 8798;
 const SERVER = `http://127.0.0.1:${PORT}`;
 const MODE_SWIM = 1;
@@ -13,7 +13,7 @@ let server: ChildProcess | undefined;
 const contexts: BrowserContext[] = [];
 
 test.beforeAll(async () => {
-  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '88,-423.7,-1.5708' }, stdio: 'ignore' });
+  server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '88,-425,-1.5708' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
 
@@ -30,6 +30,7 @@ interface GameDebug {
   fishMarket: { bag: { kind: number; lengthCm: number }[]; stallBuilt: boolean };
   reef: { drawn: number; state: { speared: { key: number }[]; you: { catches: number; points: number } } | null; prompt: string | null; lastCatch: string | null };
   press(code: string, down: boolean): void;
+  setYaw(yaw: number): void;
   aimFish(): number;
 }
 
@@ -43,6 +44,8 @@ async function join(page: Page): Promise<number> {
 
 /** Over the jetty's parapet into the water (pushing against it vaults it), then dives until the speargun is ready (its line shows). */
 async function dive(page: Page): Promise<void> {
+  // Face south, off the deck's edge (north is the fish stall's counter).
+  await game(page, (g) => g.setYaw(Math.PI));
   await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
   await expect.poll(() => game(page, (g) => g.self?.mode ?? 0), { timeout: 30_000 }).toBe(MODE_SWIM);
