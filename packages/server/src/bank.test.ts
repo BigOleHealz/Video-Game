@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   ALARM_PANEL,
-  BAG_CAPACITY,
   BANK_DESK,
   BANK_MANAGER_INDEX,
   BANK_PED_ID_BASE,
@@ -10,10 +9,9 @@ import {
   BANK_DOOR,
   BankActionCode as Action,
   Buttons,
+  ALL_LOOT,
   CART_CASH,
   DRILL_TICKS,
-  DROP_OFFS,
-  FULL_HAUL,
   HEAT_POINTS,
   inBankRoom,
   inVault,
@@ -217,8 +215,8 @@ describe('Bank', () => {
     expect(room.police.heat(id)).toBe(HEAT_POINTS.bank);
   });
 
-  it('bags loot in the vault and pays it out at a drop-off, on foot or by car', () => {
-    const { room, join, inside, put, run, act } = setup(false);
+  it('pays vault loot the moment it is grabbed, with no drop-off to reach', () => {
+    const { room, join, inside, run, act } = setup(false);
     const id = join();
     inside(id, VAULT_DOOR_SPOT);
     act(id, Action.Charge);
@@ -229,18 +227,13 @@ describe('Bank', () => {
     // Asking for a different piece than the one in reach does nothing.
     act(id, Action.Grab, VAULT_LOOT[9]!.id);
     run(45);
-    expect(room.bank.bag(id)).toBe(CART_CASH);
+    expect(room.economy.cash(id)).toBe(CART_CASH);
     expect(room.bank.loot & 1).toBe(1);
+    expect(room.bank.view().carriers).toEqual([]);
     // Gone is gone.
     act(id, Action.Grab, cart.id);
     run(45);
-    expect(room.bank.bag(id)).toBe(CART_CASH);
-    const drop = DROP_OFFS[0]!;
-    put(id, drop.x, drop.z);
-    run(10);
-    expect(room.bank.bag(id)).toBe(0);
     expect(room.economy.cash(id)).toBe(CART_CASH);
-    expect(room.economy.ledger.at(-1)?.reason).toContain(drop.name);
   });
 
   it('comes down around a vault that never falls: the heist still works in the rubble', () => {
@@ -274,10 +267,10 @@ describe('Bank', () => {
     inside(id, { x: cart.reachX, z: cart.reachZ });
     act(id, Action.Grab, cart.id);
     run(45);
-    expect(room.bank.bag(id)).toBe(CART_CASH);
+    expect(room.economy.cash(id)).toBe(CART_CASH);
   });
 
-  it('stops a grab that walks away, and caps the bag', () => {
+  it('stops a grab that walks away, and pays every piece in full with no bag cap', () => {
     const { room, join, inside, run, act } = setup(false);
     const a = join();
     inside(a, VAULT_DOOR_SPOT);
@@ -289,20 +282,18 @@ describe('Bank', () => {
     run(10);
     inside(a, { x: -15, z: -174.5 });
     run(45);
-    expect(room.bank.bag(a)).toBe(0);
+    expect(room.economy.cash(a)).toBe(0);
     expect(room.bank.loot).toBe(0);
-    // Take everything: the bag stops at its capacity and the rest stays.
     for (const item of VAULT_LOOT) {
       inside(a, { x: item.reachX, z: item.reachZ });
       act(a, Action.Grab, item.id);
       run(46);
     }
-    expect(room.bank.bag(a)).toBeLessThanOrEqual(BAG_CAPACITY);
-    expect(room.bank.bag(a)).toBeGreaterThan(BAG_CAPACITY - 400);
-    expect(FULL_HAUL).toBeGreaterThan(BAG_CAPACITY);
+    expect(room.economy.cash(a)).toBe(VAULT_LOOT.reduce((sum, i) => sum + i.value, 0));
+    expect(room.bank.loot).toBe(ALL_LOOT);
   });
 
-  it('a robber who dies spills the bag where they fell', () => {
+  it('a robber who dies mid-grab gets nothing and the loot stays', () => {
     const { room, join, inside, run, act } = setup(false);
     const id = join();
     inside(id, VAULT_DOOR_SPOT);
@@ -311,11 +302,11 @@ describe('Bank', () => {
     const bar = VAULT_LOOT[7]!;
     inside(id, { x: bar.reachX, z: bar.reachZ });
     act(id, Action.Grab, bar.id);
-    run(46);
-    expect(room.bank.bag(id)).toBe(bar.value);
+    run(10);
     room.combat.hurt(id, 1000, room.tick);
-    expect(room.bank.bag(id)).toBe(0);
-    expect(room.economy.drops.some((d) => d.cash === bar.value && Math.hypot(d.x - bar.reachX, d.z - bar.reachZ) < 0.5)).toBe(true);
+    run(46);
+    expect(room.economy.cash(id)).toBe(0);
+    expect(room.bank.loot & (1 << bar.id)).toBe(0);
   });
 
   it('the time lock waits for an empty vault, then locks for the ten-minute cooldown and reseals', () => {
@@ -372,7 +363,7 @@ describe('Bank', () => {
     expect(room.police.view(id, room.tick).phase).toBe('pursuit');
   });
 
-  it('tells everyone when the branch changes and only the player concerned about their bag, and is silent when quiet', () => {
+  it('tells everyone when the branch changes and only the player concerned about their grab, and is silent when quiet', () => {
     const { room, join, inside, run, act } = setup(false);
     const a = join();
     const b = join();
@@ -400,8 +391,9 @@ describe('Bank', () => {
     run(45);
     sent.length = 0;
     flush();
-    expect(sent.find((s) => s.id === a)?.message.you).toEqual({ bag: CART_CASH, bagging: -1, dialTarget: -1 });
-    expect(sent.find((s) => s.id === b)?.message.carriers).toEqual([{ id: a, value: CART_CASH }]);
+    expect(sent.find((s) => s.id === a)?.message.you).toEqual({ bag: 0, bagging: -1, dialTarget: -1 });
+    expect(sent.find((s) => s.id === b)?.message.carriers).toEqual([]);
+    expect(room.economy.cash(a)).toBe(CART_CASH);
   });
 
   describe('the quiet job: hold-up, keycard, dial', () => {
@@ -512,7 +504,7 @@ describe('Bank', () => {
       h.act(id, Action.Dial, DIAL_START);
       crack(h, id);
       expect(h.room.bank.dial).toBe(1);
-      h.room.bank.playerDied(id, VAULT_DOOR_SPOT.x, 0, VAULT_DOOR_SPOT.z, h.room.tick);
+      h.room.bank.playerDied(id);
       expect(h.room.bank.keycard).toBe(0);
       expect(h.room.bank.vault).toBe('sealed');
       expect(h.room.bank.dial).toBe(0);

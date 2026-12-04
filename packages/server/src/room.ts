@@ -386,7 +386,7 @@ export class Room {
       const player = this.sim.players.get(id);
       if (player) {
         if (this.players.has(id)) this.tallyOf(id).deaths++;
-        this.bank.playerDied(id, player.x, player.y, player.z, tick);
+        this.bank.playerDied(id);
         this.smuggling.playerDied(id, player.x, player.y, player.z, tick, inWater(player));
         return this.economy.playerDied(id, player.x, player.y, player.z, tick, this.market.takeAll(id));
       }
@@ -492,7 +492,6 @@ export class Room {
       hurt: (id, amount, tick, attacker) => this.combat.hurt(id, amount, tick, attacker),
       blast: (x, y, z) => this.combat.addBlast(x, y, z),
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
-      spill: (x, y, z, cash, tick) => this.economy.drop(x, y, z, cash, tick),
       people: {
         post: (id, x, z, yaw, look) => void this.peds.post(x, z, yaw, look, 0, id),
         alive: (id) => this.peds.isAlive(id),

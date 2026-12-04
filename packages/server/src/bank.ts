@@ -3,7 +3,6 @@ import {
   atBankDesk,
   atManager,
   atVaultDoor,
-  BAG_CAPACITY,
   BANK_PED_ID_BASE,
   BANK_PEOPLE,
   BANK_TELLER_INDEX,
@@ -18,7 +17,6 @@ import {
   dialHit,
   DRILL_JAMS,
   DRILL_TICKS,
-  dropOffAt,
   ESCALATE_SECONDS,
   FUSE_SECONDS,
   GRAB_SECONDS,
@@ -47,7 +45,6 @@ import {
   type Crime,
   type Hostages,
   type LootItem,
-  type SimPlayer,
   type Simulation,
   type TellerOutcome,
   type TellerPhase,
@@ -69,8 +66,6 @@ export interface BankHooks {
   blast(x: number, y: number, z: number): void;
   /** Money for the player. */
   give(player: number, amount: number, reason: string): void;
-  /** Loose cash on the ground: a dead robber's bag. */
-  spill(x: number, y: number, z: number, cash: number, tick: number): void;
   /** The branch's people are server pedestrians: post one at its spot under its fixed id, ask if it is alive or about at all, take it off the floor. */
   people: {
     post(id: number, x: number, z: number, yaw: number, look: number): void;
@@ -132,8 +127,6 @@ export class Bank {
   /** Everyone who has taken part: hostages stay down while one of them watches. */
   private readonly robbers = new Set<number>();
   private readonly grabs = new Map<number, { item: LootItem; done: number }>();
-  /** Heist bags by player: what is in each. */
-  readonly bags = new Map<number, number>();
   /** People missing from their posts (killed, run off) and the tick they may be replaced. */
   private readonly missing = new Map<number, number>();
   /** The hold-up was started by someone's death rather than a robber drawing a gun: the first robber to act is adopted. */
@@ -167,10 +160,6 @@ export class Bank {
   isInside(id: number): boolean {
     const p = this.sim.players.get(id);
     return !!p && !p.vehicle && inBankRoom(p.x, p.z);
-  }
-
-  bag(id: number): number {
-    return this.bags.get(id) ?? 0;
   }
 
   /** A newly connected player gets the branch as it stands. */
@@ -273,7 +262,7 @@ export class Bank {
       case BankActionCode.Grab: {
         const want = VAULT_LOOT[item];
         if (!want || this.vault !== 'open' || this.grabs.has(id)) return;
-        if (lootInReach(p.x, p.z, this.loot) !== want || this.bag(id) + want.value > BAG_CAPACITY) return;
+        if (lootInReach(p.x, p.z, this.loot) !== want) return;
         this.grabs.set(id, { item: want, done: tick + Math.round(GRAB_SECONDS * SECOND) });
         this.robbers.add(id);
         this.dirty.add(id);
@@ -291,22 +280,17 @@ export class Bank {
     // The police keep their response on robbers still inside, waiting at the door.
     if (this.vaultActive) for (const id of this.crews) if (this.isInside(id)) this.hooks.hold(id, tick);
     if (this.grabs.size) this.stepGrabs(tick);
-    if (this.bags.size && tick % 10 === 0) this.stepCarriers();
   }
 
-  /** A player died at (x, y, z): their bag spills where they fell. */
-  playerDied(id: number, x: number, y: number, z: number, tick: number): void {
-    const value = this.bag(id);
-    if (value) this.hooks.spill(x, y, z, value, tick);
-    this.clearBag(id);
+  /** A player died: a grab in progress is lost. Loot is paid the moment it is grabbed, so nothing spills. */
+  playerDied(id: number): void {
     if (this.grabs.delete(id)) this.dirty.add(id);
     this.dropKeycard(id);
   }
 
-  /** A disconnect. The bag goes with them, as in the old game. */
+  /** A disconnect. */
   remove(id: number, tick: number): void {
     if (this.claimant === id) this.endTeller('aborted', tick);
-    this.clearBag(id);
     this.grabs.delete(id);
     this.dropKeycard(id);
     this.crews.delete(id);
@@ -343,12 +327,12 @@ export class Bank {
       holdup: this.holdup,
       keycard: this.keycard,
       dial: this.dial,
-      carriers: [...this.bags].map(([id, value]) => ({ id, value })),
+      carriers: [],
     };
   }
 
   stateFor(id: number): BankStateMessage {
-    return { type: MessageType.BankState, revision: this.revision, ...this.view(), you: { bag: this.bag(id), bagging: this.grabs.get(id)?.item.id ?? -1, dialTarget: this.dialTargetFor(id) } };
+    return { type: MessageType.BankState, revision: this.revision, ...this.view(), you: { bag: 0, bagging: this.grabs.get(id)?.item.id ?? -1, dialTarget: this.dialTargetFor(id) } };
   }
 
   private dialTargetFor(id: number): number {
@@ -627,37 +611,10 @@ export class Bank {
       if (tick < grab.done) continue;
       this.grabs.delete(id);
       this.loot |= 1 << grab.item.id;
-      this.bags.set(id, this.bag(id) + grab.item.value);
+      this.hooks.give(id, grab.item.value, `Bank vault ${grab.item.kind === 'gold' ? 'gold bar' : 'cash cart'}`);
       this.dirty.add(id);
       this.revision++;
     }
-  }
-
-  /** Bags reaching a drop-off pay out, on foot or in a getaway car. */
-  private stepCarriers(): void {
-    for (const [id, value] of this.bags) {
-      const p = this.sim.players.get(id);
-      if (!p) {
-        this.clearBag(id);
-        continue;
-      }
-      const at = this.position(p);
-      const drop = dropOffAt(at.x, at.z);
-      if (!drop || isDead(p)) continue;
-      this.hooks.give(id, value, `Heist payout at ${drop.name}`);
-      this.clearBag(id);
-    }
-  }
-
-  private position(p: SimPlayer): { x: number; z: number } {
-    const v = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
-    return v ?? p;
-  }
-
-  private clearBag(id: number): void {
-    if (!this.bags.delete(id)) return;
-    this.dirty.add(id);
-    this.revision++;
   }
 
   /** Puts the crime on a robber's record now, or (a quiet drill) when the alarm goes off. */
