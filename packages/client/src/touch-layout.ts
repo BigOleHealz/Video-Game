@@ -11,7 +11,7 @@ export type ButtonId =
   | 'swap' | 'reload' | 'scope' | 'flare' | 'boom' | 'more';
 
 /** Which layout a state uses. Cars and drive-bys share one; a tank and the HIMARS share another. */
-export type LayoutKey = 'foot' | 'swim' | 'ride' | 'car' | 'tank' | 'fly' | 'drone';
+export type LayoutKey = 'foot' | 'swim' | 'ride' | 'car' | 'tank' | 'sub' | 'fly' | 'drone';
 
 /** Offsets in px from the safe-area corner: `r` from the right edge or `l` from the left, `b` from the bottom, and the button's size. */
 export interface Spot {
@@ -50,12 +50,14 @@ export interface LayoutState {
   jetWing?: number;
   /** A dog in reach to stomp (dog-prompt.ts stompable): FLARE becomes STOMP. Optional, false when left out. */
   stomp?: boolean;
+  /** At the submarine's controls (sub.ts): GAS and BRAKE, and RISE and DIVE for its ballast. Optional, false when left out. */
+  sub?: boolean;
 }
 
 export const layoutKey = (s: LayoutState): LayoutKey => {
   if (s.drone) return 'drone';
   if (s.flying) return 'fly';
-  if (s.driving) return s.tank || s.himars ? 'tank' : 'car';
+  if (s.driving) return s.tank || s.himars ? 'tank' : s.sub ? 'sub' : 'car';
   if (s.riding) return 'ride';
   return s.swimming ? 'swim' : 'foot';
 };
@@ -111,6 +113,14 @@ export const SPOTS: Record<LayoutKey, Partial<Record<ButtonId, Spot>>> = {
     flare: { r: 196, b: 84, s: 54 },
     boom: { r: 258, b: 84, s: 50 },
   },
+  sub: {
+    gas: { r: 16, b: 4, s: 88 },
+    brake: { r: 116, b: 4, s: 68 },
+    rise: { r: 24, b: 110, s: 64 },
+    dive: { r: 116, b: 84, s: 60 },
+    use: { r: 196, b: 84, s: 54 },
+    boom: { r: 258, b: 84, s: 50 },
+  },
   fly: {
     dive: { r: 16, b: 4, s: 68 },
     rise: { r: 16, b: 80, s: 68 },
@@ -159,6 +169,9 @@ export function visibleButtons(s: LayoutState): ButtonId[] {
     case 'tank':
       add('gas', 'brake', 'drift', 'use', 'fire', 'scope');
       if (s.tank) add('flare');
+      break;
+    case 'sub':
+      add('gas', 'brake', 'rise', 'dive', 'use');
       break;
     case 'fly':
       add('rise', 'dive', 'flare', 'use');

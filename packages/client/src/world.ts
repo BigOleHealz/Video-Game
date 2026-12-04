@@ -50,6 +50,8 @@ export class World {
   private hour = 12;
   /** The sky fill while indoors (the room's own soft warm fill), or null for none. */
   private indoorFill: { sky: number; ground: number; intensity: number } | null = null;
+  /** How far into Blackwater Caves the camera is (0..1): the sun and sky light fade out (setCaveDark). */
+  private caveDark = 0;
 
   constructor(private readonly renderer: THREE.WebGPURenderer, profile: QualityProfile) {
     this.sky.scale.setScalar(4500);
@@ -127,6 +129,13 @@ export class World {
     this.hemi.groundColor.setHSL(0.08 - 0.02 * this.night, 0.25, 0.32 - 0.12 * this.night);
     // Open the exposure at night, as an eye or a camera would.
     this.renderer.toneMappingExposure = 0.75 + NIGHT_EXPOSURE * this.night;
+    if (this.caveDark > 0) {
+      // Under the plateau no daylight gets in: only intensities change, so no shader's key does.
+      const keep = 1 - 0.96 * this.caveDark;
+      this.sun.intensity *= keep;
+      this.scene.environmentIntensity *= keep;
+      this.hemi.intensity *= keep;
+    }
     if (this.indoors) {
       // The room brings its own image light on its own materials: the scene's environment is never swapped, as that is
       // part of every lit shader's key and would rebuild (and black out) everything in view at the door.
@@ -192,6 +201,14 @@ export class World {
    */
   setIndoorFill(fill: { sky: number; ground: number; intensity: number } | null): void {
     this.indoorFill = fill;
+    this.setTimeOfDay(this.hour);
+  }
+
+  /** How deep in Blackwater Caves the camera is (Underwater.caveDark): the daylight fades with it. */
+  setCaveDark(dark: number): void {
+    const k = Math.round(dark * 50) / 50;
+    if (k === this.caveDark) return;
+    this.caveDark = k;
     this.setTimeOfDay(this.hour);
   }
 

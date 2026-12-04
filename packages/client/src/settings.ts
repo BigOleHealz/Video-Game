@@ -32,3 +32,25 @@ export function savePolicePreference(on: boolean): void {
 export function policeSyncPress(saved: boolean | null, server: boolean): boolean {
   return saved !== null && saved !== server;
 }
+
+const KILL_CAM_KEY = 'killCam';
+
+/** The saved kill cam choice: true or false, or null when never chosen (the room's mode decides: on in Free Roam). */
+export function loadKillCamPreference(): boolean | null {
+  try {
+    const value = localStorage.getItem(KILL_CAM_KEY);
+    if (value === 'on') return true;
+    if (value === 'off') return false;
+  } catch {
+    /* storage off */
+  }
+  return null;
+}
+
+export function saveKillCamPreference(on: boolean): void {
+  try {
+    localStorage.setItem(KILL_CAM_KEY, on ? 'on' : 'off');
+  } catch {
+    /* storage off */
+  }
+}

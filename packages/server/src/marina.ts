@@ -1,4 +1,4 @@
-import { BOAT_ID_BASE, DOCKMASTER, isBoat, isDead, MARINA_BERTHS, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_DESK, RENTAL_FEE, RENTAL_RETURN_RADIUS, SHACK_COUNTER, WATER_LEVEL, type Crime, type Pose, type Simulation } from '@game/shared';
+import { BOAT_ID_BASE, DOCKMASTER, isBoat, isDead, isSub, SUB_BERTHS, SUB_DEPOSIT, SUB_FEE, MARINA_BERTHS, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_DESK, RENTAL_FEE, RENTAL_RETURN_RADIUS, SHACK_COUNTER, WATER_LEVEL, type Crime, type Pose, type Simulation } from '@game/shared';
 
 /** Ticks per second (the room's 30 Hz). */
 const SECOND = 30;
@@ -101,7 +101,7 @@ export class Marina {
       return ids;
     };
     this.clubBoats = at(MARINA_BERTHS);
-    this.rentalBoats = at(RENTAL_BERTHS);
+    this.rentalBoats = at([...RENTAL_BERTHS, ...SUB_BERTHS]);
     if (this.clubBoats.size) this.dockmaster = new Post(hooks, DOCKMASTER, DOCKMASTER_LOOK);
     if (this.rentalBoats.size) this.attendant = new Post(hooks, RENTAL_DESK, ATTENDANT_LOOK);
   }
@@ -133,7 +133,8 @@ export class Marina {
       const hirer = this.hires.get(vehicle);
       if (hirer === player) return;
       // Someone else's hire is being taken from them: that hire ends (the deposit with it).
-      if (hirer === undefined && this.hooks.pay(player, RENTAL_FEE + RENTAL_DEPOSIT, 'boat hire and deposit')) {
+      const terms = this.terms(vehicle);
+      if (hirer === undefined && this.hooks.pay(player, terms.fee + terms.deposit, isSub(this.sim.vehicles.get(vehicle) ?? {}) ? 'submarine hire and deposit' : 'boat hire and deposit')) {
         this.hires.set(vehicle, player);
         return;
       }
@@ -151,7 +152,12 @@ export class Marina {
     if (!v || !berth || v.wrecked) return;
     if (Math.hypot(v.x - berth.x, v.z - berth.z) > RENTAL_RETURN_RADIUS || Math.abs(v.speed) > RETURN_SPEED) return;
     this.hires.delete(vehicle);
-    this.hooks.give(player, RENTAL_DEPOSIT, 'boat deposit returned');
+    this.hooks.give(player, this.terms(vehicle).deposit, 'boat deposit returned');
+  }
+
+  /** What hiring boat `id` costs: the jet skis' fee and deposit, or the submarine's. */
+  terms(id: number): { fee: number; deposit: number } {
+    return isSub(this.sim.vehicles.get(id) ?? {}) ? { fee: SUB_FEE, deposit: SUB_DEPOSIT } : { fee: RENTAL_FEE, deposit: RENTAL_DEPOSIT };
   }
 
   /** A player left the game: their hires end, deposits forfeit. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { HOSTAGE_CLIPS, pingPong, CROUCH_FADE, crouchStep, crouchWeight, gaitBlend, GAITS, GETUP_INTO_CROUCH, Locomotion, PULL_END, PULL_FADE, PULL_START, pullStep, PUNCH_CLIPS, PUNCH_FADE_IN, PUNCH_FADE_OUT, punchWeight, HIT_CLIPS, upperBody, upperWeight, SpeedEstimator, type CrouchState, type PullState, strafeBlend } from './locomotion';
+import { swimTimeScale, TOWED_STROKE } from './locomotion';
 import { CROUCH_WALKS, crouchWalkBlend, groundIdleClip } from './locomotion';
 
 // Values the asset build reports for the Quaternius clips on our rig.
@@ -413,5 +414,17 @@ describe('Locomotion at gunpoint', () => {
     expect(bone.position.y).toBeCloseTo(3, 2);
     run(loco, root, 3);
     expect(bone.position.y).toBeCloseTo(3, 2);
+  });
+});
+
+describe('swimTimeScale', () => {
+  // Regression: a diver towed by the scooter kept playing the fin-kick stroke.
+  it('plays the stroke with the pace when swimming free', () => {
+    expect(swimTimeScale(0.3, false)).toBe(0.6);
+    expect(swimTimeScale(100, false)).toBe(3.4);
+  });
+
+  it('all but stops the stroke when towed, at any speed', () => {
+    for (const pace of [0, 1, 8]) expect(swimTimeScale(pace, true)).toBe(TOWED_STROKE);
   });
 });

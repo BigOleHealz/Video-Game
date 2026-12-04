@@ -1,9 +1,9 @@
-import { BOAT_ID_BASE, boatSpec, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, RENTAL_RETURN_RADIUS, type Mooring } from '@game/shared';
+import { BOAT_ID_BASE, boatSpec, isSub, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, RENTAL_RETURN_RADIUS, SUB_BERTHS, SUB_DEPOSIT, SUB_FEE, type Mooring } from '@game/shared';
 import { pressHint } from './input-hints';
 
 /** What boarding a hire boat costs, and what comes back on return (the server charges the same, in marina.ts). */
-const HIRE_PRICE = RENTAL_FEE + RENTAL_DEPOSIT;
-const HIRE_DEPOSIT = RENTAL_DEPOSIT;
+const terms = (berth: Mooring): { price: number; deposit: number; what: string } =>
+  isSub(berth) ? { price: SUB_FEE + SUB_DEPOSIT, deposit: SUB_DEPOSIT, what: 'submarine' } : { price: RENTAL_FEE + RENTAL_DEPOSIT, deposit: RENTAL_DEPOSIT, what: 'boat' };
 /** On foot: within this of a rental hull's side. At the helm: this close to its berth (the server's RETURN_RADIUS) and this slow. */
 const NEAR = 3;
 const BERTH = RENTAL_RETURN_RADIUS;
@@ -22,7 +22,7 @@ export interface RentalBoat {
 export function rentalBerths(boats: readonly Mooring[] | undefined): { id: number; berth: Mooring }[] {
   const out: { id: number; berth: Mooring }[] = [];
   (boats ?? []).forEach((pose, i) => {
-    if (RENTAL_BERTHS.some((b) => b.x === pose.x && b.z === pose.z)) out.push({ id: BOAT_ID_BASE + i, berth: pose });
+    if ([...RENTAL_BERTHS, ...SUB_BERTHS].some((b) => b.x === pose.x && b.z === pose.z)) out.push({ id: BOAT_ID_BASE + i, berth: pose });
   });
   return out;
 }
@@ -50,12 +50,13 @@ export function dockPrompt(x: number, z: number, driving: number, cash: number, 
   if (driving) {
     const b = boats.find((r) => r.id === driving);
     if (!b || !atBerth(b) || Math.abs(b.speed) > STILL) return null;
-    return `${pressHint('leave', touch)} to tie up here and get your $${HIRE_DEPOSIT} deposit back`;
+    return `${pressHint('leave', touch)} to tie up here and get your $${terms(b.berth).deposit} deposit back`;
   }
   const b = boats.find((r) => atBerth(r) && toHull(r, x, z) < NEAR);
   if (!b) return null;
-  if (cash < HIRE_PRICE) return `Boat hire $${HIRE_PRICE} (you have $${cash}). Taking it unpaid is theft.`;
-  return `${pressHint('use', touch)} to hire this boat: $${HIRE_PRICE}, $${HIRE_DEPOSIT} back when you bring it here`;
+  const t = terms(b.berth);
+  if (cash < t.price) return `${t.what === 'boat' ? 'Boat' : 'Submarine'} hire $${t.price} (you have $${cash}). Taking it unpaid is theft.`;
+  return `${pressHint('use', touch)} to hire this ${t.what}: $${t.price}, $${t.deposit} back when you bring it here`;
 }
 
 const CSS = `.dk-prompt{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 172px);transform:translateX(-50%);background:rgba(8,14,16,.7);color:#f2f4f0;border-radius:999px;padding:6px 14px;display:none;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;font:600 14px system-ui,sans-serif;pointer-events:none;z-index:5}`;

@@ -445,7 +445,7 @@ export class Pursuit {
     let room = Math.max(0, cap - this.police.crewSize(c.target));
     for (const o of [...this.police.officers.values()]) {
       if (room >= Math.min(c.crew.length, Math.max(1, cap))) break;
-      if (o.target !== c.target || o.health <= 0 || fromCars.has(o.id) || this.seenByPlayers(o.x, o.z)) continue;
+      if (o.target !== c.target || o.health <= 0 || o.guard || fromCars.has(o.id) || this.seenByPlayers(o.x, o.z)) continue;
       this.police.remove(o.id);
       room++;
     }

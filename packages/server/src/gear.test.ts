@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BREATH, Buttons, CITY, GEAR_DESK, GEAR_INFO, GearActionCode, gearNotice, initPhysics, MAX_HEALTH, MoveMode, SWIM_REST_Y, type GearStateMessage, type InputCommand } from '@game/shared';
+import { BREATH, Buttons, CITY, GEAR, gearBit, SCOOTER_BATTERY, SCOOTER_SPEED, TICK_DT, GEAR_DESK, GEAR_INFO, GearActionCode, gearNotice, initPhysics, MAX_HEALTH, MoveMode, SWIM_REST_Y, type GearStateMessage, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -112,5 +112,45 @@ describe('Gear', () => {
     const p = room.sim.players.get(id)!;
     expect(p.surfacing).toBeUndefined();
     expect(SWIM_REST_Y - p.y).toBeGreaterThan(1);
+  });
+
+  it('sells the diver scooter at the same desk as the scuba set, brings it out in the water and stows it on land', () => {
+    const { room, id, sent, flush, at } = setup(1000);
+    const SCOOTER = GEAR.indexOf('scooter');
+    at(GEAR_DESK.x, GEAR_DESK.z + 1);
+    room.gear.action(id, GearActionCode.Buy, SCOOTER);
+    flush();
+    expect(sent.at(-1)).toMatchObject({ owned: gearBit('scooter'), worn: gearBit('scooter'), notice: gearNotice('Bought it. Push forward in the water to ride it.') });
+    expect(room.economy.cash(id)).toBe(1000 - GEAR_INFO.scooter.price);
+    room.gear.step();
+    expect(room.sim.players.get(id)!.scooter).toBeUndefined();
+    // In the water it's out, and the snapshot says so.
+    room.sim.setPlayer(id, { x: 110, y: SWIM_REST_Y - 3, z: -443, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim });
+    room.gear.step();
+    expect(room.sim.players.get(id)!.scooter).toBe(true);
+    expect(room.snapshotPlayers().find((p) => p.id === id)?.scooter).toBe(true);
+    // Switched off, it stows even in the water.
+    room.gear.action(id, GearActionCode.TakeOff, SCOOTER);
+    room.gear.step();
+    expect(room.sim.players.get(id)!.scooter).toBeUndefined();
+    flush();
+    expect(sent.at(-1)?.notice).toBe(gearNotice('Scooter off. Stowed in your kit.'));
+    // Buying the scuba set there too still works.
+    at(GEAR_DESK.x, GEAR_DESK.z + 1);
+    room.gear.action(id, GearActionCode.Buy, SCUBA);
+    flush();
+    expect(sent.at(-1)?.owned).toBe(gearBit('scooter') | gearBit('scuba'));
+  });
+
+  it('pulls a scooter rider through the room at the scooter\'s speed', () => {
+    const { room, id } = setup(1000);
+    room.gear.restore(id, 'scooter');
+    room.sim.setPlayer(id, { x: 150, y: SWIM_REST_Y - 6, z: -640, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim, scuba: true });
+    room.gear.step();
+    const forward: InputCommand = { seq: 0, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 };
+    for (let i = 1; i <= 90; i++) room.sim.applyInput(id, { ...forward, seq: i }, TICK_DT);
+    const p = room.sim.players.get(id)!;
+    expect(Math.hypot(p.vx, p.vz)).toBeGreaterThan(SCOOTER_SPEED * 0.9);
+    expect(room.snapshotPlayers().find((s) => s.id === id)).toMatchObject({ scooter: true, motor: true, battery: SCOOTER_BATTERY - 90 });
   });
 });

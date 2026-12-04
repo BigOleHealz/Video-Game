@@ -1,4 +1,4 @@
-import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, TICK_HZ } from '@game/shared';
+import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, GEAR, TICK_HZ, type GearItem, CAVE_COLLISION_CELL, caveMesh } from '@game/shared';
 import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
@@ -19,6 +19,8 @@ const marine = process.env.MARINE !== '0';
 const dogs = process.env.DOGS === undefined ? dogsFor(peds) : Math.max(0, Math.floor(Number(process.env.DOGS) || 0));
 const drawbridges = process.env.BRIDGES !== '0';
 const startingCash = Number(process.env.STARTING_CASH ?? 0) || 0;
+// STARTING_GEAR=scuba,scooter: everyone owns that gear from joining (local testing, like STARTING_CASH).
+const startingGear = (process.env.STARTING_GEAR ?? '').split(',').map((s) => s.trim()).filter((s): s is GearItem => (GEAR as readonly string[]).includes(s));
 const startingHeat = Number(process.env.STARTING_HEAT ?? 0) || 0;
 const zombieStartPoints = Math.max(0, Number(process.env.ZOMBIE_START_POINTS ?? 0) || 0);
 // Police are in the world unless POLICE=0 (patrol cars, officers on the beat), but each player starts with them off and switches them on
@@ -43,7 +45,16 @@ const [gx, gy, gz, gr] = (process.env.GLASS_AT ?? '').split(',').map(Number);
 // FIRE_AT=x,y,z,seconds sets the building room nearest that point alight that long after each room opens (screenshots).
 const [fx, fy, fz, fs] = (process.env.FIRE_AT ?? '').split(',').map(Number);
 const fireAt = process.env.FIRE_AT && [fx, fy, fz, fs].every(Number.isFinite) ? { x: fx!, y: fy!, z: fz!, tick: Math.round(fs! * TICK_HZ) } : undefined;
+// The smuggling run's drops (Free Roam): on unless SMUGGLING=0. SMUGGLE_AT=x,z,seconds forces one over that spot that long
+// after each room opens (screenshots, e2e).
+const smuggling = process.env.SMUGGLING !== '0';
+const [smx, smz, sms] = (process.env.SMUGGLE_AT ?? '').split(',').map(Number);
+const smuggleAt = process.env.SMUGGLE_AT && [smx, smz, sms].every(Number.isFinite) ? { x: smx!, z: smz!, tick: Math.max(1, Math.round(sms! * TICK_HZ)) } : undefined;
 const glassAt = process.env.GLASS_AT && [gx, gy, gz, gr].every(Number.isFinite) ? { x: gx!, y: gy!, z: gz!, r: gr! } : undefined;
+// TRUCK_FIRST=seconds: how soon each room's first cash truck leaves the bank (local testing; default 3 minutes).
+const truckFirstSeconds = process.env.TRUCK_FIRST ? Number(process.env.TRUCK_FIRST) : undefined;
+// TRUCK_OPEN=1: each truck stops with its doors open as it leaves (the e2e grab test).
+const truckOpen = process.env.TRUCK_OPEN === '1';
 // DOG_AT=x,z[,yaw] ties one dog up there (the e2e dog test shoots a dog that stays put).
 const [dx, dz, dyaw] = (process.env.DOG_AT ?? '').split(',').map(Number);
 const dogAt = Number.isFinite(dx) && Number.isFinite(dz) && process.env.DOG_AT ? { x: dx!, z: dz!, yaw: Number.isFinite(dyaw) ? dyaw! : 0 } : undefined;
@@ -79,11 +90,13 @@ const featureRequests = featureRequestsFromEnv(process.env, accounts);
 // The Arches' collision mesh (a third of a second of work), built now rather than in the tick of the first swimmer
 // to go near (it's kept for every room).
 archMesh(ARCH_COLLISION_CELL);
+// So are Blackwater Caves' tunnels (about half a second).
+caveMesh(CAVE_COLLISION_CELL);
 
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
 
-const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
+const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, smuggling, smuggleAt, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
 console.log(`${accessCode ? 'Access code required. ' : ''}Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

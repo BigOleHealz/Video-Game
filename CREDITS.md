@@ -43,6 +43,16 @@ https://huggingface.co/datasets/allenai/objaverse (uid d7b3e903d7dc43a694720bd34
 A Sea-Doo-style jet ski (3.3 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
 scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
 
+## diver-scooter
+
+"Sea Scooter yellow" by ivomiguelratinho
+https://sketchfab.com/3d-models/sea-scooter-yellow-5211b09ea3c54fdeb94e65499b423e24
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The diver scooter sold at the East Quay dive desk (0.75 m, nose to -Z). Converted by tools/assets/src/import-model.ts: oriented,
+scaled to its length and centred, reduced from 9,500 to about 4,100 triangles, textures re-encoded as 512 px WebP.
+
 ## boat-speedboat
 
 "ZEFIRO" by angelo raffaele catalano (angeloraffaelecatalano)
@@ -238,6 +248,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 The model is scaled and oriented for Goy Theft Auto. Its fixed landing gear and open weapon bay are hidden. The game supplies retracting gear, flight controls, weapons, and effects.
 
+## smuggler-plane
+
+"Cessna 421 Golden Eagle" by helijah
+https://sketchfab.com/3d-models/cessna-421-golden-eagle-3d933b6fd5b447dfbc65d05228bbe902
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The smuggling run's drop plane. Its cockpit instruments, seats and interior were removed, then it was reduced, rotated and scaled.
+
 ## little-bird
 
 "MH-6 Little Bird [Low Poly]" by Muhamad Mirza Arrafi
@@ -378,6 +397,17 @@ https://creativecommons.org/licenses/by/4.0/
 The model is displayed as Paloma at Lantern Point Marina. Its scale, placement,
 and collision and helm integration were adapted for Goy Theft Auto Brickell.
 
+## submarine
+
+"Atlantic Explorer Submarine(glb)" by JosephWPugsley
+https://sketchfab.com/3d-models/atlantic-explorer-submarineglb-f1645a6ec3b54e81aed7b2c105cdd6e2
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The submarine for hire at the East Quay jetty head (6.4 m as imported and drawn 1.5x in game, nose to -Z). Converted by tools/assets/src/import-model.ts: its
+interior seating dropped, scaled and sat on its keel, reduced from about 90,000 outside triangles to 45,000, textures re-encoded as
+1024 px WebP.
+
 ## statue
 
 Palma de Sal fountain sculpture
@@ -458,6 +488,8 @@ civilian-30.glb  business-male-05    (player body)
 civilian-31.glb  male-adult-04       (player body)
 civilian-32.glb  male-adult-10       (player body)
 civilian-33.glb  male-adult-15       (player body: Hasidic, rebuilt by tools/rig/hasidic.py with a new coat, beard, peyos and tzitzit)
+civilian-34.glb  security-male-01    (cash truck guards: repainted in the fictional Bayvault uniform, navy BV shoulder patches, chest tab and back print)
+civilian-35.glb  security-female-01  (cash truck guards: vest recoloured grey, navy cap, Bayvault prints in place of SECURITY)
 
 Pinewatch fitted these assets to its pedestrian animation rig for real-time rendering.
 
@@ -839,6 +871,23 @@ https://huggingface.co/datasets/allenai/objaverse (uid 5c17c582ef9549798f694b660
 A 1980s Japanese compact sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
 collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
 plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+
+## traffic-armored
+
+"MD '84 Armored - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+https://sketchfab.com/3d-models/md-84-armored-low-poly-model-26e809cce40e4359a3199649f12ef295
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded from Sketchfab (uid 26e809cce40e4359a3199649f12ef295).
+
+A conventional-cab cash-in-transit van, drawn as the armored cash truck. Repainted for the game: the body panels
+recoloured silver, the lower front bumper navy, and the fictional "Bayvault Armored Transport" livery (an original
+wordmark and shield, no real company's) added as decals on the box sides and cab doors. The rear doors are taken out
+(the client draws its own, which swing open when they're blown). Then converted by tools/assets/src/import-model.ts:
+oriented nose to -Z and fitted to the truck's 6 m box, the wheels moved under hub pivots, parts nobody sees from the
+street (suspension, plates) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP, the livery
+1024 px) with plain material factors.
 
 ## traffic-pickup
 

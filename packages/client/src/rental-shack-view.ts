@@ -5,7 +5,7 @@ import { rentalShackStatics, SHACK, SHACK_COUNTER, SHACK_TANK_RACK, SHACK_WINDOW
 type Rgb = [number, number, number];
 const hex = (c: number): Rgb => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255].map((v) => v ** 2.2) as Rgb;
 
-function paint(g: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
+export function paint(g: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
   const [r, gr, b] = hex(color);
   const n = g.getAttribute('position').count;
   const col = new Float32Array(n * 3);
@@ -14,9 +14,9 @@ function paint(g: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
   return g;
 }
 
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: number): THREE.BufferGeometry => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
+export const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: number): THREE.BufferGeometry => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
 
-function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+export function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -28,7 +28,7 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D)
 }
 
 /** Draws `text` centred at (x, y), shrinking the font until it fits `width` (the fallback font may be wider than the one asked for). */
-function fitText(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, width: number): void {
+export function fitText(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, width: number): void {
   const family = '"Arial Black", Impact, Arial, sans-serif';
   g.font = `900 ${size}px ${family}`;
   const w = g.measureText(text).width;

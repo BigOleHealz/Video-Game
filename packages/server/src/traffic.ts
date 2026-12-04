@@ -174,6 +174,8 @@ interface Driver {
   giveWayTicks?: number | undefined;
   /** Tried to back up and couldn't (the start of its lane, or a car behind): the other car of a tangle backs instead. */
   cornered?: boolean | undefined;
+  /** A lane this driver is heading for (the cash truck's next stop): turns follow the shortest way there, not chance. */
+  goal?: number | undefined;
 }
 
 /** How fast a calm driver takes `turn`: a sideways-acceleration limit on its tightest curve. */
@@ -224,6 +226,11 @@ export class Traffic {
   private rng: Rng;
   private nextId = TRAFFIC_ID_BASE;
   private abandonedSince = new Map<number, number>();
+  /** Cars another system owns (the cash truck): driven like traffic, never cleared away by it. */
+  readonly owned = new Set<number>();
+  private goalCosts = new Map<number, Float64Array>();
+  private into: { from: number; length: number }[][] | undefined;
+  private intoBuilt = false;
   /** The car each driver last stopped short of driving into (advance), for as long as it holds them up. */
   readonly blocked = new Map<number, number>();
   /** The car each driver is stopped against inside a junction, nose to it, for as long as it holds them up. */
@@ -281,7 +288,7 @@ export class Traffic {
       // Every field from the start, so all drivers share one shape (fields added later, in whatever order each driver
       // happened to need them, left the hot loops reading dozens of shapes).
       honk: undefined, honkWait: undefined, blockedTicks: undefined, markX: undefined, markZ: undefined, stalled: undefined, rerouted: undefined,
-      backing: undefined, giveWay: undefined, giveWayTicks: undefined, cornered: undefined });
+      backing: undefined, giveWay: undefined, giveWayTicks: undefined, cornered: undefined, goal: undefined });
     return id;
   }
 
@@ -289,7 +296,11 @@ export class Traffic {
    * The turn to take at the end of `lane`: never into a dead end (a road that runs off into the
    * bay), and mostly straight on, like real traffic. -1 only on a lane that already dead-ends.
    */
-  private pickTurn(lane: Lane): number {
+  private pickTurn(lane: Lane, goal?: number): number {
+    if (goal !== undefined) {
+      const turn = this.turnToward(lane, goal);
+      if (turn >= 0) return turn;
+    }
     const options: number[] = [];
     lane.turns.forEach((t, i) => { if (this.routable[t.to]) options.push(i); });
     if (!options.length) return -1;
@@ -319,6 +330,106 @@ export class Traffic {
       if (Math.abs(dx * exit.dz - dz * exit.dx) < CHEETAH.halfWidth * 2) return true;
     }
     return false;
+  }
+
+  /**
+   * The turn at the end of `lane` on the shortest way to `goal` (a lane id), or -1 when no routable turn leads there.
+   * Costs to each goal are worked out once (Dijkstra back from it over the lane graph) and kept.
+   */
+  private turnToward(lane: Lane, goal: number): number {
+    const cost = this.costTo(goal);
+    let best = -1;
+    let bestCost = Infinity;
+    lane.turns.forEach((t, i) => {
+      if (!this.routable[t.to]) return;
+      const c = t.length + cost[t.to]!;
+      if (c < bestCost) {
+        bestCost = c;
+        best = i;
+      }
+    });
+    return best;
+  }
+
+  /** Metres from the start of every lane to the end of `goal`, driving: Infinity where it can't be reached. */
+  costTo(goal: number): Float64Array {
+    let cost = this.goalCosts.get(goal);
+    if (cost) return cost;
+    cost = new Float64Array(this.lanes.length).fill(Infinity);
+    const into = this.into ??= this.lanes.map(() => [] as { from: number; length: number }[]);
+    if (!this.intoBuilt) {
+      for (const l of this.lanes) for (const t of l.turns) into[t.to]!.push({ from: l.id, length: l.length + t.length });
+      this.intoBuilt = true;
+    }
+    cost[goal] = this.lanes[goal]!.length;
+    const open = new Set<number>([goal]);
+    while (open.size) {
+      let at = -1;
+      let low = Infinity;
+      for (const i of open) if (cost[i]! < low) { low = cost[i]!; at = i; }
+      open.delete(at);
+      for (const e of into[at]!) {
+        const c = low + e.length;
+        if (c < cost[e.from]!) {
+          cost[e.from] = c;
+          open.add(e.from);
+        }
+      }
+    }
+    this.goalCosts.set(goal, cost);
+    return cost;
+  }
+
+  /** The routable lane nearest (x, z), for a goal; with `from`, only lanes a car on lane `from` can drive to. */
+  laneNear(x: number, z: number, from?: number): Lane | undefined {
+    let best: Lane | undefined;
+    let bd = Infinity;
+    for (const l of this.lanes) {
+      if (!this.routable[l.id]) continue;
+      if (from !== undefined && from !== l.id && !Number.isFinite(this.costTo(l.id)[from]!)) continue;
+      const t = Math.max(0, Math.min(l.length, (x - l.ax) * l.dx + (z - l.az) * l.dz));
+      const d = Math.hypot(l.ax + l.dx * t - x, l.az + l.dz * t - z);
+      if (d < bd) {
+        bd = d;
+        best = l;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Puts a car that another system owns (the cash truck) on `lane`, `s` metres along, under id `id`, driven like traffic
+   * toward `goal`. Traffic never clears it away; the owner removes it with `drop`.
+   */
+  spawnOwned(id: number, lane: Lane, s: number, goal: number, occupant: number): VehicleState {
+    const x = lane.ax + lane.dx * s;
+    const z = lane.az + lane.dz * s;
+    this.owned.add(id);
+    const v: VehicleState = { ...createVehicle(id, x, z, lane.yaw), speed: 0, health: VEHICLE_HEALTH, ai: true, occupant };
+    this.sim.setVehicle(v);
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane, goal), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace: 0.85, yielding: 0, patrol: false,
+      honk: undefined, honkWait: undefined, blockedTicks: undefined, markX: undefined, markZ: undefined, stalled: undefined, rerouted: undefined,
+      backing: undefined, giveWay: undefined, giveWayTicks: undefined, cornered: undefined, goal });
+    return this.sim.vehicles.get(id)!;
+  }
+
+  /** Sends an owned car on to a new goal lane, replanning its next turn. */
+  setGoal(id: number, goal: number): void {
+    const d = this.drivers.get(id);
+    if (!d) return;
+    d.goal = goal;
+    if (d.turn < 0) d.next = this.pickTurn(this.lanes[d.lane]!, goal);
+  }
+
+  /** The lane an owned car's driver is on, or -1 when nobody drives it. */
+  laneOf(id: number): number {
+    return this.drivers.get(id)?.lane ?? -1;
+  }
+
+  /** Takes an owned car out of the world. */
+  drop(id: number): void {
+    this.owned.delete(id);
+    this.remove(id);
   }
 
   /** Patrol cars still driving with the traffic. */
@@ -755,7 +866,7 @@ export class Traffic {
       d.s -= turn.length;
       d.lane = turn.to;
       d.turn = -1;
-      d.next = this.pickTurn(this.lanes[d.lane]!);
+      d.next = this.pickTurn(this.lanes[d.lane]!, d.goal);
     }
     const lane = this.lanes[d.lane]!;
     if (d.turn >= 0) {
@@ -831,7 +942,7 @@ export class Traffic {
   /** Clears traffic wrecks after the usual wreck time, and cars players took and left far behind. */
   private clearUp(tick: number): void {
     for (const v of [...this.sim.vehicles.values()]) {
-      if (!this.isTraffic(v.id) || this.drivers.has(v.id)) continue;
+      if (!this.isTraffic(v.id) || this.drivers.has(v.id) || this.owned.has(v.id)) continue;
       const wreckedAt = this.wrecks.get(v.id);
       if (wreckedAt !== undefined) {
         if (tick - wreckedAt >= WRECK_RESPAWN_TICKS) this.remove(v.id);

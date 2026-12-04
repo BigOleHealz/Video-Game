@@ -29,6 +29,7 @@ import {
   debrisTouches,
   DEBRIS_SITE,
   VENT_SITE,
+  CAVE_SITE,
   type MarineSnapshot,
   type Ray,
   type Rng,
@@ -75,6 +76,8 @@ export const HAMMERHEAD_SITES: readonly { x: number; z: number; radius: number }
   { x: ARCH_CENTRE.x, z: ARCH_CENTRE.z, radius: 30 },
   { x: DEBRIS_SITE.x + 30, z: DEBRIS_SITE.z, radius: 35 },
   { x: VENT_SITE.x, z: VENT_SITE.z, radius: VENT_SITE.radius + 6 },
+  // Outside Blackwater Caves' mouths (never in: the tunnels are under the seabed, where nothing swims).
+  { x: CAVE_SITE.x, z: CAVE_SITE.z - 18, radius: 20 },
 ];
 /** A swimmer this close (m) turns a hammerhead away, and it keeps going this fast (m/s) until clear. */
 export const HAMMERHEAD_SHY = 7;

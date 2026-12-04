@@ -5,7 +5,8 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
-import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage } from './codec';
+import type { FishMarketStateMessage } from './fish-market-codec';
+import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type DeathMessage, DeathCause, NO_WEAPON } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS, FISH } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
 import { GearActionCode, gearNotice } from '../gear';
@@ -318,8 +319,28 @@ describe('codec', () => {
     expect(decoded.vehicles[4]!.id).toBe(53);
   });
 
+  it('round-trips the diver scooter: out, motor, battery, and a stowed scooter still charging', () => {
+    const base = { x: 50, y: -8, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false };
+    const players = [
+      { ...base, id: 1, mode: 1, scooter: true, motor: true, battery: 7199 },
+      { ...base, id: 2, mode: 1, scooter: true },
+      { ...base, id: 3, battery: 120, jetpack: true, jetCut: 15, jetThrust: 2 },
+      { ...base, id: 4 },
+    ];
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players, vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    const [a, b, c, d] = decoded.players;
+    expect(a).toMatchObject({ scooter: true, motor: true, battery: 7199 });
+    expect(b).toMatchObject({ scooter: true });
+    expect(b?.battery).toBeUndefined();
+    expect(b?.motor).toBeUndefined();
+    expect(c).toMatchObject({ battery: 120, jetpack: true, jetCut: 15, jetThrust: 2 });
+    expect(c?.scooter).toBeUndefined();
+    expect(d?.scooter ?? d?.battery ?? d?.motor).toBeUndefined();
+  });
+
   it('round-trips swim state exactly, and a boat\'s model', () => {
-    const swimmer = { id: 5, x: 50, y: -3.4, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 1, air: 12 + 7 / 30, surfacing: true, push: 3, scuba: true };
+    const swimmer = { id: 5, x: 50, y: -3.4, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 1, air: 12 + 7 / 30, surfacing: true, push: 3, scuba: true, tank: 187 + 11 / 90 };
     const vaulting = { id: 6, x: 43, y: 0.5, z: 20, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: false, mode: 2, move: 12, side: 0 };
     const boat = { id: 50, x: 45.4, y: -0.9, z: 30, yaw: 0, speed: 4, lateral: -0.2, spin: 0.1, steer: -0.5, pitch: -0.02, pitchRate: 0, roll: 0.03, rollRate: 0, driver: 5, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100, model: 1 };
     const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [swimmer, vaulting], vehicles: [boat], chunks: [], shots: [], blasts: [], peds: [] }));
@@ -332,7 +353,17 @@ describe('codec', () => {
     expect(a?.move).toBeUndefined();
     expect(b).toMatchObject({ mode: 2, move: 12, side: 0 });
     expect(b?.air).toBeUndefined();
+    expect(a?.tank).toBe(187 + 11 / 90);
+    expect(b?.tank).toBeUndefined();
     expect(decoded.vehicles[0]?.model).toBe(1);
+  });
+
+  it('round-trips a submarine under the water: its depth, bow-down pitch and vertical speed on the sim\'s grids', () => {
+    const sub = { id: 64, x: 60, y: Math.fround(-14.25), z: -620, yaw: 0.5, speed: 6.5, lateral: 0, spin: -0.12, steer: -0.3, pitch: 0.21, pitchRate: -2.5, roll: 0.01, rollRate: 0, driver: 5, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100, model: VehicleModel.Sub };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [sub], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.vehicles[0]).toMatchObject({ model: VehicleModel.Sub, y: sub.y, pitch: 0.21, pitchRate: -2.5, speed: 6.5 });
+    expect(decoded.vehicles[0]!.vy).toBeUndefined();
   });
 
   it('round-trips a car in the air (its vertical speed exactly) between cars on the ground, and the bridges\' leaf cycles', () => {
@@ -570,20 +601,21 @@ describe('codec', () => {
     expect(decode(encode(out))).toEqual(out);
   });
 
-  it('round-trips the Marina Sprint state and refuses a bad one', () => {
+  it('round-trips the skydive state and refuses a bad one', () => {
     const state = {
-      type: MessageType.SprintState,
-      board: [{ player: 3, time: 2100 }, { player: 9, time: 2250 }],
-      you: { phase: 'running' as const, gate: 3, startTick: 400_000, lastTime: 2300, best: 2100, rank: 1 },
+      type: MessageType.SkydiveState,
+      boardCourse: 2,
+      board: [{ player: 3, time: 410 }, { player: 9, time: 520 }],
+      you: { phase: 'finished' as const, course: 2, gate: 0, startTick: 0, misses: 1, core: 2, lastTime: 455, medal: 2, fail: 0, best: 410, rank: 2 },
     };
     expect(decode(encode(state))).toEqual(state);
-    const empty = { type: MessageType.SprintState, board: [], you: { phase: 'idle' as const, gate: 0, startTick: 0, lastTime: 0, best: 0, rank: 0 } };
-    expect(decode(encode(empty))).toEqual(empty);
+    const failed = { type: MessageType.SkydiveState, boardCourse: 0, board: [], you: { phase: 'failed' as const, course: 1, gate: 0, startTick: 0, misses: 0, core: 0, lastTime: 0, medal: 0, fail: 2, best: 0, rank: 0 } };
+    expect(decode(encode(failed))).toEqual(failed);
     const bytes = new Uint8Array(encode(state));
     expect(() => decode(bytes.slice(0, bytes.length - 2))).toThrow(ProtocolError);
-    // A phase that isn't one of ours is refused: it sits 15 bytes from the end.
+    // A phase that isn't one of ours is refused: it sits 20 bytes from the end.
     const bad = bytes.slice();
-    bad[bytes.length - 15] = 99;
+    bad[bytes.length - 20] = 99;
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
@@ -889,6 +921,31 @@ describe('topple', () => {
   });
 });
 
+describe('death notice', () => {
+  it('round-trips who killed you, with what and their name, and refuses a short body, a long name or an unknown cause', () => {
+    const m: DeathMessage = { type: MessageType.Death, killer: 513, cause: DeathCause.Player, weapon: 6, name: 'Bat Yam 42' };
+    expect(decode(encode(m))).toEqual(m);
+    const fall: DeathMessage = { type: MessageType.Death, killer: 0, cause: DeathCause.Fall, weapon: NO_WEAPON, name: '' };
+    expect(decode(encode(fall))).toEqual(fall);
+    const bytes = new Uint8Array(encode(m));
+    expect(() => decode(bytes.slice(0, bytes.length - 1).buffer)).toThrow(ProtocolError);
+    const cause = new Uint8Array(bytes);
+    cause[2 + 2] = 9;
+    expect(() => decode(cause.buffer)).toThrow(ProtocolError);
+    const long = new Uint8Array(bytes);
+    long[2 + 4] = 200;
+    expect(() => decode(long.buffer)).toThrow(ProtocolError);
+    // Text that isn't printable ASCII goes out as '?', and a body that carries any is refused.
+    expect((decode(encode({ ...m, name: 'Bat ✡' })) as DeathMessage).name).toBe('Bat ?');
+    const raw = new Uint8Array(bytes);
+    raw[2 + 5] = 7;
+    expect(() => decode(raw.buffer)).toThrow(ProtocolError);
+    // A name over the limit is cut, not refused.
+    const cut = decode(encode({ ...m, name: 'x'.repeat(100) })) as DeathMessage;
+    expect(cut.name).toBe('x'.repeat(32));
+  });
+});
+
 describe('building fire', () => {
   it('round-trips the burning and burnt-out cells, and refuses a truncated list', () => {
     const m: BuildingFireMessage = { type: MessageType.BuildingFire, revision: 9, cells: [{ id: 0, lit: 30, burnt: false }, { id: 1234, lit: 4_000_000, burnt: true }] };
@@ -956,5 +1013,33 @@ describe('own magazines on the wire', () => {
     expect(() => decode(bad)).toThrow(ProtocolError);
     const cut = new Uint8Array(encode({ ...base, mags: [{ weapon: 3, rounds: 4 }] })).slice(0, -1);
     expect(() => decode(cut)).toThrow(ProtocolError);
+  });
+});
+
+describe('fish market messages', () => {
+  it('round-trips the sale request and the state', () => {
+    expect(decode(encode({ type: MessageType.FishMarketAction, sale: 1 }))).toEqual({ type: MessageType.FishMarketAction, sale: 1 });
+    const m: FishMarketStateMessage = {
+      type: MessageType.FishMarketState,
+      haulers: [{ id: 3, kind: 5, lengthCm: 312 }, { id: 9, kind: 4, lengthCm: 160 }],
+      bag: [{ kind: 5, lengthCm: 312, trophy: true, bounty: false }, { kind: 0, lengthCm: 50, trophy: false, bounty: true }],
+      demand: Array.from({ length: 11 }, (_, i) => (i === 3 ? 0.5 : 1)),
+      notice: 2,
+      noticeSeq: 250,
+      receiptSeq: 7,
+      receipt: [{ fish: { kind: 4, lengthCm: 160, trophy: false, bounty: false }, price: 4669 }],
+    };
+    const back = decode(encode(m)) as FishMarketStateMessage;
+    expect(back).toMatchObject({ ...m, demand: expect.any(Array) });
+    back.demand.forEach((d, i) => expect(d).toBeCloseTo(m.demand[i]!, 2));
+  });
+
+  it('rejects a bad sale and a bad species', () => {
+    const bytes = new Uint8Array(encode({ type: MessageType.FishMarketAction, sale: 0 }));
+    bytes[bytes.length - 1] = 9;
+    expect(() => decode(bytes)).toThrow(ProtocolError);
+    const state = new Uint8Array(encode({ type: MessageType.FishMarketState, haulers: [], bag: [{ kind: 0, lengthCm: 50, trophy: false, bounty: false }], demand: [], notice: 0, noticeSeq: 0, receiptSeq: 0, receipt: [] }));
+    state[4] = 200;
+    expect(() => decode(state)).toThrow(ProtocolError);
   });
 });

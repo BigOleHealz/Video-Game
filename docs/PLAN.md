@@ -244,7 +244,7 @@ Jetpack, PRs 1 and 2: roughly a small milestone. Suit, 3 and 4: about twice that
 **Open questions for the owner:** the jetpack's price and where it is sold; whether the one-suit contested case in the base is the right feel or you would rather the suit be a very expensive purchase; whether flying should add heat when police are on (proposal: no special rule); and the in-game name for each (code uses `jetpack` and `flightsuit`).
 
 **M6. Modes and venues**
-Team modes, Zombie Survival, Marina Sprint, the casino with blackjack, Club Lucero, and direct arrival links. Accounts and stats moved to the online track (O2). Modes run as rooms with a mode (O1).
+Team modes, Zombie Survival, the casino with blackjack, Club Lucero, and direct arrival links. Accounts and stats moved to the online track (O2). Modes run as rooms with a mode (O1).
 
 **M6a. Casino resort overhaul** (player ask, 2026-11-30: "make it the size of the old game's, fancy and gaudy, a $50 billion budget"; top priority, ahead of zombie polish)
 Today's casino is a 24 x 9 m, 40 m tower (216 m2) on a 30 x 18 m block, a 2.8 m-radius fountain forecourt, and a 24 x 30 m pocket room for the gaming floor south of the map. The old game's Palma de Sal resort (`public/palma-site.js`, `grand-resort-layout.js`, `resort-exterior.js` in the old repo) measured:
@@ -720,9 +720,9 @@ The owner's ask from 2026-12-04: a vehicle for going deep fast, so the far dive 
 
 **Build order if approved:** S1 scooter (one PR), then S2a, S2b, S2c. S1 is independent of the cave and smuggling threads; S2's collision rule (nothing over 2.5 m wide fits a cave or the wreck) should be agreed with the cave thread before either merges.
 
-### Drug-drop smuggling run (spec, not built)
+### Drug-drop smuggling run (built, PR open for testing)
 
-The owner's pick from the ocean ideas (2026-12-04, idea 2): a plane drops packages into the sea and players race to grab them before the police boats arrive. This section is the spec; nothing is built until the owner says go.
+The owner's pick from the ocean ideas (2026-12-04, idea 2): a plane drops packages into the sea and players race to grab them before the police boats arrive. The owner said go on 2026-12-04 with the proposed answers below; it's built on `smuggling-run` and held unmerged so the owner can test it with the other ocean features.
 
 **The loop**
 1. **Warning.** About every 8 minutes in a free-roam room (the first one 3 minutes after the room opens), everyone gets a HUD banner: "Drop incoming: a plane is coming in low off Lantern Point". The drop zone shows on the minimap and the full map as a pulsing circle about 120 m across. The plane arrives 30 s later.
@@ -770,9 +770,16 @@ The owner's pick from the ocean ideas (2026-12-04, idea 2): a plane drops packag
 4. **Zombie rooms.** Proposed off.
 5. **The plane.** Proposed a twin-prop from Sketchfab, falling back to the Little Bird. Should players be able to shoot it down (a Stinger lock, so the drop comes early and scattered)? Proposed not in the first version.
 
-### Fish market: sell your catch (spec, not built)
+**Status (`smuggling-run`, built).** Every proposed answer above was taken.
+- Shared rules in `shared/smuggling.ts` (timings, `planDrop`, `pickDropZone`, `packageY`, `carryHeat`, `buyerSpots`); the `SmuggleState` message (type 36, `net/smuggle-codec.ts`), protocol 120. Server in `server/smuggling.ts` (`SmugglingRun`, owned by the room); `PatrolBoats.guard` sends two boats to circle the zone, and they chase the first wanted swimmer or boat they see.
+- Client: `smuggle-view.ts` (the plane, instanced bales, floats, chutes and strobes, the buyer's speedboat added to the boats and the buyer to the pedestrians), `smuggle-hud.ts` (the lines), live markers in `map-ui.ts` (the zone's pulsing ring, the plane, the buyer for carriers; the buyer becomes your waypoint while you carry), and `audio/plane-drone.ts` (a synthesised twin-engine drone with Doppler, so no recording to license). Carriers wear the heist duffel.
+- The plane is a Cessna 421 Golden Eagle (CC BY, Sketchfab), cockpit removed, 14k triangles at LOD0 and 5.6k at LOD1, 0.14 to 0.22 MB, fetched at the first warning, so it's not in the first download.
+- Knobs: `SMUGGLING=0` turns drops off (Playwright sets it, so no spec meets a plane, except `e2e/smuggling.spec.ts`, which forces one for two players); `SMUGGLE_AT=x,z,seconds` forces a drop over a spot that long after a room opens (screenshots).
+- Not done: no bubble trail over sinkers, the propellers don't spin (the model's are merged into the airframe), and the buyer's boat has no collision (it's drawn by clients only).
 
-The owner's pick (2026-12-04): a fishmonger on the docks buys speared fish by species and size, so marlin and bluefin become prizes. **Spec only. Nothing here is built until the owner says go.**
+### Fish market: sell your catch (built)
+
+The owner's pick (2026-12-04): a fishmonger on the docks buys speared fish by species and size, so marlin and bluefin become prizes. **Built** on branch `fish-market` with the recommended answers: spearing pays points only, the bag is lost on death, a haul is carried alone and slows you, one stall on the East Quay jetty head. Differences from the spec: a hauler can't dive (the client strips the dive button, as it strips sprint) but can still float, and the "hauling" list rides the fish market's own state message to everyone (types 33 and 34, protocol 120) rather than a snapshot bit. Code: `shared/fish-market.ts`, `server/fish-market.ts`, `client/fish-market-ui.ts`, `client/fish-stall-view.ts`.
 
 **Today.** Spearfishing pays cash the moment a fish is landed (`server/src/spearfish.ts` `cast()`: `catchCash(points)`, about a dollar for every ten points), plus points, a streak and a bounty species that rotates every three minutes. The species table already carries what a market needs: `sizeCm`, `weight` (`fishWeightKg`), `rarity` and `pricePerKg` (the "future market" column in `docs/FISH.md`). The `Catch` record has the species, length and a trophy flag. Nothing is carried: a fish is gone once speared.
 
@@ -1012,7 +1019,9 @@ All prompts go through `input-hints.ts` ("Hold fire to reel" prints the touch la
 
 **Rough size.** R1 core loop with the fight model, prediction, codec and protocol bump, rod model and phone controls: about three days (medium-high risk: it adds a predicted mini-sim). R2 grounds, trolling, fishfinder, frenzy and charter: about two days. R3 records, trophy wall, leaderboard and account bests: about a day and a half. R4 tournaments: about a day. R5 to R7: about a day each, with R6's boat towing the riskiest (boat prediction; label `full-ci`). On top of the fish market's two to three days.
 
-### Armored truck heists (spec, not built)
+### Armored truck heists (built, PR open, not merged)
+
+**Changed after the owner's first playtest (2026-12-04):** the truck is now its own model, a conventional-cab cash van ("MD '84 Armored", CC BY) repainted silver with the fictional Bayvault livery, on its own 6 m collision box (`ARMORED_TRUCK_SHAPE`, which bullets, C4 and tyre hits also use); its rear doors are drawn by `client/armored-truck-view.ts` so they swing open. A blast at the rear doors only opens them: the truck takes none of that blast (`ArmoredTruck.shields`), where before a C4 charge on the doors could wreck and blow up the whole truck. There is no drop-off any more: each grabbed bag pays $500 at once, and a player can grab the next straight away. The carry, drop-off and loose-bag rules below are superseded for the truck (`server/src/carry.ts` is unused for now). The driver and guards are officers to every rule but wear the firm's uniform: their snapshot `look` runs from `GUARD_LOOK` (160, shared `isGuardLook`/`officerBody`), drawn with `GUARD_CAST` (civilian-34 and civilian-35, the Rocketbox security scans repainted grey with navy Bayvault patches, chest tab and back print), one of each per truck, and at their post they face the street.
 
 The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash truck drives a route through the city, players stop it, blow the back doors and run with the bags while the police come. **Spec only. Nothing here is built until the owner says go.**
 
@@ -1065,7 +1074,25 @@ The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash 
 
 **Rough size.** About three to four days for one thread: the shared `Carry` module and moving the bank onto it, with the bank's tests passing unchanged (one day); the truck's route, schedule, door rule, guards and heat (one day); the client truck model or kit body, doors debris, map marker, prompts and phone button (one day); e2e, screenshots and fixes (half to one day). Medium risk: the truck model may not exist for free, and the protocol bump and the bank refactor will touch code sibling threads also change, so it lands on a fresh rebase.
 
-### Skydiving, base jumps and ring courses (spec, not approved to build)
+**Status (`armored-truck-heist`, built; the owner tests it before merge).** Built with the recommended answers above. Where it differs from the plan:
+- **Code:** `shared/armored-truck.ts` (stops, numbers, doors, grab spot, prompt), `shared/net/truck-codec.ts` (TruckState 57, TruckAction 58, protocol 120), `server/src/armored-truck.ts` (the run), `server/src/carry.ts` (carrying, reusable), `client/src/armored-truck-view.ts` (the box), `client/src/truck-ui.ts` (prompt, chip, phone button). The truck's ids are 0xec00 to 0xec0f; it drives and is cut as the pickup class (`ARMORED_TRUCK_CLASS`), so its physics, cab glass and seat are the pickup's.
+- **Route:** Biscayne Mutual, Pelican Fuel, Lantern Park, the Bayfront casino and home, driven by the traffic code toward each stop's lane (`Traffic.spawnOwned`, `costTo`). A lap takes about five minutes. With someone near the bank when it gets home, it goes round again rather than vanish in front of them.
+- **The look:** no free armored van model was used. The cab is the traffic pickup in gunmetal (its own fleet on every tier, `ARMORED_STYLE`), and the armoured cargo box, rear doors, hold and bags are built in code over its bed. The amber roof bar is emissive only (no light).
+- **Guards:** the two crew are police officers with a `guard` post (`Police.deployGuard`): they fight whoever attacked the truck within 35 m, whatever that player's police setting, aren't part of any dispatch, and walk back to the truck. They look like police for now. Killing one counts as killing an officer (3 heat), not 2.
+- **Grab:** one press of E (or the GRAB button on a phone) starts a 1.5 s grab that you lose by walking off, like the bank's bagging, not a held key.
+- **Not yet:** (the bank heist pays on the grab too since #746, so nothing carries bags now); a carrier isn't slowed and can still sprint or use the jetpack (that needs a predicted flag in the sim); the doors swing open rather than fly off as debris.
+- **Testing:** `TRUCK_FIRST=seconds` brings the first truck sooner; `TRUCK_OPEN=1` makes each truck stop with its doors open as it leaves (the e2e grab test, `e2e/armored-truck.spec.ts`).
+
+### Skydiving, base jumps and ring courses (built, for owner testing)
+
+**Status (`skydive-ring-courses`, built, PR open, not merged).** Three courses and no new keys. Where the build differs from the spec below, the physics decided it: the wingsuit from a standing exit barely glides (from the 96 m casino roof, a run-off of 6 m/s lands about 40 m out; it needs a moving exit, 25 m/s or more, to fly), so the two rooftop jumps are falls through horizontal hoops with the suit and canopy to steer, and the long wingsuit course is flown from a moving aircraft.
+- **Courses** (`shared/skydive/rules.ts`, a table checked against the city's buildings in `rules.test.ts`): *Maravela Hop* (Hotel Maravela roof, 42 m, three hoops down the avenue, pad on the road), *Palma Plunge* (Palma de Sal roof, 96 m, three hoops east, pad on the quay) and *Avenue Drop* (five 14 m rings down the long avenue from 230 m over Lantern Bridge, from a helicopter at 30 m/s or more, pad at the mainland's first crossing). Start markers are on the map (the dive icon).
+- **Run:** crossing the first gate the right way while falling or flying starts the clock (no start prompt, so there is nothing to add on a phone). Gates in order, a missed gate is +2 s and no gold, landing before the last gate, dying, straying 150 m off the line or 60 s past the last gate ends it; touching down in the pad finishes (bullseye -1 s, pad -0.5 s).
+- **Gate code:** `shared/gate.ts` (`Gate`, swept `crossedGate`, from the races PR) and `shared/skydive/crossing.ts` on top of it (`crossGate` tells pass, miss and wrong way apart; `isCoreHit`).
+- **Server:** `server/src/skydive.ts`, room-owned, one swept test per running player per tick. Medal tiers pay $500 / $1,500 / $4,000 once, repeats $100 once per 5 minutes per course, through `Wallet`. Best times are per room session for now (account stats are the follow-up).
+- **Wire:** one message, `SkydiveState` (type 54, protocol 120), the course board and your own run.
+- **Client:** `skydive-view.ts` (every ring of every course is one draw call, no lights; only the next ring bright, the one after dim, the pad after the last gate, a course's first ring when you're within 250 m), `skydive-ui.ts` (clock and ring count, result and medal, why a run ended; no key names).
+- **Not built yet:** the drop shuttle (the Avenue Drop needs a player-flown helicopter for now), the two further drop courses, account-saved times, a jet run.
 
 The owner's ask from 2026-12-04, idea 8 of the "cheap wins" list: a helicopter drop with rings to fly through, using the wingsuit, jetpack and parachute we already have. Specced first; nothing here is built until the owner says go.
 
@@ -1220,9 +1247,27 @@ The owner's pick (2026-12-04): ramps placed around the city that pay cash for a 
 
 **Rough size.** About 5 to 7 days for one thread, in two PRs. Stunts (ramp collision prototype, table, state machine, server hook, banner and camera, map icons, tests, screenshots): 2 to 3 days. Races (gate math, race server, messages, instanced rings, HUD and phone buttons, four routes, e2e and screenshots): 3 to 4 days. Risk: medium. The ramp-as-ground collision and prediction is the only unknown; routes through the air need playtesting for fairness; and the protocol bump will conflict with sibling threads, so the message types and version are taken last on a fresh rebase.
 
+**Stunt jumps as built (branch `stunt-jumps`, awaiting the owner's go to merge).**
+- Ramps are ground, not colliders: `shared/world/stunts.ts` (a wedge, 19 degree grade, 8 m long and wide, eased foot) feeds `PhysicsWorld.carGround`, and `vehicle.ts settle()` carries a car off the lip exactly as off a drawbridge leaf (same tumble flight and landing). The client predicts it with the same code. A solid block of half the ramp's height stops people walking through it.
+- **Where:** the mainland and Harbor Key have no 80 m straight that is clear of buildings, props and traffic lanes (an automated sweep of the layout found none), so all four ramps stand on the base's airfield and runway edges (traffic can't launch off them, and a jet's wings clear them). A test checks every ramp's run-up, flanks and landing are clear. More ramps in town need either a traffic-free road or a closed street: the owner's call.
+- **Jump rules:** `server/src/stunts.ts` starts a jump when a driver's car is in the air within 4.5 m past a lip, judges it on landing (on the wheels, no crash, health loss under 5%, at least 14 m), and pays $100 + $8 per metre past the minimum to $500, +25% for the landing circle, a quarter for a repeat, and a $2,000 bonus for the last new ramp. Wire message `StuntEvent` (type 51, protocol 120). Per-session tallies, not saved to accounts.
+- **Slow-mo** is camera only (wider view and the camera swings out while the car is in the air); the sim is not slowed.
+- Cars and bikes only: jet skis would need the boat model to launch off a ramp, and aircraft don't count.
+- Marina Sprint (issue 717) was an existing five-gate time trial that the spec above missed; the races PR replaces it.
+**Checkpoint races as built (branch `checkpoint-races`, awaiting the owner's go to merge).**
+- Three routes in `shared/world/races.ts`: Harbor Loop (cars, two laps round the mainland's outer streets), Bay Dash (boats, three laps in the bay west of the causeway) and Skyline Run (aircraft, from the base's runway round the bay and the city towers; only in layouts with the base). Rings are `gate.ts` gates (swept crossing, so a fast jet can't skip one); each faces the way the course goes on, and at a corner the ring sits on the bisector.
+- **Flow** (`server/src/races.ts`, all server-timed): driving a vehicle of the route's class up to the start line (16 m) opens a 30 s lobby (a late joiner keeps it open at least 10 s more), then a 3 s countdown with everyone held on the line, then the race. At most 8 racers; gates count only in order; a racer out of their vehicle 10 s is out; 30 s after the first finisher (or 5 min) the race ends and the board shows 12 s. Alone it is a time trial: $200 inside the route's target time, once per 5 min.
+- **Pay:** $1,000 / $500 / $250 for the first three, $50 for the rest. **Reset** (T) puts a car or boat back on the last gate for a 5 s penalty (10 s cooldown, not for aircraft); **Quit** (Backspace) leaves (and a quitter on the line sits out 10 s). Both are buttons on a phone.
+- Wire: `RaceState` (52) to each racer, `RaceAction` (53) back, protocol 120. The client shows the next three rings (one instanced draw) and a clock, place, lap and gate overlay; map pins mark each start.
+- Marina Sprint (issue 717) is removed: its code, wire message and map pin are gone.
+
 ### Player bounties (spec, not built)
 
-The owner asked for a spec on 2026-12-04 (idea 1 of the "cheap wins" list). **Spec only. Nothing here is built until the owner says go.**
+### Player bounties (built, in review)
+
+The owner asked for a spec on 2026-12-04 (idea 1 of the "cheap wins" list), then said go with the recommended answers below. Built on branch `player-bounties` (PR open, not merged: the owner is testing it with the other features on a combined branch).
+
+**As built, where it differs from the spec:** message type 48 (`BountyState`, `shared/net/bounty-codec.ts`, protocol 120) also carries the target's and killer's display names (printable ASCII, 16 chars), because the client has no roster of other players' names. The friend-kill rule is in `Bounties` (`hooks.friends`) but **not wired** to the accounts layer yet, so it is off. No sound yet. The marker is a DOM overlay (zero draw calls); the map pin is `MapUi.bounty`. Code: `shared/src/bounty.ts` (numbers), `server/src/bounties.ts`, `client/src/bounty-view.ts`.
 
 **Idea.** In a Free Roam room the player who is winning gets hunted. Kill streaks and kill totals put a cash bounty on someone's head, the bounty grows while they stay alive, everyone sees who it is and where, and whoever kills them collects it. It is a catch-up mechanic as much as a reward: the leader becomes the target.
 
@@ -1320,14 +1365,14 @@ The owner's pick from the cheap-wins list (2026-12-04): freeze the action, fly a
 7. **Privacy.** Player names are on by default only if "Show names" is on; a toggle hides every name tag and the map. The filename and image carry no account, room or position data.
 
 **K1. Kill cam**
-1. **When.** On death, after the MOGGED text has been on screen for about 1.2 s, the view cuts to a replay of the last 4 s from a low cinematic angle behind and above the victim, at half speed for the final second, with "KILLED BY <name> · <weapon>" under it. Any press skips to the respawn. It never delays respawn: it plays inside the existing wait and ends when respawn is available.
+1. **When.** On death, 0.4 s after the notice (the MOGGED text shows first, and the snapshot with the killing blow arrives), the view cuts to a replay of the last 2.5 s from a low cinematic angle behind and above the victim, the last second at half speed (built as 2.5 s, not 4: respawn is 4 s after the death and the whole replay takes 3.5 s real, so it ends as respawn is due), with "KILLED BY <name> · <weapon>" under it. Any press skips to the respawn. It never delays respawn: it plays inside the existing wait and ends when respawn is available.
 2. **Self-kills and non-player kills** (a fall, drowning, a zombie, the police, a vehicle with no driver): the replay plays the same way and the caption names the cause ("Fell", "Zombie", "Police"). Zombie rooms: off by default, because deaths come quickly and in bunches.
-3. **How it works, client side.** The client already holds a short buffer of recent snapshots for interpolation (about 100 ms). Add a **ring buffer of the last 4 s of decoded snapshots** (15 Hz, 60 slots, preallocated and reused, so no per-frame allocation). The replay is the same view code driven from that buffer instead of the live one, with the camera placed by a small shot director (the victim, the killer if they are in the buffer, the bullet's line if known). Nothing is re-simulated, nothing goes to the server, and no extra server CPU is spent.
+3. **How it works, client side.** The client already holds a short buffer of recent snapshots for interpolation (about 100 ms). Built as: the interpolation buffer itself grows to 48 frames (3.2 s at 15 Hz) and is **held** (`SnapshotBuffer.hold`) for the replay while live snapshots keep filling a separate array, so there is no second ring. The replay is the same view code driven from that held buffer instead of the live one, with our own body drawn as a stand-in under a ghost id from the buffer's pose of us (the real one is dead where it fell and is hidden), with the camera placed by a small shot director (the victim, the killer if they are in the buffer, the bullet's line if known). Nothing is re-simulated, nothing goes to the server, and no extra server CPU is spent.
 4. **Limits of that approach, stated plainly.**
    - The buffer has only what the client was *sent*, and interest culling drops far entities. A sniper beyond the cull range is not in it: the cut then shows the victim alone and the caption names the killer. This is fine, and matches what the player could have seen.
    - Debris, gore and particles are client-side effects that were not recorded, so a replayed explosion shows the entities but not the exact fragments. K1 replays them by re-running the seeded events that are already deterministic (destruction events carry seeds), and anything not seeded is left out. This is the biggest visual risk: it may look a little bare, which is why the replay is short and cut with a fast fade.
    - The first-person viewmodel and weapon sounds are not replayed; a short whoosh and the death sting play instead.
-5. **Protocol.** The server already knows the attacker (`attacker` is passed through damage and blast calls in `combat.ts`, `charges.ts`). It does not tell the victim. Add one event, `Death`: victim id, killer id (0 for none), cause code, weapon id. It goes to the victim and to nobody else, so it adds no snapshot bytes and no strings: the killer's name comes from the roster the client already has. This is a new message type and a protocol bump with a round-trip codec test, so the K1 PR carries the `full-ci` label once it is otherwise done.
+5. **Protocol.** The server already knows the attacker (`attacker` is passed through damage and blast calls in `combat.ts`, `charges.ts`). It does not tell the victim. Add one event, `Death`: victim id, killer id (0 for none), cause code, weapon id. It goes to the victim and to nobody else, so it adds no snapshot bytes. **Correction to the first draft:** the client keeps no roster of other players' names (only its own, from the Hello), so the killer's name rides in this event as printable ASCII (rule 6 allows text in events); the room leaves it empty and the game server fills it in from its socket names. Built as message type 60, `PROTOCOL_VERSION` 120. This is a new message type and a protocol bump with a round-trip codec test, so the K1 PR carries the `full-ci` label once it is otherwise done.
 6. **Phone.** No controls: it is a view. A skip button in the corner, labelled through `input-hints.ts`.
 
 **K2. Polish**

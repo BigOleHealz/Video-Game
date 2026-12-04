@@ -1,0 +1,8 @@
+"Atlantic Explorer Submarine(glb)" by JosephWPugsley
+https://sketchfab.com/3d-models/atlantic-explorer-submarineglb-f1645a6ec3b54e81aed7b2c105cdd6e2
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A small research submersible with a front dome (6.4 m, nose to -Z, keel at y = 0). Converted by tools/assets/src/import-model.ts:
+its interior seating dropped, scaled to its length and sat on its keel, reduced from about 90,000 outside triangles to 45,000, textures
+re-encoded as 1024 px WebP.

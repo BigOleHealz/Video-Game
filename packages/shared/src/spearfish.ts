@@ -71,8 +71,8 @@ export const FISH: readonly FishSpecies[] = [
   { id: 'atlantic-spadefish', name: 'Atlantic spadefish', model: 'bream-fish', length: 0.52, height: 0.37, width: 0.103, value: 1.4, habitat: 'reef', depth: [1, 10], rarity: 'common', sizeCm: [25, 90], weight: [4.6e-5, 2.95], pricePerKg: 6, pace: 0.26 },
   { id: 'great-barracuda', name: 'Great barracuda', model: 'barracuda-fish', length: 1.2, height: 0.18, width: 0.139, value: 2.2, habitat: 'reef', depth: [1, 25], rarity: 'uncommon', sizeCm: [60, 170], weight: [1.0e-6, 3.3], pricePerKg: 9, pace: 0.18 },
   { id: 'yellowfin-tuna', name: 'Yellowfin tuna', model: 'fish/yellowfin-tuna', length: 1.25, height: 0.375, width: 0.46, value: 2.6, habitat: 'pelagic', depth: [3, 40], rarity: 'uncommon', sizeCm: [60, 200], weight: [2.15e-5, 2.98], pricePerKg: 22, pace: 0.12 },
-  { id: 'bluefin-tuna', name: 'Bluefin tuna', model: 'fish/bluefin-tuna', length: 1.6, height: 0.59, width: 0.42, value: 3.4, habitat: 'pelagic', depth: [5, 60], rarity: 'rare', sizeCm: [80, 300], weight: [1.9e-5, 3.0], pricePerKg: 60, pace: 0.1 },
-  { id: 'marlin', name: 'Marlin', model: 'fish/marlin', length: 3, height: 0.93, width: 0.69, value: 4.2, habitat: 'pelagic', depth: [2, 40], rarity: 'rare', sizeCm: [150, 450], weight: [2.1e-6, 3.2], pricePerKg: 14, pace: 0.085 },
+  { id: 'bluefin-tuna', name: 'Bluefin tuna', model: 'fish/bluefin-tuna', length: 1.6, height: 0.59, width: 0.42, value: 3.4, habitat: 'pelagic', depth: [5, 60], rarity: 'rare', sizeCm: [80, 300], weight: [1.9e-5, 3.0], pricePerKg: 40, pace: 0.1 },
+  { id: 'marlin', name: 'Marlin', model: 'fish/marlin', length: 3, height: 0.93, width: 0.69, value: 4.2, habitat: 'pelagic', depth: [2, 40], rarity: 'rare', sizeCm: [150, 450], weight: [2.1e-6, 3.2], pricePerKg: 30, pace: 0.085 },
   { id: 'spanish-mackerel', name: 'Spanish mackerel', model: 'fish/spanish-mackerel', length: 0.8, height: 0.192, width: 0.12, value: 1.8, habitat: 'pelagic', depth: [1, 20], rarity: 'common', sizeCm: [35, 110], weight: [8e-6, 3.05], pricePerKg: 11, pace: 0.16 },
   { id: 'amberjack', name: 'Greater amberjack', model: 'fish/amberjack', length: 1, height: 0.31, width: 0.23, value: 2.3, habitat: 'reef', depth: [3, 60], rarity: 'uncommon', sizeCm: [40, 160], weight: [1.5e-5, 3.0], pricePerKg: 13, pace: 0.14 },
   { id: 'giant-trevally', name: 'Giant trevally', model: 'fish/giant-trevally', length: 0.9, height: 0.432, width: 0.387, value: 2.1, habitat: 'reef', depth: [1, 40], rarity: 'uncommon', sizeCm: [30, 150], weight: [2.0e-5, 3.0], pricePerKg: 10, pace: 0.2 },
@@ -252,7 +252,8 @@ export const SPEAR_DEPTH = 0.42;
 
 /** Whether a player can fire the speargun: swimming, head under, with breath left. */
 export function canSpearfish(p: PlayerState): boolean {
-  return isSwimming(p) && swimDepth(p) > SPEAR_DEPTH && (p.air ?? 1) > 0 && !p.surfacing;
+  // Both hands are on the diver scooter while it's out (scooter.ts): stow it to spearfish.
+  return isSwimming(p) && swimDepth(p) > SPEAR_DEPTH && (p.air ?? 1) > 0 && !p.surfacing && !p.scooter;
 }
 
 /**
@@ -289,8 +290,6 @@ export const BOUNTY_TICKS = 180 * TICK_HZ;
 export const bountyKind = (tick: number): FishKind => (Math.floor(Math.max(0, tick) / BOUNTY_TICKS) % FISH.length) as FishKind;
 /** Catches in a row without a miss raise the points by a quarter each, up to double. */
 export const streakMultiplier = (streak: number): number => 1 + 0.25 * Math.min(4, Math.max(0, streak - 1));
-/** Points pay into the wallet at a dollar for every ten. */
-export const catchCash = (points: number): number => Math.max(1, Math.round(points / 10));
 
 /** A fish landed, as its diver is told. */
 export interface Catch {

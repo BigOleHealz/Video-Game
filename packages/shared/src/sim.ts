@@ -1,11 +1,13 @@
 import { WindowHoles } from './window-holes';
 import type { GlassMap } from './glass';
 import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './movement';
-import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
+import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isSub, stepBoat } from './boat';
+import { SUB_KEEL, SUB_TOP, subRise, subSubmerged } from './sub';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
 import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
 import { canDeploy, deployChute, isChute } from './chute';
+import { chargeScooter } from './scooter';
 import { canIgnite, cutToFall, ignite, isJetting, refillJet, stepJet } from './jetpack';
 import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
 import { foldWing, isWing, spreadWing, wantsWing, WING, WING_MIN_CLEARANCE } from './wingsuit';
@@ -128,7 +130,7 @@ export interface SimPlayer extends PlayerState {
 }
 
 /** Every SimPlayer field, in one order: the simulation's players start from this so they share one shape (shape.ts). */
-export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, jetpack: undefined, jetFuel: undefined, jetCut: undefined, jetThrust: undefined, wingPitch: undefined, wingBank: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined, pilot: undefined, wingThrottle: undefined, wingFuel: undefined };
+export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, tank: undefined, scooter: undefined, battery: undefined, motor: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, jetpack: undefined, jetFuel: undefined, jetCut: undefined, jetThrust: undefined, wingPitch: undefined, wingBank: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined, pilot: undefined, wingThrottle: undefined, wingFuel: undefined };
 
 /** Longest walk round to the driver's door (2 s) before the carjack is called off (blocked, or the car got away). */
 export const JACK_APPROACH_TICKS = 60;
@@ -186,6 +188,8 @@ export class Simulation {
   readonly physics: PhysicsWorld;
   readonly players = new Map<number, SimPlayer>();
   readonly vehicles = new Map<number, VehicleState>();
+  /** Vehicles nobody can get into (the cash truck on its run). The client fills it from the truck's state, so prediction agrees. */
+  readonly locked = new Set<number>();
   readonly destruction: Destruction;
   /** Server only: vehicle crash impacts, for damage. The client's prediction leaves it unset. */
   onCrash?: CrashHandler;
@@ -331,7 +335,8 @@ export class Simulation {
     for (const v of this.vehicles.values()) {
       if (!isBoat(v) || v.wrecked) continue;
       const s = boatSpec(v);
-      yield { x: v.x, z: v.z, yaw: v.yaw, halfWidth: s.halfWidth, halfLength: s.halfLength, keel: s.keel };
+      // A sub's keel goes down with it.
+      yield { x: v.x, z: v.z, yaw: v.yaw, halfWidth: s.halfWidth, halfLength: s.halfLength, keel: isSub(v) ? s.keel + (v.y - WATER_LEVEL) : s.keel };
     }
   }
 
@@ -692,6 +697,11 @@ export class Simulation {
       unset(existing, 'wingBank');
       // The wire carries the scuba flag only when set, so a snapshot of someone out of the water must clear it.
       unset(existing, 'scuba');
+      // So is the tank's level: left out when full.
+      unset(existing, 'tank');
+      unset(existing, 'scooter');
+      unset(existing, 'battery');
+      unset(existing, 'motor');
       unset(existing, 'pilot');
       // The same for the jetpack's fields: the wire leaves each out when it's off, empty or full.
       unset(existing, 'jetpack');
@@ -835,8 +845,10 @@ export class Simulation {
     if (v && v.driver === id && isBoat(v)) {
       // An empty tank: the helm still answers, the screw doesn't.
       const throttle = v.fuel === 0 ? 0 : -input.moveZ;
-      stepBoat(v, { throttle, steer: input.moveX }, dt, this.physics, this.hooks);
-      stepFuel(v, throttle, dt, true);
+      // The sub's ballast answers the swim buttons (Space up, C down); it runs on batteries, not the tank.
+      const rise = isSub(v) ? subRise(!!(input.buttons & Buttons.Rise), !!(input.buttons & Buttons.Dive)) : 0;
+      stepBoat(v, { throttle, steer: input.moveX, ...(rise ? { rise } : {}) }, dt, this.physics, this.hooks);
+      if (!isSub(v)) stepFuel(v, throttle, dt, true);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
@@ -909,6 +921,7 @@ export class Simulation {
     if (!p.stance && !stanceBusy(p) && tryVault(p, walk, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
     refillJet(p);
+    chargeScooter(p, true);
     // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
     const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL), low.speed);
     // Standing on a casino turntable: carried round with it (the walk is on top of the turn).
@@ -1055,10 +1068,14 @@ export class Simulation {
     for (const v of this.vehicles.values()) {
       // Someone at the controls already: in beside them if there's a free seat.
       if (v.wrecked || (v.driver !== 0 && !this.freeSeat(v, p.x, p.z))) continue;
+      // The cash truck on its run: the crew keep the cab locked (armored-truck.ts).
+      if (this.locked.has(v.id)) continue;
       // Boats board from the water or from the seawall beside them, within reach of the hull. Cars only from the street,
       // aircraft only standing on the ground beside them.
       const air = isAircraft(v);
       if (air && (airborne(v) || Math.abs(v.y - p.y) > 1.5)) continue;
+      // A sub under the water: a diver beside its hull, at its depth.
+      if (isSub(v) && (p.y < v.y - SUB_KEEL - 2 || p.y > v.y + SUB_TOP + 0.6)) continue;
       const d = isBoat(v) ? hullDistance(v, p.x, p.z) : air ? aircraftDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - landShape(v).halfLength;
       const reach = isBoat(v) ? boatSpec(v).boardRange : air ? aircraftSpec(v).boardRange : landShape(v).boardRange;
       if (d > reach || (!isBoat(v) && inWater(p))) continue;
@@ -1307,6 +1324,12 @@ export class Simulation {
   /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. A passenger goes over their own side. */
   private leaveBoat(p: SimPlayer, v: VehicleState, seat = 0): void {
     const out = seat ? seatExit(v, seat) : boatExitPoint(v);
+    // Out of a sub under the water: locked out beside the hull at its depth, swimming, with a full breath.
+    if (isSub(v) && subSubmerged(v)) {
+      startSwimming(p, out.x, out.z);
+      p.y = Math.fround(Math.min(p.y, v.y - SUB_KEEL * 0.5));
+      return;
+    }
     const lands = this.layout.lands;
     if (onLand(this.layout, out.x, out.z, 0) || onLandOrWall(lands, out.x, out.z)) {
       // On (or over) the seawall: step down onto the land behind it, clear of the wall.

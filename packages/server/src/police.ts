@@ -23,6 +23,7 @@ import {
   officerShotCooldown,
   officerShotDamage,
   onLand,
+  GUARD_LOOK,
   POLICE_LOOK,
   PURSUIT_TICKS,
   SENSE_TICKS,
@@ -49,6 +50,8 @@ import { panicStep } from './panic';
 
 /** How many bodies the client's police cast has. */
 export const POLICE_LOOKS = 2;
+/** How fast a guard at their post turns to face the street (rad/s). */
+const GUARD_TURN_RATE = 3;
 /** Eye height for sight checks, chest height of the suspect. */
 const EYE = 1.4;
 const CHEST = 1.0;
@@ -104,7 +107,15 @@ interface Officer {
   threat: (Target & { health: number }) | null;
   /** Burnt to death: the body lies this long instead of OFFICER_BODY_TICKS. */
   bodyTicks?: number;
+  /**
+   * A cash truck guard (armored-truck.ts), posted at this spot: they fight whoever attacked the truck near it, whatever
+   * that player's police setting, aren't part of any dispatch, and walk back to the post with nobody to fight.
+   */
+  guard?: { x: number; z: number } | undefined;
 }
+
+/** Guards shoot like officers at this many stars at least (the cooldown and damage officerShotCooldown gives). */
+const GUARD_STARS = 3;
 
 /**
  * Police heat and the officers who answer it, ported from the old game's wanted rules. Crimes add
@@ -139,6 +150,8 @@ export class Police {
   threat?: (x: number, y: number, z: number) => (Target & { health: number }) | null;
   /** Fires an officer's shot at one of the infected (`hit`: whether it lands): the room shows it and applies the damage. */
   shootThreat?: (officer: number, target: number, shot: ShotEvent, hit: boolean, tick: number) => void;
+  /** Cash truck guards: the player (0 for none) a guard posted at (x, z) should fight, picked by the truck. */
+  guardFoe?: (x: number, z: number) => number;
 
   constructor(
     private sim: Simulation,
@@ -251,9 +264,14 @@ export class Police {
         if (tick - o.diedAt >= (o.bodyTicks ?? OFFICER_BODY_TICKS)) this.officers.delete(o.id);
         continue;
       }
+      if (o.guard && !o.downUntil && !this.burning?.(o.id)) {
+        this.guardStep(o, tick);
+        continue;
+      }
       const s = this.sessions.get(o.target);
       const p = this.sim.players.get(o.target);
       if (!s || !p) {
+        if (o.guard) continue;
         this.officers.delete(o.id);
         continue;
       }
@@ -317,14 +335,38 @@ export class Police {
   snapshot(): PedSnapshot[] {
     const out: PedSnapshot[] = [];
     for (const o of this.officers.values()) {
-      out.push({ id: o.id, x: o.x, y: o.y, z: o.z, yaw: o.yaw, health: o.health, running: o.health > 0 && !o.downUntil && o.speed > OFFICER_WALK_SPEED * 1.5, look: POLICE_LOOK + o.look, down: o.health > 0 && o.downUntil > 0 });
+      out.push({ id: o.id, x: o.x, y: o.y, z: o.z, yaw: o.yaw, health: o.health, running: o.health > 0 && !o.downUntil && o.speed > OFFICER_WALK_SPEED * 1.5, look: (o.guard ? GUARD_LOOK : POLICE_LOOK) + o.look, down: o.health > 0 && o.downUntil > 0 });
     }
     return out;
   }
 
+  /** A guard: on the truck's foe while there is one near it, else back to the post and still. */
+  private guardStep(o: Officer, tick: number): void {
+    const post = o.guard!;
+    if (tick >= o.nextSense || !this.sim.players.has(o.target)) o.target = this.guardFoe?.(post.x, post.z) ?? 0;
+    const s = this.sessions.get(o.target);
+    if (o.target && s) return this.act(o, s, tick);
+    o.visible = false;
+    const gap = Math.hypot(post.x - o.x, post.z - o.z);
+    if (gap > 1.5) {
+      o.speed = OFFICER_WALK_SPEED;
+      const step = Math.min(gap, o.speed * TICK_DT);
+      this.walk(o, ((post.x - o.x) / gap) * step, ((post.z - o.z) / gap) * step);
+      o.yaw = Math.atan2(-(post.x - o.x), -(post.z - o.z));
+    } else {
+      o.speed = 0;
+      // At the post (the truck's middle): turn to watch the street, back to the truck, not stare at its side.
+      if (gap > 0.2) {
+        const want = Math.atan2(-(o.x - post.x), -(o.z - post.z));
+        const turn = Math.atan2(Math.sin(want - o.yaw), Math.cos(want - o.yaw));
+        o.yaw += Math.sign(turn) * Math.min(Math.abs(turn), GUARD_TURN_RATE * TICK_DT);
+      }
+    }
+  }
+
   private act(o: Officer, s: Session, tick: number): void {
     const p = this.sim.players.get(o.target)!;
-    const stars = starsFor(s.heat);
+    const stars = o.guard ? Math.max(GUARD_STARS, starsFor(s.heat)) : starsFor(s.heat);
     const dist = Math.hypot(p.x - o.x, p.z - o.z);
     if (this.threat && tick >= o.nextSense) o.threat = this.threat(o.x, o.y, o.z);
     if (o.threat && o.threat.health > 0 && this.fightThreat(o, o.threat, stars, tick)) {
@@ -335,8 +377,8 @@ export class Police {
       o.nextSense = tick + SENSE_TICKS;
       // Someone inside a pocket room is out of sight, however close the numbers say they are, and so is a diver deep enough under.
       o.visible = !isDead(p) && !this.locate?.(o.target) && !submerged(p) && dist < SIGHT_RANGE && this.clear(o.x, o.y + EYE, o.z, p.x, p.y + CHEST, p.z);
-      if (o.visible) this.contact(s, p.x, p.z, tick);
-      if (o.visible) {
+      if (o.visible && !o.guard) this.contact(s, p.x, p.z, tick);
+      if (o.visible || o.guard) {
         o.route = [];
         o.flank = this.flankPoint(o, p.x, p.z);
       } else {
@@ -348,8 +390,8 @@ export class Police {
       }
     }
     // Head for the suspect when seen, else the last place anyone saw them.
-    const goalX = o.visible ? p.x : s.lastX;
-    const goalZ = o.visible ? p.z : s.lastZ;
+    const goalX = o.visible || o.guard ? p.x : s.lastX;
+    const goalZ = o.visible || o.guard ? p.z : s.lastZ;
     while (o.route.length) {
       const n = this.nodes[o.route[0]!]!;
       if (Math.hypot(n.x - o.x, n.z - o.z) > 0.6) break;
@@ -559,10 +601,25 @@ export class Police {
     if (this.nextId > 0xfff0) this.nextId = OFFICER_ID_BASE;
     this.officers.set(id, {
       id, x, y: 0, z, yaw, health: this.armoured(target) ? OFFICER_HEALTH * ARMOURED_HEALTH_FACTOR : OFFICER_HEALTH, target, look: look % POLICE_LOOKS,
-      speed: 0, visible: false, nextSense: tick, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, route: [], flank: null, flankAngle: null, threat: null,
+      speed: 0, visible: false, nextSense: tick, nextShot: tick + OFFICER_FIRST_SHOT_TICKS, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, route: [], flank: null, flankAngle: null, threat: null, guard: undefined,
     });
     this.alive.push(this.officers.get(id)!);
     return id;
+  }
+
+  /** A cash truck guard at (x, z), posted there (see Officer.guard). */
+  deployGuard(x: number, z: number, yaw: number, tick: number, look = this.rng.int(0, POLICE_LOOKS)): number {
+    const id = this.deploy(0, x, z, yaw, tick, look);
+    this.officers.get(id)!.guard = { x, z };
+    return id;
+  }
+
+  /** Moves living guards' post (the truck rolled on). */
+  repostGuards(ids: readonly number[], x: number, z: number): void {
+    for (const id of ids) {
+      const o = this.officers.get(id);
+      if (o?.guard && o.health > 0) o.guard = { x, z };
+    }
   }
 
   /** Whether this suspect has the five-star response. */
@@ -585,7 +642,7 @@ export class Police {
     const o = this.officers.get(id);
     if (!o || o.health <= 0) return null;
     this.remove(id);
-    return { x: o.x, y: o.y, z: o.z, yaw: o.yaw, look: POLICE_LOOK + o.look };
+    return { x: o.x, y: o.y, z: o.z, yaw: o.yaw, look: (o.guard ? GUARD_LOOK : POLICE_LOOK) + o.look };
   }
 
   /**
@@ -643,7 +700,7 @@ export class Police {
 
   private crew(target: number): Officer[] {
     const out: Officer[] = [];
-    for (const o of this.officers.values()) if (o.target === target && o.health > 0) out.push(o);
+    for (const o of this.officers.values()) if (o.target === target && o.health > 0 && !o.guard) out.push(o);
     return out;
   }
 
@@ -655,6 +712,6 @@ export class Police {
 
   /** Living officers after a suspect go home (bodies stay until cleared). */
   private recall(target: number): void {
-    for (const o of [...this.officers.values()]) if (o.target === target && o.health > 0) this.officers.delete(o.id);
+    for (const o of [...this.officers.values()]) if (o.target === target && o.health > 0 && !o.guard) this.officers.delete(o.id);
   }
 }

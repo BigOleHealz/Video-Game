@@ -3,7 +3,6 @@ import { openWater } from './marine';
 import {
   bountyKind,
   BOUNTY_TICKS,
-  catchCash,
   catchPoints,
   FISH,
   FISH_TOTAL,
@@ -142,8 +141,6 @@ describe('spearfish scoring', () => {
     expect(streakMultiplier(99)).toBe(2);
     expect(catchPoints(FishKind.Coral, 50, false, 1, false)).toBe(50);
     expect(catchPoints(FishKind.Barracuda, 120, true, 5, true)).toBe(Math.round(120 * FISH[2]!.value * 1.5 * 2 * 2));
-    expect(catchCash(3)).toBe(1);
-    expect(catchCash(250)).toBe(25);
   });
   it('the bounty rotates through every species', () => {
     expect(bountyKind(0)).toBe(0);

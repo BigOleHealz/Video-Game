@@ -455,6 +455,10 @@ export function pingPong(t: number, duration: number): number {
   return m < duration ? m : 2 * duration - m;
 }
 
+/** How fast the swim stroke plays at `pace` m/s: freely with the pace, but barely at all when a scooter tows the diver (no fin kicking). */
+export const TOWED_STROKE = 0.1;
+export const swimTimeScale = (pace: number, towed: boolean): number => (towed ? TOWED_STROKE : Math.max(0.6, Math.min(3.4, pace / SWIM_CLIP_SPEED)));
+
 export class Locomotion {
   private mixer: THREE.AnimationMixer;
   private idle: THREE.AnimationAction;
@@ -931,7 +935,7 @@ export class Locomotion {
    * Call once per frame with the avatar's current world position, and whether it is swimming. `still` holds the idle
    * clip however fast it moves (a rider: the ride carries them, and their pose is set over the idle).
    */
-  update(dt: number, position: THREE.Vector3, swimming = false, still = false, climb = 0): void {
+  update(dt: number, position: THREE.Vector3, swimming = false, still = false, climb = 0, towed = false): void {
     if (dt <= 0) return;
     this.estimator.update(dt, position.x, position.z);
     const target = swimming && this.swim ? 1 : 0;
@@ -1278,7 +1282,8 @@ export class Locomotion {
       const stroke = Math.min(1, pace / 0.6);
       this.tread.setEffectiveWeight(this.water * (1 - stroke) * (1 - sitting));
       this.swim.setEffectiveWeight(this.water * stroke * (1 - sitting));
-      this.swim.timeScale = Math.max(0.6, Math.min(3.4, pace / SWIM_CLIP_SPEED));
+      // Towed by the scooter the body only drifts: the stroke is slowed to almost nothing (the legs are posed straight over it).
+      this.swim.timeScale = swimTimeScale(pace, towed);
     }
     this.mixer.update(this.rise && this.rising >= 0 ? 0 : dt);
   }

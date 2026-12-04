@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, float, mix, mx_noise_float, normalMap, normalWorld, positionLocal, positionWorld, select, smoothstep, texture, normalView, uniform, uv, vec2, vec3 } from 'three/tsl';
-import { archRockAt, CoralKind, createRng, deepSeabedY, FLOOR_DEPTH, LEDGE, nearArches, outsideShelf, type OutcropGrowth, strataAt, WALL_PERIMETER, WALL_SHAPED_TO, wallPoint, wallProfile, wallShape, type WallShape, WATER_LEVEL } from '@game/shared';
+import { archRockAt, CAVE_OPENINGS, CoralKind, createRng, deepSeabedY, FLOOR_DEPTH, LEDGE, nearArches, outsideShelf, type OutcropGrowth, strataAt, WALL_PERIMETER, WALL_SHAPED_TO, wallPoint, wallProfile, wallShape, type WallShape, WATER_LEVEL } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from './water-light';
 
@@ -398,6 +398,13 @@ function wallMaterial(hidden: THREE.UniformNode<'vec4', THREE.Vector4> | null, m
     m.emissiveNode = mix(v3(m.emissiveNode), v3(sand.emissiveNode), t);
     m.normalNode = mix(v3(m.normalNode), normalView, t);
   }
+  // Blackwater Caves' mouths: the wall is cut away inside each, where the caves' own mesh (with its rim) takes over.
+  let open: THREE.Node<'bool'> | null = null;
+  for (const o of CAVE_OPENINGS) {
+    const outside = positionWorld.distance(vec3(o.x, o.y, o.z)).greaterThan(o.r);
+    open = open ? open.and(outside) : outside;
+  }
+  if (open) m.maskNode = open;
   if (hidden) {
     const c = attribute<'float'>('chunk', 'float');
     const h = hidden;
@@ -489,6 +496,8 @@ export function wallGrowth(seed = 0x3a11): OutcropGrowth[] {
       const y = deepSeabedY(p.x, p.z) - 0.12;
       // Not buried in the Arches' stone (the spur stands over the wall there).
       if (nearArches(p.x, p.z, 2) && archRockAt(p.x, y, p.z) < 0.3) continue;
+      // Nor hanging in a cave's mouth.
+      if (CAVE_OPENINGS.some((c) => Math.hypot(p.x - c.x, y - c.y, p.z - c.z) < c.r + 2.5)) continue;
       out.push({ kind, x: p.x, y, z: p.z, yaw, scale });
     }
   }

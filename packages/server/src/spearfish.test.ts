@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, FISH, fishKey, fromBodyFrame, MAX_STUCK_PER_ANIMAL, fishPose, initPhysics, MAX_HEALTH, MoveMode, RESTOCK_TICKS, SCHOOLS, SHOULDER_OFFSET, SPEAR_HEIGHT, SPEAR_RELOAD_TICKS, spearRay, SpearHit, SWIM_REST_Y, TICK_HZ, WATER_LEVEL, type InputCommand, type SpearStateMessage } from '@game/shared';
+import { Buttons, CITY, FISH, fishKey, fishValue, fromBodyFrame, MAX_STUCK_PER_ANIMAL, fishPose, initPhysics, MAX_HEALTH, MoveMode, RESTOCK_TICKS, SCHOOLS, SHOULDER_OFFSET, SPEAR_HEIGHT, SPEAR_RELOAD_TICKS, spearRay, SpearHit, SWIM_REST_Y, TICK_HZ, WATER_LEVEL, type InputCommand, type SpearStateMessage } from '@game/shared';
 import { Room } from './room';
 import { Spearfishing } from './spearfish';
 
@@ -44,7 +44,7 @@ function nextFish(room: Room, s: number, i: number, back = 2) {
 }
 
 describe('Spearfishing', () => {
-  it('spears the fish a diver aims at: it pays, scores and comes back after the restock', () => {
+  it('spears the fish a diver aims at: it goes in the bag, scores and comes back after the restock', () => {
     const school = 2;
     const probe = new Room(CITY);
     for (let i = 0; i < 40; i++) probe.step();
@@ -62,7 +62,10 @@ describe('Spearfishing', () => {
     const landed = tally.last!;
     expect(landed.kind).toBe(SCHOOLS[school]!.kind);
     expect(landed.lengthCm).toBe(Math.round(FISH[landed.kind]!.length * f.pose.scale * 100));
-    expect(room.economy.cash(id) - cash).toBe(landed.cash);
+    // Nothing is paid at the reef: the fish waits in the bag for the stall, worth what the catch banner says.
+    expect(room.economy.cash(id)).toBe(cash);
+    expect(room.fishMarket.bag(id)).toEqual([{ kind: landed.kind, lengthCm: landed.lengthCm, trophy: landed.trophy, bounty: landed.bounty }]);
+    expect(landed.cash).toBe(fishValue(room.fishMarket.bag(id)[0]!));
     flush();
     expect(sent.at(-1)!.shots).toEqual([expect.objectContaining({ shooter: id, hit: SpearHit.Fish })]);
     expect(sent.at(-1)!.speared.map((s) => s.key)).toContain(fishKey(school, 0));
@@ -114,7 +117,7 @@ describe('Spearfishing', () => {
     const id = room.addPlayer().id;
     room.sim.setPlayer(id, { x: 160, y: SWIM_REST_Y - 1, z: -398, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim, air: 25 });
     const hurt: number[] = [];
-    const reef = new Spearfishing(room.sim, { give: () => {}, traceAnimal: () => ({ id: 99, t: 1.5 }), hurtAnimal: (a, amount) => !!hurt.push(a, amount) && false, parryAnimal: () => false, animalCarries: () => false, animalPose: () => null });
+    const reef = new Spearfishing(room.sim, { canStore: () => true, store: () => {}, traceAnimal: () => ({ id: 99, t: 1.5 }), hurtAnimal: (a, amount) => !!hurt.push(a, amount) && false, parryAnimal: () => false, animalCarries: () => false, animalPose: () => null });
     reef.tally(id).streak = 2;
     expect(reef.input(id, { seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Fire }, true, 10)).toBe(true);
     expect(hurt).toEqual([99, 40]);
@@ -133,7 +136,7 @@ describe('Spearfishing', () => {
     room.sim.setPlayer(id, { x: 160, y: SWIM_REST_Y - 1, z: -398, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim, air: 25 });
     const state = { carries: true, parry: over.parry ?? false, yaw: Math.PI / 2, pitch: 0 };
     const reef = new Spearfishing(room.sim, {
-      give: () => {},
+      canStore: () => true, store: () => {},
       traceAnimal: () => ({ id: 7, t: 3 }),
       hurtAnimal: () => over.killed ?? false,
       parryAnimal: () => state.parry,

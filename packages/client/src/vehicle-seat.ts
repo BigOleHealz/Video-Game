@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { BLACK_HAWK_COPILOT, carSeatHip, HUMVEE_REAR_ROW, seatPoint, VehicleModel } from '@game/shared';
+import { BLACK_HAWK_COPILOT, carSeatHip, HUMVEE_REAR_ROW, seatPoint, SUB_DOME, SUB_PILOT_FLOOR, SUB_PILOT_HIP, SUB_PILOT_TOES, VehicleModel } from '@game/shared';
 import { reach, riderRig } from './ride-pose';
 import { aimBone, fitToRoof, leanSpine, seatedAnkle, type DriverFit } from './seated-pose';
 
@@ -74,7 +74,14 @@ const BOAT_SEATS: Record<number, Seat> = {
   [VehicleModel.Speedboat]: { kind: SeatKind.Wheel, hip: v3(0.5, 0.55, 0.6), grip: v3(0.5, 0.9, 0.17), spread: 0.16, tilt: 0.55 },
   // Standing at the centre console.
   [VehicleModel.Rib]: { kind: SeatKind.Stand, hip: v3(0, -0.1, 1.45), grip: v3(0, 0.75, 1.02), spread: 0.15, tilt: 0.9 },
+  // The sub's pilot, seated in its bow dome with their feet on its floor, hands on the joystick console before them.
+  [VehicleModel.Sub]: { kind: SeatKind.Wheel, hip: v3(...SUB_PILOT_HIP), grip: v3(0, SUB_PILOT_HIP[1] + 0.3, SUB_PILOT_HIP[2] - 0.45), spread: 0.16, tilt: 0.35, footwell: { floor: SUB_PILOT_FLOOR, pedals: SUB_PILOT_TOES } },
 };
+
+/** The headroom over a boat's helm (hull frame y), for scaling a tall body to fit: the sub's dome; open helms have none. */
+export function boatRoof(model: number | undefined): number {
+  return model === VehicleModel.Sub ? SUB_DOME.y + SUB_DOME.radius - 0.05 : Infinity;
+}
 
 /**
  * The police RHIB (marine.ts POLICE_HULL, drawn for a patrol boat): standing behind its centre console at the wheel,

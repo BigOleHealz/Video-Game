@@ -3,15 +3,19 @@ import { COURT } from '../leisure/basketball';
 import { CLUB_DECK } from '../leisure/beach-club';
 import { SKATE_PARK } from '../leisure/skate-park';
 import { VOLLEY_COURT } from '../leisure/volleyball';
-import { SPRINT_GATES } from '../sprint/rules';
+import { SKYDIVE_COURSES } from '../skydive/rules';
+import { RAMP_LENGTH, rampsIn } from './stunts';
 import { BANK_DOOR } from '../bank/geometry';
 import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
 import { DIVE_TOWER } from '../dive';
+import { FISHMONGER } from './fish-stall';
+import { CAVE_NAME, CAVE_SITE } from '../sea-caves';
 import { ARCH_CENTRE } from '../sea-arches';
 import { DEBRIS_SITE } from '../debris-field';
 import { VENT_SITE } from '../vents';
 import { REEF } from '../reef';
+import { routesIn } from './races';
 import { DEEP_WRECK_SITE } from '../water';
 import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
@@ -37,6 +41,7 @@ export const PoiKind = {
   Fuel: 'fuel',
   Base: 'base',
   Park: 'park',
+  Stunt: 'stunt',
 } as const;
 export type PoiKind = (typeof PoiKind)[keyof typeof PoiKind];
 
@@ -74,6 +79,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
     out.push({ id: 'lantern-park', kind: PoiKind.Park, name: 'Lantern Park', x: PARK_CENTRE.x, z: PARK_CENTRE.z });
     out.push({ id: 'sunset-overlook', kind: PoiKind.Park, name: 'Sunset Overlook', x: (overlook.west + overlook.east) / 2, z: (overlook.north + overlook.south) / 2 });
   }
+  // Stunt ramps, wherever the layout has them (the base's airfield).
+  for (const r of rampsIn(layout.lands)) out.push({ id: `stunt-${r.id}`, kind: PoiKind.Stunt, name: r.name, note: 'stunt jump', x: r.x + r.dx * RAMP_LENGTH, z: r.z + r.dz * RAMP_LENGTH });
   // Only in the military rooms' layout: the base, marked at its gate.
   const island = land('Military island');
   if (island) out.push({ id: 'military-base', kind: PoiKind.Base, name: 'Naval Air Station', note: 'restricted', x: island.east - 4, z: (island.north + island.south) / 2 });
@@ -89,8 +96,19 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
     const here = f.kind === 'road' ? hasHarbor : !!land('East Quay jetty head');
     if (here) out.push({ id: f.kind === 'road' ? 'fuel-pelican' : 'fuel-dock', kind: PoiKind.Fuel, name: f.name, x: f.x, z: f.z, ...(f.kind === 'marine' ? { sea: true } : {}) });
   }
+  // Where each checkpoint race starts, for the routes this layout has (the sky race only with the base).
+  for (const r of routesIn(lands)) {
+    const at = r.waypoints[0]!;
+    out.push({ id: `race-${r.id}`, kind: PoiKind.Race, name: `${r.name} start`, note: r.class === 'car' ? 'checkpoint race, any car' : r.class === 'boat' ? 'checkpoint race, any boat' : 'checkpoint race, any aircraft', x: at.x, z: at.z, ...(r.class === 'boat' ? { sea: true } : {}) });
+  }
+
+  // Skydiving ring courses (skydive/rules.ts): marked where the jump starts. The first two need the mainland, the third
+  // the long avenue out over Lantern Bridge.
   const mainland = land('Brickell mainland');
-  if (mainland) out.push({ id: 'marina-sprint', kind: PoiKind.Race, name: 'Marina Sprint start', x: SPRINT_GATES[0]!.x, z: SPRINT_GATES[0]!.z });
+  for (const c of SKYDIVE_COURSES) {
+    if (c.id === 3 ? !land('Lantern Bridge') : !mainland) continue;
+    out.push({ id: `skydive-${c.id}`, kind: PoiKind.Dive, name: c.name, note: c.note, x: c.start.x, z: c.start.z });
+  }
 
   const quay = spine(lands);
   if (quay) {
@@ -102,6 +120,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (jetty) {
     // The jetty runs east from the island's shore: the spearfishing starts off its end.
     out.push({ id: 'jetty', kind: PoiKind.Jetty, name: 'East Quay Jetty', note: 'spearfishing', ...centre(jetty) });
+    // The fishmonger's stall at the jetty head's west end (fish-market.ts): where speared fish are sold.
+    if (land('East Quay jetty head')) out.push({ id: 'fish-market', kind: PoiKind.Jetty, name: 'Fish market', note: 'sell your catch', x: FISHMONGER.x, z: FISHMONGER.z + 1.2 });
     out.push({ id: 'rental-dock', kind: PoiKind.Rental, name: 'Dive & boat rentals', note: 'jet skis, scuba gear', x: RENTAL_DESK.x, z: RENTAL_DESK.z });
   }
   // The freighter wreck on the deep floor offshore (shipwreck.ts): a scuba dive, with a cache hidden inside.
@@ -111,6 +131,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (lands.length) out.push({ id: 'debris-field', kind: PoiKind.Reef, name: 'Plane & containers', note: 'sunken plane at 9 m, containers down to 41 m', x: DEBRIS_SITE.x, z: DEBRIS_SITE.z, sea: true });
   // The bubble vents (vents.ts): gas seeps and mineral chimneys on the deep floor northeast of the shipwreck.
   if (lands.length) out.push({ id: 'bubble-vents', kind: PoiKind.Reef, name: 'Bubble vents', note: '45 m down: gas seeps, bubble streams', x: VENT_SITE.x, z: VENT_SITE.z, sea: true });
+  // Blackwater Caves (sea-caves.ts): tunnels into the north wall, air pockets, a stash at the back.
+  if (lands.length) out.push({ id: 'caves', kind: PoiKind.Reef, name: CAVE_NAME, note: 'cave mouth 19 m down: bring air, stash at the back', x: CAVE_SITE.x, z: CAVE_SITE.z, sea: true });
   if (lands.length) out.push({ id: 'shipwreck', kind: PoiKind.Reef, name: 'Shipwreck', note: '43 m down: scuba, treasure inside', x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z, sea: true });
   return out;
 }
