@@ -13,7 +13,7 @@ const HINT_RANGE = 40;
 /** The banner for a fish landed: species, length, points and cash, and what made it special. Pure, so it is unit-tested. */
 export function catchLine(c: Catch): string {
   const tags = [c.trophy ? 'trophy' : '', c.bounty ? 'bounty ×2' : '', c.streak > 1 ? `streak ${c.streak}` : '', c.best ? 'new best' : ''].filter(Boolean);
-  return `${FISH[c.kind]!.name}, ${c.lengthCm} cm · +${c.points} pts · +$${c.cash}${tags.length ? ` · ${tags.join(' · ')}` : ''}`;
+  return `${FISH[c.kind]!.name}, ${c.lengthCm} cm · +${c.points} pts · worth $${c.cash.toLocaleString('en-US')}${tags.length ? ` · ${tags.join(' · ')}` : ''}`;
 }
 
 /** The speargun's line while a diver is near the reef: how to fire, the bounty, and their tally. Null when not diving there. */

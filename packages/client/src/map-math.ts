@@ -25,6 +25,7 @@ const BY_KIND: Record<string, PoiStyle> = {
   stunt: { glyph: '🏍️', colour: '#e0602f' },
 };
 const BY_ID: Record<string, PoiStyle> = {
+  'fish-market': { glyph: '🐠', colour: '#e0a73a' },
   volleyball: { glyph: '🏐', colour: '#d1702f' },
 };
 const FALLBACK: PoiStyle = { glyph: '•', colour: '#999' };

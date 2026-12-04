@@ -104,6 +104,7 @@ import { Bounties } from './bounties';
 import { BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem } from '@game/shared';
 import { Gear } from './gear';
 import { Drinks } from './drinks';
+import { FishMarket } from './fish-market';
 import { Combat } from './combat';
 import { FALL_GLASS_MARGIN, Glass } from './glass';
 import { WeaponPickups } from './pickups';
@@ -255,6 +256,8 @@ export class Room {
   readonly bounties: Bounties;
   /** Players who died since the last flush: who credited, what killed them and with which gun (sent to each alone). */
   private readonly deathNotices: { id: number; killer: number; cause: DeathMessage['cause']; weapon: number }[] = [];
+  /** The fish market: catch bags, the stall's prices and the fishmonger. */
+  readonly fishMarket: FishMarket;
   /** Every player's look (character customization): sent as events, never in the snapshot. */
   readonly looks = new Looks();
   /** Broken windows on the kit buildings. */
@@ -459,7 +462,8 @@ export class Room {
     this.marine.prey = () => this.dogs.swimmers();
     this.combat.birds = this.birds;
     this.spearfish = new Spearfishing(this.sim, {
-      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      canStore: (id, kind, lengthCm) => this.fishMarket.canStore(id, kind, lengthCm),
+      store: (id, fish) => this.fishMarket.store(id, fish),
       traceAnimal: (ray, max) => this.marine.trace(ray, max),
       // A spear kills without blowing the animal apart: the body floats up.
       hurtAnimal: (id, amount, tick) => this.marine.damage(id, amount, tick, false),
@@ -561,6 +565,11 @@ export class Room {
       human: (id) => this.players.has(id),
       at: (id) => this.sim.players.get(id),
     });
+    this.fishMarket = new FishMarket(
+      this.sim,
+      { post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look), isAlive: (id) => this.peds.isAlive(id), give: (id, amount, reason) => this.economy.give(id, amount, reason) },
+      layout.lands.some((l) => l.name === 'East Quay jetty head'),
+    );
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) }, undefined, { freeJetpack: this.combat.armory === 'testing', jetpack: this.mode !== 'zombies', ...(options.startingGear ? { starting: options.startingGear } : {}) });
     this.basketball = layout.lands.some((l) => l.name === HARBOR_BEACH.name)
@@ -644,6 +653,7 @@ export class Room {
     this.buildingFire.join(id);
     this.gear.join(id);
     this.drinks.join(id);
+    this.fishMarket.join(id);
     this.looks.join(id);
     this.bounties.join(id);
     const player: RoomPlayer = { id, ack: 0, queue: [], chunksSent: 0, magsSent: [] };
@@ -714,6 +724,7 @@ export class Room {
     this.buildingFire.remove(id);
     this.gear.remove(id);
     this.drinks.remove(id);
+    this.fishMarket.remove(id);
     this.looks.remove(id);
     this.bounties.left(id, this.tick);
     this.marina.remove(id);
@@ -900,6 +911,7 @@ export class Room {
     this.bounties.step(this.tick);
     this.gear.step();
     this.drinks.step(this.tick);
+    this.fishMarket.step(this.tick);
     this.marina.step(this.tick);
     this.showroom.step(this.tick);
     this.treasure.step(this.tick);

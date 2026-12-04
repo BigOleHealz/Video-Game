@@ -9,6 +9,7 @@ import { BANK_DOOR } from '../bank/geometry';
 import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
 import { DIVE_TOWER } from '../dive';
+import { FISHMONGER } from '../fish-market';
 import { ARCH_CENTRE } from '../sea-arches';
 import { DEBRIS_SITE } from '../debris-field';
 import { VENT_SITE } from '../vents';
@@ -118,6 +119,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (jetty) {
     // The jetty runs east from the island's shore: the spearfishing starts off its end.
     out.push({ id: 'jetty', kind: PoiKind.Jetty, name: 'East Quay Jetty', note: 'spearfishing', ...centre(jetty) });
+    // The fishmonger's stall at the jetty head's west end (fish-market.ts): where speared fish are sold.
+    if (land('East Quay jetty head')) out.push({ id: 'fish-market', kind: PoiKind.Jetty, name: 'Fish market', note: 'sell your catch', x: FISHMONGER.x, z: FISHMONGER.z + 1.2 });
     out.push({ id: 'rental-dock', kind: PoiKind.Rental, name: 'Dive & boat rentals', note: 'jet skis, scuba gear', x: RENTAL_DESK.x, z: RENTAL_DESK.z });
   }
   // The freighter wreck on the deep floor offshore (shipwreck.ts): a scuba dive, with a cache hidden inside.

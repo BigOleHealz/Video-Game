@@ -5,6 +5,7 @@ import { MAX_BURNING, STARTING_WEAPONS } from '../combat';
 import { VehicleModel } from '../boat';
 import { MAX_ROCKETS, RocketKind, rocketDirection } from '../rockets';
 import { MarinePhase, Species } from '../marine';
+import type { FishMarketStateMessage } from './fish-market-codec';
 import { BankActionCode, CasinoActionCode, CasinoNotice, decode, encode, MessageType, ProtocolError, quantizeInput, SpearHit, STUCK_STEP, WRECK_AGE_MAX, type CasinoStateMessage, type SnapshotMessage, type SpearStateMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type DeathMessage, DeathCause, NO_WEAPON } from './codec';
 import { FISH_TOTAL, FishKind, SCHOOLS, FISH } from '../spearfish';
 import { BIRD_RESTOCK_TICKS, BIRD_TOTAL, FLOCKS } from '../birds';
@@ -1004,5 +1005,33 @@ describe('own magazines on the wire', () => {
     expect(() => decode(bad)).toThrow(ProtocolError);
     const cut = new Uint8Array(encode({ ...base, mags: [{ weapon: 3, rounds: 4 }] })).slice(0, -1);
     expect(() => decode(cut)).toThrow(ProtocolError);
+  });
+});
+
+describe('fish market messages', () => {
+  it('round-trips the sale request and the state', () => {
+    expect(decode(encode({ type: MessageType.FishMarketAction, sale: 1 }))).toEqual({ type: MessageType.FishMarketAction, sale: 1 });
+    const m: FishMarketStateMessage = {
+      type: MessageType.FishMarketState,
+      haulers: [{ id: 3, kind: 5, lengthCm: 312 }, { id: 9, kind: 4, lengthCm: 160 }],
+      bag: [{ kind: 5, lengthCm: 312, trophy: true, bounty: false }, { kind: 0, lengthCm: 50, trophy: false, bounty: true }],
+      demand: Array.from({ length: 11 }, (_, i) => (i === 3 ? 0.5 : 1)),
+      notice: 2,
+      noticeSeq: 250,
+      receiptSeq: 7,
+      receipt: [{ fish: { kind: 4, lengthCm: 160, trophy: false, bounty: false }, price: 4669 }],
+    };
+    const back = decode(encode(m)) as FishMarketStateMessage;
+    expect(back).toMatchObject({ ...m, demand: expect.any(Array) });
+    back.demand.forEach((d, i) => expect(d).toBeCloseTo(m.demand[i]!, 2));
+  });
+
+  it('rejects a bad sale and a bad species', () => {
+    const bytes = new Uint8Array(encode({ type: MessageType.FishMarketAction, sale: 0 }));
+    bytes[bytes.length - 1] = 9;
+    expect(() => decode(bytes)).toThrow(ProtocolError);
+    const state = new Uint8Array(encode({ type: MessageType.FishMarketState, haulers: [], bag: [{ kind: 0, lengthCm: 50, trophy: false, bounty: false }], demand: [], notice: 0, noticeSeq: 0, receiptSeq: 0, receipt: [] }));
+    state[4] = 200;
+    expect(() => decode(state)).toThrow(ProtocolError);
   });
 });

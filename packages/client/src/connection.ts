@@ -1,6 +1,6 @@
 import { serverOrigin } from './server-origin';
 import { storedAccessCode } from './access';
-import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage } from '@game/shared';
+import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type FishMarketStateMessage, type FishSale } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number, hello: HelloMessage): void;
@@ -22,6 +22,7 @@ export interface ConnectionEvents {
   onDrink?(state: DrinkStateMessage): void;
   /** You died: who did it and with what (kill cam). */
   onDeath?(message: DeathMessage): void;
+  onFishMarket?(state: FishMarketStateMessage): void;
   /** Players' looks: the whole room after joining, then one entry whenever someone changes. */
   onLooks?(message: LooksMessage): void;
   onVolley?(state: VolleyStateMessage): void;
@@ -107,6 +108,11 @@ export class Connection {
     if (this.open) this.ws!.send(encode({ type: MessageType.DrinkAction, bar }));
   }
 
+  /** Sell the catch bag at the fish stall: everything, or everything but the trophies. */
+  sendFishSale(sale: FishSale): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.FishMarketAction, sale }));
+  }
+
   /** Use a Zombie Survival buy point (an index into ZOMBIE_SHOP). */
   /** Quit or reset the race you are in (RaceActionCode). */
   sendRaceAction(action: number): void {
@@ -165,6 +171,7 @@ export class Connection {
     else if (message.type === MessageType.GearState) this.events.onGear?.(message);
     else if (message.type === MessageType.DrinkState) this.events.onDrink?.(message);
     else if (message.type === MessageType.Death) this.events.onDeath?.(message);
+    else if (message.type === MessageType.FishMarketState) this.events.onFishMarket?.(message);
     else if (message.type === MessageType.Looks) this.events.onLooks?.(message);
     else if (message.type === MessageType.VolleyState) this.events.onVolley?.(message);
     else if (message.type === MessageType.SkydiveState) this.events.onSkydive?.(message);

@@ -33,6 +33,8 @@ import { HolsterUi } from './holster-ui';
 import type { CardAmmo, HolsterId } from './holsters';
 import { DrunkUi } from './drunk-ui';
 import { DrinkView } from './drink-view';
+import { FishMarketUi, haulInput } from './fish-market-ui';
+import { FishProps, FishStallView, HaulView } from './fish-stall-view';
 import { bodySway, cameraWobble, DrunkInput, easeStrength } from './drunk-fx';
 import { personal } from './party-pose';
 import { ScubaView } from './scuba-view';
@@ -1574,6 +1576,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const drunkUi = new DrunkUi((bar) => connection.sendDrink(bar), detectTouch(location.search), renderer.domElement, profile.tier !== 'low');
   const drinkView = new DrinkView(world.scene);
   const drunkInput = new DrunkInput();
+  /** The fish market: the fishmonger's stall on the East Quay jetty head, the sale panel and bag chip, and a heavy catch slung on a shoulder. */
+  const fishUi = new FishMarketUi((sale) => connection.sendFishSale(sale), detectTouch(location.search));
+  const fishStall = layout.lands.some((l) => l.name === 'East Quay jetty head') ? new FishStallView(haveAssets ? assets : null, profile.tier !== 'low') : null;
+  if (fishStall) world.scene.add(fishStall.group);
+  const haulView = new HaulView(world.scene, fishStall?.fishProps ?? new FishProps(null));
   /** How drunk the screen shows (0..1), eased toward the server's level. */
   let drunkShown = 0;
   let partyAnimsRequested = false;
@@ -2823,6 +2830,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     onDeath(message) {
       if (killCamOn) killCam.begin(message, performance.now(), buffer.latestTick);
     },
+    onFishMarket(state) {
+      fishUi.update(state);
+    },
     onLooks(message) {
       applyLooks(message.looks);
     },
@@ -3094,6 +3104,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get market() { return marketUi.latest; },
     get marketPanel() { return marketUi.prompting; },
     get marketNotice() { return marketUi.notice; },
+    /** The fish market: the bag, the stall panel where we stand, the stall's reply and the last receipt, who is hauling. */
+    get fishMarket() { return { bag: fishUi.catchBag, panel: fishUi.prompting, notice: fishUi.notice, receipt: fishUi.lastReceipt, hauling: fishUi.hauling, haulers: fishUi.haulers, drawnHauls: haulView.holders, stallBuilt: !!fishStall, stallFish: fishStall?.drawn ?? 0 }; },
+    sellFish: (sale: number) => connection.sendFishSale(sale as 0 | 1),
     get drink() { return { shown: drunkShown, level: selfSnap?.drunk ?? 0, drinking: !!selfSnap?.drinking, prompt: drunkUi.prompting, notice: drunkUi.notice, glasses: drinkView.holders }; },
     /** Parachutes drawn, and the prompt line on screen. */
     get chutes() { return { open: chuteView.open, prompt: chuteLine.text }; },
@@ -3866,7 +3879,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     while (accumulator >= TICK_DT) {
       accumulator -= TICK_DT;
       if (!predictor || !connection.open) continue;
-      const raw = drunkInput.bend(input.sample(), drunkShown, localTick, predictor.state?.vehicle !== 0 && !!predictor.state?.vehicle);
+      const bent = drunkInput.bend(input.sample(), drunkShown, localTick, predictor.state?.vehicle !== 0 && !!predictor.state?.vehicle);
+      // A fish heavier than the bag is carried at half pace, with no sprint and no diving (the server sees only this input).
+      const raw = fishUi.hauling && !predictor.state?.vehicle ? haulInput(bent) : bent;
       // X beside a dog starts the head-stomp: the press goes to the server, and from then we stand still (as the server holds us) until it's over.
       if ((raw.buttons & Buttons.Flare) !== 0 && !stomps.has(playerId) && selfSnap && selfSnap.health > 0 && !selfSnap.down && stompable(predictor.state, debug.dogs, playerId)) stompLock = STOMP_LOCK_TICKS;
       else if (stompLock > 0 || stomps.has(playerId)) {
@@ -5125,6 +5140,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const sipping = id === playerId ? !!selfSnap?.drinking : !!remotes.find((p) => p.id === id)?.drinking;
       loco.party = sipping ? 'drink' : null;
       if (avatar) drinkView.update(id, avatar, sipping, frameDt);
+      if (avatar) haulView.update(id, avatar, fishUi.haulers.find((h) => h.id === id) ?? null);
       loco.doorPull = pulls.get(id) ?? null;
       // Standing at the sill: held, to blend from once they sit.
       if (avatar && jackers.has(id) && jackers.get(id) === null) entryBlend.hold(avatar);
@@ -5758,6 +5774,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       marketUi.frame(predictor.state.x, predictor.state.z, !car);
       gearUi.frame(predictor.state.x, predictor.state.z, !car, selfSnap?.cash ?? 0);
       jetpackHud.update(selfSnap && selfSnap.health > 0 ? jetGauge(predictor.state, atJetPump(predictor.state)) : null);
+      fishUi.frame(predictor.state.x, predictor.state.z, !car && !predictor.state.down);
+      fishStall?.update(camera.position.x, camera.position.z);
       drunkUi.frame(predictor.state.x, predictor.state.z, !car && !predictor.state.down, !!selfSnap?.drinking, drunkShown, !!predictor.state.down && (selfSnap?.drunk ?? 0) >= 90);
       // One scoreboard at a time: the nearer court's.
       const me = predictor.state;
@@ -5946,6 +5964,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     input.onHolster = input.lookSink = null;
     drunkUi.dispose();
     drinkView.dispose();
+    fishUi.dispose();
+    haulView.dispose();
+    fishStall?.dispose();
     audio.dispose();
     for (const id of [...avatars.keys()]) removeAvatar(id);
     placeholder.dispose();
