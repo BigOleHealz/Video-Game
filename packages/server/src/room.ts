@@ -532,7 +532,8 @@ export class Room {
           wallet: this.wallet,
         })
       : null;
-    this.beachClub = this.basketball
+    // A Zombie Survival room has no day party: a crowd at the spawn would only feed the horde.
+    this.beachClub = this.basketball && this.mode !== 'zombies'
       ? new BeachClub({
           post: (x, z, yaw, look, y) => this.peds.post(x, z, yaw, look, y),
           steer: (id, x, z, yaw) => this.peds.steer(id, x, z, yaw),

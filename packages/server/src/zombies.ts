@@ -44,6 +44,7 @@ import {
   type KillHow,
   type ZombieReserve,
   ZOMBIE_CAP,
+  zombieTurnBudget,
   ZOMBIE_DESPAWN_FAR,
   ZOMBIE_PLAYER_RISE_TICKS,
   ZOMBIE_PREY_SENSE,
@@ -234,6 +235,8 @@ export class Zombies {
   private readonly routes = new Map<number, Route>();
   private readonly dirty = new Set<number>();
   private living: Zombie[] = [];
+  /** Pedestrians and officers turned in the current wave (see zombieTurnBudget), and the wave that count is for. */
+  private turned = { wave: 0, count: 0 };
   private nextId = ZOMBIE_ID_BASE;
   readonly allies = new Map<number, Ally>();
   /** Ticks at which a replacement officer is due. */
@@ -392,6 +395,7 @@ export class Zombies {
       for (const id of this.zombies.keys()) this.routes.delete(id);
       this.zombies.clear();
       this.living = [];
+      this.turned = { wave: 0, count: 0 };
       this.rising = [];
       this.allies.clear();
       this.allyDue = [];
@@ -515,9 +519,14 @@ export class Zombies {
       this.rise(a.id, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, look: POLICE_LOOK + (a.id & 1) }, tick);
       return;
     }
-    const turned = full || this.zombies.has(target.id) ? null : this.host.take?.(target.id) ?? null;
-    if (turned) this.rise(target.id, turned, tick);
-    else this.host.maul?.(target.id, bite, tick);
+    // Each wave turns only so many bystanders; the rest of the bitten are mauled, so the party can't snowball the horde.
+    if (this.turned.wave !== this.waves.wave) this.turned = { wave: this.waves.wave, count: 0 };
+    const spent = this.turned.count >= zombieTurnBudget(this.waves.wave);
+    const turned = full || spent || this.zombies.has(target.id) ? null : this.host.take?.(target.id) ?? null;
+    if (turned) {
+      this.turned.count++;
+      this.rise(target.id, turned, tick);
+    } else this.host.maul?.(target.id, bite, tick);
   }
 
   /** Sends a player the room's state when it changed or they are new. */

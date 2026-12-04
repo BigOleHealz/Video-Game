@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, reserveFull, reserveStart, Weapon, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_CAP, ZOMBIE_DESPAWN_FAR, ZOMBIE_PLAYER_RISE_TICKS, ZOMBIE_TURN_TICKS, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, MAX_HEALTH, HitZone, severs, type ShotEvent, ZOMBIE_POLICE_BODY, zombieBody, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
+import { Buttons, CITY, reserveFull, reserveStart, Weapon, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_CAP, zombieTurnBudget, ZOMBIE_DESPAWN_FAR, ZOMBIE_PLAYER_RISE_TICKS, ZOMBIE_TURN_TICKS, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, MAX_HEALTH, HitZone, severs, type ShotEvent, ZOMBIE_POLICE_BODY, zombieBody, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -472,6 +472,40 @@ describe('Zombie Survival in a Room', () => {
     expect(room.peds.isPed(ped.id)).toBe(true);
     expect(ped.health).toBeLessThan(40);
     expect(living()).toBeLessThanOrEqual(ZOMBIE_CAP);
+  });
+
+  it('once a wave has turned its share of bystanders, a bite mauls instead of turning, and the next wave has a fresh share', () => {
+    const room = new Room(CITY, { peds: 8, mode: 'zombies' });
+    const p = room.addPlayer();
+    put2(room, p.id, ZOMBIE_ZONE.x, ZOMBIE_ZONE.z);
+    for (let i = 0; i < ZOMBIE_COUNTDOWN_TICKS + 5; i++) room.step();
+    const budget = zombieTurnBudget(1);
+    expect(budget).toBeGreaterThanOrEqual(2);
+    expect(budget).toBeLessThan(8);
+    const ped = [...room.peds.peds.values()].find((q) => !q.posted)!;
+    put2(room, p.id, ped.x, ped.z + 25);
+    const z = [...room.zombies.zombies.values()][0]!;
+    // The wave's share is already used up.
+    (room.zombies as unknown as { turned: { wave: number; count: number } }).turned = { wave: 1, count: budget };
+    Object.assign(z, { x: ped.x + 1, z: ped.z, y: ped.y });
+    for (let i = 0; i < 30 * 3 && ped.health === 40; i++) {
+      ped.speed = 0;
+      ped.fleeUntil = 0;
+      ped.cowerUntil = 0;
+      Object.assign(z, { x: ped.x + 1, z: ped.z });
+      calm(room);
+      room.step();
+    }
+    expect(room.peds.isPed(ped.id)).toBe(true);
+    expect(ped.health).toBeLessThan(40);
+    expect(room.zombies.isZombie(ped.id)).toBe(false);
+    // A later wave turns again.
+    expect(zombieTurnBudget(5)).toBeGreaterThan(budget);
+  });
+
+  it('has no beach club party at the spawn, where a free-roam room has one', () => {
+    expect(new Room(CITY, { peds: 0, mode: 'zombies' }).beachClub).toBeNull();
+    expect(new Room(CITY, { peds: 0, mode: 'free' }).beachClub).not.toBeNull();
   });
 
   it('a player the infected kill rises as one of them where they fell, once their body goes', () => {
