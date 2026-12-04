@@ -1,32 +1,28 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CHEETAH, TRUCK_BAGS } from '@game/shared';
-import { ARMORED_PAINT } from './car-styles';
+import { TRUCK_BAGS, TRUCK_DOOR_BACK } from '@game/shared';
 
 /**
- * The cash truck's armoured cargo box, built over the pickup's bed (the cab is the pickup's model, drawn by its own
- * fleet: car-styles ARMORED_STYLE). Plain boxes in the fitted car frame (forward -Z, road at y = 0): side walls with
- * rubbing strips, a roof with a rail, a front bulkhead above the cab, the dark hold inside, two rear doors on hinges and
- * the bags on the floor. An amber bar on the roof is emissive only: no light (the fixed light pool must not change).
- * One truck at most, so it's a handful of draws, and only while a truck is out.
+ * The cash truck's rear doors, its hold and the bags in it. The truck itself is its own model, drawn by its car fleet
+ * (car-styles ARMORED_STYLE); that model has its rear doors taken out (tools/assets, see CREDITS.md) so these can swing
+ * open when the doors are blown. Plain boxes in the fitted car frame (forward -Z, road at y = 0), measured off the
+ * fitted model's door opening. One truck at most, so it's a handful of draws, and only while a truck is out.
  */
 
-const HALF_W = CHEETAH.halfWidth - 0.02;
-/**
- * The box's walls run from behind the front doors to the tail, from the bed floor up past the cab roof. The hold inside
- * starts behind the pickup's cab (its back window reaches z 0.69) and has a raised deck over the bed's rails and
- * tailgate (up to y 1.16), so no part of the pickup shows inside when the doors are open.
- */
-const FRONT = 0.1;
-const HOLD_FRONT = 0.72;
-const BACK = CHEETAH.halfLength + 0.02;
-const FLOOR = 0.66;
-const DECK = 1.2;
-const TOP = 2.3;
-const WALL = 0.05;
-const DOOR_W = HALF_W - 0.01;
-const DOOR_H = TOP - DECK - 0.1;
-const DOOR_T = 0.05;
+/** The door opening in the model's back: half its width, its sill and head, and the face it's cut in (shared TRUCK_DOOR_BACK). */
+const OPEN_HALF_W = 0.672;
+const SILL = 0.93;
+const HEAD = 2.28;
+const FACE = TRUCK_DOOR_BACK;
+/** The hold: inside the box's walls, from the bulkhead behind the cab to the doors. */
+const HOLD_HALF_W = 0.98;
+const HOLD_FRONT = -0.15;
+const HOLD_TOP = 2.36;
+/** Each leaf covers half the opening and laps its edges a little, so no seam of light shows round it. */
+const LAP = 0.025;
+const DOOR_W = OPEN_HALF_W + LAP;
+const DOOR_H = HEAD - SILL + LAP * 2;
+const DOOR_T = 0.06;
 /** How far the blown doors swing out (rad), and how fast. */
 const OPEN_ANGLE = 1.95;
 const OPEN_RATE = 9;
@@ -37,64 +33,50 @@ function box(w: number, h: number, d: number, x: number, y: number, z: number): 
 
 export class ArmoredTruckView {
   readonly group = new THREE.Group();
-  private readonly steel = new THREE.MeshStandardNodeMaterial({ color: ARMORED_PAINT, metalness: 0.55, roughness: 0.42 });
-  private readonly trim = new THREE.MeshStandardNodeMaterial({ color: 0x1b1e21, metalness: 0.4, roughness: 0.6 });
-  private readonly hold = new THREE.MeshStandardNodeMaterial({ color: 0x15171a, roughness: 0.95, side: THREE.BackSide });
-  private readonly amber = new THREE.MeshStandardNodeMaterial({ color: 0x3a2400, emissive: 0xffa21a, emissiveIntensity: 2.2, roughness: 0.4 });
-  private readonly bagMat = new THREE.MeshStandardNodeMaterial({ color: 0x23262a, roughness: 0.9 });
-  private readonly shell: THREE.BufferGeometry;
-  private readonly trimGeo: THREE.BufferGeometry;
-  private readonly holdGeo: THREE.BufferGeometry;
+  /** The body's silver, matched to the repainted model's panels in daylight. */
+  private readonly steel = new THREE.MeshStandardNodeMaterial({ color: 0xc4c1ba, metalness: 0.3, roughness: 0.38 });
+  private readonly trim = new THREE.MeshStandardNodeMaterial({ color: 0x1d2024, metalness: 0.4, roughness: 0.55 });
+  private readonly glass = new THREE.MeshStandardNodeMaterial({ color: 0x10161c, metalness: 0.1, roughness: 0.08 });
+  private readonly hold = new THREE.MeshStandardNodeMaterial({ color: 0x24272b, roughness: 0.92, side: THREE.BackSide });
+  private readonly bagMat = new THREE.MeshStandardNodeMaterial({ color: 0x3a4a63, roughness: 0.88 });
+  private readonly sealMat = new THREE.MeshStandardNodeMaterial({ color: 0xd8b04a, metalness: 0.6, roughness: 0.4 });
   private readonly doorGeo: THREE.BufferGeometry;
-  private readonly beaconGeo: THREE.BufferGeometry;
-  private readonly bagGeo = new THREE.CapsuleGeometry(0.15, 0.34, 4, 10).rotateZ(Math.PI / 2).scale(1, 0.85, 0.8);
+  private readonly doorTrimGeo: THREE.BufferGeometry;
+  private readonly doorGlassGeo: THREE.BufferGeometry;
+  private readonly holdGeo: THREE.BufferGeometry;
+  private readonly bagGeo = new THREE.CapsuleGeometry(0.17, 0.36, 4, 10).rotateZ(Math.PI / 2).scale(1, 0.85, 0.8);
+  private readonly sealGeo = new THREE.BoxGeometry(0.07, 0.05, 0.05);
   private readonly left: THREE.Group;
   private readonly right: THREE.Group;
   private readonly bags: THREE.InstancedMesh;
+  private readonly seals: THREE.InstancedMesh;
   private readonly m = new THREE.Matrix4();
   private open = 0;
-  private wantOpen = false;
 
   constructor() {
-    const len = BACK - FRONT;
-    const mid = (FRONT + BACK) / 2;
-    const h = TOP - FLOOR;
-    const cy = (FLOOR + TOP) / 2;
-    const holdLen = BACK - HOLD_FRONT;
-    const holdMid = (HOLD_FRONT + BACK) / 2;
-    const holdH = TOP - DECK;
-    const holdY = (DECK + TOP) / 2;
-    // Walls, roof, the bulkhead over the cab, the hold's deck and the panel under the doors that hides the tailgate: an
-    // open-backed box, so the hold shows when the doors go.
-    this.shell = mergeGeometries([
-      box(WALL, h, len, -HALF_W + WALL / 2, cy, mid),
-      box(WALL, h, len, HALF_W - WALL / 2, cy, mid),
-      box(HALF_W * 2, WALL, len, 0, TOP - WALL / 2, mid),
-      box(HALF_W * 2, h, WALL, 0, cy, FRONT + WALL / 2),
-      box(HALF_W * 2, WALL, holdLen, 0, DECK - WALL / 2, holdMid),
-      box(HALF_W * 2, DECK - FLOOR, WALL, 0, (FLOOR + DECK) / 2, BACK - WALL / 2),
-      // The door frame's posts and header at the tail.
-      box(0.06, holdH, 0.08, -HALF_W + 0.03, holdY, BACK - 0.04),
-      box(0.06, holdH, 0.08, HALF_W - 0.03, holdY, BACK - 0.04),
-      box(HALF_W * 2, 0.08, 0.08, 0, TOP - 0.04, BACK - 0.04),
+    // A leaf hangs from its hinge at the origin (the opening's outer edge, on the door's inner face) and reaches across
+    // toward the middle (+X for the left one), its outer face toward the back (+Z).
+    const cx = DOOR_W / 2;
+    this.doorGeo = mergeGeometries([
+      // The leaf, with the window's frame cut round a slot high up: below, beside and above the glass.
+      box(DOOR_W, DOOR_H * 0.6, DOOR_T, cx, -DOOR_H * 0.2, DOOR_T / 2),
+      box(DOOR_W, DOOR_H * 0.2, DOOR_T, cx, DOOR_H * 0.4, DOOR_T / 2),
+      box(0.14, DOOR_H * 0.2, DOOR_T, 0.07, DOOR_H * 0.2, DOOR_T / 2),
+      box(DOOR_W - 0.44, DOOR_H * 0.2, DOOR_T, DOOR_W - (DOOR_W - 0.44) / 2, DOOR_H * 0.2, DOOR_T / 2),
+      // A raised armour panel low on the outside.
+      box(DOOR_W - 0.14, DOOR_H * 0.34, 0.012, cx, -DOOR_H * 0.26, DOOR_T + 0.006),
     ])!;
-    // Dark rubbing strips down both sides, the roof rail, the rear step and the hinges: one draw in the trim colour.
-    const strips: THREE.BufferGeometry[] = [];
-    for (const y of [FLOOR + 0.34, DECK + 0.45]) for (const side of [-1, 1]) strips.push(box(0.03, 0.07, len - 0.1, side * (HALF_W + 0.012), y, mid));
-    for (const side of [-1, 1]) strips.push(box(0.04, 0.04, len - 0.2, side * (HALF_W - 0.1), TOP + 0.02, mid));
-    strips.push(box(HALF_W * 2 - 0.1, 0.06, 0.24, 0, FLOOR - 0.12, BACK + 0.1));
-    for (const y of [DECK + 0.25, TOP - 0.3]) for (const side of [-1, 1]) strips.push(box(0.05, 0.12, 0.06, side * (HALF_W - 0.01), y, BACK + 0.03));
-    this.trimGeo = mergeGeometries(strips)!;
-    this.holdGeo = box(HALF_W * 2 - WALL * 2 - 0.01, holdH - WALL - 0.01, holdLen - 0.04, 0, holdY - 0.005, holdMid + 0.01);
-    // A door hangs from its hinge at the origin and reaches across toward the middle (+X for the left one).
-    const door: THREE.BufferGeometry[] = [
-      box(DOOR_W, DOOR_H, DOOR_T, DOOR_W / 2, 0, DOOR_T / 2),
-      // A raised panel and a handle on the outside.
-      box(DOOR_W - 0.16, DOOR_H * 0.38, 0.015, DOOR_W / 2, DOOR_H * 0.2, DOOR_T + 0.007),
-      box(DOOR_W - 0.16, DOOR_H * 0.38, 0.015, DOOR_W / 2, -DOOR_H * 0.24, DOOR_T + 0.007),
-    ];
-    this.doorGeo = mergeGeometries(door)!;
-    this.beaconGeo = new THREE.CapsuleGeometry(0.05, 0.36, 3, 8).rotateZ(Math.PI / 2).translate(0, TOP + 0.07, FRONT + 0.22);
+    // Hinges on the outer edge, the lock bar and the handle at the meeting edge: one draw in the trim colour.
+    const trims: THREE.BufferGeometry[] = [];
+    for (const y of [-DOOR_H * 0.36, DOOR_H * 0.02, DOOR_H * 0.38]) trims.push(box(0.05, 0.13, 0.05, 0.0, y, DOOR_T + 0.02));
+    trims.push(box(0.035, DOOR_H * 0.92, 0.03, DOOR_W - 0.05, 0, DOOR_T + 0.015));
+    trims.push(box(0.04, 0.16, 0.05, DOOR_W - 0.13, -0.05, DOOR_T + 0.03));
+    // The inside of the leaf: bare steel ribs, seen when it's swung open.
+    trims.push(box(DOOR_W - 0.08, 0.05, 0.03, cx, -DOOR_H * 0.3, -0.015), box(DOOR_W - 0.08, 0.05, 0.03, cx, DOOR_H * 0.05, -0.015));
+    this.doorTrimGeo = mergeGeometries(trims)!;
+    // The small barred window: dark glass in the slot, with a bar across it.
+    this.doorGlassGeo = box(0.3, DOOR_H * 0.2, DOOR_T * 0.4, 0.14 + 0.15, DOOR_H * 0.2, DOOR_T * 0.5);
+    this.holdGeo = box(HOLD_HALF_W * 2, HOLD_TOP - SILL, FACE - HOLD_FRONT - 0.01, 0, (SILL + HOLD_TOP) / 2, (HOLD_FRONT + FACE - 0.01) / 2);
     const add = (geo: THREE.BufferGeometry, mat: THREE.Material, shadow = true): THREE.Mesh => {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = shadow;
@@ -102,28 +84,32 @@ export class ArmoredTruckView {
       this.group.add(mesh);
       return mesh;
     };
-    add(this.shell, this.steel);
-    add(this.trimGeo, this.trim);
     add(this.holdGeo, this.hold, false);
-    add(this.beaconGeo, this.amber, false);
     const hinge = (side: number): THREE.Group => {
       const g = new THREE.Group();
-      g.position.set(side * HALF_W, DECK + 0.03 + DOOR_H / 2, BACK);
-      const mesh = new THREE.Mesh(this.doorGeo, this.steel);
-      mesh.castShadow = true;
+      g.position.set(side * (OPEN_HALF_W + LAP), (SILL + HEAD) / 2, FACE);
+      const leaf = new THREE.Group();
       // The right door is the left one mirrored: it reaches across toward -X.
-      if (side > 0) mesh.scale.x = -1;
-      g.add(mesh);
+      if (side > 0) leaf.scale.x = -1;
+      for (const [geo, mat] of [[this.doorGeo, this.steel], [this.doorTrimGeo, this.trim], [this.doorGlassGeo, this.glass]] as const) {
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = true;
+        leaf.add(mesh);
+      }
+      g.add(leaf);
       this.group.add(g);
       return g;
     };
     this.left = hinge(-1);
     this.right = hinge(1);
     this.bags = new THREE.InstancedMesh(this.bagGeo, this.bagMat, TRUCK_BAGS);
-    this.bags.count = 0;
+    this.seals = new THREE.InstancedMesh(this.sealGeo, this.sealMat, TRUCK_BAGS);
+    for (const mesh of [this.bags, this.seals]) {
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+    }
     this.bags.castShadow = true;
-    this.bags.frustumCulled = false;
-    this.group.add(this.bags);
     this.group.matrixAutoUpdate = false;
     this.group.visible = false;
     this.group.name = 'armored-truck';
@@ -135,20 +121,18 @@ export class ArmoredTruckView {
   }
 
   /**
-   * Each frame: the truck's body matrix (from the car fleet, so the box rides the cab exactly), or null while no truck is
-   * drawn; whether its doors are blown; and how many bags are left in the hold.
+   * Each frame: the truck's body matrix (from the car fleet, so the doors ride the body exactly), or null while no truck
+   * is drawn; whether its doors are blown; and how many bags are left in the hold.
    */
   update(body: THREE.Matrix4 | null, doorsOpen: boolean, bags: number, dt: number): void {
     this.group.visible = !!body;
     if (!body) {
       this.open = 0;
-      this.wantOpen = false;
       return;
     }
     // A new run (doors shut again) snaps them shut; a breach swings them out fast, as the blast throws them.
     if (!doorsOpen) this.open = 0;
-    this.wantOpen = doorsOpen;
-    if (this.wantOpen && this.open < 1) this.open = Math.min(1, this.open + dt * OPEN_RATE * (1.2 - this.open));
+    else if (this.open < 1) this.open = Math.min(1, this.open + dt * OPEN_RATE * (1.2 - this.open));
     const swing = this.open * OPEN_ANGLE;
     this.left.rotation.y = -swing;
     this.right.rotation.y = swing;
@@ -156,20 +140,26 @@ export class ArmoredTruckView {
     this.group.matrixWorldNeedsUpdate = true;
     const n = Math.max(0, Math.min(TRUCK_BAGS, bags));
     for (let i = 0; i < n; i++) {
-      // Two rows across the floor, front to back, a little askew.
-      const x = (i % 2 ? 0.32 : -0.32) + ((i * 37) % 7) * 0.01;
-      const z = HOLD_FRONT + 0.3 + Math.floor(i / 2) * 0.55;
-      this.m.makeRotationY(0.15 * ((i % 3) - 1)).setPosition(x, DECK + 0.13, z);
+      // Two rows across the floor toward the doors, a little askew, each with its brass seal on top.
+      const x = (i % 2 ? 0.36 : -0.36) + ((i * 37) % 7) * 0.01;
+      const z = FACE - 0.45 - Math.floor(i / 2) * 0.6;
+      const turn = 0.15 * ((i % 3) - 1);
+      this.m.makeRotationY(turn).setPosition(x, SILL + 0.15, z);
       this.bags.setMatrixAt(i, this.m);
+      this.m.makeRotationY(turn).setPosition(x, SILL + 0.3, z);
+      this.seals.setMatrixAt(i, this.m);
     }
     this.bags.count = n;
+    this.seals.count = n;
     this.bags.instanceMatrix.needsUpdate = true;
+    this.seals.instanceMatrix.needsUpdate = true;
   }
 
   dispose(): void {
     this.group.removeFromParent();
     this.bags.dispose();
-    for (const g of [this.shell, this.trimGeo, this.holdGeo, this.doorGeo, this.beaconGeo, this.bagGeo]) g.dispose();
-    for (const m of [this.steel, this.trim, this.hold, this.amber, this.bagMat]) m.dispose();
+    this.seals.dispose();
+    for (const g of [this.doorGeo, this.doorTrimGeo, this.doorGlassGeo, this.holdGeo, this.bagGeo, this.sealGeo]) g.dispose();
+    for (const m of [this.steel, this.trim, this.glass, this.hold, this.bagMat, this.sealMat]) m.dispose();
   }
 }

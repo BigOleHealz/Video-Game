@@ -286,7 +286,7 @@ export const PERSON_RADIUS = 0.3;
  * through them. With `anyEnd` (a car at a standstill) either end will do.
  */
 export function carFootprintExit(
-  car: { x: number; z: number; yaw: number; speed: number },
+  car: { x: number; z: number; yaw: number; speed: number; id?: number; model?: number },
   x: number,
   z: number,
   r = PERSON_RADIUS,
@@ -298,8 +298,9 @@ export function carFootprintExit(
   const dz = z - car.z;
   const along = dx * fx + dz * fz;
   const side = dx * -fz + dz * fx;
-  const ha = CHEETAH.halfLength + r;
-  const hs = CHEETAH.halfWidth + r;
+  const shape = landShape(car);
+  const ha = shape.halfLength + r;
+  const hs = shape.halfWidth + r;
   if (along >= ha || along <= -ha || side >= hs || side <= -hs) return null;
   // A hair past the edge, so the next test finds them clear.
   const skin = 0.01;
@@ -378,6 +379,14 @@ export const ARMORED_TRUCK_IDS = 16;
 /** The class (CAR_CLASSES) the truck drives and is cut as: the pickup. */
 export const ARMORED_TRUCK_CLASS = 4;
 export const isArmoredTruckId = (id: number): boolean => id >= ARMORED_TRUCK_ID_BASE && id < ARMORED_TRUCK_ID_BASE + ARMORED_TRUCK_IDS;
+/**
+ * The cash truck's own box: a 6 m conventional-cab van (client car-styles ARMORED_STYLE fits its model to this length),
+ * 2.1 m across the armoured body, so it collides, is shot and is breached where it's drawn. Its wheels drive as the
+ * pickup's (ARMORED_TRUCK_CLASS); only the box, the axles (for tyre hits) and the doors differ.
+ */
+export const ARMORED_TRUCK_SHAPE: LandShape = { halfWidth: 1.05, halfLength: 3.0, halfHeight: 1.22, boardRange: 2.6, exitSide: 1.6 };
+/** The truck's axles along the body from its middle (forward negative), measured off its fitted model's hubs. */
+export const ARMORED_TRUCK_AXLES: readonly [number, number] = [-2.2, 1.6];
 
 /** Which of CAR_CLASSES a car is: stable for a car id, spread so neighbouring ids differ, weighted by TRAFFIC_SHARES. */
 export function carClassIndex(id: number): number {
@@ -409,8 +418,9 @@ export function carSpec(v: Pick<VehicleState, 'id' | 'police'> & { model?: numbe
   return v.police ? POLICE_CAR : CAR_CLASSES[carClassIndex(v.id)]!;
 }
 
-/** A land vehicle's box and doors: the Humvee's, the tank's or the HIMARS's, otherwise the Cheetah footprint every car shares. */
-export function landShape(v: { model?: number }): LandShape {
+/** A land vehicle's box and doors: the Humvee's, the tank's, the HIMARS's or the cash truck's, otherwise the Cheetah footprint every car shares. */
+export function landShape(v: { model?: number; id?: number }): LandShape {
+  if (v.id !== undefined && isArmoredTruckId(v.id)) return ARMORED_TRUCK_SHAPE;
   return isTank(v) ? TANK : isHumvee(v) ? HUMVEE : isHimars(v) ? HIMARS : CHEETAH;
 }
 
@@ -580,10 +590,11 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   return v;
 }
 
-/** The tumble's view of a car's body (every car shares the Cheetah's box). */
+/** The tumble's view of a car's body (every car but the cash truck shares the Cheetah's box). */
 export function tumbleBody(v: VehicleState): TumbleBody {
   const spec = carSpec(v);
-  return { mass: spec.mass, halfWidth: CHEETAH.halfWidth, halfLength: CHEETAH.halfLength, yawInertia: spec.inertia };
+  const shape = isArmoredTruckId(v.id) ? ARMORED_TRUCK_SHAPE : CHEETAH;
+  return { mass: spec.mass, halfWidth: shape.halfWidth, halfLength: shape.halfLength, yawInertia: spec.inertia };
 }
 
 /**

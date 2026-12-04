@@ -1014,6 +1014,8 @@ All prompts go through `input-hints.ts` ("Hold fire to reel" prints the touch la
 
 ### Armored truck heists (built, PR open, not merged)
 
+**Changed after the owner's first playtest (2026-12-04):** the truck is now its own model, a conventional-cab cash van ("MD '84 Armored", CC BY) repainted silver with the fictional Bayvault livery, on its own 6 m collision box (`ARMORED_TRUCK_SHAPE`, which bullets, C4 and tyre hits also use); its rear doors are drawn by `client/armored-truck-view.ts` so they swing open. A blast at the rear doors only opens them: the truck takes none of that blast (`ArmoredTruck.shields`), where before a C4 charge on the doors could wreck and blow up the whole truck. There is no drop-off any more: each grabbed bag pays $500 at once, and a player can grab the next straight away. The carry, drop-off and loose-bag rules below are superseded for the truck (`server/src/carry.ts` is unused for now). Still to do: the guards wear the police uniform (needs a guard flag on the wire for a grey dye).
+
 The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash truck drives a route through the city, players stop it, blow the back doors and run with the bags while the police come. **Spec only. Nothing here is built until the owner says go.**
 
 **Today.** Everything the job needs already exists in pieces: traffic drives `routableLanes()` with per-driver pace (`server/src/traffic.ts`), shot-out tyres slow and pull a car (`shared/tyres.ts`, `flats`), cars have health and wreck (`VEHICLE_HEALTH`), C4 is thrown and sticks to cars (`shared/charges.ts`), heat and stars drive the police and the pursuit (`shared/heat.ts`, `server/pursuit.ts`, roadblocks at 4+ stars), and the bank heist carries loot in a bag that spills on death and pays at a drop-off (`server/src/bank.ts` `bags`, `stepCarriers`, `DROP_OFFS`; `client/heist-bags.ts` draws the bag on a carrier's back).
@@ -1071,7 +1073,7 @@ The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash 
 - **The look:** no free armored van model was used. The cab is the traffic pickup in gunmetal (its own fleet on every tier, `ARMORED_STYLE`), and the armoured cargo box, rear doors, hold and bags are built in code over its bed. The amber roof bar is emissive only (no light).
 - **Guards:** the two crew are police officers with a `guard` post (`Police.deployGuard`): they fight whoever attacked the truck within 35 m, whatever that player's police setting, aren't part of any dispatch, and walk back to the truck. They look like police for now. Killing one counts as killing an officer (3 heat), not 2.
 - **Grab:** one press of E (or the GRAB button on a phone) starts a 1.5 s grab that you lose by walking off, like the bank's bagging, not a held key.
-- **Not yet:** (the bank heist now pays on the grab with no drop-off, #746, so only the truck carries bags); a carrier isn't slowed and can still sprint or use the jetpack (that needs a predicted flag in the sim); the doors swing open rather than fly off as debris.
+- **Not yet:** (the bank heist pays on the grab too since #746, so nothing carries bags now); a carrier isn't slowed and can still sprint or use the jetpack (that needs a predicted flag in the sim); the doors swing open rather than fly off as debris.
 - **Testing:** `TRUCK_FIRST=seconds` brings the first truck sooner; `TRUCK_OPEN=1` makes each truck stop with its doors open as it leaves (the e2e grab test, `e2e/armored-truck.spec.ts`).
 
 ### Skydiving, base jumps and ring courses (spec, not approved to build)

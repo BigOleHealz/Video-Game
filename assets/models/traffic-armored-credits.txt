@@ -1,0 +1,12 @@
+"MD '84 Armored - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
+https://sketchfab.com/3d-models/md-84-armored-low-poly-model-26e809cce40e4359a3199649f12ef295
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A conventional-cab cash-in-transit van, drawn as the armored cash truck. Repainted for the game: the body panels
+recoloured silver, the lower front bumper navy, and the fictional "Bayvault Armored Transport" livery (an original
+wordmark and shield, no real company's) added as decals on the box sides and cab doors. The rear doors are taken out
+(the client draws its own, which swing open when they're blown). Then converted by tools/assets/src/import-model.ts:
+oriented nose to -Z and fitted to the truck's 6 m box, the wheels moved under hub pivots, parts nobody sees from the
+street (suspension, plates) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP, the livery
+1024 px) with plain material factors.

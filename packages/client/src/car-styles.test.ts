@@ -14,7 +14,7 @@ function materialNames(model: string): string[] {
 
 describe('car styles', () => {
   it('names paint and glass materials that exist in each model (a stale name leaves a car unpainted or opaque)', () => {
-    for (const style of [...STYLES, POLICE_STYLE]) {
+    for (const style of [...STYLES, POLICE_STYLE, ARMORED_STYLE]) {
       const names = materialNames(style.model);
       for (const name of [...style.body, ...style.glass]) expect(names, `${style.id}: ${name}`).toContain(name);
     }

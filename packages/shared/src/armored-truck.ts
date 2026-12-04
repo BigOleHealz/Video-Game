@@ -1,6 +1,5 @@
 import type { DamageKind } from './armor';
 import { TICK_HZ } from './constants';
-import { CHEETAH } from './vehicle';
 
 /**
  * Armored truck heists (docs/PLAN.md). A cash truck leaves the Harbor Key bank on a schedule and drives a round of
@@ -44,13 +43,17 @@ export const LOOSE_BAG_SECONDS = 120;
 /** Walking within this far of a dropped bag (with empty hands) picks it up. */
 export const LOOSE_BAG_REACH = 1.3;
 
-/** The rear doors' centre: behind the body, at this height (m). */
-export const TRUCK_DOOR_HEIGHT = 1.15;
+/**
+ * The rear doors' centre: this far behind the truck's middle (their face, ahead of the bumper and step that reach
+ * ARMORED_TRUCK_SHAPE's tail), at this height (m). Measured off the fitted model (client car-styles ARMORED_STYLE).
+ */
+export const TRUCK_DOOR_BACK = 2.7;
+export const TRUCK_DOOR_HEIGHT = 1.6;
 /** A blast this close to the doors' centre (m) blows them. C4 stuck on them always does. */
 export const TRUCK_BREACH_REACH = 1.8;
 /** The grab spot: standing within this far of a point this far behind the doors. */
 export const TRUCK_GRAB_REACH = 1.6;
-const GRAB_BEHIND = 0.7;
+const GRAB_BEHIND = 1.0;
 
 /** Where guards come from: the truck's crew of two get out when it stops under attack, and stay near it. */
 export const TRUCK_GUARDS = 2;
@@ -82,9 +85,9 @@ export function truckArmor(kind: DamageKind): number {
   }
 }
 
-/** A point behind the truck's tail, `back` metres past its rear bumper, in the world. Cars face -Z at yaw 0. */
+/** A point behind the truck, `back` metres past its rear doors, in the world. Cars face -Z at yaw 0. */
 function behind(v: { x: number; z: number; yaw: number }, back: number): { x: number; z: number } {
-  const d = CHEETAH.halfLength + back;
+  const d = TRUCK_DOOR_BACK + back;
   return { x: v.x + Math.sin(v.yaw) * d, z: v.z + Math.cos(v.yaw) * d };
 }
 
@@ -148,6 +151,5 @@ export function truckPrompt(view: TruckView, you: TruckYou, truck: { x: number; 
   if (view.phase !== TruckPhase.Open) return null;
   if (you.grabbing) return { action: null, label: '', detail: `Grabbing a bag… ${Math.max(0, Math.ceil((you.grabbing - tick) / SECOND_TICKS * 10) / 10).toFixed(1)}s` };
   if (!view.bags) return { action: null, label: '', detail: 'The truck is empty' };
-  if (you.carrying) return { action: null, label: '', detail: `Hands full · $${you.carrying} · Get to a drop-off` };
   return { action: 'grab', label: 'Grab cash bag', detail: `Cash bag · $${TRUCK_BAG_VALUE} · ${view.bags} left` };
 }

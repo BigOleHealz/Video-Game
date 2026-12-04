@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atTruckBack, breaches, TRUCK_BAG_VALUE, truckArmor, truckDoors, TruckPhase, truckPrompt, type TruckView } from './armored-truck';
-import { CHEETAH } from './vehicle';
+import { atTruckBack, breaches, TRUCK_DOOR_BACK, truckArmor, truckDoors, TruckPhase, truckPrompt, type TruckView } from './armored-truck';
 import { decode, encode, MessageType, ProtocolError, type TruckStateMessage } from './net/codec';
 
 const truck = { x: 10, y: 0, z: 20, yaw: 0 };
@@ -10,20 +9,20 @@ const you = { carrying: 0, grabbing: 0 };
 describe('armored truck rules', () => {
   it('puts the doors at the tail (cars face -Z at yaw 0)', () => {
     const d = truckDoors(truck);
-    expect(d.z).toBeCloseTo(20 + CHEETAH.halfLength);
+    expect(d.z).toBeCloseTo(20 + TRUCK_DOOR_BACK);
     expect(d.x).toBeCloseTo(10);
     const turned = truckDoors({ ...truck, yaw: Math.PI / 2 });
-    expect(turned.x).toBeCloseTo(10 + CHEETAH.halfLength);
+    expect(turned.x).toBeCloseTo(10 + TRUCK_DOOR_BACK);
   });
 
   it('breaches only from a blast at the doors', () => {
     const d = truckDoors(truck);
     expect(breaches(truck, d.x, d.y, d.z + 0.5)).toBe(true);
-    expect(breaches(truck, truck.x, 1, truck.z - CHEETAH.halfLength)).toBe(false);
+    expect(breaches(truck, truck.x, 1, truck.z - TRUCK_DOOR_BACK)).toBe(false);
   });
 
   it('grabs from behind, not from the side', () => {
-    expect(atTruckBack(truck, 10, 20 + CHEETAH.halfLength + 0.8)).toBe(true);
+    expect(atTruckBack(truck, 10, 20 + TRUCK_DOOR_BACK + 0.8)).toBe(true);
     expect(atTruckBack(truck, 12, 20)).toBe(false);
   });
 
@@ -32,11 +31,12 @@ describe('armored truck rules', () => {
     expect(truckArmor('blast')).toBeLessThan(truckArmor('crash'));
   });
 
-  it('prompts by phase and by what you hold', () => {
-    const back = { x: 10, z: 20 + CHEETAH.halfLength + 0.8 };
+  it('prompts by phase', () => {
+    const back = { x: 10, z: 20 + TRUCK_DOOR_BACK + 0.8 };
     expect(truckPrompt(view(TruckPhase.Driving), you, truck, back.x, back.z, 0)?.action).toBeNull();
     expect(truckPrompt(view(TruckPhase.Open), you, truck, back.x, back.z, 0)?.action).toBe('grab');
-    expect(truckPrompt(view(TruckPhase.Open), { carrying: TRUCK_BAG_VALUE, grabbing: 0 }, truck, back.x, back.z, 0)?.action).toBeNull();
+    // Mid-grab: no second grab offered.
+    expect(truckPrompt(view(TruckPhase.Open), { carrying: 0, grabbing: 30 }, truck, back.x, back.z, 0)?.action).toBeNull();
     expect(truckPrompt(view(TruckPhase.Open, 0), you, truck, back.x, back.z, 0)?.detail).toMatch(/empty/);
     expect(truckPrompt(view(TruckPhase.Open), you, truck, 40, 40, 0)).toBeNull();
     expect(truckPrompt(view(TruckPhase.Open), you, undefined, back.x, back.z, 0)).toBeNull();
