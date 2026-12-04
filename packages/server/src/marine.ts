@@ -81,6 +81,8 @@ export const HAMMERHEAD_SHY = 7;
 const HAMMERHEAD_FLEE = 2.6;
 /** Nobody within this far of its site (m): the school isn't stepped (nor sent: it's past the send range). */
 const HAMMERHEAD_WAKE = MARINE_SEND_RANGE + 40;
+/** The east edge of sea life's home waters (x): the plateau's east edge as it was before the eastern islands (see `bay`). */
+const HOME_EAST = 270;
 /** Group homes are at least this far apart (m), so the groups are spread round the bay. */
 const GROUP_SPACING = 150;
 /** A follower grazes within this distance (m) of where its group's leader is heading. */
@@ -437,10 +439,15 @@ export class Marine {
     return best;
   }
 
-  /** Sea life's home waters: the bay's plateau round the islands, less a 20 m margin (they still follow swimmers out to sea). */
+  /**
+   * Sea life's home waters: the bay's plateau round the city's islands, less a 20 m margin (they still follow swimmers
+   * out to sea). East they stop at HOME_EAST, where the plateau ended before it was widened for the eastern islands:
+   * the same few sharks and pods spread over the wider plateau would leave the city's water half as lively. The new
+   * waters get sea life of their own with the islands (docs/ISLANDS.md).
+   */
   private get bay() {
     const { west, east, north, south } = SHELF_BOUNDS;
-    return { west: west + 20, east: east - 20, north: north + 20, south: south - 20 };
+    return { west: west + 20, east: Math.min(east, HOME_EAST) - 20, north: north + 20, south: south - 20 };
   }
 
   /** Metres below the surface an animal swims at when nothing else is going on. */

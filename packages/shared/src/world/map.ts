@@ -15,6 +15,7 @@ import { REEF } from '../reef';
 import { DEEP_WRECK_SITE } from '../water';
 import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK, SUB_BERTH } from './city';
+import { AIRPORT_ISLAND, AIRPORT_LANDING, ISLA_LANDING, ISLA_LARGA } from './isla-larga';
 
 /**
  * The places the map marks, read from a layout so they stay where the world puts them (Lantern Point and East Quay
@@ -77,6 +78,10 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   // Only in the military rooms' layout: the base, marked at its gate.
   const island = land('Military island');
   if (island) out.push({ id: 'military-base', kind: PoiKind.Base, name: 'Naval Air Station', note: 'restricted', x: island.east - 4, z: (island.north + island.south) / 2 });
+
+  // The two eastern islands: each marked where a boat lands, until the highway reaches them.
+  if (land(ISLA_LARGA.name)) out.push({ id: 'isla-larga', kind: PoiKind.Park, name: 'Isla Larga', note: 'by boat for now: the highway is coming', x: ISLA_LANDING.x, z: ISLA_LANDING.z });
+  if (land(AIRPORT_ISLAND.name)) out.push({ id: 'airport-island', kind: PoiKind.Park, name: 'Airport island', note: 'by boat for now: bare ground', x: AIRPORT_LANDING.x, z: AIRPORT_LANDING.z });
 
   const hasHarbor = !!land('Harbor Key');
   if (hasHarbor) {

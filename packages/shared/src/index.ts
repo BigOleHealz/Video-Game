@@ -41,6 +41,7 @@ export * from './world/mainland';
 export * from './world/city';
 export * from './world/regions';
 export * from './world/military';
+export * from './world/isla-larga';
 export * from './world/base-glass';
 export * from './world/resort';
 export * from './world/club-lucero';

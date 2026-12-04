@@ -2,9 +2,19 @@
 
 Three new places the owner asked for on 2026-12-04, each built as a group of small PRs. Nothing here is built yet. Each PR is one step that works on its own; the order inside a group is the build order.
 
+## Built so far
+
+- **The map is widened and both eastern islands are there as bare land** (`shared/world/isla-larga.ts`, in every room's world after the base's lands). The plateau's east edge went from x 270 to 820 (`SHELF_BOUNDS`) and the sea's east wall from 452 to 1040 (`BAY_BOUNDS`). The other three sides did not move.
+  - **Isla Larga** (the city island): x 176..426, z -150..150, 250 x 300 m, about four and a half times the mainland, 133 m east of the mainland's shore.
+  - **Airport island:** x 516..721, z -440..150, 205 x 590 m, 90 m east of Isla Larga. Room for a north-south runway of about 560 m.
+  - **What moved with the edge:** the debris field and its sunken plane (placed from the east edge) are now east of the airport island; the three eastern tuna and marlin schools went out with the drop-off; one reef garden moved to mid-channel north of Isla Larga.
+  - **What was kept as it was:** every reef, the wooden wreck, the pocket rooms' floor and the mainland's shelf (a test compares the seabed with and without the islands west of Isla Larga's shelf); every seabed outcrop west of the old east wall (the new columns are rolled from a seed of their own); sea life's home waters (they stop at the old edge, x 270, until the islands get their own).
+  - **What it cost:** the reef wall's far ring is coarser on Low (9 m, was 6) and High (5.5 m, was 4) to hold their triangle budgets on a perimeter two fifths longer.
+  - **Not measured yet:** draw calls, frame time and server memory with the wider sea and the bare islands. Nothing here has been seen in a browser.
+
 ## What has to be settled first
 
-- **Room in the sea.** The playable sea is `BAY_BOUNDS` (x -536..452, z -810..428) and the shallow plateau every land stands on is `SHELF_BOUNDS` (x -320..270, z -580..240). The existing city fills most of the plateau. A long city island and an airport with a full runway do not fit inside it: the first PR of groups B and C widens both bounds, and with them the reef wall, the deep floor and the dive sites' distances. That is the riskiest single step here.
+- **Room in the sea: done for groups B and C** (see above). Group A's private island still needs a place.
 - **Performance.** Low tier's budget is 300 draw calls (main is kept under 270) and the server is 0.5 CPU / 512 MB. A second city cannot be drawn or simulated all at once. Every group relies on cell streaming: models load near the camera, and traffic, pedestrians and props only run in cells with a player near. Each PR that adds scenery reports draw calls and server tick time.
 - **Sea life reshuffles.** Manatee homes are picked among all lands, so every new land moves them (found while adding the sub's dock). Expect the marine tests to need real fixes, not new thresholds.
 - **Layout indices.** Buildings, boats and vehicles are numbered by their place in the layout. New ones go on the end, as `CITY_WITH_BASE` does.
@@ -33,7 +43,7 @@ A small resort island with no bridge. Fourteen PRs.
 
 A long island with room for a large city, joined to the existing city by a highway. Seventeen PRs.
 
-1. Wider sea bounds and the island's land.
+1. ~~Wider sea bounds and the island's land.~~ Done (with the airport island's land).
 2. Highway: the bridge from the existing road network, the elevated road down the island, on and off ramps.
 3. Traffic on the highway and back (lanes and routing).
 4. Street grid for the neighbourhood off the highway.
@@ -55,7 +65,7 @@ A long island with room for a large city, joined to the existing city by a highw
 
 A large island further along the same highway, with an international airport. Nine PRs.
 
-1. The island's land and the highway's extension to it.
+1. ~~The island's land~~ (done) and the highway's extension to it.
 2. Runway, taxiways and apron.
 3. Air traffic control tower.
 4. Four airline hangars with their names and logos on them: Shiett Airlines, Deport Air, Divided Airlines, Unamerican Airlines.
@@ -67,7 +77,7 @@ A large island further along the same highway, with an international airport. Ni
 
 ## Open questions for the owner
 
-1. **Where.** Proposed: the city island east of the mainland, the airport island beyond it to the south-east, the private island north-west past the military base. Any of these can move before its first PR.
-2. **How big.** "A large city" and "a large runway" against the budgets above: proposed about 600 x 250 m for the city island (twice the mainland) and a 900 m runway. Bigger is possible only as more streamed cells, at more build time.
+1. **Where.** The city island is east of the mainland and the airport island east of that (built). The private island is still open: proposed north-west, past the military base.
+2. **How big.** "A large city" and "a large runway" against the budgets above: built as 250 x 300 m for the city island and room for a 560 m runway (the base's is 310 m). Bigger means moving the south wall or the east edge again.
 3. **Airliners.** Parked airliners at the gates are in scope as scenery. Flyable ones are not in this list.
 4. **Sewer.** How far it goes: a short loop under the interchange, or a network under the island's streets.

@@ -4,6 +4,7 @@ import { VehicleModel } from '../boat';
 import { CITY, HARBOR_KEY, HARBOR_STREETS_Z } from './city';
 import { clearOfLuceroDoor } from './club-lucero';
 import { ROAD_WIDTH } from './mainland';
+import { ISLA_LANDS } from './isla-larga';
 
 /**
  * The military island (M5), west of Harbor Key, as in reference/map/world-map.json: a base with a north-south airstrip
@@ -115,7 +116,8 @@ export const BASE_BUILDINGS: Footprint[] = [
 const ROADS: Road[] = CITY.roads.map((r) => (r.axis === 'ew' && r.at === BASE_ROAD_Z ? { ...r, from: SPINE_X - ROAD_WIDTH / 2 } : r));
 ROADS.push(...SPINE_ROADS);
 
-const LANDS: Land[] = [...CITY.lands, MILITARY_BRIDGE, ...BASE_LANDS];
+// Isla Larga (isla-larga.ts) after the base's lands, so theirs keep their places.
+const LANDS: Land[] = [...CITY.lands, MILITARY_BRIDGE, ...BASE_LANDS, ...ISLA_LANDS];
 const BUILDINGS: Footprint[] = [...CITY.buildings, ...BASE_BUILDINGS];
 
 /** The fence line: FENCE_INSET in from the shore all round the island and the airfield, open at the gate. */
@@ -371,7 +373,7 @@ export const onBase = (x: number, z: number, pad = 0): boolean =>
 export const hasBase = (layout: Pick<BlockLayout, 'lands'>): boolean => layout.lands.some((l) => l.name === MILITARY_ISLAND.name);
 
 /**
- * The city with the military island. Everything the city has keeps its place and its index (buildings, boats,
+ * The city with the military island and Isla Larga (every room's world). Everything the city has keeps its place and its index (buildings, boats,
  * lands), so ids that count by index (glass panes, boat ids) match the default rooms'; the base's are added after.
  */
 export const CITY_WITH_BASE: BlockLayout = {

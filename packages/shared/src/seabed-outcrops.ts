@@ -2,7 +2,7 @@ import { createRng } from './rng';
 import type { WallRock } from './drop-off-rocks';
 import { treasureSpots } from './reef';
 import { CoralKind, REEF_SITES, WRECKS } from './reefs';
-import { BAY_BOUNDS, DEEP_WRECK_SITE, inBay, onLandOrWall, outsideShelf, POCKET_ZONE, seabedY, WATER_LEVEL } from './water';
+import { BAY_BOUNDS, SHELF_BOUNDS, DEEP_WRECK_SITE, inBay, onLandOrWall, outsideShelf, POCKET_ZONE, seabedY, WATER_LEVEL } from './water';
 import { nearArches } from './sea-arches';
 import { inDebrisFootprint, PLANE } from './debris-field';
 import { nearVents } from './vents';
@@ -35,6 +35,13 @@ const TOP_CLEARANCE = 2.6;
 const WALL_BAND = 90;
 /** Out past this (m beyond the plateau's edge) outcrops thin out: the far floor is dark, few swim there. */
 const FAR = 360;
+
+/** The sea's east wall before the bay was widened for the eastern islands (water.ts BAY_BOUNDS): see `cells` below. */
+const FIRST_EAST = 452;
+/** A new outcrop on the plateau stands at least this far (m) in from its edge. */
+const EDGE_ROOM = 8;
+/** Metres from (x, z) in to the plateau's nearest edge (negative outside it). */
+const insideShelf = (x: number, z: number): number => Math.min(x - SHELF_BOUNDS.west, SHELF_BOUNDS.east - x, z - SHELF_BOUNDS.north, SHELF_BOUNDS.south - z);
 
 /** Odds a cell gets an outcrop: on the bay's plateau floor, on the deep floor past the wall, and out on the far floor. */
 const ODDS_PLATEAU = 0.5;
@@ -91,21 +98,31 @@ export function seabedOutcrops(lands: readonly Land[]): Outcrops {
     if (k > 0.35) rocks.push(r);
     return r;
   };
-  for (let cz = Math.floor(north / OUTCROP_CELL); cz * OUTCROP_CELL < south; cz++) {
-    for (let cx = Math.floor(west / OUTCROP_CELL); cx * OUTCROP_CELL < east; cx++) {
-      // Every cell draws the same number of rolls whatever it decides, so one change doesn't reshuffle the rest.
-      const roll = rng.next();
-      const x = (cx + 0.15 + rng.next() * 0.7) * OUTCROP_CELL;
-      const z = (cz + 0.15 + rng.next() * 0.7) * OUTCROP_CELL;
-      const seed = (rng.next() * 0x7fffffff) | 0;
-      const scatterRoll = rng.next();
-      const out = outsideShelf(x, z);
-      const odds = out <= 0 ? ODDS_PLATEAU : out < FAR ? ODDS_DEEP : ODDS_FAR;
-      if (roll < odds && clear(x, z)) outcrop(x, z, seed, out > 0);
-      // Between the outcrops on the plateau (the shallows too), now and then a scatter of stones and shell.
-      else if (out <= 0 && scatterRoll < SCATTER_ODDS && clear(x, z, SCATTER_DEPTH)) scatter(x, z, seed);
+  // The cells the bay had before its east wall moved out (to FIRST_EAST) are rolled first, in their old order from the
+  // old seed, so every outcrop west of there is where it always was; the new columns east of them follow, from a seed
+  // of their own. On the widened plateau a new outcrop also keeps EDGE_ROOM back from the edge, so none of its stones
+  // spills onto the drop-off's lip.
+  const cells = (r: typeof rng, from: number, to: number, edgeRoom: number) => {
+    for (let cz = Math.floor(north / OUTCROP_CELL); cz * OUTCROP_CELL < south; cz++) {
+      for (let cx = from; cx * OUTCROP_CELL < to; cx++) {
+        // Every cell draws the same number of rolls whatever it decides, so one change doesn't reshuffle the rest.
+        const roll = r.next();
+        const x = (cx + 0.15 + r.next() * 0.7) * OUTCROP_CELL;
+        const z = (cz + 0.15 + r.next() * 0.7) * OUTCROP_CELL;
+        const seed = (r.next() * 0x7fffffff) | 0;
+        const scatterRoll = r.next();
+        const out = outsideShelf(x, z);
+        if (out <= 0 && insideShelf(x, z) < edgeRoom) continue;
+        const odds = out <= 0 ? ODDS_PLATEAU : out < FAR ? ODDS_DEEP : ODDS_FAR;
+        if (roll < odds && clear(x, z)) outcrop(x, z, seed, out > 0);
+        // Between the outcrops on the plateau (the shallows too), now and then a scatter of stones and shell.
+        else if (out <= 0 && scatterRoll < SCATTER_ODDS && clear(x, z, SCATTER_DEPTH)) scatter(x, z, seed);
+      }
     }
-  }
+  };
+  const firstNew = Math.ceil(FIRST_EAST / OUTCROP_CELL);
+  cells(rng, Math.floor(west / OUTCROP_CELL), Math.min(east, FIRST_EAST), 0);
+  if (east > FIRST_EAST) cells(createRng(0x5eab ^ 0xea57), firstNew, east, EDGE_ROOM);
 
   function scatter(x: number, z: number, seed: number) {
     const r = createRng(seed ^ 0x51ca);

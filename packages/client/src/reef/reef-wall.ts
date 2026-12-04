@@ -25,9 +25,12 @@ export interface WallQuality {
   ringDown: number;
 }
 export function wallQuality(tier: 'low' | 'medium' | 'high'): WallQuality {
-  if (tier === 'low') return { near: 3, along: 1, down: 0.5, ringAlong: 6, ringDown: 3 };
+  // The ring is the whole perimeter, which grew by two fifths when the plateau was widened east for the islands
+  // (water.ts SHELF_BOUNDS): Low's ring went from 6 m to 9 m along the wall and High's from 4 m to 5.5 m, to stay inside
+  // their triangle budgets. The near chunks, which are what a diver is next to, are as fine as they were.
+  if (tier === 'low') return { near: 3, along: 1, down: 0.5, ringAlong: 9, ringDown: 3 };
   if (tier === 'medium') return { near: 4, along: 0.6, down: 0.32, ringAlong: 4, ringDown: 2 };
-  return { near: 4, along: 0.5, down: 0.28, ringAlong: 4, ringDown: 2 };
+  return { near: 4, along: 0.5, down: 0.28, ringAlong: 5.5, ringDown: 2 };
 }
 
 /** The rows (m out from the plateau's edge) of a wall mesh: coarse on the flat floor at the top and the bottom, `down` apart where the strata are. */

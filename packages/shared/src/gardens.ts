@@ -57,7 +57,8 @@ const reef = (name: string): { x: number; z: number } => {
 export const GARDENS: readonly Garden[] = (() => {
   const routes: [string, { x: number; z: number }, { x: number; z: number }, number[]][] = [
     ['West Ledge to the Arches', reef('West Ledge'), ARCH_CENTRE, [0.5]],
-    ['Sand Key to the debris field', reef('Sand Key patch'), DEBRIS_SITE, [0.45]],
+    // (0.4 of the way, since the debris field went east with the plateau's edge: mid-channel north of Isla Larga, clear of the airport island's shelf.)
+    ['Sand Key to the debris field', reef('Sand Key patch'), DEBRIS_SITE, [0.4]],
     ['North Bar to the shipwreck', reef('North Bar'), DEEP_WRECK_SITE, [0.3, 0.75]],
     ['East Quay to the vents', reef('East Quay reef'), VENT_SITE, [0.3, 0.66, 0.84]],
   ];

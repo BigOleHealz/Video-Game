@@ -56,8 +56,9 @@ describe('the open sea past the islands', () => {
     expect(WATER_LEVEL - last).toBeCloseTo(DEEP_DEPTH, 3);
     // seabedY carries on into it: on the plateau's open floor it's the bay floor, out at sea the deep.
     expect(seabedY(lands, 230, -560)).toBeCloseTo(WATER_LEVEL - FLOOR_DEPTH, 9);
-    expect(seabedY(lands, 500, -200)).toBe(deepSeabedY(500, -200));
-    expect(seabedY(lands, 500, -200)).toBeLessThan(WATER_LEVEL - 45);
+    // (230 m past the east edge, as x 500 was before the plateau was widened for the eastern islands.)
+    expect(seabedY(lands, SHELF_BOUNDS.east + 230, -200)).toBe(deepSeabedY(SHELF_BOUNDS.east + 230, -200));
+    expect(seabedY(lands, SHELF_BOUNDS.east + 230, -200)).toBeLessThan(WATER_LEVEL - 45);
   });
 
   it('runs out to about the airspace edge on every side', () => {

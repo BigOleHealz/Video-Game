@@ -2,7 +2,7 @@ import { aimRay, type Ray } from './combat';
 import { TICK_HZ } from './constants';
 import type { PlayerState } from './movement';
 import { isSwimming, SWIM_DRAFT, swimDepth } from './swim';
-import { WATER_LEVEL } from './water';
+import { SHELF_BOUNDS, WATER_LEVEL } from './water';
 
 /**
  * Spearfishing: schools of reef fish loop over the East Quay reef and its neighbours, and a diver with the speargun
@@ -106,6 +106,8 @@ export interface School {
  * of the marina fingers and the jetty, and barracuda out past the reef. Every fish keeps 0.6 m of water under its
  * centre and clears the seawalls (spearfish.test.ts walks every fish for five minutes, calm and startled, to check).
  */
+/** The plateau's east edge: where the eastern drop-off begins. */
+const EAST = SHELF_BOUNDS.east;
 export const SCHOOLS: readonly School[] = [
   { kind: FishKind.Spadefish, x: 102, z: -456, depth: 1.64, rx: 3, rz: 1.8, count: 7 },
   { kind: FishKind.Coral, x: 108, z: -440, depth: 1.34, rx: 3, rz: 2, count: 9 },
@@ -129,16 +131,17 @@ export const SCHOOLS: readonly School[] = [
   { kind: FishKind.Amberjack, x: 230, z: -520, depth: 5.4, rx: 9, rz: 5, count: 3 },
   { kind: FishKind.SpanishMackerel, x: -60, z: -566, depth: 2.6, rx: 10, rz: 5, count: 6 },
   { kind: FishKind.SpanishMackerel, x: 150, z: -566, depth: 3, rx: 10, rz: 5, count: 5 },
-  // The open sea past the drop-off (the lip is at the shelf's edge, z -580 to the north, x 270 to the east): the
+  // The open sea past the drop-off (the lip is at the shelf's edge, z -580 to the north, EAST to the east: the three
+  // eastern schools are placed from it, so they stayed past the wall when the plateau was widened for the islands): the
   // tuna run in tight packs, the marlin cruise alone on wide loops. Kept clear of the wreck site at (-60, -680).
   { kind: FishKind.YellowfinTuna, x: 150, z: -700, depth: 7, rx: 16, rz: 9, count: 5 },
   { kind: FishKind.YellowfinTuna, x: -200, z: -720, depth: 9, rx: 14, rz: 8, count: 4 },
-  { kind: FishKind.YellowfinTuna, x: 370, z: -300, depth: 8, rx: 14, rz: 8, count: 4 },
+  { kind: FishKind.YellowfinTuna, x: EAST + 100, z: -300, depth: 8, rx: 14, rz: 8, count: 4 },
   { kind: FishKind.BluefinTuna, x: 40, z: -780, depth: 11, rx: 18, rz: 10, count: 3 },
-  { kind: FishKind.BluefinTuna, x: 420, z: -120, depth: 12, rx: 16, rz: 9, count: 2 },
+  { kind: FishKind.BluefinTuna, x: EAST + 150, z: -120, depth: 12, rx: 16, rz: 9, count: 2 },
   { kind: FishKind.Marlin, x: -120, z: -780, depth: 6, rx: 30, rz: 14, count: 2 },
   { kind: FishKind.Marlin, x: 260, z: -780, depth: 7, rx: 28, rz: 14, count: 1 },
-  { kind: FishKind.Marlin, x: 400, z: -250, depth: 6.5, rx: 26, rz: 12, count: 1 },
+  { kind: FishKind.Marlin, x: EAST + 130, z: -250, depth: 6.5, rx: 26, rz: 12, count: 1 },
 ];
 
 /** Every fish in the bay, in key order: school by school. */

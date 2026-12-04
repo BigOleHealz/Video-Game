@@ -23,7 +23,7 @@ export const SHELF_REACH = 45;
  * things that only matter near the islands (land lookups, sea grass, the dogs' way out, sea life's home waters) cover
  * just this. It takes in the pocket-room zone (below) so the floor under those rooms stays the plateau's.
  */
-export const SHELF_BOUNDS: Bounds = { west: -320, east: 270, north: -580, south: 240 };
+export const SHELF_BOUNDS: Bounds = { west: -320, east: 820, north: -580, south: 240 };
 
 /**
  * The swimmable, sailable sea: past the plateau's edge the seabed drops off into deep open water (offshoreDrop), out
@@ -32,7 +32,9 @@ export const SHELF_BOUNDS: Bounds = { west: -320, east: 270, north: -580, south:
  */
 // Pulled in from { west: -850, east: 700, north: -1110, south: 690 } so the far land stands half as far off; the north
 // wall still leaves the deep wreck (DEEP_WRECK_SITE) 50 m of open water beyond its rim.
-export const BAY_BOUNDS: Bounds = { west: -536, east: 452, north: -810, south: 428 };
+// East, the plateau was widened from x 270 to 820 and these walls from 452 to 1040 for Isla Larga and the airport island
+// (docs/ISLANDS.md): the other three sides are where they were.
+export const BAY_BOUNDS: Bounds = { west: -536, east: 1040, north: -810, south: 428 };
 
 /**
  * The pocket rooms south of the mainland (the casino and its wings, the hero towers' floors) stand over the bay here,
