@@ -13,6 +13,7 @@ import { CASINO_ACTION_TYPE, CASINO_STATE_TYPE, casinoSize, CasinoCodecError, re
 import { BANK_ACTION_TYPE, BANK_STATE_TYPE, bankSize, BankCodecError, readBank, writeBank, type BankActionMessage, type BankStateMessage } from './bank-codec';
 import { readZombie, readZombieAction, writeZombie, zombieSize, ZOMBIE_ACTION_TYPE, ZOMBIE_STATE_TYPE, ZombieCodecError, type ZombieActionMessage, type ZombieStateMessage } from './zombie-codec';
 import { SPRINT_STATE_TYPE, sprintSize, SprintCodecError, readSprint, writeSprint, type SprintStateMessage } from './sprint-codec';
+import { SKYDIVE_STATE_TYPE, skydiveSize, SkydiveCodecError, readSkydive, writeSkydive, type SkydiveStateMessage } from './skydive-codec';
 import { ESTATE_ACTION_TYPE, ESTATE_STATE_TYPE, estateSize, EstateCodecError, readEstate, writeEstate, type EstateActionMessage, type EstateStateMessage } from './estate-codec';
 import { COURT_STATE_TYPE, courtSize, CourtCodecError, readCourt, writeCourt, type CourtStateMessage } from './court-codec';
 import { RIDES_TYPE, SKATE_RUN_TYPE, SkateCodecError, readRides, readSkateRun, ridesSize, skateRunSize, writeRides, writeSkateRun, type RidesMessage, type SkateRunMessage } from './skate-codec';
@@ -34,6 +35,7 @@ export * from './casino-codec';
 export * from './bank-codec';
 export * from './market-codec';
 export * from './sprint-codec';
+export * from './skydive-codec';
 export * from './zombie-codec';
 export * from './estate-codec';
 export * from './court-codec';
@@ -84,6 +86,7 @@ export const MessageType = {
   CourtState: COURT_STATE_TYPE,
   VolleyState: VOLLEY_STATE_TYPE,
   SprintState: SPRINT_STATE_TYPE,
+  SkydiveState: SKYDIVE_STATE_TYPE,
   BirdState: BIRD_STATE_TYPE,
   PropState: PROP_STATE_TYPE,
   WallState: WALL_STATE_TYPE,
@@ -376,7 +379,7 @@ export interface SnapshotMessage {
   mags?: readonly Mag[];
 }
 
-export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | OwnerUnlockMessage;
+export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | SkydiveStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | OwnerUnlockMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -597,6 +600,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.MarketAction || message.type === MessageType.MarketState) size += marketSize(message);
   else if (message.type === MessageType.EstateAction || message.type === MessageType.EstateState) size += estateSize(message);
   else if (message.type === MessageType.SprintState) size += sprintSize(message);
+  else if (message.type === MessageType.SkydiveState) size += skydiveSize(message);
   else if (message.type === MessageType.ZombieState || message.type === MessageType.ZombieAction) size += zombieSize(message);
   else if (message.type === MessageType.CourtState) size += courtSize(message);
   else if (message.type === MessageType.VolleyState) size += volleySize(message);
@@ -644,6 +648,8 @@ export function encode(message: Message): ArrayBuffer {
     writeMarket(message, view, o);
   } else if (message.type === MessageType.SprintState) {
     writeSprint(message, view, o);
+  } else if (message.type === MessageType.SkydiveState) {
+    writeSkydive(message, view, o);
   } else if (message.type === MessageType.ZombieState || message.type === MessageType.ZombieAction) {
     writeZombie(message, view, o);
   } else if (message.type === MessageType.EstateAction || message.type === MessageType.EstateState) {
@@ -1547,6 +1553,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readSprint(view, o, need);
     } catch (error) {
       if (error instanceof SprintCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.SkydiveState) {
+    try {
+      return readSkydive(view, o, need);
+    } catch (error) {
+      if (error instanceof SkydiveCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }

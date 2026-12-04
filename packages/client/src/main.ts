@@ -98,6 +98,8 @@ import { PalazzoMareView } from './palazzo-mare-view';
 import { EstateUi } from './estate-ui';
 import { SprintUi, nearSprintStart } from './sprint-ui';
 import { SprintView } from './sprint-view';
+import { SkydiveUi } from './skydive-ui';
+import { SkydiveView, nearestCourse } from './skydive-view';
 import { ZombieUi } from './zombie-ui';
 import { ZombieShopView } from './zombie-shop-view';
 import { BankUi } from './bank-ui';
@@ -1504,6 +1506,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const sprintView = new SprintView();
   world.scene.add(sprintView.group);
   const sprintUi = new SprintUi(() => playerId);
+  /** Skydiving ring courses: the rings in the sky and the clock. */
+  const skydiveView = new SkydiveView();
+  world.scene.add(skydiveView.group);
+  const skydiveUi = new SkydiveUi(() => playerId);
   const zombieUi = new ZombieUi((spot) => connection.sendZombieBuy(spot), touchUi);
   /** Whether this room plays Zombie Survival (from Hello): only then does the overlay show. */
   let zombieRoom = false;
@@ -2723,6 +2729,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       sprintUi.update(state);
       sprintView.show(state.you);
     },
+    onSkydive(state) {
+      skydiveUi.update(state);
+      skydiveView.show(state.you);
+    },
     onCourt(state) {
       hoops.update(state, playerId);
     },
@@ -2972,6 +2982,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const me = predictor?.state;
       return { flying: wingsuitView.flying, own: me && isWing(me) ? { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy ?? 0, vz: me.vz, pitch: me.wingPitch ?? 0, bank: me.wingBank ?? 0 } : null };
     },
+    /** Skydiving: this player's run as the server last sent it, and the overlay's text, for tests. */
+    get skydive() { return { you: skydiveUi.latest?.you ?? null, board: skydiveUi.latest?.board ?? [], text: skydiveUi.text }; },
     /** Jet wings drawn (on anyone), and our own flight: throttle steps, fuel ticks, height and speed. */
     get jetWings() {
       const me = predictor?.state;
@@ -5552,6 +5564,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, predictor.state.y);
       sprintUi.frame(estimatedTick, predictor.state.x, predictor.state.z, !!car);
       sprintView.frame(!!car && nearSprintStart(predictor.state.x, predictor.state.z));
+      skydiveView.frame(predictor.state.x, predictor.state.y, predictor.state.z);
+      skydiveUi.frame(estimatedTick, nearestCourse(predictor.state.x, predictor.state.y, predictor.state.z, 120));
       zombieUi.frame(estimatedTick);
       zombieUi.shopFrame(predictor.state.x, predictor.state.z, !car && !predictor.state.down, selfSnap?.owned ?? 0, selfSnap?.weapon ?? 0);
     }
@@ -5625,6 +5639,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     doors.dispose();
     estateUi.dispose();
     sprintUi.dispose();
+    skydiveUi.dispose();
+    skydiveView.dispose();
     zombieUi.dispose();
     sprintView.dispose();
     bankUi.dispose();

@@ -4,6 +4,7 @@ import { CLUB_DECK } from '../leisure/beach-club';
 import { SKATE_PARK } from '../leisure/skate-park';
 import { VOLLEY_COURT } from '../leisure/volleyball';
 import { SPRINT_GATES } from '../sprint/rules';
+import { SKYDIVE_COURSES } from '../skydive/rules';
 import { BANK_DOOR } from '../bank/geometry';
 import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
@@ -91,6 +92,13 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   }
   const mainland = land('Brickell mainland');
   if (mainland) out.push({ id: 'marina-sprint', kind: PoiKind.Race, name: 'Marina Sprint start', x: SPRINT_GATES[0]!.x, z: SPRINT_GATES[0]!.z });
+
+  // Skydiving ring courses (skydive/rules.ts): marked where the jump starts. The first two need the mainland, the third
+  // the long avenue out over Lantern Bridge.
+  for (const c of SKYDIVE_COURSES) {
+    if (c.id === 3 ? !land('Lantern Bridge') : !mainland) continue;
+    out.push({ id: `skydive-${c.id}`, kind: PoiKind.Dive, name: c.name, note: c.note, x: c.start.x, z: c.start.z });
+  }
 
   const quay = spine(lands);
   if (quay) {

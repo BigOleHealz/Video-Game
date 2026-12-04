@@ -1061,7 +1061,16 @@ The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash 
 
 **Rough size.** About three to four days for one thread: the shared `Carry` module and moving the bank onto it, with the bank's tests passing unchanged (one day); the truck's route, schedule, door rule, guards and heat (one day); the client truck model or kit body, doors debris, map marker, prompts and phone button (one day); e2e, screenshots and fixes (half to one day). Medium risk: the truck model may not exist for free, and the protocol bump and the bank refactor will touch code sibling threads also change, so it lands on a fresh rebase.
 
-### Skydiving, base jumps and ring courses (spec, not approved to build)
+### Skydiving, base jumps and ring courses (built, for owner testing)
+
+**Status (`skydive-ring-courses`, built, PR open, not merged).** Three courses and no new keys. Where the build differs from the spec below, the physics decided it: the wingsuit from a standing exit barely glides (from the 96 m casino roof, a run-off of 6 m/s lands about 40 m out; it needs a moving exit, 25 m/s or more, to fly), so the two rooftop jumps are falls through horizontal hoops with the suit and canopy to steer, and the long wingsuit course is flown from a moving aircraft.
+- **Courses** (`shared/skydive/rules.ts`, a table checked against the city's buildings in `rules.test.ts`): *Maravela Hop* (Hotel Maravela roof, 42 m, three hoops down the avenue, pad on the road), *Palma Plunge* (Palma de Sal roof, 96 m, three hoops east, pad on the quay) and *Avenue Drop* (five 14 m rings down the long avenue from 230 m over Lantern Bridge, from a helicopter at 30 m/s or more, pad at the mainland's first crossing). Start markers are on the map (the dive icon).
+- **Run:** crossing the first gate the right way while falling or flying starts the clock (no start prompt, so there is nothing to add on a phone). Gates in order, a missed gate is +2 s and no gold, landing before the last gate, dying, straying 150 m off the line or 60 s past the last gate ends it; touching down in the pad finishes (bullseye -1 s, pad -0.5 s).
+- **Gate code:** `shared/gate.ts` (`Gate`, swept `crossGate` / `crossedGate`, `isCoreHit`), for the races to share.
+- **Server:** `server/src/skydive.ts`, room-owned, one swept test per running player per tick. Medal tiers pay $500 / $1,500 / $4,000 once, repeats $100 once per 5 minutes per course, through `Wallet`. Best times are per room session for now (account stats are the follow-up).
+- **Wire:** one message, `SkydiveState` (type 54, protocol 120), the course board and your own run.
+- **Client:** `skydive-view.ts` (every ring of every course is one draw call, no lights; only the next ring bright, the one after dim, the pad after the last gate, a course's first ring when you're within 250 m), `skydive-ui.ts` (clock and ring count, result and medal, why a run ended; no key names).
+- **Not built yet:** the drop shuttle (the Avenue Drop needs a player-flown helicopter for now), the two further drop courses, account-saved times, a jet run.
 
 The owner's ask from 2026-12-04, idea 8 of the "cheap wins" list: a helicopter drop with rings to fly through, using the wingsuit, jetpack and parachute we already have. Specced first; nothing here is built until the owner says go.
 
