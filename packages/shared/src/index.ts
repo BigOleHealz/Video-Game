@@ -132,6 +132,8 @@ export * from './flares';
 export * from './smoke';
 export * from './throwables';
 export * from './bridge';
+export * from './viaduct';
+export * from './viaduct-physics';
 export * from './props';
 export * from './breakable-walls';
 export * from './pools';

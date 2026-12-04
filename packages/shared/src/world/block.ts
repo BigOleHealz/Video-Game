@@ -1,3 +1,4 @@
+import type { Viaduct } from '../viaduct';
 /**
  * Layout types shared by the simulation and the views. Metres, +Y up, x east, z south
  * (north is -Z). Ground is flat at y = 0; sidewalk curbs are visual only until terrain arrives.
@@ -97,6 +98,8 @@ export interface BlockLayout {
   aircraft?: Mooring[];
   /** Street lamps on the curbs; yaw points the arm over the road. Visual only until props get collision. */
   lamps: Pose[];
+  /** Roads on structure (viaduct.ts): the Isla Larga highway, its ramps and the airport spur. */
+  viaducts?: Viaduct[];
 }
 
 const LAMP_SPACING = 20;

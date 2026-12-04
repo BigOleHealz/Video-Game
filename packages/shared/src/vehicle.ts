@@ -617,7 +617,8 @@ function tumbleDrive(v: VehicleState, input: DriveInput): number {
 /** One step of a car off its wheels (tumble.ts), sweeping against the world at its own height. */
 function tumbleVehicle(v: VehicleState, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks, drive = 0): VehicleState {
   if (tumbleResting(v)) return v;
-  const ground = (x: number, z: number) => (physics ? physics.carGround(x, z).y : 0);
+  // The road at the car's own height: off a viaduct's edge it falls to what's under it, not up onto the deck above.
+  const ground = (x: number, z: number) => (physics ? physics.carGround(x, z, v.y).y : 0);
   stepTumble(
     v,
     tumbleBody(v),
@@ -637,7 +638,9 @@ function tumbleVehicle(v: VehicleState, dt: number, physics?: PhysicsWorld, hook
   );
   if (physics) {
     // Back on its wheels, the box rides on the road again.
-    physics.setBoxLift(v.id, offWheels(v) || v.vy !== undefined ? Math.max(0, v.y - ground(v.x, v.z)) : 0);
+    const under = ground(v.x, v.z);
+    physics.setBoxLift(v.id, offWheels(v) || v.vy !== undefined ? Math.max(0, v.y - under) : 0);
+    physics.setBoxLevel(v.id, under);
     physics.placeBox(v.id, v.x, v.z, v.yaw);
   }
   return v;
@@ -727,7 +730,9 @@ function climbRate(physics: PhysicsWorld, y: number, x0: number, z0: number, dx:
  * (or the deck, from the water under it) stops it dead where it was. On the wire's float32 grid.
  */
 export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: number, z0: number, hooks?: VehicleHooks): void {
-  let g = physics.carGround(v.x, v.z).y;
+  // Where roads stand over one another (viaducts), the one at the car's own height.
+  const level = v.y;
+  let g = physics.carGround(v.x, v.z, level).y;
   const air = v.vy !== undefined;
   // Climbing as the deck does where the car was (bridges); elsewhere it simply follows the ground.
   const climb = air ? undefined : climbRate(physics, v.y, x0, z0, v.x - x0, v.z - z0, dt);
@@ -754,7 +759,7 @@ export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: n
     physics.placeBox(v.id, v.x, v.z, v.yaw);
     // Taken on the end of the car that met the leaf's edge.
     if (incoming > 0) hooks?.crash?.(v, incoming, nx, nz, { x: v.x - nx * landShape(v).halfLength, z: v.z - nz * landShape(v).halfLength, impulse: 0 });
-    g = physics.carGround(v.x, v.z).y;
+    g = physics.carGround(v.x, v.z, level).y;
     // Back where it was, it follows the ground there (in the water under a deck: sinks to the seabed).
     vy0 = rise(g);
     next = v.y + vy0 * dt - fall;
@@ -763,6 +768,7 @@ export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: n
     v.y = Math.fround(next);
     v.vy = Math.fround(vy0 - AIR_G * dt);
     v.sinking = false;
+    physics.setBoxLevel(v.id, g);
     if (!air && climb !== undefined && climb > 0) launch(v, climb);
     return;
   }
@@ -773,6 +779,7 @@ export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: n
   const from = air ? Math.max(next, g) : v.y;
   v.y = Math.fround(g < from && g < WATER_LEVEL - FLOAT_DEPTH ? Math.max(g, from - (air ? 0 : SINK_RATE * dt)) : g);
   v.sinking = v.y > g + 1e-3;
+  physics.setBoxLevel(v.id, g);
 }
 
 /** Whether a car's roof is under the water: nobody stays at the wheel. */
@@ -1071,8 +1078,14 @@ const AIR = { traction: 0.02, roll: 0, drag: 0, pull: 0, flooded: false };
 function groundUnder(v: VehicleState, physics: PhysicsWorld): { traction: number; roll: number; drag: number; pull: number; flooded: boolean } {
   // In the air: nothing to push on or steer against.
   if (v.vy !== undefined) return AIR;
-  const g = physics.carGround(v.x, v.z);
-  if (!g.sand) return STREET;
+  const g = physics.carGround(v.x, v.z, v.y);
+  if (!g.sand) {
+    // Up or down a viaduct's grade: gravity along the car's heading (forward is (-sin yaw, -cos yaw)).
+    const deck = physics.viaductUnder(v.x, v.z, v.y);
+    if (!deck || Math.abs(deck.grade) < 1e-4) return STREET;
+    const along = -Math.sin(v.yaw) * deck.dx - Math.cos(v.yaw) * deck.dz;
+    return { ...STREET, pull: -G * Math.sin(Math.atan(deck.grade * along)) };
+  }
   if (g.y >= 0) return { ...SAND, pull: 0, flooded: false };
   // Afloat over deep water: the wheels touch nothing, and the water holds it back.
   if (v.sinking) return { traction: 0.02, roll: WATER.roll, drag: WATER.drag, pull: 0, flooded: true };

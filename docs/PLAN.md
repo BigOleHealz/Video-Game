@@ -1496,10 +1496,10 @@ The airport is a single spur off the highway, so the textbook answer is a trumpe
 
 #### Phases (one PR each)
 
-1. **Engine groundwork:** level-aware ground for cars and people (`carGround(x, z, y)` picks the highest drivable surface at or under the wheels plus a step), the `Viaduct` road type with polyline lanes, and polygon lands (ground, edges, shelf). No visible change. Label `full-ci`.
-2. **Geography:** bounds to x 5250 and z 520, moved backdrop islands, the channel depth guarantee, the airport island with its drawbridge, Isla Larga's coast and first grid, and density caps for sea systems.
+1. **Engine groundwork (built):** level-aware ground for cars (`carGround(x, z, ref)` picks the highest road at most `LEVEL_STEP` over the wheels; boxes remember their level), the `Viaduct` road type (`shared/viaduct.ts`: plan paths, vertical profiles, a segment grid index, deck and barrier colliders) with grade pull and drawn tilt. No visible change. Polygon lands moved to phase 2 and viaduct lanes to phases 3 and 4, where they're first used.
+2. **Geography:** polygon lands, bounds to x 5250 and z 520, moved backdrop islands, the channel depth guarantee, the airport island with its drawbridge, Isla Larga's coast and first grid, and density caps for sea systems.
 3. **The highway and high bridge:** profile, structure, barriers, lamps, signs, near, mid and far LODs and streaming, plus the Cheetah decision and the bridge-run tests.
-4. **The airport trumpet:** ramps, spur, merges and traffic on viaducts.
+4. **The airport trumpet:** ramps, spur, merges, and traffic on viaducts (polyline lanes; the highway's own lanes come in phase 3).
 5. **Map, night look and perf pass,** then the screenshot review at every checkpoint and a long Low-tier return trip.
 
 #### Open questions for the owner
