@@ -39,7 +39,7 @@ const PACKAGE_RANGE = 400;
 
 const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
-/** A bale: a block wrapped in black plastic, bound with yellow tape both ways. Origin at its middle. */
+/** A bale: a block wrapped in black plastic, bound with brown packing tape both ways. Origin at its middle. */
 function baleGeometry(): { wrap: THREE.BufferGeometry; tape: THREE.BufferGeometry } {
   const wrap = new THREE.BoxGeometry(0.72, 0.42, 0.5, 2, 1, 2);
   // A little sag and bulge so it reads as soft plastic, not a crate.
@@ -58,13 +58,16 @@ function baleGeometry(): { wrap: THREE.BufferGeometry; tape: THREE.BufferGeometr
   return { wrap, tape };
 }
 
-/** The float lashed to a floater: an orange buoy along its top, and the strobe's housing on it. */
+/** The floats lashed to a floater: an orange fender along each side of the bale (so it rides high), and the strobe's mast on top. */
 function floatGeometry(): THREE.BufferGeometry {
-  const buoy = new THREE.CylinderGeometry(0.16, 0.16, 0.62, 12).rotateZ(Math.PI / 2).translate(0, 0.33, 0);
-  const mast = new THREE.CylinderGeometry(0.025, 0.025, 0.28, 6).translate(0.18, 0.55, 0);
-  const g = mergeGeometries([buoy, mast], false)!;
-  buoy.dispose();
-  mast.dispose();
+  const parts: THREE.BufferGeometry[] = [-1, 1].map((side) => new THREE.CylinderGeometry(0.11, 0.11, 0.66, 12).rotateZ(Math.PI / 2).translate(0, 0.02, side * 0.31));
+  for (const side of [-1, 1]) {
+    // Rounded fender ends.
+    for (const end of [-1, 1]) parts.push(new THREE.SphereGeometry(0.11, 10, 6).translate(end * 0.33, 0.02, side * 0.31));
+  }
+  parts.push(new THREE.CylinderGeometry(0.02, 0.025, 0.24, 6).translate(0.24, 0.33, 0));
+  const g = mergeGeometries(parts, false)!;
+  for (const part of parts) part.dispose();
   return g;
 }
 
@@ -128,10 +131,10 @@ export class SmuggleView {
     const bale = baleGeometry();
     const flt = floatGeometry();
     const chute = chuteGeometry();
-    const strobe = new THREE.SphereGeometry(0.07, 8, 6).translate(0.18, 0.72, 0);
+    const strobe = new THREE.SphereGeometry(0.06, 8, 6).translate(0.24, 0.48, 0);
     this.geometries.push(bale.wrap, bale.tape, flt, chute.canopy, chute.lines, strobe);
     const wrapMat = new THREE.MeshStandardNodeMaterial({ color: 0x15171a, roughness: 0.32, metalness: 0 });
-    const tapeMat = new THREE.MeshStandardNodeMaterial({ color: 0xd8b02a, roughness: 0.55 });
+    const tapeMat = new THREE.MeshStandardNodeMaterial({ color: 0xa8854c, roughness: 0.6 });
     const floatMat = new THREE.MeshStandardNodeMaterial({ color: 0xff5a14, roughness: 0.5 });
     const strobeMat = new THREE.MeshBasicNodeMaterial({ color: 0xffffff });
     const canopyMat = new THREE.MeshStandardNodeMaterial({ color: 0x5d6b45, roughness: 0.85, side: THREE.DoubleSide });

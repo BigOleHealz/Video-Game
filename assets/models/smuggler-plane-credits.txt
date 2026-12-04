@@ -3,4 +3,4 @@ https://sketchfab.com/3d-models/cessna-421-golden-eagle-3d933b6fd5b447dfbc65d052
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The cockpit instruments, seats and interior were removed, and the model was reduced, rotated and scaled for the game. The game flies it as the smuggling run's drop plane and spins its propellers.
+The cockpit instruments, seats and interior were removed, and the model was reduced, rotated and scaled for the game. The game flies it as the smuggling run's drop plane.

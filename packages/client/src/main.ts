@@ -5,7 +5,7 @@ import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
-import { BUYER_LEVEL, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
+import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
@@ -1505,6 +1505,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** Where we were last frame, for telling a sale (at the buyer, alive) from a loss when our packages go. */
   let smuggleAtBuyer = false;
+  /** When the HUD last spoke for the run (performance.now()), so the police switch's own toast doesn't cover it. */
+  let smuggleSaidAt = -Infinity;
   let smuggleAlive = true;
   const onSmuggle = (message: SmuggleStateMessage): void => {
     const prev = smuggleView.state;
@@ -1512,10 +1514,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const had = prev?.carriers.find((c) => c.id === playerId)?.count ?? 0;
     const has = message.carriers.find((c) => c.id === playerId)?.count ?? 0;
     const buyer = smuggleView.buyer;
-    for (const note of smuggleNotes(prev, message, playerId, nearZone(message.zone.x, message.zone.z), buyer?.name ?? null)) hud.say(note.text, note.ms);
+    for (const note of smuggleNotes(prev, message, playerId, nearZone(message.zone.x, message.zone.z), buyer?.name ?? null)) {
+      hud.say(note.text, note.ms);
+      smuggleSaidAt = performance.now();
+    }
     if (sold(had, has, smuggleAtBuyer, smuggleAlive)) {
       const note = soldNote(had);
       hud.say(note.text, note.ms);
+      smuggleSaidAt = performance.now();
     }
     // The buyer as our waypoint while we carry (unless we picked one of our own), cleared once the load is gone.
     if (has > 0 && buyer && (!mapUi.waypoint || smuggleWaypoint)) {
@@ -2432,7 +2438,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       policeSynced = true;
       // A new player starts with the police off: switch them on again if that is what the player chose last time.
       if (policeSyncPress(loadPolicePreference(), server)) input.pressPolice();
-    } else if (server !== policeOn) {
+    } else if (server !== policeOn && performance.now() - smuggleSaidAt > 4000) {
+      // (Not over a smuggling line: taking a package switches them on, and selling it back off, and that line says so.)
       hud.say(server ? 'POLICE ON' : 'POLICE OFF');
     }
     policeOn = server;
@@ -3129,7 +3136,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get pickups() { return pickupsView.ids; },
     get treasures() { return treasureView.ids; },
     /** The smuggling run as this client has it: the phase, packages drawn, whether the plane is loaded and where, what we carry. */
-    get smuggle() { return { phase: smuggleView.state?.phase ?? 0, packages: smuggleView.state?.packages ?? [], drawn: smuggleView.drawn, planeLoaded: smuggleView.planeLoaded, plane: smuggleView.planePose, carried: smuggleCarried(playerId), buyer: smuggleView.buyer, zone: smuggleView.state?.zone ?? null, live: mapUi.live }; },
+    get smuggle() { return { tick: serverTick(), phase: smuggleView.state?.phase ?? 0, packages: smuggleView.state?.packages ?? [], carriers: smuggleView.state?.carriers ?? [], drawn: smuggleView.drawn, planeLoaded: smuggleView.planeLoaded, plane: smuggleView.planePose, carried: smuggleCarried(playerId), buyer: smuggleView.buyer, zone: smuggleView.state?.zone ?? null, live: mapUi.live }; },
     get fov() { return camera.fov; },
     /** Slows melee swings (e.g. 0.05) so a slow headless renderer can catch one mid-swing. */
     set swingSpeed(k: number) { weapons.timeScale = k; },
@@ -5329,7 +5336,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     } else mapUi.update(null, frameDt);
     const peds = buffer.samplePeds(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     // Snapshots carry no height for people on foot: stand them on the Beach Club's deck, a bridge's deck, a beach.
-    for (const p of peds) p.y = pedFloor(sim.physics, p.x, p.z);
+    // The smuggling buyer stands on his speedboat's deck, which isn't in the physics world: he keeps the height he came with.
+    for (const p of peds) if (p.id !== BUYER_PED_ID) p.y = pedFloor(sim.physics, p.x, p.z);
     beachClubView.update((estimatedTick - INTERP_DELAY_TICKS) * TICK_DT, camera.position);
     beachView.update(camera.position);
     propsView.frame(serverTick());
