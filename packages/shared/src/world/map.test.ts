@@ -18,10 +18,17 @@ describe('map places', () => {
     expect(onLand({ lands: [MILITARY_ISLAND] }, base.x, base.z)).toBe(true);
   });
 
+  it('marks each stunt ramp, only in the rooms that have them', () => {
+    expect(pois.some((p) => p.kind === PoiKind.Stunt)).toBe(false);
+    const ramps = mapPois(CITY_WITH_BASE).filter((p) => p.kind === PoiKind.Stunt);
+    expect(ramps.length).toBeGreaterThan(0);
+    for (const p of ramps) expect(onLand(CITY_WITH_BASE, p.x, p.z), p.id).toBe(true);
+  });
+
   it('marks every activity the map promises, once each', () => {
     const kinds = new Set(pois.map((p) => p.kind));
     // The base is only in the military rooms' layout (tested above).
-    for (const k of Object.values(PoiKind)) if (k !== PoiKind.Base) expect(kinds.has(k), k).toBe(true);
+    for (const k of Object.values(PoiKind)) if (k !== PoiKind.Base && k !== PoiKind.Stunt) expect(kinds.has(k), k).toBe(true);
     expect(new Set(pois.map((p) => p.id)).size).toBe(pois.length);
     expect(find('jetty').name).toContain('Jetty');
   });

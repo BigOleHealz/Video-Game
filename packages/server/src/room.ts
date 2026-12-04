@@ -91,6 +91,7 @@ import { BuildingFire } from './building-fire';
 import { Towers } from './towers';
 import { Estates } from './estates';
 import { Sprint } from './sprint';
+import { Stunts } from './stunts';
 import { Zombies } from './zombies';
 import { Spearfishing } from './spearfish';
 import { Birds } from './birds';
@@ -211,6 +212,8 @@ export class Room {
   readonly estates: Estates;
   /** Marina Sprint: this room's time trial and leaderboard. */
   readonly sprint: Sprint;
+  /** Stunt jumps off the base's ramps: cash and a tally per driver. */
+  readonly stunts: Stunts;
   /** Zombie Survival: this room's game, its infected and its board. */
   readonly zombies: Zombies;
   /** Spearfishing over the East Quay reef. */
@@ -452,6 +455,7 @@ export class Room {
     this.towers = new Towers(this.sim);
     this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.sprint = new Sprint(this.sim);
+    this.stunts = new Stunts(this.sim, this.wallet);
     // Only a Zombie Survival room runs waves, and everyone in it plays.
     // The infected go for anyone near them: a pedestrian or officer they bite rises as one of them.
     this.zombies = new Zombies(this.sim, this.peds.nodes, createRng((options.seed ?? 1) + 31), {
@@ -668,6 +672,7 @@ export class Room {
     this.market.remove(id);
     this.estates.remove(id);
     this.sprint.remove(id);
+    this.stunts.remove(id);
     this.zombies.remove(id);
     this.spearfish.remove(id);
     this.birds.remove(id);
@@ -851,6 +856,7 @@ export class Room {
     this.cafe.step(this.tick);
     this.estates.step(this.tick);
     this.sprint.step(this.tick);
+    this.stunts.step(this.tick);
     this.zombies.step(this.tick);
     this.spearfish.step(this.tick);
     this.birds.step(this.tick);
