@@ -95,15 +95,24 @@ export interface BuyerSpot {
   x: number;
   z: number;
   yaw: number;
+  /** The way the buyer faces from his deck: towards the land he lies against. */
+  shoreYaw: number;
 }
 
-/** The boat's spot off each place, when the layout has it: off the end of East Quay's jetty, and below Sunset Overlook's seawall. */
+/** Water left between the buyer's hull and the timber or stone it lies against (m), as the moored boats. */
+const BUYER_GAP = 0.72;
+/** The speedboat's half beam (boat.ts SPEEDBOAT). */
+const BUYER_HALF_BEAM = 1.35;
+
+/** The boat's spot off each place, when the layout has it: beside East Quay's jetty head, and below Sunset Overlook's seawall. */
 export function buyerSpots(lands: readonly Land[]): BuyerSpot[] {
   const out: BuyerSpot[] = [];
   const head = lands.find((l) => l.name === 'East Quay jetty head');
-  if (head) out.push({ name: 'East Quay Jetty', x: head.east + 1.75, z: (head.north + head.south) / 2, yaw: 0 });
+  // Along the head's north face, port side to it and bow west, by the fish stall: the head's east face is the
+  // submarine's berth and its south face the jet skis'. He faces south, onto the deck.
+  if (head) out.push({ name: 'East Quay Jetty', x: head.east - 5, z: head.north - BUYER_GAP - BUYER_HALF_BEAM, yaw: Math.PI / 2, shoreYaw: Math.PI });
   const overlook = lands.find((l) => l.name === 'Sunset Overlook');
-  if (overlook) out.push({ name: 'Sunset Overlook', x: overlook.west - 1.85, z: (overlook.north + overlook.south) / 2, yaw: 0 });
+  if (overlook) out.push({ name: 'Sunset Overlook', x: overlook.west - 1.85, z: (overlook.north + overlook.south) / 2, yaw: 0, shoreYaw: -Math.PI / 2 });
   return out;
 }
 

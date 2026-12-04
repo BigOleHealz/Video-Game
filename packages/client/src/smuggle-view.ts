@@ -181,9 +181,10 @@ export class SmuggleView {
   buyerPed(): PedSnapshot | null {
     const b = this.buyer;
     if (!b) return null;
-    // Facing the land he's moored against: east of him for the overlook (its west face), west of him for the jetty's end.
-    const shoreEast = b.name === 'Sunset Overlook';
-    return { id: BUYER_PED_ID, x: b.x, y: WATER_LEVEL + BUYER_DECK, z: b.z + 0.6, yaw: shoreEast ? -Math.PI / 2 : Math.PI / 2, health: 100, running: false, down: false, look: BUYER_LOOK };
+    // A little aft of amidships (forward is (-sin, -cos) yaw), facing the land he's moored against.
+    const x = b.x + Math.sin(b.yaw) * 0.6;
+    const z = b.z + Math.cos(b.yaw) * 0.6;
+    return { id: BUYER_PED_ID, x, y: WATER_LEVEL + BUYER_DECK, z, yaw: b.shoreYaw, health: 100, running: false, down: false, look: BUYER_LOOK };
   }
 
   /** The packages drawn now (tests). */
