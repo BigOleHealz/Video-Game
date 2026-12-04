@@ -32,8 +32,8 @@ export interface TidePool {
 /** Shallow solution basins in the southern lobe, kept clear of the dry walking circuit. */
 export const TURTLE_TIDE_POOLS: readonly TidePool[] = [
   { x: 5, z: 15, rx: 4.5, rz: 3.1, depth: 0.28 },
-  { x: -16, z: 22, rx: 3.4, rz: 2.6, depth: 0.22 },
-  { x: -36, z: 37, rx: 3.8, rz: 2.8, depth: 0.24 },
+  { x: -6, z: 25, rx: 5, rz: 4, depth: 0.43 },
+  { x: -30, z: 38, rx: 5, rz: 4, depth: 0.32 },
 ];
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));

@@ -1,10 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { initPhysics, PhysicsWorld } from '../physics';
+import type { BlockLayout } from './block';
 import { coastLandingIssues } from './coast-landing';
 import { sampleCoast } from './coast-polygon';
 import { coastRouteStats } from './coast-route';
 import { localIslandProblems, placeTropicalIsland } from './tropical-island';
 import { TURTLE_COAST, TURTLE_ROCKS_LOCAL, TURTLE_SNORKEL, TURTLE_TIDE_POOLS, turtleTerrainHeight } from './turtle-rocks';
 import { seabedY, WATER_LEVEL } from '../water';
+
+beforeAll(() => initPhysics());
 
 describe('Turtle Rocks local island', () => {
   it('has two unequal low lobes, a dry saddle and a verified walk circuit', () => {
@@ -35,6 +39,36 @@ describe('Turtle Rocks local island', () => {
       expect(rim - bottom).toBeGreaterThan(0.12);
       expect(rim - bottom).toBeLessThan(0.5);
       expect(bottom).toBeGreaterThan(0.05);
+    }
+  });
+
+  it('keeps every pool open in the actual 4 m visual and Rapier ground mesh', () => {
+    const layout: BlockLayout = {
+      bounds: TURTLE_ROCKS_LOCAL.land,
+      lands: [TURTLE_ROCKS_LOCAL.land],
+      roads: [], buildings: [], vehicles: [], lamps: [], sidewalk: 2,
+      spawn: { x: 0, z: 0, yaw: 0 },
+    };
+    const physics = new PhysicsWorld(layout);
+    const floor = (x: number, z: number): number => {
+      const hit = physics.surfaceRay(x, 6, z, 0, -1, 0, 10);
+      expect(hit?.ny).toBeGreaterThan(0.5);
+      return 6 - hit!.t;
+    };
+    try {
+      for (const pool of TURTLE_TIDE_POOLS) {
+        const bottom = floor(pool.x, pool.z);
+        const rim = [
+          floor(pool.x + pool.rx, pool.z), floor(pool.x - pool.rx, pool.z),
+          floor(pool.x, pool.z + pool.rz), floor(pool.x, pool.z - pool.rz),
+        ];
+        const waterY = turtleTerrainHeight(pool.x, pool.z) + pool.depth * 0.45;
+        expect(Math.min(...rim) - bottom, `pool at ${pool.x},${pool.z} collider depth`).toBeGreaterThanOrEqual(0.12);
+        expect(waterY - bottom, `pool at ${pool.x},${pool.z} visible water`).toBeGreaterThan(0.05);
+        expect(Math.min(...rim) - waterY, `pool at ${pool.x},${pool.z} wet rim`).toBeGreaterThan(0.01);
+      }
+    } finally {
+      physics.dispose();
     }
   });
 
