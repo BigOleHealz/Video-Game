@@ -15,8 +15,10 @@ export interface PlayerState {
   air?: number;
   /** Out of breath: rising to the surface whatever the input, until breath is back. */
   surfacing?: boolean;
-  /** Wearing a scuba set (gear.ts): under water the tank breathes, so air never runs down. */
+  /** Wearing a scuba set (gear.ts): under water the tank breathes while it has air (tank), then breath runs down. */
   scuba?: boolean;
+  /** Seconds of air left in the scuba tank (swim.ts SCUBA_TANK). Missing means full; it refills at the surface and on land. */
+  tank?: number;
   /** Ticks left in a vault into the water or a climb out of it; ticks into the phase on the high-dive. */
   move?: number;
   /** Which side of its land the shore being vaulted or climbed faces (0 north, 1 south, 2 west, 3 east); the high-dive's DivePhase. */

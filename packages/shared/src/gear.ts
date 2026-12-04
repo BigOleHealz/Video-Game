@@ -4,7 +4,7 @@ import { BASE_BUILDINGS } from './world/military';
 /**
  * Gear: things a player buys once, keeps, and wears or takes off, unlike the market's goods, which are used
  * up. The first is a scuba set, sold at the East Quay rental desk on the jetty head (where divers go in):
- * worn in the water, its tank does the breathing, so the diver never runs out of air.
+ * worn in the water, its tank does the breathing for five minutes (swim.ts SCUBA_TANK), refilled at the surface.
  *
  * Gear is per player. What a player owns is an unlock that outlives a session once accounts land (O2),
  * so the server keeps it behind one interface (server/gear.ts, `GearLocker`) that persistence can back.
@@ -23,7 +23,7 @@ export interface GearInfo {
 }
 
 export const GEAR_INFO: Record<GearItem, GearInfo> = {
-  scuba: { name: 'Scuba set', price: 300, description: 'A tank, regulator and mask. Worn in the water, you never run out of air.' },
+  scuba: { name: 'Scuba set', price: 300, description: 'A tank, regulator and mask: five minutes of air under water, refilled free at the surface.' },
   // The jetpack (jetpack.ts): free in the testing armory; under the street armory bought at the base's quartermaster.
   // The price is the first dial if packs are too common (docs/PLAN.md M5b).
   jetpack: { name: 'Jetpack', price: 25000, description: 'Twin-tank backpack. Space lifts off, C lets down, Shift boosts. Refuel at a fuel station.' },
