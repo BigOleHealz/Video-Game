@@ -4,7 +4,7 @@ import { STUNT_RAMPS } from './world/stunts';
 
 describe('stunt pay', () => {
   it('pays the base at the minimum distance and more for every metre past it, to a cap', () => {
-    expect(stuntBase(16, 16)).toBe(STUNT_CASH_BASE);
+    expect(stuntBase(14, 14)).toBe(STUNT_CASH_BASE);
     expect(stuntBase(26, 16)).toBe(STUNT_CASH_BASE + 80);
     expect(stuntBase(200, 16)).toBe(STUNT_CASH_CAP);
     expect(stuntBase(5, 16)).toBe(STUNT_CASH_BASE);

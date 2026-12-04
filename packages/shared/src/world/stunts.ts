@@ -51,10 +51,10 @@ function ramp(id: string, name: string, land: Land, x: number, z: number, [dx, d
  * the runway's edges (a jet's wings need the middle), so a ramp is a car's jump, and aircraft never meet one.
  */
 export const STUNT_RAMPS: readonly StuntRamp[] = [
-  ramp('airfield-south', 'Airfield South kicker', AIRFIELD_SOUTH, -251, -100, NORTH, 16, 28),
-  ramp('airfield-north', 'Airfield North kicker', AIRFIELD_NORTH, -251, -340, SOUTH, 16, 28),
-  ramp('runway-west', 'Runway West kicker', MILITARY_ISLAND, -251, -200, NORTH, 16, 28),
-  ramp('runway-east', 'Runway East kicker', MILITARY_ISLAND, -222, -260, SOUTH, 16, 28),
+  ramp('airfield-south', 'Airfield South kicker', AIRFIELD_SOUTH, -251, -100, NORTH, 14, 26),
+  ramp('airfield-north', 'Airfield North kicker', AIRFIELD_NORTH, -251, -340, SOUTH, 14, 26),
+  ramp('runway-west', 'Runway West kicker', MILITARY_ISLAND, -251, -200, NORTH, 14, 26),
+  ramp('runway-east', 'Runway East kicker', MILITARY_ISLAND, -222, -260, SOUTH, 14, 26),
 ];
 
 /** The ramps a layout has (a room without the base has none). */

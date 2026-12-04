@@ -99,6 +99,7 @@ import { EstateUi } from './estate-ui';
 import { SprintUi, nearSprintStart } from './sprint-ui';
 import { SprintView } from './sprint-view';
 import { StuntRampsView } from './stunt-ramps-view';
+import type { StuntEventMessage } from '@game/shared';
 import { StuntUi } from './stunt-ui';
 import { StuntCam, StuntFlight, STUNT_FOV, STUNT_PULL } from './stunt-cam';
 import { ZombieUi } from './zombie-ui';
@@ -1513,6 +1514,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const stuntUi = new StuntUi();
   const stuntFlight = new StuntFlight();
   const stuntCam = new StuntCam();
+  let lastStunt: StuntEventMessage | null = null;
   const zombieUi = new ZombieUi((spot) => connection.sendZombieBuy(spot), touchUi);
   /** Whether this room plays Zombie Survival (from Hello): only then does the overlay show. */
   let zombieRoom = false;
@@ -2729,6 +2731,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (zombieRoom) zombieUi.update(state);
     },
     onStunt(event) {
+      lastStunt = event;
       stuntUi.show(event);
     },
     onSprint(state) {
@@ -3045,6 +3048,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The local player's drawn position: the prediction plus the reconcile error still being blended out. */
     get visual() { return predictor?.state ? predictor.visual : null; },
     get driving() { return predictor?.state?.vehicle ?? 0; },
+    /** For tests: the last stunt jump the server judged, and whether the camera is swinging out for one. */
+    get stunt() { return { last: lastStunt, k: stuntCam.k }; },
     get health() { return selfSnap?.health ?? 0; },
     /** The predicted tank of the car we drive, 0..100, or null on foot. */
     get fuel() { const id = predictor?.state?.vehicle ?? 0; const v = id ? sim.vehicles.get(id) : undefined; return v ? fuelOf(v) : null; },

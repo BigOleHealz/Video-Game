@@ -44,7 +44,7 @@ describe('ramp surface', () => {
 
 describe('ramp jumps', () => {
   /** Drives one car at a ramp from 30 m back at `speed`; returns the frames. */
-  function run(r: StuntRamp, speed: number, ticks = 30 * 5) {
+  function run(r: StuntRamp, speed: number, ticks = 30 * 5, throttle = -1) {
     const sim = new Simulation(CITY_WITH_BASE);
     const x0 = r.x - r.dx * 30;
     const z0 = r.z - r.dz * 30;
@@ -55,7 +55,7 @@ describe('ramp jumps', () => {
     const crashes: number[] = [];
     sim.onCrash = (_v, sp) => crashes.push(sp);
     for (let i = 0; i < ticks; i++) {
-      sim.applyInput(1, { seq: i + 1, moveX: 0, moveZ: -1, yaw, buttons: 0 }, TICK_DT);
+      sim.applyInput(1, { seq: i + 1, moveX: 0, moveZ: throttle, yaw, buttons: 0 }, TICK_DT);
       frames.push({ ...sim.vehicles.get(900)! });
     }
     return { sim, frames, crashes };
@@ -105,7 +105,8 @@ describe('ramp jumps', () => {
 
   it('a crawl over the ramp earns nothing, a faster run flies further, and a flat-out one is a hard landing', () => {
     const r = STUNT_RAMPS[0]!;
-    const slow = jump(r, run(r, 6).frames);
+    // Coasting over it at a jog.
+    const slow = jump(r, run(r, 8, 30 * 5, 0).frames);
     expect(slow === null || slow.distance < r.minDistance).toBe(true);
     const mid = jump(r, run(r, 20).frames)!;
     const fast = jump(r, run(r, 35).frames)!;
@@ -116,8 +117,8 @@ describe('ramp jumps', () => {
   it('the landing circle sits where a normal run lands', () => {
     for (const r of STUNT_RAMPS) {
       const j = jump(r, run(r, 28).frames)!;
-      // The circle is 28 m past the lip; a 28 m/s jump should come down inside it.
-      expect(Math.abs(j.distance - 28)).toBeLessThan(r.landing.radius);
+      // The circle is 26 m past the lip; a 28 m/s jump should come down inside it.
+      expect(Math.abs(j.distance - 26)).toBeLessThan(r.landing.radius);
     }
   });
 });
