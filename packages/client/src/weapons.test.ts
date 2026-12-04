@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CARBINE_SIGHT_MODEL, STINGER_LENGTH, Weapons, aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, solveElbow } from './weapons';
-import { WEAPONS } from '@game/shared';
+import { CARBINE_SIGHT_MODEL, GUN_AT, STINGER_LENGTH, Weapons, aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, solveElbow } from './weapons';
+import { Weapon, WEAPONS } from '@game/shared';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -119,6 +119,26 @@ describe('aiming down the sights', () => {
     // The old rear aperture sat 66 mm over the bore; the optic's window is a hand's depth higher.
     expect(at[1]).toBeGreaterThan(0.1);
     expect(at[1]).toBeLessThan(0.14);
+  });
+
+  it('moves every gun you aim down up to the eye with its hold, each model placed by its own weapon id', () => {
+    // A list in weapon order once fell a place behind when the mortar was added: the LMG had no entry, so its model
+    // stayed at the hip while the hold and camera came up to the eye, and the camera sat inside the receiver.
+    expect(GUN_AT).toHaveLength(WEAPONS.length);
+    HOLDS.forEach((h, i) => { if (h.sight) expect(GUN_AT[i], WEAPONS[i]!.name).not.toBeNull(); });
+    expect(GUN_AT[Weapon.Mortar]).toBeNull();
+    // The C4 brick and the mine sit between the hands of their own holds, and the robot dog's remote with the drones'.
+    expect(GUN_AT[Weapon.C4]![0]).toBeCloseTo(HOLDS[Weapon.C4]!.muzzle[0], 5);
+    expect(GUN_AT[Weapon.Mine]![0]).toBeCloseTo(HOLDS[Weapon.Mine]!.muzzle[0], 5);
+    expect(GUN_AT[Weapon.RobotDog]).toEqual(GUN_AT[Weapon.CameraDrone]);
+  });
+
+  it('looks through the LMG\'s rear peep, not along the top of its feed cover', () => {
+    const at = HOLDS[Weapon.Lmg]!.sight!.at;
+    // The peep's middle, 111 mm over the model's bottom-centre axis less the 40 mm the hold drops it, on the leaf at the
+    // back of the feed cover (model z 0.249, 0.47 behind the root).
+    expect(at[1]).toBeCloseTo(0.071, 3);
+    expect(at[2]).toBeCloseTo(-0.221, 3);
   });
 
   it('gives every gun a sight, and none to melee', () => {
