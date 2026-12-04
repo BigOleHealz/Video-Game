@@ -1,5 +1,6 @@
 import { TICK_HZ } from '../constants';
-import { crossGate, gateFacing, isCoreHit, type Gate, type Point3 } from '../gate';
+import type { Gate, Point3 } from '../gate';
+import { crossGate, gateFacing, isCoreHit } from './crossing';
 
 /**
  * Skydiving ring courses (docs/PLAN.md, "Skydiving, base jumps and ring courses"). A course is an ordered list of
