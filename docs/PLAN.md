@@ -1008,6 +1008,70 @@ All prompts go through `input-hints.ts` ("Hold fire to reel" prints the touch la
 
 **Rough size.** R1 core loop with the fight model, prediction, codec and protocol bump, rod model and phone controls: about three days (medium-high risk: it adds a predicted mini-sim). R2 grounds, trolling, fishfinder, frenzy and charter: about two days. R3 records, trophy wall, leaderboard and account bests: about a day and a half. R4 tournaments: about a day. R5 to R7: about a day each, with R6's boat towing the riskiest (boat prediction; label `full-ci`). On top of the fish market's two to three days.
 
+### Stunt jumps and checkpoint races (spec, not built)
+
+The owner's pick (2026-12-04): ramps placed around the city that pay cash for a clean jump, and checkpoint races for cars, jet skis and aircraft that friends can join. **Spec only. Nothing here is built until the owner says go.** Skydiving rings are a separate thread and will reuse the gate code described below.
+
+**Today.** Drawbridge leaves already launch cars (`shared/vehicle.ts` `launch()`, tumble flight, wheel-spring landings, about 27 m past the tip at 80 km/h and 66 m flat out), and `client/src/car-landing.ts` reads the sim's vertical speed for touchdown. Aircraft, boats and the jet wing exist. There is no shared "gate" or race concept, no timing, and no stunt scoring. Ramps are not ground: the sim only knows paving, sand and grass, so a new ramp needs a collision surface (see server design).
+
+**Gameplay loop: stunt jumps**
+1. About 10 stunt ramps around the map (a bridge lip, a quay ramp, the causeway rise, a rooftop-to-lot gap, a beach dune, a military runway ramp, a jet ski jump on the bay). Each has a launch zone, a landing zone, and a minimum distance. On the map they show as a faint "stunt" icon; a ramp's own paint (chevrons) marks the line.
+2. Hit the launch zone fast enough, fly, and land inside the landing zone on the wheels (or on the hull, for a jet ski) without crashing, rolling or being destroyed. That is a **clean jump**. Pay is by distance and airtime: `cash = round(base + distance * k)`, e.g. $100 at the minimum rising to about $500 for a long one, paid through the wallet. Bonus: +25% for a landing within a tight "bullseye" zone.
+3. **Slow-mo is a camera effect, not a sim change** (the server is authoritative, and slowing the sim would desync everyone): at launch the local player's camera pulls out to a cinematic chase, the sound low-passes and the view eases to about 0.35x *drawn* time for the effects and camera only (debris, particles, camera move). The car itself keeps its true speed. Anyone can skip it with a setting ("Stunt camera: off").
+4. **Unique stunt tally:** each ramp pays full cash once per player per session and a quarter on repeats. A "Stunts 4 / 10" counter shows on the map screen and a short banner on each success. Completing all ten pays a bonus ($2,000, a tunable). Signed-in players keep the tally on the account through the same interface as `Wallet` (a `StuntLog` the persistence layer can hook into); guests keep it for the session. v1 ships session-only unless the owner wants accounts now.
+5. Jumps count for any ground vehicle, bikes, and jet skis. Aircraft don't count (they fly).
+
+**Gameplay loop: races**
+1. **Four routes to start**, each with a start line (a ring and a timer board), 8 to 14 gates, and a finish:
+   - **Harbor Loop** (cars): a loop through the mainland streets and over the causeway.
+   - **Quay Sprint** (cars, short): a fast point-to-point along the East Quay and the Lantern Point road, with one stunt ramp in it.
+   - **Bay Dash** (jet skis and speedboats): around the bay's buoys and under the bridge.
+   - **Skyline Run** (aircraft: Black Hawk, Apache, F-35B, jet wing): from the military base up the coast, through the casino tower's gap and back, with gates in the air.
+2. **Join:** drive, ride or fly into a route's start ring in an eligible vehicle. A prompt reads "Race: Harbor Loop. Wait for racers (2 / 10)" and starts a **30 s lobby timer**; each new racer resets it to at least 10 s, and the race starts at zero (or at once if the room's racers all press ready). One racer is a **time trial**: same rules, no opponents, kept as a personal best. Other players see the ring pulse and a countdown above it, and the room can see "Harbor Loop race starting" in the event feed, so friends can pile in. Max 8 racers per route per room.
+3. **Race:** a 3-2-1 countdown with everyone held on the line (inputs ignored until GO). Gates are rings you must pass through in order. The next gate is lit, the one after is dim; a HUD shows the position (3rd of 6), lap time, checkpoint count and an arrow to the next gate. A gate missed isn't counted until you go back through it; there is no teleporting you forward. Laps: 1 for most routes (Harbor Loop can be set to 2).
+4. **Finish and prizes:** the first through the last gate wins. The purse is paid by the server through the wallet when the race ends: 1st $1,000, 2nd $500, 3rd $250, with a participation $50 for finishing. A time trial pays $200 on beating the posted target and $0 otherwise, so solo laps can't be farmed (also capped to one pay per route per 5 minutes). The race ends 30 s after the winner finishes: whoever is still out is DNF. A results board shows names, times and positions; the best time per route in the room's session is shown at the start line board.
+5. **Rules:** leaving your vehicle class for more than 10 s, dying, or driving more than 150 m off the route DNFs you. A destroyed or flipped vehicle gets a "Reset" (hold, 3 s) that respawns it at the last gate facing the next one, costing 5 s. No weapons restrictions in v1 (free roam is a sandbox; the police can still chase you). Ramming is allowed.
+
+**Controls**
+- Nothing new is needed to race: driving into the ring joins. A **Quit race** and a **Reset** action are held keys on desktop (a free key chosen at build time, and shown through `input-hints.ts`, never named by hand) and two small buttons on a phone shown only while racing (QUIT, RESET), each in the touch layout like the other contextual buttons. Prompts say "Drive into the ring to race" on every device.
+- The slow-mo stunt camera is automatic. No input.
+- Everything a prompt names has a phone control, as the rules require.
+
+**Server and network design** (Online-ready rules apply)
+- `shared/world/stunts.ts`: the ramp table (id, launch zone as an oriented box, landing zone, min distance, name) and `shared/world/races.ts`: the route table (id, name, vehicle classes, gates as a position, a facing (the pass direction) and a radius, laps, start line, purse). Both are constants and pure lookups, no state. A test checks every gate and ramp sits on a valid surface (ground, water or air) and that routes' gates are in a sane order and spacing (each within a max step).
+- `shared/stunt.ts` and `shared/race.ts`: pure logic, deterministic, no wall clock (ticks). `crossedGate(prev, next, gate)` is a **swept test**: the segment from last tick's position to this tick's crosses the gate's plane inside its radius in the right direction, so a fast jet can't skip a ring between ticks. Stunt detection is a small state machine per vehicle (grounded, launched from ramp N, airborne ticks, landed ok/crashed).
+- **Ramps as ground:** the cheapest correct approach is to model each ramp as a shared wedge in the same collision data the drawbridge leaves use, so prediction and the server agree. The sim's `launch()` already handles the departure from a raised surface; the spec reuses it and the existing tumble flight and landing code. A prototype step in the build must confirm cars leave a wedge at the right angle without a client misprediction, before more ramps are added. This is the main technical risk.
+- `server/src/stunts.ts` and `server/src/races.ts`: room-owned (`Stunts`, `Races`) with `dispose()`, `step(tick)`, a per-room list of active races (route, state lobby/countdown/running/done, racers with `lastGate`, `finishTick`, `dnf`), built from the room's options and disposed through the room. No module state. Per tick work: for each racer (up to 8 per active race, at most a few per room) one swept segment test against the next gate only; for each vehicle near a ramp zone a few comparisons. Players only count if in a vehicle of the route's class (the server knows the vehicle).
+- **Authority:** the server decides everything: join, gate passes, finish order, payouts. The client sends only `RaceAction` (quit, reset, ready). Positions come from the server's vehicles, never from client claims. Payouts go through `Wallet.give` with a reason string. Replays of an action are idempotent (the reset has a cooldown, quit twice does nothing).
+- **Messages** (two or three, appended at the next free type, with round-trip tests and a protocol bump taken last on a fresh rebase because sibling threads bump too): `RaceState` (server to racers in that race, and to nearby players for the lobby board: route, state, countdown ticks, your next gate index, your position and lap, racer count, plus a result board on finish; names ride in event messages, not the 15 Hz snapshot), `RaceAction` (client to server), `StuntEvent` (server to that player: ramp id, result, distance, cash, tally). A single bit in the player snapshot marks "racing" so other clients can show a tag over racers (no strings). Late joiners get the active race list in the Hello (one small table).
+- Disconnects: a racer who drops is DNF'd after the 30 s reconnect grace; a resumed player is back in the race if it still runs.
+- No database or network calls in the tick. Account saves for the stunt tally and best times are async and batched.
+
+**Client**
+- `client/src/gates-view.ts` (shared by the skydiving thread): a gate is one **instanced torus ring** (about 48 triangles) with an emissive material and a scrolling stripe, no lights (the fixed point-light pool must not change, `lightKeyChanges` stays 0). Only the next 3 gates of the player's race, plus start rings within about 150 m, are instanced. Other racers see the same rings. Gate pass: a quick pulse and a sound.
+- `client/src/race-hud.ts`: position, lap and gate counters, lap time, an arrow, the countdown and the results board. `client/src/stunt-view.ts`: the banner, the tally, the stunt camera ease.
+- Ramp meshes are plain merged world geometry built in code from the ramp table (a ramp is a few hundred triangles: a wedge, chevron paint, side rails), in the cell of its position so they stream in and out with the world. Map: `mapPois` entries "Stunt" (ramps) and "Race" (start lines), placed from the layout (`shared/world/map.ts`).
+- Audio: engine and a whoosh for the camera, a start tone, a gate beep, a cheer for a win. Free CC0 samples; each recorded in `CREDITS.md`.
+
+**Performance and budgets.** Server: a handful of swept tests per tick plus a state machine per vehicle near a ramp, expected under 0.02 ms at 10 players, gated by the existing perf job. Client: rings are one instanced draw call, ramps merged per cell. The Low tier sits near its 800k triangle budget at the spawn, so no ramp or start line goes in the spawn view: all routes begin out of the spawn's camera range (the same gating as the sea and street content, `#636` and `#649`). Any addition that does enter a Low spawn view is paid for by a matching cut. No budget is raised and the 300 draw-call budget stays under main's 270.
+
+**Tests**
+- Shared: `crossedGate` (fast crossings, wrong direction, skipping, edges of the radius), stunt state machine (clean, crash, roll, too short, wrong vehicle), ramp and gate tables sane, codec round trips.
+- Server: join and lobby timer, countdown holds inputs, order of gates enforced, finish order and payouts (once), DNF rules, reset and quit, dispose, time-trial payout cap, a stunt pays once then a quarter, aircraft don't count for stunts.
+- E2E (real clients): two clients enter a route's ring, race starts, both pass the gates (scripted driving, the slow software renderer), the winner is paid and both see the result board. Screenshots: a ramp by day and night, mid-jump with the stunt camera, a gate ring, the lobby ring, the race HUD on desktop and phone, the results board.
+
+**Open questions for the owner, with my recommendations**
+1. **Prize sizes:** $1,000 / $500 / $250 for a race, $100 to $500 per jump. Right against the bank heist and casino? Recommended: start here, tune from play.
+2. **Entry fee:** free to enter (recommended) or buy-in with a pot? A buy-in makes races feel serious but locks out broke players; skip in v1.
+3. **Session or account tallies:** keep stunt tallies and best times per session in v1 (recommended) and move to accounts later through the persistence interface.
+4. **Aircraft routes:** include Skyline Run in v1 (recommended, it is the showpiece, and the gate code is shared with skydiving), or cars and boats first?
+5. **Police during races:** leave police on for racers who have turned them on (recommended, it is the player's own setting) or pause heat for racers?
+6. **Slow-mo:** camera-only at 0.35x drawn time (recommended) or none?
+7. **Race lobby size:** 8 racers per route, min 1 (time trial). OK?
+8. **Build order:** ship stunt jumps first (one thread, a few days, and it proves the ramp collision), then races in a second PR on the shared gate code. Recommended.
+
+**Rough size.** About 5 to 7 days for one thread, in two PRs. Stunts (ramp collision prototype, table, state machine, server hook, banner and camera, map icons, tests, screenshots): 2 to 3 days. Races (gate math, race server, messages, instanced rings, HUD and phone buttons, four routes, e2e and screenshots): 3 to 4 days. Risk: medium. The ramp-as-ground collision and prediction is the only unknown; routes through the air need playtesting for fairness; and the protocol bump will conflict with sibling threads, so the message types and version are taken last on a fresh rebase.
+
 ## Risks
 
 | Risk | Why it matters | What we do |
