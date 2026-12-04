@@ -238,6 +238,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 The model is scaled and oriented for Goy Theft Auto. Its fixed landing gear and open weapon bay are hidden. The game supplies retracting gear, flight controls, weapons, and effects.
 
+## smuggler-plane
+
+"Cessna 421 Golden Eagle" by helijah
+https://sketchfab.com/3d-models/cessna-421-golden-eagle-3d933b6fd5b447dfbc65d05228bbe902
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The smuggling run's drop plane. Its cockpit instruments, seats and interior were removed, then it was reduced, rotated and scaled.
+
 ## little-bird
 
 "MH-6 Little Bird [Low Poly]" by Muhamad Mirza Arrafi

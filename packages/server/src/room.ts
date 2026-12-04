@@ -112,6 +112,7 @@ import { Economy } from './economy';
 import { Marina } from './marina';
 import { Showroom } from './showroom';
 import { ReefTreasure } from './treasure';
+import { SmugglingRun } from './smuggling';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
@@ -189,6 +190,8 @@ export class Room {
   readonly showroom: Showroom;
   /** Treasure on the East Quay reef. */
   readonly treasure: ReefTreasure;
+  /** The drug-drop smuggling run (Free Roam): a plane drops packages at sea, police boats come for them. */
+  readonly smuggling: SmugglingRun;
   readonly peds: Pedestrians;
   /** Dogs walked on leashes by some of the pedestrians. */
   readonly dogs: Dogs;
@@ -264,7 +267,7 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number } } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
@@ -384,6 +387,7 @@ export class Room {
       if (player) {
         if (this.players.has(id)) this.tallyOf(id).deaths++;
         this.bank.playerDied(id, player.x, player.y, player.z, tick);
+        this.smuggling.playerDied(id, player.x, player.y, player.z, tick, inWater(player));
         return this.economy.playerDied(id, player.x, player.y, player.z, tick, this.market.takeAll(id));
       }
       const npc = this.peds.peds.get(id) ?? this.police.officers.get(id);
@@ -506,6 +510,11 @@ export class Room {
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
     });
     this.treasure = new ReefTreasure(this.sim, createRng((options.seed ?? 1) + 29), { give: (id, amount, reason) => this.economy.give(id, amount, reason) });
+    this.smuggling = new SmugglingRun(this.sim, this.police, createRng((options.seed ?? 1) + 31), {
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      guard: (x, z, count, until, tick) => this.patrol.guard(x, z, count, until, tick),
+    }, { enabled: this.mode !== 'zombies' && (options.smuggling ?? true) });
+    this.smuggleAt = options.smuggleAt;
     this.market = new Market(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
       isAlive: (id) => this.peds.isAlive(id),
@@ -588,6 +597,8 @@ export class Room {
 
   /** Whether new players start with the police against them (a player's own switch: P or the settings menu). Off in tests unless asked for, like traffic; main.ts leaves it off. */
   private policeDefault: boolean;
+  /** A drop forced at this tick over this spot (a test and screenshot knob, SMUGGLE_AT). */
+  private smuggleAt: { x: number; z: number; tick: number } | undefined;
 
   /** Spawns spread along the sidewalk so two joiners don't stand inside each other. */
   spawnPoint(id: number): { x: number; z: number; yaw: number } {
@@ -614,6 +625,7 @@ export class Room {
     this.walls.join(id);
     this.combat.topples.join(id);
     this.buildingFire.join(id);
+    this.smuggling.join(id);
     this.gear.join(id);
     this.drinks.join(id);
     this.looks.join(id);
@@ -675,6 +687,7 @@ export class Room {
     this.walls.remove(id);
     this.combat.topples.leave(id);
     this.buildingFire.remove(id);
+    this.smuggling.remove(id);
     this.gear.remove(id);
     this.drinks.remove(id);
     this.looks.remove(id);
@@ -702,6 +715,7 @@ export class Room {
     this.walls.join(id);
     this.combat.topples.join(id);
     this.buildingFire.join(id);
+    this.smuggling.join(id);
     this.looks.resend(id);
   }
 
@@ -709,6 +723,7 @@ export class Room {
   dispose(): void {
     for (const id of [...this.players.keys()]) this.removePlayer(id);
     this.buildingFire.dispose();
+    this.smuggling.dispose();
     this.sim.dispose();
   }
 
@@ -802,7 +817,8 @@ export class Room {
           // ...and a shop's till, in Free Roam.
           if (this.mode !== 'zombies') this.clerks.holdUp(player.id, this.tick);
         }
-        if (input.buttons & Buttons.Police) this.police.toggle(player.id);
+        // Carrying smuggled packages holds the police on until the load is sold or lost.
+        if (input.buttons & Buttons.Police && !this.smuggling.holdsPolice(player.id)) this.police.toggle(player.id);
         // Taking a car from its driver (traffic or police) is theft, and they're pulled out.
         const now = this.sim.players.get(player.id)?.vehicle ?? 0;
         // Riding along in someone else's car or boat takes it from nobody.
@@ -861,6 +877,8 @@ export class Room {
     this.marina.step(this.tick);
     this.showroom.step(this.tick);
     this.treasure.step(this.tick);
+    if (this.smuggleAt && this.tick === this.smuggleAt.tick) this.smuggling.start(this.tick, this.smuggleAt);
+    this.smuggling.step(this.tick);
     this.breakFallenGlass();
     this.buildingFire.step(this.tick);
     this.rebuilds.step(this.tick);
