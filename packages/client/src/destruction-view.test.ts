@@ -36,12 +36,7 @@ describe('plain boxes (no kit, as in CI)', () => {
   it("draw no box over a mansion's chunks, which its own view draws, before and after a rebuild", () => {
     const d = new Destruction(CITY_WITH_BASE);
     const view = new DestructionView(d, 16);
-    const intact = view.group.children[0] as THREE.InstancedMesh;
-    const m = new THREE.Matrix4();
-    const scale = (id: number) => {
-      intact.getMatrixAt(id, m);
-      return new THREE.Vector3().setFromMatrixScale(m).length();
-    };
+    const scale = (id: number) => (view.drawsBox(id) ? 1 : 0);
     const kit = d.buildings.find((b) => !b.house)!;
     expect(scale(kit.first)).toBeGreaterThan(0);
     for (const b of d.buildings.filter((x) => x.house)) {
@@ -50,6 +45,45 @@ describe('plain boxes (no kit, as in CI)', () => {
       view.restore(b.id, ids, (c) => c);
       expect(ids.filter((id) => scale(id) > 0), b.id).toEqual([]);
     }
+    view.dispose();
+  });
+});
+
+describe('plain boxes for a tower (no kit, as in CI)', () => {
+  // Since towers were cut into chunks storey by storey (#659), a box per chunk made CI's software-rendered frame at the
+  // spawn 50% slower and pushed e2e specs past their timeouts. An intact building is one box; a broken one its shell.
+  it('draws an intact tower as one box, its standing walls once a chunk falls, and one box again after its rebuild', () => {
+    const d = new Destruction(CITY_WITH_BASE);
+    const view = new DestructionView(d, 16);
+    const tower = d.buildings.reduce((a, b) => (b.count > a.count ? b : a));
+    const ids = Array.from({ length: tower.count }, (_, i) => tower.first + i);
+    const shells = view.group.children.find((c) => (c as THREE.InstancedMesh).count === new Set(d.chunks.filter((c) => view.drawsBox(c.id)).map((c) => c.building)).size);
+    expect(shells, 'one instance per building drawn in plain boxes').toBeDefined();
+    const intact = view.group.children[0] as THREE.InstancedMesh;
+    const walls = ids.filter((id) => d.chunks[id]!.kind === 'wall' || d.chunks[id]!.kind === 'roof');
+    // Floors and partitions are inside the shell: never a box of their own.
+    expect(intact.count).toBeLessThan(d.chunks.length * 0.75);
+    expect(ids.every((id) => view.drawsBox(id) === walls.includes(id))).toBe(true);
+    const shown = () => {
+      let n = 0;
+      const m = new THREE.Matrix4();
+      for (let i = 0; i < intact.count; i++) {
+        intact.getMatrixAt(i, m);
+        if (m.getMaxScaleOnAxis() > 0) n++;
+      }
+      return n;
+    };
+    expect(shown(), 'every building intact: no chunk box at all').toBe(0);
+    const hit = walls[0]!;
+    d.apply([hit]);
+    view.update(1 / 30, []);
+    view.update(1 / 30, []);
+    expect(view.drawsBox(hit)).toBe(false);
+    expect(shown()).toBe(walls.length - 1);
+    const { ids: back, remap } = d.restore(tower.index);
+    view.restore(tower.id, back, remap);
+    expect(shown()).toBe(0);
+    expect(view.drawsBox(hit)).toBe(true);
     view.dispose();
   });
 });
