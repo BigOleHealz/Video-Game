@@ -4944,7 +4944,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       jetPose.unpose(id);
       scooterView.unpose(id);
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
-      else loco.update(frameDt, avatar.position, swimmers.has(id) && !seating, riderFrames.has(id) || !!seating, swimmers.has(id) ? swimPitch.climbSpeed(id) : 0);
+      else loco.update(frameDt, avatar.position, swimmers.has(id) && !seating, riderFrames.has(id) || !!seating, swimmers.has(id) ? swimPitch.climbSpeed(id) : 0, swimmers.has(id) && !!jumper?.scooter);
       // Flying on the jetpack: the body leans into its flight, before the pack and the guns are placed from the bones.
       if (avatar?.visible && jumper && (modes.get(id) ?? 'anim') === 'anim') jetPose.apply(id, avatar, isJetting(jumper), jumper.vx, jumper.vz, frameDt);
       // Climbing a ledge: the hands go onto its top while it takes the weight.
