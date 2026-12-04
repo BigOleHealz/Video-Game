@@ -108,6 +108,7 @@ export * from './spearfish';
 export * from './birds';
 export * from './drink';
 export * from './gear';
+export * from './scooter';
 export * from './leisure';
 export * from './ride';
 export * from './heli';

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAccessGate } from './access-code';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes, randomInt } from 'node:crypto';
-import { ACCESS_CODE_CLOSE, BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage } from '@game/shared';
+import { ACCESS_CODE_CLOSE, BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type GearItem } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { warmUp } from './warmup';
@@ -63,6 +63,8 @@ export interface GameServerOptions {
   drawbridges?: boolean;
   /** Cash each new player starts with (default $0; the e2e server gives a stake for the casino test). */
   startingCash?: number;
+  /** Gear everyone owns from joining (local testing). */
+  startingGear?: readonly GearItem[];
   /** Points everyone starts a Zombie Survival game with (local testing). */
   zombieStartPoints?: number | undefined;
   /** Police heat each new player starts with (default 0; the helicopter's e2e starts everyone at four stars). */
@@ -136,7 +138,7 @@ type StateMessage = CasinoStateMessage | BankStateMessage | MarketStateMessage |
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
   const clock = options.clock ?? systemClock;
-  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.fireAt ? { fireAt: options.fireAt } : {}), ...(options.armory ? { armory: options.armory } : {}), ...(options.zombieStartPoints ? { zombieStartPoints: options.zombieStartPoints } : {}) };
+  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.fireAt ? { fireAt: options.fireAt } : {}), ...(options.armory ? { armory: options.armory } : {}), ...(options.zombieStartPoints ? { zombieStartPoints: options.zombieStartPoints } : {}), ...(options.startingGear?.length ? { startingGear: options.startingGear } : {}) };
   const dayLength = options.dayLength ?? DAY_LENGTH_S;
   // Server-side, at room creation only (never in the tick): a room made now picks up where the shared sky is.
   const dayClockNow = (): DayClock => wireDayClock({ length: dayLength, start: options.dayStartHour ?? hourOfEpoch(Date.now(), dayLength) });

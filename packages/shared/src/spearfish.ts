@@ -252,7 +252,8 @@ export const SPEAR_DEPTH = 0.42;
 
 /** Whether a player can fire the speargun: swimming, head under, with breath left. */
 export function canSpearfish(p: PlayerState): boolean {
-  return isSwimming(p) && swimDepth(p) > SPEAR_DEPTH && (p.air ?? 1) > 0 && !p.surfacing;
+  // Both hands are on the diver scooter while it's out (scooter.ts): stow it to spearfish.
+  return isSwimming(p) && swimDepth(p) > SPEAR_DEPTH && (p.air ?? 1) > 0 && !p.surfacing && !p.scooter;
 }
 
 /**

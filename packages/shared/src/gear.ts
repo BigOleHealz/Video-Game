@@ -13,7 +13,7 @@ import { BASE_BUILDINGS } from './world/military';
  */
 
 /** Gear in wire order: each item's bit is 1 << its index. */
-export const GEAR = ['scuba', 'jetpack'] as const;
+export const GEAR = ['scuba', 'jetpack', 'scooter'] as const;
 export type GearItem = (typeof GEAR)[number];
 
 export interface GearInfo {
@@ -27,6 +27,8 @@ export const GEAR_INFO: Record<GearItem, GearInfo> = {
   // The jetpack (jetpack.ts): free in the testing armory; under the street armory bought at the base's quartermaster.
   // The price is the first dial if packs are too common (docs/PLAN.md M5b).
   jetpack: { name: 'Jetpack', price: 25000, description: 'Twin-tank backpack. Space lifts off, C lets down, Shift boosts. Refuel at a fuel station.' },
+  // The diver scooter (scooter.ts): out by itself in the water, like the scuba set.
+  scooter: { name: 'Diver scooter', price: 600, description: 'Push forward in the water and it pulls you along where you look. Charges at this desk.' },
 };
 
 export const gearBit = (item: GearItem): number => 1 << GEAR.indexOf(item);
@@ -45,15 +47,16 @@ const HQ = BASE_BUILDINGS.find((b) => b.id === 'base-hq')!;
 export const QUARTERMASTER = { x: HQ.x - HQ.w / 2 - 1.1, z: HQ.z + 6, name: 'Base Quartermaster' } as const;
 
 /** Where each item is sold, and the desk's name. */
-export const GEAR_SHOPS: Record<GearItem, { x: number; z: number; name: string }> = { scuba: GEAR_DESK, jetpack: QUARTERMASTER };
+export const GEAR_SHOPS: Record<GearItem, { x: number; z: number; name: string }> = { scuba: GEAR_DESK, jetpack: QUARTERMASTER, scooter: GEAR_DESK };
 
-/** The item whose desk (x, z) is in reach of, or null. */
+/** The items sold at the desk (x, z) is in reach of, in GEAR order (the dive desk sells two). */
+export function gearShopItems(x: number, z: number): GearItem[] {
+  return GEAR.filter((item) => Math.hypot(x - GEAR_SHOPS[item].x, z - GEAR_SHOPS[item].z) <= GEAR_DESK_REACH);
+}
+
+/** The first item whose desk (x, z) is in reach of, or null. */
 export function gearShopAt(x: number, z: number): GearItem | null {
-  for (const item of GEAR) {
-    const d = GEAR_SHOPS[item];
-    if (Math.hypot(x - d.x, z - d.z) <= GEAR_DESK_REACH) return item;
-  }
-  return null;
+  return gearShopItems(x, z)[0] ?? null;
 }
 
 /** Client → server. Buy needs the desk; Wear and TakeOff need the item. */
@@ -74,6 +77,9 @@ export const GEAR_NOTICES = [
   'Jetpack on. Space lifts off.',
   'Jetpack off. Stowed in your kit.',
   'Not sold in this room.',
+  'Bought it. Push forward in the water to ride it.',
+  'Scooter on. It comes out in the water.',
+  'Scooter off. Stowed in your kit.',
 ] as const;
 export type GearNotice = (typeof GEAR_NOTICES)[number];
 export const gearNotice = (text: GearNotice): number => GEAR_NOTICES.indexOf(text);

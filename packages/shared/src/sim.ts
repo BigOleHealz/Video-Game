@@ -6,6 +6,7 @@ import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftS
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
 import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
 import { canDeploy, deployChute, isChute } from './chute';
+import { chargeScooter } from './scooter';
 import { canIgnite, cutToFall, ignite, isJetting, refillJet, stepJet } from './jetpack';
 import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
 import { foldWing, isWing, spreadWing, wantsWing, WING, WING_MIN_CLEARANCE } from './wingsuit';
@@ -128,7 +129,7 @@ export interface SimPlayer extends PlayerState {
 }
 
 /** Every SimPlayer field, in one order: the simulation's players start from this so they share one shape (shape.ts). */
-export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, jetpack: undefined, jetFuel: undefined, jetCut: undefined, jetThrust: undefined, wingPitch: undefined, wingBank: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined, pilot: undefined, wingThrottle: undefined, wingFuel: undefined };
+export const PLAYER_FIELDS: Fields<SimPlayer> = { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, mode: undefined, air: undefined, surfacing: undefined, scuba: undefined, scooter: undefined, battery: undefined, motor: undefined, move: undefined, side: undefined, push: undefined, ride: undefined, speed: undefined, steer: undefined, airborne: undefined, vy: undefined, fakie: undefined, grind: undefined, trick: undefined, trickTicks: undefined, takeoff: undefined, stance: undefined, stanceTicks: undefined, ledge: undefined, jetpack: undefined, jetFuel: undefined, jetCut: undefined, jetThrust: undefined, wingPitch: undefined, wingBank: undefined, vehicle: 0, seat: undefined, health: undefined, down: undefined, jack: undefined, jackTicks: undefined, pilot: undefined, wingThrottle: undefined, wingFuel: undefined };
 
 /** Longest walk round to the driver's door (2 s) before the carjack is called off (blocked, or the car got away). */
 export const JACK_APPROACH_TICKS = 60;
@@ -692,6 +693,9 @@ export class Simulation {
       unset(existing, 'wingBank');
       // The wire carries the scuba flag only when set, so a snapshot of someone out of the water must clear it.
       unset(existing, 'scuba');
+      unset(existing, 'scooter');
+      unset(existing, 'battery');
+      unset(existing, 'motor');
       unset(existing, 'pilot');
       // The same for the jetpack's fields: the wire leaves each out when it's off, empty or full.
       unset(existing, 'jetpack');
@@ -909,6 +913,7 @@ export class Simulation {
     if (!p.stance && !stanceBusy(p) && tryVault(p, walk, this.water)) return stepVault(id, p, this.water, dt);
     breathe(p, dt);
     refillJet(p);
+    chargeScooter(p, true);
     // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
     const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL), low.speed);
     // Standing on a casino turntable: carried round with it (the walk is on top of the turn).

@@ -1,4 +1,4 @@
-import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, TICK_HZ } from '@game/shared';
+import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, GEAR, TICK_HZ, type GearItem } from '@game/shared';
 import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
@@ -19,6 +19,8 @@ const marine = process.env.MARINE !== '0';
 const dogs = process.env.DOGS === undefined ? dogsFor(peds) : Math.max(0, Math.floor(Number(process.env.DOGS) || 0));
 const drawbridges = process.env.BRIDGES !== '0';
 const startingCash = Number(process.env.STARTING_CASH ?? 0) || 0;
+// STARTING_GEAR=scuba,scooter: everyone owns that gear from joining (local testing, like STARTING_CASH).
+const startingGear = (process.env.STARTING_GEAR ?? '').split(',').map((s) => s.trim()).filter((s): s is GearItem => (GEAR as readonly string[]).includes(s));
 const startingHeat = Number(process.env.STARTING_HEAT ?? 0) || 0;
 const zombieStartPoints = Math.max(0, Number(process.env.ZOMBIE_START_POINTS ?? 0) || 0);
 // Police are in the world unless POLICE=0 (patrol cars, officers on the beat), but each player starts with them off and switches them on
@@ -83,7 +85,7 @@ archMesh(ARCH_COLLISION_CELL);
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
 
-const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
+const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
 console.log(`${accessCode ? 'Access code required. ' : ''}Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

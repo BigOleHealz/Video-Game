@@ -43,6 +43,16 @@ https://huggingface.co/datasets/allenai/objaverse (uid d7b3e903d7dc43a694720bd34
 A Sea-Doo-style jet ski (3.3 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
 scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
 
+## diver-scooter
+
+"Sea Scooter yellow" by ivomiguelratinho
+https://sketchfab.com/3d-models/sea-scooter-yellow-5211b09ea3c54fdeb94e65499b423e24
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The diver scooter sold at the East Quay dive desk (0.75 m, nose to -Z). Converted by tools/assets/src/import-model.ts: oriented,
+scaled to its length and centred, reduced from 9,500 to about 4,100 triangles, textures re-encoded as 512 px WebP.
+
 ## boat-speedboat
 
 "ZEFIRO" by angelo raffaele catalano (angeloraffaelecatalano)
