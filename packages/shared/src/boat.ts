@@ -3,7 +3,7 @@ import { clearanceAt, type Bridge } from './bridge';
 import type { DriveInput, VehicleHooks, VehicleState } from './vehicle';
 import { seabedY, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
-import { SUB_DIVE_ACCEL, SUB_DIVE_SPEED, SUB_KEEL, SUB_PLANE, SUB_STEP, SUB_TOP, SUB_TURN, subFloor, subLowest } from './sub';
+import { SUB_DIVE_ACCEL, SUB_DIVE_SPEED, SUB_KEEL, SUB_PLANE, SUB_SCALE, SUB_STEP, SUB_TOP, SUB_TURN, subFloor, subLowest } from './sub';
 
 /**
  * Boats. The helm is the old game's water-helm.js: the throttle chases a target speed (ahead or
@@ -187,12 +187,13 @@ export const RIB: BoatSpec = {
 };
 
 /**
- * The submarine (sub.ts): a 6.4 m three-seat submersible with a clear dome forward. Slow for a boat (7 m/s, about 14 kn,
- * reached in about five seconds) but it goes down. The box runs from its keel to the top of its dome.
+ * The submarine (sub.ts): a 9.6 m three-seat submersible (the model at SUB_SCALE) with a clear dome forward and a ducted
+ * propeller astern. Slow for a boat (7 m/s, about 14 kn, reached in about five seconds) but it goes down. The box runs
+ * from its keel to the top of its hatch tower, and from the dome to the back of the propeller's duct.
  */
 export const SUB: BoatSpec = {
-  halfWidth: 1.25,
-  halfLength: 3.2,
+  halfWidth: 1.28 * SUB_SCALE,
+  halfLength: 3.45 * SUB_SCALE,
   halfHeight: (SUB_KEEL + SUB_TOP) / 2,
   centre: WATER_LEVEL + (SUB_TOP - SUB_KEEL) / 2,
   keel: WATER_LEVEL - SUB_KEEL,

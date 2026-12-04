@@ -5,12 +5,12 @@ import { TICK_DT } from './constants';
 import { Buttons, MoveMode } from './movement';
 import type { InputCommand } from './input';
 import { createBoat, isBoat, isSub, stepBoat, SUB, VehicleModel } from './boat';
-import { SUB_DIVE_SPEED, SUB_STEP, subFloor, subLowest, subSubmerged } from './sub';
+import { SUB_DIVE_SPEED, SUB_DOME, SUB_KEEL, SUB_PILOT_FLOOR, SUB_PILOT_HIP, SUB_PILOT_TOES, SUB_SCALE, SUB_STEP, subFloor, subLowest, subSubmerged } from './sub';
 import { WATER_LEVEL } from './water';
 import { BREATH } from './swim';
 import { CITY, SUB_BERTHS } from './world/city';
 import { WRECK_REACH } from './shipwreck';
-import { seatCount } from './seats';
+import { seatCount, seatPoint } from './seats';
 
 beforeAll(() => initPhysics());
 
@@ -171,5 +171,31 @@ describe('submarine', () => {
     expect(blocked).toBeGreaterThan(0);
     expect(sub.x).toBeGreaterThan(WRECK_REACH.x - WRECK_REACH.radius);
     sim.dispose();
+  });
+});
+
+describe('the pilot fits in the bow dome', () => {
+  // A seated adult: knees about 0.5 m ahead of the hip, the head's top about 0.9 m over it, feet on the floor.
+  const inDome = (y: number, z: number, x = 0) => Math.hypot(x, y - SUB_DOME.y, z - SUB_DOME.z) < SUB_DOME.radius;
+  const [hx, hy, hz] = SUB_PILOT_HIP;
+
+  it('seats the pilot with hip, knees, feet and head all inside the dome (their legs hung out under the 1x dome)', () => {
+    expect(seatPoint({ id: 0, model: VehicleModel.Sub, police: false }, 0).at).toEqual(SUB_PILOT_HIP);
+    expect(inDome(hy, hz, hx)).toBe(true);
+    expect(inDome(hy, hz - 0.5, 0.15)).toBe(true);
+    expect(inDome(SUB_PILOT_FLOOR + 0.08, SUB_PILOT_TOES, 0.15)).toBe(true);
+    expect(inDome(hy + 0.9, hz + 0.05)).toBe(true);
+    // The feet reach the floor from a seat: about a shin and a half below the hip.
+    expect(hy - SUB_PILOT_FLOOR).toBeGreaterThan(0.45);
+    expect(hy - SUB_PILOT_FLOOR).toBeLessThan(0.7);
+  });
+
+  it('keeps the dome inside the hull box, which runs from keel to hatch and covers the scaled model', () => {
+    expect(SUB_SCALE).toBeGreaterThanOrEqual(1.5);
+    expect(SUB_DOME.y - SUB_DOME.radius).toBeGreaterThan(-SUB_KEEL);
+    expect(SUB.halfLength).toBeGreaterThan(Math.abs(SUB_DOME.z) + SUB_DOME.radius);
+    expect(SUB.halfLength).toBeGreaterThanOrEqual(3.2 * SUB_SCALE);
+    expect(SUB.halfWidth).toBeGreaterThanOrEqual(1.25 * SUB_SCALE);
+    expect(SUB.keel).toBeCloseTo(WATER_LEVEL - SUB_KEEL, 6);
   });
 });

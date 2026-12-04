@@ -218,7 +218,7 @@ import { mountTouchControls } from './touch-ui';
 import { MapUi, type LiveMarker } from './map-ui';
 import { GAITS, JUMP_TAKEOFF, Locomotion, type VolleyPose } from './locomotion';
 import { AirTilt } from './air-tilt';
-import { AIRCRAFT_ROOF, aircraftSeatShown, armorSeat, BLACK_HAWK_CABIN_ROOF, boatSeat, cabinSeat, carSeat, gunnerSeat, pilotSeat, seatAvatar, SeatKind, unseatAvatar, type Seat } from './vehicle-seat';
+import { AIRCRAFT_ROOF, aircraftSeatShown, armorSeat, BLACK_HAWK_CABIN_ROOF, boatRoof, boatSeat, cabinSeat, carSeat, gunnerSeat, pilotSeat, seatAvatar, SeatKind, unseatAvatar, type Seat } from './vehicle-seat';
 import { SnapshotBuffer } from './interpolation';
 import { ChaseYaw, JetCamera } from './chase-camera';
 import { loadQualitySetting, loadResolutionSetting, renderScale, resolveQuality, type DeviceHints, type ResolutionSetting } from './quality';
@@ -4761,7 +4761,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else camTarget.copy(target);
     if (!onFootCam) cameraCollision.reset();
     shoulderCam = false;
-    const orbit = orbitPosition(camTarget, input.yaw + photoYaw, input.pitch, distance, lowest, ceiling, gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? (subUnder ? 1 : 3) : 0);
+    const orbitLift = gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? (subUnder ? 1 : 3) : 0;
+    // A sub just under the surface: the orbit flattens out under the waves rather than pulling in onto the hull, so the
+    // whole sub stays in view however steeply the camera was looking down.
+    const orbitPitch = subUnder ? Math.max(input.pitch, Math.asin(Math.max(-1, Math.min(0, (camTarget.y + orbitLift - ceiling) / distance)))) : input.pitch;
+    const orbit = orbitPosition(camTarget, input.yaw + photoYaw, orbitPitch, distance, lowest, ceiling, orbitLift);
     camera.position.set(orbit.x, orbit.y, orbit.z);
     // On foot, indoors or out, a ball swept from the aim point pulls the camera in short of any wall, slab, window or
     // piece of furniture behind, and lets it back out smoothly once clear.
@@ -5251,7 +5255,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       const boat = boatPoses.find((b) => b.id === vid);
       if (boat) {
-        seatings.set(id, { boat: true, vid, seat: boatSeat(boat.model, boat.police, seatNo), steer, roof: Infinity });
+        seatings.set(id, { boat: true, vid, seat: boatSeat(boat.model, boat.police, seatNo), steer, roof: boatRoof(boat.model) });
         return;
       }
       // A pilot, in the cockpit of an aircraft that shows one; a Black Hawk's door gunner behind their gun (posed with it,

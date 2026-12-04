@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
-import { boatSpec, type BoatSpec, isSub, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
+import { boatSpec, type BoatSpec, isSub, SUB_SCALE, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
 import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-casters';
 import type { HullFootprint } from './water/hull-mask';
 import { SubBeams } from './sub-beams';
+import { disposeSubParts, fitSub, spinSubProps, subProps, type SubProps } from './sub-parts';
 import { chop, chopReach, hopPitch, newHop, stepHop, type Hop } from './jetski-hop';
 import { launchPiece, newFlight, stepPiece, sunk, type PieceFlight, type StepEvent } from './aircraft-breakup';
 import { boatWreckMaterial, HULL_BREAKUP, hullFire, PIECE_FLOAT, slickAt, splitHull, WRECK_AFLOAT, wreckTimeline, type SplitHull } from './boat-wreck';
@@ -187,8 +188,8 @@ const HULLS: Record<number, { asset: string; scale: number; turn: number }> = {
   [VehicleModel.Speedboat]: { asset: 'boat-speedboat', scale: 1, turn: 0 },
   [VehicleModel.Rib]: { asset: 'boat-rib', scale: 1, turn: 0 },
   [POLICE_HULL]: { asset: 'boat-police', scale: 1, turn: 0 },
-  // The submarine (shared/sub.ts): imported nose -Z with its keel at y = 0.
-  [VehicleModel.Sub]: { asset: 'submarine', scale: 1, turn: 0 },
+  // The submarine (shared/sub.ts): imported nose -Z with its keel at y = 0, drawn at SUB_SCALE.
+  [VehicleModel.Sub]: { asset: 'submarine', scale: SUB_SCALE, turn: 0 },
 };
 /**
  * Each hull drawing's waterline, in the hull frame (bow -Z): the centre of its run along Z, its half-length and a
@@ -206,7 +207,7 @@ export const HULL_WATERLINE: Readonly<Record<number, { centre: number; halfLengt
   [VehicleModel.Rib]: { centre: 0.5, halfLength: 3.2, halfWidth: 0.27 },
   [POLICE_HULL]: { centre: 0.12, halfLength: 4.15, halfWidth: 0.8 },
   // The sub's pressure hull inside its cage, afloat (under the water it masks nothing).
-  [VehicleModel.Sub]: { centre: 0, halfLength: 2.7, halfWidth: 0.95 },
+  [VehicleModel.Sub]: { centre: 0, halfLength: 2.7 * SUB_SCALE, halfWidth: 0.95 * SUB_SCALE },
 };
 
 /** The water mask's footprint for a boat at its pose: its drawing's waterline, carried forward or aft of its centre. */
@@ -517,7 +518,9 @@ interface BoatView {
   wake: WakeMesh;
   bow: THREE.Mesh;
   /** A submarine's floodlight beams (sub-beams.ts), shown while it's manned under the water. */
-  beams: THREE.Mesh | null;
+  beams: THREE.Group | null;
+  /** A submarine's propeller and thrusters on its drawn model (sub-parts.ts), to spin. */
+  props: SubProps | null;
   /** Client clock when it was first seen wrecked. */
   wreckedAt: number | null;
   /** Bubbles owed to the sea, and the client clock the hull first touched bottom. */
@@ -685,6 +688,7 @@ export class Marine {
       o.castShadow = this.shadows;
       o.receiveShadow = true;
     });
+    if (model === VehicleModel.Sub) fitSub(m, this.shadows);
   }
 
   /**
@@ -727,8 +731,10 @@ export class Marine {
     const farModel = far ? this.farModels.get(b.model) : null;
     b.far = !!farModel;
     const model = farModel ?? this.models.get(b.model);
+    b.props = null;
     if (model) {
       b.hull.add(model.clone());
+      if (b.model === VehicleModel.Sub) b.props = subProps(b.hull);
       return;
     }
     const spec = boatSpec({ model: b.model });
@@ -755,14 +761,14 @@ export class Marine {
     bow.frustumCulled = false;
     bow.renderOrder = 1;
     root.add(bow);
-    let beams: THREE.Mesh | null = null;
+    let beams: THREE.Group | null = null;
     if (isSub(v)) {
       this.subBeams ??= new SubBeams();
       beams = this.subBeams.mesh();
       root.add(beams);
     }
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, beams, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
+    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -877,6 +883,7 @@ export class Marine {
       const pace = Math.max(0, Math.min(1, v.speed / spec.ahead));
       b.bow.visible = near && !under && pace > 0.08 && !sink;
       if (b.beams) b.beams.visible = under && !v.wrecked && !!v.driver && b.root.visible;
+      if (b.props && b.root.visible && far < WAKE_RANGE) spinSubProps(b.props, v.speed, spec.ahead, v.spin, v.pitchRate, !v.wrecked && !!v.driver, dt);
       b.bow.position.set(0, 0.04 - sw.heave * calm * 0.5, -spec.halfLength * 0.92);
       b.bow.scale.set(spec.halfWidth * (0.9 + pace), 1, 1.4 + pace * 3.2);
       (b.bow.userData as { pace: number }).pace = pace;
@@ -1061,9 +1068,15 @@ export class Marine {
     this.bowGeometry.dispose();
     this.placeholder.dispose();
     this.disposed = true;
-    for (const m of this.models.values()) if (m) disposeObject(m);
+    for (const m of this.models.values()) if (m) {
+      disposeSubParts(m);
+      disposeObject(m);
+    }
     this.models.clear();
-    for (const m of this.farModels.values()) if (m) disposeObject(m);
+    for (const m of this.farModels.values()) if (m) {
+      disposeSubParts(m);
+      disposeObject(m);
+    }
     this.farModels.clear();
     this.decals?.dispose();
   }
