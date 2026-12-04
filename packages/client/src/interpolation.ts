@@ -55,6 +55,11 @@ export class SnapshotBuffer {
     if (this.live.length > this.capacity) this.live.shift();
   }
 
+  /** The tick of the oldest frame sampled (the held ones in photo mode and the kill cam). */
+  get oldestTick(): number {
+    return this.frames[0]?.tick ?? 0;
+  }
+
   get latestTick(): number {
     return this.live.at(-1)?.tick ?? 0;
   }

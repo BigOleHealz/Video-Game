@@ -12,6 +12,7 @@ describe('SnapshotBuffer', () => {
     // Far more snapshots than the buffer keeps: the held frames survive them.
     for (let tick = 14; tick <= 40; tick += 2) buffer.push(tick, [p(tick)]);
     expect(buffer.holding).toBe(true);
+    expect(buffer.oldestTick).toBe(10);
     expect(buffer.sample(11, 1 / 30)[0]?.x).toBeCloseTo(1);
     expect(buffer.latestTick).toBe(40);
     buffer.release();

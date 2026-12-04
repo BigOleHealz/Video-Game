@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, initPhysics, BOUNTY_BASE, BOUNTY_CAP, BOUNTY_PER_KILL, BOUNTY_REPEAT_S, BountyKind, TICK_HZ, type BountyStateMessage } from '@game/shared';
+import { CITY, initPhysics, BOUNTY_BASE, BOUNTY_CAP, BOUNTY_PER_KILL, BOUNTY_REPEAT_S, BountyKind, DeathCause, TICK_HZ, type BountyStateMessage } from '@game/shared';
 import { Bounties } from './bounties';
 import { Room } from './room';
 
@@ -147,7 +147,7 @@ describe('bounties in a Room', () => {
     const free = new Room(CITY, { ...opts, mode: 'free' });
     const [a, b, c] = [free.addPlayer(), free.addPlayer(), free.addPlayer()];
     const tick0 = 1000;
-    const kill = (victim: number, attacker: number, tick: number) => free.combat.onDeath?.(victim, tick, attacker);
+    const kill = (victim: number, attacker: number, tick: number) => free.combat.onDeath?.(victim, tick, attacker, DeathCause.Player);
     kill(b.id, a.id, tick0);
     kill(c.id, a.id, tick0 + 61 * 30);
     kill(b.id, a.id, tick0 + 122 * 30);
@@ -159,7 +159,7 @@ describe('bounties in a Room', () => {
 
     const zombies = new Room(CITY, { ...opts, mode: 'zombies' });
     const [x, y] = [zombies.addPlayer(), zombies.addPlayer()];
-    for (let i = 0; i < 4; i++) zombies.combat.onDeath?.(y.id, tick0 + i * 61 * 30, x.id);
+    for (let i = 0; i < 4; i++) zombies.combat.onDeath?.(y.id, tick0 + i * 61 * 30, x.id, DeathCause.Player);
     expect(zombies.bounties.target).toBe(0);
   });
 });

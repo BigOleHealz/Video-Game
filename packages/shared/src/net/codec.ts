@@ -25,6 +25,7 @@ import { DRINK_ACTION_TYPE, DRINK_STATE_TYPE, DrinkCodecError, drinkSize, readDr
 import { LOOKS_TYPE, OWNER_UNLOCK_TYPE, SET_LOOK_TYPE, LookCodecError, lookSize, readLookMessage, writeLookMessage, type LooksMessage, type OwnerUnlockMessage, type SetLookMessage } from './look-codec';
 import { WALL_STATE_TYPE, WallCodecError, wallSize, readWalls, writeWalls, type WallStateMessage } from './wall-codec';
 import { REBUILD_TYPE, RebuildCodecError, rebuildSize, readRebuild, writeRebuild, type RebuildMessage } from './rebuild-codec';
+import { DEATH_TYPE, DeathCodecError, deathSize, readDeath, writeDeath, type DeathMessage } from './death-codec';
 import { TOPPLE_TYPE, ToppleCodecError, toppleSize, readTopple, writeTopple, type ToppleMessage } from './topple-codec';
 import { BUILDING_FIRE_TYPE, FireCodecError, buildingFireSize, readBuildingFire, writeBuildingFire, type BuildingFireMessage } from './fire-codec';
 import { BOUNTY_STATE_TYPE, BountyCodecError, bountySize, readBounty, writeBounty, type BountyStateMessage } from './bounty-codec';
@@ -50,6 +51,7 @@ export * from './look-codec';
 export * from './wall-codec';
 export * from './rebuild-codec';
 export * from './topple-codec';
+export * from './death-codec';
 export * from './fire-codec';
 export * from './throw-codec';
 export * from './gear-codec';
@@ -107,6 +109,7 @@ export const MessageType = {
   Looks: LOOKS_TYPE,
   OwnerUnlock: OWNER_UNLOCK_TYPE,
   BountyState: BOUNTY_STATE_TYPE,
+  Death: DEATH_TYPE,
   Join: JOIN_TYPE,
 } as const;
 
@@ -381,7 +384,7 @@ export interface SnapshotMessage {
   mags?: readonly Mag[];
 }
 
-export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | SkydiveStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | OwnerUnlockMessage | BountyStateMessage;
+export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SprintStateMessage | SkydiveStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | OwnerUnlockMessage | BountyStateMessage | DeathMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -614,6 +617,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.WallState) size += wallSize(message);
   else if (message.type === MessageType.Rebuild) size += rebuildSize(message);
   else if (message.type === MessageType.Topple) size += toppleSize(message);
+  else if (message.type === MessageType.Death) size += deathSize(message);
   else if (message.type === MessageType.BuildingFire) size += buildingFireSize(message);
   else if (message.type === MessageType.BountyState) size += bountySize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
@@ -673,6 +677,8 @@ export function encode(message: Message): ArrayBuffer {
     writeRebuild(message, view, o);
   } else if (message.type === MessageType.Topple) {
     writeTopple(message, view, o);
+  } else if (message.type === MessageType.Death) {
+    writeDeath(message, view, o);
   } else if (message.type === MessageType.BuildingFire) {
     writeBuildingFire(message, view, o);
   } else if (message.type === MessageType.BountyState) {
@@ -1630,6 +1636,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readRebuild(view, o, need);
     } catch (error) {
       if (error instanceof RebuildCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.Death) {
+    try {
+      return readDeath(view, o, need);
+    } catch (error) {
+      if (error instanceof DeathCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }
