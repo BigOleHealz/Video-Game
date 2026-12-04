@@ -67,6 +67,8 @@ export class TouchState {
   /** The weapons carried, for the MORE panel's slot row, and the slot a tap picked (sent once). */
   slots: { slot: number; key: string; name: string; on: boolean; extra?: boolean }[] = [];
   pick: number | undefined;
+  /** True at the submarine's controls: RISE and DIVE work its ballast. Set by the game each frame. */
+  sub = false;
   /** True while the local player is in the water; set by the game each frame. */
   swimming = false;
   /** True while the local player is on a skateboard or bicycle (and which); set by the game each frame. */
@@ -132,6 +134,8 @@ export class TouchState {
       if (this.gas) moveZ = -1;
       if (this.brake) moveZ = 1;
       if (this.handbrake) buttons |= Buttons.Handbrake;
+      if (this.sub && this.rise) buttons |= Buttons.Rise;
+      if (this.sub && this.dive) buttons |= Buttons.Dive;
       // One thumb at the wheel: holding SHOOT brings the pistol out (aims) and fires; dragging the view aims it.
       if (this.tank) {
         if (this.fire) buttons |= Buttons.Fire;

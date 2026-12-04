@@ -131,6 +131,8 @@ export interface HudState {
   fuel?: number | undefined;
   /** Stopped at a pump: the name of the station. */
   pump?: string | undefined;
+  /** At a submarine's controls: how deep its keel is (m), shown where a car's fuel is. */
+  depth?: number | undefined;
   /** Flying: the readout over the bottom of the screen. */
   flight?: FlightView | undefined;
   /** With the mortar out: the range its aim is set to (m) and the shell's time of flight (s). */
@@ -235,6 +237,11 @@ export function flightLines(f: FlightView): { top: string; mode: string } {
 }
 
 /** The fuel line over the car's health bar: the tank, or the fill while stopped at a pump. */
+/** The submarine's depth gauge: whole metres under the surface, or SURFACED. Pure, for tests. */
+export function depthLabel(depth: number): string {
+  return depth < 0.5 ? 'SURFACED' : `DEPTH ${Math.round(depth)} M`;
+}
+
 export function fuelLabel(fuel: number, pump?: string): string {
   const pct = Math.max(0, Math.min(FUEL_FULL, fuel));
   if (pump) return pct >= FUEL_FULL ? `${pump.toUpperCase()} · TANK FULL` : `${pump.toUpperCase()} · FILLING ${Math.floor(pct)}%`;
@@ -422,9 +429,13 @@ export class Hud {
       this.carBar.style.width = `${(s.car! * 100).toFixed(1)}%`;
       this.car.classList.toggle('low', s.car! < 0.45);
     }
-    const fuel = car && s.fuel !== undefined && !s.flight;
+    const fuel = car && (s.fuel !== undefined || s.depth !== undefined) && !s.flight;
     this.fuel.style.display = fuel ? 'block' : 'none';
-    if (fuel) {
+    if (fuel && s.depth !== undefined) {
+      const text = depthLabel(s.depth);
+      if (text !== this.fuelText) this.fuel.textContent = this.fuelText = text;
+      this.fuel.classList.remove('low', 'empty');
+    } else if (fuel) {
       const text = fuelLabel(s.fuel!, s.pump);
       if (text !== this.fuelText) this.fuel.textContent = this.fuelText = text;
       this.fuel.classList.toggle('low', s.fuel! <= LOW_FUEL && !s.pump);

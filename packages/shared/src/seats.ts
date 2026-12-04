@@ -46,6 +46,12 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
     { kind: 'seat', at: [-0.5, 0.5, 2.3] },
     { kind: 'seat', at: [0.5, 0.5, 2.3] },
   ],
+  // The sub's pilot forward in the dome, two riders on the bench behind them (sub.ts).
+  [VehicleModel.Sub]: [
+    { kind: 'seat', at: [0, -0.85, -1.9] },
+    { kind: 'seat', at: [-0.5, -0.85, -0.6] },
+    { kind: 'seat', at: [0.5, -0.85, -0.6] },
+  ],
   [VehicleModel.Rib]: [
     { kind: 'stand', at: [0, -0.1, 1.45] },
     { kind: 'stand', at: [-0.42, -0.1, 2.35] },

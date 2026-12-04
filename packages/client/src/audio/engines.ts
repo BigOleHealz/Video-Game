@@ -40,6 +40,8 @@ export interface CarSound {
 export function boatKind(model: number | undefined): BoatEngine {
   if (model === VehicleModel.JetSki) return 'jetski';
   if (model === VehicleModel.Paloma) return 'inboard';
+  // The submarine's electric thrusters: the inboard's low hum is the nearest of the three.
+  if (model === VehicleModel.Sub) return 'inboard';
   return 'outboard';
 }
 const BOAT_RECORDING: Record<BoatEngine, string> = { inboard: 'engine-inboard', jetski: 'jetski-run', outboard: 'engine-outboard' };

@@ -1,7 +1,8 @@
 import { WindowHoles } from './window-holes';
 import type { GlassMap } from './glass';
 import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './movement';
-import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
+import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isSub, stepBoat } from './boat';
+import { SUB_KEEL, SUB_TOP, subRise, subSubmerged } from './sub';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
 import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
@@ -334,7 +335,8 @@ export class Simulation {
     for (const v of this.vehicles.values()) {
       if (!isBoat(v) || v.wrecked) continue;
       const s = boatSpec(v);
-      yield { x: v.x, z: v.z, yaw: v.yaw, halfWidth: s.halfWidth, halfLength: s.halfLength, keel: s.keel };
+      // A sub's keel goes down with it.
+      yield { x: v.x, z: v.z, yaw: v.yaw, halfWidth: s.halfWidth, halfLength: s.halfLength, keel: isSub(v) ? s.keel + (v.y - WATER_LEVEL) : s.keel };
     }
   }
 
@@ -843,8 +845,10 @@ export class Simulation {
     if (v && v.driver === id && isBoat(v)) {
       // An empty tank: the helm still answers, the screw doesn't.
       const throttle = v.fuel === 0 ? 0 : -input.moveZ;
-      stepBoat(v, { throttle, steer: input.moveX }, dt, this.physics, this.hooks);
-      stepFuel(v, throttle, dt, true);
+      // The sub's ballast answers the swim buttons (Space up, C down); it runs on batteries, not the tank.
+      const rise = isSub(v) ? subRise(!!(input.buttons & Buttons.Rise), !!(input.buttons & Buttons.Dive)) : 0;
+      stepBoat(v, { throttle, steer: input.moveX, ...(rise ? { rise } : {}) }, dt, this.physics, this.hooks);
+      if (!isSub(v)) stepFuel(v, throttle, dt, true);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
@@ -1070,6 +1074,8 @@ export class Simulation {
       // aircraft only standing on the ground beside them.
       const air = isAircraft(v);
       if (air && (airborne(v) || Math.abs(v.y - p.y) > 1.5)) continue;
+      // A sub under the water: a diver beside its hull, at its depth.
+      if (isSub(v) && (p.y < v.y - SUB_KEEL - 2 || p.y > v.y + SUB_TOP + 0.6)) continue;
       const d = isBoat(v) ? hullDistance(v, p.x, p.z) : air ? aircraftDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - landShape(v).halfLength;
       const reach = isBoat(v) ? boatSpec(v).boardRange : air ? aircraftSpec(v).boardRange : landShape(v).boardRange;
       if (d > reach || (!isBoat(v) && inWater(p))) continue;
@@ -1318,6 +1324,12 @@ export class Simulation {
   /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. A passenger goes over their own side. */
   private leaveBoat(p: SimPlayer, v: VehicleState, seat = 0): void {
     const out = seat ? seatExit(v, seat) : boatExitPoint(v);
+    // Out of a sub under the water: locked out beside the hull at its depth, swimming, with a full breath.
+    if (isSub(v) && subSubmerged(v)) {
+      startSwimming(p, out.x, out.z);
+      p.y = Math.fround(Math.min(p.y, v.y - SUB_KEEL * 0.5));
+      return;
+    }
     const lands = this.layout.lands;
     if (onLand(this.layout, out.x, out.z, 0) || onLandOrWall(lands, out.x, out.z)) {
       // On (or over) the seawall: step down onto the land behind it, clear of the wall.

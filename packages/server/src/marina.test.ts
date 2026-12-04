@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BOAT_ID_BASE, boatSpec, Buttons, CITY, FUEL_DOCK, FUEL_FULL, fuelOf, fuelSiteAt, initPhysics, MARE_BERTHS, MARINA_BERTHS, MAX_HEALTH, onLandOrWall, PUMP_RATE, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, VehicleModel, BOAT_WRECK_TICKS, TICK_DT, WRECK_RESPAWN_TICKS, type Mooring } from '@game/shared';
+import { BOAT_ID_BASE, boatSpec, Buttons, CITY, FUEL_DOCK, FUEL_FULL, fuelOf, fuelSiteAt, initPhysics, MARE_BERTHS, MARINA_BERTHS, MAX_HEALTH, onLandOrWall, PUMP_RATE, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, SUB_BERTHS, SUB_DEPOSIT, SUB_FEE, VehicleModel, BOAT_WRECK_TICKS, TICK_DT, WRECK_RESPAWN_TICKS, type Mooring } from '@game/shared';
 import { Room } from './room';
 import { RETURN_SECONDS } from './marina';
 
@@ -114,11 +114,11 @@ function atRentals(cash: number) {
 describe('East Quay rental dock and fuel dock', () => {
   it('moors two rental boats afloat and clear of the club boats, with room at the fuel dock', () => {
     const room = new Room(CITY, { traffic: 0, peds: 0 });
-    expect(room.marina.rentalBoats.size).toBe(RENTAL_BERTHS.length);
+    expect(room.marina.rentalBoats.size).toBe(RENTAL_BERTHS.length + SUB_BERTHS.length);
     expect(room.marina.attendantId).toBeGreaterThan(0);
     // Every moored hull at its own size, and a cruiser (the longest hull) lying at the fuel dock bow west, as boxes.
-    const boxes: Mooring[] = [...MARINA_BERTHS, ...RENTAL_BERTHS, { x: FUEL_DOCK.x, z: FUEL_DOCK.z, yaw: Math.PI / 2, model: VehicleModel.Paloma }];
-    for (const b of [...MARINA_BERTHS, ...RENTAL_BERTHS]) {
+    const boxes: Mooring[] = [...MARINA_BERTHS, ...RENTAL_BERTHS, ...SUB_BERTHS, { x: FUEL_DOCK.x, z: FUEL_DOCK.z, yaw: Math.PI / 2, model: VehicleModel.Paloma }];
+    for (const b of [...MARINA_BERTHS, ...RENTAL_BERTHS, ...SUB_BERTHS]) {
       const moored = [...room.sim.vehicles.values()].find((v) => v.x === b.x && v.z === b.z)!;
       expect(moored.model).toBe(b.model);
     }
@@ -159,6 +159,31 @@ describe('East Quay rental dock and fuel dock', () => {
     expect(room.state(p.id)!.vehicle).toBe(0);
     expect(room.economy.cash(p.id)).toBe(300 - RENTAL_FEE);
     expect(room.marina.hirer(boat)).toBe(0);
+  });
+
+  it('hires the submarine at its own price from the jetty head, and returns its deposit at its berth', () => {
+    const room = new Room(CITY, { police: true, traffic: 0, peds: 0, cruisers: false });
+    const p = room.addPlayer();
+    room.economy.give(p.id, 1000, 'test');
+    const berth = SUB_BERTHS[0]!;
+    room.sim.setPlayer(p.id, { x: 97, y: 0, z: berth.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.step();
+    let seq = 1;
+    const use = () => {
+      for (const buttons of [Buttons.Use, 0]) {
+        room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons }]);
+        room.step();
+      }
+    };
+    const sub = [...room.marina.rentalBoats].find((id) => room.sim.spawns.get(id)!.model === VehicleModel.Sub)!;
+    expect(sub).toBeDefined();
+    use();
+    expect(room.state(p.id)!.vehicle).toBe(sub);
+    expect(room.economy.cash(p.id)).toBe(1000 - SUB_FEE - SUB_DEPOSIT);
+    expect(room.marina.hirer(sub)).toBe(p.id);
+    use();
+    expect(room.state(p.id)!.vehicle).toBe(0);
+    expect(room.economy.cash(p.id)).toBe(1000 - SUB_FEE);
   });
 
   it('keeps the deposit for a boat left out on the water', () => {
