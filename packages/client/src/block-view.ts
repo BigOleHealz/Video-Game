@@ -173,6 +173,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   const rect = (x0: number, x1: number, z0: number, z1: number, y: number) => groundRect(x0, x1, z0, z1, y, decks);
   const geometries: THREE.BufferGeometry[] = [];
   const add = (parts: THREE.BufferGeometry[], material: THREE.Material, name: string) => {
+    if (!parts.length) return;
     const merged = mergeGeometries(parts);
     for (const p of parts) p.dispose();
     geometries.push(merged);
