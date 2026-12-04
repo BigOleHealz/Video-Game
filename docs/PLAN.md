@@ -619,6 +619,103 @@ Four pockets are always on screen (bottom centre, replacing the ammo readout), a
 - Draw from the holster (`client/src/draw-pose.ts`): on a switch the weapon starts where its holster wears it (the long guns slung across the back, tubes up the right shoulder, pistols muzzle-down on the right hip, the remote at the left wrist, charges in a chest pouch) and comes up into the hold over 0.45 s, the right hand on it first and the left joining past halfway. Every player sees it (it runs off the weapon change in snapshots). `__game.drawAge` freezes it for screenshots. Throwables keep their own pose.
 - Ammo on every card: the snapshot carries the recipient's own magazine counts that changed (a mags section after the drones, protocol 114, `room.magsFor`), so each tile shows its rounds (fuel as a percentage, spares after a slash in zombie rooms) and the lit card reads "SHOTGUN · 5 / 5".
 
+### Submarine and diver scooter (spec, not approved to build)
+
+The owner's ask from 2026-12-04: a vehicle for going deep fast, so the far dive sites are worth the trip. Specced first; nothing here is built until the owner says go.
+
+**The problem it solves.** Everything worth diving to is 300 to 420 m from the East Quay rental desk (93, -426): the shipwreck (-60, -680) about 300 m, the bubble vents about 320 m, the debris field and sunken plane (east of the shelf, z -205) about 300 m, the Arches (west wall) about 410 m. A finned diver swims 4.3 m/s (`SWIM_SPEED` × `FIN_BOOST`), so that's 70 to 100 s of holding W each way, and a boat gets you over the site but not down to it.
+
+**Recommendation: build both, scooter first.** They do different jobs and the scooter is much cheaper.
+- The **diver scooter** (a handheld DPV, like a Seabob) is solo, rides on the swim simulation we already have, fits through the wreck's corridors, the Arches' tunnel and the planned cave system, and costs almost nothing on the server. It alone fixes the "too far" problem.
+- The **submarine** is the multiplayer showpiece: three seats, a dome you see your friends through, floodlights in the dark at 59 m, and a diver taxi (lock out at the site, swim in, climb back aboard). It's a new kind of vehicle (true 3D movement under water), so it's three to four times the work.
+
+#### S1. Diver scooter
+
+**What it is.** A yellow handheld scooter, bought once as gear (like scuba, `shared/gear.ts`) at the East Quay rental desk. Like the scuba set it comes out by itself in the water and stows on land; the gear switch (U, or the gear button on a phone) turns it off. Price $600 (tunable in `GEAR_INFO`).
+
+**Handling** (in `shared/swim.ts`, so prediction and the server already match):
+- Holding the motor pulls the diver along the camera's aim, pitch included, at **8 m/s** under water (about twice a sprinting swimmer; a real Seabob does about 5.5 m/s), reaching it in about 1.5 s, and 5 m/s across the surface. Letting go coasts to swimming speed over about a second.
+- Steering is the camera, as swimming is now; the swimmer's body already pitches toward the dive direction (#697) and lies flat behind the scooter.
+- Rise and dive (the swim buttons) still work, added to the aim.
+- **Battery:** 4 minutes of motor time, shown as a bar beside the air gauge. It recharges at the rental desk or the East Quay fuel dock, and slowly (a tenth of the rate) while stowed on land. An empty scooter just stops pulling; it never strands you, since you can still swim.
+- While the motor runs both hands are on it: no firing. Let go and the speargun works as now.
+- Without scuba you still have only 25 s of breath, so the scooter makes scuba the natural pairing without forcing it.
+
+**Controls.**
+- Desktop: hold Sprint (Shift) under water to run the motor. No new keys.
+- Phone: the left floating joystick steers as it does for swimming; a **SCOOT** hold button takes SPRINT's place while the scooter is out (`touch-controls.ts`), and prompts go through `input-hints.ts`.
+
+**Collision.** It is still a swimmer, so it uses the swimmer's collision: seabed, drop-off rocks (`rockTopY`), the wreck's decks and deckheads (`wreckFloorY`, `wreckCeilingY`) and the Arches. One fix is needed: at 8 m/s a 30 Hz step is 0.27 m, close to the wreck's 0.3 m shell plating, so the swim move substeps (at most 0.15 m a step) when it's faster than a swimmer. A unit test drives a scooter into every wreck wall at full speed.
+
+**Multiplayer.** Solo, one rider. Others see it: two bits in the snapshot's swim flags (scooter out, motor on) for the model, the spinning prop and its bubble trail. That's a protocol bump with a round-trip test. Towing a second diver (they grab your fins) is an open question below.
+
+**Server cost.** Nothing measurable: the same swim step, plus a battery number per player on the `PlayerState` (per session, not saved; owning the scooter goes through the gear locker like scuba).
+
+**Assets and perf.**
+- Model: "Sea Scooter yellow" by ivomiguelratinho on Sketchfab, CC BY, 9.5k triangles, game-ready (https://sketchfab.com/3d-models/sea-scooter-yellow-5211b09ea3c54fdeb94e65499b423e24). Simplify to about 4k (LOD0) and 1k (LOD1), 512 px textures.
+- Loads on first sight or first purchase, never in the first download (Medium first download unchanged).
+- Drawn within 60 m only, held by divers who are already under the water's view cull, so it adds nothing at the Low perf positions. Under 2 draws each.
+- Sound: an electric whine pitched by speed and a bubble wash, CC0 (freesound) or recorded clips, credited in `CREDITS.md`.
+
+**Size:** small. One PR, about 2 to 3 days of thread work: swim changes + tests, gear entry, client model and prop, HUD battery bar, touch button, sound, screenshots in the real game.
+
+#### S2. Submarine
+
+**What it is.** A small three-person submersible with a clear dome at the front, a tourist and research sub like a Triton 3300/3. Hired at a new berth on the East Quay marina jetty, on the same rules as the jet ski rentals (`server/src/marina.ts`): **$250 fee plus a $500 deposit** on boarding, the deposit back when you bring it within 10 m of the berth, taking it without paying counts as theft seen by the attendant, and an abandoned sub returns to its berth after 180 s with nobody near. One sub per room by default (a `Room` option, `subs`), more for bigger rooms.
+
+**Handling** (new `shared/sub.ts`, beside `boat.ts` and `heli.ts`; ported style, not physics-engine driven):
+- Top speed **7 m/s** (about 14 kn; a real tourist sub does 3 kn, which would make this pointless), astern 2 m/s, reaching full speed in about 5 s. The shipwreck is about 45 s from the marina.
+- Yaw from the stick, rate settling like a boat's rudder but with no speed needed (thrusters turn it on the spot).
+- **Depth** is ballast plus planes: rise and dive set a vertical speed up to 2.5 m/s, and at speed the bow pitches up to 20 degrees toward it. Let go and it holds depth (neutral buoyancy), which is what makes it easy to drive.
+- At the surface it floats with the dome just out, rolling with the swell like the boats (`bay-water` `heightAt`), so you can board from the jetty or a boat. It can go anywhere the sea goes, down to the deepest floor (`DEEP_DEPTH`, about 59 m). No crush depth: the whole sea is the play space.
+- Soft bumps on the seabed, rocks and wrecks: speed along the contact normal is killed and the hull scrapes (sound, sparks of silt), no damage under 4 m/s.
+
+**Controls.**
+- Desktop: W/S throttle, A/D turn, Space rise, C dive (the swim keys, so a diver already knows them), mouse orbits the camera, F toggles the floodlights, E to get out.
+- Phone: left joystick (throttle and turn, as boats drive now), the RISE and DIVE buttons the swimmer has, a LIGHTS button and EXIT. Right half drags the camera.
+- Camera: third person behind and above. A **dome view** (from the pilot's eye, looking out through the glass) toggles with the view key; it's the money shot with the mantas and the whale shark, and cheap because the hull's own interior is the dome cockpit only.
+
+**Seats.**
+- Seat 1 pilots. Seat 2 runs the **searchlight** (aims a narrow beam with the camera; the pilot's floods are wide and short) and has a sonar ping that marks nearby finds and sea life on the HUD for a few seconds. Seat 3 rides and looks. The holster selector stays off in the sub (no weapons).
+- Seats go through the existing vehicle seat path (aircraft already have several seats), sized from the vehicle, not a player count.
+- **Getting out under water:** E locks you out as a swimmer just behind the dome, with scuba on if you own it (and full breath if not). Swim back within 2 m of the hatch and E climbs back in. This makes the sub a diver taxi to the wreck, the vents and the caves.
+- Inside, breath refills. A sub that's destroyed (see below) dumps everyone into the water at its depth.
+
+**Collision.** The sub is about 5 m long and 2.5 m wide: a capsule in `shared/sub.ts`.
+- Seabed (`seabedY`, `deepSeabedY`), drop-off rocks and outcrops (`rockTopY`), the Arches' rock (coarse boxes from `ARCH_BOUNDS` plus the existing arch floor and ceiling queries), the wreck's hull from outside (coarse boxes from `shipwreck.ts`'s dimensions), the debris field's plane and containers, bridge piers and columns, quay walls, and other hulls (boats and subs) with the soft impulse boats use.
+- **It is too big to enter the wreck, the Arches' tunnel or the caves on purpose.** The sub gets you there; the scooter or your fins get you in. The cave thread should leave its entrances under 2.5 m.
+- Sea life swims around it (the fish already avoid obstacles by distance); sharks can bump it but not bite through.
+
+**Damage and police.** It has health like the boats. Explosives (RPG, grenades, C4, mines, aircraft rockets) and rams damage it; bullets from above don't reach it once its dome is 1.5 m under. Destroyed, it sinks as a wreck and clears after the usual wreck timer. Under water it's hidden from police like a diver (`HIDDEN_DEPTH`), which makes it a natural tool for the drug-drop smuggling run (a hook for that thread, not built here).
+
+**Lighting.** No new lights joining the scene (the point-light pool rule; `lightKeyChanges` must stay 0). The floods and the searchlight are emissive lenses plus an additive beam cone drawn in water fog, like the car headlamps (`car-lights.ts`); on High the nearest sub's searchlight gets the one pooled spot, as the nearest car's headlight does now. Below about 30 m the water's absorption already darkens the scene, so the beams carry the look.
+
+**Netcode.** A `VehicleState` with `model` = `VehicleModel.Sub` (11), predicted for the pilot like boats and aircraft. It needs `y`, `vy` and pitch on the wire, which aircraft already send, so it reuses those fields and their quantisation. Protocol bump with a round-trip test, a Playwright test with two clients (one pilots down to the wreck, the other rides in seat 2 and sees the same depth without snapback), and the `full-ci` label.
+
+**Server cost.** One more vehicle. Parked or empty it is static and costs nothing; driven, one step is the handling math plus about six cheap analytic or grid lookups (seabed, rocks, coarse boxes). Estimated under 0.05 ms a tick, to be measured with `pnpm perf:server` before merging, since the 0.5 CPU tick is a hard budget.
+
+**Assets and perf.**
+- Model, first choice: "Atlantic Explorer Submarine" by JosephWPugsley on Sketchfab, CC BY, 120k triangles (https://sketchfab.com/3d-models/atlantic-explorer-submarineglb-f1645a6ec3b54e81aed7b2c105cdd6e2): a yellow research sub with a front dome, floodlights and a roll cage, which reads well in murky water. Fallback: "Submarine" by IrisProcess, CC BY, 89k (closed hull, no dome, so no dome view). Both need a look in the real game before choosing.
+- Cut to about 20k triangles LOD0, 6k LOD1, 1.5k LOD2; strip everything inside except the dome cockpit; three materials (hull, glass, emissive lamps) so it's 3 draws; 1k textures as KTX2.
+- Lazy: it loads when the camera comes within 150 m of a sub, never in the first download. Medium first download unchanged (only about 0.65 MB of headroom is left, so this matters).
+- **Low triangles:** the berth is on the East Quay jetty, so the perf positions that see the marina could see it. On Low it draws LOD2 (1.5k) past 40 m and nothing past the marine draw distance, so the worst Low view gains at most about 1.5k. `perf/slice.spec.ts` is re-run with the sub parked to prove it.
+- Rider: the seated pose the boats use, placed in the dome; hidden in seats the glass doesn't show.
+- Sound: a thruster hum pitched by throttle, a ballast blow on a fast rise, hull scrape, and the sonar ping. CC0 sources, credited.
+- The water hull mask (`water/hull-mask.ts`) covers it at the surface so the sea doesn't draw inside the dome.
+
+**Size:** medium to large. Two or three PRs, about a week of thread work: (a) `sub.ts` handling, collision and tests; (b) server berth, rental, seats, lock-out, damage, protocol, e2e; (c) client model, lights, dome view, HUD, touch controls, sound, perf checks and screenshots.
+
+#### Open questions for the owner
+
+1. **Buy or rent the scooter?** Specced as bought once ($600) like scuba. Renting ($40 plus deposit, back at the desk) fits the jet skis but is a chore for a small tool. Recommended: buy.
+2. **Speeds.** Scooter 8 m/s and sub 7 m/s are game speeds, two to five times the real ones. The jet ski precedent (36 m/s) says fast is fine; say if you want them faster.
+3. **One sub per room** to start, or one per four players?
+4. **Weapons on the sub.** Specced unarmed. A torpedo or a harpoon would make it a combat vehicle and invite sub-versus-boat fights; that's a bigger balance question, so it's left out.
+5. **Towing a buddy on the scooter.** A second diver could hold on (both move at 6 m/s). Cheap to add later; left out of S1.
+6. **Zombie rooms.** Both are specced for every room; say if zombie rooms should skip the sub.
+
+**Build order if approved:** S1 scooter (one PR), then S2a, S2b, S2c. S1 is independent of the cave and smuggling threads; S2's collision rule (nothing over 2.5 m wide fits a cave or the wreck) should be agreed with the cave thread before either merges.
+
 ## Risks
 
 | Risk | Why it matters | What we do |
