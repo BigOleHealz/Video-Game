@@ -1,7 +1,9 @@
 import { WindowHoles } from './window-holes';
 import type { GlassMap } from './glass';
 import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './movement';
-import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, stepBoat } from './boat';
+import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isSub, stepBoat, subDeep, subDepth } from './boat';
+import { SUB_FLOAT, SUB_HATCH, SUB_HATCH_REACH } from './sub';
+import { fromCarFrame } from './car-glass';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
 import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
@@ -331,7 +333,8 @@ export class Simulation {
     for (const v of this.vehicles.values()) {
       if (!isBoat(v) || v.wrecked) continue;
       const s = boatSpec(v);
-      yield { x: v.x, z: v.z, yaw: v.yaw, halfWidth: s.halfWidth, halfLength: s.halfLength, keel: s.keel };
+      // (The sub's keel goes down with her.)
+      yield { x: v.x, z: v.z, yaw: v.yaw, halfWidth: s.halfWidth, halfLength: s.halfLength, keel: s.keel - (isSub(v) ? subDepth(v) : 0) };
     }
   }
 
@@ -839,7 +842,9 @@ export class Simulation {
     if (v && v.driver === id && isBoat(v)) {
       // An empty tank: the helm still answers, the screw doesn't.
       const throttle = v.fuel === 0 ? 0 : -input.moveZ;
-      stepBoat(v, { throttle, steer: input.moveX }, dt, this.physics, this.hooks);
+      // The sub rises and dives on the swimmer's keys (Space and C, or RISE and DIVE).
+      const rise = isSub(v) ? (input.buttons & Buttons.Rise ? 1 : 0) - (input.buttons & Buttons.Dive ? 1 : 0) : 0;
+      stepBoat(v, { throttle, steer: input.moveX, rise }, dt, this.physics, this.hooks);
       stepFuel(v, throttle, dt, true);
       p.x = v.x;
       p.y = v.y;
@@ -963,7 +968,8 @@ export class Simulation {
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
-      if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+      // A wreck has no box, and nor has the sub down where the surface's hulls pass over her (boat.ts subDeep).
+      if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked && !subDeep(v));
       this.syncFlat(v);
       if (isAircraft(v)) {
         if (v.driver === 0 && aircraftActive(v)) stepAircraft(v, NO_PILOT, dt, false, this.physics, this.hooks, this.layout.bounds);
@@ -1063,6 +1069,8 @@ export class Simulation {
       // aircraft only standing on the ground beside them.
       const air = isAircraft(v);
       if (air && (airborne(v) || Math.abs(v.y - p.y) > 1.5)) continue;
+      // The sub is boarded at her hatch: from the jetty or the water while she floats, by a diver beside her when she's down.
+      if (isSub(v) && Math.abs(v.y - SUB_FLOAT + SUB_HATCH.y - p.y) > SUB_HATCH_REACH) continue;
       const d = isBoat(v) ? hullDistance(v, p.x, p.z) : air ? aircraftDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - landShape(v).halfLength;
       const reach = isBoat(v) ? boatSpec(v).boardRange : air ? aircraftSpec(v).boardRange : landShape(v).boardRange;
       if (d > reach || (!isBoat(v) && inWater(p))) continue;
@@ -1310,7 +1318,15 @@ export class Simulation {
 
   /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. A passenger goes over their own side. */
   private leaveBoat(p: SimPlayer, v: VehicleState, seat = 0): void {
-    const out = seat ? seatExit(v, seat) : boatExitPoint(v);
+    if (isSub(v) && subDepth(v) > 1) {
+      // Locked out under water: a swimmer just over the hatch, at her depth.
+      const [x, , z] = fromCarFrame(v, SUB_HATCH.x, 0, SUB_HATCH.z);
+      startSwimming(p, x, z);
+      p.y = Math.fround(Math.min(p.y, v.y - SUB_FLOAT + SUB_HATCH.y + 0.25));
+      return;
+    }
+    // Everyone leaves the sub by her one hatch, to port (the jetty's side at her berth).
+    const out = seat && !isSub(v) ? seatExit(v, seat) : boatExitPoint(v);
     const lands = this.layout.lands;
     if (onLand(this.layout, out.x, out.z, 0) || onLandOrWall(lands, out.x, out.z)) {
       // On (or over) the seawall: step down onto the land behind it, clear of the wall.

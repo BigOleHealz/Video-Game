@@ -3,7 +3,7 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
 import { AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, seabedY, seabedOutcrops, swimFloor, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets } from '@game/shared';
-import { isSwimming, swimDepth, UNDERWATER, TANK_AIR, tankAirOf, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
+import { isSub, subDepth, isSwimming, swimDepth, UNDERWATER, TANK_AIR, tankAirOf, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
@@ -3677,6 +3677,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const touchGunner = !!predictor?.vehicle && !!doorGun(predictor.vehicle, predictor.state?.seat);
     input.touch.driveBy = input.touch.driving && !input.touch.tank && !input.touch.himars && !!selfSnap && (touchGunner || driveByWeapon(selfSnap.weapon, selfSnap.owned ?? 0) !== null);
     input.touch.swimming = !!predictor?.state && inWater(predictor.state);
+    input.touch.sub = input.touch.driving && !!predictor?.vehicle && isSub(predictor.vehicle);
     input.touch.stance = predictor?.state ? stanceOf(predictor.state) : 0;
     const myRide = predictor?.state?.ride ? sim.rides.get(predictor.state.ride) : undefined;
     input.touch.riding = !!predictor?.state?.ride;
@@ -5484,7 +5485,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     approachStinger(camera.position.x, camera.position.z);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
-    bay?.setHulls(withBoatPose(boatPoses).filter((v) => !v.wrecked || marine.afloatWreck(v.id)).map(waterlineFootprint), camera.position);
+    bay?.setHulls(withBoatPose(boatPoses).filter((v) => (!v.wrecked || marine.afloatWreck(v.id)) && !(isSub(v) && subDepth(v) > 1.2)).map(waterlineFootprint), camera.position);
     causeway?.setNight(world.night);
     baseView?.setNight(world.night);
     // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.

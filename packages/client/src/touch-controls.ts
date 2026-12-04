@@ -69,6 +69,8 @@ export class TouchState {
   pick: number | undefined;
   /** True while the local player is in the water; set by the game each frame. */
   swimming = false;
+  /** True while aboard the research sub: RISE and DIVE show beside the throttle. Set by the game each frame. */
+  sub = false;
   /** True while the local player is on a skateboard or bicycle (and which); set by the game each frame. */
   riding = false;
   board = true;
@@ -132,6 +134,9 @@ export class TouchState {
       if (this.gas) moveZ = -1;
       if (this.brake) moveZ = 1;
       if (this.handbrake) buttons |= Buttons.Handbrake;
+      // The sub: RISE and DIVE, as a swimmer has them.
+      if (this.sub && this.rise) buttons |= Buttons.Rise;
+      if (this.sub && this.dive) buttons |= Buttons.Dive;
       // One thumb at the wheel: holding SHOOT brings the pistol out (aims) and fires; dragging the view aims it.
       if (this.tank) {
         if (this.fire) buttons |= Buttons.Fire;

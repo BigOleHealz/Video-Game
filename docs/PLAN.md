@@ -703,6 +703,16 @@ The owner's ask from 2026-12-04: a vehicle for going deep fast, so the far dive 
 - Sound: a thruster hum pitched by throttle, a ballast blow on a fast rise, hull scrape, and the sonar ping. CC0 sources, credited.
 - The water hull mask (`water/hull-mask.ts`) covers it at the surface so the sea doesn't draw inside the dome.
 
+**Status (`sub-model`): she is in the world and can be boarded, driven, dived and locked out of. Not yet seen in a browser.** The owner's calls changed the spec above:
+- **Six seats** (the pilot in the dome, five behind), so the hull is about 7.5 m long and 3.9 m wide over the thruster guards.
+- **Modelled in code** (`client/src/sub-model.ts`, from the numbers in `shared/sub.ts`), not the Sketchfab model: three draws, about 18k, 6k and 1.5k triangles at the three levels of detail, nothing to download.
+- **Her own dock:** a timber finger south off the East Quay jetty (`SUB_DOCK` in `world/city.ts`), the sub along its west face, bow to the open bay. The jetty's own faces had no berth she could turn out of.
+- **She is a boat** (`VehicleModel.Sub`, `SUB` in `shared/boat.ts`) that can leave the surface, so seats, boarding, fuel, snapshots and prediction are the boats'. Space and C (RISE and DIVE on a phone, in a `sub` touch layout) change depth at 2.5 m/s; she holds depth when they are let go, pitches up to 20 degrees under way, and turns on the spot. No wire change: `y` and `pitch` already ride in the vehicle record.
+- **Collision:** afloat she is any boat. Deeper than 3 m (`SUB_DEEP`) her box is off, so surface traffic passes over her, and she is stopped by the shore, the bay's edge and a rise in the bottom steeper than 0.8 m. Her floor is the seabed, the drop-off's rocks, the wreck's top and the Arches' top, so she goes over those, never in.
+- **Lock-out:** Use under water puts the diver over the hatch as a swimmer at her depth; Use within 3.2 m of the hatch's height boards again.
+- **Free to board for now.** Still to do: the hire (fee, deposit, return to the berth), damage rules of her own, the second seat's searchlight and sonar, the dome view, beam cones for the floods, sound, a key hint for rise and dive, the two-client e2e, a perf run with her parked, and screenshots in the real game.
+- Found on the way: adding a land reshuffles where manatee groups live, and one new home showed a manatee wedged in a shore corner for good (its dodge was undone between its every-third-tick looks ahead). Fixed in `server/marine.ts`; the "stays in open water" test fails without it.
+
 **Size:** medium to large. Two or three PRs, about a week of thread work: (a) `sub.ts` handling, collision and tests; (b) server berth, rental, seats, lock-out, damage, protocol, e2e; (c) client model, lights, dome view, HUD, touch controls, sound, perf checks and screenshots.
 
 #### Open questions for the owner

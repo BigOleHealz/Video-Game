@@ -212,6 +212,8 @@ const CALF_NURSE = { x: 0.75, z: -0.45, y: 0.05 };
 
 export interface Animal {
   id: number;
+  /** The way it last turned from a closed way ahead (+1 or -1), kept between a manatee's looks ahead; 0 with the way open. */
+  dodge?: number;
   species: Species;
   phase: MarinePhase;
   x: number;
@@ -974,6 +976,13 @@ export class Marine {
         if (side) break;
       }
       turn = (side || 1) * turnRate * 1.5 * TICK_DT;
+      speed = Math.min(speed, 1);
+      a.dodge = side || 1;
+    } else if (glance) a.dodge = 0;
+    else if (a.dodge) {
+      // Between a manatee's looks ahead it keeps the turn its last look chose. Turning back to its goal on those ticks
+      // undid more of the turn than each look made, and one nosed into a corner of the shore stayed there for good.
+      turn = a.dodge * turnRate * 1.5 * TICK_DT;
       speed = Math.min(speed, 1);
     }
     a.yaw = wrap(a.yaw + turn);

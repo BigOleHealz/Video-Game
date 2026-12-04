@@ -1,8 +1,12 @@
 import type { PhysicsWorld } from './physics';
 import { clearanceAt, type Bridge } from './bridge';
 import type { DriveInput, VehicleHooks, VehicleState } from './vehicle';
-import { seabedY, WATER_LEVEL } from './water';
+import { inBay, onLandOrWall, seabedY, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
+import { rockTopY } from './drop-off-rocks';
+import { wreckFloorY } from './shipwreck';
+import { ARCH_BOUNDS, nearArches } from './sea-arches';
+import { SUB_CLEARANCE, SUB_DEEP, SUB_FLOAT, SUB_HATCH, SUB_PITCH, SUB_SIZE, SUB_STEP, SUB_VERTICAL } from './sub';
 
 /**
  * Boats. The helm is the old game's water-helm.js: the throttle chases a target speed (ahead or
@@ -17,7 +21,7 @@ import type { Land } from './world/block';
  */
 
 /** Land and sea vehicle kinds. Humvee and Tank are land vehicles on the car path (armor.ts); 7 and up are aircraft. */
-export const VehicleModel = { Cheetah: 0, Paloma: 1, JetSki: 2, Speedboat: 3, Rib: 4, Humvee: 5, Tank: 6, Apache: 7, BlackHawk: 8, F35B: 9, Himars: 10 } as const;
+export const VehicleModel = { Cheetah: 0, Paloma: 1, JetSki: 2, Speedboat: 3, Rib: 4, Humvee: 5, Tank: 6, Apache: 7, BlackHawk: 8, F35B: 9, Himars: 10, Sub: 11 } as const;
 
 export interface BoatSpec {
   halfWidth: number;
@@ -61,6 +65,8 @@ export interface BoatSpec {
   coast?: number;
   lean?: number;
   attitude?: number;
+  /** A hull that turns on its thrusters (the submersible): the yaw rate at full helm (rad/s), whatever her speed. */
+  pivot?: number;
 }
 
 /**
@@ -185,7 +191,39 @@ export const RIB: BoatSpec = {
   exitSide: 1,
 };
 
+/**
+ * The research submersible (sub.ts has her shape and seats): 7 m/s ahead (a real one does 3 kn, which would make the
+ * dive sites no nearer), reaching it in about five seconds, and turning on the spot on her thrusters. She is a boat
+ * that can also leave the surface: `rise` in her helm's input takes her down and up (stepBoat).
+ */
+export const SUB: BoatSpec = {
+  halfWidth: SUB_SIZE.halfWidth,
+  halfLength: (SUB_SIZE.ahead + SUB_SIZE.astern) / 2,
+  halfHeight: (SUB_SIZE.below + SUB_HATCH.y) / 2,
+  centre: WATER_LEVEL - SUB_FLOAT + (SUB_HATCH.y - SUB_SIZE.below) / 2,
+  keel: WATER_LEVEL - SUB_FLOAT - SUB_SIZE.below,
+  ahead: 7,
+  astern: 2,
+  thrust: 1.4,
+  brake: 3,
+  drag: 0.9,
+  dragSpeed: 0.15,
+  rudder: 0,
+  flow: 1,
+  response: 2.5,
+  grip: 2.5,
+  trim: 0,
+  heel: 0.012,
+  maxHeel: 0.1,
+  attitude: 1.6,
+  pivot: 0.75,
+  airDraft: SUB_SIZE.above - SUB_FLOAT,
+  boardRange: 1.6,
+  exitSide: 1.3,
+};
+
 const BOATS: Record<number, BoatSpec> = {
+  [VehicleModel.Sub]: SUB,
   [VehicleModel.Paloma]: PALOMA,
   [VehicleModel.JetSki]: JET_SKI,
   [VehicleModel.Speedboat]: SPEEDBOAT,
@@ -193,6 +231,43 @@ const BOATS: Record<number, BoatSpec> = {
 };
 
 export const isBoat = (v: Pick<VehicleState, 'model'>): boolean => !!v.model && v.model in BOATS;
+export const isSub = (v: Pick<VehicleState, 'model'>): boolean => v.model === VehicleModel.Sub;
+/** How far under the waterline the sub's origin is (0 afloat). */
+export const subDepth = (v: Pick<VehicleState, 'y'>): number => Math.max(0, WATER_LEVEL - v.y);
+/** Down where surface traffic passes over her (sub.ts SUB_DEEP). */
+export const subDeep = (v: Pick<VehicleState, 'model' | 'y'>): boolean => isSub(v) && subDepth(v) > SUB_DEEP;
+
+/**
+ * The lowest the sub's origin can be with her hull at (x, z) heading `yaw`: the highest of the seabed, the drop-off's
+ * rocks, the shipwreck and the Arches' rock under her bow, middle and stern, plus her draft. She goes over the wreck
+ * and the Arches, never into them: both are far too tight for her.
+ */
+export function subFloor(lands: readonly Land[], x: number, z: number, yaw: number): number {
+  const reach = SUB.halfLength * GROUND_POINTS;
+  const fx = -Math.sin(yaw) * reach;
+  const fz = -Math.cos(yaw) * reach;
+  let top = -Infinity;
+  for (const k of [-1, 0, 1]) {
+    const px = x + fx * k;
+    const pz = z + fz * k;
+    top = Math.max(top, seabedY(lands, px, pz), rockTopY(lands, px, pz));
+    top = Math.max(top, wreckFloorY(px, pz, Infinity, SUB.halfWidth));
+    if (nearArches(px, pz, SUB.halfWidth)) top = Math.max(top, ARCH_BOUNDS.y1);
+  }
+  return top + (WATER_LEVEL - SUB.keel) + SUB_CLEARANCE;
+}
+
+/** The sub's own way through deep water: she stops at the shore, the bay's edge and a rise in the bottom too steep to ride up. */
+function subBlocked(lands: readonly Land[], x: number, z: number, yaw: number, y: number): boolean {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  for (const [l, w] of HULL_POINTS) {
+    const px = x + w * SUB.halfWidth * c - l * SUB.halfLength * s;
+    const pz = z - w * SUB.halfWidth * s - l * SUB.halfLength * c;
+    if (!inBay(px, pz, 1) || onLandOrWall(lands, px, pz)) return true;
+  }
+  return subFloor(lands, x, z, yaw) > y + SUB_STEP;
+}
 export const boatSpec = (v: Pick<VehicleState, 'model'>): BoatSpec => BOATS[v.model ?? -1] ?? PALOMA;
 
 /** Most skid angle, rad (the old helm's ±0.14). */
@@ -280,7 +355,7 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
 
   // Off the throttle a jet ski has only the water's own bite: steering goes soft and the stern steps out and keeps going.
   const power = spec.coast === undefined ? 1 : spec.coast + (1 - spec.coast) * Math.abs(throttle);
-  const targetSpin = (v.steer * spec.rudder * power * v.speed * bite) / (spec.flow + Math.abs(v.speed));
+  const targetSpin = spec.pivot !== undefined ? v.steer * spec.pivot * bite : (v.steer * spec.rudder * power * v.speed * bite) / (spec.flow + Math.abs(v.speed));
   v.spin = approach(v.spin, targetSpin, 1 - Math.exp(-spec.response * dt), SPIN_GRID);
   // The stern swings out: the hull's track points outside its heading.
   const grip = spec.grip * power;
@@ -291,7 +366,22 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
   v.yaw = wrap(v.yaw - v.spin * dt);
   const vx = -Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.lateral;
   const vz = -Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.lateral;
-  if (physics && (vx !== 0 || vz !== 0 || v.yaw !== yaw0)) collide(v, spec, yaw0, vx, vz, dt, physics, hooks);
+  const sub = isSub(v);
+  if (physics && subDeep(v)) {
+    // Deep, she passes under the hulls and decks overhead, and only the shore and the bottom stop her.
+    const nx = v.x + vx * dt;
+    const nz = v.z + vz * dt;
+    if (subBlocked(physics.lands, nx, nz, v.yaw, v.y)) {
+      if (subBlocked(physics.lands, v.x, v.z, v.yaw, v.y) && !subBlocked(physics.lands, v.x, v.z, yaw0, v.y)) v.yaw = yaw0;
+      v.speed = grid(-v.speed * BOUNCE, SPEED_GRID);
+      v.lateral = 0;
+      v.spin = grid(v.spin * 0.4, SPIN_GRID);
+    } else {
+      v.x = nx;
+      v.z = nz;
+    }
+    physics.placeBox(v.id, v.x, v.z, v.yaw);
+  } else if (physics && (vx !== 0 || vz !== 0 || v.yaw !== yaw0)) collide(v, spec, yaw0, vx, vz, dt, physics, hooks);
   else if (!physics) {
     v.x += vx * dt;
     v.z += vz * dt;
@@ -300,7 +390,20 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
   // Trim and heel: bow up as she gets going (a dip when she slows hard), leaning into the turn.
   // A sport hull also squats and lifts its bow while she's pulling hard, easing off as she planes out.
   const pull = spec.nose === undefined ? 0 : clamp((target - v.speed) / spec.ahead, 0, 0.4) / 0.4;
-  const pitchTarget = -spec.trim * clamp(v.speed / spec.ahead, -0.4, 1) - (spec.nose ?? 0) * pull * (v.speed > 0 ? 1 : 0);
+  // The sub's ballast and thrusters: up and down at a steady rate, between the surface and the bottom, holding whatever
+  // depth she is left at. She doesn't come up into a hull or a deck: up to SUB_DEEP only where her box is clear.
+  const rise = sub ? clamp(input.rise ?? 0, -1, 1) : 0;
+  let subY = v.y;
+  if (sub && physics) {
+    const floor = subFloor(physics.lands, v.x, v.z, v.yaw);
+    subY = Math.min(WATER_LEVEL, Math.max(floor, v.y + rise * SUB_VERTICAL * dt));
+    if (subDeep(v) && WATER_LEVEL - subY <= SUB_DEEP && physics.boxBlocked(v.id, v.x, v.z, v.yaw)) subY = Math.min(v.y, Math.fround(WATER_LEVEL - SUB_DEEP - 0.01));
+    subY = Math.fround(subY);
+  } else if (sub) subY = Math.fround(Math.min(WATER_LEVEL, v.y + rise * SUB_VERTICAL * dt));
+  const climbing = sub && dt > 0 ? (subY - v.y) / (SUB_VERTICAL * dt) : 0;
+  const pitchTarget = sub
+    ? -SUB_PITCH * clamp(climbing, -1, 1) * clamp(Math.abs(v.speed) / spec.ahead, 0, 1)
+    : -spec.trim * clamp(v.speed / spec.ahead, -0.4, 1) - (spec.nose ?? 0) * pull * (v.speed > 0 ? 1 : 0);
   const rollTarget = clamp(v.spin * v.speed * spec.heel + (spec.lean ?? 0) * v.steer * clamp(v.speed / spec.ahead, -0.5, 1), -spec.maxHeel, spec.maxHeel);
   const k = 1 - Math.exp(-(spec.attitude ?? ATTITUDE_RATE) * dt);
   const ground = physics ? hullGrounding(physics.lands, spec, v.x, v.z, v.yaw) : null;
@@ -313,7 +416,8 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
   } else {
     v.pitch = approach(v.pitch, pitchTarget, k, ATTITUDE_GRID);
     v.roll = approach(v.roll, rollTarget, k, ATTITUDE_GRID);
-    v.y = WATER_LEVEL;
+    // At the surface she is exactly where any boat is; under it, on the wire's float32.
+    v.y = sub && WATER_LEVEL - subY > 1e-4 ? subY : WATER_LEVEL;
   }
   v.pitchRate = v.rollRate = 0;
   return v;

@@ -103,6 +103,7 @@ export * from './stance';
 export * from './ledge';
 export * from './swim';
 export * from './boat';
+export * from './sub';
 export * from './marine';
 export * from './spearfish';
 export * from './birds';

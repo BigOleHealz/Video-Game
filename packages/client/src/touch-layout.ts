@@ -11,7 +11,7 @@ export type ButtonId =
   | 'swap' | 'reload' | 'scope' | 'flare' | 'boom' | 'more';
 
 /** Which layout a state uses. Cars and drive-bys share one; a tank and the HIMARS share another. */
-export type LayoutKey = 'foot' | 'swim' | 'ride' | 'car' | 'tank' | 'fly' | 'drone';
+export type LayoutKey = 'foot' | 'swim' | 'ride' | 'car' | 'sub' | 'tank' | 'fly' | 'drone';
 
 /** Offsets in px from the safe-area corner: `r` from the right edge or `l` from the left, `b` from the bottom, and the button's size. */
 export interface Spot {
@@ -50,12 +50,14 @@ export interface LayoutState {
   jetWing?: number;
   /** A dog in reach to stomp (dog-prompt.ts stompable): FLARE becomes STOMP. Optional, false when left out. */
   stomp?: boolean;
+  /** In the research sub (shared/sub.ts): RISE and DIVE take DRIFT's place. Optional, false when left out. */
+  sub?: boolean;
 }
 
 export const layoutKey = (s: LayoutState): LayoutKey => {
   if (s.drone) return 'drone';
   if (s.flying) return 'fly';
-  if (s.driving) return s.tank || s.himars ? 'tank' : 'car';
+  if (s.driving) return s.tank || s.himars ? 'tank' : s.sub ? 'sub' : 'car';
   if (s.riding) return 'ride';
   return s.swimming ? 'swim' : 'foot';
 };
@@ -99,6 +101,15 @@ export const SPOTS: Record<LayoutKey, Partial<Record<ButtonId, Spot>>> = {
     drift: { r: 196, b: 4, s: 56 },
     use: DRIVE_USE,
     fire: { r: 24, b: 100, s: 68 },
+    boom: { r: 196, b: 84, s: 50 },
+  },
+  // The research sub: the boat's throttle, with RISE over it and DIVE where DRIFT was.
+  sub: {
+    gas: { r: 16, b: 4, s: 88 },
+    brake: { r: 116, b: 4, s: 68 },
+    dive: { r: 196, b: 4, s: 56 },
+    rise: { r: 24, b: 100, s: 68 },
+    use: DRIVE_USE,
     boom: { r: 196, b: 84, s: 50 },
   },
   tank: {
@@ -155,6 +166,9 @@ export function visibleButtons(s: LayoutState): ButtonId[] {
     case 'car':
       add('gas', 'brake', 'drift', 'use');
       if (s.driveBy) add('fire');
+      break;
+    case 'sub':
+      add('gas', 'brake', 'rise', 'dive', 'use');
       break;
     case 'tank':
       add('gas', 'brake', 'drift', 'use', 'fire', 'scope');

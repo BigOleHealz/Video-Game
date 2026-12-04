@@ -301,7 +301,7 @@ export function mountTouchControls(state: TouchState): () => void {
     const ls: LayoutState = {
       driving: state.driving, flying: state.flying, jet: state.jet, gun: state.gun, driveBy: state.driveBy, tank: state.tank, himars: state.himars,
       swimming: state.swimming, riding: state.riding, board: state.board, drone: state.drone, usable: state.usable, useLabel: state.useLabel,
-      melee: w.melee, sights: w.scope, reloadLabel: state.reloadLabel, charges: state.charges, jetWing: state.jetWing, stomp: state.stomp,
+      melee: w.melee, sights: w.scope, reloadLabel: state.reloadLabel, charges: state.charges, jetWing: state.jetWing, stomp: state.stomp, sub: state.sub,
     };
     const key = layoutKey(ls);
     const ids = visibleButtons(ls);

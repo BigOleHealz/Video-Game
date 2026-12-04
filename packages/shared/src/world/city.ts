@@ -1,6 +1,6 @@
 import { clearOfLuceroDoor, LUCERO_CARS } from './club-lucero';
 import { CAFE } from './lantern-cafe';
-import { boatSpec, JET_SKI, VehicleModel } from '../boat';
+import { boatSpec, JET_SKI, SUB, VehicleModel } from '../boat';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
 import { PALMA_QUAY, RESORT_BUILDINGS } from './resort';
@@ -63,8 +63,13 @@ export const CASA_DOCK: Land[] = [
   { name: 'Casa Luma dock', kind: 'land', piled: true, west: -84, east: -70, north: -404, south: -400.5 },
   { name: 'Casa Luma dock head', kind: 'land', piled: true, west: -88, east: -84, north: -411, south: -393 },
 ];
+/**
+ * The research sub's dock: a timber finger on piles running 13 m south from the East Quay jetty's south face (z -424.5),
+ * between the shore and the jetty head. The sub lies along its west face with open water ahead of her.
+ */
+export const SUB_DOCK: Land = { name: 'East Quay sub dock', kind: 'land', piled: true, west: 78, east: 80.4, north: -424.5, south: -411.5 };
 /** Every timber deck on piles (dock-view.ts draws them; no paving, lawn or seawall on them). */
-export const DOCK_LANDS: Land[] = [...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK];
+export const DOCK_LANDS: Land[] = [...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, SUB_DOCK];
 
 /** Water left between a moored hull and the stone it lies against (m). */
 const BERTH_GAP = 0.72;
@@ -113,6 +118,12 @@ export const MARE_BERTHS: Mooring[] = [
   { x: MARE_DOCK.west - BERTH_GAP - boatSpec({ model: VehicleModel.Speedboat }).halfWidth, z: MARE_WALK_Z, yaw: Math.PI, model: VehicleModel.Speedboat },
   { x: MARE_DOCK.east + BERTH_GAP + JET_SKI.halfWidth, z: MARE_WALK_Z, yaw: 0, model: VehicleModel.JetSki },
 ];
+/**
+ * The research sub's berth: port side to her dock's west face, bow south toward the open bay, BERTH_GAP off the
+ * timber and clear of the jetty astern. Her hatch is a step down from the deck. The last of the layout's boats (so
+ * the others keep their ids).
+ */
+export const SUB_BERTH: Mooring = { x: SUB_DOCK.west - BERTH_GAP - SUB.halfWidth, z: -417.5, yaw: Math.PI, model: VehicleModel.Sub };
 /** A hire: the fee is kept, the deposit comes back when the hirer brings the boat in to its berth. */
 export const RENTAL_FEE = 50;
 export const RENTAL_DEPOSIT = 150;
@@ -198,7 +209,7 @@ const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP
 
 const ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
 const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS];
-const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY];
+const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY, SUB_DOCK];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */
 export const CITY: BlockLayout = {
@@ -223,6 +234,8 @@ export const CITY: BlockLayout = {
     CASA_BERTH,
     // Palazzo Mare's boats at its private dock (MARE_BERTHS): ids BOAT_ID_BASE + 11 on.
     ...MARE_BERTHS,
+    // The research sub at her dock off the East Quay jetty (SUB_BERTH): id BOAT_ID_BASE + 14.
+    SUB_BERTH,
   ],
   lamps: clearOfLuceroDoor(curbLamps(ROADS, BUILDINGS)),
 };

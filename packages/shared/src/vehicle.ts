@@ -82,6 +82,8 @@ export interface DriveInput {
   steer: number;
   /** Locks the rear wheels and cuts the drive. */
   handbrake?: boolean;
+  /** The submersible only (boat.ts): +1 rises, -1 dives. */
+  rise?: number;
 }
 
 /** Share of its speed a car keeps when it smashes through a wall panel. */

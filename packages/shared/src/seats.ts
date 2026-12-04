@@ -5,6 +5,7 @@ import { isHimars } from './himars';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
 import { WATER_LEVEL } from './water';
+import { SUB_FLOAT, SUB_SEATS } from './sub';
 import { CAR_CLASSES, carClassIndex, landShape, type VehicleState } from './vehicle';
 
 /**
@@ -46,6 +47,8 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
     { kind: 'seat', at: [-0.5, 0.5, 2.3] },
     { kind: 'seat', at: [0.5, 0.5, 2.3] },
   ],
+  // The research sub: the pilot in the dome and five behind (sub.ts), in her hull frame, which floats SUB_FLOAT under the vehicle's origin.
+  [VehicleModel.Sub]: SUB_SEATS.map((s): SeatPoint => ({ kind: 'seat', at: [s.x, s.y - SUB_FLOAT, s.z] })),
   [VehicleModel.Rib]: [
     { kind: 'stand', at: [0, -0.1, 1.45] },
     { kind: 'stand', at: [-0.42, -0.1, 2.35] },

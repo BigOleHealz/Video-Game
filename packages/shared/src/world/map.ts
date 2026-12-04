@@ -14,7 +14,7 @@ import { VENT_SITE } from '../vents';
 import { REEF } from '../reef';
 import { DEEP_WRECK_SITE } from '../water';
 import type { BlockLayout, Land } from './block';
-import { RENTAL_DESK } from './city';
+import { RENTAL_DESK, SUB_BERTH } from './city';
 
 /**
  * The places the map marks, read from a layout so they stay where the world puts them (Lantern Point and East Quay
@@ -102,6 +102,7 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (jetty) {
     // The jetty runs east from the island's shore: the spearfishing starts off its end.
     out.push({ id: 'jetty', kind: PoiKind.Jetty, name: 'East Quay Jetty', note: 'spearfishing', ...centre(jetty) });
+    out.push({ id: 'sub-berth', kind: PoiKind.Rental, name: 'Research sub', note: 'six seats: dive it to the wreck', x: SUB_BERTH.x, z: SUB_BERTH.z, sea: true });
     out.push({ id: 'rental-dock', kind: PoiKind.Rental, name: 'Dive & boat rentals', note: 'jet skis, scuba gear', x: RENTAL_DESK.x, z: RENTAL_DESK.z });
   }
   // The freighter wreck on the deep floor offshore (shipwreck.ts): a scuba dive, with a cache hidden inside.

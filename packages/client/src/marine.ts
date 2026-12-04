@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
-import { boatSpec, type BoatSpec, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
+import { boatSpec, type BoatSpec, isSub, subDepth, SUB_FLOAT, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
+import { buildSubModel, subMaterials, type SubDetail, type SubMaterials } from './sub-model';
 import { disposeObject, type AssetLibrary } from './assets';
 import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-casters';
 import type { HullFootprint } from './water/hull-mask';
@@ -201,6 +202,8 @@ export const HULL_WATERLINE: Readonly<Record<number, { centre: number; halfLengt
   [VehicleModel.Speedboat]: { centre: 0.2, halfLength: 3.7, halfWidth: 1.1 },
   // A deep vee under its tubes: only 0.3 m half-beam where it meets the water.
   [VehicleModel.Rib]: { centre: 0.5, halfLength: 3.2, halfWidth: 0.27 },
+  // The sub afloat: her pressure hull at the waterline, inside the pods (which are under it).
+  [VehicleModel.Sub]: { centre: 0.3, halfLength: 2.6, halfWidth: 1.05 },
   [POLICE_HULL]: { centre: 0.12, halfLength: 4.15, halfWidth: 0.8 },
 };
 
@@ -545,6 +548,7 @@ export class Marine {
    * drawn past `farRange`. A whole hull never needs the near one from across the marina.
    */
   private farModels = new Map<number, THREE.Object3D | null>();
+  private subMaterials: SubMaterials | null = null;
   /** What a hull's merged shadow mesh casts with, and the geometry of each (see mergeHullShadows). */
   private readonly shadowMaterial = new THREE.MeshBasicNodeMaterial();
   private readonly shadowGeometries: THREE.BufferGeometry[] = [];
@@ -633,6 +637,7 @@ export class Marine {
   /** Starts fetching a hull's model the first time a boat of that kind turns up. */
   private load(model: number): void {
     if (this.models.has(model)) return;
+    if (model === VehicleModel.Sub) return this.buildSub();
     this.models.set(model, null);
     const hull = hullOf(model);
     if (!this.assets?.has(hull.asset)) return;
@@ -664,6 +669,24 @@ export class Marine {
         })
         .catch((e: unknown) => console.warn('boat far LOD failed to load', hull.asset, e));
     }
+  }
+
+  /** The research sub has no model file: she is built here from shared/sub.ts (sub-model.ts), with a lighter one for far off. */
+  private buildSub(): void {
+    this.subMaterials ??= subMaterials();
+    const make = (detail: number): THREE.Object3D => {
+      const m = buildSubModel(Math.max(0, Math.min(2, Math.round(detail))) as SubDetail, this.subMaterials!);
+      // Her hull's axis floats SUB_FLOAT under the vehicle's origin (the waterline at the berth).
+      m.position.y = -SUB_FLOAT;
+      m.traverse((o) => {
+        o.castShadow = this.shadows && o === m.children[0];
+        o.receiveShadow = true;
+      });
+      return m;
+    };
+    this.models.set(VehicleModel.Sub, make(this.lod));
+    if (Number.isFinite(this.farRange) && this.lod < 2) this.farModels.set(VehicleModel.Sub, make(this.lod + 1));
+    for (const b of this.boats.values()) if (b.model === VehicleModel.Sub) this.dress(b);
   }
 
   /** Scales, turns and sits a hull's model as its boat is drawn. */
@@ -807,7 +830,10 @@ export class Marine {
       // Aground (her keel up on the sand) she doesn't ride the swell at all.
       const afloat = Math.min(1, Math.max(0, 1 - ((v.y ?? WATER_LEVEL) - WATER_LEVEL) / 0.3));
       // A wreck stops riding the swell as it comes to rest on the bottom.
-      const calm = (afloat / (1 + Math.abs(v.speed) * 0.25)) * (1 - (sink?.settled ?? 0));
+      // The sub leaves the swell behind as she goes under, and her floods come on in the dark below.
+      const under = isSub(v) ? subDepth(v) : 0;
+      const calm = (afloat / (1 + Math.abs(v.speed) * 0.25)) * (1 - (sink?.settled ?? 0)) * Math.max(0, 1 - under);
+      if (isSub(v) && this.subMaterials) this.subMaterials.lamps.emissiveIntensity = v.wrecked ? 0 : Math.min(1, under / 3) * 4;
       // A jet ski skips over the chop at speed: it leaves the water, hangs there and lands with a splash.
       let hop = 0;
       let hopTilt = 0;
@@ -848,7 +874,8 @@ export class Marine {
       if (!sink) b.touchedAt = null;
       // A hull's model is fetched once one of its kind comes within sight, not with the first download.
       if (far < this.drawDistance + LOAD_MARGIN) this.load(b.model);
-      const near = far < WAKE_RANGE;
+      // No wake or bow wave from a hull that is under the water.
+      const near = far < WAKE_RANGE && under < 0.9;
       if (near) {
         b.wake.trail.step(v, spec.halfLength, spec.halfWidth, spec.ahead, dt);
         b.wake.build(dt, this.dry, this.surface);
@@ -1042,6 +1069,7 @@ export class Marine {
     this.placeholder.dispose();
     this.disposed = true;
     for (const m of this.models.values()) if (m) disposeObject(m);
+    if (this.subMaterials) for (const m of Object.values(this.subMaterials)) (m as THREE.Material).dispose();
     this.models.clear();
     for (const m of this.farModels.values()) if (m) disposeObject(m);
     this.farModels.clear();
