@@ -716,6 +716,56 @@ The owner's ask from 2026-12-04: a vehicle for going deep fast, so the far dive 
 
 **Build order if approved:** S1 scooter (one PR), then S2a, S2b, S2c. S1 is independent of the cave and smuggling threads; S2's collision rule (nothing over 2.5 m wide fits a cave or the wreck) should be agreed with the cave thread before either merges.
 
+### Drug-drop smuggling run (spec, not built)
+
+The owner's pick from the ocean ideas (2026-12-04, idea 2): a plane drops packages into the sea and players race to grab them before the police boats arrive. This section is the spec; nothing is built until the owner says go.
+
+**The loop**
+1. **Warning.** About every 8 minutes in a free-roam room (the first one 3 minutes after the room opens), everyone gets a HUD banner: "Drop incoming: a plane is coming in low off Lantern Point". The drop zone shows on the minimap and the full map as a pulsing circle about 120 m across. The plane arrives 30 s later.
+2. **The drop.** A twin-prop plane flies a straight line across the zone at about 120 m, low enough to see and hear from the shore, and pushes out 6 packages over about 6 s. Each falls on a short chute and splashes down. 3 are **floaters**: taped bales lashed to an orange float, bobbing on the swell with a blinking strobe. 3 are **sinkers**: they go to the seabed, which the zone picks at 8 to 25 m deep so a swimmer can reach them, and leave a short trail of bubbles at the surface for a minute so divers can find them.
+3. **The race.** Anyone can take a package by touching it: a swimmer or diver within reach, or the driver of a boat or jet ski passing over a floater. There's no button, like cash bags and reef treasure, so phones need nothing new. The server decides who got there first. If two players reach the same package on the same tick, the nearer one gets it, and on a tie the lower id does.
+4. **Police.** 60 s after splashdown, two police boats from the existing marine unit (`PatrolBoats`) head to the zone, and anyone carrying a package is their suspect. Carrying puts you at **at least 2 stars, plus one per extra package (most 4)** while you hold them, so the ordinary pursuit takes over on land too: cruisers, officers and the helicopter.
+5. **The buyer.** Holding a package shows the buyer on your map: a man waiting in a speedboat at one of two quiet spots, picked per drop (proposed: the end of East Quay Jetty and the seawall below Sunset Overlook). Get within 6 m of him on foot, swimming or in a boat and the deal happens by itself: "Sold 2 packages: $3,000". Proposed price is $1,500 a package. **He won't deal while the police are in pursuit** (contact in the last 1.5 s): lose the chase or get out of sight first.
+6. **Losing it.** A carrier who dies drops every package where they fell. In the water it floats or sinks as it would have, and on land it lies on the ground, so other players can kill a carrier and steal the load. A package nobody takes is gone 4 minutes after splashdown, and the zone circle clears when the last one goes. A player who leaves the room loses theirs.
+
+**Controls (desktop and phone).** No new keys or buttons: taking and selling happen on contact. HUD lines are plain text and name no key: "Package taken (2 held). Sell them to the buyer, marked on your map", "The buyer won't deal while the police are on you", "Drop missed: the packages are gone". Any later prompt goes through `input-hints.ts`.
+
+**What players see**
+- The plane: engines heard from about 600 m, the chutes opening, a splash (the existing water-impact effect) as each package lands.
+- Floaters bob with the swell (`heightAt`) and blink a strobe made from an emissive sprite, **not a light**, so the fixed light pool isn't re-keyed.
+- A carrier wears a taped duffel on their back (reusing `heist-bags.ts`), so other players can tell who to chase.
+- Map: the zone circle while packages are live, a plane marker while it's flying, and the buyer's marker for carriers only.
+
+**Server and network**
+- `server/src/smuggling.ts`: a `SmugglingRun` owned by the `Room`, built from options (on in free roam, off in zombie rooms; the period and price are parameters so tests can shorten them). It keeps the schedule, the plane's path, each package (position, floater or sinker, land tick), and the carriers' counts. Packages are plain points checked against players each tick while a drop is live (at most 10 players by 6 packages), with no Rapier bodies, so nothing extra needs disposing beyond the object. Seabed heights come from shared `seabedY`, and the zone is picked by the room's seeded RNG from open water inside `BAY_BOUNDS`, off the shelf edge, clear of the casino pocket.
+- Hooks into existing systems: `economy.give` for the payout, police heat (a new `smuggling` floor on stars while carrying, not a one-off crime), `PatrolBoats` gets a "patrol to point" order, the existing death drop, and room disposal.
+- **One new message type**, `Smuggle`, sent to the room only when something changes (warning, drop, take, death drop, sale, expiry) and to a player on join. It carries the phase, the zone, the plane's start point, heading, speed and start tick (the client flies it from the tick, so it needs no per-tick updates), each package (id, position, floater or sinker, land tick) and the carriers (player id and count). It's about 30 bytes plus 12 a package, has its own codec in `shared/net` with a round-trip test, has no strings (the HUD text is client-side), and **doesn't touch the 15 Hz snapshot**. It needs a protocol bump; the sibling ocean threads are bumping too, so whoever merges later takes the next number.
+- The buyer is server-side state, not a pedestrian, so he can't be killed or carjacked in the first version.
+
+**Assets**
+- **The plane** is the only download: a CC0 or CC BY twin-prop model (a Cessna 310 or Beechcraft Baron class plane) from Sketchfab, LODs through the pipeline, about 0.5 to 1 MB, fetched only when a warning starts, so it **stays out of the 15 MB first download**. The sunken plane scan is too fouled to fly, and the Little Bird is a helicopter. If nothing good and free turns up, the fallback is the Little Bird flying the drop.
+- Packages, floats and chutes are built in code (a taped box, a cylinder float, a cloth quad), one instanced draw each, with nothing to download.
+- Plane engine: a CC0 prop-plane loop from Freesound, credited in `CREDITS.md`.
+
+**Performance**
+- Draw calls: the plane (1 to 2, only while it's in view during a drop) plus 3 instanced draws for packages, floats and chutes, only near the zone. Nothing is added to the spawn view, so the draw-call gate and the 800k Low triangle budget at spawn don't move. The plane's Low LOD is aimed under 5k triangles.
+- Server: one loop over players times packages while a drop is live, and nothing between drops. The tick budget at 0.5 CPU is checked with the room perf test.
+- Memory: the plane model is released when the drop ends (`releaseClone`).
+
+**Tests**
+- Vitest (shared and server): the schedule, the first-to-grab rule including the same-tick tie, the star floor while carrying and its release on sale or death, the death drop (in water and on land), the buyer's refusal during a pursuit, the payout, expiry, zombie rooms having no drops, room disposal, and the codec round trip.
+- Playwright: two real clients. A drop is forced near both, one takes a package and the other sees it vanish and sees the duffel on them.
+- Screenshots in a headless browser: the warning banner, the plane overhead, a floater and a sinker in the water, the map with the zone and the buyer, and the duffel on a carrier.
+
+**Rough size.** One PR, about 1,500 lines with tests: shared rules and codec (about 300), server (about 400), client (about 600: the plane, packages, HUD, map and duffel), and the tests. About a day of thread work, plus finding the plane model.
+
+**Open questions for the owner** (each has a proposed default that will be built if there's no answer)
+1. **Players with police switched off.** Proposed: taking a package switches police on for you until you sell or lose the load, and the HUD says so. Otherwise the run has no risk for half the room. The alternative is that only the police boats chase carriers, whatever their setting.
+2. **Price and pace.** Proposed: $1,500 a package, 6 a drop, every 8 minutes, packages gone after 4 minutes.
+3. **The buyer won't deal during a pursuit.** Proposed yes, because it gives the chase a point. Without it the run is grab and drive straight to the dock.
+4. **Zombie rooms.** Proposed off.
+5. **The plane.** Proposed a twin-prop from Sketchfab, falling back to the Little Bird. Should players be able to shoot it down (a Stinger lock, so the drop comes early and scattered)? Proposed not in the first version.
+
 ### Fish market: sell your catch (spec, not built)
 
 The owner's pick (2026-12-04): a fishmonger on the docks buys speared fish by species and size, so marlin and bluefin become prizes. **Spec only. Nothing here is built until the owner says go.**
@@ -779,6 +829,73 @@ Two things to settle (see open questions): the tuna prices dwarf spearfishing's 
 7. **Where else:** only the jetty stall to start, or a second stall on Harbor Key too?
 
 **Rough size.** About two to three days for one thread: shared module, codec and protocol bump (half a day); the server `FishMarket` and the spearfishing hook change, with tests (one day); the client stall, the sale panel, bag chip and phone controls (one day); the e2e, screenshots and fixes (half a day). Medium risk: none to netcode, a small economy-balance call, and the protocol bump will conflict with sibling threads' bumps, so the message type and version are taken last, on a fresh rebase.
+
+### Underwater cave system (the owner's pick, 2026-12-04. Spec only: not built until the owner says go)
+
+A dark, branching tunnel network bored into the reef wall, separate from the Arches' one tunnel. You swim in from the wall face, find your way with a dive light past dead ends and squeezes, catch your breath in air pockets, and reach a chamber at the back with a stash in it. It gives the ocean a place to explore that pays off, and it sits next to the other picks (the smuggling run, the fish market, the scooter or sub) without depending on them.
+
+**Where.** The north wall, east of the shipwreck and vents, around x 180, z -580 (water is clearest in the north, and it is about 230 m from the vents and 600 m from the Arches, so the dive sites stay spread out). The wall face drops from about 8 m at the lip to about 60 m. Open question 1 below.
+
+**Shape and route** (about 260 m of passage, all of it in rock that the wall already fills)
+- **Two entrances.** The main mouth is a wide opening in the wall face at about 18 m (a free diver can just reach it). A second, narrow chimney comes out on the plateau's lip at 8 m, for a way out that doesn't double back.
+- **Main passage.** It runs about 120 m into the wall and slopes down to about 38 m. A guideline (a thin white cave-diving rope on pegs) follows it, so a lost player can always find the way home.
+- **Branches.** Three side passages split off. One is a dead end with a small find (a lost diver's gear or a coin pouch). One is a squeeze (about 1.4 m across, so you have to line up) that shortcuts to the back. One loops back to the main passage.
+- **Two air pockets.** Each is a domed chamber with trapped air: a still water surface you can come up through, with the rock roof about 2 m above it. One is about halfway along the main passage and one is just before the last chamber.
+- **The stash chamber.** At the back, about 42 m deep, there is a larger room with a shaft of light from a crack in the roof, a smuggler's stash (cash crate and a weapon case) and bones for mood.
+
+**How it's built** (the Arches recipe, `shared/sea-arches.ts`, generalised from one tunnel to a graph)
+- **Shape.** `shared/sea-caves.ts` defines the network as a graph of nodes (position and radius) joined by tubes, plus domed chambers for the pockets and the stash room. All of it is one seeded SDF with value noise for rough walls. It is pure and deterministic, so the server and every client build the same rock.
+- **Mesh.** Naive surface nets, like the Arches, but only in cells within reach of the graph (a shell round each tube), not the whole box. A single mesh of the whole wall volume would cost far more for rock nobody can see. Cell size by tier is the same as the Arches (Low 0.8 m, Medium 0.6, High 0.5). The build is spread over frames with a generator, and it starts only when a swimmer is near.
+- **Seabed.** Where a mouth cuts the wall, `deepSeabedY` and the wall mesh have to give way, like `archFloorDrop`. The reef wall's "seabed only goes down" test skips the cut, as it does at the Arches.
+- **Collision.** The server builds a lazy Rapier trimesh from the Low mesh when a swimmer comes within reach, per section, so only the parts in use exist. It is freed through the room's disposal path. Swim floors and roofs come from ray probes, like `archFloorY` and `archCeilingY`. You can't swim through a wall, and the camera stays inside the tunnel (camera-collision probes against the same mesh).
+
+**Air, breath and scuba (the honest part)**
+- Today the scuba set never runs out (`gear.ts`), and a free diver's 25 s breath ends with being carried up, so nobody drowns. That means **air pockets only matter to free divers.** For anyone in scuba they are scenery.
+- **In a cave, "carried up" hits the roof.** The spec changes the rule inside the cave only: an out-of-breath swimmer is carried along the graph toward the nearest air pocket or exit, slowly and with the screen dimming, instead of straight up. Nobody drowns, and the walk is deterministic because it follows the shared graph.
+- **Air pockets.** A pocket is a local water surface at a height, inside the chamber's footprint. Swim treats a swimmer whose head is above it as surfaced: they float, and breath comes back at the usual rate. `pools.ts` already gives local surfaces, but only by x and z, so this needs a 3D test (inside the dome, under its roof) added to `swim.ts`, with tests.
+- **Recommendation.** If the owner wants caves to feel tense with scuba too, it needs finite tank air, which is idea 8 from the list (oxygen and depth stakes). That isn't picked, so the cave works without it and is ready for it. Open question 2.
+
+**Darkness and the dive light**
+- **Darkness.** Inside the cave the underwater fog fades to near black within a few metres, and the rock has baked enclosure shade (as the Arches has). Sunlight reaches only the mouths, the stash room's crack and the pockets' surfaces. Both are uniforms driven by how far in the camera is along the graph, so nothing re-keys a shader.
+- **The light.** Each diver's light is an ordinary `PointLight` on their head, about 14 m range, picked up by the fixed light pool (`light-pool.ts`): the pool hands its slots to the strongest lights at the camera, so `__game.lightKeyChanges` stays 0. No spot light: any light type other than point re-keys every shader. The beam is an additive cone mesh with drifting specks in it, which makes it read as a torch even though the light itself is round.
+- **When it's on.** It turns on by itself inside the cave (and deeper than about 30 m anywhere), so it needs no key and no phone button, and no snapshot bit: every client works it out from the diver's position. Other players' lights show too, up to the pool's slots (Low 4, Medium 5, High 8), nearest first.
+
+**Loot and the reward**
+- **Stash.** The stash rides as `Treasure` entries with new kinds (`reef.ts` already sends treasures with a kind and a position), so the snapshot schema doesn't change. Opening it is the existing interact prompt through `input-hints.ts` (Press E, or the phone's interact button).
+- **Payout.** It goes through the `Wallet`, like the reef caches and the shipwreck strongbox. The proposal: about $15,000 cash plus a weapon case (a random gun with ammo; in Zombie rooms it gives points instead, so it doesn't skip that mode's progression). Each player can claim it once per refresh, and it refreshes every 20 minutes per room, so a group can dive together without racing. The amounts are open question 3.
+- **Small finds.** The dead-end branch and the squeeze have small finds ($500 to $2,000), on the same refresh.
+
+**Around it**
+- **Map.** A `mapPois` entry (Reef kind, sea): "Blackwater Caves, 18 m down, bring a light". The name is open question 4.
+- **Sea life.** Sharks never go inside (as with the shipwreck). There are morays in a couple of alcoves (`morays.ts`) and a few cosmetic fish at the mouth. Add the site to `HAMMERHEAD_SITES` (circling outside, not inside).
+- **Phone.** It needs no new controls: dive and rise, the floating joystick and interact all exist. The light is automatic.
+
+**Network and server**
+- **Network.** There's no new message and no snapshot change. Treasures carry the stash, the light comes from position, and breath already rides in the snapshot.
+- **Server.** The SDF mesh is prebuilt at boot like the Arches, an estimated 1 to 3 MB of memory (to be measured: the 512 MB box is the limit). The trimesh exists only while someone is inside. The out-of-breath walk is one graph lookup per swimmer per tick, only for swimmers inside. No database calls in the tick.
+- **Rooms.** All state (stash claims, refresh timers, trimesh) belongs to the `Room`.
+
+**Performance**
+- **Download: about 0 MB.** The rock is generated in code with the already-loaded `reef-rock` material. The rope, pegs, crate and case reuse kit pieces and existing models. Bones need one small CC0 model (under 100 KB) or are left out.
+- **Triangles.** About 20k to 40k for the whole network at Medium cell size (260 m of tube about 15 m round), drawn only near the site. The wall's worst spot today is about 645k on Low, so there's room under 800k. Spawn is unchanged because it lazy-loads.
+- **Draw calls.** About 6 (rock, rope, finds, beam cones, specks, light shaft). The vertex buffers stay under 8 (a unit test counts them).
+
+**Tests**
+- **Unit.** The SDF is solid round the graph and open along every tube. Every node is reachable from both entrances. The pockets' surfaces sit under their roofs. Breath comes back in a pocket. The out-of-breath walk ends at a pocket or an exit. The mesh winding faces in. The trimesh is freed on room dispose.
+- **e2e.** A diver swims the main passage on the scripted path, surfaces in a pocket, opens the stash, and a second client sees the cash change and the stash state.
+- **Perf.** Triangles and draw calls on Low at the mouth and in the stash room. `lightKeyChanges` stays 0 with two lit divers.
+- **Screenshots.** In headless WebGL: the mouth from outside, the passage by torchlight, a pocket from below and above, the squeeze, and the stash room.
+
+**Size.** Three PRs, about a day and a half to two days of thread work:
+1. Shape, collision, the air-pocket and out-of-breath rules, and the tests.
+2. The client view: the mesh, darkness, the dive light and beam, the guideline, and screenshots.
+3. The stash and finds, the payout, the map, sea life and the e2e.
+
+**Open questions for the owner**
+1. Location: the north wall near x 180 (clear water, away from the other sites), or another spot you have in mind?
+2. Scuba air: keep the scuba set unlimited, so pockets matter only for free divers (my default), or add finite tank air now (idea 8), which makes the whole cave tense?
+3. Reward: about $15k plus a weapon case, once per player every 20 minutes. Bigger, smaller, or first-come only (more competitive, more griefing)?
+4. Name on the map: "Blackwater Caves" unless you prefer another.
 
 ## Risks
 
