@@ -5,15 +5,34 @@ import { TreasureKind, type Treasure } from '@game/shared';
 const box = (w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
 /** Geometry for each kind, split by material: wood, brass and gold. A chest's lid is cracked open so the gold shows. */
-function parts(kind: number): { wood: THREE.BufferGeometry[]; brass: THREE.BufferGeometry[]; gold: THREE.BufferGeometry[] } {
+function parts(kind: number): { wood: THREE.BufferGeometry[]; brass: THREE.BufferGeometry[]; gold: THREE.BufferGeometry[]; black: THREE.BufferGeometry[] } {
   const wood: THREE.BufferGeometry[] = [];
   const brass: THREE.BufferGeometry[] = [];
   const gold: THREE.BufferGeometry[] = [];
+  const black: THREE.BufferGeometry[] = [];
+  if (kind === TreasureKind.CaveStash) {
+    // The smuggler's stash: a big strapped crate, cracked open on bundled gold, with a hard gun case laid beside it.
+    const [w, h, d] = [1.0, 0.55, 0.7];
+    wood.push(box(w, h, d, 0, h / 2, 0));
+    wood.push(new THREE.BoxGeometry(w, 0.08, d).translate(0, 0.04, d / 2).rotateX(-0.75).translate(0, h, -d / 2));
+    for (const x of [-w * 0.36, 0, w * 0.36]) brass.push(box(0.05, h + 0.01, d + 0.01, x, h / 2, 0));
+    gold.push(box(w * 0.88, 0.07, d * 0.82, 0, h + 0.02, 0));
+    gold.push(box(0.26, 0.08, 0.12, 0.62, 0.04, 0.3), box(0.26, 0.08, 0.12, 0.7, 0.04, 0.48), box(0.12, 0.08, 0.26, 0.66, 0.12, 0.39));
+    black.push(box(1.15, 0.14, 0.38, -0.05, 0.07, 0.62));
+    brass.push(box(0.06, 0.04, 0.03, -0.35, 0.1, 0.82), box(0.06, 0.04, 0.03, 0.25, 0.1, 0.82));
+    return { wood, brass, gold, black };
+  }
+  if (kind === TreasureKind.CaveFind) {
+    // A diver's lost dry-bag, burst open on coins.
+    black.push(new THREE.CylinderGeometry(0.13, 0.15, 0.42, 10).rotateZ(Math.PI / 2).translate(0, 0.14, 0));
+    gold.push(box(0.3, 0.04, 0.2, 0.3, 0.02, 0.06));
+    return { wood, brass, gold, black };
+  }
   if (kind === TreasureKind.Gold) {
     // A stack of three ingots, the top one across the others.
     gold.push(box(0.26, 0.08, 0.12, -0.07, 0.04, 0), box(0.26, 0.08, 0.12, 0.07, 0.04, 0.0));
     gold.push(box(0.12, 0.08, 0.26, 0, 0.12, 0));
-    return { wood, brass, gold };
+    return { wood, brass, gold, black };
   }
   const [w, h, d] = kind === TreasureKind.Jewels ? [0.34, 0.18, 0.24] : [0.62, 0.34, 0.42];
   wood.push(box(w, h, d, 0, h / 2, 0));
@@ -25,7 +44,7 @@ function parts(kind: number): { wood: THREE.BufferGeometry[]; brass: THREE.Buffe
   brass.push(box(0.08, 0.1, 0.02, 0, h * 0.7, d / 2 + 0.01));
   // What's inside, heaped just above the rim.
   gold.push(box(w * 0.86, 0.05, d * 0.8, 0, h + 0.01, 0));
-  return { wood, brass, gold };
+  return { wood, brass, gold, black };
 }
 
 /**
@@ -47,11 +66,12 @@ export class TreasureView {
     const wood = new THREE.MeshStandardNodeMaterial({ color: 0x5a3a22, roughness: 0.85 });
     const brass = new THREE.MeshStandardNodeMaterial({ color: 0xb08a3e, roughness: 0.45, metalness: 0.8 });
     this.glint = new THREE.MeshStandardNodeMaterial({ color: 0xf2c14e, roughness: 0.25, metalness: 1, emissive: 0xffc94a, emissiveIntensity: 0.4 });
-    this.materials = [wood, brass, this.glint];
-    for (const kind of [TreasureKind.Coins, TreasureKind.Jewels, TreasureKind.Gold]) {
+    const black = new THREE.MeshStandardNodeMaterial({ color: 0x1c1d20, roughness: 0.6 });
+    this.materials = [wood, brass, this.glint, black];
+    for (const kind of [TreasureKind.Coins, TreasureKind.Jewels, TreasureKind.Gold, TreasureKind.CaveStash, TreasureKind.CaveFind]) {
       const g = new THREE.Group();
       const p = parts(kind);
-      for (const [geos, mat] of [[p.wood, wood], [p.brass, brass], [p.gold, this.glint]] as const) {
+      for (const [geos, mat] of [[p.wood, wood], [p.brass, brass], [p.gold, this.glint], [p.black, black]] as const) {
         if (!geos.length) continue;
         const merged = mergeGeometries(geos, false)!;
         for (const geo of geos) geo.dispose();

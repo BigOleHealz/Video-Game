@@ -2,6 +2,7 @@ import { unset } from './shape';
 import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import { PLAYER_RADIUS, type PhysicsWorld } from './physics';
+import { caveCarryTarget, cavePocketAt, inCave } from './sea-caves';
 import { beachGround, nearestShore, outsideShelf, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
 import { rockTopY } from './drop-off-rocks';
 import { wreckCeilingY, wreckFloorY } from './shipwreck';
@@ -167,15 +168,18 @@ export const isSwimming = (p: PlayerState): boolean => p.mode === MoveMode.Swim;
 export const inWater = (p: PlayerState): boolean => p.mode === MoveMode.Swim || p.mode === MoveMode.Vault || p.mode === MoveMode.Climb;
 
 /** Metres below floating (0 at the surface). */
-export const swimDepth = (p: PlayerState): number => Math.max(0, swimRestY(p.x, p.z) - p.y);
+export const swimDepth = (p: PlayerState): number => Math.max(0, swimRestY(p.x, p.z, p.y) - p.y);
 
 /**
  * A swimmer's resting height at (x, z): SWIM_DRAFT under the water's surface there, which is the Beach Club pool's
- * inside it and the bay's everywhere else.
+ * inside it, an air pocket's in Blackwater Caves for a diver (feet at `y`) in the pocket's column, and the bay's
+ * everywhere else.
  */
-export const swimRestY = (x: number, z: number): number => {
+export const swimRestY = (x: number, z: number, y?: number): number => {
   const pool = poolSurfaceAt(x, z);
-  return pool === undefined ? SWIM_REST_Y : Math.fround(pool - SWIM_DRAFT);
+  if (pool !== undefined) return Math.fround(pool - SWIM_DRAFT);
+  const pocket = y === undefined ? undefined : cavePocketAt(x, y + SWIM_DRAFT, z);
+  return pocket ? Math.fround(pocket.surface - SWIM_DRAFT) : SWIM_REST_Y;
 };
 
 /** The ground under the water a swimmer can stand up on, if any: a beach's slope or the pool's floor. */
@@ -446,35 +450,44 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   let air = p.air ?? BREATH;
   let surfacing = !!p.surfacing;
   if (atSurface && air >= BREATH_TO_DIVE) surfacing = false;
-  const rise = surfacing || wallRise ? 1 : (input.buttons & Buttons.Rise ? 1 : 0) - (input.buttons & Buttons.Dive ? 1 : 0);
+  // In Blackwater Caves there's a roof over the water: out of breath, a diver is carried along the tunnels to air (a
+  // mouth or a pocket) instead of up.
+  const caveHere = inCave(p.x, p.y + SWIM_DRAFT, p.z);
+  const carry = surfacing && caveHere && !atSurface && !cavePocketAt(p.x, p.y + SWIM_DRAFT, p.z) ? caveCarryTarget(p.x, p.y + SWIM_DRAFT, p.z) : null;
+  const carryDy = carry ? carry.y - (p.y + SWIM_DRAFT) : 0;
+  const rise = carry ? Math.max(-1, Math.min(1, carryDy)) : surfacing || wallRise ? 1 : (input.buttons & Buttons.Rise ? 1 : 0) - (input.buttons & Buttons.Dive ? 1 : 0);
 
   // Under water, forward and back go along the view's pitch as well as its yaw: looking down and pressing forward dives,
   // looking up rises. At the surface the stroke stays flat (C or a downward stroke from under it is how you go under).
   const aim = Math.max(-1.5, Math.min(1.5, input.pitch ?? 0));
-  const pitch = !surfacing && !wallRise && (!atSurface || aim > 0) ? aim : 0;
+  const pitch = !surfacing && !wallRise && !carry && (!atSurface || aim > 0) ? aim : 0;
   // The diver scooter, out and pushed forward, pulls along the view instead of the kick (scooter.ts); not in the pool.
-  const thrust = inPool(p) ? 0 : scooterThrust(p, stickForward(input));
+  const thrust = inPool(p) || carry ? 0 : scooterThrust(p, stickForward(input));
   const kick = (input.buttons & Buttons.Sprint && !(input.buttons & Buttons.Dive) ? SWIM_SPRINT : SWIM_SPEED) * (p.scuba ? FIN_BOOST : 1);
   const speed = thrust > 0 ? Math.max(kick, (atSurface && pitch === 0 ? SCOOTER_SURFACE_SPEED : SCOOTER_SPEED) * thrust) : kick;
   const lift = pitch === 0 ? 0 : stickForward(input) * Math.sin(pitch) * speed;
 
   // Vertical: the swimmer holds whatever depth they leave it at, between the surface and the seabed.
   // In the Beach Club's pool, its own surface and floor.
-  const rest = swimRestY(p.x, p.z);
+  const rest = swimRestY(p.x, p.z, p.y);
   const pool = poolSurfaceAt(p.x, p.z) !== undefined;
+  // In the caves the floor is the tunnel's (the seabed is the plateau over the roof), where the tunnel has one.
+  const caveFloor = world.physics.caveFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS);
+  const bed = caveHere && caveFloor > -Infinity ? -Infinity : seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT;
   // (On a rock the feet rest on its top: a diver holding still floats upright there, and would stand in it otherwise.)
   // In the shipwreck the feet rest on its decks, and the head stops under the deck over it; so in the Arches' tunnel.
   const floor = pool
     ? poolFloorAt(p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT
     : Math.max(
-        seabedY(world.lands, p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT,
+        bed,
+        caveFloor + WRECK_CLEARANCE,
         rockTopY(world.lands, p.x, p.z) + ROCK_CLEARANCE,
         wreckFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE,
         world.physics.archFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE,
       );
   let y = Math.min(rest, Math.max(floor, p.y + (rise * DIVE_SPEED + lift) * dt));
   if (!pool) {
-    const deckhead = Math.min(wreckDeckhead(p.x, p.z, p.y), archDeckhead(world, p.x, p.z, p.y));
+    const deckhead = Math.min(wreckDeckhead(p.x, p.z, p.y), archDeckhead(world, p.x, p.z, p.y), caveDeckhead(world, p.x, p.z, p.y));
     if (y > deckhead) y = Math.max(deckhead, Math.min(p.y, y));
   }
   // Never up into a hull: at a boat, the head stops under its keel.
@@ -497,14 +510,15 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // Shift is also the dive key (Dive and Sprint arrive together), so a sprint stroke needs Sprint without Dive.
   const flat = pitch === 0 ? 1 : Math.cos(pitch);
   const blend = 1 - Math.exp(-(thrust > 0 ? SCOOTER_RESPONSE : SWIM_ACCELERATION) * dt);
-  const [gx, gz] = pitch === 0 ? [s.dx * s.amount, s.dz * s.amount] : flatten(input, flat);
+  const [gx, gz] = carry ? carryStroke(carry, p) : pitch === 0 ? [s.dx * s.amount, s.dz * s.amount] : flatten(input, flat);
   const vx = p.vx + (gx * speed - p.vx) * blend;
   const vz = p.vz + (gz * speed - p.vz) * blend;
   // A rock on the drop-off's wall standing higher than the swimmer stops them (sliding along it if it can): they swim up
   // and over it. One a little higher than them they ride up onto.
   let [mx, mz] = [vx * dt, vz * dt];
   // So does a cliff in the reef wall: a step in the seabed itself higher than that.
-  const blocked = (x: number, z: number) => rockBlocks(world.lands, x, z, y) || cliffBlocks(world.lands, p.x, p.z, x, z, y);
+  // Not in the caves, where the "cliff" is the tunnel's way on under the plateau.
+  const blocked = (x: number, z: number) => rockBlocks(world.lands, x, z, y) || (!inCave(x, y + SWIM_DRAFT, z) && cliffBlocks(world.lands, p.x, p.z, x, z, y));
   if (!pool && (mx !== 0 || mz !== 0) && blocked(p.x + mx, p.z + mz)) {
     if (!blocked(p.x + mx, p.z)) mz = 0;
     else if (!blocked(p.x, p.z + mz)) mx = 0;
@@ -514,8 +528,8 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // A coaming, sill or step of the wreck a little higher than the feet: up onto it, if there's headroom there.
   if (!pool) {
     const [tx, tz] = [p.x + mx, p.z + mz];
-    const step = Math.max(wreckFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS), world.physics.archFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS)) + WRECK_CLEARANCE;
-    if (step > y && step <= Math.min(wreckDeckhead(tx, tz, y), archDeckhead(world, tx, tz, y))) y = Math.min(rest, step);
+    const step = Math.max(wreckFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS), world.physics.archFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS), world.physics.caveFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS)) + WRECK_CLEARANCE;
+    if (step > y && step <= Math.min(wreckDeckhead(tx, tz, y), archDeckhead(world, tx, tz, y), caveDeckhead(world, tx, tz, y))) y = Math.min(rest, step);
   }
   const resolved = world.physics.moveSwimmer(pid, mx, mz, y);
   p.vx = (resolved.x - p.x) / dt;
@@ -550,6 +564,22 @@ function wreckDeckhead(x: number, z: number, y: number): number {
 /** The highest the feet of a diver at (x, z) can go before the head meets the Arches' stone over them (Infinity away from it). */
 function archDeckhead(world: SwimWorld, x: number, z: number, y: number): number {
   return world.physics.archCeilingY(x, z, y + SWIM_HEIGHT * 0.5, PLAYER_RADIUS) - SWIM_HEIGHT - WRECK_CLEARANCE;
+}
+
+/** The same under the caves' roof. */
+function caveDeckhead(world: SwimWorld, x: number, z: number, y: number): number {
+  return world.physics.caveCeilingY(x, z, y + SWIM_HEIGHT * 0.5, PLAYER_RADIUS) - SWIM_HEIGHT - WRECK_CLEARANCE;
+}
+
+/** Carried out of the caves out of breath: an easy stroke toward the next node on the way to air (fractions of full speed). */
+const CARRY_STROKE = 0.55;
+function carryStroke(target: { x: number; z: number }, p: PlayerState): [number, number] {
+  const dx = target.x - p.x;
+  const dz = target.z - p.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.05) return [0, 0];
+  const k = (CARRY_STROKE * Math.min(1, d / 1.5)) / d;
+  return [dx * k, dz * k];
 }
 
 /** A rock at (x, z) whose top stands more than ROCK_STEP over the floor a swimmer with feet at `y` is held above. */

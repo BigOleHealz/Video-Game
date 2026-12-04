@@ -1,4 +1,4 @@
-import { swimFloor, type Land } from '@game/shared';
+import { inCave, swimFloor, type Land } from '@game/shared';
 
 /**
  * The on-foot camera against walls, ceilings and furniture, as modern third-person games do it. Two sweeps of a small
@@ -104,7 +104,8 @@ export function seabedClearance(lands: readonly Land[], from: V3, to: V3): numbe
     const x = from.x + (to.x - from.x) * t;
     const z = from.z + (to.z - from.z) * t;
     const y = from.y + (to.y - from.y) * t;
-    if (y < swimFloor(lands, x, z) + SEABED_CLEAR) return clear;
+    // In Blackwater Caves the seabed is the roof: the tunnels' walls are physics colliders, which the sphere cast meets.
+    if (y < swimFloor(lands, x, z) + SEABED_CLEAR && !inCave(x, y, z, -0.2)) return clear;
     clear = t;
   }
   return 1;

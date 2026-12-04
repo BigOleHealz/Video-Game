@@ -102,7 +102,7 @@ import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
 import { Bounties } from './bounties';
-import { BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem } from '@game/shared';
+import { BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT } from '@game/shared';
 import { Gear } from './gear';
 import { Drinks } from './drinks';
 import { FishMarket } from './fish-market';
@@ -118,6 +118,7 @@ import { Economy } from './economy';
 import { Marina } from './marina';
 import { Showroom } from './showroom';
 import { ReefTreasure } from './treasure';
+import { CaveLoot } from './cave-loot';
 import { PatrolBoats } from './patrol-boats';
 import { PoliceHelis } from './police-heli';
 import { Pursuit } from './pursuit';
@@ -195,6 +196,7 @@ export class Room {
   readonly showroom: Showroom;
   /** Treasure on the East Quay reef. */
   readonly treasure: ReefTreasure;
+  readonly caveLoot: CaveLoot;
   readonly peds: Pedestrians;
   /** Dogs walked on leashes by some of the pedestrians. */
   readonly dogs: Dogs;
@@ -556,6 +558,11 @@ export class Room {
       give: (id, amount, reason) => this.economy.give(id, amount, reason),
     });
     this.treasure = new ReefTreasure(this.sim, createRng((options.seed ?? 1) + 29), { give: (id, amount, reason) => this.economy.give(id, amount, reason) });
+    // Blackwater Caves' stash and finds. Zombie rooms earn their guns, so the stash's weapon case stays shut there.
+    this.caveLoot = new CaveLoot(this.sim, createRng((options.seed ?? 1) + 31), {
+      give: (id, amount, reason) => this.economy.give(id, amount, reason),
+      giveWeapon: (id, weapon) => this.mode !== 'zombies' && this.combat.give(id, weapon, this.tick),
+    });
     this.market = new Market(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
       isAlive: (id) => this.peds.isAlive(id),
@@ -749,6 +756,7 @@ export class Room {
     this.combat.topples.leave(id);
     this.buildingFire.remove(id);
     this.gear.remove(id);
+    this.caveLoot.remove(id);
     this.drinks.remove(id);
     this.fishMarket.remove(id);
     this.looks.remove(id);
@@ -943,6 +951,7 @@ export class Room {
     this.marina.step(this.tick);
     this.showroom.step(this.tick);
     this.treasure.step(this.tick);
+    this.caveLoot.step(this.tick);
     this.breakFallenGlass();
     this.buildingFire.step(this.tick);
     this.rebuilds.step(this.tick);
@@ -1215,7 +1224,7 @@ export class Room {
   /** The reef treasure a client sees: the caches near them. */
   treasuresFor(id: number): Treasure[] {
     const p = this.sim.players.get(id);
-    return p ? this.treasure.near(p.x, p.z) : [];
+    return p ? [...this.treasure.near(p.x, p.z), ...this.caveLoot.near(id, p.x, p.y + SWIM_DRAFT, p.z, this.tick)].slice(0, MAX_TREASURES_PER_SNAPSHOT) : [];
   }
 
   dropsFor(id: number): CashDrop[] {

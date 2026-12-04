@@ -75,6 +75,7 @@ import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
 import { TreasureView } from './treasure-view';
+import { beamReach, DiveLights, diveLightOn, type Diver } from './reef/caves-view';
 import { DockUi, rentalBerths } from './dock-ui';
 import { CHUTE_LOOK } from './chute-prompt';
 import { jumpInPrompt } from './jump-prompt';
@@ -1074,6 +1075,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const treasureView = new TreasureView();
   world.scene.add(treasureView.group);
   disposers.push(() => treasureView.dispose());
+  // Dive lights (Blackwater Caves, and deep anywhere): straight in the scene, so the light pool always meets them.
+  const diveLights = new DiveLights();
+  world.scene.add(diveLights.group);
+  disposers.push(() => {
+    diveLights.group.removeFromParent();
+    diveLights.dispose();
+  });
   // Players' dyed outfits and hair (shared by everyone in the same colours).
   disposers.push(() => {
     disposeDyes();
@@ -1487,6 +1495,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   const pelvis = new THREE.Vector3();
   const viewTarget = new THREE.Vector3();
+  const diveDir = new THREE.Vector3();
 
   const input = new InputSampler(renderer.domElement);
   const touchUi = detectTouch(location.search);
@@ -3000,6 +3009,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The Arches dive site: built yet, its triangles; archesNow() finishes the build at once (a slow headless renderer). */
     get arches() { return { ready: underwater.arches.ready, triangles: underwater.arches.triangles() }; },
     archesNow() { underwater.arches.finish(); },
+    /** Blackwater Caves: built yet, triangles, how dark at the camera, dive lights lit; cavesNow() finishes the build. */
+    get caves() { return { ready: underwater.caves.ready, triangles: underwater.caves.triangles(), dark: underwater.caveDark, lights: diveLights.lit }; },
+    cavesNow() { underwater.caves.finish(); },
     /** The debris field: whether the sunken plane is drawn. */
     get debrisField() { return { plane: underwater.debris.planeReady }; },
     /** Drones as drawn (shared drones.ts fields plus where each is drawn), and ours while we fly it (null on foot). */
@@ -4821,6 +4833,29 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     palazzo?.update(frameDt, camera.position, estatePeople(self, remotes));
     const wasSubmerged = underwater.submerged;
     const murk = underwater.update(camera, world.sunDir, world.night);
+    world.setCaveDark(underwater.caveDark);
+    {
+      // Dive lights: mine points where the camera looks; others' where they face. On by themselves in the caves and deep.
+      const head = (p: { x: number; y: number; z: number }) => ({ x: p.x, y: p.y + SWIM_DRAFT + 0.35, z: p.z });
+      let mine: (Diver & { reach: number }) | null = null;
+      if (self && isSwimming(self)) {
+        const h = head(self);
+        if (diveLightOn(h.x, h.y, h.z, WATER_LEVEL)) {
+          const d = camera.getWorldDirection(diveDir);
+          mine = { ...h, dx: d.x, dy: d.y, dz: d.z, reach: beamReach(h, d.x, d.y, d.z) };
+        }
+      }
+      const lit: (Diver & { reach: number })[] = [];
+      for (const r of remotes) {
+        if (r.mode !== MoveMode.Swim) continue;
+        const h = head(r);
+        if (!diveLightOn(h.x, h.y, h.z, WATER_LEVEL) || Math.hypot(h.x - camera.position.x, h.y - camera.position.y, h.z - camera.position.z) > 40) continue;
+        const [dx, dz] = [-Math.sin(r.yaw), -Math.cos(r.yaw)];
+        lit.push({ ...h, dx, dy: 0, dz, reach: beamReach(h, dx, 0, dz) });
+      }
+      lit.sort((a, b) => Math.hypot(a.x - camera.position.x, a.z - camera.position.z) - Math.hypot(b.x - camera.position.x, b.z - camera.position.z));
+      diveLights.update(mine, lit);
+    }
     reefs.update(camera);
     shipwreck.update(camera);
     seagrass.update(camera);

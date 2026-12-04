@@ -21,12 +21,13 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { BAY_BOUNDS, OCEAN_CLEARS, outsideShelf, seabedOutcrops, seabedY, SHELF_BOUNDS, WATER_LEVEL, wallRocks, waterClarity, type Land } from '@game/shared';
+import { BAY_BOUNDS, caveDark, OCEAN_CLEARS, outsideShelf, seabedOutcrops, seabedY, SHELF_BOUNDS, WATER_LEVEL, wallRocks, waterClarity, type Land } from '@game/shared';
 import { deepBedGeometry } from './water/deep-bed';
 import { DropOffRocks } from './reef/drop-off-rocks';
 import type { AssetLibrary } from './assets';
 import { ReefWall, wallQuality, type WallQuality } from './reef/reef-wall';
 import { ArchesView, archesQuality, type ArchesQuality } from './reef/arches-view';
+import { CavesView, inPocketAir } from './reef/caves-view';
 import { DebrisFieldView } from './reef/debris-view';
 import { VentsView, ventsQuality } from './reef/vents-view';
 import { grassCover } from './reef/seagrass';
@@ -42,6 +43,8 @@ const COVER_ROWS_PER_FRAME = 2;
 /** Water colour seen through the murk: silty green off the city, Keys blue over the northern reefs. */
 const MURKY = new THREE.Color(0.09, 0.19, 0.13);
 const CLEAR = new THREE.Color(0.03, 0.24, 0.37);
+/** Fog density well inside the caves: black within about 13 m, so the dive light's reach is what you see. */
+const CAVE_DENSITY = 0.13;
 /** Fog density at clarity 0 and 1 (exp2: 95 % hidden at about 1.73 / density, so ~13 m and ~40 m). */
 const DENSITY_MURKY = 0.13;
 const DENSITY_CLEAR = 0.043;
@@ -102,6 +105,9 @@ export class Underwater {
   private wall: ReefWall;
   /** The Arches: a rock spur off the west wall, its tunnel, chimney and arch (built in the background as the camera nears). */
   readonly arches: ArchesView;
+  readonly caves: CavesView;
+  /** How deep in Blackwater Caves the camera is, 0 (outside) .. 1 (well in, where only dive lights see). */
+  caveDark = 0;
   /** The debris field off the east side: containers down the wall and the sunken plane. */
   readonly debris: DebrisFieldView;
   /** The bubble vents northeast of the wreck: chimneys, mats and bubble streams. */
@@ -151,6 +157,7 @@ export class Underwater {
     this.deepBed.name = 'deep seabed';
     this.wall = new ReefWall(this.assets, this.quality.wall, this.deepMaterial);
     this.arches = new ArchesView(this.assets, this.quality.arches);
+    this.caves = new CavesView(this.assets, this.quality.arches);
     this.debris = new DebrisFieldView(lands, this.assets, this.quality.planeLod);
     this.vents = new VentsView(this.quality.vents);
     this.surfaceMaterial = surfaceMaterial(this.uSun, this.uDay, this.uWater);
@@ -172,7 +179,7 @@ export class Underwater {
     this.motes.name = 'motes';
     this.motes.frustumCulled = false;
     this.motes.renderOrder = 3;
-    this.group.add(this.bed, this.deepBed, this.wall.group, this.arches.group, this.debris.group, this.vents.group, this.rocks.group, this.surface, this.shafts, this.motes);
+    this.group.add(this.bed, this.deepBed, this.wall.group, this.arches.group, this.caves.group, this.debris.group, this.vents.group, this.rocks.group, this.surface, this.shafts, this.motes);
     this.group.visible = false;
   }
 
@@ -184,6 +191,7 @@ export class Underwater {
     this.growCover();
     const depth = WATER_LEVEL - camera.position.y;
     this.submerged = depth > 0;
+    let murkOverride: number | undefined;
     // From above, only where the water is clear enough for the bottom to show through it (not off the murky city).
     this.group.visible = depth > -0.6 || (this.quality.fromAbove && depth > -40 && waterClarity(camera.position.x, camera.position.z) > SEE_THROUGH);
     this.surface.visible = this.shafts.visible = this.motes.visible = depth > 0;
@@ -194,6 +202,7 @@ export class Underwater {
     if (this.group.visible) this.wall.update(camera.position.x, camera.position.z);
     // Built ahead of being seen (from the surface on the way out, too).
     this.arches.update(camera.position.x, camera.position.z);
+    this.caves.update(camera.position.x, camera.position.z);
     this.debris.update(camera.position.x, camera.position.z);
     this.vents.update(camera.position.x, camera.position.z);
     if (depth > 0) {
@@ -207,6 +216,18 @@ export class Underwater {
       // Out past the plateau the open ocean is clearer still: a diver down the drop-off sees the wall and the floor.
       const ocean = Math.min(1, outsideShelf(p.x, p.z) / OCEAN_CLEARS);
       this.fog.density = (DENSITY_MURKY + (DENSITY_CLEAR - DENSITY_MURKY) * clarity) * (1 - ocean) + DENSITY_OCEAN * ocean;
+      // In the caves the murk closes in black: the dive lights are what you see by. In a pocket's air it thins (the
+      // dark stays, but you're out of the water).
+      const dark = caveDark(p.x, p.y, p.z);
+      this.caveDark = dark;
+      this.caves.setCameraDark(dark);
+      if (dark > 0) {
+        const pocket = inPocketAir(p.x, p.y, p.z);
+        this.color.multiplyScalar(1 - 0.94 * dark);
+        this.fog.color.copy(this.color);
+        this.fog.density += ((pocket ? 0.02 : CAVE_DENSITY) - this.fog.density) * dark;
+        if (pocket) murkOverride = 0;
+      }
       this.sight = Math.max(25, 2.2 / this.fog.density);
       this.uCamera.value.copy(p);
       camera.matrixWorld.extractBasis(this.uRight.value, this.uUp.value, new THREE.Vector3());
@@ -216,8 +237,10 @@ export class Underwater {
       this.uWater.value.set(this.color.r, this.color.g, this.color.b);
     } else {
       this.fog.density = 0;
+      this.caveDark = 0;
+      this.caves.setCameraDark(0);
     }
-    return Math.max(0, Math.min(1, depth * 1.5));
+    return murkOverride ?? Math.max(0, Math.min(1, depth * 1.5));
   }
 
   /** Fills a few rows of the sea grass cover map (the sand darkens under the meadows the grass grows in). */
@@ -243,6 +266,7 @@ export class Underwater {
     this.rocks.dispose();
     this.wall.dispose();
     this.arches.dispose();
+    this.caves.dispose();
     this.debris.dispose();
     this.vents.dispose();
     this.surface.geometry.dispose();
