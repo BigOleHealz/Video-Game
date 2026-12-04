@@ -23,11 +23,13 @@ interface Limb {
 interface Rider {
   avatar: THREE.Object3D;
   model: THREE.Object3D | null;
-  bones: { pelvis: THREE.Bone; neck: THREE.Bone; head: THREE.Bone; right: Limb[]; left: Limb[] } | null;
+  bones: { pelvis: THREE.Bone; neck: THREE.Bone; head: THREE.Bone; right: Limb[]; left: Limb[]; legR: Limb[]; legL: Limb[] } | null;
   /** Rotations the arms had before this frame's pose, to put back before the clips run. */
   base: Map<THREE.Bone, THREE.Quaternion>;
   /** Seconds since the last motor bubble. */
   bubbles: number;
+  /** Seconds out, for the legs' slow sway. */
+  t: number;
 }
 
 const v = {
@@ -120,7 +122,7 @@ export class ScooterView {
     }
     if (!out || !avatar) return;
     if (!r) {
-      r = { avatar, model: null, bones: null, base: new Map(), bubbles: 0 };
+      r = { avatar, model: null, bones: null, base: new Map(), bubbles: 0, t: 0 };
       this.riders.set(id, r);
     }
     if (!r.model) this.attach(r);
@@ -157,6 +159,29 @@ export class ScooterView {
       v.grip.copy(v.centre).addScaledVector(v.side, -side * GRIP.x);
       // Upper arm, then forearm, at the grip: a straight reach.
       for (const l of limbs) aim(l, v.grip);
+    }
+    // Towed, not kicking: a flat diver's legs stream out straight behind, with a slow passive sway.
+    r.t += dt;
+    if (flat > 0.5) {
+      b.pelvis.getWorldPosition(v.pelvis);
+      for (const [limbs, side] of [[b.legR, 1], [b.legL, -1]] as const) {
+        for (const l of limbs) if (!r.base.has(l.bone)) r.base.set(l.bone, l.bone.quaternion.clone());
+        const sway = Math.sin(r.t * 1.6 + (side > 0 ? 0 : 1.1)) * 0.05;
+        const lean = 0.05 * side;
+        limbs[0]!.bone.getWorldPosition(v.from);
+        v.grip.copy(v.from).addScaledVector(v.up, -0.45).addScaledVector(v.side, lean + sway);
+        aim(limbs[0]!, v.grip);
+        limbs[1]!.bone.getWorldPosition(v.from);
+        v.grip.copy(v.from).addScaledVector(v.up, -0.42).addScaledVector(v.side, lean + sway * 1.4);
+        aim(limbs[1]!, v.grip);
+        // The foot carries on along the shin's line, so the fin streams straight out.
+        limbs[1]!.bone.getWorldPosition(v.from);
+        limbs[1]!.tip.getWorldPosition(v.to);
+        v.to.sub(v.from).normalize();
+        limbs[2]!.bone.getWorldPosition(v.from);
+        v.grip.copy(v.from).addScaledVector(v.to, 0.2);
+        aim(limbs[2]!, v.grip);
+      }
     }
     // The scooter between the hands: nose (-Z) ahead, its top (+Y) up the diver's back (or up, held upright), grips in the hands.
     b.right[1]!.tip.getWorldPosition(v.from);
@@ -240,5 +265,14 @@ function resolve(avatar: THREE.Object3D): Rider['bones'] {
   };
   const right = arm('R');
   const left = arm('L');
-  return pelvis && neck && head && right && left ? { pelvis, neck, head, right, left } : null;
+  const leg = (s: 'R' | 'L'): Limb[] | null => {
+    const thigh = get(`Bip01_${s}_Thigh`);
+    const calf = get(`Bip01_${s}_Calf`);
+    const foot = get(`Bip01_${s}_Foot`);
+    const toe = foot?.children.find((c) => c.type === 'Bone' || c.name.includes('Toe')) ?? foot;
+    return thigh && calf && foot && toe ? [{ bone: thigh, tip: calf }, { bone: calf, tip: foot }, { bone: foot, tip: toe }] : null;
+  };
+  const legR = leg('R');
+  const legL = leg('L');
+  return pelvis && neck && head && right && left && legR && legL ? { pelvis, neck, head, right, left, legR, legL } : null;
 }
