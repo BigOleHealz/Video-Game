@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crossedGate, gateDistance, gateToward, type Gate } from './gate';
+import { crossGate, crossedGate, gateDistance, gateFacing, gateSide, gateToward, isCoreHit, type Gate } from './gate';
 
 /** A gate at the origin facing +z, 5 m wide (radius). */
 const gate: Gate = { x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 1, radius: 5 };
@@ -60,5 +60,26 @@ describe('gateToward', () => {
 describe('gateDistance', () => {
   it('measures to the centre', () => {
     expect(gateDistance(p(3, 4, 0), gate)).toBe(5);
+  });
+});
+
+describe('crossGate (skydive rings)', () => {
+  const ring = gateFacing(0, 50, 0, 0, 0, 1, 10);
+
+  it('passes a segment through the disc in the facing direction', () => {
+    expect(crossGate({ x: 3, y: 50, z: -1 }, { x: 3, y: 50, z: 1 }, ring).dist).toBeCloseTo(3, 5);
+    expect(crossGate({ x: 0, y: 51, z: -30 }, { x: 0, y: 49, z: 30 }, ring).crossing).toBe('pass');
+  });
+
+  it('calls it a miss outside the radius, and back the wrong way through it', () => {
+    expect(crossGate({ x: 12, y: 50, z: -1 }, { x: 12, y: 50, z: 1 }, ring).crossing).toBe('miss');
+    expect(crossGate({ x: 0, y: 50, z: 1 }, { x: 0, y: 50, z: -1 }, ring).crossing).toBe('back');
+    expect(crossGate({ x: 0, y: 50, z: -5 }, { x: 0, y: 50, z: -1 }, ring).crossing).toBe('none');
+  });
+
+  it('counts the inner third as a core hit, and measures the side', () => {
+    expect(isCoreHit(3, ring)).toBe(true);
+    expect(isCoreHit(4, ring)).toBe(false);
+    expect(gateSide(ring, { x: 0, y: 50, z: 5 })).toBeCloseTo(5, 6);
   });
 });

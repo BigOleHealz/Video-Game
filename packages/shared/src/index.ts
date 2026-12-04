@@ -75,6 +75,7 @@ export * from './towers';
 export * from './estates';
 export * from './sprint';
 export * from './gate';
+export * from './skydive';
 export * from './zombies';
 export * from './bank';
 export * from './market';

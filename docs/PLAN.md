@@ -460,6 +460,10 @@ Reports, mutes, admin kick, ban and rename, rate limits, then extra game service
 A signed-in player submits a request; a no-tools Claude call drafts a spec, a tier and a price; the owner approves or rejects on `/admin.html`; the player pays with Stripe Checkout (or uses a free request from their role's monthly quota); Claude Code builds the owner-approved spec in GitHub Actions on its own branch with no production secrets and a compute cap per tier; the owner reviews and merges the PR; failures and rejected results refund in full. Every outside service is optional on its own and the whole system is off in production until `FEATURE_REQUESTS=1`.
 - FR1 core (state machine, store, quotas, API, triage), FR2 payments (fake + Stripe), FR3 builds (fake, manual, GitHub workflow), FR4 player panel, admin page and e2e, FR5 owner setup and launch (testers first, then Stripe test mode, then live).
 
+**O5b. Upvotes, crowdfunding and automatic builds** (spec: `docs/FEATURE-REQUESTS.md` Part 2, 2026-12-04; not built)
+A public board of requests (triage-written titles and summaries, never the raw text) that eligible players upvote: signed in, 2+ hours played, account 7+ days old, 10 open votes each. A request that passes a vote threshold scaled to active players, has funding (an owner-set community budget, a single sponsor, or later pooled pledges) and passes automatic gates (triage ok, a second no-tools spec check, small or medium tier, budget, kill switch) is built automatically after a 24-hour owner veto window. Recommended: the build opens a PR with a playable preview, and the merge to the live game stays the owner's click. Pooled pledges wait for Stripe's approval (crowdfunding is on its restricted list), save the card and charge only when the feature ships.
+- FR6 board and votes (votes only rank the owner's queue), FR7 automatic queue (threshold, spec check, veto window, community budget), FR8 inbox and owner alerts, FR9 preview deploys, FR10 pledges (after Stripe approval), FR11 anti-abuse hardening, FR12 owner launch prep.
+
 Character customization is its own track (C1 to C5, below). It needs O2 only to save a look to an account; guests keep theirs in the browser.
 
 ### Character customization track (C1 to C5)
@@ -1061,7 +1065,16 @@ The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash 
 
 **Rough size.** About three to four days for one thread: the shared `Carry` module and moving the bank onto it, with the bank's tests passing unchanged (one day); the truck's route, schedule, door rule, guards and heat (one day); the client truck model or kit body, doors debris, map marker, prompts and phone button (one day); e2e, screenshots and fixes (half to one day). Medium risk: the truck model may not exist for free, and the protocol bump and the bank refactor will touch code sibling threads also change, so it lands on a fresh rebase.
 
-### Skydiving, base jumps and ring courses (spec, not approved to build)
+### Skydiving, base jumps and ring courses (built, for owner testing)
+
+**Status (`skydive-ring-courses`, built, PR open, not merged).** Three courses and no new keys. Where the build differs from the spec below, the physics decided it: the wingsuit from a standing exit barely glides (from the 96 m casino roof, a run-off of 6 m/s lands about 40 m out; it needs a moving exit, 25 m/s or more, to fly), so the two rooftop jumps are falls through horizontal hoops with the suit and canopy to steer, and the long wingsuit course is flown from a moving aircraft.
+- **Courses** (`shared/skydive/rules.ts`, a table checked against the city's buildings in `rules.test.ts`): *Maravela Hop* (Hotel Maravela roof, 42 m, three hoops down the avenue, pad on the road), *Palma Plunge* (Palma de Sal roof, 96 m, three hoops east, pad on the quay) and *Avenue Drop* (five 14 m rings down the long avenue from 230 m over Lantern Bridge, from a helicopter at 30 m/s or more, pad at the mainland's first crossing). Start markers are on the map (the dive icon).
+- **Run:** crossing the first gate the right way while falling or flying starts the clock (no start prompt, so there is nothing to add on a phone). Gates in order, a missed gate is +2 s and no gold, landing before the last gate, dying, straying 150 m off the line or 60 s past the last gate ends it; touching down in the pad finishes (bullseye -1 s, pad -0.5 s).
+- **Gate code:** `shared/gate.ts` (`Gate`, swept `crossGate` / `crossedGate`, `isCoreHit`), for the races to share.
+- **Server:** `server/src/skydive.ts`, room-owned, one swept test per running player per tick. Medal tiers pay $500 / $1,500 / $4,000 once, repeats $100 once per 5 minutes per course, through `Wallet`. Best times are per room session for now (account stats are the follow-up).
+- **Wire:** one message, `SkydiveState` (type 54, protocol 120), the course board and your own run.
+- **Client:** `skydive-view.ts` (every ring of every course is one draw call, no lights; only the next ring bright, the one after dim, the pad after the last gate, a course's first ring when you're within 250 m), `skydive-ui.ts` (clock and ring count, result and medal, why a run ended; no key names).
+- **Not built yet:** the drop shuttle (the Avenue Drop needs a player-flown helicopter for now), the two further drop courses, account-saved times, a jet run.
 
 The owner's ask from 2026-12-04, idea 8 of the "cheap wins" list: a helicopter drop with rings to fly through, using the wingsuit, jetpack and parachute we already have. Specced first; nothing here is built until the owner says go.
 

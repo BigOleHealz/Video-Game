@@ -587,6 +587,24 @@ describe('codec', () => {
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
+  it('round-trips the skydive state and refuses a bad one', () => {
+    const state = {
+      type: MessageType.SkydiveState,
+      boardCourse: 2,
+      board: [{ player: 3, time: 410 }, { player: 9, time: 520 }],
+      you: { phase: 'finished' as const, course: 2, gate: 0, startTick: 0, misses: 1, core: 2, lastTime: 455, medal: 2, fail: 0, best: 410, rank: 2 },
+    };
+    expect(decode(encode(state))).toEqual(state);
+    const failed = { type: MessageType.SkydiveState, boardCourse: 0, board: [], you: { phase: 'failed' as const, course: 1, gate: 0, startTick: 0, misses: 0, core: 0, lastTime: 0, medal: 0, fail: 2, best: 0, rank: 0 } };
+    expect(decode(encode(failed))).toEqual(failed);
+    const bytes = new Uint8Array(encode(state));
+    expect(() => decode(bytes.slice(0, bytes.length - 2))).toThrow(ProtocolError);
+    // A phase that isn't one of ours is refused: it sits 20 bytes from the end.
+    const bad = bytes.slice();
+    bad[bytes.length - 20] = 99;
+    expect(() => decode(bad)).toThrow(ProtocolError);
+  });
+
   it('round-trips the Zombie Survival state and refuses a bad one', () => {
     const state = {
       type: MessageType.ZombieState,

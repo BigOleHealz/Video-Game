@@ -1,6 +1,6 @@
 import { serverOrigin } from './server-origin';
 import { storedAccessCode } from './access';
-import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type BountyStateMessage } from '@game/shared';
+import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SprintStateMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type BountyStateMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number, hello: HelloMessage): void;
@@ -24,6 +24,7 @@ export interface ConnectionEvents {
   onLooks?(message: LooksMessage): void;
   onVolley?(state: VolleyStateMessage): void;
   onSprint?(state: SprintStateMessage): void;
+  onSkydive?(state: SkydiveStateMessage): void;
   onZombie?(state: ZombieStateMessage): void;
   onRides?(message: RidesMessage): void;
   onSkateRun?(run: SkateRunMessage): void;
@@ -158,6 +159,7 @@ export class Connection {
     else if (message.type === MessageType.Looks) this.events.onLooks?.(message);
     else if (message.type === MessageType.VolleyState) this.events.onVolley?.(message);
     else if (message.type === MessageType.SprintState) this.events.onSprint?.(message);
+    else if (message.type === MessageType.SkydiveState) this.events.onSkydive?.(message);
     else if (message.type === MessageType.ZombieState) this.events.onZombie?.(message);
     else if (message.type === MessageType.Rides) this.events.onRides?.(message);
     else if (message.type === MessageType.SkateRun) this.events.onSkateRun?.(message);
