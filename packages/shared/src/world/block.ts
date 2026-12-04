@@ -2,6 +2,8 @@
  * Layout types shared by the simulation and the views. Metres, +Y up, x east, z south
  * (north is -Z). Ground is flat at y = 0; sidewalk curbs are visual only until terrain arrives.
  */
+import { sampleCoast, type CoastPolygon } from './coast-polygon';
+
 export type FootprintKind = 'tower' | 'hero' | 'bank' | 'club' | 'casino' | 'garage' | 'storefront' | 'cafe' | 'apartments' | 'house' | 'market' | 'fuel' | 'beachclub' | 'base';
 
 export interface Footprint {
@@ -63,8 +65,16 @@ export interface Bounds {
 export interface Land extends Bounds {
   name: string;
   kind: 'land' | 'sand' | 'bridge';
+  /** Irregular dry-ground perimeter; Bounds remains its broad-phase envelope. */
+  coast?: CoastPolygon;
   /** A timber deck on piles (the marina's piers): walkable land, but the water runs under it, so no surf foams along it. */
   piled?: boolean;
+}
+
+/** Bounds are a cheap rejection only when a coast is present. */
+export function landContains(l: Land, x: number, z: number): boolean {
+  if (x < l.west || x > l.east || z < l.north || z > l.south) return false;
+  return !l.coast || sampleCoast(l.coast, x, z).distance <= 0;
 }
 
 export interface Pose {
@@ -129,10 +139,10 @@ export function curbLamps(roads: Road[], buildings: Footprint[]): Pose[] {
 /** True when (x, z) is on some land, at least `margin` in from its shore. Land that touches other land has no shore there. */
 export function onLand(layout: Pick<BlockLayout, 'lands'>, x: number, z: number, margin = 0): boolean {
   return layout.lands.some((l) => {
-    if (x < l.west || x > l.east || z < l.north || z > l.south) return false;
+    if (!landContains(l, x, z)) return false;
     if (margin <= 0) return true;
     // Near an edge, it counts only if the ground carries on past it (a neighbouring land).
-    const ok = (px: number, pz: number) => layout.lands.some((m) => px >= m.west && px <= m.east && pz >= m.north && pz <= m.south);
+    const ok = (px: number, pz: number) => layout.lands.some((m) => landContains(m, px, pz));
     return ok(x - margin, z) && ok(x + margin, z) && ok(x, z - margin) && ok(x, z + margin);
   });
 }

@@ -1,0 +1,126 @@
+<div id="north-bridge-islands-plan">
+  <style>
+    #north-bridge-islands-plan { color: var(--foreground); }
+    #north-bridge-islands-plan .heading { display: flex; flex-wrap: wrap; gap: calc(var(--font-size-base) * .5); align-items: baseline; margin-bottom: calc(var(--font-size-base) * .75); }
+    #north-bridge-islands-plan .muted { color: var(--muted-foreground); }
+    #north-bridge-islands-plan h3 { margin: calc(var(--font-size-base) * .75) 0 calc(var(--font-size-base) * .25); }
+    #north-bridge-islands-plan svg { width: 100%; height: auto; display: block; }
+    #north-bridge-islands-plan .sea { fill: color-mix(in srgb, var(--blue) 24%, var(--background)); }
+    #north-bridge-islands-plan .water-lines { fill: none; stroke: color-mix(in srgb, var(--blue) 23%, transparent); stroke-width: 1; }
+    #north-bridge-islands-plan .old-land { fill: color-mix(in srgb, var(--muted) 78%, var(--green)); stroke: color-mix(in srgb, var(--foreground) 35%, transparent); stroke-width: 2; }
+    #north-bridge-islands-plan .airport-zone { fill: color-mix(in srgb, var(--orange) 20%, transparent); stroke: color-mix(in srgb, var(--orange) 55%, transparent); stroke-width: 2; stroke-dasharray: 7 7; }
+    #north-bridge-islands-plan .bridge { fill: color-mix(in srgb, var(--foreground) 70%, var(--muted)); }
+    #north-bridge-islands-plan .bridge-dash { stroke: color-mix(in srgb, var(--background) 90%, var(--yellow)); stroke-width: 2; stroke-dasharray: 8 8; }
+    #north-bridge-islands-plan .channel { fill: color-mix(in srgb, var(--blue) 55%, transparent); stroke: color-mix(in srgb, var(--blue) 72%, var(--foreground)); stroke-width: 2; stroke-dasharray: 6 6; }
+    #north-bridge-islands-plan .channel-reserve { fill: color-mix(in srgb, var(--blue) 20%, transparent); stroke: color-mix(in srgb, var(--blue) 48%, transparent); stroke-width: 2; stroke-dasharray: 6 6; }
+    #north-bridge-islands-plan .shoal { fill: none; stroke: color-mix(in srgb, var(--blue) 35%, var(--green)); stroke-width: 58; stroke-linejoin: round; opacity: .36; }
+    #north-bridge-islands-plan .sand { fill: none; stroke: color-mix(in srgb, var(--yellow) 56%, var(--background)); stroke-width: 11; stroke-linejoin: round; }
+    #north-bridge-islands-plan .island { fill: color-mix(in srgb, var(--green) 57%, var(--muted)); stroke: color-mix(in srgb, var(--green) 70%, var(--foreground)); stroke-width: 2.5; }
+    #north-bridge-islands-plan .rock { fill: color-mix(in srgb, var(--yellow) 28%, var(--muted)); stroke: color-mix(in srgb, var(--foreground) 43%, var(--yellow)); stroke-width: 2.5; }
+    #north-bridge-islands-plan .hammock { fill: color-mix(in srgb, var(--green) 82%, var(--foreground)); opacity: .58; }
+    #north-bridge-islands-plan .mangrove { fill: color-mix(in srgb, var(--green) 84%, var(--foreground)); opacity: .78; }
+    #north-bridge-islands-plan .reef { fill: none; stroke: color-mix(in srgb, var(--blue) 60%, var(--green)); stroke-width: 8; stroke-dasharray: 10 10; stroke-linecap: round; }
+    #north-bridge-islands-plan .walk { fill: none; stroke: color-mix(in srgb, var(--foreground) 65%, var(--yellow)); stroke-width: 3; stroke-dasharray: 5 6; stroke-linecap: round; }
+    #north-bridge-islands-plan .cave { fill: none; stroke: var(--foreground); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 3 5; }
+    #north-bridge-islands-plan .cave-mouth { fill: var(--foreground); stroke: var(--yellow); stroke-width: 3; }
+    #north-bridge-islands-plan .pool { fill: color-mix(in srgb, var(--blue) 50%, var(--background)); stroke: color-mix(in srgb, var(--foreground) 38%, transparent); stroke-width: 2; }
+    #north-bridge-islands-plan .boat-route { fill: none; stroke: var(--foreground); stroke-width: 3; stroke-dasharray: 9 9; opacity: .8; }
+    #north-bridge-islands-plan .landing { fill: var(--yellow); stroke: var(--foreground); stroke-width: 2.5; }
+    #north-bridge-islands-plan .label { fill: var(--foreground); font-size: 20px; font-weight: 500; paint-order: stroke; stroke: var(--background); stroke-width: 5; stroke-linejoin: round; }
+    #north-bridge-islands-plan .detail-label { fill: var(--foreground); font-size: 24px; font-weight: 500; paint-order: stroke; stroke: var(--background); stroke-width: 5; stroke-linejoin: round; }
+    #north-bridge-islands-plan .small-label { fill: var(--foreground); opacity: .76; font-size: 17px; paint-order: stroke; stroke: var(--background); stroke-width: 4; stroke-linejoin: round; }
+    #north-bridge-islands-plan .caption { display: flex; flex-wrap: wrap; gap: calc(var(--font-size-base) * .75); margin-top: calc(var(--font-size-base) * .4); color: var(--muted-foreground); }
+    #north-bridge-islands-plan .caption span { display: inline-flex; gap: calc(var(--font-size-base) * .25); align-items: center; }
+    #north-bridge-islands-plan .swatch { display: inline-block; width: .85em; height: .85em; background: color-mix(in srgb, var(--green) 57%, var(--muted)); }
+    #north-bridge-islands-plan .swatch.shallow { background: color-mix(in srgb, var(--blue) 35%, var(--green)); }
+    #north-bridge-islands-plan .swatch.channel-key { background: color-mix(in srgb, var(--blue) 55%, var(--background)); }
+    #north-bridge-islands-plan .mobile-key { display: none; }
+    @media (max-width: 600px) {
+      #north-bridge-islands-plan .overview-title, #north-bridge-islands-plan .overview { display: none; }
+      #north-bridge-islands-plan .detail-label, #north-bridge-islands-plan .small-label { display: none; }
+      #north-bridge-islands-plan .mobile-number { font-size: 54px; }
+      #north-bridge-islands-plan .mobile-key { display: block; margin-top: calc(var(--font-size-base) * .5); }
+    }
+  </style>
+  <div class="heading"><h2>Islands north of the bridge</h2><span class="muted">Proposed 2D plan · expansion under construction</span></div>
+
+  <h3 class="overview-title">Full 6 km crossing</h3>
+  <svg class="overview" viewBox="0 0 1200 410" role="img" aria-label="Overview of the long fixed Isla bridge with three proposed islands to its north, all west of the central cruise channel">
+    <rect class="sea" width="1200" height="410"/>
+    <path class="water-lines" d="M 0 75 H 1200 M 0 135 H 1200 M 0 270 H 1200 M 0 340 H 1200"/>
+    <path class="old-land" d="M 40 205 Q 68 210 78 219 V 253 H 40 Z"/>
+    <path class="airport-zone" d="M 85 162 H 279 V 274 H 85 Z"/>
+    <path class="old-land" d="M 69 273 H 178 V 331 H 69 Z"/>
+    <path d="M 78 300 H 168" stroke="var(--foreground)" stroke-width="5" stroke-dasharray="15 4"/>
+    <path class="channel-reserve" d="M 584 40 H 635 V 350 H 584 Z"/>
+    <path class="channel" d="M 591 49 H 628 V 347 H 591 Z"/>
+    <path class="bridge" d="M 48 199 H 1105 V 206 H 48 Z"/>
+    <path class="bridge-dash" d="M 51 202 H 1103"/>
+    <path class="old-land" d="M 1105 174 Q 1115 164 1131 168 Q 1151 176 1152 192 L 1149 235 Q 1137 247 1118 241 Q 1105 225 1105 207 Z"/>
+    <path d="M 307 106 C 308 85 328 75 351 71 C 378 68 395 87 392 108 C 387 122 364 119 355 137 C 342 159 312 154 309 139 C 315 123 334 127 334 111 C 326 101 316 120 307 106 Z" fill="color-mix(in srgb, var(--green) 57%, var(--muted))" stroke="var(--green)" stroke-width="2"/>
+    <path d="M 432 93 C 430 72 449 59 470 64 C 487 68 498 87 493 101 C 486 111 469 110 466 128 C 454 140 435 130 434 113 Z" fill="color-mix(in srgb, var(--green) 57%, var(--muted))" stroke="var(--green)" stroke-width="2"/>
+    <path d="M 536 106 C 531 99 538 94 546 102 C 554 99 559 109 556 117 C 562 128 554 146 545 147 C 536 142 537 129 533 123 C 528 116 530 109 536 106 Z" fill="color-mix(in srgb, var(--yellow) 28%, var(--muted))" stroke="var(--green)" stroke-width="2"/>
+    <text class="label" x="65" y="193">Mainland</text>
+    <text class="label" x="99" y="292">Airport</text>
+    <text class="small-label" x="103" y="157">Interchange</text>
+    <text class="label" x="300" y="55">Palm Cay</text>
+    <text class="label" x="424" y="47">Mangrove Key</text>
+    <text class="label" x="519" y="88">Turtle Rocks</text>
+    <text class="label" x="572" y="29">Cruise channel</text>
+    <text class="small-label" x="742" y="185">Fixed Isla bridge · z -9</text>
+    <text class="label" x="1077" y="157">Isla Larga</text>
+    <text class="small-label" x="1030" y="273">Irregular coast</text>
+    <text class="small-label" x="580" y="370">200 m clear ship opening</text>
+    <path d="M 40 373 H 224 M 40 365 V 381 M 224 365 V 381" fill="none" stroke="var(--foreground)" stroke-width="2"/>
+    <text class="small-label" x="100" y="399">1 km</text>
+    <path d="M 1150 78 V 39 M 1150 39 L 1142 52 M 1150 39 L 1158 52" fill="none" stroke="var(--foreground)" stroke-width="3"/>
+    <text class="label" x="1139" y="30">N</text>
+  </svg>
+
+  <h3>Island coast detail</h3>
+  <svg class="detail-map" viewBox="0 0 1200 440" role="img" aria-labelledby="detail-title detail-desc">
+    <title id="detail-title">Close map of the three proposed natural islands north of the bridge</title>
+    <desc id="detail-desc">Palm Cay has a cove, lush walk and Sunbreak Caves with two dry mouths and a sea mouth. Mangrove Key has a winding dry loop through root channels. Turtle Rocks has a saddle walk, tide pools and a northwest snorkel reef. All three islands are north of the bridge and west of the protected cruise channel.</desc>
+    <rect class="sea" width="1200" height="440"/>
+    <path class="water-lines" d="M 0 80 H 1200 M 0 180 H 1200 M 0 280 H 1200 M 0 380 H 1200 M 200 0 V 440 M 400 0 V 440 M 600 0 V 440 M 800 0 V 440 M 1000 0 V 440"/>
+    <path class="channel-reserve" d="M 1124 0 H 1200 V 390 H 1124 Z"/>
+    <path class="channel" d="M 1150 0 H 1200 V 390 H 1150 Z"/>
+    <path class="bridge" d="M 0 382 H 1200 V 390 H 0 Z"/>
+    <path class="bridge-dash" d="M 0 386 H 1200"/>
+    <path class="shoal" d="M 157 190 C 148 150 182 103 222 98 C 263 76 355 86 414 98 C 443 111 456 137 437 160 C 416 176 388 159 361 184 C 347 207 377 227 363 248 C 346 277 269 281 231 260 C 206 246 211 224 235 207 C 222 190 190 219 167 212 Z"/>
+    <path class="shoal" d="M 594 117 C 586 82 617 60 650 65 C 690 64 755 83 796 116 C 813 133 802 153 769 161 C 749 169 746 192 758 204 C 745 226 709 232 671 216 C 636 210 610 185 600 154 Z"/>
+    <path class="shoal" d="M 958 173 C 948 150 969 148 983 160 C 1000 151 1016 163 1014 181 C 1033 187 1037 211 1017 224 C 1021 244 1009 260 990 255 C 975 245 982 230 965 222 C 947 208 951 191 958 173 Z"/>
+    <path class="sand" d="M 157 190 C 148 150 182 103 222 98 C 263 76 355 86 414 98 C 443 111 456 137 437 160 C 416 176 388 159 361 184 C 347 207 377 227 363 248 C 346 277 269 281 231 260 C 206 246 211 224 235 207 C 222 190 190 219 167 212 Z"/>
+    <path class="sand" d="M 594 117 C 586 82 617 60 650 65 C 690 64 755 83 796 116 C 813 133 802 153 769 161 C 749 169 746 192 758 204 C 745 226 709 232 671 216 C 636 210 610 185 600 154 Z"/>
+    <path class="island" d="M 157 190 C 148 150 182 103 222 98 C 263 76 355 86 414 98 C 443 111 456 137 437 160 C 416 176 388 159 361 184 C 347 207 377 227 363 248 C 346 277 269 281 231 260 C 206 246 211 224 235 207 C 222 190 190 219 167 212 Z"/>
+    <path class="island" d="M 594 117 C 586 82 617 60 650 65 C 690 64 755 83 796 116 C 813 133 802 153 769 161 C 749 169 746 192 758 204 C 745 226 709 232 671 216 C 636 210 610 185 600 154 Z"/>
+    <path class="rock" d="M 958 173 C 948 150 969 148 983 160 C 1000 151 1016 163 1014 181 C 1033 187 1037 211 1017 224 C 1021 244 1009 260 990 255 C 975 245 982 230 965 222 C 947 208 951 191 958 173 Z"/>
+    <path class="hammock" d="M 185 157 C 212 113 286 101 348 108 C 394 107 422 127 410 146 C 374 141 346 154 333 182 C 325 203 353 221 338 242 C 305 258 258 249 245 236 C 264 210 258 185 229 177 C 211 171 195 180 185 157 Z"/>
+    <path class="mangrove" d="M 611 111 C 627 75 666 79 706 86 C 745 94 782 119 779 133 C 756 141 734 127 711 131 C 685 140 664 157 654 188 C 632 182 616 149 611 111 Z"/>
+    <path class="reef" d="M 460 90 C 493 109 508 140 489 174 M 815 80 C 847 101 855 143 840 170 M 935 145 C 927 164 928 182 941 196"/>
+    <path class="walk" d="M 158 208 C 197 190 221 216 252 199 C 300 189 333 173 375 160 M 390 100 C 315 97 261 106 224 126 C 186 151 168 178 158 208 M 602 208 C 621 190 645 178 663 162 C 690 139 714 113 755 123 C 737 147 704 169 679 188 C 650 209 620 217 602 208 M 957 221 C 973 233 994 240 1003 218 C 1009 198 995 180 981 168 C 969 181 960 201 957 221"/>
+    <path class="cave" d="M 375 160 C 380 151 385 146 390 142 C 390 125 391 111 390 100 M 390 142 C 407 147 421 153 430 157"/>
+    <circle class="cave-mouth" cx="375" cy="160" r="6"/><circle class="cave-mouth" cx="390" cy="100" r="6"/><circle class="cave-mouth" cx="430" cy="157" r="6"/>
+    <ellipse class="pool" cx="398" cy="151" rx="10" ry="5"/>
+    <ellipse class="pool" cx="975" cy="196" rx="9" ry="5"/><ellipse class="pool" cx="995" cy="215" rx="7" ry="4"/>
+    <path class="boat-route" d="M 26 270 C 72 261 115 236 158 208 M 201 320 C 370 326 503 279 602 208 M 767 269 C 846 281 918 267 957 221"/>
+    <circle class="landing" cx="158" cy="208" r="8"/><circle class="landing" cx="602" cy="208" r="8"/><circle class="landing" cx="957" cy="221" r="8"/>
+    <text class="detail-label" x="215" y="311">Palm Cay</text>
+    <text class="small-label" x="215" y="333">Cove · lush walk · Sunbreak Caves</text>
+    <text class="detail-label" x="640" y="269">Mangrove Key</text>
+    <text class="small-label" x="640" y="291">Root channels · dry loop</text>
+    <text class="detail-label" x="915" y="300">Turtle Rocks</text>
+    <text class="small-label" x="915" y="322">Tide pools · northwest snorkel reef</text>
+    <text class="small-label" x="1008" y="367">Ship reserve →</text>
+    <text class="small-label" x="82" y="371">Fixed bridge ↓</text>
+    <path d="M 1040 81 V 36 M 1040 36 L 1032 50 M 1040 36 L 1048 50" fill="none" stroke="var(--foreground)" stroke-width="3"/>
+    <text class="detail-label" x="1028" y="28">N</text>
+    <path d="M 56 38 H 185 M 56 31 V 45 M 185 31 V 45" fill="none" stroke="var(--foreground)" stroke-width="3"/>
+    <text class="small-label" x="98" y="65">200 m</text>
+    <text class="mobile-number" x="260" y="190" fill="var(--foreground)" font-size="0">1</text>
+    <text class="mobile-number" x="690" y="155" fill="var(--foreground)" font-size="0">2</text>
+    <text class="mobile-number" x="985" y="211" fill="var(--foreground)" font-size="0">3</text>
+  </svg>
+  <div class="caption text-small"><span><i class="swatch" aria-hidden="true"></i>Proposed land</span><span><i class="swatch shallow" aria-hidden="true"></i>Shallow apron</span><span><i class="swatch channel-key" aria-hidden="true"></i>Protected cruise corridor</span><span>● Boat landing</span><span>● Cave mouth · dashed interior route</span></div>
+  <p class="mobile-key text-small">1 Palm Cay: lush walk and caves · 2 Mangrove Key: root-channel loop · 3 Turtle Rocks: tide pools and snorkel reef. All north of the bridge and west of the cruise channel.</p>
+</div>
