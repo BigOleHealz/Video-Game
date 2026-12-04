@@ -1071,7 +1071,7 @@ The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash 
 - **The look:** no free armored van model was used. The cab is the traffic pickup in gunmetal (its own fleet on every tier, `ARMORED_STYLE`), and the armoured cargo box, rear doors, hold and bags are built in code over its bed. The amber roof bar is emissive only (no light).
 - **Guards:** the two crew are police officers with a `guard` post (`Police.deployGuard`): they fight whoever attacked the truck within 35 m, whatever that player's police setting, aren't part of any dispatch, and walk back to the truck. They look like police for now. Killing one counts as killing an officer (3 heat), not 2.
 - **Grab:** one press of E (or the GRAB button on a phone) starts a 1.5 s grab that you lose by walking off, like the bank's bagging, not a held key.
-- **Not yet:** the bank's bags still use their own code (moving them onto `Carry` is a follow-up); a carrier isn't slowed and can still sprint or use the jetpack (that needs a predicted flag in the sim); the doors swing open rather than fly off as debris.
+- **Not yet:** (the bank heist now pays on the grab with no drop-off, #746, so only the truck carries bags); a carrier isn't slowed and can still sprint or use the jetpack (that needs a predicted flag in the sim); the doors swing open rather than fly off as debris.
 - **Testing:** `TRUCK_FIRST=seconds` brings the first truck sooner; `TRUCK_OPEN=1` makes each truck stop with its doors open as it leaves (the e2e grab test, `e2e/armored-truck.spec.ts`).
 
 ### Skydiving, base jumps and ring courses (spec, not approved to build)
