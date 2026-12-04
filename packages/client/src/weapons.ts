@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { float } from 'three/tsl';
 import { framesDrawn } from './pedestrians-view';
 import type { Hurry } from './deferred-builds';
 import { AIM_HEIGHT, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, TICK_DT, Weapon, WEAPONS } from '@game/shared';
@@ -81,6 +82,13 @@ export const LMG_MODEL = 'lmg-m249';
 /** Where the SMG and LMG sit in the gun root: the butt at the shoulder and the bore on the root's axis (measured off the models). */
 const SMG_OFFSET = new THREE.Matrix4().makeTranslation(0, -0.1, -0.33);
 const LMG_OFFSET = new THREE.Matrix4().makeTranslation(0, -0.04, -0.47);
+/** How much of the sky's light (indirect: ambient and reflections) the SMG and LMG keep; see setFlatGun. */
+const FLAT_GUN_SKY = 0.4;
+/**
+ * The middle of the LMG's rear peep sight, in the gun root's frame: measured off the model, where the peep's ring is
+ * centred on x -0.0035, y 0.111 at z 0.249 (its front post, at z -0.30, shows its tip in the middle of the ring from there).
+ */
+const LMG_PEEP: Vec3 = [-0.0035, 0.111 - 0.04, 0.249 - 0.47];
 /** The sniper model's bolt meshes: the bolt body and handle ("Bolt 1", "Bolt 2") and the firing pin. */
 const SNIPER_BOLT_PART = /Bolt|Firing Pin/;
 /** The Stinger model's missile meshes, and where the missile's middle sits along the bore (z, model frame). */
@@ -211,9 +219,10 @@ export const HOLDS: readonly Hold[] = [
   // SMG: shouldered like the carbine but shorter, the left hand under the handguard. Down the sights: the rear drum to
   // the hooded front post, about 50 mm over the bore.
   { pivot: [0.13, 1.4, 0.02], right: [0, -0.07, -0.22], left: [-0.01, -0.05, -0.42], muzzle: [0, 0, -0.68], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.16, sight: { at: [0, 0.05, -0.17], relief: 0.2 } },
-  // LMG: shouldered, the right hand on the pistol grip and the left forward on the handguard over the box. The rear
-  // aperture on the feed cover to the front post.
-  { pivot: [0.13, 1.4, 0.02], right: [0, -0.06, -0.3], left: [-0.01, -0.04, -0.62], muzzle: [0, 0, -1.0], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.26, sight: { at: [0, 0.06, -0.3], relief: 0.25 } },
+  // LMG: shouldered, the right hand on the pistol grip and the left forward on the handguard over the box. Down the
+  // sights: the peep in the rear sight's leaf on the back of the feed cover (LMG_PEEP) to the front post, whose tip
+  // sits in the middle of the peep, the cheek on the stock behind it.
+  { pivot: [0.13, 1.4, 0.02], right: [0, -0.06, -0.3], left: [-0.01, -0.04, -0.62], muzzle: [0, 0, -1.0], grip: [[-0.25, -0.55, -0.8], [0, 1, 0], [0.35, 0.1, -0.93], [-0.6, 0.8, 0]], curl: [0.95, 0.75], flash: 0.26, sight: { at: LMG_PEEP, relief: 0.24 } },
 ];
 
 /** A throw's arms pivot from the right shoulder, like a gun's. */
@@ -266,8 +275,26 @@ export function flatGeometry(source: THREE.BufferGeometry, color: THREE.Color): 
 /** Where the pistol sits in the standing two-handed hold: in the right palm (left of the wrist, ahead of it, its top above it). */
 const PISTOL_AT: [number, number, number] = [HOLDS[1]!.right[0] - 0.03, HOLDS[1]!.right[1] + 0.05, HOLDS[1]!.right[2] - 0.05];
 
-/** Where each gun's model sits in the gun root in its usual hold (the carbine and rifle at the root itself). */
-const GUN_AT: readonly (readonly [number, number, number] | null)[] = [[0, 0, 0], PISTOL_AT, [0, 0, 0], null, null, null, [0, 0, 0], null, null, null, C4_AT, MINE_AT, null, null, REMOTE_AT, REMOTE_AT, REMOTE_AT, [0, 0, 0], [0, 0, 0]];
+/**
+ * Where each gun's model sits in the gun root in its usual hold (the carbine and rifle at the root itself), by weapon id;
+ * weapons left out are placed by their own code. A gun you aim down needs one here, or its model stays put while the
+ * hold comes up to the eye. Keyed by id, not listed in order: a list once lost its place when the mortar was added,
+ * and every weapon after it took its neighbour's spot (the LMG none at all).
+ */
+const GUN_AT_BY_WEAPON: Partial<Record<number, Vec3>> = {
+  [Weapon.Carbine]: [0, 0, 0],
+  [Weapon.Sidearm]: PISTOL_AT,
+  [Weapon.Rifle]: [0, 0, 0],
+  [Weapon.Shotgun]: [0, 0, 0],
+  [Weapon.C4]: C4_AT,
+  [Weapon.Mine]: MINE_AT,
+  [Weapon.CameraDrone]: REMOTE_AT,
+  [Weapon.BombDrone]: REMOTE_AT,
+  [Weapon.RobotDog]: REMOTE_AT,
+  [Weapon.Smg]: [0, 0, 0],
+  [Weapon.Lmg]: [0, 0, 0],
+};
+export const GUN_AT: readonly (Vec3 | null)[] = WEAPONS.map((_, i) => GUN_AT_BY_WEAPON[i] ?? null);
 
 /** Seconds to bring the gun up to the eye (or back down): quick, as a trained shooter does. */
 export const ADS_TIME = 0.18;
@@ -933,7 +960,14 @@ export class Weapons {
     for (const g of parts) g.dispose();
     if (!merged) return;
     merged.applyMatrix4(weapon === Weapon.Lmg ? LMG_OFFSET : SMG_OFFSET);
-    this.flatGunMaterial ??= new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
+    // Their colours are near black (2 to 4 percent), but the sky's reflection off any surface is about 10 percent, which
+    // turned the guns a pale blue-grey, worst up close down the sights. The sources ask for no specular at all; this
+    // keeps the sun's highlights and dims what the sky lends them (indirect light only) so they read as black steel.
+    if (!this.flatGunMaterial) {
+      const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
+      mat.aoNode = float(FLAT_GUN_SKY);
+      this.flatGunMaterial = mat;
+    }
     this.flatGuns.get(weapon)?.dispose();
     this.flatGuns.set(weapon, merged);
   }
