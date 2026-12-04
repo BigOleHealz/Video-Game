@@ -38,6 +38,8 @@ The cave seam now has locally refined terrain cutouts in the shared triangulatio
 
 Dog swimming now tests the polygon instead of its rectangular envelope and can reach a sand-class edge through a flooded cove. Tyre surface uses the real coast; the city's 1 m lawn grid explicitly excludes polygon islands, avoiding a large allocation over the bridge-to-island span. Synthetic notch, dog exit, surface and existing city tests pass **10/10**; monorepo typecheck and focused lint pass. This is a deterministic traversal check, not an end-to-end pet or boat landing run.
 
+`coast-clearance.ts` now accepts island coast polygons, apron reaches, a final shelf rectangle and named protected footprints. It checks exact polygon gaps after subtracting both aprons, airport/bridge/channel reservations after subtracting each apron, shelf containment, and that each broad-phase land box encloses its coast. A synthetic boundary-case test passes at exactly 120 m between apron rims, 90 m from airport/pier, and 75 m from a channel reserve; moving any boundary inward produces a named measured failure. Tests pass **2/2** with monorepo typecheck and focused lint. The actual bridge branch is still dirty, so this validator has **not** certified the proposed island footprints.
+
 The lead owns `packages/shared/src/world/block.ts`, `water.ts`, `physics.ts`, `swim.ts`, the island registry, server room/dog/treasure integration, client ground/water/shore/map/main integration, all end-to-end tests, baseline comparisons and branch history. The separate island workers will own only new per-island definition, view, cave and focused test modules once the shared interface passes server/two-client checks:
 
 | Worker | Reserved new modules |
