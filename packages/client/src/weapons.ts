@@ -548,6 +548,8 @@ interface View {
   standShoulder?: THREE.Vector3;
   /** The speargun, built the first time this avatar dives with it: the gun, its shaft and its band. */
   spear: { gun: THREE.Group; shaft: THREE.Mesh; band: THREE.Mesh } | null;
+  /** The fishing rod, built the first time this avatar takes one out: the grip and reel, and the blank in three hinged lengths. */
+  rod?: { group: THREE.Group; joints: THREE.Group[]; tip: THREE.Object3D } | null;
   /** Seconds since this diver's last spear shot, and the pitch it was fired at (a remote diver's gun points where it shot). */
   spearAge: number;
   spearPitch: number;
@@ -594,6 +596,24 @@ export interface AimDown {
 
 /** The weapon slot a diver's speargun takes in a view (no Weapon has it). */
 const SPEARGUN_SLOT = -2;
+
+/** The weapon slot a fishing rod takes in a view. */
+const ROD_SLOT = -4;
+/** The rod blank's three lengths (m), butt to tip, after the 0.42 m grip. */
+const ROD_LENGTHS = [0.75, 0.65, 0.55] as const;
+const ROD_GRIP = 0.42;
+
+/** How a rod is held this frame (fishing-view.ts works it out from the angler's phase). */
+export interface RodPose {
+  /** Tipped back over the shoulder for a cast (0 forward .. 1 right back). */
+  back: number;
+  /** How hard the blank bends toward the line, 0 straight .. 1 hooped. */
+  bend: number;
+  /** Where the line leaves, relative to the body's heading (radians, + left), so the rod follows the fish. */
+  turn: number;
+  /** Extra lift of the rod (radians): up during a fight. */
+  lift: number;
+}
 
 /** A view's weapon slot while shooting out of a car window (not a WEAPONS index), so the next standing pose re-shows its gun. */
 const DRIVE_BY_SLOT = -3;
@@ -783,6 +803,10 @@ export class Weapons {
   private latex = new THREE.MeshStandardNodeMaterial({ color: 0xc0662a, roughness: 0.55, metalness: 0 });
   /** Olive-drab composite rifle stock. */
   private composite = new THREE.MeshStandardNodeMaterial({ color: 0x3d3f34, roughness: 0.75, metalness: 0 });
+  /** A rod's cork grip and its glossy graphite blank. */
+  private cork = new THREE.MeshStandardNodeMaterial({ color: 0xa8865c, roughness: 0.85, metalness: 0 });
+  private blank = new THREE.MeshStandardNodeMaterial({ color: 0x14202c, roughness: 0.3, metalness: 0.1 });
+  private rodParts: ReturnType<typeof rodGeometry> | null = null;
   /** Lacquered ash: a bat. */
   private ash = new THREE.MeshStandardNodeMaterial({ color: 0xc09a68, roughness: 0.42, metalness: 0 });
   /** The C4 brick and the landmine (charges-view.ts builds both), held the way they're placed. */
@@ -1135,6 +1159,7 @@ export class Weapons {
       v.shotAge = Infinity;
       v.guns.forEach((g, i) => (g.visible = i === weapon));
       if (v.spear) v.spear.gun.visible = false;
+      if (v.rod) v.rod.group.visible = false;
     }
     const def = WEAPONS[weapon];
     const draw = drawBlend(v.drawAge);
@@ -1412,6 +1437,7 @@ export class Weapons {
       v.weapon = -1;
       v.guns.forEach((g) => (g.visible = false));
       if (v.spear) v.spear.gun.visible = false;
+      if (v.rod) v.rod.group.visible = false;
     }
     v.flash.visible = false;
     v.root.position.set(0, 0, 0);
@@ -1445,6 +1471,7 @@ export class Weapons {
       v.weapon = -1;
       v.guns.forEach((g) => (g.visible = false));
       if (v.spear) v.spear.gun.visible = false;
+      if (v.rod) v.rod.group.visible = false;
     }
     v.flash.visible = false;
     v.root.position.set(0, 0, 0);
@@ -1482,6 +1509,7 @@ export class Weapons {
       v.driveWeapon = weapon;
       v.guns.forEach((g, i) => (g.visible = i === weapon));
       if (v.spear) v.spear.gun.visible = false;
+      if (v.rod) v.rod.group.visible = false;
     }
     // Which hand: from the aim in the avatar's own frame (it's turned, tipped and scaled with the vehicle).
     avatar.getWorldQuaternion(tmp.pq);
@@ -1649,6 +1677,80 @@ export class Weapons {
     return { gun, shaft, band };
   }
 
+  /**
+   * A fishing rod in place of a gun: the grip in the right hand at the hip, the left hand up the blank, the rod pointing out
+   * ahead and up (`pose` tips it back for a cast, lifts it in a fight and bends the blank toward the line). Call after the
+   * clips (and after a seat's pose); the IK overrides only the arms.
+   */
+  rod(id: number, avatar: THREE.Object3D, pose: RodPose): void {
+    const v = this.view(id, avatar);
+    if (v.weapon !== ROD_SLOT) {
+      v.weapon = ROD_SLOT;
+      v.guns.forEach((g) => (g.visible = false));
+      if (v.spear) v.spear.gun.visible = false;
+    }
+    v.flash.visible = false;
+    v.rod ??= this.buildRod(v);
+    v.rod.group.visible = true;
+    if (!avatar.visible) return;
+    v.arms ??= this.findArms(avatar);
+    if (!v.arms) return;
+    avatar.updateMatrixWorld(true);
+    const [right, left] = v.arms;
+    right!.upper.getWorldPosition(tmp.s);
+    avatar.worldToLocal(tmp.s);
+    // Ready: the butt at the right hip, the rod 40 degrees up. A cast swings it back past upright; a fight lifts it.
+    const pitch = 0.7 + pose.lift + pose.back * 1.55;
+    v.root.position.set(tmp.s.x - 0.12, tmp.s.y - 0.42 + pose.back * 0.25, tmp.s.z - 0.22 + pose.back * 0.12);
+    v.root.rotation.set(pitch, pose.turn, 0, 'YXZ');
+    // The blank bows toward the line: each length turns down a little more than the last.
+    v.rod.joints.forEach((j, i) => (j.rotation.x = -pose.bend * (0.12 + 0.16 * i)));
+    v.root.updateMatrixWorld(true);
+    this.reachWorld(right!, avatar, v.root.localToWorld(tmp.t.set(0, -0.02, -0.12)), v.root, [[0, -1, -0.2], [0, 0, -1]], 0.95);
+    this.reachWorld(left!, avatar, v.root.localToWorld(tmp.t.set(0, -0.02, -ROD_GRIP - 0.05)), v.root, [[0, -1, 0.2], [0, 0, -1]], 0.9);
+  }
+
+  /** The rod tip in the world (where the line leaves), for an angler holding one now; null otherwise. */
+  rodTip(id: number, out = new THREE.Vector3()): THREE.Vector3 | null {
+    const v = this.views.get(id);
+    if (!v?.rod?.group.visible || v.weapon !== ROD_SLOT) return null;
+    v.root.updateMatrixWorld(true);
+    return v.rod.tip.getWorldPosition(out);
+  }
+
+  private buildRod(v: View): { group: THREE.Group; joints: THREE.Group[]; tip: THREE.Object3D } {
+    this.rodParts ??= rodGeometry();
+    const parts = this.rodParts;
+    const group = new THREE.Group();
+    group.name = 'fishing-rod';
+    const add = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh => {
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = true;
+      parent.add(m);
+      return m;
+    };
+    add(group, parts.grip, this.cork);
+    add(group, parts.reel, this.steel);
+    add(group, parts.seat, this.polymer);
+    const joints: THREE.Group[] = [];
+    let parent: THREE.Object3D = group;
+    let at = -ROD_GRIP;
+    ROD_LENGTHS.forEach((length, i) => {
+      const joint = new THREE.Group();
+      joint.position.z = at;
+      parent.add(joint);
+      add(joint, parts.blanks[i]!, this.blank);
+      joints.push(joint);
+      parent = joint;
+      at = -length;
+    });
+    const tip = new THREE.Object3D();
+    tip.position.z = -ROD_LENGTHS[2];
+    parent.add(tip);
+    v.root.add(group);
+    return { group, joints, tip };
+  }
+
   /** Two-bone IK of one arm to a world point, the hand turned by `grip` (fingers, thumb side) in `frame`'s axes and its fingers curled. */
   private reachWorld(arm: Arm, avatar: THREE.Object3D, target: THREE.Vector3, frame: THREE.Object3D, grip: [Vec3, Vec3], curl: number): void {
     const goal = tmp.g.copy(target);
@@ -1766,6 +1868,9 @@ export class Weapons {
     for (const g of this.flatGuns.values()) g.dispose();
     this.flatGunMaterial?.dispose();
     this.bat.dispose();
+    if (this.rodParts) for (const g of [this.rodParts.grip, this.rodParts.reel, this.rodParts.seat, ...this.rodParts.blanks]) g.dispose();
+    this.cork.dispose();
+    this.blank.dispose();
     this.c4Geometry.dispose();
     this.mineGeometry.dispose();
     this.chargeMaterial.dispose();
@@ -1787,4 +1892,28 @@ export class Weapons {
     this.mortarParts.dispose();
     this.light?.dispose();
   }
+}
+
+/**
+ * A spinning rod, built in code along -Z from the butt: a cork grip, a reel seat with the reel hanging under it, and the
+ * blank in three tapering lengths (each starts at its own origin, so they hinge where they meet), with a guide ring
+ * near the end of each.
+ */
+export function rodGeometry(): { grip: THREE.BufferGeometry; reel: THREE.BufferGeometry; seat: THREE.BufferGeometry; blanks: THREE.BufferGeometry[] } {
+  const along = (g: THREE.BufferGeometry, from: number, length: number): THREE.BufferGeometry => g.rotateX(-Math.PI / 2).translate(0, 0, from - length / 2);
+  const flat = (g: THREE.BufferGeometry): THREE.BufferGeometry => (g.index ? g.toNonIndexed() : g);
+  const grip = along(new THREE.CylinderGeometry(0.016, 0.018, ROD_GRIP, 10), 0, ROD_GRIP);
+  const seat = along(new THREE.CylinderGeometry(0.013, 0.013, 0.1, 8), -0.1, 0.1);
+  // The reel: a spool under the seat on a short stem, with its handle on the left.
+  const spool = new THREE.CylinderGeometry(0.035, 0.035, 0.045, 14).rotateZ(Math.PI / 2).translate(0, -0.075, -0.15);
+  const stem = new THREE.BoxGeometry(0.01, 0.06, 0.02).translate(0, -0.04, -0.15);
+  const handle = new THREE.BoxGeometry(0.05, 0.006, 0.006).translate(-0.045, -0.075, -0.15);
+  const reel = mergeGeometries([flat(spool), flat(stem), flat(handle)])!;
+  const radii = [0.011, 0.0075, 0.0048, 0.0022];
+  const blanks = ROD_LENGTHS.map((length, i) => {
+    const blank = along(new THREE.CylinderGeometry(radii[i + 1]!, radii[i]!, length, 6), 0, length);
+    const ring = new THREE.TorusGeometry(0.012 - i * 0.002, 0.0015, 4, 10).translate(0, -0.016 + i * 0.002, -length + 0.05);
+    return mergeGeometries([flat(blank), flat(ring)])!;
+  });
+  return { grip, reel, seat, blanks };
 }

@@ -97,12 +97,13 @@ export class FishMarket {
     return false;
   }
 
-  store(id: number, fish: BagFish): void {
+  store(id: number, fish: BagFish): boolean {
     const d = this.divers.get(id);
-    if (!d || bagRefusal(d.bag, fish)) return;
+    if (!d || bagRefusal(d.bag, fish)) return false;
     d.bag.push(fish);
     d.dirty = true;
     if (bagHauling(d.bag)) this.haulersRevision++;
+    return true;
   }
 
   /** One player's sale at the stall. Anything out of place is answered or ignored, never trusted. */

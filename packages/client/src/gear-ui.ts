@@ -12,10 +12,10 @@ const CSS = `
 .gr-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 52px);transform:translateX(-50%);background:rgba(6,22,30,.78);border-radius:10px;padding:6px 12px;display:none}
 `;
 
-/** U buys at a desk, and otherwise switches the scuba set; V switches the jetpack, Y the diver scooter. */
-const KEYS: Partial<Record<string, GearItem>> = { KeyU: 'scuba', KeyV: 'jetpack', KeyY: 'scooter' };
-const KEY_HINT: Record<GearItem, string> = { scuba: 'U', jetpack: 'V', scooter: 'Y' };
-const SHORT: Record<GearItem, string> = { scuba: 'Scuba', jetpack: 'Jetpack', scooter: 'Scooter' };
+/** U buys at a desk, and otherwise switches the scuba set; V switches the jetpack, Y the diver scooter, H the fishing rod. */
+const KEYS: Partial<Record<string, GearItem>> = { KeyU: 'scuba', KeyV: 'jetpack', KeyY: 'scooter', KeyH: 'rod' };
+const KEY_HINT: Record<GearItem, string> = { scuba: 'U', jetpack: 'V', scooter: 'Y', rod: 'H' };
+const SHORT: Record<GearItem, string> = { scuba: 'Scuba', jetpack: 'Jetpack', scooter: 'Scooter', rod: 'Rod' };
 
 export interface GearButton {
   label: string;
@@ -53,7 +53,7 @@ export function gearToggle(state: GearStateMessage | null, item: GearItem, touch
   if (!state || !hasGear(state.owned, item)) return null;
   const on = hasGear(state.worn, item);
   const name = SHORT[item];
-  const shown = on ? (item === 'jetpack' ? 'on' : 'auto') : 'off';
+  const shown = item === 'rod' ? (on ? 'out' : 'away') : on ? (item === 'jetpack' ? 'on' : 'auto') : 'off';
   return { label: `${name} ${shown}${touch ? '' : ` (${KEY_HINT[item]})`}`, action: on ? GearActionCode.TakeOff : GearActionCode.Wear, item };
 }
 

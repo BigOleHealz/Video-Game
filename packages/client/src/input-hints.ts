@@ -29,6 +29,9 @@ export const HINTS = {
   jets: { key: 'X', touch: 'JET' },
   crouch: { key: 'C', touch: 'CROUCH' },
   back: { key: 'Esc', touch: 'Step away' },
+  /** A rod out: the fire button casts, then reels (the touch FIRE button relabels). */
+  cast: { key: 'left mouse', touch: 'CAST' },
+  reel: { key: 'left mouse', touch: 'REEL' },
 } as const satisfies Record<string, Hint>;
 
 export type HintAction = keyof typeof HINTS;
