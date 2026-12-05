@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CITY, EB_Z, HIGHWAY_PROFILE, initPhysics, WB_Z } from '@game/shared';
 import { Room } from './room';
-import { HIGHWAY_CARS, TRAFFIC_COUNT } from './traffic';
+import { HIGHWAY_CARS, TRAFFIC_COUNT, trafficFor } from './traffic';
 
 beforeAll(() => initPhysics());
 
@@ -13,6 +13,11 @@ const run = (room: Room, ticks: number, each?: () => void) => {
 };
 
 describe('traffic on the Isla Larga highway', () => {
+  it("doesn't grow the city's car count: its lanes aren't the city's", () => {
+    // Counted, its 9 km of lanes took the city from 31 cars to the cap of 48, and the server tick over budget.
+    expect(TRAFFIC_COUNT).toBe(trafficFor({ ...CITY, highways: [] }));
+  });
+
   it('city traffic stays in the city: none of it turns onto the highway', () => {
     const room = new Room(CITY, { traffic: TRAFFIC_COUNT, seed: 5 });
     room.addPlayer();

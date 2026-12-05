@@ -52,7 +52,8 @@ export const TRAFFIC_SPACING = 85;
 export const TRAFFIC_MAX = 48;
 
 /** A lane on one of the far natural islands (Isla Larga). */
-const farLane = (layout: BlockLayout, l: Lane): boolean => onFarIsland(layout, (l.ax + l.bx) / 2, (l.az + l.bz) / 2);
+/** Not the city's: a far island's streets, or the highway (its 9 km of lanes would otherwise pull the city count to the cap). */
+const farLane = (layout: BlockLayout, l: Lane): boolean => l.highway === true || onFarIsland(layout, (l.ax + l.bx) / 2, (l.az + l.bz) / 2);
 
 /** Traffic cars for a layout: one per TRAFFIC_SPACING metres of lane a driver can keep going on, up to TRAFFIC_MAX. */
 export function trafficFor(layout: BlockLayout): number {
