@@ -70,4 +70,18 @@ describe('far military base', () => {
     // The sources are left for the detailed meshes.
     expect(asphalt.getAttribute('position')).toBeDefined();
   });
+
+  it('leaves thin metal and fence pieces (posts, rails, frames) out of the far mesh, but keeps a tank or a thin wall', () => {
+    const tinted = (g: THREE.BufferGeometry) => {
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).fill(1), 3));
+      return g;
+    };
+    const post = tinted(new THREE.BoxGeometry(0.2, 3, 0.2));
+    const rail = tinted(new THREE.BoxGeometry(6, 0.1, 0.1));
+    const tank = tinted(new THREE.CylinderGeometry(4, 4, 6, 24));
+    const wall = tinted(new THREE.BoxGeometry(0.2, 3, 8));
+    const g = farBaseGeometry({ metal: [post, tank], fence: [rail], stucco: [wall] })!;
+    const n = (x: THREE.BufferGeometry) => (x.index ? x.index.count : x.getAttribute('position').count);
+    expect(g.getAttribute('position').count).toBe(n(tank) + n(wall));
+  });
 });

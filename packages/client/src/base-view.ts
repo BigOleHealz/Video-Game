@@ -99,6 +99,23 @@ export function baseDistance(x: number, z: number): number {
  * The opaque parts merged into one geometry of position, normal and colour (vertex tint times FAR_TONE), for the far
  * base. Runway paint is lifted 10 cm: on one material it has no polygon offset to keep it off the asphalt.
  */
+/** Under this (m) across in two directions, a metal or fence piece is a post, rail or frame: from past the far range it's under a pixel wide. */
+const FAR_THIN = 0.5;
+const thinBox = new THREE.Box3();
+const thinSize = new THREE.Vector3();
+
+/**
+ * Whether the far mesh leaves `src` out: a thin metal or fence piece (post, rail, frame, mast), which from past the base's
+ * detail range is under a pixel wide on Low but was most of the far mesh's triangles. Tanks, roofs and walls stay.
+ */
+function thinFromAfar(name: Part, src: THREE.BufferGeometry): boolean {
+  if (name !== 'metal' && name !== 'fence') return false;
+  if (!src.boundingBox) src.computeBoundingBox();
+  thinBox.copy(src.boundingBox!).getSize(thinSize);
+  const [, mid] = [thinSize.x, thinSize.y, thinSize.z].sort((a, b) => a - b);
+  return mid! < FAR_THIN;
+}
+
 export function farBaseGeometry(parts: Partial<Record<Part, readonly THREE.BufferGeometry[]>>): THREE.BufferGeometry | null {
   const out: THREE.BufferGeometry[] = [];
   const tone = new THREE.Color();
@@ -107,6 +124,7 @@ export function farBaseGeometry(parts: Partial<Record<Part, readonly THREE.Buffe
     if (hex === undefined) continue;
     tone.set(hex);
     for (const src of list) {
+      if (thinFromAfar(name, src)) continue;
       const g = src.index ? src.toNonIndexed() : src.clone();
       const keep = new THREE.BufferGeometry();
       keep.setAttribute('position', g.getAttribute('position'));
