@@ -83,7 +83,7 @@ test('signs in, picks a username, plays under it, stays signed in, and deletes t
   expect(health.accounts).toBe(1);
 
   // Back to the menu: the starting cash the new account got is saved now. Then a reload: still signed in.
-  await page.locator('.rb button').click();
+  await page.locator('.rb button[aria-label="Leave to menu"]').click();
   await page.locator('.sm-leave').click();
   await expect(panel).toHaveAttribute('data-state', 'signed');
   await expect(page.locator('.acct-cash')).toHaveText('$750');

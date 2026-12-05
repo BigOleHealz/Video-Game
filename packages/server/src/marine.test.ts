@@ -27,20 +27,24 @@ describe('sea life', () => {
     let leapt = false;
     const last = room.marine.animals.map((a) => ({ x: a.x, z: a.z }));
     const travelled = room.marine.animals.map(() => 0);
+    // Every animal is checked every tick, but in plain code with the first few faults kept for one expect at the end:
+    // half a million expect() calls cost five times the simulation and timed this test out on CI.
+    const faults: string[] = [];
+    const fault = (i: number, k: number, what: string) => faults.length < 10 && faults.push(`tick ${i}, animal ${k}: ${what}`);
     for (let i = 0; i < ticks(90); i++) {
       room.step();
       room.marine.animals.forEach((a, k) => {
         travelled[k]! += Math.hypot(a.x - last[k]!.x, a.z - last[k]!.z);
         last[k] = { x: a.x, z: a.z };
-      });
-      for (const a of room.marine.animals) {
-        expect(openWater(lands, a.x, a.z, 1.4, 0.5)).toBe(true);
-        expect(a.y).toBeGreaterThan(seabedY(lands, a.x, a.z));
+        if (!openWater(lands, a.x, a.z, 1.4, 0.5)) fault(i, k, `out of open water at ${a.x.toFixed(1)}, ${a.z.toFixed(1)}`);
+        const bed = seabedY(lands, a.x, a.z);
+        if (!(a.y > bed)) fault(i, k, `y ${a.y.toFixed(2)} not above the seabed ${bed.toFixed(2)}`);
         if (a.phase === MarinePhase.Leap) {
           if (a.y > WATER_LEVEL + 0.8) leapt = true;
-        } else expect(a.y).toBeLessThan(WATER_LEVEL);
-      }
+        } else if (!(a.y < WATER_LEVEL)) fault(i, k, `y ${a.y.toFixed(2)} at or over the surface out of a leap`);
+      });
     }
+    expect(faults).toEqual([]);
     expect(leapt).toBe(true);
     // Everyone kept swimming (manatees slowly, and they stop to graze): none stuck against a shore. (Hammerheads rest
     // with nobody near their site: tested below.)
@@ -62,6 +66,7 @@ describe('sea life', () => {
     const others = [...room.sim.players.keys()].filter((id) => id !== diver);
     const travelled = heads.map(() => 0);
     const last = heads.map((h) => ({ x: h.x, z: h.z }));
+    const faults: string[] = [];
     for (let i = 0; i < ticks(60); i++) {
       // Park the other players (on foot, out of the water) at the other sites.
       others.forEach((id, k) => room.sim.setPlayer(id, { x: HAMMERHEAD_SITES[k + 1]!.x, y: 30, z: HAMMERHEAD_SITES[k + 1]!.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Walk }));
@@ -70,14 +75,20 @@ describe('sea life', () => {
         const site = HAMMERHEAD_SITES[h.pod]!;
         travelled[k]! += Math.hypot(h.x - last[k]!.x, h.z - last[k]!.z);
         last[k] = { x: h.x, z: h.z };
-        // Never hunting, round its own site, in mid-water: well below the surface and clear of the bottom.
-        expect(h.phase).toBe(MarinePhase.Cruise);
-        expect(h.target).toBe(0);
-        expect(Math.hypot(h.x - site.x, h.z - site.z)).toBeLessThan(site.radius * 1.2 + 25);
-        expect(h.y).toBeLessThan(WATER_LEVEL - 1);
-        expect(h.y).toBeGreaterThan(seabedY(lands, h.x, h.z) + 0.5);
+        // Never hunting, round its own site, in mid-water: well below the surface and clear of the bottom. (Checked in
+        // plain code, one expect at the end: an expect per head per tick timed this test out on CI.)
+        if (faults.length >= 10) return;
+        const at = `tick ${i}, head ${k} (site ${h.pod})`;
+        if (h.phase !== MarinePhase.Cruise) faults.push(`${at}: phase ${h.phase}`);
+        if (h.target !== 0) faults.push(`${at}: hunting ${h.target}`);
+        const off = Math.hypot(h.x - site.x, h.z - site.z);
+        if (!(off < site.radius * 1.2 + 25)) faults.push(`${at}: ${off.toFixed(1)} m off its site`);
+        if (!(h.y < WATER_LEVEL - 1)) faults.push(`${at}: y ${h.y.toFixed(2)} near the surface`);
+        const bed = seabedY(lands, h.x, h.z);
+        if (!(h.y > bed + 0.5)) faults.push(`${at}: y ${h.y.toFixed(2)} on the seabed ${bed.toFixed(2)}`);
       });
     }
+    expect(faults).toEqual([]);
     heads.forEach((h, k) => expect([h.pod, travelled[k]! > 25]).toEqual([h.pod, true]));
     // The diver swims right up to one: it turns away and doesn't bite.
     const h = heads.find((x) => x.pod === 0)!;
