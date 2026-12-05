@@ -31,7 +31,7 @@ describe('traffic on the Isla Larga highway', () => {
   });
 
   it('has cars of its own round a player out on the bridge: on the deck, at 65 mph, in their lanes, and gone once the player leaves', () => {
-    const room = new Room(CITY, { traffic: 0, seed: 9 });
+    const room = new Room(CITY, { traffic: TRAFFIC_COUNT, seed: 9 });
     const p = room.addPlayer();
     // Standing on the eastbound deck's shoulder at x 2000, 70 m up.
     const stand = () => room.sim.setPlayer(p.id, { x: 2000, y: HIGHWAY_PROFILE(2000), z: EB_Z + 4.5, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
@@ -62,6 +62,35 @@ describe('traffic on the Isla Larga highway', () => {
     const left = [...room.traffic.drivers.keys()].filter((id) => room.traffic.isHighwayCar(id)).map((id) => room.sim.vehicles.get(id)!);
     expect(left.length).toBeLessThan(cars.length);
     for (const v of left) expect(Math.hypot(v.x, v.z)).toBeLessThan(700 + 30 * 5 * 0.5);
+    room.dispose();
+  });
+
+  it('stays out of a room with no traffic (an e2e room\'s empty street at the spawn)', () => {
+    // Its cars came off the highway's west end into the city and stopped in front of the spawn, where the robot dog's
+    // e2e walked into one.
+    const room = new Room(CITY, { traffic: 0, seed: 3, spawn: { x: -2, z: 8, yaw: 0 } });
+    room.addPlayer();
+    room.addPlayer();
+    run(room, 30 * 60);
+    expect(room.traffic.drivers.size).toBe(0);
+    room.dispose();
+  });
+
+  it('retires its cars that drive off the highway into the city once no player is near, so the city keeps its count', () => {
+    const room = new Room(CITY, { traffic: TRAFFIC_COUNT, seed: 4 });
+    const p = room.addPlayer();
+    const offHighway = () => [...room.traffic.drivers].filter(([id, d]) => room.traffic.isHighwayCar(id) && !room.traffic.lanes[d.lane]!.highway).map(([id]) => room.sim.vehicles.get(id)!);
+    // At the mainland end, where the highway meets the streets: its westbound cars come down into the city.
+    room.sim.setPlayer(p.id, { x: 20, y: 0, z: -9, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    let offSeen = 0;
+    run(room, 30 * 120, () => {
+      if (room.tick % 30 === 0) offSeen += offHighway().length;
+    });
+    expect(offSeen).toBeGreaterThan(0);
+    // The player walks off 300 m into town: those cars, behind them now, are retired.
+    room.sim.setPlayer(p.id, { x: -250, y: 0, z: 200, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    run(room, 30);
+    for (const v of offHighway()) expect(Math.hypot(v.x + 250, v.z - 200)).toBeLessThan(120);
     room.dispose();
   });
 });

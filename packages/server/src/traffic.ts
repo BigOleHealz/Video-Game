@@ -129,6 +129,8 @@ const SPAWN_CLEAR_OF_CARS = 12;
 export const HIGHWAY_CARS = 6;
 const HIGHWAY_NEAR = 450;
 const HIGHWAY_FORGET = 700;
+/** A highway car that has driven off the highway into a town is retired once no player is this close (m): out of sight. */
+const HIGHWAY_OFF_FORGET = 120;
 /** Police patrol cars among the traffic when the police are on. */
 export const PATROL_COUNT = 2;
 /** A siren closing in within this range makes drivers pull over to the kerb and stop. */
@@ -276,15 +278,17 @@ export class Traffic {
    * The Isla Larga highway's traffic (docs/PLAN.md): 4.5 km of lanes would swallow the city's cars, so city traffic
    * never turns onto it and it has cars of its own instead, only round players out there. Up to HIGHWAY_CARS appear
    * 350 to 550 m from a player on the highway, already at speed, and any that end up more than HIGHWAY_FORGET from
-   * every player are cleared away.
+   * every player are cleared away. One that drives off the highway's end into a town is retired once out of sight, so
+   * the town keeps its own count. A room with no traffic (`count` 0, the e2e rooms' empty streets) has none either.
    */
   private highwayTraffic(tick: number): void {
-    if (tick % 15 !== 0 || !this.highwayLanes.length) return;
+    if (tick % 15 !== 0 || !this.highwayLanes.length || this.count <= 0) return;
     let count = 0;
     for (const [id, d] of this.drivers) {
       if (!d.highway) continue;
       const v = this.sim.vehicles.get(id);
-      if (v && this.nearestPlayer(v.x, v.z) > HIGHWAY_FORGET) {
+      const off = !this.lanes[d.lane]!.highway;
+      if (v && this.nearestPlayer(v.x, v.z) > (off ? HIGHWAY_OFF_FORGET : HIGHWAY_FORGET)) {
         this.remove(id);
         continue;
       }
