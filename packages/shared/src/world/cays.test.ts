@@ -6,7 +6,7 @@ import { CITY } from './city';
 import { CHANNEL, CROSSING_Z, HIGHWAY_WIDTH } from '../index';
 import { AIRPORT_RAMP_VIADUCTS } from './airport-interchange';
 import { CAY_FLATS, cayBankY, CAY_BANK_BOUNDS } from './cay-bank';
-import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayHeight, cayInland, cayOutline, landingLand, trailLength, type CayDef } from './cays';
+import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayHeight, cayInland, cayNaturalHeight, cayOutline, landingLand, trailLength, type CayDef } from './cays';
 
 beforeAll(() => initPhysics());
 
@@ -89,7 +89,8 @@ describe('the tropical keys', () => {
       for (let x = land.west; x <= land.east; x += 7) {
         for (let z = land.north; z <= land.south; z += 7) {
           const h = cayHeight(c, x, z);
-          expect(h).toBeGreaterThanOrEqual(0);
+          // (Down to a cave's floor where one lies open to the sky: the Sunbreak Caves' cuts, a little above the sea.)
+          expect(h).toBeGreaterThanOrEqual(h === cayNaturalHeight(c, x, z) ? 0 : WATER_LEVEL - 0.6);
           expect(h).toBeLessThanOrEqual(CAY_MAX_HEIGHT);
           top = Math.max(top, h);
           if (!insideLand(land, x, z)) continue;

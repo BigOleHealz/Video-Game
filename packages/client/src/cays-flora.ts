@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { abs, cameraViewMatrix, float, mix, mx_noise_float, normalViewGeometry, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
-import { bankNoise, cayInland, createRng, isleFieldAt, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
+import { bankNoise, cayInland, cayNaturalHeight, createRng, isleFieldAt, nearSunbreak, sunbreakOpen, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
 import { palmSets, PALM_DISTANT_MODEL, PALM_FAR_MODEL, PALM_MODEL } from './props';
@@ -57,6 +57,8 @@ export type CoverFn = (x: number, z: number, h: number, inland: number) => { san
 const TRAIL_CLEAR = 2.4;
 const LANDING_CLEAR = 14;
 const SIGHT_CLEAR = 7;
+/** Offsets checked round a plant for a cave's opening: kept this far off its edge. */
+const CAVE_CLEAR: readonly [number, number][] = [[0, 0], [2.6, 0], [-2.6, 0], [0, 2.6], [0, -2.6], [1.9, 1.9], [-1.9, 1.9], [1.9, -1.9], [-1.9, -1.9]];
 
 function polylineDistance(points: readonly (readonly [number, number])[], x: number, z: number): number {
   let best = Infinity;
@@ -98,6 +100,10 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
     for (const t of c.trails) if (polylineDistance(t.points, x, z) < trail) return false;
     for (const s of c.sights) if (!s.sea && Math.hypot(x - s.x, z - s.z) < SIGHT_CLEAR) return false;
     for (const p of c.pools) if (Math.hypot(x - p.x, z - p.z) < p.r * 2.6) return false;
+    // Nothing grows in a cave's open cuts or on the rock rim round them (the Sunbreak Caves).
+    if (c.carve && nearSunbreak(x, z, 3)) {
+      for (const [dx, dz] of CAVE_CLEAR) if (sunbreakOpen(x + dx, z + dz, cayNaturalHeight(c, x + dx, z + dz))) return false;
+    }
     return true;
   };
   // The direction out to sea from a point: down the coast distance.
