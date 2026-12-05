@@ -27,7 +27,7 @@ import { PARK_STATICS } from './world/lantern-park';
 import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
-import { cayNaturalHeight, PALM_CAY } from './world/cays';
+import { CAYS, cayNaturalHeight, PALM_CAY, PALM_TRUNK } from './world/cays';
 import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakMesh, sunbreakStand } from './world/sunbreak';
 import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
@@ -411,6 +411,15 @@ export class PhysicsWorld {
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots) and Lantern Park (the fountain, seat
     // walls, benches, pergola, masts, cart and the overlook's furniture), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of [...GROUNDS_STATICS, ...PARK_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Hand-placed palms' trunks on the keys (CayDef `palms`; the fronds and the lean overhead are drawn only).
+    for (const c of CAYS) {
+      const isle = c.palms && this.reliefs.find((l) => l.name === c.name);
+      if (!isle) continue;
+      for (const p of c.palms!) {
+        const y = isleFieldAt(isleField(isle), p.x, p.z) ?? 0;
+        this.world.createCollider(RAPIER.ColliderDesc.cylinder(PALM_TRUNK.h / 2, PALM_TRUNK.r).setTranslation(p.x, y + PALM_TRUNK.h / 2 - 0.2, p.z));
+      }
+    }
     // The Beach Club's deck, stairs and furniture, where the layout has Harbor Key's beach. (The sunbeds, the
     // basketball hoop and the volleyball net are knockable props: addProp.)
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {

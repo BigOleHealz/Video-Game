@@ -88,7 +88,8 @@ export function sunbreakProps(ground: (x: number, z: number) => number): readonl
       // Stalactites: thickest in clusters near the walls and over the rooms, few in the passages' crowns.
       const nearWall = p.wall > -1.4;
       if (roll < (nearWall ? 0.3 : 0.1)) {
-        const room = nearWall ? height - 0.9 : height - WALK_HEAD;
+        // Longer ones only against the walls of the wide rooms; in a passage every tip keeps clear of a walker's head.
+        const room = nearWall && p.r >= 3 && p.wall > -1 ? height - 0.9 : height - WALK_HEAD;
         const len = Math.min(0.25 + size * size * 1.1, room);
         if (len > 0.18) {
           // The base sunk 0.3 m into the roof's knobbly surface so no gap shows where it meets the rock.

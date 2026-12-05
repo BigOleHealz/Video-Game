@@ -22,16 +22,16 @@ export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Textu
   // The scrub's floor: leaf litter, browned and greyed toward sea grape and buttonwood litter rather than autumn orange.
   const litterTex = tex.node('leaf-litter', p.div(1.6)).rgb;
   const litterLum = litterTex.dot(vec3(0.3, 0.55, 0.15));
-  const litter = mix(vec3(litterLum), litterTex, 0.4).mul(vec3(1.0, 0.9, 0.66)).mul(n2.mul(0.08).add(0.95));
+  const litter = mix(vec3(litterLum), litterTex, 0.8).mul(vec3(0.88, 0.9, 0.58)).mul(n2.mul(0.08).add(0.95));
   // Sparse salt-burnt grass in the open, broken patches of it.
   const grassTex = texture(grassMap, p.div(1.7)).rgb;
   const grassLum = grassTex.dot(vec3(0.3, 0.55, 0.15));
   const grass = mix(vec3(grassLum), grassTex, 0.45).mul(vec3(1.05, 0.98, 0.62));
   const grassy = smoothstep(-0.05, 0.5, n3.add(n1.mul(0.4))).mul(0.7);
   // Coral grit between: pale grey-tan.
-  const grit = tex.node('coral-grit', p.div(2)).rgb.mul(vec3(0.82, 0.79, 0.72));
+  const grit = tex.node('coral-grit', p.div(2)).rgb.mul(vec3(0.7, 0.66, 0.56));
   let scrub = mix(litter, grass, grassy);
-  scrub = mix(scrub, grit, smoothstep(0.35, 0.8, n2.add(n1.mul(0.6))).mul(0.45));
+  scrub = mix(scrub, grit, smoothstep(0.45, 0.85, n2.add(n1.mul(0.6))).mul(0.3));
   // Coral limestone, as the caves' rims.
   // Two scales of the rock, blended by noise, so its 3 m tile doesn't repeat along the shore.
   const rockTex = mix(tex.node('ironshore', p.div(3)).rgb, tex.node('ironshore', vec2(p.y, p.x.negate()).div(7.3)).rgb, smoothstep(-0.35, 0.35, n3.add(n1.mul(0.5))));

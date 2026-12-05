@@ -1,5 +1,6 @@
 import { polygonDistance, type Land } from './block';
 import { bankNoise } from './cay-bank';
+import { PALM_CAY_PALMS } from './palm-cay-palms';
 import { sunbreakCarve } from './sunbreak';
 import { regionCoast, type FarRegion, type OutlinePoint } from './regions';
 
@@ -73,6 +74,22 @@ export interface CayTrail {
   points: readonly (readonly [number, number])[];
 }
 
+/**
+ * A palm placed by hand (CayDef `palms`): leaning `lean` radians toward (sin leanYaw, cos leanYaw) in x, z (-π/2 is due
+ * west), `yaw` about its trunk first, `scale` on the street palm. The physics stands a trunk post (PALM_TRUNK) at each.
+ */
+export interface CayPalm {
+  x: number;
+  z: number;
+  lean: number;
+  leanYaw: number;
+  scale: number;
+  yaw: number;
+}
+
+/** A hand-placed palm's trunk collider: a post this wide (m radius) and high from the ground. */
+export const PALM_TRUNK = { r: 0.2, h: 2.4 };
+
 /** A place on the key worth marking on the map. */
 export interface CaySight {
   id: string;
@@ -104,6 +121,8 @@ export interface CayDef {
   ridges: readonly CayRidge[];
   dips: readonly CayDip[];
   pools: readonly CayPool[];
+  /** Palms placed by hand, with trunk colliders, instead of the flora's seeded scatter of drawn-only ones. */
+  palms?: readonly CayPalm[];
   landing: CayLanding;
   /** A cave under the key: carves its ground down to the cave's floor where the cave lies open to the sky. */
   carve?: (x: number, z: number, ground: number) => number;
@@ -160,6 +179,7 @@ export const PALM_CAY: CayDef = {
   // A cleft down through the ironshore bench to the Sunbreak Caves' sea notch, so the notch lies open to the sky.
   dips: [{ x: 1265, z: -418, r: 4, to: 1.6, edge: 3 }],
   pools: [],
+  palms: PALM_CAY_PALMS,
   landing: { name: 'Palm Cay landing', x: 1107, z: -300, dir: 'w', length: 36, width: 3.2 },
   carve: sunbreakCarve,
   trails: [
