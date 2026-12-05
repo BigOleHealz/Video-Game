@@ -48,6 +48,10 @@ const TOPPLE_RATE = 3;
 /** Water this deep over the ground (m) floats a car down to the seabed (vehicle.ts FLOAT_DEPTH). */
 const FLOAT_DEPTH = 1;
 const SINK_RATE = 0.45;
+/** How fast a plunge into deep water brakes to the sinking rate (1/s): about a body length under from a 20 m/s drop. */
+const PLUNGE_DRAG = 7;
+/** The share of its speed into the sea that a car takes as a slam: water is softer than the road, but not by much at speed. */
+export const WATER_HIT = 0.8;
 /** Landing this hard (m/s into the ground at a corner) is a crash. */
 export const SLAM_SPEED = 4;
 /**
@@ -320,18 +324,27 @@ export function stepTumble(
   const total = new Float64Array(CORNERS.length);
   const touches: Touch[] = [];
   for (let n = 0; n < SUBSTEPS; n++) {
-    vy -= TUMBLE_G * h;
-    if (deep && v.y + BODY_PIVOT < WATER_LEVEL) {
-      // In the water: it slows hard and stops turning, and goes down no faster than it sinks.
+    const dry = v.y + BODY_PIVOT >= WATER_LEVEL;
+    if (!deep || dry) vy -= TUMBLE_G * h;
+    if (deep && !dry) {
+      // In the water: it slows hard and stops turning, and a plunge brakes down to the rate it sinks at (a car dropped
+      // from a deck goes a body length or two under first, it doesn't stop dead on the surface).
       const k = Math.exp(-3 * h);
       wx *= k;
       wz *= k;
       pr *= k;
       rr *= k;
       v.spin *= k;
-      vy = Math.max(vy, -SINK_RATE);
+      if (vy < -SINK_RATE) vy = -SINK_RATE + (vy + SINK_RATE) * Math.exp(-PLUNGE_DRAG * h);
+      else vy = Math.max(vy - TUMBLE_G * h, -SINK_RATE);
     }
     v.y += vy * h;
+    if (deep && dry && v.y + BODY_PIVOT < WATER_LEVEL && -vy * WATER_HIT > hardest) {
+      // Into the sea from a height: the water hits back about as hard as the road would (most of it on the end that
+      // went in first), so the drop's speed is a slam, as hard as the fall was long.
+      hardest = -vy * WATER_HIT;
+      hardestCorner = { x: 0, y: -BODY_PIVOT, z: (v.pitch >= 0 ? -1 : 1) * body.halfLength };
+    }
     v.pitch = wrap(v.pitch + pr * h);
     v.roll = wrap(v.roll + rr * h);
     v.yaw = wrap(v.yaw - v.spin * h);

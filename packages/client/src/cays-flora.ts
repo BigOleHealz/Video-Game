@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, cameraViewMatrix, float, mix, mx_noise_float, normalViewGeometry, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { abs, cameraPosition, cameraViewMatrix, float, normalViewGeometry, positionViewDirection, positionWorld, smoothstep, texture, uv, vec3, vec4 } from 'three/tsl';
 import { bankNoise, cayInland, cayNaturalHeight, createRng, isleFieldAt, nearSunbreak, sunbreakOpen, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
@@ -9,11 +9,11 @@ import { PROFILES, type QualityTier } from './quality';
 /**
  * What grows on the tropical keys (shared world/cays.ts): thickets of low salt-tolerant scrub over the interiors, with
  * clearings, kept off the trails and the landings; coconut palms along the beaches and sandy back-shores, leaning out
- * over the water as real ones do; and on Mangrove Key a fringe of red mangroves standing on their arched prop roots at
- * the water's edge and out into the shallows. Purely visual: nothing here collides (walkers brush through scrub).
+ * over the water as real ones do. Purely visual: nothing here collides (walkers brush through scrub). Mangrove Key's red
+ * mangroves are its own (mangrove-key-view.ts, placed by shared world/mangrove-key.ts, with trunk colliders).
  *
  * The scrub is the scrub-cards model (tools/assets/src/make-cay-scrub.ts: four thickets baked onto three cards each),
- * the palms are the street palm and its two lighter versions (props.ts), the mangroves' roots are built here.
+ * the palms are the street palm and its two lighter versions (props.ts).
  */
 
 /** Where one thicket stands: `kind` picks one of the four, `tint` 0 green to 1 dry and straw-coloured. */
@@ -36,18 +36,9 @@ export interface PalmPlace {
   leanYaw: number;
   scale: number;
 }
-/** A red mangrove: its roots' crown at `y` + about 1.3 m, its feet in the mud or the shallows. */
-export interface MangrovePlace {
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  scale: number;
-}
 export interface FloraPlan {
   scrub: ScrubPlace[];
   palms: PalmPlace[];
-  mangroves: MangrovePlace[];
 }
 
 /** The ground cover the flora reads (cays-view.ts coverAt): shares summing to 1. */
@@ -82,7 +73,7 @@ const PALM_SHARE: Record<string, { beach: number; inland: number; maxLean: numbe
 
 /**
  * Plans a key's flora: deterministic (seeded by the key), from its heightfield and ground cover. `thin` (Low) spaces the
- * scrub further apart, each thicket a little bigger, and halves the mangroves.
+ * scrub further apart, each thicket a little bigger.
  */
 export function floraPlan(c: CayDef, f: IsleField, cover: CoverFn, thin = false): FloraPlan {
   const steps = floraBuild(c, f, cover, thin);
@@ -167,99 +158,14 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
     if (x % 26 < 6.5) yield;
   }
 
-  const mangroves: MangrovePlace[] = [];
-  if (c.fringe === 'mangrove') {
-    const mstep = thin ? 6.5 : 4.5;
-    for (let x = x0; x < x0 + f.sizeX; x += mstep) {
-      for (let z = z0; z < z0 + f.sizeZ; z += mstep) {
-        const [px, pz] = [x + (rng.next() - 0.5) * mstep * 0.8, z + (rng.next() - 0.5) * mstep * 0.8];
-        const h = isleFieldAt(f, px, pz);
-        if (h === undefined) continue;
-        const inland = cayInland(c, px, pz);
-        // A band from a few metres out in the shallows to a few metres behind the water's edge, in under a metre of water.
-        if (inland < -5 || inland > 6 || h < WATER_LEVEL - 0.9) continue;
-        const cv = inland > 0 ? cover(px, pz, h, inland) : { sand: 0, scrub: 0, rock: 0, mud: 1 };
-        if (cv.mud < 0.35 || cv.sand > 0.3) continue;
-        if (rng.next() > 0.75) continue;
-        // Boats come in at the landing; the wading spur and the trails stay open.
-        if (Math.hypot(px - c.landing.x, pz - c.landing.z) < 26 || !clearOf(px, pz, 3)) continue;
-        mangroves.push({ x: px, y: Math.max(h, WATER_LEVEL - 0.9), z: pz, yaw: rng.next() * Math.PI * 2, scale: 0.8 + rng.next() * 0.45 });
-      }
-      yield;
-    }
-  }
-  return { scrub, palms, mangroves };
+  return { scrub, palms };
 }
 
-/**
- * A red mangrove's roots and short trunk, one merged geometry: arched prop roots springing from the trunk about 1.2 to
- * 1.6 m up and curving down into the mud 1.2 to 2 m out, each a thin tube.
- */
-export function mangroveRoots(roots = 7, sides = 4, segments = 6): THREE.BufferGeometry {
-  const rng = createRng(0x3a19);
-  const pos: number[] = [];
-  const index: number[] = [];
-  const tube = (path: THREE.Vector3[], r0: number, r1: number): void => {
-    const base = pos.length / 3;
-    for (let i = 0; i < path.length; i++) {
-      const p = path[i]!;
-      const t = path[Math.min(path.length - 1, i + 1)]!.clone().sub(path[Math.max(0, i - 1)]!).normalize();
-      const n = Math.abs(t.y) < 0.9 ? new THREE.Vector3(0, 1, 0).cross(t).normalize() : new THREE.Vector3(1, 0, 0);
-      const b = t.clone().cross(n);
-      const r = r0 + (r1 - r0) * (i / (path.length - 1));
-      for (let s = 0; s < sides; s++) {
-        const a = (s / sides) * Math.PI * 2;
-        pos.push(p.x + (n.x * Math.cos(a) + b.x * Math.sin(a)) * r, p.y + (n.y * Math.cos(a) + b.y * Math.sin(a)) * r, p.z + (n.z * Math.cos(a) + b.z * Math.sin(a)) * r);
-      }
-    }
-    for (let i = 0; i + 1 < path.length; i++) {
-      for (let s = 0; s < sides; s++) {
-        const [a, b2] = [base + i * sides + s, base + i * sides + ((s + 1) % sides)];
-        const [c2, d] = [a + sides, b2 + sides];
-        index.push(a, c2, b2, b2, c2, d);
-      }
-    }
-  };
-  // The trunk, from the roots' crown up into the canopy.
-  tube([new THREE.Vector3(0, 1.0, 0), new THREE.Vector3(0.05, 1.9, 0.03), new THREE.Vector3(0.02, 2.7, -0.04)], 0.09, 0.06);
-  for (let k = 0; k < roots; k++) {
-    const a = (k / roots) * Math.PI * 2 + (rng.next() - 0.5) * 0.6;
-    const top = 1.1 + rng.next() * 0.5;
-    const out = 1.2 + rng.next() * 0.8;
-    const path: THREE.Vector3[] = [];
-    for (let i = 0; i <= segments; i++) {
-      const t = i / segments;
-      // Out and down along a quarter-ellipse that arches up first, as the real roots do.
-      const r = out * Math.sin((t * Math.PI) / 2) ** 0.8 + 0.05;
-      const y = top * Math.cos((t * Math.PI) / 2) ** 0.7 + 0.15 * Math.sin(t * Math.PI) - 0.25 * t;
-      path.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
-    }
-    tube(path, 0.045, 0.03);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** Grey-brown bark, dark and slick with weed where the tide covers it. */
-function rootMaterial(): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
-  const n = mx_noise_float(vec2(positionWorld.x.mul(3.1), positionWorld.y.mul(7).add(positionWorld.z.mul(3.1))));
-  const bark = mix(vec3(0.2, 0.17, 0.13), vec3(0.3, 0.26, 0.2), n.mul(0.5).add(0.5));
-  const tide = smoothstep(WATER_LEVEL + 0.5, WATER_LEVEL + 0.1, positionWorld.y);
-  m.colorNode = mix(bark, vec3(0.07, 0.07, 0.05), tide.mul(0.85));
-  m.roughnessNode = mix(float(0.88), float(0.45), tide);
-  m.name = 'cay-mangrove-roots';
-  return m;
-}
 
 const SCRUB_MODEL = 'cays/scrub-cards';
-/** Tints over the baked thickets: fresh green, dry olive and straw, and the mangroves' darker, glossier leaves. */
+/** Tints over the baked thickets: fresh green, and dry olive and straw. */
 const GREEN = new THREE.Color(1.12, 1.16, 0.86);
 const DRY = new THREE.Color(1.3, 1.12, 0.76);
-const MANGROVE = new THREE.Color(0.7, 0.9, 0.62);
 
 interface PalmPart {
   mesh: THREE.InstancedMesh;
@@ -276,7 +182,7 @@ interface KeyFlora {
 }
 
 /**
- * The keys' flora drawn: per key, one instanced draw per thicket kind (and the mangroves' canopies), the roots, and the
+ * The keys' flora drawn: per key, one instanced draw per thicket kind, and the
  * palms split by distance into the full, lighter and lightest palm as the street palms are. Built when a key's ground
  * is (CaysView), its models fetched then.
  */
@@ -285,23 +191,20 @@ export class CayFlora {
   private readonly mine: { dispose(): void }[] = [];
   private models: Promise<{ scrub: GLTF | null; palm: GLTF | null; far: GLTF | null; distant: GLTF | null }> | null = null;
   private disposed = false;
-  private readonly roots: THREE.BufferGeometry;
-  private readonly rootMat: THREE.MeshStandardNodeMaterial;
   private scrubMat: THREE.MeshStandardNodeMaterial | null = null;
+  private blobMat: THREE.MeshBasicNodeMaterial | null = null;
+  private blobGeo: THREE.BufferGeometry | null = null;
   private readonly profile;
   private readonly sets = { near: [] as number[], far: [] as number[], distant: [] as number[] };
   private readonly scratch = new THREE.Matrix4();
   /** Instances made (tests and the debug readout). */
-  readonly counts = { scrub: 0, palms: 0, mangroves: 0 };
+  readonly counts = { scrub: 0, palms: 0 };
 
   constructor(
     private readonly assets: AssetLibrary | null,
     private readonly tier: QualityTier,
   ) {
     this.profile = PROFILES[tier];
-    this.roots = tier === 'low' ? mangroveRoots(6, 3, 5) : mangroveRoots();
-    this.rootMat = rootMaterial();
-    this.mine.push(this.roots, this.rootMat);
   }
 
   private load() {
@@ -319,18 +222,6 @@ export class CayFlora {
     this.keys.push(flora);
     this.counts.scrub += plan.scrub.length;
     this.counts.palms += plan.palms.length;
-    this.counts.mangroves += plan.mangroves.length;
-    // The roots need no download.
-    if (plan.mangroves.length) {
-      const roots = new THREE.InstancedMesh(this.roots, this.rootMat, plan.mangroves.length);
-      plan.mangroves.forEach((m, i) => roots.setMatrixAt(i, this.scratch.compose(new THREE.Vector3(m.x, m.y, m.z), new THREE.Quaternion().setFromAxisAngle(UP, m.yaw), new THREE.Vector3(m.scale, m.scale, m.scale))));
-      roots.computeBoundingSphere();
-      roots.name = `cay-${c.id}-mangrove-roots`;
-      roots.castShadow = this.profile.cardShadows;
-      roots.receiveShadow = true;
-      group.add(roots);
-      this.mine.push(roots);
-    }
     void this.load().then((m) => {
       if (this.disposed) return;
       if (m.scrub) this.plantScrub(c, plan, m.scrub, group);
@@ -356,6 +247,9 @@ export class CayFlora {
         // from above, the flat top card from the side, so no card's straight edge shows.
         const facing = abs(normalViewGeometry.dot(positionViewDirection));
         this.scrubMat.opacityNode = texture(map, uv()).a.mul(smoothstep(0.12, 0.45, facing));
+        // The shadow pass cuts the leaves by the atlas's own alpha (not the view fade, which follows the light's camera),
+        // so each card casts its leaves' shadow and never its whole square.
+        this.scrubMat.maskShadowNode = texture(map, uv()).a.greaterThan(0.5);
       }
       // Lit as one mass from above and toward the viewer (the bake has the shade inside and under the bush): a card's
       // own normal swung its leaves from sunlit to sky-blue shadow as it turned, and straight up they caught the sky's
@@ -365,29 +259,73 @@ export class CayFlora {
     }
     const colour = new THREE.Color();
     const q = new THREE.Quaternion();
-    const canopies = plan.mangroves.map((m, i) => ({ x: m.x, y: m.y + 1.0 * m.scale, z: m.z, yaw: m.yaw + 1, scale: m.scale * 0.75, kind: i % kinds.length, tint: -1 }));
-    const all = [...plan.scrub, ...canopies];
+    const all = plan.scrub;
     kinds.forEach((src, k) => {
       const mine = all.filter((p) => p.kind === k);
       if (!mine.length) return;
       const inst = new THREE.InstancedMesh(src.geometry, this.scrubMat!, mine.length);
       mine.forEach((p, i) => {
         // On a bare, wind-scoured key the thickets are pruned low and wide by the salt wind.
-        const squat = c.barren && p.tint >= 0 ? 0.76 : 1;
+        const squat = c.barren ? 0.76 : 1;
         inst.setMatrixAt(i, this.scratch.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(p.scale * (2 - squat), p.scale * squat, p.scale * (2 - squat))).multiply(src.matrixWorld));
-        inst.setColorAt(i, p.tint < 0 ? MANGROVE : colour.copy(GREEN).lerp(DRY, p.tint));
+        inst.setColorAt(i, colour.copy(GREEN).lerp(DRY, p.tint));
       });
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
       inst.computeBoundingSphere();
       inst.name = `cay-${c.id}-scrub-${k}`;
-      // No shadows from the cards: the shadow pass draws each card whole (the flat top card darkened its whole bush as
-      // a square), and the bake already shades the leaves inside and under each thicket.
-      inst.castShadow = false;
+      // Shadows on the tiers that draw card shadows, cut to the leaves by maskShadowNode (without it the shadow pass drew
+      // each card whole and the flat top card darkened its bush as a square).
+      inst.castShadow = this.profile.cardShadows;
       inst.receiveShadow = true;
       group.add(inst);
       this.mine.push(inst);
     });
+    this.plantBlobs(c, plan.scrub, kinds, group);
+  }
+
+  /**
+   * A soft dark disc on the ground under each bush. The sun's shadow map covers only about 40 m round the player, so
+   * past it the scrub stood on bright ground with no shadow and a hard line showed where real shadows stopped. The discs
+   * fade in from 28 to 40 m (inside, the real shadow does the job) and stay at full strength on tiers without card shadows.
+   */
+  private plantBlobs(c: CayDef, scrub: FloraPlan['scrub'], kinds: THREE.Mesh[], group: THREE.Group): void {
+    if (!scrub.length) return;
+    const radius = kinds.map((k) => {
+      k.geometry.computeBoundingBox();
+      const b = k.geometry.boundingBox!;
+      const s = new THREE.Vector3().setFromMatrixScale(k.matrixWorld);
+      return Math.max((b.max.x - b.min.x) * s.x, (b.max.z - b.min.z) * s.z) * 0.62;
+    });
+    if (!this.blobGeo) {
+      this.blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      this.mine.push(this.blobGeo);
+    }
+    if (!this.blobMat) {
+      const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      m.name = 'cay-scrub-blob';
+      const d = uv().sub(0.5).length().mul(2);
+      const soft = float(1).sub(smoothstep(0.25, 1, d));
+      const far = this.profile.cardShadows ? smoothstep(28, 40, positionWorld.sub(cameraPosition).length()) : float(1);
+      m.colorNode = vec3(0.02, 0.025, 0.01);
+      m.opacityNode = soft.mul(soft).mul(far).mul(0.42);
+      this.blobMat = m;
+      this.mine.push(m);
+    }
+    const inst = new THREE.InstancedMesh(this.blobGeo, this.blobMat, scrub.length);
+    const q = new THREE.Quaternion();
+    scrub.forEach((p, i) => {
+      const r = (radius[p.kind] ?? 1.5) * p.scale;
+      inst.setMatrixAt(i, this.scratch.compose(new THREE.Vector3(p.x, p.y + 0.06, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(r * 2, 1, r * 1.7)));
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    inst.name = `cay-${c.id}-scrub-blobs`;
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.renderOrder = -1;
+    group.add(inst);
+    this.mine.push(inst);
   }
 
   private plantPalms(flora: KeyFlora, palms: readonly PalmPlace[], m: { palm: GLTF | null; far: GLTF | null; distant: GLTF | null }): void {

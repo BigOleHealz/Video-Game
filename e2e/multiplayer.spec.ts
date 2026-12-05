@@ -175,8 +175,10 @@ test('a player shoots another: the target loses health and both see the shots', 
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await Promise.all([join(a), join(b)]);
-  await expect.poll(() => game(a, (g) => g.remotes.length)).toBe(1);
+  const [, idB] = await Promise.all([join(a), join(b)]);
+  // B by id: a player the shard's previous test closed can still be in the room for its reconnect grace.
+  await expect.poll(() => game(a, (g) => g.remotes.length)).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => a.evaluate((id) => (window as unknown as { __game: GameDebug }).__game.remotes.some((r) => r.id === id), idB)).toBe(true);
 
   // B walks a few metres up the sidewalk, away from A.
   await game(b, (g) => g.press('KeyW', true));
@@ -187,7 +189,7 @@ test('a player shoots another: the target loses health and both see the shots', 
   // A aims at B's chest as A sees B. The aim ray starts over A's right shoulder, so solve for yaw twice.
   const aim = async () => {
     const me = (await game(a, (g) => g.self))!;
-    const them = await game(a, (g) => g.remotes[0]!);
+    const them = await a.evaluate((id) => (window as unknown as { __game: GameDebug }).__game.remotes.find((r) => r.id === id)!, idB);
     let yaw = Math.atan2(-(them.x - me.x), -(them.z - me.z));
     for (let i = 0; i < 3; i++) {
       const ox = me.x + Math.cos(yaw) * 0.55;
@@ -255,8 +257,10 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
-  await Promise.all([join(a, via), join(b, via)]);
-  await expect.poll(() => game(b, (g) => g.remotes.length)).toBe(1);
+  const [idA] = await Promise.all([join(a, via), join(b, via)]);
+  // A by id: a player the shard's previous test closed can still be in the room for its reconnect grace (on CI B once saw two).
+  const seenOnB = () => b.evaluate((id) => (window as unknown as { __game: GameDebug }).__game.remotes.find((r) => r.id === id) ?? null, idA);
+  await expect.poll(async () => (await seenOnB()) !== null).toBe(true);
 
   // Walk, turn mid-walk, then stop: the moments a bad reconcile shows as a jump back.
   const startSelf = (await game(a, (g) => g.self))!;
@@ -303,7 +307,7 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   const later = (await game(a, (g) => g.self))!;
   expect(Math.hypot(later.x - settled.x, later.z - settled.z)).toBeLessThan(0.05);
   await expect.poll(async () => {
-    const r = await game(b, (g) => g.remotes[0]!);
+    const r = (await seenOnB())!;
     return Math.hypot(r.x - later.x, r.z - later.z);
   }).toBeLessThan(0.5);
   expect(errors).toEqual([]);

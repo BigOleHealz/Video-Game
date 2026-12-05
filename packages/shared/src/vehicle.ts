@@ -756,10 +756,14 @@ export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: n
   // Off a stunt ramp's lip: the surface under the car's last position is the ramp, the one under its new position is not.
   const offRamp = climb !== undefined && climb > 0 && physics.ramps.length > 0 && rampSurface(physics.ramps, x0, z0) !== undefined && rampSurface(physics.ramps, v.x, v.z) === undefined;
   const tipped = offRamp || (!!ahead && ahead.grade * alongGrade(ahead.bridge, v.x - x0, v.z - z0) < 0);
-  const hold = air || tipped ? 0 : climb !== undefined ? DECK_HOLD : AIR_GAP;
+  // Off an edge (a viaduct's side or end, a seawall, a ramp's side): the road under it fell away by more than a kerb in
+  // one tick, so it goes over the edge and falls, rather than snapping down to what's under it (or, over the sea,
+  // drifting down at the sinking rate from the deck's height).
+  const edge = !air && climb === undefined && g < v.y - ROAD_STEP;
+  const hold = air || tipped || edge ? 0 : climb !== undefined ? DECK_HOLD : AIR_GAP;
   // Off a raised leaf's end the car keeps only part of the leaf's climb (LAUNCH_LIFT), and in the air it falls with AIR_G.
-  const rise = (ground: number) => (air ? v.vy! : climb === undefined ? (ground - v.y) / dt : climb > 0 ? launchSpeed(v, climb) : climb);
-  const fall = ((climb === undefined && !air ? G : AIR_G) * dt * dt) / 2;
+  const rise = (ground: number) => (air ? v.vy! : edge ? 0 : climb === undefined ? (ground - v.y) / dt : climb > 0 ? launchSpeed(v, climb) : climb);
+  const fall = ((climb === undefined && !air && !edge ? G : AIR_G) * dt * dt) / 2;
   let vy0 = rise(g);
   let next = v.y + vy0 * dt - fall;
   const moved = Math.hypot(v.x - x0, v.z - z0);

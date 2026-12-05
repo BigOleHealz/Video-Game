@@ -56,7 +56,7 @@ test('police start off; P and the settings menu switch them, and the choice come
   await expect.poll(() => phase(page)).toBe('off');
 
   // The menu: the switch shows off, and flipping it turns them on.
-  await page.locator('.rb button').click();
+  await page.locator('.rb button[aria-label="Leave to menu"]').click();
   const police = page.locator('.sm-row[data-setting=police]');
   await expect(police).toBeVisible();
   await expect(police).toHaveAttribute('aria-checked', 'false');
@@ -77,7 +77,7 @@ test('police start off; P and the settings menu switch them, and the choice come
   await expect.poll(() => phase(page)).toBe('clear');
 
   // And off again sticks the same way.
-  await page.locator('.rb button').click();
+  await page.locator('.rb button[aria-label="Leave to menu"]').click();
   await page.locator('.sm-row[data-setting=police]').click();
   await expect.poll(() => phase(page)).toBe('off');
   await join(page);
