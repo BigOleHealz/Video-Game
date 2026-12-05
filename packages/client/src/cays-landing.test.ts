@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CAY_ISLES, CAY_LANDINGS, CAYS, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
 import { CayLandingMaterials, CayLandingView, landingFrame, landingPlan } from './cays-landing';
@@ -62,5 +62,16 @@ describe("the keys' landing marks", () => {
     view.dispose();
     mats.dispose();
     expect(freed).toBe(geos.size);
+  });
+
+  // Regression: a stand-in document left by another test (a canvas with no 2D context) threw in the sign's texture.
+  afterEach(() => vi.unstubAllGlobals());
+  it('builds without a sign texture when the canvas has no 2D context', () => {
+    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0 }) });
+    const field = isleField(CAY_ISLES[0]!);
+    const view = new CayLandingView(CAYS[0]!, field, new CayLandingMaterials());
+    const group = new THREE.Group();
+    expect(() => view.build(group, null)).not.toThrow();
+    view.dispose();
   });
 });
