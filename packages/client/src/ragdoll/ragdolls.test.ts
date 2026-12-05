@@ -313,6 +313,24 @@ describe('ragdolls', () => {
     r.dispose();
   });
 
+  it('a body forgotten while it lies (our own, hidden for the kill cam) stands back up when drawn alive again', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root, bones } = avatar(14);
+    run(r, root, person(), 0.05);
+    r.crush(7, 101);
+    run(r, root, person({ alive: false, tick: 102 }), 1);
+    expect(at(bones.get('Pelvis')!).y).toBeLessThan(0.12);
+    // Hidden (the kill cam draws a stand-in), so not tracked: swept.
+    r.step(1 / 60);
+    r.sweep();
+    expect(r.limp).toBe(0);
+    // Respawned: drawn fresh, alive. The clips only rotate the pelvis, so its height must already be back.
+    expect(run(r, root, person({ x: spawn.x + 20, tick: 400 }), 1 / 60)).toBe('anim');
+    expect(root.scale.y).toBe(1);
+    expect(at(bones.get('Pelvis')!).y).toBeGreaterThan(0.85);
+    r.dispose();
+  });
+
   it('keeps only the newest bodies simulating, and frees everything it made', () => {
     const r = new Ragdolls(physics, 2);
     const people = [0, 1, 2].map((i) => ({ ...avatar(20 + i), s: person({ id: 10 + i, x: spawn.x + i * 2 }) }));
