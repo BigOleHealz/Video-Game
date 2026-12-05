@@ -3199,7 +3199,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get caves() { return { ready: underwater.caves.ready, triangles: underwater.caves.triangles(), dark: underwater.caveDark, lights: diveLights.lit }; },
     cavesNow() { underwater.caves.finish(); },
     /** The tropical keys: which keys' full ground is drawn; cayBuild() builds them all now (screenshots). */
-    get cays() { return { near: cays?.nearKeys() ?? [] }; },
+    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts }; },
     caysNow() { cays?.buildAll(); },
     /** The debris field: whether the sunken plane is drawn. */
     /** The layers squeezed past the far plane and whether each draws (hidden under water). */

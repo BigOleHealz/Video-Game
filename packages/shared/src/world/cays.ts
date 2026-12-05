@@ -105,6 +105,8 @@ export interface CayDef {
 
 /** The highest any key's ground may stand (m). */
 export const CAY_MAX_HEIGHT = 4.2;
+/** How far a tide pool's rock shelf stands over the water in the pool. */
+export const POOL_SHELF = 0.22;
 /** How far inland (m) the ground takes to rise behind rocky and sandy shores. */
 const ROCK_RISE = 6;
 const MANGROVE_RISE = 16;
@@ -338,7 +340,12 @@ export function cayGround(c: CayDef, x: number, z: number, inland: number): numb
     if (w > 0) h += (d.to - h) * w;
   }
   for (const p of c.pools) {
-    const w = 1 - smooth(p.r * 0.55, p.r, Math.hypot(x - p.x, z - p.z));
+    const d = Math.hypot(x - p.x, z - p.z);
+    // A low shelf of bare rock round the basin, a hand's breadth over the water in it, so the pool lies in a flat and
+    // not at the bottom of a pit.
+    const flat = 1 - smooth(p.r * 1.3, p.r * 2.8, d);
+    if (flat > 0) h += (p.surface + POOL_SHELF - h) * flat;
+    const w = 1 - smooth(p.r * 0.55, p.r, d);
     if (w > 0) h += (p.floor - h) * w;
   }
   return Math.min(CAY_MAX_HEIGHT, Math.max(0, h));

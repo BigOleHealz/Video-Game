@@ -3,6 +3,8 @@ import { treasureSpots } from './reef';
 import { CoralKind, REEF_SITES, reefPieces, waterClarity, WRECKS } from './reefs';
 import { onLandOrWall, seabedY, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
+import { CAY_ISLES } from './world/cays';
+import { polygonDistance } from './world/block';
 import { CITY_WITH_BASE } from './world/military';
 
 describe('reef placement', () => {
@@ -58,5 +60,34 @@ describe('water clarity', () => {
         expect(c).toBeLessThanOrEqual(1);
       }
     }
+  });
+});
+
+describe("Turtle Rocks' snorkel reef", () => {
+  const site = REEF_SITES.find((s) => s.snorkel)!;
+  const pieces = reefPieces(CITY.lands, treasureSpots(CITY.lands)).filter((p) => Math.hypot(p.x - site.x, p.z - site.z) <= site.radius + 2);
+
+  it('is a patch of coral a short swim off the key, 2 to 5 m down, so a snorkeller sees it and the way back', () => {
+    expect(site).toBeDefined();
+    expect(pieces.length).toBeGreaterThan(40);
+    for (const p of pieces) {
+      const depth = WATER_LEVEL - p.y;
+      expect(depth, `${p.x},${p.z}`).toBeGreaterThanOrEqual(2);
+      expect(depth, `${p.x},${p.z}`).toBeLessThan(5.5);
+    }
+    // The nearest shore of Turtle Rocks is a short swim from the patch's middle.
+    const rocks = CAY_ISLES[2]!;
+    let near = Infinity;
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 90) {
+      for (let r = 0; r < 120; r += 1) {
+        const [x, z] = [site.x + Math.cos(a) * r, site.z + Math.sin(a) * r];
+        if (polygonDistance(rocks.outline!, x, z) <= 0) {
+          near = Math.min(near, r);
+          break;
+        }
+      }
+    }
+    expect(near).toBeLessThan(60);
+    expect(waterClarity(site.x, site.z)).toBeGreaterThan(0.5);
   });
 });

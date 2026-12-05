@@ -148,7 +148,8 @@ export function morayDens(lands: readonly Land[]): MorayDen[] {
   // --- Rocks on the reefs: a den or two at each living reef, between the coral heads. ---
   const pieces = reefPieces(lands, treasureSpots(lands));
   REEF_SITES.forEach((reef, index) => {
-    if (reef.style !== 'reef') return;
+    // Not the keys' shallow snorkel reef: leaving it out keeps every other site's seeded draws where they were.
+    if (reef.style !== 'reef' || reef.snorkel) return;
     const here = pieces.filter((p) => p.site === index);
     const n = reef.radius >= 20 ? 2 : 1;
     let placed = 0;

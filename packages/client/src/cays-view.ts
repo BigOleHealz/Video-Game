@@ -7,6 +7,8 @@ import {
 import type { AssetLibrary } from './assets';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import { sandMaterial } from './underwater';
+import { CayFlora, floraBuild, type FloraPlan } from './cays-flora';
+import { CayLandingMaterials, CayLandingView } from './cays-landing';
 
 /**
  * Palm Cay, Mangrove Key and Turtle Rocks drawn (shared world/cays.ts): each key's ground from the very heightfield the
@@ -38,6 +40,8 @@ const BANK_STEP = { low: 16, medium: 10, high: 8 } as const;
 const BANK_SEEN = { low: 400, medium: 1200, high: 1600 } as const;
 /** Rows of the ground built per frame while a key is being built. */
 const ROWS_PER_FRAME = 24;
+/** Slices of a key's flora plan worked through per frame (each a column or so of its scan: a few milliseconds). */
+const PLANT_SLICES = 3;
 
 /** The ground's cover at a point: shares of sand, scrub, limestone and mangrove mud (summing to 1). */
 export interface Cover {
@@ -90,6 +94,8 @@ export function coverAt(c: CayDef, x: number, z: number, h: number, inland: numb
   }
   // Steep faces and outcrops on the high ground are bare rock.
   rock = Math.max(rock, smooth(0.42, 0.7, slope), smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h));
+  // Tide pools lie in shelves of bare limestone.
+  for (const p of c.pools) rock = Math.max(rock, 1 - smooth(p.r * 1.6, p.r * 3.2, Math.hypot(x - p.x, z - p.z) + noise2(x / 3, z / 3) * 1.5));
   sand *= 1 - rock;
   mud *= 1 - rock;
   const scrub = Math.max(0, 1 - sand - rock - mud);
@@ -398,11 +404,19 @@ interface KeyView {
   build: Generator<void, GroundParts> | null;
   built: boolean;
   under?: THREE.Mesh;
+  /** The key's flora being planned, a few slices a frame once its ground is in. */
+  planting?: Generator<void, FloraPlan> | null;
 }
 
 export class CaysView {
   readonly group = new THREE.Group();
   private readonly keys: KeyView[] = [];
+  /** What grows on the keys (cays-flora.ts), planted as each key's ground is built. */
+  readonly flora: CayFlora;
+  /** Each key's landing marks and tide pools (cays-landing.ts). */
+  private readonly landingMats = new CayLandingMaterials();
+  private readonly landings: CayLandingView[] = [];
+  private readonly eye = new THREE.Vector3();
   private readonly geometries: Part[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
@@ -423,6 +437,7 @@ export class CaysView {
     private readonly assets: AssetLibrary | null = null,
   ) {
     this.group.name = 'cays';
+    this.flora = new CayFlora(assets ?? null, tier);
     const placeholders = [flatTexture(200, 188, 160), flatTexture(96, 108, 64), flatTexture(150, 146, 138)];
     this.textures.push(...placeholders);
     const g = groundMaterial(materials, placeholders[2]!, placeholders);
@@ -518,7 +533,21 @@ export class CaysView {
       mesh.receiveShadow = true;
       k.near.add(mesh);
     }
+    const marks = new CayLandingView(k.def, k.field, this.landingMats);
+    marks.build(k.near, this.assets);
+    this.landings.push(marks);
+    k.planting = floraBuild(k.def, k.field, (x, z, h, inland) => coverAt(k.def, x, z, h, inland, 0), this.tier === 'low');
     k.built = true;
+  }
+
+  /** Carries on planning a key's flora by up to `slices` slices, and plants it once the plan is done. */
+  private plant(k: KeyView, slices: number): void {
+    for (let i = 0; i < slices && k.planting; i++) {
+      const r = k.planting.next();
+      if (!r.done) continue;
+      k.planting = null;
+      this.flora.add(k.def, r.value, k.near);
+    }
   }
 
   /** Builds every key's full ground now (tests and screenshots). */
@@ -531,6 +560,7 @@ export class CaysView {
       k.build = null;
       this.finish(k, r.value);
     }
+    for (const k of this.keys) if (k.planting) this.plant(k, Infinity);
   }
 
   /**
@@ -557,6 +587,7 @@ export class CaysView {
           this.finish(k, r.value);
         }
       }
+      if (k.planting) this.plant(k, PLANT_SLICES);
       const show = k.built && d < near;
       k.near.visible = show;
       const far = d >= COARSE[this.tier].from;
@@ -566,6 +597,7 @@ export class CaysView {
     }
     // The bank is only ever seen through the water: from below, or through it on the tiers that look through.
     this.bank.visible = bank && (submerged || this.tier !== 'low');
+    this.flora.update(this.eye.set(cameraX, 0, cameraZ));
   }
 
   /** The haze follows the skyline's from day to night. */
@@ -585,6 +617,9 @@ export class CaysView {
 
   dispose(): void {
     this.disposed = true;
+    this.flora.dispose();
+    for (const l of this.landings) l.dispose();
+    this.landingMats.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
     for (const t of this.textures) t.dispose();
