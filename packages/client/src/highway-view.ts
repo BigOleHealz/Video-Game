@@ -113,12 +113,54 @@ function metres(g: Part): Part {
   return g;
 }
 
-/** Stations from x0 to x1 every STEP, ending exactly on both. */
-function stations(x0: number, x1: number): number[] {
-  const n = Math.max(1, Math.ceil((x1 - x0) / STEP));
-  const xs: number[] = [];
-  for (let i = 0; i <= n; i++) xs.push(x0 + ((x1 - x0) * i) / n);
-  return xs;
+/** How far a chord between stations may sag off the true profile (m): under the tyres' own give, and unseen. */
+const SAG = 0.03;
+
+/**
+ * Stations from x0 to x1, ending exactly on both: every STEP where the profile bends, fewer along its straight grades
+ * (a chord kept within SAG of the profile), and always at the girder's change of depth and the parapets' end.
+ */
+function stations(x0: number, x1: number, step = STEP, sag = SAG): number[] {
+  const n = Math.max(1, Math.ceil((x1 - x0) / step));
+  const fine: number[] = [];
+  for (let i = 0; i <= n; i++) fine.push(x0 + ((x1 - x0) * i) / n);
+  const breaks = [...ANCHOR_PIERS, PARAPET_END].filter((b) => b > x0 && b < x1).sort((a, b) => a - b);
+  // Split at the breaks, and simplify each run on its own (Douglas-Peucker on the deck's height).
+  const runs: number[][] = [[]];
+  for (const x of fine) {
+    while (breaks.length && x > breaks[0]!) {
+      const b = breaks.shift()!;
+      // The girder deepens over the main span: a step at its anchor piers, not a taper along the run before.
+      runs[runs.length - 1]!.push((ANCHOR_PIERS as readonly number[]).includes(b) ? b - 0.05 : b);
+      runs.push([b]);
+    }
+    runs[runs.length - 1]!.push(x);
+  }
+  const out: number[] = [];
+  const keep = (xs: number[], a: number, b: number, into: Set<number>): void => {
+    const [xa, xb] = [xs[a]!, xs[b]!];
+    const [ha, hb] = [HIGHWAY_PROFILE(xa), HIGHWAY_PROFILE(xb)];
+    let worst = -1;
+    let at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const t = (xs[i]! - xa) / (xb - xa);
+      const off = Math.abs(HIGHWAY_PROFILE(xs[i]!) - (ha + (hb - ha) * t));
+      if (off > worst) [worst, at] = [off, i];
+    }
+    if (worst > sag) {
+      into.add(at);
+      keep(xs, a, at, into);
+      keep(xs, at, b, into);
+    }
+  };
+  for (const run of runs) {
+    const xs = [...new Set(run)];
+    if (xs.length < 2) continue;
+    const kept = new Set([0, xs.length - 1]);
+    keep(xs, 0, xs.length - 1, kept);
+    for (const i of [...kept].sort((a, b) => a - b)) if (out[out.length - 1] !== xs[i]) out.push(xs[i]!);
+  }
+  return out;
 }
 
 /** The road surface of both carriageways over x0..x1, inside the parapets. */
@@ -346,9 +388,11 @@ export function signParts(x0: number, x1: number): { faces: Part[]; frames: Part
 /** The far proxy: the whole crossing in a couple of thousand triangles (deck boxes, piers, pylons, a few stays). */
 export function proxyParts(): Part[] {
   const parts: Part[] = [];
-  const SEG = 100;
-  for (let x = HIGHWAY_WEST; x < HIGHWAY_EAST; x += SEG) {
-    const xe = Math.min(HIGHWAY_EAST, x + SEG);
+  // Seen from kilometres off, a chord may sag a few decimetres: one box per straight grade.
+  const xs = stations(HIGHWAY_WEST, HIGHWAY_EAST, 100, 0.3);
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const [x, xe] = [xs[i]!, xs[i + 1]!];
+    if (xe - x < 1) continue;
     const [h0, h1] = [HIGHWAY_PROFILE(x), HIGHWAY_PROFILE(xe)];
     const d = girderDepth((x + xe) / 2);
     // A little inside the near cells' deck, so where both draw the near one wins.

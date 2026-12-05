@@ -221,11 +221,11 @@ export const CITY: BlockLayout = {
   spawn: MAINLAND.spawn,
   // The spawn's Cheetah, then Club Lucero's two at the curb by its valet stand (ids 2 and 3: SUPERCAR_IDS in vehicle.ts).
   vehicles: [...MAINLAND.vehicles, ...LUCERO_CARS],
-  // Two cruisers moored port side to the mainland's seawall: one off the east promenade (bow north),
-  // one off the south shore by the garage (bow east).
+  // Two cruisers moored port side to the mainland's south seawall, bow east, by the garage. (The first lay off the
+  // east promenade until the Isla Larga highway's low approach closed the water ahead of her bow, and north of its
+  // mouth she stood in every player's first look at the bay.)
   boats: [
-    // North of the Isla Larga highway's mouth (z -21..3), so she sails out into open water, not into its low approach.
-    { x: 45.4, z: -40, yaw: 0 },
+    { x: 36, z: 78.4, yaw: -Math.PI / 2 },
     { x: 20, z: 78.4, yaw: -Math.PI / 2 },
     // The East Quay marina (MARINA_BERTHS), after the two above: ids BOAT_ID_BASE + 2 on.
     ...MARINA_BERTHS,

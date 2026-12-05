@@ -91,7 +91,7 @@ describe('a wanted boater', () => {
     const room = new Room(CITY, { police: true, traffic: 0, peds: 0 });
     const p = room.addPlayer();
     const boat = room.sim.vehicles.get(BOAT_ID_BASE)!;
-    room.sim.setPlayer(p.id, { x: EAST - 0.5, y: 0, z: boat.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.sim.setPlayer(p.id, { x: boat.x, y: 0, z: MAINLAND_LAND.south - 0.5, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     let seq = 1;
     room.step();
     room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
