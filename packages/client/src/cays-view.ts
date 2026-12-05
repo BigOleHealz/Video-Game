@@ -606,6 +606,11 @@ export class CaysView {
   }
 
   /** Keys whose full ground is drawn now (tests and the perf report). */
+  /** The group shown only near key `id` (its full ground, flora and landing): for things built elsewhere, like its jetty. */
+  nearGroup(id: string): THREE.Group | null {
+    return this.keys.find((k) => k.def.id === id)?.near ?? null;
+  }
+
   nearKeys(): string[] {
     return this.keys.filter((k) => k.near.visible).map((k) => k.def.id);
   }
