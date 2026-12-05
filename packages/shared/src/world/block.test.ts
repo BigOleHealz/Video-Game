@@ -84,3 +84,39 @@ describe('mainland layout', () => {
     }
   });
 });
+
+describe('polygonDistance on a long coast', () => {
+  it('gives exactly the plain loop over every edge, inside and out, near and far', async () => {
+    const { polygonDistance } = await import('./block');
+    const { CAYS, cayOutline } = await import('./cays');
+    const brute = (poly: readonly (readonly [number, number])[], x: number, z: number) => {
+      let best = Infinity;
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, zi] = poly[i]!;
+        const [xj, zj] = poly[j]!;
+        if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+        const [ex, ez] = [xi - xj, zi - zj];
+        const len2 = ex * ex + ez * ez;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - xj) * ex + (z - zj) * ez) / len2)) : 0;
+        best = Math.min(best, Math.hypot(x - (xj + ex * t), z - (zj + ez * t)));
+      }
+      return inside ? -best : best;
+    };
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (const c of CAYS) {
+      const poly = cayOutline(c);
+      expect(poly.length).toBeGreaterThan(64);
+      const xs = poly.map((p) => p[0]);
+      const zs = poly.map((p) => p[1]);
+      const [x0, x1, z0, z1] = [Math.min(...xs) - 200, Math.max(...xs) + 200, Math.min(...zs) - 200, Math.max(...zs) + 200];
+      for (let k = 0; k < 4000; k++) {
+        const [x, z] = [x0 + rand() * (x1 - x0), z0 + rand() * (z1 - z0)];
+        expect(polygonDistance(poly, x, z)).toBe(brute(poly, x, z));
+      }
+      // Right on the coast's own points too.
+      for (const [x, z] of poly.slice(0, 50)) expect(polygonDistance(poly, x, z)).toBe(brute(poly, x, z));
+    }
+  });
+});

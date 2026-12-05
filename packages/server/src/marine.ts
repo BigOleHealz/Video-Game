@@ -1,4 +1,5 @@
 import {
+  CAY_LANDS,
   isBoat,
   isDead,
   isSwimming,
@@ -408,8 +409,11 @@ export class Marine {
     return { x: (b.west + b.east) / 2, z: b.north + 10 };
   }
 
-  /** A point just off a seawall, in the shallow shelf where manatees graze. */
-  private shorePoint(among: readonly Land[] = this.lands): { x: number; z: number } {
+  /**
+   * A point just off a seawall, in the shallow shelf where manatees graze. The tropical keys out past the highway aren't
+   * manatee shores (they graze the bay's sea grass), and leaving them out keeps the groups' homes where they were.
+   */
+  private shorePoint(among: readonly Land[] = this.lands.filter((l) => !CAY_LANDS.includes(l))): { x: number; z: number } {
     for (let i = 0; i < 400; i++) {
       const land = among[this.rng.int(0, among.length)];
       if (!land || land.kind === 'bridge') continue;

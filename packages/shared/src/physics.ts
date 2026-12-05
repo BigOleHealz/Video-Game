@@ -28,13 +28,13 @@ import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
-import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
-import { buildViaductIndex, isleField, viaductColliders } from './viaduct-physics';
+import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
+import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { HIGHWAY_EB, highwayStructureColliders } from './world/isla-highway';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
-import { BAY_BOUNDS, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
+import { BAY_BOUNDS, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
 
@@ -222,6 +222,8 @@ export class PhysicsWorld {
   /** Whether the layout has the Beach Club (Harbor Key's beach), whose deck cars drive onto. */
   private club = false;
   readonly lands: readonly Land[];
+  /** Isles with hills (the tropical keys, cays.ts): walkers stand on their heightfield's own surface, as on a beach. */
+  private readonly reliefs: readonly Land[];
   /** The layout's bridges, whose raised decks people and cars stand on (bridge.ts). */
   readonly bridges: readonly Bridge[];
   /** Each bridge's leaf angle now (rad, 0 closed), by index: the room's bridge state sets it (setBridgeAngles). */
@@ -344,6 +346,7 @@ export class PhysicsWorld {
       this.rails.add(this.world.createCollider(rail).handle);
     }
     this.lands = layout.lands;
+    this.reliefs = layout.lands.filter((l) => l.relief && l.outline);
     // The edge of the sea: invisible walls far out on the water, for swimmers and boats, from below the deepest seabed
     // to well over a boat. And the fence round the pocket rooms south of the mainland (the client marks it with buoys).
     {
@@ -671,7 +674,16 @@ export class PhysicsWorld {
   slopeAt(x: number, z: number): number | undefined {
     const deck = deckHeight(this.bridges, x, z, this.bridgeAngles);
     // The gap between raised leaves has no ground of its own: what stands there is the leaf's tip (barred() keeps people off).
-    return deck === undefined ? beachGround(this.lands, x, z) : deck ?? undefined;
+    if (deck !== undefined) return deck ?? undefined;
+    // On a key's hills and its beaches: the heightfield's own surface, so walkers go up and down its slopes smoothly and
+    // stand exactly where the collider (and the drawn ground) is.
+    for (const l of this.reliefs) {
+      if (x < l.west - BEACH_REACH || x > l.east + BEACH_REACH || z < l.north - BEACH_REACH || z > l.south + BEACH_REACH) continue;
+      if (polygonDistance(l.outline!, x, z) > BEACH_REACH) continue;
+      const y = isleFieldAt(isleField(l), x, z);
+      if (y !== undefined) return y;
+    }
+    return beachGround(this.lands, x, z);
   }
 
   /**

@@ -8,6 +8,7 @@ import {
   float,
   fwidth,
   max,
+  min,
   mix,
   normalize,
   positionLocal,
@@ -31,11 +32,11 @@ import {
 import { isScreenOnly } from '../screen-only';
 import { sceneViewZ } from '../scene-depth';
 import type { WaterQuality } from '../quality';
-import { SHELF_BOUNDS } from '@game/shared';
+import { BEACH_WATERLINE, SHELF_BOUNDS } from '@game/shared';
 import { clarity } from '../reef/water-light';
 import { deepBedGeometry } from './deep-bed';
 import { PocketBuoys } from './pocket-buoys';
-import { bakeShoreField, type LandRect } from './shore';
+import { bakeOutlineField, bakeShoreField, type LandRect } from './shore';
 import { bakeWaveFrames } from './spectrum';
 import { SWELLS, swellTerms } from './waves';
 import { HULL_BOW, HULL_INSET, MAX_HULLS, nearestHulls, type HullFootprint } from './hull-mask';
@@ -85,6 +86,11 @@ export interface BayWaterOptions {
   lands: readonly LandRect[];
   /** Land with a sloping seabed apron round it (seen through the water on tiers with refraction). */
   shelves?: readonly LandRect[] | undefined;
+  /**
+   * Natural coasts out in the bay (the tropical keys' outlines) with beaches running into the water: foam at their
+   * waterline and the shallows' lighter water, from a field of their own (bakeOutlineField).
+   */
+  coasts?: readonly (readonly (readonly [number, number])[])[] | undefined;
   quality: WaterQuality;
 }
 
@@ -296,7 +302,18 @@ export class BayWater {
 
     // Shore: distance to the nearest edge, foam along it, a lapping wash just off it, silty water close in.
     const shoreUv = p.xz.sub(vec2(shore.x0, shore.z0)).div(shore.size);
-    const toShore = texture(shoreTex, shoreUv).r.mul(SHORE_RANGE);
+    let toShore: FloatNode = texture(shoreTex, shoreUv).r.mul(SHORE_RANGE);
+    if (options.coasts?.length) {
+      const coast = bakeOutlineField(options.coasts, SHORE_RES, SHORE_RANGE, BEACH_WATERLINE);
+      const coastTex = new THREE.DataTexture(coast.data, coast.res, coast.res, THREE.RedFormat, THREE.UnsignedByteType);
+      coastTex.minFilter = coastTex.magFilter = THREE.LinearFilter;
+      coastTex.wrapS = coastTex.wrapT = THREE.ClampToEdgeWrapping;
+      coastTex.needsUpdate = true;
+      this.disposables.push(coastTex);
+      // Clamped at its edge, which is open water (the field's margin), so no bounds test is needed.
+      const coastUv = p.xz.sub(vec2(coast.x0, coast.z0)).div(coast.size);
+      toShore = min(toShore, texture(coastTex, coastUv).r.mul(SHORE_RANGE));
+    }
     const breakup = smoothstep(0.38, 0.72, crest);
     const edge = smoothstep(0.9, 0.1, toShore);
     const wash = pow(sin(toShore.mul(1.7).sub(time.mul(1.25))).mul(0.5).add(0.5), 6).mul(smoothstep(5, 0.6, toShore));
