@@ -69,7 +69,8 @@ export function octopuses(lands: readonly Land[]): Octopus[] {
   // --- On the reefs: spots on the sand between the coral heads. ---
   const pieces = reefPieces(lands, treasureSpots(lands));
   REEF_SITES.forEach((reef, index) => {
-    if (reef.style !== 'reef') return;
+    // Not the keys' shallow snorkel reef: leaving it out keeps every other site's seeded draws where they were.
+    if (reef.style !== 'reef' || reef.snorkel) return;
     const here = pieces.filter((p) => p.site === index);
     const clear = (x: number, z: number) => here.every((p) => Math.hypot(p.x - x, p.z - z) > OCTO_CLEAR + p.scale * 0.6);
     const n = reef.radius >= 20 ? 2 : 1;
