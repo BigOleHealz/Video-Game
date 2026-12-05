@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { aimRay, CAY_ISLES, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
 import { DEAD_RISE, HAMMERHEAD_SCHOOL, HAMMERHEAD_SHY, HAMMERHEAD_SITES, BURST_SHOWN, FRENZY_BURST, FRENZY_SHARKS, GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
 
@@ -598,6 +598,17 @@ describe('sea life', () => {
     }
     // It got across (over the deck) to the diver.
     expect(over).toBe(true);
+  });
+
+  it('keeps the manatee groups on the bay\'s shores, not out at the tropical keys (their coasts cost the tick far more)', () => {
+    const room = new Room(CITY, { marine: true });
+    for (const a of room.marine.animals.filter((m) => m.species === Species.Manatee || m.species === Species.ManateeCalf)) {
+      for (const k of CAY_ISLES) {
+        const away = Math.hypot(Math.max(k.west - a.home.x, 0, a.home.x - k.east), Math.max(k.north - a.home.z, 0, a.home.z - k.south));
+        expect(away).toBeGreaterThan(60);
+      }
+    }
+    room.dispose();
   });
 });
 

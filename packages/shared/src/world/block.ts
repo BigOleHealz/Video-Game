@@ -356,7 +356,17 @@ function indexedDistance(poly: readonly (readonly [number, number])[], ix: Coast
   const [ci, cj] = [Math.floor((x - ix.x0) / COAST_CELL), Math.floor((z - ix.z0) / COAST_CELL)];
   let best = Infinity;
   const reach = Math.max(ix.nx, ix.nz);
+  // Deep inside a big island the rings grow past the coast's own length: past that, every edge in turn is quicker.
+  let budget = n;
   for (let r = 0; r <= reach; r++) {
+    budget -= r === 0 ? 1 : 8 * r;
+    if (budget < 0) {
+      for (let i = 0; i < n; i++) {
+        const d = segmentTo(poly, i, prev(i), x, z);
+        if (d < best) best = d;
+      }
+      break;
+    }
     // The ring of cells r out from the point's own (each edge may be met more than once: harmless for a minimum).
     for (let a = ci - r; a <= ci + r; a++) {
       if (a < 0 || a >= ix.nx) continue;

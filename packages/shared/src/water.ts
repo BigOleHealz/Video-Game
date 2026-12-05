@@ -1,5 +1,5 @@
 import { edgeOf, insideLand, polygonDistance, shoreEdges, type Bounds, type Land } from './world/block';
-import { cayBankY } from './world/cay-bank';
+import { CAY_BANK_BOUNDS, cayBankY } from './world/cay-bank';
 
 /**
  * The bay: one flat water level (the swell is a few centimetres and stays visual), a seawall along
@@ -426,7 +426,10 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
   // On the bay floor, the open seabed takes over (the same floor on the plateau, deeper past its edge). Where the open
   // seabed stands higher than a shore's shelf (the keys' bank), it wins there too.
   // (A hair's tolerance: the shelf's own sum lands on the floor's height give or take a rounding.)
-  return y > WATER_LEVEL - FLOOR_DEPTH + 1e-9 ? Math.max(y, deepSeabedY(x, z)) : deepSeabedY(x, z);
+  // Only the bank can stand above a shelf, so only inside its box is the (costly) open seabed asked for there.
+  if (y <= WATER_LEVEL - FLOOR_DEPTH + 1e-9) return deepSeabedY(x, z);
+  const b = CAY_BANK_BOUNDS;
+  return x >= b.west && x <= b.east && z >= b.north && z <= b.south ? Math.max(y, deepSeabedY(x, z)) : y;
 }
 
 /**
