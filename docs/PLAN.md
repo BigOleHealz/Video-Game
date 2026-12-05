@@ -1424,12 +1424,12 @@ Nothing here is above about 2 m except the shell mound and the trees. That flatn
 
 #### Size, position and clearances
 
-- **Island envelope** (the mangrove coast's outer edge): about **x 900..2190, z -985..-2260**, so about 1.3 by 1.27 km, about 1 km² inside the coast, with outlying islets reaching x 850..2225 and z -955..-2300. Palm Cay, the biggest key, is 440 m long. Roughly 60 % of the inside is sawgrass prairie, 20 % mangrove belt, 10 % creeks, lagoon and sloughs, and 10 % hammocks, domes and the mound.
+- **Island envelope** (the mangrove coast's outer edge): about **x 900..2230, z -985..-2980**. That's a main body about 1.3 km across (x 900..2190, z -985..-2260), plus a **north-east arm** about 400 m wide that runs another 700 m north beside the channel (x 1770..2230, to z -2980), so the island is an L, not a square. It's about 1.25 km² inside the coast, with outlying islets reaching x 850..2225 and z -955..-2330. Palm Cay, the biggest key, is 440 m long. Roughly 60 % of the inside is sawgrass prairie, 20 % mangrove belt, 10 % creeks, lagoon and sloughs, and 10 % hammocks, domes and the mound.
 - **To the keys:** the south coast's points (about z -985) and the southern islets (about z -955) are about 420 m north of the keys' north shores (about z -532), and about 280 m past the foot of the cay bank's fall (about z -722). Close enough to see each other, far enough that each still reads as its own island.
 - **To the highway:** about 1 km north of the deck (z ≈ -9). The deck is far above the water here, so it doesn't matter for boats either way.
 - **To the cruise channel (x 2400..2600):** the east coast stops at x 2190, its farthest islets at x 2225, and the shallow flat in front of them at x 2300, so the channel keeps 100 m of open water and its full 200 m width, 80 m clearance and 15 m depth (the existing channel test must still pass).
 - **To the far land:** no backdrop region stands on the site. The nearest far land is Northgate (x ≤ 452, z ≤ -1160) and Palm Isle (x 50..279, z -905..-1025), 490 m or more west. There is no "wild mangrove keys" region north of the keys to drop; the only mangrove regions in `regions.ts` are Pelican Key and Heron Key, far south (z 590..910), and they are untouched.
-- **Why not bigger:** a 2 km island would push the north coast to about z -3000. That would double the vegetation streamed and the server heightfield, and spread a fixed number of animals thin. 1.3 km is several minutes of walking and a satisfying airboat run. If it feels small, the design grows north, because the bounds annex below only has to move its north wall.
+- **Why not bigger:** the arm already takes the island 2 km north to south. Filling out the whole 2 by 1.3 km box would nearly double the vegetation streamed and the server heightfield, and spread a fixed number of animals thin. As drawn it's several minutes of walking and a long airboat run up the arm. If it feels small, the design grows north, because the bounds annex below only has to move its north wall.
 
 #### Coastline: irregular, like the real mangrove coast
 
@@ -1441,16 +1441,17 @@ The Everglades coast isn't a smooth shore. It's a ragged edge of mangrove points
   - A **south bight** beside the lagoon.
   - The **station peninsula** in the south-east.
   - An **east cove** at the mangrove tunnel's mouth, and a second, deeper bay on the east side at z -1560..-1660.
-  - A hooked **north-east point** and a **north bay** at the north creek's mouth.
+  - The **north-east arm**: a 700 m tongue of sawgrass running north from the north-east corner, mangrove-lined, ragged on both sides, with a creek down its length (from a mouth at its tip to the prairie), two hammocks and a cypress dome near the tip. Its east coast stays at x 2230 or less, so the flat stops at x 2300, 100 m short of the channel.
+  - A **north bay** at the north creek's mouth, in the crook between the arm and the main body.
   - Smaller bights all round.
 - **Islets:** about 13 mangrove islets, 10 to 50 m across, scattered off the west, south, east and north coasts and inside the west bay. Each is a little roughened blob of mangrove with no dry ground; the thickets block them like the coast. None is closer than 100 m to the channel's edge, and boats can pass between them over the flat.
 - **The mangrove belt** follows the coast inward at 50 to 150 m, so every bay and point is mangrove-lined, and the sawgrass shows only behind it.
 
 #### Sea bounds: an annex, not a bigger rectangle
 
-`BAY_BOUNDS` (x -536..5165, z -810..520) is one rectangle. Pulling its north wall to z -2560 across its whole width would take in Northgate's coast, Bird Key and Palm Isle, which are scenery, not playable. So:
+`BAY_BOUNDS` (x -536..5165, z -810..520) is one rectangle. Pulling its north wall to z -3300 across its whole width would take in Northgate's coast, Bird Key and Palm Isle, which are scenery, not playable. So:
 
-- **`SEA_BOUNDS` becomes a union of rectangles:** today's bay plus a **north annex at x 560..2720, z -2560..-810**. The annex's east edge takes in the cruise channel, so boats can run north beside the island in deep water. Its north wall stands 330 m past the island's north coast (`AIRSPACE_MARGIN` is 320).
+- **`SEA_BOUNDS` becomes a union of rectangles:** today's bay plus a **north annex at x 560..2720, z -3300..-810**. The annex's east edge takes in the cruise channel, so boats can run north beside the island in deep water. Its north wall stands 320 m past the arm's tip (`AIRSPACE_MARGIN` is 320).
 - **What changes:**
   - `inBay` tests membership of any rectangle.
   - `physics.ts` builds the invisible walls round the union's outline (an L-shaped polygon: the walls of each rectangle minus the shared stretch).
@@ -1509,8 +1510,8 @@ B keeps the sea's existing behaviour everywhere else and confines the new rule t
 - **Mangrove tunnel** on the east side (4 to 6 m wide, 1.4 m deep, canopy closed overhead): jet skis and swimmers only. It runs from the coast near (2170, -1400) into the prairie.
 - **North creek** from the north coast (about 1650, -2225) into the long slough, the way in for anyone coming down the channel.
 - **The prairie** fills the north two-thirds. Two sloughs run north to south at about x 1100 and x 1550, the eastern one draining into the lagoon.
-- **Hammocks** (about seven, 25 to 180 m long, heads north): the big one, **Gumbo Limbo Hammock**, is about 180 by 70 m at (1300, -1750), with a trail through it and a fallen-down hunting camp as a possible gameplay site (open question 6).
-- **Cypress domes** (four, 35 to 60 m in radius) at about (1850, -1450), (1200, -1950), (1700, -1950) and (1050, -1750), each with an alligator hole in the middle.
+- **Hammocks** (about ten, 25 to 180 m long, heads north; three of them on the north-east arm): the big one, **Gumbo Limbo Hammock**, is about 180 by 70 m at (1300, -1750), with a trail through it and a fallen-down hunting camp as a possible gameplay site (open question 6).
+- **Cypress domes** (five, 35 to 60 m in radius) at about (1850, -1450), (1200, -1950), (1700, -1950), (1050, -1750) and (2030, -2820) near the arm's tip, each with an alligator hole in the middle.
 - **Boardwalk loop**, about 1 km of piled timber 2.4 m wide and 1 m above the water: from the station north through the mangroves, out over the prairie, round the edge of the nearest cypress dome, to a **15 m timber observation tower** at about (1760, -1620), and back past a hammock. Rails are drawn on Medium and High only and a continuous upstand on Low (the highway's trick).
 
 #### Arriving by boat
@@ -1588,7 +1589,7 @@ Honest view: the airboat is the right signature vehicle. It is the only real cra
 #### Test plan
 
 - **Vitest (shared):**
-  - Clearances: the island and its flat stay at least 100 m from the channel's edge; the channel's 15 m depth and 200 m width tests still pass. At least 280 m from the cay bank's fall and 450 m from the keys' shores, and 900 m from the highway deck.
+  - Clearances: the island and its flat stay at least 100 m from the channel's edge; the channel's 15 m depth and 200 m width tests still pass. At least 230 m from the cay bank's fall and 400 m from the keys' shores, and 900 m from the highway deck.
   - Bounds: the annex walls are at least 90 m from all far land.
   - Depth table: the prairie is 0.05..0.4 m deep, creeks at least 1.4 m along their whole length, the entry channel and basin 2.5 m.
   - **Boat reachability:** a hull of keel k can sail from the bay to the dock (every boat), to the lagoon (jet ski, RIB, speedboat) and across the prairie (airboat only), checked by flood fill over the bed.
@@ -1636,7 +1637,7 @@ Honest view: the airboat is the right signature vehicle. It is the only real cra
 #### Open questions for the owner
 
 1. **Name.** "Sawgrass Island" is a placeholder. Real place names (Everglades, Flamingo, Shark Valley) are best avoided, like the rest of the map. Alternatives: Cypress Glade, Grassy Key Glades, Gator Hammock.
-2. **Size and spot.** Recommended: about 1.3 by 1.27 km at x 900..2190, z -985..-2260 (islets a little beyond), about 420 m north of the keys. Bigger means pushing north.
+2. **Size and spot.** Recommended: an L about 1.3 km across and 2 km north to south (x 900..2230, z -985..-2980, the north-east arm included), about 420 m north of the keys. Bigger means pushing north.
 3. **Airboats.** Recommended yes, rented free at the station (starting cash is $0). Should they have a small reverse for playability, or stay true to life with none?
 4. **Alligators.** Recommended dangerous in the water (lunge, bite and drag) and shy on land. Or ambient only? American crocodiles also live in this kind of place; recommended no (one big reptile reads clearer).
 5. **Marsh walking.** Recommended slow (about 60 %) in sawgrass to make the airboat matter. Or full speed?
