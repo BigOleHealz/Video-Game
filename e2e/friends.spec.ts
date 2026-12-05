@@ -86,7 +86,7 @@ test('friends: request and accept, presence, join a friend, invite in game and o
   await shot(bo, '2-friend-playing');
 
   // Ana invites Bo from the in-game Friends list; Bo's home screen shows it with Join. Dismissed, it stays gone.
-  await ana.locator('.rb button').click();
+  await ana.locator('.rb button[aria-label="Leave to menu"]').click();
   await ana.locator('.sm-row[data-setting="friends"]').click();
   const boRow = ana.locator('.fg-menu [data-friend="Bo_Friends"]');
   await expect(boRow.locator('small')).toHaveText('In the menu', { timeout: 20_000 });

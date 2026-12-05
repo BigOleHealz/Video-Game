@@ -46,10 +46,15 @@ async function join(page: Page): Promise<number> {
 async function walkTo(page: Page, x: number, z: number, reach = 1, until?: { x: number; z: number }): Promise<void> {
   await game(page, (g) => g.press('KeyW', true));
   const stop = until ?? { x, z };
+  // The last positions polled, for the failure message: circling the target (a lagging page overshooting) and pressing on
+  // something in the way look the same in one final position (CI once: stuck 1 m short of the lift-out spot for 90 s).
+  const trail: string[] = [];
   await expect
     .poll(
       async () => {
         const s = (await game(page, (g) => g.self))!;
+        trail.push(`${s.x.toFixed(2)},${s.z.toFixed(2)}`);
+        if (trail.length > 12) trail.shift();
         await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
         return Math.hypot(s.x - stop.x, s.z - stop.z);
       },
@@ -58,7 +63,7 @@ async function walkTo(page: Page, x: number, z: number, reach = 1, until?: { x: 
     .toBeLessThan(reach)
     .catch(async (e: Error) => {
       const s = (await game(page, (g) => g.self))!;
-      throw new Error(`stuck at (${s.x.toFixed(2)}, ${s.z.toFixed(2)}) on the way to (${x}, ${z})\n${e.message}`);
+      throw new Error(`stuck at (${s.x.toFixed(2)}, ${s.z.toFixed(2)}) on the way to (${x}, ${z}); last polls ${trail.join(' ')}\n${e.message}`);
     });
   await game(page, (g) => g.press('KeyW', false));
 }
