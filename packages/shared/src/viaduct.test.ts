@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
+import { carGround as landsCarGround, CITY, LANDS_GROUND_TOP } from './index';
 import { initPhysics, PhysicsWorld } from './physics';
 import { createVehicle, stepVehicle } from './vehicle';
 import { buildViaduct, LEVEL_STEP, planPath, verticalProfile, ViaductIndex, viaductRuns, VIADUCT_BARRIER, type Viaduct } from './viaduct';
@@ -165,5 +166,29 @@ describe('roads over roads', () => {
     // A person dropped onto the deck stands on it.
     physics.addCharacter(9, 0, 14, -2);
     expect(physics.groundBelow(9, 5)).toBeCloseTo(14 - 12, 1);
+  });
+});
+
+describe('the ground under the city\'s viaducts', () => {
+  it('never stands above LANDS_GROUND_TOP, so a deck higher than that wins without the lands being asked (physics carGround)', () => {
+    let worst = -Infinity;
+    let where = '';
+    const at = (x: number, z: number) => {
+      const y = landsCarGround(CITY.lands, x, z).y;
+      if (y > worst) [worst, where] = [y, `${x.toFixed(1)}, ${z.toFixed(1)}`];
+    };
+    // Along and across every viaduct of the world, and on a 25 m grid over all of it.
+    for (const v of CITY.viaducts ?? []) {
+      v.points.forEach((p, i) => {
+        const q = v.points[Math.min(i + 1, v.points.length - 1)]!;
+        const r = v.points[Math.max(i - 1, 0)]!;
+        const len = Math.hypot(q.x - r.x, q.z - r.z) || 1;
+        // Across the road, out to a road's width either side of it.
+        for (let o = -v.width; o <= v.width; o += v.width / 4) at(p.x - ((q.z - r.z) / len) * o, p.z + ((q.x - r.x) / len) * o);
+      });
+    }
+    const b = CITY.bounds;
+    for (let x = b.west; x <= b.east; x += 25) for (let z = b.north; z <= b.south; z += 25) at(x, z);
+    expect(worst, `highest at ${where}`).toBeLessThanOrEqual(LANDS_GROUND_TOP);
   });
 });
