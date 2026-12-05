@@ -4,10 +4,11 @@ import { initPhysics } from '../physics';
 import { Simulation } from '../sim';
 import { CHEETAH, createVehicle } from '../vehicle';
 import { WATER_LEVEL } from '../water';
+import { viaductColliders } from '../viaduct-physics';
 import { buildLanes, routableLanes } from './lanes';
 import { SEAWALL_OPENINGS, shoreEdges } from './block';
 import { CITY } from './city';
-import { ISLA_ROADS, ISLA_WEST_SHORE } from './isla-larga';
+import { CROSSING_Z, ISLA_ROADS, ISLA_WEST_SHORE } from './isla-larga';
 import {
   CHANNEL, CREST, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_EB, HIGHWAY_WB, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_ROAD, HIGHWAY_WEST, HIGHWAY_WIDTH, WB_Z,
 } from './isla-highway';
@@ -136,5 +137,19 @@ describe('the bridge run', () => {
       expect(Math.abs(r.z - WB_Z)).toBeLessThan(5);
       expect(Math.abs(r.y - HIGHWAY_PROFILE(r.x))).toBeLessThan(0.3);
     }
+  });
+});
+
+describe('the median barrier', () => {
+  it('closes the gap between the carriageways: the two median barriers meet, so nobody on top drops through', () => {
+    const median = viaductColliders([HIGHWAY_EB, HIGHWAY_WB]).filter((c) => c.kind === 'barrier' && Math.abs(c.z - CROSSING_Z) < 2 && Math.abs(c.x - 1000) < c.hx);
+    expect(median.length).toBeGreaterThanOrEqual(2);
+    const eb = median.find((c) => c.z > CROSSING_Z)!;
+    const wb = median.find((c) => c.z < CROSSING_Z)!;
+    // The run is level in z (the highway runs along x), so each box spans z +- hz.
+    expect(eb.z - eb.hz).toBeLessThanOrEqual(CROSSING_Z + 1e-6);
+    expect(wb.z + wb.hz).toBeGreaterThanOrEqual(CROSSING_Z - 1e-6);
+    // Their road faces stay where the carriageways' parapets are drawn.
+    expect(eb.z + eb.hz).toBeCloseTo(CROSSING_Z + 0.6 + 0.45, 3);
   });
 });

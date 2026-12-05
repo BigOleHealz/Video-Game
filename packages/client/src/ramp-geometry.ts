@@ -3,7 +3,7 @@ import { hasBarrier, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, type V
 
 /**
  * The airport interchange's ramps (shared/world/airport-interchange.ts) as meshes: any viaduct's centreline swept into
- * its road, a trapezoid box girder, F-less barriers where it has them, and single columns down to the sea bed. A
+ * its road, a trapezoid box girder, F-shape barriers where it has them (plain walls on Low), and single columns down to the sea bed. A
  * section's points are (u, y): u metres right of the direction of travel, y over the road.
  */
 
@@ -113,7 +113,7 @@ const COLUMN = 1.8;
  * A ramp's meshes over x0..x1: the road (asphalt) and its structure (concrete). `under(x, z, h)` says whether another
  * road runs below this one there (no column may stand through it); `seabed` where a column stands.
  */
-export function rampParts(v: Viaduct, x0: number, x1: number, seabed: (x: number, z: number) => number, under: (x: number, z: number, h: number) => boolean): { road: Part[]; structure: Part[] } {
+export function rampParts(v: Viaduct, x0: number, x1: number, seabed: (x: number, z: number) => number, under: (x: number, z: number, h: number) => boolean, fine = false): { road: Part[]; structure: Part[] } {
   const st = stationsOf(v, 0.04);
   const w = v.width / 2;
   const bw = VIADUCT_BARRIER_WIDTH;
@@ -121,13 +121,23 @@ export function rampParts(v: Viaduct, x0: number, x1: number, seabed: (x: number
   const road: Part[] = [];
   const structure: Part[] = [];
   for (const run of runsIn(st, x0, x1)) {
-    road.push(sweep(run, [-w, 0.005], [w, 0.005]));
+    // Which sides have a barrier at each station (the lines are painted only along those: see rampMarkings).
+    const r = sweep(run, [-w, 0.005], [w, 0.005]);
+    const edges = run.flatMap((q) => { const e = [hasBarrier(v, -1, q.s) ? 1 : 0, hasBarrier(v, 1, q.s) ? 1 : 0]; return [...e, ...e]; });
+    r.setAttribute('edges', new THREE.Float32BufferAttribute(edges, 2));
+    road.push(r);
     structure.push(...sweepSection(run, [[w, 0], [w, -0.3], [w - 1.2, -0.35], [w - 2, -d], [-w + 2, -d], [-w + 1.2, -0.35], [-w, -0.3], [-w, 0]]));
   }
   // Barriers where the ramp has them (not where it runs open beside a carriageway or another ramp).
   for (const side of [-1, 1] as const) {
     const has = (a: Station, b: Station) => hasBarrier(v, side, (a.s + b.s) / 2);
-    const section: [number, number][] = side < 0 ? [[-w, 0], [-w, VIADUCT_BARRIER], [-w + bw, VIADUCT_BARRIER], [-w + bw, 0]] : [[w - bw, 0], [w - bw, VIADUCT_BARRIER], [w, VIADUCT_BARRIER], [w, 0]];
+    // The highway's F-shape profile (highway-view.ts deckParts): toe, break, the top's road edge, its back, the back's foot.
+    // On Low a plain wall (the ramps are in view from the spawn's side of the bay, and Low's triangles are tight).
+    const section: [number, number][] = !fine
+      ? (side < 0 ? [[-w, 0], [-w, VIADUCT_BARRIER], [-w + bw, VIADUCT_BARRIER], [-w + bw, 0]] : [[w - bw, 0], [w - bw, VIADUCT_BARRIER], [w, VIADUCT_BARRIER], [w, 0]])
+      : side < 0
+        ? [[-w, 0], [-w, VIADUCT_BARRIER], [-w + 0.2, VIADUCT_BARRIER], [-w + bw - 0.17, 0.33], [-w + bw - 0.08, 0.08], [-w + bw, 0]]
+        : [[w - bw, 0], [w - bw + 0.08, 0.08], [w - bw + 0.17, 0.33], [w - 0.2, VIADUCT_BARRIER], [w, VIADUCT_BARRIER], [w, 0]];
     for (const run of runsIn(st, x0, x1, has)) structure.push(...sweepSection(run, section));
   }
   // Columns: under the girder's middle, wherever it's well clear of the water and no road runs underneath.

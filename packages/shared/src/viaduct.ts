@@ -49,6 +49,11 @@ export interface Viaduct {
   gaps: readonly BarrierGap[];
   /** Whether the ends have barriers across them (a dead end); joined ends don't. */
   closed?: boolean;
+  /**
+   * A barrier widened outward past the road's edge by `width` (m) on `side`: a twin carriageway's median, where the two
+   * decks' barriers are drawn as one closed median barrier and someone standing on it mustn't drop through the gap.
+   */
+  backing?: { side: -1 | 1; width: number };
 }
 
 /** A road under the wheels: which viaduct, where along it, its height and the slope along it. */
@@ -164,6 +169,7 @@ export interface ViaductSpec {
   depth: number;
   gaps?: readonly BarrierGap[];
   closed?: boolean;
+  backing?: { side: -1 | 1; width: number };
 }
 
 export function buildViaduct(spec: ViaductSpec): Viaduct {
@@ -174,7 +180,7 @@ export function buildViaduct(spec: ViaductSpec): Viaduct {
     s.push(run);
     return { x: p.x, z: p.z, h: spec.height(run, p.x, p.z) };
   });
-  return { id: spec.id, points, s, width: spec.width, depth: spec.depth, gaps: spec.gaps ?? [], ...(spec.closed ? { closed: true } : {}) };
+  return { id: spec.id, points, s, width: spec.width, depth: spec.depth, gaps: spec.gaps ?? [], ...(spec.closed ? { closed: true } : {}), ...(spec.backing ? { backing: spec.backing } : {}) };
 }
 
 /** The index's cell size (m). */
