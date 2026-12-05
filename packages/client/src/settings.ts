@@ -33,6 +33,11 @@ export function policeSyncPress(saved: boolean | null, server: boolean): boolean
   return saved !== null && saved !== server;
 }
 
+/** The kill cam is parked (docs/PLAN.md, "Kill cam: parked"): it runs only when the page URL carries `?killcam`. */
+export function killCamAllowed(search: string): boolean {
+  return new URLSearchParams(search).has('killcam');
+}
+
 const KILL_CAM_KEY = 'killCam';
 
 /** The saved kill cam choice: true or false, or null when never chosen (the room's mode decides: on in Free Roam). */
@@ -50,6 +55,25 @@ export function loadKillCamPreference(): boolean | null {
 export function saveKillCamPreference(on: boolean): void {
   try {
     localStorage.setItem(KILL_CAM_KEY, on ? 'on' : 'off');
+  } catch {
+    /* storage off */
+  }
+}
+
+const CONTROLS_HINT_KEY = 'controls-hint';
+
+/** Whether the "find the controls" pointer has been shown already in this browser. */
+export function loadControlsHintSeen(): boolean {
+  try {
+    return localStorage.getItem(CONTROLS_HINT_KEY) === 'seen';
+  } catch {
+    return false;
+  }
+}
+
+export function saveControlsHintSeen(): void {
+  try {
+    localStorage.setItem(CONTROLS_HINT_KEY, 'seen');
   } catch {
     /* storage off */
   }

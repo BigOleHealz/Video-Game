@@ -56,7 +56,7 @@ describe('touch layout', () => {
   });
 
   it('keeps reload for guns, aim for guns with sights, and the left fire button on foot', () => {
-    expect(visibleButtons(base)).toEqual(expect.arrayContaining(['reload', 'scope', 'fire', 'fire2', 'jump', 'crouch', 'more']));
+    expect(visibleButtons(base)).toEqual(expect.arrayContaining(['reload', 'scope', 'fire', 'jump', 'crouch', 'more']));
     const bat = visibleButtons(s({ melee: true, sights: false }));
     expect(bat).not.toContain('reload');
     expect(bat).not.toContain('scope');

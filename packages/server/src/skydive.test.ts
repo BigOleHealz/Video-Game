@@ -61,7 +61,7 @@ describe('Skydive (server)', () => {
     skydive.step(2);
     flush();
     expect(sent.map((s) => s.id)).toEqual([1]);
-    expect(sent[0]!.message.you).toMatchObject({ phase: 'running', course: 1, gate: 1 });
+    expect(sent[0]!.message.you).toMatchObject({ phase: 'running', course: course.id, gate: 1 });
     sent.length = 0;
     // A finished run changes the board: everyone hears.
     run(1, 10);

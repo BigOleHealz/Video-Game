@@ -1,5 +1,7 @@
 import { loadQualitySetting, loadResolutionSetting, saveQualitySetting, saveResolutionSetting, type QualitySetting, type ResolutionSetting } from './quality';
 import { showCredits } from './credits';
+import { ControlsScreen } from './controls-screen';
+import { detectTouch } from './touch-controls';
 import { serverOrigin } from './connection';
 import type { GameMode } from '@game/shared';
 import { ACCOUNT_CSS, mountAccountPanel } from './account-panel';
@@ -106,6 +108,8 @@ const CSS = `@font-face{font-family:'Saira SC';font-weight:600;font-display:swap
 .home-empty{padding:12px 14px;background:var(--panel);border:1px solid var(--line);font:13px/1.4 var(--mono);opacity:.75}
 .home-set{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:8px 14px;margin-bottom:8px;background:var(--panel);border:1px solid var(--line)}
 .home-set select{font:inherit;color:var(--ink);background:var(--deep);border:1px solid rgba(255,120,150,.3);padding:6px 8px;min-height:36px}
+.home .home-controls{display:block;width:100%;margin-bottom:8px;padding:12px 14px;text-align:left;background:linear-gradient(90deg,rgba(255,122,46,.3),rgba(255,92,140,.24));border:1px solid var(--hot);color:var(--ink)}
+.home-controls small{display:block;opacity:.75;font-size:13px}
 .home .home-credits{display:block;width:100%;padding:12px 14px;text-align:left;background:var(--panel);border:1px solid var(--line)}
 .home .home-look{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;margin-bottom:8px;padding:8px 14px;text-align:left;background:var(--panel);border:1px solid var(--line);color:var(--ink)}
 .home-look b{display:block}.home-look small{display:block;opacity:.65;font-size:13px}
@@ -200,6 +204,7 @@ export function showHome(options: HomeOptions): () => void {
       <h2>Settings</h2>
       <label class="home-set">Graphics <select class="home-quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
       <label class="home-set">Resolution <select class="home-resolution"><option value="auto">Auto</option><option value="sharp">Sharp</option><option value="balanced">Balanced</option><option value="fast">Fast</option></select></label>
+      <button type="button" class="home-controls"><b>Controls</b><small>Every key and button, by what you are doing</small></button>
       <button type="button" class="home-credits"><b>Credits</b><small>The artists and projects behind the game’s models, sounds and code</small></button>
       <p class="home-legal"><a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms</a></p>
     </aside>
@@ -274,6 +279,8 @@ export function showHome(options: HomeOptions): () => void {
   const noticeBox = root.querySelector<HTMLDivElement>('.home-notice')!;
   const quality = root.querySelector<HTMLSelectElement>('.home-quality')!;
   root.querySelector<HTMLButtonElement>('.home-credits')!.addEventListener('click', () => showCredits());
+  const controls = new ControlsScreen(() => detectTouch(location.search));
+  root.querySelector<HTMLButtonElement>('.home-controls')!.addEventListener('click', () => controls.open());
   // The character: the saved look's name, and the editor (its own chunk, loaded on first open).
   const lookName = root.querySelector<HTMLElement>('.home-look-name')!;
   const showLookName = (): void => {
@@ -534,6 +541,7 @@ export function showHome(options: HomeOptions): () => void {
     clearTimeout(timer);
     stopAccount();
     friends.dispose();
+    controls.dispose();
     root.remove();
     style.remove();
   };
