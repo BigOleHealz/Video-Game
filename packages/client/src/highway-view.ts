@@ -1,12 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { type MarineGrowth, stampSeabed } from './water/marine-growth';
 import { attribute, cameraPosition, color, exp, float, fract, fwidth, materialColor, mix, positionGeometry, positionWorld, select, smoothstep, step, texture, time, uniform, uv, vec3 } from 'three/tsl';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import {
   ANCHOR_PIERS, CARRIAGEWAY, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, INNER_SHOULDER,
-  LANE_WIDTH, MEDIAN, PARAPET_END, PIER_XS, pierBoxes, PYLON_TOP, PYLONS, pylonFrame, type StructureBox, type StructureLeg, RAMP_JOINS, SLIP_WIDTH, CUSHION_HEIGHT, CUSHION_LENGTH, MEDIAN_BARRIER_HALF, MEDIAN_ENDS, PARAPET_TAPER, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
+  LANE_WIDTH, MEDIAN, PARAPET_END, PIER_XS, pierBoxes, PYLON_TOP, PYLONS, pylonFrame, type StructureBox, type StructureLeg, RAMP_JUNCTIONS, SLIP_WIDTH, THROUGH_EDGE, AIRPORT_RAMP_VIADUCTS, AUX_OFFSET, CUSHION_HEIGHT, CUSHION_LENGTH, MEDIAN_BARRIER_HALF, MEDIAN_ENDS, PARAPET_TAPER, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
 } from '@game/shared';
-import { rampParts, rampProxyParts } from './ramp-geometry';
+import { rampLamps, rampParts, rampProxyParts, type RampLamp } from './ramp-geometry';
 import { squeezePastFar } from './far-layers';
 
 /**
@@ -221,14 +222,67 @@ function stations(x0: number, x1: number, step = STEP, sag = SAG): number[] {
   return out;
 }
 
-/** The road surface of both carriageways over x0..x1, inside the parapets. */
+/**
+ * The road surface of both carriageways over x0..x1, inside the parapets: the lanes from the median out to the outer
+ * through lane's edge the whole way, and the outer shoulder past it except where a ramp's road lies over it (from a
+ * taper's tip to the nose: the ramp's strip carries the auxiliary lane, the lines and the gore there, ramp-geometry.ts).
+ * At a nose the shoulder starts again along the ramp's section there, so the two roads meet without a seam.
+ */
 export function roadParts(x0: number, x1: number): Part[] {
   const xs = stations(x0, x1);
   const half = CARRIAGEWAY / 2;
-  return CARRIAGEWAYS.map(({ z }) => strip(xs, (x) => {
-    const inset = x < PARAPET_END ? VIADUCT_BARRIER_WIDTH : 0;
-    return [[-half + inset, 0], [half - inset, 0]];
-  }, z, [0, 1]));
+  const inset = (x: number) => (x < PARAPET_END ? VIADUCT_BARRIER_WIDTH : 0);
+  const parts: Part[] = [];
+  for (const { z, outer, viaduct } of CARRIAGEWAYS) {
+    // u across from the carriageway's centre line, outward positive: the median side's edge to the through edge.
+    parts.push(strip(xs, (x) => {
+      const a: [number, number] = [-outer * (half - inset(x)), 0];
+      const b: [number, number] = [outer * THROUGH_EDGE, 0];
+      return outer > 0 ? [a, b] : [b, a];
+    }, z, [0, 1]));
+    // The shoulder's pieces between the junctions, each end at (through-edge x, outer-edge x).
+    const cuts = RAMP_JUNCTIONS.filter((j) => j.carriageway === viaduct.id)
+      .map((j) => {
+        const tip = { t: j.tipX, e: j.tipX };
+        const nose = { t: j.noseThroughX, e: j.noseX };
+        return j.kind === 'exit' ? { start: tip, end: nose } : { start: nose, end: tip };
+      })
+      .sort((a, b) => a.start.e - b.start.e);
+    let from = { t: x0, e: x0 };
+    for (const c of [...cuts, { start: { t: x1, e: x1 }, end: { t: x1, e: x1 } }]) {
+      const to = { t: Math.min(x1, c.start.t), e: Math.min(x1, c.start.e) };
+      if (to.e - from.e > 0.5 && to.t - from.t > 0.5) parts.push(shoulder(from, to, z, outer, inset));
+      from = { t: Math.max(x0, c.end.t), e: Math.max(x0, c.end.e) };
+      if (from.e >= x1) break;
+    }
+  }
+  return parts;
+}
+
+/** A carriageway's outer shoulder from one end to another, each end's two corners at their own x (through edge, outer edge). */
+function shoulder(from: { t: number; e: number }, to: { t: number; e: number }, z: number, outer: -1 | 1, inset: (x: number) => number): Part {
+  const inner = stations(Math.min(from.t, from.e), Math.max(to.t, to.e)).filter((x) => x > Math.max(from.t, from.e) + 0.3 && x < Math.min(to.t, to.e) - 0.3);
+  const rows: [number, number][] = [[from.t, from.e], ...inner.map((x): [number, number] => [x, x]), [to.t, to.e]];
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  rows.forEach(([xt, xe], i) => {
+    const [ut, ue] = [outer * THROUGH_EDGE, outer * (CARRIAGEWAY / 2 - inset(xe))];
+    pos.push(xt, HIGHWAY_PROFILE(xt), z + ut, xe, HIGHWAY_PROFILE(xe), z + ue);
+    uv.push(xt - HIGHWAY_WEST, 0, xe - HIGHWAY_WEST, Math.abs(ue - ut));
+    if (i > 0) {
+      const a = (i - 1) * 2;
+      // Facing up: with x along and the second point at +z of the first, (a, a+1, a+2) looks up.
+      if (outer > 0) index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      else index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
 }
 
 /**
@@ -548,68 +602,112 @@ interface SignSpot {
   z: number;
   /** Faces traffic coming this way along x (+1 eastbound: the face looks west). */
   facing: 1 | -1;
-  kind: 'limit' | 'isla' | 'mainland' | 'airport';
+  kind: 'limit' | 'isla' | 'mainland' | 'airport' | 'exitOnly' | 'gore' | 'advisory';
   /** Overhead on a gantry over the carriageway, or on a post on the shoulder. */
   overhead: boolean;
+  /** Off the highway (a ramp's advisory): the travel heading it faces, and the road's height there. */
+  heading?: readonly [number, number];
+  base?: number;
+  /** A gantry's posts (z), if not at the carriageway's edges; false for a second sign on a gantry already standing. */
+  posts?: readonly [number, number] | false;
 }
 
-/** The signs: 65 mph limits after each end and at mid-span, and green guide signs on gantries near each end. */
-export const SIGNS: readonly SignSpot[] = [
-  { x: 130, z: EB_Z + CARRIAGEWAY / 2 - 1.2, facing: 1, kind: 'limit', overhead: false },
-  { x: 3300, z: EB_Z + CARRIAGEWAY / 2 - 1.2, facing: 1, kind: 'limit', overhead: false },
-  { x: 4540, z: WB_Z - CARRIAGEWAY / 2 + 1.2, facing: -1, kind: 'limit', overhead: false },
-  { x: 1600, z: WB_Z - CARRIAGEWAY / 2 + 1.2, facing: -1, kind: 'limit', overhead: false },
-  // Exit 1 for the airport, a gantry before each exit, and Isla Larga straight on once past it.
-  { x: 170, z: EB_Z, facing: 1, kind: 'airport', overhead: true },
-  { x: 1040, z: WB_Z, facing: -1, kind: 'airport', overhead: true },
-  { x: 480, z: EB_Z, facing: 1, kind: 'isla', overhead: true },
-  { x: 4420, z: WB_Z, facing: -1, kind: 'mainland', overhead: true },
-];
+/** The ramps with a junction, and how far the auxiliary lane's road reaches past the through edge (its right edge). */
+const HIGHWAY_RAMPS = AIRPORT_RAMP_VIADUCTS;
+const AUX_REACH = AUX_OFFSET + SLIP_WIDTH / 2;
 
+/** Ramp advisory speed: what the exits' first curves are signed for (mph), 40 m past each nose. */
+const ADVISORY_PAST_NOSE = 40;
+
+/**
+ * The signs: 65 mph limits after each end and at mid-span; for each exit, an advance guide sign, a gantry where the
+ * auxiliary lane is full width (the through destination over the through lanes, "Airport, EXIT ONLY" with a down arrow
+ * over the auxiliary lane), the gore sign standing on the nose, and an exit advisory speed sign on the ramp.
+ */
+export const SIGNS: readonly SignSpot[] = (() => {
+  const out: SignSpot[] = [
+    { x: 130, z: EB_Z + CARRIAGEWAY / 2 - 1.2, facing: 1, kind: 'limit', overhead: false },
+    { x: 3300, z: EB_Z + CARRIAGEWAY / 2 - 1.2, facing: 1, kind: 'limit', overhead: false },
+    { x: 4540, z: WB_Z - CARRIAGEWAY / 2 + 1.2, facing: -1, kind: 'limit', overhead: false },
+    { x: 1600, z: WB_Z - CARRIAGEWAY / 2 + 1.2, facing: -1, kind: 'limit', overhead: false },
+    // The advance signs for Exit 1, and Mainland straight on near the island end.
+    { x: 170, z: EB_Z, facing: 1, kind: 'airport', overhead: true },
+    { x: 1300, z: WB_Z, facing: -1, kind: 'airport', overhead: true },
+    { x: 4420, z: WB_Z, facing: -1, kind: 'mainland', overhead: true },
+  ];
+  for (const j of RAMP_JUNCTIONS) {
+    if (j.kind !== 'exit') continue;
+    const eb = j.carriageway === HIGHWAY_EB.id;
+    const facing = eb ? 1 : -1;
+    const centre = eb ? EB_Z : WB_Z;
+    // Where the auxiliary lane is full width, a little past the taper.
+    const ramp = HIGHWAY_RAMPS.find((v) => v.id === j.ramp)!;
+    const at = rampPose(ramp, j.taperS + 12);
+    const posts: [number, number] = [centre - j.out * (CARRIAGEWAY / 2 - 0.3), j.throughZ + j.out * (AUX_REACH - 0.3)];
+    out.push({ x: at.x, z: j.throughZ + j.out * 2.5, facing, kind: 'exitOnly', overhead: true, posts });
+    out.push({ x: at.x, z: j.throughZ - j.out * 4.75, facing, kind: eb ? 'isla' : 'mainland', overhead: true, posts: false });
+    // The gore sign on the nose's barriers, a few metres back from the bullnose.
+    out.push({ x: j.noseX + facing * 4, z: j.edgeZ, facing, kind: 'gore', overhead: false });
+    const adv = rampPose(ramp, j.noseS + ADVISORY_PAST_NOSE);
+    out.push({ x: adv.x - adv.dz * (SLIP_WIDTH / 2 - 0.9), z: adv.z + adv.dx * (SLIP_WIDTH / 2 - 0.9), facing, kind: 'advisory', overhead: false, heading: [adv.dx, adv.dz], base: adv.h });
+  }
+  return out;
+})();
+
+/** A point on a ramp's centreline at s, its heading and road height. */
+function rampPose(v: Viaduct, s: number): { x: number; z: number; h: number; dx: number; dz: number } {
+  let i = 0;
+  while (i < v.points.length - 2 && v.s[i + 1]! < s) i++;
+  const [a, b] = [v.points[i]!, v.points[i + 1]!];
+  const len = v.s[i + 1]! - v.s[i]! || 1;
+  const t = Math.max(0, Math.min(1, (s - v.s[i]!) / len));
+  return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, h: a.h + (b.h - a.h) * t, dx: (b.x - a.x) / len, dz: (b.z - a.z) / len };
+}
+
+/** The sheet's size (px). */
+const SHEET_W = 1024;
+const SHEET_H = 1280;
 /** Where each picture sits on the sheet (u0, v0, u1, v1) and its size in the world (m). */
 const SHEET: Record<SignSpot['kind'], { uv: [number, number, number, number]; w: number; h: number }> = {
-  limit: { uv: [0, 0, 0.25, 320 / 768], w: 1.2, h: 1.5 },
-  isla: { uv: [0.25, 0, 1, 1 / 3], w: 9, h: 3 },
-  mainland: { uv: [0.25, 1 / 3, 1, 2 / 3], w: 9, h: 3 },
-  airport: { uv: [0.25, 2 / 3, 1, 1], w: 9, h: 3 },
+  limit: { uv: [0, 0, 0.25, 320 / SHEET_H], w: 1.2, h: 1.5 },
+  isla: { uv: [0.25, 0, 1, 256 / SHEET_H], w: 9, h: 3 },
+  mainland: { uv: [0.25, 256 / SHEET_H, 1, 512 / SHEET_H], w: 9, h: 3 },
+  airport: { uv: [0.25, 512 / SHEET_H, 1, 768 / SHEET_H], w: 9, h: 3 },
+  exitOnly: { uv: [0.25, 768 / SHEET_H, 1, 1088 / SHEET_H], w: 6.6, h: 2.75 },
+  gore: { uv: [0, 768 / SHEET_H, 0.25, 960 / SHEET_H], w: 1.8, h: 1.35 },
+  advisory: { uv: [0, 960 / SHEET_H, 0.25, 1216 / SHEET_H], w: 1.05, h: 1.05 },
 };
 
 /** The sign faces, drawn once on a canvas: US-style (MUTCD) speed limit, and green guide signs with arrows. */
 function signSheet(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 768;
+  c.width = SHEET_W;
+  c.height = SHEET_H;
   const g = typeof c.getContext === 'function' ? c.getContext('2d') : null;
   if (!g) return null;
+  const WHITE = '#f4f4ef';
+  const GREEN = '#0b6b3a';
+  const font = (px: number, weight = 600) => `${weight} ${px}px "Arial Narrow", Arial, sans-serif`;
   // Speed limit: white, black border and text, 256 x 320.
-  g.fillStyle = '#f4f4ef';
+  g.fillStyle = WHITE;
   g.fillRect(0, 0, 256, 320);
   g.strokeStyle = '#111';
   g.lineWidth = 10;
   g.strokeRect(12, 12, 232, 296);
   g.fillStyle = '#111';
   g.textAlign = 'center';
-  g.font = '700 46px "Arial Narrow", Arial, sans-serif';
+  g.font = font(46, 700);
   g.fillText('SPEED', 128, 80);
   g.fillText('LIMIT', 128, 132);
-  g.font = '700 132px "Arial Narrow", Arial, sans-serif';
+  g.font = font(132, 700);
   g.fillText('65', 128, 270);
-  // Guide signs: green, white border, white lettering and an up arrow.
-  const guide = (y: number, lines: string[], exit = false) => {
-    g.fillStyle = '#0b6b3a';
-    g.fillRect(256, y, 768, 256);
-    g.strokeStyle = '#f4f4ef';
-    g.lineWidth = 8;
-    g.strokeRect(268, y + 12, 744, 232);
-    g.fillStyle = '#f4f4ef';
-    g.textAlign = 'left';
-    g.font = '600 64px "Arial Narrow", Arial, sans-serif';
-    lines.forEach((t, i) => g.fillText(t, 300, y + 110 + i * 78));
-    // Arrow at the right: up for straight on, up and to the right for an exit.
+  /** An arrow at (x, y), `len` long, pointing `angle` (0 up, clockwise). */
+  const arrow = (x: number, y: number, angle: number, len = 176, w = 1) => {
     g.save();
-    g.translate(930, y + 128);
-    if (exit) g.rotate(Math.PI / 4);
+    g.translate(x, y);
+    g.rotate(angle);
+    g.scale(w, len / 176);
     g.beginPath();
     g.moveTo(0, -88);
     g.lineTo(44, -18);
@@ -622,9 +720,69 @@ function signSheet(): THREE.CanvasTexture | null {
     g.fill();
     g.restore();
   };
+  /** A green panel with a white border (rounded corners, as the sheeting is cut). */
+  const panel = (x: number, y: number, w: number, h: number) => {
+    g.fillStyle = GREEN;
+    g.fillRect(x, y, w, h);
+    g.strokeStyle = WHITE;
+    g.lineWidth = 8;
+    g.beginPath();
+    g.roundRect(x + 12, y + 12, w - 24, h - 24, 18);
+    g.stroke();
+  };
+  // Guide signs: green, white border, white lettering and an up arrow.
+  const guide = (y: number, lines: string[], exit = false) => {
+    panel(256, y, 768, 256);
+    g.fillStyle = WHITE;
+    g.textAlign = 'left';
+    g.font = font(64);
+    lines.forEach((t, i) => g.fillText(t, 300, y + 110 + i * 78));
+    // Arrow at the right: up for straight on, up and to the right for an exit.
+    arrow(930, y + 128, exit ? Math.PI / 4 : 0);
+  };
   guide(0, ['Isla Larga', 'Straight on']);
   guide(256, ['Mainland', 'Downtown']);
   guide(512, ['Airport', 'Exit 1, right lane'], true);
+  // Over the auxiliary lane: an exit tab, the destination and a down arrow, and the yellow EXIT ONLY panel under it.
+  const ex = { x: 256, y: 768, w: 768, h: 320 };
+  panel(ex.x, ex.y, ex.w, 236);
+  g.fillStyle = WHITE;
+  g.textAlign = 'left';
+  g.font = font(44, 700);
+  g.fillText('EXIT 1', ex.x + 40, ex.y + 70);
+  g.font = font(84);
+  g.fillText('Airport', ex.x + 40, ex.y + 170);
+  arrow(ex.x + 650, ex.y + 120, Math.PI, 150, 0.9);
+  g.fillStyle = '#e8b417';
+  g.fillRect(ex.x, ex.y + 236, ex.w, 84);
+  g.strokeStyle = '#111';
+  g.lineWidth = 6;
+  g.strokeRect(ex.x + 8, ex.y + 242, ex.w - 16, 72);
+  g.fillStyle = '#111';
+  g.textAlign = 'center';
+  g.font = font(60, 700);
+  g.fillText('EXIT ONLY', ex.x + ex.w / 2, ex.y + 299);
+  // The gore sign: EXIT 1 with an arrow up and to the right.
+  panel(0, 768, 256, 192);
+  g.fillStyle = WHITE;
+  g.textAlign = 'center';
+  g.font = font(54, 700);
+  g.fillText('EXIT', 92, 845);
+  g.fillText('1', 92, 912);
+  arrow(190, 864, Math.PI / 4, 120, 0.8);
+  // Exit advisory: yellow, black border, EXIT 25 MPH.
+  g.fillStyle = '#e8b417';
+  g.fillRect(0, 960, 256, 256);
+  g.strokeStyle = '#111';
+  g.lineWidth = 9;
+  g.strokeRect(12, 972, 232, 232);
+  g.fillStyle = '#111';
+  g.font = font(54, 700);
+  g.fillText('EXIT', 128, 1032);
+  g.font = font(104, 700);
+  g.fillText('25', 128, 1130);
+  g.font = font(46, 700);
+  g.fillText('MPH', 128, 1188);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
@@ -637,9 +795,11 @@ export function signParts(x0: number, x1: number): { faces: Part[]; frames: Part
   const frames: Part[] = [];
   for (const s of SIGNS) {
     if (s.x < x0 || s.x >= x1) continue;
-    const h = HIGHWAY_PROFILE(s.x);
+    const h = s.base ?? HIGHWAY_PROFILE(s.x);
     const sheet = SHEET[s.kind];
-    const y = s.overhead ? h + 6.2 + sheet.h / 2 : h + 2.1 + sheet.h / 2;
+    // A gore sign stands on the nose's barriers; the rest on the shoulder or over the lanes.
+    const foot = s.kind === 'gore' ? h + VIADUCT_BARRIER : h;
+    const y = s.overhead ? h + 6.2 + sheet.h / 2 : foot + 1.6 + sheet.h / 2;
     const face = new THREE.PlaneGeometry(sheet.w, sheet.h);
     const [u0, v0, u1, v1] = sheet.uv;
     const uv = face.getAttribute('uv');
@@ -648,18 +808,25 @@ export function signParts(x0: number, x1: number): { faces: Part[]; frames: Part
     uv.setXY(1, u1, 1 - v0);
     uv.setXY(2, u0, 1 - v1);
     uv.setXY(3, u1, 1 - v1);
-    // Faces -x for eastbound traffic (they come from the west), +x for westbound.
-    face.rotateY(s.facing > 0 ? -Math.PI / 2 : Math.PI / 2);
-    face.translate(s.x - s.facing * 0.06, y, s.z);
-    faces.push(face);
+    // Looking back along the travel heading at the traffic coming (PlaneGeometry faces +z; a turn of t about y takes
+    // +z to (sin t, 0, cos t)).
+    const [dx, dz] = s.heading ?? [s.facing, 0];
+    const turn = Math.atan2(-dx, -dz);
+    const place = (g: Part, along: number) => g.rotateY(turn).translate(s.x - dx * along, 0, s.z - dz * along);
+    faces.push(place(face.translate(0, y, 0), 0.06));
     // The back of the panel, and what holds it up.
-    frames.push(paint(box(s.x + s.facing * 0.02, y, s.z, 0.08, sheet.h, sheet.w), TINT.galvanised));
+    frames.push(paint(place(new THREE.BoxGeometry(sheet.w, sheet.h, 0.08).translate(0, y, 0), -0.02), TINT.galvanised));
     if (s.overhead) {
+      if (s.posts === false) continue;
       const half = CARRIAGEWAY / 2 - 0.3;
-      for (const side of [-1, 1]) frames.push(paint(box(s.x + s.facing * 0.4, h + 4.6, s.z + side * half, 0.35, 9.2, 0.35), TINT.galvanised));
-      frames.push(paint(box(s.x + s.facing * 0.4, h + 6.0, s.z, 0.5, 0.6, CARRIAGEWAY - 0.4), TINT.galvanised));
+      const [za, zb] = s.posts ?? [s.z - half, s.z + half];
+      for (const zp of [za, zb]) frames.push(paint(box(s.x + s.facing * 0.4, h + 4.6, zp, 0.35, 9.2, 0.35), TINT.galvanised));
+      frames.push(paint(box(s.x + s.facing * 0.4, h + 6.0, (za + zb) / 2, 0.5, 0.6, Math.abs(zb - za) - 0.4), TINT.galvanised));
+      // A truss chord at the top too, and the sign's mounting arms (a gantry reads as steelwork, not a plank).
+      frames.push(paint(box(s.x + s.facing * 0.4, h + 9.0, (za + zb) / 2, 0.4, 0.4, Math.abs(zb - za) - 0.4), TINT.galvanised));
     } else {
-      frames.push(paint(box(s.x + s.facing * 0.04, h + 1.6, s.z, 0.12, 3.2, 0.12), TINT.galvanised));
+      const top = y - sheet.h / 2 + 0.2;
+      frames.push(paint(place(new THREE.BoxGeometry(0.12, top - foot, 0.12).translate(0, (top + foot) / 2, 0), -0.1), TINT.galvanised));
     }
   }
   return { faces, frames };
@@ -747,7 +914,7 @@ const DASH_CYCLE = 12.2;
 const DASH = 3.05;
 
 /** 1 inside a line of `width` centred on `centre` across `d`, antialiased by the pixel's footprint. */
-function band(d: THREE.Node<'float'>, centre: number, width: number): THREE.Node<'float'> {
+function band(d: THREE.Node<'float'>, centre: number | THREE.Node<'float'>, width: number): THREE.Node<'float'> {
   const aa = fwidth(d).max(0.004);
   return float(1).sub(smoothstep(float(width / 2).sub(aa), float(width / 2).add(aa), d.sub(centre).abs()));
 }
@@ -763,25 +930,21 @@ function dashes(s: THREE.Node<'float'>, cycle: number, dash: number): THREE.Node
 /**
  * The highway's colour: its asphalt, worn darker in the wheel paths and lighter on the shoulders, with the lines
  * painted from the plan (world x along, distance from the centre line across): a solid yellow edge line by the median,
- * a dashed white lane line, a solid white edge line by the outer shoulder that turns to a wide dotted line where a ramp
- * runs alongside. Lines stop short of the island's avenue.
+ * a dashed white lane line and a solid white edge line by the outer shoulder. Lines stop short of the island's avenue.
  */
 function highwayMarkings(): THREE.Node<'vec3'> {
   const x = positionWorld.x;
   const across = positionWorld.z.sub(CROSSING_Z);
   const w = across.abs();
-  const eb = across.greaterThan(0);
   // From the centre line: the median barrier's face, the inner shoulder, two lanes, the outer shoulder.
   const lane0 = MEDIAN / 2 + INNER_SHOULDER;
   const lane1 = lane0 + LANE_WIDTH;
   const lane2 = lane1 + LANE_WIDTH;
   const on = smoothstep(float(HIGHWAY_WEST + 1), float(HIGHWAY_WEST + 2), x).mul(float(1).sub(smoothstep(float(HIGHWAY_EAST - 34), float(HIGHWAY_EAST - 33), x)));
-  // Where a ramp runs alongside this carriageway (its right, the outer side).
-  const inRange = (r: { from: number; to: number }) => step(float(r.from), x).mul(step(x, float(r.to)));
-  const join = select(eb, inRange(RAMP_JOINS.ebExit).add(inRange(RAMP_JOINS.ebEntry)), inRange(RAMP_JOINS.wbExit).add(inRange(RAMP_JOINS.wbEntry))).min(1);
   const yellow = band(w, lane0 - LINE / 2, LINE);
   const laneLine = band(w, lane1, LINE).mul(dashes(x.sub(HIGHWAY_WEST), DASH_CYCLE, DASH));
-  const edge = mix(band(w, lane2 + LINE / 2, LINE), band(w, lane2 + 0.15, 0.3).mul(dashes(x, 3.66, 0.91)), join);
+  // (Where a ramp runs alongside, the shoulder past the edge line is the ramp's road, and its shader paints the lines.)
+  const edge = band(w, lane2 + LINE / 2, LINE);
   const white = laneLine.add(edge).min(1).mul(on);
   // Wheel paths: two soft darker bands in each lane, 1.7 m apart; the shoulders, less driven on, a shade lighter.
   const track = (c: number) => exp(w.sub(c).div(0.32).pow(2).negate());
@@ -791,14 +954,57 @@ function highwayMarkings(): THREE.Node<'vec3'> {
   return mix(mix(base, color(PAINT_YELLOW), yellow.mul(on).mul(0.9)), color(PAINT_WHITE), white.mul(0.9));
 }
 
-/** The ramps' lines from their uvs (y: metres from the left edge): a yellow edge line left, white right, where barriered. */
+/**
+ * The ramps' lines from their uvs (x: metres along, y: metres from the deck's left edge) and attributes (ramp-geometry
+ * roadStrip): a yellow left edge line and a white right one where barriered; and where a ramp meets the highway, the
+ * through lane's edge line carried on as a 30 cm dotted line along the taper and auxiliary lane, the right edge line
+ * running out of it over the taper, and at the gore the two white lines parting with chevrons between them (the V
+ * pointing at oncoming traffic) up to the nose.
+ */
 function rampMarkings(): THREE.Node<'vec3'> {
+  const s = uv().x;
   const v = uv().y;
   const edges = attribute('edges', 'vec2');
+  const clipTip = attribute('clipTip', 'vec2');
+  const junction = attribute('junction', 'vec4');
+  const clipAt = clipTip.x;
+  const tip = clipTip.y;
+  const exit = step(0.5, junction.x);
+  const entry = step(0.5, junction.x.negate());
+  const any = exit.add(entry);
+  // Distances from the tip (an exit's runs from its start, an entry's back from its end).
+  const fromTip = (d: THREE.Node<'float'>) => exit.mul(d).add(entry.mul(tip.sub(d)));
+  const here = fromTip(s);
+  const taperEnd = fromTip(junction.y);
+  const gore = fromTip(junction.z);
+  const nose = fromTip(junction.w);
+  const inTaper = any.mul(float(1).sub(step(taperEnd, here)));
+  const beforeGore = any.mul(float(1).sub(step(gore, here)));
+  const inGore = any.mul(step(gore, here)).mul(float(1).sub(step(nose, here)));
+  const plain = float(1).sub(beforeGore).sub(inGore);
   const bw = VIADUCT_BARRIER_WIDTH;
-  const left = band(v, bw + 1.0 - LINE / 2, LINE).mul(step(0.5, edges.x));
-  const right = band(v, SLIP_WIDTH - bw - 1.9 + LINE / 2, LINE).mul(step(0.5, edges.y));
-  return mix(mix(materialColor.rgb, color(PAINT_YELLOW), left.mul(0.9)), color(PAINT_WHITE), right.mul(0.9));
+  const leftAt = bw + 1.0 - LINE / 2;
+  const rightAt = SLIP_WIDTH - bw - 1.9 + LINE / 2;
+  const dotted = band(v, clipAt.add(0.15) , 0.3).mul(dashes(s, 3.66, 0.91)).mul(beforeGore);
+  const throughLine = band(v, clipAt.add(LINE / 2) , LINE).mul(inGore);
+  const leftLine = band(v, leftAt, LINE);
+  // Over the taper the right line runs from the through edge (at the tip) out to its place.
+  const f = smoothstep(float(0), float(1), here.div(taperEnd.max(1)).clamp(0, 1));
+  const rightPos = mix(clipAt.add(LINE / 2), float(rightAt), select(inTaper.greaterThan(0.5), f, float(1)));
+  const right = band(v, rightPos , LINE).mul(step(0.5, edges.y));
+  // Chevrons: 45 degree bars 0.45 m wide every 9 m, inside the gore's two lines.
+  const inner = clipAt.add(LINE);
+  const outer = float(leftAt - LINE / 2);
+  const mid = inner.add(outer).mul(0.5);
+  const p = s.sub(v.sub(mid).abs());
+  const cyc = fract(p.div(9));
+  const aa = fwidth(p).div(9).max(1e-4);
+  const bar = smoothstep(float(0.05).sub(aa), float(0.05), cyc).mul(float(1).sub(smoothstep(float(0.1), float(0.1).add(aa), cyc)));
+  const inside = smoothstep(inner.add(0.05), inner.add(0.12), v).mul(float(1).sub(smoothstep(outer.sub(0.12), outer.sub(0.05), v)));
+  const chevrons = bar.mul(inside).mul(inGore);
+  const white = dotted.add(throughLine).add(leftLine.mul(inGore)).add(right).add(chevrons).min(1);
+  const yellow = leftLine.mul(step(0.5, edges.x)).mul(plain);
+  return mix(mix(materialColor.rgb, color(PAINT_YELLOW), yellow.mul(0.9)), color(PAINT_WHITE), white.mul(0.9));
 }
 
 export interface HighwayMaterials {
@@ -834,6 +1040,8 @@ export class HighwayView {
   private poolMaterial: THREE.MeshBasicNodeMaterial | null = null;
   /** Triangles in the far proxy (for the perf report). */
   readonly proxyTriangles: number;
+  /** The ramps' lamps, lit at night with the median's. */
+  private readonly rampLampSpots: RampLamp[];
 
   /**
    * `ramps`: the interchange's ramps (drawn in the cells their stretches fall in), `under(x, z, h)`: whether a road runs
@@ -847,8 +1055,11 @@ export class HighwayView {
     under: (x: number, z: number, h: number) => boolean = () => false,
     /** Medium and High: the finer details (the rails' posts) that Low's triangle budget leaves out. */
     fine = false,
+    /** Barnacles, algae and the splash band on the piers and pylon footings below the waterline. */
+    growth?: MarineGrowth,
   ) {
     this.group.name = 'highway';
+    this.rampLampSpots = ramps.flatMap(rampLamps);
     // The road over the last metres on Isla Larga lies on the boulevard's asphalt: offset so it wins. Its lines are
     // painted in the shader (no extra geometry or draws): the highway's from the plan, the ramps' from their uvs.
     const road = (materials.asphalt as THREE.MeshStandardNodeMaterial).clone();
@@ -859,7 +1070,7 @@ export class HighwayView {
     rampRoad.colorNode = rampMarkings();
     rampRoad.name = 'highway-ramp-road';
     // The concrete with vertex colours: the steel, lamp heads and stay sheaths tint the same textures (one draw).
-    const structure = (materials.concrete as THREE.MeshStandardNodeMaterial).clone();
+    const structure = growth ? growth.material(materials.concrete, 'concrete', 'attribute') : (materials.concrete as THREE.MeshStandardNodeMaterial).clone();
     structure.vertexColors = true;
     structure.name = 'highway-structure';
     this.materials.push(rampRoad, structure);
@@ -882,6 +1093,8 @@ export class HighwayView {
         if (material === structure) for (const g of parts) if (!g.getAttribute('color')) paint(g, TINT.concrete);
         const merged = mergeGeometries(parts);
         for (const p of parts) p.dispose();
+        // The silt at each pier's foot needs the floor under it (the growth reads it per vertex).
+        if (growth && material === structure) stampSeabed(merged, seabed);
         this.geometries.push(merged);
         const mesh = new THREE.Mesh(merged, material);
         mesh.name = part;
@@ -959,7 +1172,8 @@ export class HighwayView {
     const lensMat = new THREE.MeshBasicNodeMaterial();
     lensMat.colorNode = vec3(1, 0.9, 0.72).mul(this.lampGlow);
     lensMat.name = 'highway-lamp-lens';
-    const lenses = new THREE.InstancedMesh(lensGeom, lensMat, xs.length * 2);
+    const ramp = this.rampLampSpots;
+    const lenses = new THREE.InstancedMesh(lensGeom, lensMat, xs.length * 2 + ramp.length);
     // Pools on the road below each head, tilted to the grade.
     const poolMap = poolTexture();
     const poolGeom = new THREE.PlaneGeometry(POOL_SIZE, POOL_SIZE).rotateX(-Math.PI / 2);
@@ -970,7 +1184,7 @@ export class HighwayView {
     }
     poolMat.name = 'highway-light-pools';
     this.poolMaterial = poolMat;
-    const pools = new THREE.InstancedMesh(poolGeom, poolMat, xs.length * 2);
+    const pools = new THREE.InstancedMesh(poolGeom, poolMat, xs.length * 2 + ramp.length);
     let i = 0;
     for (const x of xs) {
       const h = HIGHWAY_PROFILE(x);
@@ -980,6 +1194,14 @@ export class HighwayView {
         pools.setMatrixAt(i, m.compose(new THREE.Vector3(x, h + 0.04, CROSSING_Z + side * POOL_OUT), q, one));
         i++;
       }
+    }
+    // The ramps' lamps: the lens turned along the road under it, the pool tilted to the ramp's grade there.
+    for (const l of ramp) {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-l.dz, l.dx));
+      q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan(l.grade)));
+      lenses.setMatrixAt(i, m.compose(new THREE.Vector3(l.head.x, l.head.y + 0.11, l.head.z), q, one));
+      pools.setMatrixAt(i, m.compose(new THREE.Vector3(l.road.x, l.road.y + 0.04, l.road.z), q, new THREE.Vector3(0.75, 1, 0.75)));
+      i++;
     }
     for (const mesh of [lenses, pools]) {
       mesh.computeBoundingSphere();

@@ -158,13 +158,13 @@ export const SEAWALL_TOP = 0.55;
 /** Thickness of the seawall, outside the land's edge. */
 export const SEAWALL_THICKNESS = 0.5;
 /** The seawall's foot, on the seabed shelf (water/water.ts), so its whole face shows through the water. */
-const SEAWALL_FOOT = WATER_LEVEL - 2.6;
+export const SEAWALL_FOOT = WATER_LEVEL - 2.6;
 
 /**
  * The mainland's ground: sidewalk paving over the land, asphalt along each road's own span, paint,
  * and a concrete seawall round the edge. The bay itself is water/water.ts.
  */
-export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material; sand: THREE.Material; grass: THREE.Material }): { group: THREE.Group; dispose(): void } {
+export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material; sand: THREE.Material; grass: THREE.Material; seawall?: THREE.Material }): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
   group.name = 'streets';
   // Over a bridge the road, sidewalks and paint ride its raised deck.
@@ -251,7 +251,8 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     const [b0, b1] = e.out > 0 ? [e.at - COPING_LIP, e.at + t + COPING_LIP] : [e.at - t - COPING_LIP, e.at + COPING_LIP];
     return e.axis === 'x' ? slab(a0, a1, b0, b1, SEAWALL_TOP - 0.02, SEAWALL_TOP + COPING_HEIGHT) : slab(b0, b1, a0, a1, SEAWALL_TOP - 0.02, SEAWALL_TOP + COPING_HEIGHT);
   });
-  add([...walls.map(metreUvs), ...coping], materials.concrete, 'seawall');
+  // Its own material where given: the concrete with the splash band, barnacles and algae below the waterline.
+  add([...walls.map(metreUvs), ...coping], materials.seawall ?? materials.concrete, 'seawall');
 
   // Paint: per-vertex colour so white and yellow share one draw call.
   const paint: THREE.BufferGeometry[] = [];
