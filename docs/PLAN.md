@@ -1402,6 +1402,232 @@ The owner's pick from the cheap-wins list (2026-12-04): freeze the action, fly a
 
 **Rough size.** K0 about two to three days, medium risk (the capture path on WebGPU and iOS Safari is where surprises live). K1 about two days, medium risk, `full-ci` label for the protocol bump. K2 about a day. The first useful version (K0 with desktop and phone controls, then K1) is about five days.
 
+### Sawgrass wetland island, an Everglades-style glade north of the keys (spec only: not built until the owner says go)
+
+The owner asked for a bigger island "not too far north" of Palm Cay, Mangrove Key and Turtle Rocks, "like the Everglades". This is the plan. It builds after the keys (PRs #760 and #761, plus their caves PR) are merged, on main, and never on the keys' branches. Diagram: [`docs/glades-island.svg`](glades-island.svg). Working name: **Sawgrass Island** (fictional; the owner picks the real one, see the open questions).
+
+#### What the real place looks like (the realism target)
+
+The Everglades are almost flat. A whole landscape changes with a few tens of centimetres of height. The pieces, from the sea inward:
+
+- **Florida Bay flats:** milky green water 0.5 to 2 m deep over pale marl mud, cut by darker channels.
+- **Mangrove coast:** a belt of red mangroves 50 to 150 m deep, standing on arching prop roots in the water. It is impassable on foot and by boat except through creeks. Black and white mangroves grow behind it.
+- **Mangrove creeks and back bays:** winding tea-coloured channels 6 to 20 m wide and 1.5 to 2.5 m deep, sometimes closing overhead into tunnels. They open into a shallow brackish lagoon behind the coast.
+- **Sawgrass prairie:** the "river of grass". Olive, tan and khaki sawgrass 1 to 2.5 m tall, standing in 5 to 40 cm of clear water over marl and golden periphyton mats, flat to the horizon.
+- **Sloughs:** deeper, open-water bands (0.5 to 1 m) running north to south through the sawgrass, with lilies and spatterdock.
+- **Tree hammocks:** teardrop-shaped tree islands a few tens of centimetres higher than the marsh: live oak, gumbo limbo, cabbage palm and a fern understory. Their blunt heads face upstream (north) and their tails trail downstream (south), because the water flows that way.
+- **Cypress domes:** round stands of bald cypress in a wetter hollow. The tallest trees are in the middle, so the stand reads as a dome from outside. Inside are knees, Spanish moss, bromeliads and a dark alligator hole at the centre.
+- **Wildlife:** alligators (basking on banks, floating with eyes and snout above the water), wading birds (great egret, great blue heron, roseate spoonbill, wood stork, anhinga drying its wings), and fish and manatees in the creeks.
+- **Visitor infrastructure:** a ranger station on a low shell mound, a timber boardwalk loop over the marsh, an observation tower, an airboat dock.
+
+Nothing here is above about 2 m except the shell mound and the trees. That flatness is what makes it read as the Everglades rather than another key.
+
+#### Size, position and clearances
+
+- **Island envelope** (the mangrove coast's outer edge): about **x 940..2180, z -1000..-2230**, so about 1.25 by 1.23 km, about 1.1 km² inside the coast. Palm Cay, the biggest key, is 440 m long. Roughly 60 % of the inside is sawgrass prairie, 20 % mangrove belt, 10 % creeks, lagoon and sloughs, and 10 % hammocks, domes and the mound.
+- **To the keys:** the south coast at z -1000 is about 470 m north of the keys' north shores (about z -532), and about 280 m past the foot of the cay bank's fall (about z -722). Close enough to see each other, far enough that each still reads as its own island.
+- **To the highway:** about 1 km north of the deck (z ≈ -9). The deck is far above the water here, so it doesn't matter for boats either way.
+- **To the cruise channel (x 2400..2600):** the east coast stops at x 2180 and the shallow flat in front of it at x 2300, so the channel keeps 100 m of open water and its full 200 m width, 80 m clearance and 15 m depth (the existing channel test must still pass).
+- **To the far land:** no backdrop region stands on the site. The nearest far land is Northgate (x ≤ 452, z ≤ -1160) and Palm Isle (x 50..279, z -905..-1025), 490 m or more west. There is no "wild mangrove keys" region north of the keys to drop; the only mangrove regions in `regions.ts` are Pelican Key and Heron Key, far south (z 590..910), and they are untouched.
+- **Why not bigger:** a 2 km island would push the north coast to about z -3000. That would double the vegetation streamed and the server heightfield, and spread a fixed number of animals thin. 1.25 km is several minutes of walking and a satisfying airboat run. If it feels small, the design grows north, because the bounds annex below only has to move its north wall.
+
+#### Sea bounds: an annex, not a bigger rectangle
+
+`BAY_BOUNDS` (x -536..5165, z -810..520) is one rectangle. Pulling its north wall to z -2560 across its whole width would take in Northgate's coast, Bird Key and Palm Isle, which are scenery, not playable. So:
+
+- **`SEA_BOUNDS` becomes a union of rectangles:** today's bay plus a **north annex at x 560..2720, z -2560..-810**. The annex's east edge takes in the cruise channel, so boats can run north beside the island in deep water. Its north wall stands 330 m past the island's north coast (`AIRSPACE_MARGIN` is 320).
+- **What changes:**
+  - `inBay` tests membership of any rectangle.
+  - `physics.ts` builds the invisible walls round the union's outline (an L-shaped polygon: the walls of each rectangle minus the shared stretch).
+  - The airspace takes in the annex.
+  - `offshore.test.ts` checks each wall against far land per edge, not just once per side.
+  - `BACKDROP_BAY` is unchanged, so far regions don't move and bay sea content (reefs, smuggling drops, sharks) doesn't spread north.
+- **Northgate** stays scenery. Its east coast (x 452) is about 110 m outside the annex's west wall. That's the same as Bird Key's 90 m off today's north wall, a gap already accepted.
+
+#### Seabed and water: one bank from the keys to the glade
+
+The open sea north of the cay bank is about 59 m deep. Real Florida Bay is a shallow mud bank all the way to the mainland, so a deep trench between the keys and the glade would look and feel wrong. A new import-free module `shared/world/glades-bank.ts` (the pattern of `cay-bank.ts`) gives `gladesBedY(x, z)`, and `deepSeabedY` takes the highest of the open seabed, the cay bank and this bed:
+
+- **Bridge flat** between the keys' bank and the glade: 9 m (the cay bank's depth) rising to about 3 m, so the water lightens on the way north.
+- **Glades flat:** 0.6 to 2 m deep, 150 to 250 m out from the mangrove coast, with pale marl, seagrass patches and a few mud banks that dry at 0.1 m.
+- **Entry channel:** marked by dayboards like the keys' landings, dredged to 2.5 m. It runs from the flat's south edge (about x 1760, z -760) to the ranger station's basin, so every boat we have (the Paloma keel is 0.78 m) can reach the dock.
+- **Inside the coast**, heights below are depths under the water level, which is world y -0.9 (`WATER_LEVEL`):
+
+| Ground | Water depth | On foot | Boats that float |
+|---|---|---|---|
+| Sawgrass prairie | 0.05 to 0.4 m | wade, slow (see below) | airboat only |
+| Sloughs and gator holes | 0.5 to 1.0 m | wade, slower | airboat, jet ski (keel 0.25) |
+| Lagoon | 1.2 to 2.0 m | swim | everything but the Paloma in places |
+| Mangrove creeks | 1.4 to 2.5 m | swim | jet ski, RIB, speedboat; Paloma only in the main creek |
+| Hammocks, domes' rims, shell mound | 0.2 to 3.5 m above | walk | none |
+
+The falls stay gentle, at most 1 m over 10 m, so boats ground on a slope (`boat.ts` already rides hulls up a rising seabed and lets the prop lose its bite) instead of hitting a step.
+
+#### Land versus water: the main engineering decision
+
+The keys model an island as an `isle` land whose relief is at or above 0 inside its coast; everything outside the coast is water. A wetland breaks that, because most of its "land" is under a few centimetres of water. Two ways to model it:
+
+- **A. One big wet `isle`:** the whole island is a land whose relief dips below the water level. Every system that asks "is this water?" through `insideLand` / `onLandOrWall` would then have to ask "is the ground below the water level here?" instead. That touches boats, swimming, fish and sea life homes, the water shader's land mask, shore foam, bullet and blast splashes, vehicle sinking, dog swimming and the map. Many systems, each a chance of a bug.
+- **B. (Recommended) Water is water, land is land:** the marsh, sloughs, creeks and lagoon are sea with a very shallow bed (`gladesBedY`). Only the dry ground is land: each hammock, the shell mound and the dome rims are small `isle` lands with a `relief`, built exactly like the keys (`regionCoast` outlines, `bankNoise` relief, `isleField` heightfield, `CAY_LANDS`-style `GLADES_LANDS`). The boardwalk and docks are piled lands like the keys' jetties (`landingLand`).
+  - Boats, splashes, sinking, fish and the water surface then already behave correctly.
+  - The one new rule is **wading on any shallow bed**: inside the glade's bounds, a walker whose bed is less than `SWIM_DRAFT` (1.25 m) down stands on it and wades (`wadeSpeed`), and swims deeper than that. Today only beaches allow that (`beachGround`), and `overOpenWater` (`fall.ts`) drops anyone standing over open water into a swim. Both gain one bounded check: inside the glade's box, ask `gladesBedY`.
+  - Underfoot, the character controller needs a floor, so the bed under the shallows gets heightfield colliders in 256 m tiles at 2 m spacing (the `isleField` format).
+
+B keeps the sea's existing behaviour everywhere else and confines the new rule to one box, so it's the recommendation. Phase 1 proves it with tests before any vegetation goes in.
+
+**Moving through it** (all server-authoritative; the client predicts as it does today):
+
+- Walking in the marsh is slow on purpose, which is the reason to take an airboat. Wading speed falls with depth as on beaches, and dense sawgrass adds drag (to about 60 % of walking speed). The boardwalk and hammock trails are full speed.
+- Swimming starts at 1.25 m, as everywhere. Creeks and the lagoon are swum.
+- **Mangrove thickets block walkers and boats** (true to life). The belt's inner and outer edges get chains of cuboid colliders about 25 m long, roughly 320 static colliders in total, with gaps at creek mouths and the boardwalk. They're in a movement-only collision group, so bullets and rockets still pass through the foliage.
+- **Cars can't get there:** there's no bridge. Helicopters land on the station's pad. Jetpack, wingsuit and parachute work as anywhere.
+
+#### Layout (diagram)
+
+- **South coast, the arrival:** the entry channel leads to a dredged basin with the **ranger station** on a shell mound (3.5 m, the island's high point, like a Calusa mound) at about (1800, -1060).
+  - A two-room timber station on stilts (a walk-in kit building, no interior props in phase 3) and a fuel dock.
+  - The **airboat rental** shed with three airboats (they respawn like jet ski rentals).
+  - A helipad, map board and signs.
+  - Boats tie up at a 60 m timber dock with 2.5 m of water at its head.
+- **Station creek** (main creek, 12 to 20 m wide, 2.5 m deep) runs north from beside the basin through the mangrove belt into **the lagoon**, about 260 by 150 m and 1.2 to 2 m deep, at about (1550, -1300).
+- **West creek** (8 to 12 m, 1.6 m deep) winds from the west coast (about x 945, z -1500) to the lagoon. It's the back way in.
+- **Mangrove tunnel** on the east side (4 to 6 m wide, 1.4 m deep, canopy closed overhead): jet skis and swimmers only. It runs from the coast near (2170, -1400) into the prairie.
+- **North creek** from the north coast (about 1650, -2225) into the long slough, the way in for anyone coming down the channel.
+- **The prairie** fills the north two-thirds. Two sloughs run north to south at about x 1100 and x 1550, the eastern one draining into the lagoon.
+- **Hammocks** (about seven, 25 to 180 m long, heads north): the big one, **Gumbo Limbo Hammock**, is about 180 by 70 m at (1300, -1750), with a trail through it and a fallen-down hunting camp as a possible gameplay site (open question 6).
+- **Cypress domes** (four, 35 to 60 m in radius) at about (1850, -1450), (1200, -1950), (1700, -1950) and (1050, -1750), each with an alligator hole in the middle.
+- **Boardwalk loop**, about 1 km of piled timber 2.4 m wide and 1 m above the water: from the station north through the mangroves, out over the prairie, round the edge of the nearest cypress dome, to a **15 m timber observation tower** at about (1760, -1620), and back past a hammock. Rails are drawn on Medium and High only and a continuous upstand on Low (the highway's trick).
+
+#### Arriving by boat
+
+- **From the city:** the marina, East Quay rental desk and jet ski rentals are all in the bay. Run north under the highway deck (high here), past the keys, then follow the entry channel's dayboards to the station dock. It is about 2 km from the marina, about a minute on a jet ski at 36 m/s.
+- **From the keys:** Mangrove Key's landing is about 700 m from the station. It's the natural hop.
+- **From the channel:** boats running north up the cruise channel turn west into the north creek.
+- **Map:** a dashed "Entry channel" route, the creeks drawn as water, and markers (`mapPois`) for Ranger station, Airboat rental, Observation tower, the boardwalk (dashed trail), Gumbo Limbo Hammock and the creek mouths. Waypoints over water stay straight lines, as today.
+
+#### Airboats (proposed, a natural fit)
+
+Honest view: the airboat is the right signature vehicle. It is the only real craft that crosses sawgrass in 10 cm of water, it is iconic to the place, and it gives the slow marsh a reason to exist. The risk is small: it is a boat spec, not a new physics model.
+
+- **Handling** (`BoatSpec` plus one flag):
+  - Flat hull, keel 0.08 m. The aerial propeller pushes the same whatever the depth, so it never "loses its bite". It steers by air rudders behind the propeller, so it barely steers at idle.
+  - It has no brakes or reverse (true to life): you cut the throttle and slide. A short reverse "blip" is an open question for playability.
+  - It slides sideways in turns. Top speed is about 18 m/s on water and open marsh.
+  - **New: marsh glide.** Over the glade's bed it skims wet sawgrass and mud with only a little more drag. On dry hammocks and the mound it grinds to a stop, and mangrove thickets stop it like a wall. Elsewhere it is an ordinary (fast, skittish) boat.
+- **Seats:** a raised driver's seat in front of the prop cage and a bench for three passengers (the passenger seat system).
+- **Model:** a CC0 or CC BY airboat if one meets the look bar. Otherwise authored in code from the hull, cage and propeller (the cash van and mangrove roots were done this way). Recorded in `CREDITS.md`.
+- **Audio:** the loud aircraft-propeller drone that defines airboats (CC0, freesound). Distance falloff matters here, since it carries a long way across open marsh.
+- **Phone controls:** the existing boat controls (floating joystick plus throttle) and the existing enter/exit button. Renting uses the existing interact button, with prompts through `input-hints.ts`.
+- **Netcode:** a new `VehicleModel` plus spec. It changes prediction, so it gets the `full-ci` label and a two-player e2e.
+
+#### Wildlife
+
+- **Alligators (server, like sharks and dogs):** about 10 to 12 per room, sized from the room's options, not a global.
+  - Behaviours: bask on banks and dome rims, float with only eyes and snout above the water, cruise slowly in creeks and gator holes.
+  - They lunge at anyone wading or swimming close, and bite and drag (a death roll). On land they mostly retreat unless cornered.
+  - They're simulated only within about 250 m of a player and parked on deterministic spots otherwise, so the tick cost is zero when nobody's there.
+  - Shootable. Bullet kills bleed, and only explosives burst them apart (the sea life rule).
+  - They go in the snapshot as a compact section (no strings), with a protocol bump.
+  - Model: a CC BY scan or sculpt if one meets the bar; rigged with the existing Blender tooling.
+- **Wading birds (deterministic, like the seagulls):** egrets, herons, spoonbills, storks and anhingas.
+  - They stand and stalk in the shallows and perch in hammock trees, posed from the tick.
+  - They flush and fly when someone comes within about 15 m, which is client-side and never synced. Shots go through the existing bird path.
+  - Models: CC0 or CC BY; flight cycles where they exist, otherwise authored.
+- **In the creeks:** manatee homes may include the lagoon and main creek (realistic). Snook and tarpon would be new species in `docs/FISH.md` later, so rod fishing works from the dock. Sharks don't enter water under 2 m (keeps them out).
+- **Ambient audio:** wind through grass, frogs, insects, bird calls, distant airboats. Sounds come from a few positioned sources and the existing ambience bed, with no per-plant emitters.
+
+#### Look and rendering (realistic, not cartoon)
+
+- **Ground and water:**
+  - The bed's ground shader blends marl, periphyton, mud and peat with sawgrass litter by depth and zone, using existing KTX2 material sets where they fit and new CC0 sets (Poly Haven / ambientCG) otherwise.
+  - The water shader gets the glade's tint (clear and golden in the prairie, tea-brown in creeks, milky green on the flats) as **uniform-driven zones in the same material**, so no shader is re-keyed when the camera arrives.
+  - No shore foam on mangrove coasts, which have no surf.
+- **Sawgrass:**
+  - **Near:** instanced alpha-tested cards baked from a photographed grass clump (the keys' scrub-card pipeline, `make-cay-scrub.ts`), in rings round the camera: Low 35 m, Medium 80 m, High 120 m. Wind sway is driven by shader time, and the cards dither-fade at the ring's edge.
+  - **Far:** a terrain colour and a normal-mapped "grass canopy" texture to the horizon.
+  - Honest note: a photoreal, fully geometric sawgrass horizon a kilometre deep is past what a browser can draw at these budgets. The near ring plus a well-shaded far canopy is the closest reachable. Ground-level screenshots will look right; from altitude the far prairie will read as a textured surface, much as it does in any open-world game.
+- **Trees:**
+  - Red mangrove reuses the keys' procedural prop roots with a canopy shell.
+  - Cabbage palms reuse `marina-palm` sets if they read as sabal palms; otherwise a CC0 sabal.
+  - Live oak and gumbo limbo come from Poly Haven CC0 trees.
+  - Bald cypress with knees and hanging Spanish moss cards: a CC0 source if one exists, otherwise built in code in `tools/assets`.
+  - Every species gets full mesh near, a cross-billboard or baked impostor mid-range, and is part of the squeezed far proxy beyond.
+- **Atmosphere:** shimmer over the open prairie (`screenOnly()`, so it doesn't freeze water reflections), slight humid haze. The day is frozen at 14:00 by default, so the look targets a bright afternoon.
+- **Night (when `DAYNIGHT=1`):** the station and tower glow from emissive lamps and baked pools. **No new scene lights**, and `__game.lightKeyChanges` stays 0 (the fixed light pool).
+- **Vertex buffers:** instanced grass and trees pack per-instance data into `instanceMatrix` plus one packed `vec4`, keeping every mesh well under WebGPU's 8-buffer limit (WebGL hides the bug, so the existing buffer-count test must cover the new meshes).
+- **Shadows:** grass cards don't cast shadows, which would be square (a keys lesson). Trees cast them on Medium and High.
+
+#### Performance and streaming (no budget is raised)
+
+- **At spawn (Low < 800k triangles, and main is already near it):** the island is about 2 km away, past the far plane. It appears only as a coarse proxy squeezed into the skyline's far layer, like the keys: target under 1.5k triangles and 1 draw, with a matching cut if the Low spawn count or the draw report (270) moves.
+- **Medium first download (about 0.65 MB of headroom): nothing.** Every glade asset (grass cards, trees, airboat, alligator, birds, audio) loads by range, like the base's models (`BASE_MODEL_RANGE`): first fetch at about 900 m, KTX2 textures, meshopt geometry.
+- **Cells:** the island streams in 128 m cells. Each cell owns its instanced grass, trees and colliders and frees them in `dispose()`. Cell ground builds a few rows per frame (the keys' approach), so arriving doesn't stall.
+- **New perf positions** with the same budgets as everywhere else (Low 800k triangles and 300 draws, Medium texture and memory budgets): station dock, prairie from the boardwalk tower, inside a cypress dome, the main creek, and the island from 120 m up in a helicopter. Plus a soak loop that flies over the island and leaves, so a leak shows as growth.
+- **Server (0.5 CPU / 512 MB):**
+  - The bed's heightfield tiles (about 1.7 MB per process) and the hammock fields are built once per process and memoised, as `isleField` already is. In production they are built during warm-up, so room creation doesn't wait for them (a room-leak test once timed out on a slow build).
+  - `gladesBedY` uses a grid index over creeks and sloughs, so a lookup is constant time, not a scan of polylines.
+  - Alligators sleep without players near. Birds cost nothing until shot.
+  - Measured with `pnpm perf:server` before and after each server phase. Memory (about 340..400 MB in use at 3 players) is the limit to watch.
+- **No database or network in the tick, everything owned by the `Room`:** alligators, airboat rentals and bed colliders are created and disposed through the room.
+
+#### Test plan
+
+- **Vitest (shared):**
+  - Clearances: the island and its flat stay at least 100 m from the channel's edge; the channel's 15 m depth and 200 m width tests still pass. At least 280 m from the cay bank's fall and 450 m from the keys' shores, and 900 m from the highway deck.
+  - Bounds: the annex walls are at least 90 m from all far land.
+  - Depth table: the prairie is 0.05..0.4 m deep, creeks at least 1.4 m along their whole length, the entry channel and basin 2.5 m.
+  - **Boat reachability:** a hull of keel k can sail from the bay to the dock (every boat), to the lagoon (jet ski, RIB, speedboat) and across the prairie (airboat only), checked by flood fill over the bed.
+  - The boardwalk and trails are walkable both ways with no climb over 18 degrees.
+- **Vitest (shared/server sim):**
+  - A walker wades at the right speed by depth, starts swimming at 1.25 m and stands up again shallower.
+  - A walker over the prairie never drops into a swim (`overOpenWater`).
+  - Thickets stop a walker and a boat, but not a bullet.
+  - An airboat glides over wet sawgrass, stops on a hammock and is blocked by mangroves.
+  - An alligator lunges at a wader and sleeps with nobody near.
+  - The room disposes everything.
+- **e2e (`full-ci`):** two clients. One drives an airboat from the station across the prairie with the other aboard; the passenger sees it smooth with no snapbacks. A wader and a swimmer meet an alligator.
+- **Perf:** the new positions above, and spawn unchanged within noise.
+- **Screenshots (the quality rule), Low and Medium:**
+  - Arriving up the entry channel.
+  - Station dock.
+  - Boardwalk over the prairie.
+  - Inside a cypress dome.
+  - The mangrove tunnel.
+  - An airboat at speed.
+  - Alligators and birds.
+  - The island from the keys and from a helicopter.
+  - The map.
+
+#### Phases (one PR each, each merged on CI as usual)
+
+0. **Prerequisite:** the keys (#760, #761, the caves PR) merged on the owner's word. This plan reuses their `Land.relief`, isle heightfield, card baking and mangrove roots.
+1. **Geography and water:**
+   - `shared/world/glades.ts`: the outline via `regionCoast`, creeks and sloughs as polylines with widths and depths, hammock, dome and mound definitions, and `GLADES_LANDS`.
+   - `glades-bank.ts` (`gladesBedY`), wired into `deepSeabedY`.
+   - `SEA_BOUNDS` with the annex, its walls and the airspace.
+   - Wading on the shallow bed and the bed's heightfield tiles. Thicket colliders.
+   - Client ground and water tint, plus the far proxy.
+   - Map outline, creeks and entry channel.
+   - No vegetation yet. Screenshots of bare terrain and water to check the shape.
+2. **Vegetation:**
+   - Sawgrass rings and the far canopy.
+   - The mangrove belt, hammock trees, cypress domes (knees, moss) and impostors.
+   - Range loading. The new Low and Medium perf positions.
+3. **Ranger station, dock, boardwalk and tower:** dayboards along the entry channel, signs, helipad, map markers and the night glow.
+4. **Airboat:** model, spec and marsh glide, rental shed, audio, seats, phone controls, and the two-player e2e (`full-ci`).
+5. **Wildlife:** alligators (server, snapshot section, `full-ci`), wading birds, manatee homes in the creeks, ambient audio.
+6. **Polish:** the full screenshot pass and hunting for ugliness, the soak, and whichever optional gameplay site the owner picks.
+
+#### Open questions for the owner
+
+1. **Name.** "Sawgrass Island" is a placeholder. Real place names (Everglades, Flamingo, Shark Valley) are best avoided, like the rest of the map. Alternatives: Cypress Glade, Grassy Key Glades, Gator Hammock.
+2. **Size and spot.** Recommended: about 1.25 by 1.23 km at x 940..2180, z -1000..-2230, about 470 m north of the keys. Bigger means pushing north.
+3. **Airboats.** Recommended yes, rented free at the station (starting cash is $0). Should they have a small reverse for playability, or stay true to life with none?
+4. **Alligators.** Recommended dangerous in the water (lunge, bite and drag) and shy on land. Or ambient only? American crocodiles also live in this kind of place; recommended no (one big reptile reads clearer).
+5. **Marsh walking.** Recommended slow (about 60 %) in sawgrass to make the airboat matter. Or full speed?
+6. **A reason to go (pick any; each is its own small follow-up):** an airboat checkpoint race (the race system), a smuggler's drop at the ruined hunting camp (the smuggling run), a fishing spot at the dock (rod fishing), or a sawgrass fire that Molotovs and the flamethrower can start and that spreads with the wind. The fire is realistic and spectacular but the costliest; guns never start fires, under the existing rule.
+7. **Police.** Patrol boats can't follow into the flats. Leave it a refuge from boat chases, with only the 4-star helicopter reaching it, or add a wildlife-officer airboat later? Recommended: leave it a refuge for now.
+
 ### Isla Larga fixed highway, high bridge and airport interchange (built)
 
 The owner's brief (2026-12-04): a long fixed highway east from the mainland to a new island, Isla Larga, with a separate exit to an airport island, crossing a cruise-ship channel on a tall bridge. Later features rely on this geography: the Isla Larga city, airport facilities, the Mudshark Tunnel and a drivable cruise ship. Diagram: [`isla-larga-crossing.svg`](isla-larga-crossing.svg) (plan, interchange and road profile, to scale).
