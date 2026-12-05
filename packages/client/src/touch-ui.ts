@@ -14,13 +14,14 @@ const CSS = `
 .tc-btn{position:absolute;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(20,24,30,.45);color:#fff;font:600 11px system-ui,sans-serif;letter-spacing:.02em;text-align:center;line-height:1.1;display:none;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
 .tc-btn.big{font-size:14px;border-width:3px}
 .tc-btn.on{background:rgba(255,255,255,.4)}
-.tc-fire,.tc-fire2,.tc-gas{background:rgba(180,40,30,.42);border-color:rgba(255,200,190,.6)}
+.tc-fire,.tc-gas{background:rgba(180,40,30,.42);border-color:rgba(255,200,190,.6)}
 .tc-gas{background:rgba(40,150,70,.42);border-color:rgba(200,255,210,.6)}
-.tc-fire.on,.tc-fire2.on,.tc-gas.on{background:rgba(255,255,255,.45)}
+.tc-fire.on,.tc-gas.on{background:rgba(255,255,255,.45)}
 .tc-crouch.low{background:rgba(255,255,255,.3)}
 .tc-boom{background:rgba(170,30,20,.55)}
 .tc-use{background:rgba(30,90,170,.5);border-color:rgba(190,220,255,.8);animation:tc-ping 1.4s ease-in-out infinite}
 .tc-more{font-size:18px;letter-spacing:0}
+.tc-reload,.tc-crouch{font-size:9.5px;letter-spacing:0}
 .tc-fs{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);right:calc(env(safe-area-inset-right,0px) + 128px);width:40px;height:40px;font-size:18px;display:flex}
 /* The minimap's keyboard hint means nothing on a phone, and the room beside it is the left fire button's. */
 .mm-hint{display:none}
@@ -60,8 +61,6 @@ export function mountTouchControls(state: TouchState): () => void {
   const sprint = button('tc-sprint', 'ROCKETS');
   const use = button('tc-use', 'ENTER');
   const fire = button('tc-fire', 'FIRE');
-  // PUBG's second trigger on the left, for the thumb that isn't looking.
-  const fire2 = button('tc-fire2', 'FIRE');
   const gas = button('tc-gas', 'GAS');
   const brake = button('tc-brake', 'BRAKE');
   const drift = button('tc-drift', 'DRIFT');
@@ -84,7 +83,7 @@ export function mountTouchControls(state: TouchState): () => void {
   const actions = el('div', 'tc-row');
   const slotRow = el('div', 'tc-row');
   panel.append(actions, slotRow);
-  const buttons: Record<ButtonId, HTMLElement> = { fire, fire2, sprint, use, gas, brake, drift, dive, rise, jump, crouch, swap, reload, scope, flare, boom, more };
+  const buttons: Record<ButtonId, HTMLElement> = { fire, sprint, use, gas, brake, drift, dive, rise, jump, crouch, swap, reload, scope, flare, boom, more };
   layer.append(...Object.values(buttons), panel);
   const rotate = el('div', 'tc-rotate');
   rotate.textContent = 'Rotate your phone to landscape to play';
@@ -209,10 +208,7 @@ export function mountTouchControls(state: TouchState): () => void {
   };
   hold(sprint, (d) => { state.sprint = d; });
   // Either trigger fires; a finger lifting off one doesn't let go while the other is down.
-  let fireA = false;
-  let fireB = false;
-  hold(fire, (d) => { fireA = d; state.fire = fireA || fireB; }, true);
-  hold(fire2, (d) => { fireB = d; state.fire = fireA || fireB; }, true);
+  hold(fire, (d) => { state.fire = d; }, true);
   hold(gas, (d) => { state.gas = d; });
   hold(brake, (d) => { state.brake = d; });
   hold(drift, (d) => { state.handbrake = d; });
@@ -326,7 +322,7 @@ export function mountTouchControls(state: TouchState): () => void {
     if (scope.textContent !== scopeLabel) scope.textContent = scopeLabel;
     scope.classList.toggle('on', state.scope);
     const fireLabel = state.fireLabel || (state.driving && state.tank ? 'CANNON' : state.driving && state.himars ? 'SALVO' : state.driving ? 'SHOOT' : state.drone === 3 ? 'FIRE' : state.drone ? 'DROP' : w.melee ? 'SWING' : 'FIRE');
-    fire.textContent = fire2.textContent = fireLabel;
+    fire.textContent = fireLabel;
     const again = state.flying ? 'GEAR' : state.reloadLabel || 'RELOAD';
     if (reload.textContent !== again) reload.textContent = again;
     const sprintLabel = state.drone === 3 ? 'TROT' : state.drone ? 'BOOST' : state.jet ? 'MISSILE' : 'ROCKETS';
