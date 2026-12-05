@@ -6,7 +6,8 @@ import { CITY } from './city';
 import { CHANNEL, CROSSING_Z, HIGHWAY_WIDTH } from '../index';
 import { AIRPORT_RAMP_VIADUCTS } from './airport-interchange';
 import { CAY_FLATS, cayBankY, CAY_BANK_BOUNDS } from './cay-bank';
-import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayHeight, cayInland, cayOutline, landingLand, trailLength, type CayDef } from './cays';
+import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayHeight, cayInland, cayNaturalHeight, cayOutline, landingLand, trailLength, TURTLE_ROCKS, type CayDef } from './cays';
+import { turtleStoneBoxes } from './turtle-rocks';
 
 beforeAll(() => initPhysics());
 
@@ -89,13 +90,16 @@ describe('the tropical keys', () => {
       for (let x = land.west; x <= land.east; x += 7) {
         for (let z = land.north; z <= land.south; z += 7) {
           const h = cayHeight(c, x, z);
-          expect(h).toBeGreaterThanOrEqual(0);
+          // (Down to a cave's floor where one lies open to the sky: the Sunbreak Caves' cuts, a little above the sea.)
+          expect(h).toBeGreaterThanOrEqual(h === cayNaturalHeight(c, x, z) ? 0 : WATER_LEVEL - 0.6);
           expect(h).toBeLessThanOrEqual(CAY_MAX_HEIGHT);
           top = Math.max(top, h);
           if (!insideLand(land, x, z)) continue;
           // The seabed (boats run aground on it) is the ground inside the coast too.
           expect(seabedY(lands, x, z)).toBeCloseTo(h, 6);
           if ((x + z) % 3 !== 0) continue;
+          // (Not on one of Turtle Rocks' boulders, which stand over the ground: turtle-rocks.test.ts.)
+          if (c === TURTLE_ROCKS && turtleStoneBoxes().some((b) => Math.hypot(x - b.x, z - b.z) < Math.hypot(b.hx, b.hz) + 0.5)) continue;
           physics.addCharacter(id, x, 8, z);
           const drop = physics.groundBelow(id, 20)!;
           expect(Math.abs(8 - drop - h), `${c.id} ${x} ${z}`).toBeLessThan(0.3);
