@@ -33,6 +33,7 @@ describe('Palm Cay local plan', () => {
   it('cuts the top ground at the two entrances, skylight and sea-air opening', () => {
     const ground = buildCoastMesh(PALM_CAY.land.coast!, palmCayHeight, 4, PALM_CAY.land.terrainCutouts);
     expect(ground.triangles).toBeGreaterThan(1000);
+    expect(ground.triangles).toBeLessThan(45_000);
     for (const opening of PALM_CAY.land.terrainCutouts!) {
       const mid = {
         x: opening.vertices.reduce((v, p) => v + p.x, 0) / opening.vertices.length,

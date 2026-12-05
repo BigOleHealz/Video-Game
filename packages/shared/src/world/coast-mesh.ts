@@ -13,6 +13,40 @@ type Triangle = [number, number, number];
 
 const edgeKey = (a: number, b: number): string => a < b ? `${a}:${b}` : `${b}:${a}`;
 
+/** Ear clipping preserves a concave coast but can leave a long, thin fan. Shorter internal diagonals keep
+ * subsequent edge refinement local, especially on crescents with many points along one shore. */
+function shortenDiagonals(points: readonly Point[], triangles: Triangle[]): void {
+  const cross = (a: number, b: number, c: number): number => {
+    const p = points[a]!; const q = points[b]!; const r = points[c]!;
+    return (q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x);
+  };
+  const length2 = (a: number, b: number): number => {
+    const p = points[a]!; const q = points[b]!;
+    return (p.x - q.x) ** 2 + (p.z - q.z) ** 2;
+  };
+  for (let pass = 0; pass < triangles.length * triangles.length; pass++) {
+    const edges = new Map<string, { i: number; a: number; b: number; c: number }>();
+    let flipped = false;
+    for (let i = 0; i < triangles.length && !flipped; i++) {
+      const [a, b, c] = triangles[i]!;
+      for (const [u, v, opposite] of [[a, b, c], [b, c, a], [c, a, b]] as Triangle[]) {
+        const key = edgeKey(u, v);
+        const previous = edges.get(key);
+        if (!previous) { edges.set(key, { i, a: u, b: v, c: opposite }); continue; }
+        const { a: x, b: y, c: p } = previous;
+        const q = opposite;
+        if (cross(p, q, y) <= 1e-8 || cross(q, p, x) <= 1e-8 ||
+          length2(p, q) >= length2(x, y) - 1e-6) continue;
+        triangles[previous.i] = [p, q, y];
+        triangles[i] = [q, p, x];
+        flipped = true;
+        break;
+      }
+    }
+    if (!flipped) return;
+  }
+}
+
 /**
  * Triangulate the exact concave coast, then refine long edges with shared midpoints. Every triangle stays inside
  * the coast; a regular grid can bridge a narrow cove even when its corner samples are on the shoreline.
@@ -32,6 +66,7 @@ export function buildCoastMesh(coast: CoastPolygon, heightAt: (x: number, z: num
   const cutoutBounds = cutouts.map(coastBounds);
   const points: Point[] = coast.vertices.map(({ x, z }) => ({ x, z, boundary: true }));
   let triangles: Triangle[] = triangulateCoast(coast);
+  shortenDiagonals(points, triangles);
   let boundaryEdges = new Set(coast.vertices.map((_, i) => edgeKey(i, (i + 1) % coast.vertices.length)));
   const limit2 = spacing * spacing;
   const fineLimit2 = Math.min(spacing, 1) ** 2;
