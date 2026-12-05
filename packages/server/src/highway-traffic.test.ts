@@ -79,18 +79,31 @@ describe('traffic on the Isla Larga highway', () => {
   it('retires its cars that drive off the highway into the city once no player is near, so the city keeps its count', () => {
     const room = new Room(CITY, { traffic: TRAFFIC_COUNT, seed: 4 });
     const p = room.addPlayer();
-    const offHighway = () => [...room.traffic.drivers].filter(([id, d]) => room.traffic.isHighwayCar(id) && !room.traffic.lanes[d.lane]!.highway).map(([id]) => room.sim.vehicles.get(id)!);
-    // At the mainland end, where the highway meets the streets: its westbound cars come down into the city.
-    room.sim.setPlayer(p.id, { x: 20, y: 0, z: -9, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
-    let offSeen = 0;
+    // Out on the approach, 200 m from the seawall: westbound cars pass them and drive off the end into the city.
+    const at = { x: 250, z: EB_Z + 4.5 };
+    let cars = 0;
+    let strays = 0;
     run(room, 30 * 120, () => {
-      if (room.tick % 30 === 0) offSeen += offHighway().length;
+      room.sim.setPlayer(p.id, { x: at.x, y: HIGHWAY_PROFILE(at.x), z: at.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+      if (room.tick % 30) return;
+      for (const [id, d] of room.traffic.drivers) {
+        if (!room.traffic.isHighwayCar(id)) continue;
+        cars++;
+        const v = room.sim.vehicles.get(id)!;
+        // Off it, out of the player's sight (with slack for the check every half second at 30 m/s).
+        if (!room.traffic.lanes[d.lane]!.highway && Math.hypot(v.x - at.x, v.z - at.z) > 120 + 20) strays++;
+      }
     });
-    expect(offSeen).toBeGreaterThan(0);
-    // The player walks off 300 m into town: those cars, behind them now, are retired.
-    room.sim.setPlayer(p.id, { x: -250, y: 0, z: 200, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
-    run(room, 30);
-    for (const v of offHighway()) expect(Math.hypot(v.x + 250, v.z - 200)).toBeLessThan(120);
+    expect(cars).toBeGreaterThan(0);
+    expect(strays).toBe(0);
+    room.dispose();
+  });
+
+  it('brings no cars round players in the towns at its ends (they would only drive off it into the streets)', () => {
+    const room = new Room(CITY, { traffic: TRAFFIC_COUNT, seed: 4 });
+    const p = room.addPlayer();
+    run(room, 30 * 60, () => room.sim.setPlayer(p.id, { x: 20, y: 0, z: -9, vx: 0, vz: 0, yaw: 0, vehicle: 0 }));
+    expect([...room.traffic.drivers.keys()].filter((id) => room.traffic.isHighwayCar(id)).length).toBe(0);
     room.dispose();
   });
 });

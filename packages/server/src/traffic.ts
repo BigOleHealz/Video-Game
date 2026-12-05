@@ -128,6 +128,9 @@ const SPAWN_CLEAR_OF_CARS = 12;
 /** The highway's own cars at most (highwayTraffic), how near a player must be for them, and when they're cleared away (m). */
 export const HIGHWAY_CARS = 6;
 const HIGHWAY_NEAR = 450;
+/** Only players out on the crossing (this far along it from either end, m) bring its cars: round the towns at its ends they'd
+ * only drive off it into the streets, to be retired and made again (churn the 0.5 CPU tick can't afford). */
+const HIGHWAY_SHORE = 150;
 const HIGHWAY_FORGET = 700;
 /** A highway car that has driven off the highway into a town is retired once no player is this close (m): out of sight. */
 const HIGHWAY_OFF_FORGET = 120;
@@ -277,7 +280,7 @@ export class Traffic {
   /**
    * The Isla Larga highway's traffic (docs/PLAN.md): 4.5 km of lanes would swallow the city's cars, so city traffic
    * never turns onto it and it has cars of its own instead, only round players out there. Up to HIGHWAY_CARS appear
-   * 350 to 550 m from a player on the highway, already at speed, and any that end up more than HIGHWAY_FORGET from
+   * 350 to 550 m from a player out on the crossing (not in the towns at its ends), already at speed, and any that end up more than HIGHWAY_FORGET from
    * every player are cleared away. One that drives off the highway's end into a town is retired once out of sight, so
    * the town keeps its own count. A room with no traffic (`count` 0, the e2e rooms' empty streets) has none either.
    */
@@ -302,7 +305,7 @@ export class Traffic {
       // Along the lane, how far the player is (clamped to it), then a spot ahead of or behind them.
       const along = (p.x - lane.ax) * lane.dx + (p.z - lane.az) * lane.dz;
       const off = Math.abs((p.x - lane.ax) * -lane.dz + (p.z - lane.az) * lane.dx);
-      if (off > HIGHWAY_NEAR || along < -HIGHWAY_NEAR || along > lane.length + HIGHWAY_NEAR) continue;
+      if (off > HIGHWAY_NEAR || along < HIGHWAY_SHORE || along > lane.length - HIGHWAY_SHORE) continue;
       const s = along + (this.rng.next() < 0.5 ? -1 : 1) * (350 + this.rng.next() * 200);
       if (s < 20 || s > lane.length - 20) continue;
       const x = lane.ax + lane.dx * s;
