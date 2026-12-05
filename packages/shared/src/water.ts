@@ -1,6 +1,6 @@
 import { edgeOf, landContains, shoreEdges, type Bounds, type Land } from './world/block';
 import { sampleCoast } from './world/coast-polygon';
-import { coastApronAtDistance, coastApronY } from './world/coast-apron';
+import { coastApronAtDistance, coastApronForLand } from './world/coast-apron';
 import { coastMouthAt } from './world/coast-cliff';
 
 /**
@@ -411,7 +411,7 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
     // A bridge stands over the water on its piers: the bay goes on under it.
     if (l.kind === 'bridge') continue;
     if (l.coast) {
-      const y = coastApronY(l.coast, x, z, WATER_LEVEL, deepSeabedY(x, z));
+      const y = coastApronForLand(l, x, z, WATER_LEVEL, deepSeabedY(x, z));
       if (y !== undefined) islandApron = Math.max(islandApron, y);
       continue;
     }

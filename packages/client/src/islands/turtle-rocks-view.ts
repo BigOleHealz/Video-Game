@@ -188,7 +188,7 @@ export class TurtleRocksView implements CellContent {
       );
       surface.name = 'shallow-tide-pool';
       surface.scale.set(pool.rx * 0.92, 1, pool.rz * 0.92);
-      surface.position.set(pool.x, basin + pool.depth * 0.45, pool.z);
+      surface.position.set(pool.x, basin + pool.depth * 0.55, pool.z);
       this.near.add(surface);
     }
 

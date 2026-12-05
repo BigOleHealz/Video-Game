@@ -57,5 +57,6 @@ describe('Palm Cay local plan', () => {
     expect(placed.land.interiorCollision![0]!.positions[0]).toBeCloseTo(PALM_CAY.land.interiorCollision![0]!.positions[0]! + 1400);
     expect(placed.land.interiorCollision![0]!.positions[2]).toBeCloseTo(PALM_CAY.land.interiorCollision![0]!.positions[2]! - 500);
     expect(placed.landing.exit).toEqual({ x: 1528, z: -325 });
+    expect(placed.cache).toEqual({ ...PALM_CAY.cache, x: PALM_CAY.cache!.x + 1400, z: PALM_CAY.cache!.z - 500 });
   });
 });

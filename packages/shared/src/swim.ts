@@ -79,8 +79,9 @@ export function wadeSpeed(y: number, surface: number = WATER_LEVEL): number {
 }
 
 /** After a walker's move: deep enough to float, they're swimming now. Returns true when they started. */
-export function wadeIntoSwim(p: PlayerState, lands: readonly Land[]): boolean {
-  if (p.y >= swimRestY(p.x, p.z) || groundUnder(lands, p.x, p.z) === undefined) return false;
+export function wadeIntoSwim(p: PlayerState, lands: readonly Land[], physics?: PhysicsWorld): boolean {
+  const ground = groundUnder(lands, p.x, p.z) ?? physics?.interiorFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS);
+  if (p.y >= swimRestY(p.x, p.z) || ground === undefined || ground === -Infinity) return false;
   const [vx, vz] = [p.vx, p.vz];
   startSwimming(p, p.x, p.z);
   p.vx = vx;
@@ -393,8 +394,12 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
 
   // Swum in to a beach: stand up and wade from here.
   if (atSurface) {
-    const ground = groundUnder(world.lands, p.x, p.z);
-    if (ground !== undefined && ground >= swimRestY(p.x, p.z) + STAND_MARGIN) {
+    const shoreGround = groundUnder(world.lands, p.x, p.z);
+    // Floating feet hang below the water surface. A shallow cave floor can be higher than those feet yet still
+    // lie below the swimmer's chest, so probe from inside the body before deciding whether to stand and wade.
+    const caveGround = world.physics.interiorFloorY(p.x, p.z, swimRestY(p.x, p.z) + SWIM_HEIGHT * 0.9, PLAYER_RADIUS);
+    const ground = Math.max(shoreGround ?? -Infinity, caveGround);
+    if (ground >= swimRestY(p.x, p.z) + STAND_MARGIN) {
       const air = p.air;
       resetSwim(p);
       if (air !== undefined && air < BREATH) p.air = air;
@@ -459,6 +464,8 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   const pool = poolSurfaceAt(p.x, p.z) !== undefined;
   // (On a rock the feet rest on its top: a diver holding still floats upright there, and would stand in it otherwise.)
   // In the shipwreck the feet rest on its decks, and the head stops under the deck over it; so in the Arches' tunnel.
+  const caveFrom = atSurface ? Math.max(p.y + ROCK_STEP, rest + SWIM_HEIGHT * 0.9) : p.y + ROCK_STEP;
+  const caveFloor = world.physics.interiorFloorY(p.x, p.z, caveFrom, PLAYER_RADIUS);
   const floor = pool
     ? poolFloorAt(p.x, p.z) + SEABED_CLEARANCE - SWIM_DRAFT
     : Math.max(
@@ -466,8 +473,10 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
         rockTopY(world.lands, p.x, p.z) + ROCK_CLEARANCE,
         wreckFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE,
         world.physics.archFloorY(p.x, p.z, p.y + ROCK_STEP, PLAYER_RADIUS) + WRECK_CLEARANCE,
+        caveFloor + WRECK_CLEARANCE,
       );
-  let y = Math.min(rest, Math.max(floor, p.y + (rise * DIVE_SPEED + lift) * dt));
+  let y = Math.min(Math.max(rest, p.y, caveFloor + WRECK_CLEARANCE), Math.max(floor, p.y + (rise * DIVE_SPEED + lift) * dt));
+  let nearCaveStep = false;
   if (!pool) {
     const deckhead = Math.min(wreckDeckhead(p.x, p.z, p.y), archDeckhead(world, p.x, p.z, p.y));
     if (y > deckhead) y = Math.max(deckhead, Math.min(p.y, y));
@@ -505,13 +514,30 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
     else if (!blocked(p.x, p.z + mz)) mx = 0;
     else mx = mz = 0;
   }
-  if (!pool) y = Math.min(rest, Math.max(y, rockTopY(world.lands, p.x + mx, p.z + mz) + ROCK_CLEARANCE));
+  if (!pool) y = Math.min(Math.max(rest, p.y), Math.max(y, rockTopY(world.lands, p.x + mx, p.z + mz) + ROCK_CLEARANCE));
   // A coaming, sill or step of the wreck a little higher than the feet: up onto it, if there's headroom there.
   if (!pool) {
     const [tx, tz] = [p.x + mx, p.z + mz];
-    const step = Math.max(wreckFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS), world.physics.archFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS)) + WRECK_CLEARANCE;
-    if (step > y && step <= Math.min(wreckDeckhead(tx, tz, y), archDeckhead(world, tx, tz, y))) y = Math.min(rest, step);
+    const caveProbe = atSurface ? Math.max(y + ROCK_STEP, swimRestY(tx, tz) + SWIM_HEIGHT * 0.9) : y + ROCK_STEP;
+    let caveStep = world.physics.interiorFloorY(tx, tz, caveProbe, PLAYER_RADIUS);
+    // The first cave floor can begin just behind a rock mouth. Feel ahead of the capsule's nose so the swimmer
+    // rises onto the shallow sill before its side collides with the cliff face.
+    if (atSurface && caveStep === -Infinity) {
+      const length = Math.hypot(mx, mz);
+      if (length > 1e-6) caveStep = world.physics.interiorFloorY(
+        tx + mx / length * (PLAYER_RADIUS + 0.45), tz + mz / length * (PLAYER_RADIUS + 0.45),
+        caveProbe, PLAYER_RADIUS,
+      );
+    }
+    nearCaveStep = caveStep > -Infinity;
+    const step = Math.max(wreckFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS), world.physics.archFloorY(tx, tz, y + ROCK_STEP, PLAYER_RADIUS), caveStep) + WRECK_CLEARANCE;
+    if (step > y && step <= Math.min(wreckDeckhead(tx, tz, y), archDeckhead(world, tx, tz, y)))
+      y = Math.min(Math.max(rest, caveStep + WRECK_CLEARANCE), step, y + DIVE_SPEED * dt);
   }
+  // After leaving a shallow cave sill, lower the feet into floating posture over several ticks. Keep rising
+  // while its forward floor is still ahead, even when the swimmer's centre is over open water.
+  if (!pool && p.y > rest && caveFloor === -Infinity && !nearCaveStep)
+    y = Math.max(floor, rest, p.y - DIVE_SPEED * dt);
   const resolved = world.physics.moveSwimmer(pid, mx, mz, y);
   p.vx = (resolved.x - p.x) / dt;
   p.vz = (resolved.z - p.z) / dt;
@@ -539,7 +565,7 @@ function wreckDeckhead(x: number, z: number, y: number): number {
 
 /** The highest the feet of a diver at (x, z) can go before the head meets the Arches' stone over them (Infinity away from it). */
 function archDeckhead(world: SwimWorld, x: number, z: number, y: number): number {
-  return world.physics.archCeilingY(x, z, y + SWIM_HEIGHT * 0.5, PLAYER_RADIUS) - SWIM_HEIGHT - WRECK_CLEARANCE;
+  return Math.min(world.physics.archCeilingY(x, z, y + SWIM_HEIGHT * 0.5, PLAYER_RADIUS), world.physics.interiorCeilingY(x, z, y + SWIM_HEIGHT * 0.5, PLAYER_RADIUS)) - SWIM_HEIGHT - WRECK_CLEARANCE;
 }
 
 /** A rock at (x, z) whose top stands more than ROCK_STEP over the floor a swimmer with feet at `y` is held above. */

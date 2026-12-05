@@ -44,7 +44,7 @@ describe('Turtle Rocks visual detail', () => {
     pools.forEach((mesh, i) => {
       const pool = TURTLE_TIDE_POOLS[i]!;
       const bottom = data.plan.land.terrainHeight!(pool.x + origin.x, pool.z + origin.z);
-      expect(mesh.position.y - bottom).toBeCloseTo(pool.depth * 0.45);
+      expect(mesh.position.y - bottom).toBeCloseTo(pool.depth * 0.55);
     });
     const disposed = vi.spyOn(geometries[0]!, 'dispose');
     view.dispose();

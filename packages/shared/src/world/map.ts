@@ -38,6 +38,9 @@ export const PoiKind = {
   Fuel: 'fuel',
   Base: 'base',
   Park: 'park',
+  Landing: 'landing',
+  Cave: 'cave',
+  CaveSea: 'cave-sea',
 } as const;
 export type PoiKind = (typeof PoiKind)[keyof typeof PoiKind];
 
@@ -64,6 +67,13 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   };
   const land = (name: string): Land | undefined => lands.find((l) => l.name === name);
   const centre = (l: Land): { x: number; z: number } => ({ x: (l.west + l.east) / 2, z: (l.north + l.south) / 2 });
+
+  for (const p of layout.islandPois ?? []) {
+    const kind = p.kind === 'landing' ? PoiKind.Landing : p.kind === 'cave-dry' ? PoiKind.Cave :
+      p.kind === 'cave-sea' ? PoiKind.CaveSea : p.kind === 'snorkel' ? PoiKind.Reef : PoiKind.Park;
+    out.push({ id: p.id, kind, name: p.label, x: p.x, z: p.z,
+      ...(p.kind === 'landing' || p.kind === 'cave-sea' || p.kind === 'snorkel' ? { sea: true } : {}) });
+  }
 
   building('bank', PoiKind.Bank, 'Bank', BANK_DOOR);
   building('casino', PoiKind.Casino, 'Casino', CASINO_DOOR);

@@ -1,5 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics, PhysicsWorld } from './physics';
+import { Simulation } from './sim';
+import { startSwimming, SWIM_REST_Y } from './swim';
+import { MoveMode } from './movement';
+import { TICK_DT } from './constants';
+import { seabedY } from './water';
 import { SUNBREAK_CAVE_MESH, SUNBREAK_CHAMBER, SUNBREAK_DRY_NORTH, SUNBREAK_DRY_WEST, SUNBREAK_GROTTO, SUNBREAK_SEA_SPUR, SUNBREAK_TERRAIN_CUTOUTS, sunbreakChamberFloor } from './sunbreak-caves';
 import { PALM_CAY, palmCayHeight } from './world/palm-cay';
 import { coastMouthAt } from './world/coast-cliff';
@@ -51,6 +56,22 @@ describe('Sunbreak Caves', () => {
     expect(Math.abs(palmCayHeight(315, 46) - SUNBREAK_DRY_NORTH.at(-1)!.floor)).toBeLessThan(0.26);
   });
 
+  it('reads the flooded cave floor and roof from its collision mesh', () => {
+    const physics = new PhysicsWorld(caveLayout);
+    const floor = physics.interiorFloorY(425, 128, -0.9, 0.15);
+    const roof = physics.interiorCeilingY(400, 124, -0.3, 0.15);
+    expect(floor).toBeGreaterThan(-1.7);
+    expect(floor).toBeLessThan(-1.2);
+    expect(roof).toBeGreaterThan(0.5);
+    expect(roof).toBeLessThan(1.1);
+    expect(physics.floorAt(425, 128)).toBeCloseTo(floor, 1);
+    expect(physics.surfaceRay(428.983, 4, 128, 0, -1, 0, 4.5)).toBeNull();
+    expect(seabedY([PALM_CAY.land], 429.377, 128)).toBeLessThan(-1.5);
+    expect(physics.interiorFloorY(100, 100, -0.9, 0.15)).toBe(-Infinity);
+    expect(physics.interiorCeilingY(100, 100, -0.3, 0.15)).toBe(Infinity);
+    physics.dispose();
+  });
+
   it('lets a standing capsule traverse the connected dry route in both directions', () => {
     const physics = new PhysicsWorld(caveLayout);
     const route = [...SUNBREAK_DRY_WEST, { x: SUNBREAK_CHAMBER.x, z: SUNBREAK_CHAMBER.z, floor: 0.55 }, ...SUNBREAK_DRY_NORTH];
@@ -81,5 +102,40 @@ describe('Sunbreak Caves', () => {
     traverse(route, 1);
     traverse(route.toReversed(), 2);
     physics.dispose();
+  });
+
+  it('lets a sea swimmer wade onto the dry ledge and return without falling or popping upward', () => {
+    const sim = new Simulation(caveLayout);
+    sim.setPlayer(9, { x: 435, y: -0.9, z: 128, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    const p = sim.players.get(9)!;
+    startSwimming(p, 435, 128);
+    sim.physics.placeCharacter(9, p.x, p.y, p.z);
+    let seq = 0;
+    const inward = [
+      { x: 429, z: 128 }, { x: 420, z: 128 }, { x: 408, z: 126 },
+      { x: 376, z: 119 }, { x: 352, z: 111 }, { x: 345, z: 110 }, { x: 340, z: 110 },
+    ];
+    const travel = (target: { x: number; z: number }): void => {
+      let distance = Infinity;
+      for (let tick = 0; tick < 500; tick++) {
+        distance = Math.hypot(target.x - p.x, target.z - p.z);
+        if (distance < 1.2) return;
+        const before = p.y;
+        const beforeMode = p.mode;
+        sim.applyInput(9, { seq: ++seq, moveX: (target.x - p.x) / distance, moveZ: (target.z - p.z) / distance, yaw: 0, buttons: 0 }, TICK_DT);
+        expect(p.mode, `unexpected mode near ${p.x},${p.z}`).not.toBe(MoveMode.Fall);
+        expect(p.mode, `unexpected seawall climb near ${p.x},${p.z}`).not.toBe(MoveMode.Climb);
+        expect(Math.abs(p.y - before), `height pop near ${p.x},${p.z}: ${beforeMode}/${before} -> ${p.mode}/${p.y}`).toBeLessThan(0.2);
+      }
+      expect(distance, `stalled en route to ${target.x},${target.z}`).toBeLessThan(1.2);
+    };
+    try {
+      for (const target of inward) travel(target);
+      expect(p.y).toBeGreaterThan(0.2);
+      for (const target of [...inward.slice(0, -1).toReversed(), { x: 435, z: 128 }]) travel(target);
+      expect(p.y).toBeCloseTo(SWIM_REST_Y, 1);
+    } finally {
+      sim.dispose();
+    }
   });
 });

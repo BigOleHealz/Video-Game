@@ -1,7 +1,7 @@
-import { coastApronAtDistance, coastBounds, deepSeabedY, sampleCoast, type CoastPolygon } from '@game/shared';
+import { coastApronAtDistance, coastApronForLand, coastBounds, deepSeabedY, sampleCoast, type CoastPolygon, type Land } from '@game/shared';
 
 /** Local apron triangles sampled from the same seabed profile used by gameplay and boat draft. */
-export function coastApronGeometryData(coast: CoastPolygon, waterLevel: number, step = 4): { positions: number[]; indices: number[] } {
+export function coastApronGeometryData(coast: CoastPolygon, waterLevel: number, step = 4, land?: Land): { positions: number[]; indices: number[] } {
   if (!(step > 0 && step <= 4)) throw new Error('coast apron mesh step must be between 0 and 4 m');
   const b = coastBounds(coast);
   const margin = 45 + step;
@@ -15,7 +15,8 @@ export function coastApronGeometryData(coast: CoastPolygon, waterLevel: number, 
     const x = x0 + i * step;
     const z = z0 + j * step;
     const s = sampleCoast(coast, x, z);
-    const y = coastApronAtDistance(s.edge, Math.max(0, s.distance), waterLevel, deepSeabedY(x, z));
+    const y = land && s.distance >= 0 ? coastApronForLand(land, x, z, waterLevel, deepSeabedY(x, z)) :
+      coastApronAtDistance(s.edge, Math.max(0, s.distance), waterLevel, deepSeabedY(x, z));
     positions.push(x, (y ?? deepSeabedY(x, z)) - 0.005, z);
   }
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {

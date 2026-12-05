@@ -7,6 +7,8 @@ import { CITY_WITH_BASE, MILITARY_ISLAND } from './military';
 import { DIVE_TOWER } from '../dive';
 import { REEF } from '../reef';
 import { buildRoadGraph, routeAlongRoads, routeTo, straightRoute } from './route';
+import { PALM_CAY } from './palm-cay';
+import { placeTropicalIsland } from './tropical-island';
 
 describe('map places', () => {
   const pois = mapPois(CITY);
@@ -21,7 +23,8 @@ describe('map places', () => {
   it('marks every activity the map promises, once each', () => {
     const kinds = new Set(pois.map((p) => p.kind));
     // The base is only in the military rooms' layout (tested above).
-    for (const k of Object.values(PoiKind)) if (k !== PoiKind.Base) expect(kinds.has(k), k).toBe(true);
+    const optional = new Set<string>([PoiKind.Base, PoiKind.Landing, PoiKind.Cave, PoiKind.CaveSea]);
+    for (const k of Object.values(PoiKind)) if (!optional.has(k)) expect(kinds.has(k), k).toBe(true);
     expect(new Set(pois.map((p) => p.id)).size).toBe(pois.length);
     expect(find('jetty').name).toContain('Jetty');
   });
@@ -62,6 +65,20 @@ describe('map places', () => {
     expect(mapPois(CITY).map((p) => p.id)).toContain('bank');
     expect(ids).not.toContain('jetty');
     expect(ids).not.toContain('reef');
+  });
+
+  it('marks a placed island boat stop and both cave arrival types without marking its chamber', () => {
+    const placed = placeTropicalIsland(PALM_CAY, 1000, -200);
+    const ids = ['palm-cay-landing', 'sunbreak-dry-entry', 'sunbreak-sea-mouth'];
+    const layout = { ...MAINLAND, lands: [...MAINLAND.lands, placed.land], islandPois: placed.pois.filter((p) => ids.includes(p.id)) };
+    const markers = mapPois(layout).filter((p) => ids.includes(p.id));
+    expect(markers).toHaveLength(3);
+    expect(markers.map((p) => p.kind)).toEqual([PoiKind.Landing, PoiKind.Cave, PoiKind.CaveSea]);
+    for (const marker of markers) {
+      const source = placed.pois.find((p) => p.id === marker.id)!;
+      expect([marker.x, marker.z]).toEqual([source.x, source.z]);
+    }
+    expect(markers.map((p) => p.sea)).toEqual([true, undefined, true]);
   });
 });
 

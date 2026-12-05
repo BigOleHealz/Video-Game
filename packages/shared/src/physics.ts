@@ -200,6 +200,7 @@ export class PhysicsWorld {
   private fixturesByOwner = new Map<number, { fixture: ChunkFixture; collider: RAPIER.Collider | null }[]>();
   /** Ground slabs, by handle: vehicles ride on them, so their sweeps ignore them. */
   private ground = new Set<number>();
+  private interiorSurfaces: { handle: number; west: number; east: number; north: number; south: number }[] = [];
   /** Holes cut into the ground slabs (the Beach Club's pool): inside one, the lowest floor is its bottom, not 0. */
   private readonly pits: Pit[] = [];
   /** The Beach Club pool's floor and steps, by handle: swimmers pass over them. */
@@ -268,8 +269,17 @@ export class PhysicsWorld {
       if (l.coast) {
         const mesh = buildCoastMesh(l.coast, l.terrainHeight ?? (() => 0), 4, l.terrainCutouts);
         this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.positions, mesh.indices)).handle);
-        for (const interior of l.interiorCollision ?? [])
-          this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.trimesh(interior.positions, interior.indices)).handle);
+        for (const interior of l.interiorCollision ?? []) {
+          const collider = this.world.createCollider(RAPIER.ColliderDesc.trimesh(interior.positions, interior.indices));
+          this.ground.add(collider.handle);
+          let west = Infinity; let east = -Infinity; let north = Infinity; let south = -Infinity;
+          for (let i = 0; i < interior.positions.length; i += 3) {
+            const x = interior.positions[i]!; const z = interior.positions[i + 2]!;
+            west = Math.min(west, x); east = Math.max(east, x);
+            north = Math.min(north, z); south = Math.max(south, z);
+          }
+          this.interiorSurfaces.push({ handle: collider.handle, west, east, north, south });
+        }
         continue;
       }
       // The slab, in pieces round every pit inside it (Lantern Point holds two: Palazzo Mare's and Casa Luma's).
@@ -571,6 +581,9 @@ export class PhysicsWorld {
    */
   floorAt(x: number, z: number): number {
     for (const p of this.pits) if (x > p.west && x < p.east && z > p.north && z < p.south) return p.floor;
+    // The centre can cross a cave mesh seam a tick before the capsule's feet leave its sill.
+    const cave = this.interiorFloorY(x, z, 0.01, PLAYER_RADIUS);
+    if (cave < 0 && Number.isFinite(cave)) return cave;
     return 0;
   }
 
@@ -1485,6 +1498,38 @@ export class PhysicsWorld {
     let best = Infinity;
     for (const [ox, oz] of ARCH_PROBES) {
       const y = this.archRay(x + ox * r, from, z + oz * r, true);
+      if (y !== undefined && y < best) best = y;
+    }
+    return best;
+  }
+
+  /** A coastal cave's collision mesh, queried only inside its local bounds. The same triangles render its floor and roof. */
+  private interiorRay(x: number, from: number, z: number, up: boolean): number | undefined {
+    const handles = this.interiorSurfaces.filter((c) => x >= c.west && x <= c.east && z >= c.north && z <= c.south).map((c) => c.handle);
+    if (!handles.length) return undefined;
+    this.flush();
+    const hit = this.world.castRayAndGetNormal(new RAPIER.Ray({ x, y: from, z }, { x: 0, y: up ? 1 : -1, z: 0 }), ARCH_RAY, true, undefined, undefined, undefined, undefined, (c) => handles.includes(c.handle));
+    if (!hit || (up ? hit.normal.y > 0 : hit.normal.y < 0)) return undefined;
+    return from + (up ? hit.timeOfImpact : -hit.timeOfImpact);
+  }
+
+  /** Highest coastal cave floor beneath a swimmer's feet, including capsule side probes. */
+  interiorFloorY(x: number, z: number, from: number, r: number): number {
+    if (!this.interiorSurfaces.length) return -Infinity;
+    let best = -Infinity;
+    for (const [ox, oz] of ARCH_PROBES) {
+      const y = this.interiorRay(x + ox * r, from, z + oz * r, false);
+      if (y !== undefined && y > best) best = y;
+    }
+    return best;
+  }
+
+  /** Lowest coastal cave roof over a swimmer's head. Infinity outside a cave. */
+  interiorCeilingY(x: number, z: number, from: number, r: number): number {
+    if (!this.interiorSurfaces.length) return Infinity;
+    let best = Infinity;
+    for (const [ox, oz] of ARCH_PROBES) {
+      const y = this.interiorRay(x + ox * r, from, z + oz * r, true);
       if (y !== undefined && y < best) best = y;
     }
     return best;

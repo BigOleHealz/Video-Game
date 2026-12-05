@@ -32,7 +32,7 @@ import {
 import { isScreenOnly } from '../screen-only';
 import { sceneViewZ } from '../scene-depth';
 import type { WaterQuality } from '../quality';
-import { SHELF_BOUNDS, type CoastPolygon } from '@game/shared';
+import { SHELF_BOUNDS, type CoastPolygon, type Land } from '@game/shared';
 import { clarity } from '../reef/water-light';
 import { deepBedGeometry } from './deep-bed';
 import { PocketBuoys } from './pocket-buoys';
@@ -91,6 +91,8 @@ export interface BayWaterOptions {
   shelves?: readonly LandRect[] | undefined;
   /** Irregular coasts use local foam fields and a mesh apron instead of rectangular shelves. */
   coasts?: readonly CoastPolygon[] | undefined;
+  /** Owning land supplies cave-mouth cuts in the local bottom and shore fields. */
+  coastLands?: readonly Land[] | undefined;
   quality: WaterQuality;
 }
 
@@ -162,7 +164,7 @@ function surfaceGrid(segments: number): THREE.BufferGeometry {
  * seawall out to the bay floor, then the floor itself. Plain silty sand, darker with depth (less
  * light gets down there).
  */
-function buildSeabed(shelves: readonly LandRect[], level: number, coasts: readonly CoastPolygon[] = []): { mesh: THREE.Mesh; dispose(): void } {
+function buildSeabed(shelves: readonly LandRect[], level: number, coasts: readonly CoastPolygon[] = [], coastLands: readonly Land[] = []): { mesh: THREE.Mesh; dispose(): void } {
   const top = level - SHELF_DEPTH;
   const floor = BayWater.seabedFloor(level);
   // Short enough that the aprons of the mainland and Harbor Key don't overlap across the channel.
@@ -181,7 +183,7 @@ function buildSeabed(shelves: readonly LandRect[], level: number, coasts: readon
     }
   }
   for (const coast of coasts) {
-    const apron = coastApronGeometryData(coast, level);
+    const apron = coastApronGeometryData(coast, level, 4, coastLands.find((l) => l.coast === coast));
     const base = positions.length / 3;
     for (const p of apron.positions) positions.push(p);
     for (const i of apron.indices) index.push(base + i);
@@ -256,7 +258,7 @@ export class BayWater {
     shoreTex.needsUpdate = true;
     this.disposables.push(shoreTex);
     const localFields = (options.coasts ?? []).map((coast) => {
-      const field = bakeLocalCoastField(coast, 512, SHORE_RANGE, level, level - FLOOR_DEPTH, { x: Math.cos(CHOP_WIND_ANGLE), z: Math.sin(CHOP_WIND_ANGLE) });
+      const field = bakeLocalCoastField(coast, 512, SHORE_RANGE, level, level - FLOOR_DEPTH, { x: Math.cos(CHOP_WIND_ANGLE), z: Math.sin(CHOP_WIND_ANGLE) }, options.coastLands?.find((l) => l.coast === coast));
       const tex = new THREE.DataTexture(field.data, field.res, field.res, THREE.RGBAFormat, THREE.UnsignedByteType);
       tex.minFilter = tex.magFilter = THREE.LinearFilter;
       tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -418,7 +420,7 @@ export class BayWater {
     this.disposables.push(this.buoys);
 
     if (quality.refraction && (options.shelves?.length || options.coasts?.length)) {
-      const seabed = buildSeabed(options.shelves ?? [], level, options.coasts);
+      const seabed = buildSeabed(options.shelves ?? [], level, options.coasts, options.coastLands);
       this.group.add(seabed.mesh);
       this.disposables.push(seabed);
     }

@@ -1,6 +1,6 @@
 # Tropical islands implementation survey
 
-Status: coordinate-independent foundation in progress, 2026-12-04. Island footprints are **not fixed**.
+Status: coordinate-independent foundation and local island builds complete, 2026-12-04. Island footprints are **not fixed**.
 
 ## Source and clearance status
 
@@ -52,6 +52,12 @@ All three local island modules were reviewed and integrated from isolated agent 
 
 Palm's initial coast mesh cost 101,252 triangles with four cave openings. Shortening ear-clip diagonals before refinement reduced it to **37,623 triangles**, including all openings (29,440 without them), while preserving the exact concave coastline and shared render/collider vertices. A Palm-specific upper-bound test protects that result. These costs still need an integrated draw and memory measurement.
 
+The Sunbreak sea mouth exposed two gameplay seams. A swimmer's floating feet start below its shallow cave sill, so the shared swim solver now queries the exact cave collision triangles for floor and roof, feels ahead of the capsule at the mouth, and rises onto the sill over several ticks. The walking solver uses the cave floor below sea level and transitions back to swimming before stepping off the sill into open water. The limestone apron now carves a local channel through a declared cave mouth; the shared seabed, client water field and refracted seabed mesh sample that same opening. A full local Simulation regression travels from the sea mouth to the dry chamber ledge and back without Fall/Climb modes or more than 0.2 m vertical movement in a tick. Both dry exits separately passed capsule traversal in both directions. This is still a local layout test, not an end-to-end network or browser pass.
+
+`BlockLayout.islandPois` is an opt-in marker list for placed islands. The map can show distinct boat-stop, dry-cave and sea-cave symbols from the translated POI anchors without marking the chamber or cache. Existing city layouts have no new markers. Final placement must supply the selected anchors after the bridge clearance survey.
+
+Palm's dry ledge now declares one local coin cache, translated with the island plan. A layout can opt into dry cache sites; the existing treasure manager sends them in the same nearby snapshot, grants the existing coin value to a walker who reaches one, and respawns it on the existing timer. An isolated Room test confirms the award and respawn. Old layouts declare no dry caches, so they add no snapshot item. Final world registration must pass Palm's placed cache site into the layout.
+
 The lead owns `packages/shared/src/world/block.ts`, `water.ts`, `physics.ts`, `swim.ts`, the island registry, server room/dog/treasure integration, client ground/water/shore/map/main integration, all end-to-end tests, baseline comparisons and branch history. The separate island workers will own only new per-island definition, view, cave and focused test modules once the shared interface passes server/two-client checks:
 
 | Worker | Reserved new modules |
@@ -64,6 +70,6 @@ All workers may add focused tests beside their owned modules. They will not chan
 
 ## Next gates
 
-1. Repeat the provisional server and browser baseline against the final committed bridge target; add real-device Low/Medium frame timing and a 30-minute resource soak.
-2. Integrate polygon terrain, water, collision and map consumers; validate old rectangular lands and cross-client/server samples.
-3. Recheck exact island/apron/pier/channel/shelf clearances and freeze the island interface before delegating builds.
+1. Wait for a committed bridge/interchange/channel target, then reconcile the island branch against its history and repeat the provisional baseline. The bridge owner's worktree remains read-only.
+2. Choose and certify actual world offsets for all three polygons, aprons, routes and boat approaches against the final shelf, airport, piers, bridge and protected cruise reserve; register placed lands, local views, map markers and the cave cache.
+3. Run boat, cave, two-client, late-join, companion, respawn, old-map and 30-minute revisit checks, with real Low/Medium GPU timing and 16-bot server comparison. Fix any budget or traversal failures before opening the final PR.

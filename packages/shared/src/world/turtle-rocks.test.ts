@@ -62,7 +62,7 @@ describe('Turtle Rocks local island', () => {
           floor(pool.x + pool.rx, pool.z), floor(pool.x - pool.rx, pool.z),
           floor(pool.x, pool.z + pool.rz), floor(pool.x, pool.z - pool.rz),
         ];
-        const waterY = turtleTerrainHeight(pool.x, pool.z) + pool.depth * 0.45;
+        const waterY = turtleTerrainHeight(pool.x, pool.z) + pool.depth * 0.55;
         expect(Math.min(...rim) - bottom, `pool at ${pool.x},${pool.z} collider depth`).toBeGreaterThanOrEqual(0.12);
         expect(waterY - bottom, `pool at ${pool.x},${pool.z} visible water`).toBeGreaterThan(0.05);
         expect(Math.min(...rim) - waterY, `pool at ${pool.x},${pool.z} wet rim`).toBeGreaterThan(0.01);

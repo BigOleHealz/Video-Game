@@ -22,6 +22,9 @@ const BY_KIND: Record<string, PoiStyle> = {
   fuel: { glyph: '⛽', colour: '#c9a227' },
   base: { glyph: '🎖️', colour: '#5b6b3a' },
   park: { glyph: '🌴', colour: '#3f8f5a' },
+  landing: { glyph: '⚓', colour: '#2f9fb3' },
+  cave: { glyph: '🕳', colour: '#aa8d69' },
+  'cave-sea': { glyph: '🌊', colour: '#3d91b2' },
 };
 const BY_ID: Record<string, PoiStyle> = {
   volleyball: { glyph: '🏐', colour: '#d1702f' },

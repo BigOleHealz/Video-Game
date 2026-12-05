@@ -1,4 +1,4 @@
-import type { Land } from './block';
+import type { DryCache, Land } from './block';
 import { coastBounds, coastProblems, sampleCoast, type CoastPolygon } from './coast-polygon';
 import { coastRouteStats, type RoutePoint } from './coast-route';
 import type { CoastLanding } from './coast-landing';
@@ -21,6 +21,7 @@ export interface TropicalIslandPlan {
   landing: CoastLanding;
   walkRoute: readonly RoutePoint[];
   pois: readonly IslandPoi[];
+  cache?: DryCache;
 }
 
 const movePoint = <T extends RoutePoint>(p: T, dx: number, dz: number): T => ({ ...p, x: p.x + dx, z: p.z + dz });
@@ -58,6 +59,7 @@ export function placeTropicalIsland(local: TropicalIslandPlan, dx: number, dz: n
     },
     walkRoute: local.walkRoute.map((p) => movePoint(p, dx, dz)),
     pois: local.pois.map((p) => movePoint(p, dx, dz)),
+    ...(local.cache ? { cache: { ...local.cache, x: local.cache.x + dx, z: local.cache.z + dz } } : {}),
   };
 }
 

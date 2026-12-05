@@ -920,6 +920,18 @@ export class Simulation {
     refillJet(p);
     // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
     const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL), low.speed);
+    // A wader leaving a submerged cave sill must float as soon as its next footfall is open water. Otherwise the
+    // generic walking floor (y=0 over the bay) would lift them through the sea surface for a tick.
+    if (p.y < WATER_LEVEL &&
+      this.physics.interiorFloorY(p.x, p.z, 0.01, PLAYER_RADIUS) > -Infinity &&
+      this.physics.interiorFloorY(next.x, next.z, 0.01, PLAYER_RADIUS) === -Infinity &&
+      !onLandOrWall(this.layout.lands, next.x, next.z, 0)) {
+      const feet = p.y;
+      startSwimming(p, next.x, next.z);
+      p.y = feet;
+      this.physics.placeCharacter(id, p.x, p.y, p.z);
+      return;
+    }
     // Standing on a casino turntable: carried round with it (the walk is on top of the turn).
     const table = Math.abs(p.y - TURNTABLE.height) < 0.05 ? turntableAt(p.x, p.z) : undefined;
     const carried = table ? turnOnTable(table, p.x, p.z, dt) : undefined;
@@ -937,7 +949,7 @@ export class Simulation {
     p.z = resolved.z;
     p.yaw = next.yaw;
     // Down a beach until it's deep enough to swim.
-    if (wadeIntoSwim(p, this.layout.lands)) {
+    if (wadeIntoSwim(p, this.layout.lands, this.physics)) {
       this.physics.placeCharacter(id, p.x, p.y, p.z);
       return;
     }

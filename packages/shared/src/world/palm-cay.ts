@@ -1,6 +1,7 @@
 import { sampleCoast, type CoastPolygon } from './coast-polygon';
 import type { TropicalIslandPlan } from './tropical-island';
-import { SUNBREAK_CAVE_MESH, SUNBREAK_DRY_ENTRY, SUNBREAK_NORTH_EXIT, SUNBREAK_SEA_MOUTH, SUNBREAK_TERRAIN_CUTOUTS } from '../sunbreak-caves';
+import { SUNBREAK_CACHE, SUNBREAK_CAVE_MESH, SUNBREAK_DRY_ENTRY, SUNBREAK_NORTH_EXIT, SUNBREAK_SEA_MOUTH, SUNBREAK_TERRAIN_CUTOUTS } from '../sunbreak-caves';
+import { TreasureKind } from '../reef';
 
 /** The crescent bends around a sheltered west-facing pocket. All coordinates are local metres. */
 export const PALM_CAY_COAST: CoastPolygon = { vertices: [
@@ -65,4 +66,5 @@ export const PALM_CAY: TropicalIslandPlan = {
     { id: 'sunbreak-sea-mouth', label: 'Sunbreak sea mouth', kind: 'cave-sea', ...SUNBREAK_SEA_MOUTH },
     { id: 'palm-cay-rise', label: 'Palm Cay rise', kind: 'viewpoint', x: 226, z: 80 },
   ],
+  cache: { ...SUNBREAK_CACHE, kind: TreasureKind.Coins },
 };

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, decode, encode, initPhysics, MAX_HEALTH, MessageType, MoveMode, onLandOrWall, REEF, seabedY, startSwimming, SWIM_DRAFT, TREASURE_ACTIVE, TREASURE_RESPAWN_TICKS, TREASURE_VALUES, TREASURE_VIEW, treasureSpots, TreasureKind, WATER_LEVEL, insideWreck, wreckFloorY, WRECK_TREASURE_ACTIVE, WRECK_TREASURE_SPOTS, DEEP_WRECK_SITE } from '@game/shared';
+import { CITY, decode, encode, initPhysics, MAX_HEALTH, MessageType, MoveMode, onLandOrWall, PALM_CAY, REEF, seabedY, startSwimming, SWIM_DRAFT, TREASURE_ACTIVE, TREASURE_RESPAWN_TICKS, TREASURE_VALUES, TREASURE_VIEW, treasureSpots, TreasureKind, WATER_LEVEL, insideWreck, wreckFloorY, WRECK_TREASURE_ACTIVE, WRECK_TREASURE_SPOTS, DEEP_WRECK_SITE } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -25,6 +25,30 @@ function swimTo(me: { x: number; y: number; z: number; mode?: number }, x: numbe
 }
 
 describe('reef treasure', () => {
+  it('uses the existing nearby snapshot and cash award for the dry Sunbreak cache', () => {
+    const layout = {
+      ...CITY,
+      lands: [PALM_CAY.land],
+      dryCaches: [PALM_CAY.cache!],
+      spawn: { x: PALM_CAY.cache!.x + 4, z: PALM_CAY.cache!.z, yaw: 0 },
+    };
+    const room = new Room(layout, { police: false, traffic: 0, peds: 0, cruisers: false });
+    const player = room.addPlayer();
+    const site = PALM_CAY.cache!;
+    const cache = room.treasuresFor(player.id).find((t) => t.x === site.x && t.z === site.z);
+    expect(cache).toMatchObject(site);
+    room.sim.setPlayer(player.id, { x: site.x + 3, y: site.y - 0.7, z: site.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    room.treasure.step(1);
+    expect(room.economy.cash(player.id)).toBe(0);
+    room.sim.setPlayer(player.id, { x: site.x, y: site.y - 0.7, z: site.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    room.treasure.step(2);
+    expect(room.economy.cash(player.id)).toBe(TREASURE_VALUES[TreasureKind.Coins]);
+    expect(room.treasure.list().some((t) => t.id === cache!.id)).toBe(false);
+    room.sim.setPlayer(player.id, { x: site.x + 3, y: site.y - 0.7, z: site.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    room.treasure.step(2 + TREASURE_RESPAWN_TICKS);
+    expect(room.treasure.list().some((t) => t.x === site.x && t.z === site.z)).toBe(true);
+    room.dispose();
+  });
   it('lies on the reef bottom, under water and clear of the quay', () => {
     const spots = treasureSpots(CITY.lands);
     expect(spots).toHaveLength(16);

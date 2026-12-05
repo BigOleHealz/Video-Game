@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sampleCoast, type CoastPolygon } from '@game/shared';
+import { PALM_CAY, sampleCoast, seabedY, WATER_LEVEL, type CoastPolygon } from '@game/shared';
 import { bakeLocalCoastField, localCoastDistance, SHORE_SUBSTRATE } from './coast-field';
 
 const cove: CoastPolygon = { vertices: [
@@ -33,5 +33,18 @@ describe('local coast field', () => {
     expect(rock[2]).toBe(SHORE_SUBSTRATE.limestone);
     expect(sand[2]).toBe(SHORE_SUBSTRATE.sand);
     expect(rock[3]).toBe(255);
+  });
+
+  it('bakes the Palm sea-mouth channel to the same bottom depth as swimming physics', () => {
+    const field = bakeLocalCoastField(PALM_CAY.land.coast!, 512, 40, WATER_LEVEL, WATER_LEVEL - 9,
+      { x: 1, z: 0 }, PALM_CAY.land);
+    const i = Math.floor(((430.4 - field.x0) / field.size) * field.res);
+    const j = Math.floor(((128 - field.z0) / field.size) * field.res);
+    const x = field.x0 + (i + 0.5) * field.size / field.res;
+    const z = field.z0 + (j + 0.5) * field.size / field.res;
+    expect(sampleCoast(PALM_CAY.land.coast!, x, z).distance).toBeGreaterThan(0);
+    const depth = field.data[(j * field.res + i) * 4 + 1]! * 15 / 255;
+    expect(Math.abs(depth - (WATER_LEVEL - seabedY([PALM_CAY.land], x, z)))).toBeLessThan(0.1);
+    expect(depth).toBeGreaterThan(0.5);
   });
 });

@@ -4,7 +4,7 @@
  */
 import { sampleCoast, type CoastPolygon } from './coast-polygon';
 import type { CoastMouth } from './coast-cliff';
-import type { StaticTriangleMesh } from './tropical-island';
+import type { IslandPoi, StaticTriangleMesh } from './tropical-island';
 
 export type FootprintKind = 'tower' | 'hero' | 'bank' | 'club' | 'casino' | 'garage' | 'storefront' | 'cafe' | 'apartments' | 'house' | 'market' | 'fuel' | 'beachclub' | 'base';
 
@@ -81,6 +81,9 @@ export interface Land extends Bounds {
   piled?: boolean;
 }
 
+/** A fixed, dry cache that uses the existing treasure snapshot and cash award flow. */
+export interface DryCache { x: number; y: number; z: number; kind: 0 | 1 | 2 }
+
 /** Bounds are a cheap rejection only when a coast is present. */
 export function landContains(l: Land, x: number, z: number): boolean {
   if (x < l.west || x > l.east || z < l.north || z > l.south) return false;
@@ -105,6 +108,10 @@ export interface BlockLayout {
   bounds: Bounds;
   /** The ground itself. Everything else (roads, buildings, people) stands on one of these. */
   lands: Land[];
+  /** Placed island markers selected for the map; local cave chambers and caches stay unmarked. */
+  islandPois?: readonly IslandPoi[];
+  /** Optional dry treasure spots; absent from old city layouts and snapshots until a player is nearby. */
+  dryCaches?: readonly DryCache[];
   roads: Road[];
   sidewalk: number;
   buildings: Footprint[];

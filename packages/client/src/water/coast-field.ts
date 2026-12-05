@@ -1,4 +1,4 @@
-import { coastApronAtDistance, coastBounds, sampleCoast, type CoastPolygon } from '@game/shared';
+import { coastApronAtDistance, coastApronForLand, coastBounds, sampleCoast, type CoastPolygon, type Land } from '@game/shared';
 
 /** RGBA: shore distance, bottom depth, shore substrate, windward exposure. Generated on island approach. */
 export interface LocalCoastField {
@@ -15,7 +15,7 @@ export const SHORE_SUBSTRATE = { sand: 0, limestone: 128, mangrove: 255 } as con
 /** A local field resolves irregular coves that the whole-world 512² shore texture cannot. */
 export function bakeLocalCoastField(
   coast: CoastPolygon, res: number, range: number, waterLevel: number, ordinaryBedY: number,
-  wind: { x: number; z: number },
+  wind: { x: number; z: number }, land?: Land,
 ): LocalCoastField {
   if (!Number.isInteger(res) || res < 16) throw new Error('local shore resolution must be an integer at least 16');
   if (!(range > 0)) throw new Error('local shore range must be positive');
@@ -31,7 +31,7 @@ export function bakeLocalCoastField(
     for (let i = 0; i < res; i++) {
       const x = x0 + ((i + 0.5) / res) * size;
       const shore = sampleCoast(coast, x, z);
-      const y = coastApronAtDistance(shore.edge, shore.distance, waterLevel, ordinaryBedY);
+      const y = land ? coastApronForLand(land, x, z, waterLevel, ordinaryBedY) : coastApronAtDistance(shore.edge, shore.distance, waterLevel, ordinaryBedY);
       const depth = Math.max(0, Math.min(15, waterLevel - (y ?? waterLevel)));
       const exposure = Math.max(0, (shore.nx * wind.x + shore.nz * wind.z) / windLength);
       const k = (j * res + i) * 4;
