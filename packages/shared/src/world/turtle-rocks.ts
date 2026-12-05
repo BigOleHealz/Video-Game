@@ -206,12 +206,14 @@ function planReefStones(): Stone[] {
     for (let d = 0; d < len; d += 2.8 + rng.next() * 1.4) {
       const side = (rng.next() - 0.5) * 1.4;
       const [x, z] = [sp.a[0] + (ex / len) * d + (ez / len) * side, sp.a[1] + (ez / len) * d - (ex / len) * side];
-      const jagged = rng.next() < 0.7;
-      const kind = jagged ? StoneKind.Jagged : StoneKind.Blocks;
-      const scale = jagged ? 1.5 + rng.next() * 0.9 : 1.2 + rng.next() * 0.6;
+      // The broken blocks lying along the spur make its ridge, with rounder boulders between (the jagged beach rock's
+      // sharp facets read as low-poly under water, so it stays on the shore).
+      const blocks = rng.next() < 0.7;
+      const kind = blocks ? StoneKind.Blocks : StoneKind.Boulder;
+      const scale = blocks ? 1.3 + rng.next() * 0.7 : 1.6 + rng.next() * 0.8;
       // Sunk so its top stands about SPUR_RISE over the sand.
       const top = STONE_SIZE[kind]!.h * scale;
-      out.push({ kind, x, z, y: cayBankY(x, z) + SPUR_RISE * (0.85 + rng.next() * 0.3) - top, yaw: along + (jagged ? 0 : Math.PI / 2) + (rng.next() - 0.5) * 0.6, scale, shore: false });
+      out.push({ kind, x, z, y: cayBankY(x, z) + SPUR_RISE * (0.85 + rng.next() * 0.3) - top, yaw: along + (blocks ? Math.PI / 2 : 0) + (rng.next() - 0.5) * 0.6, scale, shore: false });
     }
   }
   return out;

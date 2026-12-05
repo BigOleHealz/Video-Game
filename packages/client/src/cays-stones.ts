@@ -41,8 +41,8 @@ function stoneMaterial(src: THREE.MeshStandardMaterial, own: number): THREE.Mesh
   // Down on the reef's spurs: olive algal turf and patches of pink coralline crust over the rock.
   const turfN = mx_noise_float(vec2(p.x.mul(1.3).add(p.y), p.z.mul(1.3)));
   const fine = mx_noise_float(vec2(p.x.mul(6.5), p.z.mul(6.5).add(p.y.mul(6.5))));
-  const turf = mix(mix(vec3(0.12, 0.13, 0.065), vec3(0.2, 0.17, 0.1), smoothstep(-0.3, 0.4, turfN)), vec3(0.3, 0.19, 0.2), smoothstep(0.55, 0.75, turfN).mul(0.6));
-  col = mix(col, turf.mul(lum.mul(0.6).add(0.7)).mul(fine.mul(0.25).add(1)), smoothstep(WATER_LEVEL - 0.6, WATER_LEVEL - 1.4, p.y).mul(0.85));
+  const turf = mix(mix(vec3(0.16, 0.15, 0.06), vec3(0.3, 0.23, 0.1), smoothstep(-0.3, 0.4, turfN)), vec3(0.42, 0.24, 0.26), smoothstep(0.55, 0.75, turfN).mul(0.7));
+  col = mix(col, turf.mul(lum.mul(0.6).add(0.7)).mul(fine.mul(0.25).add(1)), smoothstep(WATER_LEVEL - 0.6, WATER_LEVEL - 1.4, p.y));
   m.colorNode = col;
   m.roughnessNode = mix(float(0.93), float(0.4), wet);
   if (src.normalMap) m.normalNode = normalMap(texture(src.normalMap, uv()), vec2(1, 1));

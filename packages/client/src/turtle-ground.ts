@@ -80,7 +80,7 @@ export function turtleGroundMaterial(
 
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   m.colorNode = col;
-  m.roughnessNode = mix(mix(float(0.97), float(0.93), w.z.div(total)), float(0.45), wet);
+  m.roughnessNode = mix(mix(float(0.97), float(0.93), w.z.div(total)), float(0.72), wet);
   m.normalNode = normalMap(relief, vec2(w.z.div(total).mul(1.4)));
   m.name = 'cay-ground-ironshore';
   return { material: m, maps: { color: [near, far, farther], normal: relief } };

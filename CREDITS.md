@@ -1899,7 +1899,7 @@ https://sketchfab.com/3d-models/c50a85dbe71a43c89313ca92650b2c02
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Turtle Rocks' shore outcrops and the spurs of its snorkel reef (packages/client/src/cays-stones.ts). The photoscan's sand disc is cut away, the rest decimated to about 1,200 triangles, welded and given normals by tools/assets/src/import-model.ts; the colour is graded to grey limestone in the shader.
+Turtle Rocks' shore outcrops (packages/client/src/cays-stones.ts). The photoscan's sand disc is cut away, the rest decimated to about 1,200 triangles, welded and given normals by tools/assets/src/import-model.ts; the colour is graded to grey limestone in the shader.
 
 ## cays/rock-blocks
 
@@ -1908,7 +1908,7 @@ https://polyhaven.com/a/namaqualand_boulder_02
 Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
-Blocky shore rocks on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF decimated to about 1,000 triangles by tools/assets/src/import-model.ts.
+Blocky shore rocks on Turtle Rocks and the spurs of its snorkel reef (packages/client/src/cays-stones.ts). 1k glTF decimated to about 1,000 triangles by tools/assets/src/import-model.ts.
 
 ## cays/rock-boulder
 
