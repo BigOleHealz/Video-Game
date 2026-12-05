@@ -19,6 +19,9 @@ describe('asset manifest helpers', () => {
   it('gives people a third LOD with quarter-size textures for the Low tier', () => {
     expect(modelLodRatios('characters/civilian-1', 9000)).toEqual([1, 0.4, 0.4]);
     expect(modelLodRatios('props/bench', 9000)).toHaveLength(2);
+    // And the street furniture a lighter one for Low, small as it is.
+    expect(modelLodRatios('props/street/parking-meter', 1999)).toEqual([1, 0.3]);
+    expect(modelLodRatios('props/street/bench', 630)).toEqual([1]);
     expect(lodTextureSize('characters/civilian-1', 1, 2048)).toBe(1024);
     expect(lodTextureSize('characters/civilian-1', 2, 2048)).toBe(512);
     expect(lodTextureSize('cars/x', 2, 2048)).toBe(256);

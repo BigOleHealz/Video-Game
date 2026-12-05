@@ -797,7 +797,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The fixed highway to Isla Larga: near cells in full, a squeezed proxy for the rest of its length.
     if (layout.highways?.length) {
       highway = new HighwayView({ asphalt: kit.material('asphalt'), concrete: kit.material('concrete') }, (x, z) => seabedY(layout.lands, x, z), NEAR_RANGE[profile.tier]);
-      highway.update(layout.spawn.x, layout.spawn.z);
+      // Every cell is left showing for the load's pipeline warm-up and the first frames (HighwayView.warm), so all of it
+      // is on the GPU from the start; the frame loop then shows only the near ones.
       world.scene.add(highway.group);
       disposers.push(() => highway?.dispose());
     }
@@ -1810,7 +1811,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const firstSignal = sim.props.props.findIndex((p) => p.kind === PropKind.Signal);
   const firstPalm = sim.props.props.findIndex((p) => p.kind === PropKind.Palm);
   /** Bins, hydrants, meters, benches and café tables on the sidewalks (sourced models, loaded after the first download). */
-  const streetFurniture = new StreetFurnitureView(sim.props.props, profile.furnitureRange, profile.propShadows);
+  const streetFurniture = new StreetFurnitureView(sim.props.props, profile.furnitureRange, profile.propShadows, profile.tier === 'low' ? 1 : 0);
   // Into the scene once its models are in and its pipelines built (StreetFurnitureView.load).
   const showFurniture = async (group: THREE.Group, into: THREE.Object3D = world.scene): Promise<void> => {
     await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));

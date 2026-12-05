@@ -44,7 +44,10 @@ describe('highway view', () => {
   it('shows only the cells near the camera and frees everything it built', () => {
     const mat = () => new THREE.MeshStandardNodeMaterial();
     const view = new HighwayView({ asphalt: mat(), concrete: mat() }, flatSeabed, 300);
+    // The first few frames draw every cell, so each is on the GPU from the start.
     view.update(43, -9);
+    expect(view.visibleCells()).toBeGreaterThan(5);
+    for (let i = 0; i < 3; i++) view.update(43, -9);
     expect(view.visibleCells()).toBe(1);
     view.update(2500, -9);
     expect(view.visibleCells()).toBeGreaterThanOrEqual(1);

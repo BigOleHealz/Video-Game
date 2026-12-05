@@ -18,6 +18,8 @@ import {
  */
 
 const CELL = 600;
+/** Frames every cell is drawn after the view is built (see HighwayView.warm). */
+const WARM_FRAMES = 3;
 /** Stations along the deck (m): the profile's vertical curves are 8.2 km, so a 12 m chord is a millimetre off. */
 const STEP = 12;
 /** The girder's cross-section: deck slab, cantilevers and the box under them (from each carriageway's edges in). */
@@ -304,7 +306,7 @@ function signSheet(): THREE.CanvasTexture | null {
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 512;
-  const g = c.getContext('2d');
+  const g = typeof c.getContext === 'function' ? c.getContext('2d') : null;
   if (!g) return null;
   // Speed limit: white, black border and text, 256 x 320.
   g.fillStyle = '#f4f4ef';
@@ -446,6 +448,11 @@ export class HighwayView {
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
   private readonly nearCut = uniform(0);
+  /**
+   * Updates left that draw every cell: each one's buffers go up to the GPU with the first frames, not when the camera
+   * first nears it minutes in (a hitch, and what the soak would read as growth), as the street furniture does.
+   */
+  private warm = WARM_FRAMES;
   private readonly haze = uniform(HAZE_DAY_COLOR.clone());
   /** Triangles in the far proxy (for the perf report). */
   readonly proxyTriangles: number;
@@ -514,6 +521,12 @@ export class HighwayView {
 
   /** Once a frame: near cells on within range of the camera, the proxy cut back to match. */
   update(cameraX: number, cameraZ: number): void {
+    if (this.warm > 0) {
+      this.warm--;
+      for (const c of this.cells) c.group.visible = true;
+      this.nearCut.value = 1e9;
+      return;
+    }
     let cut = Infinity;
     for (const c of this.cells) {
       const dx = cameraX < c.x0 ? c.x0 - cameraX : cameraX > c.x1 ? cameraX - c.x1 : 0;

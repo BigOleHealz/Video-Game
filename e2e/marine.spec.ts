@@ -51,14 +51,17 @@ test('walks off the promenade into the bay, swims to a cruiser, boards it and sa
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
 
   // The first cruiser is moored bow east off the south seawall, near its east end (the mainland's edges are x = 43
-  // and z = 76).
+  // and z = 76; the spawn is on avenue 0's east sidewalk at z 36).
   const boat = (await game(page, (g) => g.vehicles.find((v) => v.model === 1)))!;
   expect(boat).toBeTruthy();
 
-  // East to the promenade's seawall just short of the corner, and over it: pushing against the parapet vaults it.
+  // Down the spawn's sidewalk to the last cross street (z 61), along it to the bayfront promenade (east of x 37),
+  // then over the seawall: pushing against the parapet vaults it.
   await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
-  await expect.poll(async () => { await steer(page, 60, boat.z - 4); return (await game(page, (g) => g.self))!.mode ?? 0; }, { timeout: 90_000, intervals: [100] }).toBe(MODE_SWIM);
+  await expect.poll(() => steer(page, 6.5, 61), { timeout: 60_000, intervals: [100] }).toBeLessThan(2);
+  await expect.poll(() => steer(page, 40, 61), { timeout: 60_000, intervals: [100] }).toBeLessThan(2);
+  await expect.poll(async () => { await steer(page, 60, 70); return (await game(page, (g) => g.self))!.mode ?? 0; }, { timeout: 90_000, intervals: [100] }).toBe(MODE_SWIM);
   await game(page, (g) => g.press('ShiftLeft', false));
 
   // Round the corner clear of her bow, alongside her starboard (open water) side, then climb aboard.
