@@ -146,7 +146,8 @@ function signTexture(name: string): THREE.Texture | null {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 160;
-  const g = canvas.getContext('2d');
+  // A test's stand-in document may hand back a canvas with no 2D context at all.
+  const g = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
   if (!g) return null;
   g.fillStyle = '#6b5640';
   g.fillRect(0, 0, 512, 160);
