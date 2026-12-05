@@ -11,23 +11,21 @@ import type { QualityTier } from './quality';
  * ridge, and the wade's marker posts and sign. Drawn inside the key's near group (cays-view.ts), so it shows and hides
  * with the key's ground.
  *
- * The mangroves are the red-mangrove model (Sketchfab, CC BY: arched prop roots, leaf cards), instanced, by distance
- * from the camera: the full tree near, its lighter LOD further, and past that only a canopy card (the scrub-cards
- * thickets, tinted to the glossy dark green of red mangrove leaves) standing in for the crown. Each set is rebuilt only
- * when the camera has moved or turned enough, and only trees in view are drawn.
+ * The mangroves are built from a detailed Sketchfab red mangrove (CC BY, tools/assets/src/make-red-mangrove.ts):
+ * its modelled trunk, prop roots and branches (red-mangrove), and its real foliage baked into a billboard cloud of
+ * leaf-cluster cards (red-mangrove-crown). Instanced, by distance from the camera: the bark at LOD0 and the crown near,
+ * the bark's LOD1 and the crown further, and past that the whole tree baked onto three crossed cards and a top card.
+ * Each set is rebuilt only when the camera has moved or turned enough, and only trees in view are drawn.
  */
 
 export const MANGROVE_MODEL = 'cays/red-mangrove';
-const SCRUB_MODEL = 'cays/scrub-cards';
+export const MANGROVE_CROWN_MODEL = 'cays/red-mangrove-crown';
 
-/**
- * Full tree within `near` (m); within `mid` the lighter LOD's roots and trunk only (its crown card is the foliage at that
- * range); past it the crown card alone.
- */
-export const MANGROVE_LOD = { low: { near: 22, mid: 60 }, medium: { near: 45, mid: 115 }, high: { near: 70, mid: 180 } } as const;
+/** Bark LOD0 and the crown within `near` (m); bark LOD1 and the crown within `mid`; past it the far cards. */
+export const MANGROVE_LOD = { low: { near: 14, mid: 34 }, medium: { near: 22, mid: 44 }, high: { near: 40, mid: 90 } } as const;
 
-/** The canopy card's size at scale 1 (m): wide and low, so neighbouring crowns run together into one canopy. */
-const CROWN = { width: 7.6, bottom: 1.9, top: 6.8 } as const;
+/** Each tree is drawn a little wider and lower than the model (a fringe mangrove's crown spreads over the water). */
+const SPREAD = { across: 1.22, up: 0.86 } as const;
 
 interface Part {
   mesh: THREE.InstancedMesh;
@@ -56,16 +54,23 @@ function massNormal() {
   return cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.mul(0.6).add(positionViewDirection.mul(0.8)).normalize();
 }
 
-/** The mangrove's leaves: glossy dark green over the model's own atlas, alpha-tested. */
-function leafMaterial(map: THREE.Texture | null): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.62, metalness: 0 });
+/**
+ * The crown's and far cards' leaves: the baked atlas, toned to red mangrove's dark glossy green, alpha-tested, lit as
+ * one mass, and faded out as a card turns edge-on (a cluster card seen side-on is a line).
+ */
+function crownMaterial(map: THREE.Texture | null, name: string, cluster: boolean): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.82, metalness: 0 });
   if (map) {
-    m.colorNode = texture(map, uv()).rgb.mul(vec3(0.82, 0.95, 0.72));
+    m.colorNode = texture(map, uv()).rgb.mul(vec3(0.4, 0.52, 0.3));
+    const facing = abs(normalViewGeometry.dot(positionViewDirection));
     // (A colour node carries no alpha: the cut-out comes from the atlas's own.)
-    m.opacityNode = texture(map, uv()).a;
+    m.opacityNode = texture(map, uv()).a.mul(smoothstep(0.06, 0.28, facing));
   }
-  m.normalNode = massNormal();
-  m.name = 'mangrove-leaves';
+  // Each card faces out of the crown where its leaves are, so its own normal shades the crown like a mass (lit side,
+  // shadowed side) without turning black from behind; the mass term keeps it soft.
+  // (The far cards are crossed through the trunk: their own normals mean nothing, so they're lit as one mass.)
+  m.normalNode = cluster ? normalViewGeometry.mul(0.75).add(massNormal().mul(0.5)).normalize() : massNormal();
+  m.name = name;
   return m;
 }
 
@@ -73,25 +78,12 @@ function leafMaterial(map: THREE.Texture | null): THREE.MeshStandardNodeMaterial
 function barkMaterial(src: THREE.MeshStandardMaterial | undefined): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ map: src?.map ?? null, normalMap: src?.normalMap ?? null, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   const tide = smoothstep(WATER_LEVEL + 0.55, WATER_LEVEL + 0.05, positionWorld.y);
-  const bark = src?.map ? texture(src.map, uv()).rgb.mul(vec3(0.95, 0.9, 0.85)) : vec3(0.26, 0.22, 0.17);
+  // The source's bark is a pale grey; red mangrove's roots and trunk are a warm grey-brown.
+  const bark = src?.map ? texture(src.map, uv()).rgb.mul(vec3(0.36, 0.26, 0.17)) : vec3(0.26, 0.22, 0.17);
   // Wet, algae-dark roots below the tide line (and a muddy stain a little above it).
   m.colorNode = mix(bark, bark.mul(vec3(0.32, 0.33, 0.25)), tide);
   m.roughnessNode = mix(float(0.9), float(0.4), tide);
   m.name = 'mangrove-bark';
-  return m;
-}
-
-/** The far canopy card: the scrub atlas, fading out edge-on, lit as one mass (cays-flora.ts's scrub material). */
-function cardMaterial(map: THREE.Texture | null): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, metalness: 0 });
-  if (map) {
-    const facing = abs(normalViewGeometry.dot(positionViewDirection));
-    m.opacityNode = texture(map, uv()).a.mul(smoothstep(0.12, 0.45, facing));
-    // Red mangrove's leaves: darker and bluer green than the dry scrub the atlas was baked from.
-    m.colorNode = texture(map, uv()).rgb.mul(vec3(0.58, 0.8, 0.52));
-  }
-  m.normalNode = massNormal();
-  m.name = 'mangrove-canopy-card';
   return m;
 }
 
@@ -268,13 +260,11 @@ export class MangroveKeyView {
   private readonly owned: { dispose(): void }[] = [];
   private readonly stands = mangroveStands();
   private readonly base: THREE.Matrix4[];
-  private readonly crown: THREE.Matrix4[];
   private readonly spheres: THREE.Sphere[];
   private near: Part[] = [];
   private mid: Part[] = [];
   private far: Part[] = [];
   private readonly sets = { near: [] as number[], mid: [] as number[], far: [] as number[] };
-  private readonly crowns: number[] = [];
   private readonly lastEye = new THREE.Vector3(Infinity, 0, 0);
   private readonly lastLook = new THREE.Vector3();
   private readonly frustum = new THREE.Frustum();
@@ -296,8 +286,7 @@ export class MangroveKeyView {
     this.lod = MANGROVE_LOD[tier];
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
-    this.base = this.stands.map((t) => new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.yaw).clone(), new THREE.Vector3(t.scale, t.scale, t.scale)));
-    this.crown = this.stands.map((t) => new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y + CROWN.bottom * t.scale, t.z), q.setFromAxisAngle(up, t.yaw + 1).clone(), new THREE.Vector3(t.scale, t.scale, t.scale)));
+    this.base = this.stands.map((t) => new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.yaw).clone(), new THREE.Vector3(t.scale * SPREAD.across, t.scale * SPREAD.up, t.scale * SPREAD.across)));
     this.spheres = this.stands.map((t) => new THREE.Sphere(new THREE.Vector3(t.x, t.y + 3.5 * t.scale, t.z), 4.6 * t.scale));
   }
 
@@ -348,64 +337,51 @@ export class MangroveKeyView {
 
   private async loadTrees(): Promise<void> {
     const a = this.assets;
-    if (!a || !a.has(MANGROVE_MODEL)) return;
-    const get = (id: string, lod: number) => (a.has(id) ? a.gltf(id, lod).catch(() => null) : Promise.resolve(null));
-    const [full, light, cards] = await Promise.all([get(MANGROVE_MODEL, 0), get(MANGROVE_MODEL, 1), get(SCRUB_MODEL, 0)]);
-    if (this.disposed) return;
-    let leaves: THREE.MeshStandardNodeMaterial | null = null;
-    let bark: THREE.MeshStandardNodeMaterial | null = null;
-    const tree = (model: GLTF | null, into: Part[], shadows: boolean, name: string, withLeaves = true) => {
-      if (!model) return;
+    if (!a || !a.has(MANGROVE_MODEL) || !a.has(MANGROVE_CROWN_MODEL)) return;
+    const get = (id: string, lod: number) => a.gltf(id, lod).catch(() => null);
+    const [full, light, crowns] = await Promise.all([get(MANGROVE_MODEL, 0), get(MANGROVE_MODEL, 1), get(MANGROVE_CROWN_MODEL, 0)]);
+    if (this.disposed || !full || !crowns) return;
+    const meshes = (model: GLTF) => {
       model.scene.updateMatrixWorld(true);
+      const out: THREE.Mesh[] = [];
       model.scene.traverse((o) => {
-        const src = o as THREE.Mesh;
-        if (!src.isMesh) return;
-        const mat = src.material as THREE.MeshStandardMaterial;
-        const leafy = mat.alphaTest > 0 || mat.transparent || /lea/i.test(mat.name);
-        if (leafy && !withLeaves) return;
-        if (leafy) leaves ??= this.own(leafMaterial(mat.map));
-        else bark ??= this.own(barkMaterial(mat));
-        const inst = new THREE.InstancedMesh(src.geometry, leafy ? leaves! : bark!, this.stands.length);
-        inst.name = `${name}-${leafy ? 'leaves' : 'bark'}`;
-        inst.count = 0;
-        inst.frustumCulled = false;
-        inst.castShadow = shadows;
-        inst.receiveShadow = true;
-        into.push({ mesh: inst, src: src.matrixWorld.clone() });
-        this.group.add(inst);
-        this.owned.push(inst);
+        if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh);
       });
+      return out;
     };
-    tree(full, this.near, this.shadows, 'mangrove-near');
-    tree(light ?? full, this.mid, this.shadows && this.tier !== 'low', 'mangrove-mid', false);
-    if (cards) {
-      cards.scene.updateMatrixWorld(true);
-      const kinds: THREE.Mesh[] = [];
-      cards.scene.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) kinds.push(o as THREE.Mesh);
-      });
-      kinds.sort((p, q) => p.name.localeCompare(q.name));
-      const first = kinds[0];
-      if (first) {
-        const mat = this.own(cardMaterial((first.material as THREE.MeshStandardMaterial).map));
-        // One card kind for every far crown, fitted to the crown's size.
-        const box = new THREE.Box3().setFromBufferAttribute(first.geometry.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(first.matrixWorld);
-        const size = box.getSize(new THREE.Vector3());
-        const fit = new THREE.Matrix4().makeScale(CROWN.width / Math.max(size.x, size.z), (CROWN.top - CROWN.bottom) / size.y, CROWN.width / Math.max(size.x, size.z)).multiply(new THREE.Matrix4().makeTranslation(0, -box.min.y, 0)).multiply(first.matrixWorld);
-        const inst = new THREE.InstancedMesh(first.geometry, mat, this.stands.length);
-        inst.name = 'mangrove-far-crowns';
-        inst.count = 0;
-        inst.frustumCulled = false;
-        inst.receiveShadow = true;
-        this.far.push({ mesh: inst, src: fit });
-        this.group.add(inst);
-        this.owned.push(inst);
+    const parts = meshes(crowns);
+    const crown = parts.find((m) => /crown/.test(m.name) && !/far/.test(m.name)) ?? parts[0];
+    const far = parts.find((m) => /far/.test(m.name));
+    const atlas = ((crown ?? far)?.material as THREE.MeshStandardMaterial | undefined)?.map ?? null;
+    const leaves = this.own(crownMaterial(atlas, 'mangrove-crown', true));
+    const farLeaves = this.own(crownMaterial(atlas, 'mangrove-far', false));
+    let bark: THREE.MeshStandardNodeMaterial | null = null;
+    const instance = (src: THREE.Mesh, mat: THREE.Material, into: Part[], name: string, shadows: boolean) => {
+      const inst = new THREE.InstancedMesh(src.geometry, mat, this.stands.length);
+      inst.name = name;
+      inst.count = 0;
+      inst.frustumCulled = false;
+      inst.castShadow = shadows;
+      inst.receiveShadow = true;
+      into.push({ mesh: inst, src: src.matrixWorld.clone() });
+      this.group.add(inst);
+      this.owned.push(inst);
+      return inst;
+    };
+    const tree = (model: GLTF, into: Part[], name: string, shadows: boolean) => {
+      for (const src of meshes(model)) {
+        bark ??= this.own(barkMaterial(src.material as THREE.MeshStandardMaterial));
+        instance(src, bark, into, `${name}-bark`, shadows);
       }
-    }
+      if (crown) instance(crown, leaves, into, `${name}-crown`, shadows);
+    };
+    tree(full, this.near, 'mangrove-near', this.shadows);
+    tree(light ?? full, this.mid, 'mangrove-mid', this.shadows && this.tier !== 'low');
+    if (far) instance(far, farLeaves, this.far, 'mangrove-far', false);
     // A little variety in the leaves' green from tree to tree.
     const c = new THREE.Color();
     for (const part of [...this.near, ...this.mid, ...this.far]) {
-      if (part.mesh.material !== leaves && !part.mesh.name.includes('crowns')) continue;
+      if (part.mesh.material !== leaves && part.mesh.material !== farLeaves) continue;
       for (let i = 0; i < this.stands.length; i++) part.mesh.setColorAt(i, c.setRGB(0.88 + ((i * 37) % 17) / 70, 0.92 + ((i * 53) % 13) / 90, 0.85 + ((i * 29) % 11) / 70));
     }
     this.dirty = true;
@@ -443,11 +419,7 @@ export class MangroveKeyView {
     };
     write(sets.near, this.near, this.base);
     write(sets.mid, this.mid, this.base);
-    // Every tree in view gets its crown card: past `mid` it is the tree, nearer it fills out the model's open crown to
-    // the dense, rounded canopy of a real red mangrove.
-    this.crowns.length = 0;
-    this.crowns.push(...sets.near, ...sets.mid, ...sets.far);
-    write(this.crowns, this.far, this.crown);
+    write(sets.far, this.far, this.base);
     this.drawn.near = sets.near.length;
     this.drawn.mid = sets.mid.length;
     this.drawn.far = sets.far.length;

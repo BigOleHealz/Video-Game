@@ -23,7 +23,7 @@ export interface MangroveStand {
 }
 
 /** The tree's height at scale 1 (m): the model's top of canopy (assets/models/cays/red-mangrove.glb). */
-export const MANGROVE_HEIGHT = 7;
+export const MANGROVE_HEIGHT = 7.5;
 /**
  * The trunk and the dense heart of its prop roots: the collider's radius at scale 1, and how high it stands (up into the
  * crown, so its top isn't a ledge to stand on over the roots).
