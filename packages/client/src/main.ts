@@ -67,6 +67,7 @@ import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
+import { FarLayers } from './far-layers';
 import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
@@ -639,7 +640,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
   const skyline = new Skyline({ rows: profile.skylineRows, fill: profile.skylineFill });
   world.scene.add(skyline.mesh);
-  disposers.push(() => skyline.dispose(), () => smallCull.dispose());
+  // Everything squeezed past the far plane: hidden under water (far-layers.ts).
+  const farLayers = new FarLayers();
+  farLayers.add(skyline.mesh);
+  disposers.push(() => skyline.dispose(), () => smallCull.dispose(), () => farLayers.dispose());
   let streamer: CellStreamer | null = null;
   /** Rebuilds the cells whose towers were damaged or rebuilt since the last call (set up with the kit). */
   let reloadCells = (): void => {};
@@ -811,6 +815,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Every cell is left showing for the load's pipeline warm-up and the first frames (HighwayView.warm), so all of it
       // is on the GPU from the start; the frame loop then shows only the near ones.
       world.scene.add(highway.group);
+      farLayers.add(highway.far);
       disposers.push(() => highway?.dispose());
     }
     props = new StreetProps(kit, layout, profile);
@@ -3171,6 +3176,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get caves() { return { ready: underwater.caves.ready, triangles: underwater.caves.triangles(), dark: underwater.caveDark, lights: diveLights.lit }; },
     cavesNow() { underwater.caves.finish(); },
     /** The debris field: whether the sunken plane is drawn. */
+    /** The layers squeezed past the far plane and whether each draws (hidden under water). */
+    get farLayers() { return farLayers.list().map((o) => ({ name: o.name, visible: o.visible })); },
     get debrisField() { return { plane: underwater.debris.planeReady }; },
     /** Drones as drawn (shared drones.ts fields plus where each is drawn), and ours while we fly it (null on foot). */
     get drones() { return dronesView.list().map((d) => ({ ...d, drawn: dronesView.drawn(d.id) })); },
@@ -5092,8 +5099,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       dockWake.wake();
       dockWake = null;
     }
-    // Its haze shader ignores the fog: under water it would hang in the murk as dark slabs.
-    skyline.mesh.visible = !underwater.submerged;
+    // Squeezed into the murk's last metres they'd hang in the water as faint silhouettes: nothing that far is seen.
+    farLayers.setSubmerged(underwater.submerged);
     // The screenshot camera streams in the cells round what it looks at.
     if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
     // Laid, the mortar's spotter looks out to 320 m: the cells stream round the middle of the line of fire.
