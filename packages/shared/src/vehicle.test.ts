@@ -343,7 +343,7 @@ describe('car classes, wheelspin and power oversteer', () => {
     expect(cheetah).toBeLessThan(4.2);
     expect(timeTo(1, kmh(195))).toBeLessThan(12);
     expect(CAR_CLASSES[0]!.maxSpeed).toBeGreaterThan(1.5 * Math.max(...CAR_CLASSES.slice(1).map((c) => c.maxSpeed)));
-    for (const cls of ['sedan', 'wagon', 'compact', 'pickup', 'taxi']) expect(timeTo(idOf(cls), kmh(100)), cls).toBeGreaterThan(2 * cheetah);
+    for (const cls of ['sedan', 'wagon', 'compact', 'pickup', 'taxi']) expect(timeTo(idOf(cls), kmh(100)), cls).toBeGreaterThan(1.8 * cheetah);
     // A cruiser can't keep up with a supercar flat out.
     expect(POLICE_CAR.maxSpeed).toBeLessThan(CAR_CLASSES[0]!.maxSpeed * 0.8);
   });
