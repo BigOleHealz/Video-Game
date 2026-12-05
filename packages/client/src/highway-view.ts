@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { type MarineGrowth, stampSeabed } from './water/marine-growth';
 import { attribute, cameraPosition, color, exp, float, fract, fwidth, materialColor, mix, positionGeometry, positionWorld, select, smoothstep, step, texture, time, uniform, uv, vec3 } from 'three/tsl';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import {
@@ -703,6 +704,8 @@ export class HighwayView {
     under: (x: number, z: number, h: number) => boolean = () => false,
     /** Medium and High: the finer details (the rails' posts) that Low's triangle budget leaves out. */
     fine = false,
+    /** Barnacles, algae and the splash band on the piers and pylon footings below the waterline. */
+    growth?: MarineGrowth,
   ) {
     this.group.name = 'highway';
     // The road over the last metres on Isla Larga lies on the boulevard's asphalt: offset so it wins. Its lines are
@@ -715,7 +718,7 @@ export class HighwayView {
     rampRoad.colorNode = rampMarkings();
     rampRoad.name = 'highway-ramp-road';
     // The concrete with vertex colours: the steel, lamp heads and stay sheaths tint the same textures (one draw).
-    const structure = (materials.concrete as THREE.MeshStandardNodeMaterial).clone();
+    const structure = growth ? growth.material(materials.concrete, 'concrete', 'attribute') : (materials.concrete as THREE.MeshStandardNodeMaterial).clone();
     structure.vertexColors = true;
     structure.name = 'highway-structure';
     this.materials.push(rampRoad, structure);
@@ -738,6 +741,8 @@ export class HighwayView {
         if (material === structure) for (const g of parts) if (!g.getAttribute('color')) paint(g, TINT.concrete);
         const merged = mergeGeometries(parts);
         for (const p of parts) p.dispose();
+        // The silt at each pier's foot needs the floor under it (the growth reads it per vertex).
+        if (growth && material === structure) stampSeabed(merged, seabed);
         this.geometries.push(merged);
         const mesh = new THREE.Mesh(merged, material);
         mesh.name = part;

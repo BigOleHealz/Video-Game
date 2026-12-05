@@ -54,8 +54,10 @@ import { chutePrompt, underCanopy, flared } from './chute-prompt';
 import { buildDocks } from './dock-view';
 import { HighwayView, NEAR_RANGE } from './highway-view';
 import { CaysView } from './cays-view';
-import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
+import { buildBlockGreybox, buildStreets, SEAWALL_FOOT, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
+import { MarineGrowth } from './water/marine-growth';
+import { PILE_FOOT } from './dock-plan';
 import { bayLands } from './water/lands';
 import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/causeway';
 import { heightAt } from './water/waves';
@@ -658,6 +660,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
   let highway: HighwayView | null = null;
+  /** Barnacles, algae and the splash band on everything standing in the sea; its detail texture loads on the first dive. */
+  let marineGrowth: MarineGrowth | null = null;
   let cays: CaysView | null = null;
   let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   let baseView: BaseView | null = null;
@@ -780,10 +784,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     streamer.update(layout.spawn.x, layout.spawn.z);
     streamer.settle();
     world.scene.add(streamer.group);
-    const streets = buildStreets(layout, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass') });
+    const growth = new MarineGrowth(haveAssets ? assets : null, profile.tier === 'low' ? 512 : 1024);
+    marineGrowth = growth;
+    disposers.push(() => growth.dispose());
+    const streets = buildStreets(layout, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass'), seawall: growth.material(kit.material('concrete'), 'concrete', SEAWALL_FOOT) });
     // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
     // (The tropical keys' jetties are built with their keys, below: drawn only near them.)
     const dockMaterials = { deck: kit.material('deck'), timber: kit.material('piling') };
+    // The piles stand in the sea: the timber takes the growth on the kit's own material (only the docks use it).
+    growth.apply(kit.material('piling') as THREE.MeshStandardNodeMaterial, 'timber', PILE_FOOT);
     const docks = buildDocks(layout, dockMaterials, DOCK_LANDS.filter((l) => !CAY_LANDINGS.includes(l)));
     const jetties: ReturnType<typeof buildDocks>[] = [];
     world.scene.add(streets.group, docks.group);
@@ -806,7 +815,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water });
     world.scene.add(bay.group);
     disposers.push(() => bay?.dispose());
-    causeway = new Causeway({ concrete: kit.material('concrete'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
+    causeway = new Causeway({ concrete: growth.material(kit.material('concrete'), 'concrete', BayWater.seabedFloor(WATER_LEVEL)), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
     world.scene.add(causeway.group);
     disposers.push(() => causeway?.dispose());
     // The fixed highway to Isla Larga: near cells in full, a squeezed proxy for the rest of its length.
@@ -819,6 +828,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         (layout.ramps ?? []).map((r) => r.viaduct),
         (x, z, h) => roadsAt.surfacesAt(x, z).some((r) => r.h < h - 2),
         profile.tier !== 'low',
+        growth,
       );
       // Every cell is left showing for the load's pipeline warm-up and the first frames (HighwayView.warm), so all of it
       // is on the GPU from the start; the frame loop then shows only the near ones.
@@ -5114,6 +5124,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       camera.updateProjectionMatrix();
     }
     if (underwater.submerged !== wasSubmerged) {
+      if (underwater.submerged) marineGrowth?.wake();
       world.setUnderwater(underwater.submerged ? underwater.color : null);
       frame.setUnderwater(underwater.submerged);
     }
