@@ -100,10 +100,16 @@ export function buildCoastMesh(coast: CoastPolygon, heightAt: (x: number, z: num
         if (!Number.isFinite(y)) throw new Error(`non-finite coast height at ${p.x},${p.z}`);
         positions.set([p.x, y, p.z], i * 3);
       }
-      const visible = triangles.filter(([a, b, c]) => !cutouts.some((h) => sampleCoast(h,
-        (points[a]!.x + points[b]!.x + points[c]!.x) / 3,
-        (points[a]!.z + points[b]!.z + points[c]!.z) / 3,
-      ).distance <= 0));
+      const visible = triangles.filter(([a, b, c]) => {
+        if (!cutouts.length) return true;
+        const x = (points[a]!.x + points[b]!.x + points[c]!.x) / 3;
+        const z = (points[a]!.z + points[b]!.z + points[c]!.z) / 3;
+        return !cutouts.some((h, i) => {
+          const bounds = cutoutBounds[i]!;
+          return x >= bounds.west && x <= bounds.east && z >= bounds.north && z <= bounds.south &&
+            sampleCoast(h, x, z).distance <= 0;
+        });
+      });
       const indices = new Uint32Array(visible.length * 3);
       visible.forEach(([a, b, c], i) => indices.set([a, c, b], i * 3));
       return { positions, indices, triangles: visible.length };

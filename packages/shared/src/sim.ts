@@ -257,8 +257,8 @@ export class Simulation {
     hulls: () => this.hulls(),
   };
 
-  constructor(readonly layout: BlockLayout) {
-    this.physics = new PhysicsWorld(layout);
+  constructor(readonly layout: BlockLayout, retainCoastMeshes = false) {
+    this.physics = new PhysicsWorld(layout, retainCoastMeshes);
     this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);

@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { buildCoastMesh, type Land } from '@game/shared';
+import { buildCoastMesh, PALM_CAY, type Land } from '@game/shared';
 import { coastGround } from './coast-ground';
 
 describe('polygon ground rendering', () => {
+  it('keeps a cave island silhouette coarse until walking range', () => {
+    const far = coastGround(PALM_CAY.land, 20);
+    try {
+      expect(far.getIndex()!.count / 3).toBeLessThan(5000);
+    } finally {
+      far.dispose();
+    }
+  });
   it('uses the same terrain vertices and indices as the collider, with a 1 cm visual offset', () => {
     const land: Land = {
       name: 'concave coast', kind: 'land', west: 0, east: 20, north: 0, south: 20,

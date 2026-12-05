@@ -526,7 +526,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
-  const sim = new Simulation(layout);
+  const sim = new Simulation(layout, true);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   /** Collapsed buildings' rubble mounds and dust (collapse-view.ts); made once the effects are (below). */
   let collapseView: CollapseView | null = null;
@@ -818,7 +818,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   }
   if (layout.lands.some((l) => l.coast)) {
     const fallback = kit ? null : new THREE.MeshStandardNodeMaterial({ color: 0xb9b4a4, roughness: 0.95 });
-    coastGroundView = new CoastGroundView(layout.lands, (l) => kit ? kit.material(l.kind === 'sand' ? 'sand' : 'concrete') : fallback!);
+    coastGroundView = new CoastGroundView(layout.lands, (l) => kit ? kit.material(l.kind === 'sand' ? 'sand' : 'concrete') : fallback!,
+      260, 340, (l) => sim.physics.coastMesh(l));
     coastGroundView.update(layout.spawn.x, layout.spawn.z);
     world.scene.add(coastGroundView.group);
     disposers.push(() => { coastGroundView?.dispose(); fallback?.dispose(); });

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import type { BlockLayout, Land } from '@game/shared';
+import { buildCoastMesh, type BlockLayout, type Land } from '@game/shared';
 import { CoastGroundView } from './coast-ground-view';
 import { buildStreets } from './block-view';
 
@@ -47,6 +47,25 @@ describe('island ground streaming', () => {
       expect(view.activeNear).toBe(0);
       expect(view.group.children).toHaveLength(1);
       expect(far.visible).toBe(true);
+    } finally {
+      view.dispose();
+      material.dispose();
+    }
+  });
+  it('reuses the predictor collider mesh when a coast enters walking range', () => {
+    let heightCalls = 0;
+    const countedLand: Land = { ...land, terrainHeight: () => { heightCalls++; return 0; } };
+    const mesh = buildCoastMesh(countedLand.coast!, countedLand.terrainHeight!, 4);
+    const material = new THREE.MeshBasicMaterial();
+    const view = new CoastGroundView([countedLand], () => material, 40, 60, () => mesh);
+    try {
+      heightCalls = 0; // Far silhouette was generated during construction.
+      view.update(110, 50);
+      expect(heightCalls).toBe(0);
+      expect((view.group.children[1] as THREE.Mesh).geometry.getIndex()!.count).toBe(mesh.indices.length);
+      view.update(170, 50);
+      view.update(110, 50);
+      expect(heightCalls).toBe(0);
     } finally {
       view.dispose();
       material.dispose();

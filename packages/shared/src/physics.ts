@@ -27,7 +27,7 @@ import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
-import { buildCoastMesh } from './world/coast-mesh';
+import { buildCoastMesh, type CoastMesh } from './world/coast-mesh';
 import { coastCliffPanels } from './world/coast-cliff';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { BAY_BOUNDS, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
@@ -200,6 +200,8 @@ export class PhysicsWorld {
   private fixturesByOwner = new Map<number, { fixture: ChunkFixture; collider: RAPIER.Collider | null }[]>();
   /** Ground slabs, by handle: vehicles ride on them, so their sweeps ignore them. */
   private ground = new Set<number>();
+  /** Client prediction can retain the exact ground arrays already built for Rapier, avoiding a 200 ms rebuild on approach. */
+  private coastMeshes: Map<Land, CoastMesh> | null = null;
   private interiorSurfaces: { handle: number; west: number; east: number; north: number; south: number }[] = [];
   /** Holes cut into the ground slabs (the Beach Club's pool): inside one, the lowest floor is its bottom, not 0. */
   private readonly pits: Pit[] = [];
@@ -246,7 +248,8 @@ export class PhysicsWorld {
   private walls = new Map<number, RAPIER.Collider>();
   private wallByHandle = new Map<number, number>();
 
-  constructor(layout: BlockLayout) {
+  constructor(layout: BlockLayout, retainCoastMeshes = false) {
+    if (retainCoastMeshes) this.coastMeshes = new Map();
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     const poserWorld = new RAPIER.World({ x: 0, y: 0, z: 0 });
     this.poser = { world: poserWorld, collider: poserWorld.createCollider(RAPIER.ColliderDesc.ball(0.1)) };
@@ -268,6 +271,7 @@ export class PhysicsWorld {
       if (l.kind === 'bridge') continue;
       if (l.coast) {
         const mesh = buildCoastMesh(l.coast, l.terrainHeight ?? (() => 0), 4, l.terrainCutouts);
+        this.coastMeshes?.set(l, mesh);
         this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.positions, mesh.indices)).handle);
         for (const interior of l.interiorCollision ?? []) {
           const collider = this.world.createCollider(RAPIER.ColliderDesc.trimesh(interior.positions, interior.indices));
@@ -451,6 +455,9 @@ export class PhysicsWorld {
     }
     this.refresh();
   }
+
+  /** The client may reuse its local predictor collider's terrain arrays for an approached island. */
+  coastMesh(land: Land): CoastMesh | undefined { return this.coastMeshes?.get(land); }
 
   /**
    * A raised bridge: its deck as tilted slabs (ground: people and cars stand on its profile, shots meet it), its
@@ -1536,6 +1543,7 @@ export class PhysicsWorld {
   }
 
   dispose(): void {
+    this.coastMeshes?.clear();
     this.world.free();
     this.poser.world.free();
   }
