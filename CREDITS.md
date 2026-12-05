@@ -1873,3 +1873,12 @@ The weapon and gear icons in the holster selector (Tab, or the WEAPONS chip on a
 
 Taken from the @iconify-json/game-icons 1.2.4 package. The long guns and blades are rotated to lie level and the
 paths are inlined in packages/client/src/weapon-icons.ts; otherwise unchanged.
+
+## cays/scrub-cards
+
+"Shrub 02" from Poly Haven
+https://polyhaven.com/a/shrub_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The tropical keys' shrub thickets (packages/client/src/cays-flora.ts). Dozens of the shrub's leafy stems are stood together into four dome-shaped thickets, drawn in software from the front, the side and above into one atlas, on two upright crossed cards and a flat top card per thicket, about 12 triangles each (tools/assets/src/make-cay-scrub.ts, from the 1k glTF and its alpha map).
