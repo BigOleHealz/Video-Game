@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { cameraFar, cameraPosition, color, exp, float, mix, positionGeometry, select, smoothstep, uniform } from 'three/tsl';
+import { attribute, cameraFar, cameraPosition, color, exp, float, fract, mix, positionGeometry, select, smoothstep, texture, time, uniform, uv, vec3 } from 'three/tsl';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import {
   ANCHOR_PIERS, CARRIAGEWAY, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, ISLA_WEST_SHORE,
@@ -279,13 +279,18 @@ export function pylonParts(x: number, detail: boolean): Part[] {
   return parts;
 }
 
+/** Where the median lamps stand (x), every LAMP_SPACING, but not across the cable-stayed span (the stays are there). */
+export function lampXs(): number[] {
+  const xs: number[] = [];
+  for (let x = HIGHWAY_WEST + 20; x < PARAPET_END; x += LAMP_SPACING) if (!(x > ANCHOR_PIERS[0] - 10 && x < ANCHOR_PIERS[1] + 10)) xs.push(x);
+  return xs;
+}
+
 /** Median lamps in x0..x1: a pole in the gap between the carriageways, an arm and head over each. */
 export function lampParts(x0: number, x1: number): Part[] {
   const parts: Part[] = [];
-  for (let x = HIGHWAY_WEST + 20; x < PARAPET_END; x += LAMP_SPACING) {
+  for (const x of lampXs()) {
     if (x < x0 || x >= x1) continue;
-    // Not across the cable-stayed span, where the stays stand in the median.
-    if (x > ANCHOR_PIERS[0] - 10 && x < ANCHOR_PIERS[1] + 10) continue;
     const h = HIGHWAY_PROFILE(x);
     parts.push(box(x, h + LAMP_HEIGHT / 2, CROSSING_Z, 0.28, LAMP_HEIGHT, 0.28));
     for (const side of [-1, 1]) {
@@ -455,8 +460,8 @@ export function proxyParts(): Part[] {
  * The squeeze past the far plane (skyline.ts): each vertex drawn in along its sight line, so the picture is the same and
  * only the depth changes. Everything nearer than 80 % of the far plane is untouched.
  */
-function squeeze(m: THREE.MeshStandardNodeMaterial): void {
-  const toVertex = positionGeometry.sub(cameraPosition).length().max(1);
+function squeeze(m: THREE.NodeMaterial, at: THREE.Node<"vec3"> = positionGeometry): void {
+  const toVertex = at.sub(cameraPosition).length().max(1);
   const from = cameraFar.mul(0.8);
   const span = cameraFar.mul(0.17);
   const squeezed = from.add(span.mul(float(1).sub(exp(toVertex.sub(from).div(span).negate()))));
@@ -464,7 +469,48 @@ function squeeze(m: THREE.MeshStandardNodeMaterial): void {
   // corner by corner their middles bow towards the camera by metres, enough to hide a deck squeezed to the same depth.
   // Along the sight line, so the picture doesn't move.
   const k = select(toVertex.lessThan(from), float(1), squeezed.mul(0.96).div(toVertex));
-  m.positionNode = cameraPosition.add(positionGeometry.sub(cameraPosition).mul(k));
+  m.positionNode = cameraPosition.add(at.sub(cameraPosition).mul(k));
+}
+
+/** The pool of light each median lamp throws on its carriageway at night (m across), and how far out from the median. */
+const POOL_SIZE = 16;
+const POOL_OUT = 6;
+
+/** A soft round pool of light (additive), as base-view's floodlit concrete. */
+function poolTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = typeof c.getContext === 'function' ? c.getContext('2d') : null;
+  if (!g) return null;
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  // Sodium-ish warm white, as the city's street lamps.
+  r.addColorStop(0, 'rgba(255,226,180,1)');
+  r.addColorStop(0.4, 'rgba(255,214,160,0.5)');
+  r.addColorStop(1, 'rgba(255,206,150,0)');
+  g.fillStyle = r;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** The red aviation lights: on each pylon's top, and on both faces where the legs join (each a small octahedron). */
+export function aviationLightParts(): Part[] {
+  const parts: Part[] = [];
+  const at = (x: number, y: number, z: number) => {
+    const g = new THREE.OctahedronGeometry(0.9, 0).translate(x, y, z);
+    g.deleteAttribute('normal');
+    g.deleteAttribute('uv');
+    const n = g.getAttribute('position').count;
+    g.setAttribute('centre', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [x, y, z]).flat(), 3));
+    parts.push(g);
+  };
+  for (const x of PYLONS) {
+    at(x, PYLON_TOP + 0.9, CROSSING_Z);
+    for (const side of [-1, 1]) at(x + side * 2.6, HIGHWAY_PROFILE(x) + 32 + 6, CROSSING_Z);
+  }
+  return parts;
 }
 
 export interface HighwayMaterials {
@@ -488,6 +534,11 @@ export class HighwayView {
    */
   private warm = WARM_FRAMES;
   private readonly haze = uniform(HAZE_DAY_COLOR.clone());
+  /** Night: lamp lenses, light pools on the deck, the signs' glow and the pylons' aviation lights. */
+  private readonly lampGlow = uniform(0);
+  private readonly signGlow = uniform(0);
+  private readonly night: THREE.Object3D[] = [];
+  private poolMaterial: THREE.MeshBasicNodeMaterial | null = null;
   /** Triangles in the far proxy (for the perf report). */
   readonly proxyTriangles: number;
 
@@ -513,6 +564,8 @@ export class HighwayView {
       signs.map = sheet;
       this.textures.push(sheet);
     }
+    // At night the faces stand out a little in the dark (retroreflective sheeting in headlights, which we don't cast).
+    if (sheet) signs.emissiveNode = texture(sheet, uv()).rgb.mul(this.signGlow);
     signs.name = 'highway-signs';
     this.materials.push(road, signs);
 
@@ -582,6 +635,78 @@ export class HighwayView {
     proxyMesh.name = 'highway-far';
     proxyMesh.frustumCulled = false;
     this.group.add(proxyMesh);
+    this.addNight();
+  }
+
+  /** The night's meshes, hidden by day (no draws): lamp lenses, the pools under them, and the aviation lights. */
+  private addNight(): void {
+    const xs = lampXs();
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const one = new THREE.Vector3(1, 1, 1);
+    const slope = (x: number) => Math.atan2(HIGHWAY_PROFILE(x + 1) - HIGHWAY_PROFILE(x - 1), 2);
+
+    // A lens facing down under each head: warm white, bright enough to read as lit.
+    const lensGeom = new THREE.PlaneGeometry(0.36, 0.8).rotateX(Math.PI / 2);
+    const lensMat = new THREE.MeshBasicNodeMaterial();
+    lensMat.colorNode = vec3(1, 0.9, 0.72).mul(this.lampGlow);
+    lensMat.name = 'highway-lamp-lens';
+    const lenses = new THREE.InstancedMesh(lensGeom, lensMat, xs.length * 2);
+    // Pools on the road below each head, tilted to the grade.
+    const poolMap = poolTexture();
+    const poolGeom = new THREE.PlaneGeometry(POOL_SIZE, POOL_SIZE).rotateX(-Math.PI / 2);
+    const poolMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 });
+    if (poolMap) {
+      poolMat.map = poolMap;
+      this.textures.push(poolMap);
+    }
+    poolMat.name = 'highway-light-pools';
+    this.poolMaterial = poolMat;
+    const pools = new THREE.InstancedMesh(poolGeom, poolMat, xs.length * 2);
+    let i = 0;
+    for (const x of xs) {
+      const h = HIGHWAY_PROFILE(x);
+      q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), slope(x));
+      for (const side of [-1, 1]) {
+        lenses.setMatrixAt(i, m.compose(new THREE.Vector3(x, h + LAMP_HEIGHT + 0.11, CROSSING_Z + side * 3.5), q, one));
+        pools.setMatrixAt(i, m.compose(new THREE.Vector3(x, h + 0.04, CROSSING_Z + side * POOL_OUT), q, one));
+        i++;
+      }
+    }
+    for (const mesh of [lenses, pools]) {
+      mesh.computeBoundingSphere();
+      mesh.receiveShadow = false;
+      mesh.castShadow = false;
+    }
+    lenses.name = 'highway-lamp-lenses';
+    pools.name = 'highway-light-pools';
+    this.geometries.push(lensGeom, poolGeom);
+    this.materials.push(lensMat, poolMat);
+
+    // Aviation lights: seen from across the bay, so squeezed past the far plane like the proxy, and grown with distance
+    // to stay a few pixels. Steady-burning red (FAA L-810 style) on the legs, the tops flashing 0.5 s in every 2 s.
+    const avGeom = mergeGeometries(aviationLightParts());
+    const centre = attribute('centre', 'vec3');
+    const dist = centre.sub(cameraPosition).length();
+    const grown = centre.add(positionGeometry.sub(centre).mul(dist.div(400).max(1)));
+    const avMat = new THREE.MeshBasicNodeMaterial();
+    squeeze(avMat, grown);
+    const top = centre.y.greaterThan(PYLON_TOP);
+    const on = select(top, select(fract(time.mul(0.5)).lessThan(0.25), float(1), float(0.04)), float(1));
+    // Deep red, and not so bright that the red channel's clip (or the tone map) whitens it to pink.
+    avMat.colorNode = vec3(1, 0.025, 0.012).mul(this.lampGlow).mul(0.4).mul(on);
+    avMat.name = 'highway-aviation-lights';
+    const aviation = new THREE.Mesh(avGeom, avMat);
+    aviation.name = 'highway-aviation-lights';
+    aviation.frustumCulled = false;
+    this.geometries.push(avGeom);
+    this.materials.push(avMat);
+
+    for (const o of [lenses, pools, aviation]) {
+      o.visible = false;
+      this.night.push(o);
+      this.group.add(o);
+    }
   }
 
   /** Once a frame: near cells on within range of the camera, the proxy cut back to match. */
@@ -604,9 +729,13 @@ export class HighwayView {
     this.nearCut.value = Number.isFinite(cut) ? Math.max(0, cut - 1) : 1e9;
   }
 
-  /** The haze follows the skyline's from day to night. */
+  /** The haze follows the skyline's from day to night; after dusk the lamps, pools, signs and aviation lights come on. */
   setNight(night: number): void {
     this.haze.value.copy(HAZE_DAY_COLOR).lerp(HAZE_NIGHT_COLOR, night);
+    this.lampGlow.value = night * 6;
+    this.signGlow.value = night * 0.35;
+    if (this.poolMaterial) this.poolMaterial.opacity = night * 0.42;
+    for (const o of this.night) o.visible = night > 0.05;
   }
 
   /** Near cells drawn now (tests and the perf report). */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ANCHOR_PIERS, CHANNEL, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, PYLONS, WATER_LEVEL } from '@game/shared';
-import { HighwayView, PIER_XS, proxyParts, pylonParts } from './highway-view';
+import { aviationLightParts, HighwayView, PIER_XS, proxyParts, pylonParts } from './highway-view';
 import * as THREE from 'three/webgpu';
 
 const flatSeabed = () => WATER_LEVEL - 6;
@@ -53,6 +53,22 @@ describe('highway view', () => {
     expect(view.visibleCells()).toBeGreaterThanOrEqual(1);
     view.update(2500, 2000);
     expect(view.visibleCells()).toBe(0);
+    view.dispose();
+  });
+
+  it('lights up only after dusk: lamp lenses, deck pools and the pylons\' aviation lights, hidden (no draws) by day', () => {
+    const mat = () => new THREE.MeshStandardNodeMaterial();
+    const view = new HighwayView({ asphalt: mat(), concrete: mat() }, flatSeabed, 300);
+    const names = ['highway-lamp-lenses', 'highway-light-pools', 'highway-aviation-lights'];
+    const shown = () => names.map((n) => view.group.getObjectByName(n)!.visible);
+    view.setNight(0);
+    expect(shown()).toEqual([false, false, false]);
+    view.setNight(1);
+    expect(shown()).toEqual([true, true, true]);
+    // A light on each pylon's top, over the stays, and one each side where its legs join.
+    const tops = aviationLightParts().map((g) => (g.computeBoundingBox(), g.boundingBox!.max.y));
+    expect(tops.length).toBe(PYLONS.length * 3);
+    expect(tops.filter((y) => y > 185).length).toBe(PYLONS.length);
     view.dispose();
   });
 });
