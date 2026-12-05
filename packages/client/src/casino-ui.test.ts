@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BLACKJACK_SEATS, CASINO_DOOR, CASINO_EXIT_PAD, ROULETTE_TABLE, SLOT_MACHINES } from '@game/shared';
-import { casinoPrompt } from './casino-ui';
+import { casinoPrompt, legalMoves } from './casino-ui';
 
 const free = [false, false, false, false];
 
@@ -39,5 +39,43 @@ describe('casinoPrompt', () => {
   it('calls the salon\'s machines high limit', () => {
     const front = SLOT_MACHINES.find((m) => m.salon)!.front;
     expect(casinoPrompt({ x: front.x, z: front.z, inside: true, seated: false, taken: free, touch: false })).toBe('High-limit slots: pick a stake');
+  });
+});
+
+describe('legalMoves: the buttons a seat gets', () => {
+  const hand = (cards: number[], over: object = {}) => ({ bet: 10, state: 'playing' as const, outcome: 'none' as const, payout: 0, doubled: false, cards, ...over });
+  const seat = (hands: ReturnType<typeof hand>[], over: object = {}) => ({ player: 5, bet: 10, state: 'playing' as const, outcome: 'none' as const, payout: 0, insurance: 0, insuranceOpen: false, hands, ...over });
+  const A = 0, T = 9, K = 12, N6 = 5, N8 = 7;
+  const turn = { phase: 'playing' as const, active: 1, activeHand: 0 };
+
+  it('gives hit, stand and double on a first two cards, with no split on a mixed hand', () => {
+    expect(legalMoves(turn, 1, seat([hand([T, N6])]))).toMatchObject({ turn: true, hit: true, double: true, split: false, surrender: true });
+  });
+
+  it('offers a split only on a pair, any two ten-value cards included, and not at four hands', () => {
+    expect(legalMoves(turn, 1, seat([hand([N8, N8 + 13])])).split).toBe(true);
+    expect(legalMoves(turn, 1, seat([hand([K, T])])).split).toBe(true);
+    expect(legalMoves(turn, 1, seat([hand([A, K])])).split).toBe(false);
+    const four = seat([hand([N8, N8]), hand([N6]), hand([N6]), hand([N6])]);
+    expect(legalMoves(turn, 1, four).split).toBe(false);
+  });
+
+  it('takes double and surrender away after a hit, and surrender after a split', () => {
+    expect(legalMoves(turn, 1, seat([hand([N6, N6, N6])]))).toMatchObject({ hit: true, double: false, split: false, surrender: false });
+    expect(legalMoves(turn, 1, seat([hand([N8, N6]), hand([N8])]))).toMatchObject({ double: true, surrender: false });
+  });
+
+  it('gives nothing out of turn, between hands or on a hand that has finished', () => {
+    expect(legalMoves(turn, 0, seat([hand([T, N6])])).turn).toBe(false);
+    expect(legalMoves({ ...turn, activeHand: 1 }, 1, seat([hand([T, N6])])).turn).toBe(false);
+    expect(legalMoves(turn, 1, seat([hand([T, N6], { state: 'stand' })])).turn).toBe(false);
+    expect(legalMoves({ ...turn, phase: 'dealer' }, 1, seat([hand([T, N6])])).turn).toBe(false);
+  });
+
+  it('offers insurance for half the wager, or even money on a blackjack, only while it is open', () => {
+    const ask = { phase: 'insurance' as const, active: -1, activeHand: 0 };
+    expect(legalMoves(ask, 1, seat([hand([T, N6])], { bet: 20, insuranceOpen: true }))).toMatchObject({ insurance: 10, evenMoney: false, turn: false });
+    expect(legalMoves(ask, 1, seat([hand([A, K], { state: 'blackjack' })], { insuranceOpen: true }))).toMatchObject({ insurance: 5, evenMoney: true });
+    expect(legalMoves(ask, 1, seat([hand([T, N6])], { insuranceOpen: false })).insurance).toBe(0);
   });
 });

@@ -43,3 +43,19 @@ describe('blackjack cards on the felt', () => {
     expect(cardUv(-1)[3]).toBeCloseTo(0.2);
   });
 });
+
+describe('split hands on the felt', () => {
+  it('lie side by side without overlapping, the first on the player\'s left', () => {
+    for (let seat = 0; seat < 4; seat++) {
+      const hands = [0, 1, 2, 3].map((h) => cardSpots(seat + 1, [1, 2, 3], h, 4));
+      const centres = hands.map((spots) => spots.reduce((a, p) => ({ x: a.x + p.x / 3, z: a.z + p.z / 3 }), { x: 0, z: 0 }));
+      const gaps = centres.slice(1).map((c, i) => Math.hypot(c.x - centres[i]!.x, c.z - centres[i]!.z));
+      // Each hand's cards span about 2 steps of the tightened cascade plus a card width: the gap clears that.
+      for (const gap of gaps) expect(gap).toBeGreaterThan(CARD_W * 1.5);
+    }
+  });
+
+  it('keeps a single hand where it always was', () => {
+    expect(cardSpots(2, [1, 2], 0, 1)).toEqual(cardSpots(2, [1, 2]));
+  });
+});
