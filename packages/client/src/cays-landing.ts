@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
+import type { Node } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { isleFieldAt, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
+import { attribute, cameraPosition, clamp, dot, float, mix, mx_noise_float, normalize, positionWorld, pow, reflect, smoothstep, time, uniform, vec2, vec3 } from 'three/tsl';
+import { createRng, isleFieldAt, WATER_LEVEL, type CayDef, type CayPool, type IsleField } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { releaseClone } from './release';
 
@@ -11,7 +13,9 @@ import { releaseClone } from './release';
  *   the right ("red right returning"), a green square on the left, each on a white reflective backing.
  * - A routed timber sign with the key's name at the jetty's root, facing the water so it reads from a boat.
  * - A lifebuoy on a post at the jetty's root, the marina's own (Poly Haven, CC0).
- * - The tide pools' still water: a flat sheet at each pool's surface that the rock round the basin hides.
+ * - The tide pools' still water: a sheet at each pool's surface with a ragged edge, its rim fading into the wet rock so
+ *   the coarse ground's basin never shows a straight edge, clear enough to see the weed and grit on the floor
+ *   (the floor's colour is the ground's: cays-view.ts), with the sky in it at a glancing angle and a breath of ripple.
  *
  * All of it is drawn only, like the docks' fittings: the piles stand just off the deck's edge, out of the walking line.
  */
@@ -237,13 +241,11 @@ export class CayLandingView {
 
     // The tide pools' water.
     if (this.c.pools.length) {
-      const sheets = this.c.pools.map((p) => {
-        const g = new THREE.CircleGeometry(p.r * 1.25, 28);
-        g.rotateX(-Math.PI / 2);
-        g.translate(p.x, p.surface, p.z);
-        return g;
-      });
-      const pools = add(merged(sheets), this.mats.pool, `cay-${id}-tide-pools`, false);
+      const sheets = this.c.pools.map((p, i) => poolSheet(p, this.c.seed + i));
+      const water = mergeGeometries(sheets, false)!;
+      for (const g of sheets) g.dispose();
+      const pools = add(water, this.mats.pool, `cay-${id}-tide-pools`, false);
+      pools.receiveShadow = false;
       pools.renderOrder = 1;
     }
 
@@ -284,10 +286,79 @@ export class CayLandingMaterials {
   readonly white = new THREE.MeshStandardNodeMaterial({ color: 0xe9e9e2, roughness: 0.55 });
   readonly red = new THREE.MeshStandardNodeMaterial({ color: 0xa3261d, roughness: 0.6 });
   readonly green = new THREE.MeshStandardNodeMaterial({ color: 0x1d6337, roughness: 0.6 });
-  /** Still, shallow water over pale rock: dark and clear, with the sky's reflection. */
-  readonly pool = new THREE.MeshStandardNodeMaterial({ color: 0x2a4a46, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.62, depthWrite: false });
+  /** 0 by day, 1 at night (CaysView.setNight). */
+  readonly night = uniform(0);
+  /** Still, shallow, clear water in a rock basin (tidePoolMaterial). */
+  readonly pool = tidePoolMaterial(this.night);
 
   dispose(): void {
     for (const m of [this.timber, this.white, this.red, this.green, this.pool]) m.dispose();
   }
+}
+
+/** Rings and spokes of a pool's sheet. */
+const POOL_RINGS = 6;
+const POOL_SPOKES = 36;
+
+/**
+ * One pool's water: a disc out to just past where the basin's slope rises through the surface (about 0.9 of the pool's
+ * radius), its rim wandering by a seeded noise so no two are round. `rim` runs 0 at the middle to 1 at the edge.
+ */
+export function poolSheet(p: CayPool, seed: number): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const wobble = Array.from({ length: 5 }, () => [rng.next() * Math.PI * 2, 0.05 + rng.next() * 0.08] as const);
+  const pos: number[] = [p.x, p.surface, p.z];
+  const rim: number[] = [0];
+  for (let i = 1; i <= POOL_RINGS; i++) {
+    const t = i / POOL_RINGS;
+    for (let k = 0; k < POOL_SPOKES; k++) {
+      const a = (k / POOL_SPOKES) * Math.PI * 2;
+      let r = p.r * 0.92;
+      wobble.forEach(([ph, amp], n) => (r *= 1 + amp * Math.sin(a * (n + 2) + ph)));
+      pos.push(p.x + Math.cos(a) * r * t, p.surface, p.z + Math.sin(a) * r * t);
+      rim.push(t);
+    }
+  }
+  const index: number[] = [];
+  for (let k = 0; k < POOL_SPOKES; k++) index.push(0, 1 + ((k + 1) % POOL_SPOKES), 1 + k);
+  for (let i = 1; i < POOL_RINGS; i++) {
+    const [a0, b0] = [1 + (i - 1) * POOL_SPOKES, 1 + i * POOL_SPOKES];
+    for (let k = 0; k < POOL_SPOKES; k++) {
+      const k1 = (k + 1) % POOL_SPOKES;
+      index.push(a0 + k, a0 + k1, b0 + k, a0 + k1, b0 + k1, b0 + k);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setAttribute('rim', new THREE.Float32BufferAttribute(rim, 1));
+  g.setIndex(index);
+  return g;
+}
+
+/**
+ * Tide-pool water: clear and shallow, so mostly the floor shows through (a faint green-teal tint over it), the sky taking
+ * over toward a glancing view (Fresnel), a slow breath of ripples moving the reflection, and the rim fading into the rock
+ * by a ragged noise. Unlit like the fountains' mirror water (fountain-water.ts), so it never catches the sky's blue fill
+ * as a flat disc.
+ */
+export function tidePoolMaterial(night: Node<'float'>): THREE.MeshBasicNodeMaterial {
+  const p = positionWorld.xz;
+  const t = time.mul(0.25);
+  const ripple = vec2(mx_noise_float(vec2(p.x.mul(1.7).add(t), p.y.mul(1.7))), mx_noise_float(vec2(p.x.mul(1.7), p.y.mul(1.7).sub(t)).add(9))).mul(0.06);
+  const n = normalize(vec3(ripple.x.negate(), float(1), ripple.y.negate()));
+  const view = normalize(cameraPosition.sub(positionWorld));
+  const facing = clamp(dot(view, n), 0, 1);
+  const fresnel = float(0.05).add(pow(float(1).sub(facing), 5).mul(0.95));
+  const refl = reflect(view.negate(), n);
+  const up = clamp(refl.y, 0, 1);
+  const sky = mix(mix(vec3(0.62, 0.72, 0.8), vec3(0.24, 0.4, 0.64), pow(up, 0.6)), mix(vec3(0.06, 0.07, 0.11), vec3(0.01, 0.015, 0.035), pow(up, 0.6)), night);
+  const glint = smoothstep(0.988, 1.0, dot(refl, normalize(vec3(-0.35, 0.8, 0.3)))).mul(float(1).sub(night));
+  const tint = mix(vec3(0.018, 0.045, 0.045), vec3(0.006, 0.01, 0.012), night);
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+  m.colorNode = mix(tint, sky, fresnel).add(vec3(1, 0.97, 0.9).mul(glint.mul(1.4)));
+  const edge = attribute<'float'>('rim', 'float').add(mx_noise_float(vec2(p.x.mul(2.3), p.y.mul(2.3))).mul(0.12));
+  m.opacityNode = mix(float(0.5), float(0.96), fresnel).mul(smoothstep(1.0, 0.95, edge));
+  m.name = 'cay-tide-pool';
+  return m;
 }

@@ -41,6 +41,7 @@ export * from './world/isla-larga';
 export * from './world/cays';
 export * from './world/sunbreak';
 export * from './world/cay-bank';
+export * from './world/turtle-rocks';
 export * from './world/isla-highway';
 export * from './world/airport-interchange';
 export * from './world/kit-plan';
