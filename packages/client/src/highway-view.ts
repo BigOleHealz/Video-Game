@@ -4,8 +4,9 @@ import { cameraFar, cameraPosition, color, exp, float, mix, positionGeometry, se
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import {
   ANCHOR_PIERS, CARRIAGEWAY, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, ISLA_WEST_SHORE,
-  PARAPET_END, PYLONS, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z,
+  PARAPET_END, PYLONS, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
 } from '@game/shared';
+import { rampParts, rampProxyParts } from './ramp-geometry';
 
 /**
  * The Isla Larga highway's structure (docs/PLAN.md, "Isla Larga fixed highway"): two carriageways on a concrete box
@@ -20,6 +21,8 @@ import {
 const CELL = 600;
 /** Frames every cell is drawn after the view is built (see HighwayView.warm). */
 const WARM_FRAMES = 3;
+/** The interchange's ramps' cells along x (m). */
+const RAMP_CELL = 300;
 /** Stations along the deck (m): the profile's vertical curves are 8.2 km, so a 12 m chord is a millimetre off. */
 const STEP = 12;
 /** The girder's cross-section: deck slab, cantilevers and the box under them (from each carriageway's edges in). */
@@ -45,9 +48,29 @@ type Part = THREE.BufferGeometry;
 
 /** Each carriageway's centre line and which way is outward (its outer edge's side, in z). */
 const CARRIAGEWAYS = [
-  { z: EB_Z, outer: 1 as const },
-  { z: WB_Z, outer: -1 as const },
+  { z: EB_Z, outer: 1 as const, viaduct: HIGHWAY_EB },
+  { z: WB_Z, outer: -1 as const, viaduct: HIGHWAY_WB },
 ];
+
+/** The stations split into runs where the carriageway has a barrier on `side`, each run's ends on the gap edges. */
+function barrierRuns(xs: readonly number[], v: Viaduct, side: -1 | 1): number[][] {
+  const cuts = v.gaps.filter((g) => g.side === side).flatMap((g) => [g.s0 + HIGHWAY_WEST, g.s1 + HIGHWAY_WEST]);
+  const all = [...new Set([...xs, ...cuts.filter((x) => x > xs[0]! && x < xs.at(-1)!)])].sort((a, b) => a - b);
+  const runs: number[][] = [];
+  let run: number[] = [];
+  for (let i = 0; i + 1 < all.length; i++) {
+    const [a, b] = [all[i]!, all[i + 1]!];
+    if (hasBarrier(v, side, (a + b) / 2 - HIGHWAY_WEST)) {
+      if (!run.length) run.push(a);
+      run.push(b);
+    } else if (run.length) {
+      runs.push(run);
+      run = [];
+    }
+  }
+  if (run.length) runs.push(run);
+  return runs.filter((r) => r.length > 1);
+}
 
 /** Sweeps a strip (two cross-section points per station) along x at the carriageway's height: its own vertices, crisp edges. */
 function strip(xs: readonly number[], at: (x: number) => [[number, number], [number, number]], baseZ: number): Part {
@@ -180,7 +203,7 @@ export function deckParts(x0: number, x1: number): Part[] {
   const parts: Part[] = [];
   const half = CARRIAGEWAY / 2;
   const xs = stations(x0, x1);
-  for (const { z, outer } of CARRIAGEWAYS) {
+  for (const { z, outer, viaduct } of CARRIAGEWAYS) {
     // The girder: slab edges, cantilever soffits, the box's webs and floor.
     const section = (x: number): [number, number][] => {
       const d = girderDepth(x);
@@ -195,11 +218,14 @@ export function deckParts(x0: number, x1: number): Part[] {
         const e = side * half;
         const w = VIADUCT_BARRIER_WIDTH;
         const f: [number, number][] = [[e - side * w, 0], [e - side * (w - 0.12), 0.33], [e - side * 0.18, VIADUCT_BARRIER], [e, VIADUCT_BARRIER], [e, 0]];
-        for (let k = 0; k + 1 < f.length; k++) parts.push(strip(pxs, () => [f[k]!, f[k + 1]!], z));
-        if (side === outer) {
-          const r = e - side * 0.1;
-          const rail: [number, number][] = [[r - 0.05, VIADUCT_BARRIER + 0.12], [r + 0.05, VIADUCT_BARRIER + 0.12], [r + 0.05, VIADUCT_BARRIER + 0.24], [r - 0.05, VIADUCT_BARRIER + 0.24]];
-          for (let k = 0; k < 4; k++) parts.push(strip(pxs, () => [rail[k]!, rail[(k + 1) % 4]!], z));
+        // Open where a ramp runs alongside (the carriageway's barrier gaps; its points run west to east, so side is z's sign).
+        for (const run of barrierRuns(pxs, viaduct, side)) {
+          for (let k = 0; k + 1 < f.length; k++) parts.push(strip(run, () => [f[k]!, f[k + 1]!], z));
+          if (side === outer) {
+            const r = e - side * 0.1;
+            const rail: [number, number][] = [[r - 0.05, VIADUCT_BARRIER + 0.12], [r + 0.05, VIADUCT_BARRIER + 0.12], [r + 0.05, VIADUCT_BARRIER + 0.24], [r - 0.05, VIADUCT_BARRIER + 0.24]];
+            for (let k = 0; k < 4; k++) parts.push(strip(run, () => [rail[k]!, rail[(k + 1) % 4]!], z));
+          }
         }
       }
     }
@@ -278,7 +304,7 @@ interface SignSpot {
   z: number;
   /** Faces traffic coming this way along x (+1 eastbound: the face looks west). */
   facing: 1 | -1;
-  kind: 'limit' | 'isla' | 'mainland';
+  kind: 'limit' | 'isla' | 'mainland' | 'airport';
   /** Overhead on a gantry over the carriageway, or on a post on the shoulder. */
   overhead: boolean;
 }
@@ -289,15 +315,19 @@ export const SIGNS: readonly SignSpot[] = [
   { x: 3300, z: EB_Z + CARRIAGEWAY / 2 - 1.2, facing: 1, kind: 'limit', overhead: false },
   { x: 4540, z: WB_Z - CARRIAGEWAY / 2 + 1.2, facing: -1, kind: 'limit', overhead: false },
   { x: 1600, z: WB_Z - CARRIAGEWAY / 2 + 1.2, facing: -1, kind: 'limit', overhead: false },
-  { x: 230, z: EB_Z, facing: 1, kind: 'isla', overhead: true },
+  // Exit 1 for the airport, a gantry before each exit, and Isla Larga straight on once past it.
+  { x: 170, z: EB_Z, facing: 1, kind: 'airport', overhead: true },
+  { x: 1040, z: WB_Z, facing: -1, kind: 'airport', overhead: true },
+  { x: 480, z: EB_Z, facing: 1, kind: 'isla', overhead: true },
   { x: 4420, z: WB_Z, facing: -1, kind: 'mainland', overhead: true },
 ];
 
 /** Where each picture sits on the sheet (u0, v0, u1, v1) and its size in the world (m). */
 const SHEET: Record<SignSpot['kind'], { uv: [number, number, number, number]; w: number; h: number }> = {
-  limit: { uv: [0, 0, 0.25, 0.625], w: 1.2, h: 1.5 },
-  isla: { uv: [0.25, 0, 1, 0.5], w: 9, h: 3 },
-  mainland: { uv: [0.25, 0.5, 1, 1], w: 9, h: 3 },
+  limit: { uv: [0, 0, 0.25, 320 / 768], w: 1.2, h: 1.5 },
+  isla: { uv: [0.25, 0, 1, 1 / 3], w: 9, h: 3 },
+  mainland: { uv: [0.25, 1 / 3, 1, 2 / 3], w: 9, h: 3 },
+  airport: { uv: [0.25, 2 / 3, 1, 1], w: 9, h: 3 },
 };
 
 /** The sign faces, drawn once on a canvas: US-style (MUTCD) speed limit, and green guide signs with arrows. */
@@ -305,7 +335,7 @@ function signSheet(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 1024;
-  c.height = 512;
+  c.height = 768;
   const g = typeof c.getContext === 'function' ? c.getContext('2d') : null;
   if (!g) return null;
   // Speed limit: white, black border and text, 256 x 320.
@@ -322,7 +352,7 @@ function signSheet(): THREE.CanvasTexture | null {
   g.font = '700 132px "Arial Narrow", Arial, sans-serif';
   g.fillText('65', 128, 270);
   // Guide signs: green, white border, white lettering and an up arrow.
-  const guide = (y: number, lines: string[]) => {
+  const guide = (y: number, lines: string[], exit = false) => {
     g.fillStyle = '#0b6b3a';
     g.fillRect(256, y, 768, 256);
     g.strokeStyle = '#f4f4ef';
@@ -332,21 +362,25 @@ function signSheet(): THREE.CanvasTexture | null {
     g.textAlign = 'left';
     g.font = '600 64px "Arial Narrow", Arial, sans-serif';
     lines.forEach((t, i) => g.fillText(t, 300, y + 110 + i * 78));
-    // Arrow, pointing up (straight on), at the right.
-    const ax = 930;
+    // Arrow at the right: up for straight on, up and to the right for an exit.
+    g.save();
+    g.translate(930, y + 128);
+    if (exit) g.rotate(Math.PI / 4);
     g.beginPath();
-    g.moveTo(ax, y + 40);
-    g.lineTo(ax + 44, y + 110);
-    g.lineTo(ax + 16, y + 110);
-    g.lineTo(ax + 16, y + 216);
-    g.lineTo(ax - 16, y + 216);
-    g.lineTo(ax - 16, y + 110);
-    g.lineTo(ax - 44, y + 110);
+    g.moveTo(0, -88);
+    g.lineTo(44, -18);
+    g.lineTo(16, -18);
+    g.lineTo(16, 88);
+    g.lineTo(-16, 88);
+    g.lineTo(-16, -18);
+    g.lineTo(-44, -18);
     g.closePath();
     g.fill();
+    g.restore();
   };
-  guide(0, ['Isla Larga', 'Next exit 1/2 mile']);
+  guide(0, ['Isla Larga', 'Straight on']);
   guide(256, ['Mainland', 'Downtown']);
+  guide(512, ['Airport', 'Exit 1, right lane'], true);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
@@ -443,7 +477,7 @@ export const NEAR_RANGE = { low: 300, medium: 450, high: 650 } as const;
 
 export class HighwayView {
   readonly group = new THREE.Group();
-  private readonly cells: { x0: number; x1: number; group: THREE.Group }[] = [];
+  private readonly cells: { x0: number; x1: number; z0: number; z1: number; group: THREE.Group }[] = [];
   private readonly geometries: Part[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
@@ -457,7 +491,17 @@ export class HighwayView {
   /** Triangles in the far proxy (for the perf report). */
   readonly proxyTriangles: number;
 
-  constructor(materials: HighwayMaterials, seabed: (x: number, z: number) => number, private readonly near: number) {
+  /**
+   * `ramps`: the interchange's ramps (drawn in the cells their stretches fall in), `under(x, z, h)`: whether a road runs
+   * under h there (no ramp column stands through it).
+   */
+  constructor(
+    materials: HighwayMaterials,
+    seabed: (x: number, z: number) => number,
+    private readonly near: number,
+    ramps: readonly Viaduct[] = [],
+    under: (x: number, z: number, h: number) => boolean = () => false,
+  ) {
     this.group.name = 'highway';
     // The road over the last metres on Isla Larga lies on the boulevard's asphalt: offset so it wins.
     const road = (materials.asphalt as THREE.MeshStandardNodeMaterial).clone();
@@ -472,31 +516,52 @@ export class HighwayView {
     signs.name = 'highway-signs';
     this.materials.push(road, signs);
 
-    for (let x0 = HIGHWAY_WEST; x0 < HIGHWAY_EAST; x0 += CELL) {
-      const x1 = Math.min(HIGHWAY_EAST, x0 + CELL);
+    const addCell = (name: string, x0: number, x1: number, z0: number, z1: number, meshes: [Part[], THREE.Material, string, boolean][]) => {
       const group = new THREE.Group();
-      group.name = `highway-${x0}`;
-      const add = (parts: Part[], material: THREE.Material, name: string, receive = true) => {
-        if (!parts.length) return;
+      group.name = name;
+      for (const [parts, material, part, receive] of meshes) {
+        if (!parts.length) continue;
         const merged = mergeGeometries(parts);
         for (const p of parts) p.dispose();
         this.geometries.push(merged);
         const mesh = new THREE.Mesh(merged, material);
-        mesh.name = name;
+        mesh.name = part;
         mesh.receiveShadow = receive;
         group.add(mesh);
-      };
-      add(roadParts(x0, x1), road, 'road');
+      }
+      if (!group.children.length) return;
+      this.cells.push({ x0, x1, z0, z1, group });
+      this.group.add(group);
+    };
+    for (let x0 = HIGHWAY_WEST; x0 < HIGHWAY_EAST; x0 += CELL) {
+      const x1 = Math.min(HIGHWAY_EAST, x0 + CELL);
       const { faces, frames } = signParts(x0, x1);
       const pylons = PYLONS.filter((x) => x >= x0 && x < x1).flatMap((x) => pylonParts(x, true));
-      add([...deckParts(x0, x1), ...pierParts(x0, x1, seabed), ...lampParts(x0, x1), ...pylons, ...frames], materials.concrete, 'structure');
-      add(faces, signs, 'signs', false);
-      this.cells.push({ x0, x1, group });
-      this.group.add(group);
+      addCell(`highway-${x0}`, x0, x1, CROSSING_Z - HIGHWAY_WIDTH / 2, CROSSING_Z + HIGHWAY_WIDTH / 2, [
+        [roadParts(x0, x1), road, 'road', true],
+        [[...deckParts(x0, x1), ...pierParts(x0, x1, seabed), ...lampParts(x0, x1), ...pylons, ...frames], materials.concrete, 'structure', true],
+        [faces, signs, 'signs', false],
+      ]);
+    }
+    // The ramps in cells of their own, by their own plan extent: on Low they stay with the proxy until the camera nears
+    // the interchange, rather than riding in with the highway's first cell (in view of the spawn).
+    if (ramps.length) {
+      const xs = ramps.flatMap((v) => v.points.map((p) => p.x));
+      for (let x0 = Math.floor(Math.min(...xs) / RAMP_CELL) * RAMP_CELL; x0 <= Math.max(...xs); x0 += RAMP_CELL) {
+        const x1 = x0 + RAMP_CELL;
+        const here = ramps.map((v) => rampParts(v, x0, x1, seabed, under));
+        let [z0, z1] = [Infinity, -Infinity];
+        for (const v of ramps) for (const p of v.points) if (p.x >= x0 && p.x < x1) [z0, z1] = [Math.min(z0, p.z - v.width / 2), Math.max(z1, p.z + v.width / 2)];
+        if (z0 > z1) continue;
+        addCell(`highway-ramps-${x0}`, x0, x1, z0, z1, [
+          [here.flatMap((r) => r.road), road, 'road', true],
+          [here.flatMap((r) => r.structure), materials.concrete, 'structure', true],
+        ]);
+      }
     }
 
     // The far proxy: one mesh, squeezed past the far plane, cut out where the near cells draw.
-    const proxy = mergeGeometries(proxyParts());
+    const proxy = mergeGeometries([...proxyParts(), ...ramps.flatMap(rampProxyParts)]);
     this.geometries.push(proxy);
     this.proxyTriangles = proxy.index!.count / 3;
     const far = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
@@ -530,7 +595,8 @@ export class HighwayView {
     let cut = Infinity;
     for (const c of this.cells) {
       const dx = cameraX < c.x0 ? c.x0 - cameraX : cameraX > c.x1 ? cameraX - c.x1 : 0;
-      const d = Math.hypot(dx, Math.max(0, Math.abs(cameraZ - CROSSING_Z) - HIGHWAY_WIDTH / 2));
+      const dz = cameraZ < c.z0 ? c.z0 - cameraZ : cameraZ > c.z1 ? cameraZ - c.z1 : 0;
+      const d = Math.hypot(dx, dz);
       c.group.visible = d < this.near;
       // The proxy may draw only past every visible cell's far end: cut it at the nearest invisible cell.
       if (!c.group.visible) cut = Math.min(cut, d);

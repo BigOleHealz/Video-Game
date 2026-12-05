@@ -9,7 +9,7 @@ import { SEAWALL_OPENINGS, shoreEdges } from './block';
 import { CITY } from './city';
 import { ISLA_ROADS, ISLA_WEST_SHORE } from './isla-larga';
 import {
-  CHANNEL, CREST, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_ROAD, HIGHWAY_WEST, HIGHWAY_WIDTH, WB_Z,
+  CHANNEL, CREST, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_EB, HIGHWAY_WB, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_ROAD, HIGHWAY_WEST, HIGHWAY_WIDTH, WB_Z,
 } from './isla-highway';
 
 beforeAll(() => initPhysics());
@@ -58,7 +58,8 @@ describe('the highway in the city', () => {
     const boulevard = ISLA_ROADS[0]!;
     expect(boulevard.width).toBeCloseTo(HIGHWAY_WIDTH, 6);
     expect(boulevard.laneOffset).toBeCloseTo(HIGHWAY_LANE_OFFSET, 6);
-    expect(CITY.viaducts?.length).toBe(2);
+    expect(CITY.viaducts).toContain(HIGHWAY_EB);
+    expect(CITY.viaducts).toContain(HIGHWAY_WB);
     expect(CITY.highways).toContain(HIGHWAY_ROAD);
   });
 
@@ -73,7 +74,7 @@ describe('the highway in the city', () => {
   it('gives traffic a lane each way from the mainland to Isla Larga, joined to the streets at both ends', () => {
     const lanes = buildLanes(CITY);
     const routable = routableLanes(lanes);
-    const highway = lanes.filter((l) => l.highway && l.length > 4000);
+    const highway = lanes.filter((l) => l.highway && l.ya === undefined && l.length > 3000);
     expect(highway.length).toBe(2);
     for (const l of highway) {
       expect(routable[l.id], `lane ${l.id}`).toBe(true);

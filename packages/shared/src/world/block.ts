@@ -51,6 +51,26 @@ export interface Road {
   laneOffset?: number;
   /** Traffic's cruising speed on it (m/s), when it isn't the town's. */
   speed?: number;
+  /** Free-flowing nodes along it (a highway's ramp diverges and merges): traffic carries on or takes a ramp, no signals. */
+  nodes?: readonly number[];
+  /**
+   * Carries the highway's own traffic, not the city's (lanes.ts `highway`): the airport island's roads, reached only by
+   * the interchange's ramps, so city cars never wander out there.
+   */
+  highway?: boolean;
+}
+
+/**
+ * A one-lane ramp on a viaduct (the airport interchange): traffic drives its centreline from `laneFrom` to `laneTo`
+ * along it (m), and its ends join the nearest lanes heading the same way (a highway's lane past a node, an island road's
+ * end at the landing).
+ */
+export interface Ramp {
+  viaduct: Viaduct;
+  laneFrom: number;
+  laneTo: number;
+  /** Top speed on it (m/s); the curves set lower ones (lanes.ts). */
+  speed: number;
 }
 
 /** Radius of a cul-de-sac's turning circle, to its kerb. */
@@ -112,6 +132,8 @@ export interface BlockLayout {
    * the streets at crossings like any road, but have no sidewalks, kerbs, lamps or street furniture of their own.
    */
   highways?: Road[];
+  /** The interchange's ramps, for traffic (their viaducts are in `viaducts` too). */
+  ramps?: Ramp[];
 }
 
 const LAMP_SPACING = 20;

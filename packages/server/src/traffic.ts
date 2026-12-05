@@ -30,6 +30,9 @@ import {
   carOverlap,
   isAircraft,
   airborne,
+  CROSSING_Z,
+  HIGHWAY_EAST,
+  HIGHWAY_WEST,
 } from '@game/shared';
 import { PED_LOOKS } from './pedestrians';
 import { POLICE_LOOKS } from './police';
@@ -51,8 +54,7 @@ export const TRAFFIC_SPACING = 85;
  */
 export const TRAFFIC_MAX = 48;
 
-/** A lane on one of the far natural islands (Isla Larga). */
-/** Not the city's: a far island's streets, or the highway (its 9 km of lanes would otherwise pull the city count to the cap). */
+/** Not the city's: a far island's streets, or the highway's network (its carriageways, ramps and the airport island). */
 const farLane = (layout: BlockLayout, l: Lane): boolean => l.highway === true || onFarIsland(layout, (l.ax + l.bx) / 2, (l.az + l.bz) / 2);
 
 /** Traffic cars for a layout: one per TRAFFIC_SPACING metres of lane a driver can keep going on, up to TRAFFIC_MAX. */
@@ -128,7 +130,7 @@ const SPAWN_CLEAR_OF_CARS = 12;
 /** The highway's own cars at most (highwayTraffic), how near a player must be for them, and when they're cleared away (m). */
 export const HIGHWAY_CARS = 6;
 const HIGHWAY_NEAR = 450;
-/** Only players out on the crossing (this far along it from either end, m) bring its cars: round the towns at its ends they'd
+/** Only players out on the crossing (this far from either end of it, m) bring its cars: round the towns at its ends they'd
  * only drive off it into the streets, to be retired and made again (churn the 0.5 CPU tick can't afford). */
 const HIGHWAY_SHORE = 150;
 const HIGHWAY_FORGET = 700;
@@ -272,7 +274,7 @@ export class Traffic {
     // Only where traffic can drive to: a routable lane no routable lane turns into (the military island's base road
     // out of the gate, which traffic never drives in by) isn't a place for a car to appear.
     const reached = new Set(this.lanes.flatMap((l) => (this.routable[l.id] ? l.turns.map((t) => t.to) : [])));
-    this.highwayLanes = this.lanes.filter((l) => l.highway && this.routable[l.id] && l.length > 1000);
+    this.highwayLanes = this.lanes.filter((l) => l.highway && this.routable[l.id] && l.length > 400 && l.ya === undefined);
     this.spawnLanes = this.lanes.filter((l) => this.routable[l.id] && reached.has(l.id) && !l.entry && l.length >= 10 && !farLane(sim.layout, l));
     this.rng = createRng(seed);
     this.highwayRng = createRng(seed ^ 0x5bd1e995);
@@ -304,12 +306,13 @@ export class Traffic {
     this.highwayCars = count;
     if (count >= HIGHWAY_CARS) return;
     for (const p of this.sim.players.values()) {
-      if (isDead(p)) continue;
+      // Out on the crossing: past its ends (the towns there) and within reach of it.
+      if (isDead(p) || p.x < HIGHWAY_WEST + HIGHWAY_SHORE || p.x > HIGHWAY_EAST - HIGHWAY_SHORE || Math.abs(p.z - CROSSING_Z) > HIGHWAY_NEAR) continue;
       const lane = this.highwayLanes[this.highwayRng.int(0, this.highwayLanes.length)]!;
       // Along the lane, how far the player is (clamped to it), then a spot ahead of or behind them.
       const along = (p.x - lane.ax) * lane.dx + (p.z - lane.az) * lane.dz;
       const off = Math.abs((p.x - lane.ax) * -lane.dz + (p.z - lane.az) * lane.dx);
-      if (off > HIGHWAY_NEAR || along < HIGHWAY_SHORE || along > lane.length - HIGHWAY_SHORE) continue;
+      if (off > HIGHWAY_NEAR || along < -HIGHWAY_NEAR || along > lane.length + HIGHWAY_NEAR) continue;
       const s = along + (this.highwayRng.next() < 0.5 ? -1 : 1) * (350 + this.highwayRng.next() * 200);
       if (s < 20 || s > lane.length - 20) continue;
       const x = lane.ax + lane.dx * s;
@@ -363,7 +366,9 @@ export class Traffic {
     const occupant = patrol ? 1 + POLICE_LOOK + this.rng.int(0, POLICE_LOOKS) : 1 + this.rng.int(0, PED_LOOKS);
     const pace = patrol ? 0.92 : 0.88 + this.rng.next() * 0.22;
     // A highway car joins at its cruising speed, up on the deck (the topmost road there).
-    const start = lane.highway ? { y: this.sim.physics.roadAt(x, z), speed: (lane.speed ?? CRUISE_SPEED) * pace } : { speed: CRUISE_SPEED * pace * 0.6 };
+    // On a ramp the plan alone doesn't say which road it is (the spur runs under the highway): its own height does.
+    const ref = lane.ya !== undefined ? lane.ya + ((lane.yb ?? lane.ya) - lane.ya) * (s / lane.length) + 0.2 : undefined;
+    const start = lane.highway ? { y: this.sim.physics.roadAt(x, z, ref), speed: (lane.speed ?? CRUISE_SPEED) * pace } : { speed: CRUISE_SPEED * pace * 0.6 };
     this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), ...start, health: VEHICLE_HEALTH, ai: true, occupant, police: patrol });
     this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol, highway: lane.highway === true,
       // Every field from the start, so all drivers share one shape (fields added later, in whatever order each driver
@@ -700,9 +705,12 @@ export class Traffic {
       }
       const next = lane.turns[d.next];
       if (next && next.kind !== 'straight') target = Math.min(target, Math.sqrt(turnSpeed(next) ** 2 + 2 * COMFORT_BRAKE * toStop));
-      const light = signalLight(lane.group, seconds);
+      // A free-flowing node (a ramp's diverge or merge, a joint along a ramp) has no signal: drive on through.
+      const light = lane.free ? 'green' : signalLight(lane.group, seconds);
       const canStop = v.speed * v.speed <= 2 * MAX_BRAKE * 0.6 * Math.max(0, toStop);
-      if (light === 'red' || (light === 'amber' && canStop)) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, toStop - 0.3)));
+      if (lane.free) {
+        // Nothing to wait for at a merge but the car ahead (below).
+      } else if (light === 'red' || (light === 'amber' && canStop)) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, toStop - 0.3)));
       // Turning left across oncoming traffic: wait at the line until the other side is clear.
       else if (next?.kind === 'left' && toStop < 6 && this.oncoming(v)) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, toStop - 0.3)));
       // Don't block the box: wait at the line unless there's room on the far side.

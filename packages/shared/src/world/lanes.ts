@@ -1,4 +1,5 @@
-import type { BlockLayout, Road } from './block';
+import type { BlockLayout, Ramp, Road } from './block';
+import { viaductPose } from '../viaduct';
 
 /** One full signal cycle in seconds: green 12, amber 3, red 15, the two groups offset by half. */
 export const SIGNAL_CYCLE = 30;
@@ -52,6 +53,11 @@ export interface Lane {
   speed?: number;
   /** On a highway (a road on viaducts): city traffic doesn't wander onto it (docs/PLAN.md). */
   highway?: boolean;
+  /** Ends at a free-flowing node (a ramp's diverge or merge, or along a ramp): no signal, no stopping. */
+  free?: boolean;
+  /** Road heights at its ends, on a ramp (where the plan alone doesn't say which level of road it's on). */
+  ya?: number;
+  yb?: number;
 }
 
 /** Lane centre from the road's centre line (right-hand traffic, two lanes). */
@@ -132,16 +138,18 @@ export function buildLanes(layout: BlockLayout): Lane[] {
   const highways = layout.highways ?? [];
   // A highway meets the streets at its crossings; a street's own nodes come from the streets alone (a highway over it
   // isn't a crossing, and where one starts at a street's crossing the street already has that node).
-  const crossingsOf = (road: Road): { at: number; width: number }[] =>
-    (highways.includes(road) ? [...layout.roads, ...highways] : layout.roads)
-      .filter((o) => o.axis !== road.axis && o.at > road.from && o.at < road.to && road.at > o.from && road.at < o.to)
-      .map((o) => ({ at: o.at, width: o.width }))
-      .sort((a, b) => a.at - b.at);
+  const crossingsOf = (road: Road): { at: number; width: number; free?: boolean }[] =>
+    [
+      ...(highways.includes(road) ? [...layout.roads, ...highways] : layout.roads)
+        .filter((o) => o.axis !== road.axis && o.at > road.from && o.at < road.to && road.at > o.from && road.at < o.to)
+        .map((o) => ({ at: o.at, width: o.width })),
+      ...(road.nodes ?? []).filter((at) => at > road.from && at < road.to).map((at) => ({ at, width: 0, free: true })),
+    ].sort((a, b) => a.at - b.at);
   for (const road of [...layout.roads, ...highways]) {
     const crossings = crossingsOf(road);
     for (const sign of [1, -1] as const) {
       // Travel along +axis (sign 1) or -axis. Nodes in travel order: edge, crossings..., edge.
-      const nodes = [{ at: road.from, width: 0, edge: true }, ...crossings.map((c) => ({ ...c, edge: false })), { at: road.to, width: 0, edge: true }];
+      const nodes: { at: number; width: number; edge: boolean; free?: boolean }[] = [{ at: road.from, width: 0, edge: true }, ...crossings.map((c) => ({ ...c, edge: false })), { at: road.to, width: 0, edge: true }];
       if (sign < 0) nodes.reverse();
       const along = road.axis === 'ns' ? [0, sign] : [sign, 0];
       const right = [-along[1]!, along[0]!];
@@ -168,7 +176,8 @@ export function buildLanes(layout: BlockLayout): Lane[] {
           turns: [],
           entry: a.edge,
           ...(road.speed !== undefined ? { speed: road.speed } : {}),
-          ...(highways.includes(road) ? { highway: true } : {}),
+          ...(highways.includes(road) || road.highway ? { highway: true } : {}),
+          ...(b.free ? { free: true } : {}),
         };
         lanes.push(lane);
         const key = (c: number): string => (road.axis === 'ns' ? `${road.at},${c}` : `${c},${road.at}`);
@@ -188,7 +197,87 @@ export function buildLanes(layout: BlockLayout): Lane[] {
       lane.turns.push(makeTurn(lane, out));
     }
   }
+  const roadLanes = lanes.length;
+  for (const ramp of layout.ramps ?? []) rampLanes(ramp, lanes, roadLanes);
   return lanes;
+}
+
+/** A ramp's lane is cut into straight pieces about this long (m), joined by short straight turns. */
+const RAMP_PIECE = 12;
+/** The gap left between pieces for the turn joining them (m). */
+const RAMP_JOINT = 2;
+/** How far a ramp's lane ends may be from the road lane they join (m), and how far its heading may differ (cos). */
+const RAMP_LINK = 40;
+const RAMP_LINK_COS = Math.cos(Math.PI / 5);
+/** A driver's calm sideways pull in a curve and comfortable braking into one (m/s²): what sets a ramp's speeds. */
+const RAMP_LATERAL = 3;
+const RAMP_BRAKE = 2;
+
+/**
+ * A ramp's lane: its centreline from `laneFrom` to `laneTo` cut into straight pieces, each driven no faster than its
+ * curve allows (and braked for the next one in time), joined to the road lanes at its ends. Every piece ends at a free
+ * node: no signals on a ramp.
+ */
+function rampLanes(ramp: Ramp, lanes: Lane[], roadLanes: number): void {
+  const v = ramp.viaduct;
+  const n = Math.max(1, Math.round((ramp.laneTo - ramp.laneFrom) / RAMP_PIECE));
+  const step = (ramp.laneTo - ramp.laneFrom) / n;
+  const pieces: Lane[] = [];
+  for (let i = 0; i < n; i++) {
+    const s0 = ramp.laneFrom + i * step + (i > 0 ? RAMP_JOINT / 2 : 0);
+    const s1 = ramp.laneFrom + (i + 1) * step - (i < n - 1 ? RAMP_JOINT / 2 : 0);
+    const a = viaductPose(v, s0);
+    const b = viaductPose(v, s1);
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    const [dx, dz] = [(b.x - a.x) / length, (b.z - a.z) / length];
+    // The curve here: heading change over the piece (its centreline's segments are a few metres long).
+    const ha = viaductPose(v, s0);
+    const hb = viaductPose(v, Math.min(v.s.at(-1)!, s1 + 2));
+    const turn = Math.abs(Math.atan2(ha.dx * hb.dz - ha.dz * hb.dx, ha.dx * hb.dx + ha.dz * hb.dz));
+    const radius = turn > 1e-4 ? (s1 + 2 - s0) / turn : Infinity;
+    const lane: Lane = {
+      id: lanes.length,
+      ax: a.x, az: a.z, bx: b.x, bz: b.z,
+      dx, dz,
+      yaw: yawOf(dx, dz),
+      length,
+      group: 0,
+      turns: [],
+      entry: false,
+      speed: Math.min(ramp.speed, Math.sqrt(RAMP_LATERAL * radius)),
+      highway: true,
+      free: true,
+      ya: a.h,
+      yb: b.h,
+    };
+    lanes.push(lane);
+    pieces.push(lane);
+  }
+  // Brake in time for the tighter pieces ahead.
+  for (let i = pieces.length - 2; i >= 0; i--) pieces[i]!.speed = Math.min(pieces[i]!.speed!, Math.sqrt(pieces[i + 1]!.speed! ** 2 + 2 * RAMP_BRAKE * pieces[i]!.length));
+  for (let i = 0; i < pieces.length - 1; i++) pieces[i]!.turns.push(makeTurn(pieces[i]!, pieces[i + 1]!));
+  // Its ends: the nearest road lane heading the same way that ends behind its start, and that starts ahead of its end.
+  const head = pieces[0]!;
+  const tail = pieces.at(-1)!;
+  let into: Lane | undefined;
+  let out: Lane | undefined;
+  let [bestIn, bestOut] = [RAMP_LINK, RAMP_LINK];
+  for (let i = 0; i < roadLanes; i++) {
+    const l = lanes[i]!;
+    if (l.dx * head.dx + l.dz * head.dz > RAMP_LINK_COS && (head.ax - l.bx) * l.dx + (head.az - l.bz) * l.dz >= -0.5) {
+      const d = Math.hypot(head.ax - l.bx, head.az - l.bz);
+      if (d < bestIn) [bestIn, into] = [d, l];
+    }
+    if (l.dx * tail.dx + l.dz * tail.dz > RAMP_LINK_COS && (l.ax - tail.bx) * tail.dx + (l.az - tail.bz) * tail.dz >= -0.5) {
+      const d = Math.hypot(l.ax - tail.bx, l.az - tail.bz);
+      if (d < bestOut) [bestOut, out] = [d, l];
+    }
+  }
+  if (into) {
+    into.turns.push(makeTurn(into, head));
+    into.free = true;
+  }
+  if (out) tail.turns.push(makeTurn(tail, out));
 }
 
 /**

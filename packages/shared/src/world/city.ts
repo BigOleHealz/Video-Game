@@ -2,6 +2,7 @@ import { clearOfLuceroDoor, LUCERO_CARS } from './club-lucero';
 import { CAFE } from './lantern-cafe';
 import { boatSpec, JET_SKI, SUB, VehicleModel } from '../boat';
 import { CROSSING_LANDS, CROSSING_ROADS } from './isla-larga';
+import { AIRPORT_FORECOURT_ROADS, AIRPORT_RAMP_VIADUCTS, AIRPORT_RAMPS } from './airport-interchange';
 import { HIGHWAY_ROAD, HIGHWAY_VIADUCTS } from './isla-highway';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
@@ -204,7 +205,7 @@ export const LANTERN_BUILDINGS: Footprint[] = [
 const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP, to: MAINLAND_ROADS.find((r) => r.axis === 'ns' && r.at === 0)!.to };
 
 const CORE_ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
-const ROADS: Road[] = [...CORE_ROADS, ...CROSSING_ROADS];
+const ROADS: Road[] = [...CORE_ROADS, ...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS];
 const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS];
 const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY, ...CROSSING_LANDS];
 
@@ -214,8 +215,9 @@ export const CITY: BlockLayout = {
   lands: LANDS,
   roads: ROADS,
   // The Isla Larga highway: two carriageways on structure, and the road traffic follows along them.
-  viaducts: [...HIGHWAY_VIADUCTS],
+  viaducts: [...HIGHWAY_VIADUCTS, ...AIRPORT_RAMP_VIADUCTS],
   highways: [HIGHWAY_ROAD],
+  ramps: [...AIRPORT_RAMPS],
   sidewalk: SIDEWALK,
   buildings: BUILDINGS,
   spawn: MAINLAND.spawn,
@@ -240,5 +242,5 @@ export const CITY: BlockLayout = {
   ],
   // The crossing's islands light their own streets, after the city's (whose lamps, and the street furniture rolled
   // beside them, keep their places).
-  lamps: [...clearOfLuceroDoor(curbLamps(CORE_ROADS, BUILDINGS)), ...curbLamps([...CROSSING_ROADS], [])],
+  lamps: [...clearOfLuceroDoor(curbLamps(CORE_ROADS, BUILDINGS)), ...curbLamps([...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS], [])],
 };

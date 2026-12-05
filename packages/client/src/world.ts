@@ -55,6 +55,8 @@ export class World {
 
   constructor(private readonly renderer: THREE.WebGPURenderer, profile: QualityProfile) {
     this.sky.scale.setScalar(4500);
+    // Before the far sea (skyline.ts), which draws without depth over it.
+    this.sky.renderOrder = -2;
     this.sky.turbidity.value = 6;
     this.sky.rayleigh.value = 1.6;
     this.nightSky = addNightSky(this.sky);
