@@ -192,6 +192,11 @@ const CELL = 16;
  */
 export class ViaductIndex {
   private readonly cells = new Map<number, number[]>();
+  /** The cells' extent: a query outside it (the whole city, most of the time) needn't hash its cell at all. */
+  private c0 = Infinity;
+  private c1 = -Infinity;
+  private r0 = Infinity;
+  private r1 = -Infinity;
   /**
    * Each viaduct's segments worked out once (per segment: direction dx dz, plan length, and the start and end cut
    * planes' normals), so the per-tick query is arithmetic only and allocates nothing until it finds a road.
@@ -208,6 +213,10 @@ export class ViaductIndex {
         const c1 = Math.floor((Math.max(a.x, b.x) + pad) / CELL);
         const r0 = Math.floor((Math.min(a.z, b.z) - pad) / CELL);
         const r1 = Math.floor((Math.max(a.z, b.z) + pad) / CELL);
+        this.c0 = Math.min(this.c0, c0);
+        this.c1 = Math.max(this.c1, c1);
+        this.r0 = Math.min(this.r0, r0);
+        this.r1 = Math.max(this.r1, r1);
         for (let c = c0; c <= c1; c++)
           for (let r = r0; r <= r1; r++) {
             const key = cellKey(c, r);
@@ -219,13 +228,21 @@ export class ViaductIndex {
     });
   }
 
+  /** The segments listed for (x, z)'s cell, if any. */
+  private listAt(x: number, z: number): number[] | undefined {
+    const c = Math.floor(x / CELL);
+    const r = Math.floor(z / CELL);
+    if (c < this.c0 || c > this.c1 || r < this.r0 || r > this.r1) return undefined;
+    return this.cells.get(cellKey(c, r));
+  }
+
   get empty(): boolean {
     return this.viaducts.length === 0;
   }
 
   /** Every road at (x, z), whatever its height. */
   surfacesAt(x: number, z: number): ViaductSurface[] {
-    const list = this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
+    const list = this.listAt(x, z);
     if (!list) return [];
     const out: ViaductSurface[] = [];
     for (const code of list) {
@@ -242,7 +259,7 @@ export class ViaductIndex {
    * Infinity (the default) asks for the topmost road there. Undefined where no viaduct is.
    */
   surfaceAt(x: number, z: number, ref = Infinity): ViaductSurface | undefined {
-    const list = this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
+    const list = this.listAt(x, z);
     if (!list) return undefined;
     let best: ViaductSurface | undefined;
     for (const code of list) {
