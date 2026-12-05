@@ -56,11 +56,13 @@ export const driveByClear = (vehicleYaw: number, aimYaw: number): boolean => Mat
 
 /**
  * A drive-by shot's ray from a driver at (x, y, z) (their position follows the vehicle), or null inside the blind cone.
- * The same line as on foot, from the height the camera aims over, so the crosshair is where the round goes.
+ * The camera line itself: from the point the camera orbits (over the vehicle's centre, at `vehicleEye`), with no
+ * shoulder offset (the on-foot camera sits 0.55 m to the right, the vehicle camera doesn't), so the crosshair is where
+ * the round goes at every range, not only far away.
  */
 export function driveByRay(x: number, y: number, z: number, v: Pick<VehicleState, 'model' | 'yaw'>, yaw: number, pitch: number): Ray | null {
   if (!driveByClear(v.yaw, yaw)) return null;
-  return aimRay(x, y + vehicleEye(v) - AIM_HEIGHT, z, yaw, pitch);
+  return aimRay(x, y + vehicleEye(v) - AIM_HEIGHT, z, yaw, pitch, AIM_HEIGHT, false, 0);
 }
 
 /** Cars whose window is the sill the arm rests on; boats, Humvees and the rest throw from the shoulder. */

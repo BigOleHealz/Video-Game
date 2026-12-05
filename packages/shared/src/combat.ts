@@ -347,10 +347,10 @@ export interface Ray {
  * The ray through the crosshair: it starts at the point the camera looks at (over the shoulder)
  * and runs along the camera's forward vector, so shots land where the crosshair is.
  */
-export function aimRay(x: number, y: number, z: number, yaw: number, pitch: number, height = AIM_HEIGHT, sights = false): Ray {
+export function aimRay(x: number, y: number, z: number, yaw: number, pitch: number, height = AIM_HEIGHT, sights = false, shoulder = SHOULDER_OFFSET): Ray {
   const cp = Math.cos(pitch);
   // Down the sights the ray leaves from the eye (SIGHT_EYE_*) instead of the over-the-shoulder point.
-  const right = sights ? SIGHT_EYE_RIGHT : SHOULDER_OFFSET;
+  const right = sights ? SIGHT_EYE_RIGHT : shoulder;
   const forward = sights ? SIGHT_EYE_FORWARD : 0;
   return {
     ox: x + Math.cos(yaw) * right - Math.sin(yaw) * forward,
