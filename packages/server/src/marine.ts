@@ -73,7 +73,7 @@ export const HAMMERHEAD_SCHOOL = 2;
 export const HAMMERHEAD_SITES: readonly { x: number; z: number; radius: number }[] = [
   DEEP_WRECK_SITE,
   ...WRECKS.map((w) => ({ x: w.x, z: w.z, radius: 16 })),
-  ...REEF_SITES.filter((r) => r.style === 'reef'),
+  ...REEF_SITES.filter((r) => r.style === 'reef' && !r.snorkel),
   { x: ARCH_CENTRE.x, z: ARCH_CENTRE.z, radius: 30 },
   { x: DEBRIS_SITE.x + 30, z: DEBRIS_SITE.z, radius: 35 },
   { x: VENT_SITE.x, z: VENT_SITE.z, radius: VENT_SITE.radius + 6 },

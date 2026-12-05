@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { treasureSpots } from './reef';
-import { CoralKind, REEF_SITES, reefPieces, waterClarity, WRECKS } from './reefs';
+import { CoralKind, REEF_SITES, reefPieces, reefSpurs, SPUR_RISE, spurRise, waterClarity, WRECKS } from './reefs';
 import { onLandOrWall, seabedY, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
+import { CAY_ISLES } from './world/cays';
+import { polygonDistance } from './world/block';
 import { CITY_WITH_BASE } from './world/military';
 
 describe('reef placement', () => {
@@ -17,8 +19,10 @@ describe('reef placement', () => {
     expect(pieces.length).toBeGreaterThan(250);
     for (const p of pieces) {
       expect(onLandOrWall(CITY.lands, p.x, p.z, 3), `${p.x},${p.z}`).toBe(false);
-      expect(WATER_LEVEL - p.y).toBeGreaterThanOrEqual(2);
-      expect(p.y).toBeCloseTo(seabedY(CITY.lands, p.x, p.z), 6);
+      // On the bed, or on top of a spur's rock on a spur-and-groove reef (Turtle Rocks').
+      const floor = seabedY(CITY.lands, p.x, p.z);
+      expect(WATER_LEVEL - floor).toBeGreaterThanOrEqual(2);
+      expect(p.y).toBeCloseTo(floor + spurRise(reefSpurs(REEF_SITES[p.site]!), p.x, p.z) * 0.85, 6);
     }
   });
 
@@ -58,5 +62,56 @@ describe('water clarity', () => {
         expect(c).toBeLessThanOrEqual(1);
       }
     }
+  });
+});
+
+describe("Turtle Rocks' snorkel reef", () => {
+  const site = REEF_SITES.find((s) => s.snorkel)!;
+  const pieces = reefPieces(CITY.lands, treasureSpots(CITY.lands)).filter((p) => Math.hypot(p.x - site.x, p.z - site.z) <= site.radius + 2);
+
+  it('is a reef a short swim off the key, its floor 2 to 5.5 m down, so a snorkeller sees it and the way back', () => {
+    expect(site).toBeDefined();
+    expect(pieces.length).toBeGreaterThan(40);
+    for (const p of pieces) {
+      const depth = WATER_LEVEL - seabedY(CITY.lands, p.x, p.z);
+      expect(depth, `${p.x},${p.z}`).toBeGreaterThanOrEqual(2);
+      expect(depth, `${p.x},${p.z}`).toBeLessThan(5.5);
+    }
+    // The nearest shore of Turtle Rocks is a short swim from the patch's middle.
+    const rocks = CAY_ISLES[2]!;
+    let near = Infinity;
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 90) {
+      for (let r = 0; r < 120; r += 1) {
+        const [x, z] = [site.x + Math.cos(a) * r, site.z + Math.sin(a) * r];
+        if (polygonDistance(rocks.outline!, x, z) <= 0) {
+          near = Math.min(near, r);
+          break;
+        }
+      }
+    }
+    expect(near).toBeLessThan(60);
+    expect(waterClarity(site.x, site.z)).toBeGreaterThan(0.5);
+  });
+});
+
+describe("Turtle Rocks' spur-and-groove reef", () => {
+  const i = REEF_SITES.findIndex((s) => s.snorkel);
+  const site = REEF_SITES[i]!;
+  const spurs = reefSpurs(site);
+  const pieces = reefPieces(CITY.lands, treasureSpots(CITY.lands)).filter((p) => p.site === i);
+
+  it('grows on its spurs, with sand grooves between them, unlike the patch reefs', () => {
+    expect(spurs.length).toBe(site.spurs!.count);
+    // Most heads crown a spur's rock; the grooves between are open sand.
+    const onSpur = pieces.filter((p) => spurRise(spurs, p.x, p.z) > SPUR_RISE * 0.3).length;
+    expect(onSpur / pieces.length).toBeGreaterThan(0.7);
+    // Elkhorn is the crest's commonest coral there, and fans are scarce.
+    const count = (k: number) => pieces.filter((p) => p.kind === k).length;
+    expect(count(CoralKind.Elkhorn)).toBeGreaterThan(count(CoralKind.SeaFan) * 2);
+  });
+
+  it('runs its spurs in toward the key, so following a groove leads back to shore', () => {
+    const rocks = CAY_ISLES[2]!;
+    for (const sp of spurs) expect(polygonDistance(rocks.outline!, sp.b[0], sp.b[1])).toBeLessThan(polygonDistance(rocks.outline!, sp.a[0], sp.a[1]));
   });
 });

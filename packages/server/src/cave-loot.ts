@@ -1,4 +1,4 @@
-import { CAVE_OPENINGS, inCave, CAVE_CASE_WEAPONS, CAVE_FIND_SPOTS, CAVE_LOOT_REACH, CAVE_LOOT_REFRESH_TICKS, CAVE_NODES, caveFloorAt, isDead, isSwimming, nearCaves, STASH_SPOT, SWIM_DRAFT, TREASURE_VALUES, TreasureKind, type Rng, type Simulation, type Treasure } from '@game/shared';
+import { cayNaturalHeight, inSunbreak, nearSunbreak, PALM_CAY, SUNBREAK_CACHE, SUNBREAK_CACHE_REACH, sunbreakPlan, CAVE_OPENINGS, inCave, CAVE_CASE_WEAPONS, CAVE_FIND_SPOTS, CAVE_LOOT_REACH, CAVE_LOOT_REFRESH_TICKS, CAVE_NODES, caveFloorAt, isDead, isSwimming, nearCaves, STASH_SPOT, SWIM_DRAFT, TREASURE_VALUES, TreasureKind, type Rng, type Simulation, type Treasure } from '@game/shared';
 
 export interface CaveLootHooks {
   give(id: number, amount: number, reason: string): void;
@@ -8,6 +8,8 @@ export interface CaveLootHooks {
 
 /** Wire ids for the cave's loot, above the range the reef's caches cycle through (treasure.ts). */
 export const CAVE_LOOT_IDS = 0xff01;
+/** The Sunbreak Caves' scavenger cache. */
+export const SUNBREAK_CACHE_ID = 0xff08;
 
 interface Item {
   id: number;
@@ -15,7 +17,11 @@ interface Item {
   x: number;
   y: number;
   z: number;
+  /** Found on foot (the Sunbreak Caves' cache), not by a diver. */
+  walk?: boolean;
 }
+
+const palmGround = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
 
 /**
  * The loot in Blackwater Caves (shared sea-caves.ts): the smuggler's stash in the chamber at the back (cash, and a
@@ -42,6 +48,11 @@ export class CaveLoot {
       const n = CAVE_NODES[f.near];
       this.items.push({ id: CAVE_LOOT_IDS + 1 + i, kind: TreasureKind.CaveFind, x: f.x, y: caveFloorAt(f.x, f.z, n.y) + 0.05, z: f.z });
     });
+    // The Sunbreak Caves' scavenger cache, where the room has Palm Cay.
+    if (sim.layout.lands.some((l) => l.name === PALM_CAY.name)) {
+      const c = SUNBREAK_CACHE;
+      this.items.push({ id: SUNBREAK_CACHE_ID, kind: TreasureKind.ScavengerCache, x: c.x, y: sunbreakPlan(c.x, c.z).floor, z: c.z, walk: true });
+    }
   }
 
   private available(pid: number, item: Item, tick: number): boolean {
@@ -51,14 +62,18 @@ export class CaveLoot {
 
   step(tick: number): void {
     for (const [pid, p] of this.sim.players) {
-      if (isDead(p) || p.vehicle || !isSwimming(p) || !nearCaves(p.x, p.z)) continue;
-      const by = p.y + SWIM_DRAFT;
+      if (isDead(p) || p.vehicle) continue;
+      const swimming = isSwimming(p);
+      if (swimming ? !nearCaves(p.x, p.z) : !nearSunbreak(p.x, p.z)) continue;
+      const by = swimming ? p.y + SWIM_DRAFT : p.y + 0.5;
       for (const item of this.items) {
-        if (Math.hypot(p.x - item.x, by - item.y, p.z - item.z) > CAVE_LOOT_REACH || !this.available(pid, item, tick)) continue;
+        if (!item.walk !== swimming) continue;
+        const reach = item.walk ? SUNBREAK_CACHE_REACH : CAVE_LOOT_REACH;
+        if (Math.hypot(p.x - item.x, by - item.y, p.z - item.z) > reach || !this.available(pid, item, tick)) continue;
         let mine = this.taken.get(pid);
         if (!mine) this.taken.set(pid, (mine = new Map()));
         mine.set(item.id, tick);
-        this.hooks.give(pid, TREASURE_VALUES[item.kind]!, item.kind === TreasureKind.CaveStash ? 'cave stash' : 'cave find');
+        this.hooks.give(pid, TREASURE_VALUES[item.kind]!, item.kind === TreasureKind.CaveStash ? 'cave stash' : item.walk ? 'scavenger cache' : 'cave find');
         if (item.kind === TreasureKind.CaveStash) {
           // The weapon case: a gun they don't carry yet, tried from a random start.
           const start = this.rng.int(0, CAVE_CASE_WEAPONS.length);
@@ -70,8 +85,13 @@ export class CaveLoot {
 
   /** The loot a player at (x, y, z) still has to find, for their snapshot: only once they're in the cave or at its mouths. */
   near(pid: number, x: number, y: number, z: number, tick: number): Treasure[] {
+    // The Sunbreak cache: once they're in those caves (or close by them).
+    if (nearSunbreak(x, z, 10)) {
+      const cache = this.items.filter((i) => i.walk && this.available(pid, i, tick) && (inSunbreak(x, y, z, palmGround) || Math.hypot(x - i.x, z - i.z) < 40));
+      return cache.map(({ id, kind, x: ix, y: iy, z: iz }) => ({ id, kind, x: ix, y: iy, z: iz }));
+    }
     if (!inCave(x, y, z, 3) && !CAVE_OPENINGS.some((o) => Math.hypot(x - o.x, y - o.y, z - o.z) < 30)) return [];
-    return this.items.filter((i) => this.available(pid, i, tick)).map(({ id, kind, x: ix, y, z: iz }) => ({ id, kind, x: ix, y, z: iz }));
+    return this.items.filter((i) => !i.walk && this.available(pid, i, tick)).map(({ id, kind, x: ix, y, z: iz }) => ({ id, kind, x: ix, y, z: iz }));
   }
 
   /** A player left: their claims go with them. */
