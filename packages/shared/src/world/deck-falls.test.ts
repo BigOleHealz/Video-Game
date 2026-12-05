@@ -31,6 +31,8 @@ describe('a car off the edge of an elevated deck', () => {
           if (under > p.h - 6) continue;
           // Facing out over the edge: forward is (-sin yaw, -cos yaw), and right of travel along the points is (-dz, dx).
           const [nx, nz] = [-p.dz * side, p.dx * side];
+          // Nor a slip road alongside, just below, that it would land on (an airport exit leaving the carriageway).
+          if ([3, 6, 10, 15].some((d) => s.physics.carGround(p.x + nx * d, p.z + nz * d, p.h + 0.5).y > p.h - 6)) continue;
           out.push({ x: p.x, z: p.z, h: p.h, yaw: Math.atan2(-nx, -nz), drop: p.h - Math.max(under, WATER_LEVEL), sea: under < WATER_LEVEL - 1 });
         }
       }
