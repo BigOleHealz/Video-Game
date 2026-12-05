@@ -42,6 +42,7 @@ const CSS = `
 .hs.compact .hs-seat{display:block}
 .hs-chip{position:fixed;z-index:31;left:44%;bottom:calc(env(safe-area-inset-bottom) + 64px);transform:translateX(-50%);height:38px;padding:0 12px 0 8px;display:none;align-items:center;gap:6px;background:rgba(11,16,19,.72);border:1px solid rgba(238,241,242,.35);border-top:2px solid #ff7a1a;color:#eef1f2;font:600 10px/1 ui-monospace,Menlo,monospace;letter-spacing:.14em;touch-action:none;user-select:none;-webkit-user-select:none}
 .hs-chip svg{width:26px;height:26px}
+@media (pointer:coarse){.hs-chip{height:30px;padding:0 9px 0 6px;font-size:9px;bottom:calc(env(safe-area-inset-bottom) + 50px)}.hs-chip svg{width:20px;height:20px}}
 .hs-chip.shown{display:flex}
 .hs.touch .hs-card{width:min(178px,21vw);padding:5px 7px 6px}
 .hs.touch .hs-card.on{padding:4px 6px 5px}

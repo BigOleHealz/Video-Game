@@ -5,6 +5,9 @@ const CSS = `.rb{position:absolute;left:calc(env(safe-area-inset-left) + 138px);
 @media (max-height:429px){.rb{left:calc(env(safe-area-inset-left) + 118px)}}
 @media (max-width:420px){.rb{left:calc(env(safe-area-inset-left) + 12px)}}`;
 
+/** A phone has no room for our own name beside the room's: the cash-truck pill and the other top banners need the width. */
+const coarse = (): boolean => typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches;
+
 /**
  * Top-left, beside the minimap (map-ui.ts: 112 px, 92 px below 430 px tall, hidden below 421 px wide) so the
  * minimap never covers it: a menu button that leaves for the home screen, the room's name and head count, and a
@@ -58,7 +61,7 @@ export class RoomBadge {
 
   private render(): void {
     if (!this.name) return;
-    this.label.firstChild!.textContent = `${this.name} · ${this.count}/${this.capacity}${this.player ? ` · ${this.player}` : ''}`;
+    this.label.firstChild!.textContent = `${this.name} · ${this.count}/${this.capacity}${this.player && !coarse() ? ` · ${this.player}` : ''}`;
   }
 
   dispose(): void {

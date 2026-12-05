@@ -12,9 +12,9 @@ describe('skydive rings', () => {
 
   it('shows nothing away from a course, and only the first ring of the course you are near', () => {
     expect(ringRoles(idle, 0).every((r) => r === 'hidden')).toBe(true);
-    const roles = ringRoles(idle, 2);
+    const roles = ringRoles(idle, SKYDIVE_COURSES[1]!.id);
     expect(roles.filter((r) => r !== 'hidden')).toEqual(['start']);
-    // It is course 2's first gate: after course 1's gates and pad.
+    // It is the second course's first gate: after the first course's gates and pad.
     expect(roles[SKYDIVE_COURSES[0]!.gates.length + 1]).toBe('start');
   });
 
@@ -29,7 +29,7 @@ describe('skydive rings', () => {
 
   it('finds the nearest course whose first ring is in range', () => {
     const g = SKYDIVE_COURSES[1]!.gates[0]!;
-    expect(nearestCourse(g.x, g.y, g.z)).toBe(2);
+    expect(nearestCourse(g.x, g.y, g.z)).toBe(SKYDIVE_COURSES[1]!.id);
     expect(nearestCourse(g.x + 1000, g.y, g.z)).toBe(0);
   });
 });

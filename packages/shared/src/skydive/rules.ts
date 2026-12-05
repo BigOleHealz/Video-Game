@@ -40,21 +40,11 @@ const seconds = (s: number): number => Math.round(s * TICK_HZ);
 const hoop = (x: number, y: number, z: number, radius: number): Gate => gateFacing(x, y, z, 0, -1, 0, radius);
 
 /**
- * The launch courses, flown out on the physics (the wingsuit from a standing exit barely glides, so the two rooftop
- * jumps are falls through horizontal hoops, spread suit and canopy to steer; the third is flown from a moving aircraft).
+ * The launch courses, flown out on the physics (the wingsuit from a standing exit barely glides, so the rooftop
+ * jump is a fall through horizontal hoops, spread suit and canopy to steer; the third is flown from a moving aircraft).
  * Coordinates are world metres, y up; every one is checked against the city's buildings in rules.test.ts.
  */
 export const SKYDIVE_COURSES: readonly SkydiveCourse[] = [
-  {
-    id: 1,
-    name: 'Maravela Hop',
-    note: 'jump from the Hotel Maravela roof, east edge',
-    start: { x: -9, z: -27 },
-    // Off the hotel's east edge at a run (about 6 m/s) the fall carries 16 m east in 42 m of drop.
-    gates: [hoop(-2, 34, -27, 6), hoop(1, 24, -27, 5.5), hoop(4, 14, -27, 5)],
-    pad: { x: 1, z: -27, radius: 6, bullseye: 2.5 },
-    medals: { bronze: seconds(9), silver: seconds(7), gold: seconds(5.5) },
-  },
   {
     id: 2,
     name: 'Palma Plunge',

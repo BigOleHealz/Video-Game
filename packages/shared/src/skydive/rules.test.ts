@@ -86,7 +86,7 @@ describe('SkydiveRace', () => {
     expect(race.runOf(1).phase).toBe('idle');
     race.step(2, [a]);
     race.step(3, [b]);
-    expect(race.runOf(1)).toMatchObject({ phase: 'running', course: 1, gate: 1, startTick: 3, core: 1 });
+    expect(race.runOf(1)).toMatchObject({ phase: 'running', course: c1.id, gate: 1, startTick: 3, core: 1 });
     // Backwards through the first gate doesn't start one.
     const back = new SkydiveRace();
     back.step(0, [b]);
@@ -111,8 +111,8 @@ describe('SkydiveRace', () => {
     expect(run.phase).toBe('finished');
     // The clock ran from the first gate (tick 1) to touchdown, less the bullseye bonus.
     expect(run.lastTime).toBe(last + 10 - 1 - BULLSEYE_BONUS_TICKS);
-    expect(race.board(1)).toEqual([{ player: 1, time: run.lastTime }]);
-    expect(race.takeResults()).toEqual([{ id: 1, course: 1, time: run.lastTime, medal: run.medal, previousMedal: Medal.None }]);
+    expect(race.board(c1.id)).toEqual([{ player: 1, time: run.lastTime }]);
+    expect(race.takeResults()).toEqual([{ id: 1, course: c1.id, time: run.lastTime, medal: run.medal, previousMedal: Medal.None }]);
   });
 
   it('adds a penalty for a missed gate and rules out gold, but carries on', () => {
@@ -127,24 +127,25 @@ describe('SkydiveRace', () => {
   });
 
   it('fails on landing before the last gate, dying, and straying off the course', () => {
+    const g1 = c1.gates[1]!;
     const landed = new SkydiveRace();
     const [a, b] = through(c1.gates[0]!);
     landed.step(0, [a]);
     landed.step(1, [b]);
-    landed.step(2, [flying(1, -2, 31, -27, true)]);
-    landed.step(3, [flying(1, -2, 31, -27, false)]);
+    landed.step(2, [flying(1, g1.x, g1.y, g1.z, true)]);
+    landed.step(3, [flying(1, g1.x, g1.y, g1.z, false)]);
     expect(landed.runOf(1)).toMatchObject({ phase: 'failed', fail: SkydiveFail.Landed });
 
     const dead = new SkydiveRace();
     dead.step(0, [a]);
     dead.step(1, [b]);
-    dead.step(2, [flying(1, 0, 20, -27, true, true)]);
+    dead.step(2, [flying(1, g1.x, g1.y, g1.z, true, true)]);
     expect(dead.runOf(1)).toMatchObject({ phase: 'failed', fail: SkydiveFail.Died });
 
     const strayed = new SkydiveRace();
     strayed.step(0, [a]);
     strayed.step(1, [b]);
-    strayed.step(2, [flying(1, 600, 20, -27, true)]);
+    strayed.step(2, [flying(1, g1.x + 600, g1.y, g1.z, true)]);
     expect(strayed.runOf(1)).toMatchObject({ phase: 'failed', fail: SkydiveFail.OffCourse });
   });
 
@@ -174,13 +175,13 @@ describe('SkydiveRace', () => {
     run(1, 100);
     run(2, 10);
     run(1, 300);
-    expect(race.board(1).map((e) => e.player)).toEqual([2, 1]);
-    expect(race.rankOf(2, 1)).toBe(1);
-    expect(race.rankOf(1, 1)).toBe(2);
+    expect(race.board(c1.id).map((e) => e.player)).toEqual([2, 1]);
+    expect(race.rankOf(2, c1.id)).toBe(1);
+    expect(race.rankOf(1, c1.id)).toBe(2);
     const revision = race.boardRevision;
     race.remove(2);
     expect(race.boardRevision).toBeGreaterThan(revision);
-    expect(race.board(1).map((e) => e.player)).toEqual([1]);
+    expect(race.board(c1.id).map((e) => e.player)).toEqual([1]);
   });
 
   it('scores medals by adjusted time and withholds gold after a miss', () => {
