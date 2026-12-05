@@ -40,6 +40,7 @@ export * from './world/block';
 export * from './world/isla-larga';
 export * from './world/cays';
 export * from './world/sunbreak';
+export * from './world/sunbreak-props';
 export * from './world/cay-bank';
 export * from './world/turtle-rocks';
 export * from './world/isla-highway';
