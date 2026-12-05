@@ -808,6 +808,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         NEAR_RANGE[profile.tier],
         (layout.ramps ?? []).map((r) => r.viaduct),
         (x, z, h) => roadsAt.surfacesAt(x, z).some((r) => r.h < h - 2),
+        profile.tier !== 'low',
       );
       // Every cell is left showing for the load's pipeline warm-up and the first frames (HighwayView.warm), so all of it
       // is on the GPU from the start; the frame loop then shows only the near ones.

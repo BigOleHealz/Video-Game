@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ANCHOR_PIERS, CHANNEL, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, PYLONS, WATER_LEVEL } from '@game/shared';
-import { aviationLightParts, HighwayView, PIER_XS, proxyParts, pylonParts } from './highway-view';
+import { ANCHOR_PIERS, CARRIAGEWAY, CHANNEL, CROSSING_Z, EB_Z, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, PYLONS, WATER_LEVEL, WB_Z } from '@game/shared';
+import { aviationLightParts, deckParts, HighwayView, PIER_XS, proxyParts, pylonParts } from './highway-view';
 import * as THREE from 'three/webgpu';
 
 const flatSeabed = () => WATER_LEVEL - 6;
@@ -70,5 +70,41 @@ describe('highway view', () => {
     expect(tops.length).toBe(PYLONS.length * 3);
     expect(tops.filter((y) => y > 185).length).toBe(PYLONS.length);
     view.dispose();
+  });
+
+  // The user's screenshot (2026-12-05): the parapets' road faces were wound inside out, so from the road only their tops
+  // showed, as thin lines floating over the sea, and the girder's soffits faced up, unseen from below.
+  it('turns every barrier face towards the road and the girder\'s soffits down', () => {
+    const tris: { c: THREE.Vector3; n: THREE.Vector3 }[] = [];
+    for (const g of deckParts(500, 600)) {
+      const p = g.getAttribute('position');
+      const idx = g.getIndex()!;
+      for (let k = 0; k < idx.count; k += 3) {
+        const [a, b, c] = [0, 1, 2].map((j) => new THREE.Vector3().fromBufferAttribute(p, idx.getX(k + j)));
+        const n = new THREE.Vector3().subVectors(b!, a!).cross(new THREE.Vector3().subVectors(c!, a!)).normalize();
+        tris.push({ c: a!.clone().add(b!).add(c!).divideScalar(3), n });
+      }
+    }
+    const half = CARRIAGEWAY / 2;
+    const pick = (z0: number, z1: number, y0: number, y1: number) =>
+      tris.filter(({ c }) => c.z > z0 && c.z < z1 && c.y - HIGHWAY_PROFILE(c.x) > y0 && c.y - HIGHWAY_PROFILE(c.x) < y1);
+    const faces = {
+      ebOuter: pick(EB_Z + half - 0.42, EB_Z + half - 0.22, 0.4, 1.0),
+      wbOuter: pick(WB_Z - half + 0.22, WB_Z - half + 0.42, 0.4, 1.0),
+      ebMedian: pick(CROSSING_Z + 0.82, CROSSING_Z + 1.02, 0.4, 1.0),
+      wbMedian: pick(CROSSING_Z - 1.02, CROSSING_Z - 0.82, 0.4, 1.0),
+    };
+    for (const [name, list] of Object.entries(faces)) expect(list.length, name).toBeGreaterThan(0);
+    for (const t of faces.ebOuter) expect(t.n.z).toBeLessThan(0);
+    for (const t of faces.wbOuter) expect(t.n.z).toBeGreaterThan(0);
+    for (const t of faces.ebMedian) expect(t.n.z).toBeGreaterThan(0);
+    for (const t of faces.wbMedian) expect(t.n.z).toBeLessThan(0);
+    const soffits = pick(EB_Z - half + 0.5, EB_Z - half + 2, -0.5, -0.2);
+    expect(soffits.length).toBeGreaterThan(0);
+    for (const t of soffits) expect(t.n.y).toBeLessThan(0);
+    // The median is closed over: a cap across the gap at the barriers' height, facing up.
+    const cap = pick(CROSSING_Z - 0.3, CROSSING_Z + 0.3, 1.0, 1.2);
+    expect(cap.length).toBeGreaterThan(0);
+    for (const t of cap) expect(t.n.y).toBeGreaterThan(0.9);
   });
 });

@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, cameraFar, cameraPosition, color, exp, float, fract, mix, positionGeometry, select, smoothstep, texture, time, uniform, uv, vec3 } from 'three/tsl';
+import { attribute, cameraFar, cameraPosition, color, exp, float, fract, fwidth, materialColor, mix, positionGeometry, positionWorld, select, smoothstep, step, texture, time, uniform, uv, vec3 } from 'three/tsl';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import {
-  ANCHOR_PIERS, CARRIAGEWAY, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, ISLA_WEST_SHORE,
-  PARAPET_END, PYLONS, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
+  ANCHOR_PIERS, CARRIAGEWAY, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, INNER_SHOULDER, ISLA_WEST_SHORE,
+  LANE_WIDTH, MEDIAN, PARAPET_END, PYLONS, RAMP_JOINS, SLIP_WIDTH, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
 } from '@game/shared';
 import { rampParts, rampProxyParts } from './ramp-geometry';
 
@@ -72,8 +72,11 @@ function barrierRuns(xs: readonly number[], v: Viaduct, side: -1 | 1): number[][
   return runs.filter((r) => r.length > 1);
 }
 
-/** Sweeps a strip (two cross-section points per station) along x at the carriageway's height: its own vertices, crisp edges. */
-function strip(xs: readonly number[], at: (x: number) => [[number, number], [number, number]], baseZ: number): Part {
+/**
+ * Sweeps a strip (two cross-section points per station) along x at the carriageway's height: its own vertices, crisp
+ * edges. `out` is the way its face looks in the section (u across, y up): the side it's seen from.
+ */
+function strip(xs: readonly number[], at: (x: number) => [[number, number], [number, number]], baseZ: number, out: [number, number]): Part {
   const pos: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
@@ -92,25 +95,63 @@ function strip(xs: readonly number[], at: (x: number) => [[number, number], [num
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(index);
-  orientOut(g, at(xs[0]!));
+  orientOut(g, at(xs[0]!), out);
   g.computeVertexNormals();
   return g;
 }
 
-/** Winds a strip's faces to look away from its carriageway's girder axis (or up, for a level one). */
-function orientOut(g: Part, section: [[number, number], [number, number]]): void {
+/** Winds a strip's faces to look the way `out` points in the section (u, y). */
+export function orientOut(g: Part, section: [[number, number], [number, number]], out: [number, number]): void {
   const [[u0, y0], [u1, y1]] = section;
-  // The face normal of the first quad, by the winding (x forward): (0, du, -dy)·sign... compare with the outward wanted.
+  // With indices (a, a+2, a+1): edge1 = +x, edge2 = (0, dy, du) in (x, y, z): normal = edge1 x edge2 = (0, -du, dy),
+  // so its section direction (u, y) is (dy, -du).
   const [du, dy] = [u1 - u0, y1 - y0];
-  // With indices (a, a+2, a+1): edge1 = +x, edge2 = (0, dy, du): normal = edge1 × edge2 = (0, -du, dy).
-  const n = [-du, dy];
-  // Outward: away from the girder's centre (u 0, y -1), from the strip's midpoint.
-  const [mu, my] = [(u0 + u1) / 2, (y0 + y1) / 2];
-  const out = [my + 1, mu];
-  if (n[0]! * out[0]! + n[1]! * out[1]! >= 0) return;
+  if (dy * out[0] + -du * out[1] >= 0) return;
   const arr = g.getIndex()!.array as Uint16Array | Uint32Array;
   for (let k = 0; k < arr.length; k += 3) [arr[k + 1], arr[k + 2]] = [arr[k + 2]!, arr[k + 1]!];
 }
+
+/** Twice the signed area of a section polygon (u, y): positive when its points run anticlockwise. */
+function area2(poly: readonly [number, number][]): number {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [p, q] = [poly[i]!, poly[(i + 1) % poly.length]!];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a;
+}
+
+/**
+ * Sweeps a closed section (girder, parapet, rail) along the stations, every face looking out of the solid: edge k
+ * runs from point k to k + 1; `edges` how many to sweep (a section closed by the road or the deck leaves its last one).
+ */
+function ring(xs: readonly number[], section: (x: number) => [number, number][], baseZ: number, edges?: number): Part[] {
+  const first = section(xs[0]!);
+  const ccw = area2(first) > 0;
+  const n = edges ?? first.length;
+  const parts: Part[] = [];
+  for (let k = 0; k < n; k++) {
+    const [a, b] = [first[k]!, first[(k + 1) % first.length]!];
+    const [du, dy] = [b[0] - a[0], b[1] - a[1]];
+    // Anticlockwise, outward is the edge turned clockwise: (dy, -du).
+    const out: [number, number] = ccw ? [dy, -du] : [-dy, du];
+    parts.push(strip(xs, (x) => { const s = section(x); return [s[k]!, s[(k + 1) % s.length]!]; }, baseZ, out));
+  }
+  return parts;
+}
+
+/** Colours a part (multiplies the shared concrete's texture): steel, paint, sheathing. */
+function paint(g: Part, hex: number): Part {
+  const c = new THREE.Color(hex);
+  const n = g.getAttribute('position').count;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
+/** The structure's tints: weathered concrete, galvanised steel (rails, poles, gantries), dark lamp heads, white stay sheaths. */
+export const TINT = { concrete: 0xc4c0b8, soffit: 0xa9a59e, steel: 0x8e9499, galvanised: 0xa4a9ad, lampHead: 0x3c3f43, stay: 0xe4e4e0, anchor: 0x6d7175 } as const;
 
 /** An axis-aligned box from its centre and size. */
 const box = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number): Part => metres(new THREE.BoxGeometry(sx, sy, sz).translate(cx, cy, cz));
@@ -195,21 +236,43 @@ export function roadParts(x0: number, x1: number): Part[] {
   return CARRIAGEWAYS.map(({ z }) => strip(xs, (x) => {
     const inset = x < PARAPET_END ? VIADUCT_BARRIER_WIDTH : 0;
     return [[-half + inset, 0], [half - inset, 0]];
-  }, z));
+  }, z, [0, 1]));
 }
 
-/** The girder, parapets and rails of both carriageways over x0..x1. */
-export function deckParts(x0: number, x1: number): Part[] {
+/** Where the abutment off the mainland's seawall ends: the first pier. */
+const ABUTMENT_END = 100;
+/** The median between the carriageways (m from the centre line), closed over by one double-faced barrier. */
+const MEDIAN_HALF = HIGHWAY_WIDTH / 2 - CARRIAGEWAY;
+
+/**
+ * The girder, parapets and rails of both carriageways over x0..x1, and the median barrier between them. The parapets
+ * are F-shape concrete; the outer ones carry a steel rail on posts. The median is one barrier: the two decks' inner
+ * parapets, capped and closed under across the gap, so it reads as a solid wall with no sea showing through.
+ */
+export function deckParts(x0: number, x1: number, fine = false): Part[] {
   const parts: Part[] = [];
   const half = CARRIAGEWAY / 2;
   const xs = stations(x0, x1);
   for (const { z, outer, viaduct } of CARRIAGEWAYS) {
-    // The girder: slab edges, cantilever soffits, the box's webs and floor.
+    // Off the seawall the deck is barely over the water: an abutment, solid walls down into the sea, as far as the
+    // first pier, so it reads as the bridge's landing rather than a slab skimming the waves.
+    const ax1 = Math.min(x1, ABUTMENT_END);
+    if (ax1 - x0 > 0.5) {
+      const axs = stations(x0, ax1, 6);
+      const foot = (x: number) => WATER_LEVEL - 3 - HIGHWAY_PROFILE(x);
+      parts.push(paint(strip(axs, (x) => [[outer * half, -SLAB], [outer * half, foot(x)]], z, [outer, 0]), TINT.concrete));
+      parts.push(paint(strip(axs, (x) => [[-outer * half, -SLAB], [-outer * half, foot(x)]], z, [-outer, 0]), TINT.concrete));
+      if (x1 > ABUTMENT_END) {
+        const y = HIGHWAY_PROFILE(ABUTMENT_END);
+        parts.push(paint(box(ABUTMENT_END - 0.6, (y - SLAB + WATER_LEVEL - 3) / 2, z, 1.2, y - SLAB - (WATER_LEVEL - 3), CARRIAGEWAY), TINT.concrete));
+      }
+    }
+    // The girder: slab edges, cantilever soffits, the box's webs and floor (closed by the road on top, not swept).
     const section = (x: number): [number, number][] => {
       const d = girderDepth(x);
       return [[-half, 0], [-half, -SLAB], [-half + CANTILEVER, -SLAB - 0.05], [-half + BOX_INSET, -d], [half - BOX_INSET, -d], [half - CANTILEVER, -SLAB - 0.05], [half, -SLAB], [half, 0]];
     };
-    for (let k = 0; k + 1 < 8; k++) parts.push(strip(xs, (x) => { const s = section(x); return [s[k]!, s[k + 1]!]; }, z));
+    for (const g of ring(xs, section, z, 7)) parts.push(paint(g, TINT.soffit));
     // Parapets (F-shape, 1.1 m) both sides while the road is up on structure, and a steel rail on the outer one.
     const px1 = Math.min(x1, PARAPET_END);
     if (px1 - x0 > 1) {
@@ -217,18 +280,60 @@ export function deckParts(x0: number, x1: number): Part[] {
       for (const side of [-1, 1] as const) {
         const e = side * half;
         const w = VIADUCT_BARRIER_WIDTH;
-        const f: [number, number][] = [[e - side * w, 0], [e - side * (w - 0.12), 0.33], [e - side * 0.18, VIADUCT_BARRIER], [e, VIADUCT_BARRIER], [e, 0]];
+        // Toe, the F-shape's break, the top's road edge, its back edge, the back's foot (closed along the deck).
+        const f: [number, number][] = [[e - side * w, 0], [e - side * (w - 0.08), 0.08], [e - side * (w - 0.17), 0.33], [e - side * 0.2, VIADUCT_BARRIER], [e, VIADUCT_BARRIER], [e, 0]];
         // Open where a ramp runs alongside (the carriageway's barrier gaps; its points run west to east, so side is z's sign).
         for (const run of barrierRuns(pxs, viaduct, side)) {
-          for (let k = 0; k + 1 < f.length; k++) parts.push(strip(run, () => [f[k]!, f[k + 1]!], z));
-          if (side === outer) {
-            const r = e - side * 0.1;
-            const rail: [number, number][] = [[r - 0.05, VIADUCT_BARRIER + 0.12], [r + 0.05, VIADUCT_BARRIER + 0.12], [r + 0.05, VIADUCT_BARRIER + 0.24], [r - 0.05, VIADUCT_BARRIER + 0.24]];
-            for (let k = 0; k < 4; k++) parts.push(strip(run, () => [rail[k]!, rail[(k + 1) % 4]!], z));
-          }
+          // The median parapet's back faces its twin across the gap, hidden by the closure: not swept.
+          const n = side === outer ? f.length - 1 : f.length - 2;
+          for (const g of ring(run, () => f, z, n)) parts.push(paint(g, TINT.concrete));
+          if (side === outer) parts.push(...railParts(run, z, e, side, fine));
         }
       }
     }
+  }
+  parts.push(...medianParts(x0, x1));
+  return parts;
+}
+
+/**
+ * The outer parapet's rail: a steel tube 40 cm over the parapet's top, on posts every 2.5 m (`fine`, Medium and High).
+ * On Low a continuous 2 cm upstand stands in for the posts: there the first cell is in view of the spawn, and every
+ * triangle counts.
+ */
+function railParts(run: readonly number[], z: number, e: number, side: -1 | 1, fine: boolean): Part[] {
+  const r = e - side * 0.12;
+  const top = VIADUCT_BARRIER + 0.42;
+  const tube: [number, number][] = [[r - 0.065, top - 0.11], [r + 0.065, top - 0.11], [r + 0.065, top], [r - 0.065, top]];
+  if (!fine) {
+    const rail: [number, number][] = [[r - 0.065, top - 0.11], [r - 0.01, top - 0.11], [r - 0.01, VIADUCT_BARRIER], [r + 0.01, VIADUCT_BARRIER], [r + 0.01, top - 0.11], [r + 0.065, top - 0.11], [r + 0.065, top], [r - 0.065, top]];
+    return ring(run, () => rail, z, 2).concat(ring(run, () => rail, z).slice(3)).map((g) => paint(g, TINT.steel));
+  }
+  const parts = ring(run, () => tube, z).map((g) => paint(g, TINT.steel));
+  for (let x = Math.ceil(run[0]! / 2.5) * 2.5 + 0.5; x < run.at(-1)! - 0.3; x += 2.5) {
+    parts.push(paint(box(x, HIGHWAY_PROFILE(x) + VIADUCT_BARRIER + 0.16, z + r, 0.1, 0.32, 0.08), TINT.steel));
+  }
+  return parts;
+}
+
+/**
+ * The median over x0..x1: on structure, a cap across the gap at the parapets' height and a closure under it at the
+ * slab's soffit; on Isla Larga, where the parapets end, a raised kerb on the boulevard.
+ */
+export function medianParts(x0: number, x1: number): Part[] {
+  const parts: Part[] = [];
+  const m = MEDIAN_HALF;
+  const px1 = Math.min(x1, PARAPET_END);
+  if (px1 - x0 > 1) {
+    const xs = stations(x0, px1);
+    parts.push(paint(strip(xs, () => [[-m, VIADUCT_BARRIER], [m, VIADUCT_BARRIER]], CROSSING_Z, [0, 1]), TINT.concrete));
+    parts.push(paint(strip(xs, () => [[-m, -SLAB], [m, -SLAB]], CROSSING_Z, [0, -1]), TINT.soffit));
+  }
+  const kx0 = Math.max(x0, PARAPET_END);
+  if (x1 - kx0 > 1) {
+    // Sides and top; the foot along the road isn't swept.
+    const kerb: [number, number][] = [[m, 0], [m - 0.05, 0.18], [-m + 0.05, 0.18], [-m, 0]];
+    for (const g of ring(stations(kx0, x1), () => kerb, CROSSING_Z, 3)) parts.push(paint(g, TINT.concrete));
   }
   return parts;
 }
@@ -271,9 +376,11 @@ export function pylonParts(x: number, detail: boolean): Part[] {
     for (let k = 0; k < n; k++) {
       const t = k / (n - 1);
       const ax = x + side * (24 + t * 172);
-      const deck = new THREE.Vector3(ax, HIGHWAY_PROFILE(ax) + 1.2, CROSSING_Z);
+      // Anchored on the median barrier's cap, in a steel anchor box; into the column's top in a fan.
+      const deck = new THREE.Vector3(ax, HIGHWAY_PROFILE(ax) + VIADUCT_BARRIER + 0.25, CROSSING_Z);
       const tower = new THREE.Vector3(x + side * 1.2, PYLON_TOP - 55 + t * 50, CROSSING_Z);
-      parts.push(strut(deck, tower, detail ? 0.22 : 0.5, detail ? 0.22 : 0.5));
+      parts.push(paint(strut(deck, tower, detail ? 0.2 : 0.5, detail ? 0.2 : 0.5), TINT.stay));
+      if (detail) parts.push(paint(box(ax, HIGHWAY_PROFILE(ax) + VIADUCT_BARRIER + 0.2, CROSSING_Z, 0.9, 0.4, 0.5), TINT.anchor));
     }
   }
   return parts;
@@ -286,18 +393,26 @@ export function lampXs(): number[] {
   return xs;
 }
 
-/** Median lamps in x0..x1: a pole in the gap between the carriageways, an arm and head over each. */
-export function lampParts(x0: number, x1: number): Part[] {
+/** Median lamps in x0..x1: a galvanised pole standing on the median barrier, an arm and a head out over each carriageway. */
+export function lampParts(x0: number, x1: number, fine = false): Part[] {
   const parts: Part[] = [];
   for (const x of lampXs()) {
     if (x < x0 || x >= x1) continue;
     const h = HIGHWAY_PROFILE(x);
-    parts.push(box(x, h + LAMP_HEIGHT / 2, CROSSING_Z, 0.28, LAMP_HEIGHT, 0.28));
+    const base = h + VIADUCT_BARRIER;
+    if (fine) {
+      // A base plate on the barrier's cap, and the pole (a taper is too fine to see: a slimmer upper section instead).
+      parts.push(paint(box(x, base + 0.03, CROSSING_Z, 0.5, 0.06, 0.5), TINT.steel));
+      parts.push(paint(box(x, base + 3, CROSSING_Z, 0.26, 6, 0.26), TINT.galvanised));
+      parts.push(paint(box(x, (base + 6 + h + LAMP_HEIGHT) / 2, CROSSING_Z, 0.2, h + LAMP_HEIGHT - base - 6, 0.2), TINT.galvanised));
+    } else {
+      parts.push(paint(box(x, (base + h + LAMP_HEIGHT) / 2, CROSSING_Z, 0.24, h + LAMP_HEIGHT - base, 0.24), TINT.galvanised));
+    }
     for (const side of [-1, 1]) {
-      const top = new THREE.Vector3(x, h + LAMP_HEIGHT, CROSSING_Z);
-      const end = new THREE.Vector3(x, h + LAMP_HEIGHT + 0.3, CROSSING_Z + side * 3.2);
-      parts.push(strut(top, end, 0.12, 0.12));
-      parts.push(box(x, h + LAMP_HEIGHT + 0.2, CROSSING_Z + side * 3.5, 0.45, 0.16, 0.9));
+      const top = new THREE.Vector3(x, h + LAMP_HEIGHT - 0.1, CROSSING_Z);
+      const end = new THREE.Vector3(x, h + LAMP_HEIGHT + 0.25, CROSSING_Z + side * 3.1);
+      parts.push(paint(strut(top, end, 0.1, 0.1), TINT.galvanised));
+      parts.push(paint(box(x, h + LAMP_HEIGHT + 0.2, CROSSING_Z + side * 3.5, 0.42, 0.14, 0.9), TINT.lampHead));
     }
   }
   return parts;
@@ -414,13 +529,13 @@ export function signParts(x0: number, x1: number): { faces: Part[]; frames: Part
     face.translate(s.x - s.facing * 0.06, y, s.z);
     faces.push(face);
     // The back of the panel, and what holds it up.
-    frames.push(box(s.x + s.facing * 0.02, y, s.z, 0.08, sheet.h, sheet.w));
+    frames.push(paint(box(s.x + s.facing * 0.02, y, s.z, 0.08, sheet.h, sheet.w), TINT.galvanised));
     if (s.overhead) {
       const half = CARRIAGEWAY / 2 - 0.3;
-      for (const side of [-1, 1]) frames.push(box(s.x + s.facing * 0.4, h + 4.6, s.z + side * half, 0.35, 9.2, 0.35));
-      frames.push(box(s.x + s.facing * 0.4, h + 6.0, s.z, 0.5, 0.6, CARRIAGEWAY - 0.4));
+      for (const side of [-1, 1]) frames.push(paint(box(s.x + s.facing * 0.4, h + 4.6, s.z + side * half, 0.35, 9.2, 0.35), TINT.galvanised));
+      frames.push(paint(box(s.x + s.facing * 0.4, h + 6.0, s.z, 0.5, 0.6, CARRIAGEWAY - 0.4), TINT.galvanised));
     } else {
-      frames.push(box(s.x + s.facing * 0.04, h + 1.6, s.z, 0.12, 3.2, 0.12));
+      frames.push(paint(box(s.x + s.facing * 0.04, h + 1.6, s.z, 0.12, 3.2, 0.12), TINT.galvanised));
     }
   }
   return { faces, frames };
@@ -453,6 +568,8 @@ export function proxyParts(): Part[] {
     parts.push(box(x, (foot + top) / 2, CROSSING_Z, 2.8, top - foot, 5.6));
   }
   for (const x of PYLONS) parts.push(...pylonParts(x, false));
+  // One plain material out there: no tints.
+  for (const g of parts) g.deleteAttribute('color');
   return parts;
 }
 
@@ -513,6 +630,69 @@ export function aviationLightParts(): Part[] {
   return parts;
 }
 
+/** Line paint (linear colours): MUTCD white and yellow, a little dulled by traffic film. */
+const PAINT_WHITE = 0xdcd9d0;
+const PAINT_YELLOW = 0xd2a32e;
+/** US interstate lines: 15 cm wide; lane lines 3 m dashes on a 12 m cycle; 30 cm dotted lines past the ramps' mouths. */
+const LINE = 0.15;
+const DASH_CYCLE = 12.2;
+const DASH = 3.05;
+
+/** 1 inside a line of `width` centred on `centre` across `d`, antialiased by the pixel's footprint. */
+function band(d: THREE.Node<'float'>, centre: number, width: number): THREE.Node<'float'> {
+  const aa = fwidth(d).max(0.004);
+  return float(1).sub(smoothstep(float(width / 2).sub(aa), float(width / 2).add(aa), d.sub(centre).abs()));
+}
+
+/** 1 on the dash of a line dashed `dash` in every `cycle` metres along `s`. */
+function dashes(s: THREE.Node<'float'>, cycle: number, dash: number): THREE.Node<'float'> {
+  const t = s.div(cycle);
+  const aa = fwidth(t).max(1e-4);
+  const f = fract(t);
+  return smoothstep(float(0).sub(aa), aa, f).mul(float(1).sub(smoothstep(float(dash / cycle).sub(aa), float(dash / cycle).add(aa), f)));
+}
+
+/**
+ * The highway's colour: its asphalt, worn darker in the wheel paths and lighter on the shoulders, with the lines
+ * painted from the plan (world x along, distance from the centre line across): a solid yellow edge line by the median,
+ * a dashed white lane line, a solid white edge line by the outer shoulder that turns to a wide dotted line where a ramp
+ * runs alongside. Lines stop short of the island's avenue.
+ */
+function highwayMarkings(): THREE.Node<'vec3'> {
+  const x = positionWorld.x;
+  const across = positionWorld.z.sub(CROSSING_Z);
+  const w = across.abs();
+  const eb = across.greaterThan(0);
+  // From the centre line: the median barrier's face, the inner shoulder, two lanes, the outer shoulder.
+  const lane0 = MEDIAN / 2 + INNER_SHOULDER;
+  const lane1 = lane0 + LANE_WIDTH;
+  const lane2 = lane1 + LANE_WIDTH;
+  const on = smoothstep(float(HIGHWAY_WEST + 1), float(HIGHWAY_WEST + 2), x).mul(float(1).sub(smoothstep(float(HIGHWAY_EAST - 34), float(HIGHWAY_EAST - 33), x)));
+  // Where a ramp runs alongside this carriageway (its right, the outer side).
+  const inRange = (r: { from: number; to: number }) => step(float(r.from), x).mul(step(x, float(r.to)));
+  const join = select(eb, inRange(RAMP_JOINS.ebExit).add(inRange(RAMP_JOINS.ebEntry)), inRange(RAMP_JOINS.wbExit).add(inRange(RAMP_JOINS.wbEntry))).min(1);
+  const yellow = band(w, lane0 - LINE / 2, LINE);
+  const laneLine = band(w, lane1, LINE).mul(dashes(x.sub(HIGHWAY_WEST), DASH_CYCLE, DASH));
+  const edge = mix(band(w, lane2 + LINE / 2, LINE), band(w, lane2 + 0.15, 0.3).mul(dashes(x, 3.66, 0.91)), join);
+  const white = laneLine.add(edge).min(1).mul(on);
+  // Wheel paths: two soft darker bands in each lane, 1.7 m apart; the shoulders, less driven on, a shade lighter.
+  const track = (c: number) => exp(w.sub(c).div(0.32).pow(2).negate());
+  const worn = track(lane0 + LANE_WIDTH / 2 - 0.85).add(track(lane0 + LANE_WIDTH / 2 + 0.85)).add(track(lane1 + LANE_WIDTH / 2 - 0.85)).add(track(lane1 + LANE_WIDTH / 2 + 0.85));
+  const shoulder = float(1).sub(step(float(lane0), w).mul(step(w, float(lane2))));
+  const base = materialColor.rgb.mul(float(1).sub(worn.mul(0.1)).add(shoulder.mul(0.05)));
+  return mix(mix(base, color(PAINT_YELLOW), yellow.mul(on).mul(0.9)), color(PAINT_WHITE), white.mul(0.9));
+}
+
+/** The ramps' lines from their uvs (y: metres from the left edge): a yellow edge line left, white right, where barriered. */
+function rampMarkings(): THREE.Node<'vec3'> {
+  const v = uv().y;
+  const edges = attribute('edges', 'vec2');
+  const bw = VIADUCT_BARRIER_WIDTH;
+  const left = band(v, bw + 1.0 - LINE / 2, LINE).mul(step(0.5, edges.x));
+  const right = band(v, SLIP_WIDTH - bw - 1.9 + LINE / 2, LINE).mul(step(0.5, edges.y));
+  return mix(mix(materialColor.rgb, color(PAINT_YELLOW), left.mul(0.9)), color(PAINT_WHITE), right.mul(0.9));
+}
+
 export interface HighwayMaterials {
   asphalt: THREE.Material;
   concrete: THREE.Material;
@@ -552,12 +732,24 @@ export class HighwayView {
     private readonly near: number,
     ramps: readonly Viaduct[] = [],
     under: (x: number, z: number, h: number) => boolean = () => false,
+    /** Medium and High: the finer details (the rails' posts) that Low's triangle budget leaves out. */
+    fine = false,
   ) {
     this.group.name = 'highway';
-    // The road over the last metres on Isla Larga lies on the boulevard's asphalt: offset so it wins.
+    // The road over the last metres on Isla Larga lies on the boulevard's asphalt: offset so it wins. Its lines are
+    // painted in the shader (no extra geometry or draws): the highway's from the plan, the ramps' from their uvs.
     const road = (materials.asphalt as THREE.MeshStandardNodeMaterial).clone();
     Object.assign(road, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+    road.colorNode = highwayMarkings();
     road.name = 'highway-road';
+    const rampRoad = road.clone();
+    rampRoad.colorNode = rampMarkings();
+    rampRoad.name = 'highway-ramp-road';
+    // The concrete with vertex colours: the steel, lamp heads and stay sheaths tint the same textures (one draw).
+    const structure = (materials.concrete as THREE.MeshStandardNodeMaterial).clone();
+    structure.vertexColors = true;
+    structure.name = 'highway-structure';
+    this.materials.push(rampRoad, structure);
     const sheet = signSheet();
     const signs = new THREE.MeshStandardNodeMaterial({ roughness: 0.55, metalness: 0, side: THREE.DoubleSide });
     if (sheet) {
@@ -574,6 +766,7 @@ export class HighwayView {
       group.name = name;
       for (const [parts, material, part, receive] of meshes) {
         if (!parts.length) continue;
+        if (material === structure) for (const g of parts) if (!g.getAttribute('color')) paint(g, TINT.concrete);
         const merged = mergeGeometries(parts);
         for (const p of parts) p.dispose();
         this.geometries.push(merged);
@@ -592,7 +785,7 @@ export class HighwayView {
       const pylons = PYLONS.filter((x) => x >= x0 && x < x1).flatMap((x) => pylonParts(x, true));
       addCell(`highway-${x0}`, x0, x1, CROSSING_Z - HIGHWAY_WIDTH / 2, CROSSING_Z + HIGHWAY_WIDTH / 2, [
         [roadParts(x0, x1), road, 'road', true],
-        [[...deckParts(x0, x1), ...pierParts(x0, x1, seabed), ...lampParts(x0, x1), ...pylons, ...frames], materials.concrete, 'structure', true],
+        [[...deckParts(x0, x1, fine), ...pierParts(x0, x1, seabed), ...lampParts(x0, x1, fine), ...pylons, ...frames], structure, 'structure', true],
         [faces, signs, 'signs', false],
       ]);
     }
@@ -602,13 +795,13 @@ export class HighwayView {
       const xs = ramps.flatMap((v) => v.points.map((p) => p.x));
       for (let x0 = Math.floor(Math.min(...xs) / RAMP_CELL) * RAMP_CELL; x0 <= Math.max(...xs); x0 += RAMP_CELL) {
         const x1 = x0 + RAMP_CELL;
-        const here = ramps.map((v) => rampParts(v, x0, x1, seabed, under));
+        const here = ramps.map((v) => rampParts(v, x0, x1, seabed, under, fine));
         let [z0, z1] = [Infinity, -Infinity];
         for (const v of ramps) for (const p of v.points) if (p.x >= x0 && p.x < x1) [z0, z1] = [Math.min(z0, p.z - v.width / 2), Math.max(z1, p.z + v.width / 2)];
         if (z0 > z1) continue;
         addCell(`highway-ramps-${x0}`, x0, x1, z0, z1, [
-          [here.flatMap((r) => r.road), road, 'road', true],
-          [here.flatMap((r) => r.structure), materials.concrete, 'structure', true],
+          [here.flatMap((r) => r.road), rampRoad, 'road', true],
+          [here.flatMap((r) => r.structure), structure, 'structure', true],
         ]);
       }
     }
