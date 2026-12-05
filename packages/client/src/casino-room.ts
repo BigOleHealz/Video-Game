@@ -150,11 +150,13 @@ export class CasinoRoom {
   /** Lays the cards and chips out the way the server says the table is. */
   showTable(state: CasinoStateMessage): void {
     this.roulette.show(state.roulette);
-    this.cards.show([state.dealer, ...state.seats.map((seat) => seat.cards)]);
+    this.cards.show(state.dealer, state.seats.map((seat) => seat.hands.map((h) => h.cards)), state.phase === 'playing' && state.active >= 0 ? { seat: state.active, hand: state.activeHand } : undefined);
     let ringAt = -1;
     state.seats.forEach((seat, i) => {
       const stack = this.chips[i]!;
-      const count = seat.player === 0 || (seat.state !== 'bet' && seat.state !== 'playing' && seat.state !== 'stand' && seat.state !== 'bust' && seat.state !== 'blackjack') ? 0 : seat.bet === 0 ? 1 : Math.min(MAX_CHIPS, Math.ceil(seat.bet / 10));
+      // Everything riding: the hands' wagers (doubles and splits included) and the insurance.
+      const staked = seat.state === 'playing' ? seat.hands.reduce((n, h) => n + h.bet, 0) + seat.insurance : seat.bet;
+      const count = seat.player === 0 || (seat.state !== 'bet' && seat.state !== 'playing') ? 0 : staked === 0 ? 1 : Math.min(MAX_CHIPS, Math.ceil(staked / 10));
       const base = seat.bet >= 50 ? 50 : seat.bet >= 20 ? 20 : seat.bet > 0 ? 10 : 0;
       stack.forEach((chip, k) => {
         chip.visible = k < count;

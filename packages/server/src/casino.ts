@@ -27,8 +27,9 @@ import {
   slotPayout,
   spinReels,
   createRng,
-  shuffledDeck,
+  shuffledShoe,
   TABLE_REACH,
+  TIP_AMOUNTS,
   type CasinoRecord,
   type CasinoStateMessage,
   type Simulation,
@@ -42,10 +43,10 @@ const SEAT_DRIFT = 0.25;
 /** Unpredictable [0, 1): the deck can't be worked out from the cards on show. */
 const secureRandom = (): number => randomInt(0x100000000) / 0x100000000;
 
-/** A deck source that shuffles from one seeded stream: the same seed deals the same rounds. For tests only; never the default. */
+/** A shoe source that shuffles from one seeded stream: the same seed deals the same rounds. For tests only; never the default. */
 export function seededDecks(seed: number): () => number[] {
   const rng = createRng(seed);
-  return () => shuffledDeck(() => rng.next());
+  return () => shuffledShoe(() => rng.next());
 }
 
 /** A seeded source of [0, 1) for the slot reels. For tests only; never the default. */
@@ -55,7 +56,7 @@ export function seededRandom(seed: number): () => number {
 }
 
 export interface CasinoOptions {
-  /** Deck source. Tests hand in a stacked one. */
+  /** Shoe source (a shuffled six decks, dealt from the end). Tests hand in a stacked one. */
   makeDeck?: () => number[];
   /** Source of [0, 1) for the slot reels. Tests hand in a fixed one. */
   random?: () => number;
@@ -94,7 +95,7 @@ export class Casino {
   ) {
     this.random = options.random ?? secureRandom;
     this.roulette = new RouletteTable(this.random);
-    this.table = new BlackjackTable(options.makeDeck ?? (() => shuffledDeck(secureRandom)));
+    this.table = new BlackjackTable(options.makeDeck ?? (() => shuffledShoe(secureRandom)));
   }
 
   isInside(id: number): boolean {
@@ -174,14 +175,51 @@ export class Casino {
         break;
       case CasinoActionCode.Double: {
         if (!table.canDouble(id)) return this.notice(id, CasinoNotice.NotYourTurn);
-        if (!this.wallet.pay(id, table.seats[seat]!.bet, 'Blackjack double down')) return this.notice(id, CasinoNotice.NoFunds);
+        if (!this.wallet.pay(id, this.handBet(seat), 'Blackjack double down')) return this.notice(id, CasinoNotice.NoFunds);
         table.double(id, tick);
         break;
       }
+      case CasinoActionCode.Split: {
+        if (!table.canSplit(id)) return this.notice(id, CasinoNotice.NotYourTurn);
+        if (!this.wallet.pay(id, this.handBet(seat), 'Blackjack split')) return this.notice(id, CasinoNotice.NoFunds);
+        table.split(id, tick);
+        break;
+      }
+      case CasinoActionCode.Surrender:
+        if (!table.surrender(id, tick)) return this.notice(id, CasinoNotice.NotYourTurn);
+        break;
+      case CasinoActionCode.Insurance: {
+        if (!table.canInsure(id)) return this.notice(id, CasinoNotice.Busy);
+        if (!this.wallet.pay(id, table.insuranceCost(id), 'Blackjack insurance')) return this.notice(id, CasinoNotice.NoFunds);
+        table.insure(id, tick);
+        break;
+      }
+      case CasinoActionCode.DeclineInsurance:
+        if (!table.declineInsurance(id, tick)) return this.notice(id, CasinoNotice.Busy);
+        break;
+      case CasinoActionCode.Tip:
+        this.tip(id, arg);
+        return;
       default:
         return;
     }
     this.settleMoney();
+  }
+
+  /** The wager on the hand being played (what a double or a split costs again). */
+  private handBet(seat: number): number {
+    return this.table.seats[seat]?.hands[this.table.activeHand]?.bet ?? 0;
+  }
+
+  /** An optional tip for the dealer, from a player at the blackjack table or the roulette rail. Nothing is owed and nothing changes at the table. */
+  private tip(id: number, amount: number): void {
+    const p = this.sim.players.get(id);
+    if (!p || !TIP_AMOUNTS.includes(amount)) return;
+    const atBlackjack = this.table.seatOf(id) >= 0;
+    const atRoulette = distance2(p.x, p.z, ROULETTE_TABLE.x, ROULETTE_TABLE.z) <= ROULETTE_REACH + 0.6;
+    if (!atBlackjack && !atRoulette) return this.notice(id, CasinoNotice.TooFar);
+    if (!this.wallet.pay(id, amount, 'Dealer tip')) return this.notice(id, CasinoNotice.NoFunds);
+    this.notice(id, CasinoNotice.Tipped);
   }
 
   /** One $10 chip on a roulette spot, from anyone standing at the roulette table. */
@@ -334,6 +372,10 @@ export class Casino {
     for (const { player, amount } of this.roulette.takePayouts()) this.wallet.give(player, amount, 'Roulette payout');
     for (const r of this.table.takeResults()) {
       const rec = this.record(r.player);
+      if (r.side) {
+        rec.net += r.payout - r.bet;
+        continue;
+      }
       if (r.outcome === 'win' || r.outcome === 'blackjack') {
         rec.wins++;
         rec.streak++;
@@ -370,8 +412,18 @@ export class Casino {
       phase: view.phase,
       deadline: view.deadline,
       active: view.active,
+      activeHand: view.activeHand,
       dealer: view.dealer,
-      seats: view.seats.map((s) => ({ player: s.player, bet: s.bet, state: s.state, outcome: s.outcome, payout: s.payout, doubled: s.doubled, cards: s.hand })),
+      seats: view.seats.map((s) => ({
+        player: s.player,
+        bet: s.bet,
+        state: s.state,
+        outcome: s.outcome,
+        payout: s.payout,
+        insurance: s.insurance,
+        insuranceOpen: s.insuranceOpen,
+        hands: s.hands.map((h) => ({ bet: h.bet, state: h.state, outcome: h.outcome, payout: h.payout, doubled: h.doubled, cards: h.cards })),
+      })),
       you: { seat: this.table.seatOf(id), cash: this.wallet.cash(id), notice: this.notices.get(id) ?? CasinoNotice.None, record: { ...this.record(id) }, slot: this.spins.get(id) ?? NO_SPIN },
       roulette: this.rouletteFor(id),
     };
