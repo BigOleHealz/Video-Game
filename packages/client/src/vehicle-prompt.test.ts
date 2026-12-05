@@ -25,13 +25,19 @@ describe('vehicle prompts', () => {
   });
 
   it('says how to shoot out once aboard, and how a passenger gets out', () => {
-    expect(aboardPrompt(boat(VehicleModel.JetSki, 7), true, true, false)).toBe('Hold right-click to aim, click to shoot');
-    expect(aboardPrompt(boat(VehicleModel.JetSki, 7), false, true, false)).toBe('Hold right-click to aim, click to shoot · E to get out');
-    expect(aboardPrompt(boat(VehicleModel.Speedboat, 7), false, true, true)).toBe('Hold FIRE to shoot · EXIT to get out');
-    expect(aboardPrompt(car(7), true, true, true)).toBe('Hold FIRE to shoot');
+    expect(aboardPrompt(boat(VehicleModel.JetSki, 7), true, true, false)).toBe('Tap right-click to toggle aim (or hold it), click to shoot');
+    expect(aboardPrompt(boat(VehicleModel.JetSki, 7), false, true, false)).toBe('Tap right-click to toggle aim (or hold it), click to shoot · E to get out');
+    expect(aboardPrompt(boat(VehicleModel.Speedboat, 7), false, true, true)).toBe('Hold SHOOT to shoot · EXIT to get out');
+    expect(aboardPrompt(car(7), true, true, true)).toBe('Hold SHOOT to shoot');
     // Unarmed: a passenger still hears how to get out; a driver hears nothing.
     expect(aboardPrompt(boat(VehicleModel.Speedboat, 7), false, false, true)).toBe('Tap EXIT to get out');
     expect(aboardPrompt(car(7), true, false, false)).toBeNull();
+    // Every vehicle with a window gun gets the same line (boats, the jet ski and the sub included), and the phone
+    // line names the button the phone shows in a vehicle (SHOOT), never a mouse button.
+    for (const model of [VehicleModel.Speedboat, VehicleModel.JetSki, VehicleModel.Rib, VehicleModel.Sub, VehicleModel.Cheetah, VehicleModel.Humvee]) {
+      expect(aboardPrompt(boat(model, 7), true, true, false)).toBe('Tap right-click to toggle aim (or hold it), click to shoot');
+      expect(aboardPrompt(boat(model, 7), true, true, true)).toBe('Hold SHOOT to shoot');
+    }
     // No window gun for a pilot, a tank's commander or a Black Hawk's cabin.
     expect(aboardPrompt(boat(VehicleModel.Tank, 7), true, true, false)).toBeNull();
     expect(aboardPrompt(boat(VehicleModel.Apache, 7), true, true, false)).toBeNull();

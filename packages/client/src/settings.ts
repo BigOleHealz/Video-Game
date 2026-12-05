@@ -54,3 +54,22 @@ export function saveKillCamPreference(on: boolean): void {
     /* storage off */
   }
 }
+
+const CONTROLS_HINT_KEY = 'controls-hint';
+
+/** Whether the "find the controls" pointer has been shown already in this browser. */
+export function loadControlsHintSeen(): boolean {
+  try {
+    return localStorage.getItem(CONTROLS_HINT_KEY) === 'seen';
+  } catch {
+    return false;
+  }
+}
+
+export function saveControlsHintSeen(): void {
+  try {
+    localStorage.setItem(CONTROLS_HINT_KEY, 'seen');
+  } catch {
+    /* storage off */
+  }
+}
