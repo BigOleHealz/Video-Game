@@ -33,7 +33,18 @@ export interface RoadGraph {
 
 const TOUCH = 1e-6;
 
-export function buildRoadGraph(roads: readonly Road[]): RoadGraph {
+/**
+ * A way between two roads that isn't an axis-aligned strip: a ramp. Its first and last points lie on (or within
+ * LINK_REACH of) a road, and the route follows its points between.
+ */
+export interface RoadLink {
+  points: readonly Pt[];
+}
+
+/** How far a link's end may be from the road it joins (m): a ramp ends on its carriageway, off the road's centre line. */
+const LINK_REACH = 20;
+
+export function buildRoadGraph(roads: readonly Road[], links: readonly RoadLink[] = []): RoadGraph {
   const nodes: Node[] = [];
   const onRoad: number[][] = roads.map(() => []);
   const at = (x: number, z: number): number => {
@@ -55,6 +66,14 @@ export function buildRoadGraph(roads: readonly Road[]): RoadGraph {
       if (ns.at < ew.from - TOUCH || ns.at > ew.to + TOUCH || ew.at < ns.from - TOUCH || ew.at > ns.to + TOUCH) return;
       add(ns.at, ew.at);
     });
+    // Where a link joins this road.
+    for (const l of links) {
+      for (const end of [l.points[0], l.points[l.points.length - 1]]) {
+        if (!end) continue;
+        const s = snapToRoad(r, end);
+        if (s.dist <= LINK_REACH && nearestOf(roads, end) === ri) add(s.pt.x, s.pt.z);
+      }
+    }
     const key = (i: number): number => (r.axis === 'ns' ? nodes[i]!.z : nodes[i]!.x);
     list.sort((a, b) => key(a) - key(b));
   });
@@ -64,6 +83,24 @@ export function buildRoadGraph(roads: readonly Road[]): RoadGraph {
     if (!nodes[b]!.to.some((e) => e.n === a)) nodes[b]!.to.push({ n: a, len });
   };
   for (const list of onRoad) for (let i = 1; i < list.length; i++) link(list[i - 1]!, list[i]!);
+  // Each link: from the node where it leaves its road, through its own points, to the node where it joins the next.
+  for (const l of links) {
+    const ends = [l.points[0], l.points[l.points.length - 1]].map((p) => {
+      const ri = p ? nearestOf(roads, p) : -1;
+      if (!p || ri < 0) return -1;
+      const s = snapToRoad(roads[ri]!, p);
+      return s.dist <= LINK_REACH ? at(s.pt.x, s.pt.z) : -1;
+    });
+    if (ends[0]! < 0 || ends[1]! < 0) continue;
+    let prev = ends[0]!;
+    for (const p of l.points.slice(1, -1)) {
+      const i = nodes.length;
+      nodes.push({ x: p.x, z: p.z, to: [] });
+      link(prev, i);
+      prev = i;
+    }
+    link(prev, ends[1]!);
+  }
   return { roads, nodes, onRoad };
 }
 
@@ -72,6 +109,17 @@ function snapToRoad(r: Road, p: Pt): { pt: Pt; dist: number; along: number } {
   const along = Math.max(r.from, Math.min(r.to, r.axis === 'ns' ? p.z : p.x));
   const pt = r.axis === 'ns' ? { x: r.at, z: along } : { x: along, z: r.at };
   return { pt, dist: Math.hypot(pt.x - p.x, pt.z - p.z), along };
+}
+
+/** The road whose centre line is nearest p. */
+function nearestOf(roads: readonly Road[], p: Pt): number {
+  let best = -1;
+  let dist = Infinity;
+  roads.forEach((r, i) => {
+    const d = snapToRoad(r, p).dist;
+    if (d < dist) [best, dist] = [i, d];
+  });
+  return best;
 }
 
 export function nearestRoad(g: RoadGraph, p: Pt): { road: number; pt: Pt; dist: number; along: number } | null {

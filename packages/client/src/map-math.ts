@@ -23,6 +23,8 @@ const BY_KIND: Record<string, PoiStyle> = {
   base: { glyph: '🎖️', colour: '#5b6b3a' },
   park: { glyph: '🌴', colour: '#3f8f5a' },
   stunt: { glyph: '🏍️', colour: '#e0602f' },
+  airport: { glyph: '✈️', colour: '#3f6fb0' },
+  town: { glyph: '🏝️', colour: '#3f8f8a' },
 };
 const BY_ID: Record<string, PoiStyle> = {
   'fish-market': { glyph: '🐠', colour: '#e0a73a' },
