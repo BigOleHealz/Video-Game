@@ -30,6 +30,11 @@ const BUILD_LEAD = 250;
 const STRIDE = { low: 2, medium: 1, high: 1 } as const;
 /** The proxy's grid (field points), and the bank's grid (m). */
 const PROXY_STRIDE = { low: 3, medium: 2, high: 2 } as const;
+/**
+ * Past `from` metres a coarser proxy still (the keys are low and flat, and a 6 m grid at the spawn, 1 to 2 km off, was
+ * 9k triangles on Low for a few pixels of island).
+ */
+const COARSE = { low: { stride: 8, from: 700 }, medium: { stride: 5, from: 1300 }, high: { stride: 4, from: 1700 } } as const;
 const BANK_STEP = { low: 16, medium: 10, high: 8 } as const;
 /** How far from the bank's box (m) it draws: the pale water over it is seen from the bridge and the shore across the bay. */
 const BANK_SEEN = { low: 400, medium: 1200, high: 1600 } as const;
@@ -394,6 +399,8 @@ interface KeyView {
   bounds: { west: number; east: number; north: number; south: number };
   near: THREE.Group;
   proxy: THREE.Mesh;
+  /** The proxy seen from far off. */
+  coarse: THREE.Mesh;
   build: Generator<void, GroundParts> | null;
   built: boolean;
   under?: THREE.Mesh;
@@ -465,8 +472,14 @@ export class CaysView {
       const proxy = new THREE.Mesh(proxyGeom, this.far);
       proxy.name = `cay-${def.id}-far`;
       proxy.frustumCulled = false;
-      this.group.add(near, proxy);
-      this.keys.push({ def, land, field, bounds: { west: land.west, east: land.east, north: land.north, south: land.south }, near, proxy, build: null, built: false });
+      const coarseGeom = proxyGeometry(def, field, COARSE[tier].stride);
+      this.geometries.push(coarseGeom);
+      const coarse = new THREE.Mesh(coarseGeom, this.far);
+      coarse.name = `cay-${def.id}-far-coarse`;
+      coarse.frustumCulled = false;
+      coarse.visible = false;
+      this.group.add(near, proxy, coarse);
+      this.keys.push({ def, land, field, bounds: { west: land.west, east: land.east, north: land.north, south: land.south }, near, proxy, coarse, build: null, built: false });
     }
     const bankGeom = bankGeometry(lands, fields, BANK_STEP[tier]);
     this.geometries.push(bankGeom.open, ...bankGeom.under);
@@ -577,7 +590,9 @@ export class CaysView {
       if (k.planting) this.plant(k, PLANT_SLICES);
       const show = k.built && d < near;
       k.near.visible = show;
-      k.proxy.visible = !show;
+      const far = d >= COARSE[this.tier].from;
+      k.proxy.visible = !show && !far;
+      k.coarse.visible = !show && far;
       if (k.under) k.under.visible = !show;
     }
     // The bank is only ever seen through the water: from below, or through it on the tiers that look through.

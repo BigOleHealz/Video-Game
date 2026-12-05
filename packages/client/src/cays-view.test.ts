@@ -68,6 +68,17 @@ describe('the keys drawn', () => {
     const view = new CaysView(CITY.lands, { sand: mat(), grass: mat() }, 'low');
     view.update(0, 0);
     expect(view.nearKeys()).toEqual([]);
+    // From the mainland, 1 to 2 km off, only the coarse proxies draw, and they cost a few hundred triangles each.
+    const drawn = () => {
+      let tris = 0;
+      view.group.traverseVisible((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) tris += (m.geometry.index?.count ?? m.geometry.getAttribute('position').count) / 3;
+      });
+      return tris;
+    };
+    expect(drawn()).toBeGreaterThan(300);
+    expect(drawn()).toBeLessThan(2500);
     view.buildAll();
     view.update(1200, -300);
     expect(view.nearKeys()).toContain('palm-cay');
