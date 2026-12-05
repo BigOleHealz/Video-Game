@@ -459,6 +459,7 @@ export class Ragdolls {
       this.onReset?.(key);
       mend(p);
       this.dropBodies(p);
+      unpose(p);
       p.root = root;
       p.rig = null;
       p.rigFor = null;
@@ -651,7 +652,10 @@ export class Ragdolls {
     this.onReset?.(key);
     mend(p);
     this.dropBodies(p);
-    p.root.scale.set(1, 1, 1);
+    // Stand the model back up: the next time it's drawn (that player respawned, or the model reused for someone else)
+    // the clips only rotate the bones, so a pelvis left where the body lay would draw them sunk into the ground (or
+    // floating over the rubble they lay on), with the held gun out at the true hands.
+    unpose(p);
     this.people.delete(key);
   }
 
@@ -818,11 +822,9 @@ export class Ragdolls {
 
   private release(p: Person): void {
     this.dropBodies(p);
-    p.root.scale.set(1, 1, 1);
-    if (p.rig) p.rig.parts[0]!.bone.position.copy(p.rig.parts[0]!.local);
+    unpose(p);
     p.limp = null;
     p.blend = null;
-    p.root.rotation.set(0, p.root.rotation.y, 0);
   }
 
   private dropBodies(p: Person): void {
@@ -1351,6 +1353,13 @@ export function applyImpact(bodies: RAPIER.RigidBody[], impact: Impact, key: str
     const w = b.angvel();
     b.setAngvel({ x: w.x + fz * force.spin, y: w.y + (r - 0.5) * 0.6, z: w.z - fx * force.spin }, true);
   });
+}
+
+/** Undoes what lying down did to the model: the flattening, the tip-over and the pelvis bone moved to where the body lay. */
+function unpose(p: Person): void {
+  p.root.scale.set(1, 1, 1);
+  p.root.rotation.set(0, p.root.rotation.y, 0);
+  if (p.rig) p.rig.parts[0]!.bone.position.copy(p.rig.parts[0]!.local);
 }
 
 /** Puts back any torn-off limbs. */
