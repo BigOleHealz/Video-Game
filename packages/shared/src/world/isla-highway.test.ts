@@ -10,7 +10,7 @@ import { SEAWALL_OPENINGS, shoreEdges } from './block';
 import { CITY } from './city';
 import { CROSSING_Z, ISLA_ROADS, ISLA_WEST_SHORE } from './isla-larga';
 import {
-  CHANNEL, CREST, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_EB, HIGHWAY_WB, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_ROAD, HIGHWAY_WEST, HIGHWAY_WIDTH, WB_Z,
+  ANCHOR_PIERS, CHANNEL, CREST, EB_Z, girderDepth, highwayStructureColliders, legCollider, PIER_XS, PYLONS, pylonFrame, PYLON_LEG, HIGHWAY_EAST, HIGHWAY_EB, HIGHWAY_WB, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_ROAD, HIGHWAY_WEST, HIGHWAY_WIDTH, WB_Z,
 } from './isla-highway';
 
 beforeAll(() => initPhysics());
@@ -151,5 +151,78 @@ describe('the median barrier', () => {
     expect(wb.z + wb.hz).toBeGreaterThanOrEqual(CROSSING_Z - 1e-6);
     // Their road faces stay where the carriageways' parapets are drawn.
     expect(eb.z + eb.hz).toBeCloseTo(CROSSING_Z + 0.6 + 0.45, 3);
+  });
+});
+
+type Solid = ReturnType<typeof highwayStructureColliders>[number];
+
+/** Points through a collider's volume (n per edge, corners included) in world space. */
+function pointsIn(c: Solid, n = 2): { x: number; y: number; z: number }[] {
+  const out: { x: number; y: number; z: number }[] = [];
+  const { x: qx, y: qy, z: qz, w: qw } = c.q;
+  const f = (i: number) => (n === 1 ? 0 : (2 * i) / (n - 1) - 1);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) {
+    const [vx, vy, vz] = [f(i) * c.hx, f(j) * c.hy, f(k) * c.hz];
+    // v' = v + w t + q x t, with t = 2 (q x v)
+    const [tx, ty, tz] = [2 * (qy * vz - qz * vy), 2 * (qz * vx - qx * vz), 2 * (qx * vy - qy * vx)];
+    out.push({ x: c.x + vx + qw * tx + (qy * tz - qz * ty), y: c.y + vy + qw * ty + (qz * tx - qx * tz), z: c.z + vz + qw * tz + (qx * ty - qy * tx) });
+  }
+  return out;
+}
+
+// The user's report (2026-12-05): on the cable-stayed span the pylons' legs came up through the driving lanes. They
+// now stand outside the deck, and lean in to meet only well over a truck's roof.
+describe('the crossing\'s supports', () => {
+  it('keeps every pylon leg, joint and column out of the deck and the space over its lanes', () => {
+    const edge = HIGHWAY_WIDTH / 2;
+    for (const x of PYLONS) {
+      const f = pylonFrame(x);
+      const h = HIGHWAY_PROFILE(x);
+      const solids = [...f.legs.map(legCollider), ...f.joints.map((b) => ({ x: b.x, y: b.y, z: b.z, hx: b.sx / 2, hy: b.sy / 2, hz: b.sz / 2, q: { x: 0, y: 0, z: 0, w: 1 } }))];
+      for (const c of solids) {
+        // Inside the deck's plan (barrier to barrier), nothing from the girder's soffit to 6 m over the road.
+        for (const p of pointsIn(c, 9)) {
+          if (p.y > h - girderDepth(x) && p.y < h + 6) expect(Math.abs(p.z - CROSSING_Z), `pylon ${x} at y ${p.y.toFixed(1)}`).toBeGreaterThan(edge + 1.5);
+        }
+      }
+      // The legs meet over the median, and the column stands on that join, clear above the road.
+      expect(f.column.y - f.column.sy / 2).toBeGreaterThan(h + 30);
+      expect(f.legs.length).toBe(4);
+      expect(PYLON_LEG).toBeGreaterThan(3);
+    }
+  });
+
+  it('gives every pier and pylon a collider, none of them reaching up into the deck', () => {
+    const cs = highwayStructureColliders();
+    // Each pylon: cap, column, beam, three joints, four legs.
+    expect(cs.length).toBeGreaterThanOrEqual(PYLONS.length * 10 + (PIER_XS.length + ANCHOR_PIERS.length));
+    for (const c of cs) {
+      for (const p of pointsIn(c)) {
+        if (Math.abs(p.z - CROSSING_Z) > HIGHWAY_WIDTH / 2 + 0.5) continue;
+        const top = HIGHWAY_PROFILE(p.x) - girderDepth(p.x);
+        // Under the median only the column above the join, over the lanes nothing above the soffit.
+        if (p.y > top + 0.1) expect(p.y, `collider at ${c.x.toFixed(0)},${c.y.toFixed(0)},${c.z.toFixed(0)}`).toBeGreaterThan(HIGHWAY_PROFILE(c.x) + 30);
+      }
+    }
+  });
+
+  it('stops a ray across the deck at a pylon only at its legs, outside the barriers', () => {
+    const s = new Simulation(CITY);
+    for (const x of PYLONS) {
+      const y = HIGHWAY_PROFILE(x) + 1.5;
+      // From the median out each way: the barrier first (1.1 m tall, so aim over it), then the leg, clear of the deck.
+      for (const side of [-1, 1]) {
+        const hit = s.physics.raycast(x, y + 1, CROSSING_Z, 0, 0, side, 40);
+        expect(hit, `pylon ${x} side ${side}`).not.toBeNull();
+        expect(hit!.t).toBeGreaterThan(HIGHWAY_WIDTH / 2 + 1.5);
+        expect(hit!.t).toBeLessThan(HIGHWAY_WIDTH / 2 + 6);
+      }
+      // And from the sea, a boat's height: the pile cap.
+      expect(s.physics.raycast(x, 0.5, CROSSING_Z + 60, 0, 0, -1, 60)).not.toBeNull();
+    }
+    // An approach pier's column, from the sea.
+    const pier = PIER_XS.find((x) => x > 1500)!;
+    expect(s.physics.raycast(pier, 2, CROSSING_Z + 30, 0, 0, -1, 40)).not.toBeNull();
+    s.dispose();
   });
 });

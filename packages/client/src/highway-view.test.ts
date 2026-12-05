@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ANCHOR_PIERS, CARRIAGEWAY, CHANNEL, CROSSING_Z, EB_Z, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, PYLONS, WATER_LEVEL, WB_Z } from '@game/shared';
-import { aviationLightParts, deckParts, HighwayView, PIER_XS, proxyParts, pylonParts } from './highway-view';
+import { ANCHOR_PIERS, CARRIAGEWAY, CHANNEL, CROSSING_Z, EB_Z, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, PIER_XS, PYLONS, WATER_LEVEL, WB_Z } from '@game/shared';
+import { aviationLightParts, deckParts, HighwayView, proxyParts, pylonParts } from './highway-view';
 import * as THREE from 'three/webgpu';
 
 const flatSeabed = () => WATER_LEVEL - 6;
