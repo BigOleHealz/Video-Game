@@ -2048,6 +2048,155 @@ An Iowa-class battleship (USS New Jersey model above, 270 m, keel 11 m, three tr
 6. **NPC warships.** The spec is players only. An AI-crewed enemy ship that patrols and fires back would be a separate feature.
 7. **Sound sources.** The best recordings of this ship's gun and missile launches are public-domain US Navy videos on DVIDS, which cloud threads can't reach. Are you willing to download two or three videos when phase 3 starts? The fallback is reworking our tank and rocket recordings.
 
+### Windscreen ejection on hard crashes (spec only: not built until the owner says go)
+
+The owner asked on 2026-12-05: "if I run into something really hard, I get thrown out of the car through the windshield and land on the ground like I ragdoll through the windshield." This section specs it. Nothing here is built until the owner says go.
+
+**Short version.** A head-on crash into something solid at 20 m/s (45 mph) or more throws the driver and the front passenger out through the windscreen. They fly in a low arc carrying most of the car's speed, land, and tumble. Between 45 and about 65 mph you usually live, badly hurt. Above about 67 mph it kills you. Everything is built on systems we already have: the crash handler, car glass, seats, the fall, the bail tumble and the client ragdoll. Nothing new needs to be downloaded.
+
+#### What exists today (checked on main, 2026-12-05)
+
+- **Crash events.** `sim.onCrash(v, incoming, nx, nz)` fires when a car hits the static world (`packages/server/src/combat.ts`, around line 634). It gets the impact speed into the obstacle and the contact normal. Car-vs-car hits go through `room.ts` (the `hard` speed, around line 438). Damage is `crashDamage()` in `shared/vehicle.ts` (`CRASH_DAMAGE_SPEED` 7 m/s, `CRASH_DAMAGE_PER_MS` 2.6, knee at 55 m/s). Only the car is hurt today: occupants feel nothing.
+- **Car glass.** `shared/car-glass.ts` keeps six panes at 2 bits each in `VehicleState.glass` (`Pane.Windscreen` is 0, `SHATTERED` is 3). A crash over `CRASH_GLASS_SPEED` already shatters the pane on the side that hit. Each car class has a measured `CarCabin` (windscreen slope, roof, belt line, seat).
+- **Seats.** `shared/seats.ts`: two or four seats per car class, four in the Humvee, the tank's commander, boat seats, eight in the Black Hawk.
+- **Bail tumble.** `shared/bail.ts`: leaving a car above 5 m/s throws the driver out of the door with half the car's speed (at most 8 m/s), a knockdown slide, and 2.2 damage per m/s over 5 (at most 75). It's a horizontal slide only, with no upward arc.
+- **Falling.** `shared/fall.ts`: `MoveMode.Fall` keeps the horizontal speed, and `PlayerState.vy` already carries a vertical speed (the jetpack and wingsuit use it). Landings deal 8 damage per metre past 4 m. A fatal fall splats the body, and from `FALL_GIB_DROP` (30 m) it bursts. The wingsuit already has wall-impact and ground-impact rules and a crash damage curve (`shared/wingsuit.ts`: `WALL_CRASH`, `groundImpact`, lethal at about 23 m/s).
+- **Ragdolls.** `packages/client/src/ragdoll/` is a client-only Rapier ragdoll (PR #50) with a human and a dog rig. It already takes a `launch` velocity from a vehicle (bails and carjack throws, PR #244), and its cars have slick bodies and a raked windscreen collider so bodies roll over them (PR #389). Server people are capsules with a `down` state and a knockdown slide.
+- **Kill cam** (`client/src/kill-cam.ts`) is being switched off. Nothing below depends on it.
+
+#### The rule
+
+All of it lives in one pure, deterministic function in a new `shared/eject.ts`: `ejection(v, incoming, nx, nz, seat)`. It returns null or a launch. The server calls it, and unit tests pin it.
+
+- **Head-on only.** The hit must come from within 40 degrees of the car's nose (the contact normal against the car's forward direction, cos 0.77 or more). Side hits, rear hits and rollovers don't eject in this build (see the open questions). A frontal hit is the case where a real unbelted body goes forward through the glass.
+- **Threshold: `EJECT_SPEED` 20 m/s** (72 km/h, 45 mph) of impact speed into the obstacle. Below that the occupant stays in the seat, as today. Crash tests put an unbelted occupant into the windscreen at 30 mph (NCAP's 48 km/h), but going all the way through takes more. 45 mph means a parking-lot tap or a scrape never ejects anyone, while a highway-speed hit on a wall, pole or truck does. Every car class can reach it: sedans top out around 51 m/s, police cars 65, the Cheetah 89.
+- **No seatbelt.** Everyone is treated as unbelted. A seatbelt control would add a button and a phone control for one rule. The owner can still ask for one (open question 1).
+- **Who goes.** The driver and the front passenger (seats 0 and 1). Rear passengers are thrown into the front seats and take the windscreen damage below, but stay in the car in this build (open question 3). A dead driver who is still in the car (`VehicleState.corpse`) goes too, so a corpse doesn't stay slumped at the wheel after a 60 mph hit.
+- **Which vehicles.**
+
+| Vehicle | Ejects? | Why |
+| --- | --- | --- |
+| Every car class, taxis, police cars | Yes | Ordinary cars with laminated windscreens. |
+| Bayvault cash van (armored truck) | No | An armored windscreen and belted guards. |
+| Humvee | No | Military, belted, a small armored windscreen. |
+| Tank, HIMARS | No | No windscreen. The crew is inside armor. |
+| Aircraft | No | `crashAircraft` already handles them (wreck, pilot ragdoll). |
+| Boats, jet skis | Later (phase 4) | The real version is being thrown overboard, not through glass. |
+| Motorbikes | None exist | If bikes are added, they throw the rider over the bars at a much lower speed. |
+
+#### The launch
+
+- **Speed.** A real unbelted body keeps going at roughly the car's speed before the impact, minus what the glass and dash take out of it. Launch speed = `EJECT_CARRY` 0.75 x the car's velocity over the ground just before the hit (`carVelocity()` in `bail.ts`), capped at `EJECT_MAX_SPEED` 32 m/s. The handler runs inside the step, so phase 1 confirms that `v.speed` hasn't already been cut by the time `onCrash` fires, and keeps a copy from before the step if it has.
+- **Angle.** The body goes up the bonnet and windscreen ramp: vertical speed = `EJECT_LIFT` 0.27 x horizontal (about 15 degrees), plus 1 m/s. At 20 m/s that's a 6 m/s rise, about 2 m up and 20 to 25 m through the air before the tumble. At the 32 m/s cap it's about 50 m. Recorded throw distances for real ejections run from about 10 m to 40 m or more. That's my rough understanding, not a checked source, and phase 3 tunes it against real crash footage.
+- **Start point.** The body starts at the windscreen pane's middle, on that seat's side (`fromCarFrame` over the cabin's windscreen line), just outside the glass. It must not collide with its own car for the first 0.4 s, or it bounces back into the cabin. That was the bail bug fixed in #244.
+- **The windscreen breaks.** Ejection sets `Pane.Windscreen` to `SHATTERED`, whatever the pane was at.
+
+#### Damage and survival
+
+Two hits: the windscreen, then the ground.
+
+- **Through the glass:** `EJECT_DAMAGE` 35 plus 3 per m/s of impact over 20.
+- **Landing:** the drop uses the fall rules (`fallDamage`), and the slide along the ground uses the bail formula on the horizontal speed at touchdown (2.2 per m/s over 5), without the bail's 75 cap.
+- **Mid-air into a wall, pole or another car:** the wingsuit's crash damage (`shared/wingsuit.ts`), which kills at about 23 m/s.
+- **Into water:** the water takes the landing, as for any fall, so you swim. Thrown off the high bridge into the bay, you live.
+
+| Impact | Through the glass | Landing slide | Total of 100 | Result |
+| --- | --- | --- | --- | --- |
+| 20 m/s (45 mph) | 35 | about 22 | about 57 | Live, hurt. |
+| 25 m/s (56 mph) | 50 | about 30 | about 80 | Live, barely. |
+| 28 m/s (63 mph) | 59 | about 35 | about 94 | Live only from full health. |
+| 30 m/s (67 mph) and up | 65+ | 38+ | 100+ | Dead. |
+
+- On landing, a survivor gets the usual knockdown (the ragdoll lies still, then the get-up clip plays). No input is needed.
+- A death plays out as a body tumbling to rest. No splat flattening, because that's for straight drops. The burst only happens past `FALL_GIB_DROP`, as with any fall. The death screen is the usual one.
+- **Realistic gore:** blood on the torn windscreen (the existing car-glass blood decals) and a short smear where the body slides (the existing blood decals). No dismemberment from an ejection alone.
+
+#### Netcode
+
+- **The server decides.** `Combat` calls `ejection()` from `onCrash` and from the car-vs-car path in `room.ts`. For each occupant it ejects:
+  - unseat them, as `toggleVehicle` does;
+  - put them in `MoveMode.Fall` at the start point, with the launch's horizontal speed and `vy`;
+  - set the knockdown that starts on landing;
+  - apply the windscreen damage;
+  - send a new **`Ejected` event message**: vehicle id, seat, person kind and id, launch velocity, tick. It needs a new message type number, a round-trip test and a protocol bump. It carries no strings, and nothing goes in the 15 Hz snapshot.
+- **The ejected player's own client follows the server.** It doesn't predict the body leaving. The rule depends on the crash speed, and in a car-vs-car hit the other car is interpolated, so a predicted ejection would sometimes have to be taken back. That would be a visible snapback, which rule 2 forbids. The server's word arrives one tick plus half the round trip after the hit, about 80 to 150 ms. That roughly matches when a real occupant reaches the windscreen in a crash test (the crash pulse lasts about 100 ms), so the wait looks right rather than late. Reconciliation then takes the server's Fall state and replays inputs from that tick, as it does for any knockdown.
+- **What the client does predict right away** (cosmetic only, nothing to take back): the impact camera shake and the crash sound. The glass state still comes from the server.
+- **The car.** Once its driver is gone, the client stops predicting the car and interpolates it. It has just hit something and stopped on both sides, so the handoff shouldn't pop. Phase 1 confirms that with a test.
+- **Other clients** see the ejected body through the `Ejected` event: the ragdoll starts at the windscreen with the launch velocity instead of guessing from interpolated positions.
+
+#### Ragdoll and looks
+
+- **Reuse what we have. Nothing to download.** The standing rule is to use existing open-source work before building our own. The ragdoll we already have is built on Rapier (`@dimforge/rapier3d-deterministic-compat`), and Rapier's ragdoll examples are the same joints-and-capsules setup our rig already uses, so they add nothing. No CC clip shows a car ejection. Real ejected bodies are limp anyway, which is exactly what a physics ragdoll does, and better than any canned clip. The get-up clips we have cover survivors.
+- **Changes to the ragdoll:**
+  - `launch` gains `vy` and a start position;
+  - the body goes limp from the seated pose, not from standing, so the limbs start folded like a driver's;
+  - the ejecting car's windscreen collider is off for that body for 0.4 s.
+- **The windscreen looks real.** A laminated windscreen doesn't fall out in pebbles the way side windows do. It stays in the frame as a sagging spiderweb with a ragged hole where the body went through. When `Ejected` names the seat, the client draws the windscreen as the existing web decal with a cut-out hole on that side, bowed outward, with blood at the edge of the hole. Late joiners see the plain web: the hole isn't synced, it's cosmetic. Separately, every windscreen break should stop dropping pebbles (side and rear windows keep them), because pebbles are wrong for laminated glass.
+- **Sound.** The crash we already have, a laminated-glass crunch, then body hits on landing. The current glass-break and body-impact sounds come first. If a laminated crunch is missing, take a CC0 one from Freesound (about 20 KB, loaded on the first crash, never in the first download) and add it to `CREDITS.md`.
+
+#### Camera
+
+- **At impact** (predicted): a 0.25 s shake with a small FOV punch. No slow motion, because a shared room can't slow time.
+- **On ejection:** the car camera blends over 0.3 s from its boom to the ragdoll's pelvis, trailing behind and slightly above along the flight path. Mouse look stays free. It uses the on-foot camera's sphere-cast boom so it never clips into walls (PR #481).
+- **On landing:** the camera holds while the body tumbles, then it's the usual knockdown and get-up, or the death screen.
+
+#### Prompts, desktop and phone
+
+- **None.** Ejection is automatic, with no HUD text, which suits a realistic game. Getting up needs no input, as with any knockdown.
+- **If the owner wants a seatbelt** (open question 1), it becomes a new control: the key in `client/src/controls-data.ts`, a phone button, and prompts written with `input-hints.ts` (`pressHint`), never a raw key name.
+
+#### NPC traffic and police
+
+- **Traffic drivers and patrol-car officers are ejected too, by the same rule.** The server turns the seated driver into a pedestrian with the existing carjack pull-out path (`Room.pullOutDriver` and its thrown variant `jackEject`), places them at the start point, and knocks them down with the launch's horizontal velocity (`Pedestrians.knockDown`). The arc is client-only: the `Ejected` event's `vy` drives the client ragdoll, and the server only tracks the ground slide, as it already does for peds hit by cars. Ped health takes the same damage. A police officer who dies counts as a police kill, as now, but only when a player caused the crash (by driving into the car or being the car that was hit). A traffic car driving into a wall on its own draws no heat.
+- **The empty car** stays where it stopped, with no driver: the existing driverless-car state.
+
+#### Server cost (0.5 CPU)
+
+- It runs only on a crash event. Nothing is added to every tick: no per-tick loop and no new bodies. An ejected player then uses the Fall step every falling player already runs, and an ejected ped uses the knockdown that already exists.
+- The handler allocates nothing in the hot path. `ejection()` returns a reused object.
+- `pnpm perf:server` must not move. Phase 1 runs it before and after.
+
+#### Perf budgets (never raised)
+
+- **Draw calls:** none added at spawn. The ragdoll and decals are the ones we already have, under their existing caps.
+- **Triangles and textures:** nothing new. The windscreen hole is a cut-out on the existing web decal.
+- **Download:** no change to the first download. The only possible new file is one small CC0 sound, loaded on demand.
+- **Client frame:** one more active ragdoll per ejected person, under the existing ragdoll cap. That's the same cost as a ped hit by a car today.
+
+#### Tests
+
+- **Vitest, shared** (`eject.test.ts`):
+  - threshold and frontal cone;
+  - launch speed, angle and cap;
+  - the damage table above;
+  - excluded vehicle classes;
+  - the start point is outside the cabin for every car class.
+- **Vitest, server:**
+  - a car driven into a wall at 25 m/s throws out its driver and front passenger with the expected damage, leaves the rear passenger in, and shatters the windscreen;
+  - a Humvee, the cash van and the tank at the same speed throw no one;
+  - a traffic driver becomes a downed ped;
+  - an ejection at 30 m/s kills.
+- **Codec:** an `Ejected` round-trip test.
+- **Playwright (label `full-ci`, it's netcode):** two clients. One drives into a wall (a server test knob places the car, the way `CAR_AT` does). Both see the body out of the car, the car empty, and no snapback in the ejected player's own positions.
+- **The quality rule:** frame-stepped headless captures of an ejection at 25 m/s, from behind and from the side. Use the lock-step capture recipe from PR #389. Screenshots go in the PR before it's done. Unit tests alone don't count.
+
+#### Phases
+
+1. **Players in cars, static-world crashes.** `shared/eject.ts`, the server ejection from `onCrash`, Fall with `vy`, the landing damage, the windscreen shatter, the `Ejected` message, the client ragdoll launch from the seated pose, the camera handoff, and tests. This is the core.
+2. **Car-vs-car crashes and NPCs.** The `room.ts` collision path, traffic drivers and police officers as peds, and heat only for crashes a player caused.
+3. **Looks and sound.** The torn laminated windscreen with its hole, no pebbles on windscreens, blood on the glass and road, the crunch sound, launch tuning from real crash footage, and the frame-stepped captures.
+4. **Later, only if the owner wants it.** Boats and jet skis throwing riders overboard on a hard hit, rear-seat ejection, rollover ejection through side windows, and a seatbelt.
+
+#### Open questions for the owner
+
+1. **Seatbelt?** The spec has none: everyone is unbelted, and the 45 mph head-on threshold keeps it rare. A belt toggle would let careful drivers stay in, but it adds a control and a phone button.
+2. **Thresholds.** Thrown out from 45 mph head-on, dead from about 67 mph. Too harsh, or not harsh enough?
+3. **Rear passengers.** They stay in the car in this build (in real crashes they hit the front seats). Should they fly out too, past a higher speed?
+4. **Rollovers and side hits.** Real ejections often happen in rollovers, through the side windows. Add them later (phase 4)?
+5. **Boats and jet skis.** Thrown overboard on a hard hit (phase 4), or leave them as they are?
+6. **Humvee and cash van.** Exempt as specced, or eject from them too, past a higher speed?
+7. **Zombie rooms.** The same rule applies there by default. Any reason to change that?
+
 ## Risks
 
 | Risk | Why it matters | What we do |
