@@ -3,8 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, cameraFar, cameraPosition, color, exp, float, fract, fwidth, materialColor, mix, positionGeometry, positionWorld, select, smoothstep, step, texture, time, uniform, uv, vec3 } from 'three/tsl';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import {
-  ANCHOR_PIERS, CARRIAGEWAY, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, INNER_SHOULDER, ISLA_WEST_SHORE,
-  LANE_WIDTH, MEDIAN, PARAPET_END, PYLONS, RAMP_JOINS, SLIP_WIDTH, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
+  ANCHOR_PIERS, CARRIAGEWAY, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, INNER_SHOULDER,
+  LANE_WIDTH, MEDIAN, PARAPET_END, PIER_XS, pierBoxes, PYLON_TOP, PYLONS, pylonFrame, type StructureBox, type StructureLeg, RAMP_JOINS, SLIP_WIDTH, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
 } from '@game/shared';
 import { rampParts, rampProxyParts } from './ramp-geometry';
 
@@ -29,19 +29,10 @@ const STEP = 12;
 const SLAB = 0.3;
 const CANTILEVER = 2.5;
 const BOX_INSET = 3.2;
-/** Approach piers: where they stand along the crossing (60 m spans, a 90 m span over the airport spur, longer over the reef wall). */
-export const PIER_XS: readonly number[] = (() => {
-  const xs = [100, 160, 220, 310, 400, 460, 520, 580, 640, 730];
-  for (let x = 790; x < ANCHOR_PIERS[0]; x += 60) xs.push(x);
-  for (let x = ANCHOR_PIERS[1] + 60; x < ISLA_WEST_SHORE - 20; x += 60) xs.push(x);
-  return xs;
-})();
 /** The lamps down the median, every 48 m. */
 const LAMP_SPACING = 48;
 const LAMP_HEIGHT = 12;
-/** The pylons: where the legs stand out from the deck, the legs' join over it, and the top. */
-const LEG_SPREAD = 17;
-const PYLON_TOP = 185;
+/** Stays each side of a pylon. */
 const STAYS_PER_SIDE = 22;
 
 type Part = THREE.BufferGeometry;
@@ -343,33 +334,21 @@ export function pierParts(x0: number, x1: number, seabed: (x: number, z: number)
   const parts: Part[] = [];
   for (const x of [...PIER_XS, ...ANCHOR_PIERS]) {
     if (x < x0 || x >= x1) continue;
-    const anchor = (ANCHOR_PIERS as readonly number[]).includes(x);
-    const top = HIGHWAY_PROFILE(x) - girderDepth(x);
-    const capDepth = anchor ? 3 : 2;
-    const capBottom = top - capDepth;
-    const foot = Math.min(seabed(x, CROSSING_Z), WATER_LEVEL - 1);
-    if (capBottom < WATER_LEVEL + 0.5) continue;
-    parts.push(box(x, top - capDepth / 2, CROSSING_Z, anchor ? 5 : 3.5, capDepth, HIGHWAY_WIDTH - 2));
-    parts.push(box(x, (foot + capBottom) / 2, CROSSING_Z, anchor ? 4.5 : 3, capBottom - foot, anchor ? 9 : 6));
+    for (const b of pierBoxes(x, Math.min(seabed(x, CROSSING_Z), WATER_LEVEL - 1))) parts.push(boxOf(b));
   }
   return parts;
 }
 
-/** A pylon at x: pile cap, two legs out past the deck's edges joining over it, the column, a cross beam under the deck. */
+const boxOf = (b: StructureBox): Part => box(b.x, b.y, b.z, b.sx, b.sy, b.sz);
+const legOf = (l: StructureLeg): Part => strut(new THREE.Vector3(l.x, l.y0, l.z0), new THREE.Vector3(l.x, l.y1, l.z1), l.w, l.t);
+
+/**
+ * A pylon at x (shared pylonFrame, the same shapes as its colliders): pile cap, two legs standing outside the deck and
+ * leaning in to meet over it, the column, a cross beam under the deck between the legs.
+ */
 export function pylonParts(x: number, detail: boolean): Part[] {
-  const h = HIGHWAY_PROFILE(x);
-  const join = h + 32;
-  const base = WATER_LEVEL + 3;
-  const leg = detail ? 4.2 : 3.8;
-  const capFoot = detail ? WATER_LEVEL - 4 : WATER_LEVEL - 0.2;
-  const parts: Part[] = [
-    // The far proxy's stops at the waterline (see proxyParts).
-    box(x, (capFoot + base) / 2, CROSSING_Z, 26, base - capFoot, 50),
-    strut(new THREE.Vector3(x, base, CROSSING_Z - LEG_SPREAD), new THREE.Vector3(x, join, CROSSING_Z - 1.5), leg, leg),
-    strut(new THREE.Vector3(x, base, CROSSING_Z + LEG_SPREAD), new THREE.Vector3(x, join, CROSSING_Z + 1.5), leg, leg),
-    box(x, (join + PYLON_TOP) / 2, CROSSING_Z, detail ? 5 : 4.6, PYLON_TOP - join, detail ? 3.4 : 3),
-    box(x, h - girderDepth(x) - 1.5, CROSSING_Z, 5, 3, 2 * LEG_SPREAD - 4),
-  ];
+  const f = pylonFrame(x, !detail);
+  const parts: Part[] = [boxOf(f.cap), ...f.legs.map(legOf), ...f.joints.map(boxOf), boxOf(f.column), boxOf(f.beam)];
   // The stays: a single plane in the median, a semi-fan each way from the column's top 55 m down to deck anchors.
   const n = detail ? STAYS_PER_SIDE : 6;
   for (const side of [-1, 1]) {
@@ -625,7 +604,7 @@ export function aviationLightParts(): Part[] {
   };
   for (const x of PYLONS) {
     at(x, PYLON_TOP + 0.9, CROSSING_Z);
-    for (const side of [-1, 1]) at(x + side * 2.6, HIGHWAY_PROFILE(x) + 32 + 6, CROSSING_Z);
+    for (const side of [-1, 1]) at(x + side * 2.6, pylonFrame(x).join + 4, CROSSING_Z);
   }
   return parts;
 }
