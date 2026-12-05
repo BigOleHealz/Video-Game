@@ -243,6 +243,9 @@ export class Traffic {
   /** The highway's long lanes, where its own cars appear round players (highwayTraffic). */
   private highwayLanes: Lane[];
   private rng: Rng;
+  /** The highway's own picks (where its cars appear), apart from the city's: its checks round players out of reach of the
+   * crossing must leave the city's traffic exactly as it is without the highway. */
+  private highwayRng: Rng;
   private nextId = TRAFFIC_ID_BASE;
   private abandonedSince = new Map<number, number>();
   /** Cars another system owns (the cash truck): driven like traffic, never cleared away by it. */
@@ -272,6 +275,7 @@ export class Traffic {
     this.highwayLanes = this.lanes.filter((l) => l.highway && this.routable[l.id] && l.length > 1000);
     this.spawnLanes = this.lanes.filter((l) => this.routable[l.id] && reached.has(l.id) && !l.entry && l.length >= 10 && !farLane(sim.layout, l));
     this.rng = createRng(seed);
+    this.highwayRng = createRng(seed ^ 0x5bd1e995);
   }
 
   /** The highway's own cars on the road now. */
@@ -301,12 +305,12 @@ export class Traffic {
     if (count >= HIGHWAY_CARS) return;
     for (const p of this.sim.players.values()) {
       if (isDead(p)) continue;
-      const lane = this.highwayLanes[this.rng.int(0, this.highwayLanes.length)]!;
+      const lane = this.highwayLanes[this.highwayRng.int(0, this.highwayLanes.length)]!;
       // Along the lane, how far the player is (clamped to it), then a spot ahead of or behind them.
       const along = (p.x - lane.ax) * lane.dx + (p.z - lane.az) * lane.dz;
       const off = Math.abs((p.x - lane.ax) * -lane.dz + (p.z - lane.az) * lane.dx);
       if (off > HIGHWAY_NEAR || along < HIGHWAY_SHORE || along > lane.length - HIGHWAY_SHORE) continue;
-      const s = along + (this.rng.next() < 0.5 ? -1 : 1) * (350 + this.rng.next() * 200);
+      const s = along + (this.highwayRng.next() < 0.5 ? -1 : 1) * (350 + this.highwayRng.next() * 200);
       if (s < 20 || s > lane.length - 20) continue;
       const x = lane.ax + lane.dx * s;
       const z = lane.az + lane.dz * s;

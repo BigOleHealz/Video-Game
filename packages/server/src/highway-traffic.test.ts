@@ -106,4 +106,21 @@ describe('traffic on the Isla Larga highway', () => {
     expect([...room.traffic.drivers.keys()].filter((id) => room.traffic.isHighwayCar(id)).length).toBe(0);
     room.dispose();
   });
+
+  it('leaves the city\'s traffic exactly as it is without the highway while nobody is out on the crossing', () => {
+    // Its spawn checks drew from the city's random stream, so every city car's look and route changed with it: the soak
+    // then met a driver's look for the first time mid-run.
+    const cars = (layout: typeof CITY) => {
+      const room = new Room(layout, { traffic: TRAFFIC_COUNT, seed: 7 });
+      room.addPlayer();
+      run(room, 30 * 30);
+      const out = [...room.traffic.drivers.keys()].sort((a, b) => a - b).map((id) => {
+        const v = room.sim.vehicles.get(id)!;
+        return `${id} ${v.x.toFixed(2)} ${v.z.toFixed(2)} ${v.occupant}`;
+      });
+      room.dispose();
+      return out;
+    };
+    expect(cars(CITY)).toEqual(cars({ ...CITY, highways: [] }));
+  });
 });
