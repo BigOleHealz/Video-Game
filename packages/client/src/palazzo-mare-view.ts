@@ -225,14 +225,38 @@ function archPane(r: number, rect: number): THREE.BufferGeometry {
 }
 
 /** A half annulus (an arch's architrave), inner radius r, outer R, extruded `depth`. */
-function archBand(r: number, R: number, depth: number): THREE.BufferGeometry {
+/** metreBox's faces, in BoxGeometry order: +x, -x, +y, -y, +z, -z. */
+const BOX_FACE = { east: 0, west: 1, up: 2, down: 3, south: 4, north: 5 } as const;
+
+/** The face of a box against a wall behind it: a piece facing `side` (+1 toward +z or +x) has its back the other way. */
+const backFace = (alongX: boolean, side: number): number => (alongX ? (side > 0 ? BOX_FACE.north : BOX_FACE.south) : side > 0 ? BOX_FACE.west : BOX_FACE.east);
+
+/**
+ * merge.box without the faces in `drop` (BOX_FACE), for small repeated pieces whose hidden faces would cost triangles
+ * nobody sees (books, shutter slats). Where the builder cuts boxes along chunk lines, it falls back to the whole box.
+ */
+function openBox(merge: MergeBuilder, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, drop: readonly number[]): void {
+  if (!drop.length || (merge.cut && merge.key === -1)) {
+    merge.box(mat, w, h, d, x, y, z);
+    return;
+  }
+  const g = metreBox(w, h, d);
+  const index = g.index!;
+  const keep: number[] = [];
+  for (let f = 0; f < 6; f++) if (!drop.includes(f)) for (let i = f * 6; i < f * 6 + 6; i++) keep.push(index.getX(i));
+  g.setIndex(keep);
+  g.clearGroups();
+  merge.add(mat, g, x, y, z);
+}
+
+function archBand(r: number, R: number, depth: number, curveSegments = 16): THREE.BufferGeometry {
   const s = new THREE.Shape();
   s.moveTo(R, 0);
   s.absarc(0, 0, R, 0, Math.PI, false);
   s.lineTo(-r, 0);
   s.absarc(0, 0, r, Math.PI, 0, true);
   s.lineTo(R, 0);
-  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 16 });
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments });
   g.translate(0, 0, -depth / 2);
   return g;
 }
@@ -585,7 +609,7 @@ export class PalazzoMareView {
       case 'archBand': {
         const r = p.r ?? 0.5;
         const R = length / 2;
-        merge.add(mat, archBand(r, R, thick), p.x, p.bottom, p.z, yaw);
+        merge.add(mat, archBand(r, R, thick, this.opts.lean ? 10 : 16), p.x, p.bottom, p.z, yaw);
         return;
       }
       case 'column': {
@@ -593,10 +617,12 @@ export class PalazzoMareView {
         const base = Math.min(0.32, h * 0.07);
         const cap = Math.min(0.36, h * 0.08);
         merge.box(mat, r * 2.5, base * 0.55, r * 2.5, p.x, p.bottom + base * 0.275, p.z);
-        merge.cyl(mat, r * 1.18, r * 1.22, base * 0.45, p.x, p.bottom + base * 0.55, p.z, 20);
+        // Lean (Low): 12 sides round instead of 20, which still reads round at street distance.
+        const sides = this.opts.lean ? 12 : 20;
+        merge.cyl(mat, r * 1.18, r * 1.22, base * 0.45, p.x, p.bottom + base * 0.55, p.z, sides);
         // The shaft tapers a sixth toward the top (entasis, simplified).
-        merge.cyl(mat, r * 0.84, r, h - base - cap, p.x, p.bottom + base, p.z, 20);
-        merge.cyl(mat, r * 1.2, r * 0.86, cap * 0.5, p.x, p.top - cap, p.z, 20);
+        merge.cyl(mat, r * 0.84, r, h - base - cap, p.x, p.bottom + base, p.z, sides);
+        merge.cyl(mat, r * 1.2, r * 0.86, cap * 0.5, p.x, p.top - cap, p.z, sides);
         merge.box(mat, r * 2.5, cap * 0.5, r * 2.5, p.x, p.top - cap * 0.25, p.z);
         return;
       }
@@ -712,15 +738,17 @@ export class PalazzoMareView {
     const len = alongX ? p.w : p.d;
     const h = p.top - p.bottom;
     const out = (p.side ?? 1) * 0.035;
-    const at = (u: number, w: number, y: number, hh: number, depth: number) => {
+    const at = (u: number, w: number, y: number, hh: number, depth: number, drop: number[] = []) => {
       const [x, z] = alongX ? [p.x + u, p.z + out] : [p.x + out, p.z + u];
-      merge.box(mat, alongX ? w : depth, hh, alongX ? depth : w, x, p.bottom + y, z);
+      openBox(merge, mat, alongX ? w : depth, hh, alongX ? depth : w, x, p.bottom + y, z, drop);
     };
     for (const u of [-len / 2 + 0.03, len / 2 - 0.03]) at(u, 0.06, h / 2, h, 0.04);
     at(0, len, 0.04, 0.08, 0.04);
     at(0, len, h - 0.04, 0.08, 0.04);
     at(0, len, h / 2, 0.07, 0.04);
-    for (let y = 0.14; y < h - 0.1; y += 0.09) if (Math.abs(y - h / 2) > 0.06) at(0, len - 0.1, y, 0.025, 0.03);
+    // A slat's ends are inside the stiles and its back faces the shutter: only its face, top and underside show.
+    const slatHidden = [...(alongX ? [BOX_FACE.east, BOX_FACE.west] : [BOX_FACE.south, BOX_FACE.north]), backFace(alongX, p.side ?? 1)];
+    for (let y = 0.14; y < h - 0.1; y += 0.09) if (Math.abs(y - h / 2) > 0.06) at(0, len - 0.1, y, 0.025, 0.03, slatHidden);
   }
 
   /** An upper window's bronze casement: a frame, the meeting stiles of its two leaves, and two glazing bars across. */
@@ -799,7 +827,8 @@ export class PalazzoMareView {
         const inset = 0.03 + rnd() * 0.02;
         const c = face - side * (inset + 0.11);
         const [x, z] = alongX ? [u + w / 2, c] : [c, u + w / 2];
-        merge.box(mat, alongX ? w : 0.22, hh, alongX ? 0.22 : w, x, y0 + hh / 2, z);
+        // Never seen: the underside on the shelf and the back against the case (a third of each book's triangles).
+        openBox(merge, mat, alongX ? w : 0.22, hh, alongX ? 0.22 : w, x, y0 + hh / 2, z, [BOX_FACE.down, backFace(alongX, side)]);
         u += w + gap;
       }
     }
