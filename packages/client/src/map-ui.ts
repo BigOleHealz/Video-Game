@@ -1,5 +1,5 @@
-import { buildRoadGraph, mapPois, routeTo, type BlockLayout, type MapPoi, type Route } from '@game/shared';
-import { bakeMap, disposeBake, type BakedMap } from './map-bake';
+import { CHANNEL, mapPois, mapRoadGraph, routeTo, type BlockLayout, type MapPoi, type Route } from '@game/shared';
+import { bakeMap, disposeBake, MAP_COLOURS, type BakedMap } from './map-bake';
 import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapRadius, poiStyle, screenToWorld, worldToScreen, zoomAt, type MapView } from './map-math';
 
 const CSS = `
@@ -111,6 +111,8 @@ export class MapUi {
   private readonly clearBtn = document.createElement('button');
   private readonly baked: BakedMap & { tiles: BakedMap[] };
   private readonly graph;
+  /** Roads on structure (the highway and its ramps), drawn over the baked images: they cross open water. */
+  private readonly decks: readonly MapDeck[];
   readonly pois: readonly MapPoi[];
   private readonly cleanups: (() => void)[] = [];
   private readonly chipEls = new Map<string, HTMLButtonElement>();
@@ -141,7 +143,8 @@ export class MapUi {
     this.style.textContent = CSS;
     document.head.appendChild(this.style);
     this.baked = bakeMap(layout, 2);
-    this.graph = buildRoadGraph(layout.roads);
+    this.graph = mapRoadGraph(layout);
+    this.decks = mapDecks(layout);
     this.pois = mapPois(layout);
     this.view = fitView(layout.bounds, innerWidth, innerHeight);
 
@@ -449,6 +452,11 @@ export class MapUi {
       c.drawImage(b.canvas, 0, 0);
       c.restore();
     }
+    c.save();
+    c.scale(px, px);
+    c.translate(-f.x, -f.z);
+    strokeDecks(c, this.decks, 1 / px);
+    c.restore();
     c.restore();
 
     const project = (x: number, z: number): { x: number; z: number } => minimapPoint(x, z, f.x, f.z, f.yaw, px);
@@ -597,6 +605,37 @@ export class MapUi {
       const k = v.scale / b.scale;
       c.drawImage(b.canvas, o.x, o.z, b.canvas.width * k, b.canvas.height * k);
     }
+    if (this.decks.length) {
+      const o = worldToScreen(v, w, h, 0, 0);
+      c.save();
+      c.translate(o.x, o.z);
+      c.scale(v.scale, v.scale);
+      // The cruise channel the high bridge spans: a dashed band across the bay, labelled once the map is near enough.
+      if (this.layout.highways?.length) {
+        c.setLineDash([12, 9]);
+        c.lineWidth = 1.5 / v.scale;
+        c.strokeStyle = 'rgba(160,210,240,.55)';
+        for (const x of [CHANNEL.west, CHANNEL.east]) {
+          c.beginPath();
+          c.moveTo(x, CHANNEL_REACH.north);
+          c.lineTo(x, CHANNEL_REACH.south);
+          c.stroke();
+        }
+        c.setLineDash([]);
+      }
+      strokeDecks(c, this.decks, 1 / v.scale);
+      c.restore();
+      if (this.layout.highways?.length && v.scale > 0.12) {
+        const s = worldToScreen(v, w, h, (CHANNEL.west + CHANNEL.east) / 2, CHANNEL_REACH.north + 40);
+        c.save();
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.font = '600 11px system-ui,sans-serif';
+        c.fillStyle = 'rgba(190,225,245,.75)';
+        c.fillText('CRUISE CHANNEL', s.x, s.z);
+        c.restore();
+      }
+    }
 
     // District names, down each island's west shore.
     c.textAlign = 'right';
@@ -713,5 +752,50 @@ export class MapUi {
     document.documentElement.style.removeProperty('--mm');
     disposeBake(this.baked);
     this.miniCanvas.width = this.canvas.width = 0;
+  }
+}
+
+/** A road on structure for the map: its centre line (thinned) and width (m). */
+interface MapDeck {
+  points: { x: number; z: number }[];
+  width: number;
+}
+
+/** How far north and south of the highway the map's channel band runs (m). */
+const CHANNEL_REACH = { north: -420, south: 400 } as const;
+
+/** The layout's viaducts as map lines: a point every few metres where they bend, the straights in one piece. */
+function mapDecks(layout: BlockLayout): MapDeck[] {
+  return (layout.viaducts ?? []).map((v) => {
+    const pts = v.points;
+    const out = [{ x: pts[0]!.x, z: pts[0]!.z }];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = out[out.length - 1]!;
+      const [p, q] = [pts[i]!, pts[i + 1]!];
+      // Keep a point where the line turns, or every 40 m along a curve.
+      const turn = Math.abs(Math.atan2(q.z - p.z, q.x - p.x) - Math.atan2(p.z - a.z, p.x - a.x));
+      if (turn > 0.02 || Math.hypot(p.x - a.x, p.z - a.z) > 40) out.push({ x: p.x, z: p.z });
+    }
+    const last = pts[pts.length - 1]!;
+    out.push({ x: last.x, z: last.z });
+    return { points: out, width: v.width };
+  });
+}
+
+/**
+ * Strokes the decks in world units on a context already scaled to the map: a dark casing (so they read as up on
+ * structure over the streets and water), then the road. `minWidth` keeps them a hairline when zoomed far out.
+ */
+function strokeDecks(c: CanvasRenderingContext2D, decks: readonly MapDeck[], minWidth: number): void {
+  c.lineJoin = 'round';
+  c.lineCap = 'butt';
+  for (const [colour, extra] of [[MAP_COLOURS.building, 2.5], [MAP_COLOURS.road, 0]] as const) {
+    c.strokeStyle = colour;
+    for (const d of decks) {
+      c.lineWidth = Math.max(d.width + extra, minWidth * (extra ? 2.5 : 1.5));
+      c.beginPath();
+      d.points.forEach((p, i) => (i ? c.lineTo(p.x, p.z) : c.moveTo(p.x, p.z)));
+      c.stroke();
+    }
   }
 }

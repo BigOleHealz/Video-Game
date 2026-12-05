@@ -19,6 +19,26 @@ import { routesIn } from './races';
 import { DEEP_WRECK_SITE } from '../water';
 import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
+import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X, ISLA_LARGA } from './isla-larga';
+import { buildRoadGraph, type RoadGraph, type RoadLink } from './route';
+
+/** How far apart a ramp's points are kept for the map's route graph (m): enough to follow its curve on screen. */
+const LINK_STEP = 15;
+
+/**
+ * The map's route graph for a layout: its streets and highways, and the interchange's ramps as links between them,
+ * so a waypoint across the high bridge or up to the airport routes the way a driver goes.
+ */
+export function mapRoadGraph(layout: BlockLayout): RoadGraph {
+  const links: RoadLink[] = (layout.ramps ?? []).map(({ viaduct: v }) => {
+    const points = [v.points[0]!];
+    for (const p of v.points) if (Math.hypot(p.x - points[points.length - 1]!.x, p.z - points[points.length - 1]!.z) >= LINK_STEP) points.push(p);
+    const last = v.points[v.points.length - 1]!;
+    if (points[points.length - 1] !== last) points.push(last);
+    return { points: points.map((p) => ({ x: p.x, z: p.z })) };
+  });
+  return buildRoadGraph([...layout.roads, ...(layout.highways ?? [])], links);
+}
 
 /**
  * The places the map marks, read from a layout so they stay where the world puts them (Lantern Point and East Quay
@@ -42,6 +62,8 @@ export const PoiKind = {
   Base: 'base',
   Park: 'park',
   Stunt: 'stunt',
+  Airport: 'airport',
+  Town: 'town',
 } as const;
 export type PoiKind = (typeof PoiKind)[keyof typeof PoiKind];
 
@@ -134,5 +156,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   // Blackwater Caves (sea-caves.ts): tunnels into the north wall, air pockets, a stash at the back.
   if (lands.length) out.push({ id: 'caves', kind: PoiKind.Reef, name: CAVE_NAME, note: 'cave mouth 19 m down: bring air, stash at the back', x: CAVE_SITE.x, z: CAVE_SITE.z, sea: true });
   if (lands.length) out.push({ id: 'shipwreck', kind: PoiKind.Reef, name: 'Shipwreck', note: '43 m down: scuba, treasure inside', x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z, sea: true });
+  // The crossing: the airport over its drawbridge, and Isla Larga across the high bridge.
+  if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'airport', kind: PoiKind.Airport, name: 'Airport', note: 'Exit 1 off the highway, over the drawbridge', x: AIRPORT_SPUR_X, z: AIRPORT_APRON_Z - 14 });
+  if (lands.some((l) => l.name === ISLA_LARGA.name)) out.push({ id: 'isla-larga', kind: PoiKind.Town, name: 'Isla Larga', note: 'across the high bridge', x: (ISLA_LARGA.west + ISLA_LARGA.east) / 2, z: (ISLA_LARGA.north + ISLA_LARGA.south) / 2 });
   return out;
 }
