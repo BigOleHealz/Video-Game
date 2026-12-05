@@ -1,4 +1,4 @@
-import { SKYDIVE_COURSES, TICK_HZ, courseOf, type SkydiveStateMessage } from '@game/shared';
+import { TICK_HZ, courseOf, type SkydiveStateMessage } from '@game/shared';
 
 /** A run's time as m:ss.t. */
 export function formatLap(ticks: number): string {
@@ -19,12 +19,12 @@ const MEDAL = ['no medal', 'Bronze', 'Silver', 'Gold'];
 const FAIL = ['', 'You died', 'You landed before the last ring', 'You flew off the course', 'Out of time'];
 
 /**
- * What the skydiving overlay says, or null when it has nothing to say (not on a course and not near a start).
- * `tick` is the server tick as the client estimates it, `nearCourse` the course whose first ring is close, and
+ * What the skydiving overlay says, or null when it has nothing to say (not on a course).
+ * `tick` is the server tick as the client estimates it,
  * `recent` whether the run ended in the last few seconds. Pure, so the wording is unit-tested. It never names a key:
  * the controls are the ones the air prompt already teaches.
  */
-export function skydiveHud(state: SkydiveStateMessage | null, tick: number, playerId: number, nearCourse: number, recent = false): SkydiveHud | null {
+export function skydiveHud(state: SkydiveStateMessage | null, tick: number, playerId: number, recent = false): SkydiveHud | null {
   if (!state) return null;
   const { you } = state;
   const course = courseOf(you.course);
@@ -39,11 +39,6 @@ export function skydiveHud(state: SkydiveStateMessage | null, tick: number, play
     return { title: `${course.name}: ${formatLap(you.lastTime)} · ${MEDAL[you.medal] ?? ''}`, lines: [`Best ${formatLap(you.best)}${place}`, ...(you.misses ? [`${you.misses} missed ring${you.misses > 1 ? 's' : ''}`] : []), ...board] };
   }
   if (recent && you.phase === 'failed') return { title: FAIL[you.fail] ?? 'Run over', lines: ['Fly through the first ring to try again'] };
-  const near = SKYDIVE_COURSES.find((c) => c.id === nearCourse);
-  if (near) {
-    const mine = near.id === state.boardCourse;
-    return { title: `${near.name}: ${near.note}`, lines: ['Fly through the first ring to start the clock, then land on the pad', ...(mine ? board : [])] };
-  }
   return null;
 }
 
@@ -87,8 +82,9 @@ export class SkydiveUi {
   }
 
   /** Each frame. Rewrites the text only when it changes. */
-  frame(tick: number, nearCourse: number): void {
-    const hud = skydiveHud(this.state, tick, this.playerId(), nearCourse, performance.now() - this.endedAt < SHOWN_MS);
+  frame(tick: number): void {
+    const now = performance.now();
+    const hud = skydiveHud(this.state, tick, this.playerId(), now - this.endedAt < SHOWN_MS);
     const text = hud ? `${hud.title}\n${hud.lines.join('\n')}` : '';
     if (text === this.shown) return;
     this.shown = text;

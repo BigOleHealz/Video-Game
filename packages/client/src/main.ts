@@ -113,7 +113,7 @@ import { distanceToBounds } from './casa-luma-view';
 import { PalazzoMareView } from './palazzo-mare-view';
 import { EstateUi } from './estate-ui';
 import { SkydiveUi } from './skydive-ui';
-import { SkydiveView, nearestCourse } from './skydive-view';
+import { SkydiveView } from './skydive-view';
 import { StuntRampsView } from './stunt-ramps-view';
 import type { StuntEventMessage } from '@game/shared';
 import { StuntUi } from './stunt-ui';
@@ -207,6 +207,9 @@ import { joinTicket, prefetchTicket } from './account';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
+import { ControlsScreen, requestControls } from './controls-screen';
+import { loadControlsHintSeen, saveControlsHintSeen } from './settings';
+import { showControlsHint } from './controls-hint';
 import { PhotoMode } from './photo-mode';
 import { grabFrame } from './photo-capture';
 import { photoShouldEnd } from './photo-camera';
@@ -214,7 +217,7 @@ import { KillCam, killCamShot } from './kill-cam';
 import { KillCamUi } from './kill-cam-ui';
 import { InGameFriends } from './friends-ingame';
 import { showCredits } from './credits';
-import { loadPolicePreference, policeSyncPress, savePolicePreference, loadKillCamPreference, saveKillCamPreference } from './settings';
+import { loadPolicePreference, policeSyncPress, savePolicePreference, loadKillCamPreference, saveKillCamPreference, killCamAllowed } from './settings';
 import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
 import { FrameGuard, type FrameError } from './frame-guard';
 import { SCREEN_ONLY_LAYER } from './screen-only';
@@ -2518,7 +2521,22 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let ended = false;
   // The menu button opens the settings card (Resume, Leave room); the police switch there is the same one P flips.
   const settings = new SettingsMenu(() => end());
-  const badge = new RoomBadge(() => settings.toggle());
+  const controlsScreen = new ControlsScreen(() => touchUi);
+  const badge = new RoomBadge(() => settings.toggle(), () => requestControls());
+  if (!loadControlsHintSeen()) {
+    saveControlsHintSeen();
+    disposers.push(showControlsHint(touchUi));
+  }
+  settings.addAction({
+    id: 'controls',
+    title: 'Controls',
+    detail: touchUi ? 'Every button, by what you are doing.' : 'Every key and button, by what you are doing. F1 opens it any time.',
+    feature: true,
+    onClick: () => {
+      settings.close();
+      controlsScreen.open();
+    },
+  });
   // Friends (signed-in players): a Friends row in the menu, and invites as a toast whose Join moves us to that room.
   const friendsUi = new InGameFriends({ settings, onJoin: (room) => end(undefined, room), here: () => roomId });
   const policeSwitch = settings.addToggle({
@@ -2602,11 +2620,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const killUi = new KillCamUi(touchUi);
   /** The replay is on screen (the buffer is held and the HUD hidden): the next frame without one lets go. */
   let killShown = false;
-  let killCamOn = loadKillCamPreference() ?? true;
+  /** The kill cam is off for everyone until it is reworked (docs/PLAN.md, "Kill cam: parked"): `?killcam` brings it back for testing. */
+  const killCamEnabled = killCamAllowed(location.search);
+  let killCamOn = killCamEnabled && (loadKillCamPreference() ?? true);
   const killEye = new THREE.Vector3();
   const killLook = new THREE.Vector3();
   const killOut = new THREE.Vector3();
-  const killSwitch = settings.addToggle({
+  const killSwitch = killCamEnabled ? settings.addToggle({
     id: 'killcam',
     title: 'Kill cam',
     detail: 'After you die, replay your last seconds from behind you and see who did it.',
@@ -2616,10 +2636,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       killSwitch.set(on);
       if (!on) killCam.cancel();
     },
-  });
+  }) : { set: () => {} };
   killSwitch.set(killCamOn);
   /** Whether the player has never chosen: a Zombie Survival room (deaths come in bunches) then starts with it off. */
-  const killCamUnchosen = loadKillCamPreference() === null;
+  const killCamUnchosen = killCamEnabled && loadKillCamPreference() === null;
   /** Whether the server has the police against us, as the last snapshot showed (they start off). */
   let policeOn = false;
   /** Whether this player's saved choice has been carried to the server yet (once per join). */
@@ -6113,7 +6133,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       input.touch.jumpLabel = hoopRole === 'defence' ? 'BLOCK' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, predictor.state.y);
       skydiveView.frame(predictor.state.x, predictor.state.y, predictor.state.z);
-      skydiveUi.frame(estimatedTick, nearestCourse(predictor.state.x, predictor.state.y, predictor.state.z, 120));
+      skydiveUi.frame(estimatedTick);
       zombieUi.frame(estimatedTick);
       raceUi.frame(estimatedTick);
       zombieUi.shopFrame(predictor.state.x, predictor.state.z, !car && !predictor.state.down, selfSnap?.owned ?? 0, selfSnap?.weapon ?? 0);
@@ -6168,6 +6188,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Closing the tab or leaving for the menu frees our slot at once; a page being discarded can still resume.
     connection.dispose(leave);
     badge.dispose();
+    controlsScreen.dispose();
     photo.dispose();
     killUi.dispose();
     settings.dispose();

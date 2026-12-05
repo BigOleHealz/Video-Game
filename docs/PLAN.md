@@ -1086,7 +1086,7 @@ The owner's pick (2026-12-04, from the coordinator's "cheap wins" list): a cash 
 ### Skydiving, base jumps and ring courses (built, for owner testing)
 
 **Status (`skydive-ring-courses`, built, PR open, not merged).** Three courses and no new keys. Where the build differs from the spec below, the physics decided it: the wingsuit from a standing exit barely glides (from the 96 m casino roof, a run-off of 6 m/s lands about 40 m out; it needs a moving exit, 25 m/s or more, to fly), so the two rooftop jumps are falls through horizontal hoops with the suit and canopy to steer, and the long wingsuit course is flown from a moving aircraft.
-- **Courses** (`shared/skydive/rules.ts`, a table checked against the city's buildings in `rules.test.ts`): *Maravela Hop* (Hotel Maravela roof, 42 m, three hoops down the avenue, pad on the road), *Palma Plunge* (Palma de Sal roof, 96 m, three hoops east, pad on the quay) and *Avenue Drop* (five 14 m rings down the long avenue from 230 m over Lantern Bridge, from a helicopter at 30 m/s or more, pad at the mainland's first crossing). Start markers are on the map (the dive icon).
+- **Courses** (`shared/skydive/rules.ts`, a table checked against the city's buildings in `rules.test.ts`): *Palma Plunge* (Palma de Sal roof, 96 m, three hoops east, pad on the quay) and *Avenue Drop* (five 14 m rings down the long avenue from 230 m over Lantern Bridge, from a helicopter at 30 m/s or more, pad at the mainland's first crossing). Start markers are on the map (the dive icon).
 - **Run:** crossing the first gate the right way while falling or flying starts the clock (no start prompt, so there is nothing to add on a phone). Gates in order, a missed gate is +2 s and no gold, landing before the last gate, dying, straying 150 m off the line or 60 s past the last gate ends it; touching down in the pad finishes (bullseye -1 s, pad -0.5 s).
 - **Gate code:** `shared/gate.ts` (`Gate`, swept `crossedGate`, from the races PR) and `shared/skydive/crossing.ts` on top of it (`crossGate` tells pass, miss and wrong way apart; `isCoreHit`).
 - **Server:** `server/src/skydive.ts`, room-owned, one swept test per running player per tick. Medal tiers pay $500 / $1,500 / $4,000 once, repeats $100 once per 5 minutes per course, through `Wallet`. Best times are per room session for now (account stats are the follow-up).
@@ -1330,6 +1330,15 @@ The owner asked for a spec on 2026-12-04 (idea 1 of the "cheap wins" list), then
 **Rough size.** About one to one and a half days for one thread: shared constants and codec with the protocol bump (two hours); the server `Bounties` class, room hooks and tests (half a day); the client marker, map pin, HUD chip and banners with phone checks (half a day); the e2e and screenshots (two hours). **Risk is low.** No new assets and no per-tick cost. The one real risk is the message type and protocol number clashing with the sibling threads' work (races, armored truck, photo mode and skydiving), so take the number last on a fresh rebase.
 
 
+### Kill cam: parked (2026-12-05)
+
+The owner said the kill cam "needs some work", so it is off for every player. The code stays (`client/src/kill-cam*.ts`, the `Death` event, the held snapshot buffer); it runs only with `?killcam` in the URL, and the settings toggle appears only then. Death is the plain MOGGED screen and respawn. Photo mode is unchanged. What the owner didn't like wasn't said; what the code shows:
+
+- It replays from the held 48-frame snapshot buffer at 15 Hz, so the replay is choppy and the dead player is a stand-in model, not the real body.
+- The crush respawn once left the player sunk half underground (#756): any rework must re-test a building-crush death.
+- Deaths in bunches (Zombie Survival) made it default off there; Free Roam had it on by default.
+- No headless screenshot ever proved the framing; check it in the real game before turning it back on.
+
 ### Photo mode and kill cam (spec, not approved to build)
 
 The owner's pick from the cheap-wins list (2026-12-04): freeze the action, fly a camera, take a screenshot you can share, and a replay of how you died. **Spec only. Nothing here is built until the owner says go.** Both halves are client features: the server stays authoritative and gains one small event.
@@ -1401,6 +1410,258 @@ The owner's pick from the cheap-wins list (2026-12-04): freeze the action, fly a
 8. **Photo key.** `P` is police, `Tab` is holsters, `J`, `K` and `L` are drones. Recommend a free key chosen at K0 build time from `input.ts` and never named by hand.
 
 **Rough size.** K0 about two to three days, medium risk (the capture path on WebGPU and iOS Safari is where surprises live). K1 about two days, medium risk, `full-ci` label for the protocol bump. K2 about a day. The first useful version (K0 with desktop and phone controls, then K1) is about five days.
+
+### Sawgrass wetland island, an Everglades-style glade north of the keys (spec only: not built until the owner says go)
+
+The owner asked for a bigger island "not too far north" of Palm Cay, Mangrove Key and Turtle Rocks, "like the Everglades". This is the plan. It builds after the keys (PRs #760 and #761, plus their caves PR) are merged, on main, and never on the keys' branches. Diagram: [`docs/glades-island.svg`](glades-island.svg). Working name: **Sawgrass Island** (fictional; the owner picks the real one, see the open questions).
+
+#### What the real place looks like (the realism target)
+
+The Everglades are almost flat. A whole landscape changes with a few tens of centimetres of height. The pieces, from the sea inward:
+
+- **Florida Bay flats:** milky green water 0.5 to 2 m deep over pale marl mud, cut by darker channels.
+- **Mangrove coast:** a belt of red mangroves 50 to 150 m deep, standing on arching prop roots in the water. It is impassable on foot and by boat except through creeks. Black and white mangroves grow behind it.
+- **Mangrove creeks and back bays:** winding tea-coloured channels 6 to 20 m wide and 1.5 to 2.5 m deep, sometimes closing overhead into tunnels. They open into a shallow brackish lagoon behind the coast.
+- **Sawgrass prairie:** the "river of grass". Olive, tan and khaki sawgrass 1 to 2.5 m tall, standing in 5 to 40 cm of clear water over marl and golden periphyton mats, flat to the horizon.
+- **Sloughs:** deeper, open-water bands (0.5 to 1 m) running north to south through the sawgrass, with lilies and spatterdock.
+- **Tree hammocks:** teardrop-shaped tree islands a few tens of centimetres higher than the marsh: live oak, gumbo limbo, cabbage palm and a fern understory. Their blunt heads face upstream (north) and their tails trail downstream (south), because the water flows that way.
+- **Cypress domes:** round stands of bald cypress in a wetter hollow. The tallest trees are in the middle, so the stand reads as a dome from outside. Inside are knees, Spanish moss, bromeliads and a dark alligator hole at the centre.
+- **Wildlife:** alligators (basking on banks, floating with eyes and snout above the water), wading birds (great egret, great blue heron, roseate spoonbill, wood stork, anhinga drying its wings), and fish and manatees in the creeks.
+- **Visitor infrastructure:** a ranger station on a low shell mound, a timber boardwalk loop over the marsh, an observation tower, an airboat dock.
+
+Nothing here is above about 2 m except the shell mound and the trees. That flatness is what makes it read as the Everglades rather than another key.
+
+#### Size, position and clearances
+
+- **Island envelope** (the mangrove coast's outer edge): about **x 820..2230, z -990..-2990**. That's a main body about 1.4 km across, with a lobe to the south-west and a north coast that slants away to the north-west, plus a **north-east arm** about 400 m wide that runs another 700 m north beside the channel and hooks west at its tip. No side runs straight or square to the axes. It's about 1.3 km² inside the coast, with outlying islets reaching x 760..2225 and z -985..-3060. Palm Cay, the biggest key, is 440 m long. **It's a swamp first** (the owner wants alligators). Roughly 40 % of the inside is sawgrass marsh, 20 % cypress swamp and domes, 20 % mangrove belt, 15 % open water (lagoon, creeks, sloughs, gator holes and ponds) and only about 5 % dry ground (hammocks and the mound). Nearly everywhere you stand, you're standing in water.
+- **To the keys:** the south coast's points (about z -990) and the southern islets (about z -985) are about 450 m north of the keys' north shores (about z -532), and about 280 m past the foot of the cay bank's fall (about z -722). Close enough to see each other, far enough that each still reads as its own island.
+- **To the highway:** about 1 km north of the deck (z ≈ -9). The deck is far above the water here, so it doesn't matter for boats either way.
+- **To the cruise channel (x 2400..2600):** the east coast stops at x 2190, its farthest islets at x 2225, and the shallow flat in front of them at x 2300, so the channel keeps 100 m of open water and its full 200 m width, 80 m clearance and 15 m depth (the existing channel test must still pass).
+- **To the far land:** no backdrop region stands on the site. The nearest far land is Northgate (x ≤ 452, z ≤ -1160) and Palm Isle (x 50..279, z -905..-1025), 490 m or more west. There is no "wild mangrove keys" region north of the keys to drop; the only mangrove regions in `regions.ts` are Pelican Key and Heron Key, far south (z 590..910), and they are untouched.
+- **Why not bigger:** the arm already takes the island 2 km north to south. Filling out the whole 2 by 1.3 km box would nearly double the vegetation streamed and the server heightfield, and spread a fixed number of animals thin. As drawn it's several minutes of walking and a long airboat run up the arm. If it feels small, the design grows north, because the bounds annex below only has to move its north wall.
+
+#### Coastline: irregular, like the real mangrove coast
+
+The Everglades coast isn't a smooth shore. It's a ragged edge of mangrove points, bights and creek mouths, with a scatter of small mangrove islets offshore (the Ten Thousand Islands look). The island follows that:
+
+- **Drawn corners, then seeded splits:** about 60 hand-placed corners, none aligned to the axes, give the big shapes, and `regionCoast`'s midpoint splits (roughness about 0.3, down to about 8 m) add the wander. That's rougher than the keys (0.12 to 0.2), because a mangrove fringe is ragged at every scale.
+- **Big shapes:**
+  - A **south-west lobe** reaches to x 820, and the **north coast slants** from the arm's foot (about z -2230) down to the north-west corner (about z -1880), so the main body is a rough pentagon, not a box.
+  - A **west bay** cuts about 200 m in at z -1460..-1610. The west creek leaves from its head toward the lagoon.
+  - A **south bight** beside the lagoon.
+  - The **station peninsula** in the south-east.
+  - An **east cove** at the mangrove tunnel's mouth, and a second, deeper bay on the east side at z -1560..-1660.
+  - The **north-east arm**: a 700 m tongue of sawgrass running north from the north-east corner, mangrove-lined, ragged on both sides, with a creek down its length (from a mouth at its tip to the prairie), two hammocks, a cypress swamp and a cypress dome. The tip hooks west round a small bay. Its east coast stays at x 2230 or less, so the flat stops at x 2300, 100 m short of the channel.
+  - A **north bay** at the north creek's mouth, in the crook between the arm and the main body.
+  - Smaller bights all round.
+- **Islets:** about 13 mangrove islets, 10 to 50 m across, scattered off the west, south, east and north coasts and inside the west bay. Each is a little roughened blob of mangrove with no dry ground; the thickets block them like the coast. None is closer than 100 m to the channel's edge, and boats can pass between them over the flat.
+- **The mangrove belt** follows the coast inward at 50 to 150 m, so every bay and point is mangrove-lined, and the sawgrass shows only behind it.
+
+#### Sea bounds: an annex, not a bigger rectangle
+
+`BAY_BOUNDS` (x -536..5165, z -810..520) is one rectangle. Pulling its north wall to z -3300 across its whole width would take in Northgate's coast, Bird Key and Palm Isle, which are scenery, not playable. So:
+
+- **`SEA_BOUNDS` becomes a union of rectangles:** today's bay plus a **north annex at x 560..2720, z -3300..-810**. The annex's east edge takes in the cruise channel, so boats can run north beside the island in deep water. Its north wall stands 320 m past the arm's tip (`AIRSPACE_MARGIN` is 320).
+- **What changes:**
+  - `inBay` tests membership of any rectangle.
+  - `physics.ts` builds the invisible walls round the union's outline (an L-shaped polygon: the walls of each rectangle minus the shared stretch).
+  - The airspace takes in the annex.
+  - `offshore.test.ts` checks each wall against far land per edge, not just once per side.
+  - `BACKDROP_BAY` is unchanged, so far regions don't move and bay sea content (reefs, smuggling drops, sharks) doesn't spread north.
+- **Northgate** stays scenery. Its east coast (x 452) is about 110 m outside the annex's west wall. That's the same as Bird Key's 90 m off today's north wall, a gap already accepted.
+
+#### Seabed and water: one bank from the keys to the glade
+
+The open sea north of the cay bank is about 59 m deep. Real Florida Bay is a shallow mud bank all the way to the mainland, so a deep trench between the keys and the glade would look and feel wrong. A new import-free module `shared/world/glades-bank.ts` (the pattern of `cay-bank.ts`) gives `gladesBedY(x, z)`, and `deepSeabedY` takes the highest of the open seabed, the cay bank and this bed:
+
+- **Bridge flat** between the keys' bank and the glade: 9 m (the cay bank's depth) rising to about 3 m, so the water lightens on the way north.
+- **Glades flat:** 0.6 to 2 m deep, 150 to 250 m out from the mangrove coast, with pale marl, seagrass patches and a few mud banks that dry at 0.1 m.
+- **Entry channel:** marked by dayboards like the keys' landings, dredged to 2.5 m. It runs from the flat's south edge (about x 1760, z -760) to the ranger station's basin, so every boat we have (the Paloma keel is 0.78 m) can reach the dock.
+- **Inside the coast**, heights below are depths under the water level, which is world y -0.9 (`WATER_LEVEL`):
+
+| Ground | Water depth | On foot | Boats that float |
+|---|---|---|---|
+| Sawgrass prairie | 0.05 to 0.4 m | wade, slow (see below) | airboat only |
+| Sloughs | 0.5 to 1.0 m | wade, slower | airboat, jet ski (keel 0.25) |
+| Cypress swamp | 0.3 to 1.0 m, among trunks and knees | wade, slow; no boats past the edge | none (trees too close) |
+| Gator holes and ponds | 1.0 to 1.5 m | swim in the middle | airboat, jet ski |
+| Lagoon | 1.2 to 2.0 m | swim | everything but the Paloma in places |
+| Mangrove creeks | 1.4 to 2.5 m | swim | jet ski, RIB, speedboat; Paloma only in the main creek |
+| Hammocks, domes' rims, shell mound | 0.2 to 3.5 m above | walk | none |
+
+The falls stay gentle, at most 1 m over 10 m, so boats ground on a slope (`boat.ts` already rides hulls up a rising seabed and lets the prop lose its bite) instead of hitting a step.
+
+#### Land versus water: the main engineering decision
+
+The keys model an island as an `isle` land whose relief is at or above 0 inside its coast; everything outside the coast is water. A wetland breaks that, because most of its "land" is under a few centimetres of water. Two ways to model it:
+
+- **A. One big wet `isle`:** the whole island is a land whose relief dips below the water level. Every system that asks "is this water?" through `insideLand` / `onLandOrWall` would then have to ask "is the ground below the water level here?" instead. That touches boats, swimming, fish and sea life homes, the water shader's land mask, shore foam, bullet and blast splashes, vehicle sinking, dog swimming and the map. Many systems, each a chance of a bug.
+- **B. (Recommended) Water is water, land is land:** the marsh, sloughs, creeks and lagoon are sea with a very shallow bed (`gladesBedY`). Only the dry ground is land: each hammock, the shell mound and the dome rims are small `isle` lands with a `relief`, built exactly like the keys (`regionCoast` outlines, `bankNoise` relief, `isleField` heightfield, `CAY_LANDS`-style `GLADES_LANDS`). The boardwalk and docks are piled lands like the keys' jetties (`landingLand`).
+  - Boats, splashes, sinking, fish and the water surface then already behave correctly.
+  - The one new rule is **wading on any shallow bed**: inside the glade's bounds, a walker whose bed is less than `SWIM_DRAFT` (1.25 m) down stands on it and wades (`wadeSpeed`), and swims deeper than that. Today only beaches allow that (`beachGround`), and `overOpenWater` (`fall.ts`) drops anyone standing over open water into a swim. Both gain one bounded check: inside the glade's box, ask `gladesBedY`.
+  - Underfoot, the character controller needs a floor, so the bed under the shallows gets heightfield colliders in 256 m tiles at 2 m spacing (the `isleField` format).
+
+B keeps the sea's existing behaviour everywhere else and confines the new rule to one box, so it's the recommendation. Phase 1 proves it with tests before any vegetation goes in.
+
+**Moving through it** (all server-authoritative; the client predicts as it does today):
+
+- Walking in the marsh is slow on purpose, which is the reason to take an airboat. Wading speed falls with depth as on beaches, and dense sawgrass adds drag (to about 60 % of walking speed). The boardwalk and hammock trails are full speed.
+- Swimming starts at 1.25 m, as everywhere. Creeks and the lagoon are swum.
+- **Mangrove thickets block walkers and boats** (true to life). The belt's inner and outer edges get chains of cuboid colliders about 25 m long, roughly 320 static colliders in total, with gaps at creek mouths and the boardwalk. They're in a movement-only collision group, so bullets and rockets still pass through the foliage.
+- **Cars can't get there:** there's no bridge. Helicopters land on the station's pad. Jetpack, wingsuit and parachute work as anywhere.
+
+#### Layout (diagram)
+
+- **South coast, the arrival:** the entry channel leads to a dredged basin with the **ranger station** on a shell mound (3.5 m, the island's high point, like a Calusa mound) at about (1800, -1060).
+  - A two-room timber station on stilts (a walk-in kit building, no interior props in phase 3) and a fuel dock.
+  - The **airboat rental** shed with three airboats (they respawn like jet ski rentals).
+  - A helipad, map board and signs.
+  - Boats tie up at a 60 m timber dock with 2.5 m of water at its head.
+- **Station creek** (main creek, 12 to 20 m wide, 2.5 m deep) runs north from beside the basin through the mangrove belt into **the lagoon**, about 260 by 150 m and 1.2 to 2 m deep, at about (1550, -1300).
+- **West creek** (8 to 12 m, 1.6 m deep) winds from the west coast (about x 945, z -1500) to the lagoon. It's the back way in.
+- **Mangrove tunnel** on the east side (4 to 6 m wide, 1.4 m deep, canopy closed overhead): jet skis and swimmers only. It runs from the coast near (2170, -1400) into the prairie.
+- **North creek** from the north coast (about 1650, -2225) into the long slough, the way in for anyone coming down the channel.
+- **The marsh** fills most of the middle. Sawgrass is broken everywhere by water: four sloughs run north-west to south-east into the lagoon and the creeks, joined by cross channels, so a swimmer or jet ski can thread through.
+- **Cypress swamp:** three areas of standing water 0.3 to 1 m deep under bald cypress, thick with knees, moss and dark pools. The big **west swamp** is about 220 by 380 m behind the west bay. There's a **strand** across the middle north and a swamp on the north-east arm. It's slow, dim and close-quartered: the best alligator ground.
+- **Gator holes and ponds:** about 20 open ponds, 15 to 45 m across and 1 to 1.5 m deep, scattered through the marsh and swamps, each with a muddy bank. Real alligators dig and keep these open, so every one is a place to find them.
+- **The lagoon** is bigger (about 380 by 210 m), with ragged shores.
+- **Hammocks** (about ten, 25 to 180 m long, heads north; three of them on the north-east arm): the big one, **Gumbo Limbo Hammock**, is about 180 by 70 m at (1300, -1750), with a trail through it and a fallen-down hunting camp as a possible gameplay site (open question 6).
+- **Cypress domes** (five, 35 to 60 m in radius) at about (1850, -1450), (1200, -1950), (1700, -1950), (1050, -1750) and (2030, -2820) near the arm's tip, each with an alligator hole in the middle.
+- **Boardwalk loop**, about 1 km of piled timber 2.4 m wide and 1 m above the water: from the station north through the mangroves, out over the prairie, round the edge of the nearest cypress dome, to a **15 m timber observation tower** at about (1760, -1620), and back past a hammock. Rails are drawn on Medium and High only and a continuous upstand on Low (the highway's trick).
+
+#### Arriving by boat
+
+- **From the city:** the marina, East Quay rental desk and jet ski rentals are all in the bay. Run north under the highway deck (high here), past the keys, then follow the entry channel's dayboards to the station dock. It is about 2 km from the marina, about a minute on a jet ski at 36 m/s.
+- **From the keys:** Mangrove Key's landing is about 700 m from the station. It's the natural hop.
+- **From the channel:** boats running north up the cruise channel turn west into the north creek.
+- **Map:** a dashed "Entry channel" route, the creeks drawn as water, and markers (`mapPois`) for Ranger station, Airboat rental, Observation tower, the boardwalk (dashed trail), Gumbo Limbo Hammock and the creek mouths. Waypoints over water stay straight lines, as today.
+
+#### Airboats (proposed, a natural fit)
+
+Honest view: the airboat is the right signature vehicle. It is the only real craft that crosses sawgrass in 10 cm of water, it is iconic to the place, and it gives the slow marsh a reason to exist. The risk is small: it is a boat spec, not a new physics model.
+
+- **Handling** (`BoatSpec` plus one flag):
+  - Flat hull, keel 0.08 m. The aerial propeller pushes the same whatever the depth, so it never "loses its bite". It steers by air rudders behind the propeller, so it barely steers at idle.
+  - It has no brakes or reverse (true to life): you cut the throttle and slide. A short reverse "blip" is an open question for playability.
+  - It slides sideways in turns. Top speed is about 18 m/s on water and open marsh.
+  - **New: marsh glide.** Over the glade's bed it skims wet sawgrass and mud with only a little more drag. On dry hammocks and the mound it grinds to a stop, and mangrove thickets stop it like a wall. Elsewhere it is an ordinary (fast, skittish) boat.
+- **Seats:** a raised driver's seat in front of the prop cage and a bench for three passengers (the passenger seat system).
+- **Model:** a CC0 or CC BY airboat if one meets the look bar. Otherwise authored in code from the hull, cage and propeller (the cash van and mangrove roots were done this way). Recorded in `CREDITS.md`.
+- **Audio:** the loud aircraft-propeller drone that defines airboats (CC0, freesound). Distance falloff matters here, since it carries a long way across open marsh.
+- **Phone controls:** the existing boat controls (floating joystick plus throttle) and the existing enter/exit button. Renting uses the existing interact button, with prompts through `input-hints.ts`.
+- **Netcode:** a new `VehicleModel` plus spec. It changes prediction, so it gets the `full-ci` label and a two-player e2e.
+
+#### Wildlife
+
+- **Alligators (server, like sharks and dogs): the island's main draw.** About 16 to 20 per room, sized from the room's options, not a global.
+  - **Where they live:** every gator hole (one or two each), the cypress swamps, the lagoon's banks and the creeks.
+  - **What players see:** a big bull bellows in the west swamp, and babies (cosmetic, client-only) cluster at one nest mound.
+  - **Danger gradient:** the boardwalk and hammocks are safe. Wading in the marsh is risky near holes, and swimming in the swamp or creeks is dangerous.
+  - **Watching them:** the boardwalk crosses one gator hole on a viewing platform.
+  - Behaviours: bask on banks and dome rims, float with only eyes and snout above the water, cruise slowly in creeks and gator holes.
+  - They lunge at anyone wading or swimming close, and bite and drag (a death roll). On land they mostly retreat unless cornered.
+  - They're simulated only within about 250 m of a player (so 20 gators cost no more than 10 when one player is there) and parked on deterministic spots otherwise, so the tick cost is zero when nobody's there.
+  - Shootable. Bullet kills bleed, and only explosives burst them apart (the sea life rule).
+  - They go in the snapshot as a compact section (no strings), with a protocol bump.
+  - Model: a CC BY scan or sculpt if one meets the bar; rigged with the existing Blender tooling.
+- **Wading birds (deterministic, like the seagulls):** egrets, herons, spoonbills, storks and anhingas.
+  - They stand and stalk in the shallows and perch in hammock trees, posed from the tick.
+  - They flush and fly when someone comes within about 15 m, which is client-side and never synced. Shots go through the existing bird path.
+  - Models: CC0 or CC BY; flight cycles where they exist, otherwise authored.
+- **In the creeks:** manatee homes may include the lagoon and main creek (realistic). Snook and tarpon would be new species in `docs/FISH.md` later, so rod fishing works from the dock. Sharks don't enter water under 2 m (keeps them out).
+- **Ambient audio:** wind through grass, frogs, insects, bird calls, distant airboats. Sounds come from a few positioned sources and the existing ambience bed, with no per-plant emitters.
+
+#### Look and rendering (realistic, not cartoon)
+
+- **Ground and water:**
+  - The bed's ground shader blends marl, periphyton, mud and peat with sawgrass litter by depth and zone, using existing KTX2 material sets where they fit and new CC0 sets (Poly Haven / ambientCG) otherwise.
+  - The water shader gets the glade's tint (clear and golden in the prairie, tea-brown in creeks, milky green on the flats) as **uniform-driven zones in the same material**, so no shader is re-keyed when the camera arrives.
+  - No shore foam on mangrove coasts, which have no surf.
+- **Sawgrass:**
+  - **Near:** instanced alpha-tested cards baked from a photographed grass clump (the keys' scrub-card pipeline, `make-cay-scrub.ts`), in rings round the camera: Low 35 m, Medium 80 m, High 120 m. Wind sway is driven by shader time, and the cards dither-fade at the ring's edge.
+  - **Far:** a terrain colour and a normal-mapped "grass canopy" texture to the horizon.
+  - Honest note: a photoreal, fully geometric sawgrass horizon a kilometre deep is past what a browser can draw at these budgets. The near ring plus a well-shaded far canopy is the closest reachable. Ground-level screenshots will look right; from altitude the far prairie will read as a textured surface, much as it does in any open-world game.
+- **Trees:**
+  - Red mangrove reuses the keys' procedural prop roots with a canopy shell.
+  - Cabbage palms reuse `marina-palm` sets if they read as sabal palms; otherwise a CC0 sabal.
+  - Live oak and gumbo limbo come from Poly Haven CC0 trees.
+  - Bald cypress with knees and hanging Spanish moss cards: a CC0 source if one exists, otherwise built in code in `tools/assets`.
+  - Every species gets full mesh near, a cross-billboard or baked impostor mid-range, and is part of the squeezed far proxy beyond.
+- **Atmosphere:** shimmer over the open prairie (`screenOnly()`, so it doesn't freeze water reflections), slight humid haze. The day is frozen at 14:00 by default, so the look targets a bright afternoon.
+- **Night (when `DAYNIGHT=1`):** the station and tower glow from emissive lamps and baked pools. **No new scene lights**, and `__game.lightKeyChanges` stays 0 (the fixed light pool).
+- **Vertex buffers:** instanced grass and trees pack per-instance data into `instanceMatrix` plus one packed `vec4`, keeping every mesh well under WebGPU's 8-buffer limit (WebGL hides the bug, so the existing buffer-count test must cover the new meshes).
+- **Shadows:** grass cards don't cast shadows, which would be square (a keys lesson). Trees cast them on Medium and High.
+
+#### Performance and streaming (no budget is raised)
+
+- **At spawn (Low < 800k triangles, and main is already near it):** the island is about 2 km away, past the far plane. It appears only as a coarse proxy squeezed into the skyline's far layer, like the keys: target under 1.5k triangles and 1 draw, with a matching cut if the Low spawn count or the draw report (270) moves.
+- **Medium first download (about 0.65 MB of headroom): nothing.** Every glade asset (grass cards, trees, airboat, alligator, birds, audio) loads by range, like the base's models (`BASE_MODEL_RANGE`): first fetch at about 900 m, KTX2 textures, meshopt geometry.
+- **Cells:** the island streams in 128 m cells. Each cell owns its instanced grass, trees and colliders and frees them in `dispose()`. Cell ground builds a few rows per frame (the keys' approach), so arriving doesn't stall.
+- **New perf positions** with the same budgets as everywhere else (Low 800k triangles and 300 draws, Medium texture and memory budgets): station dock, prairie from the boardwalk tower, inside a cypress dome, the main creek, and the island from 120 m up in a helicopter. Plus a soak loop that flies over the island and leaves, so a leak shows as growth.
+- **Server (0.5 CPU / 512 MB):**
+  - The bed's heightfield tiles (about 1.7 MB per process) and the hammock fields are built once per process and memoised, as `isleField` already is. In production they are built during warm-up, so room creation doesn't wait for them (a room-leak test once timed out on a slow build).
+  - `gladesBedY` uses a grid index over creeks and sloughs, so a lookup is constant time, not a scan of polylines.
+  - Alligators sleep without players near. Birds cost nothing until shot.
+  - Measured with `pnpm perf:server` before and after each server phase. Memory (about 340..400 MB in use at 3 players) is the limit to watch.
+- **No database or network in the tick, everything owned by the `Room`:** alligators, airboat rentals and bed colliders are created and disposed through the room.
+
+#### Test plan
+
+- **Vitest (shared):**
+  - Clearances: the island and its flat stay at least 100 m from the channel's edge; the channel's 15 m depth and 200 m width tests still pass. At least 230 m from the cay bank's fall and 400 m from the keys' shores, and 900 m from the highway deck.
+  - Bounds: the annex walls are at least 90 m from all far land.
+  - Depth table: the prairie is 0.05..0.4 m deep, creeks at least 1.4 m along their whole length, the entry channel and basin 2.5 m.
+  - **Boat reachability:** a hull of keel k can sail from the bay to the dock (every boat), to the lagoon (jet ski, RIB, speedboat) and across the prairie (airboat only), checked by flood fill over the bed.
+  - The boardwalk and trails are walkable both ways with no climb over 18 degrees.
+- **Vitest (shared/server sim):**
+  - A walker wades at the right speed by depth, starts swimming at 1.25 m and stands up again shallower.
+  - A walker over the prairie never drops into a swim (`overOpenWater`).
+  - Thickets stop a walker and a boat, but not a bullet.
+  - An airboat glides over wet sawgrass, stops on a hammock and is blocked by mangroves.
+  - An alligator lunges at a wader and sleeps with nobody near.
+  - The room disposes everything.
+- **e2e (`full-ci`):** two clients. One drives an airboat from the station across the prairie with the other aboard; the passenger sees it smooth with no snapbacks. A wader and a swimmer meet an alligator.
+- **Perf:** the new positions above, and spawn unchanged within noise.
+- **Screenshots (the quality rule), Low and Medium:**
+  - Arriving up the entry channel.
+  - Station dock.
+  - Boardwalk over the prairie.
+  - Inside a cypress dome.
+  - The mangrove tunnel.
+  - An airboat at speed.
+  - Alligators and birds.
+  - The island from the keys and from a helicopter.
+  - The map.
+
+#### Phases (one PR each, each merged on CI as usual)
+
+0. **Prerequisite:** the keys (#760, #761, the caves PR) merged on the owner's word. This plan reuses their `Land.relief`, isle heightfield, card baking and mangrove roots.
+1. **Geography and water:**
+   - `shared/world/glades.ts`: the outline via `regionCoast`, creeks and sloughs as polylines with widths and depths, hammock, dome and mound definitions, and `GLADES_LANDS`.
+   - `glades-bank.ts` (`gladesBedY`), wired into `deepSeabedY`.
+   - `SEA_BOUNDS` with the annex, its walls and the airspace.
+   - Wading on the shallow bed and the bed's heightfield tiles. Thicket colliders.
+   - Client ground and water tint, plus the far proxy.
+   - Map outline, creeks and entry channel.
+   - No vegetation yet. Screenshots of bare terrain and water to check the shape.
+2. **Vegetation:**
+   - Sawgrass rings and the far canopy.
+   - The mangrove belt, hammock trees, cypress domes (knees, moss) and impostors.
+   - Range loading. The new Low and Medium perf positions.
+3. **Ranger station, dock, boardwalk and tower:** dayboards along the entry channel, signs, helipad, map markers and the night glow.
+4. **Airboat:** model, spec and marsh glide, rental shed, audio, seats, phone controls, and the two-player e2e (`full-ci`).
+5. **Wildlife:** alligators (server, snapshot section, `full-ci`), wading birds, manatee homes in the creeks, ambient audio.
+6. **Polish:** the full screenshot pass and hunting for ugliness, the soak, and whichever optional gameplay site the owner picks.
+
+#### Open questions for the owner
+
+1. **Name.** "Sawgrass Island" is a placeholder. Real place names (Everglades, Flamingo, Shark Valley) are best avoided, like the rest of the map. Alternatives: Cypress Glade, Grassy Key Glades, Gator Hammock.
+2. **Size and spot.** Recommended: an irregular island about 1.4 km across and 2 km north to south (x 820..2230, z -990..-2990, the north-east arm included), about 450 m north of the keys. Bigger means pushing north.
+3. **Airboats.** Recommended yes, rented free at the station (starting cash is $0). Should they have a small reverse for playability, or stay true to life with none?
+4. **Alligators.** Recommended dangerous in the water (lunge, bite and drag) and shy on land. Or ambient only? American crocodiles also live in this kind of place; recommended no (one big reptile reads clearer).
+5. **Marsh walking.** Recommended slow (about 60 %) in sawgrass to make the airboat matter. Or full speed?
+6. **A reason to go (pick any; each is its own small follow-up):** an airboat checkpoint race (the race system), a smuggler's drop at the ruined hunting camp (the smuggling run), a fishing spot at the dock (rod fishing), or a sawgrass fire that Molotovs and the flamethrower can start and that spreads with the wind. The fire is realistic and spectacular but the costliest; guns never start fires, under the existing rule.
+7. **Police.** Patrol boats can't follow into the flats. Leave it a refuge from boat chases, with only the 4-star helicopter reaching it, or add a wildlife-officer airboat later? Recommended: leave it a refuge for now.
 
 ### Isla Larga fixed highway, high bridge and airport interchange (built)
 
@@ -1537,6 +1798,284 @@ How it's made, for anyone extending it:
 - **Darkness and light.** `sunbreakDark` at the camera drives `World.setCaveDark` (shared with the Blackwater Caves); walkers in the cave carry a head torch from the dive-light pool when it's dark or night (no new scene lights). The camera's ceiling is the roof.
 - **The cache** (`SUNBREAK_CACHE`, TreasureKind.ScavengerCache 5) pays $5,000 to each player who opens it within 2.2 m, refreshing after 20 minutes like the cave loot (`server/cave-loot.ts`, id 0xff08; drawn by `treasure-view.ts`).
 - The map lists it as a Palm Cay sight.
+
+### Warship: a guided-missile destroyer (spec only: not built until the owner says go)
+
+The owner asked on 2026-12-05: "Are we going to be able to add battleships now?" Yes. The sea now runs 4.6 km east to Isla Larga, and the cruise channel under the high bridge (x 2400..2600) is held at least 15 m deep and 80.9 m clear, so a warship has room to sail, turn and pass the bridge.
+
+**The owner's pick (2026-12-05).** Of the four downloaded models, the owner picked the Arleigh Burke Flight III destroyer (USS Jack H. Lucas, DDG-125): "As long as it has a big cannon and anti-aircraft guns, I think we're in good shape. Helipad, I guess, would be nice but not required. I guess we should be able to launch missiles from it too."
+- So this spec is **one destroyer**, with its 5-inch gun, anti-aircraft guns, vertical-launch missiles, torpedo tubes and a helipad.
+- An Iowa-class battleship is kept as a possible later addition (see the end of this section).
+- Nothing here is built until the owner says go.
+
+**Standing rule (owner, 2026-12-05): download, don't build.** Every model, sound and piece of code below is an existing open-source or Creative Commons asset named with its licence and URL. We author only the glue (handling, seats, netcode) and anything no one has published. Each asset goes in `CREDITS.md` and `pnpm assets:credits`.
+
+#### What the player gets
+
+- **The destroyer (working name *Calloway*; the model is DDG-125, 154 m).**
+  - It lies at anchor east of the channel and south of the highway, about (3300, 300), bow west.
+  - Phase 1 confirms the anchorage against the seabed: the hull, keel and a 250 m swing circle must be in deep water, outside the channel strip.
+- **One per Free Roam room** (a `Room` option `warships`, default 1).
+  - It's free to take, like the military base's vehicles.
+  - It respawns at its anchorage 10 minutes after it sinks (the building rebuild timer), or 5 minutes after it's abandoned away from its anchorage.
+- **Not an aircraft carrier.** A carrier was advised against earlier, because of its size. The destroyer's helipad takes one helicopter (see "Helipad and walking the deck").
+
+#### Seats and crew stations
+
+Seats go through the existing vehicle seat path (`shared/seats.ts`), picked with the number keys like the Black Hawk (PR #464). The seat count comes from the ship, never from a player count. Every station that has a gun aims with the mouse and the camera, as the tank and the Black Hawk door guns do.
+
+| Seat | Station | What it does |
+| --- | --- | --- |
+| 1 | Helm (bridge) | Engine telegraph, rudder, horn, searchlight. |
+| 2 | 5-inch gun (the big cannon) | The Mk 45 on the foredeck. The gunner aims with the camera, within the gun's real arc: it can't fire through the superstructure aft. A rangefinder view shows the range, and a landing marker shows the fall of shot (the mortar's marker, PR #494). |
+| 3 | Missiles and torpedoes (the combat information centre, under armour) | Two missile kinds from the vertical launch cells, and torpedoes from the Mk 32 tubes. Switch between them with the weapon-cycle control. All three are described under "Weapons". |
+| 4 | Phalanx (anti-aircraft) | The 20 mm Gatling aft of the hangar, with tracers. It hits aircraft, drones, boats and people, and shoots down incoming rockets and missiles: a rocket or missile crossing the stream has a set chance per tick to burst early. |
+| 5, 6 | 25 mm chain guns, port and starboard | The Mk 38 mounts amidships: slower, harder-hitting rounds than the Phalanx, against boats, helicopters and people on shore. |
+| 7, 8 | Riders on the bridge wings | Standing at the rail. They can use window weapons (the drive-by set) and are exposed to fire. |
+
+- **Getting aboard.**
+  - From the water: an accommodation ladder hangs on the starboard quarter. Swim to its foot and press the interact control to climb it onto the deck.
+  - From a boat: bring the boat alongside within 4 m of the ladder.
+  - From the deck: walk to a station and press the interact control to take the nearest free seat.
+  - Leaving a seat puts you on deck beside it. If the ship is under way, leaving puts you in the water off the quarter instead, because walking on a moving deck isn't in the first build (see the open questions).
+
+**Controls.**
+
+| Station | Desktop | Phone |
+| --- | --- | --- |
+| Helm | W and S step the engine telegraph (Back full, Back half, Stop, Ahead slow, Ahead half, Ahead full, Flank) and it stays where you leave it. A and D move the rudder, which holds its angle; to centre it, tap the opposite key past amidships. The car horn key sounds the horn. The light key works the searchlight. The camera orbits. | The left floating joystick: a flick up or down steps the telegraph, and left or right holds the rudder. Buttons: HORN, LIGHT, SEAT, EXIT. Drag the right half to orbit the camera. |
+| 5-inch, Phalanx, 25 mm | The mouse aims. Click fires; hold for a sustained burst. Right-click toggles the rangefinder or scope view. | Drag the right half to aim. Buttons: FIRE, ZOOM (the sniper's scope button), SEAT, EXIT. |
+| Missiles and torpedoes | Land attack: click the map or the view to place a target, then fire. Anti-air: hold the aim on an aircraft until the lock tone, then fire (the Stinger's lock, PR #414). Torpedo: aim at a boat or submarine and fire; it homes once it's close. The weapon-cycle control switches between the three. | Tap the target, then FIRE. A MSL button cycles land attack, anti-air and torpedo. Anti-air locks when the aim stays on the aircraft. |
+| Riders | As a car passenger. | As a car passenger. |
+
+- **Prompts and seats:** every prompt goes through `input-hints.ts` (`pressHint` and the rest), never a raw key name. SEAT on a phone cycles through the free stations, and the seat panel (`seat-hud.ts`) lists them on desktop.
+- **The helm's HUD** shows a telegraph dial, the rudder angle, speed in knots and the depth under the keel. The depth readout turns amber under 3 m and red under 1 m.
+
+#### Weapons, damage to the world, and the HIMARS rule
+
+The weapons must be fun without letting one player erase the city from across the sea. The owner's HIMARS rule (DESTRUCTION.md, decision 6) is the precedent. Note that a real 5-inch shell is far smaller than a HIMARS rocket's warhead, so the 5-inch gun hits like a tank shell. The missiles are the ship's heavy hitters.
+
+| Weapon | Range | Flight | Blast | Rate and supply |
+| --- | --- | --- | --- | --- |
+| 5-inch gun | 2 km | Flat and fast, like the tank's shell, with a slight lob at long range | 1.5 times the tank shell's | One round every 3 s. The loader drum holds 20 rounds and takes 20 s to refill, as the real Mk 45 does. Unlimited drums. |
+| Land attack missile (Tomahawk-like) | 2.5 km | Boosts straight up out of its cell, turns over, then flies low (30 m) to the target. It is visible and loud, and the Phalanx or a Stinger can shoot it down. | One HIMARS rocket's (`HIMARS_REACH`, `HIMARS_POWER`, and the delay fuse that guts two storeys under a roof hit, `himarsBurst`) | 4 per sortie, 20 s apart. |
+| Anti-air missile (SM-2/ESSM-like) | 3 km | Locks on, then guides to an aircraft, drone, or the other side's missile. The existing flares (`flares.ts`) decoy it, like the Stinger. | The Stinger's | 8 per sortie, 4 s apart. |
+| Torpedo (Mk 54-like) | 1.5 km | Drops from the tube on the side facing the target, runs 4 m under the surface at 20 m/s with a faint bubble track, and homes on the nearest hull or submarine in a 40° cone once within 300 m. It can't hit anything on land, and it detonates under a hull or on the seabed. | Breaks the keel of any small boat or the submarine at once (a one-hit kill), and counts as 3 RPGs against a warship. Throws a tall white column of water. | 6 per sortie (two triple tubes), 10 s apart. |
+| Phalanx 20 mm | 600 m | Tracer rounds (`gun-rounds.ts`) | Bullets: no building damage | Bursts, with an overheat bar. |
+| 25 mm chain guns | 1 km | Tracers, slower fire | Bullets, with small blasts on boats and aircraft. No building damage. | Bursts. |
+
+- **Torpedoes (owner's ask, 2026-12-05).** Real Arleigh Burkes carry two triple Mk 32 torpedo tubes amidships for lightweight anti-submarine torpedoes, so the destroyer gets them: the counter to the player submarine and to speedboats. Battleships never carried them (the Iowa-class had none).
+- **One land attack missile makes a big hole but never takes down a whole building**, the HIMARS rocket's rule. A test sweeps every destructible building, as `server/src/himars.test.ts` does.
+- **All four missiles on one building** bring down most low-rise buildings, as a HIMARS salvo does now. Then the ship has to re-arm.
+- **Re-arming is the brake on a rampage.** Missiles and torpedoes re-arm at the anchorage: stop within 100 m of the buoy for 60 s. So the ship has a rhythm: run in, fire, and go back to re-arm while players chase it.
+- **The 5-inch gun can't level the city on its own.** It hits like a tank shell (guns don't break walls; shells and explosives do, at the tank shell's size), and the 20 s drum refill paces it.
+- **Protected buildings stay protected:** the casino, the military base, the bridge and every building already marked protected. A hit on them makes a blast and scorch, and nothing breaks.
+- **Water hits** throw a white plume, using the existing missile water plunge (PR #419).
+- **Glass:** windows within the blast break as they do for any explosion. The casino's glass stays unbreakable.
+- **Gunfire never starts fires** (the owner's rule). Building fires start only where the existing blast rules already start them.
+
+**Police and heat.** Police are per player and off by default (P), as now. With police on:
+- A shell or missile that lands on land, or a hit on a person or a police unit, sets heat to at least 4 stars. Firing at an empty sea doesn't.
+- **Police boats** (RHIBs) come out at 3+ stars and shoot at exposed crew: riders and the 25 mm gunners. The helm, the missile station and the 5-inch and Phalanx mounts are under armour and immune to small arms.
+- **The police helicopter** comes at 4+ stars.
+- Police can't sink the destroyer, and that's deliberate: the counter to a warship is other players. RPGs, the Apache's rockets, the F-35B's missiles, the HIMARS and C4 on the hull can all sink it.
+
+#### Handling, buoyancy and draft
+
+A new handling model, `shared/warship.ts`, sits beside `boat.ts`, `sub.ts` and `heli.ts`. It's hand-tuned like the rest of our vehicles (the PLAN's stack choice): it is not a rigid-body buoyancy simulation, and it runs the same on the server and in the helm's prediction.
+
+| | Destroyer (Arleigh Burke Flight III) |
+| --- | --- |
+| Length, beam | 154 m, 20 m |
+| Draught (keel, at the sonar dome, under the waterline) | 9.4 m |
+| Air draft (highest mast over the waterline) | about 45 m (measured from the model) |
+| Top speed (Flank) | 15 m/s (29 kn; the real ship makes 30+ kn) |
+| Astern | 6 m/s |
+| Zero to full speed | about 40 s |
+| Full speed to a stop | about 250 m |
+| Turning circle at full speed | about 450 m across |
+| Heel in a hard turn | up to 6° |
+
+- **Inertia is the feel.** The telegraph sets the target speed, and the hull gets there slowly. The rudder's bite scales with water flow over it, as in `boat.ts` (`rudder`, `flow`), so a stopped ship barely turns. Bow thrusters turn it slowly on the spot, at about 1°/s, so a player isn't stuck after running aground.
+- **Buoyancy is visual only.** The bay's swell is small next to a 154 m hull, so the server keeps the hull level at the waterline. On the client:
+  - Heave, pitch and roll come from sampling the water's height (`bay-water` `heightAt`) at eight points along the hull and fitting a plane, then low-passing it hard. It's the same idea as the boats, with a slower response.
+  - Trim and heel from speed and turning come from the handling model, as `trim` and `heel` do for boats.
+  - Flooding (see damage) adds list and trim on the server. That's the only attitude the server owns, because it changes where the guns point and where the deck is.
+- **Open-source code worth reusing:**
+  - **Habrador, "Unity Boat physics Tutorial"** (MIT; https://github.com/Habrador/Unity-Boat-physics-Tutorial), from Jacques Kerner's Game Developer article "Water interaction model for boats in video games". It works out the submerged part of each hull triangle, then buoyancy, slamming and resistance forces. We port only its submerged-area and centre-of-buoyancy step, in TypeScript and offline: it bakes a list-and-trim table per flooding state for the sinking model, so nothing runs per tick. Check the repo's LICENSE file before porting.
+  - **Tearth, "Real-Ship-Physics"** (Apache-2.0; https://github.com/Tearth/Real-Ship-Physics): a voxel buoyancy prototype in Unity. Read it for reference only.
+  - No maintained three.js or Rapier buoyancy library exists: Rapier has no built-in buoyancy, and three.js has only demos. So the glue is ours.
+- **Draught against the map.** The ship runs aground wherever the seabed under the bow, midships or stern is shallower than its keel plus 1 m (`seabedY` and `deepSeabedY`, plus the keys bank's and the glade's beds once they're built).
+  - **The city shelf** (`FLOOR_DEPTH` 9 m) and the **keys bank** (`cay-bank.ts`, 9 m) both stop it. It grounds about 50 m before the bank's edge, so Palm Cay, Mangrove Key and Turtle Rocks can't be rammed. They can still be shelled, within the rules above.
+  - **The planned sawgrass glade** (under 2 m) is far too shallow. Its entry channel must not be dredged deep enough for the destroyer.
+  - **The bay inside the causeway and the drawbridge** is shallow too, so the destroyer can't enter it. That keeps it out of the drawbridge's logic.
+  - **The cruise channel** (15 m at reserved low water) leaves it 5.6 m under the keel. It is the only way north and south under the highway (next section).
+- **Grounding:**
+  - Under 2 m/s it's a stop with a scraping groan and no damage.
+  - Faster, the hull takes damage scaled by the square of the speed, and the ship stops dead.
+  - Astern or the bow thrusters get it off. It is never stuck for good: after 20 s stopped on the bottom with the helm working, the server lets it slide back 10 m into deep water.
+
+#### The Isla Larga bridge
+
+- **The channel span is clear.** It has 80.9 m of air over reserved high water across x 2400..2600, against an air draft of about 45 m, so there's 35 m to spare. Phase 1 adds the hull to the existing reference-vessel sweep test (362 m long, 72 m air draft), which already proves the channel clear.
+- **The approaches are not clear.** Their deck is lower (+34.5 at x 1200, rising to the crest), and they stand on hammerhead piers every 60 m. The rule is general rather than a no-go zone:
+  - The hull collides with every pier and pylon cuboid (`ViaductIndex`) as a swept oriented box. At 15 m/s the ship moves 0.5 m a tick, so a swept test catches it.
+  - Its air draft is tested against the girder's soffit (`HIGHWAY_PROFILE(x) - girderDepth(x)`) wherever its mast passes under the deck.
+  - A mast that doesn't clear the soffit hits it. The ship stops with mast damage (the mast model is shown bent, and the ship carries on), and the bridge takes no damage.
+- **The bridge itself can't be destroyed by the ship**, as by everything else today. Piers and pylons stop the ship dead: they take no damage, and the hull takes ramming damage.
+
+#### Helipad and walking the deck
+
+- **Walking the deck at anchor.** When the ship is stopped (under 0.3 m/s for 3 s), its deck becomes a static walkable collider set. It's a few dozen cuboids for the decks, the gun house and the superstructure roofs, built from the model's coarse hull. Players can walk around.
+- **The helipad** on the stern takes one helicopter while the ship is at anchor: the Black Hawk or the Apache lands on it like the base's helipads.
+- **When the ship gets under way:**
+  - Anyone on deck who isn't seated moves to the nearest free rider seat, or into the water if every seat is taken.
+  - A landed helicopter is carried along, held to the pad with its rotor stopped. Its crew stay in their seats.
+  - A helicopter can take off from a moving ship (it leaves the pad with the ship's velocity). Landing on a moving deck is an open question.
+- The model's own parked helicopter on the pad is removed in the pipeline, so the pad is free for a real one.
+
+#### Damage and sinking
+
+- **Health, in units players know:** about 15 RPG hits, or 5 HIMARS rockets.
+  - C4 on the hull at the waterline counts double, and aircraft missiles count about 3 RPGs each.
+  - Bullets do nothing to the hull. The 25 mm guns and Phalanx do nothing to the other warship's hull either (if there's ever a second ship).
+  - Ramming small boats crushes them, occupants included, as the tank crushes cars (`crush.ts`). The destroyer takes nothing from a small boat.
+- **Three zones** (bow, midships and stern) each track their own damage and flood:
+  - Flooding adds trim toward that end and list toward the side that was hit (from the baked table in the buoyancy section).
+  - Flooding slows the ship: top speed drops by 40% with two flooded zones.
+  - A zone's weapons keep working until it's under.
+  - Visible damage: scorch decals and holes at the hit points (client-only, seeded like building debris), smoke from the flooded zones, and fires on deck capped at 4 emitters.
+- **Sinking.** At zero health the ship sinks over about 75 s:
+  1. It settles by the more-flooded end, lists, and rolls in the last 20 s.
+  2. Then it slides under, with an air-burst and spray as it goes.
+  3. Everyone aboard is dropped into the water as swimmers at their seat's position. A helicopter on the pad is dropped into the water with its crew.
+  4. Nearby boats are pushed away by a surge.
+- **The wreck rests on the seabed for 10 minutes** as a temporary dive site: the same LOD1 model with a burnt material, no interiors and coarse collision only. Then it clears, and a fresh ship appears at the anchorage. A wreck in the cruise channel clears in 2 minutes, so the channel never stays blocked.
+- **Kill credit and bounties** go to whoever did the most damage, as for vehicles today.
+
+#### Netcode
+
+- **New vehicle model:** `VehicleModel.Destroyer` (12), in the one `VehicleState`.
+- **Prediction:** the helm predicts the ship as boats are predicted. Everyone else sees it interpolated. Any position error is blended out over a longer time (1.5 s), because a snap on something that big is very visible.
+- **Aim on the wire:** the tank's `turret` and `gun` fields carry the 5-inch gun's aim. The ship adds three more aim pairs (Phalanx and the two 25 mm mounts), written only for model 12. That's about 8 bytes a ship, and no strings (online-ready rule 6). The missile station sends a target point or a lock target id only when it fires, in the fire event.
+- **Shells and missiles** use the existing rocket path: the tank's shell kind for the 5-inch, a new `RocketKind` for the land attack missile, and the Stinger's guided kind for the anti-air missile, and a new `RocketKind` for the torpedo, stepped under water with the existing underwater rocket rules (PR #419). The Phalanx and 25 mm guns use the existing gun-round tracers.
+- **Distance:** if the snapshot culls vehicles by distance, the warship gets a 3 km radius, because it's visible from that far. Past 600 m it's sent every 4th snapshot.
+- **Versioning:** a protocol bump with round-trip tests in `shared/net`.
+- **Tests:** a Playwright test with two clients. One takes the helm and sails through the channel; the other rides on the bridge wing and sees the same position and heading with no snapback. Then the second client takes the 5-inch gun and fires, and both see the shell land in the same place. The PR gets the `full-ci` label.
+
+#### Server cost (0.5 CPU Render Starter)
+
+The tick has about 16 ms of CPU, with a mean target under 4 ms. The warship is cheap if it sleeps:
+
+- **At anchor with nobody near, it costs nothing:** no step, and its colliders are static.
+- **Under way, it costs about 0.05 ms a tick:**
+  - The handling math.
+  - Three seabed samples (bow, midships, stern).
+  - One swept-box query against the viaduct index.
+  - Oriented-box tests against nearby hulls (boats in a 300 m radius, from the existing boat list).
+- **Shells and missiles:** a few in flight at once, on the existing rocket step. Their cost is the impacts: each land attack missile costs what a HIMARS rocket impact costs now, and that is already measured. Low cruise flight samples the terrain height once a tick from the layout's analytic ground, not a raycast.
+- **Deck colliders:** a few dozen cuboids, created and removed through the room's disposal path when the ship stops and starts (online-ready rule 2).
+- **Memory:** under 1 MB per room. The server holds coarse hull boxes, never the model.
+- **Measure before merging:** each phase runs `pnpm perf:server` with the ship under way and firing, and records the numbers here. If the mean tick grows by more than 0.2 ms, the phase cuts back before it merges.
+
+#### Assets (downloaded, not authored)
+
+All four models below were downloaded through the Sketchfab API on 2026-12-05 with the owner's `SKETCHFAB_API_TOKEN` (search works without it, downloading needs it). They're saved in the project files under `battleships/candidates/`, with a render of each in `battleships/candidates-sheet.png`. All are CC BY 4.0: credit the author in `CREDITS.md`.
+
+| Use | Model | Author, licence | Triangles, file | Notes |
+| --- | --- | --- | --- | --- |
+| **The destroyer (owner's pick)** | [USS Jack H. Lucas DDG-125](https://sketchfab.com/3d-models/uss-jack-h-lucas-ddg-125-1c9229b49915454c8ff22605f8cc7b66) | hrd4588, CC BY | 80k, 22 meshes, 11 materials, 11 textures, 10.3 MB GLB | The newest Arleigh Burke (Flight III): the big SPY-6 radar faces, Mk 45 gun, vertical launch cells, Phalanx and helipad are all modelled. Exported at the wrong scale, so scale it to 154 m. Each mesh has 4 vertex attributes. A parked helicopter on the pad is removed. |
+| Destroyer, fallback | [1:1 Low poly US Navy DDG-51 USS Arleigh Burke](https://sketchfab.com/3d-models/11-low-poly-us-navy-ddg-51-uss-arleigh-burke-17be09c31c6047e4a5969b68c29eba03) | WTigerTw, CC BY | 49k, 6 meshes, 5 materials, 14 textures, 4.7 MB | The same class, an earlier flight. Made as a game asset (for Cities: Skylines) and at true scale. Its textures are more detailed, so it can donate deck and hull textures if the DDG-125's read flat up close. |
+| Battleship, for later | [USS New Jersey BB-62](https://sketchfab.com/3d-models/uss-new-jersey-bb-62-a15fd7f36eda4be28f2b3b6d7ccb10d0) | hrd4588, CC BY | 94k, 6.7 MB | Iowa-class. See "Later: a battleship". |
+| Battleship, fallback | [Lowpoly USS Missouri (BB-63)](https://sketchfab.com/3d-models/lowpoly-uss-missouri-bb63-c30eb462b4cb4e2d820f27ece4ecf0c7) | S1Priv, CC BY | 110k, 8.8 MB | |
+
+Rejected models:
+- World of Warships rips ("USS Missouri (World of Warships)", "Iowa class battleship world of warships"): their CC BY tag doesn't cover the game's art.
+- Non-commercial licences (outpiston's USS Iowa and USS Missouri): NC rules out a paid game.
+- Fictional designs (Planetrix23's "Missouri FBX", "Thomas G. Kelley").
+
+**Sounds.** freesound.org itself is blocked from cloud threads, but the LAION Freesound mirror on Hugging Face is readable with range reads (the route used for the tank and F-35B audio, `CREDITS.md`). Each clip below is fetched there if it's in the mirror. If it isn't, the owner downloads it on their computer.
+
+| Sound | Candidate | Licence | Notes |
+| --- | --- | --- | --- |
+| Ship's horn | ["Ship horn" by inchadney](https://freesound.org/s/157284) | CC BY 4.0 | A real ship's horn in fog. Trim it to one long blast. |
+| Ship's horn, alternative | ["Foghorn" by digifishmusic](https://freesound.org/s/276568) | Check on the page | A ship's horn about 200 m off, in a harbour. Its far-field tail suits hearing a warship from shore. |
+| 5-inch gunfire, missile launches, torpedo launches | US Navy footage on DVIDS (dvidshub.net) of Mk 45 5-inch firing, vertical launch cell launches and Mk 32 torpedo launches from Arleigh Burke destroyers | Public domain (US federal work) | Genuine recordings of exactly this ship's weapons, and free. DVIDS is blocked from the cloud, so the owner downloads two or three source videos, then a thread cuts and credits the clips. Fallback: the tank cannon's and the rocket launcher's existing recordings, reworked. |
+| Shell and missile impacts, water plumes | The existing explosion and missile-plunge sets | Already credited | Reuse. |
+| Phalanx | The M61A2 minigun clip by Seidhepriest already in `CREDITS.md` (CC0) | CC0 | The Phalanx is an M61 Gatling, so it's the right gun. |
+| 25 mm chain guns | The existing 25 mm clip by qubodup ("Firing 25mm from LAVS during training", CC0, already credited) | CC0 | The Mk 38 fires the same 25 mm round. |
+| Engine room, bow wash | Search the LAION mirror for gas turbine or engine room loops and bow wash, CC0 or CC BY | | To be found in phase 3. |
+
+Rejected sounds:
+- OpenGameArt's "Tiny naval battle sounds set" (CC0): its sources are disputed in its own comments.
+- "Battle at Sea" (CC0): age-of-sail cannon, not modern guns.
+- OpenGameArt is also blocked from the cloud.
+
+#### Look and performance (never raise a budget)
+
+- **Realistic, not toy-like.**
+  - The real model with 2k KTX2 textures and haze grey paint, weathered.
+  - Waterline foam and a bow wave from the existing water hull mask (`water/hull-mask.ts`, so the sea never draws inside the hull), scaled up, and a long white wake.
+  - A heat shimmer over the funnels, which reads the frame and so must use `screenOnly()` (repo trap).
+  - Muzzle blast: a flash, a pressure ring on the water and a smoke puff. Missile launches: a flash and a white exhaust plume out of the cell hatch.
+  - No phase is done until it's checked in the real game with screenshots: from a boat, from the bridge, from shore, from the air, the gun firing and a missile launch.
+- **Lazy-loaded, never in the first download.** Medium's first download has about 0.65 MB of headroom, so it's unchanged:
+  - The model loads when the camera comes within 2.5 km of the ship.
+  - Until then, and past that range, the ship is drawn as a code-built silhouette proxy: about 300 triangles, one draw, the hull and superstructure's outline in grey, squeezed past the far plane like the far islands.
+- **LODs** come from the pipeline (`meshoptimizer` simplify and `sloppy-lod.ts`):
+  - LOD0: about 40k triangles, within 250 m, on Medium and High only.
+  - LOD1: about 10k, to 800 m.
+  - LOD2: about 2.5k, to 2.5 km.
+  - The proxy past that.
+  - Low never draws LOD0. Its worst case near the ship is LOD1 at 10k.
+- **Low triangles at spawn (under 800k, already about 719 to 810k and noisy):**
+  - From spawn the ship is about 3.3 km away, so it draws as a proxy: about 300 triangles.
+  - The far views in `perf/slice.spec.ts` (off the city, the north drop-off, the helicopter over the bay) see it at LOD2, at most about 2.5k.
+  - Phase 2 re-runs every Low view with the ship placed. If the total goes past the budget, the matching cut comes from the ship's own LODs (shorter ranges on Low), never from raising the budget.
+- **Draw calls:**
+  - Each LOD is merged per material to 4 or fewer materials (hull, deck, superstructure, emissive).
+  - The two 25 mm mounts are one instanced mesh.
+  - About 5 Low draws up close and 1 far, with one merged position-only shadow proxy (`shadow-casters.ts`).
+  - The draw report must stay under 270 at the perf spawn.
+- **WebGPU's 8-vertex-buffer limit:** every merged mesh keeps position, normal and uv (plus tangent only if a normal map needs it). The DDG-125's meshes have 4 attributes now. The new meshes are added to the existing test that counts vertex buffers. WebGL hides this bug, so cloud screenshots won't catch it.
+- **The fixed light pool:** no lights join the scene. Running lights, the searchlight lens, muzzle flashes and missile plumes are emissive meshes and additive cones, like `car-lights.ts`. On High, the ship's searchlight may take the one pooled spot when it's the nearest, as the nearest car's headlight does. `__game.lightKeyChanges` stays 0.
+- **Memory:** the ship's textures as KTX2 come to about 12 MB of GPU memory when loaded, against Medium's 600 MB. Everything unloads with its cell and on leaving the room (client systems belong to the world session).
+
+#### Phases (each its own PR, merged on CI)
+
+1. **It sails (shared and server).**
+   - `warship.ts` handling, the grounding and bridge-collision rules, and the anchorage check.
+   - The helm, rider seats, boarding by the ladder, and the protocol bump.
+   - Vitest tests: handling numbers, grounding on the shelf, keys bank and glade bed, a channel transit, a mast striking an approach girder, and pier hits.
+   - Dev capsule visuals only.
+2. **It looks real (client).**
+   - The DDG-125 model through the pipeline with LODs, the proxy, lazy loading, wake and foam, the helm HUD and touch controls.
+   - Perf runs on Low and Medium, and screenshots in the real game.
+3. **Guns.**
+   - The 5-inch gun, the Phalanx with rocket interception, the 25 mm mounts, damage zones, sinking and the wreck, police reactions, and sounds.
+   - The two-client e2e test, labelled `full-ci`, and `pnpm perf:server`.
+4. **Missiles and torpedoes.**
+   - The land attack missile (HIMARS-rule building test) and the anti-air missile (lock, flares).
+   - Torpedoes: the tubes, the under-water run, homing on boats and the submarine, and the water column.
+   - Re-arming at the anchorage.
+   - Perf and screenshots again.
+5. **Helipad and walkable deck at anchor, and polish.**
+   - Deck colliders when stopped, helicopters landing on the pad and carried under way, anchor chains and the anchor-drop sound.
+   - A map icon and minimap marker (`mapPois` for the anchorage).
+
+#### Later: a battleship
+
+An Iowa-class battleship (USS New Jersey model above, 270 m, keel 11 m, three triple 16-inch turrets) would reuse every system above. Its main battery would follow the HIMARS rule (one shell is one HIMARS rocket) with 27 shells per sortie. It needs a second anchorage, about (3300, -450) north of the highway. It's left out of this spec until the owner asks for it.
+
+#### Open questions for the owner
+
+1. **Name.** *Calloway* is a placeholder. A fictional name fits the fictional city; the real one (USS Jack H. Lucas) could be used too.
+2. **Missile and torpedo supply.** Four land attack missiles, eight anti-air missiles and six torpedoes, then re-arming at the anchorage for 60 s. Is that the right brake on shelling the city, or do you want more?
+3. **Landing on a moving deck.** The spec lets a helicopter land only while the ship is at anchor, and take off any time. Landing while it sails is harder, both to fly and in the netcode.
+4. **Walking on a moving deck.** The first build only lets players walk on deck at anchor. Walking around while the ship sails needs moving-platform support in the netcode, which is new and about a week of work. Should it be a later phase?
+5. **Zombie rooms.** Should the destroyer appear there too? Zombies can't reach a ship, so it would be a safe haven.
+6. **NPC warships.** The spec is players only. An AI-crewed enemy ship that patrols and fires back would be a separate feature.
+7. **Sound sources.** The best recordings of this ship's gun and missile launches are public-domain US Navy videos on DVIDS, which cloud threads can't reach. Are you willing to download two or three videos when phase 3 starts? The fallback is reworking our tank and rocket recordings.
 
 ## Risks
 
