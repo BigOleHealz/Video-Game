@@ -59,11 +59,12 @@ export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNo
   const grit = mix(vec3(gritLum), gritTex, 0.6).mul(vec3(1.06, 1.0, 0.9)).mul(mx_noise_float(at.xz.mul(0.4)).mul(0.1).add(0.95));
   let color = mix(rock, grit, floor.mul(0.9));
   // The lip round each opening is the key's top, drawn as the key's own coral rock (palm-cay-ground.ts, same scale).
-  const top = cave.y.mul(smoothstep(0.5, 0.8, normalWorld.y));
+  // (Flat or steep: the bluff's face round the sea notch's arch is the key's ground too.)
+  const top = cave.y;
   // As palm-cay-ground.ts blends it (two scales by the same noise), so the rim matches the ground round it.
   const ln1 = mx_noise_float(vec2(at.x.mul(0.21), at.z.mul(0.21)));
   const ln3 = mx_noise_float(vec2(at.x.mul(0.055).add(11), at.z.mul(0.055)));
-  const lipTex = mix(tex.node('coral-rock', at.xz.div(3)).rgb, tex.node('coral-rock', vec2(at.z, at.x.negate()).div(7.3)).rgb, smoothstep(-0.35, 0.35, ln3.add(ln1.mul(0.5))));
+  const lipTex = mix(tex.node('ironshore', at.xz.div(3)).rgb, tex.node('ironshore', vec2(at.z, at.x.negate()).div(7.3)).rgb, smoothstep(-0.35, 0.35, ln3.add(ln1.mul(0.5))));
   color = mix(color, lipTex.mul(vec3(0.82, 0.8, 0.76)), top);
   // Dark and wet just over the pools' water.
   const wet = smoothstep(WATER_LEVEL + 0.25, WATER_LEVEL + 0.02, at.y);

@@ -1913,7 +1913,7 @@ Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attr
 
 | Material | Poly Haven asset | Source page |
 | --- | --- | --- |
-| coral-rock (Palm Cay's ironshore, outcrops and the caves' rims) | coral_ground_02 | https://polyhaven.com/a/coral_ground_02 |
+| ironshore (Palm Cay's ironshore, outcrops and the caves' rims) | coral_ground_02 | https://polyhaven.com/a/coral_ground_02 |
 | cave-rock (the caves' walls and roof) | rock_face_03 | https://polyhaven.com/a/rock_face_03 |
 | coral-grit (the caves' floor) | coral_mud_01 | https://polyhaven.com/a/coral_mud_01 |
 | leaf-litter (the ground under Palm Cay's scrub) | dry_decay_leaves | https://polyhaven.com/a/dry_decay_leaves |

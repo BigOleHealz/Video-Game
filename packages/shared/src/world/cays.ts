@@ -92,6 +92,11 @@ export interface CayDef {
   seed: number;
   /** The shore that isn't beach: limestone ironshore, or a mangrove fringe. */
   fringe: 'rock' | 'mangrove';
+  /**
+   * A rocky shore as a low ironshore bench (optional): the ground rises over `rise` metres inland instead of the default
+   * gentle slope, and `jag` metres of pitted, jagged relief roughen the last few metres to the water.
+   */
+  ironshore?: { rise: number; jag: number };
   /** The interior's height before ridges (m), and how much the ground wanders by. */
   base: number;
   bumps: number;
@@ -133,6 +138,7 @@ export const PALM_CAY: CayDef = {
   rough: 0.07,
   seed: 0x9a1c,
   fringe: 'rock',
+  ironshore: { rise: 3, jag: 0.35 },
   base: 1.25,
   bumps: 0.4,
   beaches: [
@@ -151,7 +157,8 @@ export const PALM_CAY: CayDef = {
     { a: [1262, -392], b: [1320, -300], h: 2.1, w: 30 },
     { a: [1320, -300], b: [1268, -205], h: 1.2, w: 26 },
   ],
-  dips: [],
+  // A cleft down through the ironshore bench to the Sunbreak Caves' sea notch, so the notch lies open to the sky.
+  dips: [{ x: 1265, z: -418, r: 4, to: 1.6, edge: 3 }],
   pools: [],
   landing: { name: 'Palm Cay landing', x: 1107, z: -300, dir: 'w', length: 36, width: 3.2 },
   carve: sunbreakCarve,
@@ -340,14 +347,16 @@ export function cayGround(c: CayDef, x: number, z: number, inland: number): numb
 function naturalGround(c: CayDef, x: number, z: number, inland: number): number {
   if (inland <= 0) return 0;
   const sand = cayBeachWeight(c, x, z);
-  const shore = c.fringe === 'mangrove' ? MANGROVE_RISE : ROCK_RISE;
+  const shore = c.fringe === 'mangrove' ? MANGROVE_RISE : (c.ironshore?.rise ?? ROCK_RISE);
   const rise = smooth(0, shore + (SAND_RISE - shore) * sand, inland);
+  // Ironshore: jagged, pitted rock along the water (not on the beaches).
+  const jag = c.ironshore ? c.ironshore.jag * (1 - sand) * (1 - smooth(1, 5, inland)) * (bankNoise(x / 6, z / 6, c.seed + 2) * 0.6 + bankNoise(x / 3, z / 3, c.seed + 3) * 0.4 + 0.3) : 0;
   let h = c.base + c.bumps * (bankNoise(x / 19, z / 19, c.seed) * 0.7 + bankNoise(x / 6, z / 6, c.seed + 1) * 0.3);
   for (const r of c.ridges) {
     const d = segmentDistance(x, z, r.a, r.b);
     if (d < r.w * 2.5) h += r.h * Math.exp(-((d / r.w) ** 2));
   }
-  h *= rise;
+  h = h * rise + jag * smooth(0, 0.6, inland);
   for (const d of c.dips) {
     const w = 1 - smooth(d.r, d.r + d.edge, Math.hypot(x - d.x, z - d.z));
     if (w > 0) h += (d.to - h) * w;

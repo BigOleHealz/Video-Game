@@ -31,6 +31,13 @@ export const CAY_NEAR = { low: 320, medium: 560, high: 800 } as const;
 const BUILD_LEAD = 250;
 /** Every how many field points the drawn ground takes (Low draws a 4 m grid over the physics' 2 m one). */
 const STRIDE = { low: 2, medium: 1, high: 1 } as const;
+/**
+ * A key's drawn ground stride. A key with a cave (Palm Cay) draws the physics' own 2 m grid on every tier: on Low's 4 m
+ * grid the sea notch's arch and the cuts' edges fell between cells (the ground hid the arch, and holes showed round it).
+ */
+function groundStride(c: CayDef, tier: keyof typeof STRIDE): number {
+  return c.carve ? 1 : STRIDE[tier];
+}
 /** The proxy's grid (field points), and the bank's grid (m). */
 const PROXY_STRIDE = { low: 3, medium: 2, high: 2 } as const;
 /** The Sunbreak Caves' drawn mesh cell (m): Low draws the physics' own. */
@@ -548,7 +555,7 @@ export class CaysView {
       pool.colorNode = mix(vec3(0.07, 0.1, 0.1), vec3(0.025, 0.06, 0.065), facing.pow(0.5));
       pool.aoNode = float(0.3);
       this.materials.push(pool);
-      this.sunbreak = new SunbreakView(cave, pool, CAVE_CELL[tier], caveRim(STRIDE[tier]), assets, tier === 'low');
+      this.sunbreak = new SunbreakView(cave, pool, CAVE_CELL[tier], caveRim(groundStride(palm.def, tier)), assets, tier === 'low');
       palm.near.add(this.sunbreak.group);
     }
     const bankGeom = bankGeometry(lands, fields, BANK_STEP[tier]);
@@ -608,7 +615,7 @@ export class CaysView {
     const marks = new CayLandingView(k.def, k.field, this.landingMats);
     marks.build(k.near, this.assets);
     this.landings.push(marks);
-    k.planting = floraBuild(k.def, k.field, (x, z, h, inland) => coverAt(k.def, x, z, h, inland, 0, caveRim(STRIDE[this.tier])), this.tier === 'low');
+    k.planting = floraBuild(k.def, k.field, (x, z, h, inland) => coverAt(k.def, x, z, h, inland, 0, caveRim(groundStride(k.def, this.tier))), this.tier === 'low');
     k.built = true;
   }
 
@@ -626,7 +633,7 @@ export class CaysView {
   buildAll(): void {
     for (const k of this.keys) {
       if (k.built) continue;
-      const gen = k.build ?? groundBuild(k.def, k.field, STRIDE[this.tier]);
+      const gen = k.build ?? groundBuild(k.def, k.field, groundStride(k.def, this.tier));
       let r = gen.next();
       while (!r.done) r = gen.next();
       k.build = null;
@@ -653,7 +660,7 @@ export class CaysView {
       const d = Math.hypot(dx, dz);
       if (!k.built && d < near + BUILD_LEAD) {
         this.loadRock();
-        k.build ??= groundBuild(k.def, k.field, STRIDE[this.tier], ROWS_PER_FRAME);
+        k.build ??= groundBuild(k.def, k.field, groundStride(k.def, this.tier), ROWS_PER_FRAME);
         const r = k.build.next();
         if (r.done) {
           k.build = null;

@@ -34,7 +34,7 @@ export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Textu
   scrub = mix(scrub, grit, smoothstep(0.35, 0.8, n2.add(n1.mul(0.6))).mul(0.45));
   // Coral limestone, as the caves' rims.
   // Two scales of the rock, blended by noise, so its 3 m tile doesn't repeat along the shore.
-  const rockTex = mix(tex.node('coral-rock', p.div(3)).rgb, tex.node('coral-rock', vec2(p.y, p.x.negate()).div(7.3)).rgb, smoothstep(-0.35, 0.35, n3.add(n1.mul(0.5))));
+  const rockTex = mix(tex.node('ironshore', p.div(3)).rgb, tex.node('ironshore', vec2(p.y, p.x.negate()).div(7.3)).rgb, smoothstep(-0.35, 0.35, n3.add(n1.mul(0.5))));
   const rockLum = rockTex.dot(vec3(0.3, 0.55, 0.15));
   const rock = rockTex.mul(vec3(0.82, 0.8, 0.76));
   // Mangrove mud (Palm Cay has none, kept for the cover's fourth share).
