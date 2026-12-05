@@ -49,6 +49,13 @@ export function skydiveHud(state: SkydiveStateMessage | null, tick: number, play
 
 /** How long a result or failure stays up. */
 const SHOWN_MS = 10_000;
+/** The invitation near a start shows this long per approach, then hides until you leave and come back. */
+export const INVITE_MS = 6_000;
+
+/** The course whose invitation is still up: it hides `INVITE_MS` after the player came near it, however long they stay. */
+export function inviteCourse(nearCourse: number, sinceNear: number): number {
+  return nearCourse !== 0 && sinceNear < INVITE_MS ? nearCourse : 0;
+}
 
 const CSS = `
 .skydive-hud{position:fixed;top:calc(env(safe-area-inset-top) + 56px);left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;text-align:center;font:600 13px system-ui,sans-serif;color:#f4efe2;text-shadow:0 1px 2px rgba(0,0,0,.7);background:rgba(16,22,20,.6);border:1px solid rgba(255,208,77,.55);border-radius:10px;padding:6px 12px;display:none;max-width:calc(100vw - 24px)}
@@ -63,6 +70,8 @@ export class SkydiveUi {
   private state: SkydiveStateMessage | null = null;
   private shown = '';
   private endedAt = -Infinity;
+  private nearId = 0;
+  private nearAt = 0;
 
   constructor(private readonly playerId: () => number) {
     this.style.textContent = CSS;
@@ -88,7 +97,13 @@ export class SkydiveUi {
 
   /** Each frame. Rewrites the text only when it changes. */
   frame(tick: number, nearCourse: number): void {
-    const hud = skydiveHud(this.state, tick, this.playerId(), nearCourse, performance.now() - this.endedAt < SHOWN_MS);
+    const now = performance.now();
+    if (nearCourse !== this.nearId) {
+      this.nearId = nearCourse;
+      this.nearAt = now;
+    }
+    const invite = inviteCourse(nearCourse, now - this.nearAt);
+    const hud = skydiveHud(this.state, tick, this.playerId(), invite, now - this.endedAt < SHOWN_MS);
     const text = hud ? `${hud.title}\n${hud.lines.join('\n')}` : '';
     if (text === this.shown) return;
     this.shown = text;

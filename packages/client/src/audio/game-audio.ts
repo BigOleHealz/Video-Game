@@ -102,6 +102,7 @@ function readStation(): number {
 const BUTTON_CSS = `
 .snd{position:fixed;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 104px);z-index:12;font:600 11px system-ui,sans-serif;letter-spacing:.06em;color:#fff;background:rgba(20,34,44,.7);border:1px solid rgba(255,255,255,.35);border-radius:14px;padding:5px 10px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;text-shadow:0 1px 2px rgba(0,0,0,.8)}
 .snd.off{color:#ffd27a;border-color:#ffd27a}
+.snd.icon{padding:3px 7px;font-size:13px;opacity:.6}
 .snd.radio{top:calc(env(safe-area-inset-top) + 134px)}
 .snd.radio[hidden]{display:none}
 @media (pointer:coarse) and (max-height:500px){.snd{top:calc(env(safe-area-inset-top) + 20px);right:calc(env(safe-area-inset-right) + 80px)}.snd.radio{top:calc(env(safe-area-inset-top) + 52px)}}
@@ -451,8 +452,11 @@ export class GameAudio {
     const state = this.ctx?.state ?? 'none';
     const label = soundLabel(state, this.muted, !!this.options.touch);
     const text = this.options.touch || state !== 'running' ? label : `${label} · N`;
-    if (this.button.textContent !== text) this.button.textContent = text;
+    // A phone shows a bare speaker once the sound is unlocked: the long label only matters until the first tap.
+    const shown = this.options.touch && state === 'running' ? (this.muted ? '🔇' : '🔊') : text;
+    if (this.button.textContent !== shown) this.button.textContent = shown;
     this.button.classList.toggle('off', state !== 'running' || this.muted);
+    this.button.classList.toggle('icon', !!this.options.touch && state === 'running');
   }
 
   /** The next station, or off after the last one. Remembered for the browser session. */
