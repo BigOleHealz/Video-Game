@@ -1882,3 +1882,48 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The tropical keys' shrub thickets (packages/client/src/cays-flora.ts). Dozens of the shrub's leafy stems are stood together into four dome-shaped thickets, drawn in software from the front, the side and above into one atlas, on two upright crossed cards and a flat top card per thicket, about 12 triangles each (tools/assets/src/make-cay-scrub.ts, from the 1k glTF and its alpha map).
+
+## materials/ironshore
+
+"Coral Ground 02" by Rob Tuytel, from Poly Haven
+https://polyhaven.com/a/coral_ground_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The weathered coral-limestone (ironshore) pavement of the keys (Turtle Rocks' ground, packages/client/src/turtle-ground.ts). The 2K colour, normal and ARM maps, resized to 1024 px; the ARM map is used as `orm.jpg` unchanged.
+
+## cays/rock-jagged
+
+"Beach rock" by stuff scanner (boypuff)
+https://sketchfab.com/3d-models/c50a85dbe71a43c89313ca92650b2c02
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Turtle Rocks' shore outcrops and the spurs of its snorkel reef (packages/client/src/cays-stones.ts). The photoscan's sand disc is cut away, the rest decimated to about 1,200 triangles, welded and given normals by tools/assets/src/import-model.ts; the colour is graded to grey limestone in the shader.
+
+## cays/rock-blocks
+
+"Namaqualand Boulder 02" by Greg Zaal and Rico Cilliers, from Poly Haven
+https://polyhaven.com/a/namaqualand_boulder_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Blocky shore rocks on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF decimated to about 1,000 triangles by tools/assets/src/import-model.ts.
+
+## cays/rock-boulder
+
+"Namaqualand Boulder 06" by Greg Zaal and Jenelle van Heerden, from Poly Haven
+https://polyhaven.com/a/namaqualand_boulder_06
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Loose boulders on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF decimated to about 700 triangles by tools/assets/src/import-model.ts.
+
+## cays/rock-pitted
+
+"Stone 01" by Dario Barresi and Rico Cilliers, from Poly Haven
+https://polyhaven.com/a/stone_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Small pitted stones inland and round the tide pools on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF scaled to 1 m and decimated to about 800 triangles by tools/assets/src/import-model.ts.
