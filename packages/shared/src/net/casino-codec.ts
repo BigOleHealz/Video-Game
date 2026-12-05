@@ -1,4 +1,4 @@
-import type { Outcome, Phase, SeatState } from '../casino/blackjack';
+import { MAX_HANDS, type HandState, type Outcome, type Phase, type SeatState } from '../casino/blackjack';
 import { SEAT_COUNT } from '../casino/geometry';
 import { ROULETTE_HISTORY, ROULETTE_MAX_SPOTS, ROULETTE_POCKETS, ROULETTE_SPOTS, type RoulettePhase } from '../casino/roulette';
 import { SLOT_SYMBOLS } from '../casino/slots';
@@ -7,11 +7,11 @@ import { SLOT_SYMBOLS } from '../casino/slots';
 export const CASINO_ACTION_TYPE = 4;
 export const CASINO_STATE_TYPE = 5;
 
-/** Client → server, one per button press. `arg` is the wager for Bet and Spin (at the slot machine you are standing at) the seat for Sit, and the spot for Chip (one $10 chip on that roulette spot). Doors and seats also answer to the Use button. */
-export const CasinoActionCode = { Bet: 1, Hit: 2, Stand: 3, Double: 4, Leave: 5, Sit: 6, Spin: 7, Chip: 8, ClearChips: 9 } as const;
+/** Client → server, one per button press. `arg` is the tip in dollars for Tip (the dealer, blackjack or roulette), the wager for Bet and Spin (at the slot machine you are standing at) the seat for Sit, and the spot for Chip (one $10 chip on that roulette spot). Doors and seats also answer to the Use button. */
+export const CasinoActionCode = { Bet: 1, Hit: 2, Stand: 3, Double: 4, Leave: 5, Sit: 6, Spin: 7, Chip: 8, ClearChips: 9, Split: 10, Insurance: 11, DeclineInsurance: 12, Surrender: 13, Tip: 14 } as const;
 
 /** Why the last action did nothing, shown to the player once. */
-export const CasinoNotice = { None: 0, NoFunds: 1, SeatTaken: 2, TooFar: 3, NotYourTurn: 4, Busy: 5 } as const;
+export const CasinoNotice = { None: 0, NoFunds: 1, SeatTaken: 2, TooFar: 3, NotYourTurn: 4, Busy: 5, Tipped: 6 } as const;
 
 /** The last slot spin a player made: `seq` counts their spins (0 for none yet), so a client sees each result once. */
 export interface SlotSpinWire {
@@ -47,14 +47,31 @@ export interface CasinoActionMessage {
   arg: number;
 }
 
-export interface CasinoSeatWire {
-  player: number;
+/** Dealer tips a player can leave, in dollars. */
+export const TIP_AMOUNTS: readonly number[] = [5, 10, 25];
+
+export interface CasinoHandWire {
   bet: number;
-  state: SeatState;
+  state: HandState;
   outcome: Outcome;
   payout: number;
   doubled: boolean;
   cards: number[];
+}
+
+export interface CasinoSeatWire {
+  player: number;
+  /** The wager placed before the deal. */
+  bet: number;
+  state: SeatState;
+  outcome: Outcome;
+  payout: number;
+  /** Insurance staked this round, 0 for none. */
+  insurance: number;
+  /** The seat still has to answer the insurance offer. */
+  insuranceOpen: boolean;
+  /** Up to MAX_HANDS: one, or more after a split. */
+  hands: CasinoHandWire[];
 }
 
 export interface CasinoRecord {
@@ -79,6 +96,8 @@ export interface CasinoStateMessage {
   deadline: number;
   /** Seat on turn, -1 for none. */
   active: number;
+  /** The hand of that seat being played. */
+  activeHand: number;
   /** -1 is the face-down hole card. */
   dealer: number[];
   seats: CasinoSeatWire[];
@@ -88,13 +107,17 @@ export interface CasinoStateMessage {
 
 export type CasinoMessage = CasinoActionMessage | CasinoStateMessage;
 
-const PHASES: readonly Phase[] = ['idle', 'betting', 'playing', 'dealer', 'result'];
-const STATES: readonly SeatState[] = ['empty', 'sitting', 'bet', 'playing', 'stand', 'bust', 'blackjack'];
-const OUTCOMES: readonly Outcome[] = ['none', 'win', 'lose', 'push', 'blackjack', 'bust'];
+const PHASES: readonly Phase[] = ['idle', 'betting', 'insurance', 'playing', 'dealer', 'result'];
+const STATES: readonly SeatState[] = ['empty', 'sitting', 'bet', 'playing'];
+const HAND_STATES: readonly HandState[] = ['playing', 'stand', 'bust', 'blackjack', 'surrender'];
+const OUTCOMES: readonly Outcome[] = ['none', 'win', 'lose', 'push', 'blackjack', 'bust', 'surrender'];
 const MAX_CARDS = 12;
-const SEAT_FIXED = 2 + 2 + 1 + 1 + 1 + 2 + 1;
-/** inside, revision, phase, deadline, active, dealer count. */
-const STATE_HEAD = 1 + 4 + 1 + 4 + 1 + 1;
+/** player, bet, state, outcome, payout, insurance, insurance open, hand count; each hand follows. */
+const SEAT_FIXED = 2 + 2 + 1 + 1 + 2 + 2 + 1 + 1;
+/** bet, state, outcome, doubled, payout, card count; the cards follow. */
+const HAND_FIXED = 2 + 1 + 1 + 1 + 2 + 1;
+/** inside, revision, phase, deadline, active, active hand, dealer count. */
+const STATE_HEAD = 1 + 4 + 1 + 4 + 1 + 1 + 1;
 /** seat, cash, notice, wins, losses, pushes, streak, net, then the last slot spin: seq, machine, three reels, stake, payout. */
 const SLOT_WIRE = 2 + 1 + 3 + 2 + 4;
 const STATE_TAIL = 1 + 4 + 1 + 2 * 4 + 4 + SLOT_WIRE;
@@ -107,7 +130,7 @@ export class CasinoCodecError extends Error {}
 
 export function casinoSize(m: CasinoMessage): number {
   if (m.type === CASINO_ACTION_TYPE) return 3;
-  return STATE_HEAD + m.dealer.length + m.seats.reduce((n, s) => n + SEAT_FIXED + s.cards.length, 0) + STATE_TAIL + roulette_size(m.roulette);
+  return STATE_HEAD + m.dealer.length + m.seats.reduce((n, s) => n + SEAT_FIXED + s.hands.reduce((k, h) => k + HAND_FIXED + h.cards.length, 0), 0) + STATE_TAIL + roulette_size(m.roulette);
 }
 
 const index = <T>(list: readonly T[], value: T): number => {
@@ -130,18 +153,29 @@ export function writeCasino(m: CasinoMessage, view: DataView, start: number): vo
   view.setUint8(o++, index(PHASES, m.phase));
   view.setUint32(o, m.deadline >>> 0); o += 4;
   view.setInt8(o++, m.active);
+  view.setUint8(o++, m.activeHand);
   view.setUint8(o++, m.dealer.length);
   for (const c of m.dealer) view.setInt8(o++, c);
   for (const s of m.seats) {
-    if (s.cards.length > MAX_CARDS) throw new CasinoCodecError('too many cards');
+    if (s.hands.length > MAX_HANDS) throw new CasinoCodecError('too many hands');
     view.setUint16(o, s.player); o += 2;
     view.setUint16(o, s.bet); o += 2;
     view.setUint8(o++, index(STATES, s.state));
     view.setUint8(o++, index(OUTCOMES, s.outcome));
-    view.setUint8(o++, s.doubled ? 1 : 0);
     view.setUint16(o, Math.min(65535, s.payout)); o += 2;
-    view.setUint8(o++, s.cards.length);
-    for (const c of s.cards) view.setInt8(o++, c);
+    view.setUint16(o, s.insurance); o += 2;
+    view.setUint8(o++, s.insuranceOpen ? 1 : 0);
+    view.setUint8(o++, s.hands.length);
+    for (const h of s.hands) {
+      if (h.cards.length > MAX_CARDS) throw new CasinoCodecError('too many cards');
+      view.setUint16(o, h.bet); o += 2;
+      view.setUint8(o++, index(HAND_STATES, h.state));
+      view.setUint8(o++, index(OUTCOMES, h.outcome));
+      view.setUint8(o++, h.doubled ? 1 : 0);
+      view.setUint16(o, Math.min(65535, h.payout)); o += 2;
+      view.setUint8(o++, h.cards.length);
+      for (const c of h.cards) view.setInt8(o++, c);
+    }
   }
   view.setInt8(o++, m.you.seat);
   view.setUint32(o, m.you.cash >>> 0); o += 4;
@@ -190,12 +224,13 @@ export function readCasino(type: number, view: DataView, start: number, need: (b
   const check = (bytes: number): void => {
     if (o + bytes > view.byteLength) throw new CasinoCodecError('message truncated');
   };
-  check(1 + 4 + 1 + 4 + 1 + 1);
+  check(STATE_HEAD);
   const inside = view.getUint8(o++) === 1;
   const revision = view.getUint32(o); o += 4;
   const phase = PHASES[view.getUint8(o++)];
   const deadline = view.getUint32(o); o += 4;
   const active = view.getInt8(o++);
+  const activeHand = view.getUint8(o++);
   const dealerCount = view.getUint8(o++);
   if (!phase || dealerCount > MAX_CARDS) throw new CasinoCodecError('bad casino state');
   check(dealerCount);
@@ -208,14 +243,27 @@ export function readCasino(type: number, view: DataView, start: number, need: (b
     const bet = view.getUint16(o); o += 2;
     const state = STATES[view.getUint8(o++)];
     const outcome = OUTCOMES[view.getUint8(o++)];
-    const doubled = view.getUint8(o++) === 1;
     const payout = view.getUint16(o); o += 2;
-    const count = view.getUint8(o++);
-    if (!state || !outcome || count > MAX_CARDS) throw new CasinoCodecError('bad casino seat');
-    check(count);
-    const cards: number[] = [];
-    for (let k = 0; k < count; k++) cards.push(view.getInt8(o++));
-    seats.push({ player, bet, state, outcome, payout, doubled, cards });
+    const insurance = view.getUint16(o); o += 2;
+    const insuranceOpen = view.getUint8(o++) === 1;
+    const handCount = view.getUint8(o++);
+    if (!state || !outcome || handCount > MAX_HANDS) throw new CasinoCodecError('bad casino seat');
+    const hands: CasinoHandWire[] = [];
+    for (let k = 0; k < handCount; k++) {
+      check(HAND_FIXED);
+      const handBet = view.getUint16(o); o += 2;
+      const handState = HAND_STATES[view.getUint8(o++)];
+      const handOutcome = OUTCOMES[view.getUint8(o++)];
+      const doubled = view.getUint8(o++) === 1;
+      const handPayout = view.getUint16(o); o += 2;
+      const count = view.getUint8(o++);
+      if (!handState || !handOutcome || count > MAX_CARDS) throw new CasinoCodecError('bad casino hand');
+      check(count);
+      const cards: number[] = [];
+      for (let c = 0; c < count; c++) cards.push(view.getInt8(o++));
+      hands.push({ bet: handBet, state: handState, outcome: handOutcome, payout: handPayout, doubled, cards });
+    }
+    seats.push({ player, bet, state, outcome, payout, insurance, insuranceOpen, hands });
   }
   check(STATE_TAIL);
   const seat = view.getInt8(o++);
@@ -275,6 +323,7 @@ export function readCasino(type: number, view: DataView, start: number, need: (b
     phase,
     deadline,
     active,
+    activeHand,
     dealer,
     seats,
     you: { seat, cash, notice, record: { wins, losses, pushes, streak, net }, slot: { seq, machine, reels, stake, payout } },

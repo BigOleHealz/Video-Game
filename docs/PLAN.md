@@ -1770,6 +1770,20 @@ The airport is a single spur off the highway, so the textbook answer is a trumpe
 1. **Cheetah top speed.** The brief says 200 mph (89.4 m/s), but it's 123 mph today. Recommended: raise it to 200 mph, with power to match, so the bridge run means what the brief says. City handling below 120 mph is unchanged, police stay well below it, and the swept collisions above cover the new speed.
 2. **Isla Larga's position.** This plan reads "shorten by 0.75 mi" as moving the island west to x 4593 and keeping the channel near the middle (x 2400..2600).
 
+### Tropical islands: Palm Cay, Mangrove Key, Turtle Rocks (building)
+
+Three small playable keys north of the Isla Larga highway and west of the cruise channel, reached by boat. West to east:
+
+- **Palm Cay** (x 925 to 1368): a limestone crescent with a sheltered west cove, ironshore round its outer side and a 532 m loop walk. The Sunbreak Caves (two dry exits, a sea entrance, a skylit chamber with a dry ledge, a north-shore grotto and a scavenger cache) come in their own PR.
+- **Mangrove Key** (x 1598 to 1848): a teardrop with a sand landing in the south-west, two flooded inlets on its east side, a mangrove fringe, a dry ridge, a 347 m loop to a north-facing overlook and a wading spur into the inlet.
+- **Turtle Rocks** (x 2078 to 2197): two rocky lobes joined by a dry saddle, a lee beach in the south-west, tide pools on the east lobe, a 149 m circuit and a snorkel flat 2.5 to 4 m down off the north-west.
+
+Rules every key keeps (tests in `shared/world/cays.test.ts`): no ground above 4.2 m; 120 m or more of open water between neighbours' shallows; 90 m or more from the highway deck and the airport interchange; 75 m or more from the channel's edge, which keeps its 200 m width, 80 m clearance and 15 m depth. Each has a piled timber jetty with at least 1.5 m of water at its head and room to turn a boat, a sandy way ashore and walking routes that a walker follows both ways with no climb over 18 degrees.
+
+The open sea out here is about 59 m deep, so the keys stand on a sandy bank about 9 m down (`shared/world/cay-bank.ts`) that falls away well short of the channel. Each key is a land with an outline and a `relief` (its height function); the physics heightfield, `seabedY`, `carGround` and the client's ground all read that one relief. The client (`client/cays-view.ts`) builds a key's full ground a few rows per frame as the camera nears and draws a coarse proxy squeezed past the far plane otherwise. The map draws the outlines, the trails (dashed) and a place for each key, landing and lookout.
+
+Plan: PR A (built): geography, bank, terrain, colliders, map, shore foam. PR B (built): flora in `client/cays-flora.ts` (scrub thickets as alpha-tested cards baked from Poly Haven's CC0 Shrub 02 by `tools/assets/src/make-cay-scrub.ts`, coconut palms reusing the street palm and its far/distant versions with per-palm LOD, red mangroves on instanced procedural prop roots), landing marks in `client/cays-landing.ts` (red triangle right and green square left coming in, a name sign, the marina lifebuoy), tide pools on bare rock shelves with still water, and the Turtle Rocks snorkel reef (`snorkel` reef site: no hammerheads, eels, octopus, rays or critters there). All flora is drawn only: no colliders. Low at the keys: at most about 362k triangles and 76 draws. PR C: Sunbreak Caves and the cache. Then a two-player e2e of the boat-and-foot trip and Low/Medium perf checks at the keys.
+
 ### Warship: a guided-missile destroyer (spec only: not built until the owner says go)
 
 The owner asked on 2026-12-05: "Are we going to be able to add battleships now?" Yes. The sea now runs 4.6 km east to Isla Larga, and the cruise channel under the high bridge (x 2400..2600) is held at least 15 m deep and 80.9 m clear, so a warship has room to sail, turn and pass the bridge.
@@ -2232,3 +2246,7 @@ We go on to M2 only if all of these hold:
 7. **Look:** you sign off on screenshots at noon, dusk and night against the realism targets.
 
 If 1 or 2 fail, we cut post-processing and texture size before changing the stack. If they still fail, we switch the renderer path as described above. If 7 fails, the building kit is the problem, not the engine.
+
+## Blackjack to Las Vegas rules (2026-12-05)
+
+The casino table plays real blackjack. Rules engine `shared/casino/blackjack.ts` (hand-rolled: no npm engine fits a tick-driven, four-seat, server-authoritative table with a wallet; the rules are listed in `TABLE_RULES` and printed on the felt). Six-deck shoe with a cut card a quarter from the back (reshuffled after the round that reaches it); blackjack pays 3:2; dealer stands on all 17s (S17), peeks under an ace or ten and ends the round on a blackjack; insurance (half the wager, 2:1) on an ace, which on a player's blackjack is even money; double on any first two cards, also after a split; split any pair (any two ten-value cards), up to four hands, split aces get one card and don't re-split, a split 21 isn't a natural; late surrender (half back) on the first two cards. Wire: protocol 121, seats carry `hands[]`, `insurance`, `insuranceOpen`; actions Split 10, Insurance 11, DeclineInsurance 12, Surrender 13, Tip 14. The client shows only legal buttons (`legalMoves` in `casino-ui.ts`), split hands side by side with a gold pad under the one in play (`blackjack-cards.ts`). An optional dealer tip ($5, $10, $25) sits beside Stand up at blackjack and beside Step away at roulette; it is never a prompt. Keys while seated: H, S, D, V (split), B (surrender), L.

@@ -2,7 +2,7 @@ import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelin
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, subSubmerged, subDepth, ViaductIndex } from '@game/shared';
+import { CAY_LANDINGS, CAYS, DOCK_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, subSubmerged, subDepth, ViaductIndex } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
@@ -53,6 +53,7 @@ import { JetWingView } from './jet-wing-view';
 import { chutePrompt, underCanopy, flared } from './chute-prompt';
 import { buildDocks } from './dock-view';
 import { HighwayView, NEAR_RANGE } from './highway-view';
+import { CaysView } from './cays-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -67,6 +68,7 @@ import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
+import { FarLayers } from './far-layers';
 import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
@@ -639,7 +641,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
   const skyline = new Skyline({ rows: profile.skylineRows, fill: profile.skylineFill });
   world.scene.add(skyline.mesh);
-  disposers.push(() => skyline.dispose(), () => smallCull.dispose());
+  // Everything squeezed past the far plane: hidden under water (far-layers.ts).
+  const farLayers = new FarLayers();
+  farLayers.add(skyline.mesh);
+  disposers.push(() => skyline.dispose(), () => smallCull.dispose(), () => farLayers.dispose());
   let streamer: CellStreamer | null = null;
   /** Rebuilds the cells whose towers were damaged or rebuilt since the last call (set up with the kit). */
   let reloadCells = (): void => {};
@@ -653,6 +658,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
   let highway: HighwayView | null = null;
+  let cays: CaysView | null = null;
+  let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
   let dockWake: { decks: readonly { west: number; east: number; north: number; south: number }[]; wake: () => void } | null = null;
@@ -775,7 +782,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.add(streamer.group);
     const streets = buildStreets(layout, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass') });
     // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
-    const docks = buildDocks(layout, { deck: kit.material('deck'), timber: kit.material('piling') });
+    // (The tropical keys' jetties are built with their keys, below: drawn only near them.)
+    const dockMaterials = { deck: kit.material('deck'), timber: kit.material('piling') };
+    const docks = buildDocks(layout, dockMaterials, DOCK_LANDS.filter((l) => !CAY_LANDINGS.includes(l)));
+    const jetties: ReturnType<typeof buildDocks>[] = [];
     world.scene.add(streets.group, docks.group);
     // Cleats and ladders are instanced over every dock: a few pixels each from across the water.
     smallCull.addRange(docks.group, DETAIL.fittings, (m) => (m as THREE.InstancedMesh).isInstancedMesh);
@@ -785,13 +795,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       wake: () => {
         void kit.wake('deck');
         void kit.wake('piling');
-        void docks.addFittings(assets).catch((e: unknown) => console.warn('dock fittings failed to load', e));
+        for (const d of [docks, ...jetties]) void d.addFittings(assets).catch((e: unknown) => console.warn('dock fittings failed to load', e));
       },
     };
     world.setGroundVisible(false);
     // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
     const { lands, shelves } = bayLands(layout.lands, SEAWALL_THICKNESS, causewayFootprints(spans));
-    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, quality: profile.water });
+    // The tropical keys' coasts (cays.ts) foam at their beaches' waterline from a field of their own.
+    const coasts = layout.lands.filter((l) => l.relief && l.outline).map((l) => l.outline!);
+    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water });
     world.scene.add(bay.group);
     disposers.push(() => bay?.dispose());
     causeway = new Causeway({ concrete: kit.material('concrete'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
@@ -811,7 +823,23 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Every cell is left showing for the load's pipeline warm-up and the first frames (HighwayView.warm), so all of it
       // is on the GPU from the start; the frame loop then shows only the near ones.
       world.scene.add(highway.group);
+      farLayers.add(highway.far);
       disposers.push(() => highway?.dispose());
+    }
+    // The tropical keys north of the highway (cays.ts): each key's ground built as the camera nears it, a proxy far off.
+    if (layout.lands.some((l) => l.relief)) {
+      cays = new CaysView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, haveAssets ? assets : null);
+      world.scene.add(cays.group);
+      // Each key's jetty, in the group drawn only near the key.
+      for (const c of CAYS) {
+        const landing = CAY_LANDINGS.find((l) => l.name === c.landing.name);
+        const near = cays.nearGroup(c.id);
+        if (!landing || !near || !layout.lands.includes(landing)) continue;
+        const jetty = buildDocks(layout, dockMaterials, [landing]);
+        near.add(jetty.group);
+        jetties.push(jetty);
+      }
+      disposers.push(() => cays?.dispose(), () => jetties.forEach((j) => j.dispose()));
     }
     props = new StreetProps(kit, layout, profile);
     world.scene.add(props.group);
@@ -3170,7 +3198,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Blackwater Caves: built yet, triangles, how dark at the camera, dive lights lit; cavesNow() finishes the build. */
     get caves() { return { ready: underwater.caves.ready, triangles: underwater.caves.triangles(), dark: underwater.caveDark, lights: diveLights.lit }; },
     cavesNow() { underwater.caves.finish(); },
+    /** The tropical keys: which keys' full ground is drawn; cayBuild() builds them all now (screenshots). */
+    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts }; },
+    caysNow() { cays?.buildAll(); },
     /** The debris field: whether the sunken plane is drawn. */
+    /** The layers squeezed past the far plane and whether each draws (hidden under water). */
+    get farLayers() { return farLayers.list().map((o) => ({ name: o.name, visible: o.visible })); },
     get debrisField() { return { plane: underwater.debris.planeReady }; },
     /** Drones as drawn (shared drones.ts fields plus where each is drawn), and ours while we fly it (null on foot). */
     get drones() { return dronesView.list().map((d) => ({ ...d, drawn: dronesView.drawn(d.id) })); },
@@ -3403,6 +3436,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Photo mode, for tests: whether it is open, and the free camera's pose. */
     get photo() { return { active: photo.active, shots: photo.shots, notice: photo.noticeText, tick: photoTick, x: photo.camera.x, y: photo.camera.y, z: photo.camera.z, yaw: photo.camera.yaw, pitch: photo.camera.pitch, roll: photo.camera.roll, fov: photo.camera.fov, holding: buffer.holding }; },
     openPhoto() { return photo.enter(); },
+    /** Screenshots: pins the camera at a pose (yaw and pitch as the game camera's), or null to give it back. */
+    pinCamera(pose: { x: number; y: number; z: number; yaw: number; pitch: number } | null) { pinnedCamera = pose; },
     closePhoto() { photo.exit(); },
     /** Takes a picture and returns its size in bytes and pixels (0 when none could be made). */
     async takePhoto() {
@@ -4986,6 +5021,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (photoShouldEnd(selfSnap?.health, photoHealth)) photo.exit();
       else photoHealth = Math.max(photoHealth, (selfSnap?.health ?? 0));
     }
+    // Tests and screenshots: a camera pinned anywhere (debug.pinCamera), looking the given way. The world streams round it.
+    if (pinnedCamera) {
+      camera.position.set(pinnedCamera.x, pinnedCamera.y, pinnedCamera.z);
+      camera.rotation.set(pinnedCamera.pitch, pinnedCamera.yaw, 0, 'YXZ');
+    }
     // The kill cam's camera replaces the game's; our real body stays out of it.
     if (killFrame) {
       const killer = killCam.death?.killer ? remotes.find((p) => p.id === killCam.death!.killer) : undefined;
@@ -5092,8 +5132,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       dockWake.wake();
       dockWake = null;
     }
-    // Its haze shader ignores the fog: under water it would hang in the murk as dark slabs.
-    skyline.mesh.visible = !underwater.submerged;
+    // Squeezed into the murk's last metres they'd hang in the water as faint silhouettes: nothing that far is seen.
+    farLayers.setSubmerged(underwater.submerged);
     // The screenshot camera streams in the cells round what it looks at.
     if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
     // Laid, the mortar's spotter looks out to 320 m: the cells stream round the middle of the line of fire.
@@ -6024,6 +6064,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (debug.openBridges) sim.setBridges(sim.bridgeStates.map(() => ({ phase: LeafPhase.Open, since: 0 })), 1000);
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     highway?.update(camera.position.x, camera.position.z);
+    cays?.update(camera.position.x, camera.position.z, underwater.submerged);
+    cays?.setNight(world.night);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
     clubLucero.setNight(world.night);

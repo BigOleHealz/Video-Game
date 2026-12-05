@@ -94,6 +94,18 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
     ],
   },
   {
+    id: 'casino',
+    title: 'Blackjack table (seated)',
+    rows: [
+      row(['KeyH'], null, 'Hit', 'Hit: the buttons on the table panel'),
+      row(['KeyS'], null, 'Stand'),
+      row(['KeyD'], null, 'Double down (any first two cards, also after a split)'),
+      row(['KeyV'], null, 'Split a pair (any two ten-value cards count), up to four hands'),
+      row(['KeyB'], null, 'Surrender: half your wager back, on a first two cards'),
+      row(['KeyL'], null, 'Stand up. Tipping the dealer on the way out is optional'),
+    ],
+  },
+  {
     id: 'sky',
     title: 'Jetpack, parachute, wingsuit and jet wing',
     rows: [

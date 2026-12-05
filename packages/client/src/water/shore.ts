@@ -68,3 +68,46 @@ export function shoreDistance(field: ShoreField, x: number, z: number): number {
   if (i < 0 || j < 0 || i >= field.res || j >= field.res) return field.range;
   return (field.data[j * field.res + i]! / 255) * field.range;
 }
+
+/**
+ * The same field for natural coasts (the tropical keys' outlines, shared cays.ts) over a square round them: each
+ * outline rasterised row by row, then a two-pass chamfer distance out from it, less `inset` (a beach's coast is its top;
+ * the water meets it `inset` metres further out). Linear in the texels, so a coast of hundreds of points costs nothing.
+ */
+export function bakeOutlineField(outlines: readonly (readonly (readonly [number, number])[])[], res: number, range: number, inset: number): ShoreField {
+  let [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const o of outlines) for (const [x, z] of o) [minX, maxX, minZ, maxZ] = [Math.min(minX, x), Math.max(maxX, x), Math.min(minZ, z), Math.max(maxZ, z)];
+  const margin = (range + inset) * 1.25;
+  const size = Math.max(maxX - minX, maxZ - minZ) + margin * 2;
+  const x0 = (minX + maxX) / 2 - size / 2;
+  const z0 = (minZ + maxZ) / 2 - size / 2;
+  const texel = size / res;
+  const far = 1e9;
+  const dist = new Float32Array(res * res).fill(far);
+  // Inside every outline: distance 0 (the even-odd crossings of each row's centre line).
+  for (const o of outlines) {
+    for (let j = 0; j < res; j++) {
+      const z = z0 + (j + 0.5) * texel;
+      const cuts: number[] = [];
+      for (let i = 0, k = o.length - 1; i < o.length; k = i++) {
+        const [ax, az] = o[k]!;
+        const [bx, bz] = o[i]!;
+        if (az > z !== bz > z) cuts.push(ax + ((z - az) * (bx - ax)) / (bz - az));
+      }
+      cuts.sort((a, b) => a - b);
+      for (let c = 0; c + 1 < cuts.length; c += 2) {
+        const i0 = Math.max(0, Math.ceil((cuts[c]! - x0) / texel - 0.5));
+        const i1 = Math.min(res - 1, Math.floor((cuts[c + 1]! - x0) / texel - 0.5));
+        for (let i = i0; i <= i1; i++) dist[j * res + i] = 0;
+      }
+    }
+  }
+  // Chamfer (1, sqrt 2) forward and back, in texels.
+  const d2 = Math.SQRT2;
+  const at = (i: number, j: number) => (i < 0 || j < 0 || i >= res || j >= res ? far : dist[j * res + i]!);
+  for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) dist[j * res + i] = Math.min(dist[j * res + i]!, at(i - 1, j) + 1, at(i, j - 1) + 1, at(i - 1, j - 1) + d2, at(i + 1, j - 1) + d2);
+  for (let j = res - 1; j >= 0; j--) for (let i = res - 1; i >= 0; i--) dist[j * res + i] = Math.min(dist[j * res + i]!, at(i + 1, j) + 1, at(i, j + 1) + 1, at(i + 1, j + 1) + d2, at(i - 1, j + 1) + d2);
+  const data = new Uint8Array(res * res);
+  for (let k = 0; k < data.length; k++) data[k] = Math.round((Math.min(range, Math.max(0, dist[k]! * texel - inset)) / range) * 255);
+  return { x0, z0, size, res, range, data };
+}
