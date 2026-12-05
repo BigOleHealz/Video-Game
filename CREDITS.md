@@ -1927,3 +1927,12 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Small pitted stones inland and round the tide pools on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF scaled to 1 m and decimated to about 800 triangles by tools/assets/src/import-model.ts.
+
+## cays/red-mangrove
+
+"Mangrove Tree" by Nice2meetU2
+https://sketchfab.com/3d-models/mangrove-tree-5d4542431caa46f0b6f1feb089fc19dd
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The red mangroves on Mangrove Key (packages/client/src/mangrove-key-view.ts), stood on their prop roots along the key's fringe and creeks. Its mud-disc base is removed, it is scaled to 7 m with the lowest root at the ground, and its leaves use the source colour map's alpha as a cut-out (tools/assets/src/make-red-mangrove.ts).
