@@ -6,7 +6,8 @@ import { CITY } from './city';
 import { CHANNEL, CROSSING_Z, HIGHWAY_WIDTH } from '../index';
 import { AIRPORT_RAMP_VIADUCTS } from './airport-interchange';
 import { CAY_FLATS, cayBankY, CAY_BANK_BOUNDS } from './cay-bank';
-import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayHeight, cayInland, cayNaturalHeight, cayOutline, landingLand, trailLength, type CayDef } from './cays';
+import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayHeight, cayInland, cayNaturalHeight, cayOutline, landingLand, trailLength, TURTLE_ROCKS, type CayDef } from './cays';
+import { turtleStoneBoxes } from './turtle-rocks';
 
 beforeAll(() => initPhysics());
 
@@ -97,6 +98,8 @@ describe('the tropical keys', () => {
           // The seabed (boats run aground on it) is the ground inside the coast too.
           expect(seabedY(lands, x, z)).toBeCloseTo(h, 6);
           if ((x + z) % 3 !== 0) continue;
+          // (Not on one of Turtle Rocks' boulders, which stand over the ground: turtle-rocks.test.ts.)
+          if (c === TURTLE_ROCKS && turtleStoneBoxes().some((b) => Math.hypot(x - b.x, z - b.z) < Math.hypot(b.hx, b.hz) + 0.5)) continue;
           physics.addCharacter(id, x, 8, z);
           const drop = physics.groundBelow(id, 20)!;
           expect(Math.abs(8 - drop - h), `${c.id} ${x} ${z}`).toBeLessThan(0.3);

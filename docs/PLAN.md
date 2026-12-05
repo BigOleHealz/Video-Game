@@ -1411,9 +1411,9 @@ The owner's pick from the cheap-wins list (2026-12-04): freeze the action, fly a
 
 **Rough size.** K0 about two to three days, medium risk (the capture path on WebGPU and iOS Safari is where surprises live). K1 about two days, medium risk, `full-ci` label for the protocol bump. K2 about a day. The first useful version (K0 with desktop and phone controls, then K1) is about five days.
 
-### Sawgrass wetland island, an Everglades-style glade north of the keys (spec only: not built until the owner says go)
+### Sawgrass Island, an Everglades-style swamp north of the keys (spec only: not built until the owner says go)
 
-The owner asked for a bigger island "not too far north" of Palm Cay, Mangrove Key and Turtle Rocks, "like the Everglades". This is the plan. It builds after the keys (PRs #760 and #761, plus their caves PR) are merged, on main, and never on the keys' branches. Diagram: [`docs/glades-island.svg`](glades-island.svg). Working name: **Sawgrass Island** (fictional; the owner picks the real one, see the open questions).
+The owner asked for a bigger island "not too far north" of Palm Cay, Mangrove Key and Turtle Rocks, "like the Everglades". This is the plan. It builds after the keys (PRs #760 and #761, plus their caves PR) are merged, on main, and never on the keys' branches. Diagram: [`docs/glades-island.svg`](glades-island.svg). Name: **Sawgrass Island** (the owner's choice, 2026-12-05). The owner accepted every recommendation on 2026-12-05; see "Owner decisions" at the end of this section.
 
 #### What the real place looks like (the realism target)
 
@@ -1525,7 +1525,7 @@ B keeps the sea's existing behaviour everywhere else and confines the new rule t
 - **Cypress swamp:** three areas of standing water 0.3 to 1 m deep under bald cypress, thick with knees, moss and dark pools. The big **west swamp** is about 220 by 380 m behind the west bay. There's a **strand** across the middle north and a swamp on the north-east arm. It's slow, dim and close-quartered: the best alligator ground.
 - **Gator holes and ponds:** about 20 open ponds, 15 to 45 m across and 1 to 1.5 m deep, scattered through the marsh and swamps, each with a muddy bank. Real alligators dig and keep these open, so every one is a place to find them.
 - **The lagoon** is bigger (about 380 by 210 m), with ragged shores.
-- **Hammocks** (about ten, 25 to 180 m long, heads north; three of them on the north-east arm): the big one, **Gumbo Limbo Hammock**, is about 180 by 70 m at (1300, -1750), with a trail through it and a fallen-down hunting camp as a possible gameplay site (open question 6).
+- **Hammocks** (about ten, 25 to 180 m long, heads north; three of them on the north-east arm): the big one, **Gumbo Limbo Hammock**, is about 180 by 70 m at (1300, -1750), with a trail through it and the **smuggler's camp** (below).
 - **Cypress domes** (five, 35 to 60 m in radius) at about (1850, -1450), (1200, -1950), (1700, -1950), (1050, -1750) and (2030, -2820) near the arm's tip, each with an alligator hole in the middle.
 - **Boardwalk loop**, about 1 km of piled timber 2.4 m wide and 1 m above the water: from the station north through the mangroves, out over the prairie, round the edge of the nearest cypress dome, to a **15 m timber observation tower** at about (1760, -1620), and back past a hammock. Rails are drawn on Medium and High only and a continuous upstand on Low (the highway's trick).
 
@@ -1542,7 +1542,7 @@ Honest view: the airboat is the right signature vehicle. It is the only real cra
 
 - **Handling** (`BoatSpec` plus one flag):
   - Flat hull, keel 0.08 m. The aerial propeller pushes the same whatever the depth, so it never "loses its bite". It steers by air rudders behind the propeller, so it barely steers at idle.
-  - It has no brakes or reverse (true to life): you cut the throttle and slide. A short reverse "blip" is an open question for playability.
+  - It has no brakes (true to life): you cut the throttle and slide. **A small reverse** (owner decision, for playability): holding the brake reverses the propeller's pitch at about a quarter of forward thrust, enough to back off a bank or out of a dead-end creek, never enough to stop short.
   - It slides sideways in turns. Top speed is about 18 m/s on water and open marsh.
   - **New: marsh glide.** Over the glade's bed it skims wet sawgrass and mud with only a little more drag. On dry hammocks and the mound it grinds to a stop, and mangrove thickets stop it like a wall. Elsewhere it is an ordinary (fast, skittish) boat.
 - **Seats:** a raised driver's seat in front of the prop cage and a bench for three passengers (the passenger seat system).
@@ -1651,17 +1651,51 @@ Honest view: the airboat is the right signature vehicle. It is the only real cra
 3. **Ranger station, dock, boardwalk and tower:** dayboards along the entry channel, signs, helipad, map markers and the night glow.
 4. **Airboat:** model, spec and marsh glide, rental shed, audio, seats, phone controls, and the two-player e2e (`full-ci`).
 5. **Wildlife:** alligators (server, snapshot section, `full-ci`), wading birds, manatee homes in the creeks, ambient audio.
-6. **Polish:** the full screenshot pass and hunting for ugliness, the soak, and whichever optional gameplay site the owner picks.
+6. **Smuggler's camp:** the camp, the plane wreck, the stash, glade drops and the buyer at the camp dock (below). Server and message changes, so `full-ci`.
+7. **Polish:** the full screenshot pass and hunting for ugliness, the soak.
+8. **Follow-ups, each its own small PR (the owner liked all of them):** the airboat race, the fishing dock and, last, the sawgrass fire (below).
 
-#### Open questions for the owner
+#### Smuggler's camp (the main reason to go)
 
-1. **Name.** "Sawgrass Island" is a placeholder. Real place names (Everglades, Flamingo, Shark Valley) are best avoided, like the rest of the map. Alternatives: Cypress Glade, Grassy Key Glades, Gator Hammock.
-2. **Size and spot.** Recommended: an irregular island about 1.4 km across and 2 km north to south (x 820..2230, z -990..-2990, the north-east arm included), about 450 m north of the keys. Bigger means pushing north.
-3. **Airboats.** Recommended yes, rented free at the station (starting cash is $0). Should they have a small reverse for playability, or stay true to life with none?
-4. **Alligators.** Recommended dangerous in the water (lunge, bite and drag) and shy on land. Or ambient only? American crocodiles also live in this kind of place; recommended no (one big reptile reads clearer).
-5. **Marsh walking.** Recommended slow (about 60 %) in sawgrass to make the airboat matter. Or full speed?
-6. **A reason to go (pick any; each is its own small follow-up):** an airboat checkpoint race (the race system), a smuggler's drop at the ruined hunting camp (the smuggling run), a fishing spot at the dock (rod fishing), or a sawgrass fire that Molotovs and the flamethrower can start and that spreads with the wind. The fire is realistic and spectacular but the costliest; guns never start fires, under the existing rule.
-7. **Police.** Patrol boats can't follow into the flats. Leave it a refuge from boat chases, with only the 4-star helicopter reaching it, or add a wildlife-officer airboat later? Recommended: leave it a refuge for now.
+The ruined hunting camp on Gumbo Limbo Hammock is where smugglers work now. It ties the island into the drug-drop smuggling run (`server/src/smuggling.ts`) rather than adding a second economy.
+
+- **The place:**
+  - A sagging stilt shack, a plank dock on the slough, fuel drums, a dead generator and a hand-painted NO TRESPASSING board.
+  - The wreck of an old twin-prop drug plane, half-sunk nose-down in the gator hole beside the camp, tail up and overgrown. It reuses the smuggling run's plane model (`smuggler-plane`) with a weathered, mossy material and broken pieces. No new download beyond what the run already fetches, and only by range.
+  - It's lit at night by an emissive lantern only, not a scene light.
+- **Glade drops:** every third drop in a free-roam room (a parameter of `SmugglingRun`) comes in over the island instead of the sea.
+  - The plane runs low across the marsh by the camp, and the warning banner names "the swamp on Sawgrass Island".
+  - Floaters land on the sawgrass, where they sit on the water's surface. Sinkers go into gator holes and the cypress swamp (1 to 1.5 m down).
+  - Taking them works exactly as at sea (on contact, first to touch wins; nothing new on phones). The difference is how you get there: an airboat is fastest, wading is slow, and swimming means passing the gators.
+  - The police boats can't follow into the flats (the refuge rule below). The carrying star floor still applies, so the 4-star helicopter can reach you, and the land pursuit takes over once you're back in the city.
+- **The buyer at the camp:** for glade drops, the buyer waits in an airboat at the camp dock instead of at a city spot. The run's rules hold: you deal by getting close, and he won't deal while police are on you.
+- **The stash:** a footlocker in the shack holds a smaller cut of cash, which refills 20 minutes after it's taken. Like the heists, it **pays instantly on grab**: you walk up and press interact, with the prompt through `input-hints.ts` and a phone button.
+- **Gators:** three or four alligators keep to the wreck's gator hole and the slough. The camp is the most dangerous place on the island to swim.
+- **Tests (Vitest):**
+  - The drop schedule picks the glade every third drop.
+  - Glade packages land on the bed (floaters at the surface, sinkers on the bottom).
+  - Patrol boats aren't sent past the flat's edge.
+  - The camp buyer deals only for glade drops.
+  - The stash pays and refills.
+  - Zombie rooms have no drops.
+
+#### Follow-ups (the owner liked all of them; after the camp, in this order)
+
+1. **Airboat race:** a checkpoint course from the station dock through the main creek, across the marsh, up the north-east arm and back. It uses the existing race system, airboats only.
+2. **Fishing dock:** rod fishing from the station dock and the creek mouths. Snook and tarpon would be added as new species in `docs/FISH.md`.
+3. **Sawgrass fire:** Molotovs and the flamethrower can light dry sawgrass, and it spreads downwind and burns out to blackened stubble that regrows. Guns never start fires (the existing rule). It's the costliest follow-up (a server fire grid over the marsh, smoke and burn decals within the Low and Medium budgets), so it goes last and gets its own perf check.
+
+#### Owner decisions (2026-12-05: "All of your ideas for Sawgrass Island are good")
+
+1. **Name:** Sawgrass Island.
+2. **Size and spot:** as drawn. An irregular island about 1.4 km across and 2 km north to south (x 820..2230, z -990..-2990, the north-east arm included), about 450 m north of the keys.
+3. **Airboats:** yes, free to rent at the station, with a small reverse (above).
+4. **Alligators:** dangerous in the water (lunge, bite and drag), shy on land. No crocodiles.
+5. **Marsh walking:** slow in the sawgrass (about 60 % of walking speed), so the airboat matters. The boardwalk and trails are full speed.
+6. **Reason to go:** the smuggler's camp first, then the airboat race, the fishing dock and the sawgrass fire as follow-ups.
+7. **Police:** a refuge from police boats for now. Only the 4-star helicopter reaches the island, and there's no wildlife-officer airboat.
+
+Still the owner's call: **when to build.** Nothing is built until the owner says go, and the plan has it start after the keys merge.
 
 ### Isla Larga fixed highway, high bridge and airport interchange (built)
 
@@ -1785,6 +1819,8 @@ Rules every key keeps (tests in `shared/world/cays.test.ts`): no ground above 4.
 The open sea out here is about 59 m deep, so the keys stand on a sandy bank about 9 m down (`shared/world/cay-bank.ts`) that falls away well short of the channel. Each key is a land with an outline and a `relief` (its height function); the physics heightfield, `seabedY`, `carGround` and the client's ground all read that one relief. The client (`client/cays-view.ts`) builds a key's full ground a few rows per frame as the camera nears and draws a coarse proxy squeezed past the far plane otherwise. The map draws the outlines, the trails (dashed) and a place for each key, landing and lookout.
 
 Plan: PR A (built): geography, bank, terrain, colliders, map, shore foam. PR B (built): flora in `client/cays-flora.ts` (scrub thickets as alpha-tested cards baked from Poly Haven's CC0 Shrub 02 by `tools/assets/src/make-cay-scrub.ts`, coconut palms reusing the street palm and its far/distant versions with per-palm LOD, red mangroves on instanced procedural prop roots), landing marks in `client/cays-landing.ts` (red triangle right and green square left coming in, a name sign, the marina lifebuoy), tide pools on bare rock shelves with still water, and the Turtle Rocks snorkel reef (`snorkel` reef site: no hammerheads, eels, octopus, rays or critters there). All flora is drawn only: no colliders. Low at the keys: at most about 362k triangles and 76 draws. PR C (built): the Sunbreak Caves and their cache (below). Then a two-player e2e of the boat-and-foot trip and Low/Medium perf checks at the keys, and a polish pass per key.
+
+Turtle Rocks polish (built): the key is bare weathered ironshore (`barren` on its CayDef: Poly Haven's CC0 Coral Ground 02 at three blended scales in `client/turtle-ground.ts`, small karst knobs in the height field, a grey grit path instead of sand). `shared/world/turtle-rocks.ts` places scanned limestone rocks (four models in `assets/models/cays/rock-*`, Sketchfab CC BY and Poly Haven CC0, drawn instanced by `client/cays-stones.ts` and graded grey in the shader): outcrops along the rocky coast, loose boulders inland, small stones round each tide pool, and the reef's spurs. Stones standing more than 0.45 m get a static cuboid collider, so walkers, swimmers and boats stop on them. The tide pools are ragged sheets with a Fresnel sky reflection and wet rims, not flat discs. The snorkel reef is spur-and-groove (`spurs` on its ReefSite: five rock spurs running in toward the shore, crowned with elkhorn and big heads, sand grooves leading a swimmer back to land). Its palms are six hand-placed, wind-bent ones (CayDef `palms`) with trunk colliders; scrub on barren keys is squatter and sparser. Shared-system touches: an optional `barren`/`palms` on CayDef, `spurs` on ReefSite, and the palm and stone colliders in `shared/physics.ts`. Still open: scrub is walk-through and the camera can end up inside a thicket.
 
 #### Sunbreak Caves (Palm Cay)
 

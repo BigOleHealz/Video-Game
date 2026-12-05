@@ -1,4 +1,4 @@
-import { verticalProfile, VIADUCT_STEP } from '../viaduct';
+import { verticalProfile, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, VIADUCT_STEP } from '../viaduct';
 import { WATER_LEVEL } from '../water';
 import { CROSSING_Z, ISLA_WEST_SHORE } from './isla-larga';
 
@@ -62,6 +62,52 @@ export const girderDepth = (x: number): number => (x >= ANCHOR_PIERS[0] && x <= 
 
 /** Where the parapets end on Isla Larga: once the road is down near the ground, it runs on as the boulevard, open to the avenue. */
 export const PARAPET_END = 4655;
+
+/** The median barrier's half width over all (m): the two decks' inner parapets and the gap closed between them. */
+export const MEDIAN_BARRIER_HALF = MEDIAN / 2 + VIADUCT_BARRIER_WIDTH;
+
+/**
+ * The median barrier's two ends, where traffic meets it head on: off the mainland (eastbound drivers come at it from
+ * the street) and on Isla Larga (westbound drivers come off the boulevard at it). Each has a crash cushion in front of
+ * it, as real highways do: a galvanised, fish-scaled attenuator the barrier's full width with a yellow-and-black nose.
+ * `dir` is the way the cushion points out of the barrier along x.
+ */
+export const MEDIAN_ENDS: readonly { x: number; dir: -1 | 1 }[] = [
+  { x: HIGHWAY_WEST, dir: -1 },
+  { x: PARAPET_END, dir: 1 },
+];
+/** A crash cushion's length along the road and its height (m). */
+export const CUSHION_LENGTH = 4.2;
+export const CUSHION_HEIGHT = 0.85;
+/** The outer parapets' ends on Isla Larga turn down to the road over this length past PARAPET_END (m): no blunt end. */
+export const PARAPET_TAPER = 4;
+
+/**
+ * The crossing's end treatments as convex solids (flat x, y, z lists), shared by the view and the physics so what a
+ * car hits is what's drawn: each median end's crash cushion, and on Isla Larga each outer parapet's sloped end.
+ */
+export function highwayTerminalHulls(): number[][] {
+  const out: number[][] = [];
+  const corners = (pts: [number, number, number][]): number[] => pts.flat();
+  for (const { x, dir } of MEDIAN_ENDS) {
+    const x1 = x + dir * CUSHION_LENGTH;
+    const [h0, h1] = [HIGHWAY_PROFILE(x), HIGHWAY_PROFILE(x1)];
+    const pts: [number, number, number][] = [];
+    for (const [px, h] of [[x, h0], [x1, h1]] as const)
+      for (const z of [CROSSING_Z - MEDIAN_BARRIER_HALF, CROSSING_Z + MEDIAN_BARRIER_HALF]) pts.push([px, h - 0.05, z], [px, h + CUSHION_HEIGHT, z]);
+    out.push(corners(pts));
+  }
+  const x1 = PARAPET_END + PARAPET_TAPER;
+  const [h0, h1] = [HIGHWAY_PROFILE(PARAPET_END), HIGHWAY_PROFILE(x1)];
+  for (const side of [-1, 1]) {
+    const [outer, inner] = [CROSSING_Z + side * (HIGHWAY_WIDTH / 2), CROSSING_Z + side * (HIGHWAY_WIDTH / 2 - VIADUCT_BARRIER_WIDTH)];
+    out.push(corners([
+      [PARAPET_END, h0 - 0.05, outer], [PARAPET_END, h0 - 0.05, inner], [PARAPET_END, h0 + VIADUCT_BARRIER, outer], [PARAPET_END, h0 + VIADUCT_BARRIER, inner],
+      [x1, h1 - 0.05, outer], [x1, h1 - 0.05, inner], [x1, h1 + 0.03, outer], [x1, h1 + 0.03, inner],
+    ]));
+  }
+  return out;
+}
 
 /** Points the viaducts are sampled at (for tests and builders that walk them). */
 export const HIGHWAY_STEP = VIADUCT_STEP;

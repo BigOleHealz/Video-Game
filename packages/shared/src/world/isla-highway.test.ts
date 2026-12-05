@@ -3,6 +3,7 @@ import { TICK_DT } from '../constants';
 import { initPhysics } from '../physics';
 import { Simulation } from '../sim';
 import { CHEETAH, createVehicle } from '../vehicle';
+import { offWheels } from '../tumble';
 import { WATER_LEVEL } from '../water';
 import { viaductColliders } from '../viaduct-physics';
 import { buildLanes, routableLanes } from './lanes';
@@ -10,7 +11,7 @@ import { SEAWALL_OPENINGS, shoreEdges } from './block';
 import { CITY } from './city';
 import { CROSSING_Z, ISLA_ROADS, ISLA_WEST_SHORE } from './isla-larga';
 import {
-  ANCHOR_PIERS, CHANNEL, CREST, EB_Z, girderDepth, highwayStructureColliders, legCollider, PIER_XS, PYLONS, pylonFrame, PYLON_LEG, HIGHWAY_EAST, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_SPEED, HIGHWAY_WEST, HIGHWAY_WIDTH, WB_Z,
+  ANCHOR_PIERS, CHANNEL, CUSHION_LENGTH, highwayTerminalHulls, MEDIAN_BARRIER_HALF, MEDIAN_ENDS, PARAPET_END, CREST, EB_Z, girderDepth, highwayStructureColliders, legCollider, PIER_XS, PYLONS, pylonFrame, PYLON_LEG, HIGHWAY_EAST, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_SPEED, HIGHWAY_WEST, HIGHWAY_WIDTH, WB_Z,
 } from './isla-highway';
 import { HIGHWAY_EB, HIGHWAY_ROAD, HIGHWAY_WB } from './airport-interchange';
 
@@ -154,6 +155,61 @@ describe('the median barrier', () => {
     // Their road faces stay where the carriageways' parapets are drawn.
     expect(eb.z + eb.hz).toBeCloseTo(CROSSING_Z + 0.6 + 0.45, 3);
   });
+});
+
+// The user's report (2026-12-05): at the mainland end the median barrier started as an open, blunt box over a hole to
+// the sea, and their Cheetah ended up stuck nose-down beside it. Under the 1.2 m gap between the decks there was no
+// road (a tumbling car's corner there found the seabed 3 m down, so it tipped in and never settled).
+describe('the median\'s ends', () => {
+  type Ground = { carGround(x: number, z: number): { y: number } };
+  const groundOf = (s: Simulation) => (s as unknown as { physics: Ground }).physics;
+
+  it('has road under every point across both carriageways and the median, end to end', () => {
+    const s = new Simulation(CITY);
+    const p = groundOf(s);
+    const holes: string[] = [];
+    for (let x = HIGHWAY_WEST + 0.5; x < HIGHWAY_EAST; x += 4)
+      for (let u = -HIGHWAY_WIDTH / 2 + 0.05; u < HIGHWAY_WIDTH / 2; u += 0.3) {
+        const y = p.carGround(x, CROSSING_Z + u).y;
+        if (y < HIGHWAY_PROFILE(x) - 0.01) holes.push(`${x.toFixed(1)},${u.toFixed(2)}: ${y.toFixed(2)}`);
+      }
+    s.dispose();
+    expect(holes.slice(0, 5)).toEqual([]);
+  });
+
+  it('puts a crash cushion the barrier\'s full width in front of both ends, and a car driven at it stops at its nose', () => {
+    const hulls = highwayTerminalHulls();
+    for (const { x, dir } of MEDIAN_ENDS) {
+      const cushion = hulls.find((h) => h.some((v, i) => i % 3 === 0 && Math.abs(v - (x + dir * CUSHION_LENGTH)) < 1e-6))!;
+      const zs = cushion.filter((_, i) => i % 3 === 2);
+      expect(Math.min(...zs)).toBeCloseTo(CROSSING_Z - MEDIAN_BARRIER_HALF, 6);
+      expect(Math.max(...zs)).toBeCloseTo(CROSSING_Z + MEDIAN_BARRIER_HALF, 6);
+    }
+    // The parapets' sloped ends on Isla Larga.
+    expect(hulls.filter((h) => h.some((v, i) => i % 3 === 0 && v > PARAPET_END + 1)).length).toBe(3);
+    const run = floorIt(0, CROSSING_Z, -Math.PI / 2, 30 * 6);
+    // Half the Cheetah's length short of the nose: it hit the cushion, not the barrier behind it.
+    expect(Math.max(...run.map((r) => r.x))).toBeLessThan(HIGHWAY_WEST - CUSHION_LENGTH - 1);
+  });
+
+  it('a car tumbling onto the median at the mainland end comes to rest on its wheels or a side, not wedged nose-down', () => {
+    const s = new Simulation(CITY);
+    const p = groundOf(s);
+    // Poses that stuck before the fix: tipped up on its nose or side over the gap, just past the barrier's end.
+    const cases: [number, number, number, number, number][] = [[44, 0, 1.57, 0.9, 0], [44, 0, 0.7, 0, 1.2], [44, -1.2, 0.7, 0, 1.2], [44, 0, 0, -0.8, 0.5]];
+    for (const [x, dz, yaw, pitch, roll] of cases) {
+      const z = CROSSING_Z + dz;
+      s.setVehicle({ ...createVehicle(1, x, z, yaw), pitch, roll, vy: 0, pitchRate: pitch * 2, rollRate: roll * 2 });
+      // Dropped from a little over the deck (setVehicle sets a car down on the road).
+      s.vehicles.get(1)!.y = p.carGround(x, z).y + 1.5;
+      for (let i = 0; i < 30 * 12; i++) s.stepUnoccupied(TICK_DT);
+      const v = s.vehicles.get(1)!;
+      const settled = v.vy === undefined && (!offWheels(v) || (v.pitchRate === 0 && v.rollRate === 0));
+      expect(settled, `from ${[x, dz, yaw, pitch, roll]}: pitch ${v.pitch} roll ${v.roll}`).toBe(true);
+      expect(v.y).toBeGreaterThan(HIGHWAY_PROFILE(v.x) - 1.5);
+    }
+    s.dispose();
+  }, 60_000);
 });
 
 type Solid = ReturnType<typeof highwayStructureColliders>[number];
