@@ -1,3 +1,4 @@
+import { requestControls } from './controls-screen';
 import { LOOK_SENSITIVITY, STICK_RADIUS, type TouchState } from './touch-controls';
 import { layoutKey, SPOTS, visibleButtons, type ButtonId, type LayoutState } from './touch-layout';
 
@@ -247,6 +248,7 @@ export function mountTouchControls(state: TouchState): () => void {
     parent.append(c);
   };
   actions.replaceChildren();
+  chip(actions, 'CONTROLS', '?', () => requestControls());
   chip(actions, 'GRENADE', 'F', () => state.taps.push('KeyF'));
   chip(actions, 'DRONE', 'J', () => state.taps.push('KeyJ'));
   chip(actions, 'BOMB DRONE', 'K', () => state.taps.push('KeyK'));

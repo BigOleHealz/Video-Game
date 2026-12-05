@@ -202,6 +202,9 @@ import { joinTicket, prefetchTicket } from './account';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
+import { ControlsScreen, requestControls } from './controls-screen';
+import { loadControlsHintSeen, saveControlsHintSeen } from './settings';
+import { showControlsHint } from './controls-hint';
 import { PhotoMode } from './photo-mode';
 import { grabFrame } from './photo-capture';
 import { photoShouldEnd } from './photo-camera';
@@ -2503,7 +2506,22 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let ended = false;
   // The menu button opens the settings card (Resume, Leave room); the police switch there is the same one P flips.
   const settings = new SettingsMenu(() => end());
-  const badge = new RoomBadge(() => settings.toggle());
+  const controlsScreen = new ControlsScreen(() => touchUi);
+  const badge = new RoomBadge(() => settings.toggle(), () => requestControls());
+  if (!loadControlsHintSeen()) {
+    saveControlsHintSeen();
+    disposers.push(showControlsHint(touchUi));
+  }
+  settings.addAction({
+    id: 'controls',
+    title: 'Controls',
+    detail: touchUi ? 'Every button, by what you are doing.' : 'Every key and button, by what you are doing. F1 opens it any time.',
+    feature: true,
+    onClick: () => {
+      settings.close();
+      controlsScreen.open();
+    },
+  });
   // Friends (signed-in players): a Friends row in the menu, and invites as a toast whose Join moves us to that room.
   const friendsUi = new InGameFriends({ settings, onJoin: (room) => end(undefined, room), here: () => roomId });
   const policeSwitch = settings.addToggle({
@@ -6125,6 +6143,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Closing the tab or leaving for the menu frees our slot at once; a page being discarded can still resume.
     connection.dispose(leave);
     badge.dispose();
+    controlsScreen.dispose();
     photo.dispose();
     killUi.dispose();
     settings.dispose();
