@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CAY_ISLES, CAYS, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
 import { coverAt } from './cays-view';
-import { floraPlan, mangroveRoots } from './cays-flora';
+import { floraPlan } from './cays-flora';
 
 const segDist = (pts: readonly (readonly [number, number])[], x: number, z: number) => {
   let best = Infinity;
@@ -47,20 +47,11 @@ describe("the keys' flora", () => {
     }
   });
 
-  it('gives Palm Cay its palms and Mangrove Key its mangroves', () => {
+  it('gives Palm Cay the most palms (Mangrove Key\'s red mangroves are mangrove-key-view.ts)', () => {
     const [palm, mangrove, turtle] = plans;
     expect(palm!.plan.palms.length).toBeGreaterThan(mangrove!.plan.palms.length);
     expect(palm!.plan.palms.length).toBeGreaterThan(40);
-    expect(mangrove!.plan.mangroves.length).toBeGreaterThan(100);
-    expect(turtle!.plan.mangroves.length).toBe(0);
     // Turtle Rocks' few palms are its hand-placed ones (where the physics has their trunks).
     expect(turtle!.plan.palms.map((p) => [p.x, p.z])).toEqual(turtle!.c.palms!.map((p) => [p.x, p.z]));
-  });
-
-  it('builds the mangrove roots in at most three vertex buffers', () => {
-    const g = mangroveRoots();
-    expect(g.getAttribute('position').count).toBeGreaterThan(100);
-    expect(Object.keys(g.attributes).length).toBeLessThanOrEqual(3);
-    g.dispose();
   });
 });

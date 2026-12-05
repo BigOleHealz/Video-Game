@@ -27,7 +27,8 @@ import { PARK_STATICS } from './world/lantern-park';
 import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
-import { CAYS, cayNaturalHeight, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { turtleStoneBoxes } from './world/turtle-rocks';
 import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakMesh, sunbreakStand } from './world/sunbreak';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
@@ -251,6 +252,8 @@ export class PhysicsWorld {
   /** The Sunbreak Caves under Palm Cay (world/sunbreak.ts), where the layout has the key: walls, and the floor (ground). */
   private readonly sunbreakLand: Land | undefined;
   private sunbreak: { walls: RAPIER.Collider; floor: RAPIER.Collider } | null = null;
+  /** Mangrove Key, where the layout has it: its overlook's deck and stair are stood on through slopeAt. */
+  private readonly mangroveLand: Land | undefined;
   private swimController: RAPIER.KinematicCharacterController;
   /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
   private skateRails = new Set<number>();
@@ -360,6 +363,16 @@ export class PhysicsWorld {
     this.lands = layout.lands;
     this.reliefs = layout.lands.filter((l) => l.relief && l.outline);
     this.sunbreakLand = this.reliefs.find((l) => l.name === PALM_CAY.name);
+    // Mangrove Key's red mangroves (a cylinder round each trunk and its roots' heart: walkers, swimmers and boats go
+    // round them), and its overlook's deck, stair and rails (world/mangrove-key.ts), where the layout has the key.
+    this.mangroveLand = this.reliefs.find((l) => l.name === MANGROVE_KEY.name);
+    if (this.mangroveLand) {
+      for (const t of mangroveCores()) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.halfHeight, t.radius).setTranslation(t.x, t.y, t.z));
+      for (const b of overlookStatics()) {
+        const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+        if (b.ground) this.ground.add(collider.handle);
+      }
+    }
     // The edge of the sea: invisible walls far out on the water, for swimmers and boats, from below the deepest seabed
     // to well over a boat. And the fence round the pocket rooms south of the mainland (the client marks it with buoys).
     {
@@ -720,6 +733,10 @@ export class PhysicsWorld {
       if (l === this.sunbreakLand) {
         const cave = sunbreakStand(x, z, ref, naturalPalm);
         if (cave !== undefined) return cave;
+      }
+      if (l === this.mangroveLand) {
+        const deck = overlookStand(x, z, ref);
+        if (deck !== undefined) return deck;
       }
       const y = isleFieldAt(isleField(l), x, z);
       if (y !== undefined) return y;
