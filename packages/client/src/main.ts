@@ -212,7 +212,7 @@ import { KillCam, killCamShot } from './kill-cam';
 import { KillCamUi } from './kill-cam-ui';
 import { InGameFriends } from './friends-ingame';
 import { showCredits } from './credits';
-import { loadPolicePreference, policeSyncPress, savePolicePreference, loadKillCamPreference, saveKillCamPreference } from './settings';
+import { loadPolicePreference, policeSyncPress, savePolicePreference, loadKillCamPreference, saveKillCamPreference, killCamAllowed } from './settings';
 import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
 import { FrameGuard, type FrameError } from './frame-guard';
 import { SCREEN_ONLY_LAYER } from './screen-only';
@@ -2605,11 +2605,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const killUi = new KillCamUi(touchUi);
   /** The replay is on screen (the buffer is held and the HUD hidden): the next frame without one lets go. */
   let killShown = false;
-  let killCamOn = loadKillCamPreference() ?? true;
+  /** The kill cam is off for everyone until it is reworked (docs/PLAN.md, "Kill cam: parked"): `?killcam` brings it back for testing. */
+  const killCamEnabled = killCamAllowed(location.search);
+  let killCamOn = killCamEnabled && (loadKillCamPreference() ?? true);
   const killEye = new THREE.Vector3();
   const killLook = new THREE.Vector3();
   const killOut = new THREE.Vector3();
-  const killSwitch = settings.addToggle({
+  const killSwitch = killCamEnabled ? settings.addToggle({
     id: 'killcam',
     title: 'Kill cam',
     detail: 'After you die, replay your last seconds from behind you and see who did it.',
@@ -2619,10 +2621,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       killSwitch.set(on);
       if (!on) killCam.cancel();
     },
-  });
+  }) : { set: () => {} };
   killSwitch.set(killCamOn);
   /** Whether the player has never chosen: a Zombie Survival room (deaths come in bunches) then starts with it off. */
-  const killCamUnchosen = loadKillCamPreference() === null;
+  const killCamUnchosen = killCamEnabled && loadKillCamPreference() === null;
   /** Whether the server has the police against us, as the last snapshot showed (they start off). */
   let policeOn = false;
   /** Whether this player's saved choice has been carried to the server yet (once per join). */
