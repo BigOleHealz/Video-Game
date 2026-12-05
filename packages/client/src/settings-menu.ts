@@ -6,6 +6,7 @@ const CSS = `.sm{position:fixed;inset:0;z-index:30;display:none;align-items:cent
 .sm-head span{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.55}
 .sm-rows{display:flex;flex-direction:column;gap:8px}
 .sm-row{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:12px 14px;border:0;border-radius:14px;background:rgba(255,255,255,.06);color:inherit;font:inherit;text-align:left;cursor:pointer;touch-action:manipulation}
+.sm-row.feature{background:linear-gradient(90deg,rgba(255,122,46,.28),rgba(255,92,140,.24));border:1px solid rgba(255,122,46,.55)}
 .sm-row:disabled{cursor:default;opacity:.5}
 .sm-row:focus-visible{outline:2px solid #ffd27a;outline-offset:2px}
 .sm-text{flex:1;min-width:0}
@@ -106,10 +107,10 @@ export class SettingsMenu {
   }
 
   /** A plain row that does something when tapped (opens a screen), shown after the toggles. */
-  addAction(spec: { id: string; title: string; detail: string; onClick(): void }): void {
+  addAction(spec: { id: string; title: string; detail: string; onClick(): void; /** Top of the card, in the accent colour (Controls). */ feature?: boolean }): void {
     const row = document.createElement('button');
     row.type = 'button';
-    row.className = 'sm-row';
+    row.className = spec.feature ? 'sm-row feature' : 'sm-row';
     row.dataset.setting = spec.id;
     const text = document.createElement('span');
     text.className = 'sm-text';
@@ -124,7 +125,8 @@ export class SettingsMenu {
     chev.style.display = 'block';
     row.append(text, chev);
     row.addEventListener('click', spec.onClick);
-    this.rows.append(row);
+    if (spec.feature) this.rows.prepend(row);
+    else this.rows.append(row);
   }
 
   addToggle(spec: ToggleSpec): ToggleHandle {

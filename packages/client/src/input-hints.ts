@@ -20,7 +20,7 @@ export const HINTS = {
   grenade: { key: 'F', touch: 'GRENADE' },
   fire: { key: 'click', touch: 'FIRE' },
   rockets: { key: 'right-click', touch: 'ROCKETS' },
-  /** Aiming out of a vehicle's window: on a phone FIRE aims and shoots at once. */
+  /** Aiming out of a vehicle's window: a tap toggles it, a hold aims while held. On a phone SHOOT aims and fires at once. */
   aim: { key: 'right-click', touch: 'FIRE' },
   reload: { key: 'R', touch: 'RELOAD' },
   pass: { key: 'R', touch: 'PASS' },

@@ -6,7 +6,7 @@ const CSS = `
 .gr-desk{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 84px);transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:6px;max-width:calc(100vw - 24px)}
 .gr-title{background:rgba(6,22,30,.74);border:1px solid rgba(143,216,232,.6);border-radius:999px;padding:8px 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .gr-toggle{position:absolute;right:calc(env(safe-area-inset-right) + 14px);top:calc(env(safe-area-inset-top) + 96px);display:none;flex-direction:column;align-items:flex-end;gap:6px}
-.gr-toggle.touch{top:calc(env(safe-area-inset-top,0px) + 85px)}
+.gr-toggle.touch{display:none!important}
 .gr-toggle.touch button{min-height:34px;padding:2px 10px;font-size:12px}
 .gr-toggle button{background:rgba(6,22,30,.72);color:#8fd8e8;border:1px solid rgba(143,216,232,.5)}
 .gr-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 52px);transform:translateX(-50%);background:rgba(6,22,30,.78);border-radius:10px;padding:6px 12px;display:none}
