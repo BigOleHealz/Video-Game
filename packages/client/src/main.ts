@@ -108,7 +108,7 @@ import { distanceToBounds } from './casa-luma-view';
 import { PalazzoMareView } from './palazzo-mare-view';
 import { EstateUi } from './estate-ui';
 import { SkydiveUi } from './skydive-ui';
-import { SkydiveView, nearestCourse } from './skydive-view';
+import { SkydiveView } from './skydive-view';
 import { StuntRampsView } from './stunt-ramps-view';
 import type { StuntEventMessage } from '@game/shared';
 import { StuntUi } from './stunt-ui';
@@ -6070,7 +6070,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       input.touch.jumpLabel = hoopRole === 'defence' ? 'BLOCK' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, predictor.state.y);
       skydiveView.frame(predictor.state.x, predictor.state.y, predictor.state.z);
-      skydiveUi.frame(estimatedTick, nearestCourse(predictor.state.x, predictor.state.y, predictor.state.z, 120));
+      skydiveUi.frame(estimatedTick);
       zombieUi.frame(estimatedTick);
       raceUi.frame(estimatedTick);
       zombieUi.shopFrame(predictor.state.x, predictor.state.z, !car && !predictor.state.down, selfSnap?.owned ?? 0, selfSnap?.weapon ?? 0);
