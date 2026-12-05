@@ -271,6 +271,9 @@ import { Ragdolls, type Mode } from './ragdoll/ragdolls';
 import { BreakableWallsView, type WallLook } from './breakable-walls-view';
 import { downloadWorld, setupOfflineCache } from './offline/register';
 
+/** How far over the sea (m) a car's floor is watched for a splash: a fast fall covers this in a few frames. */
+const CAR_SPLASH_WATCH = 6;
+
 /**
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
  * though from the water or the air every bed and cleat in the bay is in view.
@@ -4568,6 +4571,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       // Every car's body: on the road's tilt, or carrying its take-off angle through the air off a raised leaf.
       airTilt.update(carPoses, frameDt);
+      // Off a deck or a seawall into deep water: a splash as big and hard as it went in, white water, bubbles as it
+      // sinks (the aircraft's ditching effects). Only near the surface (the tracker sees it come down the last few
+      // metres) and only where it's deep, so driving through the shallows off a beach doesn't splash every wave.
+      for (const c of carPoses) {
+        if (c.y < WATER_LEVEL + CAR_SPLASH_WATCH && seabedY(layout.lands, c.x, c.z) < WATER_LEVEL - 1)
+          fx.ditch(c.id, c.x, c.y, c.z, c.yaw, CHEETAH.halfLength, CHEETAH.halfWidth, !onLandOrWall(layout.lands, c.x, c.z), frameDt * debug.fxSpeed);
+      }
       // In the water the camera follows the swimmer's head, not a standing height.
       const drawnY = self.ride || ownAir >= 0 || isFalling(self) ? previousY + (self.y - previousY) * Math.min(1, accumulator / TICK_DT) : self.y;
       if (self.ride || isFalling(self)) avatar.position.y = drawnY;
