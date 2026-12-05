@@ -1761,6 +1761,260 @@ The airport is a single spur off the highway, so the textbook answer is a trumpe
 1. **Cheetah top speed.** The brief says 200 mph (89.4 m/s), but it's 123 mph today. Recommended: raise it to 200 mph, with power to match, so the bridge run means what the brief says. City handling below 120 mph is unchanged, police stay well below it, and the swept collisions above cover the new speed.
 2. **Isla Larga's position.** This plan reads "shorten by 0.75 mi" as moving the island west to x 4593 and keeping the channel near the middle (x 2400..2600).
 
+### Battleships (spec only: not built until the owner says go)
+
+The owner asked on 2026-12-05: "Are we going to be able to add battleships now?" Yes. The sea now runs 4.6 km east to Isla Larga, and the cruise channel under the high bridge (x 2400..2600) is held at least 15 m deep and 80.9 m clear, so a warship has room to sail, turn and pass the bridge. This section specs one battleship and one destroyer in Free Roam, crewed by players. Nothing here is built until the owner says go.
+
+**Standing rule (owner, 2026-12-05): download, don't build.** Every model, sound and piece of code below is an existing open-source or Creative Commons asset named with its licence and URL. We author only the glue (handling, seats, netcode) and anything no one has published. Each asset goes in `CREDITS.md` and `pnpm assets:credits`.
+
+#### What the player gets
+
+- **The battleship *Bayonne*** (working name; the model is an Iowa-class, 270 m). It lies at anchor east of the channel and south of the highway, about (3300, 300), bow west. It has three triple 16-inch turrets, 5-inch secondary mounts and two Phalanx close-in guns.
+- **The destroyer *Calloway*** (working name; an Arleigh Burke-class, 154 m). It lies at anchor north of the highway, about (3300, -450). It's faster and turns tighter, with a 5-inch gun and one Phalanx. It's the smaller, cheaper ship, and it's built first (see phases).
+- **One of each per Free Roam room** (a `Room` option `warships`, default `['battleship', 'destroyer']`). Both are free to take, like the military base's vehicles. Each respawns at its anchorage 10 minutes after it sinks (the building rebuild timer), or 5 minutes after it's abandoned away from its anchorage.
+- **The anchorages are confirmed against the seabed in phase 1.** The hull, keel and a 300 m swing circle must be in deep water. Neither anchorage is in the channel strip.
+- **Not an aircraft carrier.** A carrier was advised against earlier (a 330 m deck with aircraft on it is the size of a city block, and landing jets on a moving deck is its own project). The battleship's fantail and the destroyer's helipad do take a helicopter while the ship is at anchor (see below).
+
+#### Seats and crew stations
+
+Seats go through the existing vehicle seat path (`shared/seats.ts`), picked with the number keys like the Black Hawk (PR #464). Seat counts come from the ship, never from a player count. Every station that has a gun aims with the mouse and the camera, as the tank and the Black Hawk door guns do.
+
+| Seat | Battleship | Destroyer | What it does |
+| --- | --- | --- | --- |
+| 1 | Helm (bridge) | Helm | Engine telegraph, rudder, horn, searchlight. |
+| 2 | Main battery | 5-inch gun | Battleship: one gunner aims all three 16-inch turrets together. Each turret slews toward the aim at its real rate, within its real arc: the aft turret can't fire forward past the superstructure. The gunner fires a turret's three guns, or holds fire to fire a full salvo of every turret that bears. A rangefinder view shows the range, and a landing marker shows the fall of shot (the mortar's marker, PR #494). |
+| 3 | 5-inch secondary | Phalanx | Battleship: the twin 5-inch mounts on the side the aim is on. Flat, fast shells, a proximity fuse against aircraft. Destroyer: the Phalanx. |
+| 4, 5 | Phalanx port, starboard | Riders | A 20 mm Gatling with tracers. It hits aircraft, drones, boats and people, and shoots down incoming rockets and missiles: a rocket or missile crossing the stream has a set chance per tick to burst early. |
+| 6 to 8 | Riders on the bridge wings | Riders | Standing at the rail. They can use window weapons (the drive-by set) and are exposed to fire. |
+
+- **Getting aboard.**
+  - From the water: an accommodation ladder hangs on the starboard quarter. Swim to its foot and press the interact control to climb it onto the deck.
+  - From a boat: bring the boat alongside within 4 m of the ladder.
+  - From the deck: walk to a station and press the interact control to take the nearest free seat.
+  - Leaving a seat puts you on deck beside it. If the ship is under way, leaving puts you in the water off the quarter instead, because walking on a moving deck isn't in the first build (see the open questions).
+- **Walking the deck at anchor.** When a ship is stopped (under 0.3 m/s for 3 s), its deck becomes a static walkable collider set: a few dozen cuboids for the decks, turret roofs and superstructure, built from the model's coarse hull. Players can walk around, and a Black Hawk or Apache can land on the fantail or helipad. When the ship gets under way, anyone on deck and not seated is moved to the nearest free rider seat, or into the water if every seat is taken. A landed helicopter is carried along, seated like a rider; its rotor stops.
+
+**Controls.**
+
+| Station | Desktop | Phone |
+| --- | --- | --- |
+| Helm | W and S step the engine telegraph (Back full, Back half, Stop, Ahead slow, Ahead half, Ahead full, Flank) and it stays where you leave it. A and D move the rudder, which holds its angle; centring it is a tap of the opposite key past amidships. The car horn key sounds the horn. The light key works the searchlight. The camera orbits. | The left floating joystick: a flick up or down steps the telegraph, and left or right holds the rudder. Buttons: HORN, LIGHT, SEAT, EXIT. Drag the right half to orbit the camera. |
+| Gun stations | The mouse aims. Click fires; hold to fire a salvo (main battery) or for a sustained burst (Phalanx). Right-click toggles the rangefinder or scope view. | Drag the right half to aim. Buttons: FIRE, ZOOM (the sniper's scope button), SEAT, EXIT. |
+| Riders | As a car passenger. | As a car passenger. |
+
+- **Prompts and seats:** every prompt goes through `input-hints.ts` (`pressHint` and the rest), never a raw key name. SEAT on a phone cycles through the free stations, and the seat panel (`seat-hud.ts`) lists them on desktop.
+- **The helm's HUD** shows a telegraph dial, the rudder angle, speed in knots and the depth under the keel. The depth readout turns amber under 3 m and red under 1 m.
+
+#### Handling, buoyancy and draft
+
+A new handling model, `shared/warship.ts`, sits beside `boat.ts`, `sub.ts` and `heli.ts`. It's hand-tuned like the rest of our vehicles (the PLAN's stack choice): it is not a rigid-body buoyancy simulation, and it runs the same on the server and in the helm's prediction. These are game speeds: about 80% of the real ones, so the sea still feels big and a ship can't cross it in a minute.
+
+| | Battleship (Iowa) | Destroyer (Arleigh Burke) |
+| --- | --- | --- |
+| Length, beam | 270 m, 33 m | 154 m, 20 m |
+| Draught (keel under the waterline) | 11.0 m | 9.4 m |
+| Air draft (highest mast over the waterline) | about 50 m (measured from the model) | about 45 m (measured from the model) |
+| Top speed (Flank) | 14 m/s (27 kn; the real ship made 33 kn) | 15 m/s (29 kn; the real ship makes 30+ kn) |
+| Astern | 5 m/s | 6 m/s |
+| Zero to full speed | about 70 s | about 40 s |
+| Full speed to a stop | about 450 m, rudder still biting | about 250 m |
+| Turning circle at full speed | about 700 m across | about 450 m across |
+| Heel in a hard turn | up to 4° | up to 6° |
+
+- **Inertia is the feel.** The telegraph sets the target speed, and the hull gets there slowly. The rudder's bite scales with water flow over it, as in `boat.ts` (`rudder`, `flow`), so a stopped ship barely turns. Bow thrusters turn it slowly on the spot, at about 0.5°/s, so a player isn't stuck after running aground.
+- **Buoyancy is visual only.** The bay's swell is small next to a 270 m hull, so the server keeps the hull level at the waterline. On the client:
+  - Heave, pitch and roll come from sampling the water's height (`bay-water` `heightAt`) at eight points along the hull and fitting a plane, then low-passing it hard. It's the same idea as the boats, with a slower response.
+  - Trim and heel from speed and turning come from the handling model, as `trim` and `heel` do for boats.
+  - Flooding (see damage) adds list and trim on the server. That's the only attitude the server owns, because it changes where the guns point and where the deck is.
+- **Open-source code worth reusing:**
+  - **Habrador, "Unity Boat physics Tutorial"** (MIT; https://github.com/Habrador/Unity-Boat-physics-Tutorial), from Jacques Kerner's Game Developer article "Water interaction model for boats in video games". It works out the submerged part of each hull triangle, then buoyancy, slamming and resistance forces. We port only its submerged-area and centre-of-buoyancy step, in TypeScript and offline: it bakes a list-and-trim table per flooding state for the sinking model, so nothing runs per tick. Check the repo's LICENSE file before porting.
+  - **Tearth, "Real-Ship-Physics"** (Apache-2.0; https://github.com/Tearth/Real-Ship-Physics): a voxel buoyancy prototype in Unity. Read it for reference only.
+  - No maintained three.js or Rapier buoyancy library exists: Rapier has no built-in buoyancy, and three.js has only demos. So the glue is ours.
+- **Draught against the map.** The ship runs aground wherever the seabed under the bow, midships or stern is shallower than its keel plus 1 m (`seabedY` and `deepSeabedY`, plus the keys bank's and the glade's beds once they're built).
+  - **The city shelf** (`FLOOR_DEPTH` 9 m) and the **keys bank** (`cay-bank.ts`, 9 m) both stop both ships. A battleship grounds about 60 m before the bank's edge, so Palm Cay, Mangrove Key and Turtle Rocks are safe from being rammed. Both ships can still shell them, within the damage rules below.
+  - **The planned sawgrass glade** (under 2 m) is far too shallow for either ship. Its entry channel must not be dredged deep enough for them.
+  - **The bay inside the causeway and the drawbridge** is shallow too, so warships can't enter it. That keeps them out of the drawbridge's logic.
+  - **The cruise channel** (15 m at reserved low water) leaves the battleship 4 m under the keel and the destroyer 5.6 m. It is the only way north and south under the highway (next section).
+- **Grounding:**
+  - Under 2 m/s it's a stop with a scraping groan and no damage.
+  - Faster, the hull takes damage scaled by the square of the speed, and the ship stops dead.
+  - Astern or the bow thrusters get it off. It is never stuck for good: after 20 s stopped on the bottom with the helm working, the server lets it slide back 10 m into deep water.
+
+#### The Isla Larga bridge
+
+- **The channel span is clear.** It has 80.9 m of air over reserved high water across x 2400..2600, against an air draft of about 50 m (battleship) or 45 m (destroyer). Both pass with 30 m to spare. Phase 1 adds both hulls to the existing reference-vessel sweep test (362 m long, 72 m air draft), which already proves the channel clear.
+- **The approaches are not clear.** Their deck is lower (+34.5 at x 1200, rising to the crest), and they stand on hammerhead piers every 60 m. The rule is general rather than a no-go zone:
+  - A hull collides with every pier and pylon cuboid (`ViaductIndex`) as a swept oriented box. At 14 m/s a ship moves 0.47 m a tick, so a swept test catches it.
+  - Its air draft is tested against the girder's soffit (`HIGHWAY_PROFILE(x) - girderDepth(x)`) wherever its masts pass under the deck.
+  - Masts that don't clear the soffit hit it. The ship stops with mast damage (the mast model is shown bent, and the ship carries on), and the bridge takes no damage.
+  - **The bridge itself is indestructible to warships**, as it is to everything else today.
+- **Bridge piers and pylons stop a ship dead.** They take no damage, and the hull takes ramming damage.
+
+#### Guns, damage to the world, and the HIMARS rule
+
+Big guns must be fun without letting one player erase the city from across the sea. The owner's HIMARS rule (DESTRUCTION.md, decision 6) is the precedent, and it carries over exactly.
+
+| Weapon | Range | Flight | Blast | Reload |
+| --- | --- | --- | --- | --- |
+| 16-inch (main battery) | 2.5 km | A ballistic lob like the HIMARS's (`HIMARS_GRAVITY`, game-scaled speed so 2.5 km takes about 6 s), with a visible shell, smoke trail and whistle | One HIMARS rocket's (`HIMARS_REACH`, `HIMARS_POWER`, and the delay fuse that guts two storeys under a roof hit, `himarsBurst`) | 30 s per turret (the real Iowa's rate) |
+| 5-inch (secondary and the destroyer's gun) | 1.5 km | Flat and fast, like the tank's shell | The tank shell's | 3 s per mount |
+| Phalanx 20 mm | 600 m | Tracer rounds (`gun-rounds.ts`) | Bullets: no building damage | Bursts, with an overheat bar |
+
+- **One 16-inch shell makes a big hole but never takes down a whole building**, the HIMARS rocket's rule, checked by a test that sweeps every destructible building as `server/src/himars.test.ts` does.
+- **A full nine-gun salvo on one building** is one and a half HIMARS salvos. That can bring down a low-rise building, as two HIMARS salvos can now. Then the turrets reload for 30 s.
+- **Protected buildings stay protected:** the casino, the military base, the bridge and every building already marked protected. A shell landing on them makes a blast and scorch, and nothing breaks.
+- **Ammunition limits a rampage.** The battleship carries 27 main-battery shells, three full salvos. It re-arms at its anchorage: stop within 100 m of the buoy for 60 s. The 5-inch and Phalanx have unlimited ammunition. So the battleship has a rhythm: run in, fire three salvos, and go back to reload while players chase it.
+- **Water hits** throw a tall white plume, using the existing missile water plunge (PR #419) at a larger scale. Shells that land in the sea do nothing else.
+- **Glass:** windows within the blast break as they do for any explosion. The casino's glass stays unbreakable.
+- **Gunfire never starts fires** (the owner's rule). Building fires start only where the existing blast rules already start them.
+
+**Police and heat.** Police are per player and off by default (P), as now. With police on:
+- A shell that lands on land, or a hit on a person or a police unit, sets heat to at least 4 stars. Firing at an empty sea doesn't.
+- **Police boats** (RHIBs) come out at 3+ stars and shoot at exposed crew: riders, gunners in the open and the Phalanx seats. The helm and the turret crews are under armour and immune to small arms.
+- **The police helicopter** comes at 4+ stars.
+- Police can't sink a battleship, and that's deliberate: the counter to a warship is other players. RPGs, the Apache's rockets, the F-35B's missiles, the HIMARS, C4 on the hull and the other warship can all sink one.
+- In zombie rooms, warships are an open question.
+
+#### Damage and sinking
+
+- **Health, in units players know:**
+  - The battleship takes about 40 RPG hits, or 12 of its own 16-inch shells. The destroyer takes about 15 RPG hits, or 5 shells.
+  - C4 on the hull at the waterline counts double, aircraft missiles count about 3 RPGs each, and a HIMARS rocket counts as a 16-inch shell.
+  - Bullets and the Phalanx do nothing to the hull.
+  - Ramming small boats crushes them, occupants included, as the tank crushes cars (`crush.ts`). The warship takes nothing from a small boat, and takes collision damage from the other warship.
+- **Three zones** (bow, midships and stern) each track their own damage and flood:
+  - Flooding adds trim toward that end and list toward the side that was hit (from the baked table in the buoyancy section).
+  - Flooding slows the ship: top speed drops by 40% with two flooded zones.
+  - The guns of a flooded zone keep working until it's under.
+  - Visible damage: scorch decals and holes at the hit points (client-only, seeded like building debris), smoke from the flooded zones, and fires on deck capped at 4 emitters per ship.
+- **Sinking.** At zero health the ship sinks over about 90 s:
+  1. It settles by the more-flooded end, lists, and rolls in the last 20 s.
+  2. Then it slides under, with an air-burst and spray as it goes.
+  3. Everyone aboard is dropped into the water as swimmers at their seat's position.
+  4. Nearby boats are pushed away by a surge.
+- **The wreck rests on the seabed for 10 minutes** as a temporary dive site: the same LOD1 model with a burnt material, no interiors and coarse collision only. Then it clears, and a fresh ship appears at the anchorage. A wreck in the cruise channel clears in 2 minutes, so the channel never stays blocked.
+- **Kill credit and bounties** go to whoever did the most damage, as for vehicles today.
+
+#### Netcode
+
+- **New vehicle models:** `VehicleModel.Battleship` (12) and `VehicleModel.Destroyer` (13), in the one `VehicleState`.
+- **Prediction:** the helm predicts the ship as boats are predicted. Everyone else sees it interpolated. A 270 m hull moving 14 m/s needs no special smoothing, but any position error is blended out over a longer time (1.5 s), because a snap on something that big is very visible.
+- **Aim on the wire:** the tank's `turret` and `gun` fields carry the main battery's aim. The battleship adds two more aim pairs (secondary, and Phalanx port and starboard), written only for model 12 and 13 vehicles. That's about 8 bytes a ship, and no strings (online-ready rule 6).
+- **Shells** use the existing rocket path, with a new `RocketKind` for the 16-inch and the tank's shell kind for the 5-inch. The Phalanx uses the existing gun-round tracers.
+- **Distance:** if the snapshot culls vehicles by distance, warships get a 3 km radius, because they're visible from that far. Past 600 m they're sent every 4th snapshot.
+- **Versioning:** a protocol bump with round-trip tests in `shared/net`.
+- **Tests:** a Playwright test with two clients. One takes the helm and sails through the channel; the other rides on the bridge wing and sees the same position and heading with no snapback. Then the second client takes seat 2 and fires, and both see the shell land in the same place. The PR gets the `full-ci` label.
+
+#### Server cost (0.5 CPU Render Starter)
+
+The tick has about 16 ms of CPU, with a mean target under 4 ms. Warships are cheap if they sleep:
+
+- **At anchor with nobody near, a ship costs nothing:** no step, and its colliders are static.
+- **Under way, one ship costs about 0.05 ms a tick:**
+  - The handling math.
+  - Three seabed samples (bow, midships, stern).
+  - One swept-box query against the viaduct index.
+  - Oriented-box tests against nearby hulls (boats in a 300 m radius, from the existing boat list).
+- **Shells:** at most 27 main shells and a few 5-inch shells in flight at once, on the existing rocket step. Their cost is the impacts: each 16-inch impact costs what a HIMARS rocket impact costs now, and that is already measured.
+- **Deck colliders:** a few dozen cuboids, created and removed through the room's disposal path when a ship stops and starts (online-ready rule 2).
+- **Memory:** under 1 MB per room. The server holds coarse hull boxes, never the model.
+- **Measure before merging:** each phase runs `pnpm perf:server` with both ships under way and firing, and records the numbers here. If the mean tick grows by more than 0.2 ms, the phase cuts back before it merges.
+
+#### Assets (downloaded, not authored)
+
+All four models below were downloaded through the Sketchfab API on 2026-12-05 with the owner's `SKETCHFAB_API_TOKEN` (search works without it, downloading needs it). They're saved in the project files under `battleships/candidates/`, with a render of each in `battleships/candidates-sheet.png`. All are CC BY 4.0: credit the author in `CREDITS.md`.
+
+| Use | Model | Author, licence | Triangles, file | Notes |
+| --- | --- | --- | --- | --- |
+| **Battleship, first choice** | [USS New Jersey BB-62](https://sketchfab.com/3d-models/uss-new-jersey-bb-62-a15fd7f36eda4be28f2b3b6d7ccb10d0) | hrd4588, CC BY | 94k, 16 meshes, 11 materials, 9 textures, 6.7 MB GLB | An Iowa-class in its 1980s fit, with a teak deck, boot-topping and a grey hull. The best look of the four. Its scale is off (181 units long), so scale it to 270 m. The three turrets are separate meshes, ready to slew. |
+| Battleship, fallback | [Lowpoly USS Missouri (BB-63)](https://sketchfab.com/3d-models/lowpoly-uss-missouri-bb63-c30eb462b4cb4e2d820f27ece4ecf0c7) | S1Priv, CC BY | 110k, 32 meshes, 27 materials, 8.8 MB | Flatter textures, more materials to merge. |
+| Battleship, detail source | [USS Missouri (BB-63) 1991](https://sketchfab.com/3d-models/uss-missouri-bb-63-1991-ec23c03e8c4d4e74925117ff88dde598) | lxyun_2, CC BY | 1.48M, 102 MB GLB | Far too heavy to ship. It's useful only to bake normal maps onto the New Jersey's hull if it reads flat up close. Not downloaded yet. |
+| **Destroyer, first choice** | [1:1 Low poly US Navy DDG-51 USS Arleigh Burke](https://sketchfab.com/3d-models/11-low-poly-us-navy-ddg-51-uss-arleigh-burke-17be09c31c6047e4a5969b68c29eba03) | WTigerTw, CC BY | 49k, 6 meshes, 5 materials, 14 textures, 4.7 MB | Made as a game asset (for Cities: Skylines) and already at true scale (153.8 m). Realistic paint, hull numbers, helipad. |
+| Destroyer, fallback | [USS Jack H. Lucas DDG-125](https://sketchfab.com/3d-models/uss-jack-h-lucas-ddg-125-1c9229b49915454c8ff22605f8cc7b66) | hrd4588, CC BY | 80k, 22 meshes, 10.3 MB | Lighter grey, exported in centimetres. |
+
+Rejected models:
+- World of Warships rips ("USS Missouri (World of Warships)", "Iowa class battleship world of warships"): their CC BY tag doesn't cover the game's art.
+- Non-commercial licences (outpiston's USS Iowa and USS Missouri): NC rules out a paid game.
+- Fictional designs (Planetrix23's "Missouri FBX", "Thomas G. Kelley").
+
+**Sounds.** freesound.org itself is blocked from cloud threads, but the LAION Freesound mirror on Hugging Face is readable with range reads (the route used for the tank and F-35B audio, `CREDITS.md`). Each clip below is fetched there if it's in the mirror. If it isn't, the owner downloads it on their computer.
+
+| Sound | Candidate | Licence | Notes |
+| --- | --- | --- | --- |
+| Ship's horn | ["Ship horn" by inchadney](https://freesound.org/s/157284) | CC BY 4.0 | A real ship's horn in fog. Trim it to one long blast. |
+| Ship's horn, alternative | ["Foghorn" by digifishmusic](https://freesound.org/s/276568) | Check on the page | A ship's horn about 200 m off, in a harbour. Its far-field tail suits hearing a warship from shore. |
+| 16-inch and 5-inch gunfire | US Navy footage on DVIDS (dvidshub.net) of Iowa-class 16-inch firing and Mk 45 5-inch firing | Public domain (US federal work) | The only genuine big-naval-gun recordings we found that are free. DVIDS is blocked from the cloud, so the owner downloads the source videos, then a thread cuts and credits the clips. Fallback: the tank cannon's existing recording, pitched down and layered with the existing "Cannon explosion sound 2" (SamsterBirdies, already credited). |
+| Shell impacts, water plumes | The existing explosion and missile-plunge sets | Already credited | Reuse, scaled. |
+| Phalanx | The M61A2 minigun clip by Seidhepriest already in `CREDITS.md` (CC0) | CC0 | The Phalanx is an M61 Gatling, so it's the right gun. |
+| Engine room, bow wash | Search the LAION mirror for ship turbine or engine room loops and bow wash, CC0 or CC BY | | To be found in phase 3. |
+
+Rejected sounds:
+- OpenGameArt's "Tiny naval battle sounds set" (CC0): its sources are disputed in its own comments.
+- "Battle at Sea" (CC0): age-of-sail cannon, not modern guns.
+- OpenGameArt is also blocked from the cloud.
+
+#### Look and performance (never raise a budget)
+
+- **Realistic, not toy-like.**
+  - Real models with 2k KTX2 textures and weathered haze grey.
+  - Waterline foam and a bow wave from the existing water hull mask (`water/hull-mask.ts`, so the sea never draws inside the hull), scaled up, and a long white wake.
+  - A heat shimmer over the funnels, which reads the frame and so must use `screenOnly()` (repo trap).
+  - Muzzle blast: a big flash, a pressure ring on the water and a smoke cloud that drifts.
+  - No phase is done until it's checked in the real game with screenshots: from a boat, from the bridge, from shore, from the air, and the main battery firing.
+- **Lazy-loaded, never in the first download.** Medium's first download has about 0.65 MB of headroom, so it's unchanged:
+  - Each ship's model loads when the camera comes within 2.5 km of it.
+  - Until then, and past that range, the ship is drawn as a code-built silhouette proxy: about 300 triangles, one draw, the hull and superstructure's outline in grey, squeezed past the far plane like the far islands.
+- **LODs** come from the pipeline (`meshoptimizer` simplify and `sloppy-lod.ts`):
+  - LOD0: about 60k triangles for the battleship and 35k for the destroyer, within 250 m, on Medium and High only.
+  - LOD1: about 15k and 9k, to 800 m.
+  - LOD2: about 3k and 2k, to 2.5 km.
+  - The proxy past that.
+  - Low never draws LOD0. Its worst case near a ship is LOD1 at 15k.
+- **Low triangles at spawn (under 800k, already about 719 to 810k and noisy):**
+  - From spawn both ships are about 3.3 km away, so they draw as proxies: about 600 triangles for the two.
+  - The far views in `perf/slice.spec.ts` (off the city, the north drop-off, the helicopter over the bay) see them at LOD2, at most about 5k for both.
+  - Phase 2 re-runs every Low view with the ships placed. If the total goes past the budget, the matching cut comes from the ship's own LODs (shorter ranges on Low), never from raising the budget.
+- **Draw calls:**
+  - Each LOD is merged per material to 4 or fewer materials (hull, deck, superstructure, emissive).
+  - The three main turrets are one instanced mesh, and so are the barrels.
+  - About 6 Low draws up close and 1 far, with one merged position-only shadow proxy per ship (`shadow-casters.ts`).
+  - The draw report must stay under 270 at the perf spawn.
+- **WebGPU's 8-vertex-buffer limit:** every merged mesh keeps position, normal and uv (plus tangent only if a normal map needs it). The New Jersey's meshes have 3 attributes now and the DDG-51's have 5. The new meshes are added to the existing test that counts vertex buffers. WebGL hides this bug, so cloud screenshots won't catch it.
+- **The fixed light pool:** no lights join the scene. Running lights, the searchlight lens and muzzle flashes are emissive meshes and additive cones, like `car-lights.ts`. On High, the nearest ship's searchlight may take the one pooled spot, as the nearest car's headlight does. `__game.lightKeyChanges` stays 0.
+- **Memory:** both ships' textures as KTX2 come to about 25 MB of GPU memory when loaded, against Medium's 600 MB. Everything unloads with its cell and on leaving the room (client systems belong to the world session).
+
+#### Phases (each its own PR, merged on CI)
+
+1. **The destroyer sails (shared and server).**
+   - `warship.ts` handling, the grounding and bridge-collision rules, and the anchorage check.
+   - Seats 1 to 3, rider seats, boarding by the ladder, and the protocol bump.
+   - Vitest tests: handling numbers, grounding on the shelf, keys bank and glade bed, a channel transit, a mast striking an approach girder, and pier hits.
+   - Dev capsule visuals only.
+2. **The destroyer looks real (client).**
+   - The DDG-51 model through the pipeline with LODs, the proxy, lazy loading, wake and foam, the helm HUD and touch controls.
+   - Perf runs on Low and Medium, and screenshots in the real game.
+3. **The destroyer fights.**
+   - The 5-inch gun, the Phalanx with rocket interception, damage zones, sinking and the wreck, police reactions, and sounds.
+   - The two-client e2e test, labelled `full-ci`, and `pnpm perf:server`.
+4. **The battleship.**
+   - The New Jersey model, the main battery with slaved turrets, salvos, the rangefinder and landing marker, re-arming, the HIMARS-rule building test and the secondary mounts.
+   - Perf and screenshots again.
+5. **Walkable decks at anchor and polish.**
+   - Deck colliders when stopped, landing helicopters, anchor chains and the anchor-drop sound.
+   - A ships' map icon and minimap marker (`mapPois` for the anchorages).
+
+The destroyer comes first because it's half the size and every system it needs (handling, seats, damage, netcode) carries straight over to the battleship.
+
+#### Open questions for the owner
+
+1. **Both ships, or the battleship only?** The spec builds the destroyer first because it de-risks the battleship. If you only want the battleship, phases 1 to 3 build it directly and are a bit bigger.
+2. **Names.** The working names *Bayonne* and *Calloway* are placeholders. Real navy names (USS New Jersey) could also be used, but fictional names fit the fictional city.
+3. **Ammunition and reload.** Three main salvos, then re-arming at the anchorage for 60 s. Is that the right brake on shelling the city, or do you want unlimited fire with only the 30 s reload?
+4. **Walking on a moving deck.** The first build only lets players walk on deck at anchor. Walking around while the ship sails needs moving-platform support in the netcode, which is new and about a week of work. Should it be a later phase?
+5. **Zombie rooms.** Should warships appear there too? Zombies can't reach a ship, so it would be a safe haven.
+6. **NPC warships.** The spec is players only. An AI-crewed enemy ship that patrols and fires back would be a separate feature.
+7. **Sound sources.** The best gunfire recordings are public-domain US Navy videos on DVIDS, which cloud threads can't reach. Are you willing to download two or three videos when phase 3 starts? The fallback is the tank cannon's recording, reworked.
+
 ## Risks
 
 | Risk | Why it matters | What we do |
