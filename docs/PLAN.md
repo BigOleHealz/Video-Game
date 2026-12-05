@@ -2052,7 +2052,7 @@ An Iowa-class battleship (USS New Jersey model above, 270 m, keel 11 m, three tr
 
 The owner asked on 2026-12-05: "if I run into something really hard, I get thrown out of the car through the windshield and land on the ground like I ragdoll through the windshield." This section specs it. Nothing here is built until the owner says go.
 
-**Short version.** A head-on crash into something solid at 20 m/s (45 mph) or more throws the driver and the front passenger out through the windscreen. They fly in a low arc carrying most of the car's speed, land, and tumble. Between 45 and about 65 mph you usually live, badly hurt. Above about 67 mph it kills you. Everything is built on systems we already have: the crash handler, car glass, seats, the fall, the bail tumble and the client ragdoll. Nothing new needs to be downloaded.
+**Short version.** A head-on crash into something solid at 20 m/s (45 mph) or more throws an unbelted driver or front passenger out through the windscreen. The seatbelt buckles itself after you've sat in the car for 1.5 s, so only someone who peeled off at once goes through the glass. A belted occupant stays in the seat and takes a smaller injury instead. They fly in a low arc carrying most of the car's speed, land, and tumble. Between 45 and about 65 mph you usually live, badly hurt. Above about 67 mph it kills you. Everything is built on systems we already have: the crash handler, car glass, seats, the fall, the bail tumble and the client ragdoll. Nothing new needs to be downloaded.
 
 #### What exists today (checked on main, 2026-12-05)
 
@@ -2070,8 +2070,11 @@ All of it lives in one pure, deterministic function in a new `shared/eject.ts`: 
 
 - **Head-on only.** The hit must come from within 40 degrees of the car's nose (the contact normal against the car's forward direction, cos 0.77 or more). Side hits, rear hits and rollovers don't eject in this build (see the open questions). A frontal hit is the case where a real unbelted body goes forward through the glass.
 - **Threshold: `EJECT_SPEED` 20 m/s** (72 km/h, 45 mph) of impact speed into the obstacle. Below that the occupant stays in the seat, as today. Crash tests put an unbelted occupant into the windscreen at 30 mph (NCAP's 48 km/h), but going all the way through takes more. 45 mph means a parking-lot tap or a scrape never ejects anyone, while a highway-speed hit on a wall, pole or truck does. Every car class can reach it: sedans top out around 51 m/s, police cars 65, the Cheetah 89.
-- **No seatbelt.** Everyone is treated as unbelted. A seatbelt control would add a button and a phone control for one rule. The owner can still ask for one (open question 1).
-- **Who goes.** The driver and the front passenger (seats 0 and 1). Rear passengers are thrown into the front seats and take the windscreen damage below, but stay in the car in this build (open question 3). A dead driver who is still in the car (`VehicleState.corpse`) goes too, so a corpse doesn't stay slumped at the wheel after a 60 mph hit.
+- **The seatbelt buckles itself (owner's call, 2026-12-05). There's no button.** Sit in a seat for `BELT_TICKS` 45 (1.5 s) while the car is moving under `BELT_STILL_SPEED` 2 m/s, and the belt goes on. Floor it before that and you ride unbelted. The belt also buckles at any later stop of 1.5 s, like buckling up at a red light. It stays on until you leave the seat. Every occupant has their own belt, passengers included. That reading of "peel off immediately" is mine: the owner can say if stopping later shouldn't buckle it.
+  - **Where it lives.** Server only. `beltedAt` per occupant sits in the room's seat state (rule 1 of the online-ready rules), set from the tick the person sat down and the car's speed since. Nothing new goes on the wire. The local client works out its own belt from the same rule over its predicted car, so it can play the click.
+  - **What you notice.** A quiet buckle click for the local player when it goes on, from an existing CC0 sound or one from Freesound, and nothing else. There's no HUD icon, which suits a realistic game. Phase 3 can draw the belt strap on the seated body if it reads well in screenshots (open question 8).
+  - **A carjacker** usually floors it at once, so they ride unbelted unless they stop for 1.5 s. That's the intended risk.
+- **Who goes.** An unbelted driver or front passenger (seats 0 and 1). Rear passengers are thrown into the front seats and take the windscreen damage below, but stay in the car in this build (open question 3). A dead driver who is still in the car (`VehicleState.corpse`) goes too, so a corpse doesn't stay slumped at the wheel after a 60 mph hit.
 - **Which vehicles.**
 
 | Vehicle | Ejects? | Why |
@@ -2097,6 +2100,7 @@ Two hits: the windscreen, then the ground.
 
 - **Through the glass:** `EJECT_DAMAGE` 35 plus 3 per m/s of impact over 20.
 - **Landing:** the drop uses the fall rules (`fallDamage`), and the slide along the ground uses the bail formula on the horizontal speed at touchdown (2.2 per m/s over 5), without the bail's 75 cap.
+- **Belted occupants stay in the seat.** At or over `EJECT_SPEED` head-on, a belted driver or passenger takes `BELT_DAMAGE_PER_MS` 2 per m/s of impact over 20, and nothing below 20. That's 20 at 30 m/s (67 mph, where an unbelted person dies), 50 at 45 m/s, and lethal at 70 m/s (about 157 mph), which only the Cheetah reaches. They stay seated (a dead one slumps, the existing `corpse` path), the car is free to drive if it still runs, and the windscreen cracks from the crash as it does today. It doesn't tear open: no one went through it. On screen, the body is thrown forward into the belt and snaps back (a client-only spring on the seated pose's trunk lean, `leanTrunk`, so the legs stay in the footwell). The camera gets the same impact shake. Airbags are open question 9.
 - **Mid-air into a wall, pole or another car:** the wingsuit's crash damage (`shared/wingsuit.ts`), which kills at about 23 m/s.
 - **Into water:** the water takes the landing, as for any fall, so you swim. Thrown off the high bridge into the bay, you live.
 
@@ -2143,11 +2147,12 @@ Two hits: the windscreen, then the ground.
 #### Prompts, desktop and phone
 
 - **None.** Ejection is automatic, with no HUD text, which suits a realistic game. Getting up needs no input, as with any knockdown.
-- **If the owner wants a seatbelt** (open question 1), it becomes a new control: the key in `client/src/controls-data.ts`, a phone button, and prompts written with `input-hints.ts` (`pressHint`), never a raw key name.
+- **The seatbelt has no control** (the owner said so). It buckles on its own, so there's nothing to add to `controls-data.ts` and no phone button.
 
 #### NPC traffic and police
 
-- **Traffic drivers and patrol-car officers are ejected too, by the same rule.** The server turns the seated driver into a pedestrian with the existing carjack pull-out path (`Room.pullOutDriver` and its thrown variant `jackEject`), places them at the start point, and knocks them down with the launch's horizontal velocity (`Pedestrians.knockDown`). The arc is client-only: the `Ejected` event's `vy` drives the client ragdoll, and the server only tracks the ground slide, as it already does for peds hit by cars. Ped health takes the same damage. A police officer who dies counts as a police kill, as now, but only when a player caused the crash (by driving into the car or being the car that was hit). A traffic car driving into a wall on its own draws no heat.
+- **NPC belts.** A seeded quarter of traffic drivers ride unbelted (by vehicle id, so it's deterministic). Police officers are belted, except in a pursuit they joined less than 1.5 s after getting in. Peds who get into a car follow the player rule.
+- **Unbelted traffic drivers and patrol-car officers are ejected too, by the same rule.** The server turns the seated driver into a pedestrian with the existing carjack pull-out path (`Room.pullOutDriver` and its thrown variant `jackEject`), places them at the start point, and knocks them down with the launch's horizontal velocity (`Pedestrians.knockDown`). The arc is client-only: the `Ejected` event's `vy` drives the client ragdoll, and the server only tracks the ground slide, as it already does for peds hit by cars. Ped health takes the same damage. A police officer who dies counts as a police kill, as now, but only when a player caused the crash (by driving into the car or being the car that was hit). A traffic car driving into a wall on its own draws no heat.
 - **The empty car** stays where it stopped, with no driver: the existing driverless-car state.
 
 #### Server cost (0.5 CPU)
@@ -2172,7 +2177,9 @@ Two hits: the windscreen, then the ground.
   - excluded vehicle classes;
   - the start point is outside the cabin for every car class.
 - **Vitest, server:**
-  - a car driven into a wall at 25 m/s throws out its driver and front passenger with the expected damage, leaves the rear passenger in, and shatters the windscreen;
+  - the belt buckles after 45 ticks sitting still, not if the car passed 2 m/s first, and at a later 1.5 s stop;
+  - a belted driver at 25 m/s stays seated with 10 damage, and dies at 70 m/s;
+  - a car driven into a wall at 25 m/s throws out its unbelted driver and front passenger with the expected damage, leaves the rear passenger in, and shatters the windscreen;
   - a Humvee, the cash van and the tank at the same speed throw no one;
   - a traffic driver becomes a downed ped;
   - an ejection at 30 m/s kills.
@@ -2182,20 +2189,22 @@ Two hits: the windscreen, then the ground.
 
 #### Phases
 
-1. **Players in cars, static-world crashes.** `shared/eject.ts`, the server ejection from `onCrash`, Fall with `vy`, the landing damage, the windscreen shatter, the `Ejected` message, the client ragdoll launch from the seated pose, the camera handoff, and tests. This is the core.
+1. **Players in cars, static-world crashes.** `shared/eject.ts`, the server ejection from `onCrash`, Fall with `vy`, the landing damage, the windscreen shatter, the auto seatbelt and the belted injury, the `Ejected` message, the client ragdoll launch from the seated pose, the camera handoff, and tests. This is the core.
 2. **Car-vs-car crashes and NPCs.** The `room.ts` collision path, traffic drivers and police officers as peds, and heat only for crashes a player caused.
 3. **Looks and sound.** The torn laminated windscreen with its hole, no pebbles on windscreens, blood on the glass and road, the crunch sound, launch tuning from real crash footage, and the frame-stepped captures.
-4. **Later, only if the owner wants it.** Boats and jet skis throwing riders overboard on a hard hit, rear-seat ejection, rollover ejection through side windows, and a seatbelt.
+4. **Later, only if the owner wants it.** Boats and jet skis throwing riders overboard on a hard hit, rear-seat ejection, and rollover ejection through side windows.
 
 #### Open questions for the owner
 
-1. **Seatbelt?** The spec has none: everyone is unbelted, and the 45 mph head-on threshold keeps it rare. A belt toggle would let careful drivers stay in, but it adds a control and a phone button.
-2. **Thresholds.** Thrown out from 45 mph head-on, dead from about 67 mph. Too harsh, or not harsh enough?
+1. **Seatbelt.** Answered 2026-12-05: there's no button, and the belt buckles itself after 1.5 s in the seat. Still open: should a later 1.5 s stop buckle it too (as specced), or only the first 1.5 s after getting in?
+2. **Thresholds.** Answered 2026-12-05: thrown out from 45 mph head-on, dead from about 67 mph, as specced.
 3. **Rear passengers.** They stay in the car in this build (in real crashes they hit the front seats). Should they fly out too, past a higher speed?
 4. **Rollovers and side hits.** Real ejections often happen in rollovers, through the side windows. Add them later (phase 4)?
 5. **Boats and jet skis.** Thrown overboard on a hard hit (phase 4), or leave them as they are?
 6. **Humvee and cash van.** Exempt as specced, or eject from them too, past a higher speed?
 7. **Zombie rooms.** The same rule applies there by default. Any reason to change that?
+8. **Belt strap.** Should the belt be drawn on the seated body (phase 3), or is the click enough?
+9. **Airbags.** A deploying airbag is realistic for belted crashes, but it's a new model and a cloth puff. It would come from a CC model, and it costs draw calls only for a few seconds after a crash. Worth adding in phase 3?
 
 ## Risks
 
