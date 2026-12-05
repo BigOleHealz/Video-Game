@@ -6,15 +6,14 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // The casino test walks across the map for minutes and fills a room, so it gets a world of its own:
 // no traffic or pedestrians in the way, and no extra players for the other specs to count.
-// The deck is seeded: with a random shuffle about 1 deal in 20 is a natural, which ends the round at once and never shows
-// the 'playing' phase this test waits for. Seed 1 deals two ordinary hands and a dealer without a natural.
+// The shoe is seeded so the deal is the same every run. Whatever it deals, the test copes: a dealer natural ends the round
+// at once, an ace up stops at the insurance offer, and it checks the player's record as well as the phases it sees.
 const PORT = 8788;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
 
 test.beforeAll(async () => {
-  // Real players start at $0; the test bets from a $500 stake. The deck is seeded (seed 1 deals no naturals), so the deal
-  // is the same every run.
+  // Real players start at $0; the test bets from a $500 stake. The shoe is seeded, so the deal is the same every run.
   server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], { env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', STARTING_CASH: '500', CASINO_SEED: '1' }, stdio: 'ignore' });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
 });
@@ -28,8 +27,8 @@ interface CasinoView {
   phase: string;
   active: number;
   dealer: number[];
-  seats: { player: number; state: string; cards: number[]; outcome: string }[];
-  you: { seat: number; cash: number; notice?: number; slot: { seq: number; reels: number[]; stake: number; payout: number } };
+  seats: { player: number; state: string; hands: { cards: number[] }[]; outcome: string }[];
+  you: { seat: number; cash: number; notice?: number; record: { wins: number; losses: number; pushes: number }; slot: { seq: number; reels: number[]; stake: number; payout: number } };
   roulette: { phase: string; winning: number; history: number[]; bets: { spot: number; amount: number }[]; table: { spot: number; amount: number }[]; staked: number; returned: number };
 }
 interface GameDebug {
@@ -43,7 +42,7 @@ interface GameDebug {
   casinoAction(action: number, arg?: number): void;
 }
 
-// Action codes are CasinoActionCode in shared/net/casino-codec.ts: Bet 1, Hit 2, Stand 3, Double 4, Leave 5, Sit 6, Spin 7, Chip 8, ClearChips 9.
+// Action codes are CasinoActionCode in shared/net/casino-codec.ts: Bet 1, Hit 2, Stand 3, Double 4, Leave 5, Sit 6, Spin 7, Chip 8, ClearChips 9, Split 10, Insurance 11, DeclineInsurance 12, Surrender 13, Tip 14.
 const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
 async function join(page: Page): Promise<void> {
@@ -159,21 +158,23 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
   expect(await game(a, (g) => g.casino?.phase)).toBe('betting');
   await game(b, (g) => g.casinoAction(1, 10));
   // The deal is immediate. A dealer blackjack (about 1 deal in 21) settles it in the same tick, so the table can go
-  // straight from betting to result; that round shows for 3.5 s, so poll fast.
-  // Two player naturals skip to the dealer the same way.
+  // straight from betting to result, and a dealer ace stops at the insurance offer first. The result shows for 3.5 s, and a
+  // starved software-rendering runner can take longer than that between two polls, so a hand also counts as played once
+  // it is in the player's record: the record can't be missed the way a phase can.
+  const played = (page: Page): Promise<number> => game(page, (g) => (g.casino ? g.casino.you.record.wins + g.casino.you.record.losses + g.casino.you.record.pushes : 0)) as Promise<number>;
   let dealt: string | undefined;
   try {
     await expect
-      .poll(async () => (dealt = await game(a, (g) => g.casino?.phase)), { intervals: [100] })
-      .not.toBe('betting');
+      .poll(async () => ((dealt = await game(a, (g) => g.casino?.phase)) !== 'betting' ? 'dealt' : (await played(a)) > 0 ? 'dealt' : 'betting'), { intervals: [100] })
+      .toBe('dealt');
   } catch (error) {
     // If this ever flakes again, say what both clients saw (table, seats, the server's notice code) instead of just a timeout.
     const seen = await Promise.all([a, b].map((page) => game(page, (g) => g.casino)));
     throw new Error(`the table never dealt after both bets: ${JSON.stringify(seen)}`, { cause: error });
   }
-  expect(['playing', 'dealer', 'result']).toContain(dealt);
+  expect(['playing', 'insurance', 'dealer', 'result', 'betting']).toContain(dealt);
 
-  if (dealt === 'playing') {
+  if (dealt === 'playing' || dealt === 'insurance') {
     // B's $10 is on the table while the hand is live.
     await expect.poll(() => game(b, (g) => g.casino?.you.cash)).toBe(490);
     // Both clients see the same table, with the dealer's hole card hidden.
@@ -181,28 +182,38 @@ test('two players walk into the casino, sit at the blackjack table and play a ha
       const view = (await game(page, (g) => g.casino))!;
       expect(view.dealer).toHaveLength(2);
       expect(view.dealer[1]).toBe(-1);
-      expect(view.seats[0]!.cards.length).toBeGreaterThanOrEqual(2);
+      expect(view.seats[0]!.hands[0]!.cards.length).toBeGreaterThanOrEqual(2);
     }
     const viewA = (await game(a, (g) => g.casino))!;
     const viewB = (await game(b, (g) => g.casino))!;
-    expect(viewB.seats.map((s) => s.cards)).toEqual(viewA.seats.map((s) => s.cards));
+    expect(viewB.seats.map((s) => s.hands.map((h) => h.cards))).toEqual(viewA.seats.map((s) => s.hands.map((h) => h.cards)));
   }
 
-  // Play it through: whoever's turn it is stands, until the dealer has played.
+  // Play it through: nobody takes insurance, and whoever's turn it is stands, until the hand has been played out.
   await expect
     .poll(
       async () => {
         const v = (await game(a, (g) => g.casino))!;
+        if (v.phase === 'insurance') {
+          await game(a, (g) => g.casinoAction(12));
+          await game(b, (g) => g.casinoAction(12));
+        }
         if (v.phase === 'playing') await game(v.active === 0 ? a : b, (g) => g.casinoAction(3));
-        return v.phase;
+        const done = (await played(a)) > 0 && (await played(b)) > 0;
+        return v.phase === 'result' || (done && v.phase === 'betting') ? 'over' : v.phase;
       },
-      { timeout: 30_000, intervals: [250] },
+      { timeout: 45_000, intervals: [250] },
     )
-    .toBe('result');
+    .toBe('over');
   for (const page of [a, b]) {
     const v = (await game(page, (g) => g.casino))!;
-    expect(v.dealer.every((c) => c >= 0)).toBe(true);
-    expect(v.seats[0]!.outcome).not.toBe('none');
+    // Still showing the result: the dealer's hole card is turned and the seat has an outcome.
+    if (v.phase === 'result') {
+      expect(v.dealer.every((c) => c >= 0)).toBe(true);
+      expect(v.seats[0]!.outcome).not.toBe('none');
+    }
+    // Either way the books have the hand: one win, loss or push.
+    expect(await played(page)).toBe(1);
   }
 
   // Stand up and walk out the back door.

@@ -20,6 +20,7 @@ import { DEEP_WRECK_SITE } from '../water';
 import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X, ISLA_LARGA } from './isla-larga';
+import { CAYS, landingLand } from './cays';
 import { buildRoadGraph, type RoadGraph, type RoadLink } from './route';
 
 /** How far apart a ramp's points are kept for the map's route graph (m): enough to follow its curve on screen. */
@@ -159,5 +160,12 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   // The crossing: the airport over its drawbridge, and Isla Larga across the high bridge.
   if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'airport', kind: PoiKind.Airport, name: 'Airport', note: 'Exit 1 off the highway, over the drawbridge', x: AIRPORT_SPUR_X, z: AIRPORT_APRON_Z - 14 });
   if (lands.some((l) => l.name === ISLA_LARGA.name)) out.push({ id: 'isla-larga', kind: PoiKind.Town, name: 'Isla Larga', note: 'across the high bridge', x: (ISLA_LARGA.west + ISLA_LARGA.east) / 2, z: (ISLA_LARGA.north + ISLA_LARGA.south) / 2 });
+  // The tropical keys north of the highway (cays.ts): each one, its boat landing and what's there.
+  for (const c of CAYS) {
+    if (!land(c.name)) continue;
+    for (const s of c.sights) out.push({ id: s.id, kind: s.sea ? PoiKind.Reef : PoiKind.Park, name: s.name, note: s.note, x: s.x, z: s.z, ...(s.sea ? { sea: true } : {}) });
+    const j = landingLand(c);
+    out.push({ id: `${c.id}-landing`, kind: PoiKind.Jetty, name: c.landing.name, note: 'moor a boat here', x: j.west + 3, z: (j.north + j.south) / 2 });
+  }
   return out;
 }

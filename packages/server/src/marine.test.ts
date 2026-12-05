@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { aimRay, CAY_ISLES, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
 import { DEAD_RISE, HAMMERHEAD_SCHOOL, HAMMERHEAD_SHY, HAMMERHEAD_SITES, BURST_SHOWN, FRENZY_BURST, FRENZY_SHARKS, GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
 
@@ -27,24 +27,23 @@ describe('sea life', () => {
     let leapt = false;
     const last = room.marine.animals.map((a) => ({ x: a.x, z: a.z }));
     const travelled = room.marine.animals.map(() => 0);
-    // Every animal is checked every tick, but in plain code with the first few faults kept for one expect at the end:
-    // half a million expect() calls cost five times the simulation and timed this test out on CI.
-    const faults: string[] = [];
-    const fault = (i: number, k: number, what: string) => faults.length < 10 && faults.push(`tick ${i}, animal ${k}: ${what}`);
     for (let i = 0; i < ticks(90); i++) {
       room.step();
       room.marine.animals.forEach((a, k) => {
         travelled[k]! += Math.hypot(a.x - last[k]!.x, a.z - last[k]!.z);
         last[k] = { x: a.x, z: a.z };
-        if (!openWater(lands, a.x, a.z, 1.4, 0.5)) fault(i, k, `out of open water at ${a.x.toFixed(1)}, ${a.z.toFixed(1)}`);
-        const bed = seabedY(lands, a.x, a.z);
-        if (!(a.y > bed)) fault(i, k, `y ${a.y.toFixed(2)} not above the seabed ${bed.toFixed(2)}`);
+      });
+      // Each check runs every tick for every animal (about 140k each): expect() only where one fails, so the test spends
+      // its time on the sea life rather than on the matcher.
+      for (const a of room.marine.animals) {
+        if (!openWater(lands, a.x, a.z, 1.4, 0.5)) expect(openWater(lands, a.x, a.z, 1.4, 0.5)).toBe(true);
+        const floor = seabedY(lands, a.x, a.z);
+        if (!(a.y > floor)) expect(a.y).toBeGreaterThan(floor);
         if (a.phase === MarinePhase.Leap) {
           if (a.y > WATER_LEVEL + 0.8) leapt = true;
-        } else if (!(a.y < WATER_LEVEL)) fault(i, k, `y ${a.y.toFixed(2)} at or over the surface out of a leap`);
-      });
+        } else if (!(a.y < WATER_LEVEL)) expect(a.y).toBeLessThan(WATER_LEVEL);
+      }
     }
-    expect(faults).toEqual([]);
     expect(leapt).toBe(true);
     // Everyone kept swimming (manatees slowly, and they stop to graze): none stuck against a shore. (Hammerheads rest
     // with nobody near their site: tested below.)
@@ -66,7 +65,6 @@ describe('sea life', () => {
     const others = [...room.sim.players.keys()].filter((id) => id !== diver);
     const travelled = heads.map(() => 0);
     const last = heads.map((h) => ({ x: h.x, z: h.z }));
-    const faults: string[] = [];
     for (let i = 0; i < ticks(60); i++) {
       // Park the other players (on foot, out of the water) at the other sites.
       others.forEach((id, k) => room.sim.setPlayer(id, { x: HAMMERHEAD_SITES[k + 1]!.x, y: 30, z: HAMMERHEAD_SITES[k + 1]!.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Walk }));
@@ -75,20 +73,19 @@ describe('sea life', () => {
         const site = HAMMERHEAD_SITES[h.pod]!;
         travelled[k]! += Math.hypot(h.x - last[k]!.x, h.z - last[k]!.z);
         last[k] = { x: h.x, z: h.z };
-        // Never hunting, round its own site, in mid-water: well below the surface and clear of the bottom. (Checked in
-        // plain code, one expect at the end: an expect per head per tick timed this test out on CI.)
-        if (faults.length >= 10) return;
-        const at = `tick ${i}, head ${k} (site ${h.pod})`;
-        if (h.phase !== MarinePhase.Cruise) faults.push(`${at}: phase ${h.phase}`);
-        if (h.target !== 0) faults.push(`${at}: hunting ${h.target}`);
+        // Never hunting, round its own site, in mid-water: well below the surface and clear of the bottom.
+        // (expect() only on a miss, as above: these run every tick for every head.)
         const off = Math.hypot(h.x - site.x, h.z - site.z);
-        if (!(off < site.radius * 1.2 + 25)) faults.push(`${at}: ${off.toFixed(1)} m off its site`);
-        if (!(h.y < WATER_LEVEL - 1)) faults.push(`${at}: y ${h.y.toFixed(2)} near the surface`);
-        const bed = seabedY(lands, h.x, h.z);
-        if (!(h.y > bed + 0.5)) faults.push(`${at}: y ${h.y.toFixed(2)} on the seabed ${bed.toFixed(2)}`);
+        const floor = seabedY(lands, h.x, h.z) + 0.5;
+        if (h.phase !== MarinePhase.Cruise || h.target !== 0 || !(off < site.radius * 1.2 + 25) || !(h.y < WATER_LEVEL - 1) || !(h.y > floor)) {
+          expect(h.phase).toBe(MarinePhase.Cruise);
+          expect(h.target).toBe(0);
+          expect(off).toBeLessThan(site.radius * 1.2 + 25);
+          expect(h.y).toBeLessThan(WATER_LEVEL - 1);
+          expect(h.y).toBeGreaterThan(floor);
+        }
       });
     }
-    expect(faults).toEqual([]);
     heads.forEach((h, k) => expect([h.pod, travelled[k]! > 25]).toEqual([h.pod, true]));
     // The diver swims right up to one: it turns away and doesn't bite.
     const h = heads.find((x) => x.pod === 0)!;
@@ -609,6 +606,17 @@ describe('sea life', () => {
     }
     // It got across (over the deck) to the diver.
     expect(over).toBe(true);
+  });
+
+  it('keeps the manatee groups on the bay\'s shores, not out at the tropical keys (their coasts cost the tick far more)', () => {
+    const room = new Room(CITY, { marine: true });
+    for (const a of room.marine.animals.filter((m) => m.species === Species.Manatee || m.species === Species.ManateeCalf)) {
+      for (const k of CAY_ISLES) {
+        const away = Math.hypot(Math.max(k.west - a.home.x, 0, a.home.x - k.east), Math.max(k.north - a.home.z, 0, a.home.z - k.south));
+        expect(away).toBeGreaterThan(60);
+      }
+    }
+    room.dispose();
   });
 });
 

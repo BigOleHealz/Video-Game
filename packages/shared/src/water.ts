@@ -1,4 +1,5 @@
 import { edgeOf, insideLand, polygonDistance, shoreEdges, type Bounds, type Land } from './world/block';
+import { CAY_BANK_BOUNDS, cayBankY } from './world/cay-bank';
 
 /**
  * The bay: one flat water level (the swell is a few centimetres and stays visual), a seawall along
@@ -90,7 +91,8 @@ export function deepSeabedY(x: number, z: number): number {
   const y = WATER_LEVEL - FLOOR_DEPTH - wallDrop(x, z, outsideShelf(x, z));
   // Under the Arches' spur (sea-arches.ts) the floor is let down to the wall's foot, inside the spur's stone.
   const drop = archFloorDrop(x, z);
-  return drop > 0 ? y + (ARCH_FLOOR - y) * drop : y;
+  // The tropical keys' shallow bank rises out of the deep north of the highway (world/cay-bank.ts).
+  return Math.max(drop > 0 ? y + (ARCH_FLOOR - y) * drop : y, cayBankY(x, z));
 }
 
 /** Where the Arches (sea-arches.ts) meet the plateau's edge: their frame's origin (u out to sea, west; v along, north). */
@@ -412,7 +414,7 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
     // A bridge stands over the water on its piers: the bay goes on under it.
     if (l.kind === 'bridge') continue;
     if (l.kind === 'sand' || l.kind === 'isle') {
-      beach = Math.max(beach, beachProfile(distanceOut(l, x, z)));
+      beach = Math.max(beach, isleGroundY(l, x, z));
       continue;
     }
     // Distance outside the seawall's outer face, in the shelf's own (square-cornered) measure.
@@ -421,9 +423,23 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
     d = Math.min(d, Math.max(dx, dz));
   }
   const y = Math.max(shelfAt(d), beach);
-  // On the bay floor, the open seabed takes over (the same floor on the plateau, deeper past its edge).
+  // On the bay floor, the open seabed takes over (the same floor on the plateau, deeper past its edge). Where the open
+  // seabed stands higher than a shore's shelf (the keys' bank), it wins there too.
   // (A hair's tolerance: the shelf's own sum lands on the floor's height give or take a rounding.)
-  return y > WATER_LEVEL - FLOOR_DEPTH + 1e-9 ? y : deepSeabedY(x, z);
+  // Only the bank can stand above a shelf, so only inside its box is the (costly) open seabed asked for there.
+  if (y <= WATER_LEVEL - FLOOR_DEPTH + 1e-9) return deepSeabedY(x, z);
+  const b = CAY_BANK_BOUNDS;
+  return x >= b.west && x <= b.east && z >= b.north && z <= b.south ? Math.max(y, deepSeabedY(x, z)) : y;
+}
+
+/**
+ * A beach's or an isle's ground at (x, z): inside an isle's coast its relief (the keys' low hills; street level
+ * without one), outside the beach's profile down into the water.
+ */
+export function isleGroundY(l: Land, x: number, z: number): number {
+  const o = distanceOut(l, x, z);
+  if (o > 0 || !l.relief) return beachProfile(o);
+  return l.relief(x, z);
 }
 
 /** True when (x, z) is inside some land or its seawall (anywhere the bay isn't). */
@@ -535,7 +551,7 @@ export function carGround(lands: readonly Land[], x: number, z: number): CarGrou
   const slope = beachGround(lands, x, z);
   if (slope !== undefined) return { y: slope, sand: true };
   for (const l of nearLands(lands, x, z)) {
-    if (insideLand(l, x, z)) return { y: 0, sand: l.kind === 'sand' };
+    if (insideLand(l, x, z)) return { y: l.relief ? l.relief(x, z) : 0, sand: l.kind === 'sand' || !!l.relief };
   }
   // Out in the bay (driven off a beach): the seabed.
   return { y: seabedY(lands, x, z), sand: true };

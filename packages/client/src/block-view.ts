@@ -195,7 +195,8 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     return rects;
   };
   // A natural island (an outline) is beach and grass, not paving; the airport island is grass round its runway and apron.
-  const isles = layout.lands.filter((l) => l.outline);
+  // The tropical keys (an outline with a relief) are cays-view.ts's: hills, rock and scrub, not a flat lawn.
+  const isles = layout.lands.filter((l) => l.outline && !l.relief);
   const airport = layout.lands.includes(AIRPORT_ISLAND);
   const paved = layout.lands.filter((l) => l.kind !== 'sand' && !l.outline && l !== AIRPORT_ISLAND && !DOCK_LANDS.includes(l));
   add([

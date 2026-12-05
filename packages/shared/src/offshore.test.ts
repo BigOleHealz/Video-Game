@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AIRSPACE_MARGIN } from './aircraft';
 import { CROSSING_LANDS } from './world/isla-larga';
+import { CAY_LANDS } from './world/cays';
 import { CASINO_STATICS } from './casino/geometry';
 import { TOWER_STATICS } from './towers/geometry';
 import { TICK_DT } from './constants';
@@ -36,8 +37,9 @@ const inside = (b: { west: number; east: number; north: number; south: number },
 
 describe('the open sea past the islands', () => {
   it('keeps every land well inside the plateau, so past it no shore shapes the seabed', () => {
-    // (The crossing's islands, the airport and Isla Larga, stand out in the deep on their own shelves: below.)
-    for (const l of lands.filter((k) => !CROSSING_LANDS.includes(k))) {
+    // (The crossing's islands, the airport and Isla Larga, stand out in the deep on their own shelves: below. The tropical
+    // keys stand on their own bank, cay-bank.ts.)
+    for (const l of lands.filter((k) => !CROSSING_LANDS.includes(k) && !CAY_LANDS.includes(k))) {
       expect(inside(SHELF_BOUNDS, l.west, l.north, LAND_REACH + 10), `${l.west},${l.north}`).toBe(true);
       expect(inside(SHELF_BOUNDS, l.east, l.south, LAND_REACH + 10), `${l.east},${l.south}`).toBe(true);
     }
@@ -47,14 +49,15 @@ describe('the open sea past the islands', () => {
     expect(offshoreDrop(0)).toBe(0);
     let last = WATER_LEVEL - FLOOR_DEPTH;
     for (let o = 0; o <= 1200; o += 0.5) {
-      const y = deepSeabedY(SHELF_BOUNDS.east + o, -200);
+      // Along z 60: south of the keys' bank (cay-bank.ts), which rises out of the deep further north.
+      const y = deepSeabedY(SHELF_BOUNDS.east + o, 60);
       expect(y).toBeLessThanOrEqual(last + 1e-9);
       // A reef wall stepped into ledges and cliffs (reef-wall.test.ts), but never sheer: the wall mesh's rows stay close enough.
       expect(last - y).toBeLessThan(0.5 * Math.tan((82 * Math.PI) / 180));
       last = y;
     }
     // Deep past the wall, and deepest far out.
-    expect(WATER_LEVEL - deepSeabedY(SHELF_BOUNDS.east + 80, -200)).toBeGreaterThan(40);
+    expect(WATER_LEVEL - deepSeabedY(SHELF_BOUNDS.east + 80, 60)).toBeGreaterThan(40);
     expect(WATER_LEVEL - last).toBeCloseTo(DEEP_DEPTH, 3);
     // seabedY carries on into it: on the plateau's open floor it's the bay floor, out at sea the deep.
     expect(seabedY(lands, 230, -560)).toBeCloseTo(WATER_LEVEL - FLOOR_DEPTH, 9);

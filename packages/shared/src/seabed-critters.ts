@@ -192,7 +192,8 @@ export function seabedCritters(lands: readonly Land[]): Critter[] {
   // --- On the reefs and round the old wooden wreck. ---
   const pieces = reefPieces(lands, treasureSpots(lands));
   REEF_SITES.forEach((reef, index) => {
-    if (reef.style !== 'reef') return;
+    // Not the keys' shallow snorkel reef: leaving it out keeps every other site's seeded draws where they were.
+    if (reef.style !== 'reef' || reef.snorkel) return;
     const here = pieces.filter((p) => p.site === index);
     const rocks = here.filter((p) => p.kind === CoralKind.BrainCoral || p.kind === CoralKind.BoulderStar || p.kind === CoralKind.LobedStar || p.kind === CoralKind.Elkhorn || p.kind === CoralKind.BarrelSponge);
     const bed = (x: number, z: number) => seabedY(lands, x, z);
