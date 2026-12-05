@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
+import { CAY_ISLES, CAYS, CITY, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
+import { bankGeometry, CaysView, coverAt, groundBuild, trailRibbon } from './cays-view';
+
+const run = <T>(g: Generator<void, T>): T => {
+  let r = g.next();
+  while (!r.done) r = g.next();
+  return r.value;
+};
+
+describe('the keys drawn', () => {
+  it("draws each key's ground on the collider's own heights, above the water as ground and under it as seabed", () => {
+    for (let k = 0; k < CAYS.length; k++) {
+      const field = isleField(CAY_ISLES[k]!);
+      const { land, seabed } = run(groundBuild(CAYS[k]!, field, 1));
+      const pos = land.getAttribute('position');
+      expect(pos.count).toBeGreaterThan(1000);
+      // At most 8 vertex buffers on WebGPU: position, normal, cover.
+      expect(Object.keys(land.attributes).length).toBeLessThanOrEqual(3);
+      for (let i = 0; i < pos.count; i += 97) expect(pos.getY(i)).toBeCloseTo(isleFieldAt(field, pos.getX(i), pos.getZ(i))!, 4);
+      // Faces up.
+      const n = land.getAttribute('normal');
+      let up = 0;
+      for (let i = 0; i < n.count; i++) if (n.getY(i) > 0) up++;
+      expect(up / n.count).toBeGreaterThan(0.99);
+      const sp = seabed.getAttribute('position');
+      for (let i = 0; i < sp.count; i += 31) expect(sp.getY(i)).toBeLessThan(WATER_LEVEL + 0.5);
+      const cover = land.getAttribute('cover');
+      for (let i = 0; i < cover.count; i += 53) expect(cover.getX(i) + cover.getY(i) + cover.getZ(i) + cover.getW(i)).toBeCloseTo(1, 4);
+      land.dispose();
+      seabed.dispose();
+    }
+  });
+
+  it('covers a beach in sand, a rocky shore in limestone, a mangrove shore in mud, and the inland in scrub', () => {
+    const [palm, mangrove] = CAYS;
+    // The cove's beach at Palm Cay's landing, a few metres back from the coast.
+    expect(coverAt(palm!, 1112, -300, 0.2, 4, 0.05).sand).toBeGreaterThan(0.8);
+    // Palm Cay's north shore is ironshore.
+    expect(coverAt(palm!, 1100, -455, 0.4, 1.5, 0.1).rock).toBeGreaterThan(0.6);
+    // Mangrove Key's east shore is mangrove.
+    expect(coverAt(mangrove!, 1834, -440, 0.2, 2, 0.05).mud).toBeGreaterThan(0.6);
+    // Inland, on gentle ground: scrub.
+    expect(coverAt(palm!, 1220, -300, 1.4, 60, 0.05).scrub).toBeGreaterThan(0.6);
+  });
+
+  it('lays each trail as a ribbon on the ground, and the bank round the keys without covering them', () => {
+    const field = isleField(CAY_ISLES[0]!);
+    const ribbon = trailRibbon(CAYS[0]!.trails[0]!, field);
+    const p = ribbon.getAttribute('position');
+    for (let i = 0; i < p.count; i += 7) expect(p.getY(i) - isleFieldAt(field, p.getX(i), p.getZ(i))!).toBeCloseTo(0.03, 2);
+    expect(ribbon.getAttribute('normal').getY(0)).toBeGreaterThan(0);
+    const bank = bankGeometry(CITY.lands, CAY_ISLES.map(isleField), 10);
+    for (const part of [bank.open, ...bank.under]) {
+      const b = part.getAttribute('position');
+      for (let i = 0; i < b.count; i++) expect(b.getY(i)).toBeLessThan(WATER_LEVEL - 1);
+    }
+    // A stand-in under each key's skirt for while only its proxy draws.
+    expect(bank.under).toHaveLength(3);
+    for (const u of bank.under) expect(u.index!.count).toBeGreaterThan(0);
+    const tris = [bank.open, ...bank.under].reduce((n, g) => n + g.index!.count / 3, 0);
+    expect(tris).toBeLessThan(30000);
+  });
+
+  it('shows a key in full only near it, a proxy far off, and frees everything it made', () => {
+    const mat = () => new THREE.MeshStandardNodeMaterial();
+    const view = new CaysView(CITY.lands, { sand: mat(), grass: mat() }, 'low');
+    view.update(0, 0);
+    expect(view.nearKeys()).toEqual([]);
+    view.buildAll();
+    view.update(1200, -300);
+    expect(view.nearKeys()).toContain('palm-cay');
+    expect(view.nearKeys()).not.toContain('turtle-rocks');
+    view.dispose();
+    expect(view.group.parent).toBeNull();
+  });
+});

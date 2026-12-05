@@ -1,4 +1,4 @@
-import { beachProfile, BEACH_REACH, distanceOut } from './water';
+import { BEACH_REACH, isleGroundY } from './water';
 import type { Land } from './world/block';
 import { hasBarrier, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, ViaductIndex, viaductRuns, type Viaduct } from './viaduct';
 
@@ -91,6 +91,22 @@ export function isleField(l: Land): IsleField {
   return field;
 }
 
+/**
+ * The height of an isle's heightfield at (x, z), on the very triangles the collider has (each 2 m cell split along its
+ * diagonal from its north-west corner to its south-east one), or undefined outside the field.
+ */
+export function isleFieldAt(f: IsleField, x: number, z: number): number | undefined {
+  const u = (x - (f.cx - f.sizeX / 2)) / ISLE_FIELD_STEP;
+  const v = (z - (f.cz - f.sizeZ / 2)) / ISLE_FIELD_STEP;
+  if (u < 0 || v < 0 || u > f.rows - 1 || v > f.cols - 1) return undefined;
+  const i = Math.min(f.rows - 2, Math.floor(u));
+  const j = Math.min(f.cols - 2, Math.floor(v));
+  const [a, b] = [u - i, v - j];
+  const h = (di: number, dj: number) => f.heights[(i + di) * f.cols + j + dj]!;
+  // The diagonal from (i, j) to (i + 1, j + 1).
+  return a >= b ? h(0, 0) + a * (h(1, 0) - h(0, 0)) + b * (h(1, 1) - h(1, 0)) : h(0, 0) + b * (h(0, 1) - h(0, 0)) + a * (h(1, 1) - h(0, 1));
+}
+
 export interface IsleField {
   readonly rows: number;
   readonly cols: number;
@@ -116,7 +132,7 @@ function buildIsleField(l: Land): IsleField {
   const cols = Math.ceil((l.south - l.north + 2 * pad) / ISLE_FIELD_STEP) + 1;
   const heights = new Float32Array(rows * cols);
   for (let i = 0; i < rows; i++)
-    for (let j = 0; j < cols; j++) heights[i * cols + j] = beachProfile(distanceOut(l, x0 + i * ISLE_FIELD_STEP, z0 + j * ISLE_FIELD_STEP));
+    for (let j = 0; j < cols; j++) heights[i * cols + j] = isleGroundY(l, x0 + i * ISLE_FIELD_STEP, z0 + j * ISLE_FIELD_STEP);
   const sizeX = (rows - 1) * ISLE_FIELD_STEP;
   const sizeZ = (cols - 1) * ISLE_FIELD_STEP;
   return { rows, cols, heights, sizeX, sizeZ, cx: x0 + sizeX / 2, cz: z0 + sizeZ / 2 };

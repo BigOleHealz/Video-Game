@@ -53,6 +53,7 @@ import { JetWingView } from './jet-wing-view';
 import { chutePrompt, underCanopy, flared } from './chute-prompt';
 import { buildDocks } from './dock-view';
 import { HighwayView, NEAR_RANGE } from './highway-view';
+import { CaysView } from './cays-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -650,6 +651,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
   let highway: HighwayView | null = null;
+  let cays: CaysView | null = null;
+  let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
   let dockWake: { decks: readonly { west: number; east: number; north: number; south: number }[]; wake: () => void } | null = null;
@@ -788,7 +791,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.setGroundVisible(false);
     // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
     const { lands, shelves } = bayLands(layout.lands, SEAWALL_THICKNESS, causewayFootprints(spans));
-    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, quality: profile.water });
+    // The tropical keys' coasts (cays.ts) foam at their beaches' waterline from a field of their own.
+    const coasts = layout.lands.filter((l) => l.relief && l.outline).map((l) => l.outline!);
+    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water });
     world.scene.add(bay.group);
     disposers.push(() => bay?.dispose());
     causeway = new Causeway({ concrete: kit.material('concrete'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
@@ -808,6 +813,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // is on the GPU from the start; the frame loop then shows only the near ones.
       world.scene.add(highway.group);
       disposers.push(() => highway?.dispose());
+    }
+    // The tropical keys north of the highway (cays.ts): each key's ground built as the camera nears it, a proxy far off.
+    if (layout.lands.some((l) => l.relief)) {
+      cays = new CaysView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, haveAssets ? assets : null);
+      world.scene.add(cays.group);
+      disposers.push(() => cays?.dispose());
     }
     props = new StreetProps(kit, layout, profile);
     world.scene.add(props.group);
@@ -3149,6 +3160,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Blackwater Caves: built yet, triangles, how dark at the camera, dive lights lit; cavesNow() finishes the build. */
     get caves() { return { ready: underwater.caves.ready, triangles: underwater.caves.triangles(), dark: underwater.caveDark, lights: diveLights.lit }; },
     cavesNow() { underwater.caves.finish(); },
+    /** The tropical keys: which keys' full ground is drawn; cayBuild() builds them all now (screenshots). */
+    get cays() { return { near: cays?.nearKeys() ?? [] }; },
+    caysNow() { cays?.buildAll(); },
     /** The debris field: whether the sunken plane is drawn. */
     get debrisField() { return { plane: underwater.debris.planeReady }; },
     /** Drones as drawn (shared drones.ts fields plus where each is drawn), and ours while we fly it (null on foot). */
@@ -3382,6 +3396,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Photo mode, for tests: whether it is open, and the free camera's pose. */
     get photo() { return { active: photo.active, shots: photo.shots, notice: photo.noticeText, tick: photoTick, x: photo.camera.x, y: photo.camera.y, z: photo.camera.z, yaw: photo.camera.yaw, pitch: photo.camera.pitch, roll: photo.camera.roll, fov: photo.camera.fov, holding: buffer.holding }; },
     openPhoto() { return photo.enter(); },
+    /** Screenshots: pins the camera at a pose (yaw and pitch as the game camera's), or null to give it back. */
+    pinCamera(pose: { x: number; y: number; z: number; yaw: number; pitch: number } | null) { pinnedCamera = pose; },
     closePhoto() { photo.exit(); },
     /** Takes a picture and returns its size in bytes and pixels (0 when none could be made). */
     async takePhoto() {
@@ -4965,6 +4981,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (photoShouldEnd(selfSnap?.health, photoHealth)) photo.exit();
       else photoHealth = Math.max(photoHealth, (selfSnap?.health ?? 0));
     }
+    // Tests and screenshots: a camera pinned anywhere (debug.pinCamera), looking the given way. The world streams round it.
+    if (pinnedCamera) {
+      camera.position.set(pinnedCamera.x, pinnedCamera.y, pinnedCamera.z);
+      camera.rotation.set(pinnedCamera.pitch, pinnedCamera.yaw, 0, 'YXZ');
+    }
     // The kill cam's camera replaces the game's; our real body stays out of it.
     if (killFrame) {
       const killer = killCam.death?.killer ? remotes.find((p) => p.id === killCam.death!.killer) : undefined;
@@ -6003,6 +6024,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (debug.openBridges) sim.setBridges(sim.bridgeStates.map(() => ({ phase: LeafPhase.Open, since: 0 })), 1000);
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     highway?.update(camera.position.x, camera.position.z);
+    cays?.update(camera.position.x, camera.position.z, underwater.submerged);
+    cays?.setNight(world.night);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
     clubLucero.setNight(world.night);
