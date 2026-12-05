@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { bumpMap, cameraFar, cameraPosition, color, exp, float, mix, mx_noise_float, positionGeometry, positionWorld, select, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
+import { bumpMap, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
   BEACH_REACH, CAY_BANK_BOUNDS, CAYS, cayNaturalHeight, nearSunbreak, sunbreakOpen, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
   type CayDef, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
+import { squeezePastFar } from './far-layers';
 import { sandMaterial } from './underwater';
 import { CayFlora, floraBuild, type FloraPlan } from './cays-flora';
 import { CayLandingMaterials, CayLandingView } from './cays-landing';
@@ -338,17 +339,6 @@ export function proxyGeometry(c: CayDef, f: IsleField, stride: number = PROXY_ST
   return r.value.land;
 }
 
-/** Squeezes a material's vertices in past the far plane along their sight lines (highway-view.ts, skyline.ts). */
-function squeeze(m: THREE.NodeMaterial): void {
-  const at = positionGeometry;
-  const toVertex = at.sub(cameraPosition).length().max(1);
-  const from = cameraFar.mul(0.8);
-  const span = cameraFar.mul(0.17);
-  const squeezed = from.add(span.mul(float(1).sub(exp(toVertex.sub(from).div(span).negate()))));
-  const k = select(toVertex.lessThan(from), float(1), squeezed.mul(0.96).div(toVertex));
-  m.positionNode = cameraPosition.add(at.sub(cameraPosition).mul(k));
-}
-
 export interface CayMaterials {
   sand: THREE.Material;
   grass: THREE.Material;
@@ -451,6 +441,8 @@ interface KeyView {
 
 export class CaysView {
   readonly group = new THREE.Group();
+  /** Every key's far proxies, squeezed past the far plane: register with FarLayers, which hides them under water. */
+  readonly farGroup = new THREE.Group();
   private readonly keys: KeyView[] = [];
   /** What grows on the keys (cays-flora.ts), planted as each key's ground is built. */
   readonly flora: CayFlora;
@@ -481,6 +473,8 @@ export class CaysView {
     private readonly assets: AssetLibrary | null = null,
   ) {
     this.group.name = 'cays';
+    this.farGroup.name = 'cays-far';
+    this.group.add(this.farGroup);
     this.flora = new CayFlora(assets ?? null, tier);
     const placeholders = [flatTexture(200, 188, 160), flatTexture(96, 108, 64), flatTexture(150, 146, 138)];
     this.textures.push(...placeholders);
@@ -492,7 +486,7 @@ export class CaysView {
     this.seabed.name = 'cay-seabed';
     // The proxy: the cover's colours averaged, hazed into the distance as the far shore and the highway are.
     this.far = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
-    squeeze(this.far);
+    squeezePastFar(this.far);
     const cover = attribute<'vec4'>('cover', 'vec4');
     const base = color(0xcdc2a4).mul(cover.x).add(color(0x58603d).mul(cover.y)).add(color(0x4c483f).mul(cover.z)).add(color(0x2f2b20).mul(cover.w));
     const trueDist = positionGeometry.sub(cameraPosition).length();
@@ -522,7 +516,8 @@ export class CaysView {
       coarse.name = `cay-${def.id}-far-coarse`;
       coarse.frustumCulled = false;
       coarse.visible = false;
-      this.group.add(near, proxy, coarse);
+      this.group.add(near);
+      this.farGroup.add(proxy, coarse);
       this.keys.push({ def, land, field, bounds: { west: land.west, east: land.east, north: land.north, south: land.south }, near, proxy, coarse, build: null, built: false });
     }
     const palm = this.keys.find((k) => k.def.carve);
