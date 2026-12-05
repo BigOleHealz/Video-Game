@@ -1411,9 +1411,9 @@ The owner's pick from the cheap-wins list (2026-12-04): freeze the action, fly a
 
 **Rough size.** K0 about two to three days, medium risk (the capture path on WebGPU and iOS Safari is where surprises live). K1 about two days, medium risk, `full-ci` label for the protocol bump. K2 about a day. The first useful version (K0 with desktop and phone controls, then K1) is about five days.
 
-### Sawgrass wetland island, an Everglades-style glade north of the keys (spec only: not built until the owner says go)
+### Sawgrass Island, an Everglades-style swamp north of the keys (spec only: not built until the owner says go)
 
-The owner asked for a bigger island "not too far north" of Palm Cay, Mangrove Key and Turtle Rocks, "like the Everglades". This is the plan. It builds after the keys (PRs #760 and #761, plus their caves PR) are merged, on main, and never on the keys' branches. Diagram: [`docs/glades-island.svg`](glades-island.svg). Working name: **Sawgrass Island** (fictional; the owner picks the real one, see the open questions).
+The owner asked for a bigger island "not too far north" of Palm Cay, Mangrove Key and Turtle Rocks, "like the Everglades". This is the plan. It builds after the keys (PRs #760 and #761, plus their caves PR) are merged, on main, and never on the keys' branches. Diagram: [`docs/glades-island.svg`](glades-island.svg). Name: **Sawgrass Island** (the owner's choice, 2026-12-05). The owner accepted every recommendation on 2026-12-05; see "Owner decisions" at the end of this section.
 
 #### What the real place looks like (the realism target)
 
@@ -1525,7 +1525,7 @@ B keeps the sea's existing behaviour everywhere else and confines the new rule t
 - **Cypress swamp:** three areas of standing water 0.3 to 1 m deep under bald cypress, thick with knees, moss and dark pools. The big **west swamp** is about 220 by 380 m behind the west bay. There's a **strand** across the middle north and a swamp on the north-east arm. It's slow, dim and close-quartered: the best alligator ground.
 - **Gator holes and ponds:** about 20 open ponds, 15 to 45 m across and 1 to 1.5 m deep, scattered through the marsh and swamps, each with a muddy bank. Real alligators dig and keep these open, so every one is a place to find them.
 - **The lagoon** is bigger (about 380 by 210 m), with ragged shores.
-- **Hammocks** (about ten, 25 to 180 m long, heads north; three of them on the north-east arm): the big one, **Gumbo Limbo Hammock**, is about 180 by 70 m at (1300, -1750), with a trail through it and a fallen-down hunting camp as a possible gameplay site (open question 6).
+- **Hammocks** (about ten, 25 to 180 m long, heads north; three of them on the north-east arm): the big one, **Gumbo Limbo Hammock**, is about 180 by 70 m at (1300, -1750), with a trail through it and the **smuggler's camp** (below).
 - **Cypress domes** (five, 35 to 60 m in radius) at about (1850, -1450), (1200, -1950), (1700, -1950), (1050, -1750) and (2030, -2820) near the arm's tip, each with an alligator hole in the middle.
 - **Boardwalk loop**, about 1 km of piled timber 2.4 m wide and 1 m above the water: from the station north through the mangroves, out over the prairie, round the edge of the nearest cypress dome, to a **15 m timber observation tower** at about (1760, -1620), and back past a hammock. Rails are drawn on Medium and High only and a continuous upstand on Low (the highway's trick).
 
@@ -1542,7 +1542,7 @@ Honest view: the airboat is the right signature vehicle. It is the only real cra
 
 - **Handling** (`BoatSpec` plus one flag):
   - Flat hull, keel 0.08 m. The aerial propeller pushes the same whatever the depth, so it never "loses its bite". It steers by air rudders behind the propeller, so it barely steers at idle.
-  - It has no brakes or reverse (true to life): you cut the throttle and slide. A short reverse "blip" is an open question for playability.
+  - It has no brakes (true to life): you cut the throttle and slide. **A small reverse** (owner decision, for playability): holding the brake reverses the propeller's pitch at about a quarter of forward thrust, enough to back off a bank or out of a dead-end creek, never enough to stop short.
   - It slides sideways in turns. Top speed is about 18 m/s on water and open marsh.
   - **New: marsh glide.** Over the glade's bed it skims wet sawgrass and mud with only a little more drag. On dry hammocks and the mound it grinds to a stop, and mangrove thickets stop it like a wall. Elsewhere it is an ordinary (fast, skittish) boat.
 - **Seats:** a raised driver's seat in front of the prop cage and a bench for three passengers (the passenger seat system).
@@ -1651,17 +1651,51 @@ Honest view: the airboat is the right signature vehicle. It is the only real cra
 3. **Ranger station, dock, boardwalk and tower:** dayboards along the entry channel, signs, helipad, map markers and the night glow.
 4. **Airboat:** model, spec and marsh glide, rental shed, audio, seats, phone controls, and the two-player e2e (`full-ci`).
 5. **Wildlife:** alligators (server, snapshot section, `full-ci`), wading birds, manatee homes in the creeks, ambient audio.
-6. **Polish:** the full screenshot pass and hunting for ugliness, the soak, and whichever optional gameplay site the owner picks.
+6. **Smuggler's camp:** the camp, the plane wreck, the stash, glade drops and the buyer at the camp dock (below). Server and message changes, so `full-ci`.
+7. **Polish:** the full screenshot pass and hunting for ugliness, the soak.
+8. **Follow-ups, each its own small PR (the owner liked all of them):** the airboat race, the fishing dock and, last, the sawgrass fire (below).
 
-#### Open questions for the owner
+#### Smuggler's camp (the main reason to go)
 
-1. **Name.** "Sawgrass Island" is a placeholder. Real place names (Everglades, Flamingo, Shark Valley) are best avoided, like the rest of the map. Alternatives: Cypress Glade, Grassy Key Glades, Gator Hammock.
-2. **Size and spot.** Recommended: an irregular island about 1.4 km across and 2 km north to south (x 820..2230, z -990..-2990, the north-east arm included), about 450 m north of the keys. Bigger means pushing north.
-3. **Airboats.** Recommended yes, rented free at the station (starting cash is $0). Should they have a small reverse for playability, or stay true to life with none?
-4. **Alligators.** Recommended dangerous in the water (lunge, bite and drag) and shy on land. Or ambient only? American crocodiles also live in this kind of place; recommended no (one big reptile reads clearer).
-5. **Marsh walking.** Recommended slow (about 60 %) in sawgrass to make the airboat matter. Or full speed?
-6. **A reason to go (pick any; each is its own small follow-up):** an airboat checkpoint race (the race system), a smuggler's drop at the ruined hunting camp (the smuggling run), a fishing spot at the dock (rod fishing), or a sawgrass fire that Molotovs and the flamethrower can start and that spreads with the wind. The fire is realistic and spectacular but the costliest; guns never start fires, under the existing rule.
-7. **Police.** Patrol boats can't follow into the flats. Leave it a refuge from boat chases, with only the 4-star helicopter reaching it, or add a wildlife-officer airboat later? Recommended: leave it a refuge for now.
+The ruined hunting camp on Gumbo Limbo Hammock is where smugglers work now. It ties the island into the drug-drop smuggling run (`server/src/smuggling.ts`) rather than adding a second economy.
+
+- **The place:**
+  - A sagging stilt shack, a plank dock on the slough, fuel drums, a dead generator and a hand-painted NO TRESPASSING board.
+  - The wreck of an old twin-prop drug plane, half-sunk nose-down in the gator hole beside the camp, tail up and overgrown. It reuses the smuggling run's plane model (`smuggler-plane`) with a weathered, mossy material and broken pieces. No new download beyond what the run already fetches, and only by range.
+  - It's lit at night by an emissive lantern only, not a scene light.
+- **Glade drops:** every third drop in a free-roam room (a parameter of `SmugglingRun`) comes in over the island instead of the sea.
+  - The plane runs low across the marsh by the camp, and the warning banner names "the swamp on Sawgrass Island".
+  - Floaters land on the sawgrass, where they sit on the water's surface. Sinkers go into gator holes and the cypress swamp (1 to 1.5 m down).
+  - Taking them works exactly as at sea (on contact, first to touch wins; nothing new on phones). The difference is how you get there: an airboat is fastest, wading is slow, and swimming means passing the gators.
+  - The police boats can't follow into the flats (the refuge rule below). The carrying star floor still applies, so the 4-star helicopter can reach you, and the land pursuit takes over once you're back in the city.
+- **The buyer at the camp:** for glade drops, the buyer waits in an airboat at the camp dock instead of at a city spot. The run's rules hold: you deal by getting close, and he won't deal while police are on you.
+- **The stash:** a footlocker in the shack holds a smaller cut of cash, which refills 20 minutes after it's taken. Like the heists, it **pays instantly on grab**: you walk up and press interact, with the prompt through `input-hints.ts` and a phone button.
+- **Gators:** three or four alligators keep to the wreck's gator hole and the slough. The camp is the most dangerous place on the island to swim.
+- **Tests (Vitest):**
+  - The drop schedule picks the glade every third drop.
+  - Glade packages land on the bed (floaters at the surface, sinkers on the bottom).
+  - Patrol boats aren't sent past the flat's edge.
+  - The camp buyer deals only for glade drops.
+  - The stash pays and refills.
+  - Zombie rooms have no drops.
+
+#### Follow-ups (the owner liked all of them; after the camp, in this order)
+
+1. **Airboat race:** a checkpoint course from the station dock through the main creek, across the marsh, up the north-east arm and back. It uses the existing race system, airboats only.
+2. **Fishing dock:** rod fishing from the station dock and the creek mouths. Snook and tarpon would be added as new species in `docs/FISH.md`.
+3. **Sawgrass fire:** Molotovs and the flamethrower can light dry sawgrass, and it spreads downwind and burns out to blackened stubble that regrows. Guns never start fires (the existing rule). It's the costliest follow-up (a server fire grid over the marsh, smoke and burn decals within the Low and Medium budgets), so it goes last and gets its own perf check.
+
+#### Owner decisions (2026-12-05: "All of your ideas for Sawgrass Island are good")
+
+1. **Name:** Sawgrass Island.
+2. **Size and spot:** as drawn. An irregular island about 1.4 km across and 2 km north to south (x 820..2230, z -990..-2990, the north-east arm included), about 450 m north of the keys.
+3. **Airboats:** yes, free to rent at the station, with a small reverse (above).
+4. **Alligators:** dangerous in the water (lunge, bite and drag), shy on land. No crocodiles.
+5. **Marsh walking:** slow in the sawgrass (about 60 % of walking speed), so the airboat matters. The boardwalk and trails are full speed.
+6. **Reason to go:** the smuggler's camp first, then the airboat race, the fishing dock and the sawgrass fire as follow-ups.
+7. **Police:** a refuge from police boats for now. Only the 4-star helicopter reaches the island, and there's no wildlife-officer airboat.
+
+Still the owner's call: **when to build.** Nothing is built until the owner says go, and the plan has it start after the keys merge.
 
 ### Isla Larga fixed highway, high bridge and airport interchange (built)
 
@@ -1761,6 +1795,8 @@ The airport is a single spur off the highway, so the textbook answer is a trumpe
 2. **Geography (built):** polygon lands (`Land.outline`, kind `isle`: a beach all round, a heightfield collider), `BAY_BOUNDS` to x 5165 and z 520 (`BACKDROP_BAY` keeps the old frame for the far regions and the sea content, so reefs, wrecks and smuggling drops don't spread over 4.5 km), North and South Beach carried east past Isla Larga, the channel depth test, the airport island with its drawbridge land, runway, taxiways and apron, and Isla Larga's coast and first grid. Isla is beach all round for now (no seawall stretches). The map bakes the city and each natural island as separate images. The sky dome now follows the camera (it was black at Isla).
 3. **The highway and high bridge (built):** `shared/world/isla-highway.ts` (2+2 lanes of 3.65 m on two viaduct carriageways at z -2.65 and -15.35, 1.2 m median; vertical profile from +0.02 at the seawall mouth x 43 to a crest of +85 over the channel and down to Isla at x 4627, grades 4.5 % and 4.4 %, crest radius 8200 m; deck and barrier colliders; barrier gaps past x 4655 where it meets the boulevard). Highway lanes (`Road.laneOffset`, `speed` 29 m/s) are joined only at their ends, and city drivers don't turn onto them; up to 6 highway cars of their own spawn 350 to 550 m from a player and leave past 700 m. Cheetah top speed 89.4 m/s (200 mph) with crash damage easing past 55 m/s; it holds top speed over the bridge both ways (test). Patrol boats don't spawn on the far side of the low deck. Client `highway-view.ts`: 600 m cells drawn in full near the camera (Low 300 m, Medium 450, High 650; road, structure, signs: 3 draws; the deck's stations follow the profile, one segment per straight grade, so about 1.5k triangles a cell) and one squeezed far proxy (about 1.7k triangles) for the rest, cut out where the cells draw and hazed like the skyline. The skyline's far sea is now tone mapped like everything else (it went grey through Medium's post pass, seen from the bridge). Every cell is drawn for the first frames so all of it is on the GPU from the start (no first-use growth in the soak). Low's matching cut: street bins, meters and hydrants draw a lighter LOD (about a third of their triangles). The promenade cruiser moved to the south seawall beside the other one (the low approach closed the water ahead of her bow), and each isle's ground heightfield is built once per process, not per room.
 4. **The airport trumpet (built):** `shared/world/airport-interchange.ts`: four one-lane ramps on viaducts (7.5 m slip roads, 1.8 m girders), westbound off past the loop (r 60 m) down to the spur's southbound carriageway at x 675, eastbound off straight down to it, and the northbound carriageway at x 689 up to an outer connector (r 74 and 80 m) onto both carriageways. Diverges and merges are free-flowing nodes on the highway (`Road.nodes`, barrier gaps over each join), and the ramps' lanes are chains of short straights with the speed their curve allows (`sqrt(3 R)`, 25 m/s at most, braked for in time). Deviations from the spec: the spur is two one-lane carriageways rather than 2+2, and the eastbound on-ramp climbs at 5.8 % to make the merge before the main span. On the island a short forecourt road and the apron road's east end close a loop (one signalled T) so traffic can turn back; the island's roads carry only the highway's traffic. Gantry signs for Exit 1 (airport, right lane) at x 170 eastbound and x 1040 westbound. Client `ramp-geometry.ts` sweeps road, girder, barriers (honouring the gaps) and columns (never through a road below); the ramps draw in 300 m cells of their own, so on Low they stay in the far proxy until the camera nears them. The far sea apron no longer writes depth (its bowed cells hid the loop from altitude). On Low the spawn view stays about 10k triangles under what main drew before the crossing (with phase 3's street furniture LOD).
+
+   **Junctions rebuilt (exit-ramps pass, 2026-12-05).** The first ramps met the highway as slabs laid beside it with a gap in the parapet. Every diverge and merge is now built like a modern parallel-type junction (`RampJunction` in `airport-interchange.ts`): a 75 m reverse-curve taper starts at the carriageway's edge (`TIP_OFFSET`), an auxiliary lane runs beside the through lane (`AUX_OFFSET`, deck overlapping the outer shoulder, ramp height equal to the highway's from tip to nose), the painted gore starts where the lanes part, and the physical nose is where the two decks' barriers meet back to back. The highway's road strip is cut at the through edge between tip and nose so the decks don't z-fight, and the lines are painted in the road shader: dotted lane line along the aux lane, solid edge line and white channelizing line through the gore with 45 degree chevrons, yellow left edge past the nose. Exit noses get a code-built telescoping crash cushion (thrie-beam bays, yellow/black chevron nose, `CUSHION`), entry noses and the landing merge get a bullnose; `noseColliders()` gives both collision. Each ramp's vertical curve starts exactly at the nose (no kink, max grade 5.8 %). Ramps carry 10 m davit lamps every 46 m (instanced lens + pool decals, no real lights), and the sign set is generated: advance AIRPORT gantries, an EXIT ONLY gantry over the aux lane with the through destination beside it, a gore EXIT sign on the nose and an EXIT 25 MPH advisory. Ramp points stay at x 300 or more so nothing new lands in the Low spawn view.
 5. **Map, night look and perf pass (built):** the map's route graph takes the highway and the ramps (`RoadLink` polylines joined to the nearest road, `mapRoadGraph` in `shared/world/map.ts`), so waypoints route over the high bridge to Isla Larga and up Exit 1 and over the drawbridge to the airport (test). The minimap and full map draw the viaduct decks over the baked tiles, the full map marks the cruise channel, and there are Airport and Isla Larga markers. At night (`HighwayView.setNight`) the median lamps' lenses glow, each throws a warm pool on its carriageway (additive, tilted to the grade), the signs glow faintly, and the pylons carry red aviation lights (steady where the legs join, the tops flashing), squeezed past the far plane and grown with distance so they read from across the bay. All of it is hidden by day, so it costs no draws then; at night it adds 3 draws and about 700 triangles on Low (Low world 591k at 21:00 against main's 602k). The ramps are unlit for now.
 6. **Look pass (built, after the owner's screenshot of 2026-12-05):** the parapets' road faces had been wound inside out, so from the road only their tops showed, as thin lines over the water, and the girder's soffits faced up; every closed section is now swept with its faces turned out of the solid (`ring` in `highway-view.ts`, test). Lines are painted in the road's shader from the plan, so they cost no geometry or draws: a yellow edge line by the median, dashed white lane lines (3 m in 12 m), a white edge line that turns to a wide dotted line where a ramp runs alongside, darker wheel paths and lighter shoulders; the ramps get yellow and white edge lines where they have barriers. The 1.2 m median is closed over by one double-faced barrier (a cap across the gap and a closure under it), and the median barriers' colliders reach across the gap (`Viaduct.backing`), so nobody standing on it drops through. The median lamps stand on it, and the stays anchor on it in steel anchor boxes. The outer parapets carry a steel rail on posts every 2.5 m (Medium and High; a continuous upstand on Low), the ramps' barriers are F-shape on Medium and High, and the structure takes tints through vertex colours (galvanised poles and gantries, dark lamp heads, white stay sheaths). Off the seawall, solid abutment walls run down into the sea to the first pier at x 100, so the low deck doesn't read as a slab skimming the water. Low's first cell grows by about 170 triangles; its ramps are unchanged.
 

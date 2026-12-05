@@ -31,11 +31,13 @@ import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCK
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { turtleStoneBoxes } from './world/turtle-rocks';
 import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakMesh, sunbreakStand } from './world/sunbreak';
+import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
-import { HIGHWAY_EB, highwayStructureColliders } from './world/isla-highway';
+import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
+import { HIGHWAY_EB, noseColliders } from './world/airport-interchange';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
 import { BAY_BOUNDS, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
@@ -333,6 +335,13 @@ export class PhysicsWorld {
     // The highway's piers and pylons: boats, aircraft and anyone off the deck meet the concrete that's drawn.
     if (this.viaducts.viaducts.some((v) => v.id === HIGHWAY_EB.id)) {
       for (const c of highwayStructureColliders()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
+      // The ramps' barrier noses and the crash cushions in front of the exits'.
+      for (const c of noseColliders()) {
+        const q = { x: 0, y: Math.sin(c.yaw / 2), z: 0, w: Math.cos(c.yaw / 2) };
+        this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(q));
+      }
+      // The median's crash cushions and the parapets' sloped ends: cars meet the shapes that are drawn.
+      for (const hull of highwayTerminalHulls()) this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(hull))!);
     }
     for (let i = 0; i < this.bridges.length; i++) this.bridgeAngles.push(0);
     const foot = WATER_LEVEL - FLOOR_DEPTH - 0.5;
@@ -1587,6 +1596,11 @@ export class PhysicsWorld {
     const walls = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.walls.positions, m.walls.indices));
     const floor = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.floor.positions, m.floor.indices));
     this.ground.add(floor.handle);
+    // The blocks fallen from the roof and the flowstone at the walls' feet (world/sunbreak-props.ts): walkers go round.
+    for (const b of sunbreakPropBoxes(naturalPalm)) {
+      const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) });
+      this.world.createCollider(desc);
+    }
     this.sunbreak = { walls, floor };
     this.refresh();
   }

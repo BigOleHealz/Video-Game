@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, cameraViewMatrix, normalViewGeometry, positionViewDirection, smoothstep, texture, uv, vec4 } from 'three/tsl';
+import { abs, cameraPosition, cameraViewMatrix, float, normalViewGeometry, positionViewDirection, positionWorld, smoothstep, texture, uv, vec3, vec4 } from 'three/tsl';
 import { bankNoise, cayInland, cayNaturalHeight, createRng, isleFieldAt, nearSunbreak, sunbreakOpen, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
@@ -192,6 +192,8 @@ export class CayFlora {
   private models: Promise<{ scrub: GLTF | null; palm: GLTF | null; far: GLTF | null; distant: GLTF | null }> | null = null;
   private disposed = false;
   private scrubMat: THREE.MeshStandardNodeMaterial | null = null;
+  private blobMat: THREE.MeshBasicNodeMaterial | null = null;
+  private blobGeo: THREE.BufferGeometry | null = null;
   private readonly profile;
   private readonly sets = { near: [] as number[], far: [] as number[], distant: [] as number[] };
   private readonly scratch = new THREE.Matrix4();
@@ -245,6 +247,9 @@ export class CayFlora {
         // from above, the flat top card from the side, so no card's straight edge shows.
         const facing = abs(normalViewGeometry.dot(positionViewDirection));
         this.scrubMat.opacityNode = texture(map, uv()).a.mul(smoothstep(0.12, 0.45, facing));
+        // The shadow pass cuts the leaves by the atlas's own alpha (not the view fade, which follows the light's camera),
+        // so each card casts its leaves' shadow and never its whole square.
+        this.scrubMat.maskShadowNode = texture(map, uv()).a.greaterThan(0.5);
       }
       // Lit as one mass from above and toward the viewer (the bake has the shade inside and under the bush): a card's
       // own normal swung its leaves from sunlit to sky-blue shadow as it turned, and straight up they caught the sky's
@@ -269,13 +274,58 @@ export class CayFlora {
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
       inst.computeBoundingSphere();
       inst.name = `cay-${c.id}-scrub-${k}`;
-      // No shadows from the cards: the shadow pass draws each card whole (the flat top card darkened its whole bush as
-      // a square), and the bake already shades the leaves inside and under each thicket.
-      inst.castShadow = false;
+      // Shadows on the tiers that draw card shadows, cut to the leaves by maskShadowNode (without it the shadow pass drew
+      // each card whole and the flat top card darkened its bush as a square).
+      inst.castShadow = this.profile.cardShadows;
       inst.receiveShadow = true;
       group.add(inst);
       this.mine.push(inst);
     });
+    this.plantBlobs(c, plan.scrub, kinds, group);
+  }
+
+  /**
+   * A soft dark disc on the ground under each bush. The sun's shadow map covers only about 40 m round the player, so
+   * past it the scrub stood on bright ground with no shadow and a hard line showed where real shadows stopped. The discs
+   * fade in from 28 to 40 m (inside, the real shadow does the job) and stay at full strength on tiers without card shadows.
+   */
+  private plantBlobs(c: CayDef, scrub: FloraPlan['scrub'], kinds: THREE.Mesh[], group: THREE.Group): void {
+    if (!scrub.length) return;
+    const radius = kinds.map((k) => {
+      k.geometry.computeBoundingBox();
+      const b = k.geometry.boundingBox!;
+      const s = new THREE.Vector3().setFromMatrixScale(k.matrixWorld);
+      return Math.max((b.max.x - b.min.x) * s.x, (b.max.z - b.min.z) * s.z) * 0.62;
+    });
+    if (!this.blobGeo) {
+      this.blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      this.mine.push(this.blobGeo);
+    }
+    if (!this.blobMat) {
+      const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      m.name = 'cay-scrub-blob';
+      const d = uv().sub(0.5).length().mul(2);
+      const soft = float(1).sub(smoothstep(0.25, 1, d));
+      const far = this.profile.cardShadows ? smoothstep(28, 40, positionWorld.sub(cameraPosition).length()) : float(1);
+      m.colorNode = vec3(0.02, 0.025, 0.01);
+      m.opacityNode = soft.mul(soft).mul(far).mul(0.42);
+      this.blobMat = m;
+      this.mine.push(m);
+    }
+    const inst = new THREE.InstancedMesh(this.blobGeo, this.blobMat, scrub.length);
+    const q = new THREE.Quaternion();
+    scrub.forEach((p, i) => {
+      const r = (radius[p.kind] ?? 1.5) * p.scale;
+      inst.setMatrixAt(i, this.scratch.compose(new THREE.Vector3(p.x, p.y + 0.06, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(r * 2, 1, r * 1.7)));
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    inst.name = `cay-${c.id}-scrub-blobs`;
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.renderOrder = -1;
+    group.add(inst);
+    this.mine.push(inst);
   }
 
   private plantPalms(flora: KeyFlora, palms: readonly PalmPlace[], m: { palm: GLTF | null; far: GLTF | null; distant: GLTF | null }): void {

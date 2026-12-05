@@ -1883,6 +1883,40 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The tropical keys' shrub thickets (packages/client/src/cays-flora.ts). Dozens of the shrub's leafy stems are stood together into four dome-shaped thickets, drawn in software from the front, the side and above into one atlas, on two upright crossed cards and a flat top card per thicket, about 12 triangles each (tools/assets/src/make-cay-scrub.ts, from the 1k glTF and its alpha map).
 
+## cays/limestone-boulder
+
+"Bored Limestone" by NaRoCreations
+https://sketchfab.com/3d-models/bored-limestone-1c814e0c9143450eb3e1ce97053653ba
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Fallen limestone blocks on the Sunbreak Caves' floor (packages/client/src/sunbreak-props.ts). Decimated to about 2k triangles and stripped to its shape: the cave's own rock material is projected over it.
+
+## cays/calcite-flowstone
+
+"Calcite stalactite" by Museo [UV] Historia Natural (MUVHN)
+https://sketchfab.com/3d-models/calcite-stalactite-20c337f0dcbe4fce8fe607308ba09649
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Flowstone and calcite curtains at the foot of the Sunbreak Caves' walls (packages/client/src/sunbreak-props.ts). Simplified to about 3k triangles and stripped to its shape under the cave's rock material.
+
+## cays/stalactite
+
+"Stalactite with a touch of moss" by MaJarGraphics
+https://sketchfab.com/3d-models/stalactite-with-a-touch-of-moss-9fdcc98d94294d1fa91c98b9e44b44dd
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The stalactites hanging from the Sunbreak Caves' roof (packages/client/src/sunbreak-props.ts). Decimated to 500 triangles and stripped to its shape under the cave's rock material.
+
+## Palm Cay and Sunbreak Caves materials (Poly Haven, CC0)
+
+Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attribution not required; listed for provenance).
+
+| Material | Poly Haven asset | Source page |
+| --- | --- | --- |
+| cave-rock (the caves' walls and roof) | rock_face_03 | https://polyhaven.com/a/rock_face_03 |
+| coral-grit (the caves' floor) | coral_mud_01 | https://polyhaven.com/a/coral_mud_01 |
+| leaf-litter (the ground under Palm Cay's scrub) | dry_decay_leaves | https://polyhaven.com/a/dry_decay_leaves |
+
 ## materials/ironshore
 
 "Coral Ground 02" by Rob Tuytel, from Poly Haven
@@ -1890,7 +1924,7 @@ https://polyhaven.com/a/coral_ground_02
 Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
-The weathered coral-limestone (ironshore) pavement of the keys (Turtle Rocks' ground, packages/client/src/turtle-ground.ts). The 2K colour, normal and ARM maps, resized to 1024 px; the ARM map is used as `orm.jpg` unchanged.
+The weathered coral-limestone (ironshore) pavement of the keys (Turtle Rocks' ground, packages/client/src/turtle-ground.ts; Palm Cay's ironshore bench and the Sunbreak Caves' rims, palm-cay-ground.ts and cays-cave.ts). The 2K colour, normal and ARM maps, resized to 1024 px; the ARM map is used as `orm.jpg` unchanged.
 
 ## cays/rock-jagged
 

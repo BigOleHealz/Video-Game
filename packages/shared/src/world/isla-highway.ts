@@ -1,5 +1,4 @@
-import { buildViaduct, planPath, verticalProfile, VIADUCT_STEP, type Viaduct } from '../viaduct';
-import type { Road } from './block';
+import { verticalProfile, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, VIADUCT_STEP } from '../viaduct';
 import { WATER_LEVEL } from '../water';
 import { CROSSING_Z, ISLA_WEST_SHORE } from './isla-larga';
 
@@ -64,60 +63,51 @@ export const girderDepth = (x: number): number => (x >= ANCHOR_PIERS[0] && x <= 
 /** Where the parapets end on Isla Larga: once the road is down near the ground, it runs on as the boulevard, open to the avenue. */
 export const PARAPET_END = 4655;
 
-/**
- * Where the airport interchange's ramps (airport-interchange.ts) leave and join the highway, by x: each is open to its
- * carriageway (no barrier between them) over that stretch, on the carriageway's right. Eastbound's right is the south
- * side, westbound's the north.
- */
-export const RAMP_JOINS = {
-  /** Eastbound exit to the airport: the ramp runs alongside from x 300 and peels away south past x 420. */
-  ebExit: { from: 300, to: 420 },
-  /** The on-ramp from the airport, alongside from x 1250 and merged by x 1360. */
-  ebEntry: { from: 1250, to: 1360 },
-  /** Westbound exit to the airport (the loop): alongside from x 905, peeling away north past x 840. */
-  wbExit: { from: 840, to: 905 },
-  /** The outer connector from the airport, alongside from x 461 and merged by x 315. */
-  wbEntry: { from: 315, to: 461 },
-} as const;
-
-/** The free-flowing nodes on the highway where traffic carries straight on or takes a ramp: no signals (lanes.ts). */
-export const RAMP_NODES: readonly number[] = [RAMP_JOINS.ebExit.from, RAMP_JOINS.wbEntry.from, RAMP_JOINS.wbExit.to, RAMP_JOINS.ebEntry.to];
-
-const carriageway = (id: string, z: number, joins: readonly { from: number; to: number }[], right: -1 | 1): Viaduct =>
-  buildViaduct({
-    // The median side's barrier is backed across half the gap: the two meet as one closed median barrier.
-    backing: { side: (-right) as -1 | 1, width: MEDIAN / 2 },
-    id,
-    path: planPath(HIGHWAY_WEST, z, 0, [{ line: HIGHWAY_EAST - HIGHWAY_WEST }]).map((p) => ({ x: p.x, z: p.z })),
-    height: (_s, x) => HIGHWAY_PROFILE(x),
-    width: CARRIAGEWAY,
-    depth: APPROACH_DEPTH,
-    gaps: [
-      ...([-1, 1] as const).map((side) => ({ side, s0: PARAPET_END - HIGHWAY_WEST, s1: HIGHWAY_EAST - HIGHWAY_WEST + 1 })),
-      ...joins.map((j) => ({ side: right, s0: j.from - HIGHWAY_WEST, s1: j.to - HIGHWAY_WEST })),
-    ],
-  });
-
-// The points run west to east on both, so eastbound's right (south) is side 1 and westbound's (north) side -1.
-export const HIGHWAY_EB = carriageway('highway-eb', EB_Z, [RAMP_JOINS.ebExit, RAMP_JOINS.ebEntry], 1);
-export const HIGHWAY_WB = carriageway('highway-wb', WB_Z, [RAMP_JOINS.wbExit, RAMP_JOINS.wbEntry], -1);
-export const HIGHWAY_VIADUCTS: readonly Viaduct[] = [HIGHWAY_EB, HIGHWAY_WB];
+/** The median barrier's half width over all (m): the two decks' inner parapets and the gap closed between them. */
+export const MEDIAN_BARRIER_HALF = MEDIAN / 2 + VIADUCT_BARRIER_WIDTH;
 
 /**
- * The highway as a road, for traffic lanes and the map: from the mainland's avenue 32 (whose crossing it starts at) to
- * Isla Larga's first avenue (x 4680). It goes in the layout's `highways`: the viaducts carry it, and only its short
- * mouth on the mainland (x 37..43) is drawn as street.
+ * The median barrier's two ends, where traffic meets it head on: off the mainland (eastbound drivers come at it from
+ * the street) and on Isla Larga (westbound drivers come off the boulevard at it). Each has a crash cushion in front of
+ * it, as real highways do: a galvanised, fish-scaled attenuator the barrier's full width with a yellow-and-black nose.
+ * `dir` is the way the cushion points out of the barrier along x.
  */
-export const HIGHWAY_ROAD: Road = {
-  axis: 'ew',
-  at: CROSSING_Z,
-  width: HIGHWAY_WIDTH,
-  from: 27,
-  to: 4700,
-  laneOffset: HIGHWAY_LANE_OFFSET,
-  speed: HIGHWAY_SPEED,
-  nodes: RAMP_NODES,
-};
+export const MEDIAN_ENDS: readonly { x: number; dir: -1 | 1 }[] = [
+  { x: HIGHWAY_WEST, dir: -1 },
+  { x: PARAPET_END, dir: 1 },
+];
+/** A crash cushion's length along the road and its height (m). */
+export const CUSHION_LENGTH = 4.2;
+export const CUSHION_HEIGHT = 0.85;
+/** The outer parapets' ends on Isla Larga turn down to the road over this length past PARAPET_END (m): no blunt end. */
+export const PARAPET_TAPER = 4;
+
+/**
+ * The crossing's end treatments as convex solids (flat x, y, z lists), shared by the view and the physics so what a
+ * car hits is what's drawn: each median end's crash cushion, and on Isla Larga each outer parapet's sloped end.
+ */
+export function highwayTerminalHulls(): number[][] {
+  const out: number[][] = [];
+  const corners = (pts: [number, number, number][]): number[] => pts.flat();
+  for (const { x, dir } of MEDIAN_ENDS) {
+    const x1 = x + dir * CUSHION_LENGTH;
+    const [h0, h1] = [HIGHWAY_PROFILE(x), HIGHWAY_PROFILE(x1)];
+    const pts: [number, number, number][] = [];
+    for (const [px, h] of [[x, h0], [x1, h1]] as const)
+      for (const z of [CROSSING_Z - MEDIAN_BARRIER_HALF, CROSSING_Z + MEDIAN_BARRIER_HALF]) pts.push([px, h - 0.05, z], [px, h + CUSHION_HEIGHT, z]);
+    out.push(corners(pts));
+  }
+  const x1 = PARAPET_END + PARAPET_TAPER;
+  const [h0, h1] = [HIGHWAY_PROFILE(PARAPET_END), HIGHWAY_PROFILE(x1)];
+  for (const side of [-1, 1]) {
+    const [outer, inner] = [CROSSING_Z + side * (HIGHWAY_WIDTH / 2), CROSSING_Z + side * (HIGHWAY_WIDTH / 2 - VIADUCT_BARRIER_WIDTH)];
+    out.push(corners([
+      [PARAPET_END, h0 - 0.05, outer], [PARAPET_END, h0 - 0.05, inner], [PARAPET_END, h0 + VIADUCT_BARRIER, outer], [PARAPET_END, h0 + VIADUCT_BARRIER, inner],
+      [x1, h1 - 0.05, outer], [x1, h1 - 0.05, inner], [x1, h1 + 0.03, outer], [x1, h1 + 0.03, inner],
+    ]));
+  }
+  return out;
+}
 
 /** Points the viaducts are sampled at (for tests and builders that walk them). */
 export const HIGHWAY_STEP = VIADUCT_STEP;
