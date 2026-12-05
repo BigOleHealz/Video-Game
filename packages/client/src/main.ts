@@ -2,7 +2,7 @@ import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelin
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, subSubmerged, subDepth, ViaductIndex } from '@game/shared';
+import { CAY_LANDINGS, CAYS, DOCK_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, subSubmerged, subDepth, ViaductIndex } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
@@ -68,6 +68,7 @@ import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
+import { FarLayers } from './far-layers';
 import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
@@ -113,7 +114,7 @@ import { distanceToBounds } from './casa-luma-view';
 import { PalazzoMareView } from './palazzo-mare-view';
 import { EstateUi } from './estate-ui';
 import { SkydiveUi } from './skydive-ui';
-import { SkydiveView, nearestCourse } from './skydive-view';
+import { SkydiveView } from './skydive-view';
 import { StuntRampsView } from './stunt-ramps-view';
 import type { StuntEventMessage } from '@game/shared';
 import { StuntUi } from './stunt-ui';
@@ -207,6 +208,9 @@ import { joinTicket, prefetchTicket } from './account';
 import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
+import { ControlsScreen, requestControls } from './controls-screen';
+import { loadControlsHintSeen, saveControlsHintSeen } from './settings';
+import { showControlsHint } from './controls-hint';
 import { PhotoMode } from './photo-mode';
 import { grabFrame } from './photo-capture';
 import { photoShouldEnd } from './photo-camera';
@@ -214,7 +218,7 @@ import { KillCam, killCamShot } from './kill-cam';
 import { KillCamUi } from './kill-cam-ui';
 import { InGameFriends } from './friends-ingame';
 import { showCredits } from './credits';
-import { loadPolicePreference, policeSyncPress, savePolicePreference, loadKillCamPreference, saveKillCamPreference } from './settings';
+import { loadPolicePreference, policeSyncPress, savePolicePreference, loadKillCamPreference, saveKillCamPreference, killCamAllowed } from './settings';
 import { clearRejoin, rejoinFor, saveRejoin, takeRejoin } from './rejoin';
 import { FrameGuard, type FrameError } from './frame-guard';
 import { SCREEN_ONLY_LAYER } from './screen-only';
@@ -641,7 +645,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Distant tower silhouettes ring the map, inside the Low tier's far plane.
   const skyline = new Skyline({ rows: profile.skylineRows, fill: profile.skylineFill });
   world.scene.add(skyline.mesh);
-  disposers.push(() => skyline.dispose(), () => smallCull.dispose());
+  // Everything squeezed past the far plane: hidden under water (far-layers.ts).
+  const farLayers = new FarLayers();
+  farLayers.add(skyline.mesh);
+  disposers.push(() => skyline.dispose(), () => smallCull.dispose(), () => farLayers.dispose());
   let streamer: CellStreamer | null = null;
   /** Rebuilds the cells whose towers were damaged or rebuilt since the last call (set up with the kit). */
   let reloadCells = (): void => {};
@@ -779,7 +786,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.add(streamer.group);
     const streets = buildStreets(layout, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass') });
     // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
-    const docks = buildDocks(layout, { deck: kit.material('deck'), timber: kit.material('piling') });
+    // (The tropical keys' jetties are built with their keys, below: drawn only near them.)
+    const dockMaterials = { deck: kit.material('deck'), timber: kit.material('piling') };
+    const docks = buildDocks(layout, dockMaterials, DOCK_LANDS.filter((l) => !CAY_LANDINGS.includes(l)));
+    const jetties: ReturnType<typeof buildDocks>[] = [];
     world.scene.add(streets.group, docks.group);
     // Cleats and ladders are instanced over every dock: a few pixels each from across the water.
     smallCull.addRange(docks.group, DETAIL.fittings, (m) => (m as THREE.InstancedMesh).isInstancedMesh);
@@ -789,7 +799,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       wake: () => {
         void kit.wake('deck');
         void kit.wake('piling');
-        void docks.addFittings(assets).catch((e: unknown) => console.warn('dock fittings failed to load', e));
+        for (const d of [docks, ...jetties]) void d.addFittings(assets).catch((e: unknown) => console.warn('dock fittings failed to load', e));
       },
     };
     world.setGroundVisible(false);
@@ -817,13 +827,23 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Every cell is left showing for the load's pipeline warm-up and the first frames (HighwayView.warm), so all of it
       // is on the GPU from the start; the frame loop then shows only the near ones.
       world.scene.add(highway.group);
+      farLayers.add(highway.far);
       disposers.push(() => highway?.dispose());
     }
     // The tropical keys north of the highway (cays.ts): each key's ground built as the camera nears it, a proxy far off.
     if (layout.lands.some((l) => l.relief)) {
       cays = new CaysView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, haveAssets ? assets : null);
       world.scene.add(cays.group);
-      disposers.push(() => cays?.dispose());
+      // Each key's jetty, in the group drawn only near the key.
+      for (const c of CAYS) {
+        const landing = CAY_LANDINGS.find((l) => l.name === c.landing.name);
+        const near = cays.nearGroup(c.id);
+        if (!landing || !near || !layout.lands.includes(landing)) continue;
+        const jetty = buildDocks(layout, dockMaterials, [landing]);
+        near.add(jetty.group);
+        jetties.push(jetty);
+      }
+      disposers.push(() => cays?.dispose(), () => jetties.forEach((j) => j.dispose()));
     }
     props = new StreetProps(kit, layout, profile);
     world.scene.add(props.group);
@@ -2518,7 +2538,22 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let ended = false;
   // The menu button opens the settings card (Resume, Leave room); the police switch there is the same one P flips.
   const settings = new SettingsMenu(() => end());
-  const badge = new RoomBadge(() => settings.toggle());
+  const controlsScreen = new ControlsScreen(() => touchUi);
+  const badge = new RoomBadge(() => settings.toggle(), () => requestControls());
+  if (!loadControlsHintSeen()) {
+    saveControlsHintSeen();
+    disposers.push(showControlsHint(touchUi));
+  }
+  settings.addAction({
+    id: 'controls',
+    title: 'Controls',
+    detail: touchUi ? 'Every button, by what you are doing.' : 'Every key and button, by what you are doing. F1 opens it any time.',
+    feature: true,
+    onClick: () => {
+      settings.close();
+      controlsScreen.open();
+    },
+  });
   // Friends (signed-in players): a Friends row in the menu, and invites as a toast whose Join moves us to that room.
   const friendsUi = new InGameFriends({ settings, onJoin: (room) => end(undefined, room), here: () => roomId });
   const policeSwitch = settings.addToggle({
@@ -2602,11 +2637,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const killUi = new KillCamUi(touchUi);
   /** The replay is on screen (the buffer is held and the HUD hidden): the next frame without one lets go. */
   let killShown = false;
-  let killCamOn = loadKillCamPreference() ?? true;
+  /** The kill cam is off for everyone until it is reworked (docs/PLAN.md, "Kill cam: parked"): `?killcam` brings it back for testing. */
+  const killCamEnabled = killCamAllowed(location.search);
+  let killCamOn = killCamEnabled && (loadKillCamPreference() ?? true);
   const killEye = new THREE.Vector3();
   const killLook = new THREE.Vector3();
   const killOut = new THREE.Vector3();
-  const killSwitch = settings.addToggle({
+  const killSwitch = killCamEnabled ? settings.addToggle({
     id: 'killcam',
     title: 'Kill cam',
     detail: 'After you die, replay your last seconds from behind you and see who did it.',
@@ -2616,10 +2653,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       killSwitch.set(on);
       if (!on) killCam.cancel();
     },
-  });
+  }) : { set: () => {} };
   killSwitch.set(killCamOn);
   /** Whether the player has never chosen: a Zombie Survival room (deaths come in bunches) then starts with it off. */
-  const killCamUnchosen = loadKillCamPreference() === null;
+  const killCamUnchosen = killCamEnabled && loadKillCamPreference() === null;
   /** Whether the server has the police against us, as the last snapshot showed (they start off). */
   let policeOn = false;
   /** Whether this player's saved choice has been carried to the server yet (once per join). */
@@ -3169,6 +3206,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles } : null }; },
     caysNow() { cays?.buildAll(); },
     /** The debris field: whether the sunken plane is drawn. */
+    /** The layers squeezed past the far plane and whether each draws (hidden under water). */
+    get farLayers() { return farLayers.list().map((o) => ({ name: o.name, visible: o.visible })); },
     get debrisField() { return { plane: underwater.debris.planeReady }; },
     /** Drones as drawn (shared drones.ts fields plus where each is drawn), and ours while we fly it (null on foot). */
     get drones() { return dronesView.list().map((d) => ({ ...d, drawn: dronesView.drawn(d.id) })); },
@@ -5113,8 +5152,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       dockWake.wake();
       dockWake = null;
     }
-    // Its haze shader ignores the fog: under water it would hang in the murk as dark slabs.
-    skyline.mesh.visible = !underwater.submerged;
+    // Squeezed into the murk's last metres they'd hang in the water as faint silhouettes: nothing that far is seen.
+    farLayers.setSubmerged(underwater.submerged);
     // The screenshot camera streams in the cells round what it looks at.
     if (debug.view) streamer?.update(debug.view[3]!, debug.view[5]!);
     // Laid, the mortar's spotter looks out to 320 m: the cells stream round the middle of the line of fire.
@@ -6113,7 +6152,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       input.touch.jumpLabel = hoopRole === 'defence' ? 'BLOCK' : '';
       estateUi.frame(playerId, predictor.state.x, predictor.state.z, !car, predictor.state.y);
       skydiveView.frame(predictor.state.x, predictor.state.y, predictor.state.z);
-      skydiveUi.frame(estimatedTick, nearestCourse(predictor.state.x, predictor.state.y, predictor.state.z, 120));
+      skydiveUi.frame(estimatedTick);
       zombieUi.frame(estimatedTick);
       raceUi.frame(estimatedTick);
       zombieUi.shopFrame(predictor.state.x, predictor.state.z, !car && !predictor.state.down, selfSnap?.owned ?? 0, selfSnap?.weapon ?? 0);
@@ -6168,6 +6207,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Closing the tab or leaving for the menu frees our slot at once; a page being discarded can still resume.
     connection.dispose(leave);
     badge.dispose();
+    controlsScreen.dispose();
     photo.dispose();
     killUi.dispose();
     settings.dispose();

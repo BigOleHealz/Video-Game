@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createRng, DOCK_LANDS, type BlockLayout } from '@game/shared';
+import { createRng, DOCK_LANDS, type BlockLayout, type Land } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { DECK_TOP, FASCIA_DROP, FASCIA_RISE, FASCIA_THICKNESS, PILE_FOOT, PILE_RADIUS, PILE_TOP, PLANK_THICKNESS, STRINGER_DROP, planDock, type Fixture, type Rect } from './dock-plan';
 
@@ -87,8 +87,12 @@ export const LADDER_MODEL = 'props/docks/ladder';
 /** The sourced ladder is 1.2 m tall with its feet at y 0; hung so they stand just under the water line (-0.9), its top a hand's reach over the deck. */
 const LADDER_FOOT = -0.95;
 
-export function buildDocks(layout: Pick<BlockLayout, 'lands'>, materials: { deck: THREE.Material; timber: THREE.Material }): { group: THREE.Group; addFittings(assets: AssetLibrary): Promise<void>; dispose(): void } {
-  const plan = planDock(layout.lands, DOCK_LANDS);
+/**
+ * The decks on piles in `decks` (by default every one, DOCK_LANDS), merged per material. The tropical keys' jetties are
+ * built apiece into their key's near group (main.ts), so a jetty a kilometre off doesn't draw at spawn.
+ */
+export function buildDocks(layout: Pick<BlockLayout, 'lands'>, materials: { deck: THREE.Material; timber: THREE.Material }, decks: readonly Land[] = DOCK_LANDS): { group: THREE.Group; addFittings(assets: AssetLibrary): Promise<void>; dispose(): void } {
+  const plan = planDock(layout.lands, decks);
   const group = new THREE.Group();
   group.name = 'docks';
   const geometries: THREE.BufferGeometry[] = [];

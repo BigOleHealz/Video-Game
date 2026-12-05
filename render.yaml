@@ -10,3 +10,11 @@ services:
     healthCheckPath: /healthz
     autoDeploy: true
     autoDeployTrigger: checksPass
+    # Doc-only and CI-only merges must not spend build minutes. A push whose
+    # changed files all match these globs skips the deploy. (The live service was
+    # repointed by hand, so set the same list in the dashboard: Settings > Build & Deploy > Build Filters.)
+    buildFilter:
+      ignoredPaths:
+        - docs/**
+        - "**/*.md"
+        - .github/**
