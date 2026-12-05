@@ -10,7 +10,7 @@ import { SEAWALL_OPENINGS, shoreEdges } from './block';
 import { CITY } from './city';
 import { CROSSING_Z, ISLA_ROADS, ISLA_WEST_SHORE } from './isla-larga';
 import {
-  ANCHOR_PIERS, CHANNEL, CREST, EB_Z, girderDepth, highwayStructureColliders, legCollider, PIER_XS, PYLONS, pylonFrame, PYLON_LEG, HIGHWAY_EAST, HIGHWAY_EB, HIGHWAY_WB, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_ROAD, HIGHWAY_WEST, HIGHWAY_WIDTH, WB_Z,
+  ANCHOR_PIERS, CHANNEL, CREST, EB_Z, girderDepth, highwayStructureColliders, legCollider, PIER_XS, PYLONS, pylonFrame, PYLON_LEG, HIGHWAY_EAST, HIGHWAY_EB, HIGHWAY_WB, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_SPEED, HIGHWAY_ROAD, HIGHWAY_WEST, HIGHWAY_WIDTH, WB_Z,
 } from './isla-highway';
 
 beforeAll(() => initPhysics());
@@ -79,7 +79,7 @@ describe('the highway in the city', () => {
     expect(highway.length).toBe(2);
     for (const l of highway) {
       expect(routable[l.id], `lane ${l.id}`).toBe(true);
-      expect(l.speed).toBe(29);
+      expect(l.speed).toBe(HIGHWAY_SPEED);
       // Something routable turns into it, so traffic can get on as well as off.
       expect(lanes.some((o) => routable[o.id] && o.turns.some((t) => t.to === l.id))).toBe(true);
     }

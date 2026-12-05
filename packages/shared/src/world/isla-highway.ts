@@ -26,8 +26,8 @@ export const EB_Z = CROSSING_Z + MEDIAN / 2 + CARRIAGEWAY / 2;
 export const WB_Z = CROSSING_Z - MEDIAN / 2 - CARRIAGEWAY / 2;
 /** Traffic keeps to the right-hand (outer) lane: its centre from the highway's centre line. */
 export const HIGHWAY_LANE_OFFSET = MEDIAN / 2 + INNER_SHOULDER + LANE_WIDTH + LANE_WIDTH / 2;
-/** The speed limit, 65 mph, which highway traffic cruises at. */
-export const HIGHWAY_SPEED = 29;
+/** The speed limit, 80 mph, which highway traffic cruises at. */
+export const HIGHWAY_SPEED = 36;
 
 /** The cruise channel under the main span (x), and the main span's pylons and anchor piers. */
 export const CHANNEL = { west: 2400, east: 2600 } as const;
