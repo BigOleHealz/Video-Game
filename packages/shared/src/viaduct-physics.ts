@@ -63,12 +63,14 @@ export function viaductColliders(viaducts: readonly Viaduct[]): ViaductCollider[
           const f0 = (c0 - s0) / (s1 - s0);
           const f1 = (c1 - s0) / (s1 - s0);
           const fm = (f0 + f1) / 2;
-          const off = side * (v.width / 2 - VIADUCT_BARRIER_WIDTH / 2);
+          // A median barrier's back reaches across the gap to its twin's (Viaduct.backing).
+          const back = v.backing?.side === side ? v.backing.width : 0;
+          const off = side * (v.width / 2 - VIADUCT_BARRIER_WIDTH / 2 + back / 2);
           // Right of the direction of travel is (-dz, dx).
           const [cx, cz] = [a.x + (b.x - a.x) * fm - dz * off, a.z + (b.z - a.z) * fm + dx * off];
           const ch = a.h + (b.h - a.h) * fm;
           const bh = VIADUCT_BARRIER / 2;
-          out.push({ kind: 'barrier', x: cx + ux * bh, y: ch + uy * bh, z: cz + uz * bh, hx: ((f1 - f0) * len * slope) / 2 + 0.1, hy: bh, hz: VIADUCT_BARRIER_WIDTH / 2, q });
+          out.push({ kind: 'barrier', x: cx + ux * bh, y: ch + uy * bh, z: cz + uz * bh, hx: ((f1 - f0) * len * slope) / 2 + 0.1, hy: bh, hz: (VIADUCT_BARRIER_WIDTH + back) / 2, q });
         }
       }
     }

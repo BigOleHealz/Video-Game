@@ -6,7 +6,7 @@ import { CROSSING_Z } from './isla-larga';
  * The Isla Larga highway (docs/PLAN.md, "Isla Larga fixed highway"): a dual carriageway on structure from the mainland's
  * bayfront (x 43) to Isla Larga (x 4593), straight along z -9, climbing over the airport spur and up to the high
  * cable-stayed bridge over the cruise channel, then down onto the island. Each carriageway is its own viaduct with a
- * barrier both sides; the median between them is 1.2 m.
+ * barrier both sides; the median between them is 1.2 m, closed over by one double-faced median barrier.
  */
 
 /** Where the structure starts (the mainland's seawall) and where it touches down on Isla Larga's boulevard. */
@@ -84,6 +84,8 @@ export const RAMP_NODES: readonly number[] = [RAMP_JOINS.ebExit.from, RAMP_JOINS
 
 const carriageway = (id: string, z: number, joins: readonly { from: number; to: number }[], right: -1 | 1): Viaduct =>
   buildViaduct({
+    // The median side's barrier is backed across half the gap: the two meet as one closed median barrier.
+    backing: { side: (-right) as -1 | 1, width: MEDIAN / 2 },
     id,
     path: planPath(HIGHWAY_WEST, z, 0, [{ line: HIGHWAY_EAST - HIGHWAY_WEST }]).map((p) => ({ x: p.x, z: p.z })),
     height: (_s, x) => HIGHWAY_PROFILE(x),
