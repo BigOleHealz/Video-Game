@@ -834,6 +834,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (layout.lands.some((l) => l.relief)) {
       cays = new CaysView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, haveAssets ? assets : null);
       world.scene.add(cays.group);
+      farLayers.add(cays.farGroup);
       // Each key's jetty, in the group drawn only near the key.
       for (const c of CAYS) {
         const landing = CAY_LANDINGS.find((l) => l.name === c.landing.name);

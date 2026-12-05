@@ -8,6 +8,9 @@ import {
   distance2,
   handValue,
   isRed,
+  MAX_HANDS,
+  splitValue,
+  TIP_AMOUNTS,
   isRedPocket,
   ROULETTE_CHIP,
   ROULETTE_REACH,
@@ -44,6 +47,11 @@ const CSS = `
 .cj-card.red{color:#b3261e}.cj-card.back{background:repeating-linear-gradient(45deg,#7a1f2b,#7a1f2b 3px,#5c1620 3px,#5c1620 6px);color:transparent}
 .cj-panel.seated{width:min(560px,calc(100vw - 24px));background:rgba(16,14,10,.62)}
 .cj-totals{font-size:16px;margin:4px 0 6px;letter-spacing:.02em}
+.cj-hands{display:flex;gap:4px;flex-wrap:wrap}
+.cj-hand{border:1px solid transparent;border-radius:6px;padding:2px 3px;display:flex;flex-direction:column;gap:2px}
+.cj-hand.on{border-color:#ffd34d;background:rgba(255,211,77,.22);box-shadow:0 0 8px rgba(255,211,77,.5)}
+.cj-hands.mine{margin:2px 0 6px}.cj-hands.mine .cj-hand{flex-direction:row;padding:4px 8px;background:rgba(0,0,0,.3);font-size:13px}
+.cj-tips{display:inline-flex;align-items:center;gap:6px;font-size:12px;opacity:.9}.cj-tips button{padding:4px 10px;min-height:34px}
 .cj-msg{min-height:16px;font-size:12px;opacity:.95;margin-top:4px}
 @media (max-height:460px){.cj-card{min-width:22px;height:28px;font-size:12px}.cj-cards{min-height:28px}.cj-seat{min-height:62px;padding:3px 5px}.cj button{min-height:36px;padding:5px 10px}.cj-panel{padding:5px 8px}}
 body.casino-seated .tc-btn,body.casino-seated .hud-cross,body.casino-seated .hud-slots,body.casino-seated .hud-ammo,body.casino-seated .hud-health{display:none!important}
@@ -85,14 +93,47 @@ const NOTICES: Record<number, string> = {
   [CasinoNotice.SeatTaken]: 'That seat is taken.',
   [CasinoNotice.TooFar]: 'Walk up to the table first.',
   [CasinoNotice.NotYourTurn]: 'Not your turn.',
-  [CasinoNotice.Busy]: 'Wagers are closed until the next hand.',
+  [CasinoNotice.Busy]: 'Not available right now.',
+  [CasinoNotice.Tipped]: 'Thanks for the tip!',
 };
 
 /** What each reel symbol shows. */
 const SYMBOL_FACE: Record<string, string> = { cherry: '🍒', lemon: '🍋', bell: '🔔', bar: 'BAR', seven: '7', diamond: '💎' };
 const REEL_SPIN_MS = 1100;
 
-const OUTCOME_TEXT: Record<string, string> = { win: 'Win', lose: 'Lose', push: 'Push', blackjack: 'Blackjack!', bust: 'Bust', none: '' };
+const OUTCOME_TEXT: Record<string, string> = { win: 'Win', lose: 'Lose', push: 'Push', blackjack: 'Blackjack!', bust: 'Bust', surrender: 'Surrendered', none: '' };
+
+type SeatWire = CasinoStateMessage['seats'][number];
+type HandWire = SeatWire['hands'][number];
+
+/** What a seated player may do now, worked out from the table as the server sent it. The server checks everything again. */
+export interface Legal {
+  turn: boolean;
+  hit: boolean;
+  double: boolean;
+  split: boolean;
+  surrender: boolean;
+  /** Insurance (or even money on a blackjack) is on offer: its cost, else 0. */
+  insurance: number;
+  evenMoney: boolean;
+}
+
+/** Which buttons the seat gets. Pure, so each rule is unit-tested. */
+export function legalMoves(s: Pick<CasinoStateMessage, 'phase' | 'active' | 'activeHand'>, seatIndex: number, seat: SeatWire): Legal {
+  const none: Legal = { turn: false, hit: false, double: false, split: false, surrender: false, insurance: 0, evenMoney: false };
+  if (s.phase === 'insurance' && seat.insuranceOpen) return { ...none, insurance: seat.bet / 2, evenMoney: seat.hands[0]?.state === 'blackjack' };
+  const hand = seat.hands[s.activeHand];
+  if (s.phase !== 'playing' || s.active !== seatIndex || hand?.state !== 'playing') return none;
+  const two = hand.cards.length === 2;
+  return {
+    ...none,
+    turn: true,
+    hit: true,
+    double: two,
+    split: two && splitValue(hand.cards[0]!) === splitValue(hand.cards[1]!) && seat.hands.length < MAX_HANDS,
+    surrender: two && seat.hands.length === 1 && !hand.doubled,
+  };
+}
 
 export interface PromptInput {
   x: number;
@@ -421,6 +462,12 @@ export class CasinoUi {
       this.button('Clear my chips', () => this.send(CasinoActionCode.ClearChips, 0), { disabled: r.phase !== 'betting' || r.bets.length === 0, alt: true }),
       this.button(`Step away${keyTag('E', this.touch)}`, () => this.setRoulette(false), { alt: true }),
     );
+    // An optional tip for the croupier on the way out.
+    const tips = document.createElement('span');
+    tips.className = 'cj-tips';
+    tips.append('Tip & step away: ');
+    for (const amount of TIP_AMOUNTS.slice(0, 2)) tips.append(this.button(`$${amount}`, () => this.tipAndLeave(amount), { disabled: amount > s.you.cash, alt: true }));
+    bar.append(tips);
 
     res.replaceChildren();
     const showResult = r.phase === 'result' && r.winning >= 0;
@@ -456,9 +503,16 @@ export class CasinoUi {
     // At the roulette rail: Esc, L or a step in any direction walks away (E does too, through the Use button).
     if (this.atRoulette && ROULETTE_LEAVE_KEYS.has(e.code)) this.setRoulette(false);
     if (this.seat < 0) return;
-    const action = e.code === 'KeyH' ? CasinoActionCode.Hit : e.code === 'KeyS' ? CasinoActionCode.Stand : e.code === 'KeyD' ? CasinoActionCode.Double : e.code === 'KeyL' ? CasinoActionCode.Leave : 0;
+    const action = { KeyH: CasinoActionCode.Hit, KeyS: CasinoActionCode.Stand, KeyD: CasinoActionCode.Double, KeyV: CasinoActionCode.Split, KeyB: CasinoActionCode.Surrender, KeyL: CasinoActionCode.Leave }[e.code as string] ?? 0;
     if (action) this.send(action, 0);
   };
+
+  /** The optional tip: the dealer is tipped, then the player stands up (or steps away from the wheel). */
+  private tipAndLeave(amount: number): void {
+    this.send(CasinoActionCode.Tip, amount);
+    if (this.atRoulette) this.setRoulette(false);
+    else this.send(CasinoActionCode.Leave, 0);
+  }
 
   private button(label: string, onClick: () => void, opts: { disabled?: boolean; alt?: boolean } = {}): HTMLButtonElement {
     const b = document.createElement('button');
@@ -478,7 +532,7 @@ export class CasinoUi {
       return;
     }
     const me = s.you.seat;
-    const phaseText = { idle: 'Table open', betting: 'Place your wagers', playing: s.active >= 0 ? `Seat ${s.active + 1} to act` : 'Dealing', dealer: 'Dealer plays', result: 'Round over' }[s.phase];
+    const phaseText = { idle: 'Table open', betting: 'Place your wagers', insurance: 'Insurance?', playing: s.active >= 0 ? `Seat ${s.active + 1} to act` : 'Dealing', dealer: 'Dealer plays', result: 'Round over' }[s.phase];
     const p = this.panel;
     p.replaceChildren();
     p.style.display = 'block';
@@ -515,11 +569,29 @@ export class CasinoUi {
       if (seat.player === 0) {
         if (me < 0) col.append(this.button('Sit', () => this.send(CasinoActionCode.Sit, i)));
       } else {
-        col.append(cardsEl(seat.cards));
-        const line = document.createElement('small');
-        const bits = [seat.state === 'bet' || seat.bet ? (seat.bet ? `$${seat.bet}` : 'practice') : '', totalText(seat.cards), seat.doubled ? 'doubled' : '', OUTCOME_TEXT[seat.outcome] ?? '', seat.payout ? `+$${seat.payout}` : ''];
-        line.textContent = bits.filter(Boolean).join(' · ');
-        col.append(line);
+        // Split hands side by side, the one being played lit.
+        const row = document.createElement('div');
+        row.className = 'cj-hands';
+        seat.hands.forEach((hand, k) => {
+          const box = document.createElement('div');
+          box.className = `cj-hand${seat.hands.length > 1 && s.active === i && s.activeHand === k && s.phase === 'playing' ? ' on' : ''}`;
+          box.append(cardsEl(hand.cards));
+          const line = document.createElement('small');
+          line.textContent = [seat.hands.length > 1 ? `$${hand.bet}` : hand.bet || seat.bet ? `$${hand.bet || seat.bet}` : seat.state === 'bet' ? 'practice' : '', totalText(hand.cards), hand.doubled ? 'doubled' : '', OUTCOME_TEXT[hand.outcome] ?? '', hand.payout ? `+$${hand.payout}` : ''].filter(Boolean).join(' · ');
+          box.append(line);
+          row.append(box);
+        });
+        if (seat.hands.length === 0) {
+          const line = document.createElement('small');
+          line.textContent = seat.state === 'bet' ? (seat.bet ? `$${seat.bet}` : 'practice') : '';
+          row.append(line);
+        }
+        col.append(row);
+        if (seat.insurance) {
+          const ins = document.createElement('small');
+          ins.textContent = `Insurance $${seat.insurance}`;
+          col.append(ins);
+        }
       }
       seats.append(col);
     });
@@ -528,18 +600,32 @@ export class CasinoUi {
     controls.className = 'cj-controls';
     if (me >= 0) {
       const mine = s.seats[me]!;
-      const myTurn = s.phase === 'playing' && s.active === me && mine.state === 'playing';
+      const legal = legalMoves(s, me, mine);
+      const hand = mine.hands[s.activeHand];
+      const cost = hand?.bet ?? 0;
       if (s.phase === 'betting') {
         const previous = mine.state === 'bet' ? mine.bet : 0;
         for (const stake of STAKES) controls.append(this.button(stake ? `$${stake}` : 'Practice', () => this.send(CasinoActionCode.Bet, stake), { disabled: stake - previous > s.you.cash, alt: mine.state === 'bet' && mine.bet === stake }));
-      } else if (myTurn) {
+      } else if (legal.insurance > 0 || (s.phase === 'insurance' && mine.insuranceOpen)) {
         controls.append(
-          this.button(`Hit${keyTag('H', this.touch)}`, () => this.send(CasinoActionCode.Hit, 0)),
-          this.button(`Stand${keyTag('S', this.touch)}`, () => this.send(CasinoActionCode.Stand, 0)),
-          this.button(`Double${keyTag('D', this.touch)}`, () => this.send(CasinoActionCode.Double, 0), { disabled: mine.cards.length !== 2 || mine.bet > s.you.cash }),
+          this.button(legal.evenMoney ? `Even money $${legal.insurance}` : `Insurance $${legal.insurance}`, () => this.send(CasinoActionCode.Insurance, 0), { disabled: legal.insurance > s.you.cash }),
+          this.button('No thanks', () => this.send(CasinoActionCode.DeclineInsurance, 0), { alt: true }),
         );
+      } else if (legal.turn) {
+        controls.append(this.button(`Hit${keyTag('H', this.touch)}`, () => this.send(CasinoActionCode.Hit, 0)), this.button(`Stand${keyTag('S', this.touch)}`, () => this.send(CasinoActionCode.Stand, 0)));
+        if (legal.double) controls.append(this.button(`Double${keyTag('D', this.touch)}`, () => this.send(CasinoActionCode.Double, 0), { disabled: cost > s.you.cash }));
+        if (legal.split) controls.append(this.button(`Split${keyTag('V', this.touch)}`, () => this.send(CasinoActionCode.Split, 0), { disabled: cost > s.you.cash }));
+        if (legal.surrender) controls.append(this.button(`Surrender${keyTag('B', this.touch)}`, () => this.send(CasinoActionCode.Surrender, 0), { alt: true }));
       }
       controls.append(this.button(`Stand up${keyTag('L', this.touch)}`, () => this.send(CasinoActionCode.Leave, 0), { alt: true }));
+      // An optional tip on the way out: never in the way of a decision, and standing up without one is one tap.
+      if (s.phase === 'betting' || s.phase === 'result' || s.phase === 'idle') {
+        const tips = document.createElement('span');
+        tips.className = 'cj-tips';
+        tips.append('Tip the dealer & stand up: ');
+        for (const amount of TIP_AMOUNTS) tips.append(this.button(`$${amount}`, () => this.tipAndLeave(amount), { disabled: amount > s.you.cash, alt: true }));
+        controls.append(tips);
+      }
     }
 
     const msg = document.createElement('div');
@@ -551,24 +637,42 @@ export class CasinoUi {
     if (me >= 0) {
       const totals = document.createElement('div');
       totals.className = 'cj-totals';
-      const others = s.seats.filter((seat, i) => i !== me && seat.player !== 0 && seat.cards.length).length;
+      const others = s.seats.filter((seat, i) => i !== me && seat.player !== 0 && seat.hands.some((h) => h.cards.length)).length;
       const own = s.seats[me]!;
+      const mineHands = own.hands.filter((h) => h.cards.length);
+      const split = mineHands.length > 1;
       totals.textContent = [
         s.dealer.length ? `Dealer ${totalText(s.dealer)}` : '',
-        own.cards.length ? `You ${totalText(own.cards)}${own.doubled ? ' · doubled' : ''}` : own.state === 'bet' ? (own.bet ? `$${own.bet} bet` : 'practice hand') : '',
+        !split && mineHands[0] ? `You ${totalText(mineHands[0].cards)}${mineHands[0].doubled ? ' · doubled' : ''}` : own.state === 'bet' ? (own.bet ? `$${own.bet} bet` : 'practice hand') : '',
         others ? `${others} other ${others === 1 ? 'hand' : 'hands'}` : '',
       ].filter(Boolean).join('   ·   ');
-      if (!msg.textContent) msg.textContent = this.touch ? 'Drag to look around the table.' : 'Drag with the mouse to look around · H hit · S stand · D double · L stand up';
-      p.append(top, totals, controls, msg);
+      if (!msg.textContent) msg.textContent = `${this.touch ? 'Drag to look around the table.' : 'Drag to look around · H hit · S stand · D double · V split · B surrender · L stand up.'} Dealer stands on all 17s · Blackjack pays 3:2 · Insurance 2:1.`;
+      p.append(top, totals);
+      if (split) {
+        // Side by side, the hand in play lit gold.
+        const row = document.createElement('div');
+        row.className = 'cj-hands mine';
+        own.hands.forEach((hand: HandWire, k) => {
+          const box = document.createElement('div');
+          box.className = `cj-hand${s.active === me && s.activeHand === k && s.phase === 'playing' ? ' on' : ''}`;
+          box.textContent = [`Hand ${k + 1}`, totalText(hand.cards), `$${hand.bet}`, hand.doubled ? 'doubled' : '', OUTCOME_TEXT[hand.outcome] ?? ''].filter(Boolean).join(' · ');
+          row.append(box);
+        });
+        p.append(row);
+      }
+      p.append(controls, msg);
     } else p.append(top, dealer, seats, controls, msg);
   }
 }
 
 const pocketClass = (n: number): string => (n === 0 ? 'g' : isRedPocket(n) ? 'r' : 'b');
 
-function resultLine(seat: CasinoStateMessage['seats'][number]): string {
+function resultLine(seat: SeatWire): string {
   const text = OUTCOME_TEXT[seat.outcome] ?? '';
   if (!text) return '';
-  if (seat.bet === 0) return `${text} · practice hand`;
-  return seat.payout ? `${text} · $${seat.payout} returned` : `${text} · wager lost`;
+  const stake = seat.hands.reduce((n, h) => n + h.bet, 0) + seat.insurance;
+  const parts = seat.hands.length > 1 ? `${seat.hands.length} hands · ` : '';
+  if (stake === 0) return `${parts}${text} · practice hand`;
+  const net = seat.payout - stake;
+  return seat.payout ? `${parts}${text} · $${seat.payout} returned${net > 0 ? ` (+$${net})` : net < 0 ? ` (−$${-net})` : ''}` : `${parts}${text} · wager lost`;
 }

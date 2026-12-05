@@ -377,7 +377,9 @@ export class CayFlora {
       if (!mine.length) return;
       const inst = new THREE.InstancedMesh(src.geometry, this.scrubMat!, mine.length);
       mine.forEach((p, i) => {
-        inst.setMatrixAt(i, this.scratch.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(p.scale, p.scale, p.scale)).multiply(src.matrixWorld));
+        // On a bare, wind-scoured key the thickets are pruned low and wide by the salt wind.
+        const squat = c.barren && p.tint >= 0 ? 0.76 : 1;
+        inst.setMatrixAt(i, this.scratch.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(p.scale * (2 - squat), p.scale * squat, p.scale * (2 - squat))).multiply(src.matrixWorld));
         inst.setColorAt(i, p.tint < 0 ? MANGROVE : colour.copy(GREEN).lerp(DRY, p.tint));
       });
       inst.instanceMatrix.needsUpdate = true;

@@ -1,17 +1,20 @@
 import * as THREE from 'three/webgpu';
-import { bumpMap, cameraFar, cameraPosition, color, exp, float, mix, mx_noise_float, positionGeometry, positionWorld, select, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
+import { bumpMap, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
-  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, cayNaturalHeight, nearSunbreak, sunbreakOpen, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
+  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, sunbreakOpen, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
   type CayDef, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
+import { squeezePastFar } from './far-layers';
 import { sandMaterial } from './underwater';
 import { CayFlora, floraBuild, type FloraPlan } from './cays-flora';
 import { CayLandingMaterials, CayLandingView } from './cays-landing';
 import { caveRockMaterial, SunbreakView } from './cays-cave';
 import { PalmCayTextures } from './palm-cay-look';
 import { palmGroundMaterial } from './palm-cay-ground';
+import { CayStones } from './cays-stones';
+import { gritTrailMaterial, turtleGroundMaterial, type IronshoreMaps } from './turtle-ground';
 
 /**
  * Palm Cay, Mangrove Key and Turtle Rocks drawn (shared world/cays.ts): each key's ground from the very heightfield the
@@ -106,6 +109,11 @@ export function coverAt(c: CayDef, x: number, z: number, h: number, inland: numb
   }
   // Steep faces and outcrops on the high ground are bare rock.
   rock = Math.max(rock, smooth(0.42, 0.7, slope), smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h));
+  // A wind-scoured rock key: bare limestone pavement over most of the interior, scrub in patches and the hollows.
+  if (c.barren) {
+    const patch = noise2(x / 13, z / 13) * 0.65 + noise2(x / 4.5, z / 4.5) * 0.35;
+    rock = Math.max(rock, smooth(-0.45, 0.05, patch + (c.barren - 0.5) * 1.3) * (1 - beach));
+  }
   // Tide pools lie in shelves of bare limestone.
   for (const p of c.pools) rock = Math.max(rock, 1 - smooth(p.r * 1.6, p.r * 3.2, Math.hypot(x - p.x, z - p.z) + noise2(x / 3, z / 3) * 1.5));
   // The Sunbreak Caves' cuts and skylight open in bare limestone (the caves' drawn lip is the same rock).
@@ -347,17 +355,6 @@ export function proxyGeometry(c: CayDef, f: IsleField, stride: number = PROXY_ST
   return r.value.land;
 }
 
-/** Squeezes a material's vertices in past the far plane along their sight lines (highway-view.ts, skyline.ts). */
-function squeeze(m: THREE.NodeMaterial): void {
-  const at = positionGeometry;
-  const toVertex = at.sub(cameraPosition).length().max(1);
-  const from = cameraFar.mul(0.8);
-  const span = cameraFar.mul(0.17);
-  const squeezed = from.add(span.mul(float(1).sub(exp(toVertex.sub(from).div(span).negate()))));
-  const k = select(toVertex.lessThan(from), float(1), squeezed.mul(0.96).div(toVertex));
-  m.positionNode = cameraPosition.add(at.sub(cameraPosition).mul(k));
-}
-
 export interface CayMaterials {
   sand: THREE.Material;
   grass: THREE.Material;
@@ -460,6 +457,8 @@ interface KeyView {
 
 export class CaysView {
   readonly group = new THREE.Group();
+  /** Every key's far proxies, squeezed past the far plane: register with FarLayers, which hides them under water. */
+  readonly farGroup = new THREE.Group();
   private readonly keys: KeyView[] = [];
   /** What grows on the keys (cays-flora.ts), planted as each key's ground is built. */
   readonly flora: CayFlora;
@@ -479,7 +478,14 @@ export class CaysView {
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
   private readonly ground: THREE.MeshStandardNodeMaterial;
+  /** Turtle Rocks' ground: the same blend with its bare rock in weathered ironshore (the `ironshore` set). */
+  private readonly ironGround: THREE.MeshStandardNodeMaterial;
+  private readonly ironMaps: IronshoreMaps;
+  private readonly ironHeld: THREE.Texture[] = [];
+  /** Turtle Rocks' shore outcrops and boulders (cays-stones.ts). */
+  private readonly stones: CayStones;
   private readonly trail: THREE.MeshStandardNodeMaterial;
+  private readonly gritTrail: THREE.MeshStandardNodeMaterial;
   private readonly seabed: THREE.MeshStandardNodeMaterial;
   private readonly far: THREE.MeshStandardNodeMaterial;
   private readonly bank: THREE.Mesh;
@@ -495,6 +501,8 @@ export class CaysView {
     private readonly assets: AssetLibrary | null = null,
   ) {
     this.group.name = 'cays';
+    this.farGroup.name = 'cays-far';
+    this.group.add(this.farGroup);
     this.flora = new CayFlora(assets ?? null, tier);
     const placeholders0 = [flatTexture(200, 188, 160), flatTexture(96, 108, 64), flatTexture(150, 146, 138)];
     this.textures.push(...placeholders0);
@@ -504,12 +512,21 @@ export class CaysView {
     const g = groundMaterial(materials, placeholders[2]!, placeholders);
     this.ground = g.material;
     this.rockNode = g.rockNode;
+    const flatNormal = flatTexture(128, 128, 255);
+    flatNormal.colorSpace = THREE.NoColorSpace;
+    this.textures.push(flatNormal);
+    const ig = turtleGroundMaterial(materials, { sand: placeholders[0]!, grass: placeholders[1]!, rock: placeholders[2]!, normal: flatNormal }, TURTLE_ROCKS.pools);
+    this.ironGround = ig.material;
+    this.ironMaps = ig.maps;
+    this.materials.push(this.ironGround);
+    this.stones = new CayStones(assets, tier);
     this.trail = trailMaterial(materials, placeholders);
+    this.gritTrail = gritTrailMaterial(materials, placeholders[0]!);
     this.seabed = sandMaterial(null);
     this.seabed.name = 'cay-seabed';
     // The proxy: the cover's colours averaged, hazed into the distance as the far shore and the highway are.
     this.far = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
-    squeeze(this.far);
+    squeezePastFar(this.far);
     const cover = attribute<'vec4'>('cover', 'vec4');
     const base = color(0xcdc2a4).mul(cover.x).add(color(0x58603d).mul(cover.y)).add(color(0x4c483f).mul(cover.z)).add(color(0x2f2b20).mul(cover.w));
     const trueDist = positionGeometry.sub(cameraPosition).length();
@@ -517,7 +534,7 @@ export class CaysView {
     this.far.colorNode = mix(base, this.haze, amount);
     this.far.emissiveNode = this.haze.mul(amount).mul(0.35);
     this.far.name = 'cay-far';
-    this.materials.push(this.ground, this.palmGround, this.trail, this.seabed, this.far);
+    this.materials.push(this.ground, this.palmGround, this.trail, this.gritTrail, this.seabed, this.far);
 
     const fields: IsleField[] = [];
     for (const def of CAYS) {
@@ -539,7 +556,8 @@ export class CaysView {
       coarse.name = `cay-${def.id}-far-coarse`;
       coarse.frustumCulled = false;
       coarse.visible = false;
-      this.group.add(near, proxy, coarse);
+      this.group.add(near);
+      this.farGroup.add(proxy, coarse);
       this.keys.push({ def, land, field, bounds: { west: land.west, east: land.east, north: land.north, south: land.south }, near, proxy, coarse, build: null, built: false });
     }
     const palm = this.keys.find((k) => k.def.carve);
@@ -592,12 +610,29 @@ export class CaysView {
       this.rockNode.value = t;
 
     });
+    const iron = assets.material('ironshore');
+    if (!iron) return;
+    const maps = assets.setMaps(iron, this.tier === 'low' ? 512 : 1024);
+    const aniso = this.tier === 'low' ? 2 : 8;
+    void assets.setTexture(maps.color, { srgb: true, tile: 1, anisotropy: aniso }).then((t) => {
+      if (this.disposed) return void assets.releaseTexture(t);
+      this.ironHeld.push(t);
+      for (const n of this.ironMaps.color) n.value = t;
+    });
+    if (maps.normal) {
+      void assets.setTexture(maps.normal, { srgb: false, tile: 1, anisotropy: aniso }).then((t) => {
+        if (this.disposed) return void assets.releaseTexture(t);
+        this.ironHeld.push(t);
+        this.ironMaps.normal.value = t;
+      });
+    }
   }
   private rockHeld: THREE.Texture | null = null;
 
   /** Puts a key's built ground into its near group. */
   private finish(k: KeyView, parts: GroundParts): void {
-    const land = new THREE.Mesh(parts.land, k.def.id === PALM_CAY.id ? this.palmGround : this.ground);
+    const iron = k.def.barren !== undefined;
+    const land = new THREE.Mesh(parts.land, k.def.id === PALM_CAY.id ? this.palmGround : iron ? this.ironGround : this.ground);
     land.name = `cay-${k.def.id}-ground`;
     land.receiveShadow = true;
     const sea = new THREE.Mesh(parts.seabed, this.seabed);
@@ -607,11 +642,12 @@ export class CaysView {
     for (const t of k.def.trails) {
       const ribbon = trailRibbon(t, k.field);
       this.geometries.push(ribbon);
-      const mesh = new THREE.Mesh(ribbon, this.trail);
+      const mesh = new THREE.Mesh(ribbon, iron ? this.gritTrail : this.trail);
       mesh.name = `cay-trail-${t.id}`;
       mesh.receiveShadow = true;
       k.near.add(mesh);
     }
+    if (k.def.id === TURTLE_ROCKS.id) this.stones.build(k.near);
     const marks = new CayLandingView(k.def, k.field, this.landingMats);
     marks.build(k.near, this.assets);
     this.landings.push(marks);
@@ -685,6 +721,7 @@ export class CaysView {
   setNight(night: number): void {
     this.haze.value.copy(HAZE_DAY_COLOR).lerp(HAZE_NIGHT_COLOR, night);
     this.daylight.value = 1 - night;
+    this.landingMats.night.value = night;
   }
 
   /** Keys whose full ground is drawn now (tests and the perf report). */
@@ -700,6 +737,8 @@ export class CaysView {
   dispose(): void {
     this.disposed = true;
     this.flora.dispose();
+    this.stones.dispose();
+    for (const t of this.ironHeld) this.assets?.releaseTexture(t);
     for (const l of this.landings) l.dispose();
     this.sunbreak?.dispose();
     this.palmTex.dispose();

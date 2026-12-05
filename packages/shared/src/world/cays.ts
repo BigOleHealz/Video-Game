@@ -121,6 +121,11 @@ export interface CayDef {
   ridges: readonly CayRidge[];
   dips: readonly CayDip[];
   pools: readonly CayPool[];
+  /**
+   * How much of the interior is bare limestone pavement rather than scrub (0 to 1, none if left out): a wind-scoured
+   * rock key like Turtle Rocks is mostly bare rock, the scrub in its hollows.
+   */
+  barren?: number;
   /** Palms placed by hand, with trunk colliders, instead of the flora's seeded scatter of drawn-only ones. */
   palms?: readonly CayPalm[];
   landing: CayLanding;
@@ -293,6 +298,17 @@ export const TURTLE_ROCKS: CayDef = {
     { x: 2176, z: -284, r: 2.8, floor: 0.4, surface: 0.66 },
     { x: 2168, z: -230, r: 3, floor: 0.36, surface: 0.6 },
   ],
+  barren: 0.62,
+  // A ragged stand of coconuts at the back of the lee beach, where blown nuts wash up and root, and one bent survivor
+  // in the saddle's shelter, all bowed hard away from the trade wind (west and west-south-west).
+  palms: [
+    { x: 2097, z: -229, lean: 0.42, leanYaw: -1.75, scale: 1.05, yaw: 0.4 },
+    { x: 2104, z: -226, lean: 0.3, leanYaw: -1.45, scale: 0.85, yaw: 2.1 },
+    { x: 2092, z: -276, lean: 0.48, leanYaw: -1.35, scale: 1.0, yaw: 4.0 },
+    { x: 2101, z: -281, lean: 0.36, leanYaw: -1.6, scale: 1.15, yaw: 1.2 },
+    { x: 2121, z: -250, lean: 0.22, leanYaw: -1.9, scale: 0.9, yaw: 5.3 },
+    { x: 2141, z: -300, lean: 0.55, leanYaw: -1.5, scale: 0.8, yaw: 3.1 },
+  ],
   landing: { name: 'Turtle Rocks landing', x: 2080, z: -254, dir: 'w', length: 38, width: 3.2 },
   trails: [
     {
@@ -376,6 +392,8 @@ function naturalGround(c: CayDef, x: number, z: number, inland: number): number 
     const d = segmentDistance(x, z, r.a, r.b);
     if (d < r.w * 2.5) h += r.h * Math.exp(-((d / r.w) ** 2));
   }
+  // Bare karst: the pavement weathered into low knobs and runnels a few metres apart.
+  if (c.barren) h += c.barren * 0.45 * (0.5 - Math.abs(bankNoise(x / 4.5, z / 4.5, c.seed + 3)));
   h = h * rise + jag * smooth(0, 0.6, inland);
   for (const d of c.dips) {
     const w = 1 - smooth(d.r, d.r + d.edge, Math.hypot(x - d.x, z - d.z));

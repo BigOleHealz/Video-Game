@@ -543,3 +543,100 @@ describe('Casino', () => {
     });
   });
 });
+
+describe('Blackjack rules at the table', () => {
+  const N8 = 7, N10 = T;
+  function seated(cards: number[]) {
+    const ctx = setup(cards);
+    const id = ctx.join();
+    ctx.press(id, 1);
+    ctx.toTable(id);
+    ctx.room.casino.action(id, Action.Sit, 0, ctx.room.tick);
+    return { ...ctx, id };
+  }
+
+  it('split charges a second wager, plays two hands and pays each', () => {
+    // 8+8 against 6+10; each split hand draws a ten (18) and the dealer draws a king and busts.
+    const { room, id } = seated([N8, N6, N8, N10, N10, N10, K]);
+    room.casino.action(id, Action.Bet, 20, room.tick);
+    expect(room.wallet.cash(id)).toBe(480);
+    room.casino.action(id, Action.Split, 0, room.tick);
+    expect(room.wallet.cash(id)).toBe(460);
+    expect(room.casino.table.seats[0]!.hands).toHaveLength(2);
+    room.casino.action(id, Action.Stand, 0, room.tick);
+    room.casino.action(id, Action.Stand, 0, room.tick);
+    for (let i = 0; i < 400 && room.casino.table.phase !== 'result'; i++) room.step();
+    expect(room.wallet.cash(id)).toBe(460 + 80);
+  });
+
+  it('refuses a split the player cannot afford, and one that is not a pair', () => {
+    const { room, id, flush, sent } = seated([N8, N6, N8, N10]);
+    room.casino.action(id, Action.Bet, 10, room.tick);
+    room.wallet.pay(id, 485, 'test');
+    room.casino.action(id, Action.Split, 0, room.tick);
+    expect(room.casino.table.seats[0]!.hands).toHaveLength(1);
+    flush();
+    expect(sent.at(-1)?.message.you.notice).toBe(CasinoNotice.NoFunds);
+
+    const other = seated([N8, N6, N9, N10]);
+    other.room.casino.action(other.id, Action.Bet, 10, other.room.tick);
+    other.room.casino.action(other.id, Action.Split, 0, other.room.tick);
+    expect(other.room.casino.table.seats[0]!.hands).toHaveLength(1);
+    expect(other.room.wallet.cash(other.id)).toBe(490);
+  });
+
+  it('insurance costs half the wager and pays 2:1 against a dealer blackjack', () => {
+    const { room, id } = seated([N10, A, N7, K]);
+    room.casino.action(id, Action.Bet, 20, room.tick);
+    expect(room.casino.table.phase).toBe('insurance');
+    room.casino.action(id, Action.Insurance, 0, room.tick);
+    expect(room.casino.table.phase).toBe('result');
+    // 500 - 20 wager - 10 insurance + 30 insurance payout; the wager is lost.
+    expect(room.wallet.cash(id)).toBe(500);
+  });
+
+  it('declining insurance is free, and surrender gives back half', () => {
+    const { room, id } = seated([N10, A, N6, N7]);
+    room.casino.action(id, Action.Bet, 20, room.tick);
+    room.casino.action(id, Action.DeclineInsurance, 0, room.tick);
+    expect(room.wallet.cash(id)).toBe(480);
+    room.casino.action(id, Action.Surrender, 0, room.tick);
+    for (let i = 0; i < 400 && room.casino.table.phase !== 'result'; i++) room.step();
+    expect(room.wallet.cash(id)).toBe(490);
+  });
+
+  it('even money pays the same either way', () => {
+    // Player A+K against A+5 (no blackjack): the 25 on a natural less 5 insurance, a net of 10.
+    const { room, id } = seated([A, A, K, N6 - 1]);
+    room.casino.action(id, Action.Bet, 10, room.tick);
+    room.casino.action(id, Action.Insurance, 0, room.tick);
+    for (let i = 0; i < 400 && room.casino.table.phase !== 'result'; i++) room.step();
+    expect(room.wallet.cash(id)).toBe(500 - 10 - 5 + 25);
+  });
+
+  it('an optional tip comes out of cash, only in whole amounts on offer, and changes nothing at the table', () => {
+    const { room, id, flush, sent } = seated([T, T, N9, N7]);
+    room.casino.action(id, Action.Tip, 10, room.tick);
+    expect(room.wallet.cash(id)).toBe(490);
+    flush();
+    expect(sent.at(-1)?.message.you.notice).toBe(CasinoNotice.Tipped);
+    room.casino.action(id, Action.Tip, 7, room.tick); // not an amount on offer
+    expect(room.wallet.cash(id)).toBe(490);
+    room.wallet.pay(id, 488, 'test');
+    room.casino.action(id, Action.Tip, 5, room.tick);
+    expect(room.wallet.cash(id)).toBe(2);
+    expect(room.casino.table.seatOf(id)).toBe(0);
+  });
+
+  it('a tip at the roulette rail works too, and from nobody who is not at a table', () => {
+    const ctx = setup();
+    const id = ctx.join();
+    ctx.press(id, 1);
+    ctx.room.casino.action(id, Action.Tip, 5, ctx.room.tick);
+    expect(ctx.room.wallet.cash(id)).toBe(500); // at the door, not at a table
+    const p = ctx.room.sim.players.get(id)!;
+    Object.assign(p, { x: ROULETTE_TABLE.x, z: ROULETTE_TABLE.z + 1 });
+    ctx.room.casino.action(id, Action.Tip, 5, ctx.room.tick);
+    expect(ctx.room.wallet.cash(id)).toBe(495);
+  });
+});

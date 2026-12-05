@@ -28,7 +28,8 @@ describe("the keys' flora", () => {
 
   it('stands on the ground, keeps the trails, the landing and the tide pools clear', () => {
     for (const { c, field, plan } of plans) {
-      expect(plan.scrub.length).toBeGreaterThan(300);
+      // (A bare rock key like Turtle Rocks has thickets only in its hollows and patches.)
+      expect(plan.scrub.length).toBeGreaterThan(c.barren ? 80 : 300);
       for (const s of plan.scrub) {
         // Set a little into the ground so no thicket floats on a slope.
         const g = isleFieldAt(field, s.x, s.z)!;
@@ -52,6 +53,8 @@ describe("the keys' flora", () => {
     expect(palm!.plan.palms.length).toBeGreaterThan(40);
     expect(mangrove!.plan.mangroves.length).toBeGreaterThan(100);
     expect(turtle!.plan.mangroves.length).toBe(0);
+    // Turtle Rocks' few palms are its hand-placed ones (where the physics has their trunks).
+    expect(turtle!.plan.palms.map((p) => [p.x, p.z])).toEqual(turtle!.c.palms!.map((p) => [p.x, p.z]));
   });
 
   it('builds the mangrove roots in at most three vertex buffers', () => {
