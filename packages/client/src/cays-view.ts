@@ -683,7 +683,7 @@ export class CaysView {
    * Once a frame: each key's full ground within the near range (built a slice a frame as the camera approaches), its
    * proxy past it; the bank under the water within sight.
    */
-  update(cameraX: number, cameraZ: number, submerged = false): void {
+  update(cameraX: number, cameraZ: number, submerged = false, cameraY = 0): void {
     const near = CAY_NEAR[this.tier];
     const bb = CAY_BANK_BOUNDS;
     const bdx = cameraX < bb.west ? bb.west - cameraX : cameraX > bb.east ? cameraX - bb.east : 0;
@@ -704,7 +704,7 @@ export class CaysView {
         }
       }
       if (k.planting) this.plant(k, PLANT_SLICES);
-      if (k.def.carve && this.sunbreak && d < near + BUILD_LEAD) this.sunbreak.update(cameraX, cameraZ);
+      if (k.def.carve && this.sunbreak && d < near + BUILD_LEAD) this.sunbreak.update(cameraX, cameraZ, cameraY);
       const show = k.built && d < near;
       k.near.visible = show;
       const far = d >= COARSE[this.tier].from;

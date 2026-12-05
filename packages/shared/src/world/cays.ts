@@ -200,7 +200,7 @@ export const PALM_CAY: CayDef = {
   ],
   sights: [
     { id: 'palm-cay', name: 'Palm Cay', note: 'boat landing in the west cove, 0.5 km island loop', x: 1220, z: -300 },
-    { id: 'sunbreak-caves', name: 'Sunbreak Caves', note: 'sea entrance on the north shore, two ways in by the loop', x: 1262, z: -376 },
+    { id: 'sunbreak-caves', name: 'Sunbreak Caves', note: 'a limestone labyrinth: sea entrance on the north shore, ramps down from the key', x: 1262, z: -376 },
   ],
 };
 
