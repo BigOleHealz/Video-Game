@@ -63,18 +63,41 @@ export const girderDepth = (x: number): number => (x >= ANCHOR_PIERS[0] && x <= 
 /** Where the parapets end on Isla Larga: once the road is down near the ground, it runs on as the boulevard, open to the avenue. */
 export const PARAPET_END = 4655;
 
-const carriageway = (id: string, z: number): Viaduct =>
+/**
+ * Where the airport interchange's ramps (airport-interchange.ts) leave and join the highway, by x: each is open to its
+ * carriageway (no barrier between them) over that stretch, on the carriageway's right. Eastbound's right is the south
+ * side, westbound's the north.
+ */
+export const RAMP_JOINS = {
+  /** Eastbound exit to the airport: the ramp runs alongside from x 300 and peels away south past x 420. */
+  ebExit: { from: 300, to: 420 },
+  /** The on-ramp from the airport, alongside from x 1250 and merged by x 1360. */
+  ebEntry: { from: 1250, to: 1360 },
+  /** Westbound exit to the airport (the loop): alongside from x 905, peeling away north past x 840. */
+  wbExit: { from: 840, to: 905 },
+  /** The outer connector from the airport, alongside from x 461 and merged by x 315. */
+  wbEntry: { from: 315, to: 461 },
+} as const;
+
+/** The free-flowing nodes on the highway where traffic carries straight on or takes a ramp: no signals (lanes.ts). */
+export const RAMP_NODES: readonly number[] = [RAMP_JOINS.ebExit.from, RAMP_JOINS.wbEntry.from, RAMP_JOINS.wbExit.to, RAMP_JOINS.ebEntry.to];
+
+const carriageway = (id: string, z: number, joins: readonly { from: number; to: number }[], right: -1 | 1): Viaduct =>
   buildViaduct({
     id,
     path: planPath(HIGHWAY_WEST, z, 0, [{ line: HIGHWAY_EAST - HIGHWAY_WEST }]).map((p) => ({ x: p.x, z: p.z })),
     height: (_s, x) => HIGHWAY_PROFILE(x),
     width: CARRIAGEWAY,
     depth: APPROACH_DEPTH,
-    gaps: ([-1, 1] as const).map((side) => ({ side, s0: PARAPET_END - HIGHWAY_WEST, s1: HIGHWAY_EAST - HIGHWAY_WEST + 1 })),
+    gaps: [
+      ...([-1, 1] as const).map((side) => ({ side, s0: PARAPET_END - HIGHWAY_WEST, s1: HIGHWAY_EAST - HIGHWAY_WEST + 1 })),
+      ...joins.map((j) => ({ side: right, s0: j.from - HIGHWAY_WEST, s1: j.to - HIGHWAY_WEST })),
+    ],
   });
 
-export const HIGHWAY_EB = carriageway('highway-eb', EB_Z);
-export const HIGHWAY_WB = carriageway('highway-wb', WB_Z);
+// The points run west to east on both, so eastbound's right (south) is side 1 and westbound's (north) side -1.
+export const HIGHWAY_EB = carriageway('highway-eb', EB_Z, [RAMP_JOINS.ebExit, RAMP_JOINS.ebEntry], 1);
+export const HIGHWAY_WB = carriageway('highway-wb', WB_Z, [RAMP_JOINS.wbExit, RAMP_JOINS.wbEntry], -1);
 export const HIGHWAY_VIADUCTS: readonly Viaduct[] = [HIGHWAY_EB, HIGHWAY_WB];
 
 /**
@@ -90,6 +113,7 @@ export const HIGHWAY_ROAD: Road = {
   to: 4700,
   laneOffset: HIGHWAY_LANE_OFFSET,
   speed: HIGHWAY_SPEED,
+  nodes: RAMP_NODES,
 };
 
 /** Points the viaducts are sampled at (for tests and builders that walk them). */

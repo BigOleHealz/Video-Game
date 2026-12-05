@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, EB_Z, HIGHWAY_PROFILE, initPhysics, WB_Z } from '@game/shared';
+import { CITY, EB_Z, HIGHWAY_PROFILE, initPhysics, WATER_LEVEL, WB_Z } from '@game/shared';
 import { Room } from './room';
 import { HIGHWAY_CARS, TRAFFIC_COUNT, trafficFor } from './traffic';
 
@@ -122,5 +122,42 @@ describe('traffic on the Isla Larga highway', () => {
       return out;
     };
     expect(cars(CITY)).toEqual(cars({ ...CITY, highways: [] }));
+  });
+
+  it('drives each airport ramp end to end: on its own level all the way, never down in the water, out onto the island or the highway', () => {
+    const probe = new Room(CITY, { traffic: 0, seed: 3 });
+    const lanes = probe.traffic.lanes;
+    probe.dispose();
+    // Each ramp's first piece: a ramp lane no other ramp lane turns into.
+    const fed = new Set(lanes.filter((l) => l.ya !== undefined).flatMap((l) => l.turns.map((t) => t.to)));
+    const heads = lanes.filter((l) => l.ya !== undefined && !fed.has(l.id));
+    expect(heads.length).toBe(4);
+    for (const head of heads) {
+      const room = new Room(CITY, { traffic: 0, seed: 3 });
+      const p = room.addPlayer();
+      const id = room.traffic.spawn(head, 1, true);
+      expect(id).toBeGreaterThan(0);
+      let worst = 0;
+      let lowest = Infinity;
+      let off = false;
+      run(room, 30 * 70, () => {
+        const v = room.sim.vehicles.get(id);
+        if (!v) return;
+        // The player rides along out of sight, so the car isn't cleared away.
+        room.sim.setPlayer(p.id, { x: v.x + 200, y: v.y, z: v.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+        const d = room.traffic.drivers.get(id);
+        const lane = d && lanes[d.lane];
+        if (lane?.ya !== undefined && d!.turn < 0) {
+          const want = lane.ya + (lane.yb! - lane.ya) * Math.min(1, d!.s / lane.length);
+          worst = Math.max(worst, Math.abs(v.y - want));
+        }
+        lowest = Math.min(lowest, v.y);
+        if (lane && lane.ya === undefined) off = true;
+      });
+      expect(worst, `ramp from ${head.ax.toFixed(0)},${head.az.toFixed(0)}`).toBeLessThan(0.3);
+      expect(lowest).toBeGreaterThan(WATER_LEVEL);
+      expect(off, 'came off the ramp onto the island or the highway').toBe(true);
+      room.dispose();
+    }
   });
 });

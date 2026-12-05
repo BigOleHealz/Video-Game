@@ -210,7 +210,13 @@ export class Skyline {
     // Nearer than the far plane the real water is there: leave it to that.
     this.apronMaterial.opacityNode = step(cameraFar.mul(0.97), seaDist);
     this.apronMaterial.alphaTest = 0.5;
+    // The sea is the backdrop to everything past the far plane, never in front of any of it: drawn first (after the
+    // sky) and without depth, it can't hide what's squeezed out there with it. Its cells are big (900 m on Low), and
+    // squeezed corner by corner their middles bow towards the camera by tens of metres when seen from up high, which
+    // hid the highway's far proxy and the airport loop behind open sea.
+    this.apronMaterial.depthWrite = false;
     this.apron = new THREE.Mesh(seaGeometry(plan.sea), this.apronMaterial);
+    this.apron.renderOrder = -1;
     this.apron.name = 'skyline-sea';
     for (const o of [city, this.apron]) {
       o.frustumCulled = false;
