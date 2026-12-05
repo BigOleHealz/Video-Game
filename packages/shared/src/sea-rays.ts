@@ -149,7 +149,8 @@ export function seaRays(lands: readonly Land[]): SeaRay[] {
     return false;
   };
   REEF_SITES.forEach((reef) => {
-    if (reef.style !== 'reef') return;
+    // Not the keys' shallow snorkel reef: leaving it out keeps every other site's seeded draws where they were.
+    if (reef.style !== 'reef' || reef.snorkel) return;
     const want = Math.max(2, Math.round(reef.radius / 9));
     let placed = 0;
     for (let i = 0; i < 80 && placed < want; i++) {

@@ -1,4 +1,5 @@
 import {
+  CAY_LANDS,
   isBoat,
   isDead,
   isSwimming,
@@ -72,7 +73,7 @@ export const HAMMERHEAD_SCHOOL = 2;
 export const HAMMERHEAD_SITES: readonly { x: number; z: number; radius: number }[] = [
   DEEP_WRECK_SITE,
   ...WRECKS.map((w) => ({ x: w.x, z: w.z, radius: 16 })),
-  ...REEF_SITES.filter((r) => r.style === 'reef'),
+  ...REEF_SITES.filter((r) => r.style === 'reef' && !r.snorkel),
   { x: ARCH_CENTRE.x, z: ARCH_CENTRE.z, radius: 30 },
   { x: DEBRIS_SITE.x + 30, z: DEBRIS_SITE.z, radius: 35 },
   { x: VENT_SITE.x, z: VENT_SITE.z, radius: VENT_SITE.radius + 6 },
@@ -408,8 +409,11 @@ export class Marine {
     return { x: (b.west + b.east) / 2, z: b.north + 10 };
   }
 
-  /** A point just off a seawall, in the shallow shelf where manatees graze. */
-  private shorePoint(among: readonly Land[] = this.lands): { x: number; z: number } {
+  /**
+   * A point just off a seawall, in the shallow shelf where manatees graze. The tropical keys out past the highway aren't
+   * manatee shores (they graze the bay's sea grass), and leaving them out keeps the groups' homes where they were.
+   */
+  private shorePoint(among: readonly Land[] = this.lands.filter((l) => !CAY_LANDS.includes(l))): { x: number; z: number } {
     for (let i = 0; i < 400; i++) {
       const land = among[this.rng.int(0, among.length)];
       if (!land || land.kind === 'bridge') continue;

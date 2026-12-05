@@ -1,12 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, cameraFar, cameraPosition, color, exp, float, fract, fwidth, materialColor, mix, positionGeometry, positionWorld, select, smoothstep, step, texture, time, uniform, uv, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, color, exp, float, fract, fwidth, materialColor, mix, positionGeometry, positionWorld, select, smoothstep, step, texture, time, uniform, uv, vec3 } from 'three/tsl';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import {
   ANCHOR_PIERS, CARRIAGEWAY, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, INNER_SHOULDER,
   LANE_WIDTH, MEDIAN, PARAPET_END, PIER_XS, pierBoxes, PYLON_TOP, PYLONS, pylonFrame, type StructureBox, type StructureLeg, RAMP_JUNCTIONS, SLIP_WIDTH, THROUGH_EDGE, AIRPORT_RAMP_VIADUCTS, AUX_OFFSET, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
 } from '@game/shared';
 import { rampLamps, rampParts, rampProxyParts, type RampLamp } from './ramp-geometry';
+import { squeezePastFar } from './far-layers';
 
 /**
  * The Isla Larga highway's structure (docs/PLAN.md, "Isla Larga fixed highway"): two carriageways on a concrete box
@@ -718,22 +719,6 @@ export function proxyParts(): Part[] {
   return parts;
 }
 
-/**
- * The squeeze past the far plane (skyline.ts): each vertex drawn in along its sight line, so the picture is the same and
- * only the depth changes. Everything nearer than 80 % of the far plane is untouched.
- */
-function squeeze(m: THREE.NodeMaterial, at: THREE.Node<"vec3"> = positionGeometry): void {
-  const toVertex = at.sub(cameraPosition).length().max(1);
-  const from = cameraFar.mul(0.8);
-  const span = cameraFar.mul(0.17);
-  const squeezed = from.add(span.mul(float(1).sub(exp(toVertex.sub(from).div(span).negate()))));
-  // Squeezed a few per cent nearer again than the skyline's sea: the sea's cells are big (900 m on Low), and drawn in
-  // corner by corner their middles bow towards the camera by metres, enough to hide a deck squeezed to the same depth.
-  // Along the sight line, so the picture doesn't move.
-  const k = select(toVertex.lessThan(from), float(1), squeezed.mul(0.96).div(toVertex));
-  m.positionNode = cameraPosition.add(at.sub(cameraPosition).mul(k));
-}
-
 /** The pool of light each median lamp throws on its carriageway at night (m across), and how far out from the median. */
 const POOL_SIZE = 16;
 const POOL_OUT = 6;
@@ -887,6 +872,11 @@ export const NEAR_RANGE = { low: 300, medium: 450, high: 650 } as const;
 
 export class HighwayView {
   readonly group = new THREE.Group();
+  /**
+   * The squeezed layers past the far plane (the proxy, the aviation lights): register it with FarLayers so they hide
+   * under water. The aviation lights' own visibility (night) is on the mesh inside it.
+   */
+  readonly far = new THREE.Group();
   private readonly cells: { x0: number; x1: number; z0: number; z1: number; group: THREE.Group }[] = [];
   private readonly geometries: Part[] = [];
   private readonly materials: THREE.Material[] = [];
@@ -998,7 +988,7 @@ export class HighwayView {
     this.geometries.push(proxy);
     this.proxyTriangles = proxy.index!.count / 3;
     const far = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
-    squeeze(far);
+    squeezePastFar(far);
     // The skyline's aerial perspective (skyline.ts), from the true distance, so it melts into the haze with the far shore.
     const trueDist = positionGeometry.sub(cameraPosition).length();
     const amount = float(0.04).add(smoothstep(float(250), float(3000), trueDist).mul(0.62));
@@ -1014,7 +1004,9 @@ export class HighwayView {
     const proxyMesh = new THREE.Mesh(proxy, far);
     proxyMesh.name = 'highway-far';
     proxyMesh.frustumCulled = false;
-    this.group.add(proxyMesh);
+    this.far.name = 'highway-far-layers';
+    this.far.add(proxyMesh);
+    this.group.add(this.far);
     this.addNight();
   }
 
@@ -1079,7 +1071,7 @@ export class HighwayView {
     const dist = centre.sub(cameraPosition).length();
     const grown = centre.add(positionGeometry.sub(centre).mul(dist.div(400).max(1)));
     const avMat = new THREE.MeshBasicNodeMaterial();
-    squeeze(avMat, grown);
+    squeezePastFar(avMat, grown);
     const top = centre.y.greaterThan(PYLON_TOP);
     const on = select(top, select(fract(time.mul(0.5)).lessThan(0.25), float(1), float(0.04)), float(1));
     // Deep red, and not so bright that the red channel's clip (or the tone map) whitens it to pink.
@@ -1094,7 +1086,7 @@ export class HighwayView {
     for (const o of [lenses, pools, aviation]) {
       o.visible = false;
       this.night.push(o);
-      this.group.add(o);
+      (o === aviation ? this.far : this.group).add(o);
     }
   }
 

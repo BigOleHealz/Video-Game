@@ -1,4 +1,4 @@
-import { CUL_DE_SAC_RADIUS, landBounds, type BlockLayout, type Land } from '@game/shared';
+import { CAY_LANDINGS, CAYS, cayOf, CUL_DE_SAC_RADIUS, landBounds, type BlockLayout, type Land } from '@game/shared';
 
 /** The map's palette. Water is the background, so a bay shows as the dark between the islands. */
 export const MAP_COLOURS = {
@@ -9,6 +9,7 @@ export const MAP_COLOURS = {
   bridge: '#7d848b',
   road: '#c9ced4',
   building: '#2a3135',
+  trail: '#e6d7a8',
 } as const;
 
 export interface BakedMap {
@@ -68,6 +69,21 @@ function bakeArea(layout: BlockLayout, area: Area, scale: number): BakedMap {
       ctx.restore();
     }
   }
+  // The keys' walking routes (cays.ts): dashed footpaths, a loop solid-dashed and a spur finer, where the layout has the key.
+  ctx.strokeStyle = MAP_COLOURS.trail;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const c of CAYS) {
+    if (!layout.lands.some((l) => l.name === c.name)) continue;
+    for (const t of c.trails) {
+      ctx.lineWidth = t.kind === 'loop' ? 2.2 : 1.6;
+      ctx.setLineDash(t.kind === 'loop' ? [5, 3.5] : [2.5, 3]);
+      ctx.beginPath();
+      t.points.forEach(([x, z], i) => (i ? ctx.lineTo(x, z) : ctx.moveTo(x, z)));
+      ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
   ctx.fillStyle = MAP_COLOURS.road;
   for (const r of layout.roads) {
     if (r.axis === 'ns') ctx.fillRect(r.at - r.width / 2, r.from, r.width, r.to - r.from);
@@ -93,9 +109,14 @@ function bakeArea(layout: BlockLayout, area: Area, scale: number): BakedMap {
  */
 export function bakeMap(layout: BlockLayout, scale = 2): BakedMap & { tiles: BakedMap[] } {
   const isles = layout.lands.filter((l) => l.outline);
-  const core = layout.lands.filter((l) => !l.outline);
+  // A key's landing jetty (cays.ts) is drawn on its key's tile, not stretching the city's image out to it.
+  const core = layout.lands.filter((l) => !l.outline && !CAY_LANDINGS.includes(l));
   const area = core.length ? landBounds(core) : layout.bounds;
-  const tiles = isles.map((l) => bakeArea(layout, { west: l.west, east: l.east, north: l.north, south: l.south }, scale));
+  const tiles = isles.map((l) => {
+    const jetty = CAY_LANDINGS.find((j) => j.name === cayOf(l)?.landing.name);
+    const box = jetty ? landBounds([l, jetty]) : l;
+    return bakeArea(layout, { west: box.west, east: box.east, north: box.north, south: box.south }, scale);
+  });
   return { ...bakeArea(layout, area, scale), tiles };
 }
 

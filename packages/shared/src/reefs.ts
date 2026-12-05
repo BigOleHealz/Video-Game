@@ -41,6 +41,8 @@ export interface ReefSite {
   style: ReefStyle;
   /** Pieces scattered over the site (before any land or treasure clearance). */
   pieces: number;
+  /** A shallow snorkelling reef (Turtle Rocks): no shark schools gather over it. */
+  snorkel?: boolean;
 }
 
 export const REEF_SITES: readonly ReefSite[] = [
@@ -51,6 +53,8 @@ export const REEF_SITES: readonly ReefSite[] = [
   { name: 'Sand Key patch', x: 192, z: -338, radius: 20, style: 'reef', pieces: 110 },
   { name: 'East Patch', x: 205, z: -212, radius: 16, style: 'reef', pieces: 80 },
   { name: 'City rubble', x: 112, z: 28, radius: 18, style: 'rubble', pieces: 40 },
+  // Turtle Rocks' snorkel reef, 2.5 to 4 m down on its flat off the small lobe (world/cay-bank.ts CAY_FLATS).
+  { name: 'Turtle Rocks reef', x: 2092, z: -386, radius: 24, style: 'reef', pieces: 120, snorkel: true },
 ];
 
 /** A wreck on the sand: which model, where, and which way its bow points. */
