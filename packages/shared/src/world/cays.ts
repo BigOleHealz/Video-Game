@@ -1,5 +1,7 @@
 import { polygonDistance, type Land } from './block';
 import { bankNoise } from './cay-bank';
+import { PALM_CAY_PALMS } from './palm-cay-palms';
+import { sunbreakCarve } from './sunbreak';
 import { regionCoast, type FarRegion, type OutlinePoint } from './regions';
 
 /**
@@ -72,6 +74,22 @@ export interface CayTrail {
   points: readonly (readonly [number, number])[];
 }
 
+/**
+ * A palm placed by hand (CayDef `palms`): leaning `lean` radians toward (sin leanYaw, cos leanYaw) in x, z (-π/2 is due
+ * west), `yaw` about its trunk first, `scale` on the street palm. The physics stands a trunk post (PALM_TRUNK) at each.
+ */
+export interface CayPalm {
+  x: number;
+  z: number;
+  lean: number;
+  leanYaw: number;
+  scale: number;
+  yaw: number;
+}
+
+/** A hand-placed palm's trunk collider: a post this wide (m radius) and high from the ground. */
+export const PALM_TRUNK = { r: 0.2, h: 2.4 };
+
 /** A place on the key worth marking on the map. */
 export interface CaySight {
   id: string;
@@ -91,6 +109,11 @@ export interface CayDef {
   seed: number;
   /** The shore that isn't beach: limestone ironshore, or a mangrove fringe. */
   fringe: 'rock' | 'mangrove';
+  /**
+   * A rocky shore as a low ironshore bench (optional): the ground rises over `rise` metres inland instead of the default
+   * gentle slope, and `jag` metres of pitted, jagged relief roughen the last few metres to the water.
+   */
+  ironshore?: { rise: number; jag: number };
   /** The interior's height before ridges (m), and how much the ground wanders by. */
   base: number;
   bumps: number;
@@ -98,13 +121,24 @@ export interface CayDef {
   ridges: readonly CayRidge[];
   dips: readonly CayDip[];
   pools: readonly CayPool[];
+  /**
+   * How much of the interior is bare limestone pavement rather than scrub (0 to 1, none if left out): a wind-scoured
+   * rock key like Turtle Rocks is mostly bare rock, the scrub in its hollows.
+   */
+  barren?: number;
+  /** Palms placed by hand, with trunk colliders, instead of the flora's seeded scatter of drawn-only ones. */
+  palms?: readonly CayPalm[];
   landing: CayLanding;
+  /** A cave under the key: carves its ground down to the cave's floor where the cave lies open to the sky. */
+  carve?: (x: number, z: number, ground: number) => number;
   trails: readonly CayTrail[];
   sights: readonly CaySight[];
 }
 
 /** The highest any key's ground may stand (m). */
 export const CAY_MAX_HEIGHT = 4.2;
+/** How far a tide pool's rock shelf stands over the water in the pool. */
+export const POOL_SHELF = 0.22;
 /** How far inland (m) the ground takes to rise behind rocky and sandy shores. */
 const ROCK_RISE = 6;
 const MANGROVE_RISE = 16;
@@ -128,6 +162,7 @@ export const PALM_CAY: CayDef = {
   rough: 0.07,
   seed: 0x9a1c,
   fringe: 'rock',
+  ironshore: { rise: 3, jag: 0.35 },
   base: 1.25,
   bumps: 0.4,
   beaches: [
@@ -146,9 +181,12 @@ export const PALM_CAY: CayDef = {
     { a: [1262, -392], b: [1320, -300], h: 2.1, w: 30 },
     { a: [1320, -300], b: [1268, -205], h: 1.2, w: 26 },
   ],
-  dips: [],
+  // A cleft down through the ironshore bench to the Sunbreak Caves' sea notch, so the notch lies open to the sky.
+  dips: [{ x: 1265, z: -418, r: 4, to: 1.6, edge: 3 }],
   pools: [],
+  palms: PALM_CAY_PALMS,
   landing: { name: 'Palm Cay landing', x: 1107, z: -300, dir: 'w', length: 36, width: 3.2 },
+  carve: sunbreakCarve,
   trails: [
     {
       id: 'palm-loop',
@@ -160,7 +198,10 @@ export const PALM_CAY: CayDef = {
       ],
     },
   ],
-  sights: [{ id: 'palm-cay', name: 'Palm Cay', note: 'boat landing in the west cove, 0.5 km island loop', x: 1220, z: -300 }],
+  sights: [
+    { id: 'palm-cay', name: 'Palm Cay', note: 'boat landing in the west cove, 0.5 km island loop', x: 1220, z: -300 },
+    { id: 'sunbreak-caves', name: 'Sunbreak Caves', note: 'sea entrance on the north shore, two ways in by the loop', x: 1262, z: -376 },
+  ],
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -257,6 +298,17 @@ export const TURTLE_ROCKS: CayDef = {
     { x: 2176, z: -284, r: 2.8, floor: 0.4, surface: 0.66 },
     { x: 2168, z: -230, r: 3, floor: 0.36, surface: 0.6 },
   ],
+  barren: 0.62,
+  // A ragged stand of coconuts at the back of the lee beach, where blown nuts wash up and root, and one bent survivor
+  // in the saddle's shelter, all bowed hard away from the trade wind (west and west-south-west).
+  palms: [
+    { x: 2097, z: -229, lean: 0.42, leanYaw: -1.75, scale: 1.05, yaw: 0.4 },
+    { x: 2104, z: -226, lean: 0.3, leanYaw: -1.45, scale: 0.85, yaw: 2.1 },
+    { x: 2092, z: -276, lean: 0.48, leanYaw: -1.35, scale: 1.0, yaw: 4.0 },
+    { x: 2101, z: -281, lean: 0.36, leanYaw: -1.6, scale: 1.15, yaw: 1.2 },
+    { x: 2121, z: -250, lean: 0.22, leanYaw: -1.9, scale: 0.9, yaw: 5.3 },
+    { x: 2141, z: -300, lean: 0.55, leanYaw: -1.5, scale: 0.8, yaw: 3.1 },
+  ],
   landing: { name: 'Turtle Rocks landing', x: 2080, z: -254, dir: 'w', length: 38, width: 3.2 },
   trails: [
     {
@@ -323,22 +375,37 @@ export function cayBeachWeight(c: CayDef, x: number, z: number): number {
  * dips, never above CAY_MAX_HEIGHT.
  */
 export function cayGround(c: CayDef, x: number, z: number, inland: number): number {
+  const h = naturalGround(c, x, z, inland);
+  return c.carve && inland > 0 ? c.carve(x, z, h) : h;
+}
+
+/** The key's ground before anything (a cave's open cuts) carves it. */
+function naturalGround(c: CayDef, x: number, z: number, inland: number): number {
   if (inland <= 0) return 0;
   const sand = cayBeachWeight(c, x, z);
-  const shore = c.fringe === 'mangrove' ? MANGROVE_RISE : ROCK_RISE;
+  const shore = c.fringe === 'mangrove' ? MANGROVE_RISE : (c.ironshore?.rise ?? ROCK_RISE);
   const rise = smooth(0, shore + (SAND_RISE - shore) * sand, inland);
+  // Ironshore: jagged, pitted rock along the water (not on the beaches).
+  const jag = c.ironshore ? c.ironshore.jag * (1 - sand) * (1 - smooth(1, 5, inland)) * (bankNoise(x / 6, z / 6, c.seed + 2) * 0.6 + bankNoise(x / 3, z / 3, c.seed + 3) * 0.4 + 0.3) : 0;
   let h = c.base + c.bumps * (bankNoise(x / 19, z / 19, c.seed) * 0.7 + bankNoise(x / 6, z / 6, c.seed + 1) * 0.3);
   for (const r of c.ridges) {
     const d = segmentDistance(x, z, r.a, r.b);
     if (d < r.w * 2.5) h += r.h * Math.exp(-((d / r.w) ** 2));
   }
-  h *= rise;
+  // Bare karst: the pavement weathered into low knobs and runnels a few metres apart.
+  if (c.barren) h += c.barren * 0.45 * (0.5 - Math.abs(bankNoise(x / 4.5, z / 4.5, c.seed + 3)));
+  h = h * rise + jag * smooth(0, 0.6, inland);
   for (const d of c.dips) {
     const w = 1 - smooth(d.r, d.r + d.edge, Math.hypot(x - d.x, z - d.z));
     if (w > 0) h += (d.to - h) * w;
   }
   for (const p of c.pools) {
-    const w = 1 - smooth(p.r * 0.55, p.r, Math.hypot(x - p.x, z - p.z));
+    const d = Math.hypot(x - p.x, z - p.z);
+    // A low shelf of bare rock round the basin, a hand's breadth over the water in it, so the pool lies in a flat and
+    // not at the bottom of a pit.
+    const flat = 1 - smooth(p.r * 1.3, p.r * 2.8, d);
+    if (flat > 0) h += (p.surface + POOL_SHELF - h) * flat;
+    const w = 1 - smooth(p.r * 0.55, p.r, d);
     if (w > 0) h += (p.floor - h) * w;
   }
   return Math.min(CAY_MAX_HEIGHT, Math.max(0, h));
@@ -347,6 +414,11 @@ export function cayGround(c: CayDef, x: number, z: number, inland: number): numb
 /** Metres inland from the key's coast at (x, z): positive inside, negative out over the water. */
 export function cayInland(c: CayDef, x: number, z: number): number {
   return -polygonDistance(cayOutline(c), x, z);
+}
+
+/** The key's ground at (x, z) before a cave carves it (a cave's roof stands at this height over the void). */
+export function cayNaturalHeight(c: CayDef, x: number, z: number): number {
+  return naturalGround(c, x, z, cayInland(c, x, z));
 }
 
 /** The key's ground at (x, z): its height inland, 0 out over the water (the beach is water.ts's). */

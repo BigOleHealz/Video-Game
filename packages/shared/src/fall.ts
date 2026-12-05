@@ -2,7 +2,7 @@ import { isChute, stepChute } from './chute';
 import type { InputCommand } from './input';
 import { unset } from './shape';
 import { MoveMode, type PlayerState } from './movement';
-import type { PhysicsWorld } from './physics';
+import { SLOPE_DROP, type PhysicsWorld } from './physics';
 import { poolFloorAt, poolSurfaceAt } from './pools';
 import { startSwimming, swimRestY } from './swim';
 import { beachGround, onLandOrWall } from './water';
@@ -37,7 +37,9 @@ export function checkFall(pid: number, p: PlayerState, physics: PhysicsWorld): b
   // there for the walk: someone left standing on it (out of a ditched aircraft) drops into the bay and swims.
   if (p.y <= physics.floorAt(p.x, p.z) + STEP_DOWN && !overOpenWater(pid, p, physics, STEP_DOWN)) return false;
   // On a beach's slope into the water or a bridge's deck: the walk stands people on its profile (physics.slopeAt).
-  if (physics.slopeAt(p.x, p.z) !== undefined) return false;
+  // (Unless it falls away under them: the edge of a cave's open cut.)
+  const slope = physics.slopeAt(p.x, p.z, p.y);
+  if (slope !== undefined && slope >= p.y - SLOPE_DROP) return false;
   if (physics.groundBelow(pid, STEP_DOWN) !== null) return false;
   p.mode = MoveMode.Fall;
   p.move = 0;

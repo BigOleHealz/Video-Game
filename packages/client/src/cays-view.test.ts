@@ -18,7 +18,9 @@ describe('the keys drawn', () => {
       expect(pos.count).toBeGreaterThan(1000);
       // At most 8 vertex buffers on WebGPU: position, normal, cover.
       expect(Object.keys(land.attributes).length).toBeLessThanOrEqual(3);
-      for (let i = 0; i < pos.count; i += 97) expect(pos.getY(i)).toBeCloseTo(isleFieldAt(field, pos.getX(i), pos.getZ(i))!, 4);
+      // Float32 positions: x and z out past 1,000 m are only good to about 1e-4 m, so the height read back there can be
+      // a slope's worth of that off.
+      for (let i = 0; i < pos.count; i += 97) expect(Math.abs(pos.getY(i) - isleFieldAt(field, pos.getX(i), pos.getZ(i))!)).toBeLessThan(2e-4);
       // Faces up.
       const n = land.getAttribute('normal');
       let up = 0;
