@@ -2,6 +2,9 @@ const CSS = `.rb{position:absolute;left:calc(env(safe-area-inset-left) + 138px);
 .rb button{width:40px;height:40px;border:0;border-radius:10px;background:rgba(8,14,16,.6);color:#f2f4f0;font-size:18px;line-height:40px;padding:0;cursor:pointer;touch-action:manipulation}
 .rb span{background:rgba(8,14,16,.45);border-radius:999px;padding:4px 10px;white-space:nowrap}
 .rb em{font-style:normal;color:#ffd27a;margin-left:6px}
+.rb .rb-help{width:auto;min-width:40px;padding:0 12px;font-size:14px;font-weight:800;background:linear-gradient(90deg,rgba(255,122,46,.9),rgba(255,92,140,.9));color:#1a0612}
+@media (pointer:coarse){.rb .rb-help{width:40px;min-width:0;padding:0;font-size:18px}.rb .rb-help i{display:none}}
+.rb .rb-help i{font-style:normal;margin-left:6px;font-size:13px}
 @media (max-height:429px){.rb{left:calc(env(safe-area-inset-left) + 118px)}}
 @media (max-width:420px){.rb{left:calc(env(safe-area-inset-left) + 12px)}}`;
 
@@ -24,7 +27,7 @@ export class RoomBadge {
   private capacity = 0;
   private count = 0;
 
-  constructor(onMenu: () => void) {
+  constructor(onMenu: () => void, onControls?: () => void) {
     this.style.textContent = CSS;
     this.root.className = 'rb';
     const menu = document.createElement('button');
@@ -35,7 +38,17 @@ export class RoomBadge {
     menu.addEventListener('click', onMenu);
     this.label.textContent = 'Joining…';
     this.label.append(this.note);
-    this.root.append(menu, this.label);
+    if (onControls) {
+      const help = document.createElement('button');
+      help.type = 'button';
+      help.className = 'rb-help';
+      help.dataset.controls = '';
+      help.title = 'Controls (F1)';
+      help.setAttribute('aria-label', 'Controls');
+      help.innerHTML = '?<i>Controls</i>';
+      help.addEventListener('click', onControls);
+      this.root.append(menu, help, this.label);
+    } else this.root.append(menu, this.label);
     document.head.append(this.style);
     document.body.append(this.root);
   }
