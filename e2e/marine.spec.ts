@@ -50,25 +50,27 @@ test('walks off the promenade into the bay, swims to a cruiser, boards it and sa
   await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(SERVER)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
 
-  // The first cruiser is moored off the east promenade (the mainland's edge is x = 43).
+  // The first cruiser is moored bow east off the south seawall, near its east end (the mainland's edges are x = 43
+  // and z = 76).
   const boat = (await game(page, (g) => g.vehicles.find((v) => v.model === 1)))!;
   expect(boat).toBeTruthy();
 
-  // East to the seawall and over it: pushing against the parapet vaults it.
+  // East to the promenade's seawall just short of the corner, and over it: pushing against the parapet vaults it.
   await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
-  await expect.poll(async () => { await steer(page, 60, boat.z - 8); return (await game(page, (g) => g.self))!.mode ?? 0; }, { timeout: 90_000, intervals: [100] }).toBe(MODE_SWIM);
+  await expect.poll(async () => { await steer(page, 60, boat.z - 4); return (await game(page, (g) => g.self))!.mode ?? 0; }, { timeout: 90_000, intervals: [100] }).toBe(MODE_SWIM);
   await game(page, (g) => g.press('ShiftLeft', false));
 
-  // Swim alongside, then climb aboard.
-  await expect.poll(() => steer(page, boat.x + 3, boat.z - 2), { timeout: 60_000, intervals: [100] }).toBeLessThan(1.5);
+  // Round the corner clear of her bow, alongside her starboard (open water) side, then climb aboard.
+  await expect.poll(() => steer(page, boat.x + 9, boat.z + 4), { timeout: 60_000, intervals: [100] }).toBeLessThan(1.5);
+  await expect.poll(() => steer(page, boat.x + 2, boat.z + 3), { timeout: 60_000, intervals: [100] }).toBeLessThan(1.5);
   await game(page, (g) => g.press('KeyW', false));
   await game(page, (g) => g.press('KeyE', true));
   await page.waitForTimeout(150);
   await game(page, (g) => g.press('KeyE', false));
   await expect.poll(() => game(page, (g) => g.driving), { timeout: 10_000 }).toBe(boat.id);
 
-  // Full ahead with a touch of starboard helm, away from the wall. The drawn hull never jumps off the prediction.
+  // Full ahead with a touch of starboard helm, south away from the wall. The drawn hull never jumps off the prediction.
   await game(page, (g) => g.press('KeyW', true));
   await game(page, (g) => g.press('KeyD', true));
   // At least 6 s of sailing, and on until the cruiser is well clear of its mooring: on a starved runner the page draws
