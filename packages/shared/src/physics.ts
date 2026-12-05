@@ -27,14 +27,16 @@ import { PARK_STATICS } from './world/lantern-park';
 import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
+import { cayNaturalHeight, PALM_CAY } from './world/cays';
+import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakMesh, sunbreakStand } from './world/sunbreak';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
-import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
-import { buildViaductIndex, isleField, viaductColliders } from './viaduct-physics';
+import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
+import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { HIGHWAY_EB, highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
-import { BAY_BOUNDS, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
+import { BAY_BOUNDS, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
 
@@ -50,6 +52,12 @@ export const PLAYER_HALF_HEIGHT = 0.6;
 const CONTROLLER_OFFSET = 0.02;
 /** Capsule centre above the feet. */
 const CAPSULE_LIFT = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + CONTROLLER_OFFSET;
+
+/** A walker whose slope falls away more than this in one step (a cave's open cut) is over a drop: they fall instead. */
+export const SLOPE_DROP = 0.6;
+
+/** Palm Cay's ground before the Sunbreak Caves carve it: the roof's top, and the rim round the caves' openings. */
+const naturalPalm = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
 /** A standing body, feet to the top of the head (m): the capsule's full height. */
 export const STANDING_HEIGHT = 2 * (PLAYER_HALF_HEIGHT + PLAYER_RADIUS);
 /** Where the probe capsule waits between sweeps, far below everything. */
@@ -222,6 +230,8 @@ export class PhysicsWorld {
   /** Whether the layout has the Beach Club (Harbor Key's beach), whose deck cars drive onto. */
   private club = false;
   readonly lands: readonly Land[];
+  /** Isles with hills (the tropical keys, cays.ts): walkers stand on their heightfield's own surface, as on a beach. */
+  private readonly reliefs: readonly Land[];
   /** The layout's bridges, whose raised decks people and cars stand on (bridge.ts). */
   readonly bridges: readonly Bridge[];
   /** Each bridge's leaf angle now (rad, 0 closed), by index: the room's bridge state sets it (setBridgeAngles). */
@@ -237,6 +247,9 @@ export class PhysicsWorld {
   private arches: RAPIER.Collider | null = null;
   /** Blackwater Caves' tunnels, once built (ensureCaves). */
   private caves: RAPIER.Collider | null = null;
+  /** The Sunbreak Caves under Palm Cay (world/sunbreak.ts), where the layout has the key: walls, and the floor (ground). */
+  private readonly sunbreakLand: Land | undefined;
+  private sunbreak: { walls: RAPIER.Collider; floor: RAPIER.Collider } | null = null;
   private swimController: RAPIER.KinematicCharacterController;
   /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
   private skateRails = new Set<number>();
@@ -346,6 +359,8 @@ export class PhysicsWorld {
       this.rails.add(this.world.createCollider(rail).handle);
     }
     this.lands = layout.lands;
+    this.reliefs = layout.lands.filter((l) => l.relief && l.outline);
+    this.sunbreakLand = this.reliefs.find((l) => l.name === PALM_CAY.name);
     // The edge of the sea: invisible walls far out on the water, for swimmers and boats, from below the deepest seabed
     // to well over a boat. And the fence round the pocket rooms south of the mainland (the client marks it with buoys).
     {
@@ -554,16 +569,20 @@ export class PhysicsWorld {
       const [x, z] = toWorld(b, lx, nearestTip(b, lz, this.bridgeAngles[i]!));
       t = centre(x, deckHeight([b], x, z, [this.bridgeAngles[i]!]) ?? 0, z);
     }
-    if (this.slopeAt(t.x, t.z) !== undefined) {
+    const feet0 = t.y - CAPSULE_LIFT;
+    if (this.slopeAt(t.x, t.z, feet0) !== undefined) {
       // On a beach's slope or a bridge's deck: slide along whatever stands there at this height (not the ground
       // slabs or the deck's, which the controller would climb or snap to in steps), and stand on the slope's
       // profile where the move ends.
+      if (this.sunbreakLand && nearSunbreak(t.x, t.z, 4)) this.ensureSunbreak();
       const move = this.sweep(this.swimController, t, dx, dz, (other) => !this.ground.has(other.handle) && !this.vehicleWalls.has(other.handle));
       let x = t.x + move.x;
       let z = t.z + move.z;
       // Not off a raised leaf's end into the gap, unless leaping: the jump clears it (a jump that falls short is put on the tip next move).
       if (!leaping && deckHeight(this.bridges, x, z, this.bridgeAngles) === null) [x, z] = [t.x, t.z];
-      const feet = Math.fround(this.slopeAt(x, z) ?? 0);
+      const slope = this.slopeAt(x, z, feet0) ?? 0;
+      // Over a drop (the edge of a cave's open cut): left at this height, and the fall (fall.ts) takes them down.
+      const feet = Math.fround(slope < feet0 - SLOPE_DROP ? feet0 : slope);
       const next = centre(x, feet, z);
       this.characters.set(id, next);
       return { x: next.x, y: feet, z: next.z };
@@ -593,6 +612,11 @@ export class PhysicsWorld {
    * below it, and a walker this close to it has nowhere to fall (fall.ts).
    */
   floorAt(x: number, z: number): number {
+    // In the Sunbreak Caves the floor lies a little below the key's coast.
+    if (this.sunbreakLand && nearSunbreak(x, z)) {
+      const c = sunbreakColumn(x, z, naturalPalm(x, z));
+      if (c.inside) return Math.min(0, c.floor);
+    }
     for (const p of this.pits) if (x > p.west && x < p.east && z > p.north && z < p.south) return p.floor;
     return 0;
   }
@@ -605,6 +629,7 @@ export class PhysicsWorld {
   groundBelow(id: number, reach: number): number | null {
     this.flush();
     const t = this.character(id);
+    if (this.sunbreakLand && !this.sunbreak && nearSunbreak(t.x, t.z, 4)) this.ensureSunbreak();
     // The feeler's bottom sits where the character's does, CONTROLLER_OFFSET above the feet: the gap to the ground is
     // the sweep's distance less that.
     const at = { x: t.x, y: t.y - (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
@@ -670,10 +695,24 @@ export class PhysicsWorld {
   }
 
   /** The height of a beach's slope or a bridge's deck under (x, z), or undefined over flat ground (and the water). */
-  slopeAt(x: number, z: number): number | undefined {
+  /** `ref`: the feet's height now, where the ground has two storeys (a cave under a key's ground): which one they're on. */
+  slopeAt(x: number, z: number, ref?: number): number | undefined {
     const deck = deckHeight(this.bridges, x, z, this.bridgeAngles);
     // The gap between raised leaves has no ground of its own: what stands there is the leaf's tip (barred() keeps people off).
-    return deck === undefined ? beachGround(this.lands, x, z) : deck ?? undefined;
+    if (deck !== undefined) return deck ?? undefined;
+    // On a key's hills and its beaches: the heightfield's own surface, so walkers go up and down its slopes smoothly and
+    // stand exactly where the collider (and the drawn ground) is.
+    for (const l of this.reliefs) {
+      if (x < l.west - BEACH_REACH || x > l.east + BEACH_REACH || z < l.north - BEACH_REACH || z > l.south + BEACH_REACH) continue;
+      if (polygonDistance(l.outline!, x, z) > BEACH_REACH) continue;
+      if (l === this.sunbreakLand) {
+        const cave = sunbreakStand(x, z, ref, naturalPalm);
+        if (cave !== undefined) return cave;
+      }
+      const y = isleFieldAt(isleField(l), x, z);
+      if (y !== undefined) return y;
+    }
+    return beachGround(this.lands, x, z);
   }
 
   /**
@@ -1410,6 +1449,7 @@ export class PhysicsWorld {
     this.flush();
     if (nearArches(ox, oz, ARCH_REACH)) this.ensureArches();
     if (nearCaves(ox, oz, ARCH_REACH)) this.ensureCaves();
+    if (this.sunbreakLand && nearSunbreak(ox, oz, 8)) this.ensureSunbreak();
     let ball = this.balls.get(radius);
     if (!ball) this.balls.set(radius, (ball = new RAPIER.Ball(radius)));
     const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !thin(c));
@@ -1505,6 +1545,21 @@ export class PhysicsWorld {
     const mesh = archMesh(ARCH_COLLISION_CELL);
     this.arches = this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.positions, mesh.indices));
     return this.arches;
+  }
+
+  /**
+   * The Sunbreak Caves' rock (world/sunbreak.ts) as two trimeshes, built the first time anyone comes near: the walls
+   * and roof, which walkers slide along, and the floor, a ground (the walk stands people on it through slopeAt; falls,
+   * bodies and things dropped land on it).
+   */
+  private ensureSunbreak(): void {
+    if (this.sunbreak) return;
+    const m = sunbreakMesh(SUNBREAK_COLLISION_CELL, naturalPalm);
+    const walls = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.walls.positions, m.walls.indices));
+    const floor = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.floor.positions, m.floor.indices));
+    this.ground.add(floor.handle);
+    this.sunbreak = { walls, floor };
+    this.refresh();
   }
 
   /** Blackwater Caves' tunnel walls (sea-caves.ts) as a trimesh, built the first time anyone comes near, like the Arches. */

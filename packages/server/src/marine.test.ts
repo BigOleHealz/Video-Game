@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { aimRay, CAY_ISLES, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
 import { DEAD_RISE, HAMMERHEAD_SCHOOL, HAMMERHEAD_SHY, HAMMERHEAD_SITES, BURST_SHOWN, FRENZY_BURST, FRENZY_SHARKS, GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
 
@@ -33,12 +33,15 @@ describe('sea life', () => {
         travelled[k]! += Math.hypot(a.x - last[k]!.x, a.z - last[k]!.z);
         last[k] = { x: a.x, z: a.z };
       });
+      // Each check runs every tick for every animal (about 140k each): expect() only where one fails, so the test spends
+      // its time on the sea life rather than on the matcher.
       for (const a of room.marine.animals) {
-        expect(openWater(lands, a.x, a.z, 1.4, 0.5)).toBe(true);
-        expect(a.y).toBeGreaterThan(seabedY(lands, a.x, a.z));
+        if (!openWater(lands, a.x, a.z, 1.4, 0.5)) expect(openWater(lands, a.x, a.z, 1.4, 0.5)).toBe(true);
+        const floor = seabedY(lands, a.x, a.z);
+        if (!(a.y > floor)) expect(a.y).toBeGreaterThan(floor);
         if (a.phase === MarinePhase.Leap) {
           if (a.y > WATER_LEVEL + 0.8) leapt = true;
-        } else expect(a.y).toBeLessThan(WATER_LEVEL);
+        } else if (!(a.y < WATER_LEVEL)) expect(a.y).toBeLessThan(WATER_LEVEL);
       }
     }
     expect(leapt).toBe(true);
@@ -71,11 +74,16 @@ describe('sea life', () => {
         travelled[k]! += Math.hypot(h.x - last[k]!.x, h.z - last[k]!.z);
         last[k] = { x: h.x, z: h.z };
         // Never hunting, round its own site, in mid-water: well below the surface and clear of the bottom.
-        expect(h.phase).toBe(MarinePhase.Cruise);
-        expect(h.target).toBe(0);
-        expect(Math.hypot(h.x - site.x, h.z - site.z)).toBeLessThan(site.radius * 1.2 + 25);
-        expect(h.y).toBeLessThan(WATER_LEVEL - 1);
-        expect(h.y).toBeGreaterThan(seabedY(lands, h.x, h.z) + 0.5);
+        // (expect() only on a miss, as above: these run every tick for every head.)
+        const off = Math.hypot(h.x - site.x, h.z - site.z);
+        const floor = seabedY(lands, h.x, h.z) + 0.5;
+        if (h.phase !== MarinePhase.Cruise || h.target !== 0 || !(off < site.radius * 1.2 + 25) || !(h.y < WATER_LEVEL - 1) || !(h.y > floor)) {
+          expect(h.phase).toBe(MarinePhase.Cruise);
+          expect(h.target).toBe(0);
+          expect(off).toBeLessThan(site.radius * 1.2 + 25);
+          expect(h.y).toBeLessThan(WATER_LEVEL - 1);
+          expect(h.y).toBeGreaterThan(floor);
+        }
       });
     }
     heads.forEach((h, k) => expect([h.pod, travelled[k]! > 25]).toEqual([h.pod, true]));
@@ -598,6 +606,17 @@ describe('sea life', () => {
     }
     // It got across (over the deck) to the diver.
     expect(over).toBe(true);
+  });
+
+  it('keeps the manatee groups on the bay\'s shores, not out at the tropical keys (their coasts cost the tick far more)', () => {
+    const room = new Room(CITY, { marine: true });
+    for (const a of room.marine.animals.filter((m) => m.species === Species.Manatee || m.species === Species.ManateeCalf)) {
+      for (const k of CAY_ISLES) {
+        const away = Math.hypot(Math.max(k.west - a.home.x, 0, a.home.x - k.east), Math.max(k.north - a.home.z, 0, a.home.z - k.south));
+        expect(away).toBeGreaterThan(60);
+      }
+    }
+    room.dispose();
   });
 });
 

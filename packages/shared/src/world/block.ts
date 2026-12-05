@@ -93,6 +93,11 @@ export interface Land extends Bounds {
   outline?: readonly (readonly [number, number])[];
   /** A timber deck on piles (the marina's piers): walkable land, but the water runs under it, so no surf foams along it. */
   piled?: boolean;
+  /**
+   * An isle's ground inside its coast (world y, 0 at the coast): the tropical keys' low hills (cays.ts). Without one, the
+   * ground inside an outline is at street level.
+   */
+  relief?: (x: number, z: number) => number;
 }
 
 export interface Pose {
@@ -207,9 +212,16 @@ export function shoreEdges(lands: readonly Land[]): ShoreEdge[] {
     for (const side of sides) {
       let spans: [number, number][] = [[side.from, side.to]];
       for (const o of lands) {
-        if (o === l || o.outline) continue;
+        if (o === l) continue;
         // The neighbour covers this edge where it spans the strip just outside it.
         const probe = side.at + side.out * 0.01;
+        // An isle covers it where the strip runs inside its coast (a jetty coming ashore on a key: cays.ts).
+        if (o.outline) {
+          const clear = side.axis === 'x' ? probe < o.north || probe > o.south || side.to < o.west || side.from > o.east : probe < o.west || probe > o.east || side.to < o.north || side.from > o.south;
+          if (clear) continue;
+          for (const [a, b] of outlineSpans(o.outline, side.axis, probe)) spans = subtract(spans, a, b);
+          continue;
+        }
         if (side.axis === 'x' && probe > o.north && probe < o.south) spans = subtract(spans, o.west, o.east);
         if (side.axis === 'z' && probe > o.west && probe < o.east) spans = subtract(spans, o.north, o.south);
       }
@@ -218,6 +230,25 @@ export function shoreEdges(lands: readonly Land[]): ShoreEdge[] {
     }
   }
   return edges;
+}
+
+/**
+ * Where a straight line crosses inside a closed polygon: the spans (along the line) between its crossings of the coast.
+ * `axis` 'x' is the line z = at (spans in x), 'z' the line x = at (spans in z).
+ */
+export function outlineSpans(poly: readonly (readonly [number, number])[], axis: 'x' | 'z', at: number): [number, number][] {
+  const cuts: number[] = [];
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, az] = poly[j]!;
+    const [bx, bz] = poly[i]!;
+    // Along the line, the coordinate where this edge crosses it (half-open, so a vertex on the line counts once).
+    const [ua, va, ub, vb] = axis === 'x' ? [ax, az, bx, bz] : [az, ax, bz, bx];
+    if (va > at !== vb > at) cuts.push(ua + ((at - va) * (ub - ua)) / (vb - va));
+  }
+  cuts.sort((p, q) => p - q);
+  const spans: [number, number][] = [];
+  for (let k = 0; k + 1 < cuts.length; k += 2) spans.push([cuts[k]!, cuts[k + 1]!]);
+  return spans;
 }
 
 /** True when a shore edge runs along this land's boundary. */
@@ -239,17 +270,118 @@ export function landBounds(lands: readonly Land[]): Bounds {
 
 /** Signed distance from (x, z) to a closed polygon's boundary: negative inside, positive outside. */
 export function polygonDistance(poly: readonly (readonly [number, number])[], x: number, z: number): number {
+  if (poly.length >= COAST_INDEX_MIN) {
+    let ix = COAST_INDEXES.get(poly);
+    if (!ix) COAST_INDEXES.set(poly, (ix = coastIndex(poly)));
+    if (x >= ix.x0 && z >= ix.z0 && x < ix.x0 + ix.nx * COAST_CELL && z < ix.z0 + ix.nz * COAST_CELL) return indexedDistance(poly, ix, x, z);
+  }
   let best = Infinity;
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    if (crosses(poly, i, j, x, z)) inside = !inside;
+    const d = segmentTo(poly, i, j, x, z);
+    if (d < best) best = d;
+  }
+  return inside ? -best : best;
+}
+
+/** Whether edge (j, i) crosses the ray from (x, z) toward +x (the even-odd inside test). */
+function crosses(poly: readonly (readonly [number, number])[], i: number, j: number, x: number, z: number): boolean {
+  const [xi, zi] = poly[i]!;
+  const [xj, zj] = poly[j]!;
+  return zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi;
+}
+
+/** Distance from (x, z) to edge (j, i). */
+function segmentTo(poly: readonly (readonly [number, number])[], i: number, j: number, x: number, z: number): number {
+  const [xi, zi] = poly[i]!;
+  const [xj, zj] = poly[j]!;
+  const [ex, ez] = [xi - xj, zi - zj];
+  const len2 = ex * ex + ez * ez;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - xj) * ex + (z - zj) * ez) / len2)) : 0;
+  return Math.hypot(x - (xj + ex * t), z - (zj + ez * t));
+}
+
+/**
+ * Long coasts (the far islands', the keys') get an index: their edges binned into square cells, and into bands of z for
+ * the inside test, so a distance looks at the few edges nearby instead of every one. The answer is exactly the plain
+ * loop's (the same sums over the same edges), only sooner: building an island's heightfield asks it tens of thousands
+ * of times.
+ */
+interface CoastIndex {
+  x0: number;
+  z0: number;
+  nx: number;
+  nz: number;
+  /** Edge numbers (i, its other end i - 1) per cell, row-major by x. */
+  cells: number[][];
+  /** Edge numbers whose z range meets each band (COAST_CELL tall, from z0). */
+  bands: number[][];
+}
+const COAST_INDEX_MIN = 64;
+const COAST_CELL = 16;
+/** Past the coast's box by this much the index still answers (beaches and shelves ask from out on the water). */
+const COAST_PAD = 96;
+const COAST_INDEXES = new WeakMap<readonly (readonly [number, number])[], CoastIndex>();
+
+function coastIndex(poly: readonly (readonly [number, number])[]): CoastIndex {
+  let [minX, minZ, maxX, maxZ] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [px, pz] of poly) {
+    minX = Math.min(minX, px);
+    maxX = Math.max(maxX, px);
+    minZ = Math.min(minZ, pz);
+    maxZ = Math.max(maxZ, pz);
+  }
+  const [x0, z0] = [minX - COAST_PAD, minZ - COAST_PAD];
+  const nx = Math.ceil((maxX + COAST_PAD - x0) / COAST_CELL) + 1;
+  const nz = Math.ceil((maxZ + COAST_PAD - z0) / COAST_CELL) + 1;
+  const cells: number[][] = Array.from({ length: nx * nz }, () => []);
+  const bands: number[][] = Array.from({ length: nz }, () => []);
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, zi] = poly[i]!;
     const [xj, zj] = poly[j]!;
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-    const [ex, ez] = [xi - xj, zi - zj];
-    const len2 = ex * ex + ez * ez;
-    const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - xj) * ex + (z - zj) * ez) / len2)) : 0;
-    const d = Math.hypot(x - (xj + ex * t), z - (zj + ez * t));
-    if (d < best) best = d;
+    const [ca, cb] = [Math.floor((Math.min(xi, xj) - x0) / COAST_CELL), Math.floor((Math.max(xi, xj) - x0) / COAST_CELL)];
+    const [ra, rb] = [Math.floor((Math.min(zi, zj) - z0) / COAST_CELL), Math.floor((Math.max(zi, zj) - z0) / COAST_CELL)];
+    for (let cx = ca; cx <= cb; cx++) for (let cz = ra; cz <= rb; cz++) cells[cx * nz + cz]!.push(i);
+    for (let cz = ra; cz <= rb; cz++) bands[cz]!.push(i);
+  }
+  return { x0, z0, nx, nz, cells, bands };
+}
+
+function indexedDistance(poly: readonly (readonly [number, number])[], ix: CoastIndex, x: number, z: number): number {
+  const n = poly.length;
+  const prev = (i: number) => (i === 0 ? n - 1 : i - 1);
+  let inside = false;
+  for (const i of ix.bands[Math.floor((z - ix.z0) / COAST_CELL)]!) if (crosses(poly, i, prev(i), x, z)) inside = !inside;
+  const [ci, cj] = [Math.floor((x - ix.x0) / COAST_CELL), Math.floor((z - ix.z0) / COAST_CELL)];
+  let best = Infinity;
+  const reach = Math.max(ix.nx, ix.nz);
+  // Deep inside a big island the rings grow past the coast's own length: past that, every edge in turn is quicker.
+  let budget = n;
+  for (let r = 0; r <= reach; r++) {
+    budget -= r === 0 ? 1 : 8 * r;
+    if (budget < 0) {
+      for (let i = 0; i < n; i++) {
+        const d = segmentTo(poly, i, prev(i), x, z);
+        if (d < best) best = d;
+      }
+      break;
+    }
+    // The ring of cells r out from the point's own (each edge may be met more than once: harmless for a minimum).
+    for (let a = ci - r; a <= ci + r; a++) {
+      if (a < 0 || a >= ix.nx) continue;
+      const edge = a === ci - r || a === ci + r;
+      for (let b = cj - r; b <= cj + r; b += edge ? 1 : 2 * r) {
+        if (b < 0 || b >= ix.nz) continue;
+        for (const i of ix.cells[a * ix.nz + b]!) {
+          const d = segmentTo(poly, i, prev(i), x, z);
+          if (d < best) best = d;
+        }
+        if (r === 0) break;
+      }
+    }
+    // Every cell further out is at least r cells' width away.
+    if (best <= r * COAST_CELL) break;
   }
   return inside ? -best : best;
 }
