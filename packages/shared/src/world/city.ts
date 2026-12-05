@@ -2,6 +2,7 @@ import { clearOfLuceroDoor, LUCERO_CARS } from './club-lucero';
 import { CAFE } from './lantern-cafe';
 import { boatSpec, JET_SKI, SUB, VehicleModel } from '../boat';
 import { CROSSING_LANDS, CROSSING_ROADS } from './isla-larga';
+import { HIGHWAY_ROAD, HIGHWAY_VIADUCTS } from './isla-highway';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
 import { PALMA_QUAY, RESORT_BUILDINGS } from './resort';
@@ -212,6 +213,9 @@ export const CITY: BlockLayout = {
   bounds: landBounds(LANDS),
   lands: LANDS,
   roads: ROADS,
+  // The Isla Larga highway: two carriageways on structure, and the road traffic follows along them.
+  viaducts: [...HIGHWAY_VIADUCTS],
+  highways: [HIGHWAY_ROAD],
   sidewalk: SIDEWALK,
   buildings: BUILDINGS,
   spawn: MAINLAND.spawn,
@@ -220,7 +224,8 @@ export const CITY: BlockLayout = {
   // Two cruisers moored port side to the mainland's seawall: one off the east promenade (bow north),
   // one off the south shore by the garage (bow east).
   boats: [
-    { x: 45.4, z: 30, yaw: 0 },
+    // North of the Isla Larga highway's mouth (z -21..3), so she sails out into open water, not into its low approach.
+    { x: 45.4, z: -40, yaw: 0 },
     { x: 20, z: 78.4, yaw: -Math.PI / 2 },
     // The East Quay marina (MARINA_BERTHS), after the two above: ids BOAT_ID_BASE + 2 on.
     ...MARINA_BERTHS,

@@ -42,7 +42,7 @@ import {
   inWater,
   isDiving,
   SWIM_HEIGHT,
-  CRASH_DAMAGE_PER_MS,
+  crashDamage,
   CRASH_DAMAGE_SPEED,
   createVehicle,
   stopVehicle,
@@ -635,7 +635,7 @@ export class Combat {
       if (isAircraft(v)) return this.crashAircraft(v, incoming);
       // The hit came from against the contact normal.
       if (incoming > DENT_SPEED && !isBoat(v)) dentVehicle(v, -nx, -nz, (incoming - DENT_SPEED) * DENT_PER_MS);
-      if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (incoming - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock(), 0, 'crash');
+      if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, crashDamage(incoming), this.clock(), 0, 'crash');
       // Driven (or thrown) into a shopfront: the glass the car body reaches goes, at the height it hit.
       if (incoming > CAR_GLASS_SPEED) this.glass?.breakNear(v.x, v.y + CAR_GLASS_HEIGHT, v.z, CAR_GLASS_REACH);
       // A hard hit takes out the car's own window on that side.
@@ -659,7 +659,7 @@ export class Combat {
       const s = Math.sin(v.yaw);
       const c = Math.cos(v.yaw);
       dentVehicle(v, c * corner.x + s * corner.z, -s * corner.x + c * corner.z, amount * (corner.y > 0 ? 0.4 : 1));
-      if (speed > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, (speed - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.clock(), 0, 'crash');
+      if (speed > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, crashDamage(speed), this.clock(), 0, 'crash');
     };
     sim.onChunksFallen = (fallen, broken, by) => this.collapse(fallen, broken, by, this.clock());
     this.topples = new Topples(sim, (spots, by, tick) => this.crushLanding(spots, by, tick));

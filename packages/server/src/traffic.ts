@@ -124,6 +124,10 @@ const SPAWN_CLEAR_OF_PLAYERS = 30;
 /** Top-up traffic appears at least this far from every player, mid-block, so nobody sees it pop in. */
 const SPAWN_OUT_OF_VIEW = 45;
 const SPAWN_CLEAR_OF_CARS = 12;
+/** The highway's own cars at most (highwayTraffic), how near a player must be for them, and when they're cleared away (m). */
+export const HIGHWAY_CARS = 6;
+const HIGHWAY_NEAR = 450;
+const HIGHWAY_FORGET = 700;
 /** Police patrol cars among the traffic when the police are on. */
 export const PATROL_COUNT = 2;
 /** A siren closing in within this range makes drivers pull over to the kerb and stop. */
@@ -161,6 +165,8 @@ interface Driver {
   yielding: number;
   /** A police patrol car: drives with the traffic, never yields, and can be called to a chase. */
   patrol: boolean;
+  /** One of the highway's own cars (highwayTraffic): it lives only round players out there, on top of the city's count. */
+  highway: boolean;
   /** Ticks the horn has left to sound, and ticks before this driver will sound it again. */
   honk?: number | undefined;
   honkWait?: number | undefined;
@@ -228,6 +234,8 @@ export class Traffic {
   readonly routable: boolean[];
   /** Where top-up traffic appears: routable lanes away from the map edge, long enough to pull in on. */
   private spawnLanes: Lane[];
+  /** The highway's long lanes, where its own cars appear round players (highwayTraffic). */
+  private highwayLanes: Lane[];
   private rng: Rng;
   private nextId = TRAFFIC_ID_BASE;
   private abandonedSince = new Map<number, number>();
@@ -255,8 +263,57 @@ export class Traffic {
     // Only where traffic can drive to: a routable lane no routable lane turns into (the military island's base road
     // out of the gate, which traffic never drives in by) isn't a place for a car to appear.
     const reached = new Set(this.lanes.flatMap((l) => (this.routable[l.id] ? l.turns.map((t) => t.to) : [])));
+    this.highwayLanes = this.lanes.filter((l) => l.highway && this.routable[l.id] && l.length > 1000);
     this.spawnLanes = this.lanes.filter((l) => this.routable[l.id] && reached.has(l.id) && !l.entry && l.length >= 10 && !farLane(sim.layout, l));
     this.rng = createRng(seed);
+  }
+
+  /** The highway's own cars on the road now. */
+  private highwayCars = 0;
+
+  /**
+   * The Isla Larga highway's traffic (docs/PLAN.md): 4.5 km of lanes would swallow the city's cars, so city traffic
+   * never turns onto it and it has cars of its own instead, only round players out there. Up to HIGHWAY_CARS appear
+   * 350 to 550 m from a player on the highway, already at speed, and any that end up more than HIGHWAY_FORGET from
+   * every player are cleared away.
+   */
+  private highwayTraffic(tick: number): void {
+    if (tick % 15 !== 0 || !this.highwayLanes.length) return;
+    let count = 0;
+    for (const [id, d] of this.drivers) {
+      if (!d.highway) continue;
+      const v = this.sim.vehicles.get(id);
+      if (v && this.nearestPlayer(v.x, v.z) > HIGHWAY_FORGET) {
+        this.remove(id);
+        continue;
+      }
+      count++;
+    }
+    this.highwayCars = count;
+    if (count >= HIGHWAY_CARS) return;
+    for (const p of this.sim.players.values()) {
+      if (isDead(p)) continue;
+      const lane = this.highwayLanes[this.rng.int(0, this.highwayLanes.length)]!;
+      // Along the lane, how far the player is (clamped to it), then a spot ahead of or behind them.
+      const along = (p.x - lane.ax) * lane.dx + (p.z - lane.az) * lane.dz;
+      const off = Math.abs((p.x - lane.ax) * -lane.dz + (p.z - lane.az) * lane.dx);
+      if (off > HIGHWAY_NEAR || along < -HIGHWAY_NEAR || along > lane.length + HIGHWAY_NEAR) continue;
+      const s = along + (this.rng.next() < 0.5 ? -1 : 1) * (350 + this.rng.next() * 200);
+      if (s < 20 || s > lane.length - 20) continue;
+      const x = lane.ax + lane.dx * s;
+      const z = lane.az + lane.dz * s;
+      if (this.nearestPlayer(x, z) < 300) continue;
+      if (this.spawn(lane, s, false, 300)) {
+        this.highwayCars++;
+        return;
+      }
+    }
+  }
+
+  private nearestPlayer(x: number, z: number): number {
+    let best = Infinity;
+    for (const p of this.sim.players.values()) best = Math.min(best, Math.hypot(p.x - x, p.z - z));
+    return best;
   }
 
   /** Fills the grid at start-up: cars spread along random lanes, clear of each other. */
@@ -266,6 +323,11 @@ export class Traffic {
       if (!lane) break;
       this.spawn(lane, 4 + this.rng.next() * (lane.length - 8), false);
     }
+  }
+
+  /** One of the highway's own cars (highwayTraffic). */
+  isHighwayCar(id: number): boolean {
+    return this.drivers.get(id)?.highway === true;
   }
 
   /** Traffic vehicles still in the world, AI or not. */
@@ -283,13 +345,15 @@ export class Traffic {
     if (this.nextId >= TRAFFIC_ID_END) this.nextId = TRAFFIC_ID_BASE;
     let patrols = 0;
     for (const d of this.drivers.values()) if (d.patrol) patrols++;
-    const patrol = patrols < this.patrols;
+    const patrol = patrols < this.patrols && !lane.highway;
     // Somebody from the street cast at the wheel: pulled out, they become a pedestrian with the same
     // body. A patrol car has an officer from the police cast.
     const occupant = patrol ? 1 + POLICE_LOOK + this.rng.int(0, POLICE_LOOKS) : 1 + this.rng.int(0, PED_LOOKS);
     const pace = patrol ? 0.92 : 0.88 + this.rng.next() * 0.22;
-    this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), speed: CRUISE_SPEED * pace * 0.6, health: VEHICLE_HEALTH, ai: true, occupant, police: patrol });
-    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol,
+    // A highway car joins at its cruising speed, up on the deck (the topmost road there).
+    const start = lane.highway ? { y: this.sim.physics.roadAt(x, z), speed: (lane.speed ?? CRUISE_SPEED) * pace } : { speed: CRUISE_SPEED * pace * 0.6 };
+    this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), ...start, health: VEHICLE_HEALTH, ai: true, occupant, police: patrol });
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol, highway: lane.highway === true,
       // Every field from the start, so all drivers share one shape (fields added later, in whatever order each driver
       // happened to need them, left the hot loops reading dozens of shapes).
       honk: undefined, honkWait: undefined, blockedTicks: undefined, markX: undefined, markZ: undefined, stalled: undefined, rerouted: undefined,
@@ -307,7 +371,9 @@ export class Traffic {
       if (turn >= 0) return turn;
     }
     const options: number[] = [];
-    lane.turns.forEach((t, i) => { if (this.routable[t.to]) options.push(i); });
+    // City traffic stays in the city: the highway's cars are its own, kept round players who go out on it.
+    lane.turns.forEach((t, i) => { if (this.routable[t.to] && (lane.highway || !this.lanes[t.to]!.highway)) options.push(i); });
+    if (!options.length) lane.turns.forEach((t, i) => { if (this.routable[t.to]) options.push(i); });
     if (!options.length) return -1;
     const straight = options.find((i) => lane.turns[i]!.kind === 'straight');
     if (straight !== undefined && this.rng.next() < 0.55) return straight;
@@ -412,7 +478,7 @@ export class Traffic {
     this.owned.add(id);
     const v: VehicleState = { ...createVehicle(id, x, z, lane.yaw), speed: 0, health: VEHICLE_HEALTH, ai: true, occupant };
     this.sim.setVehicle(v);
-    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane, goal), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace: 0.85, yielding: 0, patrol: false,
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane, goal), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace: 0.85, yielding: 0, patrol: false, highway: false,
       honk: undefined, honkWait: undefined, blockedTicks: undefined, markX: undefined, markZ: undefined, stalled: undefined, rerouted: undefined,
       backing: undefined, giveWay: undefined, giveWayTicks: undefined, cornered: undefined, goal });
     return this.sim.vehicles.get(id)!;
@@ -497,8 +563,9 @@ export class Traffic {
       this.drive(v, d, seconds);
     }
     this.clearUp(tick);
+    this.highwayTraffic(tick);
     // Keep the grid topped up, out of everyone's sight: mid-block and well away from every player.
-    if (this.drivers.size < this.count && this.spawnLanes.length && tick % 15 === 0) {
+    if (this.drivers.size - this.highwayCars < this.count && this.spawnLanes.length && tick % 15 === 0) {
       const lane = this.spawnLanes[this.rng.int(0, this.spawnLanes.length)]!;
       this.spawn(lane, 4 + this.rng.next() * (lane.length - 8), false, SPAWN_OUT_OF_VIEW);
     }
@@ -609,7 +676,7 @@ export class Traffic {
   private steerLane(v: VehicleState, d: Driver, seconds: number): void {
     const lane = this.lanes[d.lane]!;
     const turn = d.turn >= 0 ? lane.turns[d.turn]! : null;
-    const cruise = CRUISE_SPEED * d.pace;
+    const cruise = (this.lanes[d.lane]!.speed ?? CRUISE_SPEED) * d.pace;
     let target = turn ? Math.min(cruise, turnSpeed(turn)) : cruise;
     // Slow for the coming turn, and stop for the light.
     if (!turn && lane.turns.length) {

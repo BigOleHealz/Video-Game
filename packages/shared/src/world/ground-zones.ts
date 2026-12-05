@@ -82,7 +82,7 @@ export function openGround(layout: BlockLayout): Grid {
       if (!lands.some((l) => x > l.west && x < l.east && z > l.north && z < l.south)) continue;
       // Not where another land (a beach, a bridge, a dock, the quay) overlaps.
       if (layout.lands.some((l) => !lands.includes(l) && x > l.west && x < l.east && z > l.north && z < l.south)) continue;
-      if (layout.roads.some((r) => inRoadZone(r, x, z, layout.sidewalk))) continue;
+      if ([...layout.roads, ...(layout.highways ?? [])].some((r) => inRoadZone(r, x, z, layout.sidewalk))) continue;
       if (layout.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + (PLAZA_APRON[b.id] ?? APRON) && Math.abs(z - b.z) < b.d / 2 + (PLAZA_APRON[b.id] ?? APRON))) continue;
       if (RESERVED.some((r) => inRect(r, x, z))) continue;
       if (nearShore(x, z)) continue;
@@ -164,7 +164,7 @@ export function groundPalmPoses(layout: BlockLayout, spacing = 14): { x: number;
   const rng = createRng(0x6a55);
   const out: { x: number; z: number; yaw: number; scale: number }[] = [];
   const clear = (x: number, z: number) =>
-    !layout.roads.some((r) => inRoadZone(r, x, z, layout.sidewalk - 1)) &&
+    ![...layout.roads, ...(layout.highways ?? [])].some((r) => inRoadZone(r, x, z, layout.sidewalk - 1)) &&
     !layout.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + 2 && Math.abs(z - b.z) < b.d / 2 + 2) &&
     !RESERVED.some((r) => inRect(r, x, z, 1)) &&
     !out.some((p) => Math.hypot(p.x - x, p.z - z) < spacing * 0.6);

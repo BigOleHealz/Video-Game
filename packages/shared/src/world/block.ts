@@ -47,6 +47,10 @@ export interface Road {
   culDeSac?: 'from' | 'to';
   /** Where its lamp spacing counts from (a road cut back from the shore keeps its lamps where they stood). */
   lampAnchor?: number;
+  /** Traffic's lane centre from the centre line (m), when it isn't the town streets' 2.5: a wide road's outer lane. */
+  laneOffset?: number;
+  /** Traffic's cruising speed on it (m/s), when it isn't the town's. */
+  speed?: number;
 }
 
 /** Radius of a cul-de-sac's turning circle, to its kerb. */
@@ -103,6 +107,11 @@ export interface BlockLayout {
   lamps: Pose[];
   /** Roads on structure (viaduct.ts): the Isla Larga highway, its ramps and the airport spur. */
   viaducts?: Viaduct[];
+  /**
+   * Roads carried on viaducts (the Isla Larga highway), as straight roads for traffic lanes and the map only: they meet
+   * the streets at crossings like any road, but have no sidewalks, kerbs, lamps or street furniture of their own.
+   */
+  highways?: Road[];
 }
 
 const LAMP_SPACING = 20;
@@ -154,6 +163,12 @@ export interface ShoreEdge {
 }
 
 /** Every land's edges, minus the stretches another land continues across (a causeway's ends, a beach's join). */
+/**
+ * Where a road leaves the land onto a structure and the seawall stops for it: the Isla Larga highway's mouth on the
+ * mainland's east shore (its two carriageways, z -21.1..3.1; isla-highway.ts checks it matches).
+ */
+export const SEAWALL_OPENINGS: readonly { axis: 'x' | 'z'; at: number; from: number; to: number }[] = [{ axis: 'z', at: 43, from: -21.1, to: 3.1 }];
+
 export function shoreEdges(lands: readonly Land[]): ShoreEdge[] {
   const edges: ShoreEdge[] = [];
   const subtract = (spans: [number, number][], a: number, b: number): [number, number][] =>
@@ -176,6 +191,7 @@ export function shoreEdges(lands: readonly Land[]): ShoreEdge[] {
         if (side.axis === 'x' && probe > o.north && probe < o.south) spans = subtract(spans, o.west, o.east);
         if (side.axis === 'z' && probe > o.west && probe < o.east) spans = subtract(spans, o.north, o.south);
       }
+      for (const o of SEAWALL_OPENINGS) if (o.axis === side.axis && Math.abs(o.at - side.at) < 1e-6) spans = subtract(spans, o.from, o.to);
       for (const [from, to] of spans) if (to - from > 0.01) edges.push({ ...side, from, to });
     }
   }

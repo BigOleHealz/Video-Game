@@ -5,7 +5,7 @@ import { initPhysics } from './physics';
 import { Buttons } from './movement';
 import { createRng } from './rng';
 import { Simulation } from './sim';
-import { CAR_CLASSES, CHEETAH, CRASH_DAMAGE_PER_MS, CRASH_DAMAGE_SPEED, POLICE_CAR, VEHICLE_HEALTH, TRAFFIC_SHARES, carClassIndex, carFootprintExit, carHitSeverity, PERSON_RADIUS, carSpec, breakThroughKeep, coastSpeed, hitPerson, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
+import { CAR_CLASSES, CHEETAH, CRASH_DAMAGE_PER_MS, CRASH_DAMAGE_SPEED, crashDamage, POLICE_CAR, VEHICLE_HEALTH, TRAFFIC_SHARES, carClassIndex, carFootprintExit, carHitSeverity, PERSON_RADIUS, carSpec, breakThroughKeep, coastSpeed, hitPerson, createVehicle, stepVehicle, type DriveInput, type VehicleState } from './vehicle';
 import { MAINLAND } from './world/mainland';
 
 beforeAll(() => initPhysics());
@@ -117,7 +117,8 @@ describe('tyres, weight transfer and suspension', () => {
     let squat = 0;
     const v = script(createVehicle(1, 0, 0, 0), 2, () => ({ throttle: 1, steer: 0 }), (car) => (squat = Math.min(squat, car.pitch)));
     expect(squat).toBeLessThan(-1 * DEG);
-    script(v, 6, () => ({ throttle: 1, steer: 0 }));
+    // Flat out to 200 mph takes a while; at top speed, steady, it sits level.
+    script(v, 30, () => ({ throttle: 1, steer: 0 }));
     expect(Math.abs(v.pitch)).toBeLessThan(0.1 * DEG);
   });
 
@@ -311,7 +312,7 @@ describe('car classes, wheelspin and power oversteer', () => {
 
   it('a head-on wall hit at the fastest car\'s top speed costs about half a car, so one crash never wrecks a healthy one', () => {
     const top = Math.max(...CAR_CLASSES.map((c) => c.maxSpeed), POLICE_CAR.maxSpeed);
-    const damage = (top - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS;
+    const damage = crashDamage(top);
     expect(damage).toBeGreaterThan(0.4 * VEHICLE_HEALTH);
     expect(damage).toBeLessThan(0.6 * VEHICLE_HEALTH);
   });

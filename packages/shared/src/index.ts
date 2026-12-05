@@ -38,6 +38,7 @@ export * from './car-glass';
 export * from './seats';
 export * from './world/block';
 export * from './world/isla-larga';
+export * from './world/isla-highway';
 export * from './world/kit-plan';
 export * from './world/venues';
 export * from './world/shop-clerks';

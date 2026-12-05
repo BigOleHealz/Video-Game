@@ -103,8 +103,8 @@ describe('boats', () => {
   it('puts the helmsman in the water when they step off at sea, and a swimmer can climb back aboard', () => {
     const { sim, use, run } = harbour();
     use();
-    run(ahead(0.6), 60);
-    run(ahead(), 30 * 6);
+    // Starboard helm all the way, round east into open water (Harbor Key's beach is dead ahead to the north).
+    run(ahead(1), 30 * 7);
     run(idle, 30 * 30);
     let p = use();
     expect(p.vehicle).toBe(0);
@@ -118,8 +118,8 @@ describe('boats', () => {
   it('keeps a swimmer from surfacing up through the hull', () => {
     const { sim, boat, use, run } = harbour();
     use();
-    run(ahead(0.6), 60);
-    run(ahead(), 30 * 6);
+    // Starboard helm all the way, round east into open water (Harbor Key's beach is dead ahead to the north).
+    run(ahead(1), 30 * 7);
     run(idle, 30 * 30);
     use();
     // Dive, swim under her (she's on our starboard side, so swim the way her right points), then try to come up.

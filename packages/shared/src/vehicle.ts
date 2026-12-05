@@ -191,12 +191,24 @@ export const SMOKE_HEALTH = 110;
 /** Impacts slower than this (m/s into the obstacle) do no damage: parking nudges and scrapes. */
 export const CRASH_DAMAGE_SPEED = 7;
 /**
- * Damage per m/s of impact over CRASH_DAMAGE_SPEED. A head-on wall hit at the fastest car's top speed (the Cheetah's
- * 55 m/s) costs about half the car, so no single crash wrecks a healthy car: a T-bone into traffic at full speed
+ * Damage per m/s of impact over CRASH_DAMAGE_SPEED (up to CRASH_DAMAGE_KNEE). A head-on wall hit at the fastest
+ * car's top speed (the Cheetah's 200 mph, crashDamage) costs about half the car, so no single crash wrecks a healthy car: a T-bone into traffic at full speed
  * leaves it smoking, a second big one finishes it. (Tuned when the top speed was 30 m/s, this stayed at 5.5 when it
  * went to 55, and a full-speed hit into a crossing car took all 250 at once.)
  */
 export const CRASH_DAMAGE_PER_MS = 2.6;
+/**
+ * Past this impact speed (the town's top end, the Cheetah's old 55 m/s) each further m/s does a quarter as much: the
+ * Cheetah's 200 mph on the Isla Larga highway made a full-speed wall hit cost 214 of 250 and break the rule above.
+ */
+export const CRASH_DAMAGE_KNEE = 55;
+
+/** The damage an impact `speed` m/s into something does (0 under CRASH_DAMAGE_SPEED). */
+export function crashDamage(speed: number): number {
+  if (speed <= CRASH_DAMAGE_SPEED) return 0;
+  const town = Math.min(speed, CRASH_DAMAGE_KNEE) - CRASH_DAMAGE_SPEED;
+  return (town + Math.max(0, speed - CRASH_DAMAGE_KNEE) * 0.25) * CRASH_DAMAGE_PER_MS;
+}
 /** A car at zero health burns this long, then explodes (4 s). */
 export const BURN_TICKS = 120;
 /** A wreck is replaced at its spawn after this long (30 s). */
@@ -242,8 +254,11 @@ export const CHEETAH = {
   /** Power at the rear wheels, W (about 650 hp at the crank): what pulls once the tyres stop being the limit. */
   power: 430000,
   brakeForce: 43500,
-  /** About 200 km/h: far beyond the family cars, reachable on the causeways and the long avenues. */
-  maxSpeed: 55,
+  /**
+   * 200 mph (322 km/h): far beyond the family cars. In town the avenues end long before it; the Isla Larga highway's
+   * high bridge is where it's held (the owner's call, docs/PLAN.md).
+   */
+  maxSpeed: 89.4,
   reverseSpeed: 5.8,
   fullLock: 0.64,
   /**
