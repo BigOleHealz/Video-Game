@@ -573,7 +573,7 @@ describe('codec', () => {
   });
 
   it('round-trips casino actions', () => {
-    for (const msg of [{ type: MessageType.CasinoAction, action: CasinoActionCode.Bet, arg: 50 }, { type: MessageType.CasinoAction, action: CasinoActionCode.Sit, arg: 3 }, { type: MessageType.CasinoAction, action: CasinoActionCode.Spin, arg: 20 }] as const) {
+    for (const msg of [{ type: MessageType.CasinoAction, action: CasinoActionCode.Bet, arg: 50 }, { type: MessageType.CasinoAction, action: CasinoActionCode.Sit, arg: 3 }, { type: MessageType.CasinoAction, action: CasinoActionCode.Spin, arg: 20 }, { type: MessageType.CasinoAction, action: CasinoActionCode.Split, arg: 0 }, { type: MessageType.CasinoAction, action: CasinoActionCode.Tip, arg: 25 }] as const) {
       expect(decode(encode(msg))).toEqual(msg);
     }
   });
@@ -583,21 +583,26 @@ describe('codec', () => {
       type: MessageType.CasinoState,
       inside: true,
       revision: 4_000_000_001,
-      phase: 'playing' as const,
+      phase: 'insurance' as const,
       deadline: 123456,
       active: 1,
-      dealer: [9, -1],
+      activeHand: 1,
+      dealer: [0, -1],
       seats: [
-        { player: 7, bet: 20, state: 'stand' as const, outcome: 'none' as const, payout: 0, doubled: true, cards: [0, 12, 30] },
-        { player: 9, bet: 50, state: 'playing' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [4, 17] },
-        { player: 0, bet: 0, state: 'empty' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [] },
-        { player: 12, bet: 10, state: 'blackjack' as const, outcome: 'blackjack' as const, payout: 25, doubled: false, cards: [0, 9] },
+        // Split into two hands, the second doubled.
+        { player: 7, bet: 20, state: 'playing' as const, outcome: 'none' as const, payout: 0, insurance: 10, insuranceOpen: false, hands: [
+          { bet: 20, state: 'stand' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [0, 12] },
+          { bet: 40, state: 'playing' as const, outcome: 'none' as const, payout: 0, doubled: true, cards: [0, 30, 3] },
+        ] },
+        { player: 9, bet: 50, state: 'playing' as const, outcome: 'none' as const, payout: 0, insurance: 0, insuranceOpen: true, hands: [{ bet: 50, state: 'playing' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [4, 17] }] },
+        { player: 0, bet: 0, state: 'empty' as const, outcome: 'none' as const, payout: 0, insurance: 0, insuranceOpen: false, hands: [] },
+        { player: 12, bet: 10, state: 'playing' as const, outcome: 'blackjack' as const, payout: 25, insurance: 0, insuranceOpen: false, hands: [{ bet: 10, state: 'blackjack' as const, outcome: 'surrender' as const, payout: 25, doubled: false, cards: [0, 9] }] },
       ],
       you: { seat: 1, cash: 1234, notice: CasinoNotice.NoFunds, record: { wins: 5, losses: 3, pushes: 1, streak: 2, net: -140 }, slot: { seq: 70_000 & 0xffff, machine: 17, reels: [5, 0, 3] as [number, number, number], stake: 50, payout: 25_000 } },
       roulette: { phase: 'result' as const, deadline: 99_000, winning: 17, history: [17, 0, 36, 4], bets: [{ spot: 17, amount: 20 }, { spot: 37, amount: 100 }], table: [{ spot: 0, amount: 10 }, { spot: 17, amount: 70 }, { spot: 37, amount: 100 }], staked: 120, returned: 720 },
     };
     expect(decode(encode(state))).toEqual(state);
-    const out = { ...state, inside: false, phase: 'idle' as const, dealer: [], seats: state.seats.map((s) => ({ ...s, player: 0, state: 'empty' as const, cards: [] })), you: { ...state.you, seat: -1 } };
+    const out = { ...state, inside: false, phase: 'idle' as const, dealer: [], seats: state.seats.map((s) => ({ ...s, player: 0, state: 'empty' as const, hands: [] })), you: { ...state.you, seat: -1 } };
     expect(decode(encode(out))).toEqual(out);
   });
 
@@ -659,7 +664,7 @@ describe('codec', () => {
   it('rejects truncated and malformed casino messages', () => {
     const bytes = new Uint8Array(encode({ type: MessageType.CasinoAction, action: 2, arg: 0 }));
     expect(() => decode(bytes.slice(0, 3))).toThrow(ProtocolError);
-    const state = new Uint8Array(encode({ type: MessageType.CasinoState, inside: true, revision: 1, phase: 'idle', deadline: 0, active: -1, dealer: [], seats: Array.from({ length: 4 }, () => ({ player: 0, bet: 0, state: 'empty' as const, outcome: 'none' as const, payout: 0, doubled: false, cards: [] })), you: { seat: -1, cash: 0, notice: 0, record: { wins: 0, losses: 0, pushes: 0, streak: 0, net: 0 }, slot: { seq: 0, machine: -1, reels: [0, 0, 0] as [number, number, number], stake: 0, payout: 0 } }, roulette: { phase: 'idle' as const, deadline: 0, winning: -1, history: [], bets: [], table: [], staked: 0, returned: 0 } }));
+    const state = new Uint8Array(encode({ type: MessageType.CasinoState, inside: true, revision: 1, phase: 'idle', deadline: 0, active: -1, activeHand: 0, dealer: [], seats: Array.from({ length: 4 }, () => ({ player: 0, bet: 0, state: 'empty' as const, outcome: 'none' as const, payout: 0, insurance: 0, insuranceOpen: false, hands: [] })), you: { seat: -1, cash: 0, notice: 0, record: { wins: 0, losses: 0, pushes: 0, streak: 0, net: 0 }, slot: { seq: 0, machine: -1, reels: [0, 0, 0] as [number, number, number], stake: 0, payout: 0 } }, roulette: { phase: 'idle' as const, deadline: 0, winning: -1, history: [], bets: [], table: [], staked: 0, returned: 0 } }));
     expect(() => decode(state.slice(0, state.length - 3))).toThrow(ProtocolError);
     // A reel that isn't a symbol is refused.
     const badReel = state.slice();
