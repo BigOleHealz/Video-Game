@@ -81,12 +81,16 @@ export const CROSSING_Z = -9;
  * Isla Larga's first streets: the boulevard the highway becomes (2 + 2 lanes) running east across the island, two
  * avenues across it and a street each side, every end a T into another, so traffic loops with no dead end.
  */
+/** The boulevard's width and traffic lane (the highway's: isla-highway.ts HIGHWAY_WIDTH and HIGHWAY_LANE_OFFSET). */
+const BOULEVARD_WIDTH = 24.2;
+const BOULEVARD_LANE = 7.275;
 const AV_WEST = 4680;
 const AV_EAST = 4775;
 const ST_NORTH = -75;
 const ST_SOUTH = 60;
 export const ISLA_ROADS: readonly Road[] = [
-  { axis: 'ew', at: CROSSING_Z, width: 14, from: ISLA_WEST_SHORE + 8, to: AV_EAST + 5 },
+  // The boulevard carries the highway's 2 + 2 lanes and median on: as wide, its traffic in the same outer lanes.
+  { axis: 'ew', at: CROSSING_Z, width: BOULEVARD_WIDTH, from: ISLA_WEST_SHORE + 8, to: AV_EAST + 5, laneOffset: BOULEVARD_LANE },
   { axis: 'ns', at: AV_WEST, width: 10, from: ST_NORTH - 5, to: ST_SOUTH + 5 },
   { axis: 'ns', at: AV_EAST, width: 10, from: ST_NORTH - 5, to: ST_SOUTH + 5 },
   { axis: 'ew', at: ST_NORTH, width: 10, from: AV_WEST - 5, to: AV_EAST + 5 },

@@ -32,7 +32,7 @@ import {
   isRiding,
   VEHICLE_HEALTH,
   fuelOf,
-  CRASH_DAMAGE_PER_MS,
+  crashDamage,
   CRASH_DAMAGE_SPEED,
   Simulation,
   TICK_DT,
@@ -435,7 +435,7 @@ export class Room {
       const hard = carHitSeverity(closing, carSpec(other).mass, carSpec(v).mass);
       // The car that was hit dents where it was struck (the hitter dents through its own crash hook).
       if (hard > DENT_SPEED && !isBoat(other) && !isAircraft(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
-      if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, (hard - CRASH_DAMAGE_SPEED) * CRASH_DAMAGE_PER_MS, this.tick, v.driver, 'crash');
+      if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, crashDamage(hard), this.tick, v.driver, 'crash');
       // A tank driving into a car rolls up onto it and squashes it flat, killing whoever is inside (a wreck is only
       // flattened). From then on the tank rolls over it (physics setBoxFlat).
       if (isTank(v) && !other.crushed && closing > TANK_CRUSH_SPEED) this.crushCar(other, v);

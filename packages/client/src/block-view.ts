@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_RUNWAY, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_RUNWAY, HIGHWAY_WEST, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { isleParts, sandParts, shoreMaterial } from './beach-shore';
 
@@ -221,6 +221,8 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     ...layout.roads.flatMap((r) => (r.culDeSac ? [turningCircle(r)] : [])),
     ...cornerFills(layout.roads, layout.lands.filter((l) => l.kind === 'bridge')),
     ...(airport ? airportPavement().map(([w, e, n, s]) => rect(w, e, n, s, 0.022)) : []),
+    // A highway's run on land, up to the seawall mouth where its viaduct (highway-view.ts) takes over.
+    ...(layout.highways ?? []).map((h) => rect(h.from, HIGHWAY_WEST, h.at - h.width / 2, h.at + h.width / 2, 0.021)),
   ], materials.asphalt, 'roads');
   // Lawns on the open ground (ground-zones.ts), a few centimetres proud of the paving, inside a low concrete edging.
   const lawns = lawnRects(layout);

@@ -85,7 +85,31 @@ export const ISLE_FIELD_STEP = 2;
  * `cols` along z, centred on (cx, cz), `sizeX` by `sizeZ` metres; stored as Rapier reads a heightfield (its rows run
  * along z, its columns along x, column-major).
  */
-export function isleField(l: Land): { rows: number; cols: number; heights: Float32Array; sizeX: number; sizeZ: number; cx: number; cz: number } {
+export function isleField(l: Land): IsleField {
+  let field = ISLE_FIELDS.get(l);
+  if (!field) ISLE_FIELDS.set(l, (field = buildIsleField(l)));
+  return field;
+}
+
+export interface IsleField {
+  readonly rows: number;
+  readonly cols: number;
+  /** Shared by every room on the same land: read it, never write it. */
+  readonly heights: Float32Array;
+  readonly sizeX: number;
+  readonly sizeZ: number;
+  readonly cx: number;
+  readonly cz: number;
+}
+
+/**
+ * Each land's field, worked out once per process: a pure function of the land (a constant of the layout), and the
+ * slowest part of building a room (about half a second of coast distances for Isla Larga and the airport island), so
+ * rooms that come and go don't each pay it.
+ */
+const ISLE_FIELDS = new WeakMap<Land, IsleField>();
+
+function buildIsleField(l: Land): IsleField {
   const pad = BEACH_REACH + 2;
   const [x0, z0] = [l.west - pad, l.north - pad];
   const rows = Math.ceil((l.east - l.west + 2 * pad) / ISLE_FIELD_STEP) + 1;

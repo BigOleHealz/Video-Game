@@ -47,6 +47,8 @@ export class StreetFurnitureView {
     /** Drawn within this distance of the camera, m (Infinity: all). */
     private readonly range = Infinity,
     private readonly shadows = true,
+    /** Which LOD of each model (the Low tier draws the lighter one, where a model has it). */
+    private readonly lod = 0,
   ) {
     this.group.name = 'street-furniture';
     for (const p of props) {
@@ -69,7 +71,7 @@ export class StreetFurnitureView {
       [...this.kinds].map(async ([kind, k]) => {
         const id = STREET_MODEL[kind]!;
         if (!assets.has(id)) return;
-        const gltf = await assets.gltf(id);
+        const gltf = await assets.gltf(id, this.lod);
         gltf.scene.updateMatrixWorld(true);
         gltf.scene.traverse((o) => {
           const src = o as THREE.Mesh;

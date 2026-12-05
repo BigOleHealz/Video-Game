@@ -6,7 +6,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, simplify, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
-import { assetId, isFlatNormal, lodError, lodTextureSize, LOD_ERRORS, modelLodRatios, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry } from './manifest';
+import { assetId, isFlatNormal, lodError, lodTextureSize, LOD_ERRORS, modelLodRatios, STREET_LOD, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry } from './manifest';
 import { kitDocument } from './kit-gltf';
 import { buildAudio } from './audio';
 import { buildMenu } from './menu';
@@ -68,7 +68,7 @@ async function build(): Promise<void> {
   for (const file of files) {
     const id = assetId(modelsRoot, file);
     const source = readFileSync(file);
-    const key = createHash('sha256').update(source).update(`v${PIPELINE_VERSION} ktx2=false${FAR_LODS[id] ? ` far=${FAR_LODS[id]}` : ''}${LOD_ERRORS[id] ? ` error=${LOD_ERRORS[id]}` : ''}`).digest('hex');
+    const key = createHash('sha256').update(source).update(`v${PIPELINE_VERSION} ktx2=false${FAR_LODS[id] ? ` far=${FAR_LODS[id]}` : ''}${LOD_ERRORS[id] ? ` error=${LOD_ERRORS[id]}` : ''}${id.startsWith('props/street/') ? ` street=${STREET_LOD}` : ''}`).digest('hex');
     const cached = cache[id];
     if (cached?.key === key && cached.entry.lods.every((l) => existsSync(join(outRoot, l.file)))) {
       manifest.models[id] = cached.entry;

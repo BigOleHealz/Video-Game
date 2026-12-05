@@ -20,6 +20,7 @@ import {
   smoothstep,
   step,
   time,
+  toneMappingExposure,
   uniform,
   vec2,
   vec3,
@@ -39,8 +40,8 @@ import { planSkyline, SkyStyle, type SkyMeshData, type SkyPart } from './skyline
 /** Haze over the far shore: a pale sky blue by day, a deep blue at night. */
 const HAZE_DAY = 0xc3d0dc;
 const HAZE_NIGHT = 0x141c2a;
-const HAZE_DAY_COLOR = new THREE.Color(HAZE_DAY);
-const HAZE_NIGHT_COLOR = new THREE.Color(HAZE_NIGHT);
+export const HAZE_DAY_COLOR = new THREE.Color(HAZE_DAY);
+export const HAZE_NIGHT_COLOR = new THREE.Color(HAZE_NIGHT);
 
 type Node = TslNode<'float'>;
 type ColorNode = TslNode<'vec3'>;
@@ -192,19 +193,20 @@ export class Skyline {
     const seaDist = positionGeometry.sub(cameraPosition).length();
     const seaK = select(seaDist.lessThan(squeezeFrom), float(1), squeezeFrom.add(squeezeSpan.mul(float(1).sub(exp(seaDist.max(1).sub(squeezeFrom).div(squeezeSpan).negate())))).div(seaDist.max(1)));
     this.apronMaterial.positionNode = cameraPosition.add(positionGeometry.sub(cameraPosition).mul(seaK));
-    // It has to carry on exactly where the real water stops, and the water is lit and tone mapped while this is not:
-    // so it skips tone mapping and is drawn in the colours the water ends up on screen (measured from the game), deep
-    // blue seen from above, sky-pale at a glance, the way water mirrors the sky towards the horizon. A flat sea colour
-    // read as a grey wall along the horizon from the shore.
+    // It has to carry on exactly where the real water stops, in the colours the water ends up on screen (measured from
+    // the game): deep blue seen from above, sky-pale at a glance, the way water mirrors the sky towards the horizon. A
+    // flat sea colour read as a grey wall along the horizon from the shore. Every tier tone maps the whole frame (Low per
+    // material, Medium and High in the post pass, which can't skip one mesh), so these are the screen colours run back
+    // through AgX (0x26608a, 0xc6dbea, 0xf2f6f7 by day; 0x01040a, 0x131724, 0x343243 by night) and divided by the
+    // exposure, which then puts them back on screen as measured. Drawn untone-mapped they went grey through Medium's post.
     const seaView = positionGeometry.sub(cameraPosition).normalize();
     const seaGlance = float(1).sub(abs(seaView.y)).pow(10);
     const day = float(1).sub(this.night);
-    const seaDeep = mix(color(0x01040a), color(0x26608a), day);
-    const seaSky = mix(color(0x131724), color(0xc6dbea), day);
-    const seaHorizon = mix(color(0x343243), color(0xf2f6f7), day);
+    const seaDeep = mix(vec3(0.00229, 0.00394, 0.00686), vec3(0.01433, 0.07884, 0.20434), day);
+    const seaSky = mix(vec3(0.0106, 0.01162, 0.01953), vec3(0.7119, 1.5547, 2.78524), day);
+    const seaHorizon = mix(vec3(0.03182, 0.02785, 0.04616), vec3(4.62294, 6.70279, 7.36086), day);
     const seaHaze = smoothstep(float(2500), float(6000), seaDist).mul(0.5);
-    this.apronMaterial.colorNode = mix(mix(seaDeep, seaSky, seaGlance), seaHorizon, seaHaze);
-    this.apronMaterial.toneMapped = false;
+    this.apronMaterial.colorNode = mix(mix(seaDeep, seaSky, seaGlance), seaHorizon, seaHaze).div(toneMappingExposure as unknown as TslNode<"float">);
     // Nearer than the far plane the real water is there: leave it to that.
     this.apronMaterial.opacityNode = step(cameraFar.mul(0.97), seaDist);
     this.apronMaterial.alphaTest = 0.5;

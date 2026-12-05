@@ -58,6 +58,8 @@ const SWERVES = [0.45, 0.9, 1.35, 1.8, 2.4];
 /** Pushing at nothing this long (ticks), a boat backs off for REVERSE_TICKS. */
 const STUCK_TICKS = 60;
 const REVERSE_TICKS = 45;
+/** Air a patrol boat needs under a bridge deck, from the water (m): her wheelhouse and the light bar on it. */
+const DECK_CLEARANCE = 5;
 /** New boats appear on open water at least this far from every player, out of their sight when possible. */
 const SPAWN_MIN = 60;
 const SPAWN_MAX = 150;
@@ -322,6 +324,16 @@ export class PatrolBoats {
     this.sim.driveAI(v, { throttle, steer }, TICK_DT);
   }
 
+  /** Water all the way from (ax, az) to within a few metres of (bx, bz): no land or low deck between. */
+  private waterBetween(ax: number, az: number, bx: number, bz: number): boolean {
+    const len = Math.hypot(bx - ax, bz - az);
+    for (let d = 0; d < len - 8; d += 6) {
+      const t = d / len;
+      if (!this.wet(ax + (bx - ax) * t, az + (bz - az) * t, 2)) return false;
+    }
+    return true;
+  }
+
   /** No land, seawall or edge of the bay along `heading` for `reach` metres (a little wider than the hull). */
   private openWater(v: VehicleState, heading: number, reach: number): boolean {
     const [fx, fz] = forward(heading);
@@ -336,7 +348,21 @@ export class PatrolBoats {
   private wet(x: number, z: number, clear: number): boolean {
     if (!inBay(x, z, clear)) return false;
     const lands = this.sim.layout.lands;
-    return !onLandOrWall(lands, x, z, clear) && seabedY(lands, x, z) < WATER_LEVEL - BOAT_SHOAL_DEPTH - 0.5;
+    return !onLandOrWall(lands, x, z, clear) && seabedY(lands, x, z) < WATER_LEVEL - BOAT_SHOAL_DEPTH - 0.5 && !this.underLowDeck(x, z, clear);
+  }
+
+  /**
+   * A road on structure too low to pass under within `clear` of (x, z): the Isla Larga highway's approach off the
+   * mainland, a wall in the water for its first couple of hundred metres. Boats treat it as shore.
+   */
+  private underLowDeck(x: number, z: number, clear: number): boolean {
+    const physics = this.sim.physics;
+    if (physics.viaducts.empty) return false;
+    for (const [ox, oz] of [[0, 0], [clear, 0], [-clear, 0], [0, clear], [0, -clear]] as const) {
+      const v = physics.viaducts.surfaceAt(x + ox, z + oz);
+      if (v && v.h - physics.viaducts.viaducts[v.viaduct]!.depth < WATER_LEVEL + DECK_CLEARANCE) return true;
+    }
+    return false;
   }
 
   private standDown(b: PatrolBoat, v: VehicleState): void {
@@ -383,6 +409,8 @@ export class PatrolBoats {
         const px = x + Math.cos(a) * r;
         const pz = z + Math.sin(a) * r;
         if (!this.wet(px, pz, PALOMA.halfLength + 6) || !this.clearOfPlayers(px, pz, SPAWN_MIN) || !this.spotFree(px, pz)) continue;
+        // Only where she can run straight in: not across the highway's low approach from its far side.
+        if (!this.waterBetween(px, pz, x, z)) continue;
         const score = r + (this.seenByPlayers(px, pz) ? 300 : 0);
         if (!best || score < best.score) best = { x: px, z: pz, score };
       }

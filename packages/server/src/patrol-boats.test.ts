@@ -13,6 +13,11 @@ function clearPoles(room: Room): void {
 
 
 const EAST = MAINLAND_LAND.east;
+/** Where along the promenade the swimmer is: south of the Isla Larga highway's mouth (z -21..3). */
+const SWIM_Z = 40;
+
+/** A cruiser on dry ground: on land, or up on the highway (a road on structure over the water is still a road). */
+const ashore = (room: Room, c: { x: number; y: number; z: number }) => onLand(CITY, c.x, c.z) || room.sim.physics.viaductUnder(c.x, c.z, c.y + 0.5) !== undefined;
 
 /** A wanted swimmer `off` metres out from the east promenade, treading water. */
 function swimmer(off: number, heat = 1) {
@@ -21,9 +26,9 @@ function swimmer(off: number, heat = 1) {
   // swimmer's one star can lapse before anyone sees them, so no boat is still out when the test looks.
   clearPoles(room);
   const p = room.addPlayer();
-  room.sim.setPlayer(p.id, { x: EAST, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+  room.sim.setPlayer(p.id, { x: EAST, y: 0, z: SWIM_Z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
   const me = room.sim.players.get(p.id)!;
-  startSwimming(me, EAST + off, 0);
+  startSwimming(me, EAST + off, SWIM_Z);
   // Its body goes with it: the server steps a player who sends nothing (QUIET_STEP_TICKS) from where the body is.
   room.sim.physics.placeCharacter(p.id, me.x, me.y, me.z);
   room.step();
@@ -54,7 +59,7 @@ describe('patrol boats', () => {
       if (!afloat(b.x, b.z)) aground++;
     }
     expect(first).not.toBeNull();
-    expect(Math.hypot(first!.x - (EAST + 30), first!.z)).toBeGreaterThanOrEqual(59);
+    expect(Math.hypot(first!.x - (EAST + 30), first!.z - SWIM_Z)).toBeGreaterThanOrEqual(59);
     const snap = room.snapshotVehicles().find((v) => v.id >= PATROL_ID_BASE && v.id < PATROL_ID_END)!;
     expect(snap).toMatchObject({ police: true, siren: true, model: 1 });
     expect(aground).toBe(0);
@@ -86,7 +91,7 @@ describe('a wanted boater', () => {
     const room = new Room(CITY, { police: true, traffic: 0, peds: 0 });
     const p = room.addPlayer();
     const boat = room.sim.vehicles.get(BOAT_ID_BASE)!;
-    room.sim.setPlayer(p.id, { x: EAST - 0.5, y: 0, z: boat.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    room.sim.setPlayer(p.id, { x: boat.x, y: 0, z: MAINLAND_LAND.south - 0.5, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     let seq = 1;
     room.step();
     room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: 0, yaw: 0, buttons: Buttons.Use }]);
@@ -100,7 +105,7 @@ describe('a wanted boater', () => {
       room.receiveInputs(p.id, [{ seq: seq++, moveX: i < 60 ? 0.6 : 0.35, moveZ: -0.7, yaw: 0, buttons: 0 }]);
       room.step();
       for (const b of patrols(room)) closest = Math.min(closest, Math.hypot(b.x - boat.x, b.z - boat.z));
-      for (const c of cruisers(room)) if (!onLand(CITY, c.x, c.z)) wet++;
+      for (const c of cruisers(room)) if (!ashore(room, c)) wet++;
     }
     expect(room.state(p.id)!.vehicle).toBe(BOAT_ID_BASE);
     expect(closest).toBeLessThan(30);
@@ -119,7 +124,7 @@ describe('police at the seawall', () => {
       room.step();
       lowest = Math.min(lowest, me.health ?? MAX_HEALTH);
       me.mode = MoveMode.Swim;
-      for (const c of cruisers(room)) if (!onLand(CITY, c.x, c.z)) wet++;
+      for (const c of cruisers(room)) if (!ashore(room, c)) wet++;
       for (const o of room.police.officers.values()) if (!onLand(CITY, o.x, o.z)) officerWet++;
       parked ||= [...room.pursuit.cruisers.values()].some((c) => c.mode === 'parked');
     }

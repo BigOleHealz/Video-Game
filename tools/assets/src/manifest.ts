@@ -34,12 +34,18 @@ export function lodError(id: string, lod: number): number {
   return lod >= 2 ? (LOD_ERRORS[id] ?? 0.2) : 0.01;
 }
 
+/** The street furniture's Low LOD, as a fraction of its triangles. */
+export const STREET_LOD = 0.3;
+
 /**
  * People get one more LOD than their triangle count calls for: the same mesh as the one before, with
  * half-size textures, which the Low tier draws so a phone holds a quarter of the texture memory per person.
  */
 export function modelLodRatios(id: string, triangles: number): number[] {
   const ratios = lodRatios(triangles);
+  // The street's bins, meters and hydrants are 2k triangles apiece, a lot for something knee-high: the Low tier draws
+  // them at a third (StreetFurnitureView).
+  if (id.startsWith('props/street/') && ratios.length === 1 && triangles > 1000) return [1, STREET_LOD];
   return id.startsWith('characters/') && ratios.length === 2 ? [...ratios, ratios[1]!] : ratios;
 }
 

@@ -52,6 +52,7 @@ import { WingsuitView } from './wingsuit-view';
 import { JetWingView } from './jet-wing-view';
 import { chutePrompt, underCanopy, flared } from './chute-prompt';
 import { buildDocks } from './dock-view';
+import { HighwayView, NEAR_RANGE } from './highway-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { bayLands } from './water/lands';
@@ -648,6 +649,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     sim.destruction.buildings.filter((b) => b.plan.tower).map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: false }));
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
+  let highway: HighwayView | null = null;
   let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
   let dockWake: { decks: readonly { west: number; east: number; north: number; south: number }[]; wake: () => void } | null = null;
@@ -792,6 +794,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     causeway = new Causeway({ concrete: kit.material('concrete'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
     world.scene.add(causeway.group);
     disposers.push(() => causeway?.dispose());
+    // The fixed highway to Isla Larga: near cells in full, a squeezed proxy for the rest of its length.
+    if (layout.highways?.length) {
+      highway = new HighwayView({ asphalt: kit.material('asphalt'), concrete: kit.material('concrete') }, (x, z) => seabedY(layout.lands, x, z), NEAR_RANGE[profile.tier]);
+      // Every cell is left showing for the load's pipeline warm-up and the first frames (HighwayView.warm), so all of it
+      // is on the GPU from the start; the frame loop then shows only the near ones.
+      world.scene.add(highway.group);
+      disposers.push(() => highway?.dispose());
+    }
     props = new StreetProps(kit, layout, profile);
     world.scene.add(props.group);
     signs = new Signs(signPoses(layout));
@@ -1801,7 +1811,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const firstSignal = sim.props.props.findIndex((p) => p.kind === PropKind.Signal);
   const firstPalm = sim.props.props.findIndex((p) => p.kind === PropKind.Palm);
   /** Bins, hydrants, meters, benches and café tables on the sidewalks (sourced models, loaded after the first download). */
-  const streetFurniture = new StreetFurnitureView(sim.props.props, profile.furnitureRange, profile.propShadows);
+  const streetFurniture = new StreetFurnitureView(sim.props.props, profile.furnitureRange, profile.propShadows, profile.tier === 'low' ? 1 : 0);
   // Into the scene once its models are in and its pipelines built (StreetFurnitureView.load).
   const showFurniture = async (group: THREE.Group, into: THREE.Object3D = world.scene): Promise<void> => {
     await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
@@ -5980,10 +5990,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Keep the bay out of the hulls afloat (a sinking one fills).
     bay?.setHulls(withBoatPose(boatPoses).filter((v) => (!v.wrecked || marine.afloatWreck(v.id)) && !(isSub(v) && subSubmerged(v))).map(waterlineFootprint), camera.position);
     causeway?.setNight(world.night);
+    highway?.setNight(world.night);
     baseView?.setNight(world.night);
     // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.
     if (debug.openBridges) sim.setBridges(sim.bridgeStates.map(() => ({ phase: LeafPhase.Open, since: 0 })), 1000);
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
+    highway?.update(camera.position.x, camera.position.z);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
     clubLucero.setNight(world.night);

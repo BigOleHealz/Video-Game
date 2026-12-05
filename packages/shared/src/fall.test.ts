@@ -187,7 +187,8 @@ describe('hard landings', () => {
   });
 
   it('comes down in the bay without a knockdown', () => {
-    const bay = { x: 120, z: 0 };
+    // Open water south of the Isla Larga highway (z -21..3).
+    const bay = { x: 120, z: 40 };
     expect(onLand(CITY, bay.x, bay.z)).toBe(false);
     const { landings, sim } = drop(bay.x, bay.z, 9);
     expect(landings).toEqual([]);

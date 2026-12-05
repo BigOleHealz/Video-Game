@@ -186,8 +186,14 @@ const CELL = 16;
  */
 export class ViaductIndex {
   private readonly cells = new Map<number, number[]>();
+  /**
+   * Each viaduct's segments worked out once (per segment: direction dx dz, plan length, and the start and end cut
+   * planes' normals), so the per-tick query is arithmetic only and allocates nothing until it finds a road.
+   */
+  private readonly geometry: Float64Array[];
 
   constructor(readonly viaducts: readonly Viaduct[]) {
+    this.geometry = viaducts.map(segmentGeometry);
     viaducts.forEach((v, vi) => {
       const pad = v.width / 2 + 1;
       for (let i = 0; i + 1 < v.points.length; i++) {
@@ -219,7 +225,7 @@ export class ViaductIndex {
     for (const code of list) {
       const vi = Math.floor(code / 65536);
       const seg = code % 65536;
-      const s = segmentSurface(this.viaducts[vi]!, vi, seg, x, z);
+      const s = segmentSurface(this.viaducts[vi]!, this.geometry[vi]!, vi, seg, x, z);
       if (s) out.push(s);
     }
     return out;
@@ -236,7 +242,7 @@ export class ViaductIndex {
     for (const code of list) {
       const vi = Math.floor(code / 65536);
       const seg = code % 65536;
-      const s = segmentSurface(this.viaducts[vi]!, vi, seg, x, z);
+      const s = segmentSurface(this.viaducts[vi]!, this.geometry[vi]!, vi, seg, x, z);
       if (!s || s.h > ref + LEVEL_STEP) continue;
       if (!best || s.h > best.h) best = s;
     }
@@ -246,36 +252,58 @@ export class ViaductIndex {
 
 const cellKey = (c: number, r: number): number => (c + 32768) * 65536 + (r + 32768);
 
+/** Floats per segment in {@link segmentGeometry}: dx, dz, len, start plane (sx, sz), end plane (fx, fz). */
+const GEO = 7;
+
+/**
+ * A viaduct's segments for {@link segmentSurface}: each one's direction and plan length, and the planes square to the
+ * path at each end (bisecting the corner with the neighbours, so consecutive segments tile a curve without gaps; on
+ * the first or last segment the road stops square at the end point). A zero-length segment has len 0.
+ */
+function segmentGeometry(v: Viaduct): Float64Array {
+  const n = Math.max(0, v.points.length - 1);
+  const dirs = new Float64Array(n * 2);
+  const out = new Float64Array(n * GEO);
+  for (let i = 0; i < n; i++) {
+    const a = v.points[i]!;
+    const b = v.points[i + 1]!;
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    const l = len || 1;
+    dirs[i * 2] = (b.x - a.x) / l;
+    dirs[i * 2 + 1] = (b.z - a.z) / l;
+    out[i * GEO + 2] = len;
+  }
+  for (let i = 0; i < n; i++) {
+    const len = out[i * GEO + 2]!;
+    const dx = len < 1e-9 ? 0 : dirs[i * 2]!;
+    const dz = len < 1e-9 ? 0 : dirs[i * 2 + 1]!;
+    const [px, pz] = i > 0 ? [dirs[(i - 1) * 2]!, dirs[(i - 1) * 2 + 1]!] : [dx, dz];
+    const [nx, nz] = i + 1 < n ? [dirs[(i + 1) * 2]!, dirs[(i + 1) * 2 + 1]!] : [dx, dz];
+    out.set([dx, dz, len, dx + px, dz + pz, dx + nx, dz + nz], i * GEO);
+  }
+  return out;
+}
+
 /**
  * Where (x, z) falls on segment `seg`, if it's on the road there: inside the width, and between the planes square to
- * the path at each end (bisecting the corner with the neighbours, so consecutive segments tile a curve without gaps).
+ * the path at each end (see {@link segmentGeometry}).
  */
-function segmentSurface(v: Viaduct, vi: number, seg: number, x: number, z: number): ViaductSurface | undefined {
-  const a = v.points[seg]!;
-  const b = v.points[seg + 1]!;
-  const [ex, ez] = [b.x - a.x, b.z - a.z];
-  const len = Math.hypot(ex, ez);
+function segmentSurface(v: Viaduct, geo: Float64Array, vi: number, seg: number, x: number, z: number): ViaductSurface | undefined {
+  const o = seg * GEO;
+  const len = geo[o + 2]!;
   if (len < 1e-9) return undefined;
-  const [dx, dz] = [ex / len, ez / len];
-  // The ends' cut planes: the bisector of this segment's direction and the neighbour's.
-  const dirAt = (i: number): [number, number] => {
-    const p = v.points[i]!;
-    const q = v.points[i + 1]!;
-    const l = Math.hypot(q.x - p.x, q.z - p.z) || 1;
-    return [(q.x - p.x) / l, (q.z - p.z) / l];
-  };
-  const [px, pz] = seg > 0 ? dirAt(seg - 1) : [dx, dz];
-  const [nx, nz] = seg + 2 < v.points.length ? dirAt(seg + 1) : [dx, dz];
-  const [sx, sz] = [dx + px, dz + pz];
-  const [fx, fz] = [dx + nx, dz + nz];
-  const startSide = (x - a.x) * sx + (z - a.z) * sz;
-  const endSide = (x - b.x) * fx + (z - b.z) * fz;
-  // On the first or last segment the road stops square at the end point.
-  if (startSide < 0 || endSide > 0) return undefined;
-  if (startSide === 0 && seg > 0) return undefined;
-  const lateral = (x - a.x) * -dz + (z - a.z) * dx;
+  const a = v.points[seg]!;
+  const ax = x - a.x;
+  const az = z - a.z;
+  const startSide = ax * geo[o + 3]! + az * geo[o + 4]!;
+  if (startSide < 0 || (startSide === 0 && seg > 0)) return undefined;
+  const b = v.points[seg + 1]!;
+  if ((x - b.x) * geo[o + 5]! + (z - b.z) * geo[o + 6]! > 0) return undefined;
+  const dx = geo[o]!;
+  const dz = geo[o + 1]!;
+  const lateral = ax * -dz + az * dx;
   if (Math.abs(lateral) > v.width / 2) return undefined;
-  const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / len));
+  const t = Math.max(0, Math.min(1, (ax * dx + az * dz) / len));
   const grade = (b.h - a.h) / len;
   return { viaduct: vi, seg, t, along: v.s[seg]! + t * len, h: a.h + (b.h - a.h) * t, grade, dx, dz, lateral };
 }

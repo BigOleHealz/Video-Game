@@ -4,7 +4,8 @@ import { Room } from './room';
 
 /** The east promenade: open to the bay on one side, so a helicopter has a clear view down. */
 const SX = MAINLAND_LAND.east - 2;
-const SZ = 0;
+// South of the Isla Larga highway (z -21..3), so the bay off the promenade is open water.
+const SZ = 40;
 
 beforeAll(() => initPhysics());
 

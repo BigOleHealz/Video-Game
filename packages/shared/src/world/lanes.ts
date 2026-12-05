@@ -48,6 +48,10 @@ export interface Lane {
   turns: TurnPath[];
   /** Starts at the map edge: where new traffic enters. */
   entry: boolean;
+  /** Traffic's cruising speed here (m/s), when it isn't the town's: the highway's 65 mph. */
+  speed?: number;
+  /** On a highway (a road on viaducts): city traffic doesn't wander onto it (docs/PLAN.md). */
+  highway?: boolean;
 }
 
 /** Lane centre from the road's centre line (right-hand traffic, two lanes). */
@@ -125,12 +129,15 @@ export function buildLanes(layout: BlockLayout): Lane[] {
   // Lanes leaving each intersection, by "x,z" of the crossing.
   const leaving = new Map<string, Lane[]>();
   const arriving: { lane: Lane; key: string }[] = [];
+  const highways = layout.highways ?? [];
+  // A highway meets the streets at its crossings; a street's own nodes come from the streets alone (a highway over it
+  // isn't a crossing, and where one starts at a street's crossing the street already has that node).
   const crossingsOf = (road: Road): { at: number; width: number }[] =>
-    layout.roads
+    (highways.includes(road) ? [...layout.roads, ...highways] : layout.roads)
       .filter((o) => o.axis !== road.axis && o.at > road.from && o.at < road.to && road.at > o.from && road.at < o.to)
       .map((o) => ({ at: o.at, width: o.width }))
       .sort((a, b) => a.at - b.at);
-  for (const road of layout.roads) {
+  for (const road of [...layout.roads, ...highways]) {
     const crossings = crossingsOf(road);
     for (const sign of [1, -1] as const) {
       // Travel along +axis (sign 1) or -axis. Nodes in travel order: edge, crossings..., edge.
@@ -140,7 +147,8 @@ export function buildLanes(layout: BlockLayout): Lane[] {
       const right = [-along[1]!, along[0]!];
       // Right-hand traffic: the lane sits to the driver's right of the centre line. In this frame
       // the driver's right is (-dz, dx) for heading (dx, dz).
-      const offset = [right[0]! * LANE_OFFSET, right[1]! * LANE_OFFSET];
+      const laneOffset = road.laneOffset ?? LANE_OFFSET;
+      const offset = [right[0]! * laneOffset, right[1]! * laneOffset];
       for (let i = 0; i < nodes.length - 1; i++) {
         const a = nodes[i]!;
         const b = nodes[i + 1]!;
@@ -159,6 +167,8 @@ export function buildLanes(layout: BlockLayout): Lane[] {
           group: road.axis === 'ns' ? 0 : 1,
           turns: [],
           entry: a.edge,
+          ...(road.speed !== undefined ? { speed: road.speed } : {}),
+          ...(highways.includes(road) ? { highway: true } : {}),
         };
         lanes.push(lane);
         const key = (c: number): string => (road.axis === 'ns' ? `${road.at},${c}` : `${c},${road.at}`);

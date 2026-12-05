@@ -12,14 +12,15 @@ import { MAINLAND_LAND } from './world/mainland';
 beforeAll(() => initPhysics());
 
 const EAST = MAINLAND_LAND.east;
+const SOUTH = MAINLAND_LAND.south;
 const BOAT = BOAT_ID_BASE;
 
 function harbour() {
   const sim = new Simulation(CITY);
   sim.spawnVehicles();
   const boat = sim.vehicles.get(BOAT)!;
-  // On the promenade, beside the first cruiser.
-  sim.setPlayer(1, { x: EAST - 0.5, y: 0, z: boat.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+  // On the south promenade, beside the first cruiser.
+  sim.setPlayer(1, { x: boat.x, y: 0, z: SOUTH - 0.5, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
   let seq = 0;
   const run = (input: Omit<InputCommand, 'seq'>, ticks: number) => {
     for (let i = 0; i < ticks; i++) {
@@ -40,7 +41,7 @@ describe('boats', () => {
     const { sim, boat } = harbour();
     expect(isBoat(boat)).toBe(true);
     expect(boat.y).toBe(WATER_LEVEL);
-    expect(boat.x - PALOMA.halfWidth).toBeGreaterThan(EAST + SEAWALL_THICKNESS);
+    expect(boat.z - PALOMA.halfWidth).toBeGreaterThan(SOUTH + SEAWALL_THICKNESS);
     sim.dispose();
   });
 
@@ -53,8 +54,8 @@ describe('boats', () => {
     p = use();
     expect(p.vehicle).toBe(0);
     expect(p.mode).toBeUndefined();
-    expect(p.y).toBe(0);
-    expect(p.x).toBeLessThan(EAST);
+    expect(p.y).toBeCloseTo(0, 6);
+    expect(p.z).toBeLessThan(SOUTH);
     sim.dispose();
   });
 
@@ -89,9 +90,9 @@ describe('boats', () => {
     const { sim, boat, use, run } = harbour();
     let hardest = 0;
     sim.onCrash = (_v, incoming) => (hardest = Math.max(hardest, incoming));
-    // Out in the bay, bow west at the promenade.
-    sim.setVehicle({ ...boat, x: EAST + 30, yaw: Math.PI / 2 });
-    sim.setPlayer(1, { ...sim.players.get(1)!, x: EAST + 30, y: WATER_LEVEL });
+    // Out in the bay, bow west at the east promenade.
+    sim.setVehicle({ ...boat, x: EAST + 30, z: 30, yaw: Math.PI / 2 });
+    sim.setPlayer(1, { ...sim.players.get(1)!, x: EAST + 30, y: WATER_LEVEL, z: 30 });
     use();
     run(ahead(), 30 * 10);
     expect(boat.x - PALOMA.halfLength).toBeGreaterThan(EAST + SEAWALL_THICKNESS - 0.05);

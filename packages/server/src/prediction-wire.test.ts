@@ -117,13 +117,13 @@ describe('prediction through the wire, in the water', () => {
   // Out in the bay, 4 m off the wall.
   const offshore = (sim: Simulation): void => {
     const boat = sim.vehicles.get(BOAT_ID_BASE)!;
-    sim.setVehicle({ ...boat, x: boat.x + 4 });
+    sim.setVehicle({ ...boat, z: boat.z + 4 });
   };
   it.each([60, 30])('keeps a boat\'s corrections under 3 cm at %i fps with 150 ms round trip', (fps) => {
-    expect(largestCorrection(1 / fps, 0.075, sail, { x: 42.5, z: 30 }, offshore)).toBeLessThan(0.03);
+    expect(largestCorrection(1 / fps, 0.075, sail, { x: 36, z: 75.5 }, offshore)).toBeLessThan(0.03);
   });
   // Leaving the mooring, the stern scrapes the seawall as she turns away.
   it.each([60, 30])('keeps corrections under 3 cm while a boat scrapes off its mooring at %i fps', (fps) => {
-    expect(largestCorrection(1 / fps, 0.075, sail, { x: 42.5, z: 30 })).toBeLessThan(0.03);
+    expect(largestCorrection(1 / fps, 0.075, sail, { x: 36, z: 75.5 })).toBeLessThan(0.03);
   });
 });
