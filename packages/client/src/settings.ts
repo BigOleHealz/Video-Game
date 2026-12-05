@@ -33,6 +33,11 @@ export function policeSyncPress(saved: boolean | null, server: boolean): boolean
   return saved !== null && saved !== server;
 }
 
+/** The kill cam is parked (docs/PLAN.md, "Kill cam: parked"): it runs only when the page URL carries `?killcam`. */
+export function killCamAllowed(search: string): boolean {
+  return new URLSearchParams(search).has('killcam');
+}
+
 const KILL_CAM_KEY = 'killCam';
 
 /** The saved kill cam choice: true or false, or null when never chosen (the room's mode decides: on in Free Roam). */

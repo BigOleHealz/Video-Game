@@ -1330,6 +1330,15 @@ The owner asked for a spec on 2026-12-04 (idea 1 of the "cheap wins" list), then
 **Rough size.** About one to one and a half days for one thread: shared constants and codec with the protocol bump (two hours); the server `Bounties` class, room hooks and tests (half a day); the client marker, map pin, HUD chip and banners with phone checks (half a day); the e2e and screenshots (two hours). **Risk is low.** No new assets and no per-tick cost. The one real risk is the message type and protocol number clashing with the sibling threads' work (races, armored truck, photo mode and skydiving), so take the number last on a fresh rebase.
 
 
+### Kill cam: parked (2026-12-05)
+
+The owner said the kill cam "needs some work", so it is off for every player. The code stays (`client/src/kill-cam*.ts`, the `Death` event, the held snapshot buffer); it runs only with `?killcam` in the URL, and the settings toggle appears only then. Death is the plain MOGGED screen and respawn. Photo mode is unchanged. What the owner didn't like wasn't said; what the code shows:
+
+- It replays from the held 48-frame snapshot buffer at 15 Hz, so the replay is choppy and the dead player is a stand-in model, not the real body.
+- The crush respawn once left the player sunk half underground (#756): any rework must re-test a building-crush death.
+- Deaths in bunches (Zombie Survival) made it default off there; Free Roam had it on by default.
+- No headless screenshot ever proved the framing; check it in the real game before turning it back on.
+
 ### Photo mode and kill cam (spec, not approved to build)
 
 The owner's pick from the cheap-wins list (2026-12-04): freeze the action, fly a camera, take a screenshot you can share, and a replay of how you died. **Spec only. Nothing here is built until the owner says go.** Both halves are client features: the server stays authoritative and gains one small event.
