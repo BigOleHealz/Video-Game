@@ -10,8 +10,9 @@ import { SEAWALL_OPENINGS, shoreEdges } from './block';
 import { CITY } from './city';
 import { CROSSING_Z, ISLA_ROADS, ISLA_WEST_SHORE } from './isla-larga';
 import {
-  ANCHOR_PIERS, CHANNEL, CREST, EB_Z, girderDepth, highwayStructureColliders, legCollider, PIER_XS, PYLONS, pylonFrame, PYLON_LEG, HIGHWAY_EAST, HIGHWAY_EB, HIGHWAY_WB, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_SPEED, HIGHWAY_ROAD, HIGHWAY_WEST, HIGHWAY_WIDTH, WB_Z,
+  ANCHOR_PIERS, CHANNEL, CREST, EB_Z, girderDepth, highwayStructureColliders, legCollider, PIER_XS, PYLONS, pylonFrame, PYLON_LEG, HIGHWAY_EAST, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_SPEED, HIGHWAY_WEST, HIGHWAY_WIDTH, WB_Z,
 } from './isla-highway';
+import { HIGHWAY_EB, HIGHWAY_ROAD, HIGHWAY_WB } from './airport-interchange';
 
 beforeAll(() => initPhysics());
 
@@ -75,7 +76,8 @@ describe('the highway in the city', () => {
   it('gives traffic a lane each way from the mainland to Isla Larga, joined to the streets at both ends', () => {
     const lanes = buildLanes(CITY);
     const routable = routableLanes(lanes);
-    const highway = lanes.filter((l) => l.highway && l.ya === undefined && l.length > 3000);
+    // The long stretches: past the last ramp each way, out over the high bridge to the island (and back).
+    const highway = lanes.filter((l) => l.highway && l.ya === undefined && l.length > 2500);
     expect(highway.length).toBe(2);
     for (const l of highway) {
       expect(routable[l.id], `lane ${l.id}`).toBe(true);

@@ -2,8 +2,8 @@ import { clearOfLuceroDoor, LUCERO_CARS } from './club-lucero';
 import { CAFE } from './lantern-cafe';
 import { boatSpec, JET_SKI, SUB, VehicleModel } from '../boat';
 import { CROSSING_LANDS, CROSSING_ROADS } from './isla-larga';
-import { AIRPORT_FORECOURT_ROADS, AIRPORT_RAMP_VIADUCTS, AIRPORT_RAMPS } from './airport-interchange';
-import { HIGHWAY_ROAD, HIGHWAY_VIADUCTS } from './isla-highway';
+import { AIRPORT_FORECOURT_ROADS, AIRPORT_RAMP_VIADUCTS, AIRPORT_RAMPS, HIGHWAY_ROAD, HIGHWAY_VIADUCTS } from './airport-interchange';
+
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
 import { PALMA_QUAY, RESORT_BUILDINGS } from './resort';

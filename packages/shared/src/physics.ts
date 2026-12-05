@@ -31,7 +31,8 @@ import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/militar
 import { edgeOf, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { buildViaductIndex, isleField, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
-import { HIGHWAY_EB, highwayStructureColliders } from './world/isla-highway';
+import { highwayStructureColliders } from './world/isla-highway';
+import { HIGHWAY_EB, noseColliders } from './world/airport-interchange';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
 import { BAY_BOUNDS, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
@@ -316,6 +317,11 @@ export class PhysicsWorld {
     // The highway's piers and pylons: boats, aircraft and anyone off the deck meet the concrete that's drawn.
     if (this.viaducts.viaducts.some((v) => v.id === HIGHWAY_EB.id)) {
       for (const c of highwayStructureColliders()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
+      // The ramps' barrier noses and the crash cushions in front of the exits'.
+      for (const c of noseColliders()) {
+        const q = { x: 0, y: Math.sin(c.yaw / 2), z: 0, w: Math.cos(c.yaw / 2) };
+        this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(q));
+      }
     }
     for (let i = 0; i < this.bridges.length; i++) this.bridgeAngles.push(0);
     const foot = WATER_LEVEL - FLOOR_DEPTH - 0.5;
