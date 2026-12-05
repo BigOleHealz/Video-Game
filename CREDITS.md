@@ -1961,3 +1961,21 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Small pitted stones inland and round the tide pools on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF scaled to 1 m and decimated to about 800 triangles by tools/assets/src/import-model.ts.
+
+## cays/red-mangrove
+
+"red-mangrove-tree" by Minambiente_Col
+https://sketchfab.com/3d-models/red-mangrove-tree-e806105d83bc440499495e62bb010f7a
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The red mangroves on Mangrove Key (packages/client/src/mangrove-key-view.ts): the tree's trunk, prop roots and branches, scaled to 7.5 m with the lowest root at the ground and simplified to about 8,700 triangles, with its bark texture and normal map cut from the source atlas (tools/assets/src/make-red-mangrove.ts).
+
+## cays/red-mangrove-crown
+
+"red-mangrove-tree" by Minambiente_Col
+https://sketchfab.com/3d-models/red-mangrove-tree-e806105d83bc440499495e62bb010f7a
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The same tree's leaves and hanging propagules, drawn from outside the crown onto 96 leaf-cluster cards (a billboard cloud), and the whole tree drawn from three sides and above for distant trees, in one atlas (tools/assets/src/make-red-mangrove.ts, tools/assets/src/red-mangrove-bake.html).

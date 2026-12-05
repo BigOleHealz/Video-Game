@@ -206,7 +206,8 @@ export const PALM_CAY: CayDef = {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Mangrove Key: a long teardrop, broad end south, its tail running north into mangroves; two flooded inlets, one each
-// side, and a dry ridge down its east side.
+// side (the east one a creek a boat can nose into, the west one shoaling to a knee-deep head the wade crosses), and a
+// dry ridge down its east side. Its fringe, overlook and wade markers are mangrove-key.ts.
 
 export const MANGROVE_KEY: CayDef = {
   id: 'mangrove-key',
@@ -214,13 +215,16 @@ export const MANGROVE_KEY: CayDef = {
   drawn: [
     // The south-west landing beach, east round the broad south end, then up the east shore.
     [1601, -242], [1640, -212], [1700, -200], [1760, -212], [1810, -245], [1840, -290], [1846, -334],
-    // The east inlet: a creek reaching in west, mangroves round it (its corners smooth so the splits can't close it).
-    [1842, -362, 0.02], [1822, -362, 0.02], [1806, -370, 0.02], [1800, -380, 0.02], [1810, -390, 0.02], [1840, -398],
+    // The east creek: a winding tidal creek reaching in west, wide enough at its mouth for a boat to nose in between the
+    // mangroves and shoaling to mud at its head (its corners smooth so the splits can't close it).
+    [1844, -338, 0.02], [1824, -344, 0.02], [1804, -348, 0.02], [1788, -355, 0.02], [1777, -365, 0.02], [1784, -376, 0.02],
+    [1802, -384, 0.02], [1822, -394, 0.02], [1840, -404],
     [1834, -440], [1822, -474], [1806, -506], [1790, -532], [1772, -524], [1752, -494], [1730, -458], [1712, -420],
-    [1702, -384],
-    // The west inlet, reaching in east from the west shore.
-    [1704, -374, 0.02], [1726, -370, 0.02], [1742, -362, 0.02], [1744, -352, 0.02], [1730, -348, 0.02], [1702, -346],
-    [1676, -322], [1650, -304], [1622, -288], [1598, -268],
+    [1706, -406],
+    // The west inlet, reaching in east from the west shore to a knee-deep head by the overlook (the wade crosses it).
+    [1700, -392, 0.02], [1714, -383, 0.02], [1731, -378, 0.02], [1746, -373, 0.02], [1755, -362, 0.02], [1746, -351, 0.02],
+    [1728, -346, 0.02], [1708, -340, 0.02], [1688, -330],
+    [1666, -316], [1650, -304], [1622, -288], [1598, -268],
   ],
   rough: 0.06,
   seed: 0x3a9e,
@@ -242,7 +246,7 @@ export const MANGROVE_KEY: CayDef = {
   ],
   dips: [],
   pools: [],
-  landing: { name: 'Mangrove Key landing', x: 1601, z: -258, dir: 'w', length: 36, width: 3.2 },
+  landing: { name: 'Mangrove Key landing', x: 1601, z: -258, dir: 'w', length: 40, width: 3.2 },
   trails: [
     {
       id: 'mangrove-loop',
@@ -254,15 +258,30 @@ export const MANGROVE_KEY: CayDef = {
       ],
     },
     {
+      // From the overlook down to the west inlet's head and across it, knee-deep, between marker posts.
       id: 'mangrove-wade',
       name: 'Inlet wade',
       kind: 'spur',
-      points: [[1708, -310], [1716, -326], [1722, -340]],
+      points: [[1756, -330], [1746, -340], [1740, -349], [1740, -377]],
+    },
+    {
+      // The dry way back from the far bank: round the inlet's head and over the neck between the creeks.
+      id: 'mangrove-wade-return',
+      name: 'Inlet wade (dry return)',
+      kind: 'spur',
+      points: [[1740, -377], [1754, -379], [1766, -366], [1774, -357], [1773, -346], [1768, -343]],
+    },
+    {
+      // Up from the loop's turn to the foot of the overlook's stair (mangrove-key.ts MANGROVE_OVERLOOK).
+      id: 'mangrove-overlook',
+      name: 'Overlook path',
+      kind: 'spur',
+      points: [[1756, -330], [1762, -336], [1768, -343]],
     },
   ],
   sights: [
     { id: 'mangrove-key', name: 'Mangrove Key', note: 'boat landing on the south-west beach, nature loop', x: 1700, z: -250 },
-    { id: 'mangrove-overlook', name: 'Mangrove overlook', note: 'looks north over the inlets', x: 1756, z: -330 },
+    { id: 'mangrove-overlook', name: 'Mangrove overlook', note: 'timber deck looking north over the creeks, the inlet wade below it', x: 1768, z: -350 },
   ],
 };
 
