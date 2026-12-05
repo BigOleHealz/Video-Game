@@ -11,6 +11,7 @@ A browser-based, open-world multiplayer crime sandbox in a fictional Miami bay, 
 - **Gun audio (reloads, casings, surface impacts, indoor reverb, hooks for new weapons):** `docs/GUN-AUDIO.md`
 - **Invite code and the /preview lobby (`GAME_ACCESS_CODE`, running locally):** `docs/ACCESS.md`
 - **Seabed life (crabs, lobsters, turtles, urchins; species data, placement, client view, models):** `docs/SEABED-LIFE.md`
+- **Controls screen:** `client/src/controls-data.ts` lists every key (by `KeyboardEvent.code`) and phone button; `controls.test.ts` fails if a listed key isn't handled in the client or a phone label isn't a real button. Add a new control there. Opens from the "? Controls" button, the top row of the ☰ menu, F1, the ⋯ panel on a phone and the lobby.
 - **Old game (reference implementation):** https://github.com/BigOleHealz/crowd-sourced-game. Read it for exact gameplay and sync behaviour. Don't copy its rendering. Its Claude-made systems are copied to `reference/claude-systems/`, and the map sketch is in `reference/map/`.
 
 ## Status
@@ -43,6 +44,8 @@ e2e specs import `test` and `expect` from `e2e/fixtures.ts`, not `@playwright/te
 The tiling material sets (`assets/materials`) build as KTX2 (Basis ETC1S, `tools/assets/src/ktx2.ts`, encoded with the `ktx2-encoder` WASM on worker threads, no `toktx` needed) and stay block-compressed on the GPU (BC7/BC1 on desktop, ASTC/ETC2 on phones): about a tenth of the RGBA8 that WebP unpacks to. Large model textures inside `.glb` files become KTX2 too where that doesn't grow the file past 1.25x the WebP (`ktx2-gltf.ts`, about 190 of them); the rest stay WebP. Their encodes are cached in `assets/ktx2-cache` (kept encodes as files, every tried encode's size in `sizes.json`) so a cold build reads them instead of spending ~5 minutes in the encoder: **when `pnpm assets` says encodes were new, commit `assets/ktx2-cache`**. A build that rebuilt every model prunes entries nothing uses. three counts compressed textures as 1 byte; `texture-ledger.ts` fixes the count, so `renderInfo().texturesSize` and the perf budget measure them truly.
 
 ## Deploy
+
+**Doc-only merges must not trigger a Render build** (they burn paid build minutes). `render.yaml` has a `buildFilter` ignoring `docs/**`, `**/*.md` and `.github/**`, but the live service isn't synced from it, so also put `[skip render]` in the merge commit message (squash title/body) of any PR that changes only docs, specs, markdown or workflows. Mixed PRs (any code or asset change) deploy as normal.
 
 `render.yaml` defines `game-server` (Docker, starter plan = 0.5 CPU / 512 MB, health check `/healthz`) and `game-client` (static site on Render's CDN, which runs `pnpm assets` and builds the client with `VITE_SERVER_URL` from the server's host). Set `ALLOWED_ORIGINS` on the server to the client's URL.
 

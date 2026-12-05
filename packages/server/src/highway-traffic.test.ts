@@ -30,7 +30,7 @@ describe('traffic on the Isla Larga highway', () => {
     room.dispose();
   });
 
-  it('has cars of its own round a player out on the bridge: on the deck, at 65 mph, in their lanes, and gone once the player leaves', () => {
+  it('has cars of its own round a player out on the bridge: on the deck, at 80 mph, in their lanes, and gone once the player leaves', () => {
     const room = new Room(CITY, { traffic: TRAFFIC_COUNT, seed: 9 });
     const p = room.addPlayer();
     // Standing on the eastbound deck's shoulder at x 2000, 70 m up.
@@ -55,7 +55,7 @@ describe('traffic on the Isla Larga highway', () => {
     expect(worstHeight).toBeLessThan(0.3);
     expect(worstLane).toBeLessThan(1.5);
     expect(fastest).toBeGreaterThan(25);
-    expect(fastest).toBeLessThan(36);
+    expect(fastest).toBeLessThan(44);
     // Back on the mainland: the highway's cars out on the bridge are cleared away (those near the mainland stay).
     room.sim.setPlayer(p.id, { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
     run(room, 30 * 5);

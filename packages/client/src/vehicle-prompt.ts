@@ -32,6 +32,8 @@ export function aboardPrompt(v: Craft, atControls: boolean, armed: boolean, touc
   const window = armed && !isAircraft(v) && !(atControls && (isTank(v) || isHimars(v)));
   const out = atControls ? null : `${control('leave', touch)} to get out`;
   if (!window) return out ? `${pressHint('leave', touch)} to get out` : null;
-  const shoot = touch ? `${holdHint('fire', true)} to shoot` : `${holdHint('aim', false)} to aim, click to shoot`;
+  // A tap of the right button toggles the aim and holding it aims only while held (input.ts, rightDown/rightUp), for a
+  // trackpad that can't hold one button while clicking another. On a phone the SHOOT button aims and fires at once.
+  const shoot = touch ? `${holdHint('fire', true, 'SHOOT')} to shoot` : `Tap ${control('aim', false)} to toggle aim (or hold it), ${control('fire', false)} to shoot`;
   return out ? `${shoot} · ${out}` : shoot;
 }

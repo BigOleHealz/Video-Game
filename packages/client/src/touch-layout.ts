@@ -2,12 +2,12 @@
  * Where each on-screen touch button sits, per state (on foot, swimming, riding, at the wheel, flying, flying a drone).
  * Pure data and rules, so a unit test can check that nothing overlaps, every target is thumb-sized and the set fits a
  * small phone. The layout is PUBG Mobile's: the stick bottom left (floating, anywhere on the left half), the look area
- * the rest of the right, a big FIRE on the right with a second one on the left, JUMP / CROUCH (tap crouches, hold goes prone) below it, RELOAD
+ * the rest of the right, one big FIRE on the right, JUMP / CROUCH (tap crouches, hold goes prone) below it, RELOAD
  * / AIM on the thumb's arc above it, and context buttons (ENTER, EXIT, PLAY...) only while they mean something.
  */
 
 export type ButtonId =
-  | 'fire' | 'fire2' | 'sprint' | 'use' | 'gas' | 'brake' | 'drift' | 'dive' | 'rise' | 'jump' | 'crouch'
+  | 'fire' | 'sprint' | 'use' | 'gas' | 'brake' | 'drift' | 'dive' | 'rise' | 'jump' | 'crouch'
   | 'swap' | 'reload' | 'scope' | 'flare' | 'boom' | 'more';
 
 /** Which layout a state uses. Cars and drive-bys share one; a tank and the HIMARS share another. */
@@ -73,12 +73,11 @@ export const SPOTS: Record<LayoutKey, Partial<Record<ButtonId, Spot>>> = {
     fire: FIRE,
     jump: JUMP,
     crouch: CROUCH,
-    scope: { r: 108, b: 112, s: 56 },
-    reload: { r: 30, b: 160, s: 46 },
+    scope: { r: 112, b: 140, s: 50 },
+    reload: { r: 108, b: 82, s: 50 },
     use: USE_FOOT,
     boom: { r: 240, b: 84, s: 50 },
     more: { r: 150, b: 4, s: 46 },
-    fire2: { l: 10, b: 70, s: 64 },
     // JET: lights the jet wing in a fall (it sends the flare button).
     flare: { r: 240, b: 144, s: 50 },
   },
@@ -148,7 +147,7 @@ export function visibleButtons(s: LayoutState): ButtonId[] {
   const add = (...ids: ButtonId[]): void => { out.push(...ids); };
   switch (key) {
     case 'foot':
-      add('fire', 'fire2', 'jump', 'crouch', 'more');
+      add('fire', 'jump', 'crouch', 'more');
       if (!s.melee || s.reloadLabel) add('reload');
       if (s.sights) add('scope');
       if (s.usable || s.useLabel) add('use');

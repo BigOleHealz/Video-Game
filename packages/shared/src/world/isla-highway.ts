@@ -1,6 +1,7 @@
 import { buildViaduct, planPath, verticalProfile, VIADUCT_STEP, type Viaduct } from '../viaduct';
 import type { Road } from './block';
-import { CROSSING_Z } from './isla-larga';
+import { WATER_LEVEL } from '../water';
+import { CROSSING_Z, ISLA_WEST_SHORE } from './isla-larga';
 
 /**
  * The Isla Larga highway (docs/PLAN.md, "Isla Larga fixed highway"): a dual carriageway on structure from the mainland's
@@ -25,8 +26,8 @@ export const EB_Z = CROSSING_Z + MEDIAN / 2 + CARRIAGEWAY / 2;
 export const WB_Z = CROSSING_Z - MEDIAN / 2 - CARRIAGEWAY / 2;
 /** Traffic keeps to the right-hand (outer) lane: its centre from the highway's centre line. */
 export const HIGHWAY_LANE_OFFSET = MEDIAN / 2 + INNER_SHOULDER + LANE_WIDTH + LANE_WIDTH / 2;
-/** The speed limit, 65 mph, which highway traffic cruises at. */
-export const HIGHWAY_SPEED = 29;
+/** The speed limit, 80 mph, which highway traffic cruises at. */
+export const HIGHWAY_SPEED = 36;
 
 /** The cruise channel under the main span (x), and the main span's pylons and anchor piers. */
 export const CHANNEL = { west: 2400, east: 2600 } as const;
@@ -120,3 +121,150 @@ export const HIGHWAY_ROAD: Road = {
 
 /** Points the viaducts are sampled at (for tests and builders that walk them). */
 export const HIGHWAY_STEP = VIADUCT_STEP;
+
+/**
+ * The crossing's supports, shared by the view (highway-view.ts) and the physics (highway-structure colliders), so what
+ * stands in the sea is what boats, aircraft and people meet.
+ */
+
+/** Approach piers: where they stand along the crossing (60 m spans, a 90 m span over the airport spur, longer over the reef wall). */
+export const PIER_XS: readonly number[] = (() => {
+  const xs = [100, 160, 220, 310, 400, 460, 520, 580, 640, 730];
+  for (let x = 790; x < ANCHOR_PIERS[0]; x += 60) xs.push(x);
+  for (let x = ANCHOR_PIERS[1] + 60; x < ISLA_WEST_SHORE - 20; x += 60) xs.push(x);
+  return xs;
+})();
+
+/** An axis-aligned box: its centre and full size. */
+export interface StructureBox {
+  x: number;
+  y: number;
+  z: number;
+  sx: number;
+  sy: number;
+  sz: number;
+}
+
+/** A square-section leg in the plane x = const, from (y0, z0) to (y1, z1): `w` along the road (x), `t` across. */
+export interface StructureLeg {
+  x: number;
+  y0: number;
+  z0: number;
+  y1: number;
+  z1: number;
+  w: number;
+  t: number;
+}
+
+/**
+ * A pier at x, if it stands clear of the water (the low deck off the mainland sits on its abutment instead): a
+ * hammerhead cap under both girders and a column under the median down to `foot`.
+ */
+export function pierBoxes(x: number, foot: number): StructureBox[] {
+  const anchor = (ANCHOR_PIERS as readonly number[]).includes(x);
+  const top = HIGHWAY_PROFILE(x) - girderDepth(x);
+  const capDepth = anchor ? 3 : 2;
+  const capBottom = top - capDepth;
+  if (capBottom < WATER_LEVEL + 0.5) return [];
+  return [
+    { x, y: top - capDepth / 2, z: CROSSING_Z, sx: anchor ? 5 : 3.5, sy: capDepth, sz: HIGHWAY_WIDTH - 2 },
+    { x, y: (foot + capBottom) / 2, z: CROSSING_Z, sx: anchor ? 4.5 : 3, sy: capBottom - foot, sz: anchor ? 9 : 6 },
+  ];
+}
+
+/** The pylons' top, and the stays' anchorage in the column (the top 55 m). */
+export const PYLON_TOP = 185;
+/**
+ * The pylon's legs (an inverted Y, or a diamond's top half): they stand outside the deck, clear of its edges by
+ * PYLON_CLEARANCE, up past a high truck's roof (KNEE_RISE over the road), then lean in to meet over the median at
+ * JOIN_RISE, where the column carrying the stays rises from. The deck passes between the legs on a cross beam.
+ */
+export const PYLON_CLEARANCE = 2.3;
+export const PYLON_LEG = 4.2;
+const KNEE_RISE = 7;
+const JOIN_RISE = 40;
+/** The legs' centre lines across (from the crossing's centre line): at the pile cap, at the knee, and where they meet. */
+const LEG_FOOT_Z = 18.5;
+export const LEG_KNEE_Z = HIGHWAY_WIDTH / 2 + PYLON_CLEARANCE + PYLON_LEG / 2;
+const LEG_JOIN_Z = 1.5;
+
+/** A pylon's parts: the pile cap, four leg pieces (lower and upper each side), the knees, the column and the cross beam. */
+export interface PylonFrame {
+  cap: StructureBox;
+  legs: StructureLeg[];
+  /** Blocks over the legs' joints: the knees, and the crotch where they meet under the column. */
+  joints: StructureBox[];
+  column: StructureBox;
+  beam: StructureBox;
+  /** Where the legs meet (y), for the aviation lights. */
+  join: number;
+}
+
+/** The pylon at x. `far` is the distant proxy's: thinner legs and a pile cap that stops at the waterline. */
+export function pylonFrame(x: number, far = false): PylonFrame {
+  const h = HIGHWAY_PROFILE(x);
+  const knee = h + KNEE_RISE;
+  const join = h + JOIN_RISE;
+  const base = WATER_LEVEL + 3;
+  const leg = far ? 3.8 : PYLON_LEG;
+  const capFoot = far ? WATER_LEVEL - 0.2 : WATER_LEVEL - 4;
+  const legs: StructureLeg[] = [];
+  const joints: StructureBox[] = [];
+  for (const side of [-1, 1]) {
+    legs.push({ x, y0: base, z0: CROSSING_Z + side * LEG_FOOT_Z, y1: knee, z1: CROSSING_Z + side * LEG_KNEE_Z, w: leg, t: leg });
+    legs.push({ x, y0: knee, z0: CROSSING_Z + side * LEG_KNEE_Z, y1: join, z1: CROSSING_Z + side * LEG_JOIN_Z, w: leg, t: leg });
+    joints.push({ x, y: knee, z: CROSSING_Z + side * LEG_KNEE_Z, sx: leg + 0.2, sy: leg * 1.1, sz: leg * 1.1 });
+  }
+  joints.push({ x, y: join - 1, z: CROSSING_Z, sx: far ? 4.6 : 5, sy: 6, sz: 2 * (LEG_JOIN_Z + leg / 2) });
+  // The cross beam under the girder, from leg to leg (into each leg's centre).
+  const beamTop = h - girderDepth(x);
+  const beamZ = LEG_FOOT_Z + ((LEG_KNEE_Z - LEG_FOOT_Z) * (beamTop - 1.5 - base)) / (knee - base);
+  return {
+    cap: { x, y: (capFoot + base) / 2, z: CROSSING_Z, sx: 26, sy: base - capFoot, sz: 50 },
+    legs,
+    joints,
+    column: { x, y: (join + PYLON_TOP) / 2, z: CROSSING_Z, sx: far ? 4.6 : 5, sy: PYLON_TOP - join, sz: far ? 3 : 3.4 },
+    beam: { x, y: beamTop - 1.5, z: CROSSING_Z, sx: 5, sy: 3, sz: 2 * beamZ },
+    join,
+  };
+}
+
+/** A static box for the structure's physics: centre, half extents and turn (legs lean about x). */
+export interface StructureCollider {
+  x: number;
+  y: number;
+  z: number;
+  hx: number;
+  hy: number;
+  hz: number;
+  q: { x: number; y: number; z: number; w: number };
+}
+
+const NO_TURN = { x: 0, y: 0, z: 0, w: 1 } as const;
+const fromBox = (b: StructureBox): StructureCollider => ({ x: b.x, y: b.y, z: b.z, hx: b.sx / 2, hy: b.sy / 2, hz: b.sz / 2, q: NO_TURN });
+
+/** A leg as a box: its +y along the leg (a turn about x). */
+export function legCollider(l: StructureLeg): StructureCollider {
+  const [dy, dz] = [l.y1 - l.y0, l.z1 - l.z0];
+  const len = Math.hypot(dy, dz);
+  // A turn of a about +x takes +y to (0, cos a, sin a).
+  const a = Math.atan2(dz, dy) / 2;
+  return { x: l.x, y: (l.y0 + l.y1) / 2, z: (l.z0 + l.z1) / 2, hx: l.w / 2, hy: len / 2, hz: l.t / 2, q: { x: Math.sin(a), y: 0, z: 0, w: Math.cos(a) } };
+}
+
+/** How deep the piers' colliders reach: under the open sea's floor (59 m), so nothing slips under a column. */
+const PIER_COLLIDER_FOOT = WATER_LEVEL - 70;
+
+/**
+ * The colliders of the crossing's supports: every pier's cap and column, and each pylon's pile cap, legs, joints,
+ * column and cross beam. The stays (20 cm cables) are left out.
+ */
+export function highwayStructureColliders(): StructureCollider[] {
+  const out: StructureCollider[] = [];
+  for (const x of [...PIER_XS, ...ANCHOR_PIERS]) for (const b of pierBoxes(x, PIER_COLLIDER_FOOT)) out.push(fromBox(b));
+  for (const x of PYLONS) {
+    const f = pylonFrame(x);
+    out.push(fromBox(f.cap), fromBox(f.column), fromBox(f.beam), ...f.joints.map(fromBox), ...f.legs.map(legCollider));
+  }
+  return out;
+}

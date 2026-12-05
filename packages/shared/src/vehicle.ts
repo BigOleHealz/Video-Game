@@ -372,15 +372,15 @@ const car = (id: string, mass: number, driveForce: number, power: number, maxSpe
  */
 export const CAR_CLASSES: readonly CarSpec[] = [
   car('cheetah', CHEETAH.mass, CHEETAH.driveForce, CHEETAH.power, CHEETAH.maxSpeed, 1.6),
-  car('sedan', 1500, 9500, 75000, 34),
-  car('wagon', 1600, 9000, 70000, 33),
-  car('compact', 1100, 7200, 55000, 32),
-  car('pickup', 1900, 12500, 105000, 34),
-  car('taxi', 1550, 9500, 80000, 34),
+  car('sedan', 1500, 6000, 130000, 51),
+  car('wagon', 1600, 5600, 120000, 49),
+  car('compact', 1100, 4600, 90000, 47),
+  car('pickup', 1900, 7500, 150000, 45),
+  car('taxi', 1550, 6000, 130000, 49),
 ];
 export const TRAFFIC_SHARES: readonly number[] = [1, 4, 3, 3, 2, 1];
 /** Police interceptors: strong enough to keep up, with traction control that never lets go. */
-export const POLICE_CAR: CarSpec = car('police', 1700, 17000, 220000, 42);
+export const POLICE_CAR: CarSpec = car('police', 1700, 17000, 330000, 65);
 /**
  * The layout's own cars are supercars (the Cheetah class): id 1 at the spawn and ids 2 and 3 at Club Lucero's valet stand
  * (CITY.vehicles). Every other car's class comes from a hash of its id.

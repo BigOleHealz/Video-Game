@@ -45,3 +45,19 @@ export function shuffledDeck(random: () => number): number[] {
   }
   return deck;
 }
+
+/** Decks in the shoe: a six-deck shoe, as on the Strip. */
+export const SHOE_DECKS = 6;
+
+/** Cards that count the same for splitting: every ten-value card (10, J, Q, K) matches, an ace only matches an ace. */
+export const splitValue = (card: number): number => Math.min(rankOf(card) + 1, 10);
+
+/** A shoe of `decks` decks shuffled together with the given source of randomness. Dealt from the end. */
+export function shuffledShoe(random: () => number, decks = SHOE_DECKS): number[] {
+  const shoe = Array.from({ length: 52 * decks }, (_, i) => i % 52);
+  for (let i = shoe.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [shoe[i], shoe[j]] = [shoe[j]!, shoe[i]!];
+  }
+  return shoe;
+}
