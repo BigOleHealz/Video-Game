@@ -32,7 +32,9 @@ test('phone: left stick walks, right drag looks, buttons show', async ({ browser
   // ENTER shows only while something is in reach to enter (the spawn is a few metres from a parked car, so either way
   // the button agrees with what the game says a press would do).
   await expect.poll(async () => (await page.locator('.tc-use').isVisible()) === ((await page.evaluate(() => (window as unknown as { __game: { boardable: number } }).__game.boardable)) > 0)).toBe(true);
-  await expect(page.locator('.tc-fire2')).toBeVisible();
+  // One FIRE button on the right (the second, left-thumb FIRE went with the HUD declutter in #762).
+  await expect(page.locator('.tc-fire')).toBeVisible();
+  await expect(page.locator('.tc-fire2')).toHaveCount(0);
   await expect(page.locator('.tc-jump')).toBeVisible();
 
   const cdp = await context.newCDPSession(page);
@@ -178,7 +180,7 @@ test('phone: ENTER shows beside a car, tapping it swaps to the driving buttons, 
   await expect(page.locator('.tc-gas')).toBeVisible();
   await expect(page.locator('.tc-brake')).toBeVisible();
   await expect(page.locator('.tc-use')).toHaveText('EXIT');
-  await expect(page.locator('.tc-fire2')).toBeHidden();
+  await expect(page.locator('.tc-crouch')).toBeHidden();
   await expect(page.locator('.tc-jump')).toBeHidden();
   await expect(page.locator('.tc-more')).toBeHidden();
   await page.locator('.tc-use').tap();
@@ -202,7 +204,7 @@ test('phone: holding FIRE and dragging turns the view; the minimap opens the map
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   };
 
-  for (const sel of ['.tc-fire', '.tc-fire2']) {
+  for (const sel of ['.tc-fire']) {
     const c = await centre(sel);
     const yaw0 = await game((g) => g.yaw);
     await touch(cdp, 'touchStart', [{ ...c, id: 1 }]);

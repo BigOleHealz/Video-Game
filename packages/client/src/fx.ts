@@ -52,6 +52,12 @@ interface Puff {
  * sky reads as grey smoke. Brighter, it reads as spray.
  */
 const WHITE_WATER = 2.3;
+/**
+ * A hull going into the sea from a height throws up mostly foam, brighter still than a shot's splash: at WHITE_WATER its
+ * crown and column, seen side on against the sky, still read as a grey smoke cloud.
+ */
+const DITCH_FOAM = 1.7;
+const DITCH_WHITE = WHITE_WATER * 1.45;
 
 /**
  * How white the spray's crests are: a splash's fresh puffs are mostly foam and take on more of the water's colour as
@@ -1335,7 +1341,7 @@ export class Effects {
             life: 0.9 + this.r() * 0.7, s0: 0.35 * size, s1: (1.2 + this.r()) * size, alpha: 0.95, lift: -9.8, drag: 0.6, spin: (this.r() - 0.5) * 2,
             floor: WATER_LEVEL - 0.3, e0: 0.1, e1: 0.75,
           });
-          this.tintSpray(p);
+          this.tintSpray(p, DITCH_FOAM, DITCH_WHITE);
         }
         // Going in hard: a plume straight up from the middle.
         for (let i = 0, n = e.speed > 20 ? this.count(6 + size * 4) : 0; i < n; i++) {
@@ -1346,7 +1352,7 @@ export class Effects {
             life: 1.3 + this.r() * 0.6, s0: 0.8 * size, s1: (1.8 + this.r()) * size, alpha: 0.9, lift: -9.8, drag: 0.4, spin: (this.r() - 0.5),
             floor: WATER_LEVEL - 0.3, e0: 0.05, e1: 0.7,
           });
-          this.tintSpray(p);
+          this.tintSpray(p, DITCH_FOAM, DITCH_WHITE);
         }
         // White water rolling out across the surface from it, slow to clear.
         for (let i = 0, n = this.count(16 + half * 1.5); i < n; i++) {
@@ -1358,7 +1364,7 @@ export class Effects {
             vx: Math.cos(a) * speed, vy: 0.6 + this.r() * 0.6, vz: Math.sin(a) * speed,
             life: 2.2 + this.r() * 1.2, s0: 0.8 * size, s1: (2.6 + this.r() * 1.4) * size, alpha: 0.7, lift: -3, drag: 1.2, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.6,
           });
-          this.tintSpray(p);
+          this.tintSpray(p, DITCH_FOAM, DITCH_WHITE);
         }
         this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 6 + half * 1.6 * Math.sqrt(size), 0.8, 0.5, true, 0, true);
         // A sheet of white water thrown on ahead the way it was going, the faster the further.
@@ -1376,7 +1382,7 @@ export class Effects {
               life: 1.2 + this.r() * 0.9, s0: 0.7 * size, s1: (2 + this.r() * 1.5) * size, alpha: 0.85, lift: -9.8, drag: 0.7, spin: (this.r() - 0.5) * 1.5,
               floor: WATER_LEVEL - 0.2, e0: 0, e1: 0.55,
             });
-            this.tintSpray(p);
+            this.tintSpray(p, DITCH_FOAM, DITCH_WHITE);
           }
         }
       } else if (e.kind === 'churn') {

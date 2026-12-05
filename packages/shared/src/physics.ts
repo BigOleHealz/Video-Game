@@ -27,14 +27,17 @@ import { PARK_STATICS } from './world/lantern-park';
 import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
-import { CAYS, cayNaturalHeight, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { turtleStoneBoxes } from './world/turtle-rocks';
 import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakMesh, sunbreakStand } from './world/sunbreak';
+import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
-import { HIGHWAY_EB, highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
+import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
+import { HIGHWAY_EB, noseColliders } from './world/airport-interchange';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
 import { BAY_BOUNDS, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
@@ -251,6 +254,8 @@ export class PhysicsWorld {
   /** The Sunbreak Caves under Palm Cay (world/sunbreak.ts), where the layout has the key: walls, and the floor (ground). */
   private readonly sunbreakLand: Land | undefined;
   private sunbreak: { walls: RAPIER.Collider; floor: RAPIER.Collider } | null = null;
+  /** Mangrove Key, where the layout has it: its overlook's deck and stair are stood on through slopeAt. */
+  private readonly mangroveLand: Land | undefined;
   private swimController: RAPIER.KinematicCharacterController;
   /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
   private skateRails = new Set<number>();
@@ -330,6 +335,11 @@ export class PhysicsWorld {
     // The highway's piers and pylons: boats, aircraft and anyone off the deck meet the concrete that's drawn.
     if (this.viaducts.viaducts.some((v) => v.id === HIGHWAY_EB.id)) {
       for (const c of highwayStructureColliders()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
+      // The ramps' barrier noses and the crash cushions in front of the exits'.
+      for (const c of noseColliders()) {
+        const q = { x: 0, y: Math.sin(c.yaw / 2), z: 0, w: Math.cos(c.yaw / 2) };
+        this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(q));
+      }
       // The median's crash cushions and the parapets' sloped ends: cars meet the shapes that are drawn.
       for (const hull of highwayTerminalHulls()) this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(hull))!);
     }
@@ -362,6 +372,16 @@ export class PhysicsWorld {
     this.lands = layout.lands;
     this.reliefs = layout.lands.filter((l) => l.relief && l.outline);
     this.sunbreakLand = this.reliefs.find((l) => l.name === PALM_CAY.name);
+    // Mangrove Key's red mangroves (a cylinder round each trunk and its roots' heart: walkers, swimmers and boats go
+    // round them), and its overlook's deck, stair and rails (world/mangrove-key.ts), where the layout has the key.
+    this.mangroveLand = this.reliefs.find((l) => l.name === MANGROVE_KEY.name);
+    if (this.mangroveLand) {
+      for (const t of mangroveCores()) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.halfHeight, t.radius).setTranslation(t.x, t.y, t.z));
+      for (const b of overlookStatics()) {
+        const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+        if (b.ground) this.ground.add(collider.handle);
+      }
+    }
     // The edge of the sea: invisible walls far out on the water, for swimmers and boats, from below the deepest seabed
     // to well over a boat. And the fence round the pocket rooms south of the mainland (the client marks it with buoys).
     {
@@ -722,6 +742,10 @@ export class PhysicsWorld {
       if (l === this.sunbreakLand) {
         const cave = sunbreakStand(x, z, ref, naturalPalm);
         if (cave !== undefined) return cave;
+      }
+      if (l === this.mangroveLand) {
+        const deck = overlookStand(x, z, ref);
+        if (deck !== undefined) return deck;
       }
       const y = isleFieldAt(isleField(l), x, z);
       if (y !== undefined) return y;
@@ -1572,6 +1596,11 @@ export class PhysicsWorld {
     const walls = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.walls.positions, m.walls.indices));
     const floor = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.floor.positions, m.floor.indices));
     this.ground.add(floor.handle);
+    // The blocks fallen from the roof and the flowstone at the walls' feet (world/sunbreak-props.ts): walkers go round.
+    for (const b of sunbreakPropBoxes(naturalPalm)) {
+      const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) });
+      this.world.createCollider(desc);
+    }
     this.sunbreak = { walls, floor };
     this.refresh();
   }

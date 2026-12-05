@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { bumpMap, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
-  BEACH_REACH, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, sunbreakOpen, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
+  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, sunbreakOpen, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
   type CayDef, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
@@ -11,8 +11,12 @@ import { sandMaterial } from './underwater';
 import { CayFlora, floraBuild, type FloraPlan } from './cays-flora';
 import { CayLandingMaterials, CayLandingView } from './cays-landing';
 import { caveRockMaterial, SunbreakView } from './cays-cave';
+import { PalmCayTextures } from './palm-cay-look';
+import { palmGroundMaterial } from './palm-cay-ground';
 import { CayStones } from './cays-stones';
 import { gritTrailMaterial, turtleGroundMaterial, type IronshoreMaps } from './turtle-ground';
+import { addMudShare, MangroveKeyView, mudBed } from './mangrove-key-view';
+import { PROFILES } from './quality';
 
 /**
  * Palm Cay, Mangrove Key and Turtle Rocks drawn (shared world/cays.ts): each key's ground from the very heightfield the
@@ -32,6 +36,13 @@ export const CAY_NEAR = { low: 320, medium: 560, high: 800 } as const;
 const BUILD_LEAD = 250;
 /** Every how many field points the drawn ground takes (Low draws a 4 m grid over the physics' 2 m one). */
 const STRIDE = { low: 2, medium: 1, high: 1 } as const;
+/**
+ * A key's drawn ground stride. A key with a cave (Palm Cay) draws the physics' own 2 m grid on every tier: on Low's 4 m
+ * grid the sea notch's arch and the cuts' edges fell between cells (the ground hid the arch, and holes showed round it).
+ */
+function groundStride(c: CayDef, tier: keyof typeof STRIDE): number {
+  return c.carve ? 1 : STRIDE[tier];
+}
 /** The proxy's grid (field points), and the bank's grid (m). */
 const PROXY_STRIDE = { low: 3, medium: 2, high: 2 } as const;
 /** The Sunbreak Caves' drawn mesh cell (m): Low draws the physics' own. */
@@ -95,8 +106,10 @@ export function coverAt(c: CayDef, x: number, z: number, h: number, inland: numb
     // Ironshore: bare pitted limestone from the waterline back a few metres, with the odd sandy pocket.
     rock = fringe * (1 - smooth(4, 9, inland + noise2(x / 7, z / 7) * 3));
   } else {
-    // Mangrove: dark mud under the roots, back from the water's edge.
-    mud = fringe * (1 - smooth(7, 15, inland + noise2(x / 9, z / 9) * 4));
+    // Mangrove: dark mud under the roots, back from the water's edge, and down the foreshore to the water: no strip of
+    // sand round a mangrove shore, only at its beaches.
+    mud = fringe * (1 - smooth(4, 10, inland + noise2(x / 9, z / 9) * 3));
+    sand *= smooth(0, 0.6, beach);
   }
   // Steep faces and outcrops on the high ground are bare rock.
   rock = Math.max(rock, smooth(0.42, 0.7, slope), smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h));
@@ -349,6 +362,9 @@ export function proxyGeometry(c: CayDef, f: IsleField, stride: number = PROXY_ST
 export interface CayMaterials {
   sand: THREE.Material;
   grass: THREE.Material;
+  /** The docks' deck boards and pilings (Mangrove Key's overlook is built of them). */
+  deck?: THREE.Material;
+  timber?: THREE.Material;
 }
 
 /** Flat 1x1 placeholder texture (dev builds without the asset sets). */
@@ -392,8 +408,11 @@ function groundMaterial(materials: CayMaterials, rockMap: THREE.Texture, placeho
   const rockLum = rockNode.rgb.dot(vec3(0.3, 0.55, 0.15));
   // Weathered ironshore is dark: grey-brown with black algal crust in the pits, paler only on fresh edges.
   const rock = mix(vec3(0.12, 0.115, 0.1), vec3(0.4, 0.37, 0.31), rockLum.mul(1.5).clamp(0, 1)).mul(n1.mul(0.12).add(1));
-  // Mangrove mud: dark grey-brown, with leaf litter.
-  const mud = mix(vec3(0.13, 0.12, 0.09), vec3(0.22, 0.19, 0.13), smoothstep(-0.3, 0.5, n2));
+  // Mangrove mud: peaty brown under a litter of fallen leaves (olive and tan), not the grey of wet silt, which under
+  // the sky's fill read as a blue-grey plain.
+  const litter = smoothstep(0.1, 0.55, mx_noise_float(vec2(p.x.mul(1.7).add(3), p.y.mul(1.7))));
+  // (Linear values: wet peat is near black, the litter a dull olive-tan.)
+  const mud = mix(mix(vec3(0.034, 0.027, 0.018), vec3(0.06, 0.045, 0.028), smoothstep(-0.3, 0.5, n2)), mix(vec3(0.085, 0.07, 0.035), vec3(0.12, 0.08, 0.04), n1.mul(0.5).add(0.5)), litter.mul(0.6));
   // Sharpen the shares by the noise so the joins are patchy rather than smeared.
   // Only where two covers meet: a pure cover stays pure (else pale sand blotches the scrub everywhere).
   const jitter = n1.mul(0.22).mul(cover.x.mul(cover.y).mul(4).clamp(0, 1));
@@ -404,10 +423,12 @@ function groundMaterial(materials: CayMaterials, rockMap: THREE.Texture, placeho
   let col = sand.mul(w.x).add(scrub.mul(w.y)).add(rock.mul(w.z)).add(mud.mul(wm)).div(total);
   // Damp and darker in the last few tens of centimetres above the water (and the swash).
   const wet = smoothstep(WATER_LEVEL + 0.55, WATER_LEVEL + 0.05, positionWorld.y);
-  col = col.mul(mix(float(1), float(0.62), wet));
+  col = col.mul(mix(float(1), mix(float(0.62), float(0.5), wm.div(total)), wet));
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   m.colorNode = col;
-  m.roughnessNode = mix(mix(float(0.97), float(0.93), w.z.div(total)), float(0.45), wet);
+  // Wet mud is matte with litter and dark (glossy, it mirrored the sky as a pale lavender apron round Mangrove Key).
+  const mudShare = wm.div(total);
+  m.roughnessNode = mix(mix(float(0.97), float(0.93), w.z.div(total)), mix(float(0.45), float(0.8), mudShare), wet);
   // Relief on the rock from its own light and dark.
   m.normalNode = bumpMap(rockLum.mul(w.z.div(total)), float(0.35));
   m.name = 'cay-ground';
@@ -458,7 +479,15 @@ export class CaysView {
   private readonly landings: CayLandingView[] = [];
   /** The Sunbreak Caves under Palm Cay (cays-cave.ts), drawn with the key's near ground. */
   readonly sunbreak: SunbreakView | null = null;
-  private readonly caveMaps: THREE.TextureNode[] = [];
+  /** Mangrove Key's fringe, overlook and wade (mangrove-key-view.ts), built with the key's near ground. */
+  mangrove: MangroveKeyView | null = null;
+  private readonly timbers: { deck: THREE.Material | null; timber: THREE.Material | null };
+  /** Palm Cay's and the caves' own texture sets (palm-cay-look.ts). */
+  private readonly palmTex: PalmCayTextures;
+  /** 1 by day, 0 at night: the caves' bounced sunlight. */
+  private readonly daylight = uniform(1);
+  /** Palm Cay's own ground (palm-cay-ground.ts): leaf litter and coral rock rather than the other keys' look. */
+  private readonly palmGround: THREE.MeshStandardNodeMaterial;
   private readonly eye = new THREE.Vector3();
   private readonly geometries: Part[] = [];
   private readonly materials: THREE.Material[] = [];
@@ -489,9 +518,13 @@ export class CaysView {
     this.group.name = 'cays';
     this.farGroup.name = 'cays-far';
     this.group.add(this.farGroup);
+    this.timbers = { deck: materials.deck ?? null, timber: materials.timber ?? null };
     this.flora = new CayFlora(assets ?? null, tier);
-    const placeholders = [flatTexture(200, 188, 160), flatTexture(96, 108, 64), flatTexture(150, 146, 138)];
-    this.textures.push(...placeholders);
+    const placeholders0 = [flatTexture(200, 188, 160), flatTexture(96, 108, 64), flatTexture(150, 146, 138)];
+    this.textures.push(...placeholders0);
+    this.palmTex = new PalmCayTextures(assets, tier);
+    this.palmGround = palmGroundMaterial((materials.sand as THREE.MeshStandardNodeMaterial).map ?? placeholders0[0]!, (materials.grass as THREE.MeshStandardNodeMaterial).map ?? placeholders0[1]!, this.palmTex);
+    const placeholders = placeholders0;
     const g = groundMaterial(materials, placeholders[2]!, placeholders);
     this.ground = g.material;
     this.rockNode = g.rockNode;
@@ -517,7 +550,7 @@ export class CaysView {
     this.far.colorNode = mix(base, this.haze, amount);
     this.far.emissiveNode = this.haze.mul(amount).mul(0.35);
     this.far.name = 'cay-far';
-    this.materials.push(this.ground, this.trail, this.gritTrail, this.seabed, this.far);
+    this.materials.push(this.ground, this.palmGround, this.trail, this.gritTrail, this.seabed, this.far);
 
     const fields: IsleField[] = [];
     for (const def of CAYS) {
@@ -545,9 +578,8 @@ export class CaysView {
     }
     const palm = this.keys.find((k) => k.def.carve);
     if (palm) {
-      const cave = caveRockMaterial(placeholders[2]!);
-      this.materials.push(cave.material);
-      this.caveMaps.push(...cave.maps);
+      const cave = caveRockMaterial(this.palmTex, this.daylight);
+      this.materials.push(cave);
       // The caves' pools: still, dark sea water, opaque (a little over the sea's level, over the bay's own surface and
       // its waves, which runs under the key and would mirror the open sky). Diffuse only: a glossy material mirrors the
       // open sky's environment, which in a cave reads as a bright blue disc; this one takes the torch and the sun's
@@ -557,7 +589,7 @@ export class CaysView {
       pool.colorNode = mix(vec3(0.07, 0.1, 0.1), vec3(0.025, 0.06, 0.065), facing.pow(0.5));
       pool.aoNode = float(0.3);
       this.materials.push(pool);
-      this.sunbreak = new SunbreakView(cave.material, pool, CAVE_CELL[tier], caveRim(STRIDE[tier]));
+      this.sunbreak = new SunbreakView(cave, pool, CAVE_CELL[tier], caveRim(groundStride(palm.def, tier)), assets, tier === 'low');
       palm.near.add(this.sunbreak.group);
     }
     const bankGeom = bankGeometry(lands, fields, BANK_STEP[tier]);
@@ -580,6 +612,7 @@ export class CaysView {
   private loadRock(): void {
     if (this.rockRequested) return;
     this.rockRequested = true;
+    this.palmTex.load();
     const set = this.assets?.material('reef-rock');
     if (!this.assets || !set) return;
     const assets = this.assets;
@@ -591,7 +624,7 @@ export class CaysView {
       }
       this.rockHeld = t;
       this.rockNode.value = t;
-      for (const n of this.caveMaps) n.value = t;
+
     });
     const iron = assets.material('ironshore');
     if (!iron) return;
@@ -615,10 +648,17 @@ export class CaysView {
   /** Puts a key's built ground into its near group. */
   private finish(k: KeyView, parts: GroundParts): void {
     const iron = k.def.barren !== undefined;
-    const land = new THREE.Mesh(parts.land, iron ? this.ironGround : this.ground);
+    const land = new THREE.Mesh(parts.land, k.def.id === PALM_CAY.id ? this.palmGround : iron ? this.ironGround : this.ground);
     land.name = `cay-${k.def.id}-ground`;
     land.receiveShadow = true;
-    const sea = new THREE.Mesh(parts.seabed, this.seabed);
+    // A mangrove key's shallows are mud, not sand, along its fringe (the creeks' beds dark through the water).
+    let bed: THREE.Material = this.seabed;
+    if (k.def.fringe === 'mangrove') {
+      addMudShare(parts.seabed, k.def);
+      bed = mudBed(this.seabed);
+      this.materials.push(bed);
+    }
+    const sea = new THREE.Mesh(parts.seabed, bed);
     sea.name = `cay-${k.def.id}-seabed`;
     this.geometries.push(parts.land, parts.seabed);
     k.near.add(land, sea);
@@ -634,7 +674,12 @@ export class CaysView {
     const marks = new CayLandingView(k.def, k.field, this.landingMats);
     marks.build(k.near, this.assets);
     this.landings.push(marks);
-    k.planting = floraBuild(k.def, k.field, (x, z, h, inland) => coverAt(k.def, x, z, h, inland, 0, caveRim(STRIDE[this.tier])), this.tier === 'low');
+    if (k.def.fringe === 'mangrove' && !this.mangrove) {
+      this.mangrove = new MangroveKeyView(this.assets, this.tier, this.timbers, PROFILES[this.tier].cardShadows);
+      this.mangrove.build();
+      k.near.add(this.mangrove.group);
+    }
+    k.planting = floraBuild(k.def, k.field, (x, z, h, inland) => coverAt(k.def, x, z, h, inland, 0, caveRim(groundStride(k.def, this.tier))), this.tier === 'low');
     k.built = true;
   }
 
@@ -652,7 +697,7 @@ export class CaysView {
   buildAll(): void {
     for (const k of this.keys) {
       if (k.built) continue;
-      const gen = k.build ?? groundBuild(k.def, k.field, STRIDE[this.tier]);
+      const gen = k.build ?? groundBuild(k.def, k.field, groundStride(k.def, this.tier));
       let r = gen.next();
       while (!r.done) r = gen.next();
       k.build = null;
@@ -666,7 +711,7 @@ export class CaysView {
    * Once a frame: each key's full ground within the near range (built a slice a frame as the camera approaches), its
    * proxy past it; the bank under the water within sight.
    */
-  update(cameraX: number, cameraZ: number, submerged = false): void {
+  update(cameraX: number, cameraZ: number, submerged = false, camera?: THREE.Camera): void {
     const near = CAY_NEAR[this.tier];
     const bb = CAY_BANK_BOUNDS;
     const bdx = cameraX < bb.west ? bb.west - cameraX : cameraX > bb.east ? cameraX - bb.east : 0;
@@ -679,7 +724,7 @@ export class CaysView {
       const d = Math.hypot(dx, dz);
       if (!k.built && d < near + BUILD_LEAD) {
         this.loadRock();
-        k.build ??= groundBuild(k.def, k.field, STRIDE[this.tier], ROWS_PER_FRAME);
+        k.build ??= groundBuild(k.def, k.field, groundStride(k.def, this.tier), ROWS_PER_FRAME);
         const r = k.build.next();
         if (r.done) {
           k.build = null;
@@ -698,11 +743,13 @@ export class CaysView {
     // The bank is only ever seen through the water: from below, or through it on the tiers that look through.
     this.bank.visible = bank && (submerged || this.tier !== 'low');
     this.flora.update(this.eye.set(cameraX, 0, cameraZ));
+    if (camera) this.mangrove?.update(camera);
   }
 
   /** The haze follows the skyline's from day to night. */
   setNight(night: number): void {
     this.haze.value.copy(HAZE_DAY_COLOR).lerp(HAZE_NIGHT_COLOR, night);
+    this.daylight.value = 1 - night;
     this.landingMats.night.value = night;
   }
 
@@ -721,8 +768,10 @@ export class CaysView {
     this.flora.dispose();
     this.stones.dispose();
     for (const t of this.ironHeld) this.assets?.releaseTexture(t);
+    this.mangrove?.dispose();
     for (const l of this.landings) l.dispose();
     this.sunbreak?.dispose();
+    this.palmTex.dispose();
     this.landingMats.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
