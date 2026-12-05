@@ -348,7 +348,7 @@ const solids = new WeakMap<readonly Land[], (Land | null)[]>();
 
 /**
  * The land that every point of (x, z)'s nearLands cell is inside, when nothing else there could answer first: the
- * first land of the cell's list to touch the cell at all is a plain rectangle (no outline) that holds the whole cell,
+ * first land of the cell's list to touch the cell at all is a flat, plain rectangle (no outline, no relief) that holds the whole cell,
  * with a hair to spare. Null otherwise. Street corners, beaches and the water are left to the full test.
  */
 function solidLand(lands: readonly Land[], x: number, z: number): Land | null {
@@ -364,7 +364,7 @@ function solidLand(lands: readonly Land[], x: number, z: number): Land | null {
         const west = SHELF_BOUNDS.west + c * CELL;
         const north = SHELF_BOUNDS.north + r * CELL;
         const first = nearLands(lands, west + CELL / 2, north + CELL / 2).find((l) => l.west <= west + CELL + HAIR && l.east >= west - HAIR && l.north <= north + CELL + HAIR && l.south >= north - HAIR);
-        const holds = !!first && !first.outline && first.west <= west - HAIR && first.east >= west + CELL + HAIR && first.north <= north - HAIR && first.south >= north + CELL + HAIR;
+        const holds = !!first && !first.outline && !first.relief && first.west <= west - HAIR && first.east >= west + CELL + HAIR && first.north <= north - HAIR && first.south >= north + CELL + HAIR;
         solid.push(holds ? first : null);
       }
     }
@@ -574,9 +574,6 @@ export interface CarGround {
   y: number;
   sand: boolean;
 }
-
-/** The highest carGround can be anywhere: the street (beaches slope down from it, the seabed is under the water). */
-export const LANDS_GROUND_TOP = 0;
 
 /** The ground under a car: a beach's slope (below the sand, into the water), a beach's flat sand, the street at 0, or the seabed out in the bay. */
 export function carGround(lands: readonly Land[], x: number, z: number): CarGround {

@@ -5,7 +5,7 @@ import { beachGround, carGround, CITY, CITY_WITH_BASE, createRng, insideLand, ne
 function reference(lands: readonly Land[], x: number, z: number): CarGround {
   const slope = beachGround(lands, x, z);
   if (slope !== undefined) return { y: slope, sand: true };
-  for (const l of nearLands(lands, x, z)) if (insideLand(l, x, z)) return { y: 0, sand: l.kind === 'sand' };
+  for (const l of nearLands(lands, x, z)) if (insideLand(l, x, z)) return { y: l.relief ? l.relief(x, z) : 0, sand: l.kind === 'sand' || !!l.relief };
   return { y: seabedY(lands, x, z), sand: true };
 }
 

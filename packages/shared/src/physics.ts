@@ -34,7 +34,7 @@ import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { HIGHWAY_EB, highwayStructureColliders } from './world/isla-highway';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
-import { BAY_BOUNDS, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, LANDS_GROUND_TOP, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
+import { BAY_BOUNDS, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
 
@@ -149,8 +149,6 @@ function framePose(b: Bridge, y: number, lz: number, lx: number, phi: number): {
 
 /** An aircraft's hull this deep (m) in something at the start of a move passes out through it rather than stick. */
 const HULL_OVERLAP = 0.05;
-/** baseGround's answer under a deck higher than the lands' ground can be: the top of that ground, which the deck beats. */
-const UNDER_A_DECK: CarGround = Object.freeze({ y: LANDS_GROUND_TOP, sand: true });
 
 export class PhysicsWorld {
   readonly world: RAPIER.World;
@@ -1077,9 +1075,9 @@ export class PhysicsWorld {
 
   /** What a car's wheels stand on at (x, z): a bridge's deck, else water.ts carGround (a beach, or the street). */
   carGround(x: number, z: number, ref = Infinity): CarGround {
-    if (this.viaducts.empty) return this.baseGround(x, z);
+    const base = this.baseGround(x, z);
+    if (this.viaducts.empty) return base;
     const v = this.viaducts.surfaceAt(x, z, ref);
-    const base = this.baseGround(x, z, v?.h);
     return v && v.h > base.y ? { y: v.h, sand: false } : base;
   }
 
@@ -1087,16 +1085,11 @@ export class PhysicsWorld {
   viaductUnder(x: number, z: number, ref = Infinity): ViaductSurface | undefined {
     if (this.viaducts.empty) return undefined;
     const v = this.viaducts.surfaceAt(x, z, ref);
-    return v && v.h > this.baseGround(x, z, v.h).y ? v : undefined;
+    return v && v.h > this.baseGround(x, z).y ? v : undefined;
   }
 
-  /**
-   * The ground under a car leaving the viaducts out: a bridge's deck, else water.ts carGround. `under` is the height of
-   * a road over it: the lands' own ground (a beach, the street, the seabed) never stands above the street's 0
-   * (LANDS_GROUND_TOP), so under a higher deck it can't matter and isn't worked out (it was a tenth of the highway
-   * traffic's tick); the street's height stands in for it.
-   */
-  private baseGround(x: number, z: number, under = -Infinity): CarGround {
+  /** The ground under a car leaving the viaducts out: a bridge's deck, else water.ts carGround. */
+  private baseGround(x: number, z: number): CarGround {
     // The Beach Club's deck, its stage's step, or down into its pool.
     const club = this.club ? beachClubFloor(x, z) : undefined;
     if (club !== undefined) return { y: club, sand: false };
@@ -1111,8 +1104,7 @@ export class PhysicsWorld {
     const deck = deckHeight(this.bridges, x, z, this.bridgeAngles);
     // Over the gap between raised leaves: the water, or the seabed under it.
     if (deck === null) return { y: seabedY(this.lands, x, z), sand: true };
-    if (deck !== undefined) return { y: deck ?? 0, sand: false };
-    return under > LANDS_GROUND_TOP ? UNDER_A_DECK : carGround(this.lands, x, z);
+    return deck === undefined ? carGround(this.lands, x, z) : { y: deck ?? 0, sand: false };
   }
 
   removeBox(id: number): void {
