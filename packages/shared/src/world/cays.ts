@@ -1,5 +1,6 @@
 import { polygonDistance, type Land } from './block';
 import { bankNoise } from './cay-bank';
+import { sunbreakCarve } from './sunbreak';
 import { regionCoast, type FarRegion, type OutlinePoint } from './regions';
 
 /**
@@ -99,6 +100,8 @@ export interface CayDef {
   dips: readonly CayDip[];
   pools: readonly CayPool[];
   landing: CayLanding;
+  /** A cave under the key: carves its ground down to the cave's floor where the cave lies open to the sky. */
+  carve?: (x: number, z: number, ground: number) => number;
   trails: readonly CayTrail[];
   sights: readonly CaySight[];
 }
@@ -151,6 +154,7 @@ export const PALM_CAY: CayDef = {
   dips: [],
   pools: [],
   landing: { name: 'Palm Cay landing', x: 1107, z: -300, dir: 'w', length: 36, width: 3.2 },
+  carve: sunbreakCarve,
   trails: [
     {
       id: 'palm-loop',
@@ -162,7 +166,10 @@ export const PALM_CAY: CayDef = {
       ],
     },
   ],
-  sights: [{ id: 'palm-cay', name: 'Palm Cay', note: 'boat landing in the west cove, 0.5 km island loop', x: 1220, z: -300 }],
+  sights: [
+    { id: 'palm-cay', name: 'Palm Cay', note: 'boat landing in the west cove, 0.5 km island loop', x: 1220, z: -300 },
+    { id: 'sunbreak-caves', name: 'Sunbreak Caves', note: 'sea entrance on the north shore, two ways in by the loop', x: 1262, z: -376 },
+  ],
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -325,6 +332,12 @@ export function cayBeachWeight(c: CayDef, x: number, z: number): number {
  * dips, never above CAY_MAX_HEIGHT.
  */
 export function cayGround(c: CayDef, x: number, z: number, inland: number): number {
+  const h = naturalGround(c, x, z, inland);
+  return c.carve && inland > 0 ? c.carve(x, z, h) : h;
+}
+
+/** The key's ground before anything (a cave's open cuts) carves it. */
+function naturalGround(c: CayDef, x: number, z: number, inland: number): number {
   if (inland <= 0) return 0;
   const sand = cayBeachWeight(c, x, z);
   const shore = c.fringe === 'mangrove' ? MANGROVE_RISE : ROCK_RISE;
@@ -354,6 +367,11 @@ export function cayGround(c: CayDef, x: number, z: number, inland: number): numb
 /** Metres inland from the key's coast at (x, z): positive inside, negative out over the water. */
 export function cayInland(c: CayDef, x: number, z: number): number {
   return -polygonDistance(cayOutline(c), x, z);
+}
+
+/** The key's ground at (x, z) before a cave carves it (a cave's roof stands at this height over the void). */
+export function cayNaturalHeight(c: CayDef, x: number, z: number): number {
+  return naturalGround(c, x, z, cayInland(c, x, z));
 }
 
 /** The key's ground at (x, z): its height inland, 0 out over the water (the beach is water.ts's). */

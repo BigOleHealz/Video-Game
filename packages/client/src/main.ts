@@ -83,6 +83,10 @@ import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
 import { TreasureView } from './treasure-view';
 import { beamReach, DiveLights, diveLightOn, type Diver } from './reef/caves-view';
+import { cayNaturalHeight, inSunbreak, nearSunbreak, PALM_CAY, sunbreakColumn, sunbreakDark } from '@game/shared';
+
+/** Palm Cay's ground over the Sunbreak Caves (their roof's top), for the caves' camera, darkness and head torches. */
+const palmGround = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
 import { SmuggleView } from './smuggle-view';
 import { POLICE_HELD_NOTE, REFUSED_NOTE, smuggleNotes, sold, soldNote } from './smuggle-hud';
 import { DockUi, rentalBerths } from './dock-ui';
@@ -3199,7 +3203,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get caves() { return { ready: underwater.caves.ready, triangles: underwater.caves.triangles(), dark: underwater.caveDark, lights: diveLights.lit }; },
     cavesNow() { underwater.caves.finish(); },
     /** The tropical keys: which keys' full ground is drawn; cayBuild() builds them all now (screenshots). */
-    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts }; },
+    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles } : null }; },
     caysNow() { cays?.buildAll(); },
     /** The debris field: whether the sunken plane is drawn. */
     /** The layers squeezed past the far plane and whether each draws (hidden under water). */
@@ -4812,7 +4816,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Diving in Blackwater Caves the camera comes in close over the shoulder and keeps to the tunnel (its own zoom).
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
     const caveCam = !inside && !!swimmer && inCave(target.x, target.y, target.z, 1);
-    const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : caveCam ? 'cave' : casino || indoors ? 'indoor' : 'foot';
+    // Walking in the Sunbreak Caves (under Palm Cay): the indoor zoom, under the cave's roof.
+    const sunbreakRoof = !inside && !swimmer && nearSunbreak(target.x, target.z) && inSunbreak(target.x, feetY + 1, target.z, palmGround) ? sunbreakColumn(target.x, target.z, palmGround(target.x, target.z)).roof : null;
+    const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : caveCam ? 'cave' : casino || indoors || sunbreakRoof !== null ? 'indoor' : 'foot';
     // With the mortar laid the wheel or a pinch zooms the spotter's view instead.
     if (mortarAimer.laid) mortarAimer.zoomBy(zoomAsked);
     else if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
@@ -4831,10 +4837,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const subUnder = !!subNow && isSub(subNow) && subSubmerged(subNow);
     // In the caves the seabed is the roof over the diver: the tunnels' walls (the sweeps below) hold the camera instead.
     const subCave = subUnder && inCave(target.x, target.y, target.z, 1);
-    const lowest = caveCam || subCave ? -Infinity : swimmer || subUnder ? (inPool ? poolFloorAt(target.x, target.z) : swimFloor(layout.lands, target.x, target.z)) + 0.4 : 0.3;
+    const lowest = caveCam || subCave ? -Infinity : sunbreakRoof !== null ? feetY + 0.3 : swimmer || subUnder ? (inPool ? poolFloorAt(target.x, target.z) : swimFloor(layout.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     // Under the water in a sub the camera stays under the surface with it (looking up at the waves from below).
-    const ceiling = casino ? CASINO_ROOM.height - 0.4 : indoors ? roomCeiling(indoors.room, target.x, target.z) - 0.35 : subUnder ? WATER_LEVEL - 0.4 : Infinity;
+    const ceiling = casino ? CASINO_ROOM.height - 0.4 : indoors ? roomCeiling(indoors.room, target.x, target.z) - 0.35 : subUnder ? WATER_LEVEL - 0.4 : sunbreakRoof !== null ? sunbreakRoof - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
     // Shooting out of the window the helm camera drops its lift, so the crosshair is on the shot's line.
     const aimingOut = drivingBy();
@@ -5066,7 +5072,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     palazzo?.update(frameDt, camera.position, estatePeople(self, remotes));
     const wasSubmerged = underwater.submerged;
     const murk = underwater.update(camera, world.sunDir, world.night);
-    world.setCaveDark(underwater.caveDark);
+    // Under Palm Cay's rock the daylight fades too, by how far the camera is from the caves' openings.
+    const cam = camera.position;
+    const sunbreakDim = nearSunbreak(cam.x, cam.z) && inSunbreak(cam.x, cam.y, cam.z, palmGround) ? sunbreakDark(cam.x, cam.z, palmGround) : 0;
+    world.setCaveDark(Math.max(underwater.caveDark, sunbreakDim));
     {
       // Dive lights: mine points where the camera looks; others' where they face. On by themselves in the caves and deep.
       const head = (p: { x: number; y: number; z: number }) => ({ x: p.x, y: p.y + SWIM_DRAFT + 0.35, z: p.z });
@@ -5078,8 +5087,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           mine = { ...h, dx: d.x, dy: d.y, dz: d.z, reach: beamReach(h, d.x, d.y, d.z) };
         }
       }
+      // A head torch walking in the Sunbreak Caves, where it's dim (or at night).
+      const torchOn = (p: { x: number; y: number; z: number }) =>
+        nearSunbreak(p.x, p.z) && inSunbreak(p.x, p.y + 1, p.z, palmGround) && (world.night > 0.4 || sunbreakDark(p.x, p.z, palmGround) > 0.15);
+      if (!mine && self && !isSwimming(self) && !predictor?.vehicle && torchOn(self)) {
+        const d = camera.getWorldDirection(diveDir);
+        mine = { x: self.x, y: self.y + 1.6, z: self.z, dx: d.x, dy: d.y, dz: d.z, reach: 9 };
+      }
       const lit: (Diver & { reach: number })[] = [];
       for (const r of remotes) {
+        if (r.mode !== MoveMode.Swim && !r.vehicle && torchOn(r) && Math.hypot(r.x - camera.position.x, r.z - camera.position.z) < 40) {
+          lit.push({ x: r.x, y: r.y + 1.6, z: r.z, dx: -Math.sin(r.yaw), dy: -0.15, dz: -Math.cos(r.yaw), reach: 9 });
+          continue;
+        }
         if (r.mode !== MoveMode.Swim) continue;
         const h = head(r);
         if (!diveLightOn(h.x, h.y, h.z, WATER_LEVEL) || Math.hypot(h.x - camera.position.x, h.y - camera.position.y, h.z - camera.position.z) > 40) continue;
