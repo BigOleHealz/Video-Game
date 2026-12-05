@@ -22,6 +22,18 @@ function parts(kind: number): { wood: THREE.BufferGeometry[]; brass: THREE.Buffe
     brass.push(box(0.06, 0.04, 0.03, -0.35, 0.1, 0.82), box(0.06, 0.04, 0.03, 0.25, 0.1, 0.82));
     return { wood, brass, gold, black };
   }
+  if (kind === TreasureKind.ScavengerCache) {
+    // A scavenger's cache in the Sunbreak Caves: an old ammunition crate pushed against the wall, its lid off and leant
+    // beside it, cash and coins inside, a black dry-bag and a hurricane lantern by it.
+    const [w, h, d] = [0.8, 0.42, 0.46];
+    wood.push(box(w, h, d, 0, h / 2, 0));
+    wood.push(new THREE.BoxGeometry(w, 0.05, d).rotateX(1.2).translate(0, 0.2, -d / 2 - 0.16));
+    for (const x of [-w * 0.4, w * 0.4]) brass.push(box(0.05, 0.06, d + 0.02, x, h * 0.75, 0));
+    gold.push(box(w * 0.86, 0.06, d * 0.8, 0, h - 0.02, 0));
+    black.push(new THREE.CylinderGeometry(0.16, 0.18, 0.5, 10).translate(0.62, 0.25, 0.08));
+    brass.push(new THREE.CylinderGeometry(0.07, 0.08, 0.22, 8).translate(-0.6, 0.11, 0.12), new THREE.TorusGeometry(0.06, 0.008, 4, 10).translate(-0.6, 0.27, 0.12));
+    return { wood, brass, gold, black };
+  }
   if (kind === TreasureKind.CaveFind) {
     // A diver's lost dry-bag, burst open on coins.
     black.push(new THREE.CylinderGeometry(0.13, 0.15, 0.42, 10).rotateZ(Math.PI / 2).translate(0, 0.14, 0));
@@ -68,7 +80,7 @@ export class TreasureView {
     this.glint = new THREE.MeshStandardNodeMaterial({ color: 0xf2c14e, roughness: 0.25, metalness: 1, emissive: 0xffc94a, emissiveIntensity: 0.4 });
     const black = new THREE.MeshStandardNodeMaterial({ color: 0x1c1d20, roughness: 0.6 });
     this.materials = [wood, brass, this.glint, black];
-    for (const kind of [TreasureKind.Coins, TreasureKind.Jewels, TreasureKind.Gold, TreasureKind.CaveStash, TreasureKind.CaveFind]) {
+    for (const kind of [TreasureKind.Coins, TreasureKind.Jewels, TreasureKind.Gold, TreasureKind.CaveStash, TreasureKind.CaveFind, TreasureKind.ScavengerCache]) {
       const g = new THREE.Group();
       const p = parts(kind);
       for (const [geos, mat] of [[p.wood, wood], [p.brass, brass], [p.gold, this.glint], [p.black, black]] as const) {

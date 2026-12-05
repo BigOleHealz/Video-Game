@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { abs, cameraViewMatrix, float, mix, mx_noise_float, normalViewGeometry, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
-import { bankNoise, cayInland, createRng, isleFieldAt, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
+import { bankNoise, cayInland, cayNaturalHeight, createRng, isleFieldAt, nearSunbreak, sunbreakOpen, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
 import { palmSets, PALM_DISTANT_MODEL, PALM_FAR_MODEL, PALM_MODEL } from './props';
@@ -57,6 +57,8 @@ export type CoverFn = (x: number, z: number, h: number, inland: number) => { san
 const TRAIL_CLEAR = 2.4;
 const LANDING_CLEAR = 14;
 const SIGHT_CLEAR = 7;
+/** Offsets checked round a plant for a cave's opening: kept this far off its edge. */
+const CAVE_CLEAR: readonly [number, number][] = [[0, 0], [2.6, 0], [-2.6, 0], [0, 2.6], [0, -2.6], [1.9, 1.9], [-1.9, 1.9], [1.9, -1.9], [-1.9, -1.9]];
 
 function polylineDistance(points: readonly (readonly [number, number])[], x: number, z: number): number {
   let best = Infinity;
@@ -98,6 +100,10 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
     for (const t of c.trails) if (polylineDistance(t.points, x, z) < trail) return false;
     for (const s of c.sights) if (!s.sea && Math.hypot(x - s.x, z - s.z) < SIGHT_CLEAR) return false;
     for (const p of c.pools) if (Math.hypot(x - p.x, z - p.z) < p.r * 2.6) return false;
+    // Nothing grows in a cave's open cuts or on the rock rim round them (the Sunbreak Caves).
+    if (c.carve && nearSunbreak(x, z, 3)) {
+      for (const [dx, dz] of CAVE_CLEAR) if (sunbreakOpen(x + dx, z + dz, cayNaturalHeight(c, x + dx, z + dz))) return false;
+    }
     return true;
   };
   // The direction out to sea from a point: down the coast distance.
@@ -134,8 +140,10 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
   }
 
   const palms: PalmPlace[] = [];
+  // A key whose palms are placed by hand (CayDef `palms`, where the physics stands their trunks) gets just those.
+  for (const p of c.palms ?? []) palms.push({ ...p, y: (isleFieldAt(f, p.x, p.z) ?? 0) - 0.1 });
   const share = PALM_SHARE[c.id] ?? { beach: 0.2, inland: 0.01, maxLean: 0.3 };
-  for (let x = x0; x < x0 + f.sizeX; x += 6.5) {
+  for (let x = x0; !c.palms && x < x0 + f.sizeX; x += 6.5) {
     for (let z = z0; z < z0 + f.sizeZ; z += 6.5) {
       const [px, pz] = [x + (rng.next() - 0.5) * 6, z + (rng.next() - 0.5) * 6];
       const h = isleFieldAt(f, px, pz);
@@ -364,7 +372,9 @@ export class CayFlora {
       if (!mine.length) return;
       const inst = new THREE.InstancedMesh(src.geometry, this.scrubMat!, mine.length);
       mine.forEach((p, i) => {
-        inst.setMatrixAt(i, this.scratch.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(p.scale, p.scale, p.scale)).multiply(src.matrixWorld));
+        // On a bare, wind-scoured key the thickets are pruned low and wide by the salt wind.
+        const squat = c.barren && p.tint >= 0 ? 0.76 : 1;
+        inst.setMatrixAt(i, this.scratch.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(p.scale * (2 - squat), p.scale * squat, p.scale * (2 - squat))).multiply(src.matrixWorld));
         inst.setColorAt(i, p.tint < 0 ? MANGROVE : colour.copy(GREEN).lerp(DRY, p.tint));
       });
       inst.instanceMatrix.needsUpdate = true;
