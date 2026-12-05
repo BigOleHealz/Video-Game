@@ -29,6 +29,7 @@ import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
 import { cayNaturalHeight, PALM_CAY } from './world/cays';
 import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakMesh, sunbreakStand } from './world/sunbreak';
+import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
@@ -1551,6 +1552,11 @@ export class PhysicsWorld {
     const walls = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.walls.positions, m.walls.indices));
     const floor = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.floor.positions, m.floor.indices));
     this.ground.add(floor.handle);
+    // The blocks fallen from the roof and the flowstone at the walls' feet (world/sunbreak-props.ts): walkers go round.
+    for (const b of sunbreakPropBoxes(naturalPalm)) {
+      const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) });
+      this.world.createCollider(desc);
+    }
     this.sunbreak = { walls, floor };
     this.refresh();
   }

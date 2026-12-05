@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { bumpMap, cameraFar, cameraPosition, color, exp, float, mix, mx_noise_float, positionGeometry, positionWorld, select, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
-  BEACH_REACH, CAY_BANK_BOUNDS, CAYS, cayNaturalHeight, nearSunbreak, sunbreakOpen, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
+  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, cayNaturalHeight, nearSunbreak, sunbreakOpen, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
   type CayDef, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
@@ -10,6 +10,8 @@ import { sandMaterial } from './underwater';
 import { CayFlora, floraBuild, type FloraPlan } from './cays-flora';
 import { CayLandingMaterials, CayLandingView } from './cays-landing';
 import { caveRockMaterial, SunbreakView } from './cays-cave';
+import { PalmCayTextures } from './palm-cay-look';
+import { palmGroundMaterial } from './palm-cay-ground';
 
 /**
  * Palm Cay, Mangrove Key and Turtle Rocks drawn (shared world/cays.ts): each key's ground from the very heightfield the
@@ -459,7 +461,12 @@ export class CaysView {
   private readonly landings: CayLandingView[] = [];
   /** The Sunbreak Caves under Palm Cay (cays-cave.ts), drawn with the key's near ground. */
   readonly sunbreak: SunbreakView | null = null;
-  private readonly caveMaps: THREE.TextureNode[] = [];
+  /** Palm Cay's and the caves' own texture sets (palm-cay-look.ts). */
+  private readonly palmTex: PalmCayTextures;
+  /** 1 by day, 0 at night: the caves' bounced sunlight. */
+  private readonly daylight = uniform(1);
+  /** Palm Cay's own ground (palm-cay-ground.ts): leaf litter and coral rock rather than the other keys' look. */
+  private readonly palmGround: THREE.MeshStandardNodeMaterial;
   private readonly eye = new THREE.Vector3();
   private readonly geometries: Part[] = [];
   private readonly materials: THREE.Material[] = [];
@@ -482,8 +489,11 @@ export class CaysView {
   ) {
     this.group.name = 'cays';
     this.flora = new CayFlora(assets ?? null, tier);
-    const placeholders = [flatTexture(200, 188, 160), flatTexture(96, 108, 64), flatTexture(150, 146, 138)];
-    this.textures.push(...placeholders);
+    const placeholders0 = [flatTexture(200, 188, 160), flatTexture(96, 108, 64), flatTexture(150, 146, 138)];
+    this.textures.push(...placeholders0);
+    this.palmTex = new PalmCayTextures(assets, tier);
+    this.palmGround = palmGroundMaterial((materials.sand as THREE.MeshStandardNodeMaterial).map ?? placeholders0[0]!, (materials.grass as THREE.MeshStandardNodeMaterial).map ?? placeholders0[1]!, this.palmTex);
+    const placeholders = placeholders0;
     const g = groundMaterial(materials, placeholders[2]!, placeholders);
     this.ground = g.material;
     this.rockNode = g.rockNode;
@@ -500,7 +510,7 @@ export class CaysView {
     this.far.colorNode = mix(base, this.haze, amount);
     this.far.emissiveNode = this.haze.mul(amount).mul(0.35);
     this.far.name = 'cay-far';
-    this.materials.push(this.ground, this.trail, this.seabed, this.far);
+    this.materials.push(this.ground, this.palmGround, this.trail, this.seabed, this.far);
 
     const fields: IsleField[] = [];
     for (const def of CAYS) {
@@ -527,9 +537,8 @@ export class CaysView {
     }
     const palm = this.keys.find((k) => k.def.carve);
     if (palm) {
-      const cave = caveRockMaterial(placeholders[2]!);
-      this.materials.push(cave.material);
-      this.caveMaps.push(...cave.maps);
+      const cave = caveRockMaterial(this.palmTex, this.daylight);
+      this.materials.push(cave);
       // The caves' pools: still, dark sea water, opaque (a little over the sea's level, over the bay's own surface and
       // its waves, which runs under the key and would mirror the open sky). Diffuse only: a glossy material mirrors the
       // open sky's environment, which in a cave reads as a bright blue disc; this one takes the torch and the sun's
@@ -539,7 +548,7 @@ export class CaysView {
       pool.colorNode = mix(vec3(0.07, 0.1, 0.1), vec3(0.025, 0.06, 0.065), facing.pow(0.5));
       pool.aoNode = float(0.3);
       this.materials.push(pool);
-      this.sunbreak = new SunbreakView(cave.material, pool, CAVE_CELL[tier], caveRim(STRIDE[tier]));
+      this.sunbreak = new SunbreakView(cave, pool, CAVE_CELL[tier], caveRim(STRIDE[tier]), assets, tier === 'low');
       palm.near.add(this.sunbreak.group);
     }
     const bankGeom = bankGeometry(lands, fields, BANK_STEP[tier]);
@@ -562,6 +571,7 @@ export class CaysView {
   private loadRock(): void {
     if (this.rockRequested) return;
     this.rockRequested = true;
+    this.palmTex.load();
     const set = this.assets?.material('reef-rock');
     if (!this.assets || !set) return;
     const assets = this.assets;
@@ -573,14 +583,14 @@ export class CaysView {
       }
       this.rockHeld = t;
       this.rockNode.value = t;
-      for (const n of this.caveMaps) n.value = t;
+
     });
   }
   private rockHeld: THREE.Texture | null = null;
 
   /** Puts a key's built ground into its near group. */
   private finish(k: KeyView, parts: GroundParts): void {
-    const land = new THREE.Mesh(parts.land, this.ground);
+    const land = new THREE.Mesh(parts.land, k.def.id === PALM_CAY.id ? this.palmGround : this.ground);
     land.name = `cay-${k.def.id}-ground`;
     land.receiveShadow = true;
     const sea = new THREE.Mesh(parts.seabed, this.seabed);
@@ -667,6 +677,7 @@ export class CaysView {
   /** The haze follows the skyline's from day to night. */
   setNight(night: number): void {
     this.haze.value.copy(HAZE_DAY_COLOR).lerp(HAZE_NIGHT_COLOR, night);
+    this.daylight.value = 1 - night;
   }
 
   /** Keys whose full ground is drawn now (tests and the perf report). */
@@ -679,6 +690,7 @@ export class CaysView {
     this.flora.dispose();
     for (const l of this.landings) l.dispose();
     this.sunbreak?.dispose();
+    this.palmTex.dispose();
     this.landingMats.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
