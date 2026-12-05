@@ -52,6 +52,8 @@ export interface Viaduct {
   /**
    * A barrier widened outward past the road's edge by `width` (m) on `side`: a twin carriageway's median, where the two
    * decks' barriers are drawn as one closed median barrier and someone standing on it mustn't drop through the gap.
+   * The road's surface reaches across it too (at the road's height), so a tumbling car's corner over the median finds
+   * the deck, not the sea under the gap.
    */
   backing?: { side: -1 | 1; width: number };
 }
@@ -206,7 +208,7 @@ export class ViaductIndex {
   constructor(readonly viaducts: readonly Viaduct[]) {
     this.geometry = viaducts.map(segmentGeometry);
     viaducts.forEach((v, vi) => {
-      const pad = v.width / 2 + 1;
+      const pad = v.width / 2 + (v.backing?.width ?? 0) + 1;
       for (let i = 0; i + 1 < v.points.length; i++) {
         const [a, b] = [v.points[i]!, v.points[i + 1]!];
         const c0 = Math.floor((Math.min(a.x, b.x) - pad) / CELL);
@@ -325,7 +327,9 @@ function segmentSurface(v: Viaduct, geo: Float64Array, vi: number, seg: number, 
   const dx = geo[o]!;
   const dz = geo[o + 1]!;
   const lateral = ax * -dz + az * dx;
-  if (Math.abs(lateral) > v.width / 2) return undefined;
+  // A backed (median) side reaches across its half of the gap to the twin deck: no hole between them to fall into.
+  const reach = v.backing && Math.sign(lateral) === v.backing.side ? v.width / 2 + v.backing.width : v.width / 2;
+  if (Math.abs(lateral) > reach) return undefined;
   const t = Math.max(0, Math.min(1, (ax * dx + az * dz) / len));
   const grade = (b.h - a.h) / len;
   return { viaduct: vi, seg, t, along: v.s[seg]! + t * len, h: a.h + (b.h - a.h) * t, grade, dx, dz, lateral };

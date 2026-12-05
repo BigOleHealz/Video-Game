@@ -4,7 +4,7 @@ import { attribute, cameraPosition, color, exp, float, fract, fwidth, materialCo
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import {
   ANCHOR_PIERS, CARRIAGEWAY, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, INNER_SHOULDER,
-  LANE_WIDTH, MEDIAN, PARAPET_END, PIER_XS, pierBoxes, PYLON_TOP, PYLONS, pylonFrame, type StructureBox, type StructureLeg, RAMP_JOINS, SLIP_WIDTH, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
+  LANE_WIDTH, MEDIAN, PARAPET_END, PIER_XS, pierBoxes, PYLON_TOP, PYLONS, pylonFrame, type StructureBox, type StructureLeg, RAMP_JOINS, SLIP_WIDTH, CUSHION_HEIGHT, CUSHION_LENGTH, MEDIAN_BARRIER_HALF, MEDIAN_ENDS, PARAPET_TAPER, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
 } from '@game/shared';
 import { rampParts, rampProxyParts } from './ramp-geometry';
 import { squeezePastFar } from './far-layers';
@@ -231,6 +231,139 @@ export function roadParts(x0: number, x1: number): Part[] {
   }, z, [0, 1]));
 }
 
+/**
+ * A flat end on a swept section at x: the section's polygon (u across from baseZ, y over the road), facing `facing`
+ * along x. Closes a parapet's or the median's open end so nobody sees into it.
+ */
+export function endCap(x: number, poly: readonly [number, number][], baseZ: number, facing: -1 | 1): Part {
+  const h = HIGHWAY_PROFILE(x);
+  const pos: number[] = [];
+  const uvs: number[] = [];
+  for (const [u, y] of poly) {
+    pos.push(x, h + y, baseZ + u);
+    uvs.push(baseZ + u, h + y);
+  }
+  // Fan from the first point; the polygon is convex. Wound so the face looks along +x when facing is 1.
+  const index: number[] = [];
+  const ccw = area2(poly) > 0;
+  // In (z, y) seen from +x, z runs to the left: an anticlockwise (u, y) polygon looks along -x.
+  const flip = (ccw ? -1 : 1) !== facing;
+  for (let i = 1; i + 1 < poly.length; i++) index.push(...(flip ? [0, i + 1, i] : [0, i, i + 1]));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Clips a convex polygon (u, y) to the box u0..u1, y0..y1 (Sutherland-Hodgman). */
+function clipBox(poly: [number, number][], u0: number, u1: number, y0: number, y1: number): [number, number][] {
+  const planes: [(p: [number, number]) => number][] = [[(p) => p[0] - u0], [(p) => u1 - p[0]], [(p) => p[1] - y0], [(p) => y1 - p[1]]];
+  let out = poly;
+  for (const [d] of planes) {
+    const next: [number, number][] = [];
+    for (let i = 0; i < out.length; i++) {
+      const [a, b] = [out[i]!, out[(i + 1) % out.length]!];
+      const [da, db] = [d(a), d(b)];
+      if (da >= 0) next.push(a);
+      if (da >= 0 !== db >= 0) {
+        const t = da / (da - db);
+        next.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+    }
+    out = next;
+    if (out.length < 3) return [];
+  }
+  return out;
+}
+
+/** The crash cushion's tints: hi-vis yellow nose, black chevrons, the dark energy cartridges under the panels. */
+const CUSHION_TINT = { yellow: 0xf2c218, black: 0x1d1d1f, cartridge: 0x3a3d40 } as const;
+
+/**
+ * A crash cushion in front of the median barrier's end at x, pointing `dir` along x: the barrier's full width,
+ * CUSHION_HEIGHT tall. Galvanised fender panels down both sides, each bay's a touch wider than the next so they
+ * telescope back on impact (the fish-scale look of the real thing), dark cartridges between them, and a yellow nose
+ * with black diagonal stripes. The same box as its collider (highwayTerminalHulls).
+ */
+export function cushionParts(x: number, dir: -1 | 1): Part[] {
+  const parts: Part[] = [];
+  const half = MEDIAN_BARRIER_HALF;
+  const nose = 0.55;
+  const bays = 4;
+  const bay = (CUSHION_LENGTH - nose) / bays;
+  const at = (d: number) => x + dir * d;
+  const road = (d: number) => HIGHWAY_PROFILE(at(d));
+  // The cartridges: the body inside the panels, nose to barrier.
+  const mid = (CUSHION_LENGTH - nose) / 2;
+  parts.push(paint(box(at(mid), road(mid) + (CUSHION_HEIGHT - 0.02) / 2, CROSSING_Z, CUSHION_LENGTH - nose, CUSHION_HEIGHT - 0.02, 2 * half - 0.12), CUSHION_TINT.cartridge));
+  for (let i = 0; i < bays; i++) {
+    // Bay 0 is at the barrier (widest); each one nearer the nose steps in a little and overlaps the one behind it.
+    const c = (i + 0.5) * bay;
+    const z = half - 0.03 - i * 0.012;
+    for (const side of [-1, 1]) {
+      // A thrie-beam panel: three corrugations, drawn as a flat panel with a raised middle rib.
+      parts.push(paint(box(at(c), road(c) + 0.48, CROSSING_Z + side * z, bay + 0.08, 0.62, 0.05), TINT.galvanised));
+      parts.push(paint(box(at(c), road(c) + 0.48, CROSSING_Z + side * (z + 0.03), bay + 0.08, 0.14, 0.03), TINT.steel));
+    }
+    // The diaphragm between bays, a steel frame across the top.
+    parts.push(paint(box(at(i * bay + 0.04), road(i * bay) + CUSHION_HEIGHT - 0.04, CROSSING_Z, 0.08, 0.08, 2 * half - 0.04), TINT.steel));
+  }
+  // The nose: a yellow plastic box, and the chevron sheet on its face (a hair proud of it).
+  const n = CUSHION_LENGTH - nose / 2;
+  parts.push(paint(box(at(n), road(n) + CUSHION_HEIGHT / 2, CROSSING_Z, nose, CUSHION_HEIGHT, 2 * half), CUSHION_TINT.yellow));
+  const face = at(CUSHION_LENGTH + 0.008);
+  const [y0, y1] = [0.08, CUSHION_HEIGHT - 0.06];
+  const u0 = -half + 0.05;
+  const u1 = half - 0.05;
+  const width = 0.13;
+  // Stripes slant down toward the side traffic passes on: both ways from the middle (a chevron), as the real noses are.
+  for (const side of [-1, 1] as const) {
+    for (let k = 0; k < 6; k++) {
+      const o = 0.04 + k * 0.26;
+      const a = side * o;
+      const stripe: [number, number][] = [[a, y1], [a + side * width, y1], [a + side * (width + y1 - y0), y0], [a + side * (y1 - y0), y0]];
+      const poly = clipBox(side > 0 ? stripe : stripe.reverse(), side > 0 ? 0 : u0, side > 0 ? u1 : 0, y0, y1);
+      if (poly.length >= 3) parts.push(paint(endCap(face, poly, CROSSING_Z, dir), CUSHION_TINT.black));
+    }
+  }
+  return parts;
+}
+
+/** The outer parapet's F-shape at the carriageway's edge e (u from its centre line), facing side. */
+function parapetSection(e: number, side: -1 | 1): [number, number][] {
+  const w = VIADUCT_BARRIER_WIDTH;
+  return [[e - side * w, 0], [e - side * (w - 0.08), 0.08], [e - side * (w - 0.17), 0.33], [e - side * 0.2, VIADUCT_BARRIER], [e, VIADUCT_BARRIER], [e, 0]];
+}
+
+/** The median barrier's whole section from the crossing's centre line: both F-shaped faces and the cap between. */
+function medianSection(): [number, number][] {
+  const m = MEDIAN_BARRIER_HALF;
+  const w = VIADUCT_BARRIER_WIDTH;
+  return [[-m, 0], [-m + 0.08, 0.08], [-m + 0.17, 0.33], [-m + w - 0.2, VIADUCT_BARRIER], [m - w + 0.2, VIADUCT_BARRIER], [m - 0.17, 0.33], [m - 0.08, 0.08], [m, 0]];
+}
+
+/**
+ * The outer parapets' ends on Isla Larga: each F-shape turns down to the road over PARAPET_TAPER (a sloped end, as on
+ * real roads where a barrier ends facing traffic), the same wedge as its collider (highwayTerminalHulls).
+ */
+function taperParts(): Part[] {
+  const parts: Part[] = [];
+  const half = CARRIAGEWAY / 2;
+  const xs = [PARAPET_END, PARAPET_END + PARAPET_TAPER / 2, PARAPET_END + PARAPET_TAPER];
+  for (const { z, outer } of CARRIAGEWAYS) {
+    const f = parapetSection(outer * half, outer);
+    const section = (x: number): [number, number][] => {
+      const k = Math.max(0.03 / VIADUCT_BARRIER, 1 - (x - PARAPET_END) / PARAPET_TAPER);
+      return f.map(([u, y]) => [u, y * k]);
+    };
+    for (const g of ring(xs, section, z, f.length - 1)) parts.push(paint(g, TINT.concrete));
+    parts.push(paint(endCap(xs[2]!, section(xs[2]!), z, 1), TINT.concrete));
+  }
+  return parts;
+}
+
 /** Where the abutment off the mainland's seawall ends: the first pier. */
 const ABUTMENT_END = 100;
 /** The median between the carriageways (m from the centre line), closed over by one double-faced barrier. */
@@ -271,20 +404,24 @@ export function deckParts(x0: number, x1: number, fine = false): Part[] {
       const pxs = stations(x0, px1);
       for (const side of [-1, 1] as const) {
         const e = side * half;
-        const w = VIADUCT_BARRIER_WIDTH;
         // Toe, the F-shape's break, the top's road edge, its back edge, the back's foot (closed along the deck).
-        const f: [number, number][] = [[e - side * w, 0], [e - side * (w - 0.08), 0.08], [e - side * (w - 0.17), 0.33], [e - side * 0.2, VIADUCT_BARRIER], [e, VIADUCT_BARRIER], [e, 0]];
+        const f = parapetSection(e, side);
         // Open where a ramp runs alongside (the carriageway's barrier gaps; its points run west to east, so side is z's sign).
         for (const run of barrierRuns(pxs, viaduct, side)) {
           // The median parapet's back faces its twin across the gap, hidden by the closure: not swept.
           const n = side === outer ? f.length - 1 : f.length - 2;
           for (const g of ring(run, () => f, z, n)) parts.push(paint(g, TINT.concrete));
           if (side === outer) parts.push(...railParts(run, z, e, side, fine));
+          // The outer parapet's own ends at the crossing's two ends, closed (the median's are, in medianParts; the
+          // ends at the ramps' gaps belong to the interchange's gores).
+          if (side === outer && run[0] === HIGHWAY_WEST) parts.push(paint(endCap(HIGHWAY_WEST, f, z, -1), TINT.concrete));
+          if (side === outer && run.at(-1) === PARAPET_END) parts.push(paint(endCap(PARAPET_END, f, z, 1), TINT.concrete));
         }
       }
     }
   }
   parts.push(...medianParts(x0, x1));
+  if (x0 <= PARAPET_END && x1 > PARAPET_END) parts.push(...taperParts());
   return parts;
 }
 
@@ -320,6 +457,13 @@ export function medianParts(x0: number, x1: number): Part[] {
     const xs = stations(x0, px1);
     parts.push(paint(strip(xs, () => [[-m, VIADUCT_BARRIER], [m, VIADUCT_BARRIER]], CROSSING_Z, [0, 1]), TINT.concrete));
     parts.push(paint(strip(xs, () => [[-m, -SLAB], [m, -SLAB]], CROSSING_Z, [0, -1]), TINT.soffit));
+  }
+  // Its ends: closed across the whole barrier and the slab's gap under it, with a crash cushion in front.
+  for (const { x, dir } of MEDIAN_ENDS) {
+    if (x < x0 || x >= x1 || (x === x0 && dir === 1)) continue;
+    parts.push(paint(endCap(x, medianSection(), CROSSING_Z, dir), TINT.concrete));
+    parts.push(paint(endCap(x, [[-m, 0], [m, 0], [m, -SLAB], [-m, -SLAB]], CROSSING_Z, dir), TINT.soffit));
+    parts.push(...cushionParts(x, dir));
   }
   const kx0 = Math.max(x0, PARAPET_END);
   if (x1 - kx0 > 1) {
