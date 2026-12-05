@@ -43,6 +43,7 @@ export * from './world/sunbreak';
 export * from './world/sunbreak-props';
 export * from './world/cay-bank';
 export * from './world/turtle-rocks';
+export * from './world/mangrove-key';
 export * from './world/isla-highway';
 export * from './world/airport-interchange';
 export * from './world/kit-plan';

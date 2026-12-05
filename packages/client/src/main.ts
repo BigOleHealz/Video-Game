@@ -845,7 +845,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     // The tropical keys north of the highway (cays.ts): each key's ground built as the camera nears it, a proxy far off.
     if (layout.lands.some((l) => l.relief)) {
-      cays = new CaysView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, haveAssets ? assets : null);
+      cays = new CaysView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass'), deck: kit.material('deck'), timber: kit.material('piling') }, profile.tier, haveAssets ? assets : null);
       world.scene.add(cays.group);
       farLayers.add(cays.farGroup);
       // Each key's jetty, in the group drawn only near the key.
@@ -3217,7 +3217,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get caves() { return { ready: underwater.caves.ready, triangles: underwater.caves.triangles(), dark: underwater.caveDark, lights: diveLights.lit }; },
     cavesNow() { underwater.caves.finish(); },
     /** The tropical keys: which keys' full ground is drawn; cayBuild() builds them all now (screenshots). */
-    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles } : null }; },
+    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, mangroves: cays?.mangrove ? { ...cays.mangrove.drawn } : null, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles } : null }; },
     caysNow() { cays?.buildAll(); },
     /** The debris field: whether the sunken plane is drawn. */
     /** The layers squeezed past the far plane and whether each draws (hidden under water). */
@@ -6106,7 +6106,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (debug.openBridges) sim.setBridges(sim.bridgeStates.map(() => ({ phase: LeafPhase.Open, since: 0 })), 1000);
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     highway?.update(camera.position.x, camera.position.z);
-    cays?.update(camera.position.x, camera.position.z, underwater.submerged);
+    cays?.update(camera.position.x, camera.position.z, underwater.submerged, camera);
     cays?.setNight(world.night);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
