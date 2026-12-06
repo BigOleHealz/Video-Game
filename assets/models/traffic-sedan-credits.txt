@@ -1,11 +1,14 @@
-"80 American Sedan - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c
+"Generic Sedan Car" by MMC Works (mmcworks)
+https://sketchfab.com/3d-models/58c33766470d46e7b2aed542650494e5
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from Sketchfab's download API (the original model; an earlier copy from the Objaverse mirror,
-uid 892b2684fb37442299bfad9222cf331c, had been decimated into a torn hood).
+Downloaded from Sketchfab's download API.
 
-A 1980s American four-door sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A modern four-door sedan of the author's own generic design (no maker's badges), drawn as civilian traffic. Prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/generic-sedan.json: its parts named for the car layout, the engine,
+suspension, brakes, door cards and wipers dropped, its 25 materials folded into 8 flat-factor ones (paint, glass, black
+trim, chrome, tail lights, interior, tyre, rim), and the paint's ambient-occlusion map baked into its colour map. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.85 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 25,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).

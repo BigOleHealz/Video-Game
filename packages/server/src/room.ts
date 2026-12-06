@@ -515,8 +515,10 @@ export class Room {
     };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       const p = this.sim.players.get(target);
-      // In a car, the car takes the bullets. A killing round to a limb or the head takes it off.
-      if (p?.vehicle) this.combat.damageVehicle(p.vehicle, damage, tick);
+      // In a car, the car takes the bullets. A killing round to a limb or the head takes it off. Crew out in the open on
+      // the destroyer's deck (a patrol boat aims at them: patrol-boats.ts) take it themselves; her hull shrugs it off.
+      const ship = p?.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
+      if (p?.vehicle && !(ship && isDestroyer(ship) && shot.target === target)) this.combat.damageVehicle(p.vehicle, damage, tick);
       else if (p && this.combat.hurt(target, this.combat.armored(target, damage, tick), tick, 0, 'other', DeathCause.Police) && shot.zone !== undefined && severs(shot.zone)) shot.sever = true;
       this.combat.addShot(shot);
     };

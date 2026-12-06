@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, float, min, mix, mx_noise_float, normalWorld, positionLocal, positionView, positionWorld, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { abs, attribute, bumpMap, float, min, mix, mx_noise_float, normalWorld, positionLocal, positionWorld, smoothstep, texture, vec2, vec3 } from 'three/tsl';
 import { BATTERY_BASE_Y, BATTERY_HALF, batteryGuns, batteryToWorld, TURTLE_BATTERY } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { PROFILES, type QualityTier } from './quality';
@@ -10,8 +10,8 @@ import { releaseClone } from './release';
  * Battery Downes, Peter54, CC BY 4.0) and in each gun pit the scanned 3-inch quick-firing gun on its pedestal
  * (Tilbury Fort, artfletch, CC BY 4.0). Both come from tools/assets make-coastal-battery.ts.
  *
- * The battery's scan was taken in a green Pacific Northwest summer: its earth cover is graded to the salt-burnt scrub
- * of a Florida key, the concrete keeps its own weathering. Its magazine doorways open on dark
+ * The scan's colour is baked into its vertices (its texture was a blur close up): the walls are painted with the kit's
+ * tiled concrete and the earth cover with its grass set dried to a Florida key's salt-burnt scrub, both tinted by it. Its magazine doorways open on dark
  * chambers (the scan has holes where it couldn't see in).
  *
  * Shown and hidden with Turtle Rocks' near ground (cays-view.ts). The near model loads only within NEAR_RANGE; past it
@@ -34,38 +34,69 @@ const DOOR_FACE_Z = 4.0;
 const DOOR_SILL = 0.8;
 const DOOR_HEIGHT = 1.8;
 
+/** The kit's tiling sets the battery is painted with (cays-view.ts passes the shared ones: no new texture memory). */
+export interface BatteryMaterials {
+  concrete: THREE.Material | undefined;
+  grass: THREE.Material;
+}
+
+/** Mean linear luminance of the kit's concrete and grass colour maps: dividing by it keeps the baked colour's level. */
+const CONCRETE_MEAN = 0.483;
+const GRASS_MEAN = 0.127;
+
 /**
- * The scan's colour with its green cover turned to a key's salt-burnt scrub (grey-olive, patchy), and its skirts
- * blended into the ironshore round it, so its footprint's straight edge doesn't show from above.
+ * The battery painted: its baked colour (COLOR_0 rgb, the scan's stains and weathering, linear) over the kit's tiled
+ * concrete on the walls (projected on the world's three planes by the surface's facing, with bump from it) and the
+ * grass set graded to a key's salt-burnt scrub on the earth cover (COLOR_0 alpha). The skirts blend into the ironshore
+ * round it, so its footprint's straight edge doesn't show from above.
  */
-function batteryMaterial(src: THREE.MeshStandardMaterial, detail: ((at: THREE.Node) => THREE.TextureNode) | null): THREE.MeshStandardNodeMaterial {
+function batteryMaterial(mats: BatteryMaterials, fallback: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
-  const tex = src.map ? texture(src.map, uv()).rgb : vec3(0.45, 0.43, 0.4);
-  const lum = tex.dot(vec3(0.3, 0.55, 0.15));
-  // How much a texel is plant: the green and straw-yellow grass, moss and ivy (little blue in it), not grey concrete.
-  const green = smoothstep(0.03, 0.11, min(tex.r, tex.g).sub(tex.b));
-  const n = mx_noise_float(vec2(positionWorld.x.mul(0.35), positionWorld.z.mul(0.35)));
-  // Close up the scan's texels are big: a fine grain breaks the blur up.
-  const grain = mx_noise_float(positionWorld.mul(3.1)).mul(0.22).add(1);
-  const scrub = mix(vec3(0.16, 0.18, 0.11), vec3(0.27, 0.26, 0.17), smoothstep(-0.4, 0.5, n)).mul(lum.mul(1.3).add(0.3)).mul(grain);
-  let col = mix(tex, scrub, green.mul(0.9));
-  if (detail) {
-    // Close by, the scan's texels are tens of centimetres across: a tiled concrete's grain (projected on the world's three
-    // planes, by the surface's facing) breaks the blur up on the concrete, faded out with distance so it never tiles.
-    const pw = positionWorld.mul(0.42);
-    const nw = normalWorld.abs();
-    const wsum = nw.x.add(nw.y).add(nw.z);
-    const tri = detail(pw.zy).rgb.mul(nw.x).add(detail(pw.xz).rgb.mul(nw.y)).add(detail(pw.xy).rgb.mul(nw.z)).div(wsum);
-    const grainLum = tri.dot(vec3(0.3, 0.55, 0.15)).div(0.2).clamp(0.55, 1.6);
-    const near = smoothstep(45, 12, positionView.z.negate());
-    col = col.mul(mix(float(1), grainLum, near.mul(float(1).sub(green)).mul(0.55)));
-  }
-  // The last couple of metres to the footprint's edge, low down: the pale grey limestone of the pad.
+  const vc = attribute<'vec4'>('color', 'vec4');
+  const baked = vc.rgb;
+  const bakedLum = baked.dot(vec3(0.3, 0.55, 0.15));
+  const concreteMap = (mats.concrete as THREE.MeshStandardNodeMaterial | undefined)?.map ?? fallback;
+  const grassMap = (mats.grass as THREE.MeshStandardNodeMaterial).map ?? fallback;
+  const pw = positionWorld;
+  const n1 = mx_noise_float(vec2(pw.x.mul(0.35), pw.z.mul(0.35)));
+  const n2 = mx_noise_float(vec2(pw.x.mul(1.1).add(5), pw.z.mul(1.1)));
+  // Concrete: the tiled set's grain at full strength (each plane at its own scale so the three never line up),
+  // coloured by the baked stains, so close up the walls are crisp and from afar they're the real battery's.
+  const nw = normalWorld.abs();
+  const wsum = nw.x.add(nw.y).add(nw.z);
+  const cx = texture(concreteMap, pw.zy.div(2.2)).rgb;
+  const cy = texture(concreteMap, pw.xz.div(2.6)).rgb;
+  const cz = texture(concreteMap, pw.xy.div(2.2)).rgb;
+  const tri = cx.mul(nw.x).add(cy.mul(nw.y)).add(cz.mul(nw.z)).div(wsum);
+  const triLum = tri.dot(vec3(0.3, 0.55, 0.15));
+  const grain = triLum.div(CONCRETE_MEAN).clamp(0.45, 1.7);
+  const concrete = mix(baked, vec3(bakedLum), 0.25).mul(grain).mul(1.08);
+  // Earth: the grass set dried to olive and straw with bare grey-brown soil between the clumps, lit and shaded by
+  // the baked colour's light and dark (the scan's own clumps and hollows).
+  const g = texture(grassMap, pw.xz.div(1.6)).rgb;
+  const gLum = g.dot(vec3(0.3, 0.55, 0.15));
+  const dull = mix(vec3(gLum), g, 0.3);
+  const dry = smoothstep(-0.2, 0.6, mx_noise_float(vec2(pw.x.mul(0.08).add(3), pw.z.mul(0.08))));
+  // (Salt-burnt and sun-dried: grey-olive and straw, much less green than the lawn set.)
+  const greens = mix(dull.mul(vec3(1.15, 0.95, 0.45)), dull.mul(vec3(1.5, 1.15, 0.5)), dry.mul(0.85)).mul(0.85);
+  const soil = mix(vec3(0.12, 0.095, 0.065), vec3(0.2, 0.16, 0.11), smoothstep(-0.4, 0.5, n2)).mul(gLum.div(GRASS_MEAN).mul(0.3).add(0.7));
+  const scrub = mix(greens, soil, smoothstep(0.1, 0.65, n2.add(n1.mul(0.5))).mul(0.6));
+  const shade = bakedLum.div(0.12).clamp(0.6, 1.25);
+  const earthCol = scrub.mul(shade);
+  // Where cover meets concrete the line wanders (noise), so the edge of the turf isn't the mesh's.
+  const earth = smoothstep(0.15, 0.45, vc.a.add(n2.mul(0.12))).mul(smoothstep(0.35, 0.6, normalWorld.y));
+  let col = mix(concrete, earthCol, earth);
+  // The last few metres to the footprint's edge, low down: the weathered ironshore round it (dark grey-brown, its
+  // edge wandering by the noise), so from above the footprint's straight edge doesn't show.
   const p = positionLocal;
-  const edge = min(float(BATTERY_HALF.x).sub(abs(p.x)), float(BATTERY_HALF.z).sub(abs(p.z)));
-  const skirt = smoothstep(2.2, 0.2, edge).mul(smoothstep(1.4, 0.5, p.y));
-  m.colorNode = mix(col, vec3(0.3, 0.31, 0.31).mul(lum.mul(0.8).add(0.6)), skirt.mul(0.8));
-  m.roughnessNode = float(0.92);
+  const edge = min(float(BATTERY_HALF.x).sub(abs(p.x)), float(BATTERY_HALF.z).sub(abs(p.z))).add(n1.mul(0.9));
+  const skirt = smoothstep(3.2, 0.3, edge).mul(smoothstep(2.0, 0.6, p.y));
+  const shore = mix(vec3(0.1, 0.095, 0.085), vec3(0.2, 0.185, 0.16), triLum.div(CONCRETE_MEAN).mul(0.5).clamp(0, 1));
+  col = mix(col, shore, skirt.mul(0.85));
+  m.colorNode = col;
+  m.roughnessNode = mix(float(0.88), float(0.96), earth);
+  // Relief: the concrete's pits and form lines, the turf's clumps.
+  m.normalNode = bumpMap(mix(triLum, gLum.mul(2), earth), float(0.5));
   m.name = 'coastal-battery';
   return m;
 }
@@ -81,27 +112,17 @@ export class CayBattery {
   /** Each gun: what traverses (its whole mount) and what elevates (barrel and cradle). */
   readonly guns: ({ mount: THREE.Object3D; barrel: THREE.Object3D | null } | undefined)[] = [];
   private readonly gunGroup = new THREE.Group();
-  /** The concrete set's colour map, for the near grain (Medium and High); a flat grey until it loads. */
-  private readonly detail: ((at: THREE.Node) => THREE.TextureNode) | null;
-  private readonly detailNodes: THREE.TextureNode[] = [];
-  private detailHeld: THREE.Texture | null = null;
   private readonly flat = new THREE.DataTexture(new Uint8Array([124, 124, 124, 255]), 1, 1, THREE.RGBAFormat);
+  private material: THREE.MeshStandardNodeMaterial | null = null;
 
   constructor(
     private readonly assets: AssetLibrary | null,
     private readonly tier: QualityTier,
+    private readonly mats: BatteryMaterials,
   ) {
     this.group.name = 'turtle-battery';
     this.flat.colorSpace = THREE.SRGBColorSpace;
     this.flat.needsUpdate = true;
-    this.detail =
-      tier === 'low'
-        ? null
-        : (at) => {
-            const n = texture(this.detailHeld ?? this.flat, at);
-            this.detailNodes.push(n);
-            return n;
-          };
     this.gunGroup.name = 'turtle-battery-guns';
     this.group.add(this.gunGroup);
   }
@@ -111,14 +132,6 @@ export class CayBattery {
     parent.add(this.group);
     const a = this.assets;
     if (!a?.has(BATTERY_MODEL)) return;
-    const set = this.detail ? a.material('concrete') : null;
-    if (set) {
-      void a.setTexture(a.setMaps(set, 1024).color, { srgb: true, tile: 1, anisotropy: 8 }).then((t) => {
-        if (this.disposed) return a.releaseTexture(t);
-        this.detailHeld = t;
-        for (const n of this.detailNodes) n.value = t;
-      }, () => undefined);
-    }
     // The coarsest LOD (sloppy-lod.ts FAR_LODS: the scan stalls the regular ones at half its triangles).
     this.load(9).then((o) => {
       if (!o) return;
@@ -176,13 +189,16 @@ export class CayBattery {
     g.scene.traverse((o) => {
       const src = o as THREE.Mesh;
       if (!src.isMesh) return;
-      const mat = batteryMaterial(src.material as THREE.MeshStandardMaterial, this.detail);
+      if (!this.material) {
+        this.material = batteryMaterial(this.mats, this.flat);
+        this.owned.push(this.material);
+      }
+      const mat = this.material;
       const mesh = new THREE.Mesh(src.geometry, mat);
       mesh.applyMatrix4(src.matrixWorld);
       mesh.castShadow = shadows;
       mesh.receiveShadow = true;
       root.add(mesh);
-      this.owned.push(mat);
       // The geometry is the asset library's (shared): the renderer must forget this mesh when it's dropped.
       this.clones.push(mesh);
     });
@@ -226,7 +242,6 @@ export class CayBattery {
     this.clones.length = 0;
     for (const o of this.owned) o.dispose();
     this.owned.length = 0;
-    if (this.detailHeld) this.assets?.releaseTexture(this.detailHeld);
     this.flat.dispose();
   }
 }
