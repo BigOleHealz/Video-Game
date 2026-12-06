@@ -29,6 +29,11 @@ describe('feature request switches', () => {
     expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', GOOGLE_CLIENT_ID: 'x', FR_FAKE_BUILDS: '1' }, accounts(), quiet)).toThrow();
   });
 
+  it('refuses the fake payments and builds in the production image even without Google sign-in', () => {
+    expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', NODE_ENV: 'production', FR_FAKE_PAYMENTS: '1' }, accounts(), quiet)).toThrow('production');
+    expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', NODE_ENV: 'production', FR_FAKE_BUILDS: '1' }, accounts(), quiet)).toThrow('production');
+  });
+
   it('takes Stripe only with both keys, and not alongside the fake', () => {
     const stripe = featureRequestsFromEnv({ FEATURE_REQUESTS: '1', STRIPE_SECRET_KEY: 'sk_test_abc', STRIPE_WEBHOOK_SECRET: 'whsec_abc' }, accounts(), quiet)!;
     expect(stripe.payments?.name).toBe('stripe (test)');
