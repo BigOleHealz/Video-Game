@@ -15,6 +15,9 @@ import type { Triage } from './triage';
 import { scopeCheck, type SpecCheck } from './spec-check';
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+/** Checkouts one request may start in an hour. */
+export const MAX_CHECKOUTS_PER_HOUR = 5;
 
 /** Tunable limits and prices (docs/FEATURE-REQUESTS.md, "Caps and quotas"). Money is integer cents. */
 export interface FrConfig {
@@ -169,6 +172,8 @@ export class FeatureRequestService {
   private triageDay = { day: -1, count: 0 };
   private sweeping = false;
   private readonly hashSalt: string;
+  private dispatching: Promise<void> | null = null;
+  private dispatchAgain = false;
 
   constructor(options: FeatureRequestServiceOptions) {
     this.config = { ...DEFAULT_FR_CONFIG, ...options.config };
@@ -631,7 +636,11 @@ export class FeatureRequestService {
     const pays = await this.store.paymentsFor(r.id);
     if (pays.some((p) => p.status === 'paid')) throw new AccountError(409, 'Already paid');
     if (pays.some((p) => p.status === 'disputed') || (await this.disputed(account.id))) throw new AccountError(403, 'Payments are paused on this account. Contact the owner.');
-    const spent = await this.store.spentSince(account.id, this.now() - 30 * DAY_MS);
+    // Checkouts this request opened in the last hour: each makes a Stripe session, so a script can't make thousands.
+    const recent = pays.filter((p) => p.createdAt > this.now() - HOUR_MS).length;
+    if (recent >= MAX_CHECKOUTS_PER_HOUR) throw new AccountError(429, 'Too many checkouts started for this request. Try again in an hour.');
+    // Open checkouts on the account's other requests count too: paying several at once mustn't pass the 30-day limit.
+    const spent = (await this.store.spentSince(account.id, this.now() - 30 * DAY_MS)) + (await this.openCheckoutCents(account.id, r.id));
     if (spent + r.priceCents > this.config.spendCap30dCents) throw new AccountError(429, `That would pass the ${formatCents(this.config.spendCap30dCents)} limit for 30 days`);
     const payment = await this.store.createPayment({
       requestId: r.id, accountId: account.id, provider: this.payments.name, sessionId: null, amountCents: r.priceCents,
@@ -645,6 +654,17 @@ export class FeatureRequestService {
     await this.store.updatePayment(payment.id, 'open', { sessionId: session.sessionId });
     await this.store.update(r.id, 'awaiting_payment', {}, { actor: account.id, note: `Checkout started (${formatCents(r.priceCents)})`, at: this.now() });
     return { url: session.url };
+  }
+
+  /** What the account's other requests have in checkouts opened in the last hour and not yet paid (Stripe sessions live 24 h, but are paid within minutes). */
+  private async openCheckoutCents(accountId: string, except: string): Promise<number> {
+    let sum = 0;
+    for (const other of await this.store.list({ accountId, statuses: ['awaiting_payment'] })) {
+      if (other.id === except) continue;
+      const open = (await this.store.paymentsFor(other.id)).find((p) => p.status === 'open' && p.createdAt > this.now() - HOUR_MS);
+      if (open) sum += open.amountCents;
+    }
+    return sum;
   }
 
   private async disputed(accountId: string): Promise<boolean> {
@@ -871,12 +891,27 @@ export class FeatureRequestService {
   /** A checked webhook event from the payment provider. Idempotent: an event id is applied once. */
   async applyPaymentEvent(event: PaymentEvent): Promise<void> {
     if (event.type === 'ignored') return;
+    // The claim stops a retry that arrives while this one is still running from applying it twice.
     if (!(await this.store.claimWebhookEvent(event.id, this.now()))) return;
+    try {
+      await this.applyClaimedEvent(event);
+    } catch (error) {
+      // Failed part way (the database blipped): let the provider's retry through instead of answering it "seen".
+      // Every step is a compare-and-set on status, so applying the event again only finishes what this one didn't.
+      await this.store.releaseWebhookEvent(event.id).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private async applyClaimedEvent(event: Exclude<PaymentEvent, { type: 'ignored' }>): Promise<void> {
     if (event.type === 'paid') {
       const payment = await this.store.paymentBySession(event.sessionId);
       if (!payment) return void this.log(`payment webhook for an unknown session ${event.sessionId}`);
       if (event.amountCents !== payment.amountCents) this.log(`payment ${payment.id}: paid ${event.amountCents}, expected ${payment.amountCents}`);
-      const paid = await this.store.updatePayment(payment.id, 'open', { status: 'paid', paidAt: this.now(), paymentIntent: event.paymentIntent });
+      let paid = await this.store.updatePayment(payment.id, 'open', { status: 'paid', paidAt: this.now(), paymentIntent: event.paymentIntent });
+      // Already paid: a retry of a delivery that marked the payment and then failed before moving the request.
+      const retry = !paid && payment.status === 'paid' && payment.paymentIntent === event.paymentIntent;
+      if (retry) paid = payment;
       if (!paid) return;
       const r = await this.store.get(payment.requestId);
       // A payment for a request on the board is a sponsorship (the requester's own payments come after approval).
@@ -886,8 +921,9 @@ export class FeatureRequestService {
         return;
       }
       const moved = r ? await this.move(r, 'paid', 'payments', `Paid ${formatCents(paid.amountCents)}`, {}) : null;
-      // Paid for something that stopped being payable (cancelled, expired or already sponsored meanwhile): give it back.
-      if (r && !moved) await this.refundPayment(r, paid, 'system');
+      // Paid for something that stopped being payable (cancelled, expired or already sponsored meanwhile): give it back. On a retry
+      // the request may simply have moved on already (queued, building), which is no reason to refund.
+      if (r && !moved && (!retry || r.status === 'cancelled' || r.status === 'expired')) await this.refundPayment(r, paid, 'system');
       if (moved) void this.track(this.dispatch());
       return;
     }
@@ -897,7 +933,7 @@ export class FeatureRequestService {
       return;
     }
     // refunded / disputed come by payment intent.
-    const payment = await this.paymentByIntent(event.paymentIntent);
+    const payment = await this.store.paymentByIntent(event.paymentIntent);
     if (!payment) return;
     if (event.type === 'refunded' && payment.status === 'paid') await this.store.updatePayment(payment.id, 'paid', { status: 'refunded', refundedAt: this.now() });
     if (event.type === 'disputed') {
@@ -905,15 +941,6 @@ export class FeatureRequestService {
       const r = await this.store.get(payment.requestId);
       if (done && r) await this.store.update(r.id, r.status, {}, { actor: 'payments', note: 'Payment disputed: paid requests paused for this account', at: this.now() });
     }
-  }
-
-  private async paymentByIntent(intent: string): Promise<FrPayment | null> {
-    // Few payments are in flight at once; the requests that can have one are the paid-path states.
-    for (const r of await this.store.list({ limit: 500 })) {
-      const hit = (await this.store.paymentsFor(r.id)).find((p) => p.paymentIntent === intent);
-      if (hit) return hit;
-    }
-    return null;
   }
 
   /** A build finished (the signed callback or the fake runner). Applied only to the run it belongs to. */
@@ -930,8 +957,31 @@ export class FeatureRequestService {
     void this.track(this.dispatch());
   }
 
-  /** Starts queued builds while there's a slot and budget. */
-  async dispatch(): Promise<void> {
+  /**
+   * Starts queued builds while there's a slot and budget. One pass at a time: approve, a paid webhook, a build result
+   * and the sweep all call this, and two passes reading the same queue would start the same build twice. A call that
+   * arrives mid-pass waits for it and then runs one more pass, so nothing it was called for is missed.
+   */
+  dispatch(): Promise<void> {
+    if (this.dispatching) {
+      this.dispatchAgain = true;
+      return this.dispatching;
+    }
+    const run = async (): Promise<void> => {
+      try {
+        do {
+          this.dispatchAgain = false;
+          await this.dispatchPass();
+        } while (this.dispatchAgain);
+      } finally {
+        this.dispatching = null;
+      }
+    };
+    this.dispatching = run();
+    return this.dispatching;
+  }
+
+  private async dispatchPass(): Promise<void> {
     if (!this.builds) return;
     const building = await this.store.list({ statuses: ['building'] });
     let slots = this.config.maxConcurrentBuilds - building.length;

@@ -57,7 +57,9 @@ function returnTo(req: IncomingMessage, asked: unknown, allowedOrigins: readonly
   } catch {
     return base;
   }
-  if (origin === req.headers.origin || allowedOrigins.includes(origin) || origin === base) return origin;
+  // The caller's own Origin header counts only in dev (no allow-list): anyone can send any Origin from a script, and a
+  // checkout that returns to a site of their choosing is a phishing link with our name on the payment page.
+  if (allowedOrigins.includes(origin) || origin === base || (allowedOrigins.length === 0 && origin === req.headers.origin)) return origin;
   return base;
 }
 
