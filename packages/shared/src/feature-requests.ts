@@ -354,6 +354,28 @@ export interface FrInbox {
   unread: number;
 }
 
+/** What an inbox message is about (FR8). */
+export const FR_INBOX_KINDS = ['on_board', 'threshold_met', 'vetoed', 'building', 'ready', 'shipped', 'failed', 'closed', 'rejected'] as const;
+export type FrInboxKind = (typeof FR_INBOX_KINDS)[number];
+
+/** One inbox message (GET /api/fr/inbox): written by the server from the request's state, never from player text. */
+export interface FrInboxItem {
+  id: number;
+  requestId: string;
+  number: number;
+  kind: FrInboxKind;
+  text: string;
+  at: number;
+  read: boolean;
+  /** The player sent this request (open it in their own requests, not on the board). */
+  mine: boolean;
+}
+
+export interface FrInbox {
+  items: FrInboxItem[];
+  unread: number;
+}
+
 /** The first paragraph of a spec, for the player's view. */
 export function frSummary(spec: string | null): string | null {
   if (!spec) return null;
