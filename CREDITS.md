@@ -2028,6 +2028,33 @@ https://creativecommons.org/licenses/by/4.0/
 
 The airboats at Sawgrass Island's ranger station dock (shared/src/boat.ts AIRBOAT). Turned bow to -Z, scaled to 4.4 m, reduced to about 14,000 triangles and its blended materials cut out instead by tools/assets/src/make-airboat.ts.
 
+## glades/alligator
+
+"Mississippi Alligator (Animated, downloadable)" by Andrey (andrey.)
+https://sketchfab.com/3d-models/mississippi-alligator-animated-downloadable-f0cc55fd5e4448e6bbd2ee65b2f1ea66
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Sawgrass Island's alligators (server/src/gators.ts). Only the animal is kept from the diorama: posed on its own skeleton with the tail laid straight, turned nose to -Z, scaled to 1 m, reduced to about 22,000 triangles and given a small skeleton of its own (neck, jaw, four tail joints) by tools/assets/src/make-alligator.ts.
+
+## glades/egret
+
+"Great egret" by faerbogdan99
+https://sketchfab.com/3d-models/great-egret-90724aa379644f95bc1542b565232fa1
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Sawgrass Island's great egrets (shared/src/birds.ts). Turned bill to -Z, scaled to 0.95 m tall, reduced from 1.2 million to about 2,900 triangles, its colours sampled onto the vertices and its metal taken out by tools/assets/src/make-wading-bird.ts.
+
+## glades/heron
+
+"Great blue heron Чапля північна" by faerbogdan99
+https://sketchfab.com/3d-models/great-blue-heron-52cffc22bf2441468739ac3ba6d599aa
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Sawgrass Island's great blue herons (shared/src/birds.ts). Turned bill to -Z, scaled to 1.15 m tall, reduced to 3,000 triangles and its metal taken out by tools/assets/src/make-wading-bird.ts.
+
 ## cays/scrub-cards
 
 "Shrub 02" from Poly Haven
@@ -2036,6 +2063,15 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The tropical keys' shrub thickets (packages/client/src/cays-flora.ts). Dozens of the shrub's leafy stems are stood together into four dome-shaped thickets, drawn in software from the front, the side and above into one atlas, on two upright crossed cards and a flat top card per thicket, about 12 triangles each (tools/assets/src/make-cay-scrub.ts, from the 1k glTF and its alpha map).
+
+## cays/scrub-near
+
+"Shrub 02" from Poly Haven
+https://polyhaven.com/a/shrub_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The same four thickets as cays/scrub-cards, for close to the camera (packages/client/src/cays-flora.ts): each of a thicket's stems as a pair of crossed cards textured with its own sprig, drawn in software from the front and the side, stood and leaned as when the thicket was baked (tools/assets/src/make-cay-scrub.ts).
 
 ## cays/limestone-boulder
 
