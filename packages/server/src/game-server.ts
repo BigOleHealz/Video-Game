@@ -16,7 +16,7 @@ import { createAccountRoutes } from './accounts/http';
 import { createFeatureRequestRoutes } from './feature-requests/http';
 import type { FeatureRequestService } from './feature-requests/service';
 import { Sessions } from './accounts/sessions';
-import type { Progress } from './accounts/store';
+import { hasPlayed, type Progress } from './accounts/store';
 import { TicketChecker } from './accounts/tickets';
 import { AddressBudget, AddressCounter, API_BURST, API_RATE, clientAddress, MAX_BUFFERED_BYTES, MESSAGE_BURST, MESSAGE_RATE, MessageBudget } from './net-limits';
 
@@ -506,8 +506,10 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const id = target.room.addPlayer(start).id;
     const net = netOf(target);
     if (signedIn && sessions) {
-      // A brand-new account (never saved) starts like anyone else, with the starting cash.
-      if (signedIn.progress.version > 0) target.room.restoreSaved(id, signedIn.progress);
+      // An account that has never played (at most a look saved from the home screen) starts like anyone else, with
+      // the starting cash, wearing its saved look.
+      if (hasPlayed(signedIn.progress)) target.room.restoreSaved(id, signedIn.progress);
+      else if (signedIn.progress.look) target.room.restoreSaved(id, { ...signedIn.progress, cash: target.room.economy.cash(id) });
       net.names.set(id, signedIn.name);
       net.accounts.set(id, signedIn.account);
       sessions.start({ account: signedIn.account, name: signedIn.name, role: signedIn.role, room: target.id, player: id, base: signedIn.progress });
