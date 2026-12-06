@@ -1,4 +1,4 @@
-import { polygonDistance, type Land } from './block';
+import { polygonDistance, polygonDistanceWithin, type Land } from './block';
 import { bankNoise } from './cay-bank';
 import { PALM_CAY_PALMS } from './palm-cay-palms';
 import { sunbreakCarve } from './sunbreak';
@@ -435,14 +435,25 @@ export function cayInland(c: CayDef, x: number, z: number): number {
   return -polygonDistance(cayOutline(c), x, z);
 }
 
+/**
+ * How far inland the ground's shape looks: every use of `inland` in naturalGround levels off by SAND_RISE (the widest
+ * shore rise, past every ironshore's and mangrove's), so past this the exact distance changes nothing and isn't worked out.
+ */
+const INLAND_CAP = 32;
+
+/** cayInland, exact up to INLAND_CAP (±INLAND_CAP past it): all the ground's height needs, and far quicker deep inland. */
+function groundInland(c: CayDef, x: number, z: number): number {
+  return -polygonDistanceWithin(cayOutline(c), x, z, INLAND_CAP);
+}
+
 /** The key's ground at (x, z) before a cave carves it (a cave's roof stands at this height over the void). */
 export function cayNaturalHeight(c: CayDef, x: number, z: number): number {
-  return naturalGround(c, x, z, cayInland(c, x, z));
+  return naturalGround(c, x, z, groundInland(c, x, z));
 }
 
 /** The key's ground at (x, z): its height inland, 0 out over the water (the beach is water.ts's). */
 export function cayHeight(c: CayDef, x: number, z: number): number {
-  return cayGround(c, x, z, cayInland(c, x, z));
+  return cayGround(c, x, z, groundInland(c, x, z));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

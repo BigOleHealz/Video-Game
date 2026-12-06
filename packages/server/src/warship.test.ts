@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY_WITH_BASE, DESTROYER_ANCHORAGE, DESTROYER_BEAM, DESTROYER_GUN_SEAT, DESTROYER_KEEL, destroyerFloor, FLOOD_BOW, FLOOD_PORT, FLOOD_STARBOARD, FLOOD_STERN, floodSpeedFactor, HEAT_THRESHOLDS, MK38_PORT, MK38_PORT_SEAT, mountRay, NAVAL_SHELL_KIND, PHALANX, PHALANX_SEAT, initPhysics, isNavalShell, MAX_HEALTH, MK45_DRUM, MK45_INTERVAL_TICKS, VEHICLE_HEALTH, VehicleModel, WARSHIP_ID_BASE, WATER_LEVEL, type InputCommand , MISSILE_SEAT, shipPoint, STATION_EYE, isLandMissile, isAirMissile, isTorpedo, rocketAt, RocketKind } from '@game/shared';
+import { Buttons, deckExit, deckTop, fromHull, onDeck, toHull, CITY_WITH_BASE, DESTROYER_ANCHORAGE, DESTROYER_BEAM, DESTROYER_GUN_SEAT, DESTROYER_KEEL, destroyerFloor, FLOOD_BOW, FLOOD_PORT, FLOOD_STARBOARD, FLOOD_STERN, floodSpeedFactor, HEAT_THRESHOLDS, MK38_PORT, MK38_PORT_SEAT, mountRay, NAVAL_SHELL_KIND, PHALANX, PHALANX_SEAT, initPhysics, isNavalShell, MAX_HEALTH, MK45_DRUM, MK45_INTERVAL_TICKS, VEHICLE_HEALTH, VehicleModel, WARSHIP_ID_BASE, WATER_LEVEL, type InputCommand , MISSILE_SEAT, shipPoint, STATION_EYE, isLandMissile, isAirMissile, isTorpedo, rocketAt, RocketKind } from '@game/shared';
 import { Room } from './room';
 import { RETURN_SECONDS } from './marina';
 
@@ -368,5 +368,115 @@ describe("the destroyer's missiles and torpedoes", () => {
     expect(room.combat.magazineWire(ship.id)[3]).toBeGreaterThan(0.4);
     send({ yaw: ship.yaw }, 30 * 31);
     expect(room.combat.magazineWire(ship.id).slice(0, 3)).toEqual([4, 8, 6]);
+  });
+});
+
+describe("walking the destroyer's deck", () => {
+  const near = (ship: { x: number; z: number; yaw: number }, p: { x: number; z: number }) => toHull(ship, p.x, p.z);
+
+  it('steps off the helm onto the open deck while she lies stopped, and stands there', () => {
+    const { room, a, ship, send } = aboard();
+    send({ buttons: Buttons.Use });
+    send({}, 30);
+    const p = room.sim.players.get(a.id)!;
+    expect(p.vehicle).toBe(0);
+    // On her main deck, over the water, not swimming beside her.
+    expect(p.y).toBeGreaterThan(WATER_LEVEL + 2);
+    expect(onDeck(ship, p.x, p.y, p.z)).toBe(true);
+    // Walking aft along her deck keeps them on it.
+    send({ moveZ: 1, yaw: ship.yaw }, 30);
+    const q = room.sim.players.get(a.id)!;
+    expect(onDeck(ship, q.x, q.y, q.z)).toBe(true);
+    expect(Math.abs(q.y - (WATER_LEVEL + deckTop(near(ship, q).x, near(ship, q).z)))).toBeLessThan(0.4);
+  });
+
+  it('takes the station they stand by with Use', () => {
+    const { room, a, ship, send } = aboard();
+    // Off the 5-inch gun's station onto the deck beside it, then Use again: back at the gun, not the helm.
+    send({ select: DESTROYER_GUN_SEAT });
+    send({ buttons: Buttons.Use });
+    send({}, 10);
+    expect(room.sim.players.get(a.id)!.vehicle).toBe(0);
+    send({ buttons: Buttons.Use });
+    send({}, 2);
+    expect(room.sim.players.get(a.id)!.seat).toBe(DESTROYER_GUN_SEAT);
+    expect(ship.driver).toBe(0);
+  });
+
+  it('puts a walker on her deck into a rider\'s place once she gets under way', () => {
+    const { room, ship, send } = aboard();
+    const b = room.addPlayer();
+    room.step();
+    // b walks her deck aft of the bridge.
+    const spot = deckExit(0, 0)!;
+    const at = fromHull(ship, spot.x, spot.z);
+    room.sim.setPlayer(b.id, { x: at.x, y: WATER_LEVEL + spot.y, z: at.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    send({}, 5);
+    expect(room.sim.players.get(b.id)!.vehicle).toBe(0);
+    // Ahead slow.
+    send({ moveZ: -1 }, 2);
+    send({}, 30 * 4);
+    expect(ship.speed).toBeGreaterThan(0);
+    const pb = room.sim.players.get(b.id)!;
+    expect(pb.vehicle).toBe(ship.id);
+    expect(pb.seat).toBeGreaterThan(0);
+  });
+
+  it('lands a helicopter on her flight deck and carries it when she sails', () => {
+    const { room, ship, send } = aboard();
+    const heli = [...room.sim.vehicles.values()].find((v) => v.model === VehicleModel.Apache)!;
+    // Over the flight deck, a little up: the empty helicopter settles onto it.
+    const pad = fromHull(ship, 0, 67);
+    room.sim.setVehicle({ ...heli, x: pad.x, z: pad.z, y: WATER_LEVEL + 6, vy: 0, yaw: ship.yaw, speed: 0, lateral: 0 });
+    send({}, 30 * 4);
+    const landed = room.sim.vehicles.get(heli.id)!;
+    expect(landed.vy).toBeUndefined();
+    expect(landed.y).toBeCloseTo(WATER_LEVEL + deckTop(0, 67), 0);
+    const before = near(ship, landed);
+    send({ moveZ: -1 }, 2);
+    send({}, 30 * 20);
+    expect(ship.speed).toBeGreaterThan(0.5);
+    const after = room.sim.vehicles.get(heli.id)!;
+    const l = near(ship, after);
+    // Still where it landed on her deck, however far she's gone.
+    expect(Math.hypot(l.x - before.x, l.z - before.z)).toBeLessThan(0.2);
+    expect(Math.hypot(after.x - pad.x, after.z - pad.z)).toBeGreaterThan(5);
+  });
+});
+
+describe("the destroyer's flight deck", () => {
+  it('lets a pilot climb out of a helicopter on it onto her deck, not into the sea', () => {
+    const { room, a, ship, send } = aboard();
+    send({ buttons: Buttons.Use });
+    send({}, 5);
+    const heli = [...room.sim.vehicles.values()].find((v) => v.model === VehicleModel.Apache)!;
+    const pad = fromHull(ship, 0, 67);
+    room.sim.setVehicle({ ...heli, x: pad.x, z: pad.z, y: WATER_LEVEL + 6, vy: 0, yaw: ship.yaw, speed: 0, lateral: 0 });
+    send({}, 30 * 4);
+    // Beside it on the deck, then in and out again.
+    room.sim.setPlayer(a.id, { x: pad.x, y: WATER_LEVEL + deckTop(3.5, 67), z: pad.z + 3.5, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    send({}, 3);
+    send({ buttons: Buttons.Use });
+    send({}, 3);
+    expect(room.sim.players.get(a.id)!.vehicle).toBe(heli.id);
+    send({ buttons: Buttons.Use });
+    send({}, 15);
+    const p = room.sim.players.get(a.id)!;
+    expect(p.vehicle).toBe(0);
+    expect(onDeck(ship, p.x, p.y, p.z)).toBe(true);
+  });
+
+  it('keeps a walker from stepping off her side where the rail is', () => {
+    const { room, a, ship, send } = aboard();
+    send({ buttons: Buttons.Use });
+    send({}, 5);
+    // On her flight deck, walking to port (+Z here) for five seconds.
+    const at = fromHull(ship, 0, 64);
+    room.sim.setPlayer(a.id, { x: at.x, y: WATER_LEVEL + deckTop(0, 64), z: at.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    send({}, 3);
+    send({ moveZ: -1, yaw: ship.yaw + Math.PI / 2 }, 30 * 5);
+    const p = room.sim.players.get(a.id)!;
+    expect(onDeck(ship, p.x, p.y, p.z)).toBe(true);
+    expect(Math.abs(toHull(ship, p.x, p.z).x)).toBeGreaterThan(7);
   });
 });

@@ -31,7 +31,9 @@ describe('Zombie Survival progression', () => {
     const free = new Room(CITY, { peds: 0, armory: 'testing' });
     const p = free.addPlayer();
     expect(free.combat.arms.get(p.id)!.owned).toBe(LOADOUTS.testing.owned);
-    expect(free.combat.arms.get(p.id)!.reserve).toBeUndefined();
+    // Free Roam's testing kit reloads free (only the gun store's stock outside the kit has finite spare rounds).
+    expect(free.combat.finite(Weapon.Carbine)).toBe(false);
+    expect(free.combat.finite(Weapon.Sidearm)).toBe(false);
     // No free guns lying about in a zombie room.
     expect(setup().room.pickups.list().length).toBe(0);
   });

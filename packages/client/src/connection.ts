@@ -1,6 +1,6 @@
 import { serverOrigin } from './server-origin';
 import { storedAccessCode } from './access';
-import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type FishMarketStateMessage, type FishSale, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage } from '@game/shared';
+import { CloseCode, type GameMode, decode, encode, MessageType, PROTOCOL_VERSION, type HelloMessage, type BankStateMessage, type CasinoStateMessage, type InputCommand, type MarketStateMessage, type CourtStateMessage, type EstateStateMessage, type SnapshotMessage, type VolleyStateMessage, type SpearStateMessage, type RidesMessage, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type Look, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type FishMarketStateMessage, type FishSale, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage } from '@game/shared';
 
 export interface ConnectionEvents {
   onHello(playerId: number, tick: number, hello: HelloMessage): void;
@@ -21,6 +21,7 @@ export interface ConnectionEvents {
   onBounty?(message: BountyStateMessage): void;
   onSmuggleState?(message: SmuggleStateMessage): void;
   onGear?(state: GearStateMessage): void;
+  onGunStore?(state: GunStoreStateMessage): void;
   onDrink?(state: DrinkStateMessage): void;
   /** You died: who did it and with what (kill cam). */
   onDeath?(message: DeathMessage): void;
@@ -146,6 +147,11 @@ export class Connection {
     if (this.open) this.ws!.send(encode({ type: MessageType.GearAction, action, item }));
   }
 
+  /** A gun store request (gun-store.ts StoreAction on a catalogue item), numbered so the server serves it once. */
+  sendGunStore(action: number, item: number, seq: number): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.GunStoreAction, action, item, seq }));
+  }
+
   sendMarket(action: number, stall: number, item: number): void {
     if (this.open) this.ws!.send(encode({ type: MessageType.MarketAction, action, stall, item }));
   }
@@ -185,6 +191,7 @@ export class Connection {
     else if (message.type === MessageType.BountyState) this.events.onBounty?.(message);
     else if (message.type === MessageType.SmuggleState) this.events.onSmuggleState?.(message);
     else if (message.type === MessageType.GearState) this.events.onGear?.(message);
+    else if (message.type === MessageType.GunStoreState) this.events.onGunStore?.(message);
     else if (message.type === MessageType.DrinkState) this.events.onDrink?.(message);
     else if (message.type === MessageType.Death) this.events.onDeath?.(message);
     else if (message.type === MessageType.FishMarketState) this.events.onFishMarket?.(message);

@@ -6,7 +6,7 @@ import { CITY } from './city';
 import { CHANNEL, CROSSING_Z, HIGHWAY_WIDTH } from '../index';
 import { AIRPORT_RAMP_VIADUCTS } from './airport-interchange';
 import { CAY_FLATS, cayBankY, CAY_BANK_BOUNDS } from './cay-bank';
-import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayHeight, cayInland, cayNaturalHeight, cayOutline, landingLand, trailLength, TURTLE_ROCKS, type CayDef } from './cays';
+import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayGround, cayHeight, cayInland, cayNaturalHeight, cayOutline, landingLand, trailLength, TURTLE_ROCKS, type CayDef } from './cays';
 import { MANGROVE_OVERLOOK, mangroveCores } from './mangrove-key';
 import { turtleStoneBoxes } from './turtle-rocks';
 import { SUNBREAK_FLOOR_LOW } from './sunbreak';
@@ -205,6 +205,43 @@ describe('the tropical keys', () => {
         const [x, z] = e.axis === 'x' ? [mid, e.at + e.out * 0.3] : [e.at + e.out * 0.3, mid];
         expect(polygonDistance(isle.outline!, x, z) > 0, `${e.axis} ${e.at} ${e.from}..${e.to}`).toBe(true);
       }
+    }
+  });
+});
+
+describe('the keys’ ground with its inland distance capped', () => {
+  it('is exactly the ground worked out from the full distance, everywhere on and round every key', () => {
+    for (const c of CAYS) {
+      const o = cayOutline(c);
+      const [w, e] = [Math.min(...o.map((p) => p[0])) - 20, Math.max(...o.map((p) => p[0])) + 20];
+      const [n, s] = [Math.min(...o.map((p) => p[1])) - 20, Math.max(...o.map((p) => p[1])) + 20];
+      let inland = 0;
+      for (let x = w; x <= e; x += 3.7)
+        for (let z = n; z <= s; z += 3.7) {
+          const full = cayInland(c, x, z);
+          if (full > 40) inland++;
+          expect(cayHeight(c, x, z), `${c.name} ${x} ${z}`).toBe(cayGround(c, x, z, full));
+        }
+      // The test reaches deep inland, where the cap cuts the search short.
+      expect(inland, c.name).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('isle ground with the beach distance capped', () => {
+  it('is exactly the beach profile of the full distance, round every far island and key', async () => {
+    const { beachProfile, distanceOut, isleGroundY } = await import('../water');
+    const { gladesBedY } = await import('./glades-bank');
+    const { CITY_WITH_BASE } = await import('./military');
+    const lands = CITY_WITH_BASE.lands.filter((q) => q.outline);
+    expect(lands.length).toBeGreaterThan(3);
+    for (const l of lands) {
+      for (let x = l.west - 60; x <= l.east + 60; x += 9.1)
+        for (let z = l.north - 60; z <= l.south + 60; z += 9.1) {
+          const o = distanceOut(l, x, z);
+          const want = o > 0 || !l.relief ? Math.max(beachProfile(o), gladesBedY(x, z)) : l.relief(x, z);
+          expect(isleGroundY(l, x, z), `${l.name} ${x} ${z}`).toBe(want);
+        }
     }
   });
 });
