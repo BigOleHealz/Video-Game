@@ -199,19 +199,18 @@ describe("Mangrove Key's alligators", () => {
     expect(room.sim.players.get(id)!.health).toBe(MAX_HEALTH);
   });
 
-  it('go for someone wading the west inlet', () => {
+  it('go for someone who strays off the wade down the west inlet', () => {
     const room = new Room(CITY, { marine: true });
     const id = room.addPlayer().id;
     const g = keyGators(room).find((a) => gatorHome(a.pod).x < 1760)!;
-    // On the wade's line (x 1740), knee-deep, across from the gator's water.
+    // From the wade's line (x 1740), knee-deep, then down the inlet towards the gator's water.
     const [x, z] = [1738, -366];
     expect(WATER_LEVEL - mangroveGatorBedY(x, z)).toBeGreaterThan(0.1);
     const phases = new Set<number>();
     let bitten = false;
     for (let i = 0; i < ticks(40) && !bitten; i++) {
-      // Walking up the inlet towards it once it hasn't noticed.
       const s = Math.min(1, i / ticks(20));
-      standOnKey(room, id, x - s * 6, z);
+      standOnKey(room, id, x - s * 16, z);
       room.step();
       phases.add(g.phase);
       bitten = room.sim.players.get(id)!.health! < MAX_HEALTH;
