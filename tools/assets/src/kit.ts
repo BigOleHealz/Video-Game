@@ -346,6 +346,19 @@ const DEFS: Record<string, Def> = {
     },
   },
 
+  'ground-window-house': {
+    info: { kind: 'ground', w: W, h: G, windows: 1 },
+    make: (b) => {
+      // A home's picture window: wide, with a lower sill than a shop's side window (about 0.9 m once a house's tall
+      // storey stretches it) over a short plinth, so someone inside is seen from the street and can see out.
+      const hole = { x0: 0.4, x1: 2.6, y0: 0.7, y1: 2.5 };
+      b.wall('stucco', 0, W, 0, G, hole);
+      b.glazing(hole, 1);
+      b.sill(hole.x0, hole.x1, hole.y0);
+      b.box('tile', [0, 0, 0], [W, 0.35, 0.03], ['nz', 'ny']);
+    },
+  },
+
   'ground-garage-door': {
     info: { kind: 'ground', w: W, h: G, windows: 0 },
     make: (b) => {

@@ -47,7 +47,8 @@ function setup() {
   return { room, a, send, shoot };
 }
 
-const HOUSE = 'house-3';
+// House-1: house-3's street window has a sidewalk prop 7 m out that nudges the shooter off the line.
+const HOUSE = 'house-1';
 
 interface Window {
   id: number;
@@ -65,7 +66,7 @@ interface Window {
 /** Where a shooter stands `d` metres out from a point on the facade (negative: inside). */
 const out = (w: Window, x: number, z: number, d: number): [number, number] => [x + w.nx * d, z + w.nz * d];
 
-/** A ground-floor window of house-3 with wall all across its cell (no doorway beside it) and wall beside its glass. */
+/** A ground-floor window of house-1 with wall all across its cell (no doorway beside it) and wall beside its glass. */
 function window(room: Room): Window {
   const map = room.glass.map;
   for (const id of map.ids()) {
@@ -180,7 +181,8 @@ describe('shooting into and out of walk-in buildings', () => {
       if (gone) room.glass.hit(w.id, 1000);
       send({ yaw, pitch: 0.02, select: Weapon.Launcher, buttons: Buttons.Fire });
       let blasts = room.combat.takeBlasts();
-      for (let i = 0; i < 20 && !blasts.length; i++) {
+      // Long enough for one out of a street window to cross the street to whatever it meets there.
+      for (let i = 0; i < 120 && !blasts.length; i++) {
         send({ yaw, pitch: 0.02, select: Weapon.Launcher });
         blasts = room.combat.takeBlasts();
       }
