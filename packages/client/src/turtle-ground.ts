@@ -58,14 +58,14 @@ export function turtleGroundMaterial(
   const weathered = smoothstep(0.05, 0.6, patch.mul(0.7).add(n1.mul(0.5)));
   const fresh = cream.mul(lum.mul(1.9).add(0.52)).mul(macro.mul(0.12).add(1));
   const faces = mix(fresh, vec3(fresh.dot(vec3(0.3, 0.55, 0.15))).mul(vec3(0.8, 0.765, 0.7)), weathered.mul(0.8));
-  const hollow = mix(vec3(0.3, 0.205, 0.105), vec3(0.075, 0.062, 0.046), smoothstep(-0.3, 0.45, n2.add(patch.mul(0.6)))).mul(lum.mul(1.5).add(0.78));
+  const hollow = mix(vec3(0.3, 0.205, 0.105), vec3(0.13, 0.112, 0.088), smoothstep(-0.1, 0.6, n2.add(patch.mul(0.6)))).mul(lum.mul(1.5).add(0.78));
   const dry = mix(hollow, faces, faceMask);
   // The spray zone's black crust (cyanobacteria) in a band along the coast, a metre or two above the water and ragged by
   // the noise: there the faces go dark grey and the pits black; a little higher, only the pits have blackened.
   const sprayY = positionWorld.y.add(n2.mul(0.35)).add(n1.mul(0.45));
   const spray = smoothstep(WATER_LEVEL + 2.1, WATER_LEVEL + 1.0, sprayY);
   const crust = mix(vec3(0.03, 0.027, 0.022), vec3(0.135, 0.12, 0.1).mul(lum.mul(1.4).add(0.6)), faceMask.mul(faceMask));
-  const pitCrust = smoothstep(WATER_LEVEL + 3.0, WATER_LEVEL + 1.8, sprayY).mul(float(1).sub(faceMask)).mul(0.65);
+  const pitCrust = smoothstep(WATER_LEVEL + 2.5, WATER_LEVEL + 1.7, sprayY).mul(float(1).sub(faceMask)).mul(0.65);
   const rock = mix(dry, crust, spray.max(pitCrust)).mul(n1.mul(0.05).add(1));
   const relief = texture(placeholders.normal, p.div(2.0));
 

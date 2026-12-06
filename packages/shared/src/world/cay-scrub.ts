@@ -211,7 +211,7 @@ export function* cayScrubBuild(c: CayDef): Generator<void, CayScrubPlan> {
       if (!cayClearOf(c, px, pz, CAY_TRAIL_CLEAR)) continue;
       // Lower and smaller toward the windward shore and on the rock; bigger in the hollows.
       const shelter = Math.min(1, inland / 25);
-      const s = 0.42 + 0.28 * shelter + next() * 0.22;
+      const s = (0.42 + 0.28 * shelter + next() * 0.22) * (c.barren ? BARREN_GROW : 1);
       const yaw = next() * Math.PI * 2;
       const kind = Math.floor(next() * 4);
       scrub.push({
@@ -260,7 +260,9 @@ const CORE = 0.25;
 /** Feet this far under a thicket's base still count (it stands a little into the ground, on slopes more). */
 const BELOW = 0.6;
 /** How a bare, wind-scoured key prunes its thickets: low and wide by the salt wind (the client draws the same). */
-export const BARREN_SQUAT = 0.76;
+export const BARREN_SQUAT = 0.88;
+/** On a barren key the few thickets there are grow into fuller, merging clumps in the hollows (not lone tufts on the rock). */
+export const BARREN_GROW = 1.35;
 
 /** A thicket's footprint radius and height (m) at its scale on its key: what slows a walker. */
 export function scrubFootprint(c: CayDef, p: ScrubPlace): { r: number; h: number } {
