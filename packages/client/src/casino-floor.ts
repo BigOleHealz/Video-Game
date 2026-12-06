@@ -54,7 +54,7 @@ export class CasinoFloor {
     const k = materials(m);
     const b = new MergeBuilder();
     const damask = m.surface('velvet', 0x5a1420, { color: 0xb03040, roughness: 0.5, normalScale: 0.6 });
-    const carpet = m.relief('carpet', carpetTexture({ ground: '#0e1830', field: '#43101c', accent: '#c9a04c', line: '#6b5428', dot: '#ecd08a' }, 1.4, 8), { roughness: 0.95, normalScale: 0.8 });
+    const carpet = m.relief('carpet', carpetTexture({ ground: '#0e1830', field: '#43101c', accent: '#b8903f', line: '#6b5428', dot: '#d8bc78' }, 0.95, 8), { roughness: 0.95, normalScale: 0.8 });
     const polished = m.surface('marble-white', 0xece6da, { roughness: 0.08 });
     const onyx = m.surface('onyx', 0xe0a050, { color: 0xffc070, roughness: 0.15, emissive: 0xff8a28, emissiveIntensity: 3.2, backlit: true });
     const glow = m.plain(0xffd8a0, { roughness: 0.4, emissive: 0xffa040, emissiveIntensity: 2.5 });

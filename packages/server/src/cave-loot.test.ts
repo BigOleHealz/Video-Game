@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CAVE_LOOT_REFRESH_TICKS, CAVE_NODES, CITY, createRng, initPhysics, MoveMode, Simulation, STASH_SPOT, SWIM_DRAFT, TREASURE_VALUES, TreasureKind, sunbreakCache, sunbreakLayout } from '@game/shared';
+import { CAVE_LOOT_REFRESH_TICKS, CAVE_NODES, CITY, createRng, initPhysics, MoveMode, Simulation, STASH_SPOT, SWIM_DRAFT, TREASURE_VALUES, TreasureKind, sunbreakCache, sunbreakFinds, sunbreakLayout } from '@game/shared';
 import { CaveLoot } from './cave-loot';
 
 beforeAll(async () => {
@@ -51,8 +51,8 @@ describe("the Sunbreak Caves' scavenger cache", () => {
     // The cache's alcove, deep in the labyrinth.
     const layout = sunbreakLayout();
     const room = layout.nodes[layout.cacheNode]!;
-    const sent = loot.near(1, room.x, room.floor + SWIM_DRAFT, room.z, 0);
-    expect(sent.map((t) => t.kind)).toEqual([TreasureKind.ScavengerCache]);
+    const sent = loot.near(1, room.x, room.floor + SWIM_DRAFT, room.z, 0).filter((t) => t.kind === TreasureKind.ScavengerCache);
+    expect(sent).toHaveLength(1);
     const cache = sent[0]!;
     expect(Math.hypot(cache.x - sunbreakCache().x, cache.z - sunbreakCache().z)).toBeLessThan(0.01);
     expect(loot.near(1, 0, 0, 0, 0)).toEqual([]);
@@ -64,10 +64,39 @@ describe("the Sunbreak Caves' scavenger cache", () => {
     loot.step(10);
     loot.step(11);
     expect(paid).toEqual([{ id: 1, amount: TREASURE_VALUES[TreasureKind.ScavengerCache] }]);
-    expect(loot.near(1, room.x, room.floor + SWIM_DRAFT, room.z, 12)).toEqual([]);
-    expect(loot.near(2, room.x, room.floor + SWIM_DRAFT, room.z, 12)).toHaveLength(1);
+    const caches = (pid: number) => loot.near(pid, room.x, room.floor + SWIM_DRAFT, room.z, 12).filter((t) => t.kind === TreasureKind.ScavengerCache);
+    expect(caches(1)).toEqual([]);
+    expect(caches(2)).toHaveLength(1);
     loot.step(10 + CAVE_LOOT_REFRESH_TICKS);
     expect(paid).toHaveLength(2);
+    sim.dispose();
+  });
+});
+
+describe("the Sunbreak Caves' finds", () => {
+  it('pays a walker at a dry find and a diver at a drowned one, each once per refresh, and sends them only nearby', () => {
+    const sim = new Simulation(CITY);
+    const paid: { id: number; amount: number }[] = [];
+    const loot = new CaveLoot(sim, createRng(3), { give: (id, amount) => paid.push({ id, amount }), giveWeapon: () => true });
+    const dry = sunbreakFinds().find((f) => !f.drowned)!;
+    const wet = sunbreakFinds().find((f) => f.drowned)!;
+    expect(sunbreakFinds().filter((f) => !f.drowned).length).toBeGreaterThanOrEqual(4);
+    expect(sunbreakFinds().filter((f) => f.drowned).length).toBeGreaterThanOrEqual(3);
+    // Sent to someone in its part of the labyrinth, not to someone across the key.
+    expect(loot.near(1, dry.x + 3, dry.y + 0.1, dry.z, 0).some((t) => t.kind === TreasureKind.CaveFind && Math.hypot(t.x - dry.x, t.z - dry.z) < 0.01)).toBe(true);
+    expect(loot.near(1, 0, 0, 0, 0)).toEqual([]);
+    // A walker beside the dry one, a diver beside the drowned one.
+    sim.setPlayer(1, { x: dry.x + 0.6, y: dry.y, z: dry.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    sim.setPlayer(2, { x: wet.x, y: wet.y + 0.6 - SWIM_DRAFT, z: wet.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, mode: MoveMode.Swim });
+    loot.step(10);
+    loot.step(11);
+    expect(paid).toEqual([
+      { id: 1, amount: TREASURE_VALUES[TreasureKind.CaveFind] },
+      { id: 2, amount: TREASURE_VALUES[TreasureKind.CaveFind] },
+    ]);
+    expect(loot.near(2, wet.x, wet.y + 1, wet.z, 12).some((t) => Math.hypot(t.x - wet.x, t.z - wet.z) < 0.01)).toBe(false);
+    loot.step(10 + CAVE_LOOT_REFRESH_TICKS);
+    expect(paid).toHaveLength(4);
     sim.dispose();
   });
 });

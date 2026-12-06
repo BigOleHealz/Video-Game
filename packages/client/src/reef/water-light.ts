@@ -13,6 +13,17 @@ type FloatNode = THREE.Node<'float'>;
  * brightest in the shallows.
  */
 
+/**
+ * How much sun there is to focus (1 by day, a moonlit trace at night). Caustics are sunlight; without this the
+ * shallows' sand and reefs glowed with a bright daytime web under a night sky, and the water over them read turquoise.
+ * The frame loop sets it from the day's darkness (setCausticSun).
+ */
+const CAUSTIC_SUN = uniform(1);
+/** Sets the caustics' sunlight from how dark it is (0 day .. 1 night). */
+export function setCausticSun(night: number): void {
+  CAUSTIC_SUN.value = 1 - 0.94 * Math.min(1, Math.max(0, night));
+}
+
 /** Per-channel absorption of down-welling light, per metre (coastal water: red goes fast, blue lasts). */
 const ABSORB = vec3(0.22, 0.07, 0.05);
 /** Out in the open ocean past the plateau (clear blue water): the blues and greens carry on down the drop-off. */
@@ -30,18 +41,12 @@ export function throughWater(color: Vec3Node): Vec3Node {
  * The caustic web at this point, 0..1-ish: the bright ridges of two drifting noise fields multiplied together, so
  * they break into the cells real caustics make. Fainter with depth (the focus blurs out).
  */
-/**
- * How much sun there is to focus (1 by day, 0 at night), set once a frame from the world's clock: caustics are
- * sunlight, and without it the bed's web (tea-amber in Mangrove Key's creeks) glowed on in the dark.
- */
-export const causticSun = uniform(1);
-
 export function caustics(scale = 1): FloatNode {
   const p = positionWorld.xz;
   const web = (s: number, k: number) => pow(float(1).sub(abs(mx_noise_float(vec2(p.x.mul(s * scale).add(time.mul(0.25 * k)), p.y.mul(s * scale).sub(time.mul(0.18 * k)))))), 10);
   // (A faint web lingers on the bay floor; down the drop-off it's gone by 30 m.)
   const fade = float(1).sub(depthBelow().div(14)).clamp(0.12, 1).mul(float(1).sub(depthBelow().sub(14).div(16)).clamp(0, 1));
-  return web(0.45, 1).mul(web(0.62, -1.3)).mul(fade).mul(causticSun);
+  return web(0.45, 1).mul(web(0.62, -1.3)).mul(fade).mul(CAUSTIC_SUN);
 }
 
 /** The caustics' colour: sunlight after the water above has taken its share. */

@@ -21,10 +21,12 @@ describe('GitHub builds', () => {
     expect((calls[0]!.init.headers as Record<string, string>).authorization).toBe('Bearer ghp_x');
     const body = JSON.parse(String(calls[0]!.init.body)) as { ref: string; inputs: Record<string, string> };
     expect(body.ref).toBe('main');
-    expect(body.inputs).toMatchObject({ request_id: REQUEST, run_key: runKey, tier: 'medium', budget_usd: '8.00', max_turns: '150', timeout_minutes: '60', requester: 'Player_1' });
+    expect(body.inputs).toMatchObject({ request_id: REQUEST, run_key: runKey, tier: 'medium', budget_usd: '8.00', max_turns: '150', timeout_minutes: '60', requester: 'Player_1', auto: '0' });
     expect(Buffer.from(body.inputs.spec_b64!, 'base64').toString('utf8')).toBe(JOB.spec);
-    expect(Object.keys(body.inputs)).toHaveLength(8);
+    expect(Object.keys(body.inputs)).toHaveLength(9);
     expect(builds.prUrl(12)).toBe('https://github.com/Owner/Repo/pull/12');
+    await builds.start({ ...JOB, auto: true });
+    expect((JSON.parse(String(calls.at(-1)?.init.body)) as { inputs: Record<string, string> }).inputs.auto).toBe('1');
   });
 
   it('throws when GitHub refuses, so the request stays queued', async () => {
