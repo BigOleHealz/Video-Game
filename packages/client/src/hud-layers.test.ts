@@ -10,7 +10,7 @@ const z = (file: string, selector: string): number => {
 
 describe('phone HUD layers', () => {
   it('keeps the WEAPONS chip under the settings menu and Controls screen', () => {
-    const chip = z('./holster-ui.ts', '.hs-chip');
+    const chip = z('./weapon-select-ui.ts', '.ws-chip');
     expect(chip).toBeLessThan(z('./settings-menu.ts', '.sm'));
     expect(chip).toBeLessThan(z('./controls-screen.ts', '.cs'));
   });

@@ -1061,7 +1061,11 @@ export class Marine {
     const seconds = tick * TICK_DT;
     const way = h.pod % 2 ? 1 : -1;
     const around = Math.atan2(h.x - site.x, h.z - site.z) + way * 0.4;
-    const radius = site.radius * (0.85 + 0.25 * Math.sin(seconds * 0.04 + h.pod * 1.7)) + 5 + h.slotX;
+    let radius = site.radius * (0.85 + 0.25 * Math.sin(seconds * 0.04 + h.pod * 1.7)) + 5 + h.slotX;
+    // Not out into the shallows (a reef near the quays): a loop point too shallow to swim to holds the school on the
+    // edge of the depth it keeps to, turning back and forth for good. Pulled in towards the site until it's deep enough.
+    const minDepth = SPECIES[Species.Hammerhead].minDepth + 0.5;
+    while (radius > 6 && !openWater(this.lands, site.x + Math.sin(around) * radius, site.z + Math.cos(around) * radius, minDepth, 3)) radius -= 3;
     const gx = site.x + Math.sin(around) * radius;
     const gz = site.z + Math.cos(around) * radius;
     const floor = WATER_LEVEL - seabedY(this.lands, gx, gz);

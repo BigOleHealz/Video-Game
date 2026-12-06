@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { abs, float, hash, instanceIndex, mix, normalViewGeometry, positionLocal, positionViewDirection, smoothstep, texture, time, uv, vec3 } from 'three/tsl';
-import { GLADE_DOMES, GLADE_HAMMOCK_LANDS, gladesBedY, gladeZoneAt, GladeZone, isleField, isleFieldAt, WATER_LEVEL, type Land } from '@game/shared';
+import { GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, gladesBedY, gladeZoneAt, GladeZone, isleField, isleFieldAt, nearGladeWorks, WATER_LEVEL, type Land } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
 import { barkMaterial, crownMaterial, massNormal, MANGROVE_CROWN_MODEL, MANGROVE_MODEL } from './mangrove-key-view';
@@ -82,8 +82,11 @@ function domeDepth(x: number, z: number): number {
   return best;
 }
 
+/** The hammocks and the shell mound: where the hardwoods and palms grow. */
+const TREE_LANDS: readonly Land[] = [...GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND];
+
 function hammockAt(x: number, z: number): { land: Land; h: number } | null {
-  for (const land of GLADE_HAMMOCK_LANDS) {
+  for (const land of TREE_LANDS) {
     if (x < land.west || x > land.east || z < land.north || z > land.south) continue;
     const h = isleFieldAt(isleField(land), x, z);
     if (h !== undefined && h > WATER_LEVEL + 0.25) return { land, h };
@@ -166,6 +169,8 @@ function kinds(tier: Tier): Kind[] {
       plant: (x, z, r) => {
         const h = hammockAt(x, z);
         if (!h || r() < 0.2) return null;
+        // The mound's top is the station's mown clearing: hardwoods round its slopes, a rare one up top.
+        if (h.land === GLADE_MOUND_LAND && h.h > 3.0 && r() < 0.9) return null;
         return { y: h.h - 0.15, scale: 1.25 + 0.5 * r() };
       },
     },
@@ -181,6 +186,7 @@ function kinds(tier: Tier): Kind[] {
       plant: (x, z, r) => {
         const h = hammockAt(x, z);
         if (!h || r() < 0.55) return null;
+        if (h.land === GLADE_MOUND_LAND && h.h > 3.0 && r() < 0.7) return null;
         return { y: h.h - 0.2, scale: 0.8 + 0.3 * r() };
       },
     },
@@ -202,6 +208,12 @@ interface KindState {
   rings: RingDraw[];
   ready: boolean;
 }
+
+/**
+ * How far past the furthest ring the models start loading (m): about 10 s of a fast boat, so they are in by the time the
+ * island's edge is in reach.
+ */
+const LOAD_LEAD = 400;
 
 /** The island's box (plants only grow inside it). */
 const BOX = { west: 780, east: 2250, north: -3010, south: -960 } as const;
@@ -260,6 +272,7 @@ export class GladesFlora {
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly maxReach: number;
   private disposed = false;
+  private loading = false;
   private dirty = true;
   /** Plants drawn last rebuild, by kind and ring (tests, the perf report). */
   readonly drawn: Record<string, number[]> = {};
@@ -271,6 +284,19 @@ export class GladesFlora {
     this.group.name = 'glades-flora';
     this.kinds = kinds(tier).map((kind, index) => ({ kind, index, rings: kind.rings.map((ring) => ({ ring, parts: [], list: [] })), ready: false }));
     this.maxReach = Math.max(...this.kinds.map((k) => k.kind.rings[k.kind.rings.length - 1]!.reach));
+  }
+
+  /**
+   * Starts loading the plants' models (about 2 MB: sawgrass, cypress, oak, the red mangrove) once the camera comes within
+   * LOAD_LEAD of the furthest ring round the island. They were loaded at start, which put them in every player's first
+   * download (the 15 MB budget) though the island is over a kilometre from the city.
+   */
+  private loadNear(eye: THREE.Vector3): void {
+    if (this.loading) return;
+    const dx = Math.max(BOX.west - eye.x, 0, eye.x - BOX.east);
+    const dz = Math.max(BOX.north - eye.z, 0, eye.z - BOX.south);
+    if (Math.hypot(dx, dz) > this.maxReach + LOAD_LEAD) return;
+    this.loading = true;
     for (const k of this.kinds) void this.load(k);
   }
 
@@ -366,7 +392,8 @@ export class GladesFlora {
           const x = x0 + (a + 0.15 + 0.7 * r()) * sp;
           const z = z0 + (b + 0.15 + 0.7 * r()) * sp;
           const p = k.kind.plant(x, z, r);
-          if (p) list.push(x, p.y, z, r() * Math.PI * 2, p.scale);
+          // Nothing grows through the boardwalk, the tower, the station or the dock.
+          if (p && !nearGladeWorks(x, z, k.kind.radius * 0.5 + 0.6)) list.push(x, p.y, z, r() * Math.PI * 2, p.scale);
         }
       }
       out.push(list.length ? new Float32Array(list) : null);
@@ -398,6 +425,7 @@ export class GladesFlora {
   /** Once a frame. */
   update(camera: THREE.Camera): void {
     const eye = camera.position;
+    this.loadNear(eye);
     const near = eye.x > BOX.west - this.maxReach && eye.x < BOX.east + this.maxReach && eye.z > BOX.north - this.maxReach && eye.z < BOX.south + this.maxReach;
     this.group.visible = near;
     if (!near) return;
