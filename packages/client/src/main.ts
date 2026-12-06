@@ -5,7 +5,7 @@ import { releaseClone } from './release';
 import { CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountAim, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { gladeInland } from '@game/shared';
-import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
+import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look, atBeachClub, beachGround } from '@game/shared';
 import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
@@ -175,7 +175,7 @@ import { CameraCollision, HIDE_BODY_WITHIN, seabedClearance, withCaveStone, type
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, policeFleetIndex, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
-import { GUARD_CAST, PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
+import { GUARD_CAST, POLICE_CAST, PedestrianView, tierCast, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { AircraftPanel, type AircraftKind } from './aircraft-controls';
@@ -386,14 +386,19 @@ const HAND_OVER_HOLD = 2.5;
 /**
  * Who does what while a hold-up's hostages are down. The bank's people are server pedestrians (ids from BANK_PED_ID_BASE,
  * see shared/bank/geometry.ts), so they can be shot like anyone; the staff stand with their hands up (the tellers behind
- * the counter, the guard, the manager, who hands the keycard over when it is taken), and the customers cower with their
- * hands over their heads. Everyone else stands normally.
+ * the counter and the manager, who hands the keycard over when it is taken), the guard kneels with their hands up, and the
+ * customers kneel or cower with their hands over their heads. Everyone else stands normally.
  */
 function bankAct(id: number, down: boolean, handingOver: boolean): PedAct | null {
   const i = bankPersonIndex(id);
   if (i < 0 || !down) return null;
   if (i === BANK_MANAGER_INDEX && handingOver) return 'handOver';
-  return BANK_PEOPLE[i]!.role === 'customer' ? 'cower' : 'handsUp';
+  const role = BANK_PEOPLE[i]!.role;
+  // The guard and every other customer go down on their knees with their hands up; the tellers stay standing behind
+  // the counter (on their knees they'd vanish behind it), and the manager stays up to hand the keycard over.
+  if (role === 'guard') return 'kneel';
+  if (role === 'customer') return i % 2 === 0 ? 'kneel' : 'cower';
+  return 'handsUp';
 }
 
 /** Club Lucero's room as the camera sees it (as the bank's). */
@@ -1486,12 +1491,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
   /** People's LOD: Low draws the one with half-size textures (the same mesh as Medium's). */
   const personLod = profile.tier === 'high' ? 0 : profile.tier === 'low' ? 2 : 1;
-  const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
+  const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 25 : 10;
   // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
   const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
   const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low', profile.cardShadows);
   pedView.venueLight = async () => ({ env: await interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV });
   pedView.infectedShadows = profile.tier !== 'low';
+  // Passers-by dress for where they first appear: no sunglasses or hats under a roof, holiday colours by the sand.
+  pedView.accessories = profile.tier !== 'low';
+  pedView.setting = (x, z) => {
+    if (layout.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2)) return 'indoors';
+    const sandy = atBeachClub(x, 0, z) || [[0, 0], [25, 0], [-25, 0], [0, 25], [0, -25]].some(([dx, dz]) => beachGround(layout.lands, x + dx!, z + dz!) !== undefined);
+    return sandy ? 'beach' : 'street';
+  };
   world.scene.add(pedView.group);
   // Dogs on their walkers' leashes: the nearest few, the model loading with the first one in range.
   const dogView = new DogsView(haveAssets ? assets : null, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6, profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60, profile.tier === 'high' ? 0 : 1, profile.tier !== 'low', renderer, world.scene, camera);
@@ -3472,7 +3484,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     trafficWorst: () => {
       if (!Number.isFinite(profile.maxCars) || !haveAssets) return Infinity;
       const heaviest = (models: string[], lod: number) => Math.max(0, ...models.map((m) => assets.triangles(m, lod)));
-      const people = [...PED_CAST.slice(0, pedCast), ...POLICE_CAST].map((c) => c.model);
+      const people = [...tierCast(pedCast), ...POLICE_CAST].map((c) => c.model);
       const characterLod = personLod;
       const cars = profile.maxCars * heaviest(stylesFor(profile.carStyles).map((st) => st.model), profile.carLod) * 2;
       return cars + pedLimit * heaviest(people, characterLod) * 2 + driverLimit * heaviest(people, characterLod);

@@ -528,6 +528,10 @@ civilian-32.glb  male-adult-10       (player body)
 civilian-33.glb  male-adult-15       (player body: Hasidic, rebuilt by tools/rig/hasidic.py with a new coat, beard, peyos and tzitzit)
 civilian-34.glb  security-male-01    (cash truck guards: repainted in the fictional Bayvault uniform, navy BV shoulder patches, chest tab and back print)
 civilian-35.glb  security-female-01  (cash truck guards: vest recoloured grey, navy cap, Bayvault prints in place of SECURITY)
+civilian-36.glb  female-adult-10     (street cast)
+civilian-37.glb  male-adult-18       (street cast)
+civilian-38.glb  male-adult-17       (street cast)
+civilian-39.glb  business-male-02    (street cast)
 
 Pinewatch fitted these assets to its pedestrian animation rig for real-time rendering.
 
@@ -1718,7 +1722,12 @@ Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://git
 ## animations/rocketbox/female-hostage and male-hostage (CMU Graphics Lab Motion Capture Database)
 
 The bank hold-up's clips, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: hands up, from subject 13, take 13_10 ("jump up to grab, reach for, tiptoe"); cowering with the hands over the head, from subject 77, take 77_09 ("duck to avoid flying object"); and the manager handing the vault keycard over, from subject 80, take 80_06 ("paying for something"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
-Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/013/13_10.bvh`, `data/077/77_09.bvh`, `data/080/80_06.bvh`).
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/013/13_10.bvh`, `data/077/77_09.bvh`, `data/080/80_06.bvh`, `data/023/23_03.bvh`). The kneel is from subject 23, take 23_03 ("A sits, holds face in hands; B kneels, comforts A", subject B).
+
+## animations/rocketbox/female-idles and male-idles (CMU Graphics Lab Motion Capture Database)
+
+The street crowd's idles, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: subject 40, take 40_11 ("wait for bus", 22.6 to 32.6 s), subject 140, take 140_07 ("Idle", 1.9 to 5.9 s), subject 139, take 139_02 ("Shifting Weight", 2.9 to 6.9 s) and subject 113, take 113_21 ("Standing Still", 0.5 to 10.5 s). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/040/40_11.bvh`, `data/140/140_07.bvh`, `data/139/139_02.bvh`, `data/113/113_21.bvh`). Retargeted onto the Rocketbox Bip01 rigs, in place, by `tools/rig/rocketbox.py clips` (see tools/rig/README.md).
 
 ## props/estate/chandelier-grand, props/estate/chandelier-crystal
 
