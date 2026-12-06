@@ -120,6 +120,19 @@ class Builder {
       }
     }
     const row = radial + 1;
+    // A rounded cap over the start: an open ring showed as a pale hollow where a fork leg or drop root began.
+    {
+      const t0 = tangents[0]!;
+      const tip = add(s.points[0]!, t0, -s.radii[0]! * 0.6);
+      const k = Math.min(1, Math.max(0, (tip[1] - MUD_LOW) / (MUD_HIGH - MUD_LOW)));
+      const shade = MUD_DARK + (1 - MUD_DARK) * k * k * (3 - 2 * k);
+      const c = this.pos.length / 3;
+      this.pos.push(...tip);
+      this.nor.push(-t0[0], -t0[1], -t0[2]);
+      this.uv.push(0.5, 0);
+      this.col.push(shade, shade, shade);
+      for (let j = 0; j < radial; j++) this.idx.push(c, base + j + 1, base + j);
+    }
     for (let i = 0; i < n - 1; i++) {
       for (let j = 0; j < radial; j++) {
         const a = base + i * row + j;
@@ -187,15 +200,17 @@ export function buildRoots(o: RootOptions): RootMesh {
   {
     const points: V3[] = [];
     const radii: number[] = [];
-    // Closed under the foot: a cone into the root crown.
-    points.push(add(foot, [0, -0.12, 0]));
-    radii.push(cut.radius * 0.5);
+    // Closed under the foot: rounded off into the root crown, not a faceted cone hanging in the air.
+    for (const [drop, r] of [[0.16, 0.38], [0.11, 0.72], [0.05, 0.93]] as const) {
+      points.push(add(foot, [0, -drop, 0]));
+      radii.push(cut.radius * r * 1.22);
+    }
     for (let i = 0; i <= 8; i++) {
       const h = foot[1] + ((top[1] - foot[1]) * i) / 8;
       points.push(trunkAt(h));
       radii.push(trunkR(h));
     }
-    b.tube({ points, radii }, radial + 3);
+    b.tube({ points, radii }, radial + 6);
   }
   // Primary prop roots: leaving the trunk all round, from just over its foot to well up it; the higher a root leaves,
   // the further out it lands. Each arches out and up a little, then turns down and plunges nearly straight into the mud.
@@ -242,6 +257,26 @@ export function buildRoots(o: RootOptions): RootMesh {
       const q1 = add(add(f, [Math.cos(a3), 0, Math.sin(a3)], out * 0.4), [0, 1, 0], 0.18);
       const q2 = add(e, [0, 1, 0], 0.3);
       b.tube(strand(rand, f, q1, q2, e, Math.max(5, Math.round(o.along * 0.5)), s.radii[i]! * 0.75, 0.025, 0.012), small);
+    }
+  }
+  // The foot's own short legs: a few stout roots leaving the very bottom of the trunk and splaying steeply into the
+  // mud, so the trunk divides into its roots rather than stopping in the air over them. (Their own stream: the rest of
+  // the tree keeps its shape.)
+  {
+    const r2 = rng(o.seed ^ 0xf007);
+    const legs = 5;
+    const spin = r2() * Math.PI * 2;
+    for (let k = 0; k < legs; k++) {
+      const a = spin + (k / legs) * Math.PI * 2 + (r2() - 0.5) * 0.6;
+      const dir: V3 = [Math.cos(a), 0, Math.sin(a)];
+      const h = foot[1] - 0.02 + r2() * 0.12;
+      const c = trunkAt(h);
+      const p0 = add(c, dir, trunkR(h) * 0.35);
+      const reach = 0.45 + r2() * 0.4;
+      const p3: V3 = [c[0] + dir[0] * reach, -BURY, c[2] + dir[2] * reach];
+      const p1 = add(p0, dir, reach * 0.35);
+      const p2 = add(p3, [0, 1, 0], 0.35 + r2() * 0.15);
+      b.tube(strand(r2, p0, p1, p2, p3, Math.max(6, Math.round(o.along * 0.5)), cut.radius * (0.42 + r2() * 0.1), 0.04, 0.015), small);
     }
   }
   // Drop roots: from the lower branches nearly straight down, the last stretch splitting into two legs.
