@@ -67,6 +67,7 @@ import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/ca
 import { heightAt } from './water/waves';
 import { VenueProps } from './venue-props';
 import { buildCity, ChunkSkin, INTERIOR_RANGE, Kit } from './kit/kit-view';
+import { FarCity } from './kit/far-city';
 import { SkinStore } from './kit/skin-store';
 import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
 import { GlassView, paneWallChunks } from './glass-view';
@@ -632,6 +633,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   farLayers.add(skyline.mesh);
   disposers.push(() => skyline.dispose(), () => smallCull.dispose(), () => farLayers.dispose());
   let streamer: CellStreamer | null = null;
+  /** The kit buildings in cells the streamer hasn't loaded, as shell boxes (kit/far-city.ts), and when it last matched. */
+  let farCity: { city: FarCity; hidden: (id: string) => boolean } | null = null;
+  let farSeen = -1;
   /** Rebuilds the cells whose towers were damaged or rebuilt since the last call (set up with the kit). */
   let reloadCells = (): void => {};
   let skinStore: SkinStore | null = null;
@@ -771,6 +775,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     streamer.update(layout.spawn.x, layout.spawn.z);
     streamer.settle();
     world.scene.add(streamer.group);
+    // What the cells draw (the kit city's buildings and the walk-ins' shells), past the draw distance: a tower there is
+    // still on the skyline, under its sign (#905). A damaged one isn't drawn whole there.
+    const far = new FarCity(layout, layout.buildings.filter((b) => {
+      const d = destructibleById.get(b.id);
+      return !b.open && !b.bespoke && !(d && ownDrawn(d));
+    }), kit.shellMaterial());
+    farCity = { city: far, hidden: (id) => {
+      const d = destructibleById.get(id);
+      return !!d && sim.destruction.downIn(d) > 0;
+    } };
+    world.scene.add(far.mesh);
+    destructionView.addSkin({ refresh: () => { farSeen = -1; } });
+    disposers.push(() => far.dispose());
     const growth = new MarineGrowth(haveAssets ? assets : null, profile.tier === 'low' ? 512 : 1024);
     marineGrowth = growth;
     disposers.push(() => growth.dispose());
@@ -3856,6 +3873,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get walkIns() { return sim.destruction.buildings.map((b) => ({ id: b.id, index: b.index, x: b.footprint.x, z: b.footprint.z, w: b.footprint.w, d: b.footprint.d, h: b.footprint.h, doors: b.plan.doors, rooms: b.plan.rooms.length, furniture: b.plan.furniture.length, chunks: b.count, down: sim.destruction.downIn(b) })); },
     get skins() { return skins.size; },
     /** The towers (destructible upper floors): how much of each is down, and whether its cell draws it chunked. */
+    /** Buildings the far city draws as shell boxes now (their cells not loaded, kit/far-city.ts). */
+    get farBuildings() { return farCity?.city.drawn ?? 0; },
     get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms, skins: skinStore ? { ...skinStore.counts, ...skinStore.cached } : null }; },
     breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); refreshDoorGlass(); return ids.length; },
     /** A round landing at a point, on this client only (screenshots): a hole if it's on a standing pane. */
@@ -5422,6 +5441,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Laid, the mortar's spotter looks out to 320 m: the cells stream round the middle of the line of fire.
     else if (mortarAimer.laid) streamer?.update((target.x + mortarAimer.spot.x) / 2, (target.z + mortarAimer.spot.z) / 2);
     else streamer?.update(target.x, target.z);
+    if (farCity && streamer && streamer.version !== farSeen) {
+      farSeen = streamer.version;
+      const loaded = streamer;
+      farCity.city.update((cx, cz) => loaded.has(cx, cz), farCity.hidden);
+    }
     for (const s of skins) s.view(camera.position.x, camera.position.y, camera.position.z);
     venueProps?.view(camera.position.x, camera.position.z);
     {
