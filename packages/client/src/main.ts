@@ -6387,7 +6387,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       zombieUi.frame(estimatedTick);
       raceUi.frame(estimatedTick);
       zombieUi.shopFrame(predictor.state.x, predictor.state.z, !car && !predictor.state.down, selfSnap?.owned ?? 0, selfSnap?.weapon ?? 0);
-      storeUi.frame(predictor.state.x, predictor.state.y, predictor.state.z, !car && !predictor.state.down, selfSnap?.health ?? 0, selfSnap?.cash ?? 0, selfSnap?.owned ?? 0);
+      if (selfSnap) storeUi.frame(predictor.state.x, predictor.state.y, predictor.state.z, !car && !predictor.state.down, selfSnap.health, selfSnap.cash ?? 0, selfSnap.owned ?? 0);
     }
     frame.setNight(world.night);
     lamps.update(target);

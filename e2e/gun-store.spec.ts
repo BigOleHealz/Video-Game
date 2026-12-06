@@ -8,7 +8,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 // gun store's counter in Ocean Deco, facing the display cases. The clerk is posted regardless of PEDS.
 const PORT = 8874;
 const SERVER = `http://127.0.0.1:${PORT}`;
-const COUNTER = { x: -17.2, z: -199.1, yaw: Math.PI / 2 };
+const COUNTER = { x: -17.2, z: -202.4, yaw: Math.PI / 2 };
 let server: ChildProcess | undefined;
 
 test.beforeAll(async () => {

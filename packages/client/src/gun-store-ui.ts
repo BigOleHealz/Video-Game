@@ -355,10 +355,11 @@ export class GunStoreUi {
 
   private render(): void {
     const cards = storeCards(this.view);
-    const key = `${this.tab}|${this.view.cash}|${this.view.owned}|${this.state?.armor}|${this.state?.spare.join(',')}|${this.state?.bought}|${this.armed?.index}:${this.armed?.action}`;
+    this.cashEl.textContent = money(this.view.cash);
+    // Rebuild only when what the sheet shows changes: a rebuilt button under the pointer swallows the click.
+    const key = `${this.tab}|${this.armed?.index}:${this.armed?.action}|${JSON.stringify(cards.filter((c) => c.category === this.tab))}`;
     if (key === this.shown) return;
     this.shown = key;
-    this.cashEl.textContent = money(this.view.cash);
     this.tabsEl.replaceChildren(
       ...GUN_STORE_CATEGORIES.map((c) => {
         const t = document.createElement('button');
