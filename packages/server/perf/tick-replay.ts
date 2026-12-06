@@ -77,8 +77,8 @@ for (let r = 0; r < RUNS; r++) {
   console.log(JSON.stringify({ run: r, ticks: out.ms.length, ...stats(out.ms), mid: out.mid, hash: out.hash }));
 }
 // Per tick, the fastest of the runs: preemption and GC land on different ticks each run, the code's cost doesn't.
-const best = all[0]!.map((_, i) => Math.min(...all.map((m) => m[i]!)));
-console.log(JSON.stringify({ bestOfRuns: stats(best) }));
+const best = (all[0] ?? []).map((_, i) => Math.min(...all.map((m) => m[i]!)));
+if (best.length) console.log(JSON.stringify({ bestOfRuns: stats(best) }));
 
 if (process.env.PROFILE) {
   const { Session } = await import('node:inspector/promises');

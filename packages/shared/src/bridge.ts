@@ -82,6 +82,8 @@ export function bridgeOn(land: Land): Bridge {
 
 /** A world position in the bridge's own frame: [across, along]. */
 export const toLocal = (b: Bridge, x: number, z: number): [number, number] => (b.axis === 'ew' ? [z, -x] : [x, z]);
+/** toLocal's z alone. */
+const localZ = (b: Bridge, x: number, z: number): number => (b.axis === 'ew' ? -x : z);
 /** A position in the bridge's frame back in the world: [x, z]. */
 export const toWorld = (b: Bridge, lx: number, lz: number): [number, number] => (b.axis === 'ew' ? [-lz, lx] : [lx, lz]);
 /** A world heading (yaw) in the bridge's frame. */
@@ -147,7 +149,9 @@ export function deckAt(b: Bridge, z: number, angle = 0): { h: number; grade: num
 
 /** Whether world (x, z) is over a bridge's footprint (its full width, end to end). */
 export function overBridge(b: Bridge, x: number, z: number): boolean {
-  const [lx, lz] = toLocal(b, x, z);
+  // toLocal without its pair: this runs for every ground lookup (each pedestrian and car, every tick).
+  const lx = b.axis === 'ew' ? z : x;
+  const lz = localZ(b, x, z);
   return Math.abs(lx - b.x) <= b.width / 2 && lz <= b.south && lz >= b.north;
 }
 
@@ -160,7 +164,7 @@ export function bridgeSurface(bridges: readonly Bridge[], x: number, z: number, 
   for (let i = 0; i < bridges.length; i++) {
     const b = bridges[i]!;
     if (!overBridge(b, x, z)) continue;
-    const d = deckAt(b, toLocal(b, x, z)[1], angles?.[i] ?? 0);
+    const d = deckAt(b, localZ(b, x, z), angles?.[i] ?? 0);
     return d && { h: d.h, grade: d.grade, bridge: b };
   }
   return undefined;
