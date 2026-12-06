@@ -20,6 +20,9 @@ export const POOL_MODEL_SIZE = { x: 2.0, z: 1.109 } as const;
 export const VENUE_MODELS = [BARBER_CHAIR, CASH_REGISTER, POOL_TABLE] as const;
 /** The garage's cars: the traffic sedan (already downloaded for the streets), nose toward the piece's front. */
 export const GARAGE_CAR = 'traffic-sedan';
+/** The boat yard's inflatable tender (props/yard), nose toward -z, 3.8 m long. */
+export const YARD_TENDER = 'props/yard/rib-tender';
+const YARD_TENDER_LENGTH = 3.8;
 /** Its length (m), from its bounds. */
 const GARAGE_CAR_LENGTH = 4.84;
 
@@ -87,6 +90,7 @@ export function homeNear(b: Pick<DestructibleBuilding, 'footprint'> & { plan: Pi
 const FITS: Record<string, { length?: number; turn?: number; centre?: 'middle' }> = {
   ...Object.fromEntries(WALL_GUNS.map((g) => [g.id, { length: g.length, turn: g.turn, centre: 'middle' as const }])),
   [GARAGE_CAR]: { turn: Math.PI },
+  [YARD_TENDER]: { turn: Math.PI },
   ...Object.fromEntries(Object.entries(HOME_SIZE).filter(([, n]) => n.turn).map(([id, n]) => [id, { turn: n.turn ?? 0 }])),
 };
 
@@ -156,6 +160,11 @@ export function venueModelPlacements(b: Pick<DestructibleBuilding, 'id' | 'plan'
       // Up on the lift its sills sit on the arms (1.75 m up); in the bay it stands on the floor. Fitted to the bay.
       const lift = f.kind === 'car-lift';
       add(GARAGE_CAR, { x: f.x, y: f.y + (lift ? 1.5 : 0), z: f.z, yaw: f.yaw, scale: Math.min(1, (lift ? f.d - 0.2 : f.d) / GARAGE_CAR_LENGTH) });
+      continue;
+    }
+    if (models.boats && shop && f.kind === 'rib-boat') {
+      // Up on the cradle's keel blocks (0.6 m), bow first like the piece, fitted to the bay.
+      add(YARD_TENDER, { x: f.x, y: f.y + 0.58, z: f.z, yaw: f.yaw, scale: Math.min(1.05, (f.d - 0.2) / YARD_TENDER_LENGTH) });
       continue;
     }
     if (models.guns && shop && f.kind === 'gun-wall') {
@@ -243,7 +252,7 @@ export class VenueProps {
   static models(assets: AssetLibrary, tier: string): Modelled {
     if (!VenueProps.available(assets)) return NO_MODELS;
     // Low keeps the gun store's box guns too: a wall of real ones is tens of thousands of triangles.
-    return { chairs: tier !== 'low', tills: true, pool: true, guns: tier !== 'low' && VenueProps.gunsAvailable(assets), cars: tier !== 'low' && assets.has(GARAGE_CAR), homes: tier !== 'low' && HOME_MODEL_IDS.every((id) => assets.has(id)) };
+    return { chairs: tier !== 'low', tills: true, pool: true, guns: tier !== 'low' && VenueProps.gunsAvailable(assets), cars: tier !== 'low' && assets.has(GARAGE_CAR), boats: tier !== 'low' && assets.has(YARD_TENDER), homes: tier !== 'low' && HOME_MODEL_IDS.every((id) => assets.has(id)) };
   }
 
   /**

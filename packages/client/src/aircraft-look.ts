@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, atan, float, max, mix, floor, fract, fwidth, length, min, positionGeometry, sin, smoothstep, texture, uv, vec2, vec3, dot } from 'three/tsl';
+import { atan, float, max, mix, fwidth, length, mx_noise_float, positionGeometry, sin, smoothstep, texture, uv, vec3 } from 'three/tsl';
 import { VehicleModel } from '@game/shared';
 import { bearingOffBow, navLightSeen, type NavLightKit } from './warship-lights';
 import { screenOnly } from './screen-only';
@@ -7,10 +7,9 @@ import { screenOnly } from './screen-only';
 /**
  * The military aircraft's finish and lights, on top of their models:
  *
- * - The F-35B's paint. Its model's skin textures are a near-flat grey (the panel detail is under 2% contrast), so it read
- *   as a plastic toy (#934). The texture's detail is lifted, panel seams are drawn into the skin in the model's own
- *   metres (rows across the wings and up the sides, stations along the body), each panel a shade and a sheen apart as
- *   real radar-absorbent coating weathers, and the canopy is the real jet's gold-tinted glass.
+ * - The F-35B's paint. Its model's skin textures are a near-flat grey, so it read as a plastic toy (#934). The paint is
+ *   an even stealth grey with soft weathering, the model's own panel outlines (from its normal map) as fine seams with
+ *   relief, and its low-visibility markings; the canopy is the real jet's gold-tinted glass.
  * - The rotor blur discs (#948): darker toward the tips, with faint radial streaks, standing in for the blades once the
  *   rotor is turning fast (a screen capture always strobes real blades into looking still).
  * - Navigation lights (#947): red to port, green to starboard, a white tail light, flashing red anti-collision beacons
@@ -18,43 +17,50 @@ import { screenOnly } from './screen-only';
  *   scene re-keys every shader.
  */
 
-/** The F-35 skin textures' mean colour (linear): what's left after it is the panel detail, which is lifted. */
+/** The F-35 skin textures' mean colour (linear). Within a hair of it is the texture's weathering noise; far off it, the markings. */
 const SKIN_MEAN = vec3(0.0786, 0.0885, 0.0954);
-/** How far the texture's own detail is lifted. */
-const SKIN_LIFT = 6;
+/**
+ * How far off the mean (linear) a texel must be to count as a marking. The model's weathering is three palette greys
+ * about 2/255 apart in blocky blobs a few texels wide: lifted, as #986 did, they drew as a pixelated digital camouflage
+ * (the jet's "low detail up close"). The roundels, numbers and tail flash are ten times further off.
+ */
+const MARK_FROM = 0.006;
+const MARK_FULL = 0.02;
+/** The markings' contrast against the paint (low-visibility greys, as on the real jet). */
+const MARK_LIFT = 1.4;
 /** The paint's grey (linear): FS 36170-ish, a touch darker than the model's. */
 const SKIN = vec3(0.052, 0.058, 0.063);
-/** Panel rows across (m) and stations along the body (m). */
-const ROW = 0.85;
-const STATION = 1.15;
+/** How far the model's normal map (its real panel, door and access-plate outlines) tilts the light, past its own scale. */
+const PANEL_RELIEF = 1.6;
 
-function sineHash(p: ReturnType<typeof vec2>) {
-  return fract(sin(dot(p, vec2(12.9898, 78.233))).mul(43758.5453));
-}
-
-/** The F-35's painted skin, for one of its model's three skin materials (top, side and bottom views). */
+/**
+ * The F-35's painted skin, for one of its model's three skin materials (top, side and bottom views): an even stealth
+ * grey, weathered in soft patches a metre or so across (in the model's own metres, so it never shows texels), the panel,
+ * door and access-plate outlines from the model's normal map drawn in as fine darker seams with their own relief, and the
+ * low-visibility markings kept from its texture.
+ */
 export function f35Skin(base: THREE.MeshStandardMaterial): THREE.MeshStandardNodeMaterial {
-  const side = /side/i.test(base.name);
   const m = new THREE.MeshStandardNodeMaterial();
   m.name = `${base.name} (painted)`;
   const p = positionGeometry;
-  const along = p.z;
-  const across = side ? p.y : abs(p.x);
-  const row = floor(across.div(ROW));
-  const station = along.div(STATION).add(sineHash(vec2(row, 3.1)).mul(0.7));
-  const cell = vec2(floor(station), row);
-  const h = sineHash(cell);
-  const ds = min(fract(station), float(1).sub(fract(station))).mul(STATION);
-  const dr = min(fract(across.div(ROW)), float(1).sub(fract(across.div(ROW)))).mul(ROW);
-  const d = min(ds, dr);
-  const w = fwidth(d);
-  // A seam about a centimetre wide, faded out once it would be thinner than a pixel (no shimmer far off).
-  const seam = float(1).sub(smoothstep(0.006, w.mul(1.5).add(0.008), d)).mul(float(1).sub(smoothstep(0.012, 0.05, w)));
-  const detail = base.map ? texture(base.map, uv()).rgb.sub(SKIN_MEAN).mul(SKIN_LIFT) : vec3(0);
-  const shade = h.sub(0.5).mul(0.09).add(1);
-  m.colorNode = SKIN.add(detail).mul(shade).mul(float(1).sub(seam.mul(0.4)));
-  m.roughnessNode = float(0.5).add(h.sub(0.5).mul(0.22)).add(seam.mul(0.25));
-  m.metalnessNode = float(0.12);
+  // Soft weathering: broad patches and a finer mottle, a few per cent either way, as worn radar-absorbent coating.
+  const broad = mx_noise_float(p.mul(0.55));
+  const fine = mx_noise_float(p.mul(2.7).add(7.3));
+  const weather = broad.mul(0.08).add(fine.mul(0.03)).add(1);
+  // The markings, where the texture is far off its mean; the weathering blobs near it are left out.
+  const tex = base.map ? texture(base.map, uv()).rgb : SKIN_MEAN;
+  const off = tex.sub(SKIN_MEAN);
+  const mark = smoothstep(MARK_FROM, MARK_FULL, length(off));
+  // The panel outlines: wherever the normal map tilts off flat. Faded out once a seam would be finer than a pixel.
+  const seam = base.normalMap ? smoothstep(0.06, 0.3, length(texture(base.normalMap, uv()).xy.mul(2).sub(1))).mul(float(1).sub(smoothstep(0.004, 0.02, fwidth(uv().x)))) : float(0);
+  if (base.normalMap) {
+    m.normalMap = base.normalMap;
+    m.normalScale.copy(base.normalScale).multiplyScalar(PANEL_RELIEF);
+  }
+  m.colorNode = SKIN.mul(weather).add(off.mul(mark).mul(MARK_LIFT)).mul(float(1).sub(seam.mul(0.6)));
+  // Matt coating, a touch glossier where it's worn smooth, rougher in the seams' sealant.
+  m.roughnessNode = float(0.48).sub(broad.mul(0.1)).add(fine.mul(0.04)).add(seam.mul(0.2));
+  m.metalnessNode = float(0.1);
   return m;
 }
 

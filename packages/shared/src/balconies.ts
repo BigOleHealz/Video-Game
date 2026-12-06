@@ -1,6 +1,6 @@
 import type { Chunk, ChunkFixture } from './destruction';
 import type { BlockLayout, Footprint } from './world/block';
-import { MODULE, planBuilding } from './world/kit-plan';
+import { MODULE, plannedPieces } from './world/kit-plan';
 
 /**
  * The kit's balconies (`wall-balcony` in tools/assets/src/kit.ts) on a walk-in building's floors as solid fixtures: the
@@ -26,7 +26,7 @@ export function balconyFixtures(b: Footprint, layout: BlockLayout, chunks: reado
   const walls = chunks.filter((c) => c.kind === 'wall');
   if (!walls.length) return [];
   const out: ChunkFixture[] = [];
-  for (const p of planBuilding(b, layout)) {
+  for (const p of plannedPieces(b, layout)) {
     if (p.piece !== 'wall-balcony') continue;
     const [c, s] = [Math.cos(p.yaw), Math.sin(p.yaw)];
     // Piece frame to world: x runs (cos, -sin), z (out of the wall) runs (sin, cos).

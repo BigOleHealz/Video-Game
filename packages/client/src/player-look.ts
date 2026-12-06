@@ -43,11 +43,12 @@ export function stripOwnerCodeFlag(href: string): string | null {
  * saved by the editor, else the default body.
  */
 /**
- * A new guest's look: a random body from the picker (never a hidden one), so a room of guests isn't a row of identical
+ * A new guest's look: a random street-clothed body from the picker (never a hidden or sporty one), so a room of guests isn't a row of identical
  * twins (#956). Kept in the browser like a chosen look, so it stays the same until the player changes it.
  */
 export function guestLook(random: () => number = Math.random): Look {
-  const open = PLAYER_BODIES.map((b, i) => (b.hidden ? -1 : i)).filter((i) => i >= 0);
+  // Street clothes only: the sporty bodies include beachwear (a shirtless man in swim trunks on a city street read odd).
+  const open = PLAYER_BODIES.map((b, i) => (b.hidden || b.style === 'sporty' ? -1 : i)).filter((i) => i >= 0);
   return { ...DEFAULT_LOOK, body: open[Math.min(open.length - 1, Math.floor(random() * open.length))] ?? 0 };
 }
 
