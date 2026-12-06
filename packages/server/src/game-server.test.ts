@@ -185,6 +185,77 @@ describe('game server', () => {
     expect(await closed).toBe(1002);
   });
 
+  it('survives a truncated OwnerUnlock that used to throw a RangeError and exit the process', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1' });
+    const a = connect(server.url);
+    const b = connect(server.url);
+    await Promise.all([a.opened, b.opened]);
+    const closed = new Promise<number>((resolve) => a.ws.once('close', (code) => resolve(code)));
+    // OwnerUnlock (31) claiming a 5-byte code with only 4 bytes after it.
+    a.ws.send(new Uint8Array([PROTOCOL_VERSION, 31, 5, 65, 65, 65, 65]));
+    expect(await closed).toBe(1002);
+    // The other player is still being served.
+    const before = b.messages.length;
+    await waitFor(() => b.messages.length > before + 2);
+    expect(b.ws.readyState).toBe(WebSocket.OPEN);
+    b.ws.close();
+  });
+
+  it('closes a pre-join socket whose first message is malformed instead of crashing', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1' });
+    const ws = new WebSocket(`${server.url.replace('http', 'ws')}/ws?v=${PROTOCOL_VERSION}`);
+    const closed = new Promise<number>((resolve) => ws.once('close', (code) => resolve(code)));
+    ws.on('open', () => ws.send(new Uint8Array([PROTOCOL_VERSION, 31, 5, 65, 65, 65, 65])));
+    expect(await closed).toBe(1002);
+  });
+
+  it('cuts off a socket that floods messages, and keeps serving everyone else', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1' });
+    const a = connect(server.url);
+    const b = connect(server.url);
+    await Promise.all([a.opened, b.opened]);
+    const closed = new Promise<number>((resolve) => a.ws.once('close', (code) => resolve(code)));
+    const input = encode({ type: MessageType.Input, inputs: [{ seq: 1, moveX: 0, moveZ: 0, yaw: 0, buttons: 0 }] });
+    for (let i = 0; i < 2000; i++) a.ws.send(input);
+    expect(await closed).toBe(1006);
+    const before = b.messages.length;
+    await waitFor(() => b.messages.length > before + 2);
+    b.ws.close();
+  });
+
+  it('caps sockets per client address behind a proxy, and frees the slot when one closes', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', socketsPerAddress: 2, trustProxyHops: 1 });
+    const open = (xff: string) => {
+      const ws = new WebSocket(server!.url.replace('http', 'ws') + '/ws', { headers: { 'x-forwarded-for': xff } });
+      return { ws, opened: new Promise<boolean>((resolve) => { ws.once('open', () => resolve(true)); ws.once('error', () => resolve(false)); }) };
+    };
+    const one = open('9.9.9.1, 1.2.3.4');
+    const two = open('9.9.9.2, 1.2.3.4');
+    expect(await one.opened).toBe(true);
+    expect(await two.opened).toBe(true);
+    // A third from the same address, whatever it writes in front, is refused.
+    expect(await open('9.9.9.3, 1.2.3.4').opened).toBe(false);
+    // Another address gets in.
+    const other = open('5.6.7.8');
+    expect(await other.opened).toBe(true);
+    one.ws.close();
+    await waitFor(() => one.ws.readyState === WebSocket.CLOSED);
+    await new Promise((r) => setTimeout(r, 50));
+    const again = open('1.2.3.4');
+    expect(await again.opened).toBe(true);
+    for (const s of [two, other, again]) s.ws.close();
+  });
+
+  it('answers 429 to an address hammering the HTTP API, and leaves other addresses alone', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', trustProxyHops: 1, apiRate: 1, apiBurst: 5 });
+    const get = (xff?: string) => fetch(`${server!.url}/api/rooms`, xff ? { headers: { 'x-forwarded-for': xff } } : {}).then((r) => r.status);
+    for (let i = 0; i < 5; i++) expect(await get(`9.9.9.${i}, 1.2.3.4`)).toBe(200);
+    expect(await get('1.2.3.4')).toBe(429);
+    expect(await get('5.6.7.8')).toBe(200);
+    // Local tools and tests (loopback, no proxy) aren't limited.
+    for (let i = 0; i < 10; i++) expect(await get()).toBe(200);
+  });
+
   it('rejects other origins when an allow-list is set', async () => {
     server = await startGameServer({ port: 0, host: '127.0.0.1', allowedOrigins: ['https://game.example'] });
     const bad = connect(server.url, 'https://evil.example');

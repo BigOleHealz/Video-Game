@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { FR_CLOSED, type FrEvent, type FrStatus, type FrTier, type FrTriage } from '@game/shared';
+import { FR_CLOSED, FR_NOT_OPEN, type FrEvent, type FrFunding, type FrReportReason, type FrSpecCheck, type FrStatus, type FrTier, type FrTriage } from '@game/shared';
 
 /** One feature request as stored (docs/FEATURE-REQUESTS.md, "Data model"). `title`, `body` and `location` are the player's words: untrusted. */
 export interface FrRecord {
@@ -28,10 +28,43 @@ export interface FrRecord {
   buildCostCents: number | null;
   prNumber: number | null;
   shippedAt: number | null;
+  /** The board's text (triage-written or the owner's edit); null until there is one. Shown to every player. */
+  publicTitle: string | null;
+  publicSummary: string | null;
+  votingOpenedAt: number | null;
+  votingClosesAt: number | null;
+  /** Cached count of votes not voided; the votes themselves are the truth. Kept by the store. */
+  voteCount: number;
+  /** Automatic queue (FR7): who pays, when it won, when the veto window ends, whether it builds unapproved, the check. */
+  funding: FrFunding | null;
+  thresholdMetAt: number | null;
+  vetoUntil: number | null;
+  auto: boolean;
+  specCheck: FrSpecCheck | null;
 }
 
 /** Fields an update may change. `status` changes go through the lifecycle check in the service. */
-export type FrPatch = Partial<Omit<FrRecord, 'id' | 'number' | 'accountId' | 'title' | 'body' | 'location' | 'createdAt' | 'updatedAt'>>;
+export type FrPatch = Partial<Omit<FrRecord, 'id' | 'number' | 'accountId' | 'title' | 'body' | 'location' | 'createdAt' | 'updatedAt' | 'voteCount'>>;
+
+/** One account's vote on one request (docs/FEATURE-REQUESTS.md, Part 2 "Data model"). */
+export interface FrVote {
+  requestId: string;
+  accountId: string;
+  createdAt: number;
+  /** Hashed IP and the browser's install id at vote time, for spotting clusters (FR11). */
+  ipHash: string | null;
+  installId: string | null;
+  voidedAt: number | null;
+  voidedBy: string | null;
+}
+
+export interface FrVoteInput {
+  requestId: string;
+  accountId: string;
+  now: number;
+  ipHash: string | null;
+  installId: string | null;
+}
 
 export type PaymentStatus = 'open' | 'paid' | 'refunded' | 'disputed' | 'expired';
 
@@ -107,6 +140,26 @@ export interface FeatureRequestStore {
   spentSince(accountId: string, since: number): Promise<number>;
   /** Records a webhook event id; false when it was seen before (a retry or replay). */
   claimWebhookEvent(eventId: string, now: number): Promise<boolean>;
+
+  /** Adds a vote and bumps the cached count; false when the account had already voted for it (voided votes count as voted). */
+  castVote(input: FrVoteInput): Promise<boolean>;
+  /** Withdraws a vote that isn't voided; false when there was none. */
+  removeVote(requestId: string, accountId: string): Promise<boolean>;
+  /** Every vote on a request, oldest first, voided ones included. */
+  votesFor(requestId: string): Promise<FrVote[]>;
+  /** Requests the account has a live (not voided) vote on. */
+  votedBy(accountId: string): Promise<string[]>;
+  /** The account's live votes on requests that aren't closed: what counts against its vote budget. */
+  openVotes(accountId: string): Promise<number>;
+  /** Records a report; false when the account had already reported it. */
+  report(requestId: string, accountId: string, reason: FrReportReason, now: number): Promise<boolean>;
+  reportCount(requestId: string): Promise<number>;
+  /** Requests the account has reported. */
+  reportedBy(accountId: string): Promise<string[]>;
+
+  /** Owner toggles that work without a redeploy (`fr_settings`): null when never set. */
+  setting(key: string): Promise<unknown>;
+  setSetting(key: string, value: unknown): Promise<void>;
   /** Forgets a claimed event whose processing failed, so the provider's retry is applied instead of skipped. */
   releaseWebhookEvent(eventId: string): Promise<void>;
 }
@@ -116,6 +169,10 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
   private readonly log = new Map<string, FrEvent[]>();
   private readonly payments = new Map<string, FrPayment>();
   private readonly webhookEvents = new Set<string>();
+  /** Votes and reports keyed "requestId|accountId". */
+  private readonly votes = new Map<string, FrVote>();
+  private readonly reports = new Map<string, { requestId: string; accountId: string; reason: FrReportReason; at: number }>();
+  private readonly settings = new Map<string, unknown>();
   private number = 0;
 
   async create(input: { accountId: string; title: string; body: string; location: string; now: number }): Promise<FrRecord> {
@@ -123,6 +180,8 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
       id: randomUUID(), number: ++this.number, accountId: input.accountId, title: input.title, body: input.body, location: input.location,
       status: 'submitted', createdAt: input.now, updatedAt: input.now, triage: null, spec: null, tier: null, priceCents: null, free: false,
       rejectReason: null, approvedBy: null, approvedAt: null, buildRun: null, buildStartedAt: null, buildCostCents: null, prNumber: null, shippedAt: null,
+      publicTitle: null, publicSummary: null, votingOpenedAt: null, votingClosesAt: null, voteCount: 0,
+      funding: null, thresholdMetAt: null, vetoUntil: null, auto: false, specCheck: null,
     };
     this.requests.set(r.id, r);
     this.log.set(r.id, [{ at: input.now, actor: input.accountId, from: null, to: 'submitted', note: '' }]);
@@ -162,7 +221,7 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
   }
 
   async countOpen(accountId: string): Promise<number> {
-    return [...this.requests.values()].filter((r) => r.accountId === accountId && !FR_CLOSED.has(r.status)).length;
+    return [...this.requests.values()].filter((r) => r.accountId === accountId && !FR_NOT_OPEN.has(r.status)).length;
   }
 
   async history(accountId: string): Promise<{ requests: number; rejected: number }> {
@@ -220,6 +279,73 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
     return true;
   }
 
+  async castVote(input: FrVoteInput): Promise<boolean> {
+    const key = `${input.requestId}|${input.accountId}`;
+    const r = this.requests.get(input.requestId);
+    if (!r || this.votes.has(key)) return false;
+    this.votes.set(key, { requestId: input.requestId, accountId: input.accountId, createdAt: input.now, ipHash: input.ipHash, installId: input.installId, voidedAt: null, voidedBy: null });
+    r.voteCount = this.liveVotes(r.id);
+    return true;
+  }
+
+  async removeVote(requestId: string, accountId: string): Promise<boolean> {
+    const key = `${requestId}|${accountId}`;
+    const v = this.votes.get(key);
+    if (!v || v.voidedAt !== null) return false;
+    this.votes.delete(key);
+    const r = this.requests.get(requestId);
+    if (r) r.voteCount = this.liveVotes(requestId);
+    return true;
+  }
+
+  private liveVotes(requestId: string): number {
+    let n = 0;
+    for (const v of this.votes.values()) if (v.requestId === requestId && v.voidedAt === null) n++;
+    return n;
+  }
+
+  async votesFor(requestId: string): Promise<FrVote[]> {
+    return [...this.votes.values()].filter((v) => v.requestId === requestId).sort((a, b) => a.createdAt - b.createdAt).map((v) => ({ ...v }));
+  }
+
+  async votedBy(accountId: string): Promise<string[]> {
+    return [...this.votes.values()].filter((v) => v.accountId === accountId && v.voidedAt === null).map((v) => v.requestId);
+  }
+
+  async openVotes(accountId: string): Promise<number> {
+    let n = 0;
+    for (const v of this.votes.values()) {
+      const r = this.requests.get(v.requestId);
+      if (v.accountId === accountId && v.voidedAt === null && r && !FR_CLOSED.has(r.status)) n++;
+    }
+    return n;
+  }
+
+  async report(requestId: string, accountId: string, reason: FrReportReason, now: number): Promise<boolean> {
+    const key = `${requestId}|${accountId}`;
+    if (!this.requests.has(requestId) || this.reports.has(key)) return false;
+    this.reports.set(key, { requestId, accountId, reason, at: now });
+    return true;
+  }
+
+  async reportCount(requestId: string): Promise<number> {
+    let n = 0;
+    for (const r of this.reports.values()) if (r.requestId === requestId) n++;
+    return n;
+  }
+
+  async reportedBy(accountId: string): Promise<string[]> {
+    return [...this.reports.values()].filter((r) => r.accountId === accountId).map((r) => r.requestId);
+  }
+
+  async setting(key: string): Promise<unknown> {
+    return this.settings.has(key) ? structuredClone(this.settings.get(key)) : null;
+  }
+
+  async setSetting(key: string, value: unknown): Promise<void> {
+    this.settings.set(key, structuredClone(value));
+  }
+
   async releaseWebhookEvent(eventId: string): Promise<void> {
     this.webhookEvents.delete(eventId);
   }
@@ -228,5 +354,8 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
   forgetAccount(accountId: string): void {
     for (const r of this.requests.values()) if (r.accountId === accountId) r.accountId = null;
     for (const p of this.payments.values()) if (p.accountId === accountId) p.accountId = null;
+    // Its votes and reports go (the counts with them): nothing about the account is kept.
+    for (const [key, v] of this.votes) if (v.accountId === accountId) { this.votes.delete(key); const r = this.requests.get(v.requestId); if (r) r.voteCount = this.liveVotes(r.id); }
+    for (const [key, r] of this.reports) if (r.accountId === accountId) this.reports.delete(key);
   }
 }

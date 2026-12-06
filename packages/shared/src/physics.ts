@@ -234,7 +234,9 @@ export class PhysicsWorld {
   /** Each building's rubble heaps, so its rebuild can clear them. */
   private heapsByBuilding = new Map<string, { key: string; collider: RAPIER.Collider }[]>();
   /** Each collapsed building's mound (destruction.ts moundOf): solid to cars, unlike the rubble slabs. */
-  private mounds = new Map<string, { key: string; collider: RAPIER.Collider; buried: { fixture: ChunkFixture; collider: RAPIER.Collider | null }[] }>();
+  private mounds = new Map<string, { key: string; mound: Mound; collider: RAPIER.Collider; buried: { fixture: ChunkFixture; collider: RAPIER.Collider | null }[] }>();
+  /** Goes up whenever a collapse mound or debris field appears, changes or goes: the traffic re-reads the roads' rubble then (road-rubble.ts). */
+  moundsVersion = 0;
   /** Walk-in buildings' furniture, by the chunk each stands on (-1: the ground). */
   private fixturesByOwner = new Map<number, { fixture: ChunkFixture; collider: RAPIER.Collider | null }[]>();
   /** Ground slabs, by handle: vehicles ride on them, so their sweeps ignore them. */
@@ -988,13 +990,19 @@ export class PhysicsWorld {
       for (const f of had.buried) this.raiseFixture(f);
     }
     this.mounds.delete(building);
+    this.moundsVersion++;
     if (m) {
       // Street-floor furniture under it is buried: a shelf poking out of the heap would be an invisible wall.
       const buried = (this.fixturesByOwner.get(-1) ?? []).filter((e) => Math.abs(e.fixture.x - m.x) < m.hx + m.spread && Math.abs(e.fixture.z - m.z) < m.hz + m.spread && Math.abs(e.fixture.y - e.fixture.hy - m.y) < 0.5);
       for (const f of buried) this.dropFixture(f);
-      this.mounds.set(building, { key, collider: this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(moundHull(m)))!.setTranslation(m.x, m.y, m.z)), buried });
+      this.mounds.set(building, { key, mound: { ...m }, collider: this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(moundHull(m)))!.setTranslation(m.x, m.y, m.z)), buried });
     }
     this.dirty = true;
+  }
+
+  /** Every collapse mound and debris field standing now. */
+  moundList(): IterableIterator<{ mound: Mound }> {
+    return this.mounds.values();
   }
 
   /** Clears a building's rubble heaps (its rebuild); its chunks come back through addChunk. */
