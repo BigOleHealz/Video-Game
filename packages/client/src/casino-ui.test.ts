@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BLACKJACK_SEATS, CASINO_DOOR, CASINO_EXIT_PAD, ROULETTE_TABLE, SLOT_MACHINES } from '@game/shared';
-import { casinoPrompt, legalMoves } from './casino-ui';
+import { casinoPrompt, legalMoves, money } from './casino-ui';
 
 const free = [false, false, false, false];
 
@@ -77,5 +77,13 @@ describe('legalMoves: the buttons a seat gets', () => {
     expect(legalMoves(ask, 1, seat([hand([T, N6])], { bet: 20, insuranceOpen: true }))).toMatchObject({ insurance: 10, evenMoney: false, turn: false });
     expect(legalMoves(ask, 1, seat([hand([A, K], { state: 'blackjack' })], { insuranceOpen: true }))).toMatchObject({ insurance: 5, evenMoney: true });
     expect(legalMoves(ask, 1, seat([hand([T, N6])], { insuranceOpen: false })).insurance).toBe(0);
+  });
+});
+
+describe('money', () => {
+  it('formats dollars the way the HUD does, with thousands separators', () => {
+    expect(money(50000)).toBe('$50,000');
+    expect(money(0)).toBe('$0');
+    expect(money(1234567)).toBe('$1,234,567');
   });
 });
