@@ -202,7 +202,7 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarImpact, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock, isHimars, podUp, isHimarsRocket, himarsSpot, salvoRocket, salvoClear, podLaid, himarsElevation, HIMARS_RELOAD_TICKS, SALVO_ROCKETS, SALVO_RIPPLE_TICKS, rocketSpeed } from '@game/shared';
+import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarImpact, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock, isHimars, podUp, isHimarsRocket, himarsSpot, salvoRocket, salvoClear, podLaid, himarsElevation, HIMARS_RELOAD_TICKS, SALVO_ROCKETS, SALVO_RIPPLE_TICKS, rocketSpeed, boatSpec, carSpec, TANK_AHEAD } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
@@ -213,7 +213,7 @@ import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
 import { ControlsScreen, requestControls } from './controls-screen';
-import { loadControlsHintSeen, saveControlsHintSeen } from './settings';
+import { loadControlsHintSeen, saveControlsHintSeen, loadSpeedUnit, saveSpeedUnit } from './settings';
 import { showControlsHint } from './controls-hint';
 import { PhotoMode } from './photo-mode';
 import { grabFrame } from './photo-capture';
@@ -249,7 +249,7 @@ import { GameAudio } from './audio/game-audio';
 import type { AircraftGunner } from './audio/aircraft-guns';
 import type { RocketSound } from './audio/rockets';
 import { rotorLoad } from './audio/rotors';
-import { Marine, waterlineFootprint } from './marine';
+import { Marine } from './marine';
 import { Underwater, underwaterQuality } from './underwater';
 import { ReefView, reefQuality } from './reef/reef-view';
 import { grassQuality, Seagrass } from './reef/seagrass';
@@ -2596,6 +2596,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       input.pressPolice();
     },
   });
+  // The speedometer's unit (speedometer.ts): mph unless switched to km/h, saved in this browser.
+  let speedUnit = loadSpeedUnit();
+  const unitSwitch = settings.addToggle({
+    id: 'speed-unit',
+    title: 'Speed in km/h',
+    detail: 'The speedometer shows km/h instead of mph.',
+    onChange: (on) => {
+      speedUnit = on ? 'kmh' : 'mph';
+      saveSpeedUnit(speedUnit);
+      unitSwitch.set(on);
+    },
+  });
+  unitSwitch.set(speedUnit === 'kmh');
   settings.addAction({
     id: 'credits',
     title: 'Credits',
@@ -2834,6 +2847,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // A traffic driver shot through the glass: blood in the cabin, and a head gone with a killing headshot.
           fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
           if (shot.car !== undefined && shot.sever && shot.head) drivers.behead(shot.car);
+          // Which way the round was flying in the car's frame: the driver goes down that way.
+          const hitCar = shot.car !== undefined ? sim.vehicles.get(shot.car) : undefined;
+          if (hitCar) drivers.push(hitCar.id, { x: dir[0] * Math.cos(hitCar.yaw) - dir[2] * Math.sin(hitCar.yaw), z: dir[0] * Math.sin(hitCar.yaw) + dir[2] * Math.cos(hitCar.yaw) });
         } else if (gore && !shot.target && waterBlood.bullet(shot.to[0], shot.to[1], shot.to[2], drawnAnimals)) {
           // Into a shark, dolphin or manatee: blood in the water, and a trail behind it.
         } else if (gore && !shot.target) {
@@ -3901,6 +3917,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     /** For tests and screenshots: where each fish of species `kind` (a FishKind) is as drawn now. */
     fishOfKind: (kind: number) => fishOfKind(kind, input.viewTick, spearUi.latest),
+    /** Screenshots: a round flying along (x, z) in car `id`'s frame went through its driver (the next slump goes that way); `forgetDriver` seats a fresh one. */
+    pushDriver: (id: number, x: number, z: number) => drivers.push(id, { x, z }),
+    forgetDriver: (id: number) => drivers.forget(id),
+    /** Screenshots: a round from `from` to `to` through the driver of car `id` (the blood and the push), as the server would report it. */
+    seatedShot: (id: number, from: number[], to: number[]) => {
+      const v = sim.vehicles.get(id);
+      if (!v) return;
+      carGlass.sync([v], [{ shooter: 0, from: from as [number, number, number], to: to as [number, number, number], target: 0, head: false, car: id, seated: true }], true);
+    },
     /** Screenshots: a small-arms hit now, `metal` (a car's body: pale sparks) or a wall's (dust and chips), at a point struck along (dx, dy, dz). */
     bulletHit(x: number, y: number, z: number, dx: number, dy: number, dz: number, metal: boolean) {
       if (metal) fx.gunImpact(x, y, z, dx, dy, dz, y - 1, true);
@@ -3929,7 +3954,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
       }
     },
-    carPose: {} as Record<number, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; wrecked?: boolean; vy?: number }>,
+    carPose: {} as Record<number, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; wrecked?: boolean; vy?: number; slumped?: boolean }>,
     get roof() { return fleet.roof; },
     /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
     get carRoofs() { return fleets.map((f) => ({ id: f.style.id, y: f.roof.y, loaded: f.loaded, onGpu: f.loaded && !f.warming })); },
@@ -5809,7 +5834,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reserve: zombieRoom ? zombieUi.reserve(selfSnap.weapon) : undefined, armor: zombieRoom ? (zombieUi.latest?.armor ?? 0) / ZOMBIE_ARMOR_MAX : undefined, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own && !isSub(own) && !isDestroyer(own) ? fuelOf(own) : undefined, pump: own && !isSub(own) && !isDestroyer(own) ? fuelSiteAt(own, isBoat(own))?.name : undefined, helm: own && isDestroyer(own) ? helmView(own) : undefined, depth: own && isSub(own) ? subDepth(own) : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow || !!droneNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, sport: hoops.isPlaying(playerId) || volley.isPlaying(playerId), swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, scooter: predictor?.state?.scooter ? batteryShare(predictor.state) : undefined, scuba: self?.scuba ? { left: tankOf(self) / SCUBA_TANK, seconds: tankOf(self) } : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reserve: zombieRoom ? zombieUi.reserve(selfSnap.weapon) : undefined, armor: zombieRoom ? (zombieUi.latest?.armor ?? 0) / ZOMBIE_ARMOR_MAX : undefined, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own && !isSub(own) && !isDestroyer(own) ? fuelOf(own) : undefined, pump: own && !isSub(own) && !isDestroyer(own) ? fuelSiteAt(own, isBoat(own))?.name : undefined, helm: own && isDestroyer(own) ? helmView(own) : undefined, depth: own && isSub(own) ? subDepth(own) : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow || !!droneNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, sport: hoops.isPlaying(playerId) || volley.isPlaying(playerId), swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, scooter: predictor?.state?.scooter ? batteryShare(predictor.state) : undefined, scuba: self?.scuba ? { left: tankOf(self) / SCUBA_TANK, seconds: tankOf(self) } : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), speedo: own && !isAircraft(own) ? { speed: own.speed, top: topSpeedOf(own), unit: speedUnit } : undefined, flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
     // The holster selector: on foot everything, in a seat the window weapons, off where the hands or keys are busy.
     {
       const me = predictor?.state;
@@ -6129,7 +6154,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     approachStinger(camera.position.x, camera.position.z);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
-    bay?.setHulls(withBoatPose(boatPoses).filter((v) => (!v.wrecked || marine.afloatWreck(v.id)) && !(isSub(v) && subSubmerged(v))).map(waterlineFootprint), camera.position);
+    bay?.setHulls(withBoatPose(boatPoses).filter((v) => (!v.wrecked || marine.afloatWreck(v.id)) && !(isSub(v) && subSubmerged(v))).map((v) => marine.waterline(v)).filter((h) => h !== null), camera.position);
     causeway?.setNight(world.night);
     highway?.setNight(world.night);
     baseView?.setNight(world.night);
@@ -6483,6 +6508,13 @@ if (cleaned) {
 boot();
 
 /** The flight readout for the aircraft we fly: height over what's under it, airspeed, and the jet's modes. */
+/** A car's, boat's or other non-aircraft vehicle's top speed ahead (m/s), for the speedometer's dial. */
+function topSpeedOf(v: VehicleState): number {
+  if (isBoat(v)) return boatSpec(v).ahead;
+  if (isTank(v)) return TANK_AHEAD;
+  return carSpec(v).maxSpeed;
+}
+
 function flightView(v: VehicleState, altitude: number): FlightView {
   const speed = Math.hypot(v.speed, v.lateral, v.vy ?? 0);
   const jet = isJet(v);

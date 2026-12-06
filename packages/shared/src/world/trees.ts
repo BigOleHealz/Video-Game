@@ -9,6 +9,7 @@ import { parkPalmPoses } from './lantern-park';
 import { MARE_PALMS } from '../estates/palazzo-mare';
 import { groundPalmPoses } from './ground-zones';
 import { onBase } from './military';
+import { highwayMouth } from './isla-highway';
 import { CASA_PALMS } from '../estates/casa-luma';
 
 /**
@@ -43,17 +44,22 @@ export function signalPoses(layout: BlockLayout): SignalPose[] {
   const out: SignalPose[] = [];
   const ns = layout.roads.filter((r) => r.axis === 'ns');
   const ew = layout.roads.filter((r) => r.axis === 'ew');
+  const mouths = (layout.highways ?? []).map(highwayMouth);
   for (const a of ns) {
     for (const b of ew) {
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
           const x = a.at + sx * (a.width / 2 + 0.7);
-          const z = b.at + sz * (b.width / 2 + 0.7);
-          if (!onLand(layout, x, z) || inBuilding(layout, x, z, 0.3)) continue;
           // Only where both roads actually reach the crossing.
           if (b.at < a.from || b.at > a.to || a.at < b.from || a.at > b.to) continue;
+          // A highway that starts at this junction, on the street's line where the street ends (avenue 32 and the Isla
+          // Larga highway's mouth): the junction's east arm, as wide as the highway.
+          const mouth = mouths.find((m) => m.at === b.at && m.from <= a.at + a.width / 2 && m.to > a.at + a.width / 2 + 0.01);
+          const half = sx > 0 && mouth ? mouth.width / 2 : b.width / 2;
+          const z = b.at + sz * (half + 0.7);
+          if (!onLand(layout, x, z) || inBuilding(layout, x, z, 0.3)) continue;
           // Which arms the junction has: a road that ends at the other's far kerb has none past it (a T or a corner).
-          const arms = { n: a.from < b.at - b.width / 2 - 0.01, s: a.to > b.at + b.width / 2 + 0.01, w: b.from < a.at - a.width / 2 - 0.01, e: b.to > a.at + a.width / 2 + 0.01 };
+          const arms = { n: a.from < b.at - half - 0.01, s: a.to > b.at + half + 0.01, w: b.from < a.at - a.width / 2 - 0.01, e: b.to > a.at + a.width / 2 + 0.01 || !!mouth };
           // A bend (two arms) needs no signals.
           if (+arms.n + +arms.s + +arms.w + +arms.e < 3) continue;
           const overEw = sx === sz;

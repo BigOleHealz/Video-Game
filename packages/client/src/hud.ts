@@ -1,3 +1,4 @@
+import { SpeedGauge, type SpeedUnit } from './speedometer';
 import { FUEL_FULL, knots, LOW_FUEL, MAX_HEALTH, TELEGRAPH_NAMES, MAX_STARS, STARTING_WEAPONS, weaponBit, WEAPONS, type WantedView } from '@game/shared';
 
 const CSS = `
@@ -90,6 +91,8 @@ export interface HudState {
   armor?: number | undefined;
   reloading: boolean;
   driving: boolean;
+  /** At the wheel of a car, boat or other non-aircraft vehicle: its forward speed and top speed (m/s), and the unit to show. */
+  speedo?: { speed: number; top: number; unit: SpeedUnit } | undefined;
   /** Health of the car being driven, 0..1. */
   car?: number | undefined;
   wanted?: WantedView | undefined;
@@ -350,6 +353,7 @@ export class Hud {
   private lastOwned = -1;
   private lastHealth = MAX_HEALTH;
   private timers: number[] = [];
+  private speedo = new SpeedGauge();
 
   constructor() {
     this.style.textContent = CSS;
@@ -400,6 +404,8 @@ export class Hud {
     this.mortar = q('.hud-mortar');
     this.mortarText = q('.hud-mortar span');
     this.mortarHint = q('.hud-mortar small');
+    this.root.appendChild(this.speedo.root);
+    document.head.appendChild(this.speedo.style);
     document.body.appendChild(this.root);
   }
 
@@ -456,6 +462,7 @@ export class Hud {
       this.carBar.style.width = `${(s.car! * 100).toFixed(1)}%`;
       this.car.classList.toggle('low', s.car! < 0.45);
     }
+    this.speedo.update(car && s.speedo && !s.flight ? s.speedo : null);
     const fuel = car && (s.fuel !== undefined || s.depth !== undefined || s.helm !== undefined) && !s.flight;
     this.fuel.style.display = fuel ? 'block' : 'none';
     if (fuel && s.helm) {
@@ -602,5 +609,6 @@ export class Hud {
     for (const t of this.timers) clearTimeout(t);
     this.root.remove();
     this.style.remove();
+    this.speedo.style.remove();
   }
 }
