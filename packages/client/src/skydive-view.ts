@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { vertexColor } from 'three/tsl';
+import { attribute, float, uniform, vertexColor } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKYDIVE_COURSES, type SkydiveCourse, type SkydiveStateMessage } from '@game/shared';
 
@@ -71,12 +71,15 @@ export class SkydiveView {
   private you: Pick<SkydiveStateMessage['you'], 'phase' | 'course' | 'gate'> = { phase: 'idle', course: 0, gate: 0 };
   private near = 0;
   private roles: RingRole[] = [];
+  private readonly night = uniform(0);
 
   constructor() {
     this.group.name = 'skydive-rings';
     this.material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
     this.material.colorNode = vertexColor().rgb;
-    this.material.opacityNode = vertexColor().a;
+    // At night the faint fill has no bright sky to read against: unlit and untone-mapped, it glowed as a solid disc
+    // over the city. It fades out after dark and leaves the thin ring, which reads fine against a night sky.
+    this.material.opacityNode = vertexColor().a.mul(float(1).sub(attribute<'float'>('disc', 'float').mul(this.night)));
     const parts: THREE.BufferGeometry[] = [];
     let verts = 0;
     for (const c of SKYDIVE_COURSES) {
@@ -108,12 +111,21 @@ export class SkydiveView {
     }
     this.geometry = mergeGeometries(parts)!;
     for (const part of parts) part.dispose();
+    // 1 on each gate's inner fill, 0 on its band and on the pads.
+    const disc = new Float32Array(verts);
+    for (const sp of this.spans) if (sp.band < sp.count) disc.fill(1, sp.start + sp.band, sp.start + sp.count);
+    this.geometry.setAttribute('disc', new THREE.BufferAttribute(disc, 1));
     this.colors = new THREE.BufferAttribute(new Float32Array(verts * 4), 4);
     this.geometry.setAttribute('color', this.colors);
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.frustumCulled = false;
     this.group.add(this.mesh);
     this.paint();
+  }
+
+  /** 0 by day to 1 at night: the gates' inner fill fades out after dark. */
+  setNight(night: number): void {
+    this.night.value = night;
   }
 
   /** Takes this player's run from the server. */
