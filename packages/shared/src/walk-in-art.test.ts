@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { Destruction, furnitureHold } from './destruction';
 import { PARTITION_THICKNESS } from './walk-in';
 import { CITY } from './world/city';
+import { venueOf } from './world/venues';
 
 describe('walk-in wall art', () => {
   const d = new Destruction(CITY);
-  const all = d.buildings.flatMap((b) => b.plan.furniture.filter((f) => f.kind === 'wall-art' || f.kind === 'whiteboard').map((f) => ({ b, f })));
+  // Pictures and office whiteboards (a venue's own boards, like the fish market's price board, hang on its outer walls).
+  const all = d.buildings.flatMap((b) => b.plan.furniture.filter((f) => f.kind === 'wall-art' || (f.kind === 'whiteboard' && !(f.storey === 0 && venueOf(b.id)))).map((f) => ({ b, f })));
 
   it('hangs pictures in homes, flats, offices and lobbies, and whiteboards in offices', () => {
     expect(all.length).toBeGreaterThan(40);
