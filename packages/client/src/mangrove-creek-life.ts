@@ -161,7 +161,8 @@ export function propaguleGeometry(): THREE.BufferGeometry {
 
 /** Leaves: the instance colour is the leaf's own; a paler midrib and veins, a darker rim, specks of rot on the brown. */
 function leafMaterial(propagule: boolean, lift: boolean): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: propagule ? 0.55 : 0.42, metalness: 0, side: THREE.DoubleSide });
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: propagule ? 0.6 : 0.78, metalness: 0, side: THREE.DoubleSide });
+  // (Matte enough: glossier, a flat leaf seen low over the water mirrored the sky and read as a white paper scrap.)
   if (propagule) {
     // Green-brown pod, a reddish-brown cap at the top end (uv.y on the lathe runs base to top).
     m.colorNode = mix(vec3(0.07, 0.1, 0.03), vec3(0.16, 0.07, 0.035), smoothstep(0.84, 0.9, uv().y));

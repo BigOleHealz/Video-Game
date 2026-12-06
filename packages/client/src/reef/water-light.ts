@@ -1,5 +1,5 @@
 import type * as THREE from 'three/webgpu';
-import { abs, clamp, exp, float, length, max, mix, mx_noise_float, positionWorld, pow, time, vec2, vec3 } from 'three/tsl';
+import { abs, clamp, exp, float, length, max, mix, mx_noise_float, positionWorld, pow, time, uniform, vec2, vec3 } from 'three/tsl';
 import { OCEAN_CLEARS, REEF_SITES, SHELF_BOUNDS, WATER_LEVEL } from '@game/shared';
 
 type Vec3Node = THREE.Node<'vec3'>;
@@ -30,12 +30,18 @@ export function throughWater(color: Vec3Node): Vec3Node {
  * The caustic web at this point, 0..1-ish: the bright ridges of two drifting noise fields multiplied together, so
  * they break into the cells real caustics make. Fainter with depth (the focus blurs out).
  */
+/**
+ * How much sun there is to focus (1 by day, 0 at night), set once a frame from the world's clock: caustics are
+ * sunlight, and without it the bed's web (tea-amber in Mangrove Key's creeks) glowed on in the dark.
+ */
+export const causticSun = uniform(1);
+
 export function caustics(scale = 1): FloatNode {
   const p = positionWorld.xz;
   const web = (s: number, k: number) => pow(float(1).sub(abs(mx_noise_float(vec2(p.x.mul(s * scale).add(time.mul(0.25 * k)), p.y.mul(s * scale).sub(time.mul(0.18 * k)))))), 10);
   // (A faint web lingers on the bay floor; down the drop-off it's gone by 30 m.)
   const fade = float(1).sub(depthBelow().div(14)).clamp(0.12, 1).mul(float(1).sub(depthBelow().sub(14).div(16)).clamp(0, 1));
-  return web(0.45, 1).mul(web(0.62, -1.3)).mul(fade);
+  return web(0.45, 1).mul(web(0.62, -1.3)).mul(fade).mul(causticSun);
 }
 
 /** The caustics' colour: sunlight after the water above has taken its share. */

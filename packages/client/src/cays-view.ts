@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { bumpMap, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
+import { bumpMap, cameraPosition, color, float, max, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
   BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, nearSunbreakOpening, sunbreakOpenAt, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
   type CayDef, type CayTrail, type IsleField, type Land,
@@ -448,7 +448,10 @@ function groundMaterial(
   const jitter = n1.mul(0.22).mul(cover.x.mul(cover.y).mul(4).clamp(0, 1));
   const rockJitter = n2.mul(0.12).mul(cover.z.mul(float(1).sub(cover.z)).mul(4).clamp(0, 1));
   const w = vec3(cover.x.add(jitter), cover.y.sub(jitter), cover.z.add(rockJitter)).max(0);
-  const wm = cover.w.max(0);
+  let wm = cover.w.max(0);
+  // Mangrove Key: the low ground's peat follows the contour per pixel (coverAt gives it per vertex, which on the 4 m
+  // ground grid left straight-edged triangles of hammock floor in the mud), its edge broken up by the noise.
+  if (litterAt) wm = max(wm, float(1).sub(smoothstep(1.1, 1.75, positionWorld.y.add(n1.mul(0.3)).add(n2.mul(0.12)))));
   const total = w.x.add(w.y).add(w.z).add(wm).max(0.001);
   let col = sand.mul(w.x).add(scrub.mul(w.y)).add(rock.mul(w.z)).add(mud.mul(wm)).div(total);
   // Damp and darker in the last few tens of centimetres above the water (and the swash).

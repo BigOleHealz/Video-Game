@@ -23,7 +23,7 @@ export const MANGROVE_MODEL = 'cays/red-mangrove';
 export const MANGROVE_CROWN_MODEL = 'cays/red-mangrove-crown';
 
 /** Bark LOD0 and the crown within `near` (m); bark LOD1 and the crown within `mid`; past it the far cards. */
-export const MANGROVE_LOD = { low: { near: 10, mid: 32 }, medium: { near: 22, mid: 44 }, high: { near: 40, mid: 90 } } as const;
+export const MANGROVE_LOD = { low: { near: 8, mid: 32 }, medium: { near: 22, mid: 44 }, high: { near: 40, mid: 90 } } as const;
 
 /** Each tree is drawn a little wider and lower than the model (a fringe mangrove's crown spreads over the water). */
 const SPREAD = { across: 1.08, up: 0.9 } as const;
@@ -168,8 +168,8 @@ function tidy(g: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** Weathered timber in the salt and sun: silvered grey-brown, never the set's bare lavender-grey (linear, x the set). */
-const TIMBER_TONE: readonly [number, number, number] = [0.74, 0.62, 0.5];
-const BOARD_TONE: readonly [number, number, number] = [0.86, 0.73, 0.58];
+const TIMBER_TONE: readonly [number, number, number] = [0.76, 0.6, 0.45];
+const BOARD_TONE: readonly [number, number, number] = [0.9, 0.72, 0.52];
 
 /**
  * Colour a piece `tone`, varied by `seed` (each board or timber its own shade, some greyer, some browner), and darkened
@@ -708,7 +708,8 @@ export function addMudShare(g: THREE.BufferGeometry, c: CayDef): void {
 export function mudBed(sand: THREE.MeshStandardNodeMaterial): THREE.MeshStandardNodeMaterial {
   const m = sand.clone();
   const mud = attribute<'float'>('mud', 'float');
-  const tint = mix(vec3(1), vec3(0.34, 0.3, 0.22), mud);
+  // (Dark peat: paler, the tannin-stained shallows over it glowed orange between the roots.)
+  const tint = mix(vec3(1), vec3(0.17, 0.14, 0.1), mud);
   type V3 = ReturnType<typeof vec3>;
   if (sand.colorNode) m.colorNode = (sand.colorNode as V3).mul(tint);
   if (sand.emissiveNode) m.emissiveNode = (sand.emissiveNode as V3).mul(mix(float(1), float(0.3), mud));

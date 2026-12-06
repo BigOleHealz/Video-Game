@@ -255,6 +255,7 @@ import type { RocketSound } from './audio/rockets';
 import { rotorLoad } from './audio/rotors';
 import { Marine } from './marine';
 import { Underwater, underwaterQuality } from './underwater';
+import { causticSun } from './reef/water-light';
 import { ReefView, reefQuality } from './reef/reef-view';
 import { grassQuality, Seagrass } from './reef/seagrass';
 import { growthQuality, SeabedGrowth } from './reef/seabed-growth';
@@ -6538,6 +6539,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     gladesWorks?.setNight(world.night);
     glades?.setNight(world.night);
     cays?.setNight(world.night);
+    causticSun.value = 1 - world.night;
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
     clubLucero.setNight(world.night);
