@@ -751,7 +751,10 @@ export class Simulation {
   removePlayer(id: number): void {
     const p = this.players.get(id);
     const v = p?.vehicle ? this.vehicles.get(p.vehicle) : undefined;
-    if (v && v.driver === id) v.driver = 0;
+    if (v && v.driver === id) {
+      v.driver = 0;
+      if (isDestroyer(v)) v.horn = false;
+    }
     if (p && isRiding(p)) dismountRide(p, this.rides);
     this.players.delete(id);
     this.physics.removeCharacter(id);
@@ -897,6 +900,8 @@ export class Simulation {
       // The sub's ballast answers the swim buttons (Space up, C down); it runs on batteries, not the tank.
       const rise = isSub(v) ? subRise(!!(input.buttons & Buttons.Rise), !!(input.buttons & Buttons.Dive)) : 0;
       stepBoat(v, { throttle, steer: input.moveX, ...(rise ? { rise } : {}) }, dt, this.physics, this.hooks);
+      // At the destroyer's helm the handbrake (Space, the HORN button) sounds her horn while held; a wreck's is silent.
+      if (isDestroyer(v)) v.horn = !v.wrecked && (input.buttons & Buttons.Handbrake) !== 0;
       // The sub runs on batteries and the destroyer on her own bunkers: neither on the tank.
       if (!isSub(v) && !isDestroyer(v)) stepFuel(v, throttle, dt, true);
       p.x = v.x;
@@ -1276,7 +1281,11 @@ export class Simulation {
       return true;
     }
     if (p.seat === seat || this.seatTaken(v, seat)) return false;
-    if (pilot) v.driver = 0;
+    if (pilot) {
+      v.driver = 0;
+      // Off the destroyer's helm: her horn stops with no one at the cord.
+      if (isDestroyer(v)) v.horn = false;
+    }
     p.seat = seat;
     this.seatPassenger(p, v);
     return true;
@@ -1478,6 +1487,7 @@ export class Simulation {
     if (!seat && isDestroyer(v)) {
       v.pitchRate = 0;
       v.steer = 0;
+      v.horn = false;
     }
     // Off a station of the destroyer lying stopped: out onto the open deck beside it (warship-deck.ts).
     if (isDestroyer(v) && destroyerStopped(v)) {
