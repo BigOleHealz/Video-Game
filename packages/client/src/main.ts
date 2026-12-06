@@ -1978,7 +1978,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const streetFurniture = new StreetFurnitureView(sim.props.props, profile.furnitureRange, profile.propShadows, profile.tier === 'low' ? 1 : 0);
   // Into the scene once its models are in and its pipelines built (StreetFurnitureView.load).
   const showFurniture = async (group: THREE.Group, into: THREE.Object3D = world.scene): Promise<void> => {
-    await renderer.compileAsync(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
+    // Ahead of the queued warm-ups: the furniture stays out of the world until it is compiled (compile-queue.ts).
+    await compileQueue.urgent(group, camera, world.scene).catch((e: unknown) => console.warn('street furniture warm-up failed', e));
     into.add(group);
   };
   /** The loose chairs and stools in the houses and the bank (built as the camera nears them). */
@@ -3906,6 +3907,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     propAt: (id: number) => sim.props.props[id],
     get walls() { return { broken: [...sim.walls.broken.keys()], panels: sim.walls.panels.length, views: wallViews.map((w) => w.counts) }; },
     knockProp: (id: number, vx: number, vz: number) => propsView.knock(id, vx, vz, serverTick()),
+    get compileInFlight() { return compileQueue.inFlight; },
     get props() { return { ...propsView.counts, furnitureMeshes: streetFurniture.group.children.length, furnitureReady: streetFurniture.ready, seatsReady: seatsView.ready, seatsBuilt: seatsView.built, knocked: [...sim.props.knocked.keys()], standing: sim.props.props.length - sim.props.knocked.size }; },
     /** For screenshots: the nearest gull to the player as drawn now, resting or flying. */
     birdNear: (flying: boolean) => { const me = predictor?.state; return me ? birds.nearest(input.viewTick, me.x, me.y, me.z, flying) : null; },
