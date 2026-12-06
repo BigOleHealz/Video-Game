@@ -1,4 +1,4 @@
-import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, GEAR, TICK_HZ, type GearItem, CAVE_COLLISION_CELL, caveMesh } from '@game/shared';
+import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, GEAR, TICK_HZ, type GearItem, CAVE_COLLISION_CELL, caveMesh, prepareCayScrub } from '@game/shared';
 import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
@@ -99,6 +99,8 @@ const featureRequests = featureRequestsFromEnv(process.env, accounts);
 archMesh(ARCH_COLLISION_CELL);
 // So are Blackwater Caves' tunnels (about half a second).
 caveMesh(CAVE_COLLISION_CELL);
+// And the tropical keys' scrub thickets, which slow walkers (about half a second: planned from the keys' ground cover).
+prepareCayScrub();
 
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;

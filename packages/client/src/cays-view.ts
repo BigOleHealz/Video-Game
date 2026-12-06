@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { bumpMap, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
-  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, nearSunbreakOpening, sunbreakOpenAt, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
-  type CayDef, type CayTrail, type IsleField, type Land,
+  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, caveRim, cayNaturalHeight, coverAt, nearSunbreak, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
+  type CayDef, type Cover, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
@@ -61,100 +61,8 @@ const ROWS_PER_FRAME = 24;
 /** Slices of a key's flora plan worked through per frame (each a column or so of its scan: a few milliseconds). */
 const PLANT_SLICES = 3;
 
-/** The ground's cover at a point: shares of sand, scrub, limestone and mangrove mud (summing to 1). */
-export interface Cover {
-  sand: number;
-  scrub: number;
-  rock: number;
-  mud: number;
-}
-
-const smooth = (a: number, b: number, t: number): number => {
-  const u = Math.min(1, Math.max(0, (t - a) / (b - a)));
-  return u * u * (3 - 2 * u);
-};
-
-/** Cheap seeded noise in the plane, -1..1, for where outcrops and bare patches fall. */
-function noise2(x: number, z: number): number {
-  const n = (ix: number, iz: number) => {
-    const v = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453;
-    return (v - Math.floor(v)) * 2 - 1;
-  };
-  const [ix, iz] = [Math.floor(x), Math.floor(z)];
-  const [fx, fz] = [x - ix, z - iz];
-  const [ux, uz] = [fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)];
-  const a = n(ix, iz);
-  const b = n(ix + 1, iz);
-  const c = n(ix, iz + 1);
-  const d = n(ix + 1, iz + 1);
-  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
-}
-
-/**
- * What covers a key's ground at (x, z), height `h`, `inland` metres in from the coast (negative out on the beach's
- * slope), on ground sloping `slope` (rad): a beach's sand back to the vegetation line; limestone along rocky shores, on
- * steep ground and in outcrops on the high ground; mangrove mud along a mangrove fringe; scrub everywhere else.
- */
-export function coverAt(c: CayDef, x: number, z: number, h: number, inland: number, slope: number, rim = caveRim(STRIDE.medium)): Cover {
-  const beach = cayBeachWeight(c, x, z);
-  const fringe = 1 - beach;
-  // The dry sand reaches further back behind a wide beach; on a rocky shore only a thin strip of grit.
-  const band = 2 + 16 * beach;
-  let sand = 1 - smooth(band * 0.55, band, inland + noise2(x / 5, z / 5) * 2.5);
-  let rock = 0;
-  let mud = 0;
-  if (c.fringe === 'rock') {
-    // Ironshore: bare pitted limestone from the waterline back a few metres, with the odd sandy pocket.
-    rock = fringe * (1 - smooth(4, 9, inland + noise2(x / 7, z / 7) * 3));
-  } else {
-    // Mangrove: dark mud under the roots, back from the water's edge, and down the foreshore to the water: no strip of
-    // sand round a mangrove shore, only at its beaches.
-    mud = fringe * (1 - smooth(4, 10, inland + noise2(x / 9, z / 9) * 3));
-    sand *= smooth(0, 0.6, beach);
-  }
-  // Steep faces and outcrops on the high ground are bare rock.
-  rock = Math.max(rock, smooth(0.42, 0.7, slope), smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h));
-  // A wind-scoured rock key: bare limestone pavement over most of the interior, scrub in patches and the hollows.
-  if (c.barren) {
-    const patch = noise2(x / 13, z / 13) * 0.65 + noise2(x / 4.5, z / 4.5) * 0.35;
-    rock = Math.max(rock, smooth(-0.45, 0.05, patch + (c.barren - 0.5) * 1.3) * (1 - beach));
-  }
-  // Tide pools lie in shelves of bare limestone.
-  for (const p of c.pools) rock = Math.max(rock, 1 - smooth(p.r * 1.6, p.r * 3.2, Math.hypot(x - p.x, z - p.z) + noise2(x / 3, z / 3) * 1.5));
-  // The Sunbreak Caves' cuts and skylight open in bare limestone (the caves' drawn lip is the same rock).
-  if (c.carve) rock = Math.max(rock, caveLip(c, x, z, rim));
-  sand *= 1 - rock;
-  mud *= 1 - rock;
-  const scrub = Math.max(0, 1 - sand - rock - mud);
-  const sum = sand + scrub + rock + mud || 1;
-  return { sand: sand / sum, scrub: scrub / sum, rock: rock / sum, mud: mud / sum };
-}
-
-/**
- * How far round the caves' openings (m) their rock is drawn over the key's top, for ground drawn at `stride`: the
- * ground leaves out every triangle touching an opening, so the rim must reach past the biggest of those.
- */
-export function caveRim(stride: number): number {
-  return ISLE_FIELD_STEP * stride * Math.SQRT2 + 0.5;
-}
-
-const LIP_DIRS = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)] as const);
-/** How far past the rim the bare rock fades into the cover round it (m). */
-const LIP_FADE = 2.4;
-
-/** The share of bare rock at (x, z) for being near where the caves open to the sky: 1 out to `rim`, then fading. */
-function caveLip(c: CayDef, x: number, z: number, rim: number): number {
-  const far = rim + LIP_FADE;
-  // Most of the key lies over the maze but far from any opening: skip the ring walk there (it's most of the build).
-  if (!nearSunbreakOpening(x, z, far + 1)) return 0;
-  const ground = (px: number, pz: number): number => cayNaturalHeight(c, px, pz);
-  const open = (px: number, pz: number): boolean => sunbreakOpenAt(px, pz, ground);
-  if (open(x, z)) return 1;
-  for (let r = 1; r <= far; r += 1) {
-    for (const [dx, dz] of LIP_DIRS) if (open(x + dx * r, z + dz * r)) return 1 - smooth(rim, far, r + noise2(x / 2.5, z / 2.5) * 0.8);
-  }
-  return 0;
-}
+/** The ground's cover (shared world/cay-scrub.ts, which plans the thickets from it too). */
+export { caveRim, coverAt, type Cover };
 
 interface GroundParts {
   land: Part;
