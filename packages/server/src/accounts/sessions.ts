@@ -92,7 +92,8 @@ export class Sessions {
       cash: now.cash,
       kills: s.base.kills + now.kills,
       deaths: s.base.deaths + now.deaths,
-      secondsPlayed: s.base.secondsPlayed + Math.floor((this.clock.now() - s.since) / 1000),
+      // At least one second, so a played account never looks unplayed (store.ts hasPlayed).
+      secondsPlayed: s.base.secondsPlayed + Math.max(s.base.secondsPlayed > 0 ? 0 : 1, Math.floor((this.clock.now() - s.since) / 1000)),
       unlocks: [...new Set([...s.base.unlocks, ...now.unlocks])].sort(),
       look: now.look ?? s.latest.look ?? null,
       version: s.latest.version,

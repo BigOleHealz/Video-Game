@@ -1,0 +1,177 @@
+<!doctype html>
+<html><body style="margin:0;background:#000">
+<!--
+  The browser half of make-gull.ts: loads the source gull (/src.glb), turns it to the game's bird frame (bill to -Z,
+  +Y up, origin at the body's centre, SPAN metres across the wings), and returns:
+  - the body (body, head, eyes and feet) as world-space triangles with each vertex's colour read from its texture;
+  - the right wing (wing and feather cards), turned flat about the shoulder, drawn from above and from below into the
+    two halves of an atlas, with the card's rectangle and where the shoulder is.
+-->
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+window.bake = async (opts) => {
+  const { span, width, height } = opts;
+  const gltf = await new GLTFLoader().loadAsync('/src.glb');
+  const root = gltf.scene;
+  root.updateMatrixWorld(true);
+  const meshes = [];
+  root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const isWing = (m) => /wing|feeather/i.test(m.name + ' ' + m.material.name);
+  const isBody = (m) => !isWing(m);
+
+  // The frame: turned half round (the source's bill points +Z), scaled to the span, centred on the body mesh.
+  const all = new THREE.Box3();
+  for (const m of meshes.filter(isWing)) all.expandByObject(m);
+  const s = span / (all.max.x - all.min.x);
+  const bodyBox = new THREE.Box3();
+  for (const m of meshes.filter((m) => /body1_body|body$/i.test(m.name) || m.material.name === 'body')) bodyBox.expandByObject(m);
+  const c = bodyBox.getCenter(new THREE.Vector3());
+  const frame = new THREE.Matrix4().makeRotationY(Math.PI).multiply(new THREE.Matrix4().makeScale(s, s, s)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+
+  // A mesh's triangles in the frame: positions, normals, uvs (non-indexed).
+  const triangles = (m) => {
+    const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone());
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(frame, m.matrixWorld));
+    return g;
+  };
+  // Texture pixels, to colour the body's vertices.
+  const pixels = (tex) => {
+    const img = tex.image;
+    const cv = document.createElement('canvas');
+    cv.width = img.width; cv.height = img.height;
+    const g2 = cv.getContext('2d');
+    g2.drawImage(img, 0, 0);
+    return { w: img.width, h: img.height, data: g2.getImageData(0, 0, img.width, img.height).data, flipY: tex.flipY };
+  };
+  const toLinear = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+
+  // The right wing (+X): triangles of the wing and its feathers whose middle is out past the body's side.
+  const wingGroup = new THREE.Group();
+  const wingPts = [];
+  for (const m of meshes.filter(isWing)) {
+    const g = triangles(m);
+    const p = g.getAttribute('position');
+    const keep = [];
+    for (let t = 0; t < p.count; t += 3) {
+      const cx = (p.getX(t) + p.getX(t + 1) + p.getX(t + 2)) / 3;
+      if (cx > opts.root) keep.push(t);
+    }
+    const out = new THREE.BufferGeometry();
+    for (const name of Object.keys(g.attributes)) {
+      const a = g.getAttribute(name);
+      const arr = new Float32Array(keep.length * 3 * a.itemSize);
+      keep.forEach((t, k) => { for (let j = 0; j < 3; j++) for (let q = 0; q < a.itemSize; q++) arr[(k * 3 + j) * a.itemSize + q] = a.array[(t + j) * a.itemSize + q]; });
+      out.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
+    }
+    const op = out.getAttribute('position');
+    for (let i = 0; i < op.count; i++) wingPts.push([op.getX(i), op.getY(i), op.getZ(i)]);
+    const mat = new THREE.MeshBasicMaterial({ map: m.material.map, color: m.material.color, alphaTest: 0.5, transparent: false, side: THREE.DoubleSide });
+    if (m.material.map) mat.map.colorSpace = THREE.SRGBColorSpace;
+    wingGroup.add(new THREE.Mesh(out, mat));
+  }
+  // The shoulder: the wing's root, its front-to-back middle; the dihedral: the slope of the wing's points out along it.
+  const rootPts = wingPts.filter((p) => p[0] < opts.root + 0.06);
+  const shoulder = [opts.root, rootPts.reduce((a, p) => a + p[1], 0) / rootPts.length, rootPts.reduce((a, p) => a + p[2], 0) / rootPts.length];
+  let sxx = 0, sxy = 0;
+  for (const p of wingPts) { const dx = p[0] - shoulder[0], dy = p[1] - shoulder[1]; sxx += dx * dx; sxy += dx * dy; }
+  const dihedral = Math.atan2(sxy, sxx);
+  const body = { position: [], normal: [], color: [], part: [] };
+  // The body's own meshes, and the middle of the solid wing mesh (it runs across the back between the wings).
+  const backOf = (m) => /wing/i.test(m.name) && !/feeather/i.test(m.name + m.material.name);
+  // Not the feet: in flight a gull tucks them away (the source's hang down, and hair-fine they don't simplify).
+  for (const m of meshes.filter((m) => (isBody(m) && !/feet/i.test(m.name + m.material.name)) || backOf(m))) {
+    let g = triangles(m);
+    if (backOf(m)) {
+      const p0 = g.getAttribute('position');
+      const keep = [];
+      for (let t = 0; t < p0.count; t += 3) {
+        const cx = (p0.getX(t) + p0.getX(t + 1) + p0.getX(t + 2)) / 3;
+        if (Math.abs(cx) <= opts.root) keep.push(t);
+      }
+      const cut = new THREE.BufferGeometry();
+      for (const name of Object.keys(g.attributes)) {
+        const a = g.getAttribute(name);
+        const arr = new Float32Array(keep.length * 3 * a.itemSize);
+        keep.forEach((t, k) => { for (let j = 0; j < 3; j++) for (let q = 0; q < a.itemSize; q++) arr[(k * 3 + j) * a.itemSize + q] = a.array[(t + j) * a.itemSize + q]; });
+        cut.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
+      }
+      // The wing roots rise either side of the back at the dihedral: lay them down level with the back, so the body's
+      // shoulders meet the flat wing cards and nothing stands up when the wings beat down.
+      const cp = cut.getAttribute('position');
+      const xb = opts.root * 0.5;
+      const cd = Math.cos(dihedral), sd = Math.sin(dihedral);
+      for (let i = 0; i < cp.count; i++) {
+        const x = cp.getX(i), side = Math.sign(x), u = Math.abs(x) - xb;
+        if (u <= 0) continue;
+        const v = cp.getY(i) - shoulder[1];
+        cp.setXYZ(i, side * (xb + u * cd + v * sd), shoulder[1] - u * sd + v * cd, cp.getZ(i));
+      }
+      g = cut;
+    }
+    const p = g.getAttribute('position'), n = g.getAttribute('normal'), uv = g.getAttribute('uv');
+    const map = m.material.map ? pixels(m.material.map) : null;
+    const base = m.material.color;
+    const feet = /feet/i.test(m.name + m.material.name);
+    for (let i = 0; i < p.count; i++) {
+      body.position.push(p.getX(i), p.getY(i), p.getZ(i));
+      body.normal.push(n.getX(i), n.getY(i), n.getZ(i));
+      let r = base.r, gg = base.g, b = base.b;
+      if (map && uv) {
+        // Average a small neighbourhood: one texel is a feather's speck.
+        let u = uv.getX(i) % 1, v = uv.getY(i) % 1;
+        if (u < 0) u += 1; if (v < 0) v += 1;
+        const x0 = Math.floor(u * (map.w - 1)), y0 = Math.floor((map.flipY ? 1 - v : v) * (map.h - 1));
+        let sr = 0, sg = 0, sb = 0, k = 0;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          const x = Math.min(map.w - 1, Math.max(0, x0 + dx)), y = Math.min(map.h - 1, Math.max(0, y0 + dy));
+          const o = (y * map.w + x) * 4;
+          sr += toLinear(map.data[o] / 255); sg += toLinear(map.data[o + 1] / 255); sb += toLinear(map.data[o + 2] / 255); k++;
+        }
+        r *= sr / k; gg *= sg / k; b *= sb / k;
+      }
+      body.color.push(r, gg, b);
+      body.part.push(feet ? 1 : 0);
+    }
+  }
+
+  // Flat: turned about the shoulder's fore-aft axis by -dihedral, the shoulder at the origin.
+  const flatten = new THREE.Matrix4().makeRotationZ(-dihedral).multiply(new THREE.Matrix4().makeTranslation(-shoulder[0], -shoulder[1], -shoulder[2]));
+  wingGroup.children.forEach((m) => m.geometry.applyMatrix4(flatten));
+  const box = new THREE.Box3().setFromObject(wingGroup);
+  const rect = { x0: 0, x1: box.max.x, z0: box.min.z, z1: box.max.z, y0: box.min.y, y1: box.max.y };
+
+  // The atlas: from above in the top half, from below in the bottom half; each view fills its half (u along x, v along z).
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(width, height);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.setClearColor(0x000000, 0);
+  const scene = new THREE.Scene();
+  scene.add(wingGroup);
+  renderer.setScissorTest(true);
+  renderer.clear();
+  const half = height / 2;
+  for (const [i, below] of [[0, false], [1, true]]) {
+    // Top: from +Y, screen right +X, screen up -Z (the leading edge at the top of the half). Below: from -Y, screen
+    // right still +X, screen up +Z (the trailing edge at the top of the half).
+    const cam = new THREE.OrthographicCamera(rect.x0, rect.x1, below ? rect.z1 : -rect.z0, below ? rect.z0 : -rect.z1, 0.01, 10);
+    if (below) { cam.position.set(0, rect.y0 - 1, 0); cam.up.set(0, 0, 1); }
+    else { cam.position.set(0, rect.y1 + 1, 0); cam.up.set(0, 0, -1); }
+    cam.lookAt(0, cam.position.y + (below ? 1 : -1), 0);
+    cam.updateProjectionMatrix();
+    renderer.setViewport(0, (1 - i) * half, width, half);
+    renderer.setScissor(0, (1 - i) * half, width, half);
+    renderer.render(scene, cam);
+  }
+  return {
+    atlas: renderer.domElement.toDataURL('image/png'),
+    body,
+    wing: { rect, shoulder, dihedral },
+    s,
+  };
+};
+window.ready = true;
+</script></body></html>

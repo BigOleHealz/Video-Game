@@ -3,6 +3,9 @@ import type { GlassMap } from './glass';
 import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isDestroyer, isSub, stepBoat, VehicleModel } from './boat';
 import { isDestroyerGunner, stepMk45 } from './warship-guns';
+import { COASTAL_GUN_ID_BASE, coastalGunnerAt, isCoastalGun, stepCoastalGun } from './coastal-guns';
+import { batteryGuns } from './world/turtle-battery';
+import { TURTLE_ROCKS } from './world/cays';
 import { PHALANX_SEAT, stepPhalanx } from './warship-mounts';
 import { SUB_KEEL, SUB_TOP, subRise, subSubmerged } from './sub';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
@@ -104,10 +107,20 @@ export function tankPush(kind: PropKind, cvx: number, cvz: number, nx: number, n
 const TANK_SHOVE = 3;
 
 /** A land vehicle parked at a pose: a car, or the Humvee or tank its pose names. */
+/** The floor of the battery gun pit nearest (x, z) (world/turtle-battery.ts). */
+function coastalGunFloor(x: number, z: number): number {
+  let best = { d: Infinity, y: 0 };
+  for (const g of batteryGuns()) {
+    const d = Math.hypot(g.x - x, g.z - z);
+    if (d < best.d) best = { d, y: g.y };
+  }
+  return best.y;
+}
+
 function createLand(id: number, pose: Pose & { model?: number }): VehicleState {
   const v = createVehicle(id, pose.x, pose.z, pose.yaw);
-  if (pose.model && isArmor(pose)) v.model = pose.model;
-  if (isTank(v) || isHimars(v)) {
+  if (pose.model && (isArmor(pose) || isCoastalGun(pose))) v.model = pose.model;
+  if (isTank(v) || isHimars(v) || isCoastalGun(v)) {
     v.turret = 0;
     v.gun = 0;
   }
@@ -613,6 +626,19 @@ export class Simulation {
     });
   }
 
+  /**
+   * Turtle Rocks battery's guns (coastal-guns.ts), one in each gun pit, where the layout has the key: manned like a
+   * vehicle, they never move. Ids COASTAL_GUN_ID_BASE on.
+   */
+  spawnCoastalGuns(): void {
+    if (!this.layout.lands.some((l) => l.name === TURTLE_ROCKS.name)) return;
+    batteryGuns().forEach((g, i) => {
+      const id = COASTAL_GUN_ID_BASE + i;
+      this.spawns.set(id, { x: g.x, z: g.z, yaw: g.yaw, model: VehicleModel.CoastalGun });
+      this.setVehicle(createLand(id, { x: g.x, z: g.z, yaw: g.yaw, model: VehicleModel.CoastalGun }));
+    });
+  }
+
   /** One more car parked at `pose`, after the layout's (it respawns there like theirs). Returns its id. */
   parkVehicle(pose: Pose & { model?: number }): number {
     let id = 1;
@@ -630,7 +656,7 @@ export class Simulation {
     const at = this.spawns.get(id);
     if (!at) return undefined;
     if (at.model && isAircraft(at)) return createAircraft(id, at.x, at.z, at.yaw, at.model, this.physics.carGround(at.x, at.z).y, at.runway);
-    return at.model && !isArmor(at) ? createBoat(id, at.x, at.z, at.yaw, at.model) : createLand(id, at);
+    return at.model && !isArmor(at) && !isCoastalGun(at) ? createBoat(id, at.x, at.z, at.yaw, at.model) : createLand(id, at);
   }
 
   /** Adds or overwrites a vehicle (spawn, or a snapshot on the client). */
@@ -655,6 +681,12 @@ export class Simulation {
       } else if (isBoat(v)) {
         const spec = boatSpec(v);
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
+      } else if (isCoastalGun(v)) {
+        // A battery gun: on its pit's floor (coastal-guns.ts), which the cars' ground doesn't know.
+        this.physics.addBox(v.id, landShape(v), v.x, v.z, v.yaw);
+        const gun = this.vehicles.get(v.id)!;
+        gun.y = coastalGunFloor(v.x, v.z);
+        this.physics.setBoxLevel(v.id, gun.y);
       } else {
         this.physics.addBox(v.id, landShape(v), v.x, v.z, v.yaw);
         // Spawned on a bridge or a beach: on its deck or the sand (on a viaduct, the road at the height it came with).
@@ -688,7 +720,7 @@ export class Simulation {
     Object.assign(existing, VEHICLE_FIELDS, v);
     this.physics.setBoxLift(v.id, 0);
     // On a bridge or a beach: on its deck or the sand, as when it first spawned.
-    if (!isAircraft(existing) && !isBoat(existing)) existing.y = Math.fround(this.physics.carGround(existing.x, existing.z, existing.y).y);
+    if (!isAircraft(existing) && !isBoat(existing) && !isCoastalGun(existing)) existing.y = Math.fround(this.physics.carGround(existing.x, existing.z, existing.y).y);
     this.setVehicle(existing);
   }
 
@@ -928,6 +960,18 @@ export class Simulation {
       p.yaw = v.yaw;
       return;
     }
+    if (v && v.driver === id && isCoastalGun(v)) {
+      // At a battery gun (coastal-guns.ts): it turns after the gunner's view; nothing moves.
+      stepCoastalGun(v, input.yaw, input.pitch ?? 0, dt);
+      // The gunner stands at the breech, behind the barrel, and turns with it.
+      const at = coastalGunnerAt(v);
+      p.x = at.x;
+      p.y = v.y;
+      p.z = at.z;
+      p.vx = p.vz = 0;
+      p.yaw = at.yaw;
+      return;
+    }
     if (v && v.driver === id && isHimars(v)) {
       // The pod's up: the truck sits on its brakes until it's stowed again.
       const up = podUp(v);
@@ -1038,7 +1082,7 @@ export class Simulation {
         if (v.driver === 0 && aircraftActive(v)) stepAircraft(v, NO_PILOT, dt, false, this.physics, this.hooks, this.layout.bounds);
         continue;
       }
-      if (v.driver !== 0 || v.ai) continue;
+      if (v.driver !== 0 || v.ai || isCoastalGun(v)) continue;
       // A HIMARS left with its pod up stows it.
       if (isHimars(v) && !v.wrecked && (v.gun || v.turret)) stepPod(v, { deploy: false, aimYaw: v.yaw, elevation: 0 }, dt);
       // A wreck lies where it fell, but one a blast threw (or that hopped as it blew up) flies and lands first.
@@ -1170,7 +1214,7 @@ export class Simulation {
           p.x = out.x;
           p.z = out.z;
           // Out onto the street, a bridge's deck, or the sand (or into the shallows) where the car stands on a beach.
-          p.y = Math.fround(this.physics.carGround(out.x, out.z, v.y).y);
+          p.y = isCoastalGun(v) ? v.y : Math.fround(this.physics.carGround(out.x, out.z, v.y).y);
           // Out of a car in deep water: swimming.
           if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);
         }
