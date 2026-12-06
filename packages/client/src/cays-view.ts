@@ -110,10 +110,16 @@ export function coverAt(c: CayDef, x: number, z: number, h: number, inland: numb
     // Mangrove: dark mud under the roots, back from the water's edge, and down the foreshore to the water: no strip of
     // sand round a mangrove shore, only at its beaches.
     mud = fringe * (1 - smooth(4, 10, inland + noise2(x / 9, z / 9) * 3));
+    // And the whole low ground behind it, where the inland clumps stand (mangrove-key.ts INTERIOR_TOP): a mangrove
+    // swamp's floor is peat and leaf litter wherever the spring tides reach, never a lawn.
+    mud = Math.max(mud, fringe * (1 - smooth(1.15, 1.7, h + noise2(x / 7, z / 7) * 0.35)));
     sand *= smooth(0, 0.6, beach);
   }
   // Steep faces and outcrops on the high ground are bare rock.
-  rock = Math.max(rock, smooth(0.42, 0.7, slope), smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h));
+  // (Not on a mangrove key: its low ridge is a hammock's leaf litter, and a bare limestone patch there read from the air
+  // as a pale concrete slab.)
+  const outcrop = c.fringe === 'mangrove' ? 0 : smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h);
+  rock = Math.max(rock, smooth(0.42, 0.7, slope), outcrop);
   // A wind-scoured rock key: bare limestone pavement over most of the interior, scrub in patches and the hollows.
   if (c.barren) {
     const patch = noise2(x / 13, z / 13) * 0.65 + noise2(x / 4.5, z / 4.5) * 0.35;
@@ -409,7 +415,7 @@ function groundMaterial(
   // Coral soil: pale grey-tan grit and shell between the plants.
   // Bare earth between the clumps: grey-brown grit and leaf litter, textured by the lawn's own light and shade.
   const soil = mix(vec3(0.16, 0.125, 0.085), vec3(0.24, 0.19, 0.13), smoothstep(-0.4, 0.5, n2)).mul(grassLum.mul(0.9).add(0.65));
-  const scrub = mix(greens, soil, smoothstep(0.15, 0.7, n2.add(n1.mul(0.5))).mul(0.5));
+  let scrub = mix(greens, soil, smoothstep(0.15, 0.7, n2.add(n1.mul(0.5))).mul(0.5));
   // Limestone: the reef-rock set's detail over pale grey-cream, pitted and darker in its hollows.
   const rockNode = texture(rockMap, p.div(2.6));
   const rockLum = rockNode.rgb.dot(vec3(0.3, 0.55, 0.15));
@@ -431,6 +437,11 @@ function groundMaterial(
     // (Bare peat a warm dark brown, not near black: under the sky's blue fill black mud reads as slate.)
     const bare = mix(vec3(0.062, 0.046, 0.03), vec3(0.085, 0.064, 0.04), smoothstep(-0.3, 0.5, n2));
     mud = mix(bare, brown, drift.mul(0.75).add(0.2));
+    // Up on the dry ridge, a hardwood hammock's floor: drier fallen leaves (tan and grey-brown) over sandy marl, with
+    // only scattered tufts of salt grass where the canopy opens, not the other keys' lawn of coastal scrub.
+    const dryLeaves = mix(vec3(leafLum), leaves, 0.6).mul(vec3(0.62, 0.53, 0.38));
+    const tufts = smoothstep(0.25, 0.65, n1.add(n2.mul(0.35)));
+    scrub = mix(mix(dryLeaves, soil, smoothstep(0.2, 0.75, n2).mul(0.35)), greens, tufts.mul(0.55));
   }
   // Sharpen the shares by the noise so the joins are patchy rather than smeared.
   // Only where two covers meet: a pure cover stays pure (else pale sand blotches the scrub everywhere).
@@ -450,6 +461,9 @@ function groundMaterial(
   m.roughnessNode = mix(mix(float(0.97), float(0.93), w.z.div(total)), mix(float(0.45), float(0.8), mudShare), wet);
   // Relief on the rock from its own light and dark.
   m.normalNode = bumpMap(rockLum.mul(w.z.div(total)), float(0.35));
+  // Mangrove mud lies under a closed canopy and among the roots, where the open sky's blue fill barely reaches: left
+  // at full sky light, the dark peat read as a cold slate plain.
+  if (litterAt) m.aoNode = mix(float(1), float(0.5), mudShare);
   m.name = 'cay-ground';
   return { material: m, rockNode };
 }

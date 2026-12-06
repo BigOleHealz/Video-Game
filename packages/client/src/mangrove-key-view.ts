@@ -152,13 +152,47 @@ function wadeSignTexture(): THREE.Texture | null {
   return t;
 }
 
-/** Only position, normal and uv: every merged part must agree on its attributes. */
+/**
+ * Only position, normal, uv and colour: every merged part must agree on its attributes. (The kit's deck and piling
+ * sets are tinted by vertex colour: a part without its own gets the timber's plain weathered tone.)
+ */
 function tidy(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const n = g.index ? g.toNonIndexed() : g;
-  for (const k of Object.keys(n.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') n.deleteAttribute(k);
-  if (!n.getAttribute('uv')) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((n.getAttribute('position').count) * 2), 2));
+  for (const k of Object.keys(n.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv' && k !== 'color') n.deleteAttribute(k);
+  const count = n.getAttribute('position').count;
+  if (!n.getAttribute('uv')) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
+  if (!n.getAttribute('color')) tint(n, TIMBER_TONE, 0);
   if (n !== g) g.dispose();
   return n;
+}
+
+/** Weathered timber in the salt and sun: silvered grey-brown, never the set's bare lavender-grey (linear, x the set). */
+const TIMBER_TONE: readonly [number, number, number] = [0.74, 0.62, 0.5];
+const BOARD_TONE: readonly [number, number, number] = [0.86, 0.73, 0.58];
+
+/**
+ * Colour a piece `tone`, varied by `seed` (each board or timber its own shade, some greyer, some browner), and darkened
+ * toward the ground where rain splash and the mud stain the feet of posts.
+ */
+function tint(g: THREE.BufferGeometry, tone: readonly [number, number, number], seed: number): THREE.BufferGeometry {
+  const pos = g.getAttribute('position');
+  const col = new Float32Array(pos.count * 3);
+  const h = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  const r = h - Math.floor(h);
+  const shade = 0.84 + 0.3 * r;
+  const grey = Math.sin(seed * 4.1414) * 0.5 + 0.5;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const ground = mangroveGroundAt(MANGROVE_KEY, pos.getX(i), pos.getZ(i));
+    const stain = 1 - 0.55 * Math.max(0, Math.min(1, 1 - (y - ground) / 0.5));
+    for (let k = 0; k < 3; k++) {
+      const t = tone[k]!;
+      const silver = t + (0.66 - t) * grey * 0.45;
+      col[i * 3 + k] = silver * shade * stain;
+    }
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
 }
 
 function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -188,7 +222,7 @@ export function overlookGeometry(): { boards: THREE.BufferGeometry; frame: THREE
   // Deck boards across the deck (running east-west), 14 cm wide with a gap, laid over joists.
   const BOARD = 0.14;
   const GAP = 0.012;
-  for (let z = o.north; z < o.south - 1e-3; z += BOARD + GAP) boards.push(block(o.west, floor - 0.035, z, o.east, floor, Math.min(o.south, z + BOARD)));
+  for (let z = o.north, k = 0; z < o.south - 1e-3; z += BOARD + GAP, k++) boards.push(tint(block(o.west, floor - 0.035, z, o.east, floor, Math.min(o.south, z + BOARD)), BOARD_TONE, k + 1));
   // Joists and the rim beam under the boards.
   for (let x = o.west + 0.05; x <= o.east; x += 0.6) frame.push(block(x, floor - 0.27, o.north, x + 0.05, floor - 0.035, o.south));
   frame.push(block(o.west, floor - 0.32, o.north, o.east, floor - 0.035, o.north + 0.06));
@@ -201,7 +235,7 @@ export function overlookGeometry(): { boards: THREE.BufferGeometry; frame: THREE
   posts.push([o.west + P, (o.north + o.south) / 2], [o.east - P, (o.north + o.south) / 2]);
   // Either side of the stair's head.
   for (const s of [-1, 1]) posts.push([o.stairX + s * (o.stairWidth / 2 + P), o.south - P]);
-  for (const [x, z] of posts) frame.push(block(x - P, ground(x, z) - 0.4, z - P, x + P, top, z + P));
+  posts.forEach(([x, z], k) => frame.push(tint(block(x - P, ground(x, z) - 0.4, z - P, x + P, top, z + P), TIMBER_TONE, 80 + k)));
   // Rails: a cap rail and a mid rail round the open sides, with balusters between.
   const rails = (ax: number, az: number, bx: number, bz: number) => {
     const t = o.rail / 2;
@@ -222,7 +256,7 @@ export function overlookGeometry(): { boards: THREE.BufferGeometry; frame: THREE
   for (let k = 1; k <= o.steps; k++) {
     const y = floor - (o.steps - k) * o.rise;
     const z0 = o.south + (o.steps - k + 1) * o.tread;
-    boards.push(block(o.stairX - hw, y - 0.04, z0 - o.tread - 0.02, o.stairX + hw, y, z0));
+    boards.push(tint(block(o.stairX - hw, y - 0.04, z0 - o.tread - 0.02, o.stairX + hw, y, z0), BOARD_TONE, 40 + k));
   }
   const g0 = ground(o.stairX, foot);
   for (const s of [-1, 1]) {
@@ -248,11 +282,11 @@ export function overlookGeometry(): { boards: THREE.BufferGeometry; frame: THREE
 export function wadeGeometry(): { timber: THREE.BufferGeometry; white: THREE.BufferGeometry; sign: { x: number; y: number; z: number; yaw: number } } {
   const timber: THREE.BufferGeometry[] = [];
   const white: THREE.BufferGeometry[] = [];
-  for (const m of wadeMarkers()) {
+  for (const [i, m] of wadeMarkers().entries()) {
     const top = Math.max(m.foot, WATER_LEVEL) + 1.25;
     const post = new THREE.CylinderGeometry(0.055, 0.065, top - (m.foot - 0.5), 7, 1);
     post.translate(m.x, (top + m.foot - 0.5) / 2, m.z);
-    timber.push(post);
+    timber.push(tint(post, TIMBER_TONE, 120 + i));
     const band = new THREE.CylinderGeometry(0.058, 0.058, 0.16, 7, 1, true);
     band.translate(m.x, top - 0.12, m.z);
     white.push(band);
