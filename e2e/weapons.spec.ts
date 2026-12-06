@@ -53,7 +53,8 @@ test('a player picks up the bat, switches weapons, and a swing hurts another pla
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   await Promise.all([join(a), join(b)]);
-  await expect.poll(() => game(a, (g) => g.remotes.length)).toBeGreaterThan(0);
+  // A sees B once its next frames have drawn B's snapshots: a frame or two at a second or more each on CI.
+  await expect.poll(() => game(a, (g) => g.remotes.length), { timeout: 20_000 }).toBeGreaterThan(0);
 
   // Another test may have taken the bat in the last 30 s: wait on the spot until it's back.
   await walkTo(a, BAT.x, BAT.z);
