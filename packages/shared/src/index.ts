@@ -167,6 +167,7 @@ export * from './sea-rays';
 export * from './jellyfish';
 export * from './whale-shark';
 export * from './whales';
+export * from './whale-boats';
 export * from './warship';
 export * from './warship-guns';
 export * from './warship-damage';

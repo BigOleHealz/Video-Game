@@ -2124,6 +2124,26 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     splash: (x, z, size) => fx.splash(x, z, size),
     ink: (x, y, z, dx, dy, dz, amount) => fx.ink(x, y, z, dx, dy, dz, amount),
     bubbles: (x, y, z, n, width) => fx.bubbles(x, y, z, n, width),
+    call: (kind, x, y, z, size) => {
+      if (kind === 'blow') audio.whaleBlow({ x, y, z }, size);
+      else if (kind === 'breach') audio.whaleBreach({ x, z });
+      else audio.whaleCall({ x, y, z }, kind === 'song' ? 'song' : 'clicks');
+    },
+  };
+  /** A round into a whale or the giant squid: blood where it went in. False when it missed them. */
+  const bleedWhale = (from: readonly number[], to: readonly number[]): boolean => {
+    const hit = whales.trace(from, to);
+    // Blood clouds the water: a hit on a back above the surface bleeds into the sea just under it, not into the air.
+    if (!hit) return false;
+    fx.blood(hit.x, Math.min(hit.y, WATER_LEVEL - 0.4), hit.z, 1.2);
+    // Above the surface a spatter flies back off the skin too.
+    if (hit.y > WATER_LEVEL) {
+      const dx = from[0]! - hit.x;
+      const dz = from[2]! - hit.z;
+      const flat = Math.hypot(dx, dz) || 1;
+      fx.spray(hit.x, hit.y, hit.z, dx / flat, dz / flat, 1);
+    }
+    return true;
   };
   /**
    * ?whalefight's spectator camera: orbits the sperm whale (who meets the squid at the fight site) from 24 m off, kept
@@ -3084,6 +3104,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // Which way the round was flying in the car's frame: the driver goes down that way.
           const hitCar = shot.car !== undefined ? sim.vehicles.get(shot.car) : undefined;
           if (hitCar) drivers.push(hitCar.id, { x: dir[0] * Math.cos(hitCar.yaw) - dir[2] * Math.sin(hitCar.yaw), z: dir[0] * Math.sin(hitCar.yaw) + dir[2] * Math.cos(hitCar.yaw) });
+        } else if (gore && !shot.target && bleedWhale(shot.from, shot.to)) {
+          // Into a whale or the giant squid: a puff of blood where it went in, nothing more (they can't be killed).
         } else if (gore && !shot.target && waterBlood.bullet(shot.to[0], shot.to[1], shot.to[2], drawnAnimals)) {
           // Into a shark, dolphin or manatee: blood in the water, and a trail behind it.
         } else if (gore && !shot.target) {
@@ -3961,7 +3983,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get groupers() { return { drawn: groupers.drawn, all: groupers.all, stateOf: (i: number) => groupers.stateOf(i), place: (i: number, x: number, y: number, z: number, yaw: number) => groupers.place(i, x, y, z, yaw), minds: groupers.minds, freeze: (on: boolean) => { groupers.frozen = on; } }; },
     get octopuses() { return { drawn: octos.drawn, all: octos.all, stateOf: (i: number) => octos.stateOf(i), scare: (i: number) => octos.scare(i), minds: octos.minds, freeze: (t: number | null) => { octos.frozen = t; } }; },
     get morays() { return { drawn: morays.drawn, dens: morays.densDrawn, all: morays.dens, eelOf: (i: number) => morays.eelOf(i), lunge: (i: number) => morays.lunge(i), pose: (i: number, p: { out: number; gape: number; yaw: number; pitch: number } | null) => morays.pose(i, p), freeze: (t: number | null) => { morays.frozen = t; } }; },
-    get whales() { return { drawn: whales.drawn, where: whales.where, seconds: whales.seconds, site: fightSite(), fightIn: (lead: number) => whales.fightIn(lead, serverTick() * TICK_DT), freeze: (t: number | null) => { whales.frozen = t; }, spout: (x: number, z: number, h: number) => fx.spout(x, z, h, 0, 0) }; },
+    get whales() { return { drawn: whales.drawn, where: whales.where, seconds: whales.seconds, site: fightSite(), fightIn: (lead: number) => whales.fightIn(lead, serverTick() * TICK_DT), freeze: (t: number | null) => { whales.frozen = t; }, spout: (x: number, z: number, h: number) => fx.spout(x, z, h, 0, 0), shoot: (from: number[], to: number[]) => bleedWhale(from, to) }; },
     get whaleShark() { return { drawn: whaleShark.drawn, sculpted: whaleShark.sculpted, where: whaleShark.where, freeze: (t: number | null) => { whaleShark.frozen = t; } }; },
     get jellies() { return { drawn: seaJellies.drawn, total: seaJellies.jellies.length, group: seaJellies.group.visible, poseOf: (kind: number, n = 0) => seaJellies.poseOf(kind as JellyKind, n), freeze: (t: number | null) => { seaJellies.frozen = t; } }; },
     get rays() { return { drawn: seaRays.drawn, total: seaRays.rays.length, group: seaRays.group.visible, poseOf: (kind: number, n = 0) => seaRays.poseOf(kind as RayKind, n), freeze: (t: number | null) => { seaRays.frozen = t; } }; },

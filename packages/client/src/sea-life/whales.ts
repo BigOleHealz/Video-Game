@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { abs, atan, attribute, bumpMap, color, cos, dot, float, Fn, instancedDynamicBufferAttribute, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, positionView, sin, smoothstep, vec3 } from 'three/tsl';
 import {
-  ESCAPE_AT, FIGHT_INK, fightOutcome, giantSquidPose, HUMPBACK_COUNT, humpbackPose, newWhalePose, nextFight, spermWhalePose, WATER_LEVEL, type WhalePose,
+  ESCAPE_AT, FIGHT_INK, fightOutcome, giantSquidPose, HUMPBACK_COUNT, humpbackPose, newWhalePose, nextFight, spermWhalePose, WATER_LEVEL, whaleHash, type WhalePose,
 } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from '../reef/water-light';
@@ -36,6 +36,8 @@ export interface WhaleEffects {
   splash(x: number, z: number, size: number): void;
   ink(x: number, y: number, z: number, dx: number, dy: number, dz: number, amount: number): void;
   bubbles(x: number, y: number, z: number, n: number, width: number): void;
+  /** Sounds: a blow (size 1 humpback), a breach's crash, a song phrase or a sperm whale's clicks (heard underwater). */
+  call?(kind: 'blow' | 'breach' | 'song' | 'clicks', x: number, y: number, z: number, size: number): void;
 }
 
 const matrix = new THREE.Matrix4();
@@ -175,6 +177,38 @@ export class WhalesView {
     return start;
   }
 
+  /**
+   * Where a round from `from` to `to` (carried on 2 m, since the server stops it where it meets the water) first meets
+   * a whale or the squid drawn this frame, or null. Each body is a capsule along its axis. They only bleed: nothing
+   * here hurts them (docs/SEABED-LIFE.md).
+   */
+  trace(from: readonly number[], to: readonly number[]): THREE.Vector3 | null {
+    const o = new THREE.Vector3(from[0], from[1], from[2]);
+    const d = new THREE.Vector3(to[0]! - from[0]!, to[1]! - from[1]!, to[2]! - from[2]!);
+    const len = d.length() + 2;
+    if (len < 2.01) return null;
+    d.normalize();
+    let best = len;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    for (let i = 0; i < this.poses.length; i++) {
+      const p = this.poses[i]!;
+      const squid = i === this.poses.length - 1;
+      if (!p.present || (squid ? this.squid.drawn === 0 : i < HUMPBACK_COUNT ? this.humpbacks.drawn === 0 : this.sperm.drawn === 0)) continue;
+      const ax = -Math.sin(p.yaw) * Math.cos(p.pitch);
+      const ay = Math.sin(p.pitch);
+      const az = -Math.cos(p.yaw) * Math.cos(p.pitch);
+      // The squid's mantle and head only (its arms are thin); a whale nose to the root of its tail.
+      const half = p.length * (squid ? 0.22 : 0.4);
+      const shift = squid ? -p.length * 0.25 : 0;
+      a.set(p.x + ax * (half - shift), p.y + ay * (half - shift), p.z + az * (half - shift));
+      b.set(p.x - ax * (half + shift), p.y - ay * (half + shift), p.z - az * (half + shift));
+      const t = rayCapsule(o, d, a, b, p.length * (squid ? 0.04 : 0.1));
+      if (t !== null && t < best) best = t;
+    }
+    return best < len ? o.addScaledVector(d, best) : null;
+  }
+
   private visible(p: WhalePose, camera: THREE.Vector3): boolean {
     if (!p.present) return false;
     const d2 = (p.x - camera.x) ** 2 + (p.y - camera.y) ** 2 + (p.z - camera.z) ** 2;
@@ -229,12 +263,26 @@ export class WhalesView {
         const hz = p.z + fwd.z * p.length * hole + (sperm ? fwd.x * 0.6 : 0);
         if (sperm) fx.spout(hx, hz, 4, fwd.x * 0.7 - fwd.z * 0.35, fwd.z * 0.7 + fwd.x * 0.35);
         else fx.spout(hx, hz, 6.5, 0, 0);
+        fx.call?.('blow', hx, WATER_LEVEL + 1, hz, sperm ? 0.8 : 1);
+      }
+      // Under the sea the whales are heard long before they're seen: humpback song phrases every 18 s or so, and the
+      // bull's clicks while he hunts at depth (slots shared by everyone in the room, so phrases don't pile up).
+      if (c.y < WATER_LEVEL && fx.call) {
+        const every = sperm ? 6.5 : 18;
+        const slot = Math.floor((now + i * 7.3) / every);
+        const hunting = !sperm || p.y < WATER_LEVEL - 8;
+        if (hunting && slot !== Math.floor((prev + i * 7.3) / every) && whaleHash(slot, i + 31) < (sperm ? 0.8 : 0.7)) {
+          fx.call(sperm ? 'clicks' : 'song', p.x, p.y, p.z, 1);
+        }
       }
       // Breaking the surface on the way up (a breach) and crashing back down.
       const up = wasY < WATER_LEVEL - 1 && p.y >= WATER_LEVEL - 1;
       const down = wasY > WATER_LEVEL + 0.5 && p.y <= WATER_LEVEL + 0.5;
       if (up && now - prev < 0.5) fx.splash(p.x + fwd.x * p.length * 0.3, p.z + fwd.z * p.length * 0.3, 3);
-      if (down) fx.splash(p.x, p.z, 5);
+      if (down) {
+        fx.splash(p.x, p.z, 5);
+        fx.call?.('breach', p.x, WATER_LEVEL, p.z, 1);
+      }
     }
     // The fight: ink as it's squeezed, a cloud of it to cover an escape, and the bull's air streaming out as he twists.
     const sq = this.poses[HUMPBACK_COUNT + 1]!;
@@ -265,6 +313,30 @@ export class WhalesView {
     this.squid.dispose();
     this.group.clear();
   }
+}
+
+const ab = new THREE.Vector3();
+const ao = new THREE.Vector3();
+const closest = new THREE.Vector3();
+/** Distance along unit ray (o, d) to a capsule from a to b of radius r (sampled: fine for a few rounds a second), or null. */
+export function rayCapsule(o: THREE.Vector3, d: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, r: number): number | null {
+  // Closest approach between the ray's line and the segment, then step back to where the ray enters the sphere there.
+  ab.subVectors(b, a);
+  ao.subVectors(o, a);
+  const abab = ab.dot(ab);
+  const abd = ab.dot(d);
+  const aoab = ao.dot(ab);
+  const aod = ao.dot(d);
+  const den = abab - abd * abd;
+  // Parallel (a nose-on shot): the end nearer the shooter.
+  let s = den > 1e-9 ? (aoab - aod * abd) / den : aoab / Math.max(abab, 1e-9);
+  s = Math.max(0, Math.min(1, s));
+  closest.copy(a).addScaledVector(ab, s);
+  const tc = ao.subVectors(closest, o).dot(d);
+  if (tc < 0) return null;
+  const dist2 = ao.copy(o).addScaledVector(d, tc).distanceToSquared(closest);
+  if (dist2 > r * r) return null;
+  return Math.max(0, tc - Math.sqrt(r * r - dist2));
 }
 
 /**
