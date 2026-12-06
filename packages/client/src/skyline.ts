@@ -38,9 +38,14 @@ import { planSkyline, SkyStyle, type SkyMeshData, type SkyPart } from './skyline
  * only the depth is squeezed, so no tier clips it and nothing has to be pushed out to the far plane.
  */
 /** Haze over the far shore: a pale sky blue by day, a deep blue at night. */
-const HAZE_DAY = 0xc3d0dc;
+// A clear-air blue, not milky grey-white: Florida's distance is blue, and the old pale value read as fog (#917).
+const HAZE_DAY = 0xaec4d8;
 const HAZE_NIGHT = 0x141c2a;
 export const HAZE_DAY_COLOR = new THREE.Color(HAZE_DAY);
+/** Aerial perspective shared by every far layer (skyline, keys, glades, highway, ship proxy): haze from AERIAL_NEAR to AERIAL_FAR m, at most AERIAL_MAX. */
+export const AERIAL_NEAR = 400;
+export const AERIAL_FAR = 3200;
+export const AERIAL_MAX = 0.52;
 export const HAZE_NIGHT_COLOR = new THREE.Color(HAZE_NIGHT);
 
 type Node = TslNode<'float'>;
@@ -167,9 +172,9 @@ export class Skyline {
 
     // Aerial perspective, from the true distance: clear up close, melting into the horizon kilometres off.
     const trueDist = positionGeometry.sub(cameraPosition).length();
-    const far = smoothstep(float(250), float(3000), trueDist);
+    const far = smoothstep(float(AERIAL_NEAR), float(AERIAL_FAR), trueDist);
     const low = float(1).sub(smoothstep(float(0), float(40), positionGeometry.y)).mul(0.08);
-    const amount = float(0.04).add(far.mul(0.62)).add(low).min(0.9);
+    const amount = float(0.04).add(far.mul(AERIAL_MAX)).add(low).min(0.9);
     m.colorNode = mix(base, this.haze, amount);
 
     const n = this.night;

@@ -4,7 +4,7 @@ import {
   moundPathDistance, GLADE_BOX, GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL, openSeabedY,
   type IsleField, type Land,
 } from '@game/shared';
-import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
+import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import { squeezePastFar } from './far-layers';
 
 /**
@@ -573,7 +573,7 @@ export class GladesView {
     this.far = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
     squeezePastFar(this.far);
     const trueDist = positionGeometry.sub(cameraPosition).length();
-    const amount = float(0.04).add(smoothstep(float(250), float(3000), trueDist).mul(0.62));
+    const amount = float(0.04).add(smoothstep(float(AERIAL_NEAR), float(AERIAL_FAR), trueDist).mul(AERIAL_MAX));
     this.far.colorNode = mix(vcol.mul(color(0xffffff)), this.haze, amount);
     this.far.emissiveNode = this.haze.mul(amount).mul(0.35);
     // Only past the bed tiles' reach, where the squeeze begins: nearer, the tiles (and soon the plants) are the island.
