@@ -1,6 +1,7 @@
 import { aircraftSpec, isAircraft } from './aircraft';
 import { doorGun } from './door-guns';
 import { isHumvee, isTank } from './armor';
+import { isCoastalGun } from './coastal-guns';
 import { isHimars } from './himars';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
@@ -144,8 +145,8 @@ export const preferredSeat = (v: Pick<VehicleState, 'model'>, seat: number): boo
 export function seatCount(v: Pick<VehicleState, 'id' | 'model' | 'police'>): number {
   if (isBoat(v)) return v.police ? 1 : boatSeats(v).length;
   if (isAircraft(v)) return v.model === VehicleModel.BlackHawk ? BLACK_HAWK_SEATS.length : 1;
-  // The tank's crew is its commander in the hatch; the Humvee seats four.
-  if (isTank(v)) return 1;
+  // The tank's crew is its commander in the hatch; the Humvee seats four. A coastal gun has its gunner (coastal-guns.ts).
+  if (isTank(v) || isCoastalGun(v)) return 1;
   if (isHumvee(v)) return 4;
   // The HIMARS's two-seat cab: the driver and the commander beside them.
   if (isHimars(v)) return 2;

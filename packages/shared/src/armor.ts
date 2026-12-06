@@ -60,6 +60,8 @@ export function armorFactor(v: { model?: number }, kind: DamageKind): number {
   // The destroyer (warship.ts): small arms, melee and buildings do nothing to her steel; about fifteen rockets or five
   // HIMARS rockets sink her, and running aground or into a pier hard costs a little.
   if (isDestroyer(v)) return kind === 'blast' || kind === 'shell' ? DESTROYER_BLAST_SHARE : kind === 'crash' ? 0.15 : 0;
+  // Turtle Rocks battery's guns (coastal-guns.ts): steel bolted into concrete, nothing wrecks them.
+  if (v.model === VehicleModel.CoastalGun) return 0;
   if (isTank(v)) return kind === 'blast' || kind === 'shell' || kind === 'crush' ? 0.3 : 0;
   // The HIMARS's armoured cab takes rifle fire like the Humvee's kit; it's a big soft truck to a blast.
   if (isHumvee(v) || isHimars(v)) return kind === 'bullet' ? 0.35 : kind === 'melee' ? 0.3 : kind === 'crash' ? 0.5 : kind === 'blast' || kind === 'crush' ? 0.6 : 1;
@@ -68,7 +70,7 @@ export function armorFactor(v: { model?: number }, kind: DamageKind): number {
 
 /** How much of a blast's shove (rockets.ts) a vehicle feels: a tank barely rocks, a Humvee takes half, a 16 t HIMARS a fifth. */
 export function shoveFactor(v: { model?: number }): number {
-  return isTank(v) || isDestroyer(v) ? 0 : isHumvee(v) ? 0.5 : isHimars(v) ? 0.2 : 1;
+  return isTank(v) || isDestroyer(v) || v.model === VehicleModel.CoastalGun ? 0 : isHumvee(v) ? 0.5 : isHimars(v) ? 0.2 : 1;
 }
 
 /**

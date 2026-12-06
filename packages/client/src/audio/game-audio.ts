@@ -110,6 +110,8 @@ export const RADIO_BY_DEFAULT: Record<keyof typeof VehicleModel, boolean> = {
   Destroyer: false,
   // Out in the open under an aircraft engine: no radio to hear.
   Airboat: false,
+  // A battery gun on Turtle Rocks: no radio in a gun pit.
+  CoastalGun: false,
 };
 
 /** Whether a vehicle model starts with the radio on (an unknown or missing model is a car). */
