@@ -1,6 +1,6 @@
 import type postgres from 'postgres';
-import { FR_CLOSED, FR_NOT_OPEN, isFrStatus, isFrTier, type FrEvent, type FrFunding, type FrReportReason, type FrSpecCheck, type FrStatus, type FrTriage } from '@game/shared';
-import type { FeatureRequestStore, FrEventInput, FrFilter, FrPatch, FrPayment, FrRecord, FrVote, FrVoteInput, PaymentPatch, PaymentStatus } from './store';
+import { FR_CLOSED, FR_NOT_OPEN, isFrStatus, isFrTier, type FrEvent, type FrFunding, type FrInboxKind, type FrReportReason, type FrSpecCheck, type FrStatus, type FrTriage } from '@game/shared';
+import type { FeatureRequestStore, FrEventInput, FrInboxRecord, FrFilter, FrPatch, FrPayment, FrRecord, FrVote, FrVoteInput, PaymentPatch, PaymentStatus } from './store';
 
 /** Migration 3 (appended to MIGRATIONS in accounts/postgres-store.ts): feature requests, their log, payments, webhook ids. */
 export const FEATURE_REQUESTS_MIGRATION = `
@@ -110,6 +110,19 @@ export const FEATURE_AUTO_MIGRATION = `
     value jsonb not null
   );
   alter table fr_settings enable row level security;`;
+
+/** Part 2, FR8: the in-game inbox. Appended after the automatic queue's migration. */
+export const FEATURE_INBOX_MIGRATION = `
+  create table feature_inbox (
+    id bigserial primary key,
+    account_id uuid not null references accounts (id) on delete cascade,
+    request_id uuid not null references feature_requests (id) on delete cascade,
+    kind text not null,
+    at timestamptz not null,
+    read_at timestamptz
+  );
+  create index feature_inbox_account on feature_inbox (account_id, id desc);
+  alter table feature_inbox enable row level security;`;
 
 interface RequestRow {
   id: string;
@@ -436,6 +449,29 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
 
   async setSetting(key: string, value: unknown): Promise<void> {
     await this.sql`insert into fr_settings (key, value) values (${key}, ${this.sql.json(value as postgres.JSONValue)}) on conflict (key) do update set value = excluded.value`;
+  }
+
+  async addInbox(entries: Omit<FrInboxRecord, 'id' | 'readAt'>[]): Promise<void> {
+    const rows = entries.filter((e) => UUID.test(e.accountId) && UUID.test(e.requestId)).map((e) => ({ account_id: e.accountId, request_id: e.requestId, kind: e.kind, at: new Date(e.at) }));
+    if (rows.length) await this.sql`insert into feature_inbox ${this.sql(rows, 'account_id', 'request_id', 'kind', 'at')}`;
+  }
+
+  async inbox(accountId: string, limit: number): Promise<FrInboxRecord[]> {
+    if (!UUID.test(accountId)) return [];
+    const rows = await this.sql<{ id: string; request_id: string; kind: string; at: Date; read_at: Date | null }[]>`
+      select id, request_id, kind, at, read_at from feature_inbox where account_id = ${accountId} order by id desc limit ${limit}`;
+    return rows.map((r) => ({ id: Number(r.id), accountId, requestId: r.request_id, kind: r.kind as FrInboxKind, at: r.at.getTime(), readAt: ms(r.read_at) }));
+  }
+
+  async unreadInbox(accountId: string): Promise<number> {
+    if (!UUID.test(accountId)) return 0;
+    const [row] = await this.sql<{ n: number }[]>`select count(*)::int as n from feature_inbox where account_id = ${accountId} and read_at is null`;
+    return row?.n ?? 0;
+  }
+
+  async markInboxRead(accountId: string, upTo: number | null, now: number): Promise<void> {
+    if (!UUID.test(accountId)) return;
+    await this.sql`update feature_inbox set read_at = ${new Date(now)} where account_id = ${accountId} and read_at is null and (${upTo}::bigint is null or id <= ${upTo}::bigint)`;
   }
 
   async releaseWebhookEvent(eventId: string): Promise<void> {

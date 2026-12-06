@@ -129,6 +129,19 @@ test('a request goes on the board, guests see it, a player votes and reports, th
   await page.locator('.frb-tabs button[data-sort=shipped]').click();
   await expect(page.locator('.frb-empty')).toHaveText('Nothing shipped from the board yet.');
 
+  // The author's inbox (FR8): an unread count on the account box, the message, and it opens their request.
+  await page.goto(home);
+  await expect(page.locator('.acct-inbox')).toHaveText('Inbox (1)');
+  if (shots) await page.locator('.acct').screenshot({ path: `${shots}/inbox-link.png` });
+  await page.locator('.acct-inbox').click();
+  const inbox = page.locator('.fri');
+  await expect(inbox.locator('.fri-item.new')).toContainText('is on the feature board. Players can vote for it now.');
+  await shot(page, 'inbox-desktop');
+  await expect(page.locator('.acct-inbox')).toHaveText('Inbox');
+  await inbox.locator('.fri-item').first().click();
+  await expect(page.locator('.frq .frq-item').first()).toHaveAttribute('data-status', 'voting');
+  await page.locator('.frq-close').click();
+
   // The owner's page: a Board tab ranked by votes, with the count, a report, and who voted.
   const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const owner = await ownerContext.newPage();
