@@ -2244,6 +2244,16 @@ https://creativecommons.org/licenses/by/4.0/
 
 The same tree's leaves and hanging propagules, drawn from outside the crown onto 96 leaf-cluster cards (a billboard cloud, laid twice so the crown is full), and the whole tree with its built roots drawn from three sides and above for distant trees, in one atlas (tools/assets/src/make-red-mangrove.ts, tools/assets/src/red-mangrove-bake.html).
 
+## props/beach/lifeguard-tower
+
+"Lifeguard Tower" by exiS7-Gs
+https://sketchfab.com/3d-models/lifeguard-tower-8707a73922004d5f8b67088b91a7a393
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. A weathered timber lifeguard stand (hut on stilts, ramp stair, flag) for the Harbor Key beach: 6.4 m to the flag tip, feet on y = 0, decimated to about 13k triangles with 1024 px textures.
+Converted by tools/assets/src/import-model.ts.
+
 ## cays/mangrove-oyster
 
 "Bivalves: Crassostrea virginica" by Digital Atlas of Ancient Life
