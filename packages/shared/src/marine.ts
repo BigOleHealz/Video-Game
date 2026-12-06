@@ -8,7 +8,7 @@ import type { Land } from './world/block';
  * shark-swim.js, dolphin-swim.js and manatee-swim.js.
  */
 
-export const Species = { Shark: 0, Dolphin: 1, Manatee: 2, ManateeCalf: 3, Hammerhead: 4 } as const;
+export const Species = { Shark: 0, Dolphin: 1, Manatee: 2, ManateeCalf: 3, Hammerhead: 4, Alligator: 5 } as const;
 export type Species = (typeof Species)[keyof typeof Species];
 
 /** What an animal is doing, for the client's animation. */
@@ -44,6 +44,8 @@ export const MarinePhase = {
    * side and tears a chunk off, then peels away and comes round for another run.
    */
   Tear: 13,
+  /** An alligator hauled out on a bank in the sun, still. */
+  Bask: 14,
 } as const;
 export type MarinePhase = (typeof MarinePhase)[keyof typeof MarinePhase];
 
@@ -72,7 +74,7 @@ export interface MarineSnapshot {
  * runs it takes. The server counts them and every client shrinks the body by the same amount.
  */
 export function carcassBites(species: Species): number {
-  return species === Species.Manatee ? 9 : species === Species.Shark ? 7 : species === Species.Dolphin || species === Species.Hammerhead ? 6 : 4;
+  return species === Species.Manatee ? 9 : species === Species.Shark ? 7 : species === Species.Dolphin || species === Species.Hammerhead || species === Species.Alligator ? 6 : 4;
 }
 
 /** How much of a floating body is left (1 whole .. 0 eaten) after `bites` chunks. */
@@ -89,6 +91,9 @@ export const SPECIES = {
   [Species.ManateeCalf]: { length: 1.45, speed: 0.55, minDepth: 1.6, health: 60 },
   // A scalloped hammerhead: schools round the reefs and wrecks, shy of divers.
   [Species.Hammerhead]: { length: 3.2, speed: 1.2, minDepth: 3.5, health: 120 },
+  // An American alligator, a grown one: Sawgrass Island's gator holes and swamps (server/src/gators.ts). It floats at
+  // the surface (minDepth is how deep the water must be for it to swim rather than crawl).
+  [Species.Alligator]: { length: 3.4, speed: 0.6, minDepth: 0.35, health: 200 },
 } as const satisfies Record<Species, { length: number; speed: number; minDepth: number; health: number }>;
 
 /** Each animal's size relative to its species' length, from its id, so the server and every client agree. */

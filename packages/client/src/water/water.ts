@@ -17,6 +17,7 @@ import {
   positionLocal,
   positionView,
   positionWorld,
+  mx_noise_float,
   pow,
   reflect,
   reflector,
@@ -487,7 +488,7 @@ export class BayWater {
     const breakup = smoothstep(0.38, 0.72, crest);
     const edge = smoothstep(0.9, 0.1, toShore);
     const wash = pow(sin(toShore.mul(1.7).sub(time.mul(1.25))).mul(0.5).add(0.5), 6).mul(smoothstep(5, 0.6, toShore));
-    const foam: FloatNode = clamp(edge.mul(breakup.mul(0.5).add(0.5)).add(wash.mul(breakup).mul(0.65)), 0, 1);
+    let foam: FloatNode = clamp(edge.mul(breakup.mul(0.5).add(0.5)).add(wash.mul(breakup).mul(0.65)), 0, 1);
     let body: Vec3Node = mix(vec3(BODY_SHORE.r, BODY_SHORE.g, BODY_SHORE.b), vec3(BODY_DEEP.r, BODY_DEEP.g, BODY_DEEP.b), smoothstep(0, 28, toShore));
     if (glade) {
       // Little water to scatter light back in the shallows; what there is, milky green over the flats and tea-brown in
@@ -514,6 +515,14 @@ export class BayWater {
       const behind = zAt(offsetUv).lessThan(waterZ);
       const uv = select(behind, offsetUv, screenUV);
       const thickness = max(waterZ.sub(zAt(uv)), 0).mul(distance.div(max(waterZ.negate(), 0.01)));
+      // The edge foam from the water's real depth here rather than the coarse shore field (a texel is metres wide, so its
+      // band came out as a flat, milky strip with ruled edges off every beach): a thin broken line where the water
+      // thins out to the sand, and a collar where it meets a wall, a pile or a hull. The sand's own swash
+      // (beach-shore.ts) carries the foam up the beach from there.
+      const depthHere = max(waterZ.sub(zAt(screenUV)), 0).mul(distance.div(max(waterZ.negate(), 0.01))).mul(view.y.abs());
+      const bubbles = smoothstep(-0.1, 0.45, mx_noise_float(p.xz.mul(2.6).add(vec2(time.mul(0.2), 0))).add(mx_noise_float(p.xz.mul(9)).mul(0.35)));
+      const contact = smoothstep(0.05, 0.005, depthHere).mul(bubbles).mul(breakup.mul(0.5).add(0.5));
+      foam = clamp(contact.add(wash.mul(breakup).mul(0.65)), 0, 1);
       // Light crosses the water twice: down from the surface to what we see (its depth, about the
       // path's vertical drop), then back up along the view. Submerged walls go dark and green too.
       let absorb: Vec3Node = mix(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z), vec3(CLEAR_ABSORPTION.x, CLEAR_ABSORPTION.y, CLEAR_ABSORPTION.z), clarity());

@@ -104,7 +104,10 @@ export interface Landing {
  * is never a floor.
  */
 function overOpenWater(pid: number, p: PlayerState, physics: PhysicsWorld, reach: number): boolean {
-  return !onLandOrWall(physics.lands, p.x, p.z) && beachGround(physics.lands, p.x, p.z) === undefined && physics.groundBelow(pid, reach) === null;
+  // A beach's (or Sawgrass Island's marsh bed's) slope well under the feet is water too: someone set down over a deep
+  // gator hole (off an airboat, at a spawn) drops in, swims, and stands up where it's shallow, not stands on the surface.
+  const beach = beachGround(physics.lands, p.x, p.z);
+  return !onLandOrWall(physics.lands, p.x, p.z) && (beach === undefined || beach < p.y - reach - SLOPE_DROP) && physics.groundBelow(pid, reach) === null;
 }
 
 /** One tick of falling: across at the speed they left with, down by gravity, landing on whatever is below. Returns the landing on the tick it happens. */
