@@ -16,7 +16,7 @@ function setup() {
   const states = new Map<number, RaceStateMessage>();
   /** A player at the wheel of a car at (x, z). */
   function driver(id: number, x = start.x, z = start.z + id * 0.1, model?: number) {
-    sim.setVehicle({ ...createVehicle(800 + id, x, z, 0), driver: id, ...(model ? { model } : {}) });
+    sim.setVehicle({ ...createVehicle(800 + id, x, z, 0), driver: id, speed: 5, ...(model ? { model } : {}) });
     sim.setPlayer(id, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 800 + id });
   }
   const put = (id: number, x: number, z: number) => {
@@ -50,6 +50,17 @@ function setup() {
 }
 
 describe('checkpoint races', () => {
+  it('does not enter a player who just sat in a parked car near the start line', () => {
+    const { races, driver, step, sim } = setup();
+    driver(1);
+    sim.vehicles.get(801)!.speed = 0;
+    step(5);
+    expect(races.phaseOf('harbor-loop')).toBe(RacePhase.Idle);
+    sim.vehicles.get(801)!.speed = 6;
+    step();
+    expect(races.phaseOf('harbor-loop')).toBe(RacePhase.Lobby);
+  });
+
   it('opens a lobby when a car drives up to the start line, counts down, holds everyone on the line, then runs', () => {
     const { races, driver, step, sim, states } = setup();
     driver(1);

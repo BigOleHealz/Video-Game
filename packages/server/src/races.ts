@@ -35,6 +35,8 @@ import {
 /** A finished race's board stays up this long before the start line opens for the next one. */
 const DONE_TICKS = 12 * TICK_HZ;
 /** A racer who wanders this far from the start line in the lobby leaves the race. */
+/** A car must be moving at least this fast (m/s) to join, so taking a parked car near the line doesn't enter a race. */
+const RACE_JOIN_SPEED = 1.5;
 const WANDER = RACE_JOIN_RADIUS * 3;
 /** Racers get a state message this often while a race is on (ticks), so the position on the HUD stays current. */
 const REFRESH = 10;
@@ -133,7 +135,8 @@ export class Races {
     for (const [id] of this.sim.players) {
       if (this.byPlayer.has(id) || (this.sulk.get(id) ?? 0) > tick) continue;
       const v = this.raceVehicle(run, id);
-      if (!v || !this.nearStart(run, v, RACE_JOIN_RADIUS)) continue;
+      // A car idling at the kerb is not an entry: only one driven up to the line joins.
+      if (!v || Math.abs(v.speed) < RACE_JOIN_SPEED || !this.nearStart(run, v, RACE_JOIN_RADIUS)) continue;
       if (run.phase === RacePhase.Idle) {
         run.phase = RacePhase.Lobby;
         run.lobbyEnd = tick + RACE_LOBBY_TICKS;
