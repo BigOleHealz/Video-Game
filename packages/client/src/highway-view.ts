@@ -572,6 +572,28 @@ export function lampXs(): number[] {
   return xs;
 }
 
+/**
+ * Lamps across the cable-stayed span, where the stays fill the median: a pole on each outer parapet with its arm
+ * reaching in over the outer lanes, every LAMP_SPACING, clear of the pylons. Without them the main span was the one
+ * unlit stretch of the crossing at night.
+ */
+export function spanLampXs(): number[] {
+  const xs: number[] = [];
+  for (let x = ANCHOR_PIERS[0] + 14; x < ANCHOR_PIERS[1] - 10; x += LAMP_SPACING) if (PYLONS.every((p) => Math.abs(x - p) > 14)) xs.push(x);
+  return xs;
+}
+
+/** The outer parapet's line on `side` (+1 east-bound edge), where the span lamps stand. */
+const spanEdge = (side: -1 | 1): number => CROSSING_Z + side * (HIGHWAY_WIDTH / 2 - 0.3);
+
+/** Every lamp head (median and span) and the pool of light it throws: head centre, pool centre. */
+export function lampSpots(): { x: number; head: number; pool: number }[] {
+  const out: { x: number; head: number; pool: number }[] = [];
+  for (const x of lampXs()) for (const side of [-1, 1]) out.push({ x, head: CROSSING_Z + side * 3.5, pool: CROSSING_Z + side * POOL_OUT });
+  for (const x of spanLampXs()) for (const side of [-1, 1] as const) out.push({ x, head: spanEdge(side) - side * 3.5, pool: spanEdge(side) - side * POOL_OUT });
+  return out;
+}
+
 /** Median lamps in x0..x1: a galvanised pole standing on the median barrier, an arm and a head out over each carriageway. */
 export function lampParts(x0: number, x1: number, fine = false): Part[] {
   const parts: Part[] = [];
@@ -592,6 +614,20 @@ export function lampParts(x0: number, x1: number, fine = false): Part[] {
       const end = new THREE.Vector3(x, h + LAMP_HEIGHT + 0.25, CROSSING_Z + side * 3.1);
       parts.push(paint(strut(top, end, 0.1, 0.1), TINT.galvanised));
       parts.push(paint(box(x, h + LAMP_HEIGHT + 0.2, CROSSING_Z + side * 3.5, 0.42, 0.14, 0.9), TINT.lampHead));
+    }
+  }
+  for (const x of spanLampXs()) {
+    if (x < x0 || x >= x1) continue;
+    const h = HIGHWAY_PROFILE(x);
+    const base = h + VIADUCT_BARRIER;
+    for (const side of [-1, 1] as const) {
+      const z = spanEdge(side);
+      if (fine) parts.push(paint(box(x, base + 0.03, z, 0.5, 0.06, 0.5), TINT.steel));
+      parts.push(paint(box(x, (base + h + LAMP_HEIGHT) / 2, z, 0.22, h + LAMP_HEIGHT - base, 0.22), TINT.galvanised));
+      const top = new THREE.Vector3(x, h + LAMP_HEIGHT - 0.1, z);
+      const end = new THREE.Vector3(x, h + LAMP_HEIGHT + 0.25, z - side * 3.1);
+      parts.push(paint(strut(top, end, 0.1, 0.1), TINT.galvanised));
+      parts.push(paint(box(x, h + LAMP_HEIGHT + 0.2, z - side * 3.5, 0.42, 0.14, 0.9), TINT.lampHead));
     }
   }
   return parts;
@@ -870,7 +906,7 @@ const POOL_SIZE = 24;
 const POOL_OUT = 6;
 
 /** Night point lights' colours (linear, before the glow): aviation red, channel green, the lamps' high-pressure sodium. */
-const RED: readonly [number, number, number] = [1, 0.025, 0.012];
+const RED: readonly [number, number, number] = [1, 0.02, 0.01];
 const GREEN: readonly [number, number, number] = [0.03, 1, 0.3];
 const SODIUM: readonly [number, number, number] = [1, 0.62, 0.3];
 
@@ -902,10 +938,7 @@ export function aviationLightParts(): Part[] {
  */
 export function deckLightParts(): Part[] {
   const parts: Part[] = [];
-  for (const x of lampXs()) {
-    const h = HIGHWAY_PROFILE(x);
-    for (const side of [-1, 1]) parts.push(pointLight(x, h + LAMP_HEIGHT + 0.05, CROSSING_Z + side * 3.5, 0.2, SODIUM));
-  }
+  for (const l of lampSpots()) parts.push(pointLight(l.x, HIGHWAY_PROFILE(l.x) + LAMP_HEIGHT + 0.05, l.head, 0.2, SODIUM));
   // Hung under the cantilevers' tips, on the faces a ship's crew looks up at.
   const under = (x: number) => HIGHWAY_PROFILE(x) - SLAB - 0.6;
   const face = HIGHWAY_WIDTH / 2 - 0.4;
@@ -1188,7 +1221,7 @@ export class HighwayView {
 
   /** The night's meshes, hidden by day (no draws): lamp lenses, the pools under them, and the aviation lights. */
   private addNight(): void {
-    const xs = lampXs();
+    const spots = lampSpots();
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const one = new THREE.Vector3(1, 1, 1);
@@ -1200,21 +1233,19 @@ export class HighwayView {
     lensMat.colorNode = vec3(1, 0.9, 0.72).mul(this.lampGlow);
     lensMat.name = 'highway-lamp-lens';
     const ramp = this.rampLampSpots;
-    const lenses = new THREE.InstancedMesh(lensGeom, lensMat, xs.length * 2 + ramp.length);
+    const lenses = new THREE.InstancedMesh(lensGeom, lensMat, spots.length + ramp.length);
     // Pools on the road below each head, tilted to the grade.
     const poolGeom = new THREE.PlaneGeometry(POOL_SIZE, POOL_SIZE).rotateX(-Math.PI / 2);
     const poolMat = litPoolMaterial({ name: 'highway-light-pools', stretch: 1.7 });
     this.poolMaterial = poolMat;
-    const pools = new THREE.InstancedMesh(poolGeom, poolMat, xs.length * 2 + ramp.length);
+    const pools = new THREE.InstancedMesh(poolGeom, poolMat, spots.length + ramp.length);
     let i = 0;
-    for (const x of xs) {
+    for (const { x, head, pool } of spots) {
       const h = HIGHWAY_PROFILE(x);
       q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), slope(x));
-      for (const side of [-1, 1]) {
-        lenses.setMatrixAt(i, m.compose(new THREE.Vector3(x, h + LAMP_HEIGHT + 0.11, CROSSING_Z + side * 3.5), q, one));
-        pools.setMatrixAt(i, m.compose(new THREE.Vector3(x, h + 0.04, CROSSING_Z + side * POOL_OUT), q, one));
-        i++;
-      }
+      lenses.setMatrixAt(i, m.compose(new THREE.Vector3(x, h + LAMP_HEIGHT + 0.11, head), q, one));
+      pools.setMatrixAt(i, m.compose(new THREE.Vector3(x, h + 0.04, pool), q, one));
+      i++;
     }
     // The ramps' lamps: the lens turned along the road under it, the pool tilted to the ramp's grade there.
     for (const l of ramp) {
@@ -1240,13 +1271,14 @@ export class HighwayView {
     const avGeom = mergeGeometries([...aviationLightParts(), ...deckLightParts()]);
     const centre = attribute('centre', 'vec3');
     const dist = centre.sub(cameraPosition).length();
-    const grown = centre.add(positionGeometry.sub(centre).mul(dist.div(400).max(1)));
+    // Grown from 200 m out (at 400 m they were 3 px and lost against the night sky from the shore and the islands).
+    const grown = centre.add(positionGeometry.sub(centre).mul(dist.div(200).max(1)));
     const avMat = new THREE.MeshBasicNodeMaterial();
     squeezePastFar(avMat, grown);
     const top = centre.y.greaterThan(PYLON_TOP);
     const on = select(top, select(fract(time.mul(0.5)).lessThan(0.25), float(1), float(0.04)), float(1));
     // Deep red, and not so bright that the red channel's clip (or the tone map) whitens it to pink.
-    avMat.colorNode = attribute('tint', 'vec3').mul(this.lampGlow).mul(0.4).mul(on);
+    avMat.colorNode = attribute('tint', 'vec3').mul(this.lampGlow).mul(0.55).mul(on);
     avMat.name = 'highway-aviation-lights';
     const aviation = new THREE.Mesh(avGeom, avMat);
     aviation.name = 'highway-aviation-lights';

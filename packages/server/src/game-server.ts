@@ -18,7 +18,7 @@ import type { FeatureRequestService } from './feature-requests/service';
 import { Sessions } from './accounts/sessions';
 import type { Progress } from './accounts/store';
 import { TicketChecker } from './accounts/tickets';
-import { AddressCounter, clientAddress, MAX_BUFFERED_BYTES, MESSAGE_BURST, MESSAGE_RATE, MessageBudget } from './net-limits';
+import { AddressBudget, AddressCounter, API_BURST, API_RATE, clientAddress, MAX_BUFFERED_BYTES, MESSAGE_BURST, MESSAGE_RATE, MessageBudget } from './net-limits';
 
 export interface GameServerOptions {
   port: number;
@@ -42,6 +42,9 @@ export interface GameServerOptions {
   socketsPerAddress?: number | undefined;
   /** Proxies in front of the server that append to X-Forwarded-For (TRUST_PROXY_HOPS; net-limits.ts clientAddress). */
   trustProxyHops?: number | undefined;
+  /** HTTP API requests a second per address, and the burst banked (net-limits.ts API_RATE/API_BURST); tests lower them. */
+  apiRate?: number | undefined;
+  apiBurst?: number | undefined;
   /** How long a socket opened with `?v=` has to send its Join (default 30 s: a phone building the world can hold its main thread for seconds before the socket's open event runs). */
   joinTimeoutMs?: number | undefined;
   /** AI cars on the grid (default none, which keeps tests deterministic; main.ts turns them on). */
@@ -86,6 +89,7 @@ export interface GameServerOptions {
   pedAt?: { x: number; z: number; yaw: number } | undefined;
   /** An explosion at a point some ticks after each room opens (e2e: BLAST_AT). */
   blastAt?: { x: number; y: number; z: number; tick: number } | undefined;
+  toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number } | undefined;
   glassAt?: { x: number; y: number; z: number; r: number } | undefined;
   fireAt?: { x: number; y: number; z: number; tick: number } | undefined;
   /** The smuggling run's drops in Free Roam rooms (SMUGGLING, on unless 0 in production; off by default here). */
@@ -157,7 +161,7 @@ type StateMessage = GunStoreStateMessage | CasinoStateMessage | BankStateMessage
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
   const clock = options.clock ?? systemClock;
-  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.fireAt ? { fireAt: options.fireAt } : {}), ...(options.armory ? { armory: options.armory } : {}), ...(options.zombieStartPoints ? { zombieStartPoints: options.zombieStartPoints } : {}), ...(options.startingGear?.length ? { startingGear: options.startingGear } : {}), ...(options.truckFirstSeconds !== undefined ? { truckFirstSeconds: options.truckFirstSeconds } : {}), ...(options.truckOpen ? { truckOpen: true } : {}), smuggling: options.smuggling ?? false, ...(options.smuggleAt ? { smuggleAt: options.smuggleAt } : {}), warships: options.warships ?? 0, ...(options.shipHits ? { shipHits: options.shipHits } : {}), truck: (options.traffic ?? 0) > 0 || options.truckFirstSeconds !== undefined };
+  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.toppleAt ? { toppleAt: options.toppleAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.fireAt ? { fireAt: options.fireAt } : {}), ...(options.armory ? { armory: options.armory } : {}), ...(options.zombieStartPoints ? { zombieStartPoints: options.zombieStartPoints } : {}), ...(options.startingGear?.length ? { startingGear: options.startingGear } : {}), ...(options.truckFirstSeconds !== undefined ? { truckFirstSeconds: options.truckFirstSeconds } : {}), ...(options.truckOpen ? { truckOpen: true } : {}), smuggling: options.smuggling ?? false, ...(options.smuggleAt ? { smuggleAt: options.smuggleAt } : {}), warships: options.warships ?? 0, ...(options.shipHits ? { shipHits: options.shipHits } : {}), truck: (options.traffic ?? 0) > 0 || options.truckFirstSeconds !== undefined };
   const dayLength = options.dayLength ?? DAY_LENGTH_S;
   // Server-side, at room creation only (never in the tick): a room made now picks up where the shared sky is.
   const dayClockNow = (): DayClock => wireDayClock({ length: dayLength, start: options.dayStartHour ?? hourOfEpoch(Date.now(), dayLength) });
@@ -520,12 +524,13 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   };
 
   const accountRoutes = createAccountRoutes(service ?? null, cors);
-  const featureRoutes = options.featureRequests && service ? createFeatureRequestRoutes(options.featureRequests, service, cors, options.allowedOrigins ?? []) : null;
+  const addressOf = (req: IncomingMessage): string => clientAddress(req, options.trustProxyHops);
+  const featureRoutes = options.featureRequests && service ? createFeatureRequestRoutes(options.featureRequests, service, cors, options.allowedOrigins ?? [], addressOf) : null;
   options.featureRequests?.start();
   const gate = createAccessGate(options.accessCode);
-  const addressOf = (req: IncomingMessage): string => clientAddress(req, options.trustProxyHops);
   const perAddress = new AddressCounter(options.socketsPerAddress ?? Number.POSITIVE_INFINITY);
   const limited = (req: IncomingMessage, address: string): boolean => req.headers['x-forwarded-for'] !== undefined || !LOOPBACK.has(address);
+  const apiBudget = new AddressBudget(options.apiRate ?? API_RATE, options.apiBurst ?? API_BURST);
   /**
    * One-off check of how the hosting proxy fills X-Forwarded-For (append or replace), without logging anyone's address:
    * a request carrying the documentation address 203.0.113.7 logs where that entry sits and which client-IP headers came.
@@ -542,6 +547,16 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const http = createServer((req: IncomingMessage, res: ServerResponse) => {
     const path = req.url?.split('?')[0] ?? '/';
     if (path === '/api/rooms') probeProxy(req);
+    if (path.startsWith('/api/')) {
+      // Every API call can reach Postgres or Google, so one address hammering it would starve the half CPU the rooms tick on.
+      const address = addressOf(req);
+      if (limited(req, address) && !apiBudget.spend(address, Date.now())) {
+        res.writeHead(429, { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': '1', ...cors(req) });
+        res.end(JSON.stringify({ error: 'Too many requests' }));
+        req.resume();
+        return;
+      }
+    }
     if (path.startsWith('/api/') && featureRoutes?.(req, res, path)) return;
     if (path.startsWith('/api/') && accountRoutes(req, res, path)) return;
     const json = (body: unknown): void => {

@@ -246,6 +246,16 @@ describe('game server', () => {
     for (const s of [two, other, again]) s.ws.close();
   });
 
+  it('answers 429 to an address hammering the HTTP API, and leaves other addresses alone', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', trustProxyHops: 1, apiRate: 1, apiBurst: 5 });
+    const get = (xff?: string) => fetch(`${server!.url}/api/rooms`, xff ? { headers: { 'x-forwarded-for': xff } } : {}).then((r) => r.status);
+    for (let i = 0; i < 5; i++) expect(await get(`9.9.9.${i}, 1.2.3.4`)).toBe(200);
+    expect(await get('1.2.3.4')).toBe(429);
+    expect(await get('5.6.7.8')).toBe(200);
+    // Local tools and tests (loopback, no proxy) aren't limited.
+    for (let i = 0; i < 10; i++) expect(await get()).toBe(200);
+  });
+
   it('rejects other origins when an allow-list is set', async () => {
     server = await startGameServer({ port: 0, host: '127.0.0.1', allowedOrigins: ['https://game.example'] });
     const bad = connect(server.url, 'https://evil.example');
