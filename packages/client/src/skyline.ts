@@ -11,6 +11,7 @@ import {
   float,
   floor,
   fract,
+  fwidth,
   max,
   mix,
   normalGeometry,
@@ -102,6 +103,12 @@ export class Skyline {
     // Offices light up by the floor, then by the bay of windows.
     const gLit = step(float(0.55), hash(gFloor, seedN)).mul(step(float(0.45), hash(floor(along.div(6)), gFloor.add(seedN)))).mul(float(1).sub(gSpandrel));
     const gGlow = mix(color(0xc9d4ea), color(0xf0c98c), step(float(0.5), hash(seedN, gFloor.mul(0.37)))).mul(gLit);
+    // Where a floor is only a pixel or two tall, the per-window pattern can't be drawn: each pixel lands on a random
+    // window, lit or not, and the skyline crawls like TV static (and its reflection a blocky mosaic, #915). There the
+    // windows give way to a dim average glow in their mean colour.
+    // Floor height on screen only: a facade seen edge-on is squeezed sideways, which this leaves alone.
+    const perPixel = fwidth(height);
+    const blur = smoothstep(float(1.6), float(4.0), perPixel);
 
     // Condos: white balcony slabs every 3.2 m, dark glass behind, a railing, unit walls every 7 m.
     const cFloor = floor(height.div(3.2));
@@ -113,6 +120,9 @@ export class Skyline {
     const condoCol = mix(mix(condoFrame, mix(condoGlass, condoFrame, 0.55), detail), mix(mix(condoGlass, mix(condoGlass, condoFrame, 0.35), cRail), condoFrame, max(cSlab, cDivider)), detail);
     const cLit = step(float(0.68), hash(floor(along.div(7)), cFloor.add(seedN))).mul(float(1).sub(cSlab)).mul(float(1).sub(cDivider));
     const cGlow = mix(color(0xf2b36a), color(0xf5e2c0), step(float(0.7), hash(cFloor, seedN.add(3)))).mul(cLit);
+    // The averages: a little under the lit share x mean colour, since far windows also lose light into the haze.
+    const gAvg = mix(color(0xc9d4ea), color(0xf0c98c), 0.5).mul(0.1);
+    const cAvg = mix(color(0xf2b36a), color(0xf5e2c0), 0.3).mul(0.11);
 
     // Stucco mid-rises and low-rise shops: punched windows in a pastel wall, a shopfront at street level.
     const sFloor = floor(height.div(3.3));
@@ -126,6 +136,7 @@ export class Skyline {
     const stuccoCol = mix(sWall, windowCol, sOpen);
     const sLit = sWin.mul(step(float(0.7), hash(floor(along.div(3.4)), sFloor.add(seedN)))).add(shop.mul(0.8));
     const sGlow = color(0xffcf8a).mul(sLit);
+    const sAvg = color(0xffcf8a).mul(float(0.03).add(shop.mul(0.4)));
 
     // Lit crowns: white panels by day, a coloured LED band at night.
     const crownGlow = palette(tint, [0x3c9bff, 0xff3cc8, 0x3cffd2, 0xffffff, 0xa060ff]).mul(wall);
@@ -174,9 +185,9 @@ export class Skyline {
 
     const n = this.night;
     const glow = vec3(0, 0, 0)
-      .add(gGlow.mul(is(SkyStyle.Glass)).mul(wall).mul(0.95))
-      .add(cGlow.mul(is(SkyStyle.Condo)).mul(wall).mul(0.9))
-      .add(sGlow.mul(max(is(SkyStyle.Stucco), is(SkyStyle.LowRise))).mul(wall).mul(0.85))
+      .add(mix(gGlow, gAvg, blur).mul(is(SkyStyle.Glass)).mul(wall).mul(0.95))
+      .add(mix(cGlow, cAvg, blur).mul(is(SkyStyle.Condo)).mul(wall).mul(0.9))
+      .add(mix(sGlow, sAvg, blur).mul(max(is(SkyStyle.Stucco), is(SkyStyle.LowRise))).mul(wall).mul(0.85))
       .add(crownGlow.mul(is(SkyStyle.Crown)).mul(2.4))
       .add(color(0xffb070).mul(is(SkyStyle.Promenade)).mul(0.35))
       .add(color(0xffa860).mul(is(SkyStyle.Ground)).mul(streetGlow));
