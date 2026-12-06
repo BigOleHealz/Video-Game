@@ -59,6 +59,7 @@ import { HighwayView, NEAR_RANGE } from './highway-view';
 import { CaysView } from './cays-view';
 import { GladesView } from './glades-view';
 import { GladesFlora, shellReach } from './glades-flora';
+import { GladesCampView } from './glades-camp-view';
 import { GladesWorksView } from './glades-works-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_FOOT, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
@@ -98,7 +99,7 @@ import { cayNaturalHeight, inSunbreak, nearSunbreak, PALM_CAY, sunbreakColumn, s
 const palmGround = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
 import { SmuggleView } from './smuggle-view';
 import { alertVisible } from './alerts';
-import { POLICE_HELD_NOTE, REFUSED_NOTE, smuggleNotes, sold, soldNote } from './smuggle-hud';
+import { POLICE_HELD_NOTE, REFUSED_NOTE, smuggleNotes, sold, soldNote, stashPrompt } from './smuggle-hud';
 import { DockUi, rentalBerths } from './dock-ui';
 import { CHUTE_LOOK } from './chute-prompt';
 import { jumpInPrompt } from './jump-prompt';
@@ -645,6 +646,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let glades: GladesView | null = null;
   let gladesFlora: GladesFlora | null = null;
   let gladesWorks: GladesWorksView | null = null;
+  let gladesCamp: GladesCampView | null = null;
   let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
@@ -855,6 +857,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         works.group.add(dock.group);
         jetties.push(dock);
       }
+      // The smuggler's camp on Gumbo Limbo Hammock: its shack, dock, stash, drums and the plane wreck, built when near.
+      const camp = new GladesCampView(haveAssets ? assets : null, dockMaterials, profile.tier === 'low' ? 320 : 520, profile.tier === 'low' ? 1 : 0, profile.tier !== 'low');
+      gladesCamp = camp;
+      world.scene.add(camp.group);
+      disposers.push(() => camp.dispose());
       disposers.push(() => glades?.dispose(), () => gladesFlora?.dispose(), () => gladesWorks?.dispose());
     }
     props = new StreetProps(kit, layout, profile);
@@ -1645,7 +1652,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const had = prev?.carriers.find((c) => c.id === playerId)?.count ?? 0;
     const has = message.carriers.find((c) => c.id === playerId)?.count ?? 0;
     const buyer = smuggleView.buyer;
-    for (const note of smuggleNotes(prev, message, playerId, nearZone(message.zone.x, message.zone.z), buyer?.name ?? null)) {
+    for (const note of smuggleNotes(prev, message, playerId, nearZone(message.zone.x, message.zone.z), buyer?.name ?? null, !!smuggleView.spots[message.buyer]?.swamp)) {
       // The drop warning is local to the zone: a player across the map isn't told (#787).
       if (note.alert && !alertVisible(note.alert, predictor?.state ?? null, !!predictor?.state?.vehicle)) continue;
       hud.say(note.text, note.ms);
@@ -1864,6 +1871,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Picking up, throwing and putting down a dog. */
   const dogLine = new PromptLine();
   disposers.push(() => dogLine.dispose());
+  /** The smuggler's camp's footlocker: take the stash, or how long until it's full again. */
+  const stashLine = new PromptLine();
+  disposers.push(() => stashLine.dispose());
   /** The head-stomp finisher (X on foot at a dog): who is stomping and how far in; our own press holds us still until the server confirms. */
   const stomps = new StompDirector();
   disposers.push(() => stomps.clear());
@@ -3507,6 +3517,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return { drawn: jetWingView.wearers, sounding: jetWingSounds.length, own: me && isJetWing(me) ? { y: me.y, vy: me.vy ?? 0, speed: Math.hypot(me.vx, me.vz), throttle: me.wingThrottle ?? 0, fuel: me.wingFuel ?? 0 } : null };
     },
     get dogPrompt() { return dogLine.text; },
+    get stashPrompt() { return stashLine.text; },
+    /** The smuggler's camp's models placed so far. */
+    get camp() { return { placed: gladesCamp?.placed.slice() ?? [], shown: !!gladesCamp?.group.visible }; },
     /** Holds every stomp at this many seconds in (null lets them run): for frame-by-frame screenshots. */
     stompHold: (t: number | null) => { stomps.hold = t; },
     /** The head-stomp finisher: stomps under way (player, dog, seconds in), started and landed since the page loaded, and our hold. */
@@ -6134,6 +6147,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       chuteLine.show(me ? chutePrompt(me, clearance, touchUi) : null);
       // Not while dead or knocked down (the snapshot knows; the predicted state doesn't).
       dogLine.show(dive || !selfSnap || selfSnap.health <= 0 || selfSnap.down ? null : dogPrompt(me, debug.dogs, playerId, touchUi));
+      stashLine.show(!selfSnap || selfSnap.health <= 0 || selfSnap.down ? null : stashPrompt(me ?? null, smuggleView.state, estimatedTick, touchUi));
       jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !inside, touchUi, layout.lands, beenInWater) : null);
       {
         const alive = !!selfSnap && selfSnap.health > 0 && !selfSnap.down;
@@ -6436,6 +6450,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     glades?.update(camera.position.x, camera.position.z, camera.far);
     gladesFlora?.update(camera);
     gladesWorks?.update(camera.position.x, camera.position.z, camera.far);
+    gladesCamp?.frame(camera.position);
     gladesWorks?.setNight(world.night);
     glades?.setNight(world.night);
     cays?.setNight(world.night);
@@ -6494,7 +6509,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const dive = divePromptLine.text ? (me.mode ? 'JUMP' : 'CLIMB') : '';
       // The ENTER button shows only with something to use in reach: a car to get into, or one of the prompts that ends in E.
-      input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting?.action || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
+      input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting?.action || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || stashLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       const charge = !car && selfSnap?.weapon === Weapon.C4 ? 'THROW' : !car && selfSnap?.weapon === Weapon.Mine ? 'LAY' : '';
       // On the basketball court: SHOOT and PASS with the ball, CALL for it off the ball, STEAL and BLOCK on defence.

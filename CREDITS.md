@@ -1948,6 +1948,42 @@ https://creativecommons.org/licenses/by/4.0/
 
 Sawgrass Island's great blue herons (shared/src/birds.ts). Turned bill to -Z, scaled to 1.15 m tall, reduced to 3,000 triangles and its metal taken out by tools/assets/src/make-wading-bird.ts.
 
+## glades/stilt-house
+
+"Rustic Stilt House 3d model free" by iGauravRajput
+https://sketchfab.com/3d-models/rustic-stilt-house-3d-model-free-83591383b9fb4286aeb2d288c94df6ad
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The smuggler's camp shack on Sawgrass Island's Gumbo Limbo Hammock (shared/src/world/glades-camp.ts). Its unused UV sets dropped and its metal taken out by tools/assets/src/make-stilt-house.ts; its walls are measured off it for the colliders.
+
+## glades/barrel
+
+"Rusty and Oil Stained Oil Barrel" by sunboxgames
+https://sketchfab.com/3d-models/rusty-and-oil-stained-oil-barrel-c879b42696634752892c7f5e747c4ae4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The fuel drums at the smuggler's camp on Sawgrass Island (client glades-camp-view.ts). Its unused UV sets dropped by tools/assets/src/make-camp-props.ts.
+
+## glades/footlocker
+
+"Old Foot Locker/Trunk" by shadersingh
+https://sketchfab.com/3d-models/old-foot-lockertrunk-ddbfa8424d3b439e9eb545dd15b814fa
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The stash at the smuggler's camp (shared glades-camp.ts CAMP_STASH). Its hardware given one plain brass material, joined and reduced to about 3,300 triangles, textures halved, by tools/assets/src/make-camp-props.ts.
+
+## glades/no-trespassing
+
+"No Tresspassing Sign" by PolyDavid
+https://sketchfab.com/3d-models/no-tresspassing-sign-51d09abbc7b841c49febbb7262d59eb4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Nailed to a post at the head of the smuggler's camp's dock (client glades-camp-view.ts).
+
 ## cays/scrub-cards
 
 "Shrub 02" from Poly Haven

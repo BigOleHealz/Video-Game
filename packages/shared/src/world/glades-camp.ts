@@ -17,22 +17,62 @@ const SURFACE = -0.9;
 const STEP_UP = 0.4;
 
 /**
- * The shack: centred at (x, z), half sizes, its floor's height, its walls' height over the floor, the door's half
- * width in the east wall, the porch's depth along the east face and the steps from it down to the dock.
+ * The shack is a sourced model (iGauravRajput's "Rustic Stilt House", CC BY), laid out here in its own units: its main
+ * room and front room's walls, as measured off the model at waist height, so the colliders follow what's drawn. Model
+ * +z (its front door) turns to face east, onto the dock; `scale` takes its units to metres; `floor` is its floor's
+ * world height (model y FLOOR_Y). Model (mx, my, mz) is world (x + scale * mz, floor + scale * (my - FLOOR_Y), z - scale * mx).
  */
-export const CAMP_SHACK = { x: 1326, z: -1744, hx: 3, hz: 2.4, floor: 1.55, wall: 2.3, door: 0.5, porch: 1.8, steps: 5 } as const;
-/** The dock: from the steps' foot east into the slough, its top a metre over the water (the shore under its head is about that high). */
-export const CAMP_DOCK = { east: 1358, z: CAMP_SHACK.z, half: 1.1, top: SURFACE + 1.0 } as const;
-const STEP_TREAD = 0.3;
-/** Where the porch's steps end and the dock begins. */
-const PORCH_EAST = CAMP_SHACK.x + CAMP_SHACK.hx + CAMP_SHACK.porch;
-const DOCK_WEST = PORCH_EAST + CAMP_SHACK.steps * STEP_TREAD;
+export const CAMP_SHACK = { x: 1325, z: -1742.3, scale: 10.5, floor: 1.8, room: 2.55 } as const;
+/** The model's floor height and its stilts' feet, in its units. */
+export const SHACK_FLOOR_Y = -0.175;
+export const SHACK_FEET_Y = -0.297;
+/** Its walls in model units, [x1, z1, x2, z2], full height (`rail` ones are a metre high: open sides with a drop). */
+const SHACK_WALLS: readonly (readonly [number, number, number, number, boolean?])[] = [
+  [-0.275, -0.265, 0.247, -0.265],
+  [0.247, -0.265, 0.35, -0.265, true],
+  [-0.275, -0.265, -0.275, 0.025],
+  [-0.275, 0.025, -0.095, 0.025],
+  [-0.095, 0.025, -0.095, 0.107],
+  [-0.095, 0.107, -0.095, 0.275, true],
+  [-0.095, 0.275, 0.125, 0.275],
+  [0.203, 0.275, 0.25, 0.275],
+  [0.25, 0.025, 0.25, 0.275],
+  [0.25, 0.025, 0.35, 0.025],
+  [0.35, -0.265, 0.35, -0.227],
+  [0.35, -0.227, 0.35, -0.172, true],
+  [0.35, -0.172, 0.35, 0.025],
+];
+/** Its floor in model units, [x1, z1, x2, z2]: the main room, the front room, and the landing outside the front door. */
+const SHACK_FLOORS: readonly (readonly [number, number, number, number])[] = [
+  [-0.275, -0.265, 0.35, 0.025],
+  [-0.095, 0.025, 0.25, 0.275],
+  [0.125, 0.275, 0.203, 0.336],
+];
+/** The front steps: from the landing's edge (model z 0.336) down to the ground at model z 0.459, as wide as the door. */
+const SHACK_STEPS = { x1: 0.125, x2: 0.203, z1: 0.336, z2: 0.459, count: 6 } as const;
+
+/** Model units to world (x, z). */
+export function shackToWorld(mx: number, mz: number): { x: number; z: number } {
+  return { x: CAMP_SHACK.x + CAMP_SHACK.scale * mz, z: CAMP_SHACK.z - CAMP_SHACK.scale * mx };
+}
+
+/** A model rect [x1, z1, x2, z2] as a world box's west/east/north/south. */
+function worldRect([x1, z1, x2, z2]: readonly number[]): { west: number; east: number; north: number; south: number } {
+  const a = shackToWorld(x1!, z1!);
+  const b = shackToWorld(x2!, z2!);
+  return { west: Math.min(a.x, b.x), east: Math.max(a.x, b.x), north: Math.min(a.z, b.z), south: Math.max(a.z, b.z) };
+}
+
+/** The ground under the steps' foot, the dock's top and where it starts and ends. */
+const STEPS_FOOT = 0.25;
+/** The dock: from the shore below the steps east into the slough, its top as high as the marina's piers (client dock-plan DECK_TOP), as high as the shore at its head. */
+export const CAMP_DOCK = { west: 1334.5, east: 1358, z: shackToWorld(0.164, 0).z, half: 1.1, top: SURFACE + 0.91 } as const;
 
 /** The plane's wreck: where its fuselage meets the water, its heading (forward is (-sin, -cos)) and nose-down pitch. */
 export const CAMP_WRECK = { x: GLADE_WRECK_HOLE[0] - 1, z: GLADE_WRECK_HOLE[1] + 1, yaw: 2.3, pitch: -0.55, roll: 0.22 } as const;
 
 /** The stash: the footlocker against the shack's back (west) wall, what it pays, and how long it takes to fill again. */
-export const CAMP_STASH = { x: CAMP_SHACK.x - CAMP_SHACK.hx + 0.45, y: CAMP_SHACK.floor, z: CAMP_SHACK.z + 0.6, reach: 1.6, cash: 2500, refillSeconds: 20 * 60 } as const;
+export const CAMP_STASH = { ...shackToWorld(-0.235, -0.215), y: CAMP_SHACK.floor, reach: 1.6, cash: 2500, refillSeconds: 20 * 60 } as const;
 
 /** The camp's middle, for the map, the plants (they keep out) and how near the client builds it. */
 export const CAMP_CENTRE = { x: 1336, z: -1752 } as const;
@@ -49,19 +89,21 @@ interface Stand {
   top: number;
 }
 
-/** The camp's stands: the shack's floor, its porch, the steps down and the dock. */
+/** The camp's stands: the shack's floors and landing, its front steps down to the shore, and the dock. */
 export function campStands(): Stand[] {
   const s = CAMP_SHACK;
-  const out: Stand[] = [];
-  out.push({ west: s.x - s.hx, east: PORCH_EAST, north: s.z - s.hz, south: s.z + s.hz, top: s.floor });
-  const rise = (s.floor - CAMP_DOCK.top) / (s.steps + 1);
-  for (let k = 1; k <= s.steps; k++) out.push({ west: PORCH_EAST + (k - 1) * STEP_TREAD, east: PORCH_EAST + k * STEP_TREAD, north: s.z - 0.8, south: s.z + 0.8, top: s.floor - k * rise });
-  out.push({ west: DOCK_WEST, east: CAMP_DOCK.east, north: CAMP_DOCK.z - CAMP_DOCK.half, south: CAMP_DOCK.z + CAMP_DOCK.half, top: CAMP_DOCK.top });
+  const out: Stand[] = SHACK_FLOORS.map((r) => ({ ...worldRect(r), top: s.floor }));
+  const st = SHACK_STEPS;
+  const rise = (s.floor - STEPS_FOOT) / (st.count + 1);
+  const tread = (st.z2 - st.z1) / st.count;
+  for (let k = 1; k <= st.count; k++) out.push({ ...worldRect([st.x1, st.z1 + (k - 1) * tread, st.x2, st.z1 + k * tread]), top: s.floor - k * rise });
+  out.push({ west: CAMP_DOCK.west, east: CAMP_DOCK.east, north: CAMP_DOCK.z - CAMP_DOCK.half, south: CAMP_DOCK.z + CAMP_DOCK.half, top: CAMP_DOCK.top });
   return out;
 }
 
 const STANDS: readonly Stand[] = campStands();
-const REACH = { west: CAMP_SHACK.x - CAMP_SHACK.hx, east: CAMP_DOCK.east, north: CAMP_SHACK.z - CAMP_SHACK.hz, south: CAMP_SHACK.z + CAMP_SHACK.hz } as const;
+const SHACK_BOX = worldRect([-0.3, -0.3, 0.4, SHACK_STEPS.z2]);
+const REACH = { west: SHACK_BOX.west, east: CAMP_DOCK.east, north: SHACK_BOX.north, south: SHACK_BOX.south } as const;
 
 /** The top of the camp's floor, porch, steps or dock under (x, z) within a step of `ref` (the feet now), or undefined off them. */
 export function campStand(x: number, z: number, ref: number | undefined): number | undefined {
@@ -76,8 +118,9 @@ export function campStand(x: number, z: number, ref: number | undefined): number
 }
 
 /**
- * The camp's solids: the stands as slabs down into the ground, the shack's walls (a door in the east one), its roof,
- * the porch rail either side of the steps, and the wreck's tail standing out of the water.
+ * The camp's solids: the stands as slabs down into the ground (the shack's floor stands on its stilts, but nobody
+ * crawls under it), the shack's walls and rails as measured off the model, its ceiling, and the wreck's tail standing
+ * out of the water.
  */
 export function campStatics(): WorksBox[] {
   const s = CAMP_SHACK;
@@ -86,20 +129,15 @@ export function campStatics(): WorksBox[] {
     const bottom = SURFACE - 1.8;
     out.push({ x: (st.west + st.east) / 2, y: (st.top + bottom) / 2, z: (st.north + st.south) / 2, hx: (st.east - st.west) / 2, hy: (st.top - bottom) / 2, hz: (st.south - st.north) / 2, yaw: 0, ground: true });
   }
-  const t = 0.06;
-  const wy = s.floor + s.wall / 2;
-  const hy = s.wall / 2;
-  // West, north and south walls, then the east wall either side of the door.
-  out.push({ x: s.x - s.hx + t, y: wy, z: s.z, hx: t, hy, hz: s.hz, yaw: 0 });
-  out.push({ x: s.x, y: wy, z: s.z - s.hz + t, hx: s.hx, hy, hz: t, yaw: 0 });
-  out.push({ x: s.x, y: wy, z: s.z + s.hz - t, hx: s.hx, hy, hz: t, yaw: 0 });
-  const side = (s.hz - s.door) / 2;
-  for (const sign of [-1, 1]) out.push({ x: s.x + s.hx - t, y: wy, z: s.z + sign * (s.door + side), hx: t, hy, hz: side, yaw: 0 });
-  // Over the door, and the roof (a slab: the sag is the model's).
-  out.push({ x: s.x + s.hx - t, y: s.floor + s.wall - 0.25, z: s.z, hx: t, hy: 0.25, hz: s.door, yaw: 0 });
-  out.push({ x: s.x + s.porch / 2, y: s.floor + s.wall + 0.08, z: s.z, hx: s.hx + s.porch / 2 + 0.2, hy: 0.08, hz: s.hz + 0.3, yaw: 0 });
-  // The porch rails, north and south of the steps.
-  for (const sign of [-1, 1]) out.push({ x: PORCH_EAST - 0.04, y: s.floor + 0.5, z: s.z + sign * (0.8 + (s.hz - 0.8) / 2), hx: 0.04, hy: 0.5, hz: (s.hz - 0.8) / 2, yaw: 0 });
+  const t = 0.07;
+  for (const [x1, z1, x2, z2, rail] of SHACK_WALLS) {
+    const r = worldRect([x1, z1, x2, z2]);
+    const h = rail ? 1 : s.room;
+    out.push({ x: (r.west + r.east) / 2, y: s.floor + h / 2, z: (r.north + r.south) / 2, hx: Math.max(t, (r.east - r.west) / 2), hy: h / 2, hz: Math.max(t, (r.south - r.north) / 2), yaw: 0 });
+  }
+  // The ceiling over the rooms (the roof's pitch is the model's).
+  const roof = worldRect([-0.275, -0.265, 0.35, 0.275]);
+  out.push({ x: (roof.west + roof.east) / 2, y: s.floor + s.room + 0.08, z: (roof.north + roof.south) / 2, hx: (roof.east - roof.west) / 2, hy: 0.08, hz: (roof.south - roof.north) / 2, yaw: 0 });
   // The plane's tail half, out of the water: a box along its heading (the tilt is the model's).
   const w = CAMP_WRECK;
   out.push({ x: w.x + Math.sin(w.yaw) * 2.6, y: SURFACE + 1.2, z: w.z + Math.cos(w.yaw) * 2.6, hx: 0.75, hy: 1.6, hz: 3, yaw: w.yaw });
