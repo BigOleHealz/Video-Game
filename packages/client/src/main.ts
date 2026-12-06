@@ -2,7 +2,7 @@ import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelin
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { CAY_LANDINGS, CAYS, DOCK_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, subSubmerged, subDepth, ViaductIndex } from '@game/shared';
+import { CAY_LANDINGS, CAYS, DOCK_LANDS, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, subSubmerged, subDepth, ViaductIndex } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
@@ -54,6 +54,7 @@ import { chutePrompt, underCanopy, flared } from './chute-prompt';
 import { buildDocks } from './dock-view';
 import { HighwayView, NEAR_RANGE } from './highway-view';
 import { CaysView } from './cays-view';
+import { GladesView } from './glades-view';
 import { buildBlockGreybox, buildStreets, SEAWALL_FOOT, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { MarineGrowth } from './water/marine-growth';
@@ -670,6 +671,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Barnacles, algae and the splash band on everything standing in the sea; its detail texture loads on the first dive. */
   let marineGrowth: MarineGrowth | null = null;
   let cays: CaysView | null = null;
+  let glades: GladesView | null = null;
   let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
@@ -818,8 +820,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
     const { lands, shelves } = bayLands(layout.lands, SEAWALL_THICKNESS, causewayFootprints(spans));
     // The tropical keys' coasts (cays.ts) foam at their beaches' waterline from a field of their own.
-    const coasts = layout.lands.filter((l) => l.relief && l.outline).map((l) => l.outline!);
-    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water });
+    // (Not Sawgrass Island's hammocks: they stand in a calm marsh behind the mangroves, with no surf.)
+    const coasts = layout.lands.filter((l) => l.relief && l.outline && !GLADES_LANDS.includes(l)).map((l) => l.outline!);
+    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water, glade: layout.lands.includes(GLADE_MOUND_LAND) });
     world.scene.add(bay.group);
     disposers.push(() => bay?.dispose());
     causeway = new Causeway({ concrete: growth.material(kit.material('concrete'), 'concrete', BayWater.seabedFloor(WATER_LEVEL)), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
@@ -858,6 +861,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         jetties.push(jetty);
       }
       disposers.push(() => cays?.dispose(), () => jetties.forEach((j) => j.dispose()));
+    }
+    // Sawgrass Island north of the keys (glades.ts): its bed in tiles near the camera, its hammocks' ground, a canopy
+    // proxy far off.
+    if (layout.lands.includes(GLADE_MOUND_LAND)) {
+      glades = new GladesView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier);
+      world.scene.add(glades.group);
+      farLayers.add(glades.farGroup);
+      disposers.push(() => glades?.dispose());
     }
     props = new StreetProps(kit, layout, profile);
     world.scene.add(props.group);
@@ -3219,6 +3230,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The tropical keys: which keys' full ground is drawn; cayBuild() builds them all now (screenshots). */
     get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, mangroves: cays?.mangrove ? { ...cays.mangrove.drawn } : null, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles } : null }; },
     caysNow() { cays?.buildAll(); },
+    /** Builds Sawgrass Island's ground round the camera now (screenshots). */
+    gladesNow() { glades?.buildAll(camera.position.x, camera.position.z, camera.far); },
+    get glades() { return glades ? glades.drawn() : null; },
     /** The debris field: whether the sunken plane is drawn. */
     /** The layers squeezed past the far plane and whether each draws (hidden under water). */
     get farLayers() { return farLayers.list().map((o) => ({ name: o.name, visible: o.visible })); },
@@ -6107,6 +6121,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     highway?.update(camera.position.x, camera.position.z);
     cays?.update(camera.position.x, camera.position.z, underwater.submerged, camera);
+    glades?.update(camera.position.x, camera.position.z, camera.far);
+    glades?.setNight(world.night);
     cays?.setNight(world.night);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);

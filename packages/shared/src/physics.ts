@@ -30,6 +30,7 @@ import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
 import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { turtleStoneBoxes } from './world/turtle-rocks';
+import { GLADE_MOUND_LAND, gladeThickets } from './world/glades';
 import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakMesh, sunbreakStand } from './world/sunbreak';
 import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
@@ -40,7 +41,7 @@ import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-hi
 import { HIGHWAY_EB, noseColliders } from './world/airport-interchange';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
-import { BAY_BOUNDS, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
+import { seaWalls, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
 
@@ -264,6 +265,8 @@ export class PhysicsWorld {
    * these out: the military runway's ends are only 9 m from the north and south walls.
    */
   readonly bayWalls = new Set<number>();
+  /** Sawgrass Island's mangrove thicket walls, by handle: they stop movement, never shots or aircraft. */
+  private readonly thickets = new Set<number>();
   private dirty = true;
   private vaultDoor: RAPIER.Collider;
   /** The layout has the walk-in bank (and so a vault door). */
@@ -382,6 +385,14 @@ export class PhysicsWorld {
         if (b.ground) this.ground.add(collider.handle);
       }
     }
+    // Sawgrass Island's mangrove thicket, where the layout has the island: walls along the inside of its coast and round
+    // its islets that walkers, swimmers and boats can't push through (bullets, rockets and aircraft pass: the foliage).
+    if (layout.lands.includes(GLADE_MOUND_LAND)) {
+      for (const t of gladeThickets()) {
+        const q = { x: 0, y: Math.sin(t.yaw / 2), z: 0, w: Math.cos(t.yaw / 2) };
+        this.thickets.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(t.hx, t.hy, t.hz).setTranslation(t.x, t.y, t.z).setRotation(q)).handle);
+      }
+    }
     // The edge of the sea: invisible walls far out on the water, for swimmers and boats, from below the deepest seabed
     // to well over a boat. And the fence round the pocket rooms south of the mainland (the client marks it with buoys).
     {
@@ -393,7 +404,12 @@ export class PhysicsWorld {
           this.bayWalls.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(wx, hy, wz).setTranslation(x, y, z)).handle);
         }
       };
-      ring(BAY_BOUNDS, 1);
+      // Round the sea's outline (the bay and Sawgrass Island's annex), a metre out past it.
+      for (const w of seaWalls()) {
+        const [cx, cz] = [(w.x0 + w.x1) / 2 + w.nx, (w.z0 + w.z1) / 2 + w.nz];
+        const [hx, hz] = w.nx === 0 ? [Math.abs(w.x1 - w.x0) / 2 + 2, 1] : [1, Math.abs(w.z1 - w.z0) / 2 + 2];
+        this.bayWalls.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(cx, y, cz)).handle);
+      }
       ring(POCKET_ZONE, -1);
     }
     for (const b of layout.buildings) {
@@ -667,7 +683,7 @@ export class PhysicsWorld {
     // The feeler's bottom sits where the character's does, CONTROLLER_OFFSET above the feet: the gap to the ground is
     // the sweep's distance less that.
     const at = { x: t.x, y: t.y - (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
-    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: -1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle));
+    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: -1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.thickets.has(c.handle));
     if (!hit) return null;
     return Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET);
   }
@@ -680,7 +696,7 @@ export class PhysicsWorld {
     this.flush();
     const t = this.character(id);
     const at = { x: t.x, y: t.y + (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
-    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: 1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle));
+    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: 1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.thickets.has(c.handle));
     if (!hit) return null;
     return Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET);
   }
@@ -1327,7 +1343,7 @@ export class PhysicsWorld {
   }
 
   private airSolid(other: RAPIER.Collider, own: RAPIER.Collider | undefined): boolean {
-    return other.handle !== own?.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.bayWalls.has(other.handle) && !this.rails.has(other.handle) && !this.poolFloors.has(other.handle);
+    return other.handle !== own?.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.bayWalls.has(other.handle) && !this.rails.has(other.handle) && !this.poolFloors.has(other.handle) && !this.thickets.has(other.handle);
   }
 
   /**
@@ -1463,7 +1479,7 @@ export class PhysicsWorld {
       const box = this.boxByHandle.get(c.handle);
       return box !== undefined && (typeof skip === 'number' ? box === skip : skip(box));
     };
-    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !(air && this.bayWalls.has(c.handle)) && !skips(c));
+    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.thickets.has(c.handle) && !(air && this.bayWalls.has(c.handle)) && !skips(c));
     if (!hit) return null;
     const chunk = this.chunkByHandle.get(hit.collider.handle);
     if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };
@@ -1490,7 +1506,7 @@ export class PhysicsWorld {
     if (this.sunbreakLand && nearSunbreak(ox, oz, 8)) this.ensureSunbreak();
     let ball = this.balls.get(radius);
     if (!ball) this.balls.set(radius, (ball = new RAPIER.Ball(radius)));
-    const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !thin(c));
+    const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !this.thickets.has(c.handle) && !thin(c));
     return hit ? Math.max(0, Math.min(max, hit.time_of_impact)) : max;
   }
 
@@ -1504,7 +1520,7 @@ export class PhysicsWorld {
    */
   surfaceRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): { t: number; nx: number; ny: number; nz: number } | null {
     this.flush();
-    const hit = this.world.castRayAndGetNormal(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle));
+    const hit = this.world.castRayAndGetNormal(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.thickets.has(c.handle));
     if (!hit) return null;
     if (hit.timeOfImpact < 1e-4) return { t: 0, nx: 0, ny: 0, nz: 0 };
     return { t: hit.timeOfImpact, nx: hit.normal.x, ny: hit.normal.y, nz: hit.normal.z };
