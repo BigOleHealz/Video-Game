@@ -9,6 +9,8 @@ import { onLand } from './world/block';
 import { JUMP_TICKS } from './jump';
 import { CLUB_DECK, CLUB_FIXTURES, CLUB_POOL, CLUB_POOL_SURFACE, fixtureBase } from './leisure/beach-club';
 import { SWIM_DRAFT } from './swim';
+import { gladesBedY } from './world/glades-bank';
+import { WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 import { bridgesOf, deckHeight } from './bridge';
 import { Predictor } from './prediction';
@@ -41,6 +43,17 @@ function standing(x: number, y: number, z: number) {
 }
 
 describe('falling', () => {
+  it("set down over a deep Sawgrass Island gator hole, drops in rather than standing on the water (it used to hover at 0)", () => {
+    // A pond 1.2 m deep: its bed is a wading slope (water.ts beachGround), which once counted as somewhere to stand.
+    const bed = gladesBedY(1701, -1351);
+    expect(bed).toBeLessThan(WATER_LEVEL - 1);
+    const { run } = standing(1701, 0, -1351);
+    let me = run(ahead(0), 2);
+    for (let i = 0; i < 120; i++) me = run({ moveX: 0, moveZ: 0, yaw: 0, buttons: 0 });
+    expect(me.y).toBeLessThan(WATER_LEVEL - 0.9);
+    expect(me.y).toBeGreaterThan(bed - 0.3);
+  });
+
   it('walks off the top of the back bar, falls under gravity and lands on the sand (it used to hang in the air)', () => {
     const { sim, run } = standing(SHELF.x, SHELF_TOP, SHELF.z);
     let me = run(ahead(WEST));

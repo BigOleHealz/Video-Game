@@ -325,7 +325,7 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number } } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number } } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
@@ -538,7 +538,9 @@ export class Room {
     };
     // Sea life; tests ask for it (or build their own) so sharks don't come for every swimmer.
     this.drawbridges = options.drawbridges ?? true;
-    const sea = options.marine ? {} : { sharks: 0, pods: 0, manateeGroups: 0, hammerheads: 0 };
+    // 'gators' (e2e): only Sawgrass Island's alligators, so a wader there meets nothing else.
+    const none = { sharks: 0, pods: 0, manateeGroups: 0, hammerheads: 0 };
+    const sea = options.marine === 'gators' ? none : options.marine ? {} : { ...none, alligators: 0 };
     this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
     this.combat.marine = this.marine;
     // A dog thrown into the bay is what a frenzy goes for.
@@ -1100,6 +1102,7 @@ export class Room {
     this.spearfish.step(this.tick);
     this.fishing.step(this.tick);
     this.birds.step(this.tick);
+    this.birds.disturb(this.sim.players.values(), this.tick);
     this.props.step(this.tick);
     this.walls.step(this.tick);
     this.bounties.step(this.tick);

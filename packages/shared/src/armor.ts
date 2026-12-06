@@ -22,7 +22,7 @@ export interface LandShape {
 export const HUMVEE: LandShape = { halfWidth: 1.155, halfLength: 2.465, halfHeight: 0.95, boardRange: 2.6, exitSide: 1.6 };
 
 /** The tank's hull (the old game's tankHull): 7.56 m by 3.76 m, the box up to the turret ring. */
-export const TANK: LandShape = { halfWidth: 1.88, halfLength: 3.78, halfHeight: 1.2, boardRange: 2.4, exitSide: 1.8 };
+export const TANK: LandShape = { halfWidth: 1.83, halfLength: 3.93, halfHeight: 1.2, boardRange: 2.4, exitSide: 1.8 };
 
 /** Inertia for a mass spread over a footprint, scaled from the Cheetah's (1450 kg, 2600 kg m², 4.57 by 1.96 m). */
 const inertia = (mass: number, s: LandShape): number => (2600 * mass * (s.halfLength ** 2 + s.halfWidth ** 2)) / (1450 * (2.283 ** 2 + 0.979 ** 2));

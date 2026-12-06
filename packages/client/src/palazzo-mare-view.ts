@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import type { Node } from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floor as tslFloor } from 'three/tsl';
+import { coveredShade, type Cover } from './cover-shade';
 import { buildEstateSafe } from './estate-safe';
 import { ceilingOwner, dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_CABANA_XS, MARE_CABANA_Z, MARE_DAYBED, MARE_DOCK, MARE_LEVELS, MARE_LOGGIA, MARE_LOT, MARE_MAIN, MARE_PORTICO, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
@@ -167,7 +167,7 @@ class Palette {
     m.set('poolTile', tile);
     // Under the loggia and the portico the stone only sees a sliver of sky: damp the sky fill there (sunlight keeps
     // its own shadows), or the shade reads a pale washed blue.
-    const shade = coveredShade();
+    const shade = coveredShade(mareCovers());
     for (const k of ['stucco', 'travertine', 'coral', 'pavers', 'court', 'plaster'] as const) (m.get(k) as THREE.MeshStandardNodeMaterial).aoNode = shade;
     // The kitchen: painted cabinetry in a deeper shade of the shutters' green, cream paint and enamel, unlacquered
     // brass, copper, glazed cream zellige.
@@ -1214,9 +1214,6 @@ function glowChandelier(m: THREE.MeshStandardMaterial): void {
  * A floor inside: it reflects the room, not the open sky the environment map holds, so its sky reflection is turned
  * well down (a dark stone at a grazing angle otherwise reads navy).
  */
-/** A covered space: its footprint, the height of its ceiling, the z of its open side, and the sky fill at the open side and at the back wall. */
-export interface Cover { x0: number; x1: number; z0: number; z1: number; ceiling: number; open: number; front: number; back: number }
-
 /** The Palazzo's covered spaces: the arcaded loggia on the bay (open north) and the two-storey portico (open south). */
 export function mareCovers(): Cover[] {
   const M = MARE_MAIN, L = MARE_LOGGIA, P = MARE_PORTICO, G = MARE_LEVELS;
@@ -1224,32 +1221,6 @@ export function mareCovers(): Cover[] {
     { x0: M.west - 0.45, x1: M.east + 0.45, z0: L.north, z1: M.north, ceiling: G.groundCeiling, open: L.north, front: 0.72, back: 0.38 },
     { x0: P.west, x1: P.east, z0: M.south, z1: P.south, ceiling: G.upperCeiling - 0.35, open: P.south, front: 0.85, back: 0.55 },
   ];
-}
-
-/** How much sky a point under a cover sees, as a factor on the sky fill (1 in the open), deeper toward the back wall. */
-export function coverSky(c: Cover, x: number, y: number, z: number): number {
-  const ss = (a: number, b: number, t: number) => {
-    const u = Math.min(1, Math.max(0, (t - a) / (b - a)));
-    return u * u * (3 - 2 * u);
-  };
-  const inside = ss(c.x0 - 0.5, c.x0 + 0.5, x) * (1 - ss(c.x1 - 0.5, c.x1 + 0.5, x)) * ss(c.z0 - 0.3, c.z0 + 0.3, z) * (1 - ss(c.z1 - 0.3, c.z1 + 0.3, z)) * (1 - ss(c.ceiling + 0.02, c.ceiling + 0.2, y));
-  const depth = ss(0, 1, Math.abs(z - c.open) / Math.abs(c.z1 - c.z0));
-  const under = c.front + (c.back - c.front) * depth;
-  return 1 + (under - 1) * inside;
-}
-
-/** coverSky() as a TSL node over the world position, for every Palazzo cover. */
-function coveredShade(): Node {
-  const p = positionWorld;
-  let ao = float(1).mul(1);
-  for (const c of mareCovers()) {
-    const inside = smoothstep(c.x0 - 0.5, c.x0 + 0.5, p.x).mul(float(1).sub(smoothstep(c.x1 - 0.5, c.x1 + 0.5, p.x)))
-      .mul(smoothstep(c.z0 - 0.3, c.z0 + 0.3, p.z)).mul(float(1).sub(smoothstep(c.z1 - 0.3, c.z1 + 0.3, p.z)))
-      .mul(float(1).sub(smoothstep(c.ceiling + 0.02, c.ceiling + 0.2, p.y)));
-    const depth = smoothstep(0, 1, p.z.sub(c.open).abs().div(Math.abs(c.z1 - c.z0)));
-    ao = ao.mul(mix(float(1), mix(float(c.front), float(c.back), depth), inside));
-  }
-  return ao;
 }
 
 function indoors(m: THREE.MeshStandardNodeMaterial): THREE.MeshStandardNodeMaterial {

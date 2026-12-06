@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { BIRD_RADIUS, BIRD_TOTAL, birdContact, birdKey, birdPose, FLOCKS, flockReach, liveScare, SCARE_SECONDS, SCARE_TICKS, type BirdPose } from './birds';
+import { BIRD_RADIUS, BIRD_TOTAL, birdContact, birdKey, BirdKind, birdPose, FLOCKS, flockReach, isWader, liveScare, SCARE_SECONDS, SCARE_TICKS, scareTicksOf, WADER_SCARE_SECONDS, type BirdPose } from './birds';
+import { GLADE_WADE_DEPTH, gladesBedY } from './world/glades-bank';
+import { GLADE_BIRD_SPOTS } from './world/glades-birds';
 import { TICK_HZ } from './constants';
 import { WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 
 const every = (fn: (f: number, i: number) => void) => FLOCKS.forEach((flock, f) => { for (let i = 0; i < flock.count; i++) fn(f, i); });
+const gulls = (fn: (f: number, i: number) => void) => every((f, i) => isWader(FLOCKS[f]!.kind) || fn(f, i));
+const waders = (fn: (f: number, i: number) => void) => every((f, i) => isWader(FLOCKS[f]!.kind) && fn(f, i));
 
 describe('birdPose', () => {
   it('is the same for the same tick and scare: nothing to send', () => {
@@ -22,7 +26,7 @@ describe('birdPose', () => {
       const scare = { tick: 200 * TICK_HZ, x: flock.x + 5, z: flock.z };
       let last: BirdPose | null = null;
       for (let tick = 180 * TICK_HZ; tick < 420 * TICK_HZ; tick += 3) {
-        const p = birdPose(flock, i, tick / TICK_HZ, liveScare(scare, tick));
+        const p = birdPose(flock, i, tick / TICK_HZ, liveScare(scare, tick, flock));
         if (last) fastest = Math.max(fastest, Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z) / (3 / TICK_HZ));
         last = { ...p };
       }
@@ -33,7 +37,7 @@ describe('birdPose', () => {
   it('rests on its perches and flies above the water, clear of the buildings', () => {
     let perched = 0;
     let flying = 0;
-    every((f, i) => {
+    gulls((f, i) => {
       const flock = FLOCKS[f]!;
       for (let s = 0; s < 600; s += 2.5) {
         const p = birdPose(flock, i, s);
@@ -87,5 +91,78 @@ describe('birdContact', () => {
     const off = Math.hypot(1, 10, 20);
     expect(birdContact(0, 0, 0, 1 / off, 10 / off, -20 / off, pose)).toBe(Infinity);
     expect(birdContact(0, 0, 0, 0, -10 / d, 20 / d, pose)).toBe(Infinity);
+  });
+});
+
+describe('wading birds', () => {
+  it('feed at spots in wading water on Sawgrass Island, egrets in groups and herons alone or in twos', () => {
+    const flocks = FLOCKS.filter((f) => isWader(f.kind));
+    expect(flocks).toHaveLength(GLADE_BIRD_SPOTS.length);
+    for (const f of flocks) {
+      for (const p of f.perches) {
+        expect(Math.abs(gladesBedY(p.x, p.z) - p.y)).toBeLessThan(0.02);
+        const depth = WATER_LEVEL - p.y;
+        expect(depth).toBeGreaterThan(0.03);
+        expect(depth).toBeLessThan(Math.min(0.35, GLADE_WADE_DEPTH));
+      }
+      if (f.kind === BirdKind.Heron) expect(f.count).toBeLessThanOrEqual(2);
+      else expect(f.count).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('mostly stand at their spots, feet on the bed, stalking a step at a time', () => {
+    let standing = 0;
+    let all = 0;
+    let fastest = 0;
+    waders((f, i) => {
+      const flock = FLOCKS[f]!;
+      let last: BirdPose | null = null;
+      for (let s = 0; s < 1200; s += 0.5) {
+        const p = birdPose(flock, i, s);
+        all++;
+        if (p.perched) {
+          standing++;
+          expect(flock.perches.some((q) => q.y === p.y && Math.hypot(q.x - p.x, q.z - p.z) < 6.5)).toBe(true);
+          if (last?.perched) fastest = Math.max(fastest, Math.hypot(p.x - last.x, p.z - last.z) / 0.5);
+        }
+        last = { ...p };
+      }
+    });
+    expect(standing / all).toBeGreaterThan(0.85);
+    // A heron's stalk, not a run.
+    expect(fastest).toBeLessThan(0.8);
+  });
+
+  it('flush from a scare to the spot farthest from it, stand there, and come back by the end', () => {
+    const f = FLOCKS.findIndex((fl) => isWader(fl.kind) && fl.count >= 3);
+    const flock = FLOCKS[f]!;
+    const tick = 2000 * TICK_HZ;
+    const near = flock.perches[0]!;
+    const scare = { tick, x: near.x + 2, z: near.z };
+    let refuge = near;
+    for (const p of flock.perches) if (Math.hypot(p.x - scare.x, p.z - scare.z) > Math.hypot(refuge.x - scare.x, refuge.z - scare.z)) refuge = p;
+    for (let i = 0; i < flock.count; i++) {
+      const up = birdPose(flock, i, tick / TICK_HZ + 2.5, liveScare(scare, tick + 2.5 * TICK_HZ, flock));
+      expect(up.perched).toBe(false);
+      const there = birdPose(flock, i, tick / TICK_HZ + 30, liveScare(scare, tick + 30 * TICK_HZ, flock));
+      expect(there.perched).toBe(true);
+      expect(Math.hypot(there.x - refuge.x, there.z - refuge.z)).toBeLessThan(6);
+      const end = tick + scareTicksOf(flock);
+      expect(liveScare(scare, end, flock)).toBeNull();
+      expect(liveScare(scare, end - 1, flock)).not.toBeNull();
+      const justBefore = birdPose(flock, i, (end - 1) / TICK_HZ, liveScare(scare, end - 1, flock));
+      const calm = birdPose(flock, i, (end - 1) / TICK_HZ);
+      expect(Math.hypot(justBefore.x - calm.x, justBefore.y - calm.y, justBefore.z - calm.z)).toBeLessThan(0.5);
+    }
+    expect(scareTicksOf(flock)).toBe(WADER_SCARE_SECONDS * TICK_HZ);
+  });
+
+  it('are hit at the body standing tall over the water, not at the feet', () => {
+    const flock = FLOCKS.find((fl) => fl.kind === BirdKind.Heron)!;
+    const p = birdPose(flock, 0, 50);
+    expect(p.perched).toBe(true);
+    const at = (y: number) => birdContact(p.x - 10, y, p.z, 1, 0, 0, p, flock.kind);
+    expect(at(p.y + 0.75)).toBeLessThan(10);
+    expect(at(p.y + 0.02)).toBe(Infinity);
   });
 });

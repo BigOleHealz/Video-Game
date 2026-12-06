@@ -13,7 +13,8 @@ describe('tank riding over crushed cars', () => {
     // Facing -Z: the car lies across the road under the front of the hull (lengthwise, it would pass between the tracks).
     const climbing = rideOver({ x: 0, z: 0, yaw: 0 }, [{ x: 0, z: -TANK.halfLength + 0.5, c: 0, s: 1, hw: 1.05, hl: 2.4 }]);
     expect(climbing.lift).toBeCloseTo(CRUSHED_TOP / 2, 5);
-    expect(climbing.pitch).toBeLessThan(-0.05);
+    // Front tracks on the car, back tracks on the road: the hull pitches up by the car's height over its track length.
+    expect(climbing.pitch).toBeCloseTo(-Math.atan2(CRUSHED_TOP, TANK.halfLength * 1.84), 3);
     const across = rideOver({ x: 0, z: 0, yaw: Math.PI / 2 }, [{ x: 0, z: 0, c: 1, s: 0, hw: 1.05, hl: 4 }]);
     expect(across.lift).toBeCloseTo(CRUSHED_TOP, 5);
     expect(Math.abs(across.pitch)).toBeLessThan(1e-9);
