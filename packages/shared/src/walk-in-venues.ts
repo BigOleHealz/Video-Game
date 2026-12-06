@@ -422,7 +422,7 @@ function laundromat(f: VenueFrame): Furniture[] {
   // Plastic chairs along the front windows, clear of the doors.
   const doors = f.doorSpans();
   for (let a = start + 0.4; a <= end - 0.4; a += 0.62) {
-    if (doors.some(([p, q]) => a > p - 0.5 && a < q + 0.5)) continue;
+    if (doors.some(([p, q]) => a > p - 0.8 && a < q + 0.8)) continue;
     f.put('chair', a, 0.42, 0.45, 0.45, 0.85, 'back', 0x3d7dd9, false);
   }
   // Carts in the aisles, a change machine and a soda cooler by the side wall.

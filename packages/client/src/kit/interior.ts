@@ -690,13 +690,61 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       box('paint', -0.006, 0.05, d, 0.006, h - 0.05, d + 0.005, lin(0x3a2c20), 'ny');
       for (const sx of [-1, 1]) box('paint', sx * 0.06 - 0.01, h * 0.45, d, sx * 0.06 + 0.01, h * 0.6, d + 0.03, steel, 'ny');
       break;
-    case 'desk':
+    case 'desk': {
       box('paint', -w, h - 0.04, -d, w, h, d, tint);
       for (const sx of [-1, 1]) box('paint', sx > 0 ? w - 0.04 : -w, 0, -d + 0.02, sx > 0 ? w : -w + 0.04, h - 0.04, d - 0.02, tint, 'ny');
+      // A modesty panel, a drawer pedestal, the monitor on its stand with a lit screen, a keyboard, a mouse.
+      box('paint', -w + 0.04, 0.3, -d + 0.03, w - 0.04, h - 0.04, -d + 0.05, tint, 'ny');
+      box('paint', w - 0.46, 0, -d + 0.08, w - 0.06, h - 0.05, d - 0.08, tint, 'ny');
+      for (const y of [0.2, 0.42, 0.62]) box('metal', w - 0.32, y, d - 0.08, w - 0.2, y + 0.015, d - 0.07, steel, 'ny');
       box('paint', -0.3, h + 0.08, -d + 0.1, 0.3, h + 0.45, -d + 0.13, dark, 'ny');
+      box('paint', -0.28, h + 0.1, -d + 0.13, 0.28, h + 0.43, -d + 0.131, lin(0x2c4a66), 'pzny');
       box('paint', -0.04, h, -d + 0.12, 0.04, h + 0.1, -d + 0.2, dark, 'ny');
+      box('paint', -0.12, h, -d + 0.1, 0.12, h + 0.012, -d + 0.26, dark, 'ny');
       box('paint', -0.22, h, -0.02, 0.22, h + 0.02, 0.12, dark, 'ny');
+      box('paint', 0.3, h, 0.0, 0.36, h + 0.02, 0.09, dark, 'ny');
+      // Papers or a mug, by the building's seed.
+      if (rng.next() < 0.6) box('paint', -w + 0.12, h, -0.1, -w + 0.42, h + 0.025, 0.12, WHITE, 'ny');
+      if (rng.next() < 0.5) soup.prism('paint', key, fr, -w + 0.55, 0.15, 0.04, h, h + 0.1, lin([0xe9e4d6, 0xc9402e, 0x2f5d8a][Math.floor(rng.next() * 3)]!), 6);
       break;
+    }
+    case 'office-chair': {
+      // A swivel chair: a five-point base on a gas column, a padded seat, a mesh back on a spine, armrests.
+      const c = 0.025;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const ex = Math.cos(a) * 0.27;
+        const ez = Math.sin(a) * 0.27;
+        const nx = -Math.sin(a) * c;
+        const nz = Math.cos(a) * c;
+        soup.quad('metal', key, [fr.point(nx, 0.07, nz), fr.point(ex + nx, 0.05, ez + nz), fr.point(ex - nx, 0.05, ez - nz), fr.point(-nx, 0.07, -nz)], fr.normal(0, 1, 0), dark);
+        box('paint', ex - 0.025, 0, ez - 0.025, ex + 0.025, 0.05, ez + 0.025, dark, 'ny');
+      }
+      soup.prism('metal', key, fr, 0, 0, 0.025, 0.06, 0.42, steel, 5, false);
+      box('paint', -0.24, 0.42, -0.22, 0.24, 0.5, 0.24, tint);
+      box('paint', -0.035, 0.42, -0.26, 0.035, 0.6, -0.22, dark, 'ny');
+      box('paint', -0.22, 0.58, -0.28, 0.22, h, -0.24, tint);
+      for (const sx of [-1, 1]) {
+        box('paint', sx * 0.24 - 0.015, 0.5, -0.05, sx * 0.24 + 0.015, 0.66, -0.01, dark, 'ny');
+        box('paint', sx * 0.24 - 0.03, 0.66, -0.16, sx * 0.24 + 0.03, 0.69, 0.12, dark);
+      }
+      break;
+    }
+    case 'whiteboard': {
+      // A whiteboard on the wall: an aluminium frame, the white face with a few marker lines, a pen tray along the bottom.
+      box('metal', -w, 0, -d, w, h, d - 0.01, steel, 'ny');
+      box('paint', -w + 0.03, 0.03, d - 0.01, w - 0.03, h - 0.03, d, lin(0xf6f7f4), 'ny');
+      const ink = [0x2f5d8a, 0xc9402e, 0x2a2b2d];
+      let y = h - 0.15;
+      while (y > 0.2) {
+        const x0 = -w + 0.12 + rng.next() * 0.2;
+        const len = (w * 2 - 0.4) * (0.25 + rng.next() * 0.55);
+        box('paint', x0, y, d, x0 + len, y + 0.012, d + 0.002, lin(ink[Math.floor(rng.next() * ink.length)]!), 'ny');
+        y -= 0.09 + rng.next() * 0.1;
+      }
+      box('metal', -w * 0.7, -0.04, d - 0.02, w * 0.7, -0.01, d + 0.06, steel);
+      break;
+    }
     case 'filing':
       box('paint', -w, 0, -d, w, h, d, tint, 'ny');
       for (let y = h / 4; y < h - 0.05; y += h / 4) box('paint', -w + 0.03, y - 0.008, d, w - 0.03, y + 0.008, d + 0.005, dark, 'ny');
