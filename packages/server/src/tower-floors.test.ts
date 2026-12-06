@@ -20,7 +20,7 @@ describe('a tower', () => {
   it('is chunks all the way down: walk-in from the street, with rooms and a stair on every storey', () => {
     const { room } = setup('hero-maravela');
     const towers = room.sim.destruction.buildings.filter((b) => b.plan.tower);
-    expect(towers.map((b) => b.id).sort()).toEqual(['apartments-c1', 'apartments-w', 'hero-810', 'hero-maravela', 'tower-c1', 'tower-c2', 'tower-w1', 'tower-w2']);
+    expect(towers.map((b) => b.id).sort()).toEqual(['apartments-c1', 'apartments-w', 'hero-810', 'hero-maravela', 'isla-tower-w1', 'tower-c1', 'tower-c2', 'tower-w1', 'tower-w2']);
     for (const b of towers) {
       const chunks = room.sim.destruction.chunks.slice(b.first, b.first + b.count);
       // Every storey has its facade and (above the street) its floor as chunks (owner's rule since 2026-12-03: the
