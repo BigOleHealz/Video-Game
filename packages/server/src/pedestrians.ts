@@ -86,6 +86,18 @@ const FLEE_TICKS = 8 * 30;
 const BODY_TICKS = 20 * 30;
 /** New people appear only this far from every player. */
 const SPAWN_CLEAR = 35;
+/**
+ * The far islands' own walkers (Isla Larga's town, #914): the city's people all start in the city, so a far island's
+ * streets have people of their own, only while a player is near enough to see them. At most ISLE_PEDS (and never
+ * more than half the room's walkers, so a room with none has none), on top of the city's count. They appear on the
+ * island's sidewalks once a player is within ISLE_NEAR of them (SPAWN_CLEAR from every player, as the city's top-up),
+ * and are cleared away once no player is within ISLE_FORGET: with nobody out there, they cost the tick nothing.
+ */
+export const ISLE_PEDS = 12;
+export const ISLE_NEAR = 450;
+export const ISLE_FORGET = 650;
+/** How many far-island walkers can appear at one check (every 20 ticks): a town filling in over a few seconds. */
+const ISLE_SPAWNS_PER_CHECK = 2;
 /** A driver pulled from their car lies this long before getting up (1.5 s). */
 export const EJECT_DOWN_TICKS = 45;
 /** Share of drivers pulled from their car who get up and go for the thief rather than run. */
@@ -210,6 +222,8 @@ interface Ped {
   panic?: boolean | undefined;
   /** Burnt to death: the body lies this long instead of BODY_TICKS. */
   bodyTicks?: number | undefined;
+  /** One of a far island's own walkers (ISLE_PEDS): cleared away once no player is near, outside the city's count. */
+  isle?: boolean | undefined;
 }
 
 /**
@@ -233,7 +247,7 @@ export interface DogOwner {
   fleeZ: number;
 }
 
-const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined, fly: undefined, landHurt: undefined } as const;
+const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined, fly: undefined, landHurt: undefined, isle: undefined } as const;
 
 /**
  * Server-side pedestrians: people walking the sidewalk graph, waiting at crosswalks for the traffic
@@ -266,6 +280,14 @@ export class Pedestrians {
   private vendor = { id: 0, returnAt: 0 };
   /** Its own stream, so a room with officers on the beat walks everyone else exactly as one without. */
   private readonly beatRng: Rng;
+  /** The far islands' sidewalk nodes (ISLE_PEDS start there), and the box round them, for a cheap "anyone near?". */
+  private readonly isles: number[];
+  private readonly isleBox = { west: Infinity, east: -Infinity, north: Infinity, south: -Infinity };
+  /** The far islands' walkers at most (ISLE_PEDS, or fewer in a room with few walkers), and how many are out now. */
+  readonly isleMax: number;
+  private isleLive = 0;
+  /** Their own picks, so the city's people start exactly where they would without them. */
+  private readonly isleRng: Rng;
   /**
    * Sidewalk edges a collapse mound or toppled tower's debris field lies across (from * nodes + to, both ways), worked
    * out again only when the mounds change (physics.moundsVersion): walkers take another way round.
@@ -283,6 +305,17 @@ export class Pedestrians {
     this.nodes = buildSidewalks(sim.layout);
     // People start in the city, not on the far islands' sidewalks (Isla Larga, 4.5 km out).
     this.homes = this.nodes.flatMap((n, i) => (onFarIsland(sim.layout, n.x, n.z) ? [] : [i]));
+    // ...which have walkers of their own, round players out there (isleStep).
+    this.isles = this.nodes.flatMap((n, i) => (n.edges.length && onFarIsland(sim.layout, n.x, n.z) ? [i] : []));
+    for (const i of this.isles) {
+      const n = this.nodes[i]!;
+      this.isleBox.west = Math.min(this.isleBox.west, n.x);
+      this.isleBox.east = Math.max(this.isleBox.east, n.x);
+      this.isleBox.north = Math.min(this.isleBox.north, n.z);
+      this.isleBox.south = Math.max(this.isleBox.south, n.z);
+    }
+    this.isleMax = this.isles.length ? Math.min(ISLE_PEDS, Math.ceil(count / 2)) : 0;
+    this.isleRng = createRng(seed ^ 0x15_1a_0b);
     this.spots = errandSpots(sim.layout, this.nodes);
     // Lantern Park's walks join the graph (where the layout has the park), with places to stop along them.
     const park = parkWalks(this.nodes);
@@ -297,23 +330,29 @@ export class Pedestrians {
     for (let tries = 0; this.peds.size - this.posts < this.count && tries < this.count * 20; tries++) this.spawn(this.homes[this.rng.int(0, this.homes.length)]!, false);
   }
 
-  /** Puts a person on node `at`, heading to a random neighbour. Returns the id, or 0 when a player is too close (unless `force`). */
-  spawn(at: number, force: boolean): number {
+  /**
+   * Puts a person on node `at`, heading to a random neighbour. Returns the id, or 0 when a player is too close (unless
+   * `force`). `isle` makes them one of a far island's own walkers, picked from that stream (isleStep).
+   */
+  spawn(at: number, force: boolean, isle = false): number {
     const node = this.nodes[at];
     if (!node || !node.edges.length) return 0;
     if (this.buried.size && node.edges.every((e) => this.blocked(at, e.to))) return 0;
     if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - node.x, p.z - node.z) < SPAWN_CLEAR) return 0;
     const id = this.nextId++;
     if (this.nextId >= BANK_PED_ID_BASE) this.nextId = PED_ID_BASE;
+    const rng = isle ? this.isleRng : this.rng;
     const open = this.buried.size ? node.edges.filter((e) => !this.blocked(at, e.to)) : node.edges;
-    const to = open[this.rng.int(0, open.length)]!.to;
+    const to = open[rng.int(0, open.length)]!.to;
     const ped: Ped = {
-      id, x: node.x, y: 0, z: node.z, yaw: 0, from: at, to, s: force ? 0 : this.rng.next() * this.edgeLength(at, to) * 0.8,
-      speed: PED_WALK_SPEED * (0.85 + this.rng.next() * 0.3), health: PED_HEALTH, look: this.rng.int(0, PED_LOOKS),
-      lane: (this.rng.next() - 0.5) * 1.4, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
+      id, x: node.x, y: 0, z: node.z, yaw: 0, from: at, to, s: force ? 0 : rng.next() * this.edgeLength(at, to) * 0.8,
+      speed: PED_WALK_SPEED * (0.85 + rng.next() * 0.3), health: PED_HEALTH, look: rng.int(0, PED_LOOKS),
+      lane: (rng.next() - 0.5) * 1.4, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
       knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0, ...PED_LATER,
     };
-    if (this.beat && !force && this.beatRng.next() < this.beat) ped.look = POLICE_LOOK + this.beatRng.int(0, POLICE_LOOKS);
+    if (isle) ped.isle = true;
+    const beatRng = isle ? this.isleRng : this.beatRng;
+    if (this.beat && !force && beatRng.next() < this.beat) ped.look = POLICE_LOOK + beatRng.int(0, POLICE_LOOKS);
     this.peds.set(id, ped);
     this.place(ped);
     this.alive.push(ped);
@@ -965,7 +1004,76 @@ export class Pedestrians {
       p.y = p.fixedY ?? this.sim.physics.roadAt(p.x, p.z);
       if (p.health > 0) this.alive.push(p);
     }
-    if (this.peds.size - this.posts < this.count && tick % 20 === 0) this.spawn(this.homes[this.rng.int(0, this.homes.length)]!, false);
+    if (tick % 20 === 0) {
+      this.isleStep();
+      if (this.peds.size - this.posts - this.isleLive < this.count) this.spawn(this.homes[this.rng.int(0, this.homes.length)]!, false);
+    }
+  }
+
+  /**
+   * The far islands' own walkers (ISLE_PEDS): those no player is within ISLE_FORGET of are cleared away, and while
+   * there are fewer than isleMax, some appear on an island's sidewalks within ISLE_NEAR of a player. With no player
+   * near any far island this is one pass over the players and one over the people, every 20 ticks.
+   */
+  private isleStep(): void {
+    if (!this.isleMax) return;
+    let live = 0;
+    for (const p of this.peds.values()) {
+      if (!p.isle) continue;
+      if (this.nearestPlayer(p.x, p.z) > ISLE_FORGET) this.clear(p);
+      else live++;
+    }
+    this.isleLive = live;
+    if (live >= this.isleMax || !this.nearIsles()) return;
+    for (let tries = 0, made = 0; tries < ISLE_SPAWNS_PER_CHECK * 3 && made < ISLE_SPAWNS_PER_CHECK && this.isleLive < this.isleMax; tries++) {
+      const at = this.isles[this.isleRng.int(0, this.isles.length)]!;
+      const n = this.nodes[at]!;
+      if (this.nearestPlayer(n.x, n.z) > ISLE_NEAR || !this.spawn(at, false, true)) continue;
+      this.isleLive++;
+      made++;
+    }
+  }
+
+  /** Whether any player is within ISLE_NEAR of the far islands' sidewalks (their box). */
+  private nearIsles(): boolean {
+    const b = this.isleBox;
+    for (const p of this.sim.players.values()) {
+      if (p.x > b.west - ISLE_NEAR && p.x < b.east + ISLE_NEAR && p.z > b.north - ISLE_NEAR && p.z < b.south + ISLE_NEAR) return true;
+    }
+    return false;
+  }
+
+  /** Whether (x, z) is near enough to the far islands to see their walkers (game-server leaves them out of snapshots elsewhere). */
+  seesIsles(x: number, z: number): boolean {
+    const b = this.isleBox;
+    return x > b.west - ISLE_FORGET && x < b.east + ISLE_FORGET && z > b.north - ISLE_FORGET && z < b.south + ISLE_FORGET;
+  }
+
+  /** The far islands' walkers out now (living or not): for the snapshot filter and tests. */
+  isleIds(out: number[]): number[] {
+    out.length = 0;
+    if (!this.isleLive) return out;
+    for (const p of this.peds.values()) if (p.isle) out.push(p.id);
+    return out;
+  }
+
+  private nearestPlayer(x: number, z: number): number {
+    let best = Infinity;
+    for (const p of this.sim.players.values()) {
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  /** Takes someone off the street for good, alive or a body (a far island's walker nobody is near). */
+  private clear(p: Ped): void {
+    if (p.health > 0) {
+      this.take(p.id);
+      return;
+    }
+    this.peds.delete(p.id);
+    if (p.posted) this.posts--;
   }
 
   /**
