@@ -85,6 +85,8 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
     rows: [
       row(['KeyW', 'KeyS'], ['GAS', 'BRAKE'], 'Throttle and reverse a boat or jet ski'),
       row(['KeyA', 'KeyD'], ['Left thumb stick'], 'Steer'),
+      row(['KeyW', 'KeyS'], ['AHEAD', 'ASTERN'], "At the destroyer's helm: step the engine telegraph a notch ahead or astern (hold to keep stepping). She holds the order you leave"),
+      row(['KeyA', 'KeyD'], ['Left thumb stick'], 'Put her rudder over; it stays where you leave it'),
       row(['KeyE'], ['EXIT'], 'Climb aboard or leave'),
       row(['Space'], ['RISE'], 'Swim up'),
       row(['KeyC', 'ShiftLeft'], ['DIVE'], 'Dive and swim down'),
