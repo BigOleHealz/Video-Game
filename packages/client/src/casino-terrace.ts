@@ -548,7 +548,10 @@ export class CasinoTerraceView {
     // The canopy: a gold disc with a deep fascia, a glowing ring under its rim, and pendant globes.
     const top = B.canopyHeight;
     b.add(M.gold!, cyl(B.canopy, B.canopy - 0.15, 0.32, B.x, top, B.z, 48));
-    b.add(M.gold!, cyl(B.canopy - 0.6, B.canopy - 0.6, 0.12, B.x, top + 0.32, B.z, 48));
+    // Its top is a cream tensile membrane over the gold fascia, as real bar canopies are: a mirror-gold roof reflected
+    // only the night sky and read from above as a black hole in the terrace after dark.
+    b.add(M.linen!, cyl(B.canopy - 0.6, B.canopy - 0.6, 0.12, B.x, top + 0.32, B.z, 48));
+    b.add(M.linen!, disc(B.canopy - 0.03, B.x, top + 0.322, B.z, 48));
     b.add(M.led!, metreUvs(new THREE.RingGeometry(B.canopy - 0.5, B.canopy - 0.35, 64).rotateX(Math.PI / 2).translate(B.x, top - 0.005, B.z)));
     for (let i = 0; i < B.columns; i++) {
       const a = ((i + 0.5) / B.columns) * Math.PI * 2;
