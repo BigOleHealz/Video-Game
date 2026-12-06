@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY_WITH_BASE, DESTROYER_ANCHORAGE, DESTROYER_BEAM, DESTROYER_GUN_SEAT, DESTROYER_KEEL, destroyerFloor, FLOOD_BOW, FLOOD_PORT, FLOOD_STARBOARD, FLOOD_STERN, floodSpeedFactor, initPhysics, isNavalShell, MAX_HEALTH, MK45_DRUM, MK45_INTERVAL_TICKS, VEHICLE_HEALTH, VehicleModel, WARSHIP_ID_BASE, WATER_LEVEL, type InputCommand } from '@game/shared';
+import { Buttons, CITY_WITH_BASE, DESTROYER_ANCHORAGE, DESTROYER_BEAM, DESTROYER_GUN_SEAT, DESTROYER_KEEL, destroyerFloor, FLOOD_BOW, FLOOD_PORT, FLOOD_STARBOARD, FLOOD_STERN, floodSpeedFactor, HEAT_THRESHOLDS, MK38_PORT, MK38_PORT_SEAT, mountRay, NAVAL_SHELL_KIND, PHALANX, PHALANX_SEAT, initPhysics, isNavalShell, MAX_HEALTH, MK45_DRUM, MK45_INTERVAL_TICKS, VEHICLE_HEALTH, VehicleModel, WARSHIP_ID_BASE, WATER_LEVEL, type InputCommand } from '@game/shared';
 import { Room } from './room';
 import { RETURN_SECONDS } from './marina';
 
@@ -60,11 +60,10 @@ describe("the destroyer's 5-inch gun", () => {
     send({ select: DESTROYER_GUN_SEAT });
     expect(room.sim.players.get(a.id)!.seat).toBe(DESTROYER_GUN_SEAT);
     expect(ship.driver).toBe(0);
-    // SEAT round her stations: the wings, then back to the free helm.
+    // SEAT round her stations: the Phalanx, the 25 mm mounts and the wings, then back to the free helm.
     send({ buttons: Buttons.Switch });
-    expect(room.sim.players.get(a.id)!.seat).toBe(2);
-    send({ buttons: Buttons.Switch });
-    send({ buttons: Buttons.Switch });
+    expect(room.sim.players.get(a.id)!.seat).toBe(PHALANX_SEAT);
+    for (let i = 0; i < 5; i++) send({ buttons: Buttons.Switch });
     expect(room.sim.players.get(a.id)!.seat ?? 0).toBe(0);
     expect(ship.driver).toBe(a.id);
   });
@@ -174,5 +173,75 @@ describe("the destroyer's damage and sinking", () => {
     room.step();
     room.combat.damageVehicle(WARSHIP_ID_BASE, 500, room.tick, 0, 'bullet');
     expect(room.sim.vehicles.get(WARSHIP_ID_BASE)!.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+  });
+});
+
+describe("the destroyer's Phalanx and 25 mm guns", () => {
+  it('slews the Phalanx after its gunner, sends its aim on the wire, and overheats under a long burst', () => {
+    const { room, a, ship, send } = aboard();
+    send({ select: PHALANX_SEAT });
+    expect(room.sim.players.get(a.id)!.seat).toBe(PHALANX_SEAT);
+    // Aft and up: well inside its arc.
+    send({ yaw: ship.yaw + Math.PI - 0.4, pitch: 0.3 }, 60);
+    expect(ship.mounts![0]).toBeCloseTo(Math.PI - 0.4, 2);
+    expect(ship.mounts![1]).toBeCloseTo(0.3, 2);
+    expect(room.snapshotVehicles().find((v) => v.id === ship.id)!.mounts![1]).toBeCloseTo(0.3, 2);
+    // Straight ahead is over the superstructure: it stops at its arc's edge.
+    send({ yaw: ship.yaw, pitch: 0.3 }, 90);
+    expect(Math.abs(Math.abs(ship.mounts![0]!) - (Math.PI - PHALANX.arc))).toBeLessThan(0.01);
+    // A long burst: a round a tick, until the barrels lock out.
+    send({ yaw: ship.yaw + Math.PI, pitch: 0.3 }, 30);
+    let rounds = 0;
+    for (let i = 0; i < 200; i++) {
+      send({ yaw: ship.yaw + Math.PI, pitch: 0.3, buttons: Buttons.Fire });
+      rounds += room.combat.takeShots().filter((s) => s.shooter === a.id).length;
+    }
+    expect(rounds).toBeGreaterThan(100);
+    expect(rounds).toBeLessThan(140);
+  });
+
+  it("bursts a rocket flying into the Phalanx's stream before it reaches her", () => {
+    const { room, ship, send } = aboard();
+    send({ select: PHALANX_SEAT });
+    const aimYaw = ship.yaw + Math.PI;
+    send({ yaw: aimYaw, pitch: 0.12 }, 60);
+    const ray = mountRay(ship, PHALANX, ship.mounts![0]!, ship.mounts![1]!);
+    // An RPG coming straight down the stream from 400 m out.
+    const at = { x: ray.ox + ray.dx * 400, y: ray.oy + ray.dy * 400, z: ray.oz + ray.dz * 400 };
+    (room.combat as unknown as { addRocket(r: object, tick: number): void }).addRocket({ id: 0, shooter: 0, ...at, dx: -ray.dx, dy: -ray.dy, dz: -ray.dz, tick: room.tick }, room.tick);
+    const before = ship.health ?? VEHICLE_HEALTH;
+    for (let i = 0; i < 90; i++) send({ yaw: aimYaw, pitch: 0.12, buttons: Buttons.Fire });
+    expect(room.combat.rocketList().length).toBe(0);
+    expect(ship.health ?? VEHICLE_HEALTH).toBe(before);
+  });
+
+  it('fires the 25 mm where its gunner looks, inside its arc, and bursts on a boat it hits', () => {
+    const { room, a, ship, send } = aboard();
+    send({ select: MK38_PORT_SEAT });
+    expect(room.sim.players.get(a.id)!.seat).toBe(MK38_PORT_SEAT);
+    // A RIB 120 m off her port beam, level with the mount.
+    const port = ship.yaw + Math.PI / 2;
+    const ray = mountRay(ship, MK38_PORT, Math.PI / 2, 0);
+    const rib = room.sim.parkVehicle({ x: ray.ox - Math.sin(port) * 120, z: ray.oz - Math.cos(port) * 120, yaw: 0, model: VehicleModel.Rib });
+    const pitch = Math.atan2(WATER_LEVEL + 0.8 - ray.oy, 120);
+    let rounds = 0;
+    for (let i = 0; i < 60; i++) {
+      send({ yaw: port, pitch, buttons: Buttons.Fire });
+      rounds += room.combat.takeShots().filter((s) => s.shooter === a.id).length;
+    }
+    expect(rounds).toBeGreaterThanOrEqual(9);
+    expect(rounds).toBeLessThanOrEqual(11);
+    expect(room.sim.vehicles.get(rib)!.health ?? VEHICLE_HEALTH).toBeLessThan(VEHICLE_HEALTH);
+  });
+
+  it("puts the 5-inch gunner at four stars for a shell ashore, but not for one into the sea", () => {
+    const room = new Room(CITY_WITH_BASE, { ...quiet, warships: 1, police: true, policeOn: true });
+    const p = room.addPlayer();
+    room.step();
+    const burst = (x: number, z: number): void => (room.combat as unknown as { burst(r: object, tick: number, at: object): void }).burst({ id: 1, shooter: p.id, x, y: 2, z, dx: 1, dy: 0, dz: 0, tick: room.tick, kind: NAVAL_SHELL_KIND }, room.tick, { x, y: 0.5, z });
+    burst(3300, 420);
+    expect(room.police.heat(p.id)).toBe(0);
+    burst(0, 0);
+    expect(room.police.heat(p.id)).toBeGreaterThanOrEqual(HEAT_THRESHOLDS[3]);
   });
 });
