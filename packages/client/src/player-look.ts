@@ -42,7 +42,17 @@ export function stripOwnerCodeFlag(href: string): string | null {
  * The look this browser plays as: `?look=` (a body index, or 16 hex characters) for tests and screenshots, else the one
  * saved by the editor, else the default body.
  */
-export function loadLook(search = '', storage: Pick<Storage, 'getItem'> | null = safeStorage()): Look {
+/**
+ * A new guest's look: a random street-clothed body from the picker (never a hidden or sporty one), so a room of guests isn't a row of identical
+ * twins (#956). Kept in the browser like a chosen look, so it stays the same until the player changes it.
+ */
+export function guestLook(random: () => number = Math.random): Look {
+  // Street clothes only: the sporty bodies include beachwear (a shirtless man in swim trunks on a city street read odd).
+  const open = PLAYER_BODIES.map((b, i) => (b.hidden || b.style === 'sporty' ? -1 : i)).filter((i) => i >= 0);
+  return { ...DEFAULT_LOOK, body: open[Math.min(open.length - 1, Math.floor(random() * open.length))] ?? 0 };
+}
+
+export function loadLook(search = '', storage: Pick<Storage, 'getItem'> | (Pick<Storage, 'getItem'> & Partial<Pick<Storage, 'setItem'>>) | null = safeStorage(), random: () => number = Math.random): Look {
   // A browser with the owner code may wear the hidden bodies; the server checks the code itself.
   const allowHidden = ownerUnlockedHere(storage);
   const flag = new URLSearchParams(search).get('look');
@@ -52,7 +62,11 @@ export function loadLook(search = '', storage: Pick<Storage, 'getItem'> | null =
     if (/^\d{1,3}$/.test(flag)) return normalizeLook({ body: Number(flag) }, allowHidden);
   }
   try {
-    return lookFromHex(storage?.getItem(LOOK_KEY), allowHidden) ?? { ...DEFAULT_LOOK };
+    const saved = lookFromHex(storage?.getItem(LOOK_KEY), allowHidden);
+    if (saved) return saved;
+    const fresh = guestLook(random);
+    if (storage && 'setItem' in storage && storage.setItem) storage.setItem(LOOK_KEY, lookToHex(fresh));
+    return fresh;
   } catch {
     return { ...DEFAULT_LOOK };
   }
