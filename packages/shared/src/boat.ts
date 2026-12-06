@@ -3,6 +3,7 @@ import { clearanceAt, type Bridge } from './bridge';
 import type { DriveInput, VehicleHooks, VehicleState } from './vehicle';
 import { seabedY, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
+import { DESTROYER_AIR_DRAFT, DESTROYER_BEAM, DESTROYER_HULL_TOP, DESTROYER_KEEL, DESTROYER_LENGTH, destroyerActive, stepDestroyerHelm } from './warship';
 import { SUB_DIVE_ACCEL, SUB_DIVE_SPEED, SUB_KEEL, SUB_PLANE, SUB_SCALE, SUB_STEP, SUB_TOP, SUB_TURN, subFloor, subLowest } from './sub';
 
 /**
@@ -18,7 +19,7 @@ import { SUB_DIVE_ACCEL, SUB_DIVE_SPEED, SUB_KEEL, SUB_PLANE, SUB_SCALE, SUB_STE
  */
 
 /** Land and sea vehicle kinds. Humvee and Tank are land vehicles on the car path (armor.ts); 7 and up are aircraft. */
-export const VehicleModel = { Cheetah: 0, Paloma: 1, JetSki: 2, Speedboat: 3, Rib: 4, Humvee: 5, Tank: 6, Apache: 7, BlackHawk: 8, F35B: 9, Himars: 10, Sub: 11 } as const;
+export const VehicleModel = { Cheetah: 0, Paloma: 1, JetSki: 2, Speedboat: 3, Rib: 4, Humvee: 5, Tank: 6, Apache: 7, BlackHawk: 8, F35B: 9, Himars: 10, Sub: 11, Destroyer: 12 } as const;
 
 export interface BoatSpec {
   halfWidth: number;
@@ -215,17 +216,49 @@ export const SUB: BoatSpec = {
   exitSide: 0.8,
 };
 
+/**
+ * The destroyer (warship.ts): 152 m, with its own helm (an engine-order telegraph and a rudder that holds). Only the box,
+ * boarding and the bridge-clearance fields here are used by the shared hull code; the handling numbers live in warship.ts.
+ * The box runs from the keel (the sonar dome) to the forecastle and the superstructure's lower decks.
+ */
+export const DESTROYER: BoatSpec = {
+  halfWidth: DESTROYER_BEAM / 2,
+  halfLength: DESTROYER_LENGTH / 2,
+  halfHeight: (DESTROYER_KEEL + DESTROYER_HULL_TOP) / 2,
+  centre: WATER_LEVEL + (DESTROYER_HULL_TOP - DESTROYER_KEEL) / 2,
+  keel: WATER_LEVEL - DESTROYER_KEEL,
+  ahead: 15,
+  astern: 6,
+  thrust: 0.38,
+  brake: 0.45,
+  drag: 0.04,
+  dragSpeed: 0.012,
+  rudder: 0.085,
+  flow: 4,
+  response: 0.35,
+  grip: 2.5,
+  trim: 0.004,
+  heel: 0.11,
+  maxHeel: 0.105,
+  airDraft: DESTROYER_AIR_DRAFT,
+  // A swimmer alongside climbs the hull's side ladders; the helmsman steps off into the water beside her.
+  boardRange: 3,
+  exitSide: 2.5,
+};
+
 const BOATS: Record<number, BoatSpec> = {
   [VehicleModel.Paloma]: PALOMA,
   [VehicleModel.JetSki]: JET_SKI,
   [VehicleModel.Speedboat]: SPEEDBOAT,
   [VehicleModel.Rib]: RIB,
   [VehicleModel.Sub]: SUB,
+  [VehicleModel.Destroyer]: DESTROYER,
 };
 
 export const isBoat = (v: Pick<VehicleState, 'model'>): boolean => !!v.model && v.model in BOATS;
 export const boatSpec = (v: Pick<VehicleState, 'model'>): BoatSpec => BOATS[v.model ?? -1] ?? PALOMA;
 export const isSub = (v: Pick<VehicleState, 'model'>): boolean => v.model === VehicleModel.Sub;
+export const isDestroyer = (v: Pick<VehicleState, 'model'>): boolean => v.model === VehicleModel.Destroyer;
 
 /** Most skid angle, rad (the old helm's ±0.14). */
 const MAX_SKID = 0.14;
@@ -293,6 +326,7 @@ export function createBoat(id: number, x: number, z: number, yaw: number, model:
 /** One step at the helm. Mutates and returns `v`. With `physics`, the hull sweeps against the world. */
 export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks): VehicleState {
   if (isSub(v)) return stepSub(v, input, dt, physics, hooks);
+  if (isDestroyer(v)) return stepDestroyer(v, input, dt, physics, hooks);
   const spec = boatSpec(v);
   const throttle = clamp(input.throttle, -1, 1);
   const helm = clamp(input.steer, -1, 1);
@@ -354,6 +388,7 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
 
 /** True while a boat is under way or still settling, so an empty one needs stepping. */
 export function boatActive(v: VehicleState): boolean {
+  if (isDestroyer(v)) return destroyerActive(v);
   if (isSub(v)) return v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.steer !== 0 || v.pitchRate !== 0;
   // Aground, she rests on the sand's slope: pitched, but settled.
   if (v.y > WATER_LEVEL) return v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.roll !== 0 || v.steer !== 0;
@@ -379,6 +414,7 @@ const HULL_POINTS: readonly (readonly [number, number])[] = [[1, 0], [1, 1], [1,
 
 function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: number, dt: number, physics: PhysicsWorld, hooks?: VehicleHooks): void {
   const [x0, z0] = [v.x, v.z];
+  const heavy = isDestroyer(v);
   // A sub under the water passes under a bridge's deck its dome is clear of.
   if (isSub(v)) spec = { ...spec, airDraft: spec.airDraft + (v.y - WATER_LEVEL) };
   const clear0 = !underDeck(physics.bridges, spec, x0, z0, yaw0, physics.bridgeAngles);
@@ -407,6 +443,18 @@ function collide(v: VehicleState, spec: BoatSpec, yaw0: number, vx: number, vz: 
     v.z += mz * fraction;
     if (!hit) break;
     const into = -(vx * hit.nx + vz * hit.nz);
+    const shoved = heavy && hit.vehicle !== undefined ? hooks?.vehicle?.(hit.vehicle) : undefined;
+    if (into > 0 && shoved && !shoved.wrecked && isBoat(shoved) && !isDestroyer(shoved)) {
+      // The destroyer doesn't feel a small boat: she shoves it off her bow at her own speed and a little more, and keeps
+      // her way (this pass she goes no further; next step it's clear).
+      const push = into + 1;
+      const ox = -Math.sin(shoved.yaw) * shoved.speed + Math.cos(shoved.yaw) * shoved.lateral - hit.nx * push;
+      const oz = -Math.cos(shoved.yaw) * shoved.speed - Math.sin(shoved.yaw) * shoved.lateral - hit.nz * push;
+      shoved.speed = grid(-Math.sin(shoved.yaw) * ox - Math.cos(shoved.yaw) * oz, SPEED_GRID);
+      shoved.lateral = grid(Math.cos(shoved.yaw) * ox - Math.sin(shoved.yaw) * oz, SPEED_GRID);
+      hooks?.bump?.(v, shoved, into, hit.nx, hit.nz, { x: hit.px, z: hit.pz, impulse: 0 });
+      break;
+    }
     if (into > 0) {
       if (into > hardest) [hardest, hardestX, hardestZ, hardestAt] = [into, hit.nx, hit.nz, { x: hit.px, z: hit.pz, impulse: 0 }];
       // Take out the speed into the wall (and a little back), and some of the speed along it.
@@ -539,6 +587,35 @@ function stepSub(v: VehicleState, input: DriveInput, dt: number, physics?: Physi
 }
 /** The sub's vertical speed (in `pitchRate`) is on the snapshot's attitude-rate grid. */
 const VY_GRID = 1000;
+
+/**
+ * One step of the destroyer at the helm (warship.ts): the telegraph and the rudder, her slow way and turn, and her hull
+ * swept through the world like any boat's. Grounding hard or striking the highway's girder is a crash.
+ */
+function stepDestroyer(v: VehicleState, input: DriveInput, dt: number, physics?: PhysicsWorld, hooks?: VehicleHooks): VehicleState {
+  const spec = DESTROYER;
+  stepDestroyerHelm(
+    v,
+    input,
+    dt,
+    spec,
+    physics,
+    (vx, vz, yaw0) => {
+      if (physics) collide(v, spec, yaw0, vx, vz, dt, physics, hooks);
+      else {
+        v.x += vx * dt;
+        v.z += vz * dt;
+      }
+    },
+    {
+      ground: (into) => {
+        if (physics) physics.placeBox(v.id, v.x, v.z, v.yaw);
+        if (into > 0.5) hooks?.crash?.(v, into, Math.sin(v.yaw), Math.cos(v.yaw), { x: v.x, z: v.z, impulse: 0 });
+      },
+    },
+  );
+  return v;
+}
 
 /** Where the helmsman ends up stepping off: to port, beside the hull. */
 export function boatExitPoint(v: VehicleState): { x: number; z: number } {
