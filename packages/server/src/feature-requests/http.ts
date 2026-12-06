@@ -129,6 +129,8 @@ export function createFeatureRequestRoutes(
       const { account } = await accounts.identifySession(bearer(req));
       if (path === '/api/fr' && method === 'GET') return send(200, await fr.list(account));
       if (path === '/api/fr' && method === 'POST') return send(200, await fr.submit(account, await readJson(req)));
+      if (path === '/api/fr/inbox' && method === 'GET') return send(200, await fr.inbox(account));
+      if (path === '/api/fr/inbox/read' && method === 'POST') return send(200, await fr.markInboxRead(account, (await readJson(req)).upTo));
       if (path === '/api/fr/admin' && method === 'GET') return send(200, await fr.adminList(account, new URL(req.url ?? '/', 'http://x').searchParams.get('status')));
       const parts = path.split('/').slice(3); // after /api/fr/
       if (path === '/api/fr/admin/auto-build' && method === 'POST') return send(200, await fr.setAutoPaused(account, (await readJson(req)).paused));

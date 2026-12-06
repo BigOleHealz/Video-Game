@@ -5,6 +5,7 @@ import { FakePayments, type Payments } from './payments';
 import { StripePayments } from './stripe';
 import { DEFAULT_FR_CONFIG, FeatureRequestService, type FrConfig } from './service';
 import { AnthropicTriage, FakeTriage, type Triage } from './triage';
+import { WebhookAlerts, type OwnerAlerts } from './alerts';
 import { AnthropicSpecCheck, FakeSpecCheck, type SpecCheck } from './spec-check';
 
 /**
@@ -14,6 +15,7 @@ import { AnthropicSpecCheck, FakeSpecCheck, type SpecCheck } from './spec-check'
  * - Payments: `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET`; `FR_FAKE_PAYMENTS=1` in dev (refused with GOOGLE_CLIENT_ID); else off.
  * - Builds: GitHub Actions (`FR_GITHUB_TOKEN`, `FR_GITHUB_REPO`, `FR_CALLBACK_SECRET`); `FR_FAKE_BUILDS=1` in dev; else manual.
  * - Board and votes (Part 2, FR6): `FR_BOARD=1`. Automatic builds (FR7): `FR_AUTO_BUILD=1` (needs the board); spec check
+ *   (owner alerts: `FR_OWNER_WEBHOOK_URL`, a Discord/Slack incoming webhook, with optional `FR_ADMIN_URL`)
  *   `FR_SPEC_CHECK=fake` in dev, else the Anthropic key (`FR_SPEC_CHECK_MODEL`); community budget etc. in `FR_CONFIG`.
  * - `FR_CONFIG`: JSON overriding any of the limits and prices in DEFAULT_FR_CONFIG (cents).
  */
@@ -33,6 +35,11 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
   let specCheck: SpecCheck | null = null;
   if (env.FR_SPEC_CHECK === 'fake') specCheck = new FakeSpecCheck();
   else if (env.ANTHROPIC_API_KEY?.trim()) specCheck = new AnthropicSpecCheck({ apiKey: env.ANTHROPIC_API_KEY.trim(), model: env.FR_SPEC_CHECK_MODEL?.trim() || undefined });
+
+  // Owner alerts (FR8): a Discord or Slack incoming webhook; https only. FR_ADMIN_URL adds a link to the owner page.
+  let alerts: OwnerAlerts | null = null;
+  const hook = env.FR_OWNER_WEBHOOK_URL?.trim();
+  if (hook) alerts = new WebhookAlerts({ url: hook, adminUrl: env.FR_ADMIN_URL?.trim() || null, log });
 
   let payments: Payments | null = null;
   if (env.FR_FAKE_PAYMENTS === '1') {
@@ -67,6 +74,7 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
     accounts: { account: (id) => accounts.store.account(id), progress: (id) => accounts.store.progress(id), activePlayers: (since, min, before) => accounts.store.activePlayers(since, min, before) },
     config: { ...parseConfig(env.FR_CONFIG, log), ...(env.FR_BOARD === '1' ? { board: true } : {}), ...(env.FR_AUTO_BUILD === '1' ? { autoBuild: true } : {}) },
     specCheck,
+    alerts,
     ...(env.AUTH_SECRET?.trim() || env.AUTH_DEV_SECRET?.trim() ? { hashSalt: `fr-vote|${env.AUTH_SECRET?.trim() || env.AUTH_DEV_SECRET?.trim()}` } : {}),
     triage,
     payments,

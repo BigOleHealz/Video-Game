@@ -1,6 +1,6 @@
 import postgres from 'postgres';
 import { isRole, type Role } from '@game/shared';
-import { FEATURE_AUTO_MIGRATION, FEATURE_BOARD_MIGRATION, FEATURE_REQUESTS_MIGRATION, PostgresFeatureRequestStore } from '../feature-requests/postgres';
+import { FEATURE_AUTO_MIGRATION, FEATURE_BOARD_MIGRATION, FEATURE_INBOX_MIGRATION, FEATURE_REQUESTS_MIGRATION, PostgresFeatureRequestStore } from '../feature-requests/postgres';
 import type { FeatureRequestStore } from '../feature-requests/store';
 import { EMPTY_PROGRESS, type Account, type BefriendResult, type BlockedAccount, type FriendLink, type Progress, type Store } from './store';
 
@@ -68,6 +68,8 @@ export const MIGRATIONS: readonly string[] = [
   FEATURE_BOARD_MIGRATION,
   // O5 Part 2: the automatic build queue, funding and owner toggles (FR7).
   FEATURE_AUTO_MIGRATION,
+  // O5 Part 2: the in-game inbox (FR8).
+  FEATURE_INBOX_MIGRATION,
 ];
 
 interface AccountRow {

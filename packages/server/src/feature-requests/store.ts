@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { FR_CLOSED, FR_NOT_OPEN, type FrEvent, type FrFunding, type FrReportReason, type FrSpecCheck, type FrStatus, type FrTier, type FrTriage } from '@game/shared';
+import { FR_CLOSED, FR_NOT_OPEN, type FrEvent, type FrFunding, type FrInboxKind, type FrReportReason, type FrSpecCheck, type FrStatus, type FrTier, type FrTriage } from '@game/shared';
 
 /** One feature request as stored (docs/FEATURE-REQUESTS.md, "Data model"). `title`, `body` and `location` are the player's words: untrusted. */
 export interface FrRecord {
@@ -45,6 +45,16 @@ export interface FrRecord {
 
 /** Fields an update may change. `status` changes go through the lifecycle check in the service. */
 export type FrPatch = Partial<Omit<FrRecord, 'id' | 'number' | 'accountId' | 'title' | 'body' | 'location' | 'createdAt' | 'updatedAt' | 'voteCount'>>;
+
+/** One inbox message as stored: who it's for, which request, what happened. The text is written when it's read. */
+export interface FrInboxRecord {
+  id: number;
+  accountId: string;
+  requestId: string;
+  kind: FrInboxKind;
+  at: number;
+  readAt: number | null;
+}
 
 /** One account's vote on one request (docs/FEATURE-REQUESTS.md, Part 2 "Data model"). */
 export interface FrVote {
@@ -155,6 +165,11 @@ export interface FeatureRequestStore {
   /** Requests the account has reported. */
   reportedBy(accountId: string): Promise<string[]>;
 
+  /** Inbox messages (FR8): adds one per account, newest-first reads, marks read up to an id (all when null). */
+  addInbox(entries: Omit<FrInboxRecord, 'id' | 'readAt'>[]): Promise<void>;
+  inbox(accountId: string, limit: number): Promise<FrInboxRecord[]>;
+  unreadInbox(accountId: string): Promise<number>;
+  markInboxRead(accountId: string, upTo: number | null, now: number): Promise<void>;
   /** Owner toggles that work without a redeploy (`fr_settings`): null when never set. */
   setting(key: string): Promise<unknown>;
   setSetting(key: string, value: unknown): Promise<void>;
@@ -169,6 +184,8 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
   private readonly votes = new Map<string, FrVote>();
   private readonly reports = new Map<string, { requestId: string; accountId: string; reason: FrReportReason; at: number }>();
   private readonly settings = new Map<string, unknown>();
+  private readonly inboxRows: FrInboxRecord[] = [];
+  private inboxId = 0;
   private number = 0;
 
   async create(input: { accountId: string; title: string; body: string; location: string; now: number }): Promise<FrRecord> {
@@ -329,6 +346,22 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
     return [...this.reports.values()].filter((r) => r.accountId === accountId).map((r) => r.requestId);
   }
 
+  async addInbox(entries: Omit<FrInboxRecord, 'id' | 'readAt'>[]): Promise<void> {
+    for (const e of entries) this.inboxRows.push({ ...e, id: ++this.inboxId, readAt: null });
+  }
+
+  async inbox(accountId: string, limit: number): Promise<FrInboxRecord[]> {
+    return this.inboxRows.filter((e) => e.accountId === accountId).sort((a, b) => b.id - a.id).slice(0, limit).map((e) => ({ ...e }));
+  }
+
+  async unreadInbox(accountId: string): Promise<number> {
+    return this.inboxRows.filter((e) => e.accountId === accountId && e.readAt === null).length;
+  }
+
+  async markInboxRead(accountId: string, upTo: number | null, now: number): Promise<void> {
+    for (const e of this.inboxRows) if (e.accountId === accountId && e.readAt === null && (upTo === null || e.id <= upTo)) e.readAt = now;
+  }
+
   async setting(key: string): Promise<unknown> {
     return this.settings.has(key) ? structuredClone(this.settings.get(key)) : null;
   }
@@ -344,5 +377,6 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
     // Its votes and reports go (the counts with them): nothing about the account is kept.
     for (const [key, v] of this.votes) if (v.accountId === accountId) { this.votes.delete(key); const r = this.requests.get(v.requestId); if (r) r.voteCount = this.liveVotes(r.id); }
     for (const [key, r] of this.reports) if (r.accountId === accountId) this.reports.delete(key);
+    for (let i = this.inboxRows.length - 1; i >= 0; i--) if (this.inboxRows[i]!.accountId === accountId) this.inboxRows.splice(i, 1);
   }
 }
