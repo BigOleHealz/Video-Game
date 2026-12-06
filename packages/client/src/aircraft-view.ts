@@ -155,6 +155,8 @@ export function rotorBlur(rpm: number): number {
  */
 function rotorBlurTexture(): THREE.Texture {
   const n = 256;
+  // (Unit tests build the view without a DOM.)
+  if (typeof document === 'undefined') return new THREE.Texture();
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = n;
   const ctx = canvas.getContext('2d');
