@@ -568,9 +568,9 @@ A first-person camera from the head bone, with a separate arms-and-weapon view m
 **D5. More impacts**
 Hydrants, posts, signs, small trees and street furniture knock over (the HANDOFF list), reusing the glass event path. Blood and damage in the water reuse the sea-life blood cloud.
 
-### Weapon and gadget selector (C, holsters: built)
+### Weapon and gadget selector (buy-menu grid, #718: built; replaced the holsters)
 
-The owner's ask from 2026-12-03: rethink how a player picks a weapon or gadget, without copying the radial wheel other open-world games use. Four options were mocked up; the owner picked **C, holsters** (2026-12-03), and it is built (see Status below).
+The owner's ask from 2026-12-03: rethink how a player picks a weapon or gadget, without copying the radial wheel other open-world games use. Four options were mocked up; the owner picked **C, holsters** (2026-12-03), and it was built (see the holsters' Status below). On 2026-12-05 the owner asked for a tactical-shooter buy-menu layout instead (#718), which is close to option B and is now built: see **Status (`weapon-selector`, #718)** at the end of this section.
 
 **Today.** 20 carried things share one row of small labels above the ammo (`hud.ts` `showSlots`) and a key each: 1 to 0, minus, equals and the right bracket for the first thirteen, F for the next throwable, J, K and L for the drones, Q for the next weapon. Jetpack (V), jet wing (X), wingsuit (Shift in the air) and parachute (Space) are separate. On phones the row is hidden behind the MORE panel. The mouse wheel is already camera zoom, and the game can't pause (rooms are live), so any picker has to be quick and must not freeze time.
 
@@ -622,6 +622,16 @@ Four pockets are always on screen (bottom centre, replacing the ammo readout), a
 - `window.__game.holsters` (open and pick) and `holsterFlick(id)` are for tests, since headless browsers have no pointer lock.
 - Draw from the holster (`client/src/draw-pose.ts`): on a switch the weapon starts where its holster wears it (the long guns slung across the back, tubes up the right shoulder, pistols muzzle-down on the right hip, the remote at the left wrist, charges in a chest pouch) and comes up into the hold over 0.45 s, the right hand on it first and the left joining past halfway. Every player sees it (it runs off the weapon change in snapshots). `__game.drawAge` freezes it for screenshots. Throwables keep their own pose.
 - Ammo on every card: the snapshot carries the recipient's own magazine counts that changed (a mags section after the drones, protocol 114, `room.magsFor`), so each tile shows its rounds (fuel as a percentage, spares after a slash in zombie rooms) and the lit card reads "SHOTGUN · 5 / 5".
+
+**Status (`weapon-selector`, #718, built; replaces the holsters).** Client only, no protocol change: picks go through the same `input.select` / `combat.equip` path. The holsters' radial, callout lines and camera move are gone; the draw-from-holster animation, per-tile ammo, seat mode and the phone chip stay.
+- `client/src/weapon-select.ts` holds the rules, pure and tested: `CATEGORIES`, seven numbered columns by weapon type (1 Pistols: sidearm; 2 SMGs; 3 Rifles: carbine, sniper; 4 Heavy: shotgun, LMG, RPG, Stinger, flamethrower, mortar; 5 Melee: fists, bat, sword; 6 Throwables: grenade, Molotov, C4, mine; 7 Gear: jetpack, camera drone, bomb drone, robot dog). Every weapon is in exactly one column (a test). A new weapon (the gun store, #729) goes at the end of its type's column so learned numbers don't move. The sniper sits with the rifles, not Heavy as the ticket first listed, since that's where players of the genre look for it.
+- What's shown reads the snapshot's `owned` bitmask, so anything granted by the server (pickups, police drops, gun-store buys) appears lit with no extra wiring. Weapons not carried stay in place, dimmed; picking one says NOT CARRIED and draws nothing.
+- `client/src/weapon-select-ui.ts` draws it as plain DOM (no draw calls). Hold Tab: a number picks a column, the next number a weapon in it, or mouse flicks (`FlickStick`, a sprung virtual stick fed by mouse movement while open) step the highlight round the grid; it opens on the weapon in hand; letting go of Tab draws the highlight.
+- **Number keys with the menu closed** jump to a column and, pressed again, cycle through what you carry there (`cycleIn`; the jetpack is skipped, V switches it). A press before the server has drawn the last pick cycles on from that pick. The old 1-0, minus, equals and ] direct mapping is gone. In a crewed aircraft (Black Hawk, `seatKeys`) a number is still a seat (1 is the first). Q, F and J/K/L are unchanged.
+- **Phone:** the WEAPONS chip over the ammo opens the grid. Tap a weapon to draw it; tap a column heading or a dimmed weapon to look at it; drag from the chip onto a weapon and let go to draw; tap outside to close. Tiles are 44 px tall.
+- **In a seat** only the Pistols and Throwables columns show, with only the window weapons (sidearm, grenade, Molotov). Off in the same places the holsters were (aircraft, drones, wingsuit, tank or HIMARS guns, casino seat, map, laid mortar).
+- `draw-pose.ts` now owns where each weapon is worn on the body (`wornAt`), which the draw animation starts from.
+- Tests: `weapon-select.test.ts`, `e2e/weapon-select.spec.ts` (desktop numbers, flicks and release; phone tap and dimmed tap). `__game.weaponSelect`, `selectStep(dx, dy)` and `drawWeapon(w)` are for tests.
 
 ### Submarine and diver scooter (spec, not approved to build)
 

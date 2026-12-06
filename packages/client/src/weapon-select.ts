@@ -18,6 +18,8 @@ export type SelectItem = { kind: 'weapon'; weapon: number; icon: WeaponIcon; nam
 export interface Category {
   id: CategoryId;
   name: string;
+  /** A shorter heading for a phone's narrow columns. */
+  short?: string;
   items: readonly SelectItem[];
 }
 
@@ -37,7 +39,7 @@ export const CATEGORIES: readonly Category[] = [
     items: [w(Weapon.Shotgun, 'shotgun', 'Shotgun'), w(Weapon.Lmg, 'lmg', 'LMG'), w(Weapon.Launcher, 'rpg', 'RPG'), w(Weapon.Stinger, 'stinger', 'Stinger'), w(Weapon.Flamethrower, 'flamethrower', 'Flamethrower'), w(Weapon.Mortar, 'mortar', 'Mortar')],
   },
   { id: 'melee', name: 'Melee', items: [w(Weapon.Fists, 'fists', 'Fists'), w(Weapon.Bat, 'bat', 'Bat'), w(Weapon.Sword, 'sword', 'Sword')] },
-  { id: 'throwables', name: 'Throwables', items: [w(Weapon.Grenade, 'grenade', 'Grenade'), w(Weapon.Molotov, 'molotov', 'Molotov'), w(Weapon.C4, 'c4', 'C4'), w(Weapon.Mine, 'mine', 'Mine')] },
+  { id: 'throwables', name: 'Throwables', short: 'Throw', items: [w(Weapon.Grenade, 'grenade', 'Grenade'), w(Weapon.Molotov, 'molotov', 'Molotov'), w(Weapon.C4, 'c4', 'C4'), w(Weapon.Mine, 'mine', 'Mine')] },
   { id: 'gear', name: 'Gear', items: [{ kind: 'jetpack', icon: 'jetpack', name: 'Jetpack' }, w(Weapon.CameraDrone, 'cameraDrone', 'Camera drone'), w(Weapon.BombDrone, 'bombDrone', 'Bomb drone'), w(Weapon.RobotDog, 'robotDog', 'Robot dog')] },
 ];
 

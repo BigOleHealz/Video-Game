@@ -64,6 +64,9 @@ test('phone: the weapons chip opens the grid, a tap on a weapon draws it, and a 
 
   await page.locator('.ws-chip').tap();
   await expect.poll(() => game(page, (g) => g.weaponSelect.open)).toBe(true);
+  // A plain tap on the chip only opens it: whatever tile now lies under the finger isn't drawn.
+  await page.waitForTimeout(500);
+  expect(await game(page, (g) => ({ open: g.weaponSelect.open, weapon: g.weapon }))).toEqual({ open: true, weapon: CARBINE });
   // The SMG isn't carried: tapping it shows it, highlighted and still open, and draws nothing.
   await page.locator('.ws-col[data-category="smgs"] .ws-tile').first().tap();
   expect(await game(page, (g) => g.weaponSelect)).toMatchObject({ open: true, item: 'SMG' });

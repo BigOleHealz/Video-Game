@@ -12,18 +12,20 @@ import { control } from './input-hints';
 
 const CSS = `
 .ws{--hot:#ff7a1a;--ink:#eef1f2;--deep:#0b1013;--panel:rgba(11,16,19,.9);--line:rgba(238,241,242,.16);--calm:#3ddc84;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--disp:'Saira SC','Arial Narrow',system-ui,sans-serif;position:fixed;inset:0;z-index:30;pointer-events:none;opacity:0;transition:opacity .12s ease-out;color:var(--ink);font:13px/1.3 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 50%,rgba(11,16,19,.35) 0,rgba(11,16,19,.72) 70%)}
+.ws *{box-sizing:border-box}
 .ws.open{opacity:1}
 .ws.touch.open{pointer-events:auto}
 .ws-panel{width:min(1040px,94vw);background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--hot);padding:12px 14px 12px}
-.ws-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px}
+.ws-top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
 .ws-title{font:800 22px/1 var(--disp);letter-spacing:.06em;text-transform:uppercase}
+.ws-x{margin-left:auto;width:44px;height:30px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);font:600 16px/1 system-ui,sans-serif}
 .ws-seat{font:600 11px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;background:var(--hot);color:var(--deep);padding:5px 8px;display:none}
 .ws.compact .ws-seat{display:inline-block}
 .ws-grid{display:flex;gap:8px;align-items:flex-start}
 .ws-col{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 .ws.compact .ws-col{flex:0 0 180px}
 .ws.compact .ws-grid{justify-content:center}
-.ws-head{display:flex;align-items:center;gap:7px;height:30px;padding:0 8px;border-bottom:2px solid var(--line);font:800 15px/1 var(--disp);text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;overflow:hidden}
+.ws-head{display:flex;align-items:center;gap:7px;height:30px;padding:0 6px;border-bottom:2px solid var(--line);font:800 14px/1 var(--disp);text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;overflow:hidden}
 .ws-head .ws-k{font:700 12px/1 var(--mono);color:var(--deep);background:var(--ink);padding:3px 5px}
 .ws-col.on .ws-head{border-color:var(--hot);color:var(--hot)}
 .ws-col.on .ws-head .ws-k{background:var(--hot)}
@@ -49,20 +51,23 @@ const CSS = `
 .ws-chip.shown{display:flex}
 .ws.touch{align-items:flex-start}
 .ws.touch .ws-panel{width:auto;max-width:none;margin:calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 10px) 0 calc(env(safe-area-inset-left) + 10px);flex:1;padding:6px 8px 6px}
-.ws.touch .ws-top{margin-bottom:4px}
-.ws.touch .ws-title{font-size:15px}
+.ws.touch .ws-top{position:absolute;top:calc(env(safe-area-inset-top) + 2px);right:calc(env(safe-area-inset-right) + 6px);margin:0;gap:6px}
+.ws.touch .ws-title{display:none}
+.ws.touch .ws-seat{font-size:9px;padding:4px 6px}
+.ws.touch .ws-x{width:44px;height:44px;background:var(--panel)}
+.ws.touch .ws-panel{margin-right:calc(env(safe-area-inset-right) + 58px)}
 .ws.touch .ws-grid{gap:5px}
-.ws.touch .ws-col{gap:4px}
+.ws.touch .ws-col{gap:3px}
 .ws.touch.compact .ws-col{flex:0 0 150px}
 .ws.touch .ws-head{height:26px;font-size:11px;padding:0 4px;gap:4px}
 .ws.touch .ws-head .ws-k{font-size:10px;padding:2px 4px}
-.ws.touch .ws-tile{height:44px}
+.ws.touch .ws-tile{height:42px}
 .ws.touch .ws-tile svg{width:28px;height:28px}
 .ws.touch .ws-tile .ws-k{display:none}
 .ws.touch .ws-tile .ws-nm{font-size:7px;bottom:2px}
 .ws.touch .ws-n{font-size:8px}
 .ws.touch .ws-what{margin-top:4px;font-size:10px;height:13px;line-height:13px}
-.ws.touch .ws-hint{margin-top:2px;font-size:9px}
+.ws.touch .ws-hint{display:none}
 `;
 
 export interface SelectFrame {
@@ -104,6 +109,9 @@ export class WeaponSelectUi {
   private chipKey = '';
   /** A phone's open: the finger that opened it (dragging), or -1 once it's let go (tapping). */
   private finger: number | null = null;
+  /** Where that finger went down: a drag counts once it has moved off the chip, so a tap never draws what's under it. */
+  private fingerFrom = { x: 0, y: 0 };
+  private dragged = false;
 
   constructor(
     private readonly actions: SelectActions,
@@ -115,7 +123,7 @@ export class WeaponSelectUi {
     this.panel.className = 'ws-panel';
     const top = document.createElement('div');
     top.className = 'ws-top';
-    top.innerHTML = '<span class="ws-title">Weapons</span><span class="ws-seat">In a seat: window weapons only</span>';
+    top.innerHTML = `<span class="ws-title">Weapons</span><span class="ws-seat">In a seat: window weapons only</span>${touch ? '<span class="ws-x" role="button" aria-label="Close">✕</span>' : ''}`;
     this.grid.className = 'ws-grid';
     this.what.className = 'ws-what';
     const hint = document.createElement('div');
@@ -237,7 +245,7 @@ export class WeaponSelectUi {
       head.className = 'ws-head';
       head.dataset.col = String(ci);
       head.innerHTML = `<span class="ws-k">${c.index + 1}</span>`;
-      head.append(CATEGORIES[c.index]!.name);
+      head.append((this.touch && CATEGORIES[c.index]!.short) || CATEGORIES[c.index]!.name);
       col.appendChild(head);
       c.items.forEach((it, ri) => {
         const t = document.createElement('div');
@@ -318,10 +326,14 @@ export class WeaponSelectUi {
     if (!this.last || this.last.mode === 'off') return;
     this.show();
     this.finger = e.pointerId;
+    this.fingerFrom = { x: e.clientX, y: e.clientY };
+    this.dragged = false;
     this.chip.setPointerCapture(e.pointerId);
   };
   private onChipMove = (e: PointerEvent): void => {
     if (this.finger !== e.pointerId) return;
+    if (Math.hypot(e.clientX - this.fingerFrom.x, e.clientY - this.fingerFrom.y) > 24) this.dragged = true;
+    if (!this.dragged) return;
     const hit = this.hitAt(e.clientX, e.clientY);
     if (hit && hit.row >= 0 && (hit.col !== this.cell.col || hit.row !== this.cell.row)) {
       this.cell = { col: hit.col, row: hit.row };
@@ -330,7 +342,7 @@ export class WeaponSelectUi {
   };
   private onChipUp = (e: PointerEvent): void => {
     if (this.finger !== e.pointerId) return;
-    const hit = this.hitAt(e.clientX, e.clientY);
+    const hit = this.dragged ? this.hitAt(e.clientX, e.clientY) : null;
     this.finger = -1;
     // Let go on a weapon you carry: drawn. Anywhere else (a tap, or a drag that missed): it stays open for a tap.
     const item = hit && hit.row >= 0 ? this.cols[hit.col]?.items[hit.row] : undefined;
@@ -346,6 +358,10 @@ export class WeaponSelectUi {
   private onRootDown = (e: PointerEvent): void => {
     if (!this.isOpen || this.finger !== -1) return;
     e.preventDefault();
+    if ((e.target as HTMLElement).closest('.ws-x')) {
+      this.hide();
+      return;
+    }
     const hit = this.hitAt(e.clientX, e.clientY);
     if (!hit) {
       const r = this.panel.getBoundingClientRect();
