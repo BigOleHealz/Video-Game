@@ -169,6 +169,8 @@ export interface FrAdminView extends FrPlayerView {
   specCheck: FrSpecCheck | null;
   /** Vote clusters and the velocity hold (FR11); null when it has no votes. */
   suspicion: FrSuspicion | null;
+  /** On the shared preview now (FR9). */
+  preview: FrPreview | null;
 }
 
 /** The independent spec check's verdict on an automatic build's spec (FR7). It never sees the player's words. */
@@ -247,6 +249,18 @@ export interface FrBoardItem {
   vetoUntil: number | null;
   /** What a single sponsor would pay to fund it now, or null when sponsoring isn't open. */
   sponsorCents: number | null;
+  /** The playable preview while this request's build is on it (FR9), with players' thumbs; null otherwise. */
+  preview: FrPreview | null;
+}
+
+/** A request's build on the shared preview service (FR9). Thumbs are advice for the owner, not a gate. */
+export interface FrPreview {
+  url: string;
+  at: number;
+  up: number;
+  down: number;
+  /** The viewer's thumb: up, down, or none. */
+  mine: boolean | null;
 }
 
 /** Who pays for a request's build (docs/FEATURE-REQUESTS.md, Part 2 "Who pays"). */

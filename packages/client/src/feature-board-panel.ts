@@ -1,4 +1,4 @@
-import { FR_BOARD_SORTS, FR_REPORT_LABEL, FR_REPORT_REASONS, FR_STATUS_LABEL, frPrice, type FrBoard, type FrBoardItem, type FrBoardSort } from '@game/shared';
+import { FR_BOARD_SORTS, FR_REPORT_LABEL, FR_REPORT_REASONS, FR_STATUS_LABEL, frPrice, type FrBoard, type FrBoardItem, type FrBoardSort, type FrPreview } from '@game/shared';
 import type { AccountClient } from './account';
 
 /**
@@ -45,7 +45,12 @@ const CSS = `.frb{position:fixed;inset:0;z-index:40;background:rgba(5,7,9,.97);o
 .frb-sponsor label{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 8px}
 .frb-sponsor input{margin-top:3px;width:18px;height:18px;flex:none}
 .frb-sponsor a{color:#ffd27a}
-.frb button.frb-pay{background:#2b6ef2;color:#fff;font-weight:600}`;
+.frb button.frb-pay{background:#2b6ef2;color:#fff;font-weight:600}
+.frb-preview{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;padding:10px;border-radius:10px;background:rgba(110,200,120,.1)}
+.frb-preview a.frb-try{display:inline-flex;align-items:center;min-height:40px;padding:8px 16px;border-radius:10px;background:#3fa45a;color:#fff;font-weight:700;text-decoration:none}
+.frb-preview button{min-height:40px;padding:8px 12px;font-variant-numeric:tabular-nums}
+.frb-preview button[aria-pressed=true]{background:#ffd27a;color:#1a1408}
+.frb-preview small{flex-basis:100%;font-size:12px;opacity:.7}`;
 
 const TAB_LABEL: Record<FrBoardSort, string> = { top: 'Top', new: 'New', building: 'Building', shipped: 'Shipped' };
 const POLL_MS = 20_000;
@@ -185,6 +190,28 @@ export function openFeatureBoard(client: AccountClient, onClose: () => void = ()
       pay);
   };
 
+  /** FR9: the build is on the shared preview. Try it, then thumbs up or down (advice for the owner, not a gate). */
+  const previewBox = (item: FrBoardItem, p: FrPreview): HTMLElement => {
+    const thumb = (up: boolean): HTMLButtonElement => {
+      const on = p.mine === up;
+      const b = el('button', { type: 'button', className: up ? 'frb-up' : 'frb-down', textContent: `${up ? '👍' : '👎'} ${up ? p.up : p.down}` });
+      b.setAttribute('aria-label', `${up ? 'Thumbs up' : 'Thumbs down'} (${up ? p.up : p.down})`);
+      b.setAttribute('aria-pressed', String(on));
+      b.disabled = !board?.canVote;
+      b.addEventListener('click', () => {
+        b.disabled = true;
+        client.api<FrPreview>('POST', `/api/fr/${item.id}/preview`, { up: on ? null : up }).then((next) => { item.preview = next; render(); }, (e: unknown) => {
+          msgs.set(item.id, { text: e instanceof Error ? e.message : 'Couldn’t save that', kind: 'bad' });
+          render();
+        });
+      });
+      return b;
+    };
+    const tryIt = el('a', { className: 'frb-try', href: p.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Try it' });
+    return el('div', { className: 'frb-preview' }, tryIt, thumb(true), thumb(false),
+      el('small', { textContent: board?.canVote ? 'A test copy of the game with this feature, before the owner merges it. Played it? Tell the owner what you think.' : 'A test copy of the game with this feature, before the owner merges it.' }));
+  };
+
   const row = (item: FrBoardItem): HTMLElement => {
     const title = el('div', { className: 'frb-title' }, el('b', { textContent: item.title }));
     if (item.mine) title.append(el('span', { className: 'frb-pill mine', textContent: 'Yours' }));
@@ -209,6 +236,7 @@ export function openFeatureBoard(client: AccountClient, onClose: () => void = ()
       meta.append(open);
     }
     const body = el('div', { className: 'frb-body' }, title, el('p', { textContent: item.summary }), meta);
+    if (item.preview) body.append(previewBox(item, item.preview));
     if (item.status === 'voting' && board?.threshold) {
       const bar = el('div', { className: 'frb-bar' }, el('i'));
       (bar.firstChild as HTMLElement).style.width = `${Math.min(100, Math.round((100 * item.votes) / board.threshold))}%`;

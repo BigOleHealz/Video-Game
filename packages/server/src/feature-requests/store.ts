@@ -41,6 +41,9 @@ export interface FrRecord {
   vetoUntil: number | null;
   auto: boolean;
   specCheck: FrSpecCheck | null;
+  /** The shared preview service's URL while this request's branch is on it (FR9), and when it went there. */
+  previewUrl: string | null;
+  previewAt: number | null;
 }
 
 /** Fields an update may change. `status` changes go through the lifecycle check in the service. */
@@ -175,6 +178,10 @@ export interface FeatureRequestStore {
   reportsFor(requestId: string): Promise<FrReport[]>;
   /** Voids the given accounts' live votes on a request and recounts; how many it voided (FR11). */
   voidVotes(requestId: string, accountIds: string[], by: string, now: number): Promise<number>;
+  /** A player's thumbs up (true), down (false) or neither (null) on a request's preview (FR9). */
+  setReaction(requestId: string, accountId: string, up: boolean | null, now: number): Promise<void>;
+  reactions(requestId: string): Promise<{ up: number; down: number }>;
+  reactionOf(requestId: string, accountId: string): Promise<boolean | null>;
   /** Voids an account's live votes on every request that isn't closed (a ban or mute, O4); the requests it touched. */
   voidAccountVotes(accountId: string, by: string, now: number): Promise<string[]>;
 
@@ -195,6 +202,7 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
   private readonly webhookEvents = new Set<string>();
   /** Votes and reports keyed "requestId|accountId". */
   private readonly votes = new Map<string, FrVote>();
+  private readonly previewReactions = new Map<string, boolean>();
   private readonly reports = new Map<string, { requestId: string; accountId: string; reason: FrReportReason; at: number }>();
   private readonly settings = new Map<string, unknown>();
   private readonly inboxRows: FrInboxRecord[] = [];
@@ -207,7 +215,7 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
       status: 'submitted', createdAt: input.now, updatedAt: input.now, triage: null, spec: null, tier: null, priceCents: null, free: false,
       rejectReason: null, approvedBy: null, approvedAt: null, buildRun: null, buildStartedAt: null, buildCostCents: null, prNumber: null, shippedAt: null,
       publicTitle: null, publicSummary: null, votingOpenedAt: null, votingClosesAt: null, voteCount: 0,
-      funding: null, thresholdMetAt: null, vetoUntil: null, auto: false, specCheck: null,
+      funding: null, thresholdMetAt: null, vetoUntil: null, auto: false, specCheck: null, previewUrl: null, previewAt: null,
     };
     this.requests.set(r.id, r);
     this.log.set(r.id, [{ at: input.now, actor: input.accountId, from: null, to: 'submitted', note: '' }]);
@@ -374,6 +382,22 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
     return n;
   }
 
+  async setReaction(requestId: string, accountId: string, up: boolean | null): Promise<void> {
+    const key = `${requestId}|${accountId}`;
+    if (up === null) this.previewReactions.delete(key);
+    else if (this.requests.has(requestId)) this.previewReactions.set(key, up);
+  }
+
+  async reactions(requestId: string): Promise<{ up: number; down: number }> {
+    const out = { up: 0, down: 0 };
+    for (const [key, up] of this.previewReactions) if (key.startsWith(`${requestId}|`)) out[up ? 'up' : 'down']++;
+    return out;
+  }
+
+  async reactionOf(requestId: string, accountId: string): Promise<boolean | null> {
+    return this.previewReactions.get(`${requestId}|${accountId}`) ?? null;
+  }
+
   async voidAccountVotes(accountId: string, by: string, now: number): Promise<string[]> {
     const touched: string[] = [];
     for (const v of this.votes.values()) {
@@ -418,6 +442,7 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
     // Its votes and reports go (the counts with them): nothing about the account is kept.
     for (const [key, v] of this.votes) if (v.accountId === accountId) { this.votes.delete(key); const r = this.requests.get(v.requestId); if (r) r.voteCount = this.liveVotes(r.id); }
     for (const [key, r] of this.reports) if (r.accountId === accountId) this.reports.delete(key);
+    for (const key of [...this.previewReactions.keys()]) if (key.endsWith(`|${accountId}`)) this.previewReactions.delete(key);
     for (let i = this.inboxRows.length - 1; i >= 0; i--) if (this.inboxRows[i]!.accountId === accountId) this.inboxRows.splice(i, 1);
   }
 }

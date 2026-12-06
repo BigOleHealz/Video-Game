@@ -168,6 +168,7 @@ function main(): void {
     if (links.childElementCount) right.append(links);
     if (r.specCheck) right.append(el('h3', { textContent: `Spec check (${r.specCheck.model}): ${r.specCheck.verdict}` }), el('ul', { className: r.specCheck.verdict === 'pass' ? '' : 'adm-risk' }, ...r.specCheck.reasons.map((x) => el('li', { textContent: x }))));
     if (r.suspicion && (r.suspicion.hold || r.suspicion.clusters.length)) right.append(voteCheck(r));
+    if (r.preview) right.append(el('p', { className: 'adm-row adm-preview' }, el('a', { href: r.preview.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'On the preview' }), el('span', { textContent: `👍 ${r.preview.up} · 👎 ${r.preview.down} from players (advice, not a gate)` })));
     if (r.status === 'pending_veto' && r.vetoUntil) right.append(el('p', { className: 'adm-msg bad adm-veto-until', textContent: `Builds automatically at ${when(r.vetoUntil)} unless you veto it. You can edit the spec above until then.` }));
     if (r.status === 'voting') {
       right.append(el('h3', { textContent: 'On the board as' }), el('p', { className: 'adm-raw', textContent: `${r.publicTitle ?? ''}\n\n${r.publicSummary ?? ''}` }));

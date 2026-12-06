@@ -124,6 +124,20 @@ export const FEATURE_INBOX_MIGRATION = `
   create index feature_inbox_account on feature_inbox (account_id, id desc);
   alter table feature_inbox enable row level security;`;
 
+/** Part 2, FR9: the shared preview and players' thumbs on it. Appended after the inbox's migration. */
+export const FEATURE_PREVIEW_MIGRATION = `
+  alter table feature_requests
+    add column preview_url text,
+    add column preview_at timestamptz;
+  create table feature_preview_reactions (
+    request_id uuid not null references feature_requests (id) on delete cascade,
+    account_id uuid not null references accounts (id) on delete cascade,
+    up boolean not null,
+    created_at timestamptz not null,
+    primary key (request_id, account_id)
+  );
+  alter table feature_preview_reactions enable row level security;`;
+
 interface RequestRow {
   id: string;
   number: number;
@@ -157,6 +171,8 @@ interface RequestRow {
   veto_until: Date | null;
   auto: boolean;
   spec_check: FrSpecCheck | null;
+  preview_url: string | null;
+  preview_at: Date | null;
 }
 
 interface PaymentRow {
@@ -188,6 +204,7 @@ const toRecord = (r: RequestRow): FrRecord => ({
   buildStartedAt: ms(r.build_started_at), buildCostCents: r.build_cost_cents, prNumber: r.pr_number, shippedAt: ms(r.shipped_at),
   publicTitle: r.public_title, publicSummary: r.public_summary, votingOpenedAt: ms(r.voting_opened_at), votingClosesAt: ms(r.voting_closes_at), voteCount: r.vote_count,
   funding: (r.funding as FrFunding | null) ?? null, thresholdMetAt: ms(r.threshold_met_at), vetoUntil: ms(r.veto_until), auto: r.auto, specCheck: r.spec_check,
+  previewUrl: r.preview_url, previewAt: ms(r.preview_at),
 });
 
 const toPayment = (p: PaymentRow): FrPayment => ({
@@ -222,6 +239,8 @@ function requestColumns(patch: FrPatch): Record<string, unknown> {
     vetoUntil: ['veto_until', (v: number | null) => date(v)],
     auto: ['auto', (v) => v],
     specCheck: ['spec_check', (v) => v],
+    previewUrl: ['preview_url', (v) => v],
+    previewAt: ['preview_at', (v: number | null) => date(v)],
   };
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(patch)) {
@@ -453,6 +472,27 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
       if (rows.length) await this.recount(tx, requestId);
       return rows.length;
     }) as Promise<number>;
+  }
+
+  async setReaction(requestId: string, accountId: string, up: boolean | null, now: number): Promise<void> {
+    if (!UUID.test(requestId) || !UUID.test(accountId)) return;
+    if (up === null) await this.sql`delete from feature_preview_reactions where request_id = ${requestId} and account_id = ${accountId}`;
+    else await this.sql`insert into feature_preview_reactions (request_id, account_id, up, created_at)
+      select ${requestId}, ${accountId}, ${up}, ${new Date(now)} where exists (select 1 from feature_requests where id = ${requestId})
+      on conflict (request_id, account_id) do update set up = excluded.up, created_at = excluded.created_at`;
+  }
+
+  async reactions(requestId: string): Promise<{ up: number; down: number }> {
+    if (!UUID.test(requestId)) return { up: 0, down: 0 };
+    const [row] = await this.sql<{ up: number; down: number }[]>`
+      select count(*) filter (where up)::int as up, count(*) filter (where not up)::int as down from feature_preview_reactions where request_id = ${requestId}`;
+    return { up: row?.up ?? 0, down: row?.down ?? 0 };
+  }
+
+  async reactionOf(requestId: string, accountId: string): Promise<boolean | null> {
+    if (!UUID.test(requestId) || !UUID.test(accountId)) return null;
+    const [row] = await this.sql<{ up: boolean }[]>`select up from feature_preview_reactions where request_id = ${requestId} and account_id = ${accountId}`;
+    return row ? row.up : null;
   }
 
   async voidAccountVotes(accountId: string, by: string, now: number): Promise<string[]> {

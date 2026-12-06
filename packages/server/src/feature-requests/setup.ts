@@ -55,10 +55,14 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
     payments = new StripePayments({ secretKey: stripeKey, webhookSecret: stripeHook, automaticTax: env.FR_STRIPE_AUTOMATIC_TAX === '1' });
   }
 
+  // The shared preview service (FR9): its public URL. The workflow deploys there only when the repo has FR_PREVIEW_BRANCH.
+  const previewUrl = env.FR_PREVIEW_URL?.trim() || null;
+  if (previewUrl && !validPreviewUrl(previewUrl)) throw new Error('FR_PREVIEW_URL should be an https:// URL (http://localhost for dev)');
+
   let builds: BuildRunner | null = null;
   if (env.FR_FAKE_BUILDS === '1') {
     if (google) throw new Error('FR_FAKE_BUILDS is for dev and tests only: unset it where GOOGLE_CLIENT_ID is set');
-    builds = new FakeBuildRunner(Number(env.FR_FAKE_BUILD_MS) || 3000);
+    builds = new FakeBuildRunner(Number(env.FR_FAKE_BUILD_MS) || 3000, () => true, previewUrl !== null);
   }
   const ghToken = env.FR_GITHUB_TOKEN?.trim();
   if (ghToken) {
@@ -79,11 +83,23 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
     triage,
     payments,
     builds,
+    previewUrl,
     log,
   });
   accounts.config.featureRequests = service.publicConfig;
-  log(`Feature requests on: triage ${triage?.name ?? 'off'}, payments ${payments?.name ?? 'off'}, builds ${builds?.name ?? 'manual'}, board ${service.config.board ? 'on' : 'off'}, automatic builds ${service.config.autoBuild ? `on (spec check ${specCheck?.name ?? 'none'})` : 'off'}`);
+  log(`Feature requests on: triage ${triage?.name ?? 'off'}, payments ${payments?.name ?? 'off'}, builds ${builds?.name ?? 'manual'}, board ${service.config.board ? 'on' : 'off'}, preview ${previewUrl ? 'on' : 'off'}, automatic builds ${service.config.autoBuild ? `on (spec check ${specCheck?.name ?? 'none'})` : 'off'}`);
   return service;
+}
+
+/** The preview URL players open: https, or http on localhost for dev. No credentials in it. */
+export function validPreviewUrl(value: string): boolean {
+  try {
+    const u = new URL(value);
+    if (u.username || u.password) return false;
+    return u.protocol === 'https:' || (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'));
+  } catch {
+    return false;
+  }
 }
 
 /** FR_REPORT_HIDE: reports that hide a board request (0 turns it off); FR_CONFIG's reportHide otherwise. */

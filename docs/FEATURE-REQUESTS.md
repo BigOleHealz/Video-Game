@@ -448,6 +448,14 @@ fr_settings                                    -- owner toggles that work withou
 - Store: `reportsFor`, `voidVotes`, `voidAccountVotes` (no migration: the vote table already had `voided_at`/`voided_by`).
 - Tests: `abuse.test.ts`, the store contract, the cluster steps in `e2e/feature-board.spec.ts`.
 
+## Built: FR9 (shared preview)
+
+- **How it deploys:** one shared preview service tracks a branch named by the repo variable `FR_PREVIEW_BRANCH` (must be `fr-preview` or `fr-preview-<name>`; the workflow refuses anything else). After the publish job opens a build's PR it force-pushes that commit to the preview branch (and posts to the optional `FR_PREVIEW_DEPLOY_HOOK` secret if the service has auto-deploy off), then tells the game server `preview: true` in the signed callback. `.github/workflows/feature-preview-reset.yml` puts `main` back on the preview branch when a `feature-request` PR closes, but only if that PR is still the one on it. It runs no repository code (API calls only).
+- **Server:** `FR_PREVIEW_URL` (https, or http on localhost) is the URL players open. A build that reports `preview: true` takes the preview (`takePreview()`); the one before it comes off (logged). Ship and reject-result clear it. Migration `FEATURE_PREVIEW_MIGRATION` (`preview_url`, `preview_at`, `feature_preview_reactions`).
+- **Players:** a built request on the preview shows **Try it** (new tab) and thumbs up/down on the board's Building tab; `POST /api/fr/:id/preview {up: true|false|null}` from vote-eligible accounts. We can't check they actually played the preview (it has no accounts), so the thumbs are advice on the owner page, never a gate. The "ready" inbox message says it can be tried.
+- **The preview service (owner step, paid):** a second Render web service from the same Dockerfile on the preview branch, with **no** `DATABASE_URL`, `GOOGLE_CLIENT_ID`, Stripe or Anthropic keys and no `FEATURE_REQUESTS`, its own random `AUTH_SECRET`, plus a static client built with its `VITE_SERVER_URL`. Guests only, so a malicious build has nothing to steal. Render's per-PR preview environments would cost compute per preview and may need a paid workspace plan (pricing unconfirmed); one shared starter service is the cheaper choice. Each deploy also uses build minutes.
+- Tests: `preview.test.ts`, the store contract, `github.test.ts` (callback field, branch-name guard, reset workflow), the preview steps in `e2e/feature-auto-build.spec.ts`.
+
 ## Phases (Part 2)
 
 Each is its own PR on `CI passed`; the ones touching the build workflow or e2e also wait for the full suite. Phases are ordered so each one is useful alone.

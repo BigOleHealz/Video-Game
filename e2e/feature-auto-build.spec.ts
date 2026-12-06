@@ -27,7 +27,7 @@ test.beforeAll(async () => {
   server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], {
     env: {
       ...process.env, PORT: String(port), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', AUTH_DEV_SECRET: 'e2e-dev-secret-not-for-production',
-      FEATURE_REQUESTS: '1', FR_BOARD: '1', FR_AUTO_BUILD: '1', FR_TRIAGE: 'fake', FR_SPEC_CHECK: 'fake', FR_FAKE_PAYMENTS: '1', FR_FAKE_BUILDS: '1', FR_FAKE_BUILD_MS: '1500',
+      FEATURE_REQUESTS: '1', FR_BOARD: '1', FR_AUTO_BUILD: '1', FR_TRIAGE: 'fake', FR_SPEC_CHECK: 'fake', FR_FAKE_PAYMENTS: '1', FR_FAKE_BUILDS: '1', FR_FAKE_BUILD_MS: '1500', FR_PREVIEW_URL: 'https://preview.example.test',
       FR_CONFIG: JSON.stringify(CONFIG),
     },
     stdio: 'ignore',
@@ -131,6 +131,20 @@ test('a winning request builds after the veto window; a sponsored one is vetoed 
   await expect(card).toContainText('Spec check (fake): pass');
   await expect(card).toContainText('PR #');
   await shot(owner, 'auto-admin-built');
+  // FR9: the built pier is on the shared preview: the owner sees it, and the voter can try it and give a thumb.
+  await expect(card.locator('.adm-preview')).toContainText('👍 0 · 👎 0');
+  await voter.locator('.frb-tabs button[data-sort=new]').click();
+  await voter.locator('.frb-tabs button[data-sort=building]').click();
+  const tryIt = building.locator('.frb-try');
+  await expect(tryIt).toHaveAttribute('href', 'https://preview.example.test');
+  await expect(tryIt).toHaveAttribute('target', '_blank');
+  await building.locator('.frb-up').click();
+  await expect(building.locator('.frb-up')).toHaveAttribute('aria-pressed', 'true');
+  await expect(building.locator('.frb-up')).toHaveText('👍 1');
+  await shot(voter, 'preview-phone');
+  await owner.reload();
+  await owner.locator('.adm-bar button', { hasText: 'Built' }).click();
+  await expect(card.locator('.adm-preview')).toContainText('👍 1 · 👎 0');
   await owner.locator('.adm-bar button', { hasText: 'All' }).click();
   await expect(owner.locator(`.adm-card[data-id="${kioskId}"]`)).toContainText('payment refunded');
 

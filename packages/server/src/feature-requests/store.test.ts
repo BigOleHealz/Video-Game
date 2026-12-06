@@ -153,6 +153,25 @@ describe.each(stores)('%s feature-request store', (_name, open) => {
     expect(await fr.voidAccountVotes(c, 'system', 1_800_000_003_000)).toEqual([]);
   });
 
+  it('keeps preview fields and one thumb per account', async () => {
+    const { store, fr, account } = await fresh();
+    const [a, b] = [await account(), await account()];
+    const r = await fr.create({ accountId: a, title: 'One', body: 'Body text here', location: '', now: 1_800_000_000_000 });
+    expect(r).toMatchObject({ previewUrl: null, previewAt: null });
+    expect(await fr.update(r.id, 'submitted', { previewUrl: 'https://preview.example', previewAt: 1_800_000_000_100 }, null)).toMatchObject({ previewUrl: 'https://preview.example', previewAt: 1_800_000_000_100 });
+    await fr.setReaction(r.id, a, true, 1);
+    await fr.setReaction(r.id, b, true, 1);
+    await fr.setReaction(r.id, b, false, 2);
+    expect(await fr.reactions(r.id)).toEqual({ up: 1, down: 1 });
+    expect(await fr.reactionOf(r.id, b)).toBe(false);
+    await fr.setReaction(r.id, a, null, 3);
+    expect(await fr.reactionOf(r.id, a)).toBeNull();
+    expect(await fr.reactions(r.id)).toEqual({ up: 0, down: 1 });
+    await fr.setReaction(randomUUID(), a, true, 4);
+    await store.deleteAccount(b);
+    expect(await fr.reactions(r.id)).toEqual({ up: 0, down: 0 });
+  });
+
   it('keeps an inbox per account: newest first, unread count, read up to an id, gone with the account', async () => {
     const { store, fr, account } = await fresh();
     const a = await account();

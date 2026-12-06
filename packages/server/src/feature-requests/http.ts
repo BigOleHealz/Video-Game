@@ -66,7 +66,8 @@ const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.ch
 /**
  * The feature-request API (docs/FEATURE-REQUESTS.md, "API"). Returns false for paths it doesn't own.
  * - `GET /api/fr`, `POST /api/fr`, `POST /api/fr/:id/cancel`, `POST /api/fr/:id/checkout`: players.
- * - `GET /api/fr/board[?sort=]` (anyone), `POST|DELETE /api/fr/:id/vote`, `POST /api/fr/:id/report`: the public board (FR6).
+ * - `GET /api/fr/board[?sort=]` (anyone), `POST|DELETE /api/fr/:id/vote`, `POST /api/fr/:id/report`: the public board (FR6);
+ *   `POST /api/fr/:id/preview {up}`: a thumb on the shared preview (FR9).
  * - `GET /api/fr/admin[?status=]`, `POST /api/fr/admin/:id/<action>`, `GET /api/fr/admin/votes/:id`: owner and admins.
  * - `POST /api/stripe/webhook`: the payment provider (signature checked).
  * - `POST /api/fr/build-callback`: the build workflow (signature checked).
@@ -164,6 +165,7 @@ export function createFeatureRequestRoutes(
         const id = parts[0]!;
         if (parts[1] === 'cancel') return send(200, await fr.cancel(account, id));
         if (parts[1] === 'report') return send(200, await fr.reportRequest(account, id, (await readJson(req)).reason));
+        if (parts[1] === 'preview') return send(200, await fr.react(account, id, (await readJson(req)).up));
         if (parts[1] === 'sponsor') {
           const body = await readJson(req);
           return send(200, await fr.sponsor(account, id, body.acceptTerms, { returnTo: returnTo(req, body.returnTo, allowedOrigins), serverBase: serverBase(req) }));

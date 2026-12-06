@@ -213,12 +213,32 @@ jobs:
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" -f ref="$branch" || true
           echo "number=$number" >> "$GITHUB_OUTPUT"
 
+      # FR9: one shared preview service (Render) tracks FR_PREVIEW_BRANCH; this build replaces whatever was on it.
+      # Off unless the repo variable is set. The preview runs with no secrets worth taking (docs/FEATURE-REQUESTS.md).
+      - name: Put the branch on the shared preview
+        id: preview
+        if: steps.pr.outputs.number != '' && vars.FR_PREVIEW_BRANCH != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_BRANCH: ${{ vars.FR_PREVIEW_BRANCH }}
+          DEPLOY_HOOK: ${{ secrets.FR_PREVIEW_DEPLOY_HOOK }}
+        run: |
+          if ! [[ "$PREVIEW_BRANCH" =~ ^fr-preview(-[a-z0-9]{1,20})?$ ]]; then
+            echo "::warning::FR_PREVIEW_BRANCH must be fr-preview or fr-preview-<name>: no preview"; exit 0
+          fi
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$PREVIEW_BRANCH"
+          if [ -n "$DEPLOY_HOOK" ] && ! curl -fsS -X POST "$DEPLOY_HOOK" > /dev/null; then
+            echo "::warning::the preview deploy hook failed: no preview"; exit 0
+          fi
+          echo "on=1" >> "$GITHUB_OUTPUT"
+
       - name: Tell the game server
         if: always()
         env:
           FR_CALLBACK_SECRET: ${{ secrets.FR_CALLBACK_SECRET }}
           BUILD_OK: ${{ steps.pr.outputs.number != '' }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
+          PREVIEW: ${{ steps.preview.outputs.on == '1' }}
           COST_USD: ${{ needs.build.outputs.cost }}
           REASON: ${{ needs.build.outputs.reason || steps.pr.outputs.reason || (needs.build.result == 'cancelled' && 'The build was cancelled or ran out of time') || (needs.build.result != 'success' && 'The build job failed') || '' }}
         run: node "$RUNNER_TEMP/trusted/callback.mjs"

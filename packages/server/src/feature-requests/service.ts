@@ -3,7 +3,7 @@ import {
   FR_BODY_MAX, FR_BODY_MIN, FR_CLOSED, FR_LOCATION_MAX, FR_PUBLIC_SUMMARY_MAX, FR_PUBLIC_TITLE_MAX, FR_REASON_MAX, FR_SPEC_MAX, FR_TERMS_VERSION, FR_TIERS,
   FR_TITLE_MAX, FR_TITLE_MIN, frSummary, isFrBoardSort, isFrReportReason, isFrStatus, isFrTier, type FrAdminList, type FrAdminView, type FrBoard,
   type FrAutoStatus, type FrBoardItem, type FrInbox, type FrInboxKind, type FrBoardSort, type FrFunding, type FrPlayerList, type FrPlayerView, type FrSpecCheck, type FrStatus, type FrTier,
-  type FrSuspicion, type FrVoteCluster, type FrVoter, type Role,
+  type FrPreview, type FrSuspicion, type FrVoteCluster, type FrVoter, type Role,
 } from '@game/shared';
 import type { Account } from '../accounts/store';
 import { AccountError } from '../accounts/errors';
@@ -145,6 +145,8 @@ export interface FeatureRequestServiceOptions {
   log?: (message: string) => void;
   /** Secret mixed into the IP hash at vote time (AUTH_SECRET in production); random per process when unset. */
   hashSalt?: string;
+  /** The shared preview service's public URL (FR9, FR_PREVIEW_URL). null: builds don't get a preview. */
+  previewUrl?: string | null;
 }
 
 /** One HTTP request's context the service needs for checkout URLs. */
@@ -187,6 +189,7 @@ export class FeatureRequestService {
   private triageDay = { day: -1, count: 0 };
   private sweeping = false;
   private readonly hashSalt: string;
+  private readonly previewUrl: string | null;
 
   constructor(options: FeatureRequestServiceOptions) {
     this.config = { ...DEFAULT_FR_CONFIG, ...options.config };
@@ -200,6 +203,7 @@ export class FeatureRequestService {
     this.now = options.now ?? Date.now;
     this.log = options.log ?? ((m) => console.log(m));
     this.hashSalt = options.hashSalt ?? randomBytes(16).toString('hex');
+    this.previewUrl = options.previewUrl ?? null;
     const fake = this.builds as { onResult?: (r: BuildResult) => void } | null;
     if (fake && 'onResult' in fake) fake.onResult = (r) => void this.track(this.applyBuildResult(r).catch((e: unknown) => this.log(`feature request build result failed: ${String(e)}`)));
   }
@@ -373,7 +377,38 @@ export class FeatureRequestService {
       openedAt: r.votingOpenedAt, closesAt: r.status === 'voting' ? r.votingClosesAt : null,
       funding: r.funding, vetoUntil: r.status === 'pending_veto' ? r.vetoUntil : null,
       sponsorCents: r.status === 'voting' && this.payments && r.tier && r.funding === null ? this.config.prices[r.tier] : null,
+      preview: null,
     };
+  }
+
+  /** The preview block for a request on the shared preview, with the viewer's thumb. */
+  private async preview(r: FrRecord, viewer: string | null): Promise<FrPreview | null> {
+    if (!r.previewUrl || r.status !== 'built') return null;
+    const counts = await this.store.reactions(r.id);
+    return { url: r.previewUrl, at: r.previewAt ?? r.updatedAt, ...counts, mine: viewer ? await this.store.reactionOf(r.id, viewer) : null };
+  }
+
+  /** POST /api/fr/:id/preview {up: true|false|null}: a thumb on the preview from a vote-eligible player. */
+  async react(account: Account, id: string, up: unknown): Promise<FrPreview> {
+    this.boardOn();
+    if (up !== true && up !== false && up !== null) throw new AccountError(400, 'up must be true, false or null');
+    const r = await this.store.get(id);
+    if (!r || !r.publicTitle) throw new AccountError(404, 'No such request on the board');
+    if (!r.previewUrl || r.status !== 'built') throw new AccountError(409, 'There’s no preview of this request to react to');
+    const block = await this.voteBlock(account);
+    if (block) throw new AccountError(403, block);
+    await this.store.setReaction(r.id, account.id, up, this.now());
+    return (await this.preview(r, account.id))!;
+  }
+
+  /** Puts a just-built request on the shared preview: the one before it comes off (one preview at a time). */
+  private async takePreview(r: FrRecord): Promise<void> {
+    if (!this.previewUrl) return;
+    for (const other of await this.store.list({ statuses: ['built'], limit: 200 })) {
+      if (other.id !== r.id && other.previewUrl) await this.store.update(other.id, other.status, { previewUrl: null, previewAt: null }, { actor: 'builds', note: `Off the preview: #${r.number} took it`, at: this.now() });
+    }
+    const fresh = await this.store.get(r.id);
+    if (fresh) await this.store.update(r.id, fresh.status, { previewUrl: this.previewUrl, previewAt: this.now() }, { actor: 'builds', note: 'On the preview for players to try', at: this.now() });
   }
 
   /** The public board: requests on it now, building, or shipped, by their triage-written text only. */
@@ -393,8 +428,10 @@ export class FeatureRequestService {
     const reported = new Set(account ? await this.store.reportedBy(account.id) : []);
     const whyNot = account ? await this.voteBlock(account) : 'Sign in to vote';
     const open = account ? await this.store.openVotes(account.id) : 0;
+    const items = records.slice(0, 100).map((r) => this.boardItem(r, { voted, reported, id: account?.id ?? null }));
+    for (const [i, r] of records.slice(0, 100).entries()) if (r.previewUrl) items[i]!.preview = await this.preview(r, account?.id ?? null);
     return {
-      sort, items: records.slice(0, 100).map((r) => this.boardItem(r, { voted, reported, id: account?.id ?? null })),
+      sort, items,
       canVote: whyNot === null, whyNot, votesLeft: Math.max(0, this.config.votesPerAccount - open), votesPerAccount: this.config.votesPerAccount, signedIn: account !== null,
       threshold: this.config.autoBuild ? await this.threshold() : null,
     };
@@ -832,6 +869,7 @@ export class FeatureRequestService {
       publicTitle: r.publicTitle, publicSummary: r.publicSummary, votes: r.voteCount, reports: await this.store.reportCount(r.id), votingClosesAt: r.votingClosesAt,
       funding: r.funding, auto: r.auto, vetoUntil: r.vetoUntil, thresholdMetAt: r.thresholdMetAt, specCheck: r.specCheck,
       suspicion: r.voteCount > 0 || r.publicTitle ? await this.suspicion(r) : null,
+      preview: await this.preview(r, null),
     };
   }
 
@@ -978,7 +1016,7 @@ export class FeatureRequestService {
   async ship(account: Account, id: string): Promise<FrAdminView> {
     this.owner(account);
     const r = await this.any(id);
-    const moved = await this.move(r, 'ship', account.id, r.prNumber ? `Merged PR #${r.prNumber}` : 'Shipped', { shippedAt: this.now() });
+    const moved = await this.move(r, 'ship', account.id, r.prNumber ? `Merged PR #${r.prNumber}` : 'Shipped', { shippedAt: this.now(), previewUrl: null, previewAt: null });
     if (!moved) throw new AccountError(409, 'Only built requests can ship');
     return this.adminView(moved);
   }
@@ -988,7 +1026,7 @@ export class FeatureRequestService {
     const text = clean(reason, FR_REASON_MAX);
     if (text.length < 3) throw new AccountError(400, 'Give the player a reason');
     const r = await this.any(id);
-    const moved = await this.move(r, 'reject_result', account.id, text, { rejectReason: text });
+    const moved = await this.move(r, 'reject_result', account.id, text, { rejectReason: text, previewUrl: null, previewAt: null });
     if (!moved) throw new AccountError(409, 'Only built requests can be rejected');
     await this.refundPaid(moved, account.id);
     return this.adminView(moved);
@@ -1059,7 +1097,7 @@ export class FeatureRequestService {
       case 'threshold_met': return `${yours} won its vote. It builds in ${this.config.vetoHours} h unless the owner stops it.`;
       case 'vetoed': return `${yours} was stopped by the owner: ${r.rejectReason ?? 'no reason given'}. Anyone who paid is refunded.`;
       case 'building': return `${yours} is being built now.`;
-      case 'ready': return `${yours} is built. The owner is checking it before it goes live.`;
+      case 'ready': return `${yours} is built. The owner is checking it before it goes live.${r?.previewUrl && r.status === 'built' ? ' You can try it now from the feature board.' : ''}`;
       case 'shipped': return `${yours} is live in the game.`;
       case 'failed': return `${yours} couldn’t be built this time. Anyone who paid is refunded.`;
       case 'closed': return `${yours} closed with ${r.voteCount} ${r.voteCount === 1 ? 'vote' : 'votes'}. You can send it again.`;
@@ -1167,7 +1205,8 @@ export class FeatureRequestService {
     if (!r || r.status !== 'building' || r.buildRun !== result.runId) return;
     const cost = Math.max(0, Math.round(result.costCents));
     if (result.ok && result.prNumber) {
-      await this.move(r, 'build_ok', 'builds', `PR #${result.prNumber} opened (${formatCents(cost)} compute)`, { prNumber: result.prNumber, buildCostCents: cost });
+      const built = await this.move(r, 'build_ok', 'builds', `PR #${result.prNumber} opened (${formatCents(cost)} compute)`, { prNumber: result.prNumber, buildCostCents: cost });
+      if (built && result.preview) await this.takePreview(built);
     } else {
       const moved = await this.move(r, 'build_fail', 'builds', `Build failed: ${clean(result.reason, 300) || 'no reason given'}`, { buildCostCents: cost, rejectReason: 'The build didn’t pass its checks. Any payment has been refunded.' });
       if (moved) await this.refundPaid(moved, 'system');

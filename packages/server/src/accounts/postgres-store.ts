@@ -1,6 +1,6 @@
 import postgres from 'postgres';
 import { isRole, type Role } from '@game/shared';
-import { FEATURE_AUTO_MIGRATION, FEATURE_BOARD_MIGRATION, FEATURE_INBOX_MIGRATION, FEATURE_REQUESTS_MIGRATION, PostgresFeatureRequestStore } from '../feature-requests/postgres';
+import { FEATURE_AUTO_MIGRATION, FEATURE_BOARD_MIGRATION, FEATURE_INBOX_MIGRATION, FEATURE_PREVIEW_MIGRATION, FEATURE_REQUESTS_MIGRATION, PostgresFeatureRequestStore } from '../feature-requests/postgres';
 import type { FeatureRequestStore } from '../feature-requests/store';
 import { EMPTY_PROGRESS, type Account, type BefriendResult, type BlockedAccount, type FriendLink, type Progress, type Store } from './store';
 
@@ -70,6 +70,8 @@ export const MIGRATIONS: readonly string[] = [
   FEATURE_AUTO_MIGRATION,
   // O5 Part 2: the in-game inbox (FR8).
   FEATURE_INBOX_MIGRATION,
+  // O5 Part 2: the shared preview and players' thumbs on it (FR9).
+  FEATURE_PREVIEW_MIGRATION,
 ];
 
 interface AccountRow {
