@@ -19,8 +19,9 @@
  *       in an ellipse, in texels) over a real company's name in a colour map.
  *   paint: [{ material, box: [x0, x1, y0, y1, z0, z1], color }]  Paint a maker's badge out of a colour map: every
  *       texel under a triangle of that (source) material whose middle is inside the box, in the source's own frame.
- *   split: { Name: { from, uv: [[u0, v0, u1, v1], ...] } }  Before folding, move the triangles of `from` whose middle
- *       lies in one of those texture rectangles to a copy of it named Name (lamp lenses that share the windows' map).
+ *   split: { Name: { from, uv: [[u0, v0, u1, v1], ...], keep? } }  Before folding, move the triangles of `from` whose middle
+ *       lies in one of those texture rectangles to a copy of it named Name (lamp lenses that share the windows' map),
+ *       except those whose middle is in the `keep` box (source frame: window glass that shares a lamp's texels).
  *   bake: { Target: { ao?: true, white?: '#rrggbb' } }  Burn the material's occlusion map into its colour map (ambient
  *       occlusion in the panel gaps, which colour-only cars otherwise lose), and divide by `white` (the source's
  *       flat paint colour) so painted areas come out white and take the car's instance colour as it is.
@@ -52,6 +53,8 @@ interface PaintRule {
 interface SplitRule {
   from: string;
   uv: [number, number, number, number][];
+  /** Triangles whose middle (source world frame) is in this box stay put: window glass sharing a lamp's texture region. */
+  keep?: [number, number, number, number, number, number];
 }
 
 /** A label drawn into a colour map over someone else's (a real company's name): an ellipse with text, in texels. */
@@ -142,24 +145,38 @@ function splitByUv(doc: Document, name: string, rule: SplitRule): void {
   if (!source) throw new Error(`split: no material ${rule.from}`);
   const target = source.clone().setName(name);
   let moved = 0;
-  for (const mesh of doc.getRoot().listMeshes()) {
+  for (const node of doc.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    const m = node.getWorldMatrix();
     for (const prim of mesh.listPrimitives()) {
       if (prim.getMaterial() !== source) continue;
       const uv = prim.getAttribute('TEXCOORD_0');
+      const pos = prim.getAttribute('POSITION');
       const idx = prim.getIndices();
-      if (!uv || !idx) continue;
+      if (!uv || !pos || !idx) continue;
       const keep: number[] = [];
       const take: number[] = [];
       const t = [0, 0];
+      const p = [0, 0, 0];
       for (let i = 0; i + 2 < idx.getCount(); i += 3) {
         let u = 0;
         let v = 0;
+        let mx = 0;
+        let my = 0;
+        let mz = 0;
         for (let k = 0; k < 3; k++) {
           uv.getElement(idx.getScalar(i + k), t);
           u += t[0]! / 3;
           v += t[1]! / 3;
+          pos.getElement(idx.getScalar(i + k), p);
+          mx += (m[0]! * p[0]! + m[4]! * p[1]! + m[8]! * p[2]! + m[12]!) / 3;
+          my += (m[1]! * p[0]! + m[5]! * p[1]! + m[9]! * p[2]! + m[13]!) / 3;
+          mz += (m[2]! * p[0]! + m[6]! * p[1]! + m[10]! * p[2]! + m[14]!) / 3;
         }
-        const inside = rule.uv.some(([u0, v0, u1, v1]) => u >= u0 && u <= u1 && v >= v0 && v <= v1);
+        const k = rule.keep;
+        const kept = !!k && mx >= k[0] && mx <= k[1] && my >= k[2] && my <= k[3] && mz >= k[4] && mz <= k[5];
+        const inside = !kept && rule.uv.some(([u0, v0, u1, v1]) => u >= u0 && u <= u1 && v >= v0 && v <= v1);
         (inside ? take : keep).push(idx.getScalar(i), idx.getScalar(i + 1), idx.getScalar(i + 2));
       }
       if (!take.length) continue;

@@ -13,7 +13,7 @@
   ],
   "materials": {
     "Sedan_Body": { "from": ["Car_Paint_-_All_Colors"], "color": "#ffffff", "texture": true },
-    "Sedan_Glass": { "from": ["Glass_ext-tinted", "Glass_ext", "Glass_-_Clear"], "color": "#8d969c", "alpha": 0.35, "blend": true },
+    "Sedan_Glass": { "from": ["Glass_ext-tinted", "Glass_ext", "Glass_-_Clear"], "color": "#3c4347", "alpha": 0.35, "blend": true },
     "Sedan_Trim": { "from": ["Plastic_ext_matt", "Plastic_ext_gloss", "Metal-dark", "Metal_-_Black_-_Rough_0.2", "car-bottom", "honeycomb-grill-pattern", "honeycomb-grill-pattern-small", "engine", "suspension-pipe-brakes"], "color": "#151515", "blend": false },
     "Sedan_Chrome": { "from": ["Metal_-_Chrome_-_Rough", "Headlight_Metal", "Glass_-_Clear_-_Bumps"], "color": "#d0d2d4" },
     "Sedan_Taillight": { "from": ["Glass_-_Red", "Glass_-_Red_-_Rough"], "color": "#6e0303", "alpha": 1, "blend": false },
