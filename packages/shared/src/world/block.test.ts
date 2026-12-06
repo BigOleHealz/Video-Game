@@ -143,3 +143,18 @@ describe('polygonDistance on a long coast', () => {
       }
   });
 });
+
+describe('polygonDistanceWithin', () => {
+  it('is polygonDistance under the cap and ±cap past it, on a long coast and a short one', async () => {
+    const { polygonDistance, polygonDistanceWithin } = await import('./block');
+    const ring = (n: number, r: number) => Array.from({ length: n }, (_, i) => [Math.cos((i / n) * 2 * Math.PI) * r * (1 + 0.2 * Math.sin(i * 0.7)), Math.sin((i / n) * 2 * Math.PI) * r] as const);
+    for (const poly of [ring(600, 300), ring(20, 50)]) {
+      for (let x = -420; x <= 420; x += 7.3)
+        for (let z = -420; z <= 420; z += 7.3) {
+          const d = polygonDistance(poly, x, z);
+          const want = Math.max(-25, Math.min(25, d));
+          expect(polygonDistanceWithin(poly, x, z, 25), `${x} ${z}`).toBe(want);
+        }
+    }
+  });
+});
