@@ -205,7 +205,7 @@ This is the game as it stands on main, described as players experience it. It is
 | Shiba Inu dog | dog-scan.glb | quander, Sketchfab (via Objaverse) | CC BY 4.0 |
 | Supercar | cheetah-supercar.glb | mk2design, Sketchfab | CC BY 4.0 |
 | Humvee | low-poly-humvee.glb | SIpriv, Sketchfab | CC BY 4.0 |
-| Tank | simple-tank.glb | Haider Al_Asady, Sketchfab | CC BY 4.0 |
+| Tank | military/m1-abrams.glb | Artem Goyko, Sketchfab | CC BY 4.0 |
 | MH-6 Little Bird | mh-6-little-bird.glb | Muhamad Mirza Arrafi, Sketchfab | CC BY 4.0 |
 | F-35A jet | f35a.glb | Yi Tsung Lee, Sketchfab | CC BY 4.0 |
 | Aircraft carrier (Eisenhower) | eisenhower-carrier.glb | Muhamad Mirza Arrafi, Sketchfab | CC BY 4.0 |

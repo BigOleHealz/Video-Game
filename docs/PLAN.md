@@ -1747,6 +1747,8 @@ The owner's brief (2026-12-04): a long fixed highway east from the mainland to a
 
 **Floating-point precision at 4.8 km is not a real risk.** float32 resolves 0.5 mm there, positions are float32 on the wire, and bridge meshes are built in cell-local coordinates. Nothing needs re-centring.
 
+**Airport facilities (built, #854 item 10):** `shared/world/airport.ts` holds the terminal, control tower and three hangars (bespoke footprints of kind `airport`, last in `CITY.buildings`), the jet bridge, canopy, fence, floodlight masts, windsock, car parks and what stands parked (an ATR 72, two business jets, three Cessna 172s, tugs, baggage carts, a refueller, airstairs, cars) with the solids the server collides (`airportStatics`). `client/airport-view.ts` draws it merged per material, with the airfield's paint and emissive lights; its models download only within `AIRPORT_MODEL_RANGE` (200 m) of the island, code-built stand-ins show the aircraft until then, and Low draws it from past 150 m as one flat mesh beside the lamps.
+
 #### Airport interchange: a trumpet (diagram panel B)
 
 The airport is a single spur off the highway, so the textbook answer is a trumpet. It serves all four movements with free-flowing ramps and only merges and diverges, never a crossing at road level. It also uses what the high highway gives us for free: the spur passes straight under it.
@@ -2371,3 +2373,16 @@ If 1 or 2 fail, we cut post-processing and texture size before changing the stac
 ## Blackjack to Las Vegas rules (2026-12-05)
 
 The casino table plays real blackjack. Rules engine `shared/casino/blackjack.ts` (hand-rolled: no npm engine fits a tick-driven, four-seat, server-authoritative table with a wallet; the rules are listed in `TABLE_RULES` and printed on the felt). Six-deck shoe with a cut card a quarter from the back (reshuffled after the round that reaches it); blackjack pays 3:2; dealer stands on all 17s (S17), peeks under an ace or ten and ends the round on a blackjack; insurance (half the wager, 2:1) on an ace, which on a player's blackjack is even money; double on any first two cards, also after a split; split any pair (any two ten-value cards), up to four hands, split aces get one card and don't re-split, a split 21 isn't a natural; late surrender (half back) on the first two cards. Wire: protocol 121, seats carry `hands[]`, `insurance`, `insuranceOpen`; actions Split 10, Insurance 11, DeclineInsurance 12, Surrender 13, Tip 14. The client shows only legal buttons (`legalMoves` in `casino-ui.ts`), split hands side by side with a gold pad under the one in play (`blackjack-cards.ts`). An optional dealer tip ($5, $10, $25) sits beside Stand up at blackjack and beside Step away at roulette; it is never a prompt. Keys while seated: H, S, D, V (split), B (surrender), L.
+
+## Turtle Rocks battery
+
+Issue #809. An Endicott-era concrete coastal battery on Turtle Rocks' east side, its parapet to the cruise channel, with a 3-inch quick-firer in each of its two gun pits.
+
+- **Looks** (#889, #924): two Sketchfab scans (CC BY, `CREDITS.md`) built by `tools/assets/src/make-coastal-battery.ts`. The battery's scan colour is baked into its vertices (alpha marks the earth cover). The client (`client/src/cays-battery.ts`) paints the walls with the kit's tiled concrete and the earth with its grass set, both tinted by that colour.
+- **Walking** (`shared/world/turtle-battery.ts`): a 0.5 m height field and wall boxes, measured off the model, are stood on through `slopeAt` and collided with as cuboids.
+- **Guns** (phase 2, `shared/coastal-guns.ts`):
+  - Each gun is a one-seat vehicle that never moves (`VehicleModel.CoastalGun`, ids 94 to 95). Use mans it, and the gunner stands at the breech.
+  - The gun follows the gunner's view at handwheel rates, ±80° from seaward and -2° to +15° of elevation, on the tank's `turret`/`gun` wire fields.
+  - The trigger fires the destroyer's naval shell from a 12-round ready rack: one round every 4 s, and the rack takes 15 s to refill once empty. The guns can't be damaged.
+  - The client turns the scanned gun to match the aim and shows the 5-inch's fall-of-shot marker and readout.
+- **Phase 3 (optional)**: the destroyer as a target that fires back.
