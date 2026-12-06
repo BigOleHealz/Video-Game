@@ -1,4 +1,4 @@
-import type { Land, Road } from './block';
+import type { Footprint, Land, Road } from './block';
 import { regionCoast, type FarRegion } from './regions';
 
 /**
@@ -95,6 +95,42 @@ export const ISLA_ROADS: readonly Road[] = [
   { axis: 'ns', at: AV_EAST, width: 10, from: ST_NORTH - 5, to: ST_SOUTH + 5 },
   { axis: 'ew', at: ST_NORTH, width: 10, from: AV_WEST - 5, to: AV_EAST + 5 },
   { axis: 'ew', at: ST_SOUTH, width: 10, from: AV_WEST - 5, to: AV_EAST + 5 },
+];
+
+/**
+ * Isla Larga's town (#914): the blocks between the boulevard, the two avenues and the two streets, and the strips west
+ * and east of them, built up as a small beach town is: a glass tower at the gateway, shops, a café and low flats
+ * along the boulevard and the avenues, and a row of houses on the south street. Every
+ * one is a destructible walk-in like the city's. They stand at least 15 m inland of the coast (the beach's dry sand is
+ * 9 m wide), so the beach runs unbroken round the island. Listed after every other building, so no earlier building's
+ * index among the destructible ones moves.
+ */
+export const ISLA_BUILDINGS: readonly Footprint[] = [
+  // Downtown north of the boulevard (x 4688..4767, z -67..-24): shops and a café on the boulevard, flats behind.
+  { id: 'isla-apartments-n1', kind: 'apartments', x: 4698, z: -33, w: 14, d: 18, h: 18, destructible: true },
+  { id: 'isla-shops-n1', kind: 'storefront', x: 4717, z: -28.5, w: 20, d: 8, h: 9, destructible: true },
+  { id: 'isla-cafe', kind: 'cafe', name: 'Café Arena', x: 4738, z: -30.5, w: 14, d: 12, h: 6, destructible: true },
+  { id: 'isla-shops-n2', kind: 'storefront', x: 4758, z: -30.5, w: 14, d: 12, h: 8, destructible: true },
+  { id: 'isla-apartments-n2', kind: 'apartments', x: 4706, z: -59.5, w: 22, d: 14, h: 12, destructible: true },
+  { id: 'isla-shops-n3', kind: 'storefront', x: 4746, z: -61.5, w: 22, d: 10, h: 7, destructible: true },
+  // Downtown south of the boulevard (x 4688..4767, z 6..52).
+  { id: 'isla-shops-s1', kind: 'storefront', name: 'Mercado Isla', x: 4703, z: 11.5, w: 26, d: 10, h: 7, destructible: true },
+  { id: 'isla-apartments-s1', kind: 'apartments', x: 4733, z: 16, w: 14, d: 18, h: 15, destructible: true },
+  { id: 'isla-shops-s2', kind: 'storefront', x: 4756, z: 11.5, w: 18, d: 10, h: 8, destructible: true },
+  { id: 'isla-apartments-s2', kind: 'apartments', x: 4705, z: 43.5, w: 22, d: 14, h: 12, destructible: true },
+  { id: 'isla-house-s0', kind: 'house', x: 4752, z: 44.5, w: 14, d: 12, h: 7, destructible: true },
+  // The west strip, where the highway comes ashore: a glass tower at the gateway, a mart, flats facing the avenue.
+  { id: 'isla-tower-w1', kind: 'tower', x: 4650, z: -36, w: 14, d: 18, h: 26, destructible: true },
+  { id: 'isla-apartments-w1', kind: 'apartments', x: 4660, z: -62, w: 18, d: 14, h: 15, destructible: true, front: 'e' },
+  { id: 'isla-shops-w1', kind: 'storefront', name: 'Isla Mart', x: 4650, z: 13, w: 24, d: 12, h: 7, destructible: true },
+  { id: 'isla-apartments-w2', kind: 'apartments', x: 4660, z: 40, w: 18, d: 14, h: 12, destructible: true, front: 'e' },
+  // The east strip, between the east avenue and the beach.
+  { id: 'isla-apartments-e1', kind: 'apartments', x: 4792, z: -36, w: 14, d: 18, h: 18, destructible: true, front: 'w' },
+  { id: 'isla-shops-e1', kind: 'storefront', x: 4792, z: 15, w: 14, d: 16, h: 8, destructible: true, front: 'w' },
+  // Houses along the south street's far side, gardens behind them running down to the beach.
+  { id: 'isla-house-s1', kind: 'house', x: 4700, z: 81, w: 14, d: 12, h: 7, destructible: true },
+  { id: 'isla-house-s2', kind: 'house', x: 4724, z: 81, w: 13, d: 12, h: 7, destructible: true },
+  { id: 'isla-house-s3', kind: 'house', x: 4748, z: 81, w: 14, d: 12, h: 7, destructible: true },
 ];
 
 /** Every land the crossing adds to the city (after the city's own, so nothing earlier moves its index). */
