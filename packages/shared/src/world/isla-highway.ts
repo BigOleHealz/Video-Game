@@ -1,6 +1,7 @@
 import { verticalProfile, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, VIADUCT_STEP } from '../viaduct';
 import { WATER_LEVEL } from '../water';
 import { CROSSING_Z, ISLA_WEST_SHORE } from './isla-larga';
+import type { Road } from './block';
 
 /**
  * The Isla Larga highway (docs/PLAN.md, "Isla Larga fixed highway"): a dual carriageway on structure from the mainland's
@@ -12,6 +13,12 @@ import { CROSSING_Z, ISLA_WEST_SHORE } from './isla-larga';
 /** Where the structure starts (the mainland's seawall) and where it touches down on Isla Larga's boulevard. */
 export const HIGHWAY_WEST = 43;
 export const HIGHWAY_EAST = 4700;
+/**
+ * A highway's run on the mainland, from the avenue whose junction it starts at out to the seawall: street, not viaduct.
+ * The junction treats it as the street's fourth arm (signals, kerbs, crosswalks and paint stop at its edges).
+ */
+export const highwayMouth = (h: Road): Road => ({ ...h, to: HIGHWAY_WEST });
+
 /** One carriageway: two 3.65 m lanes, a 3.0 m outer shoulder and a 1.2 m inner one. */
 export const LANE_WIDTH = 3.65;
 export const OUTER_SHOULDER = 3.0;

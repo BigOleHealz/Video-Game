@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PALOMA, JET_SKI } from '@game/shared';
-import { hullCovers, MAX_HULLS, nearestHulls } from './hull-mask';
+import { hullCovers, MAX_HULLS, nearestHulls, riddenFootprint, WET_DEPTH } from './hull-mask';
 
 const paloma = { x: 10, z: -4, yaw: 0, halfLength: PALOMA.halfLength, halfWidth: PALOMA.halfWidth };
 
@@ -39,5 +39,41 @@ describe('hull mask (water kept out of boats)', () => {
     const near = nearestHulls(many, { x: 1000, z: 0 });
     expect(near).toHaveLength(MAX_HULLS);
     expect(Math.min(...near.map((h) => h.x))).toBe(4 * 50);
+  });
+});
+
+describe('the mask as the hull rides', () => {
+  const level = { x: 10, z: 20, yaw: 0.4, halfLength: 1.5, halfWidth: 0.5 };
+  const centre = 0.1;
+  const draft = 0.25;
+
+  it('is the level footprint when the hull sits level at its draft', () => {
+    expect(riddenFootprint(level, centre, draft, 0, 0)).toBe(level);
+  });
+
+  it('lets the water back under a jet ski in the air', () => {
+    expect(riddenFootprint(level, centre, draft, 0.3, 0)).toBeNull();
+    // Half out of the water: the full length still touches, narrower (a vee hull).
+    const half = riddenFootprint(level, centre, draft, 0.1, 0)!;
+    expect(half.halfLength).toBeCloseTo(level.halfLength);
+    expect(half.halfWidth).toBeLessThan(level.halfWidth * 0.7);
+  });
+
+  it('keeps only the wet stern when the bow lifts on the plane, and the bow when it digs in', () => {
+    const up = riddenFootprint(level, centre, draft, 0, 0.2)!;
+    expect(up.halfLength).toBeLessThan(level.halfLength);
+    // Its middle moves astern: +Z astern at yaw 0, so along (sin yaw, cos yaw) here.
+    const astern = (up.x - level.x) * Math.sin(level.yaw) + (up.z - level.z) * Math.cos(level.yaw);
+    expect(astern).toBeGreaterThan(0);
+    // The front of what's left is where the keel leaves the water.
+    expect(-centre - astern + up.halfLength).toBeCloseTo((draft - WET_DEPTH) / Math.sin(0.2), 5);
+    const down = riddenFootprint(level, centre, draft, 0, -0.2)!;
+    const back = (down.x - level.x) * Math.sin(level.yaw) + (down.z - level.z) * Math.cos(level.yaw);
+    expect(back).toBeLessThan(0);
+  });
+
+  it('keeps the whole footprint for the swell pitch at rest', () => {
+    const rocked = riddenFootprint(level, centre, draft, 0, 0.03)!;
+    expect(rocked.halfLength).toBeCloseTo(level.halfLength);
   });
 });

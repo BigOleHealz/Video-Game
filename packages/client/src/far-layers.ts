@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { cameraFar, cameraPosition, exp, float, positionGeometry, select } from 'three/tsl';
+import { cameraFar, cameraPosition, exp, float, modelWorldMatrix, modelWorldMatrixInverse, positionGeometry, select, vec4 } from 'three/tsl';
 
 /**
  * The layers drawn past the far plane by squeezing their depth (the far shore's skyline, the highway's far proxy and its
@@ -51,8 +51,11 @@ export class FarLayers {
 /**
  * The squeeze past the far plane (skyline.ts): each vertex drawn in along its sight line, so the picture is the same and
  * only the depth changes. Everything nearer than 80 % of the far plane is untouched. Register the mesh with FarLayers.
+ * `moving`: the mesh has its own transform (a ship under way), so its vertices are carried to the world, squeezed there
+ * and carried back into the mesh's frame; otherwise the geometry is already in world space.
  */
-export function squeezePastFar(m: THREE.NodeMaterial, at: THREE.Node<'vec3'> = positionGeometry): void {
+export function squeezePastFar(m: THREE.NodeMaterial, at: THREE.Node<'vec3'> = positionGeometry, moving = false): void {
+  if (moving) at = modelWorldMatrix.mul(vec4(at, 1)).xyz;
   const toVertex = at.sub(cameraPosition).length().max(1);
   const from = cameraFar.mul(0.8);
   const span = cameraFar.mul(0.17);
@@ -61,5 +64,6 @@ export function squeezePastFar(m: THREE.NodeMaterial, at: THREE.Node<'vec3'> = p
   // corner by corner their middles bow towards the camera by metres, enough to hide a deck squeezed to the same depth.
   // Along the sight line, so the picture doesn't move.
   const k = select(toVertex.lessThan(from), float(1), squeezed.mul(0.96).div(toVertex));
-  m.positionNode = cameraPosition.add(at.sub(cameraPosition).mul(k));
+  const world = cameraPosition.add(at.sub(cameraPosition).mul(k));
+  m.positionNode = moving ? modelWorldMatrixInverse.mul(vec4(world, 1)).xyz : world;
 }

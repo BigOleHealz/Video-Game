@@ -1,7 +1,7 @@
 import { WindowHoles } from './window-holes';
 import type { GlassMap } from './glass';
 import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './movement';
-import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isSub, stepBoat } from './boat';
+import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isDestroyer, isSub, stepBoat, VehicleModel } from './boat';
 import { SUB_KEEL, SUB_TOP, subRise, subSubmerged } from './sub';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
@@ -54,6 +54,11 @@ const fieldKey = (building: string): string => `${building}|field`;
 export const BOAT_ID_BASE = 50;
 /** Aircraft (the military base's) take ids from here. */
 export const AIRCRAFT_ID_BASE = 80;
+/**
+ * Warships' ids (warship.ts): one per anchorage a room has, after the aircraft's and under the traffic's (100 up, which
+ * the traffic clears away once abandoned).
+ */
+export const WARSHIP_ID_BASE = 96;
 /** The pilot's keys: Space climbs, C descends, Q swings the jet's nozzle, R works its gear. */
 const FLY_BUTTONS = { rise: Buttons.Rise, dive: Buttons.Dive, nozzle: Buttons.Switch, gear: Buttons.Reload } as const;
 
@@ -590,6 +595,18 @@ export class Simulation {
     }
   }
 
+  /**
+   * The room's warships (warship.ts), one at each anchorage given: free to take, back at their anchorage when abandoned
+   * (the marina's return) and a fresh one there after a sinking (the wreck respawn). Ids WARSHIP_ID_BASE on.
+   */
+  spawnWarships(anchorages: readonly Pose[]): void {
+    anchorages.forEach((pose, i) => {
+      const id = WARSHIP_ID_BASE + i;
+      this.spawns.set(id, { ...pose, model: VehicleModel.Destroyer });
+      this.setVehicle(createBoat(id, pose.x, pose.z, pose.yaw, VehicleModel.Destroyer));
+    });
+  }
+
   /** One more car parked at `pose`, after the layout's (it respawns there like theirs). Returns its id. */
   parkVehicle(pose: Pose & { model?: number }): number {
     let id = 1;
@@ -850,7 +867,8 @@ export class Simulation {
       // The sub's ballast answers the swim buttons (Space up, C down); it runs on batteries, not the tank.
       const rise = isSub(v) ? subRise(!!(input.buttons & Buttons.Rise), !!(input.buttons & Buttons.Dive)) : 0;
       stepBoat(v, { throttle, steer: input.moveX, ...(rise ? { rise } : {}) }, dt, this.physics, this.hooks);
-      if (!isSub(v)) stepFuel(v, throttle, dt, true);
+      // The sub runs on batteries and the destroyer on her own bunkers: neither on the tank.
+      if (!isSub(v) && !isDestroyer(v)) stepFuel(v, throttle, dt, true);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
@@ -986,6 +1004,11 @@ export class Simulation {
       // A wreck lies where it fell, but one a blast threw (or that hopped as it blew up) flies and lands first.
       if (v.wrecked && (isBoat(v) || !vehicleActive(v))) continue;
       if (isBoat(v)) {
+        // Nobody at the destroyer's helm (left, dropped or killed there): Stop, rudder amidships, and she coasts down.
+        if (isDestroyer(v) && (v.pitchRate !== 0 || v.steer !== 0)) {
+          v.pitchRate = 0;
+          v.steer = 0;
+        }
         if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
       } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z, v.y).y !== v.y)) {
         if (isTank(v)) stepTank(v, IDLE, dt, this.physics, this.hooks);
@@ -1326,6 +1349,11 @@ export class Simulation {
   /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. A passenger goes over their own side. */
   private leaveBoat(p: SimPlayer, v: VehicleState, seat = 0): void {
     const out = seat ? seatExit(v, seat) : boatExitPoint(v);
+    // Leaving the destroyer's helm rings Stop and puts the rudder amidships: she coasts to a stop on her own.
+    if (!seat && isDestroyer(v)) {
+      v.pitchRate = 0;
+      v.steer = 0;
+    }
     // Out of a sub under the water: locked out beside the hull at its depth, swimming, with a full breath.
     if (isSub(v) && subSubmerged(v)) {
       startSwimming(p, out.x, out.z);
