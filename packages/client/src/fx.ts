@@ -1174,6 +1174,7 @@ export class Effects {
     if (heat <= 0) {
       this.airFlames.delete(k);
       this.emit.delete(k);
+      this.emit.delete(k - 0.5);
       return;
     }
     const w = x1 - x0;
@@ -1197,13 +1198,39 @@ export class Effects {
       Object.assign(f, {
         x, y: y0 + (edge ? h * (0.35 + this.r() * 0.3) : 0.3 + this.r() * 0.5), z,
         vx: ox * (0.6 + this.r()) + (this.r() - 0.5) * 0.6, vy: 1.6 + this.r() * 2.2 * heat, vz: oz * (0.6 + this.r()) + (this.r() - 0.5) * 0.6,
-        life: 0.6 + this.r() * 0.6, s0: size, s1: size * 0.35, alpha: 0.95, lift: 2, drag: 0.8, spin: (this.r() - 0.5) * 2,
-        floor: y0, e0: 0, e1: 0.3,
+        life: 0.6 + this.r() * 0.6, s0: size, s1: size * 0.35, alpha: 0.8, lift: 2, drag: 0.8, spin: (this.r() - 0.5) * 2,
+        floor: y0, e0: 0.1, e1: 0.45,
       });
-      f.c0.setRGB(1.6, this.r() < 0.4 ? 0.62 : 0.38, 0.03);
-      f.c1.setRGB(0.6, 0.07, 0);
+      // A room fire burns hot: yellow-white at the tongues' roots, through orange to dark red tips as they rise and thin.
+      if (this.r() < 0.45) f.c0.setRGB(2, 0.95, 0.18);
+      else f.c0.setRGB(1.8, 0.55, 0.05);
+      f.c1.setRGB(0.55, 0.06, 0);
     }
     this.airFlames.set(k, lick);
+    // The room's glow: big, soft, warm puffs filling it (the opening reads as lit from inside, not as a sticker of
+    // flame on dark glass), some out at its gaps spilling onto the frame and the wall round it.
+    let glow = (this.emit.get(k - 0.5) ?? 0) + (3 + 4 * heat) * Math.max(0.6, this.detail) * dt;
+    const room = Math.min(w, d, h);
+    while (glow >= 1) {
+      glow -= 1;
+      const g = this.trails.spawn();
+      const out = this.r() < 0.3;
+      let gx = x0 + (0.2 + this.r() * 0.6) * w;
+      let gz = z0 + (0.2 + this.r() * 0.6) * d;
+      if (out) {
+        const side = this.r() * 4;
+        if (side < 1) gx = x0 - 0.3; else if (side < 2) gx = x1 + 0.3; else if (side < 3) gz = z0 - 0.3; else gz = z1 + 0.3;
+      }
+      const size = room * (out ? 0.45 : 0.8) * (0.7 + 0.4 * heat) * (0.8 + this.r() * 0.4);
+      Object.assign(g, {
+        x: gx, y: y0 + h * (0.35 + this.r() * 0.35), z: gz, vx: 0, vy: 0.3, vz: 0,
+        life: 0.7 + this.r() * 0.5, s0: size, s1: size * 1.15, alpha: (out ? 0.3 : 0.6) * (0.5 + 0.5 * heat), lift: 0, drag: 1, spin: (this.r() - 0.5) * 0.6,
+        floor: y0, e0: 0, e1: 0.25,
+      });
+      g.c0.setRGB(2, 0.85, 0.24);
+      g.c1.setRGB(0.9, 0.24, 0.03);
+    }
+    this.emit.set(k - 0.5, glow);
     let acc = (this.emit.get(k) ?? 0) + (0.8 + 2.2 * heat) * this.detail * dt;
     while (acc >= 1) {
       acc -= 1;
