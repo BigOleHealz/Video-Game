@@ -8,6 +8,15 @@ const SHAFT_STEPS = 28;
 const STOREY = 3.6;
 /** The curtain wall's panel width, about what real unitised glazing uses. */
 const PANEL = 1.5;
+/** Rooftop HVAC units on each wing: centre as a fraction of the wing's width and depth from its middle, then size (m). */
+const ROOF_UNITS: readonly (readonly [fx: number, fz: number, w: number, d: number, h: number])[] = [
+  [-0.22, -0.18, 2.6, 1.6, 1.5],
+  [-0.22, 0.08, 2.6, 1.6, 1.5],
+  [0.18, -0.25, 4.2, 2.2, 1.9],
+  [0.2, 0.22, 1.4, 1.4, 1.1],
+];
+/** The roof membrane's sheet width (m): a lapped seam every sheet. */
+const MEMBRANE_SHEET = 3;
 
 interface Stage {
   y0: number;
@@ -71,6 +80,16 @@ export function wingsGeometry(buildings: readonly Footprint[] = RESORT_BUILDINGS
     quad([[x0, 0, z0], [x0, h, z0], [x1, h, z0], [x1, 0, z0]], [0, 0, -1], 0);
     quad([[x1, 0, z1], [x1, h, z1], [x0, h, z1], [x0, 0, z1]], [0, 0, 1], 0);
     quad([[x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0]], [0, 1, 0], 10);
+    // Rooftop plant (stage 11): packaged HVAC units set back from the edge, as on any real podium roof.
+    for (const [fx, fz, w, d, uh] of ROOF_UNITS) {
+      const cx = b.x + fx * b.w, cz = b.z + fz * b.d;
+      const [a0, a1, c0, c1, y0, y1] = [cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, h, h + uh];
+      quad([[a1, y0, c0], [a1, y1, c0], [a1, y1, c1], [a1, y0, c1]], [1, 0, 0], 11);
+      quad([[a0, y0, c1], [a0, y1, c1], [a0, y1, c0], [a0, y0, c0]], [-1, 0, 0], 11);
+      quad([[a0, y0, c0], [a0, y1, c0], [a1, y1, c0], [a1, y0, c0]], [0, 0, -1], 11);
+      quad([[a1, y0, c1], [a1, y1, c1], [a0, y1, c1], [a0, y0, c1]], [0, 0, 1], 11);
+      quad([[a0, y1, c1], [a1, y1, c1], [a1, y1, c0], [a0, y1, c0]], [0, 1, 0], 11);
+    }
   }
   return { position: new Float32Array(pos), normal: new Float32Array(nrm), info: new Float32Array(info), index: new Uint32Array(idx) };
 }
@@ -178,7 +197,10 @@ export class ResortTower {
     this.wings = toBuffer(wingsGeometry());
     const info = attribute<'vec3'>('info', 'vec3');
     const height = info.x;
-    const roof = info.y.greaterThanEqual(10);
+    // The stage is a whole number at every vertex, but interpolation lands a hair either side of it (9.99999 for 10),
+    // so round it before comparing or hashing: a bare >= 10 left a grid of roof pixels shaded as gold glass.
+    const stage = info.y.add(0.5).floor();
+    const roof = stage.greaterThanEqual(10);
     const storey = height.div(STOREY);
     const floorId = storey.floor();
     const v = fract(storey);
@@ -191,8 +213,8 @@ export class ResortTower {
     const far = positionWorld.distance(cameraPosition);
     const glassMask = mix(float(1), mullionU, smoothstep(140, 60, far)).mul(mix(float(1), mullionV, smoothstep(320, 120, far)));
     const spandrel = smoothstep(0.24, 0.25, v).oneMinus().mul(height.greaterThan(6.2).select(float(1), float(0))); // the lowest ~0.9 m of each storey
-    const cellA = fract(sin(panelId.add(info.y.mul(31)).mul(12.9898).add(floorId.mul(78.233))).mul(43758.5453));
-    const cellB = fract(sin(floorId.add(7.1).mul(12.9898).add(panelId.add(info.y.mul(17)).mul(78.233))).mul(43758.5453));
+    const cellA = fract(sin(panelId.add(stage.mul(31)).mul(12.9898).add(floorId.mul(78.233))).mul(43758.5453));
+    const cellB = fract(sin(floorId.add(7.1).mul(12.9898).add(panelId.add(stage.mul(17)).mul(78.233))).mul(43758.5453));
 
     const m = new THREE.MeshStandardNodeMaterial();
     // Gold mirror glass is a metal for shading purposes: what you see is the reflection, tinted by the coating.
@@ -202,20 +224,32 @@ export class ResortTower {
     const spandrelTint = vec3(0.5, 0.3, 0.1);
     const frame = vec3(0.3, 0.21, 0.12);
     // The ground floor is the lobby: taller, clearer, darker glass with the warm interior showing through, and no spandrel.
-    const lobby = height.lessThan(6.2).and(info.y.lessThan(1));
+    const lobby = height.lessThan(6.2).and(stage.lessThan(1));
     const glass = lobby.select(vec3(0.42, 0.28, 0.14), mix(glassTint, spandrelTint, spandrel));
-    m.colorNode = roof.select(vec3(0.22, 0.18, 0.12), mix(frame, glass, glassMask));
+    // The roof: a pale grey single-ply membrane in lapped sheets, weathered in broad patches; the plant is galvanised.
+    const plant = stage.greaterThanEqual(11);
+    const seamAt = fract(positionWorld.x.div(MEMBRANE_SHEET));
+    const seam = smoothstep(0.0, 0.012, seamAt).mul(smoothstep(1.0, 0.988, seamAt)).oneMinus().mul(smoothstep(90, 30, far));
+    const weather = sin(positionWorld.x.mul(0.37).add(sin(positionWorld.z.mul(0.21)).mul(2.1))).mul(sin(positionWorld.z.mul(0.29).add(positionWorld.x.mul(0.13)))).mul(0.5).add(0.5);
+    const membrane = mix(vec3(0.36, 0.36, 0.34), vec3(0.27, 0.26, 0.24), weather.mul(0.7)).mul(float(1).sub(seam.mul(0.25)));
+    const roofColour = plant.select(vec3(0.42, 0.44, 0.45), membrane);
+    m.colorNode = roof.select(roofColour, mix(frame, glass, glassMask));
     // Not quite a pure metal: the coating's own gold shows in sunlight, so the glass stays gold under a pale sky.
-    m.metalnessNode = roof.select(float(0.2), mix(float(0.85), float(1.0), glassMask));
-    m.roughnessNode = roof.select(float(0.7), mix(float(0.38), lobby.select(float(0.03), mix(float(0.035), float(0.16), spandrel)), glassMask));
+    m.metalnessNode = roof.select(plant.select(float(0.5), float(0)), mix(float(0.85), float(1.0), glassMask));
+    m.roughnessNode = roof.select(plant.select(float(0.45), float(0.85)), mix(float(0.38), lobby.select(float(0.03), mix(float(0.035), float(0.16), spandrel)), glassMask));
     // Each pane is set a hair off true, as real glazing is: a small tilt about both axes, under a degree.
     const tiltU = cellA.sub(0.5).mul(0.012).mul(glassMask);
     const tiltV = cellB.sub(0.5).mul(0.012).mul(glassMask);
-    const side = normalize(cross(vec3(0, 1, 0), normalWorld));
+    // A roof faces straight up, where cross(up, normal) is zero and normalize() gives NaN: nudge it so the roof never
+    // shades from NaN (black specks, and the post pass smeared them into an orange grid).
+    const side = normalize(cross(vec3(0, 1, 0), normalWorld).add(vec3(1e-4, 0, 0)));
     const bent = normalize(normalWorld.add(side.mul(tiltU)).add(vec3(0, 1, 0).mul(tiltV)));
+    // A face-up roof gathers the whole sky's fill and went pale blue-white; damp the ambient on the roof and plant (the
+    // sun still lights them in full) so the membrane reads as grey sheeting.
+    m.aoNode = roof.select(float(0.4), float(1));
     m.normalNode = roof.select(transformNormalToView(normalWorld), transformNormalToView(bent));
     // At night under half the rooms are lit, each its own warmth, set back behind the glass (none at the spandrel).
-    const lit = fract(sin(floorId.add(info.y.mul(5.3)).mul(12.9898).add(panelId.div(2).floor().mul(78.233))).mul(43758.5453)).greaterThan(0.55);
+    const lit = fract(sin(floorId.add(stage.mul(5.3)).mul(12.9898).add(panelId.div(2).floor().mul(78.233))).mul(43758.5453)).greaterThan(0.55);
     const warmth = mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.75, 0.45), cellB);
     const rooms = warmth.mul(lit.select(float(0.1).add(cellA.mul(0.08)), float(0.006))).mul(glassMask).mul(spandrel.oneMinus()).mul(this.night);
     // The lobby glows warm through its glass day and night (chandeliers inside), brighter after dark.
@@ -228,7 +262,8 @@ export class ResortTower {
       const mesh = new THREE.Mesh(geometry, m);
       mesh.name = name;
       mesh.castShadow = true;
-      mesh.receiveShadow = false;
+      // The wings' roofs take the shadows of their plant and of the tower; the shaft's glass doesn't need them.
+      mesh.receiveShadow = name === 'resort-tower:wings';
       this.group.add(mesh);
     }
   }
