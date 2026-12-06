@@ -60,7 +60,9 @@ describe('Physics.sphereCast', () => {
     const west = b.plan.rooms.filter((r) => r.storey === 0).reduce((a, r) => (r.x0 < a.x0 ? r : a));
     const x = (west.x0 + west.x1) / 2;
     const toWall = x - b.plan.inner.x0;
-    const t = sim.physics.sphereCast(x, 1.5, f.z, -1, 0, 0, 20, 0.2);
+    // A metre in from the room's north end: clear of the front door in the middle of the west front.
+    const z = west.z0 + 1;
+    const t = sim.physics.sphereCast(x, 1.5, z, -1, 0, 0, 20, 0.2);
     expect(t).toBeLessThan(toWall);
     expect(t).toBeGreaterThan(toWall - 1);
     // Straight up from the street, nothing.
