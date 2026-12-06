@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { abs, float, hash, instanceIndex, mix, normalViewGeometry, positionLocal, positionViewDirection, smoothstep, texture, time, uv, vec3 } from 'three/tsl';
-import { GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, gladesBedY, gladeZoneAt, GladeZone, isleField, isleFieldAt, nearGladeWorks, WATER_LEVEL, type Land } from '@game/shared';
+import { GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, gladesBedY, gladeZoneAt, GladeZone, isleField, isleFieldAt, nearCamp, nearGladeWorks, WATER_LEVEL, type Land } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
 import { barkMaterial, crownMaterial, massNormal, MANGROVE_CROWN_MODEL, MANGROVE_MODEL } from './mangrove-key-view';
@@ -398,7 +398,7 @@ export class GladesFlora {
           const z = z0 + (b + 0.15 + 0.7 * r()) * sp;
           const p = k.kind.plant(x, z, r);
           // Nothing grows through the boardwalk, the tower, the station or the dock.
-          if (p && !nearGladeWorks(x, z, k.kind.radius * 0.5 + 0.6)) list.push(x, p.y, z, r() * Math.PI * 2, p.scale);
+          if (p && !nearGladeWorks(x, z, k.kind.radius * 0.5 + 0.6) && !nearCamp(x, z, k.kind.radius * 0.5 + 0.6)) list.push(x, p.y, z, r() * Math.PI * 2, p.scale);
         }
       }
       out.push(list.length ? new Float32Array(list) : null);

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, gatorHomeDepth, gatorHomes, gladesBedY, initPhysics, mangroveGatorBedY, mangroveGatorHomes, overlookLevels, MarinePhase, MAX_HEALTH, MoveMode, Species, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { CAMP_GATORS, CITY, gatorHomeDepth, gatorHomes, wreckGatorHome, gladesBedY, initPhysics, mangroveGatorBedY, mangroveGatorHomes, overlookLevels, MarinePhase, MAX_HEALTH, MoveMode, Species, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
-import { GATOR_COUNT, GATOR_SHY, gatorCanGo, gatorHome, MANGROVE_GATOR_COUNT, MANGROVE_POD } from './gators';
+import { GATOR_COUNT, GATOR_SHY, gatorCanGo, gatorHome, ISLAND_GATORS, MANGROVE_GATOR_COUNT, MANGROVE_POD } from './gators';
 
 beforeAll(() => initPhysics());
 
@@ -16,13 +16,18 @@ function stand(room: Room, id: number, x: number, z: number): void {
 describe('alligators', () => {
   it('live in water deep enough to float in, most of them with a bank to bask on', () => {
     const homes = gatorHomes();
-    expect(homes.length).toBeGreaterThanOrEqual(GATOR_COUNT);
-    for (const h of homes) expect(gatorHomeDepth(h)).toBeGreaterThan(0.35);
-    expect(homes.slice(0, GATOR_COUNT).filter((h) => h.bank).length).toBeGreaterThanOrEqual(12);
+    expect(homes.length).toBeGreaterThanOrEqual(ISLAND_GATORS);
+    for (const h of [...homes, wreckGatorHome()]) expect(gatorHomeDepth(h)).toBeGreaterThan(0.35);
+    expect(homes.slice(0, ISLAND_GATORS).filter((h) => h.bank).length).toBeGreaterThanOrEqual(12);
+    // The smuggler's camp's wreck hole is the deepest of them, with CAMP_GATORS in it and a bank beside it.
+    expect(gatorHomeDepth(wreckGatorHome())).toBeGreaterThan(2);
+    expect(wreckGatorHome().bank).not.toBeNull();
+    const camp = Array.from({ length: GATOR_COUNT }, (_, k) => gatorHome(k)).filter((h) => h === wreckGatorHome());
+    expect(camp).toHaveLength(CAMP_GATORS);
     for (const h of homes) if (h.bank) expect(Math.hypot(h.bank.x - h.x, h.bank.z - h.z)).toBeLessThan(33);
   });
 
-  it('sleep with nobody near: eighteen on Sawgrass and three on Mangrove Key per room, parked at home, not stepped', () => {
+  it("sleep with nobody near: twenty-one on Sawgrass (the camp's three included) and three on Mangrove Key per room, parked at home, not stepped", () => {
     const room = new Room(CITY, { marine: true });
     const gators = gatorsOf(room);
     expect(gators).toHaveLength(GATOR_COUNT + MANGROVE_GATOR_COUNT);
