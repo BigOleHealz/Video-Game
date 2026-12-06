@@ -1812,6 +1812,15 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The double bed in walk-in homes and flats (packages/client/src/venue-props.ts). Decimated from 29,910 to 9,000 triangles and sized to 2.15 m long with tools/assets/src/import-model.ts (128 px textures).
 
+## props/yard/rib-tender
+
+"Boat Zodiak" by Vladyslav Holhanov (vladicom08)
+https://sketchfab.com/3d-models/boat-zodiak-cf39507764784e89b74cf5e9c438d686
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The inflatable tender up on its cradle in the Lantern Yacht Club service yard (packages/client/src/venue-props.ts). Decimated from 46,008 to 6,000 triangles, turned bow-first and sized to 3.8 m long with tools/assets/src/import-model.ts. Its single untextured grey material was set to a darker tube grey (#5a5f64).
+
 ## props/shop/barber-chair
 
 "Barber Shop Chair 01" from Poly Haven

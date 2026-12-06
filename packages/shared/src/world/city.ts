@@ -1,7 +1,7 @@
 import { clearOfLuceroDoor, LUCERO_CARS } from './club-lucero';
 import { CAFE } from './lantern-cafe';
 import { AIRBOAT, boatSpec, JET_SKI, SUB, VehicleModel } from '../boat';
-import { CROSSING_LANDS, CROSSING_ROADS } from './isla-larga';
+import { CROSSING_LANDS, CROSSING_ROADS, ISLA_BUILDINGS } from './isla-larga';
 import { CAY_LANDINGS, CAY_LANDS } from './cays';
 import { GLADE_DOCK, GLADES_LANDS } from './glades';
 import { AIRPORT_FORECOURT_ROADS, AIRPORT_RAMP_VIADUCTS, AIRPORT_RAMPS, HIGHWAY_ROAD, HIGHWAY_VIADUCTS } from './airport-interchange';
@@ -95,14 +95,15 @@ export const MARINA_BERTHS: Mooring[] = (
 export const DOCKMASTER: Pose = { x: 72, z: -432, yaw: Math.atan2(-10, 19) };
 
 /**
- * The rental dock: two jet skis port side to the jetty head's south face (z -423), south of the rental shack
- * (world/rental-shack.ts), so the rider steps off onto the deck, both bow east. Boarding one pays the hire and a deposit; the
- * deposit comes back when the hirer brings it in to the same berth. The attendant stands in the shack's service
- * window.
+ * The rental dock: two jet skis alongside the jetty head's south face (z -423), south of the rental shack
+ * (world/rental-shack.ts), so the rider steps off onto the deck. The inner one lies alongside, bow west down the jetty;
+ * the outer one sits stern-to the face, bow south into the open water, so each has clear water ahead (both bow east
+ * put the inner one's bow on the outer's stern, and east of the outer one lies the submarine's tail: #957). Boarding one pays the hire and a deposit; the deposit comes back when the hirer brings it in to the same
+ * berth. The attendant stands in the shack's service window.
  */
 export const RENTAL_BERTHS: Mooring[] = [
-  { x: 87.9, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
-  { x: 91.8, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
+  { x: 87.9, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: Math.PI / 2, model: VehicleModel.JetSki },
+  { x: 92.4, z: -423 + BERTH_GAP + JET_SKI.halfLength, yaw: Math.PI, model: VehicleModel.JetSki },
 ];
 /**
  * The submarine's berth (sub.ts): along the jetty head's east face (x 97.5), port side to it, bow north, so the pilot
@@ -213,7 +214,7 @@ const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP
 
 const CORE_ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
 const ROADS: Road[] = [...CORE_ROADS, ...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS];
-const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS];
+const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS, ...ISLA_BUILDINGS];
 const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY, ...CROSSING_LANDS, ...CAY_LANDS, ...GLADES_LANDS, GLADE_DOCK];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */

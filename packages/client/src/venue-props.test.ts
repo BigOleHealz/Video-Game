@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY, Destruction } from '@game/shared';
-import { BARBER_CHAIR, CASH_REGISTER, GARAGE_CAR, GUN_MODELS, HOME_MODELS, HOME_MODEL_IDS, homeNear, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements } from './venue-props';
+import { BARBER_CHAIR, CASH_REGISTER, GARAGE_CAR, GUN_MODELS, HOME_MODELS, HOME_MODEL_IDS, homeNear, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements, YARD_TENDER } from './venue-props';
 import { furnitureOwners } from '@game/shared';
 import { homeModelled } from './kit/interior';
 
@@ -133,5 +133,13 @@ describe('venue props', () => {
     expect(cars.filter((c) => (c.y ?? 0) > 1).length).toBe(1);
     expect(cars.every((c) => (c.scale ?? 1) > 0.8 && (c.scale ?? 1) <= 1)).toBe(true);
     expect(venueModelPlacements(b).get(GARAGE_CAR)).toBeUndefined();
+  });
+  it('puts the inflatable tender on the boat-yard cradle, only where asked', () => {
+    const b = d.buildings.find((x) => x.id === 'lantern-service')!;
+    const boats = venueModelPlacements(b, { chairs: true, tills: true, pool: true, boats: true }).get(YARD_TENDER) ?? [];
+    expect(boats).toHaveLength(1);
+    expect(boats[0]!.y ?? 0).toBeGreaterThan(0.5);
+    expect(boats[0]!.scale ?? 1).toBeLessThanOrEqual(1.05);
+    expect(venueModelPlacements(b).get(YARD_TENDER)).toBeUndefined();
   });
 });
