@@ -477,6 +477,9 @@ interface Roost {
  * roof and the rest hanging in a clump from it. One instanced draw; the wings beat in the vertex shader (each vertex
  * turned about the body's long axis by how far out along the wing it is), folded for the hanging ones.
  */
+/** Wingspan (m). */
+const BAT_SPAN = 0.3;
+
 class Bats {
   readonly group = new THREE.Group();
   private mesh: THREE.InstancedMesh | null = null;
@@ -532,7 +535,9 @@ class Bats {
       const idx: number[] = [];
       for (const g of geoms) {
         const base = pos.length / 3;
-        pos.push(...(g.getAttribute('position').array as Float32Array));
+        // (Through getX: the pipeline stores positions quantized, so the raw array isn't metres.)
+        const at = g.getAttribute('position');
+        for (let i = 0; i < at.count; i++) pos.push(at.getX(i), at.getY(i), at.getZ(i));
         const index = g.index!.array;
         for (let i = 0; i < index.length; i++) idx.push(base + index[i]!);
         g.dispose();
@@ -544,7 +549,11 @@ class Bats {
       g.computeBoundingBox();
       const c = g.boundingBox!.getCenter(new THREE.Vector3());
       g.translate(-c.x, -c.y, -c.z);
-      const span = g.boundingBox!.max.x - c.x;
+      // A cave bat's wingspan, about 30 cm, whatever size the scan came in at.
+      const width = g.boundingBox!.max.x - g.boundingBox!.min.x;
+      g.scale(BAT_SPAN / width, BAT_SPAN / width, BAT_SPAN / width);
+      g.computeBoundingBox();
+      const span = BAT_SPAN / 2;
       const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.75, metalness: 0, side: THREE.DoubleSide });
       // Dark brown fur, the membranes a little lighter and thinner looking toward the tips.
       const out = abs(positionLocal.x).div(span);
@@ -701,6 +710,9 @@ class Guideline {
     const material = new THREE.MeshStandardNodeMaterial({ color: 0xe9e4d4, roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
     // (Kept readable a little way off in a dive light: the faint sheen of a nylon line.)
     material.emissiveNode = vec3(0.012, 0.011, 0.009).mul(smoothstep(12, 2, cameraPosition.sub(positionWorld).length()));
+    // Cut away right at the camera: a line passing a hand's breadth from the lens drew as a seam down the whole screen.
+    material.opacityNode = smoothstep(0.3, 0.7, cameraPosition.sub(positionWorld).length());
+    material.alphaTest = 0.5;
     const mesh = new THREE.Mesh(g, material);
     mesh.name = 'sunbreak guideline';
     mesh.castShadow = mesh.receiveShadow = false;

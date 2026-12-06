@@ -363,7 +363,7 @@ describe('deferShaderBuilds', () => {
   it('builds a deferred shader with the lights of the pass that met it, not the empty list between renders', async () => {
     const { r, seen, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);
-    builds.enable(SCENE);
+    builds.enable(SCENE as never);
     const node = lightsNode();
     const sun = { id: 1 };
     const torch = { id: 2 };

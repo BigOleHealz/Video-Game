@@ -149,7 +149,7 @@ function rollCell(i: number, k: number, ground: (x: number, z: number) => number
   const thin = g - c.roof;
   // Headroom left for anything hanging: long ones only against the walls of the wide rooms; elsewhere every tip
   // keeps clear of a walker's head.
-  const hangRoom = nearWall && room && p.wall > -1 ? height - 0.9 : p.wall > -0.5 ? height - 1.4 : height - WALK_HEAD;
+  const hangRoom = nearWall && room && p.wall > -1 ? height - 0.9 : p.wall > (room ? -0.5 : -0.3) ? height - 1.4 : height - WALK_HEAD;
 
   // --- From the roof.
   // Roots: where the rock overhead is thin (by the skylights and the ramps) tree roots come through and hang.
@@ -494,6 +494,9 @@ export function sunbreakGuideline(): readonly (readonly [number, number, number]
     const na = f.nodes[a]!;
     const nb = f.nodes[b]!;
     const len = Math.hypot(nb.x - na.x, nb.y - na.y, nb.z - na.z);
+    // Shafts that climb more than they run carry no line: one hanging straight up through a cavern or an air bell read
+    // as a scratch down the screen, and divers tie off at the foot of a climb instead.
+    if (Math.abs(nb.y - na.y) > 0.6 * len) continue;
     const steps = Math.max(2, Math.ceil(len / 3.5));
     const line: [number, number, number][] = [];
     for (let s = 0; s <= steps; s++) {

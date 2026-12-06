@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, bumpMap, float, min, mix, mx_noise_float, normalWorld, positionWorld, pow, smoothstep, step, vec2, vec3 } from 'three/tsl';
+import { abs, attribute, bumpMap, cameraPosition, float, min, mix, mx_noise_float, normalWorld, positionWorld, pow, smoothstep, step, vec2, vec3 } from 'three/tsl';
 import type { PalmCayTextures } from './palm-cay-look';
 import type { AssetLibrary } from './assets';
 import { SunbreakDetail, type SunbreakDetailMaterials } from './sunbreak-props-view';
@@ -137,6 +137,15 @@ export function sunbreakSkyNode(): THREE.Node<'float'> {
 }
 
 /**
+ * The head torch's spill: in the dark, a formation near the camera that the torch is behind (one hanging between the
+ * camera and the player) would draw pitch black against the lit wall. A real lamp's beam scatters off the walls round
+ * it; this gives what's within a few metres of the camera a faint glow of that, none where the sky lights the cave.
+ */
+function torchSpill(sky: THREE.Node<'float'>): THREE.Node<'float'> {
+  return smoothstep(12, 3, positionWorld.distance(cameraPosition)).mul(float(1).sub(sky)).mul(0.18);
+}
+
+/**
  * The calcite of the formations (stalactites, stalagmites, flowstone): cream to white, banded by its growth, wet and
  * glossy where water runs down it, and lit like the rock round it (its 'sky' term per instance).
  */
@@ -149,8 +158,11 @@ export function caveFormationMaterial(tex: PalmCayTextures, daylight: THREE.Unif
   // Growth rings round the formation, fine and uneven; and its tint: white calcite to honey where iron got in.
   const rings = mx_noise_float(vec3(at.x.mul(0.5), at.y.mul(9), at.z.mul(0.5))).mul(0.5).add(0.5);
   const tint = smoothstep(-0.4, 0.6, mx_noise_float(at.mul(0.35).add(13)));
-  const base = mix(vec3(0.66, 0.62, 0.54), vec3(0.55, 0.45, 0.33), tint.mul(0.7));
-  let color = base.mul(lum.mul(0.5).add(0.62)).mul(rings.mul(0.14).add(0.9));
+  const base = mix(vec3(0.52, 0.48, 0.41), vec3(0.47, 0.37, 0.26), tint.mul(0.8));
+  let color = base.mul(lum.mul(0.55).add(0.6)).mul(rings.mul(0.16).add(0.88));
+  // Mud and soot splashed up the lower part of whatever stands on the floor, and grime in the hollows.
+  const grime = smoothstep(WATER_LEVEL + 1.4, WATER_LEVEL + 0.2, at.y).mul(smoothstep(-0.2, 0.5, mx_noise_float(at.mul(1.4).add(29))));
+  color = mix(color, color.mul(vec3(0.42, 0.38, 0.33)), grime.mul(0.7));
   // Drowned formations wear the flooded level's dark coat.
   const drowned = smoothstep(WATER_LEVEL - 2.2, WATER_LEVEL - 3.2, at.y);
   color = mix(color, color.mul(vec3(0.5, 0.5, 0.47)), drowned);
@@ -160,8 +172,10 @@ export function caveFormationMaterial(tex: PalmCayTextures, daylight: THREE.Unif
   m.roughnessNode = float(0.62).sub(runs.mul(0.38)).add(drowned.mul(0.2));
   m.normalNode = bumpMap(lum.add(rings.mul(0.3)), float(0.6));
   const sky = sunbreakSkyNode();
-  m.aoNode = mix(float(0.06), float(1), sky);
-  m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(sky.mul(sky).mul(daylight).mul(0.25));
+  // (Less sky than the walls round it get: a formation stands out in the room, where the per-instance sky term reads
+  // brighter than the wall's, which is looked up a little way out from the rock.)
+  m.aoNode = mix(float(0.06), float(0.6), sky);
+  m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(sky.mul(sky).mul(daylight).mul(0.1)).add(color.mul(torchSpill(sky)));
   m.name = 'sunbreak formation';
   return m;
 }
@@ -177,7 +191,7 @@ export function caveCrystalMaterial(daylight: THREE.UniformNode<'float', number>
   m.roughnessNode = float(0.08).add(mx_noise_float(at.mul(9)).abs().mul(0.18));
   const sky = sunbreakSkyNode();
   m.aoNode = mix(float(0.1), float(1), sky);
-  m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(sky.mul(daylight).mul(0.35));
+  m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(sky.mul(daylight).mul(0.35)).add(color.mul(torchSpill(sky)));
   m.name = 'sunbreak calcite';
   return m;
 }
