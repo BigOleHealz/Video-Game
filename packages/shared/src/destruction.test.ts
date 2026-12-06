@@ -99,6 +99,23 @@ describe('Destruction', () => {
     expect(fallen).toEqual([ground[1]!.id]);
   });
 
+  it('drops a run of upper wall and parapet left hanging off one corner pillar (#955)', () => {
+    const d = new Destruction(MAINLAND);
+    const south = cafe.z + cafe.d / 2;
+    const front = d.chunks.filter((c) => c.building === 'cafe' && c.kind === 'wall' && Math.abs(c.z + c.hz - south) < 0.05);
+    const street = front.filter((c) => c.y - c.hy < 0.01).sort((a, b) => a.x - b.x);
+    const pillar = street[street.length - 1]!;
+    // The whole storefront goes except its east corner.
+    d.destroy(street.filter((c) => c !== pillar).map((c) => c.id));
+    expect(d.isAlive(pillar.id)).toBe(true);
+    // What's left of the front is tied in at a corner (the pillar, or the end wall round the corner), at most a panel
+    // out: nothing stays up across the middle of the front.
+    const left = front.filter((c) => d.isAlive(c.id));
+    const [west, east] = [cafe.x - cafe.w / 2, cafe.x + cafe.w / 2];
+    for (const c of left) expect(Math.min(c.x - west, east - c.x), `chunk ${c.id} at x ${c.x.toFixed(1)}`).toBeLessThan(4.5);
+    expect(left.length).toBeLessThan(front.length / 2);
+  });
+
   it('collapses everything once nothing touches the ground', () => {
     const d = new Destruction(MAINLAND);
     const ground = d.chunks.filter((c) => c.y - c.hy < 0.01).map((c) => c.id);

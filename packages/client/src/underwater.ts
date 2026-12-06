@@ -204,10 +204,10 @@ export class Underwater {
     if (this.group.visible) this.wall.update(camera.position.x, camera.position.z);
     // Built ahead of being seen (from the surface on the way out, too).
     this.arches.update(camera.position.x, camera.position.z);
-    // The caves only once under: their mouths are 19 m down in the wall, out of sight from the surface, so a boat or an
-    // aircraft passing over never pays for building or drawing them (a diver has the whole descent to build them in).
+    // The caves are drawn only once under: their mouths are 19 m down in the wall, out of sight from the surface. They
+    // build from near the water on the way (not from an aircraft passing over), so they're there when a diver arrives.
     this.caves.group.visible = depth > 0;
-    if (depth > 0) this.caves.update(camera.position.x, camera.position.z);
+    this.caves.update(camera.position.x, camera.position.y, camera.position.z);
     this.debris.update(camera.position.x, camera.position.z);
     this.vents.update(camera.position.x, camera.position.z);
     if (depth > 0) {
@@ -301,7 +301,7 @@ function bedGeometry(lands: readonly Land[]): THREE.BufferGeometry {
 }
 
 /** Sand, darkened under the sea grass in `cover` (a map over the plateau); bare where there is no cover map. */
-export function sandMaterial(cover: THREE.Texture | null): THREE.MeshStandardNodeMaterial {
+export function sandMaterial(cover: THREE.Texture | null, meadow: THREE.Node<"float"> | null = null): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   const p = positionWorld.xz;
   const { west, east, north, south } = SHELF_BOUNDS;
@@ -325,7 +325,9 @@ export function sandMaterial(cover: THREE.Texture | null): THREE.MeshStandardNod
   const sand = mix(clean, vec3(0.3, 0.31, 0.3), smoothstep(14, 45, depthBelow()).mul(0.6));
   // Under the meadows: dark with roots, detritus and the grass's own shade.
   const coverUv = vec2(p.x.sub(west).div(east - west), p.y.sub(north).div(south - north));
-  const grassBed = cover ? mix(sand, vec3(0.2, 0.22, 0.13), smoothstep(0.05, 0.7, texture(cover, coverUv).r)) : sand;
+  // (Or, outside the bay's cover map, a meadow share the caller works out: the keys' turtle grass, cays-view.ts.)
+  const grassShare = cover ? smoothstep(0.05, 0.7, texture(cover, coverUv).r) : meadow;
+  const grassBed = grassShare ? mix(sand, vec3(0.2, 0.22, 0.13), grassShare) : sand;
   // Patches of shell hash and coral rubble: coarse, pale and speckled, tens of metres apart.
   const hashAt = smoothstep(0.28, 0.45, mx_noise_float(vec2(p.x.mul(0.07).add(21), p.y.mul(0.07).sub(7))));
   const speckle = smoothstep(0.25, 0.6, mx_noise_float(vec2(p.x.mul(13), p.y.mul(13)))).mul(smoothstep(16, 3, positionWorld.sub(cameraPosition).length()));

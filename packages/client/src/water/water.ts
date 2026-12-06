@@ -262,6 +262,8 @@ const REFLECTION_WOBBLE = 0.6;
 const FAR_REFLECTION = [60, 250] as const;
 /** How much of the planar reflection gives way to the sky's image lighting where the chop is roughest. */
 const PLANAR_ROUGH_FADE = 0.6;
+/** The sea's roughness at full night (see BayWater.setNight). */
+const NIGHT_ROUGHNESS = 0.2;
 
 /**
  * A grid centred on the origin that is dense near the middle and coarse further out, with its
@@ -362,6 +364,8 @@ export class BayWater {
   private readonly surface: THREE.Mesh;
   private plain: THREE.MeshStandardNodeMaterial | null = null;
   private readonly offset = uniform(new THREE.Vector2());
+  /** 0 by day, 1 at full night (setNight): roughens the surface's sheen so the moon's path is a soft silver spread (#916). */
+  private readonly night = uniform(0);
   private readonly disposables: { dispose(): void }[] = [];
   private readonly grid: boolean;
   /** The buoy line round the pocket rooms' fenced-off water. */
@@ -541,7 +545,10 @@ export class BayWater {
     // as most of it is lost along the view at grazing angles); roughness is the square root of alpha.
     const alpha = float(BASE_ROUGHNESS ** 4).add(lost).sqrt();
     // Over the marsh's shallows, periphyton, floating litter and stems break the surface up: a duller, blurred sheen.
-    const rough = glade ? max(alpha.sqrt(), glade.x.mul(0.16)) : alpha.sqrt();
+    const smooth = glade ? max(alpha.sqrt(), glade.x.mul(0.16)) : alpha.sqrt();
+    // The moon isn't the sun: its path on the sea is a soft silvery spread, not a blown-out white strip as bright as
+    // midday's. A rougher sheen at night spreads its one directional light (a peak about 1/alpha^2 as bright).
+    const rough = max(smooth, this.night.mul(NIGHT_ROUGHNESS));
     material.roughnessNode = mix(rough, float(0.75), foam);
 
     // Flat water needs no vertices but the corners.
@@ -641,6 +648,11 @@ export class BayWater {
    * Keeps the surface centred under the camera, in whole steps so vertices don't swim: the tessellated grid, and Low's
    * single quad too, so its edge stays FAR_WATER off wherever the sea takes you.
    */
+  /** How dark it is (world.night, 0..1), for the moonlit sheen. */
+  setNight(night: number): void {
+    this.night.value = night;
+  }
+
   update(camera: THREE.Camera): void {
     this.buoys.update(camera.position.x, camera.position.z);
     const step = 2;
