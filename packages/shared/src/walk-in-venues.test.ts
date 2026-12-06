@@ -169,3 +169,14 @@ describe('bank offices and lobbies by tenant', () => {
     }
   });
 });
+
+describe('houses', () => {
+  it('have house fronts: a door and house windows, no shop glass or awnings (visual sweep, #854)', () => {
+    for (const b of CITY.buildings.filter((x) => x.kind === 'house')) {
+      const pieces = new Set(planBuilding(b, CITY).map((q) => q.piece));
+      for (const shop of ['ground-storefront', 'ground-storefront-door', 'ground-storefront-door-open', 'awning']) expect(pieces.has(shop), `${b.id} ${shop}`).toBe(false);
+      expect(pieces.has('ground-window-house'), b.id).toBe(true);
+      expect(pieces.has('ground-door-open'), b.id).toBe(true);
+    }
+  });
+});

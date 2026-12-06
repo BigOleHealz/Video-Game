@@ -14,7 +14,7 @@ export const PARAPET = 1.2;
 const MIN_FLOOR = 3.1;
 const MAX_FLOOR = 3.9;
 
-export type Style = 'cafe' | 'deco' | 'balcony' | 'glass' | 'shops' | 'hotel' | 'bank' | 'club' | 'casino' | 'garage';
+export type Style = 'cafe' | 'deco' | 'balcony' | 'glass' | 'shops' | 'hotel' | 'bank' | 'club' | 'casino' | 'garage' | 'house';
 
 export interface Placement {
   piece: string;
@@ -78,6 +78,9 @@ export function styleFor(b: Footprint): Style {
       return 'shops';
     case 'apartments':
       return 'balcony';
+    case 'house':
+      // A home, not a shop: a front door between punched windows, no storefront glass or awnings.
+      return 'house';
     case 'hero':
       // One hero tower is a Deco hotel, the rest are glass; the hotel is the one with a name that says so. On
       // Lantern Point, Palazzo Mare is limestone with bronze trim and Casa Luma (with its wings) modern glass, until
@@ -237,7 +240,7 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
       let piece: string;
       let shade: 'awning' | 'canopy' | undefined;
       if (!side.street) {
-        piece = style === 'garage' && i % 2 === 0 ? 'ground-garage-door' : i % 2 ? 'ground-window' : 'ground-wall';
+        piece = style === 'garage' && i % 2 === 0 ? 'ground-garage-door' : i % 2 ? (style === 'house' ? 'ground-window-house' : 'ground-window') : 'ground-wall';
       } else {
         switch (style) {
           case 'cafe':
@@ -272,6 +275,10 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
             break;
           case 'garage':
             piece = i === 0 ? 'ground-storefront-door' : i === 1 ? 'ground-storefront' : 'ground-garage-door';
+            break;
+          case 'house':
+            // A home's front: the front door in the middle, house windows either side.
+            piece = i === mid ? 'ground-door' : 'ground-window-house';
             break;
           default:
             piece = i === mid ? 'ground-door' : 'ground-window';
