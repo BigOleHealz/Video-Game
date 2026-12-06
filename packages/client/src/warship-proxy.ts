@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { cameraPosition, color, float, mix, modelWorldMatrix, positionGeometry, smoothstep, uniform, vec4 } from 'three/tsl';
 import { WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { squeezePastFar } from './far-layers';
-import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
+import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 
 /**
  * The destroyer seen from far off: a few hundred flat-shaded triangles in her shape (hull, bridge, mast, funnels,
@@ -26,7 +26,7 @@ export class WarshipProxy {
     squeezePastFar(this.material, positionGeometry, true);
     // The skyline's aerial perspective, from the true distance (before the squeeze), as the far shore and the highway.
     const world = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz;
-    const amount = float(0.04).add(smoothstep(float(250), float(3000), world.sub(cameraPosition).length()).mul(0.62));
+    const amount = float(0.04).add(smoothstep(float(AERIAL_NEAR), float(AERIAL_FAR), world.sub(cameraPosition).length()).mul(AERIAL_MAX));
     this.material.colorNode = mix(color(0x7d848b), this.haze, amount);
     this.material.emissiveNode = this.haze.mul(amount).mul(0.35);
     this.material.name = 'warship-far';

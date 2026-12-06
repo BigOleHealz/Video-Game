@@ -163,10 +163,33 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
 }
 
 
-const SCRUB_MODEL = 'cays/scrub-cards';
+/**
+ * The scrub cards' material: alpha-tested over the atlas (the loader's MASK material didn't cut the cards' clear parts),
+ * each card fading as it turns edge-on and lit as one mass. Shared with Isla Larga's sea grape (isla-dressing-view.ts).
+ */
+export function scrubCardMaterial(map: THREE.Texture | null, name: string): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+  m.name = name;
+  if (map) {
+    // A card fades out (its leaves thinning under the alpha test) as it turns edge-on to the camera: the uprights
+    // from above, the flat top card from the side, so no card's straight edge shows.
+    const facing = abs(normalViewGeometry.dot(positionViewDirection));
+    m.opacityNode = texture(map, uv()).a.mul(smoothstep(0.12, 0.45, facing));
+    // The shadow pass cuts the leaves by the atlas's own alpha (not the view fade, which follows the light's camera),
+    // so each card casts its leaves' shadow and never its whole square.
+    m.maskShadowNode = texture(map, uv()).a.greaterThan(0.5);
+  }
+  // Lit as one mass from above and toward the viewer (the bake has the shade inside and under the bush): a card's
+  // own normal swung its leaves from sunlit to sky-blue shadow as it turned, and straight up they caught the sky's
+  // glancing reflection and went grey.
+  m.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.mul(0.65).add(positionViewDirection.mul(0.75)).normalize();
+  return m;
+}
+
+export const SCRUB_MODEL = 'cays/scrub-cards';
 /** Tints over the baked thickets: fresh green, and dry olive and straw. */
-const GREEN = new THREE.Color(1.12, 1.16, 0.86);
-const DRY = new THREE.Color(1.3, 1.12, 0.76);
+export const SCRUB_GREEN = new THREE.Color(1.12, 1.16, 0.86);
+export const SCRUB_DRY = new THREE.Color(1.3, 1.12, 0.76);
 
 interface PalmPart {
   mesh: THREE.InstancedMesh;
@@ -312,22 +335,7 @@ export class CayFlora {
     if (!kinds.length) return;
     // Our own alpha-tested material over the atlas (the loader's MASK material didn't cut the cards' clear parts).
     if (!this.scrubMat) {
-      const map = (kinds[0]!.material as THREE.MeshStandardMaterial).map;
-      this.scrubMat = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
-      this.scrubMat.name = 'cay-scrub';
-      if (map) {
-        // A card fades out (its leaves thinning under the alpha test) as it turns edge-on to the camera: the uprights
-        // from above, the flat top card from the side, so no card's straight edge shows.
-        const facing = abs(normalViewGeometry.dot(positionViewDirection));
-        this.scrubMat.opacityNode = texture(map, uv()).a.mul(smoothstep(0.12, 0.45, facing));
-        // The shadow pass cuts the leaves by the atlas's own alpha (not the view fade, which follows the light's camera),
-        // so each card casts its leaves' shadow and never its whole square.
-        this.scrubMat.maskShadowNode = texture(map, uv()).a.greaterThan(0.5);
-      }
-      // Lit as one mass from above and toward the viewer (the bake has the shade inside and under the bush): a card's
-      // own normal swung its leaves from sunlit to sky-blue shadow as it turned, and straight up they caught the sky's
-      // glancing reflection and went grey.
-      this.scrubMat.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.mul(0.65).add(positionViewDirection.mul(0.75)).normalize();
+      this.scrubMat = scrubCardMaterial((kinds[0]!.material as THREE.MeshStandardMaterial).map, 'cay-scrub');
       this.mine.push(this.scrubMat);
     }
     const colour = new THREE.Color();
@@ -341,7 +349,7 @@ export class CayFlora {
         // On a bare, wind-scoured key the thickets are pruned low and wide by the salt wind.
         const squat = c.barren ? 0.76 : 1;
         inst.setMatrixAt(i, this.scratch.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(p.scale * (2 - squat), p.scale * squat, p.scale * (2 - squat))).multiply(src.matrixWorld));
-        inst.setColorAt(i, colour.copy(GREEN).lerp(DRY, p.tint));
+        inst.setColorAt(i, colour.copy(SCRUB_GREEN).lerp(SCRUB_DRY, p.tint));
       });
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
