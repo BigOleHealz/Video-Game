@@ -264,7 +264,10 @@ export class Skyline {
     // through AgX (0x26608a, 0xc6dbea, 0xf2f6f7 by day; 0x01040a, 0x131724, 0x343243 by night) and divided by the
     // exposure, which then puts them back on screen as measured. Drawn untone-mapped they went grey through Medium's post.
     const seaView = positionGeometry.sub(cameraPosition).normalize();
-    const seaGlance = float(1).sub(abs(seaView.y)).pow(10);
+    // A Schlick-like Fresnel (water's F0 0.02, a power of 6 rather than 5 for the surface's roughness), measured against
+    // the real water where it ends from 400-450 m up: the old (1 - y)^10 matched from the shore but left the apron a
+    // darker blue than the water in front of it from the air, a straight seam across the sea from a helicopter or jet.
+    const seaGlance = float(0.02).add(float(1).sub(abs(seaView.y)).pow(6).mul(0.98));
     const day = float(1).sub(this.night);
     const seaDeep = mix(vec3(0.00229, 0.00394, 0.00686), vec3(0.01433, 0.07884, 0.20434), day);
     const seaSky = mix(vec3(0.0106, 0.01162, 0.01953), vec3(0.7119, 1.5547, 2.78524), day);
