@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, cos, float, mix, normalWorld, positionLocal, sin, texture, time, uv, vec3, vertexColor } from 'three/tsl';
+import { attribute, cos, float, mix, normalWorld, positionLocal, sin, smoothstep, texture, time, uv, vec3, vertexColor } from 'three/tsl';
 import { CoralKind, CORAL_KINDS, REEF_SITES, reefPieces, seabedY, treasureSpots, WATER_LEVEL, waterClarity, WRECKS, type Land, type ReefPiece } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from './water-light';
@@ -250,7 +250,11 @@ export function scanMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStan
   // The scans were shot by ambient light under water, so they're already blue: give back some of the warm colour a
   // diver's eye (and the game's own water tint) takes out, and a little saturation.
   const grey = base.dot(vec3(0.3, 0.55, 0.15));
-  const restored = mix(vec3(grey), base, 1.35).mul(vec3(1.3, 1.02, 0.82)).max(0);
+  const warmed = mix(vec3(grey), base, 1.35).mul(vec3(1.3, 1.02, 0.82)).max(0);
+  // Texels the scan's water left blue-grey (bluer than red: few reef corals are) go to the tan and gold of living coral
+  // at the same lightness; the sea's own blue comes back from throughWater, by depth, as for everything else.
+  const cast = smoothstep(0.0, 0.12, base.z.sub(base.x));
+  const restored = mix(warmed, vec3(grey).mul(vec3(1.32, 1.04, 0.66)), cast.mul(0.75));
   m.colorNode = throughWater(restored);
   m.emissiveNode = causticLight(0.9).mul(restored).mul(normalWorld.y.max(0));
   return m;

@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { poolWallColor } from './cays-pools';
 import type { Node } from 'three/webgpu';
 import { attribute, cameraPosition, float, mix, mx_noise_float, normalMap, positionWorld, smoothstep, texture, vec2, vec3 } from 'three/tsl';
 import { WATER_LEVEL, type CayPool } from '@game/shared';
@@ -95,9 +96,16 @@ export function turtleGroundMaterial(
   // Dark olive and brown weed over most of the floor, pale coral grit and shell showing through in patches.
   const weed = mix(mix(vec3(0.025, 0.035, 0.016), vec3(0.09, 0.075, 0.035), smoothstep(-0.2, 0.5, n2)), vec3(0.3, 0.25, 0.17), smoothstep(0.15, 0.4, n1.add(lum.sub(0.2)))).mul(lum.mul(2).add(0.6));
   col = mix(col, weed, floor);
+  col = poolWallColor(col, (uv) => texture(placeholders.rock, uv).rgb, pools);
   wet = wet.max(band.mul(0.9));
   // Wet rock darkens far more than it shines (a glossy rim glared under the night sky).
   col = col.mul(mix(float(1), float(0.55), wet));
+  // Under the water the ground's last cells (those reaching over the waterline) meet the seabed's own sand mesh along the
+  // field's staircase (cays-view.ts groundBuild): the beach turns to the seabed's sand there, as Palm Cay's does, or the
+  // join shows as pale saw teeth along the lee beach from the air.
+  // (The rock too: Turtle Rocks' shore drops a metre or more within one cell, so its rock cells reach well under.)
+  const submerged = smoothstep(WATER_LEVEL - 0.02, WATER_LEVEL - 0.45, positionWorld.y);
+  col = mix(col, vec3(0.43, 0.4, 0.31), submerged);
 
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   m.colorNode = col;
