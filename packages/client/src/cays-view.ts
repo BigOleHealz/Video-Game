@@ -14,6 +14,7 @@ import { caveRockMaterial, SunbreakView } from './cays-cave';
 import { PalmCayTextures } from './palm-cay-look';
 import { palmGroundMaterial } from './palm-cay-ground';
 import { CayStones } from './cays-stones';
+import { bankY, inSpurGround, SpurGround, spurGroundKey } from './reef/spur-ground';
 import { CayBattery } from './cays-battery';
 import { gritTrailMaterial, turtleGroundMaterial, type IronshoreMaps } from './turtle-ground';
 import { addMudShare, MangroveKeyView, mudBed } from './mangrove-key-view';
@@ -312,18 +313,18 @@ export function bankGeometry(lands: readonly Land[], fields: readonly IsleField[
   const nj = Math.ceil((b.south - b.north) / step) + 1;
   const pos = new Float32Array(ni * nj * 3);
   // Under a key's own ground (its seabed skirt reaches BEACH_REACH out), the bank is let down a little, out of its way.
-  const covered = (x: number, z: number) => fields.some((f) => isleFieldAt(f, x, z) !== undefined);
   for (let i = 0; i < ni; i++) {
     for (let j = 0; j < nj; j++) {
       const [x, z] = [b.west + i * step, b.north + j * step];
       const k = (i * nj + j) * 3;
       pos[k] = x;
-      pos[k + 1] = Math.min(seabedY(lands, x, z), WATER_LEVEL - 1.2) - (covered(x, z) ? 0.35 : 0);
+      pos[k + 1] = bankY(lands, fields, x, z);
       pos[k + 2] = z;
     }
   }
   const open: number[] = [];
   const under: number[][] = fields.map(() => []);
+  const spurKey = spurGroundKey(fields);
   // Which key's skirt a grid point is well inside (its ground, or its skirt's sand, is there instead), or -1.
   const inside = (i: number, j: number) => {
     const k = (i * nj + j) * 3;
@@ -340,7 +341,9 @@ export function bankGeometry(lands: readonly Land[], fields: readonly IsleField[
       const d = i * nj + j + 1;
       const key = inside(i, j);
       const covered = key >= 0 && inside(i + 1, j) === key && inside(i, j + 1) === key && inside(i + 1, j + 1) === key;
-      (covered ? under[key]! : open).push(a, d, c, a, c, bb);
+      // Turtle Rocks' reef draws its own fine ground (reef/spur-ground.ts) with the key's near ground.
+      const reef = spurKey >= 0 && inSpurGround(step, pos[a * 3]!, pos[a * 3 + 2]!);
+      (reef ? under[spurKey]! : covered ? under[key]! : open).push(a, d, c, a, c, bb);
     }
   }
   const part = (index: number[]) => {
@@ -518,6 +521,10 @@ export class CaysView {
   private readonly ironHeld: THREE.Texture[] = [];
   /** Turtle Rocks' shore outcrops and boulders (cays-stones.ts). */
   private readonly stones: CayStones;
+  /** Turtle Rocks' spur-and-groove reef ground (reef/spur-ground.ts), built with the key's near ground. */
+  private spurGround: SpurGround | null = null;
+  private readonly lands: readonly Land[];
+  private readonly fields: IsleField[] = [];
   /** Turtle Rocks' coastal battery and its guns (cays-battery.ts). */
   readonly battery: CayBattery;
   private readonly trail: THREE.MeshStandardNodeMaterial;
@@ -538,6 +545,7 @@ export class CaysView {
     private readonly tier: 'low' | 'medium' | 'high',
     private readonly assets: AssetLibrary | null = null,
   ) {
+    this.lands = lands;
     this.group.name = 'cays';
     this.farGroup.name = 'cays-far';
     this.group.add(this.farGroup);
@@ -580,7 +588,7 @@ export class CaysView {
     this.far.name = 'cay-far';
     this.materials.push(this.ground, this.mangroveGround, this.palmGround, this.trail, this.gritTrail, this.seabed, this.far);
 
-    const fields: IsleField[] = [];
+    const fields = this.fields;
     for (const def of CAYS) {
       const land = lands.find((l) => l.name === def.name && l.relief);
       if (!land) continue;
@@ -707,6 +715,8 @@ export class CaysView {
     if (k.def.id === TURTLE_ROCKS.id) {
       this.stones.build(k.near);
       this.battery.build(k.near);
+      this.spurGround = new SpurGround(this.lands, this.fields, BANK_STEP[this.tier], this.tier, this.seabed, this.assets);
+      k.near.add(this.spurGround.mesh);
     }
     const marks = new CayLandingView(k.def, k.field, this.landingMats);
     marks.build(k.near, this.assets);
@@ -780,6 +790,7 @@ export class CaysView {
     }
     // The bank is only ever seen through the water: from below, or through it on the tiers that look through.
     this.bank.visible = bank && (submerged || this.tier !== 'low');
+    if (this.spurGround) this.spurGround.mesh.visible = this.bank.visible;
     this.flora.update(this.eye.set(cameraX, 0, cameraZ));
     if (camera) this.mangrove?.update(camera);
     if (camera && this.battery.group.parent?.visible) this.battery.update(camera);
@@ -806,6 +817,7 @@ export class CaysView {
     this.disposed = true;
     this.flora.dispose();
     this.stones.dispose();
+    this.spurGround?.dispose();
     this.battery.dispose();
     for (const t of this.ironHeld) this.assets?.releaseTexture(t);
     this.mangrove?.dispose();

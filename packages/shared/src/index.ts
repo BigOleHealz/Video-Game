@@ -43,6 +43,7 @@ export * from './world/sunbreak';
 export * from './world/sunbreak-flood';
 export * from './world/sunbreak-props';
 export * from './world/cay-bank';
+export * from './world/spur-groove';
 export * from './world/glades-bank';
 export * from './world/glades-data';
 export * from './world/glades';

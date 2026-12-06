@@ -1,6 +1,6 @@
 import { createRng } from '../rng';
-import { REEF_SITES, reefSpurs, SPUR_RISE } from '../reefs';
 import { cayBankY } from './cay-bank';
+import { spurSection, TURTLE_REEF, TURTLE_SPURS } from './spur-groove';
 import { batteryOutside } from './turtle-battery';
 import { isleField, isleFieldAt } from '../viaduct-physics';
 import { WATER_LEVEL } from '../water';
@@ -187,9 +187,9 @@ export function turtleStoneBoxes(): StoneBox[] {
 }
 
 /**
- * The snorkel reef's spurs (reefs.ts, Turtle Rocks reef `spurs`): each a line of the jagged beach rock and broken
- * blocks laid end to end on the sand, standing about SPUR_RISE over it, for the corals to crown. Drawn only (a swimmer
- * passes over them; nothing here is deep enough to walk).
+ * Loose lumps on the snorkel reef (world/spur-groove.ts): broken-off blocks of framework and boulders lying at the foot
+ * of the spurs' flanks and out in the grooves, half buried in the sand and crusted over. The spurs themselves are the
+ * seabed's relief, not stones. Drawn only (a swimmer passes over them; nothing here is deep enough to walk).
  */
 export function turtleReefStones(): readonly Stone[] {
   let s = REEF_STONES.get(TURTLE_ROCKS);
@@ -199,24 +199,25 @@ export function turtleReefStones(): readonly Stone[] {
 const REEF_STONES = new WeakMap<CayDef, readonly Stone[]>();
 
 function planReefStones(): Stone[] {
-  const site = REEF_SITES.find((r) => r.spurs && r.snorkel)!;
   const rng = createRng(0x5b0e);
   const out: Stone[] = [];
-  for (const sp of reefSpurs(site)) {
+  for (const sp of TURTLE_SPURS) {
     const [ex, ez] = [sp.b[0] - sp.a[0], sp.b[1] - sp.a[1]];
     const len = Math.hypot(ex, ez);
-    const along = Math.atan2(ex, ez);
-    for (let d = 0; d < len; d += 2.8 + rng.next() * 1.4) {
-      const side = (rng.next() - 0.5) * 1.4;
-      const [x, z] = [sp.a[0] + (ex / len) * d + (ez / len) * side, sp.a[1] + (ez / len) * d - (ex / len) * side];
-      // The broken blocks lying along the spur make its ridge, with rounder boulders between (the jagged beach rock's
-      // sharp facets read as low-poly under water, so it stays on the shore).
-      const blocks = rng.next() < 0.7;
-      const kind = blocks ? StoneKind.Blocks : StoneKind.Boulder;
-      const scale = blocks ? 1.3 + rng.next() * 0.7 : 1.6 + rng.next() * 0.8;
-      // Sunk so its top stands about SPUR_RISE over the sand.
-      const top = STONE_SIZE[kind]!.h * scale;
-      out.push({ kind, x, z, y: cayBankY(x, z) + SPUR_RISE * (0.85 + rng.next() * 0.3) - top, yaw: along + (blocks ? Math.PI / 2 : 0) + (rng.next() - 0.5) * 0.6, scale, shore: false });
+    const [dx, dz] = [ex / len, ez / len];
+    for (let d = rng.next() * 4; d < len; d += 4.2 + rng.next() * 3.5) {
+      const sec = spurSection(sp, d);
+      // At the foot of a flank (fallen off it), or out in the groove.
+      const side = rng.next() < 0.5 ? -1 : 1;
+      const w = side * (rng.next() < 0.65 ? sec.half * (0.95 + rng.next() * 0.35) : TURTLE_REEF.spurs.gap * (0.35 + rng.next() * 0.25));
+      const [x, z] = [sec.x - dz * w, sec.z + dx * w];
+      const roll = rng.next();
+      // Never the jagged beach rock (its sharp facets read as low-poly under water).
+      const kind = roll < 0.45 ? StoneKind.Boulder : roll < 0.75 ? StoneKind.Pitted : StoneKind.Blocks;
+      const scale = kind === StoneKind.Blocks ? 0.7 + rng.next() * 0.4 : 1.1 + rng.next() * 0.9;
+      const h = STONE_SIZE[kind]!.h * scale;
+      // Half buried: a third to two thirds of it under the sand.
+      out.push({ kind, x, z, y: cayBankY(x, z) - h * (0.35 + rng.next() * 0.3), yaw: rng.next() * Math.PI * 2, scale, shore: false });
     }
   }
   return out;

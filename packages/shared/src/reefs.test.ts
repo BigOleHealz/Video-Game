@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { treasureSpots } from './reef';
-import { CoralKind, REEF_SITES, reefPieces, reefSpurs, SPUR_RISE, spurRise, waterClarity, WRECKS } from './reefs';
+import { CoralKind, REEF_SITES, reefPieces, reefSpurs, SPUR_PIECE_SINK, spurRise, waterClarity, WRECKS } from './reefs';
+import { SPUR_RISE } from './world/spur-groove';
 import { onLandOrWall, seabedY, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 import { CAY_ISLES } from './world/cays';
@@ -19,10 +20,10 @@ describe('reef placement', () => {
     expect(pieces.length).toBeGreaterThan(250);
     for (const p of pieces) {
       expect(onLandOrWall(CITY.lands, p.x, p.z, 3), `${p.x},${p.z}`).toBe(false);
-      // On the bed, or on top of a spur's rock on a spur-and-groove reef (Turtle Rocks').
+      // On the bed (a spur-and-groove reef's spurs are the bed's own relief there, and its pieces are let into it a little).
       const floor = seabedY(CITY.lands, p.x, p.z);
       expect(WATER_LEVEL - floor).toBeGreaterThanOrEqual(2);
-      expect(p.y).toBeCloseTo(floor + spurRise(reefSpurs(REEF_SITES[p.site]!), p.x, p.z) * 0.85, 6);
+      expect(p.y).toBeCloseTo(REEF_SITES[p.site]!.spurs ? floor - SPUR_PIECE_SINK : floor, 6);
     }
   });
 
