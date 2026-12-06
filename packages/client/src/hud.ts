@@ -4,7 +4,7 @@ import { control } from './input-hints';
 import { FUEL_FULL, knots, LOW_FUEL, MAX_HEALTH, TELEGRAPH_NAMES, MAX_STARS, STARTING_WEAPONS, weaponBit, WEAPONS, type WantedView } from '@game/shared';
 
 const CSS = `
-.hud{position:fixed;inset:0;pointer-events:none;z-index:5;font:600 14px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.hud{position:fixed;inset:0;pointer-events:none;z-index:5;font:600 14px system-ui,sans-serif;color:#fff;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35)}
 .hud-cross{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px}
 .hud-cross i{position:absolute;background:rgba(255,255,255,.9);box-shadow:0 0 2px rgba(0,0,0,.8)}
 .hud-cross i:nth-child(1){left:10px;top:0;width:2px;height:7px}.hud-cross i:nth-child(2){left:10px;bottom:0;width:2px;height:7px}
@@ -25,7 +25,7 @@ const CSS = `
 .hud-scuba{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 48px);width:180px;display:none;font:600 10px/1 system-ui,sans-serif;letter-spacing:.08em;color:#d8f6ff;text-shadow:0 1px 2px #000}
 .hud-scuba span{display:block;margin-bottom:3px}.hud-scuba b{display:block;height:6px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden}.hud-scuba i{display:block;height:100%;background:#f2d25a}
 .hud-scuba.low i{background:#ff5a3a;animation:hud-blink .5s steps(2) infinite}.hud-scuba.low span{color:#ffb4a0}.hud-air.low b{background:#ff8a2a;animation:hud-blink .5s steps(2) infinite}
-.hud-scooter{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 74px);width:180px;font:700 10px system-ui,sans-serif;letter-spacing:.08em;color:#ffd84a;text-shadow:0 1px 2px rgba(0,0,0,.7);display:none}
+.hud-scooter{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 94px);width:180px;font:700 10px system-ui,sans-serif;letter-spacing:.08em;color:#ffd84a;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35);display:none}
 .hud-scooter i{display:block;height:5px;margin-top:2px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden}.hud-scooter b{display:block;height:100%;background:#ffd84a}.hud-scooter.low b{background:#ff8a2a}
 .hud-deep{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 30%,rgba(20,90,95,0),rgba(3,28,34,.55));opacity:0;transition:opacity .25s}
 .hud-fuel{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 48px);font-size:12px;letter-spacing:.06em;display:none}
@@ -36,16 +36,16 @@ const CSS = `
 .hud-hurt.on{opacity:1;transition:none}
 .hud-dead{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(40,0,0,.35);font-size:28px;letter-spacing:.08em}
 .hud-dead.on{display:flex}
-.hud-cash{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 14px);font-size:22px;letter-spacing:.03em;color:#9fe0a0;font-variant-numeric:tabular-nums}
+.hud-cash{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 14px);font-size:22px;letter-spacing:.03em;color:#8fe592;font-variant-numeric:tabular-nums}
 .hud-cash i{position:absolute;right:0;top:26px;font-style:normal;font-size:15px;opacity:0;transition:opacity .9s,transform .9s}
 .hud-cash i.on{opacity:1;transform:translateY(-4px);transition:none}.hud-cash i.minus{color:#ff8a7a}
-.hud-wanted{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 48px);text-align:right;font-size:12px;letter-spacing:.06em}
+.hud-wanted{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 48px);text-align:right;font-size:12px;font-weight:700;letter-spacing:.06em}
 .hud-wanted .stars{font-size:26px;letter-spacing:2px;color:rgba(255,255,255,.28)}.hud-wanted .stars b{color:#fff;font-weight:inherit}
 .hud-wanted.pursuit .stars b{color:#ffd23a;animation:hud-blink .5s steps(2) infinite}
 @keyframes hud-blink{50%{color:#4aa3ff}}
-.hud-wanted.off{opacity:.55}
+.hud-wanted.off{color:rgba(255,255,255,.82)}
 .hud-slots{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 72px);display:flex;gap:6px;font-size:10px;letter-spacing:.05em}
-.hud-slots span{padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.35);color:rgba(255,255,255,.6)}.hud-slots span.on{background:rgba(255,255,255,.85);color:#111;text-shadow:none}.hud-slots span.hint{background:none;padding-left:0}
+.hud-slots span{padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.45);color:rgba(255,255,255,.8)}.hud-slots span.on{background:rgba(255,255,255,.85);color:#111;text-shadow:none}.hud-slots span.hint{background:none;padding-left:0;color:rgba(255,255,255,.85)}
 .hud-toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-size:15px;letter-spacing:.1em;opacity:0;transition:opacity .6s}.hud-toast.on{opacity:1;transition:none}
 .hud-scope{position:absolute;inset:0;display:none;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 33vmin,rgba(0,0,0,.6) 33.4vmin,#000 34.5vmin)}
 .hud-scope.on{display:block}
@@ -73,11 +73,11 @@ const CSS = `
 .hud-tank{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 70px);font-size:13px;letter-spacing:.06em;display:none}
 .hud-tank b{display:block;width:120px;height:4px;margin-top:4px;background:rgba(255,255,255,.2)}.hud-tank b i{display:block;height:100%;background:#fff}
 .hud-tank small{display:block;opacity:.7;font-size:11px;margin-top:3px}
-.hud-mortar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
-.hud-c4{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:12px;letter-spacing:.08em;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.hud-mortar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35)}
+.hud-c4{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:12px;letter-spacing:.08em;display:none;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35)}
 .hud-mortar small{display:block;opacity:.7;font-size:11px;margin-top:3px}
 .hud-mortar.warn span{color:#ff4a3a;font-weight:600}
-.hud-himars{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.hud-himars{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35)}
 .hud-himars b{display:block;width:160px;height:4px;margin:5px auto 0;background:rgba(255,255,255,.2)}.hud-himars b i{display:block;height:100%;background:#fff}
 .hud-himars small{display:block;opacity:.7;font-size:11px;margin-top:4px}
 @media (pointer:coarse){.hud-slots{display:none}.hud-stick{display:none!important}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-scuba{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-scooter{bottom:calc(env(safe-area-inset-bottom) + 186px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{left:44%;transform:translateX(-50%);text-align:center;white-space:nowrap;bottom:calc(env(safe-area-inset-bottom) + 20px);font-size:11px}.hud-ammo span{font-size:18px}.hud-health{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 12px)}.hud-armor{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 6px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 52px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
 import { CAY_ISLES, CAYS, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
 import { coverAt } from './cays-view';
-import { floraPlan } from './cays-flora';
+import { CayFlora, floraPlan } from './cays-flora';
 
 const segDist = (pts: readonly (readonly [number, number])[], x: number, z: number) => {
   let best = Infinity;
@@ -53,5 +54,23 @@ describe("the keys' flora", () => {
     expect(palm!.plan.palms.length).toBeGreaterThan(40);
     // Turtle Rocks' few palms are its hand-placed ones (where the physics has their trunks).
     expect(turtle!.plan.palms.map((p) => [p.x, p.z])).toEqual(turtle!.c.palms!.map((p) => [p.x, p.z]));
+  });
+
+  it('casts no sun shadow from the scrub cards, only their soft contact shade (#911: whole cards stamped dark squares)', () => {
+    const { c, plan } = plans[0]!;
+    const flora = new CayFlora(null, 'medium');
+    const scene = new THREE.Group();
+    for (const name of ['scrub-a', 'scrub-b', 'scrub-c', 'scrub-d']) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: new THREE.Texture() }));
+      mesh.name = name;
+      scene.add(mesh);
+    }
+    const group = new THREE.Group();
+    (flora as unknown as { plantScrub(c: unknown, p: unknown, g: unknown, into: THREE.Group): void }).plantScrub(c, plan, { scene }, group);
+    const cards = group.children.filter((o) => /scrub-\d$/.test(o.name)) as THREE.Mesh[];
+    expect(cards.length).toBe(4);
+    for (const m of cards) expect(m.castShadow).toBe(false);
+    expect(group.children.some((o) => /scrub-blobs$/.test(o.name))).toBe(true);
+    flora.dispose();
   });
 });

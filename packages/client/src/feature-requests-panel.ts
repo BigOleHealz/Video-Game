@@ -49,8 +49,8 @@ const CSS = `.frq{position:fixed;inset:0;z-index:40;background:rgba(5,7,9,.9);ov
 .frq-terms input{margin-top:3px;width:18px;height:18px;flex:none}`;
 
 const GOOD = new Set(['shipped', 'built', 'building', 'queued']);
-const WAIT = new Set(['awaiting_payment', 'review', 'submitted', 'triaging']);
-const CANCELLABLE = new Set(['submitted', 'triaging', 'review', 'awaiting_payment']);
+const WAIT = new Set(['awaiting_payment', 'review', 'submitted', 'triaging', 'voting', 'pending_veto']);
+const CANCELLABLE = new Set(['submitted', 'triaging', 'review', 'voting', 'awaiting_payment']);
 const POLL_MS = 10_000;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -73,13 +73,16 @@ export function costLine(list: Pick<FrPlayerList, 'freeLeft' | 'freePerMonth' | 
 export function statusDetail(r: FrPlayerView, paidOpen: boolean): string {
   switch (r.status) {
     case 'awaiting_payment': return r.priceCents === null ? '' : paidOpen ? `Approved for ${frPrice(r.priceCents)}. It’s built once you pay.` : `Approved for ${frPrice(r.priceCents)}. Payments open soon.`;
-    case 'queued': return r.free ? 'Approved, free. Waiting for a build slot.' : 'Paid. Waiting for a build slot.';
+    case 'queued': return r.free ? 'Approved, free. Waiting for a build slot.' : r.paid ? 'Paid. Waiting for a build slot.' : 'Approved. Waiting for a build slot.';
+    case 'pending_veto': return `Won the vote with ${r.votes} ${r.votes === 1 ? 'vote' : 'votes'}. It builds once the owner has had a day to look.`;
     case 'building': return 'Claude is building it now.';
     case 'built': return 'Built. The owner is checking it before it goes live.';
     case 'shipped': return 'Live in the game. Thanks!';
     case 'failed': return r.refunded ? 'It couldn’t be built. Your payment was refunded.' : 'It couldn’t be built this time.';
     case 'expired': return 'It wasn’t paid within 7 days.';
     case 'review': case 'submitted': case 'triaging': return 'The owner reviews every request.';
+    case 'voting': return `On the feature board with ${r.votes} ${r.votes === 1 ? 'vote' : 'votes'}. Other players see the summary above, not your words.`;
+    case 'closed': return `Voting closed with ${r.votes} ${r.votes === 1 ? 'vote' : 'votes'}. You can send it again.`;
     default: return '';
   }
 }

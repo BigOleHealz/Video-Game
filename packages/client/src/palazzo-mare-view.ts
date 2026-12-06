@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floor as tslFloor } from 'three/tsl';
 import { buildEstateSafe } from './estate-safe';
-import { ceilingOwner, dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
+import { ceilingOwner, dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_CABANA_XS, MARE_CABANA_Z, MARE_DAYBED, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, worldUvBox, type Placement } from './interior-kit';
 import { concatRuns, drawnShare, hideFallenInstances, KeyedIndex, type KeyedRuns } from './keyed-mesh';
@@ -499,6 +500,8 @@ export class PalazzoMareView {
       }
     }
     merge.key = -1;
+    this.cabanaDaybeds(merge);
+    merge.key = -1;
     addCourtyardStone(merge, this.palette.of('travertine'), opts.lean);
     const built = merge.build(this.shell);
     if (house) for (const g of built) {
@@ -585,6 +588,30 @@ export class PalazzoMareView {
   }
 
   /** Adds one piece's geometry to the merge (or its balusters to the instance lists). */
+  /**
+   * The pool cabanas' daybeds: a teak plinth on a recessed kick, a thick linen mattress with rounded edges and a piped
+   * seam, and pillows against the head (two square, one terracotta bolster). They used to be two plain white boxes.
+   */
+  private cabanaDaybeds(merge: MergeBuilder): void {
+    const { hw, hd, top } = MARE_DAYBED;
+    const [teak, linen, canvas, accent] = [this.palette.of('teak'), this.palette.of('linen'), this.palette.of('canvas'), this.palette.of('terracotta')];
+    const soft = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 2, r);
+    const base = 0.4;
+    for (const cx of MARE_CABANA_XS) {
+      const cz = MARE_CABANA_Z;
+      merge.add(teak, metreBox(hw * 2 - 0.16, 0.08, hd * 2 - 0.16), cx, 0.04, cz);
+      merge.add(teak, metreBox(hw * 2, base - 0.08, hd * 2), cx, 0.08 + (base - 0.08) / 2, cz);
+      const mattress = top - base;
+      merge.add(linen, soft(hw * 2 - 0.08, mattress, hd * 2 - 0.08, 0.06), cx, base + mattress / 2, cz);
+      merge.add(canvas, soft(hw * 2 - 0.07, 0.014, hd * 2 - 0.07, 0.007), cx, base + mattress / 2, cz);
+      // Pillows along the north (head) edge, leaning back a little, and a bolster in front of them.
+      for (const sx of [-0.5, 0.5]) {
+        merge.add(linen, soft(0.62, 0.42, 0.16, 0.07).rotateX(-0.25), cx + sx * hw, top + 0.19, cz - hd + 0.2);
+      }
+      merge.add(accent, new THREE.CylinderGeometry(0.1, 0.1, 0.9, 16).rotateZ(Math.PI / 2), cx, top + 0.1, cz - hd + 0.45);
+    }
+  }
+
   private addPiece(merge: MergeBuilder, p: CutPiece, balusters: Map<MareMat, THREE.Matrix4[]>): void {
     if (p.mat === 'none') return;
     const mat = this.palette.of(p.mat);

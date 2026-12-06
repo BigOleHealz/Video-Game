@@ -1,4 +1,4 @@
-import { isAircraft, isBoat, isCoastalGun, isHimars, isTank, seatCount, VehicleModel, type VehicleState } from '@game/shared';
+import { isAircraft, isBoat, isCoastalGun, isDestroyer, isHimars, isTank, seatCount, VehicleModel, type VehicleState } from '@game/shared';
 import { control, holdHint, pressHint } from './input-hints';
 
 type Craft = Pick<VehicleState, 'id' | 'model' | 'police' | 'driver' | 'occupant'>;
@@ -30,12 +30,12 @@ export function boardPrompt(v: Craft | null, taken: number, touch: boolean, deck
 /**
  * For a few seconds after getting in: how to shoot out of it (the handgun out of a window or over a hull's side), and
  * for a passenger how to get out. No window gun in an aircraft (the Black Hawk's door gunners have their own panel),
- * or for a tank's or the HIMARS's driver (they work their own weapons), or with nothing to shoot with. Pure.
+ * or for a tank's, the HIMARS's or the destroyer's helmsman (they work their own weapons), or with nothing to shoot with. Pure.
  */
 export function aboardPrompt(v: Craft, atControls: boolean, armed: boolean, touch: boolean): string | null {
   // At a battery gun: how to fire it and step off.
   if (isCoastalGun(v)) return `${holdHint('fire', touch, 'SHOOT')} to fire · ${pressHint('leave', touch)} to step off`;
-  const window = armed && !isAircraft(v) && !(atControls && (isTank(v) || isHimars(v)));
+  const window = armed && !isAircraft(v) && !(atControls && (isTank(v) || isHimars(v) || isDestroyer(v)));
   const out = atControls ? null : `${control('leave', touch)} to get out`;
   if (!window) return out ? `${pressHint('leave', touch)} to get out` : null;
   // A tap of the right button toggles the aim and holding it aims only while held (input.ts, rightDown/rightUp), for a
