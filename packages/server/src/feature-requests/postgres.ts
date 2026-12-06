@@ -264,6 +264,11 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
     return row ? toPayment(row) : null;
   }
 
+  async paymentByIntent(paymentIntent: string): Promise<FrPayment | null> {
+    const [row] = await this.sql<PaymentRow[]>`select * from feature_payments where payment_intent = ${paymentIntent} order by created_at desc limit 1`;
+    return row ? toPayment(row) : null;
+  }
+
   async paymentsFor(requestId: string): Promise<FrPayment[]> {
     if (!UUID.test(requestId)) return [];
     const rows = await this.sql<PaymentRow[]>`select * from feature_payments where request_id = ${requestId} order by created_at desc`;
@@ -289,5 +294,9 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
   async claimWebhookEvent(eventId: string, now: number): Promise<boolean> {
     const rows = await this.sql`insert into payment_webhook_events (event_id, received_at) values (${eventId}, ${new Date(now)}) on conflict do nothing returning event_id`;
     return rows.length === 1;
+  }
+
+  async releaseWebhookEvent(eventId: string): Promise<void> {
+    await this.sql`delete from payment_webhook_events where event_id = ${eventId}`;
   }
 }

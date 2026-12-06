@@ -28,6 +28,7 @@ import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
 import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { batteryStand, batteryWalls } from './world/turtle-battery';
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { turtleStoneBoxes } from './world/turtle-rocks';
 import { GLADE_MOUND_LAND, gladeThickets } from './world/glades';
@@ -199,7 +200,9 @@ export class PhysicsWorld {
    * hull frame and its base at `y`. Its handle is in boxByHandle (a shot or a sweep meets the ship) and in deckOwner
    * (the ship's own sweeps pass it).
    */
-  private decks = new Map<number, { collider: RAPIER.Collider; cx: number; cz: number; y: number }>();
+  private decks = new Map<number, { collider: RAPIER.Collider; cx: number; cz: number; y: number; dy: number }>();
+  /** Sunk ships lying on the bottom (warship-wrecks.ts): their hull and deck stop swimmers too, which pass ships afloat. */
+  private solidWrecks = new Set<number>();
   private deckOwner = new Map<number, number>();
   /**
    * Aircraft bodies: a compound of convex hulls fitted to the model (aircraft-hulls.ts), by vehicle id, with the half
@@ -279,6 +282,8 @@ export class PhysicsWorld {
   private sunbreakProps = false;
   /** Every collider of the Sunbreak Caves' tiles (walls and floors), for the flooded level's floor and roof probes. */
   private readonly sunbreakRock = new Set<number>();
+  /** Whether the layout has Turtle Rocks, whose coastal battery is stood on through slopeAt (world/turtle-battery.ts). */
+  private battery = false;
   /** Mangrove Key, where the layout has it: its overlook's deck and stair are stood on through slopeAt. */
   private readonly mangroveLand: Land | undefined;
   private swimController: RAPIER.KinematicCharacterController;
@@ -503,6 +508,9 @@ export class PhysicsWorld {
     // Turtle Rocks' shore outcrops and loose boulders (world/turtle-rocks.ts), where the layout has the key.
     if (layout.lands.some((l) => l.name === TURTLE_ROCKS.name)) {
       for (const b of turtleStoneBoxes()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+      // And its coastal battery's walls (world/turtle-battery.ts): its floors are stood on through slopeAt (batteryStand).
+      for (const b of batteryWalls()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+      this.battery = true;
     }
     // The Beach Club's deck, stairs and furniture, where the layout has Harbor Key's beach. (The sunbeds, the
     // basketball hoop and the volleyball net are knockable props: addProp.)
@@ -765,7 +773,7 @@ export class PhysicsWorld {
     if (nearCaves(t0.x, t0.z, ARCH_REACH)) this.ensureCaves();
     if (y < WATER_LEVEL && nearSunbreakFlood(t0.x, t0.z, SUNBREAK_REACH)) this.ensureSunbreak(t0.x, t0.z);
     const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
-    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.poolFloors.has(other.handle));
+    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.swimmerPasses(other.handle) && !this.vehicleWalls.has(other.handle) && !this.poolFloors.has(other.handle));
     const next = centre(at.x + move.x, y, at.z + move.z);
     this.characters.set(id, next);
     return { x: next.x, z: next.z };
@@ -822,6 +830,11 @@ export class PhysicsWorld {
         if (deck !== undefined) return deck;
       }
       const y = isleFieldAt(isleField(l), x, z);
+      // Turtle Rocks' battery: its berm, gun platforms, stairs and roof, never under the levelled pad round it.
+      if (this.battery && y !== undefined) {
+        const on = batteryStand(x, z);
+        if (on !== undefined) return Math.max(on, y);
+      }
       if (y !== undefined) return y;
     }
     return beachGround(this.lands, x, z);
@@ -1164,7 +1177,7 @@ export class PhysicsWorld {
       collider.setTranslation({ x, y, z });
       collider.setRotation(q);
     }
-    this.placeDeck(id, x, z, q);
+    this.placeDeck(id, x, y, z, q);
   }
 
   /** A vehicle's collider other than a ship's deck: walkers in the air pass vehicles but land on a deck. */
@@ -1172,10 +1185,19 @@ export class PhysicsWorld {
     return this.boxByHandle.has(handle) && !this.deckOwner.has(handle);
   }
 
-  /** A ship's deck where its box stands at (x, z) turned by `q` (a yaw: ships' boxes turn about Y only). */
-  private placeDeck(id: number, x: number, z: number, q: Quat): void {
+  /**
+   * A ship's deck where its box stands at (x, y, z) turned by `q`. Afloat that's a yaw (the deck at its own height); a
+   * wreck on the bottom (pitched and rolled, placeBoxAt) carries it down and over with her.
+   */
+  private placeDeck(id: number, x: number, y: number, z: number, q: Quat): void {
     const deck = this.decks.get(id);
     if (!deck) return;
+    if (q.x !== 0 || q.z !== 0) {
+      const o = quatRotate(q, deck.cx, deck.dy, deck.cz);
+      deck.collider.setTranslation({ x: x + o.x, y: y + o.y, z: z + o.z });
+      deck.collider.setRotation(q);
+      return;
+    }
     // The deck's centre, turned by the yaw in q: cos and sin of the yaw from the half-angle's w and y.
     const c = q.w * q.w - q.y * q.y;
     const s = 2 * q.w * q.y;
@@ -1195,15 +1217,34 @@ export class PhysicsWorld {
     const field = new Float32Array(columns * rows);
     for (let c = 0; c < columns; c++) for (let r = 0; r < rows; r++) field[c * rows + r] = deck.heights[r * columns + c]!;
     const collider = this.world.createCollider(RAPIER.ColliderDesc.heightfield(rows - 1, columns - 1, field, { x: (columns - 1) * deck.cell, y: 1, z: (rows - 1) * deck.cell }));
-    this.decks.set(id, { collider, cx: deck.cx, cz: deck.cz, y: deck.y });
+    // The deck's height over the box's centre as she floats, for a wreck's pose (placeDeck).
+    const rest = this.boxes.get(id);
+    this.decks.set(id, { collider, cx: deck.cx, cz: deck.cz, y: deck.y, dy: deck.y - (rest ? rest.centre : deck.y) });
     this.deckOwner.set(collider.handle, id);
     this.boxByHandle.set(collider.handle, id);
     const box = this.boxes.get(id);
     if (box) {
       collider.setEnabled(box.collider.isEnabled() || box.held);
-      this.placeDeck(id, box.x, box.z, box.q);
+      this.placeDeck(id, box.x, box.y, box.z, box.q);
     }
     this.dirty = true;
+  }
+
+  /** The height of box `id`'s centre as it rests (a boat's afloat), or 0 if there's no such box. */
+  boxRestHeight(id: number): number {
+    return this.boxes.get(id)?.centre ?? 0;
+  }
+
+  /** Ship `id` is a wreck lying on the bottom (true) or afloat (false): a wreck's hull and deck stop swimmers. */
+  setSolidWreck(id: number, solid: boolean): void {
+    if (solid) this.solidWrecks.add(id);
+    else this.solidWrecks.delete(id);
+  }
+
+  /** A collider swimmers pass: any vehicle's but a sunk ship's on the bottom. */
+  private swimmerPasses(handle: number): boolean {
+    const owner = this.boxByHandle.get(handle);
+    return owner !== undefined && !this.solidWrecks.has(owner);
   }
 
   /**
@@ -1231,7 +1272,7 @@ export class PhysicsWorld {
       box.collider.setTranslation({ x: box.x, y: box.y, z: box.z });
       box.collider.setRotation(box.q);
     }
-    this.placeDeck(id, box.x, box.z, box.q);
+    this.placeDeck(id, box.x, box.y, box.z, box.q);
     this.dirty = true;
   }
 
@@ -1307,6 +1348,7 @@ export class PhysicsWorld {
       this.world.removeCollider(deck.collider, false);
       this.decks.delete(id);
     }
+    this.solidWrecks.delete(id);
     this.flat.delete(box.collider.handle);
     this.rollers.delete(id);
     this.world.removeCollider(box.collider, false);
@@ -1882,6 +1924,15 @@ export class PhysicsWorld {
     this.world.free();
     this.poser.world.free();
   }
+}
+
+/** Vector (x, y, z) turned by unit quaternion `q`. */
+export function quatRotate(q: Quat, x: number, y: number, z: number): { x: number; y: number; z: number } {
+  // v' = v + 2w (u x v) + 2 u x (u x v), u the vector part.
+  const tx = 2 * (q.y * z - q.z * y);
+  const ty = 2 * (q.z * x - q.x * z);
+  const tz = 2 * (q.x * y - q.y * x);
+  return { x: x + q.w * tx + (q.y * tz - q.z * ty), y: y + q.w * ty + (q.z * tx - q.x * tz), z: z + q.w * tz + (q.x * ty - q.y * tx) };
 }
 
 function yawQuat(yaw: number): { x: number; y: number; z: number; w: number } {

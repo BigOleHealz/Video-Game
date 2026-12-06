@@ -26,7 +26,7 @@ import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction, type Mound } from './destruction';
 
-import { PhysicsWorld, PLAYER_RADIUS } from './physics';
+import { PhysicsWorld, PLAYER_RADIUS, quatRotate } from './physics';
 import { shaped, unset, type Fields } from './shape';
 import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
 import { TICK_DT } from './constants';
@@ -663,9 +663,12 @@ export class Simulation {
       }
     }
     if (isAircraft(v)) this.physics.placeBoxAt(v.id, v.x, v.y + aircraftSpec(v).centre, v.z, attitudeQuat(v.yaw, v.pitch, v.roll));
+    else if (isDestroyer(v) && v.wrecked) this.poseWreck(this.vehicles.get(v.id)!);
     else this.physics.placeBox(v.id, v.x, v.z, v.yaw);
-    // A wrecked boat is sinking: nothing bumps into it.
-    if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+    // A wrecked boat is sinking: nothing bumps into it. The destroyer's hull is too big to pass through: solid as she
+    // goes down and on the bottom.
+    if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked || isDestroyer(v));
+    if (isDestroyer(v)) this.physics.setSolidWreck(v.id, !!v.wrecked);
     this.syncFlat(this.vehicles.get(v.id)!);
   }
 
@@ -751,7 +754,10 @@ export class Simulation {
   removePlayer(id: number): void {
     const p = this.players.get(id);
     const v = p?.vehicle ? this.vehicles.get(p.vehicle) : undefined;
-    if (v && v.driver === id) v.driver = 0;
+    if (v && v.driver === id) {
+      v.driver = 0;
+      if (isDestroyer(v)) v.horn = false;
+    }
     if (p && isRiding(p)) dismountRide(p, this.rides);
     this.players.delete(id);
     this.physics.removeCharacter(id);
@@ -897,6 +903,8 @@ export class Simulation {
       // The sub's ballast answers the swim buttons (Space up, C down); it runs on batteries, not the tank.
       const rise = isSub(v) ? subRise(!!(input.buttons & Buttons.Rise), !!(input.buttons & Buttons.Dive)) : 0;
       stepBoat(v, { throttle, steer: input.moveX, ...(rise ? { rise } : {}) }, dt, this.physics, this.hooks);
+      // At the destroyer's helm the handbrake (Space, the HORN button) sounds her horn while held; a wreck's is silent.
+      if (isDestroyer(v)) v.horn = !v.wrecked && (input.buttons & Buttons.Handbrake) !== 0;
       // The sub runs on batteries and the destroyer on her own bunkers: neither on the tank.
       if (!isSub(v) && !isDestroyer(v)) stepFuel(v, throttle, dt, true);
       p.x = v.x;
@@ -1023,7 +1031,7 @@ export class Simulation {
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
-      if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+      if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked || isDestroyer(v));
       this.syncFlat(v);
       if (isAircraft(v)) {
         if (v.driver === 0 && aircraftActive(v)) stepAircraft(v, NO_PILOT, dt, false, this.physics, this.hooks, this.layout.bounds);
@@ -1276,7 +1284,11 @@ export class Simulation {
       return true;
     }
     if (p.seat === seat || this.seatTaken(v, seat)) return false;
-    if (pilot) v.driver = 0;
+    if (pilot) {
+      v.driver = 0;
+      // Off the destroyer's helm: her horn stops with no one at the cord.
+      if (isDestroyer(v)) v.horn = false;
+    }
     p.seat = seat;
     this.seatPassenger(p, v);
     return true;
@@ -1435,6 +1447,18 @@ export class Simulation {
   }
 
   /**
+   * The destroyer's hull and deck where her wreck lies (warship-wrecks.ts sets her y, pitch and roll as she goes down):
+   * pitched and rolled like the model (marine.ts), so the sub, divers and shots meet her where she's drawn.
+   */
+  poseWreck(v: VehicleState): void {
+    const q = attitudeQuat(v.yaw, v.pitch, v.roll);
+    // The box's centre over her waterline afloat, turned with her.
+    const o = quatRotate(q, 0, this.physics.boxRestHeight(v.id) - WATER_LEVEL, 0);
+    this.physics.placeBoxAt(v.id, v.x + o.x, (v.y ?? WATER_LEVEL) + o.y, v.z + o.z, q);
+    this.physics.setSolidWreck(v.id, true);
+  }
+
+  /**
    * Server only, once a tick after every vehicle has moved: what's on a destroyer's deck when she moves (warship-deck.ts).
    * A helicopter resting there is carried with her; anyone walking it goes to a free rider's place, or into the water
    * when there's none. `poses` is the room's record of where each ship was last tick (kept by the caller).
@@ -1478,6 +1502,7 @@ export class Simulation {
     if (!seat && isDestroyer(v)) {
       v.pitchRate = 0;
       v.steer = 0;
+      v.horn = false;
     }
     // Off a station of the destroyer lying stopped: out onto the open deck beside it (warship-deck.ts).
     if (isDestroyer(v) && destroyerStopped(v)) {
