@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { abs, attribute, cameraViewMatrix, float, mix, normalViewGeometry, positionViewDirection, positionWorld, smoothstep, texture, uv, vec3, vec4 } from 'three/tsl';
-import { cayBeachWeight, cayInland, mangroveGroundAt, MANGROVE_KEY, MANGROVE_OVERLOOK, mangroveStands, overlookLevels, wadeMarkers, WATER_LEVEL, type CayDef, type MangroveStand } from '@game/shared';
+import { abs, attribute, cameraViewMatrix, float, mix, mx_noise_float, normalViewGeometry, positionViewDirection, positionWorld, smoothstep, texture, uv, vec3, vec4 } from 'three/tsl';
+import { cayBeachWeight, cayInland, mangroveGroundAt, MANGROVE_KEY, MANGROVE_OVERLOOK, mangroveStands, mangroveUndergrowth, overlookLevels, wadeMarkers, WATER_LEVEL, type CayDef, type MangrovePatch, type MangroveStand } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
 import type { QualityTier } from './quality';
@@ -25,7 +25,7 @@ export const MANGROVE_CROWN_MODEL = 'cays/red-mangrove-crown';
 export const MANGROVE_LOD = { low: { near: 14, mid: 34 }, medium: { near: 22, mid: 44 }, high: { near: 40, mid: 90 } } as const;
 
 /** Each tree is drawn a little wider and lower than the model (a fringe mangrove's crown spreads over the water). */
-const SPREAD = { across: 1.22, up: 0.86 } as const;
+const SPREAD = { across: 1.08, up: 0.9 } as const;
 
 interface Part {
   mesh: THREE.InstancedMesh;
@@ -74,16 +74,37 @@ export function crownMaterial(map: THREE.Texture | null, name: string, cluster: 
   return m;
 }
 
-/** The roots and trunk: the model's bark, dark and slick with weed where the tide covers it. */
+/**
+ * The mangrove's bark. The kept trunk and branches (the scan's bark, `red-mangrove-bark`) and the roots built in code
+ * (`red-mangrove-roots`, a tiling bark) are toned to the same warm grey-brown. Over that: near black and slick with weed
+ * under the tide line, a band of barnacles and oyster spat just over it, and mud caked up the last few tens of
+ * centimetres of every root (the roots carry their height over the mud in their second uv).
+ */
 export function barkMaterial(src: THREE.MeshStandardMaterial | undefined): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ map: src?.map ?? null, normalMap: src?.normalMap ?? null, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
-  const tide = smoothstep(WATER_LEVEL + 0.55, WATER_LEVEL + 0.05, positionWorld.y);
-  // The source's bark is a pale grey; red mangrove's roots and trunk are a warm grey-brown.
-  const bark = src?.map ? texture(src.map, uv()).rgb.mul(vec3(0.36, 0.26, 0.17)) : vec3(0.26, 0.22, 0.17);
-  // Wet, algae-dark roots below the tide line (and a muddy stain a little above it).
-  m.colorNode = mix(bark, bark.mul(vec3(0.32, 0.33, 0.25)), tide);
-  m.roughnessNode = mix(float(0.9), float(0.4), tide);
-  m.name = 'mangrove-bark';
+  const roots = /roots/.test(src?.name ?? '');
+  const m = new THREE.MeshStandardNodeMaterial({ map: src?.map ?? null, normalMap: src?.normalMap ?? null, roughness: 0.9, metalness: 0, side: roots ? THREE.FrontSide : THREE.DoubleSide });
+  const y = positionWorld.y;
+  // The source's bark is a pale grey, the roots' a mid grey-brown; red mangrove's are a warm grey-brown.
+  const tone = roots ? vec3(0.4, 0.31, 0.25) : vec3(0.36, 0.26, 0.17);
+  let bark = src?.map ? texture(src.map, uv()).rgb.mul(tone) : vec3(0.26, 0.22, 0.17);
+  type F = ReturnType<typeof mix>;
+  let rough = float(0.88) as unknown as F;
+  if (roots) {
+    // Mud up the last stretch into the ground, wet and darker at the very foot.
+    const h = uv(1).x;
+    const mud = smoothstep(0.42, 0.06, h);
+    bark = mix(bark, vec3(0.075, 0.062, 0.05), mud.mul(0.85));
+    rough = mix(rough, float(0.62), mud) as F;
+    // Barnacles and oyster spat: pale crusted specks in a band just over the tide line.
+    const band = smoothstep(WATER_LEVEL - 0.1, WATER_LEVEL + 0.08, y).mul(smoothstep(WATER_LEVEL + 0.55, WATER_LEVEL + 0.2, y));
+    const speck = smoothstep(0.18, 0.42, mx_noise_float(positionWorld.mul(34)));
+    bark = mix(bark, vec3(0.42, 0.4, 0.36), band.mul(speck).mul(0.85));
+  }
+  // Wet, algae-dark below the tide line, a muddy stain fading out above it.
+  const tide = smoothstep(WATER_LEVEL + 0.55, WATER_LEVEL + 0.05, y);
+  m.colorNode = mix(bark, bark.mul(vec3(0.3, 0.32, 0.24)), tide);
+  m.roughnessNode = mix(rough, float(0.4), tide);
+  m.name = roots ? 'mangrove-roots' : 'mangrove-bark';
   return m;
 }
 
@@ -249,6 +270,137 @@ export function wadeGeometry(): { timber: THREE.BufferGeometry; white: THREE.Buf
   return { timber: merge(timber), white: merge(white), sign: { x: sx, y: foot + 1.12, z: sz, yaw: Math.atan2(-dx, -dz) } };
 }
 
+/** Undergrowth is drawn within this distance of the camera (m), per tier. */
+export const UNDERGROWTH_REACH = { low: 16, medium: 28, high: 45 } as const;
+
+/** A tiny seeded random (the undergrowth's geometry is the same every run). */
+function seeded(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+
+/**
+ * One field of black mangrove pneumatophores, centred on (0, 0, 0): a few hundred pencil-thin breathing roots standing
+ * out of the mud, densest and tallest in the middle. uv.y runs base to tip (the shader muds the base, greys the tip).
+ */
+export function pneumatophoreGeometry(seed = 0x9e11): THREE.BufferGeometry {
+  const rand = seeded(seed);
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uvs: number[] = [];
+  const SIDES = 5;
+  for (let k = 0; k < 130; k++) {
+    // Clumped toward the middle (the black mangrove's cable roots radiate from its trunk under the mud).
+    const r = 2.4 * Math.sqrt(rand()) * (0.5 + 0.5 * rand());
+    const a = rand() * Math.PI * 2;
+    const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
+    const h = (0.08 + 0.2 * rand()) * (1.15 - 0.45 * (r / 2.4));
+    const rad = 0.007 + 0.005 * rand();
+    const [tx, tz] = [(rand() - 0.5) * 0.04, (rand() - 0.5) * 0.04];
+    const base = -0.06;
+    // Pencils, not spikes: a slight taper to a blunt, rounded-off top.
+    for (let j = 0; j < SIDES; j++) {
+      const [a0, a1] = [(j / SIDES) * Math.PI * 2, ((j + 1) / SIDES) * Math.PI * 2];
+      const [c0, s0, c1, s1] = [Math.cos(a0), Math.sin(a0), Math.cos(a1), Math.sin(a1)];
+      const b0 = [x + c0 * rad, base, z + s0 * rad];
+      const b1 = [x + c1 * rad, base, z + s1 * rad];
+      const t0 = [x + tx + c0 * rad * 0.65, h, z + tz + s0 * rad * 0.65];
+      const t1 = [x + tx + c1 * rad * 0.65, h, z + tz + s1 * rad * 0.65];
+      const tip = [x + tx, h + rad * 0.5, z + tz];
+      pos.push(...b0, ...t0, ...b1, ...b1, ...t0, ...t1, ...t0, ...tip, ...t1);
+      nor.push(c0, 0, s0, c0, 0.1, s0, c1, 0, s1, c1, 0, s1, c0, 0.1, s0, c1, 0.1, s1, c0, 0.5, s0, 0, 1, 0, c1, 0.5, s1);
+      uvs.push(0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.computeBoundingSphere();
+  return g;
+}
+
+/**
+ * A cluster of red mangrove seedlings, centred on (0, 0, 0): propagules stuck upright in the mud, each with a pair or
+ * two of glossy leaves at its top. uv.x is 0 on a stem and 1 on a leaf; uv.y runs up a stem.
+ */
+export function seedlingGeometry(seed = 0x7a3c): THREE.BufferGeometry {
+  const rand = seeded(seed);
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uvs: number[] = [];
+  const tri = (a: number[], b: number[], c: number[], n: number[], ua: number[], ub: number[], uc: number[]) => {
+    pos.push(...a, ...b, ...c);
+    nor.push(...n, ...n, ...n);
+    uvs.push(...ua, ...ub, ...uc);
+  };
+  for (let k = 0; k < 8; k++) {
+    const r = 0.9 * Math.sqrt(rand());
+    const a = rand() * Math.PI * 2;
+    const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
+    const h = 0.2 + 0.2 * rand();
+    const lean: [number, number] = [(rand() - 0.5) * 0.08, (rand() - 0.5) * 0.08];
+    const top = [x + lean[0], h, z + lean[1]];
+    const rad = 0.009;
+    for (let j = 0; j < 4; j++) {
+      const [a0, a1] = [(j / 4) * Math.PI * 2, ((j + 1) / 4) * Math.PI * 2];
+      const b0 = [x + Math.cos(a0) * rad, -0.05, z + Math.sin(a0) * rad];
+      const b1 = [x + Math.cos(a1) * rad, -0.05, z + Math.sin(a1) * rad];
+      const t0 = [top[0]! + Math.cos(a0) * rad * 0.7, h, top[2]! + Math.sin(a0) * rad * 0.7];
+      const t1 = [top[0]! + Math.cos(a1) * rad * 0.7, h, top[2]! + Math.sin(a1) * rad * 0.7];
+      const n = [Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)];
+      tri(b0, t0, b1, n, [0, 0], [0, 1], [0, 0]);
+      tri(b1, t0, t1, n, [0, 0], [0, 1], [0, 1]);
+    }
+    // Leaves: two to four, each a pointed oval (a diamond) angled up and out from the top.
+    const leaves = 2 + Math.floor(rand() * 3);
+    const turn = rand() * Math.PI;
+    for (let l = 0; l < leaves; l++) {
+      const la = turn + (l / leaves) * Math.PI * 2;
+      const [dx, dz] = [Math.cos(la), Math.sin(la)];
+      const len = 0.08 + 0.05 * rand();
+      const w = len * 0.42;
+      const up = 0.55;
+      const tip = [top[0]! + dx * len, h + len * up, top[2]! + dz * len];
+      const mid = [top[0]! + dx * len * 0.45, h + len * up * 0.45, top[2]! + dz * len * 0.45];
+      const sideA = [mid[0]! - dz * w * 0.5, mid[1]!, mid[2]! + dx * w * 0.5];
+      const sideB = [mid[0]! + dz * w * 0.5, mid[1]!, mid[2]! - dx * w * 0.5];
+      const n = [-dx * up, 1, -dz * up];
+      tri(top, sideA, tip, n, [1, 0], [1, 0.5], [1, 1]);
+      tri(top, tip, sideB, n, [1, 0], [1, 1], [1, 0.5]);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** The pneumatophores: grey-brown, caked with mud at the foot, paler and dry at the tip, near black under the tide. */
+function pneumatophoreMaterial(): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  const up = uv().y;
+  const col = mix(vec3(0.045, 0.036, 0.025), vec3(0.15, 0.13, 0.1), smoothstep(0.15, 0.9, up));
+  const tide = smoothstep(WATER_LEVEL + 0.35, WATER_LEVEL + 0.02, positionWorld.y);
+  m.colorNode = mix(col, col.mul(vec3(0.4, 0.42, 0.3)), tide);
+  m.roughnessNode = mix(float(0.6), float(0.95), up);
+  m.name = 'mangrove-pneumatophores';
+  return m;
+}
+
+/** The seedlings: green-bronze propagule stems, glossy dark green leaves. */
+function seedlingMaterial(): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.6, metalness: 0, side: THREE.DoubleSide });
+  const stem = mix(vec3(0.05, 0.035, 0.02), vec3(0.11, 0.12, 0.04), smoothstep(0.1, 0.8, uv().y));
+  const leaf = mix(vec3(0.022, 0.06, 0.018), vec3(0.045, 0.1, 0.028), uv().y);
+  m.colorNode = mix(stem, leaf, uv().x);
+  m.roughnessNode = mix(float(0.75), float(0.38), uv().x);
+  m.name = 'mangrove-seedlings';
+  return m;
+}
+
 export interface MangroveMaterials {
   /** The docks' deck boards and their pilings' timber (the kit's sets), when the kit is loaded. */
   deck: THREE.Material | null;
@@ -273,8 +425,9 @@ export class MangroveKeyView {
   private readonly lod;
   private disposed = false;
   private dirty = true;
-  /** Trees drawn at each LOD last frame (tests, the perf report). */
-  readonly drawn = { near: 0, mid: 0, far: 0 };
+  /** Trees drawn at each LOD last frame, and undergrowth patches (tests, the perf report). */
+  readonly drawn = { near: 0, mid: 0, far: 0, undergrowth: 0 };
+  private readonly undergrowth: { patches: readonly MangrovePatch[]; mesh: THREE.InstancedMesh; bases: THREE.Matrix4[] }[] = [];
 
   constructor(
     private readonly assets: AssetLibrary | null,
@@ -317,7 +470,32 @@ export class MangroveKeyView {
     sign.name = 'mangrove-wade-sign';
     back.castShadow = this.shadows;
     this.group.add(sign);
+    this.buildUndergrowth();
     void this.loadTrees();
+  }
+
+  /** The breathing-root fields and seedling clusters (code-built, so there now), drawn near the camera only. */
+  private buildUndergrowth(): void {
+    const u = mangroveUndergrowth();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const [patches, geom, mat, name] of [
+      [u.pneumatophores, pneumatophoreGeometry(), pneumatophoreMaterial(), 'mangrove-pneumatophores'],
+      [u.seedlings, seedlingGeometry(), seedlingMaterial(), 'mangrove-seedlings'],
+    ] as const) {
+      if (!patches.length) continue;
+      this.owned.push(geom, mat);
+      const mesh = new THREE.InstancedMesh(geom, mat, patches.length);
+      mesh.name = name;
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      this.owned.push(mesh);
+      const bases = patches.map((p) => new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(up, p.yaw).clone(), new THREE.Vector3(p.scale, p.scale, p.scale)));
+      this.undergrowth.push({ patches, mesh, bases });
+    }
   }
 
   private own<T extends { dispose(): void }>(d: T): T {
@@ -355,7 +533,7 @@ export class MangroveKeyView {
     const atlas = ((crown ?? far)?.material as THREE.MeshStandardMaterial | undefined)?.map ?? null;
     const leaves = this.own(crownMaterial(atlas, 'mangrove-crown', true));
     const farLeaves = this.own(crownMaterial(atlas, 'mangrove-far', false));
-    let bark: THREE.MeshStandardNodeMaterial | null = null;
+    const barks = new Map<string, THREE.MeshStandardNodeMaterial>();
     const instance = (src: THREE.Mesh, mat: THREE.Material, into: Part[], name: string, shadows: boolean) => {
       const inst = new THREE.InstancedMesh(src.geometry, mat, this.stands.length);
       inst.name = name;
@@ -370,8 +548,11 @@ export class MangroveKeyView {
     };
     const tree = (model: GLTF, into: Part[], name: string, shadows: boolean) => {
       for (const src of meshes(model)) {
-        bark ??= this.own(barkMaterial(src.material as THREE.MeshStandardMaterial));
-        instance(src, bark, into, `${name}-bark`, shadows);
+        // The kept bark and the roots each have their own material.
+        const srcMat = src.material as THREE.MeshStandardMaterial;
+        let bark = barks.get(srcMat.name);
+        if (!bark) barks.set(srcMat.name, (bark = this.own(barkMaterial(srcMat))));
+        instance(src, bark, into, `${name}-${src.name || 'bark'}`, shadows);
       }
       if (crown) instance(crown, leaves, into, `${name}-crown`, shadows);
     };
@@ -389,7 +570,7 @@ export class MangroveKeyView {
 
   /** Once a frame: each tree at its LOD from the camera, those in view only. */
   update(camera: THREE.Camera): void {
-    if (!this.group.visible || !this.near.length) return;
+    if (!this.group.visible) return;
     const eye = camera.position;
     const look = camera.getWorldDirection(this.lastLook.clone());
     if (!this.dirty && this.lastEye.distanceToSquared(eye) < 1 && look.dot(this.lastLook) > 0.9995) return;
@@ -399,6 +580,29 @@ export class MangroveKeyView {
     camera.updateMatrixWorld();
     this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.viewProj);
+    // The undergrowth: patches within reach and in view.
+    const reach = UNDERGROWTH_REACH[this.tier];
+    const sphere = new THREE.Sphere();
+    let shown = 0;
+    for (const g of this.undergrowth) {
+      let n = 0;
+      g.patches.forEach((p, i) => {
+        if (Math.hypot(p.x - eye.x, p.z - eye.z) > reach) return;
+        sphere.center.set(p.x, p.y, p.z);
+        sphere.radius = 2.6 * p.scale;
+        if (!this.frustum.intersectsSphere(sphere)) return;
+        g.mesh.setMatrixAt(n++, g.bases[i]!);
+      });
+      g.mesh.count = n;
+      g.mesh.instanceMatrix.needsUpdate = true;
+      shown += n;
+    }
+    this.drawn.undergrowth = shown;
+    if (!this.near.length) {
+      // (The trees' models are still loading: check again next frame.)
+      this.dirty = true;
+      return;
+    }
     const sets = mangroveSets(this.stands, eye, this.lod, (i) => this.frustum.intersectsSphere(this.spheres[i]!), this.sets);
     const write = (list: number[], parts: Part[], bases: THREE.Matrix4[]) => {
       for (const part of parts) {

@@ -3,7 +3,7 @@ import { initPhysics, PhysicsWorld } from '../physics';
 import { seabedY, WATER_LEVEL } from '../water';
 import { CITY } from './city';
 import { MANGROVE_KEY } from './cays';
-import { MANGROVE_OVERLOOK, mangroveCores, mangroveStands, overlookLevels, overlookStatics, wadeMarkers } from './mangrove-key';
+import { MANGROVE_OVERLOOK, mangroveCores, mangroveStands, mangroveUndergrowth, overlookLevels, overlookStatics, wadeMarkers } from './mangrove-key';
 
 beforeAll(() => initPhysics());
 
@@ -37,6 +37,18 @@ function walk(physics: PhysicsWorld, id: number, pts: readonly (readonly [number
 
 describe('Mangrove Key', () => {
   const stands = mangroveStands();
+
+  it('grows breathing roots and seedlings on the mud, off the trails and the landing', () => {
+    const u = mangroveUndergrowth();
+    expect(mangroveUndergrowth()).toBe(u);
+    expect(u.pneumatophores.length).toBeGreaterThan(80);
+    expect(u.seedlings.length).toBeGreaterThan(20);
+    for (const p of [...u.pneumatophores, ...u.seedlings]) {
+      expect(depth(p.x, p.z), `${p.x} ${p.z}`).toBeLessThan(0.5);
+      expect(Math.hypot(p.x - MANGROVE_KEY.landing.x, p.z - MANGROVE_KEY.landing.z)).toBeGreaterThan(28);
+      for (const trail of MANGROVE_KEY.trails) expect(polylineDistance(trail.points, p.x, p.z), `${trail.id} ${p.x} ${p.z}`).toBeGreaterThan(1.9);
+    }
+  });
 
   it('is fringed with red mangroves that keep off the trails, the landing and water a boat floats in', () => {
     expect(stands.length).toBeGreaterThan(250);
