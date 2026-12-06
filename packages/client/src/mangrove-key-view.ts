@@ -4,7 +4,8 @@ import { abs, attribute, cameraViewMatrix, float, mix, mx_noise_float, normalVie
 import { cayBeachWeight, cayInland, mangroveGroundAt, MANGROVE_KEY, MANGROVE_OVERLOOK, mangroveStands, mangroveUndergrowth, overlookLevels, wadeMarkers, WATER_LEVEL, type CayDef, type MangrovePatch, type MangroveStand } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
-import type { QualityTier } from './quality';
+import { MangroveCreekLife } from './mangrove-creek-life';
+import { PROFILES, type QualityTier } from './quality';
 
 /**
  * Mangrove Key's own dressing (shared world/mangrove-key.ts): its red mangrove fringe, the timber overlook on the
@@ -469,6 +470,8 @@ export class MangroveKeyView {
   /** Trees drawn at each LOD last frame, and undergrowth patches (tests, the perf report). */
   readonly drawn = { near: 0, mid: 0, far: 0, undergrowth: 0 };
   private readonly undergrowth: { patches: readonly MangrovePatch[]; mesh: THREE.InstancedMesh; bases: THREE.Matrix4[] }[] = [];
+  /** The creeks' oysters, floating leaves, mullet and fiddler crabs (mangrove-creek-life.ts). */
+  readonly creek: MangroveCreekLife;
 
   constructor(
     private readonly assets: AssetLibrary | null,
@@ -482,6 +485,8 @@ export class MangroveKeyView {
     const up = new THREE.Vector3(0, 1, 0);
     this.base = this.stands.map((t) => new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.yaw).clone(), new THREE.Vector3(t.scale * SPREAD.across, t.scale * SPREAD.up, t.scale * SPREAD.across)));
     this.spheres = this.stands.map((t) => new THREE.Sphere(new THREE.Vector3(t.x, t.y + 3.5 * t.scale, t.z), 4.6 * t.scale));
+    this.creek = new MangroveCreekLife(assets, tier, PROFILES[tier].water.grid > 0);
+    this.group.add(this.creek.group);
   }
 
   /** The overlook, the wade's posts and sign now; the trees as their models arrive. */
@@ -598,6 +603,9 @@ export class MangroveKeyView {
       if (crown) instance(crown, leaves, into, `${name}-crown`, shadows);
     };
     tree(full, this.near, 'mangrove-near', this.shadows);
+    // The oysters sit on the built roots (the LOD0 root mesh, in the tree's model space).
+    const roots = meshes(full).find((m) => /roots/.test((m.material as THREE.Material).name));
+    if (roots) this.creek.setRoots(roots.geometry, roots.matrixWorld, this.stands, this.base);
     tree(light ?? full, this.mid, 'mangrove-mid', this.shadows && this.tier !== 'low');
     if (far) instance(far, farLeaves, this.far, 'mangrove-far', false);
     // A little variety in the leaves' green from tree to tree.
@@ -612,6 +620,7 @@ export class MangroveKeyView {
   /** Once a frame: each tree at its LOD from the camera, those in view only. */
   update(camera: THREE.Camera): void {
     if (!this.group.visible) return;
+    this.creek.update(camera);
     const eye = camera.position;
     const look = camera.getWorldDirection(this.lastLook.clone());
     if (!this.dirty && this.lastEye.distanceToSquared(eye) < 1 && look.dot(this.lastLook) > 0.9995) return;
@@ -672,6 +681,7 @@ export class MangroveKeyView {
 
   dispose(): void {
     this.disposed = true;
+    this.creek.dispose();
     for (const d of this.owned) d.dispose();
     this.owned.length = 0;
     this.group.removeFromParent();
