@@ -5,7 +5,7 @@ import { AccountError } from '../accounts/errors';
 import { MemoryStore, type Account } from '../accounts/store';
 import { FakeBuildRunner, type BuildJob } from './builds';
 import { FakePayments } from './payments';
-import { FeatureRequestService, monthStart, type FrConfig } from './service';
+import { FeatureRequestService, MAX_CHECKOUTS_PER_HOUR, monthStart, type FrConfig } from './service';
 import { nextState } from './state';
 import { FakeTriage, type Triage } from './triage';
 
@@ -374,6 +374,26 @@ describe('feature request service', () => {
     await expectError(fr.checkout(player, b.id, true, CTX), 429);
     await fr.applyPaymentEvent({ id: 'evt_d', type: 'disputed', paymentIntent: 'pi_a' });
     await expectError(fr.checkout(player, b.id, true, CTX), 403);
+  });
+
+  it('counts open checkouts on other requests toward the 30-day cap, and limits checkouts per hour', async () => {
+    const { fr, account, advance } = setup({ builds: null, config: { spendCap30dCents: 1000, submissionsPerDay: 5 } });
+    const player = await account();
+    const owner = await account('owner');
+    const a = await fr.submit(player, REQUEST);
+    const b = await fr.submit(player, REQUEST);
+    await fr.idle();
+    await fr.approve(owner, a.id, { spec: 'An eight dollar feature.', tier: 'small', priceCents: 800 });
+    await fr.approve(owner, b.id, { spec: 'Another feature priced at five.', tier: 'small', priceCents: 500 });
+    await fr.checkout(player, a.id, true, CTX);
+    // Both checkouts open at once would let the player pay $13 against a $10 cap.
+    await expectError(fr.checkout(player, b.id, true, CTX), 429);
+    // An abandoned checkout stops counting after an hour.
+    advance(61 * 60_000);
+    await fr.checkout(player, b.id, true, CTX);
+    // Re-opening checkout on one request: a few times an hour, not thousands.
+    for (let i = 1; i < MAX_CHECKOUTS_PER_HOUR; i++) await fr.checkout(player, b.id, true, CTX);
+    await expectError(fr.checkout(player, b.id, true, CTX), 429);
   });
 
   it('refuses checkout when payments are off, and approval prices stay in bounds', async () => {

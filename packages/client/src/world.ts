@@ -10,6 +10,13 @@ import { SkyLight } from './sky-light';
 const MOON_INTENSITY = 0.38;
 /** Extra image light from the night dome, and the hemisphere fill, at full night. */
 const NIGHT_ENV = 0.7;
+/** Inside a walk-in building: the share of the sky's image light cut, the warm bounce fill by day and by night (lamps), and the exposure opened by day. */
+const ROOM_SKY_CUT = 0.85;
+const ROOM_FILL_DAY = 0.9;
+const ROOM_FILL_NIGHT = 0.3;
+const ROOM_EXPOSURE = 0.12;
+const ROOM_FILL_SKY = new THREE.Color(0xfff1dc);
+const ROOM_FILL_GROUND = new THREE.Color(0xd6bf9f);
 const NIGHT_HEMI = 0.15;
 /** How far the exposure opens at full night (on top of the day's 0.75). */
 const NIGHT_EXPOSURE = 0.4;
@@ -52,6 +59,8 @@ export class World {
   private indoorFill: { sky: number; ground: number; intensity: number } | null = null;
   /** How far into Blackwater Caves the camera is (0..1): the sun and sky light fade out (setCaveDark). */
   private caveDark = 0;
+  /** How far inside a walk-in building the camera is (0..1, eased at the door): see setRoomShade. */
+  private roomShade = 0;
 
   constructor(private readonly renderer: THREE.WebGPURenderer, profile: QualityProfile) {
     this.sky.scale.setScalar(4500);
@@ -138,6 +147,20 @@ export class World {
       this.scene.environmentIntensity *= keep;
       this.hemi.intensity *= keep;
     }
+    if (this.roomShade > 0) {
+      // Inside a walk-in building the sky light is the image light of the whole open sky, but a room only sees the sky
+      // through its windows: unshadowed, it lit every wall, floor and sofa the sky's blue (renders read cold and flat).
+      // Cut it, and stand in the light bounced off the room's own floor and walls with a warm hemisphere fill, as a
+      // daylit room is lit (by night, its lamps). The sun stays: it still falls through the windows. Only intensities
+      // and colours change here, so no shader's key does (light-pool.ts).
+      const k = this.roomShade;
+      this.scene.environmentIntensity *= 1 - ROOM_SKY_CUT * k;
+      const day = 1 - this.night;
+      this.hemi.color.lerp(ROOM_FILL_SKY, k);
+      this.hemi.groundColor.lerp(ROOM_FILL_GROUND, k);
+      this.hemi.intensity += k * (ROOM_FILL_DAY * day + ROOM_FILL_NIGHT * this.night);
+      this.renderer.toneMappingExposure += ROOM_EXPOSURE * k * day;
+    }
     if (this.indoors) {
       // The room brings its own image light on its own materials: the scene's environment is never swapped, as that is
       // part of every lit shader's key and would rebuild (and black out) everything in view at the door.
@@ -203,6 +226,26 @@ export class World {
    */
   setIndoorFill(fill: { sky: number; ground: number; intensity: number } | null): void {
     this.indoorFill = fill;
+    this.setTimeOfDay(this.hour);
+  }
+
+  /**
+   * How far inside a walk-in building (a shop, home, office or mansion) the camera is: 1 inside, 0 outside, eased by the
+   * caller across the door so the light doesn't snap.
+   */
+  get roomShadeLevel(): number {
+    return this.roomShade;
+  }
+
+  /** The scene's image-light intensity and exposure now (tests). */
+  get lightLevels(): { env: number; hemi: number; exposure: number } {
+    return { env: this.scene.environmentIntensity, hemi: this.hemi.intensity, exposure: this.renderer.toneMappingExposure };
+  }
+
+  setRoomShade(shade: number): void {
+    const k = Math.round(shade * 25) / 25;
+    if (k === this.roomShade) return;
+    this.roomShade = k;
     this.setTimeOfDay(this.hour);
   }
 
