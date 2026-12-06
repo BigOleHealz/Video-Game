@@ -3,6 +3,8 @@ import { HEAT_THRESHOLDS } from './heat';
 import type { Rng } from './rng';
 import { BACKDROP_BAY, inBay, onLandOrWall, seabedY, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
+import { CAMP_BUYER, CAMP_CENTRE, nearCamp } from './world/glades-camp';
+import { gladeInland, gladesBedY, gladeZoneAt, GladeZone } from './world/glades-bank';
 
 /**
  * The drug-drop smuggling run (docs/PLAN.md). Every SMUGGLE_PERIOD_TICKS in a Free Roam room a plane flies low over a
@@ -89,9 +91,11 @@ export interface PlanePass {
   start: number;
 }
 
-/** The buyer waits in a speedboat beside these, one picked for each drop. */
+/** The buyer waits in a speedboat beside these, one picked for each drop (an airboat at the smuggler's camp, for the swamp drops). */
 export interface BuyerSpot {
   name: string;
+  /** The smuggler's camp on Sawgrass Island: he waits there, in an airboat, only for the drops over the swamp. */
+  swamp?: boolean;
   x: number;
   z: number;
   yaw: number;
@@ -113,7 +117,50 @@ export function buyerSpots(lands: readonly Land[]): BuyerSpot[] {
   if (head) out.push({ name: 'East Quay Jetty', x: head.east - 5, z: head.north - BUYER_GAP - BUYER_HALF_BEAM, yaw: Math.PI / 2, shoreYaw: Math.PI });
   const overlook = lands.find((l) => l.name === 'Sunset Overlook');
   if (overlook) out.push({ name: 'Sunset Overlook', x: overlook.west - 1.85, z: (overlook.north + overlook.south) / 2, yaw: 0, shoreYaw: -Math.PI / 2 });
+  // Last, so the sea spots keep their indices: the smuggler's camp, where the layout has Sawgrass Island.
+  if (lands.some((l) => l.name === GUMBO_LIMBO_NAME)) out.push({ ...CAMP_BUYER, swamp: true });
   return out;
+}
+
+/** The hammock the smuggler's camp stands on (glades.ts), by name so this module needs no layout. */
+const GUMBO_LIMBO_NAME = 'Gumbo Limbo Hammock';
+
+/** Every this many drops in a room with Sawgrass Island, the plane comes in over the swamp instead of the sea. */
+export const GLADE_DROP_EVERY = 3;
+/** A swamp drop's zone: its centre this near the camp (m), and at least this far from it, so it isn't on top of the shack. */
+const GLADE_ZONE_REACH = 520;
+const GLADE_ZONE_CLEAR = 110;
+/** A package in water at least this deep (m) in the swamp sinks to the bottom: a gator hole, a slough, the cypress. */
+const GLADE_SINK_DEPTH = 0.9;
+
+/**
+ * Swamp a package can come down on: well inside the island's coast, on the sawgrass, the cypress or open water (not in
+ * the mangroves, up a hammock or on the camp), with water over the bed.
+ */
+export function gladeDropSpot(lands: readonly Land[], x: number, z: number): boolean {
+  if (gladeInland(x, z) < 20) return false;
+  const zone = gladeZoneAt(x, z);
+  if (zone !== GladeZone.Sawgrass && zone !== GladeZone.Cypress && zone !== GladeZone.Water) return false;
+  if (onLandOrWall(lands, x, z, 4) || nearCamp(x, z, 6)) return false;
+  return gladesBedY(x, z) < WATER_LEVEL - 0.05;
+}
+
+/** A swamp drop zone's centre: within reach of the camp, good swamp all round its middle. Null when none turns up. */
+export function pickGladeZone(lands: readonly Land[], rng: Rng): { x: number; z: number } | null {
+  for (let tries = 0; tries < 400; tries++) {
+    const a = rng.next() * Math.PI * 2;
+    const r = GLADE_ZONE_CLEAR + rng.next() * (GLADE_ZONE_REACH - GLADE_ZONE_CLEAR);
+    const x = CAMP_CENTRE.x + Math.cos(a) * r;
+    const z = CAMP_CENTRE.z + Math.sin(a) * r;
+    if (!gladeDropSpot(lands, x, z)) continue;
+    let ok = true;
+    for (let k = 0; k < 12 && ok; k++) {
+      const b = (k / 12) * Math.PI * 2;
+      ok = gladeDropSpot(lands, x + Math.cos(b) * ZONE_RADIUS * 0.5, z + Math.sin(b) * ZONE_RADIUS * 0.5);
+    }
+    if (ok) return { x, z };
+  }
+  return null;
 }
 
 /** Where the plane is `ticks` after its pass starts (x, z; it flies level at PLANE_ALTITUDE). */
@@ -177,7 +224,8 @@ export function pickDropZone(lands: readonly Land[], rng: Rng): { x: number; z: 
  * package leaving it at `dropTick`) and the packages it lets go, spread along its track inside the zone, floaters and
  * sinkers alternating. A package whose spot turns out bad (a shoal) is moved back to the centre's line.
  */
-export function planDrop(lands: readonly Land[], rng: Rng, cx: number, cz: number, dropTick: number, firstId: number): { pass: PlanePass; packages: SmugglePackage[] } {
+export function planDrop(lands: readonly Land[], rng: Rng, cx: number, cz: number, dropTick: number, firstId: number, swamp = false): { pass: PlanePass; packages: SmugglePackage[] } {
+  const good = swamp ? gladeDropSpot : goodDropSpot;
   const yaw = rng.next() * Math.PI * 2;
   const fx = -Math.sin(yaw);
   const fz = -Math.cos(yaw);
@@ -193,16 +241,18 @@ export function planDrop(lands: readonly Land[], rng: Rng, cx: number, cz: numbe
     const side = (rng.next() - 0.5) * 30;
     let x = at.x + fz * side;
     let z = at.z - fx * side;
-    if (!goodDropSpot(lands, x, z)) {
+    if (!good(lands, x, z)) {
       x = at.x;
       z = at.z;
     }
-    if (!goodDropSpot(lands, x, z)) {
+    if (!good(lands, x, z)) {
       x = cx;
       z = cz;
     }
-    const sinker = i % 2 === 1 && packages.filter((p) => p.sinker).length < SMUGGLE_SINKERS;
-    const y = sinker ? seabedY(lands, x, z) + 0.2 : WATER_LEVEL;
+    // Over the swamp only where it's deep enough to sink in does a sinker sink; elsewhere it floats on the sawgrass.
+    const bed = swamp ? gladesBedY(x, z) : seabedY(lands, x, z);
+    const sinker = i % 2 === 1 && packages.filter((p) => p.sinker).length < SMUGGLE_SINKERS && (!swamp || WATER_LEVEL - bed >= GLADE_SINK_DEPTH);
+    const y = sinker ? bed + 0.2 : WATER_LEVEL;
     packages.push({ id: firstId + i, x, z, y, release, land: release + FALL_TICKS, sinker });
   }
   return { pass, packages };

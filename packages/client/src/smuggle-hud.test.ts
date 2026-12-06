@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { PACKAGE_PRICE, SMUGGLE_STATE_TYPE, SmugglePhase, type SmuggleStateMessage } from '@game/shared';
+import { CAMP_SHACK, CAMP_STASH, PACKAGE_PRICE, SMUGGLE_STATE_TYPE, TICK_HZ, SmugglePhase, type SmuggleStateMessage } from '@game/shared';
 import { alertVisible } from './alerts';
-import { REFUSED_NOTE, smuggleNotes, sold, soldNote } from './smuggle-hud';
+import { REFUSED_NOTE, smuggleNotes, sold, soldNote, stashPrompt } from './smuggle-hud';
 
 const state = (over: Partial<SmuggleStateMessage> = {}): SmuggleStateMessage => ({
   type: SMUGGLE_STATE_TYPE,
@@ -10,6 +10,7 @@ const state = (over: Partial<SmuggleStateMessage> = {}): SmuggleStateMessage => 
   zone: { x: 0, z: -600 },
   buyer: 0,
   warned: 100,
+  stash: 0,
   pass: { x: 0, z: 0, yaw: 0, start: 400 },
   packages: [],
   carriers: [],
@@ -47,5 +48,26 @@ describe('smuggling HUD', () => {
     expect(soldNote(2).text).toBe(`SOLD 2 PACKAGES · $${(2 * PACKAGE_PRICE).toLocaleString('en-US')}`);
     expect(soldNote(1).text).toContain('1 PACKAGE ·');
     for (const t of [REFUSED_NOTE.text, smuggleNotes(null, state(), 7, 'x', 'y')[0]!.text]) expect(t).not.toMatch(/\b(Press|Tap|Space|Enter)\b/);
+  });
+});
+
+describe("the smuggler's camp", () => {
+  it('names the swamp in a swamp drop\'s warning, and the gators instead of the police boats', () => {
+    const [note] = smuggleNotes(null, state(), 7, 'near Gumbo Limbo Hammock', "the smuggler's camp", true);
+    expect(note!.text).toContain('swamp on Sawgrass Island');
+    expect(note!.text).toContain('gators');
+    expect(note!.text).not.toContain('police boats');
+  });
+
+  it('offers the stash at the footlocker while it is full, says when it fills again, and nothing elsewhere', () => {
+    const at = { x: CAMP_STASH.x + 0.7, y: CAMP_SHACK.floor, z: CAMP_STASH.z };
+    expect(stashPrompt(at, state(), 10, false)).toBe('Press E to take the stash: $2,500');
+    expect(stashPrompt(at, state(), 10, true)).toMatch(/^Tap .* to take the stash/);
+    const empty = state({ stash: 10 + 7 * 60 * TICK_HZ });
+    expect(stashPrompt(at, empty, 10, false)).toContain('about 7 min');
+    expect(stashPrompt(at, empty, 10 + 7 * 60 * TICK_HZ, false)).toContain('take the stash');
+    expect(stashPrompt({ ...at, x: at.x + 5 }, state(), 10, false)).toBeNull();
+    expect(stashPrompt({ ...at, vehicle: 3 }, state(), 10, false)).toBeNull();
+    expect(stashPrompt(at, null, 10, false)).toBeNull();
   });
 });

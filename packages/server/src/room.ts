@@ -114,7 +114,7 @@ import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
 import { Bounties } from './bounties';
-import { GUN_STORE_BUILDING, gunStoreCounter, BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT } from '@game/shared';
+import { GUN_STORE_BUILDING, gunStoreCounter, BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT, gladeInland } from '@game/shared';
 import { Gear } from './gear';
 import { GunStore } from './gun-store';
 import { Drinks } from './drinks';
@@ -1007,7 +1007,7 @@ export class Room {
         // X on foot beside a dog: the head-stomp finisher (in a fall X lights the jet wing; this needs both feet down).
         if (input.buttons & Buttons.Flare && !was && !after) this.combat.stomp(player.id, this.tick);
         const dogUse = (input.buttons & Buttons.Use) !== 0 && !was && !after && (this.dogs.putDown(player.id, this.tick) || this.dogs.pickUp(player.id, this.tick));
-        if (input.buttons & Buttons.Use && !dogUse && !this.towers.use(player.id) && !this.estates.use(player.id, this.tick)) {
+        if (input.buttons & Buttons.Use && !dogUse && !this.towers.use(player.id) && !this.estates.use(player.id, this.tick) && !this.smuggling.use(player.id, this.tick)) {
           this.casino.use(player.id, this.tick);
           this.basketball?.use(player.id, this.tick);
           this.volleyball?.use(player.id, this.tick);
@@ -1113,7 +1113,7 @@ export class Room {
     this.showroom.step(this.tick);
     this.treasure.step(this.tick);
     this.caveLoot.step(this.tick);
-    if (this.smuggleAt && this.tick === this.smuggleAt.tick) this.smuggling.start(this.tick, this.smuggleAt);
+    if (this.smuggleAt && this.tick === this.smuggleAt.tick) this.smuggling.start(this.tick, this.smuggleAt, gladeInland(this.smuggleAt.x, this.smuggleAt.z) > 0);
     this.smuggling.step(this.tick);
     this.breakFallenGlass();
     this.buildingFire.step(this.tick);

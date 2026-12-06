@@ -49,6 +49,7 @@ export * from './world/glades-data';
 export * from './world/glades';
 export * from './world/glades-station';
 export * from './world/glades-wildlife';
+export * from './world/glades-camp';
 export * from './world/turtle-rocks';
 export * from './world/turtle-battery';
 export * from './world/mangrove-key';

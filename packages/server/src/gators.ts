@@ -1,4 +1,4 @@
-import { gatorHomes, gladesBedY, gladeZoneAt, GladeZone, inGladeBox, isDead, isSwimming, MarinePhase, onLandOrWall, SPECIES, Species, TICK_DT, WATER_LEVEL, type GatorHome, type Land, type Simulation, type SimPlayer } from '@game/shared';
+import { CAMP_GATORS, gatorHomes, wreckGatorHome, gladesBedY, gladeZoneAt, GladeZone, inGladeBox, isDead, isSwimming, MarinePhase, onLandOrWall, SPECIES, Species, TICK_DT, WATER_LEVEL, type GatorHome, type Land, type Simulation, type SimPlayer } from '@game/shared';
 import type { Animal } from './marine';
 
 /**
@@ -10,8 +10,10 @@ import type { Animal } from './marine';
  * them cost nothing until someone visits the island.
  */
 
-/** Alligators per room (by default): the five domes and thirteen of the holes. */
-export const GATOR_COUNT = 18;
+/** Alligators per room (by default): one at each of the first eighteen homes (the five domes and thirteen holes), then the camp's. */
+const ISLAND_GATORS = 18;
+export const GATOR_COUNT = ISLAND_GATORS + CAMP_GATORS;
+export { ISLAND_GATORS };
 /** Nobody within this far of its home (m): the gator isn't stepped. */
 export const GATOR_WAKE = 250;
 /** A wader or swimmer within this far of a free gator (m) is stalked. */
@@ -68,8 +70,9 @@ export interface GatorWorld {
   hooks: { hurt(id: number, amount: number, tick: number): void; wound(id: number, tick: number): void };
 }
 
-/** The home of the `k`th alligator in a room. */
+/** The home of the `k`th alligator in a room: the island's homes in order, then CAMP_GATORS at the smuggler's camp's wreck hole. */
 export function gatorHome(k: number): GatorHome {
+  if (k >= ISLAND_GATORS && k < GATOR_COUNT) return wreckGatorHome();
   const homes = gatorHomes();
   return homes[k % homes.length]!;
 }
