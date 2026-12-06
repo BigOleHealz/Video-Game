@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { abs, atan, attribute, bumpMap, color, cos, dot, float, Fn, instancedDynamicBufferAttribute, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, positionView, sin, smoothstep, vec3 } from 'three/tsl';
 import {
-  ESCAPE_AT, FIGHT_INK, fightOutcome, giantSquidPose, HUMPBACK_COUNT, humpbackPose, newWhalePose, nextFight, spermWhalePose, WATER_LEVEL, type WhalePose,
+  ESCAPE_AT, FIGHT_INK, fightOutcome, giantSquidPose, HUMPBACK_COUNT, humpbackPose, newWhalePose, nextFight, spermWhalePose, WATER_LEVEL, whaleHash, type WhalePose,
 } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from '../reef/water-light';
@@ -36,6 +36,8 @@ export interface WhaleEffects {
   splash(x: number, z: number, size: number): void;
   ink(x: number, y: number, z: number, dx: number, dy: number, dz: number, amount: number): void;
   bubbles(x: number, y: number, z: number, n: number, width: number): void;
+  /** Sounds: a blow (size 1 humpback), a breach's crash, a song phrase or a sperm whale's clicks (heard underwater). */
+  call?(kind: 'blow' | 'breach' | 'song' | 'clicks', x: number, y: number, z: number, size: number): void;
 }
 
 const matrix = new THREE.Matrix4();
@@ -261,12 +263,26 @@ export class WhalesView {
         const hz = p.z + fwd.z * p.length * hole + (sperm ? fwd.x * 0.6 : 0);
         if (sperm) fx.spout(hx, hz, 4, fwd.x * 0.7 - fwd.z * 0.35, fwd.z * 0.7 + fwd.x * 0.35);
         else fx.spout(hx, hz, 6.5, 0, 0);
+        fx.call?.('blow', hx, WATER_LEVEL + 1, hz, sperm ? 0.8 : 1);
+      }
+      // Under the sea the whales are heard long before they're seen: humpback song phrases every 18 s or so, and the
+      // bull's clicks while he hunts at depth (slots shared by everyone in the room, so phrases don't pile up).
+      if (c.y < WATER_LEVEL && fx.call) {
+        const every = sperm ? 6.5 : 18;
+        const slot = Math.floor((now + i * 7.3) / every);
+        const hunting = !sperm || p.y < WATER_LEVEL - 8;
+        if (hunting && slot !== Math.floor((prev + i * 7.3) / every) && whaleHash(slot, i + 31) < (sperm ? 0.8 : 0.7)) {
+          fx.call(sperm ? 'clicks' : 'song', p.x, p.y, p.z, 1);
+        }
       }
       // Breaking the surface on the way up (a breach) and crashing back down.
       const up = wasY < WATER_LEVEL - 1 && p.y >= WATER_LEVEL - 1;
       const down = wasY > WATER_LEVEL + 0.5 && p.y <= WATER_LEVEL + 0.5;
       if (up && now - prev < 0.5) fx.splash(p.x + fwd.x * p.length * 0.3, p.z + fwd.z * p.length * 0.3, 3);
-      if (down) fx.splash(p.x, p.z, 5);
+      if (down) {
+        fx.splash(p.x, p.z, 5);
+        fx.call?.('breach', p.x, WATER_LEVEL, p.z, 1);
+      }
     }
     // The fight: ink as it's squeezed, a cloud of it to cover an escape, and the bull's air streaming out as he twists.
     const sq = this.poses[HUMPBACK_COUNT + 1]!;

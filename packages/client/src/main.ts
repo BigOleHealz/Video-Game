@@ -2036,6 +2036,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     splash: (x, z, size) => fx.splash(x, z, size),
     ink: (x, y, z, dx, dy, dz, amount) => fx.ink(x, y, z, dx, dy, dz, amount),
     bubbles: (x, y, z, n, width) => fx.bubbles(x, y, z, n, width),
+    call: (kind, x, y, z, size) => {
+      if (kind === 'blow') audio.whaleBlow({ x, y, z }, size);
+      else if (kind === 'breach') audio.whaleBreach({ x, z });
+      else audio.whaleCall({ x, y, z }, kind === 'song' ? 'song' : 'clicks');
+    },
   };
   /** ?whalefight: whether to bring the next whale fight on, and when the one brought on ends (room seconds as drawn). */
   let whaleFightDue = true;
