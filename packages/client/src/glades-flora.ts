@@ -311,7 +311,7 @@ export class GladesFlora {
     }
     if (this.disposed) return;
     let grass: THREE.MeshLambertNodeMaterial | null = null;
-    let bark: THREE.Material | null = null;
+    const barks = new Map<string, THREE.Material>();
     let farLeaves: THREE.Material | null = null;
     const mats = new Map<THREE.Material, THREE.Material>();
     for (const rd of k.rings) {
@@ -327,7 +327,12 @@ export class GladesFlora {
         else if (k.kind.name === 'mangrove') {
           // The mangrove's crown model holds the near crown and the far cards; its bark model the trunk and roots.
           if (rd.ring.model === MANGROVE_CROWN_MODEL) mat = farLeaves ??= this.own(crownMaterial(srcMat.map, 'glade-mangrove-far', false));
-          else mat = bark ??= this.own(barkMaterial(srcMat));
+          else {
+            // The kept bark and the roots each have their own material.
+            let bark = barks.get(srcMat.name);
+            if (!bark) barks.set(srcMat.name, (bark = this.own(barkMaterial(srcMat))));
+            mat = bark;
+          }
         } else {
           const far = /-far$/.test(rd.ring.model);
           let made = mats.get(srcMat);

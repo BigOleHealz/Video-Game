@@ -65,6 +65,8 @@ export const SOUNDS: Record<string, SoundSource> = {
   'bullet-body': { files: n('impacts', 'bullet-body', 4), gain: 1.3 },
   /** Someone crushed under falling rubble: a wet bone crunch over a flesh thud and a splat (three takes mixed from CC0 recordings, see CREDITS.md). */
   'body-crush': { files: n('impacts', 'body-crush', 3), gain: 1.5 },
+  /** A tower giving way as it starts to topple: the frame groaning, the structure cracking apart, the ground rumbling (CC0 mix, see sfx/CREDITS.md). */
+  'topple-creak': { files: n('impacts', 'topple-creak', 2), gain: 1.4 },
   'bullet-flyby': { files: n('impacts', 'bullet-flyby', 6) },
   'bullet-metal': { files: n('impacts', 'bullet-metal', 4) },
   'bullet-glass': { files: n('impacts', 'bullet-glass', 3), gain: 1.2 },

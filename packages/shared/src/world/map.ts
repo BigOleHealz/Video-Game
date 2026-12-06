@@ -22,7 +22,8 @@ import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
 import { GUN_STORE_BUILDING, GUN_STORE_NAME } from '../gun-store';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X, ISLA_LARGA } from './isla-larga';
-import { CAYS, landingLand } from './cays';
+import { CAYS, landingLand, TURTLE_ROCKS } from './cays';
+import { TURTLE_BATTERY } from './turtle-battery';
 import { GLADE_DOCK, GLADE_MOUND_LAND, GUMBO_LIMBO } from './glades';
 import { CAMP_SHACK } from './glades-camp';
 import { BOARDWALK, boardwalkPoints, STATION, TOWER } from './glades-station';
@@ -177,6 +178,9 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   for (const c of CAYS) {
     if (!land(c.name)) continue;
     for (const s of c.sights) out.push({ id: s.id, kind: s.sea ? PoiKind.Reef : PoiKind.Park, name: s.name, note: s.note, x: s.x, z: s.z, ...(s.sea ? { sea: true } : {}) });
+    // Turtle Rocks' coastal battery (turtle-battery.ts): a place to visit (the Base pin is the military island's), drawn
+    // with the base's badge (client map-math.ts BY_ID).
+    if (c === TURTLE_ROCKS) out.push({ id: 'turtle-battery', kind: PoiKind.Park, name: 'Turtle Rocks Battery', note: 'old coastal gun battery over the channel', x: TURTLE_BATTERY.x, z: TURTLE_BATTERY.z });
     const j = landingLand(c);
     out.push({ id: `${c.id}-landing`, kind: PoiKind.Jetty, name: c.landing.name, note: 'moor a boat here', x: j.west + 3, z: (j.north + j.south) / 2 });
   }

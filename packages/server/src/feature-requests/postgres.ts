@@ -264,6 +264,11 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
     return row ? toPayment(row) : null;
   }
 
+  async paymentByIntent(paymentIntent: string): Promise<FrPayment | null> {
+    const [row] = await this.sql<PaymentRow[]>`select * from feature_payments where payment_intent = ${paymentIntent} order by created_at desc limit 1`;
+    return row ? toPayment(row) : null;
+  }
+
   async paymentsFor(requestId: string): Promise<FrPayment[]> {
     if (!UUID.test(requestId)) return [];
     const rows = await this.sql<PaymentRow[]>`select * from feature_payments where request_id = ${requestId} order by created_at desc`;

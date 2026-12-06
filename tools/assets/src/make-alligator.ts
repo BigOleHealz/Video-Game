@@ -264,8 +264,8 @@ for (const p of prims) {
   const weights = new Float32Array(a.getCount() * 4);
   for (let i = 0; i < a.getCount(); i++) {
     a.getElement(i, v);
-    let j0 = 0;
-    let j1 = 0;
+    let j0: number;
+    let j1: number;
     let t = 0;
     if (p === jawPrim) j0 = j1 = 2;
     else if (Math.abs(v[0]!) > LEG_REACH && ((v[2]! > -0.32 && v[2]! < -0.12) || (v[2]! > 0 && v[2]! < 0.2))) j0 = j1 = 0;
