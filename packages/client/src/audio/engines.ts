@@ -43,6 +43,8 @@ export function boatKind(model: number | undefined): BoatEngine {
   if (model === VehicleModel.Paloma) return 'inboard';
   // The submarine has its own synthesised drive (sub-hum.ts); this is only a fallback.
   if (model === VehicleModel.Sub) return 'inboard';
+  // The destroyer's gas turbines: the inboard's low note is the nearest recording we have.
+  if (model === VehicleModel.Destroyer) return 'inboard';
   return 'outboard';
 }
 const BOAT_RECORDING: Record<BoatEngine, string> = { inboard: 'engine-inboard', jetski: 'jetski-run', outboard: 'engine-outboard' };

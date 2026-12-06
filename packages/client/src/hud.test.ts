@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ammoLine, crosshairShown, depthLabel, flightLines, fuelLabel } from './hud';
+import { ammoLine, crosshairShown, depthLabel, flightLines, fuelLabel, helmLabel } from './hud';
 
 describe('submarine depth gauge', () => {
   it('reads SURFACED afloat and whole metres under', () => {
@@ -55,5 +55,19 @@ describe('ammo readout', () => {
     expect(ammoLine(9, 12, undefined, 'SIDEARM')).toBe('<span>9</span>/ 12 SIDEARM');
     expect(ammoLine(9, 12, 36, 'SIDEARM')).toBe('<span>9</span>/ 36 SIDEARM');
     expect(ammoLine(0, 12, 0, 'SIDEARM')).toBe('<span>0</span>NO AMMO · BUY MORE SIDEARM');
+  });
+});
+
+describe('helmLabel', () => {
+  it('reads the telegraph, knots, rudder and water under the keel', () => {
+    expect(helmLabel({ notch: 3, speed: 12, rudder: 0.343, keel: 14.2 })).toEqual({ text: 'AHEAD FULL · 23 KN · RUDDER 12° STBD · 14 M UNDER KEEL', level: 'ok' });
+    expect(helmLabel({ notch: 0, speed: 0, rudder: 0, keel: 120 }).text).toBe('STOP · 0 KN · RUDDER AMIDSHIPS · DEEP WATER');
+    expect(helmLabel({ notch: -1, speed: -3, rudder: -1, keel: 50 }).text).toBe('BACK HALF · 6 KN ASTERN · RUDDER 35° PORT · 50 M UNDER KEEL');
+  });
+
+  it('warns amber in shoal water and red as she is about to touch', () => {
+    expect(helmLabel({ notch: 1, speed: 4, rudder: 0, keel: 2.4 })).toMatchObject({ level: 'low', text: expect.stringContaining('2.4 M UNDER KEEL') as string });
+    expect(helmLabel({ notch: 1, speed: 4, rudder: 0, keel: 0.6 }).level).toBe('empty');
+    expect(helmLabel({ notch: 1, speed: 4, rudder: 0, keel: -1 }).text).toContain('0.0 M UNDER KEEL');
   });
 });

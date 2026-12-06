@@ -319,6 +319,10 @@ export function mountTouchControls(state: TouchState): () => void {
     if (rise.textContent !== ride) rise.textContent = ride;
     const under = state.flying || state.drone ? 'DESCEND' : state.riding ? 'SHOVE' : 'DIVE';
     if (dive.textContent !== under) dive.textContent = under;
+    const ahead = state.driving && state.ship ? 'AHEAD' : 'GAS';
+    if (gas.textContent !== ahead) gas.textContent = ahead;
+    const astern = state.driving && state.ship ? 'ASTERN' : 'BRAKE';
+    if (brake.textContent !== astern) brake.textContent = astern;
     use.textContent = state.drone ? 'EXIT' : state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const scopeLabel = state.driving && state.tank ? 'MG' : state.driving && state.himars ? 'LAY' : 'AIM';
     if (scope.textContent !== scopeLabel) scope.textContent = scopeLabel;
