@@ -21,6 +21,7 @@ import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
 import { beachClubFloor, CLUB_DECK_SLABS, CLUB_PIT, CLUB_POOL_FLOORS, CLUB_STATICS, type Pit } from './leisure/beach-club';
 import { SKATE_STATICS } from './leisure/skate-park';
+import { LIFEGUARD_STATICS } from './leisure/beach';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { PARK_STATICS } from './world/lantern-park';
@@ -42,6 +43,8 @@ import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, typ
 import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
+import { ISLA_LARGA } from './world/isla-larga';
+import { islaDressing, islaStatics, islaTrunks } from './world/isla-dressing';
 import { HIGHWAY_EB, noseColliders } from './world/airport-interchange';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
@@ -507,6 +510,17 @@ export class PhysicsWorld {
         this.world.createCollider(RAPIER.ColliderDesc.cylinder(PALM_TRUNK.h / 2, PALM_TRUNK.r).setTranslation(p.x, y + PALM_TRUNK.h / 2 - 0.2, p.z));
       }
     }
+    // Isla Larga's dressing (world/isla-dressing.ts), where the layout has the island: its palms' and oaks' trunks, the
+    // garden walls, the beach's loungers, umbrella poles and lifeguard towers, the park's shelters, playground and seats.
+    if (layout.lands.includes(ISLA_LARGA)) {
+      const dressing = islaDressing();
+      for (const t of islaTrunks(dressing)) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.x, t.h / 2, t.z));
+      for (const b of islaStatics(dressing)) {
+        const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
+        if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
+        this.world.createCollider(desc);
+      }
+    }
     // Palm Cay's hammock trees' trunks (world/palm-cay-hammock.ts; their crowns are drawn only).
     const palmIsle = this.reliefs.find((l) => l.name === PALM_CAY.name);
     if (palmIsle) {
@@ -530,6 +544,8 @@ export class PhysicsWorld {
       for (const b of CLUB_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
       // And the skate park's rails.
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
+      // And the lifeguard stands' stilts.
+      for (const b of LIFEGUARD_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     }
     // The military base's fence, watchtowers, booth, tanks, masts and barriers, where the layout has the island.
     if (hasBase(layout)) {
