@@ -170,6 +170,11 @@ const CRUSHED_DULL = 0.62;
 const BURNT = new THREE.Color(0x161412);
 /** The Cheetah model's fake contact shadow: a quad wider and longer than the car, so it must not set the fit. */
 const SHADOW_MATERIAL = CHEETAH_STYLE.shadow!;
+/** The paint's clear coat (Medium and High): full strength and nearly smooth, like a washed car. */
+const CLEARCOAT = 1;
+const CLEARCOAT_ROUGHNESS = 0.06;
+/** Tyre materials, by name. */
+const TYRE = /tire|tyre/i;
 /** Window opacity: still tinted, but a driver reads through it. */
 const GLASS_OPACITY = 0.3;
 
@@ -178,9 +183,9 @@ const GLASS_OPACITY = 0.3;
  * setting copied), but with its own identity. A node material's program key hashes its nodes, so each copy that takes
  * its own positionNode gets its own program and reads its own buffers.
  */
-export function toNodeMaterial(material: THREE.Material): THREE.MeshStandardMaterial {
+export function toNodeMaterial(material: THREE.Material, physical = false): THREE.MeshStandardMaterial {
   const source = material as THREE.MeshStandardMaterial;
-  const out = (source as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial ? new THREE.MeshPhysicalNodeMaterial() : new THREE.MeshStandardNodeMaterial();
+  const out = physical || (source as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial ? new THREE.MeshPhysicalNodeMaterial() : new THREE.MeshStandardNodeMaterial();
   const target = out as unknown as Record<string, unknown>;
   for (const key in source) {
     // Its own identity, type and listeners: the copy is disposed on its own.
@@ -703,6 +708,11 @@ export class CarFleet {
      * fewer per style in view, Low). The right wheels' own geometry is dropped; a scanned pair is the same wheel anyway.
      */
     private readonly pairWheels = false,
+    /**
+     * True lays a clear coat over the paint (Medium and High): the sharp second reflection that makes car paint read as
+     * lacquer and not plastic. Low leaves it out (another specular lobe on every painted pixel).
+     */
+    private readonly clearcoat = false,
   ) {
     this.perCar = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * PER_CAR), PER_CAR).setUsage(THREE.DynamicDrawUsage);
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
@@ -831,7 +841,21 @@ export class CarFleet {
         // A crumpling body needs a node material of its own: the renderer keys its compiled programs by a plain material's
         // settings alone, so plain clones with a positionNode shared one program across styles, and that program read the
         // dents of whichever style compiled first (a body caved in by another car's dents, its bumper by a third's).
-        mat = crumples ? toNodeMaterial(material) : (material.clone() as THREE.MeshStandardMaterial);
+        const coat = this.clearcoat && body && crumples;
+        mat = crumples ? toNodeMaterial(material, coat) : (material.clone() as THREE.MeshStandardMaterial);
+        if (coat) {
+          const paint = mat as THREE.MeshPhysicalMaterial;
+          // A scan that brings its own coat keeps it; the traffic models' paint gets a glossy lacquer over its base.
+          if (!paint.clearcoat) {
+            paint.clearcoat = CLEARCOAT;
+            paint.clearcoatRoughness = CLEARCOAT_ROUGHNESS;
+          }
+        }
+        // Rubber isn't metal: some models' tyres came with a metallic sheen that drew them as grey plastic.
+        if (TYRE.test(material.name)) {
+          mat.metalness = 0;
+          mat.roughness = Math.max(mat.roughness, 0.85);
+        }
         // The scan's windows are half-opaque smoked glass: light the tint so the driver shows through.
         if (this.style.glass.includes(material.name)) {
           mat.transparent = true;

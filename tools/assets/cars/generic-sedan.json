@@ -1,0 +1,25 @@
+{
+  "rename": [
+    ["^Name-Wheel\\.Ft\\.L", "Wheel_FL"],
+    ["^Name-Wheel\\.Ft\\.R", "Wheel_FR"],
+    ["^Name-Wheel\\.Bk\\.L", "Wheel_RL"],
+    ["^Name-Wheel\\.Bk\\.R", "Wheel_RR"],
+    ["^(brake-|engine-|escape-pipes|frame-|radiator|shock-absorber|spring|suspension-|column-wheel|door-.*-interior-panel|windshield wiper)", "DROP"],
+    ["^steering-wheel", "Steering_wheel"],
+    ["^front-seat_", "Seat"],
+    ["^(front-seat|rear-seat)", "Seats"],
+    ["^(door-front-l|door-rear-l)_", "Door_left"],
+    [".*", "Body"]
+  ],
+  "materials": {
+    "Sedan_Body": { "from": ["Car_Paint_-_All_Colors"], "color": "#ffffff", "texture": true },
+    "Sedan_Glass": { "from": ["Glass_ext-tinted", "Glass_ext", "Glass_-_Clear"], "color": "#8d969c", "alpha": 0.35, "blend": true },
+    "Sedan_Trim": { "from": ["Plastic_ext_matt", "Plastic_ext_gloss", "Metal-dark", "Metal_-_Black_-_Rough_0.2", "car-bottom", "honeycomb-grill-pattern", "honeycomb-grill-pattern-small", "engine", "suspension-pipe-brakes"], "color": "#151515", "blend": false },
+    "Sedan_Chrome": { "from": ["Metal_-_Chrome_-_Rough", "Headlight_Metal", "Glass_-_Clear_-_Bumps"], "color": "#d0d2d4" },
+    "Sedan_Taillight": { "from": ["Glass_-_Red", "Glass_-_Red_-_Rough"], "color": "#6e0303", "alpha": 1, "blend": false },
+    "Sedan_Interior": { "from": ["interior"], "texture": true },
+    "Sedan_Tire": { "from": ["tire-low", "Rubber_-_Black"], "texture": true },
+    "Sedan_Rim": { "from": ["MetalStainlessSteelBrushedElongated005_2K", "MetalStainlessSteelBrushedElongated005_2K.001"], "color": "#b8bcc0", "texture": false }
+  },
+  "bake": { "Sedan_Body": { "ao": true, "white": "#65686f" } }
+}

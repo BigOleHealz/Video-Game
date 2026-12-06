@@ -68,7 +68,8 @@ export const CHEETAH_STYLE: CarStyle = {
 const GLASS = 'UCB_GLASS_CLEAN';
 
 /**
- * Civilian traffic: 1980s sedans, a wagon, a compact, a pickup and a taxi (Daniel Zhabotinsky, CC BY: see CREDITS.md).
+ * Civilian traffic: a modern four-door sedan (MMC Works' generic design, CC BY), and 1980s wagon, compact, pickup and
+ * taxi (Daniel Zhabotinsky, CC BY): see CREDITS.md.
  * Each seat was measured off a cross-section of the fitted model through the driver's seat (the cushion top, the
  * seatback, the steering wheel's rim, the footwell floor and the toe board), so a seated body fits its own car. The
  * models are scaled down to the Cheetah's length and the people are not, so the cabins are snug: in the pickup and
@@ -76,7 +77,7 @@ const GLASS = 'UCB_GLASS_CLEAN';
  */
 export const STYLES: readonly CarStyle[] = [
   CHEETAH_STYLE,
-  { id: 'sedan', model: 'traffic-sedan', body: ['Negotiator80_Bodymat'], glass: ['UCB_Lights_and_Glass_Transperent'], repaint: true, seat: new THREE.Vector3(-0.33, 0.51, -0.07), cabin: { wheel: new THREE.Vector3(-0.33, 0.775, -0.365), spread: 0.12, floor: 0.3, pedals: -0.84, recline: 0.4, roof: 1.25 }, share: 4, door: { front: -0.74, rear: 0.02, sill: 0.27, top: 1.18 } },
+  { id: 'sedan', model: 'traffic-sedan', body: ['Sedan_Body'], glass: ['Sedan_Glass'], repaint: true, seat: new THREE.Vector3(-0.35, 0.43, -0.14), cabin: { wheel: new THREE.Vector3(-0.35, 0.875, -0.535), spread: 0.14, floor: 0.22, pedals: -0.95, recline: 0.3, roof: 1.31 }, share: 4, door: { front: -1.08, rear: 0.15, sill: 0.26, top: 1.27 } },
   { id: 'wagon', model: 'traffic-wagon', body: ['Body'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.31, 0.51, -0.07), cabin: { wheel: new THREE.Vector3(-0.31, 0.775, -0.35), spread: 0.12, floor: 0.31, pedals: -0.86, recline: 0.4, roof: 1.21 }, share: 3, door: { front: -0.72, rear: 0.03, sill: 0.3, top: 1.16 } },
   { id: 'compact', model: 'traffic-compact', body: ['Bodycolor'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.35, 0.55, -0.13), cabin: { wheel: new THREE.Vector3(-0.35, 0.8, -0.42), spread: 0.12, floor: 0.33, pedals: -0.87, recline: 0.38, roof: 1.35 }, share: 3, door: { front: -0.84, rear: 0.21, sill: 0.3, top: 1.33 } },
   { id: 'pickup', model: 'traffic-pickup', body: ['krmlghtbdy85_body'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.34, 0.71, -0.29), cabin: { wheel: new THREE.Vector3(-0.36, 1.03, -0.58), spread: 0.12, floor: 0.5, pedals: -0.96, recline: 0.35, roof: 1.527 }, share: 2, door: { front: -0.92, rear: 0.03, sill: 0.45, top: 1.48 } },
