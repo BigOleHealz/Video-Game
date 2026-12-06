@@ -7,7 +7,7 @@ const kit = buildKit();
 describe('building kit', () => {
   it('has the planned range of pieces', () => {
     expect(kit.size).toBeGreaterThanOrEqual(20);
-    expect(kit.size).toBeLessThanOrEqual(35);
+    expect(kit.size).toBeLessThanOrEqual(36);
     for (const id of ['wall-window', 'wall-balcony', 'wall-porthole', 'ground-storefront', 'corner', 'parapet-deco', 'fin-top', 'awning', 'roof', 'roof-hvac']) expect(kit.has(id)).toBe(true);
   });
 

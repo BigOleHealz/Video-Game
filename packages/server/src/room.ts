@@ -1,3 +1,4 @@
+import { isCoastalGun } from '@game/shared';
 import { ShopClerks } from './shop-clerks';
 import {
   severs,
@@ -343,6 +344,8 @@ export class Room {
     this.sim.spawnVehicles();
     // The destroyer at her anchorage (warship.ts), Free Roam only: zombies can't reach a ship, so it'd be a safe haven.
     if ((options.warships ?? 0) > 0 && (options.mode ?? 'free') === 'free') this.sim.spawnWarships(WARSHIP_ANCHORAGES.slice(0, options.warships));
+    // Turtle Rocks battery's guns (coastal-guns.ts), where the layout has the key.
+    this.sim.spawnCoastalGuns();
     if (options.carAt) {
       const v = this.sim.vehicles.get(this.sim.parkVehicle(options.carAt))!;
       // Someone sat at its wheel (for screenshots and e2e of shooting through the glass): 1 + a street-cast look.
@@ -1452,7 +1455,7 @@ export class Room {
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
       ...(v.glass ? { glass: v.glass } : {}),
       ...(v.slumped ? { slumped: true } : {}),
-      ...(isTank(v) || isHimars(v) || isDestroyer(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
+      ...(isTank(v) || isHimars(v) || isDestroyer(v) || isCoastalGun(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
       ...(isDestroyer(v) ? { mounts: v.mounts ?? MOUNTS_AT_REST.slice(), magazine: this.combat.magazineWire(v.id) } : {}),
       ...(v.flares !== undefined ? { flares: v.flares } : {}),
       ...(v.wrecked && isBoat(v) ? { wreckAge: this.wreckAge(v.id) } : {}),

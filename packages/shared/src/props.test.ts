@@ -397,10 +397,30 @@ describe('street furniture', () => {
     expect(streetFurniture(CITY)).toEqual(items);
   });
 
+  it('turns every bench to face the street, its back to the shopfronts (the model faces +z at yaw 0)', () => {
+    for (const f of items.filter((k) => k.kind === PropKind.Bench)) {
+      // The nearest road edge, and the way the bench looks.
+      let best = Infinity;
+      let toRoad: [number, number] = [0, 0];
+      for (const r of CITY.roads) {
+        const [across, along] = r.axis === 'ns' ? [f.x - r.at, f.z] : [f.z - r.at, f.x];
+        if (along < r.from || along > r.to) continue;
+        const d = Math.abs(across) - r.width / 2;
+        if (d < best) {
+          best = d;
+          toRoad = r.axis === 'ns' ? [-Math.sign(across), 0] : [0, -Math.sign(across)];
+        }
+      }
+      expect(Math.sin(f.yaw) * toRoad[0] + Math.cos(f.yaw) * toRoad[1], `bench at ${f.x},${f.z}`).toBeGreaterThan(0.9);
+    }
+  });
+
   /** A car on the road driving straight at a curbside item (across the curb) at `speed`. */
   function carAtCurb(sim: Simulation, prop: KnockableProp, speed: number) {
-    const [ax, az] = [-Math.sin(prop.yaw), -Math.cos(prop.yaw)]; // towards the road
-    const v = createVehicle(1, prop.x + ax * 5, prop.z + az * 5, prop.yaw + Math.PI);
+    // The item's frame: (sin, cos) of its yaw points away from the road, except a bench's, turned to face the street.
+    const back = prop.kind === PropKind.Bench ? prop.yaw + Math.PI : prop.yaw;
+    const [ax, az] = [-Math.sin(back), -Math.cos(back)]; // towards the road
+    const v = createVehicle(1, prop.x + ax * 5, prop.z + az * 5, back + Math.PI);
     v.speed = speed;
     sim.setVehicle(v);
     return sim.vehicles.get(1)!;
