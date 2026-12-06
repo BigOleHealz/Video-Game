@@ -373,6 +373,8 @@ export function canopyTile(i0: number, j0: number, cells: number, step: number, 
       }
     }
     far[p] = best;
+    // The stand's foot at the water, in its own shade and wet: darker than its top.
+    for (let k = 0; k < 3; k++) col[p * 3 + k] = col[p * 3 + k]! * 0.5;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -380,6 +382,18 @@ export function canopyTile(i0: number, j0: number, cells: number, step: number, 
   g.setAttribute('reach', new THREE.Float32BufferAttribute(far, 1));
   g.setIndex(index);
   g.computeVertexNormals();
+  // A canopy scatters light from every blade, not off one facet: lean the normals toward up, and all the way at the
+  // shell's edge. Lit as facets, each sloped edge cell along a creek caught the sun as a pale notch, and the banks
+  // read from the air as saw teeth (#912).
+  const nor = g.getAttribute('normal');
+  for (let v = 0; v < nor.count; v++) {
+    const up = grows[v] ? 0.5 : 1;
+    const nx = nor.getX(v) * (1 - up);
+    const ny = nor.getY(v) * (1 - up) + up;
+    const nz = nor.getZ(v) * (1 - up);
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nor.setXYZ(v, nx / l, ny / l, nz / l);
+  }
   return compact(g);
 }
 
