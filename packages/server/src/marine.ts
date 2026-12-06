@@ -1,5 +1,7 @@
 import {
   CAY_LANDS,
+  GLADE_DOCK,
+  GLADES_LANDS,
   isBoat,
   isDead,
   isSwimming,
@@ -410,10 +412,11 @@ export class Marine {
   }
 
   /**
-   * A point just off a seawall, in the shallow shelf where manatees graze. The tropical keys out past the highway aren't
-   * manatee shores (they graze the bay's sea grass), and leaving them out keeps the groups' homes where they were.
+   * A point just off a seawall, in the shallow shelf where manatees graze. The tropical keys and Sawgrass Island out past
+   * the highway aren't manatee shores (they graze the bay's sea grass), and leaving them out keeps the groups' homes where
+   * they were: by the bay's square seawalls, not the islands' traced coasts, which cost far more to test against each tick.
    */
-  private shorePoint(among: readonly Land[] = this.lands.filter((l) => !CAY_LANDS.includes(l))): { x: number; z: number } {
+  private shorePoint(among: readonly Land[] = this.lands.filter((l) => !CAY_LANDS.includes(l) && !GLADES_LANDS.includes(l) && l !== GLADE_DOCK)): { x: number; z: number } {
     for (let i = 0; i < 400; i++) {
       const land = among[this.rng.int(0, among.length)];
       if (!land || land.kind === 'bridge') continue;
