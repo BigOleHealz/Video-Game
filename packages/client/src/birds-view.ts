@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { birdKey, birdPose, FLOCKS, liveScare, TICK_HZ, type BirdPose, type BirdStateMessage } from '@game/shared';
+import { birdKey, birdPose, FLOCKS, isWader, liveScare, TICK_HZ, type BirdPose, type BirdStateMessage } from '@game/shared';
 import { GullCaller } from './audio/gulls';
 
 /**
@@ -12,7 +12,8 @@ import { GullCaller } from './audio/gulls';
  * so, glide with a slight dihedral, and fold back along the body when it rests.
  */
 
-const MAX_BIRDS = FLOCKS.reduce((n, f) => n + f.count, 0);
+// Sawgrass Island's egrets and herons are drawn by WadersView (waders-view.ts); everything here is gulls.
+const MAX_BIRDS = FLOCKS.reduce((n, f) => n + (isWader(f.kind) ? 0 : f.count), 0);
 const MAX_FEATHERS = 160;
 
 function colored(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
@@ -193,8 +194,10 @@ export class BirdsView {
       // A bird shot before this client joined is just gone.
       if (first) continue;
       const [f, i] = flockOf(d.key);
-      const scare = liveScare(message.scares[f], d.at);
+      const scare = liveScare(message.scares[f], d.at, FLOCKS[f]);
       birdPose(FLOCKS[f]!, i, d.at / TICK_HZ, scare, this.pose);
+      // A wader standing is hit at its body, well above its feet.
+      if (isWader(FLOCKS[f]!.kind) && this.pose.perched) this.pose.y += 0.65;
       this.feathers.burst(this.pose.x, this.pose.y + 0.05, this.pose.z, -0.85, 22);
       this.onBurst?.(this.pose.x, this.pose.y, this.pose.z);
     }
@@ -208,8 +211,8 @@ export class BirdsView {
     let n = 0;
     for (let f = 0; f < FLOCKS.length; f++) {
       const flock = FLOCKS[f]!;
-      if (Math.hypot(flock.x - eye.x, flock.z - eye.z) > this.range + 40) continue;
-      const scare = liveScare(state?.scares[f], tick);
+      if (isWader(flock.kind) || Math.hypot(flock.x - eye.x, flock.z - eye.z) > this.range + 40) continue;
+      const scare = liveScare(state?.scares[f], tick, flock);
       for (let i = 0; i < flock.count; i++) {
         const key = birdKey(f, i);
         const down = state?.down.find((d) => d.key === key);
@@ -240,14 +243,15 @@ export class BirdsView {
     const state = this.state;
     const calls = this.caller.step(
       dt,
-      (f) => Math.hypot(FLOCKS[f]!.x - eye.x, FLOCKS[f]!.z - eye.z),
-      (f) => liveScare(state?.scares[f], tick)?.tick ?? 0,
+      // Egrets and herons don't cry like gulls.
+      (f) => (isWader(FLOCKS[f]!.kind) ? Infinity : Math.hypot(FLOCKS[f]!.x - eye.x, FLOCKS[f]!.z - eye.z)),
+      (f) => liveScare(state?.scares[f], tick, FLOCKS[f])?.tick ?? 0,
       (f) => FLOCKS[f]!.count,
     );
     for (const c of calls) {
       const down = state?.down.find((d) => d.key === birdKey(c.flock, c.bird));
       if (down && tick >= down.at && tick < down.until) continue;
-      const b = birdPose(FLOCKS[c.flock]!, c.bird, tick / TICK_HZ, liveScare(state?.scares[c.flock], tick), this.pose);
+      const b = birdPose(FLOCKS[c.flock]!, c.bird, tick / TICK_HZ, liveScare(state?.scares[c.flock], tick, FLOCKS[c.flock]), this.pose);
       this.onCall!(b.x, b.y + 0.1, b.z, c.alarm);
     }
   }
@@ -258,7 +262,7 @@ export class BirdsView {
     let bestD = Infinity;
     const out: BirdPose = { x: 0, y: 0, z: 0, yaw: 0, bank: 0, flap: 0, perched: false };
     for (let f = 0; f < FLOCKS.length; f++) {
-      const scare = liveScare(this.state?.scares[f], tick);
+      const scare = liveScare(this.state?.scares[f], tick, FLOCKS[f]);
       for (let i = 0; i < FLOCKS[f]!.count; i++) {
         const key = birdKey(f, i);
         const down = this.state?.down.find((d) => d.key === key);

@@ -22,7 +22,10 @@ export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Textu
   // The scrub's floor: leaf litter, browned and greyed toward sea grape and buttonwood litter rather than autumn orange.
   const litterTex = tex.node('leaf-litter', p.div(1.6)).rgb;
   const litterLum = litterTex.dot(vec3(0.3, 0.55, 0.15));
-  const litter = mix(vec3(litterLum), litterTex, 0.55).mul(vec3(0.84, 0.78, 0.6)).mul(n2.mul(0.08).add(0.88));
+  // The litter photo's light and dark leaves tile into a paver-like pattern at walking distance: a third of its contrast off,
+  // with a slower wander of drier and darker drifts over it instead.
+  const litterSoft = mix(vec3(0.34, 0.27, 0.18), mix(vec3(litterLum), litterTex, 0.55), 0.8);
+  const litter = litterSoft.mul(vec3(0.84, 0.78, 0.6)).mul(n2.mul(0.08).add(n3.mul(0.12)).add(0.9));
   // Sparse salt-burnt grass in the open, broken patches of it.
   const grassTex = texture(grassMap, p.div(1.7)).rgb;
   const grassLum = grassTex.dot(vec3(0.3, 0.55, 0.15));
