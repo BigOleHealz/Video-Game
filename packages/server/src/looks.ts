@@ -1,6 +1,9 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { DEFAULT_LOOK, MessageType, normalizeLook, sameLook, TICK_HZ, type Look, type LooksMessage } from '@game/shared';
 
+/** Owner-code tries a player gets per stay in a room. */
+export const MAX_UNLOCK_TRIES = 3;
+
 /** At most one look change a second per player: the editor sends one on save, so more is a client misbehaving. */
 export const LOOK_CHANGE_TICKS = TICK_HZ;
 
@@ -23,6 +26,8 @@ export class Looks {
   private anyFresh = false;
   /** Players who sent the right owner code: they may wear the hidden bodies. */
   private readonly unlocked = new Set<number>();
+  /** Owner-code tries per player (MAX_UNLOCK_TRIES). */
+  private readonly tries = new Map<number, number>();
 
   /**
    * The owner's unlock: true if `code` is the configured owner code (compared on digests, in constant time). With no
@@ -30,6 +35,11 @@ export class Looks {
    */
   unlock(id: number, code: string, expected: string | undefined): boolean {
     if (!expected || !this.entries.has(id)) return false;
+    // A few tries per player in the room (the client sends one, right after joining), so the code can't be guessed
+    // over a socket at thousands a second.
+    const tries = (this.tries.get(id) ?? 0) + 1;
+    this.tries.set(id, tries);
+    if (tries > MAX_UNLOCK_TRIES) return false;
     const digest = (s: string): Buffer => createHash('sha256').update(s, 'utf8').digest();
     if (!timingSafeEqual(digest(code), digest(expected))) return false;
     this.unlocked.add(id);
@@ -45,6 +55,7 @@ export class Looks {
   remove(id: number): void {
     this.entries.delete(id);
     this.unlocked.delete(id);
+    this.tries.delete(id);
   }
 
   /** A reconnecting client starts its world over: send it everyone's looks again. */

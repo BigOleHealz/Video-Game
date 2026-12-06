@@ -9,6 +9,10 @@ import { divePrompt } from './dive-view';
 import { orderPanel } from './drunk-ui';
 import { control, HINTS, holdHint, keyTag, pressHint } from './input-hints';
 import { towerPrompt } from './tower-room';
+import { droneHint } from './drone-hud';
+import { fishingPrompt, rigLabel } from './fishing-ui';
+import { counterPrompt } from './gun-store-ui';
+import { FishingPhase, CastMode, DroneKind } from '@game/shared';
 
 const SRC = __dirname;
 
@@ -62,6 +66,16 @@ describe('input hints', () => {
     expect(dogPrompt({ x: 0, y: 0, z: 0, yaw: 0 } as never, carried, 1, true)).toBe('Tap FIRE to throw the dog · ENTER to put it down');
   });
 
+  it('drone and fishing and gun-store lines name buttons on a phone', () => {
+    const lines = [
+      droneHint(DroneKind.Camera, true), droneHint(DroneKind.Bomb, true), droneHint(DroneKind.Robot, true),
+      counterPrompt(true, false), rigLabel(CastMode.Mid, true), rigLabel(CastMode.Bottom, true),
+      ...[FishingPhase.Idle, FishingPhase.Out, FishingPhase.Strike, FishingPhase.Fight].map((phase) => fishingPrompt({ phase, mode: CastMode.Bottom } as never, true)),
+    ];
+    for (const l of lines) expect(l, l).not.toMatch(/\b(Press|Space|Tab|Shift|Esc|Click|click|mouse|[JKL]:)\b|\b[JKL]:|\([A-Z]\)/);
+    expect(droneHint(DroneKind.Bomb, false)).toContain('K or Esc');
+  });
+
   it('no prompt writes a key name by hand: say it through input-hints.ts', () => {
     const files = readdirSync(SRC).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && f !== 'input-hints.ts');
     const bad: string[] = [];
@@ -75,5 +89,13 @@ describe('input hints', () => {
       });
     }
     expect(bad).toEqual([]);
+  });
+});
+
+describe('phone lobby layout (CSS guard)', () => {
+  it('keeps the title and the play button on one line down to a 320 px phone', () => {
+    const css = readFileSync(join(SRC, 'home.ts'), 'utf8');
+    expect(css).toMatch(/\.home h1\{font-size:min\(46px,12vw\);line-height:\.95;white-space:nowrap\}/);
+    expect(css).toMatch(/max-width:420px\) and \(min-height:501px\)\{\.home \.home-play\{font-size:clamp\(16px,5.5vw,25px\);white-space:nowrap/);
   });
 });

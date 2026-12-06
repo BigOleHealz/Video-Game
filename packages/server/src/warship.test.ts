@@ -53,6 +53,25 @@ function aboard() {
   return { room, a, ship, send };
 }
 
+describe("the destroyer's horn", () => {
+  it('sounds while the helm holds Space (the HORN button), and stops on release or leaving the helm', () => {
+    const { room, a, ship, send } = aboard();
+    expect(ship.driver).toBe(a.id);
+    const horn = () => room.snapshotVehicles().find((v) => v.id === ship.id)!.horn;
+    send({ buttons: Buttons.Handbrake }, 3);
+    expect(horn()).toBe(true);
+    send({}, 2);
+    expect(horn()).toBe(false);
+    // Held as she moves to another station: it stops with no one at the helm.
+    send({ buttons: Buttons.Handbrake }, 2);
+    expect(horn()).toBe(true);
+    send({ buttons: Buttons.Handbrake, select: DESTROYER_GUN_SEAT });
+    send({ buttons: Buttons.Handbrake }, 2);
+    expect(room.sim.players.get(a.id)!.seat).toBe(DESTROYER_GUN_SEAT);
+    expect(horn()).toBe(false);
+  });
+});
+
 describe("the destroyer's 5-inch gun", () => {
   it('takes her stations by number key and SEAT, the helm included', () => {
     const { room, a, ship, send } = aboard();
@@ -112,6 +131,33 @@ describe("the destroyer's damage and sinking", () => {
     const s = Math.sin(ship.yaw);
     room.combat.blast(ship.x + DESTROYER_BEAM / 2 * c + along * s, 3, ship.z - DESTROYER_BEAM / 2 * s + along * c, room.tick);
   };
+
+  it('keeps her hull and deck solid as a wreck on the bottom: the sub, divers and shots meet her there, not at the surface', () => {
+    const room = new Room(CITY_WITH_BASE, { ...quiet, warships: 1 });
+    const diver = room.addPlayer();
+    room.step();
+    const ship = room.sim.vehicles.get(WARSHIP_ID_BASE)!;
+    for (let i = 0; i < 15; i++) rpgOnSide(room, i % 2 ? 40 : -40);
+    expect(ship.wrecked).toBe(true);
+    for (let i = 0; i < 30 * 85; i++) room.step();
+    expect(ship.y).toBeLessThan(-30);
+    const physics = room.sim.physics;
+    // Straight down onto her from above the water: through the empty surface to her deck far below.
+    const down = physics.raycast(ship.x, 20, ship.z, 0, -1, 0, 200);
+    expect(down?.vehicle).toBe(ship.id);
+    expect(20 - down!.t).toBeLessThan(ship.y + 20);
+    expect(20 - down!.t).toBeGreaterThan(ship.y - 5);
+    // Across where she floated: nothing left there.
+    const beam = { x: Math.cos(ship.yaw), z: -Math.sin(ship.yaw) };
+    expect(physics.raycast(ship.x - beam.x * 40, 0, ship.z - beam.z * 40, beam.x, 0, beam.z, 80)).toBeNull();
+    // A diver swimming at her side, level with her hull, is stopped by it (afloat, swimmers pass under and beside hulls).
+    const y = ship.y + 2;
+    physics.placeCharacter(diver.id, ship.x - beam.x * 30, y, ship.z - beam.z * 30);
+    let at = { x: ship.x - beam.x * 30, z: ship.z - beam.z * 30 };
+    for (let i = 0; i < 200; i++) at = physics.moveSwimmer(diver.id, beam.x * 0.3, beam.z * 0.3, y);
+    const across = (at.x - ship.x) * beam.x + (at.z - ship.z) * beam.z;
+    expect(across).toBeLessThan(-DESTROYER_BEAM / 2 + 3);
+  });
 
   it('takes about fifteen rockets to sink, wherever along her they burst, and floods the zone and side they hit', () => {
     const room = new Room(CITY_WITH_BASE, { ...quiet, warships: 1 });

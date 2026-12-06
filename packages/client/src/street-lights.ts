@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
+import { litPoolMaterial } from './lit-pool';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { float, instancedBufferAttribute, smoothstep, uniform, uv, vec3 } from 'three/tsl';
+import { float, instancedBufferAttribute, uniform } from 'three/tsl';
 import type { Pose, PropPose } from '@game/shared';
 
 const POLE_HEIGHT = 7;
@@ -78,14 +79,8 @@ export class StreetLights {
     // Painted light pools: a disc under each bulb, brightest under it and fading out, warm like the lamps.
     const poolGeometry = new THREE.PlaneGeometry(POOL_RADIUS * 2, POOL_RADIUS * 2).rotateX(-Math.PI / 2);
     this.poolStrength = new THREE.InstancedBufferAttribute(new Float32Array(lamps.length).fill(1), 1).setUsage(THREE.DynamicDrawUsage);
-    this.poolMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const r = uv().sub(0.5).length().mul(2);
-    const fall = smoothstep(1.0, 0.0, r);
     const strength = instancedBufferAttribute(this.poolStrength, 'float' as const) as unknown as ReturnType<typeof float>;
-    this.poolMaterial.colorNode = vec3(1.0, 0.7, 0.42).mul(fall.mul(fall).mul(fall.mul(0.6).add(0.4))).mul(strength).mul(this.poolNight.mul(POOL_GLOW));
-    this.poolMaterial.polygonOffset = true;
-    this.poolMaterial.polygonOffsetFactor = -2;
-    this.poolMaterial.polygonOffsetUnits = -2;
+    this.poolMaterial = litPoolMaterial({ name: 'lamp-pools', warmth: new THREE.Color(1.0, 0.72, 0.46), strength: strength.mul(this.poolNight.mul(POOL_GLOW)) });
     this.pools = new THREE.InstancedMesh(poolGeometry, this.poolMaterial, lamps.length);
     this.pools.name = 'lamp-pools';
     this.pools.renderOrder = 1;

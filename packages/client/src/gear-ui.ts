@@ -10,6 +10,7 @@ const CSS = `
 .gr-toggle.touch button{min-height:34px;padding:2px 10px;font-size:12px}
 .gr-toggle button{background:rgba(6,22,30,.72);color:#8fd8e8;border:1px solid rgba(143,216,232,.5)}
 .gr-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 52px);transform:translateX(-50%);background:rgba(6,22,30,.78);border-radius:10px;padding:6px 12px;display:none}
+@media (pointer:coarse){.gr-desk{left:calc(env(safe-area-inset-left) + 12px);transform:none;align-items:flex-start;max-width:calc(100vw - 250px)}}
 `;
 
 /** U buys at a desk, and otherwise switches the scuba set; V switches the jetpack, Y the diver scooter, H the fishing rod. */
