@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, bumpMap, float, mix, mx_noise_float, positionWorld, smoothstep, texture, time, vec2, vec3 } from 'three/tsl';
-import { WATER_LEVEL } from '@game/shared';
+import { WATER_LEVEL, type CayPool } from '@game/shared';
 import type { PalmCayTextures } from './palm-cay-look';
 
 /**
@@ -10,7 +10,7 @@ import type { PalmCayTextures } from './palm-cay-look';
  * sand. Blended by the same per-vertex cover as the other keys (cays-view.ts coverAt). The caves' rims (cays-cave.ts) use
  * the same coral rock at the same 3 m scale and tone, so the join round each opening doesn't show.
  */
-export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Texture, tex: PalmCayTextures): THREE.MeshStandardNodeMaterial {
+export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Texture, tex: PalmCayTextures, pools: readonly CayPool[] = []): THREE.MeshStandardNodeMaterial {
   const p = positionWorld.xz;
   const cover = attribute<'vec4'>('cover', 'vec4');
   const n1 = mx_noise_float(vec2(p.x.mul(0.21), p.y.mul(0.21)));
@@ -22,7 +22,7 @@ export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Textu
   // The scrub's floor: leaf litter, browned and greyed toward sea grape and buttonwood litter rather than autumn orange.
   const litterTex = tex.node('leaf-litter', p.div(1.6)).rgb;
   const litterLum = litterTex.dot(vec3(0.3, 0.55, 0.15));
-  const litter = mix(vec3(litterLum), litterTex, 0.45).mul(vec3(0.8, 0.82, 0.68)).mul(n2.mul(0.08).add(0.92));
+  const litter = mix(vec3(litterLum), litterTex, 0.55).mul(vec3(0.84, 0.78, 0.6)).mul(n2.mul(0.08).add(0.88));
   // Sparse salt-burnt grass in the open, broken patches of it.
   const grassTex = texture(grassMap, p.div(1.7)).rgb;
   const grassLum = grassTex.dot(vec3(0.3, 0.55, 0.15));
@@ -79,10 +79,24 @@ export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Textu
   // Bleached shell and coral bits strewn along it.
   const shell = smoothstep(0.62, 0.7, mx_noise_float(vec2(p.x.mul(9.7).add(13), p.y.mul(9.7)))).mul(wrackBand).mul(sandy);
   col = mix(col, vec3(0.86, 0.83, 0.76), shell.mul(0.7));
+  // The tide pools (north horn): a dark wet ring of splashed rock round each, and under the water a floor of dark olive
+  // weed and grit (as Turtle Rocks' pools, turtle-ground.ts).
+  let ring: THREE.Node<'float'> = float(0);
+  let floor: THREE.Node<'float'> = float(0);
+  for (const pool of pools) {
+    const d = p.sub(vec2(pool.x, pool.z)).length().add(n2.mul(0.25));
+    ring = ring.max(smoothstep(pool.r * 1.45, pool.r * 0.95, d));
+    floor = floor.max(smoothstep(pool.r * 0.95, pool.r * 0.55, d));
+  }
+  const pweed = mix(vec3(0.03, 0.04, 0.025), vec3(0.09, 0.085, 0.055), smoothstep(-0.2, 0.5, n2)).mul(n1.mul(0.2).add(1));
+  col = mix(col, pweed, floor).mul(mix(float(1), float(0.6), ring.mul(0.8)));
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   m.colorNode = col;
+  // Under the thickets the floor is shaded from the open sky (only a little of it gets through the leaves): without
+  // this the dull litter took the sky's blue and read as grey concrete.
+  m.aoNode = mix(float(1), float(0.72), w.y.mul(rest));
   // Glossy where soaked (it catches the sky low down), matte once dry; foam and weed matte; the rock just damp.
-  m.roughnessNode = mix(mix(float(0.96), float(0.78), damp), float(0.68), soaked.mul(float(1).sub(swash))).max(wrack.mul(0.95));
+  m.roughnessNode = mix(mix(mix(float(0.96), float(0.78), damp), float(0.68), soaked.mul(float(1).sub(swash))).max(wrack.mul(0.95)), float(0.7), ring.mul(0.8));
   m.normalNode = bumpMap(mix(litterLum.mul(0.5), rockLum, w.z).add(wrack.mul(0.35)), float(0.5));
   m.name = 'palm-cay-ground';
   return m;

@@ -548,7 +548,7 @@ export class CaysView {
     const placeholders0 = [flatTexture(200, 188, 160), flatTexture(96, 108, 64), flatTexture(150, 146, 138)];
     this.textures.push(...placeholders0);
     this.palmTex = new PalmCayTextures(assets, tier);
-    this.palmGround = palmGroundMaterial((materials.sand as THREE.MeshStandardNodeMaterial).map ?? placeholders0[0]!, (materials.grass as THREE.MeshStandardNodeMaterial).map ?? placeholders0[1]!, this.palmTex);
+    this.palmGround = palmGroundMaterial((materials.sand as THREE.MeshStandardNodeMaterial).map ?? placeholders0[0]!, (materials.grass as THREE.MeshStandardNodeMaterial).map ?? placeholders0[1]!, this.palmTex, PALM_CAY.pools);
     this.palmTrail = palmTrailMaterial(this.palmTex);
     const placeholders = placeholders0;
     const g = groundMaterial(materials, placeholders[2]!, placeholders);

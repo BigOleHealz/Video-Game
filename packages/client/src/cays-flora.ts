@@ -46,7 +46,7 @@ export interface FloraPlan {
 export type CoverFn = (x: number, z: number, h: number, inland: number) => { sand: number; scrub: number; rock: number; mud: number };
 
 /** Metres kept clear each side of a trail's centre line, round a landing's root, and round a lookout or pool. */
-const TRAIL_CLEAR = 2.4;
+const TRAIL_CLEAR = 3;
 const LANDING_CLEAR = 14;
 const SIGHT_CLEAR = 7;
 /** Offsets checked round a plant for a cave's opening: kept this far off its edge. */
@@ -122,7 +122,7 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
       if (!clearOf(px, pz, TRAIL_CLEAR)) continue;
       // Lower and smaller toward the windward shore and on the rock; bigger in the hollows.
       const shelter = Math.min(1, inland / 25);
-      const s = (0.45 + 0.35 * shelter + rng.next() * 0.3) * (thin ? 1.15 : 1);
+      const s = (0.42 + 0.28 * shelter + rng.next() * 0.24) * (thin ? 1.15 : 1);
       scrub.push({
         x: px, y: h - 0.05, z: pz, yaw: rng.next() * Math.PI * 2, scale: s, kind: rng.int(0, 4),
         tint: Math.min(1, Math.max(0, 0.45 + bankNoise(px / 60, pz / 60, c.seed + 7) * 0.6 + (1 - shelter) * 0.25 + (rng.next() - 0.5) * 0.3)),
