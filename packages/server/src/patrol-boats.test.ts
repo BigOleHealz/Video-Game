@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BAY_BOUNDS, BOAT_ID_BASE, Buttons, CITY, initPhysics, MAINLAND_LAND, MAX_HEALTH, MoveMode, onLand, onLandOrWall, startSwimming, SWIM_REST_Y, type PlayerState, PropKind } from '@game/shared';
+import { CITY_WITH_BASE, hullDistance, MK38_PORT_SEAT, WARSHIP_ID_BASE, BAY_BOUNDS, BOAT_ID_BASE, Buttons, CITY, initPhysics, MAINLAND_LAND, MAX_HEALTH, MoveMode, onLand, onLandOrWall, startSwimming, SWIM_REST_Y, type PlayerState, PropKind } from '@game/shared';
 import { Room } from './room';
 import { HOLD_RANGE, PATROL_ID_BASE, PATROL_ID_END } from './patrol-boats';
 import { CRUISER_ID_BASE, CRUISER_ID_END } from './pursuit';
@@ -133,6 +133,65 @@ describe('police at the seawall', () => {
     expect(parked).toBe(true);
     expect(lowest).toBeLessThan(MAX_HEALTH);
     void p;
+  });
+});
+
+
+describe('police after someone aboard the destroyer', () => {
+  /** A wanted player aboard the destroyer, at her anchorage, at station `seat` (0 = helm). */
+  function aboardShip(seat: number) {
+    const room = new Room(CITY_WITH_BASE, { police: true, policeOn: true, traffic: 0, peds: 0, warships: 1, drawbridges: false });
+    // Only the boats: cruisers and helicopters have their own tests.
+    room.pursuit.enabled = false;
+    room.helis.enabled = false;
+    clearPoles(room);
+    const p = room.addPlayer();
+    room.step();
+    const ship = room.sim.vehicles.get(WARSHIP_ID_BASE)!;
+    let seq = 0;
+    const send = (buttons = 0, select?: number): void => {
+      room.receiveInputs(p.id, [{ seq: ++seq, moveX: 0, moveZ: 0, yaw: ship.yaw, view: room.tick, buttons, ...(select === undefined ? {} : { select }) }]);
+      room.step();
+    };
+    room.sim.setPlayer(p.id, { x: ship.x - Math.cos(ship.yaw) * 12, y: -0.5, z: ship.z + Math.sin(ship.yaw) * 12, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    send(Buttons.Use);
+    send();
+    send();
+    expect(room.state(p.id)!.vehicle).toBe(WARSHIP_ID_BASE);
+    if (seat) send(0, seat);
+    for (let i = 0; i < 6; i++) room.police.record(p.id, 'theft', room.tick);
+    const me = room.sim.players.get(p.id)!;
+    const shipHealth = ship.health;
+    let lowest = MAX_HEALTH;
+    let closest = Infinity;
+    for (let i = 0; i < 30 * 50; i++) {
+      send();
+      lowest = Math.min(lowest, me.health ?? MAX_HEALTH);
+      if ((me.health ?? MAX_HEALTH) < 40) me.health = MAX_HEALTH;
+      for (const b of patrols(room)) {
+        const d = hullDistance(ship, b.x, b.z);
+        closest = Math.min(closest, d);
+      }
+    }
+    return { room, p, ship, lowest, closest, shipHealth };
+  }
+
+  it('shoot the exposed 25 mm gunner, not the ship, and never ram her', () => {
+    const { ship, closest, room, p, lowest, shipHealth } = aboardShip(MK38_PORT_SEAT);
+    expect(room.sim.players.get(p.id)!.seat).toBe(MK38_PORT_SEAT);
+    expect(room.police.heat(p.id)).toBeGreaterThan(0);
+    expect(closest).toBeLessThan(30);
+    expect(closest).toBeGreaterThan(1);
+    expect(lowest).toBeLessThan(MAX_HEALTH);
+    expect(ship.health).toBe(shipHealth);
+  });
+
+  it('cannot hit the helmsman inside her bridge, and leave the ship herself alone', () => {
+    const { ship, closest, lowest, shipHealth } = aboardShip(0);
+    expect(closest).toBeLessThan(30);
+    expect(closest).toBeGreaterThan(1);
+    expect(lowest).toBe(MAX_HEALTH);
+    expect(ship.health).toBe(shipHealth);
   });
 });
 

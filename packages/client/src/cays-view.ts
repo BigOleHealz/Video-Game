@@ -368,6 +368,8 @@ export interface CayMaterials {
   /** The docks' deck boards and pilings (Mangrove Key's overlook is built of them). */
   deck?: THREE.Material;
   timber?: THREE.Material;
+  /** Turtle Rocks battery's walls. */
+  concrete?: THREE.Material;
 }
 
 /** Flat 1x1 placeholder texture (dev builds without the asset sets). */
@@ -561,7 +563,7 @@ export class CaysView {
     this.ironMaps = ig.maps;
     this.materials.push(this.ironGround);
     this.stones = new CayStones(assets, tier);
-    this.battery = new CayBattery(assets, tier);
+    this.battery = new CayBattery(assets, tier, { concrete: materials.concrete, grass: materials.grass });
     this.trail = trailMaterial(materials, placeholders);
     this.gritTrail = gritTrailMaterial(materials, placeholders[0]!);
     this.seabed = sandMaterial(null);
