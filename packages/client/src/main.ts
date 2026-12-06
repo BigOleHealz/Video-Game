@@ -2068,9 +2068,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           addEventListener('pointerdown', stop);
           banner = document.createElement('div');
           banner.textContent = 'Watching the whale fight. It starts in a few seconds. Tap or press any key to play.';
-          banner.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);padding:8px 14px;border-radius:8px;background:rgba(0,0,0,0.55);color:#fff;font:600 14px system-ui,sans-serif;z-index:20;pointer-events:none;text-align:center;max-width:90vw';
+          banner.style.cssText = 'position:fixed;left:50%;top:64px;transform:translateX(-50%);padding:8px 14px;border-radius:8px;background:rgba(0,0,0,0.55);color:#fff;font:600 14px system-ui,sans-serif;z-index:20;pointer-events:none;text-align:center;max-width:90vw';
           document.body.appendChild(banner);
         }
+        if (banner && whales.where[HUMPBACK_COUNT + 1]?.fight) banner.textContent = 'Watching the whale fight. Tap or press any key to play.';
         // Between the bull and the squid while they fight, on the bull otherwise; eased so the camera never jumps.
         const squid = whales.where[HUMPBACK_COUNT + 1];
         aim.set(bull.x, bull.y, bull.z);
