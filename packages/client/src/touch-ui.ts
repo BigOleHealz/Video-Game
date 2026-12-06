@@ -300,7 +300,7 @@ export function mountTouchControls(state: TouchState): () => void {
     const ls: LayoutState = {
       driving: state.driving, flying: state.flying, jet: state.jet, gun: state.gun, driveBy: state.driveBy, tank: state.tank, himars: state.himars,
       swimming: state.swimming, riding: state.riding, board: state.board, drone: state.drone, usable: state.usable, useLabel: state.useLabel,
-      melee: w.melee, sights: w.scope, reloadLabel: state.reloadLabel, charges: state.charges, jetWing: state.jetWing, stomp: state.stomp, sub: state.sub, aboard: state.aboard,
+      melee: w.melee, sights: w.scope, reloadLabel: state.reloadLabel, charges: state.charges, jetWing: state.jetWing, stomp: state.stomp, sub: state.sub, aboard: state.aboard, station: state.station, missile: state.missile,
     };
     const key = layoutKey(ls);
     const ids = visibleButtons(ls);
@@ -324,13 +324,16 @@ export function mountTouchControls(state: TouchState): () => void {
     if (gas.textContent !== ahead) gas.textContent = ahead;
     const astern = state.driving && state.ship ? 'ASTERN' : 'BRAKE';
     if (brake.textContent !== astern) brake.textContent = astern;
+    // At the destroyer's helm the handbrake button sounds her horn.
+    const blast = state.driving && state.ship ? 'HORN' : 'DRIFT';
+    if (drift.textContent !== blast) drift.textContent = blast;
     use.textContent = state.drone ? 'EXIT' : state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const scopeLabel = state.driving && state.tank ? 'MG' : state.driving && state.himars ? 'LAY' : 'AIM';
     if (scope.textContent !== scopeLabel) scope.textContent = scopeLabel;
     scope.classList.toggle('on', state.scope);
     const fireLabel = state.fireLabel || (state.driving && state.tank ? 'CANNON' : state.driving && state.himars ? 'SALVO' : state.driving ? 'SHOOT' : state.drone === 3 ? 'FIRE' : state.drone ? 'DROP' : w.melee ? 'SWING' : 'FIRE');
     fire.textContent = fireLabel;
-    const again = state.flying ? 'GEAR' : state.reloadLabel || 'RELOAD';
+    const again = state.flying ? 'GEAR' : state.missile ? 'MODE' : state.reloadLabel || 'RELOAD';
     if (reload.textContent !== again) reload.textContent = again;
     const sprintLabel = state.drone === 3 ? 'TROT' : state.drone ? 'BOOST' : state.jet ? 'MISSILE' : 'ROCKETS';
     if (sprint.textContent !== sprintLabel) sprint.textContent = sprintLabel;
