@@ -7,6 +7,7 @@ import type { AssetLibrary } from './assets';
 import { assemble } from './kit/assemble';
 import type { Kit } from './kit/kit-view';
 import type { Placement } from './kit/plan';
+import { paintPalmCard, palmCardGeometry, PALM_CARD_RANGE } from './palm-card';
 
 export const PALM_MODEL = 'marina-palm';
 /** The same palm with about 40% of its fronds, drawn past the tier's `palmNear`. */
@@ -62,6 +63,8 @@ export class StreetProps {
   /** Each palm's current pose (standing, or where a fall left it), before a sub-mesh's own transform. */
   private palmBase: THREE.Matrix4[] = [];
   private palmsDirty = true;
+  /** Low only: the painted palm cards past `palmRange` (palm-card.ts), one instanced draw, or null. */
+  private palmCards: THREE.InstancedMesh | null = null;
   private sets = { near: [] as number[], far: [] as number[], distant: [] as number[] };
   private readonly lastEye = new THREE.Vector3(1e9, 0, 0);
   private readonly lastView = new THREE.Matrix4();
@@ -78,6 +81,7 @@ export class StreetProps {
   private readonly turn = new THREE.Quaternion();
   private readonly at = new THREE.Vector3();
   private readonly size = new THREE.Vector3();
+  private readonly up = new THREE.Vector3(0, 1, 0);
 
   constructor(kit: Kit, layout: BlockLayout, private quality: { propShadows: boolean; palmRange: number; palmNear: number; palmDistant: number }) {
     this.group.name = 'street-props';
@@ -228,6 +232,21 @@ export class StreetProps {
     // The palm's bounds, placed and scaled like each palm (yaw only turns it about its trunk, so the sphere holds).
     const bounds = new THREE.Box3().setFromObject(gltf.scene).getBoundingSphere(new THREE.Sphere());
     this.palms.at = poses.map((p) => new THREE.Sphere(new THREE.Vector3(p.x, bounds.center.y * p.scale, p.z), (bounds.radius + Math.hypot(bounds.center.x, bounds.center.z)) * p.scale));
+    // Low draws no palm model past `palmRange`, which left its beaches and parks bare from the air (#935): out there each
+    // palm is a painted card turned to the camera instead (two triangles, one draw for all of them).
+    if (Number.isFinite(this.quality.palmRange)) {
+      const height = bounds.center.y * 2;
+      const geometry = palmCardGeometry(height * 0.5, height);
+      const map = paintPalmCard();
+      const material = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+      const cards = new THREE.InstancedMesh(geometry, material, poses.length);
+      cards.name = 'palm-cards';
+      cards.count = 0;
+      cards.frustumCulled = false;
+      this.group.add(cards);
+      this.palmCards = cards;
+      this.disposables.push(geometry, material, map, cards);
+    }
     for (const [i, pose] of this.pendingPalms) this.placePalm(i, pose);
     this.pendingPalms.clear();
     this.palmsDirty = true;
@@ -271,6 +290,21 @@ export class StreetProps {
     for (const part of this.palms.far) {
       part.mesh.count = farCount;
       part.mesh.instanceMatrix.needsUpdate = true;
+    }
+    const cards = this.palmCards;
+    if (cards) {
+      let n = 0;
+      for (let i = 0; i < this.palms.at.length; i++) {
+        const palm = this.palms.at[i]!;
+        const d = Math.hypot(palm.center.x - eye.x, palm.center.z - eye.z);
+        // Standing palms past the models' range, in view; a knocked one lies as a model only up close.
+        if (d <= range || d > PALM_CARD_RANGE || !this.palmBase[i]!.equals(this.palmRest[i]!) || !this.frustum.intersectsSphere(palm)) continue;
+        const s = this.palms.scale[i]!;
+        this.turn.setFromAxisAngle(this.up, Math.atan2(eye.x - palm.center.x, eye.z - palm.center.z));
+        cards.setMatrixAt(n++, this.scratch.compose(this.at.set(palm.center.x, 0, palm.center.z), this.turn, this.size.set(s, s, s)));
+      }
+      cards.count = n;
+      cards.instanceMatrix.needsUpdate = true;
     }
   }
 
