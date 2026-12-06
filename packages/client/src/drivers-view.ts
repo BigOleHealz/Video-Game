@@ -3,7 +3,7 @@ import type { AssetLibrary } from './assets';
 import type { CarPose } from './car-fleet';
 import { driverFit, STYLES, styleFor } from './car-styles';
 import { POLICE_LOOK } from '@game/shared';
-import { officerCast, PED_CAST, POLICE_CAST } from './pedestrians-view';
+import { officerCast, PED_CAST, POLICE_CAST, streetCast } from './pedestrians-view';
 import { beheadBody, defaultFit, fitToRoof, headRise, HEADROOM, leanBody, MAX_LEAN, seatBody, slumpAim, slumpFromPush, slumpSpring, slumpTo, type DriverFit, type SlumpAim } from './seated-pose';
 import { releaseClone } from './release';
 import { DriverHaul } from './carjack-view';
@@ -125,7 +125,7 @@ export class DriversView {
     const seat: Seated = { root, look, loading: true, seat: seatAt };
     this.seated.set(id, seat);
     this.group.add(root);
-    const cast = look >= POLICE_LOOK ? officerCast(look) : PED_CAST[look % this.castSize]!;
+    const cast = look >= POLICE_LOOK ? officerCast(look) : streetCast(look, this.castSize);
     const reuse = this.spare.get(look)?.pop();
     if (reuse) {
       this.spareCount--;
@@ -223,7 +223,7 @@ export class DriversView {
     if (!seat.haul) {
       seat.haul = new DriverHaul(body, !!car.slumped);
       const haul = seat.haul;
-      const cast = seat.look >= POLICE_LOOK ? officerCast(seat.look) : PED_CAST[seat.look % this.castSize]!;
+      const cast = seat.look >= POLICE_LOOK ? officerCast(seat.look) : streetCast(seat.look, this.castSize);
       // The flinch from the hold-up set (fetched the first time anyone is carjacked), the stagger from the body's own set.
       void Promise.all([this.assets?.clipSet(cast.clips) ?? null, this.assets?.clipSet(`${cast.clips}-hostage`) ?? null])
         .then(([own, hostage]) => {

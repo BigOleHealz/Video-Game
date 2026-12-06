@@ -45,7 +45,7 @@ describe.each(stores)('%s feature-request store', (_name, open) => {
     const { fr, account } = await fresh();
     const a = await account();
     const r = await fr.create({ accountId: a, title: 'One', body: 'Body text here', location: '', now: 1_800_000_000_000 });
-    const triage = { verdict: 'ok' as const, reasons: ['fine'], title: 'One', spec: 'Spec', tier: 'small' as const, riskNotes: [], model: 'fake', costCents: 2 };
+    const triage = { verdict: 'ok' as const, reasons: ['fine'], title: 'One', spec: 'Spec', tier: 'small' as const, riskNotes: [], publicTitle: '', publicSummary: '', model: 'fake', costCents: 2 };
     const moved = await fr.update(r.id, 'submitted', { status: 'review', triage, spec: 'Spec', tier: 'small', priceCents: 500 }, { actor: 'triage', note: 'ok', at: 1_800_000_000_100 });
     expect(moved).toMatchObject({ status: 'review', triage, spec: 'Spec', tier: 'small', priceCents: 500, updatedAt: 1_800_000_000_100 });
     expect(await fr.update(r.id, 'submitted', { status: 'rejected' }, { actor: 'x', note: '', at: 1 })).toBeNull();
@@ -102,5 +102,39 @@ describe.each(stores)('%s feature-request store', (_name, open) => {
     await store.deleteAccount(a);
     expect((await fr.get(r.id))?.accountId).toBeNull();
     expect((await fr.paymentsFor(r.id))[0]?.accountId).toBeNull();
+  });
+
+  it('keeps votes and reports: one per account, cached count, open-vote budget, board fields', async () => {
+    const { store, fr, account } = await fresh();
+    const [a, b, c] = [await account(), await account(), await account()];
+    const r = await fr.create({ accountId: a, title: 'One', body: 'Body text here', location: '', now: 1_800_000_000_000 });
+    const other = await fr.create({ accountId: a, title: 'Two', body: 'Body text here', location: '', now: 1_800_000_000_000 });
+    const opened = await fr.update(r.id, 'submitted', { status: 'voting', publicTitle: 'Pub', publicSummary: 'Public summary', votingOpenedAt: 1_800_000_000_100, votingClosesAt: 1_800_000_900_000 }, { actor: 'triage', note: '', at: 1_800_000_000_100 });
+    expect(opened).toMatchObject({ status: 'voting', publicTitle: 'Pub', publicSummary: 'Public summary', votingOpenedAt: 1_800_000_000_100, votingClosesAt: 1_800_000_900_000, voteCount: 0 });
+    // On the board it doesn't count as open; 'Two' (submitted) does.
+    expect(await fr.countOpen(a)).toBe(1);
+    expect(await fr.castVote({ requestId: r.id, accountId: b, now: 1_800_000_000_200, ipHash: 'h1', installId: 'i1' })).toBe(true);
+    expect(await fr.castVote({ requestId: r.id, accountId: b, now: 1_800_000_000_300, ipHash: 'h1', installId: 'i1' })).toBe(false);
+    expect(await fr.castVote({ requestId: r.id, accountId: c, now: 1_800_000_000_400, ipHash: null, installId: null })).toBe(true);
+    expect(await fr.castVote({ requestId: other.id, accountId: b, now: 1_800_000_000_500, ipHash: null, installId: null })).toBe(true);
+    expect(await fr.castVote({ requestId: randomUUID(), accountId: b, now: 1, ipHash: null, installId: null })).toBe(false);
+    expect((await fr.get(r.id))?.voteCount).toBe(2);
+    expect((await fr.votesFor(r.id)).map((v) => [v.accountId, v.ipHash, v.installId, v.voidedAt])).toEqual([[b, 'h1', 'i1', null], [c, null, null, null]]);
+    expect((await fr.votedBy(b)).sort()).toEqual([r.id, other.id].sort());
+    expect(await fr.openVotes(b)).toBe(2);
+    // A closed request gives its votes back.
+    await fr.update(other.id, 'submitted', { status: 'rejected' }, null);
+    expect(await fr.openVotes(b)).toBe(1);
+    expect(await fr.removeVote(r.id, b)).toBe(true);
+    expect(await fr.removeVote(r.id, b)).toBe(false);
+    expect((await fr.get(r.id))?.voteCount).toBe(1);
+    expect(await fr.report(r.id, b, 'spam', 1_800_000_000_600)).toBe(true);
+    expect(await fr.report(r.id, b, 'other', 1_800_000_000_700)).toBe(false);
+    expect(await fr.reportCount(r.id)).toBe(1);
+    expect(await fr.reportedBy(b)).toEqual([r.id]);
+    // Deleting a voter takes its vote and the count with it.
+    await store.deleteAccount(c);
+    expect((await fr.get(r.id))?.voteCount).toBe(0);
+    expect(await fr.votesFor(r.id)).toEqual([]);
   });
 });
