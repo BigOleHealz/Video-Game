@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
+import { uniform } from 'three/tsl';
 import { isHimars, isTank, POD_HINGE, POD_TURNTABLE_Z, TURRET_RING_BACK, TURRET_RING_HEIGHT, TRUNNION_AHEAD, TRUNNION_UP } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { toFloat } from './heli-view';
-import { bakePaintFrame, humveeMaterial, tankMaterial, weatheredPaint } from './armor-look';
+import { bakePaintFrame, bakeWheelHubs, humveeMaterial, tankMaterial, WHEEL_HUB, weatheredPaint, wheelSpin } from './armor-look';
 
 /**
  * The military base's Humvees, tank and HIMARS, one drawn copy each (there are five in a room, so plain meshes beat
@@ -20,6 +21,8 @@ import { bakePaintFrame, humveeMaterial, tankMaterial, weatheredPaint } from './
 const HUMVEE_MODEL = 'military/humvee-m998';
 const HIMARS_MODEL = 'military/m142-himars';
 const TANK_MODEL = 'military/m1-abrams';
+/** Half the distance between the M1's track centres, m: a pivot turn runs each track at the turn rate times this. */
+const TRACK_HALF = 1.42;
 /** The Humvee's tyre radius, m (the model's 0.465 m tyres), and the HIMARS's (0.542 m). */
 const TYRE = 0.465;
 const HIMARS_TYRE = 0.542;
@@ -56,6 +59,8 @@ interface Drawn {
   /** Humvee and HIMARS: hub pivots, front first, and their roll. */
   wheels?: { node: THREE.Object3D; front: boolean }[];
   tyre?: number;
+  /** Tank: how far each track has run (m, negative forward), rolling its side's wheels (armor-look wheelSpin). */
+  tracks?: { left: THREE.UniformNode<"float", number>; right: THREE.UniformNode<"float", number> };
   /** HIMARS: the pod's turntable (traverses about Y) and hinge (raises about X). */
   turntable?: THREE.Object3D;
   pod?: THREE.Object3D;
@@ -142,6 +147,11 @@ export class ArmorView {
         d.turntable.rotation.y = p.turret ?? 0;
         d.pod.rotation.x = p.gun ?? 0;
       }
+      if (d.tracks && !p.wrecked) {
+        // Each track runs at the hull's speed plus or minus the turn: turning right (spin > 0) slows the right one.
+        d.tracks.left.value -= (p.speed + TRACK_HALF * p.spin) * dt;
+        d.tracks.right.value -= (p.speed - TRACK_HALF * p.spin) * dt;
+      }
       if (d.wheels) {
         if (!p.wrecked) d.roll -= (p.speed * dt) / (d.tyre ?? TYRE);
         for (const w of d.wheels) {
@@ -221,7 +231,12 @@ export class ArmorView {
     const barrel = new THREE.Group();
     barrel.position.set(0, TRUNNION_UP, -TRUNNION_AHEAD);
     turret.add(barrel);
-    for (const p of parts.hull) this.mesh(d, p.geometry, p.material, d.root);
+    d.tracks = { left: uniform(0), right: uniform(0) };
+    for (const p of parts.hull) {
+      const mesh = this.mesh(d, p.geometry, p.material, d.root);
+      // This tank's own copy of the material rolls its wheels by its own tracks.
+      if (p.geometry.getAttribute(WHEEL_HUB)) (mesh.material as THREE.MeshStandardNodeMaterial).positionNode = wheelSpin(d.tracks.left, d.tracks.right);
+    }
     for (const p of parts.turret) this.mesh(d, p.geometry, p.material, turret);
     for (const p of parts.barrel) this.mesh(d, p.geometry, p.material, barrel);
     d.turret = turret;
@@ -337,6 +352,7 @@ function cutTank(scene: THREE.Object3D, painted: Map<THREE.Material, THREE.Mater
     const pivot = TANK_PIVOTS[part];
     m.makeTranslation(-pivot.x, -pivot.y, -pivot.z).multiply(toModel).multiply(mesh.matrixWorld);
     const geometry = toFloat(mesh.geometry).applyMatrix4(m);
+    if (part === 'hull' && !mesh.material.transparent) bakeWheelHubs(geometry);
     let material = painted.get(mesh.material);
     if (!material) painted.set(mesh.material, (material = tankMaterial(mesh.material)));
     parts[part].push({ geometry, material });

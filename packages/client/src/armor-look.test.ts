@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { bakePaintFrame, humveeMaterial, PAINT_AT, tankMaterial, weatheredPaint } from './armor-look';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { bakePaintFrame, bakeWheelHubs, humveeMaterial, PAINT_AT, tankMaterial, WHEEL_HUB, weatheredPaint } from './armor-look';
 import { blackHawkMaterial } from './aircraft-look';
 
 describe('motor pool finish', () => {
@@ -44,5 +45,24 @@ describe('motor pool finish', () => {
     expect(blackHawkMaterial(new THREE.MeshStandardMaterial({ name: 'mat_8-fuselage.jpg', map: new THREE.Texture() }))).toBeTruthy();
     expect(blackHawkMaterial(new THREE.MeshStandardMaterial({ name: 'mat_7-default-grey.jpg', transparent: true, opacity: 0.16 }))).toBeNull();
     expect(blackHawkMaterial(new THREE.MeshStandardMaterial({ name: 'mat_0-Plt.jpg', map: new THREE.Texture() }))).toBeNull();
+  });
+});
+
+describe('tank wheels', () => {
+  it('finds round wheels outboard and low, not square skirt panels, and bakes their hubs', () => {
+    const wheel = new THREE.CylinderGeometry(0.32, 0.32, 0.2, 24).rotateZ(Math.PI / 2).translate(1.4, 0.42, 1);
+    const panel = new THREE.BoxGeometry(0.1, 0.6, 0.6).translate(1.7, 0.6, -1);
+    const turretBit = new THREE.CylinderGeometry(0.32, 0.32, 0.2, 24).rotateZ(Math.PI / 2).translate(0.2, 2, 0);
+    const merged = mergeGeometries([wheel, panel, turretBit].map((g) => g.toNonIndexed()))!;
+    expect(bakeWheelHubs(merged)).toBe(1);
+    const hub = merged.getAttribute(WHEEL_HUB);
+    // The wheel's first corner carries its hub (y, z), 1 / radius and its side (right).
+    expect(hub.getX(0)).toBeCloseTo(0.42, 2);
+    expect(hub.getY(0)).toBeCloseTo(1, 2);
+    expect(hub.getZ(0)).toBeCloseTo(1 / 0.32, 1);
+    expect(hub.getW(0)).toBe(1);
+    // The panel's corners carry none.
+    const firstPanel = wheel.toNonIndexed().getAttribute('position').count;
+    expect(hub.getW(firstPanel)).toBe(0);
   });
 });
