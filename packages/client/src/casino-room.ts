@@ -102,6 +102,11 @@ export class CasinoRoom {
   private envCheck = 0;
 
   /** Scrolls the waterfall. `dt` is seconds. */
+  /** Where the local player stands on the floor (the slot stool they'd stand in steps aside). */
+  standAt(x: number, z: number): void {
+    this.floor.standAt(x, z);
+  }
+
   update(dt: number): void {
     this.roulette.update(dt);
     this.cards.update(dt);

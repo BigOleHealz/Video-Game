@@ -192,3 +192,35 @@ export function groundPalmPoses(layout: BlockLayout, spacing = 14): { x: number;
   }
   return out;
 }
+
+/** Metres between the promenade's benches along a seawall (every other gap between the promenade palms at 14 m). */
+export const PROMENADE_BENCH_SPACING = 28;
+/** How far in from the seawall's face a promenade bench stands (m): its back to the walk, looking over the parapet. */
+export const PROMENADE_BENCH_INSET = 1.5;
+
+/**
+ * Benches along the promenade, facing the water over the seawall: halfway between the promenade palms, on the same
+ * lands and with the same clearances (roads, building aprons, reserved lots, other lands' edges). `yaw` turns the
+ * street bench model, which faces +z at yaw 0 (checked in the game: a bench at yaw 0 has its seat on its +z side).
+ */
+export function promenadeBenchPoses(layout: BlockLayout): { x: number; z: number; yaw: number }[] {
+  const out: { x: number; z: number; yaw: number }[] = [];
+  const clear = (x: number, z: number) =>
+    ![...layout.roads, ...(layout.highways ?? [])].some((r) => inRoadZone(r, x, z, layout.sidewalk)) &&
+    !layout.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + 2 && Math.abs(z - b.z) < b.d / 2 + 2) &&
+    !RESERVED.some((r) => inRect(r, x, z, 1));
+  const lands = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l));
+  for (const e of shoreEdges(layout.lands)) {
+    const inward = -e.out * PROMENADE_BENCH_INSET;
+    // Facing out over the water: the model faces +z at yaw 0, so its facing (sin yaw, cos yaw) is the edge's normal.
+    const [nx, nz] = e.axis === 'x' ? [0, e.out] : [e.out, 0];
+    const yaw = Math.atan2(nx, nz);
+    for (let t = e.from + PROMENADE_BENCH_SPACING / 2; t < e.to - 4; t += PROMENADE_BENCH_SPACING) {
+      const [x, z] = e.axis === 'x' ? [t, e.at + inward] : [e.at + inward, t];
+      if (!lands.some((l) => x > l.west + 2 && x < l.east - 2 && z > l.north + 1 && z < l.south - 1)) continue;
+      if (layout.lands.some((l) => !lands.includes(l) && x > l.west - 3 && x < l.east + 3 && z > l.north - 3 && z < l.south + 3)) continue;
+      if (clear(x, z)) out.push({ x, z, yaw });
+    }
+  }
+  return out;
+}
