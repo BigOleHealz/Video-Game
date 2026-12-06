@@ -179,6 +179,9 @@ export function policeDecals(model?: THREE.Object3D): { mesh: THREE.Mesh; dispos
   };
 }
 
+/** The airboat's model (glades/airboat.glb). */
+export const AIRBOAT_MODEL = 'glades/airboat';
+
 /** Which hull model a boat is drawn with. */
 export const hullModel = (v: { model?: number | undefined; police?: boolean | undefined }): number => (v.police ? POLICE_HULL : (v.model ?? VehicleModel.Paloma));
 
@@ -193,6 +196,8 @@ const HULLS: Record<number, { asset: string; scale: number; turn: number }> = {
   [VehicleModel.Sub]: { asset: 'submarine', scale: SUB_SCALE, turn: 0 },
   // The destroyer (shared/warship.ts): imported bow -Z, keel (the sonar dome) at y = 0, at 154 m.
   [VehicleModel.Destroyer]: { asset: 'destroyer', scale: 1, turn: 0 },
+  // Sawgrass Island's airboat (tools/assets/src/make-airboat.ts): bow -Z, its flat bottom at y = 0.
+  [VehicleModel.Airboat]: { asset: AIRBOAT_MODEL, scale: 1, turn: 0 },
 };
 /**
  * Each hull drawing's waterline, in the hull frame (bow -Z): the centre of its run along Z, its half-length and a
@@ -215,6 +220,8 @@ export const HULL_WATERLINE: Readonly<Record<number, { centre: number; halfLengt
   [VehicleModel.Sub]: { centre: 0, halfLength: 3.15, halfWidth: 1.45 },
   // The destroyer's waterline: from the stem at z -70 to the transom at +75, 20 m across amidships.
   [VehicleModel.Destroyer]: { centre: 2.5, halfLength: 72, halfWidth: 9.6 },
+  // A flat box of a hull drawing 8 cm: nearly its whole bottom.
+  [VehicleModel.Airboat]: { centre: 0, halfLength: 2.05, halfWidth: 0.95 },
 };
 
 /**
