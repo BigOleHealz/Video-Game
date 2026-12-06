@@ -10,6 +10,7 @@ import {
   exp,
   float,
   fwidth,
+  abs,
   max,
   min,
   mix,
@@ -478,6 +479,11 @@ export class BayWater {
     }
     // Sheltered by the mangroves and sawgrass, the marsh's water lies nearly still.
     if (glade) slope = slope.mul(float(1).sub(glade.z.mul(0.8)));
+    // The surface is a square FAR_WATER each way round the camera; past it the skyline's sea apron (flat, tuned to how
+    // the calm water reads on screen) carries on. Seen from an aircraft, waves running right up to the square's edge drew
+    // it as a straight seam across the sea: still the water over its last stretch so the two meet alike.
+    const toEdge = max(abs(p.x.sub(cameraPosition.x)), abs(p.z.sub(cameraPosition.z)));
+    slope = slope.mul(smoothstep(FAR_WATER * 0.98, FAR_WATER * 0.62, toEdge));
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
     material.normalNode = transformNormalToView(normal);
 
