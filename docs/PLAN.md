@@ -2145,9 +2145,16 @@ The owner asked on 2026-12-05: "if I run into something really hard, I get throw
 - On the client, the ragdoll leaves from the seat. It turns over forward about 6 rad/s, with the head and shoulders leading and the legs trailing, and car contact stays off until it lands. The thrower hears glass, and the local player hears a quiet buckle click.
 - Checked in the real game with lock-step headless captures (side and chase views, `/mnt/project-files/windscreen-ejection/`).
 
+**Built in phase 2 (branch `npc-windscreen-ejection`).** Traffic and police drivers, and the car that gets hit.
+
+- A quarter of traffic drivers ride unbelted. That's fixed per car (`npcUnbelted`, a hash of its id). Officers and guards are always belted.
+- An unbelted traffic driver goes through the glass as a pedestrian (`Pedestrians.throwOut`). The pedestrian is down at once and is carried over the cars at the launch speed for the arc's air time (`fly` in knockback.ts: no friction, cars ignored, a wall ends the flight). The injury lands as they come down (`onLand`, scaled to `PED_HEALTH`).
+- The snapshot's `ejected` list (protocol 124) gives clients the launch, including `vy`, so the pedestrian's ragdoll flies the same arc a player's does. A belted traffic driver or officer is hurt in the seat (`Combat.hurtDriver`), and dies slumped at the wheel past about 70 m/s.
+- A car hit nose to nose by another (`sim.onBump`) now throws its own unbelted people too, players included. They carry the speed their car was going before the hit (`ejection(..., struckDv)`, at least `EJECT_STRUCK_MIN` 4 m/s), so a parked car's driver tips out over the bonnet.
+- No heat for these crash deaths yet. The spec only charged a player who caused the crash, and police are always belted, so they never go through the glass.
+
 **Not built yet:**
 
-- NPC traffic and police ejection (phase 2).
 - A dead driver (`corpse`) thrown out.
 - The camera FOV punch.
 - The torn windscreen hole decal, blood on the glass, and the crunch sound (phase 3).

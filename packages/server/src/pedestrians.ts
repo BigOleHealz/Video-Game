@@ -168,6 +168,10 @@ interface Ped {
   /** Knockback velocity while down. */
   kvx: number;
   kvz: number;
+  /** Ticks still in the air after a throw through a windscreen (knockback.ts): sliding without friction, over the cars. */
+  fly?: number | undefined;
+  /** The injury a thrown person takes when they come down (fly reaches 0), through onLand. */
+  landHurt?: number | undefined;
   /** Where a slide left them off their path; place() adds it and it fades once they're up. */
   ox: number;
   oz: number;
@@ -229,7 +233,7 @@ export interface DogOwner {
   fleeZ: number;
 }
 
-const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined } as const;
+const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined, fly: undefined, landHurt: undefined } as const;
 
 /**
  * Server-side pedestrians: people walking the sidewalk graph, waiting at crosswalks for the traffic
@@ -418,6 +422,31 @@ export class Pedestrians {
     return id;
   }
 
+  /**
+   * A traffic driver thrown out through the windscreen (ejections.ts): a person at the start of the throw, down at once
+   * and carried at (vx, vz) without friction for `airTicks` (the arc the clients' ragdolls fly), then sliding to a stop.
+   * They lie a while longer than a carjack's throw, then run. Returns the new person's id.
+   */
+  throwOut(x: number, z: number, yaw: number, look: number, tick: number, vx: number, vz: number, airTicks: number, damage: number): number {
+    const id = this.eject(x, z, yaw, look, tick, { x: vx, z: vz });
+    const p = this.peds.get(id)!;
+    p.knockAt = 0;
+    p.fight = 0;
+    p.begs = undefined;
+    this.knockDown(id, tick, vx, vz, airTicks + EJECT_DOWN_TICKS * 2);
+    p.fly = airTicks;
+    p.landHurt = damage;
+    return id;
+  }
+
+  /** A thrown person coming down: the room hurts them (so a death counts like any other). */
+  onLand?: (id: number, damage: number, tick: number) => void;
+
+  /** Whether person `id` is in the air after a throw through a windscreen: over the cars, not under their wheels. */
+  flying(id: number): boolean {
+    return !!this.peds.get(id)?.fly;
+  }
+
   /** The person fighting, or 0. For tests and the snapshot. */
   fighting(id: number): number {
     return this.peds.get(id)?.fight ?? 0;
@@ -569,7 +598,7 @@ export class Pedestrians {
   /** Living people as hit targets (live objects, not copies: read them, don't keep them). Someone killed this tick stays listed until the next step; damage ignores the dead. */
   /** Everyone lying on the ground (dead, or knocked down), for cars rolling over them. */
   lying(out: Target[]): void {
-    for (const p of this.peds.values()) if (p.health <= 0 || p.downUntil) out.push(p);
+    for (const p of this.peds.values()) if ((p.health <= 0 || p.downUntil) && !p.fly) out.push(p);
   }
 
   targets(): readonly Target[] {
@@ -773,6 +802,12 @@ export class Pedestrians {
             slide(this.sim, p);
             p.ox += p.x - ax;
             p.oz += p.z - az;
+          }
+          // Thrown through a windscreen: hurt as they come down (and maybe killed there, where the body then lies).
+          if (p.landHurt !== undefined && !p.fly) {
+            const hurt = p.landHurt;
+            p.landHurt = undefined;
+            this.onLand?.(p.id, hurt, tick);
           }
           continue;
         }
