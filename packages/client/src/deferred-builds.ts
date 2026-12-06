@@ -81,7 +81,17 @@ interface PassState {
   mip: number;
   mrt: unknown;
   context: unknown;
+  /** The scene's override material's per-mesh values as they were for this mesh (see OVERRIDE_KEYS), if it drew with one. */
+  override?: Record<string, unknown>;
 }
+
+/**
+ * What three r187's `_renderObjectDirect` caller sets on the scene's one override material (the shadow pass's) for each
+ * mesh before drawing it: the mesh's own shadow colour (alpha cut-out), depth and position nodes, alpha test and so on.
+ * A build run later, after other meshes have set theirs, must see this mesh's: built with another caster's values, an
+ * alpha-tested card (the keys' scrub, #911) cast its whole square.
+ */
+const OVERRIDE_KEYS = ['colorNode', 'depthNode', 'positionNode', '_alphaTest', 'alphaMap', 'transparent', 'displacementMap', 'displacementScale', 'displacementBias'] as const;
 
 /** RenderObjectRefreshType in three r187. */
 const REFRESH_NONE = 0;
@@ -276,6 +286,9 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
       rr._mrt = pass.mrt;
       rr._currentRenderContext = pass.context;
       ro.material.side = side;
+      const mat = ro.material as unknown as Record<string, unknown>;
+      const realOverride = pass.override ? Object.fromEntries(OVERRIDE_KEYS.map((k) => [k, mat[k]])) : null;
+      if (pass.override) Object.assign(mat, pass.override);
       const start = performance.now();
       try {
         nodes.getForRender(ro);
@@ -288,6 +301,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
         rr._mrt = saved.mrt;
         rr._currentRenderContext = saved.context;
         ro.material.side = realSide;
+        if (realOverride) Object.assign(mat, realOverride);
       }
       const spent = performance.now() - start;
       passes.delete(ro);
@@ -308,7 +322,9 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     if (scene === state.scene && hurried === 0 && !object.isQuadMesh && !built.has(renderObject)) {
       if (unbuilt(renderObject) && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey) && !isUrgent(object) && !redrawNow(object, material, renderObject)) {
         if (!passes.has(renderObject)) {
-          passes.set(renderObject, { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext });
+          const m = material as unknown as Record<string, unknown>;
+          const override = (scene as { overrideMaterial?: unknown } | null)?.overrideMaterial === material ? Object.fromEntries(OVERRIDE_KEYS.map((k) => [k, m[k]])) : undefined;
+          passes.set(renderObject, { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext, override });
           queue.push({ ro: renderObject, side: material.side });
           state.pending++;
           void pump();

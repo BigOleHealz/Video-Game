@@ -295,6 +295,43 @@ describe('deferShaderBuilds', () => {
     builds.dispose();
   });
 
+  it("builds a mesh met in an override pass (the sun's shadows) with that mesh's own override values (#911)", async () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    // The shadow pass: one override material on the scene, its colour node (the caster's alpha cut-out) and alpha test
+    // set for each mesh in turn before it draws.
+    const shadow = { name: 'shadow', side: 0, colorNode: null as unknown, _alphaTest: 0 };
+    const scene = { isScene: true, overrideMaterial: shadow };
+    builds.enable(scene as never);
+    const get = r._objects.get;
+    r._objects.get = (object, material) => {
+      const ro = get(object, material);
+      ro.initialCacheKey = `${material.name}:${object.name}`;
+      return ro;
+    };
+    const saw: Record<string, unknown[]> = {};
+    const build = r._nodes.getForRender;
+    r._nodes.getForRender = (ro: RO) => {
+      const m = ro.material as unknown as typeof shadow;
+      saw[ro.object.name] ??= [m.colorNode, m._alphaTest];
+      return build(ro);
+    };
+    shadow.colorNode = 'scrub-leaves';
+    shadow._alphaTest = 0.5;
+    draw(r, mesh('scrub'), shadow, scene);
+    shadow.colorNode = null;
+    shadow._alphaTest = 0;
+    draw(r, mesh('wall'), shadow, scene);
+    expect(builds.pending).toBe(2);
+    await frames(20);
+    expect(saw).toEqual({ scrub: ['scrub-leaves', 0.5], wall: [null, 0] });
+    // The override's live values are put back after each build.
+    expect(shadow.colorNode).toBe(null);
+    expect(shadow._alphaTest).toBe(0);
+    builds.dispose();
+  });
+
   it('does not finish queued work after the renderer has been disposed', async () => {
     const { r, syncBuilds, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);
