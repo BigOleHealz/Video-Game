@@ -49,6 +49,14 @@ describe('venues', () => {
         const bays = planBuilding(building(id), CITY).filter((q) => q.piece === 'ground-rollup-open').length;
         expect(free.length).toBeGreaterThanOrEqual(Math.min(p.doors.length, Math.max(2, p.doors.length - bays)));
       });
+      it('shows no blank ground-floor wall to a street', () => {
+        // Low Tide's closed back wall faced the avenue as one blank slab (visual sweep, #854).
+        const b = building(id);
+        const ground = planBuilding(b, CITY).filter((q) => q.piece.startsWith('ground-') && q.v === 0);
+        const byYaw = new Map<number, string[]>();
+        for (const q of ground) byYaw.set(Math.round(q.yaw * 100), [...(byYaw.get(Math.round(q.yaw * 100)) ?? []), q.piece]);
+        for (const [yaw, pieces] of byYaw) if (pieces.length >= 3) expect(pieces.some((x) => x !== 'ground-wall'), `${id} side ${yaw}`).toBe(true);
+      });
       it('keeps solid pieces apart', () => {
         const solid = p.furniture.filter((f) => f.solid);
         for (let i = 0; i < solid.length; i++) for (let k = i + 1; k < solid.length; k++) expect(overlaps(rect(solid[i]!), rect(solid[k]!), -0.01), `${solid[i]!.kind} / ${solid[k]!.kind}`).toBe(false);
@@ -166,6 +174,17 @@ describe('bank offices and lobbies by tenant', () => {
       const t = tenantOf(b);
       const sign = t === 'hotel' ? 'key-wall' : t === 'corporate' ? 'turnstile' : 'mailbox-wall';
       expect(kinds, `${b.id} (${t})`).toContain(sign);
+    }
+  });
+});
+
+describe('houses', () => {
+  it('have house fronts: a door and house windows, no shop glass or awnings (visual sweep, #854)', () => {
+    for (const b of CITY.buildings.filter((x) => x.kind === 'house')) {
+      const pieces = new Set(planBuilding(b, CITY).map((q) => q.piece));
+      for (const shop of ['ground-storefront', 'ground-storefront-door', 'ground-storefront-door-open', 'awning']) expect(pieces.has(shop), `${b.id} ${shop}`).toBe(false);
+      expect(pieces.has('ground-window-house'), b.id).toBe(true);
+      expect(pieces.has('ground-door-open'), b.id).toBe(true);
     }
   });
 });

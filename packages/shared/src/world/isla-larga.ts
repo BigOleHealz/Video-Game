@@ -1,4 +1,4 @@
-import type { Footprint, Land, Road } from './block';
+import type { Footprint, Land, Pose, Road } from './block';
 import { regionCoast, type FarRegion } from './regions';
 
 /**
@@ -131,6 +131,24 @@ export const ISLA_BUILDINGS: readonly Footprint[] = [
   { id: 'isla-house-s1', kind: 'house', x: 4700, z: 81, w: 14, d: 12, h: 7, destructible: true },
   { id: 'isla-house-s2', kind: 'house', x: 4724, z: 81, w: 13, d: 12, h: 7, destructible: true },
   { id: 'isla-house-s3', kind: 'house', x: 4748, z: 81, w: 14, d: 12, h: 7, destructible: true },
+];
+
+/**
+ * Cars parked along Isla Larga's boulevard (#914), in its outer shoulders between the two avenues: the boulevard
+ * carries the highway's 3 m shoulder past its one traffic lane each way, room for a parked car clear of the traffic.
+ * Parallel to the kerb, facing the way that side's traffic runs (eastbound on the south side), mostly in front of the
+ * shops and the café, with gaps, and at least 10 m from either avenue's kerb so the junctions and their crossings stay
+ * open. West of the west avenue the boulevard is still the highway's ramp, with its parapets: no parking there. They
+ * exist only while a player is near (server traffic.ts, `isleParking`).
+ */
+const PARK_INSET = 1.3;
+const PARK_SOUTH_Z = CROSSING_Z + BOULEVARD_WIDTH / 2 - PARK_INSET;
+const PARK_NORTH_Z = CROSSING_Z - BOULEVARD_WIDTH / 2 + PARK_INSET;
+export const ISLA_PARKING: readonly Pose[] = [
+  // South kerb, eastbound: Mercado Isla, the flats, the shops by the east avenue.
+  ...[4698, 4704.5, 4712, 4729, 4748, 4754.5].map((x) => ({ x, z: PARK_SOUTH_Z, yaw: -Math.PI / 2 })),
+  // North kerb, westbound: the flats, the shops, Café Arena, the shops by the east avenue.
+  ...[4699, 4711, 4717.5, 4736, 4742.5, 4757].map((x) => ({ x, z: PARK_NORTH_Z, yaw: Math.PI / 2 })),
 ];
 
 /** Every land the crossing adds to the city (after the city's own, so nothing earlier moves its index). */

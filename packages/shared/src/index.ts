@@ -58,6 +58,7 @@ export * from './world/palm-cay-hammock';
 export * from './world/palm-cay-shallows';
 export * from './world/isla-highway';
 export * from './world/airport-interchange';
+export * from './world/airport';
 export * from './world/kit-plan';
 export * from './world/venues';
 export * from './world/shop-clerks';
