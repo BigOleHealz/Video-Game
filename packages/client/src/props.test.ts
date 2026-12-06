@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { beachPalmPoses, BEACH_STATICS, CITY, palmPoses, signalPoses, CLUB_DECK, COURT, HARBOR_BEACH, MAINLAND, SKATE_PARK, VOLLEY_COURT, type BlockLayout } from '@game/shared';
+import { beachPalmPoses, BEACH_STATICS, CITY, highwayMouth, palmPoses, signalPoses, CLUB_DECK, COURT, HARBOR_BEACH, MAINLAND, SKATE_PARK, VOLLEY_COURT, type BlockLayout } from '@game/shared';
 import * as THREE from 'three/webgpu';
 import { palmSets } from './props';
+import { kerbParts } from './block-view';
 
 const inside = (l: BlockLayout, x: number, z: number) => l.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2);
 const onRoad = (l: BlockLayout, x: number, z: number) => l.roads.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) < r.width / 2);
@@ -31,6 +32,44 @@ describe('street props', () => {
     }
     // Both phase groups are present, so cross traffic never shows green together.
     expect(new Set(signals.map((s) => s.group))).toEqual(new Set([0, 1]));
+  });
+
+  // Issue #807: avenue 32's junction with the Isla Larga highway's mouth had a signal standing in the highway lanes and
+  // the avenue's kerb running straight across the mouth.
+  it('keeps the signals at the highway mouth junction on its corners, off the highway and every street', () => {
+    const mouths = (CITY.highways ?? []).map(highwayMouth);
+    expect(mouths.length).toBe(1);
+    const spans = [...CITY.roads, ...mouths];
+    const onSpan = (x: number, z: number) => spans.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) < r.width / 2 && (r.axis === 'ns' ? z : x) > r.from && (r.axis === 'ns' ? z : x) < r.to);
+    const signals = signalPoses(CITY);
+    for (const s of signals) expect(onSpan(s.x, s.z), `signal at ${s.x}, ${s.z}`).toBe(false);
+    const m = mouths[0]!;
+    const avenue = CITY.roads.find((r) => r.axis === 'ns' && r.at - r.width / 2 === m.from)!;
+    const here = signals.filter((s) => Math.abs(s.x - avenue.at) < avenue.width && Math.abs(s.z - m.at) < m.width / 2 + 2);
+    // A four-way junction: north, south, the street west and the highway east, with the east corners outside the highway.
+    expect(here).toHaveLength(4);
+    for (const s of here.filter((k) => k.x > avenue.at)) expect(Math.abs(s.z - m.at)).toBeGreaterThan(m.width / 2);
+  });
+
+  it('drops the avenue kerb across the highway mouth and runs kerbs along the mouth to the seawall', () => {
+    const mouths = (CITY.highways ?? []).map(highwayMouth);
+    const m = mouths[0]!;
+    const bridges = CITY.lands.filter((l) => l.kind === 'bridge');
+    const parts = kerbParts([...CITY.roads, ...mouths], bridges);
+    const half = m.width / 2;
+    let across = 0;
+    let along = 0;
+    for (const g of parts) {
+      const p = g.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const [x, z] = [p.getX(i), p.getZ(i)];
+        if (Math.abs(x - m.from - 10) < 0.5 && Math.abs(z - m.at) < half - 4) across++;
+        if (x > m.from + 13 && x < m.to && Math.abs(Math.abs(z - m.at) - half) < 0.5) along++;
+      }
+      g.dispose();
+    }
+    expect(across).toBe(0);
+    expect(along).toBeGreaterThan(0);
   });
 
   it('lines the curbs with palms clear of roads, buildings and intersections, deterministically', () => {
