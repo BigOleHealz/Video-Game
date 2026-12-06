@@ -245,7 +245,7 @@ export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-ro
  * Sounds fetched the first time they are played (`play` loads them, then plays once they land) rather than in the first
  * download: one-shots most sessions hear late or never. A heist alarm, a collapse, a mortar. Each is a few kB to ~150 kB.
  */
-export const LATE_SOUNDS = ['bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle', 'body-crush'];
+export const LATE_SOUNDS = ['bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle', 'body-crush', 'topple-creak'];
 
 /** Loops fetched when their source first appears (rotors, rockets, flames, fires); see RocketSounds, FireSounds, RotorSounds. */
 export const LOOP_SOUNDS = ['rotor', 'rocket', 'flamethrower', 'fire'];
@@ -1075,7 +1075,21 @@ export class GameAudio {
   wantCrush(): void {
     if (this.crushLoading || !this.bank) return;
     this.crushLoading = true;
-    void this.bank.load(['body-crush']);
+    void this.bank.load(['body-crush', 'topple-creak']);
+  }
+
+  /**
+   * A tower giving way at the start of its topple (docs/DESTRUCTION.md): the steel frame groaning and the structure
+   * cracking apart through the slow first lean, the ground rumbling under it, before the block picks up speed and comes
+   * down (the landing has its own rumble). Heard across the city: a building going is the loudest thing in it.
+   */
+  toppleCreak(at: { x: number; y?: number; z: number }): void {
+    this.wantCrush();
+    if (!this.listener) return;
+    // Carried like a blast: a building giving way is heard blocks off, not just across the street.
+    this.play('topple-creak', at, PROFILES.blast, { level: 0.8 });
+    this.play('topple-creak', at, PROFILES.blast, { level: 0.35, rate: 0.7, after: 0.15 });
+    this.play('concrete-break', at, PROFILES.impact, { level: 1.1, rate: 0.6 });
   }
 
   /**

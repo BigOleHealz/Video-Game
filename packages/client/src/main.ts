@@ -279,6 +279,8 @@ import { downloadWorld, setupOfflineCache } from './offline/register';
 
 /** How far over the sea (m) a car's floor is watched for a splash: a fast fall covers this in a few frames. */
 const CAR_SPLASH_WATCH = 6;
+/** A topple that started longer ago than this (ticks, a second) is old news: a joiner catching up hears no groan. */
+const TOPPLE_CREAK_LATE = 30;
 
 /**
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
@@ -548,6 +550,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const b = sim.destruction.buildings[t.building];
       if (!b) continue;
       sim.destruction.setTopple(t);
+      // Starting now (not a joiner catching up on one long down): the tower groans and cracks as it begins to lean.
+      if (serverTick() - t.start < TOPPLE_CREAK_LATE) {
+        const f = b.footprint;
+        audio.toppleCreak({ x: f.x, y: Math.min(f.h, 12), z: f.z });
+      }
       toppleLands.set(t.building, t.start + toppleLandTicks(toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir).height, t.stop));
     }
     landTopples();

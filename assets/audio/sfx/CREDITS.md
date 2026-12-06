@@ -256,3 +256,7 @@ Rounds into paving and dirt reuse the existing FilmmakersManual bullet-hit takes
 ## Crushed under rubble (`impacts/body-crush-*`)
 
 Three takes mixed from six CC0 recordings: a flesh thud ([bone flesh crush/ punch](https://freesound.org/people/satanicupsman/sounds/144015/) by satanicupsman, slowed to 0.8x and low-passed) under a wet bone crunch ([bonebreaker](https://freesound.org/people/morgothFLOW/sounds/124971/) by morgothFLOW, [Bones Breaking 2](https://freesound.org/people/Gammelsmurfen778/sounds/474002/) and [3](https://freesound.org/people/Gammelsmurfen778/sounds/474003/) by Gammelsmurfen778, [Bones crunch human bone](https://freesound.org/people/Bonniefan2004/sounds/573051/) by Bonniefan2004) and a splat ([goreSplat](https://freesound.org/people/ThefitzyG/sounds/414296/) by ThefitzyG). Built by `reference/tools/sfx-build/build_body_crush.py`.
+
+## A tower giving way (`impacts/topple-creak-*`)
+
+Two 5.4-second takes mixed from four CC0 recordings: the steel frame's groan ([Bending Metal](https://freesound.org/people/NachtmahrTV/sounds/556714/) by NachtmahrTV, pitched down to 0.68x and low-passed), the structure cracking apart ([RockCrack01](https://freesound.org/people/falcospizaetus/sounds/489903/) or [RockCrack03](https://freesound.org/people/falcospizaetus/sounds/489905/) by falcospizaetus, pitched down) and the ground rumbling under it ([Cracking Earthquake](https://freesound.org/people/uagadugu/sounds/222521/) by uagadugu, low-passed). Built by `reference/tools/sfx-build/build_topple.py`.
