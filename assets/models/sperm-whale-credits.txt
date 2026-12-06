@@ -1,0 +1,7 @@
+"Sperm Whale" by Bluh (amongusgamer)
+https://sketchfab.com/3d-models/sperm-whale-bcbd2c06fd5149e0b767dcc7f070919f
+
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto (assets/models/sperm-whale.glb, built by tools/assets/src/make-whale.ts) it is turned nose forward, scaled and reduced from 257,792 to 9,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
