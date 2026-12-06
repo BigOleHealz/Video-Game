@@ -80,11 +80,14 @@ export const BANK_PEOPLE: readonly { role: BankRole; x: number; z: number; yaw: 
   { role: 'teller', x: TELLERS[0]!.x, z: TELLERS[0]!.z, yaw: TELLERS[0]!.yaw, look: 4 },
   { role: 'teller', x: TELLERS[1]!.x, z: TELLERS[1]!.z, yaw: TELLERS[1]!.yaw, look: 2 },
   // The manager behind the desk, facing the hall; the guard inside the doors, facing the counter.
-  { role: 'manager', x: -13.4, z: -184.75, yaw: Math.PI, look: 7 },
-  { role: 'guard', x: -10.4, z: -177.9, yaw: Math.PI / 2, look: 5 },
-  { role: 'customer', x: -19.2, z: -175.6, yaw: Math.PI / 2, look: 1 },
-  { role: 'customer', x: -18.0, z: -178.8, yaw: Math.PI / 2, look: 6 },
-  { role: 'customer', x: -14.2, z: -175.0, yaw: Math.PI * 0.8, look: 9 },
+  // Looks (client CAST_ORDER): the manager is the business-suit scan where the tier holds it, and the client dresses
+  // the staff for work (ped-style.ts roles). The client draws the guard in the security firm's uniform (GUARD_CAST),
+  // whatever his look, since the only men in every tier's street cast are in hoodies.
+  { role: 'manager', x: -13.4, z: -184.75, yaw: Math.PI, look: 18 },
+  { role: 'guard', x: -10.4, z: -177.9, yaw: Math.PI / 2, look: 17 },
+  { role: 'customer', x: -19.2, z: -175.6, yaw: Math.PI / 2, look: 15 },
+  { role: 'customer', x: -18.0, z: -178.8, yaw: Math.PI / 2, look: 1 },
+  { role: 'customer', x: -14.2, z: -175.0, yaw: Math.PI * 0.8, look: 8 },
 ];
 /** Index of the teller you rob, and of the manager, in BANK_PEOPLE. */
 export const BANK_TELLER_INDEX = 0;
