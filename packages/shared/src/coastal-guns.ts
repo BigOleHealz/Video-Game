@@ -68,6 +68,15 @@ export function coastalGunMuzzle(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' |
   return { x: tx + dx * COASTAL_GUN_BARREL, y: v.y + ty + dy * COASTAL_GUN_BARREL, z: tzw + dz * COASTAL_GUN_BARREL, dx, dy, dz };
 }
 
+/** How far behind the pedestal's axis the gunner stands, at the breech (m). */
+export const COASTAL_GUNNER_BACK = 1.35;
+
+/** Where the gunner stands (at the breech, behind the barrel) and faces (along it), for the gun's traverse now. */
+export function coastalGunnerAt(v: Pick<VehicleState, 'x' | 'z' | 'yaw' | 'turret'>): { x: number; z: number; yaw: number } {
+  const yaw = v.yaw + (v.turret ?? 0);
+  return { x: v.x + Math.sin(yaw) * COASTAL_GUNNER_BACK, z: v.z + Math.cos(yaw) * COASTAL_GUNNER_BACK, yaw };
+}
+
 /** A gun's ready rack: rounds left, and the ticks it can next fire and the rack is full again. */
 export interface CoastalGunRack {
   rounds: number;

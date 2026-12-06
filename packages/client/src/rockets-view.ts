@@ -165,8 +165,8 @@ export class RocketsView {
   }
 
   /** We fired the destroyer's 5-inch: the shell leaves the muzzle now, along the barrel as the server will fire it (warship-guns.ts). */
-  predictNavalShell(shooter: number, ship: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'turret' | 'gun'>, tick: number): void {
-    const m = mk45Muzzle(ship);
+  predictNavalShell(shooter: number, ship: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'turret' | 'gun'>, tick: number, muzzle?: ReturnType<typeof mk45Muzzle>): void {
+    const m = muzzle ?? mk45Muzzle(ship);
     const rocket: Rocket = { id: -1, shooter, x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, tick, kind: RocketKind.NavalShell };
     if (this.predicted) this.drop(this.predicted);
     this.predicted = { rocket, mesh: this.mesh(RocketKind.NavalShell), last: null, age: 0 };

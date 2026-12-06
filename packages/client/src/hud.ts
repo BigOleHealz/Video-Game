@@ -1,3 +1,4 @@
+import { COASTAL_GUN_RACK } from '@game/shared';
 import { SpeedGauge, type SpeedUnit } from './speedometer';
 import { control } from './input-hints';
 import { FUEL_FULL, knots, LOW_FUEL, MAX_HEALTH, TELEGRAPH_NAMES, MAX_STARS, STARTING_WEAPONS, weaponBit, WEAPONS, type WantedView } from '@game/shared';
@@ -278,6 +279,8 @@ export interface NavalGunView {
   rounds: number;
   load: number;
   refill: number;
+  /** A Turtle Rocks battery gun's readout (coastal-guns.ts): its 3-inch and ready rack, instead of the 5-inch's drum. */
+  coastal?: boolean;
 }
 
 /** A close-in mount's readout: which gun, and for the Phalanx how hot its barrels are (0..1) and whether they've locked out. */
@@ -328,10 +331,15 @@ const CHAIN_HINT = 'FIRE: 25 MM · BURSTS ON BOATS AND AIRCRAFT';
 const TANK_HINT = 'FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE';
 const NAVAL_HINT = 'FIRE: 5-INCH · THE MARKER IS WHERE IT LANDS';
 
-/** "5-INCH READY · 17/20", "5-INCH LOADING · 16/20" or "DRUM REFILL 12 S". Pure, for tests. */
+const COASTAL_HINT = 'FIRE: 3-INCH · THE MARKER IS WHERE IT LANDS';
+
+/**
+ * "5-INCH READY · 17/20", "5-INCH LOADING · 16/20" or "DRUM REFILL 12 S"; at a battery gun "3-INCH READY · 11/12" or
+ * "RACK REFILL 9 S". Pure, for tests.
+ */
 export function navalLine(n: NavalGunView): string {
-  if (n.rounds <= 0) return `DRUM REFILL ${Math.max(1, Math.ceil(n.refill))} S`;
-  return `5-INCH ${n.load >= 1 ? 'READY' : 'LOADING'} · ${n.rounds}/20`;
+  if (n.rounds <= 0) return `${n.coastal ? 'RACK' : 'DRUM'} REFILL ${Math.max(1, Math.ceil(n.refill))} S`;
+  return `${n.coastal ? '3-INCH' : '5-INCH'} ${n.load >= 1 ? 'READY' : 'LOADING'} · ${n.rounds}/${n.coastal ? COASTAL_GUN_RACK : 20}`;
 }
 
 /** The fuel line over the car's health bar: the tank, or the fill while stopped at a pump. */
@@ -616,7 +624,8 @@ export class Hud {
     } else if (naval) {
       const text = navalLine(s.naval!);
       if (this.tankText.textContent !== text) this.tankText.textContent = text;
-      if (this.tankHint.textContent !== NAVAL_HINT) this.tankHint.textContent = NAVAL_HINT;
+      const hint = s.naval!.coastal ? COASTAL_HINT : NAVAL_HINT;
+      if (this.tankHint.textContent !== hint) this.tankHint.textContent = hint;
       this.tankBar.style.width = `${(Math.min(1, s.naval!.load) * 100).toFixed(0)}%`;
     } else if (tank) {
       const ready = s.tank! >= 1;

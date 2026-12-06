@@ -3,7 +3,7 @@ import type { GlassMap } from './glass';
 import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isDestroyer, isSub, stepBoat, VehicleModel } from './boat';
 import { isDestroyerGunner, stepMk45 } from './warship-guns';
-import { COASTAL_GUN_ID_BASE, isCoastalGun, stepCoastalGun } from './coastal-guns';
+import { COASTAL_GUN_ID_BASE, coastalGunnerAt, isCoastalGun, stepCoastalGun } from './coastal-guns';
 import { batteryGuns } from './world/turtle-battery';
 import { TURTLE_ROCKS } from './world/cays';
 import { PHALANX_SEAT, stepPhalanx } from './warship-mounts';
@@ -959,11 +959,13 @@ export class Simulation {
     if (v && v.driver === id && isCoastalGun(v)) {
       // At a battery gun (coastal-guns.ts): it turns after the gunner's view; nothing moves.
       stepCoastalGun(v, input.yaw, input.pitch ?? 0, dt);
-      p.x = v.x;
+      // The gunner stands at the breech, behind the barrel, and turns with it.
+      const at = coastalGunnerAt(v);
+      p.x = at.x;
       p.y = v.y;
-      p.z = v.z;
+      p.z = at.z;
       p.vx = p.vz = 0;
-      p.yaw = v.yaw;
+      p.yaw = at.yaw;
       return;
     }
     if (v && v.driver === id && isHimars(v)) {
