@@ -73,6 +73,7 @@ import {
   hasGear,
   fishValue,
   isJetting,
+  isThrown,
   K9_STARS,
   starsFor,
   openWater,
@@ -113,6 +114,7 @@ import { Gear } from './gear';
 import { Drinks } from './drinks';
 import { FishMarket } from './fish-market';
 import { Combat } from './combat';
+import { Ejections } from './ejections';
 import { FALL_GLASS_MARGIN, Glass } from './glass';
 import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
@@ -187,6 +189,8 @@ export class Room {
   private jackedOut = new Set<number>();
   readonly sim: Simulation;
   readonly combat: Combat;
+  /** Seatbelts, and the unbelted thrown out through the windscreen in hard head-on crashes. */
+  readonly ejections: Ejections;
   readonly pickups: WeaponPickups;
   readonly traffic: Traffic;
   readonly pursuit: Pursuit;
@@ -364,6 +368,11 @@ export class Room {
     // Zombie Survival starts everyone at the plaza its waves were laid out around.
     this.spawn = options.spawn ?? (this.mode === 'zombies' ? { x: ZOMBIE_ZONE.x, z: ZOMBIE_ZONE.z, yaw: 0 } : undefined);
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
+    this.ejections = new Ejections(this.sim, {
+      hurt: (id, amount, tick) => void this.combat.hurt(id, amount, tick, 0, 'other', DeathCause.Fall),
+      hold: (id, ticks, tick) => this.combat.holdFor(id, ticks, tick),
+    });
+    this.combat.onOccupantCrash = (v, incoming, nx, nz) => this.ejections.crash(v, incoming, nx, nz);
     // A Zombie Survival room earns its guns: the sidearm and a bat to start, whatever the server's armory.
     this.combat.armory = this.mode === 'zombies' ? 'zombies' : options.armory ?? 'testing';
     this.combat.dogs = this.dogs;
@@ -673,7 +682,8 @@ export class Room {
     this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
     this.sim.onHardLanding = (id, drop) => this.combat.hardLanding(id, drop, this.tick);
     this.sim.onBail = (id, speed) => this.combat.bail(id, speed, this.tick);
-    this.sim.onWingCrash = (id, speed) => this.combat.wingCrash(id, speed, this.tick);
+    // A body thrown through a windscreen into a wall is hurt the same way, but doesn't burst (no gore from a throw alone).
+    this.sim.onWingCrash = (id, speed) => this.combat.wingCrash(id, speed, this.tick, !this.ejections.thrown(id));
     // Halfway through a carjack the driver is out of the seat and thrown: they're a person on the street from here.
     this.sim.onJackEject = (id, v) => {
       this.jackedOut.add(v.id);
@@ -800,6 +810,7 @@ export class Room {
     this.bounties.left(id, this.tick);
     this.marina.remove(id);
     this.combat.remove(id);
+    this.ejections.remove(id);
     this.glass.forget(id);
     this.police.leave(id);
     this.economy.remove(id);
@@ -834,6 +845,7 @@ export class Room {
     this.buildingFire.dispose();
     this.smuggling.dispose();
     this.fishing.dispose();
+    this.ejections.dispose();
     this.sim.dispose();
   }
 
@@ -878,7 +890,10 @@ export class Room {
       // replays precisely what the client predicted.
       const backlog = player.queue.length;
       player.quiet = backlog === 0 ? (player.quiet ?? 0) + 1 : 0;
-      if (player.quiet >= QUIET_STEP_TICKS) this.quietStep(player);
+      if (player.quiet >= QUIET_STEP_TICKS) {
+        this.quietStep(player);
+        this.ejections.flush(this.tick);
+      }
       const count = backlog === 0 ? 0 : Math.min(backlog > 2 ? MAX_INPUTS_PER_TICK : 1, backlog);
       for (let i = 0; i < count; i++) {
         const queued = player.queue.shift()!;
@@ -886,6 +901,8 @@ export class Room {
         const input: InputCommand = this.combat.stomping(player.id) ? { seq: queued.seq, moveX: 0, moveZ: 0, yaw: queued.yaw, buttons: 0 } : queued;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
+        // A hard head-on crash in that step throws the unbelted out now, before the next input drives on.
+        this.ejections.flush(this.tick);
         // Flying a drone: the input is the drone's (the body stood still in applyInput), and nothing else.
         if (this.combat.drones.pilotOf(player.id)) {
           this.combat.droneInput(player.id, input, this.tick);
@@ -948,8 +965,10 @@ export class Room {
     // A carjack called off after the driver was thrown (the thief shot, the car taken first) leaves nothing to skip.
     for (const id of this.jackedOut) if (![...this.sim.players.values()].some((p) => p.jack === id)) this.jackedOut.delete(id);
     this.sim.stepUnoccupied(TICK_DT);
+    this.ejections.flush(this.tick);
     // Everyone riding along goes where their vehicle went.
     this.sim.carryPassengers();
+    this.ejections.step(this.tick);
     this.traffic.step(this.tick);
     this.bailOut();
     this.peds.step(this.tick);
@@ -1227,6 +1246,8 @@ export class Room {
       if (s.jetCut) snap.jetCut = s.jetCut;
       if (s.jetThrust) snap.jetThrust = s.jetThrust;
       if (s.vy && isJetting(s)) snap.vy = s.vy;
+      // Thrown through a windscreen (eject.ts): prediction needs the arc's vertical speed or it drops the body at once.
+      if (isThrown(s) && s.vy !== undefined) snap.vy = s.vy;
       const drink = this.drinks.view(id, this.tick);
       if (drink.drunk) snap.drunk = drink.drunk;
       if (drink.drinking) snap.drinking = true;
