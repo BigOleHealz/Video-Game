@@ -422,6 +422,35 @@ function farLands(lands: readonly Land[], x: number, z: number): readonly Land[]
   return grid[row * FAR_COLS + col]!;
 }
 
+const solids = new WeakMap<readonly Land[], (Land | null)[]>();
+
+/**
+ * The land that every point of (x, z)'s nearLands cell is inside, when nothing else there could answer first: the
+ * first land of the cell's list to touch the cell at all is a flat, plain rectangle (no outline, no relief) that holds the whole cell,
+ * with a hair to spare. Null otherwise. Street corners, beaches and the water are left to the full test.
+ */
+function solidLand(lands: readonly Land[], x: number, z: number): Land | null {
+  const col = Math.floor((x - SHELF_BOUNDS.west) / CELL);
+  const row = Math.floor((z - SHELF_BOUNDS.north) / CELL);
+  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return null;
+  let solid = solids.get(lands);
+  if (!solid) {
+    solid = [];
+    const HAIR = 1e-6;
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const west = SHELF_BOUNDS.west + c * CELL;
+        const north = SHELF_BOUNDS.north + r * CELL;
+        const first = nearLands(lands, west + CELL / 2, north + CELL / 2).find((l) => l.west <= west + CELL + HAIR && l.east >= west - HAIR && l.north <= north + CELL + HAIR && l.south >= north - HAIR);
+        const holds = !!first && !first.outline && !first.relief && first.west <= west - HAIR && first.east >= west + CELL + HAIR && first.north <= north - HAIR && first.south >= north + CELL + HAIR;
+        solid.push(holds ? first : null);
+      }
+    }
+    solids.set(lands, solid);
+  }
+  return solid[row * COLS + col]!;
+}
+
 /**
  * Sandy shores (lands of kind 'sand') have no seawall: the beach runs out into the bay at BEACH_SLOPE, so
  * people walk in and wade until it's deep enough to swim. Past the shelf's depth it drops off steeply onto
@@ -634,6 +663,10 @@ export interface CarGround {
 
 /** The ground under a car: a beach's slope (below the sand, into the water), a beach's flat sand, the street at 0, or the seabed out in the bay. */
 export function carGround(lands: readonly Land[], x: number, z: number): CarGround {
+  // Well inside a block's land (most of the street): the answer the loops below would give, without them. Traffic and
+  // pedestrians ask this for every one of them every tick.
+  const solid = solidLand(lands, x, z);
+  if (solid) return { y: 0, sand: solid.kind === 'sand' };
   const slope = beachGround(lands, x, z);
   if (slope !== undefined) return { y: slope, sand: true };
   for (const l of nearLands(lands, x, z)) {

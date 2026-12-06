@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { fireRamp } from './explosion-fx';
+import { fireRamp, steelSparkColour } from './explosion-fx';
 import { loopOffset, rocketClosing } from './audio/rockets';
 
 describe('fireball colour ramp', () => {
@@ -47,6 +47,17 @@ describe('rocket fly-by', () => {
       const o = loopOffset(id, 2);
       expect(o).toBeGreaterThanOrEqual(0);
       expect(o).toBeLessThan(2);
+    }
+  });
+});
+
+describe('bullet sparks off steel (#782)', () => {
+  it('stay pale and never ramp to the orange of an ember', () => {
+    const c = new THREE.Color();
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      steelSparkColour(t, c);
+      expect(c.g / c.r).toBeGreaterThan(0.85);
+      expect(c.b / c.r).toBeGreaterThan(0.55);
     }
   });
 });

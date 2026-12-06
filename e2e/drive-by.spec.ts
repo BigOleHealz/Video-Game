@@ -69,13 +69,12 @@ test('a driver aims the sidearm out of the window and shoots another player, and
   await walkTo(b, async () => spot, 1.5, 45_000);
   await b.waitForTimeout(500);
 
-  // A aims at B's chest along the drive-by ray (it starts over the right shoulder at the car's roofline: drive-by.ts) and fires.
+  // A aims at B's chest along the drive-by ray (it starts over the car's centre at its roofline, no shoulder offset: drive-by.ts) and fires.
   const aim = async () => {
     const me = (await game(a, (g) => g.self))!;
     const them = (await game(a, (g) => g.remotes))[0]!;
-    let yaw = Math.atan2(-(them.x - me.x), -(them.z - me.z));
-    for (let i = 0; i < 3; i++) yaw = Math.atan2(-(them.x - (me.x + Math.cos(yaw) * 0.55)), -(them.z - (me.z - Math.sin(yaw) * 0.55)));
-    const flat = Math.hypot(them.x - (me.x + Math.cos(yaw) * 0.55), them.z - (me.z - Math.sin(yaw) * 0.55));
+    const yaw = Math.atan2(-(them.x - me.x), -(them.z - me.z));
+    const flat = Math.hypot(them.x - me.x, them.z - me.z);
     const pitch = Math.atan2(1.0 - 1.2, flat);
     await a.evaluate(([y, p]) => {
       const g = (window as unknown as { __game: GameDebug }).__game;

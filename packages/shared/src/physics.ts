@@ -31,7 +31,7 @@ import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCK
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { turtleStoneBoxes } from './world/turtle-rocks';
 import { GLADE_MOUND_LAND, gladeThickets } from './world/glades';
-import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakMesh, sunbreakStand } from './world/sunbreak';
+import { nearSunbreak, SUNBREAK_COLLISION_CELL, SUNBREAK_FRONT, sunbreakColumn, sunbreakStand, sunbreakTileAt, sunbreakTileMesh, sunbreakTiles } from './world/sunbreak';
 import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
@@ -69,6 +69,9 @@ export const STANDING_HEIGHT = 2 * (PLAYER_HALF_HEIGHT + PLAYER_RADIUS);
 const PROBE_PARK = { x: 0, y: -10_000, z: 0 } as const;
 /** The capsule that looks for ground under someone's feet: a little slimmer than them, so a wall at their side isn't ground. */
 const FEELER_RADIUS = PLAYER_RADIUS - 0.04;
+/** How far round someone (m) the Sunbreak Caves' rock is built, and the most of its tiles kept up at once. */
+const SUNBREAK_REACH = 12;
+const SUNBREAK_TILE_CAP = 40;
 /** How near the Arches (m) a swimmer or the camera comes before their rock is built. */
 const ARCH_REACH = 60;
 /** How far (m) a floor or roof probe looks. */
@@ -254,7 +257,11 @@ export class PhysicsWorld {
   private caves: RAPIER.Collider | null = null;
   /** The Sunbreak Caves under Palm Cay (world/sunbreak.ts), where the layout has the key: walls, and the floor (ground). */
   private readonly sunbreakLand: Land | undefined;
-  private sunbreak: { walls: RAPIER.Collider; floor: RAPIER.Collider } | null = null;
+  /** Its rock's tiles built so far (by tile key), and when each was last wanted (a count of ensureSunbreak calls). */
+  private readonly sunbreakTiles = new Map<number, { walls: RAPIER.Collider | null; floor: RAPIER.Collider | null; used: number }>();
+  private sunbreakKnown: Set<number> | null = null;
+  private sunbreakUse = 0;
+  private sunbreakProps = false;
   /** Mangrove Key, where the layout has it: its overlook's deck and stair are stood on through slopeAt. */
   private readonly mangroveLand: Land | undefined;
   private swimController: RAPIER.KinematicCharacterController;
@@ -624,7 +631,7 @@ export class PhysicsWorld {
       // On a beach's slope or a bridge's deck: slide along whatever stands there at this height (not the ground
       // slabs or the deck's, which the controller would climb or snap to in steps), and stand on the slope's
       // profile where the move ends.
-      if (this.sunbreakLand && nearSunbreak(t.x, t.z, 4)) this.ensureSunbreak();
+      this.ensureSunbreak(t.x, t.z);
       const move = this.sweep(this.swimController, t, dx, dz, (other) => !this.ground.has(other.handle) && !this.vehicleWalls.has(other.handle));
       let x = t.x + move.x;
       let z = t.z + move.z;
@@ -679,7 +686,7 @@ export class PhysicsWorld {
   groundBelow(id: number, reach: number): number | null {
     this.flush();
     const t = this.character(id);
-    if (this.sunbreakLand && !this.sunbreak && nearSunbreak(t.x, t.z, 4)) this.ensureSunbreak();
+    this.ensureSunbreak(t.x, t.z);
     // The feeler's bottom sits where the character's does, CONTROLLER_OFFSET above the feet: the gap to the ground is
     // the sweep's distance less that.
     const at = { x: t.x, y: t.y - (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
@@ -1503,7 +1510,7 @@ export class PhysicsWorld {
     this.flush();
     if (nearArches(ox, oz, ARCH_REACH)) this.ensureArches();
     if (nearCaves(ox, oz, ARCH_REACH)) this.ensureCaves();
-    if (this.sunbreakLand && nearSunbreak(ox, oz, 8)) this.ensureSunbreak();
+    this.ensureSunbreak(ox, oz);
     let ball = this.balls.get(radius);
     if (!ball) this.balls.set(radius, (ball = new RAPIER.Ball(radius)));
     const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !this.thickets.has(c.handle) && !thin(c));
@@ -1602,22 +1609,61 @@ export class PhysicsWorld {
   }
 
   /**
-   * The Sunbreak Caves' rock (world/sunbreak.ts) as two trimeshes, built the first time anyone comes near: the walls
-   * and roof, which walkers slide along, and the floor, a ground (the walk stands people on it through slopeAt; falls,
-   * bodies and things dropped land on it).
+   * The Sunbreak Caves' rock (world/sunbreak.ts) round (x, z), a tile at a time, each the first time anyone comes near
+   * it: two trimeshes per tile, the walls and roof, which walkers slide along, and the floor, a ground (the walk stands
+   * people on it through slopeAt; falls, bodies and things dropped land on it). The labyrinth is big, so tiles nobody
+   * has wanted for a while go again once more than SUNBREAK_TILE_CAP are up (only ever ones away from everyone: a tile
+   * is wanted every move of everyone in or by it).
    */
-  private ensureSunbreak(): void {
-    if (this.sunbreak) return;
-    const m = sunbreakMesh(SUNBREAK_COLLISION_CELL, naturalPalm);
-    const walls = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.walls.positions, m.walls.indices));
-    const floor = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.floor.positions, m.floor.indices));
-    this.ground.add(floor.handle);
-    // The blocks fallen from the roof and the flowstone at the walls' feet (world/sunbreak-props.ts): walkers go round.
-    for (const b of sunbreakPropBoxes(naturalPalm)) {
-      const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) });
-      this.world.createCollider(desc);
+  private ensureSunbreak(x: number, z: number, reach = SUNBREAK_REACH): void {
+    if (!this.sunbreakLand || !nearSunbreak(x, z, reach)) return;
+    const cell = SUNBREAK_COLLISION_CELL;
+    const known = (this.sunbreakKnown ??= new Set(sunbreakTiles(cell).map((t) => t.tk * 4096 + t.ti)));
+    const a = sunbreakTileAt(cell, x - reach, z - reach);
+    const b = sunbreakTileAt(cell, x + reach, z + reach);
+    const use = ++this.sunbreakUse;
+    let added = false;
+    for (let tk = a.tk; tk <= b.tk; tk++) {
+      for (let ti = a.ti; ti <= b.ti; ti++) {
+        const key = tk * 4096 + ti;
+        if (!known.has(key)) continue;
+        const have = this.sunbreakTiles.get(key);
+        if (have) {
+          have.used = use;
+          continue;
+        }
+        // (No rim round the openings: that's drawing only.)
+        const m = sunbreakTileMesh(cell, ti, tk, naturalPalm, 0, false);
+        const walls = m.walls.indices.length ? this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.walls.positions, m.walls.indices)) : null;
+        const floor = m.floor.indices.length ? this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.floor.positions, m.floor.indices)) : null;
+        if (floor) this.ground.add(floor.handle);
+        this.sunbreakTiles.set(key, { walls, floor, used: use });
+        added = true;
+      }
     }
-    this.sunbreak = { walls, floor };
+    // The blocks fallen from the roof and the flowstone at the walls' feet in the front caves (world/sunbreak-props.ts):
+    // walkers go round.
+    const f = SUNBREAK_FRONT;
+    if (!this.sunbreakProps && x > f.x0 - reach && x < f.x1 + reach && z > f.z0 - reach && z < f.z1 + reach) {
+      this.sunbreakProps = true;
+      for (const box of sunbreakPropBoxes(naturalPalm)) {
+        const desc = RAPIER.ColliderDesc.cuboid(box.hx, box.hy, box.hz).setTranslation(box.x, box.y, box.z).setRotation({ x: 0, y: Math.sin(box.yaw / 2), z: 0, w: Math.cos(box.yaw / 2) });
+        this.world.createCollider(desc);
+      }
+      added = true;
+    }
+    if (!added) return;
+    if (this.sunbreakTiles.size > SUNBREAK_TILE_CAP) {
+      const old = [...this.sunbreakTiles].filter(([, t]) => t.used !== use).sort((p, q) => p[1].used - q[1].used);
+      for (const [key, t] of old.slice(0, this.sunbreakTiles.size - SUNBREAK_TILE_CAP)) {
+        if (t.walls) this.world.removeCollider(t.walls, false);
+        if (t.floor) {
+          this.ground.delete(t.floor.handle);
+          this.world.removeCollider(t.floor, false);
+        }
+        this.sunbreakTiles.delete(key);
+      }
+    }
     this.refresh();
   }
 

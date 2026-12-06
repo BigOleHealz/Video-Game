@@ -30,6 +30,11 @@ import { control, holdHint, pressHint } from './input-hints';
 
 /** How far from the court (m) the scoreboard shows. */
 export const VOLLEY_WATCH_RADIUS = 24;
+/** Banners, calls and toasts show only to players in the match or this close to the court. */
+export const VOLLEY_ALERT_RADIUS = 10;
+
+/** Whether a player sees the court's alerts: they are playing, or stand courtside. */
+export const volleyAlertsVisible = (playing: boolean, distToCourt: number): boolean => playing || distToCourt < VOLLEY_ALERT_RADIUS;
 const JOIN_MARGIN = 1.65;
 
 /** What the court tells the player standing at (x, y, z): the prompt to join or leave, or nothing. Pure, for tests. */
@@ -558,6 +563,16 @@ export class Volley {
   frame(me: number, x: number, y: number, z: number, onFoot: boolean, show: boolean, tick: number, now: number): void {
     const s = this.latest;
     const near = !!s && show;
+    if (!volleyAlertsVisible(this.isPlaying(me), Math.hypot(x - C.x, z - C.z))) {
+      // Passing by: no banner, call or queued toast (the athletes play on their own).
+      this.queue.length = 0;
+      this.call = null;
+      this.callEl.style.display = 'none';
+      this.banner = null;
+      this.bannerEl.style.display = 'none';
+      this.toast = null;
+      this.toastEl.style.display = 'none';
+    }
     this.board.style.display = near ? 'flex' : 'none';
     if (s && near) {
       for (const side of [0, 1]) {
