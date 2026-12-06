@@ -189,6 +189,8 @@ export interface AudioFrame {
   jetWings?: readonly JetWingSound[];
   /** Everyone flying on a jetpack (jetpack-roar.ts), ourselves included. */
   jetpacks?: readonly JetpackSound[];
+  /** How far out into the wild the listener is (0 in town, 1 out on Sawgrass Island): the town's hum gives way to the marsh's. */
+  wild?: number;
   /** The listener is inside a building (a house, the bank, the club, the casino): gunfire gets a real indoor range's reverberant tail. */
   indoors?: boolean;
   /** The F-35 pilot's seeker (0 searching, 1 acquiring, 2 locked), and whether a missile is coming at us: the cockpit's tones. */
@@ -301,6 +303,9 @@ export class GameAudio {
   private keepAlive = hasAudioSession() ? null : new SilentKeepAlive();
   private club: ClubMusic | null = null;
   private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  /** The marsh's loop, started the first time the listener heads out to Sawgrass Island. */
+  private marsh: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private wild = 0;
   private listener: Listener | null = null;
   private indoors = false;
   private handling = new HandlingTracker();
@@ -468,6 +473,32 @@ export class GameAudio {
     src.start();
     gain.gain.setTargetAtTime(0.32, this.ctx.currentTime, 1.5);
     this.ambience = { src, gain };
+  }
+
+  /** Cross-fades the town's hum and the marsh's insects and birds as the listener heads out (the marsh loads on the way). */
+  private blendWild(wild: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.bank || !this.master) return;
+    if (wild > 0 && !this.marsh) {
+      const buffer = this.bank.loop('amb/marsh');
+      if (!buffer) {
+        void this.bank.load(['amb/marsh']);
+        return;
+      }
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.connect(gain).connect(this.master);
+      src.start();
+      this.marsh = { src, gain };
+      this.wild = -1;
+    }
+    if (Math.abs(wild - this.wild) < 0.02) return;
+    this.wild = wild;
+    this.ambience?.gain.gain.setTargetAtTime(0.32 * (1 - wild), ctx.currentTime, 1.5);
+    this.marsh?.gain.gain.setTargetAtTime(0.38 * wild * this.bank.gain('amb/marsh'), ctx.currentTime, 1.5);
   }
 
   private mountButton(): void {
@@ -1356,6 +1387,7 @@ export class GameAudio {
     }
     if (!this.running || !this.bank) return;
     this.startAmbience();
+    this.blendWild(frame.wild ?? 0);
     this.robotTails();
     for (const s of this.options.footsteps ? this.steps.update(frame.walkers, frame.listener, frame.dt) : []) {
       const own = Math.hypot(s.x - frame.listener.x, s.z - frame.listener.z) < 0.5;
@@ -1412,7 +1444,7 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; jets: number; rockets: number; flames: number; burning: number; screams: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null; indoors: boolean } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; jets: number; rockets: number; flames: number; burning: number; screams: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null; indoors: boolean; wild: number } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
@@ -1433,6 +1465,7 @@ export class GameAudio {
       club: this.club?.current ?? '',
       keepAlive: this.keepAlive ? this.keepAlive.playing : null,
       indoors: this.indoors,
+      wild: this.marsh ? Math.max(0, this.wild) : 0,
     };
   }
 
@@ -1473,6 +1506,10 @@ export class GameAudio {
     this.ambience?.src.disconnect();
     this.ambience?.gain.disconnect();
     this.ambience = null;
+    try { this.marsh?.src.stop(); } catch { /* not started */ }
+    this.marsh?.src.disconnect();
+    this.marsh?.gain.disconnect();
+    this.marsh = null;
     this.bank?.dispose();
     this.master?.disconnect();
     void this.ctx?.close().catch(() => undefined);

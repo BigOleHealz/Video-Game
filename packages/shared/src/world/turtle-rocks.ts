@@ -1,7 +1,7 @@
 import { createRng } from '../rng';
-import { REEF_SITES, reefSpurs, SPUR_RISE } from '../reefs';
+import { REEF_SITES, reefSpurs, SPUR_RISE, type ReefSite } from '../reefs';
 import { cayBankY } from './cay-bank';
-import { batteryOutside } from './turtle-battery';
+import { batteryOutside, batteryStand } from './turtle-battery';
 import { isleField, isleFieldAt } from '../viaduct-physics';
 import { WATER_LEVEL } from '../water';
 import { CAY_ISLES, cayBeachWeight, cayInland, cayOutline, TURTLE_ROCKS, type CayDef } from './cays';
@@ -73,8 +73,8 @@ const segDist = (x: number, z: number, a: readonly number[], b: readonly number[
 
 /** True if a stone of footprint radius `r` at (x, z) keeps clear of everything walked on and the pools. */
 export function stoneClear(c: CayDef, x: number, z: number, r: number): boolean {
-  // Nothing on the battery or its levelled pad (turtle-battery.ts).
-  if (c === TURTLE_ROCKS && batteryOutside(x, z) < 3 + r) return false;
+  // Nothing on the battery, its levelled pad or the earth bank round it (turtle-battery.ts).
+  if (c === TURTLE_ROCKS && (batteryOutside(x, z) < 3 + r || batteryStand(x, z) !== undefined)) return false;
   if (Math.hypot(x - c.landing.x, z - c.landing.z) < LANDING_CLEAR + r) return false;
   for (const t of c.trails) for (let i = 1; i < t.points.length; i++) if (segDist(x, z, t.points[i - 1]!, t.points[i]!) < TRAIL_CLEAR + r) return false;
   for (const s of c.sights) if (!s.sea && Math.hypot(x - s.x, z - s.z) < SIGHT_CLEAR + r) return false;
@@ -193,14 +193,14 @@ export function turtleStoneBoxes(): StoneBox[] {
  */
 export function turtleReefStones(): readonly Stone[] {
   let s = REEF_STONES.get(TURTLE_ROCKS);
-  if (!s) REEF_STONES.set(TURTLE_ROCKS, (s = planReefStones()));
+  if (!s) REEF_STONES.set(TURTLE_ROCKS, (s = reefSpurStones(REEF_SITES.find((r) => r.name === 'Turtle Rocks reef')!, 0x5b0e)));
   return s;
 }
 const REEF_STONES = new WeakMap<CayDef, readonly Stone[]>();
 
-function planReefStones(): Stone[] {
-  const site = REEF_SITES.find((r) => r.spurs && r.snorkel)!;
-  const rng = createRng(0x5b0e);
+/** A spur-and-groove site's spurs as lines of broken blocks and boulders on the sand, seeded by `seed`. */
+export function reefSpurStones(site: ReefSite, seed: number): Stone[] {
+  const rng = createRng(seed);
   const out: Stone[] = [];
   for (const sp of reefSpurs(site)) {
     const [ex, ez] = [sp.b[0] - sp.a[0], sp.b[1] - sp.a[1]];

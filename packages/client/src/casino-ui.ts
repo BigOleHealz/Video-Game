@@ -26,6 +26,9 @@ import {
 } from '@game/shared';
 import { keyTag, pressHint } from './input-hints';
 
+/** Dollars as the HUD shows them ($50,000), so the casino panels and the wallet read the same. */
+export const money = (n: number): string => `$${Math.round(n).toLocaleString('en-US')}`;
+
 const CSS = `
 .cj{position:fixed;inset:0;z-index:30;pointer-events:none;font:600 13px system-ui,sans-serif;color:#f4efe2;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .cj button{pointer-events:auto;font:inherit;color:#1c1608;background:#e8c46a;border:0;border-radius:8px;padding:8px 12px;min-height:40px;min-width:44px;touch-action:manipulation;cursor:pointer;text-shadow:none}
@@ -371,7 +374,7 @@ export class CasinoUi {
     const salon = SLOT_MACHINES[this.machineIndex]?.salon ?? false;
     title.textContent = salon ? 'High-limit slots' : 'Slots';
     const wallet = document.createElement('span');
-    wallet.textContent = `Wallet $${s.you.cash}`;
+    wallet.textContent = `Wallet ${money(s.you.cash)}`;
     top.append(title, wallet);
     const reels = document.createElement('div');
     reels.className = 'cj-reels';
@@ -432,7 +435,7 @@ export class CasinoUi {
     timer.className = 'cj-clock';
     this.rouletteTimer = timer;
     const wallet = document.createElement('span');
-    wallet.textContent = `Cash $${s.you.cash} · Your bet $${r.phase === 'result' ? r.staked : onTable}`;
+    wallet.textContent = `Cash ${money(s.you.cash)} · Your bet ${money(r.phase === 'result' ? r.staked : onTable)}`;
     top.append(status, timer, wallet);
     const hist = document.createElement('div');
     hist.className = 'cj-hist';
@@ -547,7 +550,7 @@ export class CasinoUi {
     timer.textContent = this.lastTimer = this.countdown();
     const wallet = document.createElement('span');
     const r = s.you.record;
-    wallet.textContent = `Wallet $${s.you.cash} · W${r.wins} L${r.losses} P${r.pushes} · net ${r.net < 0 ? '−' : ''}$${Math.abs(r.net)}${r.streak >= 3 ? ` · ${r.streak} in a row` : ''}`;
+    wallet.textContent = `Wallet ${money(s.you.cash)} · ${r.wins} won · ${r.losses} lost · ${r.pushes} pushed · net ${r.net < 0 ? '−' : ''}${money(Math.abs(r.net))}${r.streak >= 3 ? ` · ${r.streak} in a row` : ''}`;
     top.append(status, timer, wallet);
 
     const dealer = document.createElement('div');
@@ -631,7 +634,7 @@ export class CasinoUi {
     const msg = document.createElement('div');
     msg.className = 'cj-msg';
     const mine = me >= 0 ? s.seats[me] : undefined;
-    msg.textContent = this.notice || (mine && s.phase === 'result' ? resultLine(mine) : me < 0 ? `Walk up to the table and ${pressHint('use', this.touch).toLowerCase()}. Walk to the door at the back to leave.` : '');
+    msg.textContent = this.notice || (mine && s.phase === 'result' ? resultLine(mine) : me < 0 ? `Walk up to a stool and ${pressHint('use', this.touch)} to sit. Walk to the door at the back to leave.` : '');
     // Seated, the cards are on the felt in front of you: the panel shrinks to the totals and the buttons, out of the view.
     p.classList.toggle('seated', me >= 0);
     if (me >= 0) {

@@ -1,5 +1,6 @@
 /**
- * One-off: builds assets/models/cays/scrub-cards.glb, the tropical keys' shrub thickets (client/cays-flora.ts), from
+ * One-off: builds assets/models/cays/scrub-cards.glb and scrub-near.glb, the tropical keys' shrub thickets
+ * (client/cays-flora.ts: the near one stands in for the cards close to the camera), from
  * Poly Haven's "Shrub 02" (CC0, see CREDITS.md): four narrow-leaved bushes, close kin in look to the buttonwood and
  * bay cedar that cover the real Keys. Each bush is thousands of leaf cards, far too heavy to plant by the thousand, so
  * this draws each one, in software, from three sides and above into an atlas, and the glb holds per bush three
@@ -104,11 +105,11 @@ const LIGHT = (() => {
  * Draws a bush into a CELL x CELL RGBA buffer looking along `view` (0 front along -z, 1 side along -x, 2 down from above),
  * fitted to `span` metres across (and up, for the upright views). Returns the buffer.
  */
-function draw(tris: Tri[], view: number, spanU: number, spanV: number, height: number): Uint8Array {
+function draw(tris: Tri[], view: number, spanU: number, spanV: number, height: number, angle = uprightAngle(view)): Uint8Array {
   const out = new Uint8Array(CELL * CELL * 4);
   const depth = new Float32Array(CELL * CELL).fill(Infinity);
   const depthRange = view === TOP ? height : Math.max(spanU, spanV);
-  const [ca, sa] = [Math.cos(uprightAngle(view)), Math.sin(uprightAngle(view))];
+  const [ca, sa] = [Math.cos(angle), Math.sin(angle)];
   // Screen coordinates (px) and depth (m toward the viewer is smaller) of a point.
   const project = (p: [number, number, number]): [number, number, number] => {
     // Upright: across along (cos a, 0, -sin a), looking from (sin a, 0, cos a) (a = 0 looks along -z, screen right +x).
@@ -202,11 +203,17 @@ function rng(seed: number): () => number {
  * random and stood across a dome `radius` across and `height` tall (lower and splayed at its rim), as a buttonwood or
  * bay cedar clump grows.
  */
-function thicket(seed: number, radius: number, height: number, count: number): { tris: Tri[]; min: number[]; max: number[] } {
+interface Stem {
+  sprig: number;
+  place: (v: [number, number, number]) => [number, number, number];
+}
+function thicket(seed: number, radius: number, height: number, count: number): { tris: Tri[]; min: number[]; max: number[]; stems: Stem[] } {
   const r = rng(seed);
   const tris: Tri[] = [];
+  const stems: Stem[] = [];
   for (let k = 0; k < count; k++) {
-    const sprig = sprigs[Math.floor(r() * sprigs.length)]!;
+    const sprigIndex = Math.floor(r() * sprigs.length);
+    const sprig = sprigs[sprigIndex]!;
     const a = r() * Math.PI * 2;
     const d = Math.sqrt(r()) * radius * 0.7;
     const [ox, oz] = [Math.cos(a) * d, Math.sin(a) * d * (0.75 + 0.25 * Math.cos(seed))];
@@ -229,6 +236,7 @@ function thicket(seed: number, radius: number, height: number, count: number): {
       z += (na - along) * lz;
       return [x + ox, Math.max(0, ny + lift), z + oz];
     };
+    stems.push({ sprig: sprigIndex, place });
     for (const t of sprig.tris) {
       const p = t.p.map(place) as unknown as Tri['p'];
       const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
@@ -244,7 +252,7 @@ function thicket(seed: number, radius: number, height: number, count: number): {
     min[ax] = Math.min(min[ax]!, v[ax]!);
     max[ax] = Math.max(max[ax]!, v[ax]!);
   }
-  return { tris, min, max };
+  return { tris, min, max, stems };
 }
 
 /** Four thickets: (seed, radius m, height m, stems). */
@@ -322,3 +330,73 @@ if (process.env.ATLAS_PNG) writeFileSync(process.env.ATLAS_PNG, png);
 const out = resolve(import.meta.dirname, '../../../assets/models/cays/scrub-cards.glb');
 writeFileSync(out, await new NodeIO().registerExtensions(ALL_EXTENSIONS).writeBinary(doc));
 console.error(`${out} written`);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The near thickets (assets/models/cays/scrub-near.glb): the same four thickets for the last few tens of metres, where
+// the three big cards per bush read as blurry flat sheets at eye level. Each of a thicket's stems is drawn as a star of
+// four crossed cards (its own sprig seen every 45 degrees, from a sprig atlas: four sprigs across, four views down), stood
+// and leaned exactly as the stem was when the thicket was baked, so the near bush is the far card's bush in depth, at
+// eight triangles a stem (a few hundred a bush).
+{
+  const SPRIG_VIEWS = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4];
+  const sw = CELL * sprigs.length;
+  const satlas = new Uint8Array(sw * CELL * SPRIG_VIEWS.length * 4);
+  const spans = sprigs.map(({ min, max }) => {
+    const across = Math.max(-min[0]!, max[0]!, -min[2]!, max[2]!) * 2.04;
+    return { across, tall: max[1]! * 1.03, height: max[1]! };
+  });
+  sprigs.forEach((sp, k) => {
+    SPRIG_VIEWS.forEach((angle, view) => {
+      const px = draw(sp.tris, 0, spans[k]!.across, spans[k]!.tall, spans[k]!.height, angle);
+      bleed(px);
+      for (let y = 0; y < CELL; y++) satlas.set(px.subarray(y * CELL * 4, (y + 1) * CELL * 4), ((view * CELL + y) * sw + k * CELL) * 4);
+    });
+  });
+  const ndoc = new Document();
+  const nbuf = ndoc.createBuffer();
+  const nscene = ndoc.createScene('cay-scrub-near');
+  const nmat = ndoc.createMaterial('cay-scrub-near').setAlphaMode('MASK').setAlphaCutoff(0.5).setDoubleSided(true).setRoughnessFactor(0.85).setMetallicFactor(0);
+  bushes.forEach(({ stems }, b) => {
+    const pos: number[] = [];
+    const nrm: number[] = [];
+    const uv: number[] = [];
+    const index: number[] = [];
+    for (const stem of stems) {
+      const { across, tall } = spans[stem.sprig]!;
+      const h = across / 2;
+      const cell = (view: number, u: number, v: number): [number, number] => [(stem.sprig + u) / sprigs.length, (view + v) / SPRIG_VIEWS.length];
+      SPRIG_VIEWS.forEach((angle, view) => {
+        // The card's plane in the sprig's frame: across along (cos a, 0, -sin a) (draw's screen right), 0 to `tall` up.
+        const [ux, uz] = [Math.cos(angle) * h, -Math.sin(angle) * h];
+        const corners = ([[-ux, 0, -uz], [ux, 0, uz], [ux, tall, uz], [-ux, tall, -uz]] as [number, number, number][]).map(stem.place);
+        const e1 = corners[1]!.map((c, i) => c - corners[0]![i]!);
+        const e2 = corners[3]!.map((c, i) => c - corners[0]![i]!);
+        const n = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
+        const l = Math.hypot(n[0]!, n[1]!, n[2]!) || 1;
+        const base = pos.length / 3;
+        const uvs = [cell(view, 0, 1), cell(view, 1, 1), cell(view, 1, 0), cell(view, 0, 0)];
+        corners.forEach((c, i) => {
+          pos.push(...c);
+          nrm.push(n[0]! / l, n[1]! / l, n[2]! / l);
+          uv.push(...uvs[i]!);
+        });
+        index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      });
+    }
+    const prim = ndoc
+      .createPrimitive()
+      .setMaterial(nmat)
+      .setIndices(ndoc.createAccessor().setType('SCALAR').setArray(new Uint16Array(index)).setBuffer(nbuf))
+      .setAttribute('POSITION', ndoc.createAccessor().setType('VEC3').setArray(new Float32Array(pos)).setBuffer(nbuf))
+      .setAttribute('NORMAL', ndoc.createAccessor().setType('VEC3').setArray(new Float32Array(nrm)).setBuffer(nbuf))
+      .setAttribute('TEXCOORD_0', ndoc.createAccessor().setType('VEC2').setArray(new Float32Array(uv)).setBuffer(nbuf));
+    const name = `scrub-${'abcd'[b]}`;
+    nscene.addChild(ndoc.createNode(name).setMesh(ndoc.createMesh(name).addPrimitive(prim)));
+    console.error(`near ${name}: ${stems.length} stems, ${index.length / 3} triangles`);
+  });
+  const spng = await sharp(Buffer.from(satlas), { raw: { width: sw, height: CELL * SPRIG_VIEWS.length, channels: 4 } }).png().toBuffer();
+  nmat.setBaseColorTexture(ndoc.createTexture('cay-scrub-near').setImage(new Uint8Array(spng)).setMimeType('image/png'));
+  const nout = resolve(import.meta.dirname, '../../../assets/models/cays/scrub-near.glb');
+  writeFileSync(nout, await new NodeIO().registerExtensions(ALL_EXTENSIONS).writeBinary(ndoc));
+  console.error(`${nout} written`);
+}

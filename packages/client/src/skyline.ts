@@ -11,8 +11,10 @@ import {
   float,
   floor,
   fract,
+  fwidth,
   max,
   mix,
+  mx_noise_float,
   normalGeometry,
   positionGeometry,
   select,
@@ -38,9 +40,14 @@ import { planSkyline, SkyStyle, type SkyMeshData, type SkyPart } from './skyline
  * only the depth is squeezed, so no tier clips it and nothing has to be pushed out to the far plane.
  */
 /** Haze over the far shore: a pale sky blue by day, a deep blue at night. */
-const HAZE_DAY = 0xc3d0dc;
+// A clear-air blue, not milky grey-white: Florida's distance is blue, and the old pale value read as fog (#917).
+const HAZE_DAY = 0xaec4d8;
 const HAZE_NIGHT = 0x141c2a;
 export const HAZE_DAY_COLOR = new THREE.Color(HAZE_DAY);
+/** Aerial perspective shared by every far layer (skyline, keys, glades, highway, ship proxy): haze from AERIAL_NEAR to AERIAL_FAR m, at most AERIAL_MAX. */
+export const AERIAL_NEAR = 400;
+export const AERIAL_FAR = 3200;
+export const AERIAL_MAX = 0.52;
 export const HAZE_NIGHT_COLOR = new THREE.Color(HAZE_NIGHT);
 
 type Node = TslNode<'float'>;
@@ -98,10 +105,24 @@ export class Skyline {
     const fresnel = float(1).sub(abs(dot(view, normalGeometry))).pow(2);
     const sky = mix(this.haze, color(0xeef4fa), float(0.35).mul(float(1).sub(this.night)));
     const glassBase = mix(glassTint, sky, fresnel.mul(0.35).add(0.06));
-    const glassCol = mix(mix(glassBase, glassTint.mul(0.7), gSpandrel.mul(detail)), color(0xb7bcc0), gMullion.mul(0.6).mul(detail));
+    // No two panes of real glass mirror the sky alike (each sits a hair off flat), and the higher floors see more sky:
+    // jitter each 1.5 m pane and each floor, brighten upwards, and give the tower a darker double-height lobby, so a
+    // facade seen from an aircraft isn't one ruled grid.
+    const pane = hash(floor(along.div(1.5)), gFloor.add(seedN)).sub(0.5).mul(0.16).mul(detail);
+    const floorShade = hash(gFloor, seedN.add(11)).sub(0.5).mul(0.08);
+    const lobby = float(1).sub(step(float(7), height));
+    const glassSky = mix(glassBase, sky, smoothstep(float(20), float(160), height).mul(0.14));
+    const glassVaried = glassSky.mul(float(1).add(pane).add(floorShade)).mul(mix(float(1), float(0.55), lobby));
+    const glassCol = mix(mix(glassVaried, glassTint.mul(0.7), gSpandrel.mul(detail)), color(0xb7bcc0), gMullion.mul(0.6).mul(detail).mul(float(1).sub(lobby.mul(0.5))));
     // Offices light up by the floor, then by the bay of windows.
     const gLit = step(float(0.55), hash(gFloor, seedN)).mul(step(float(0.45), hash(floor(along.div(6)), gFloor.add(seedN)))).mul(float(1).sub(gSpandrel));
     const gGlow = mix(color(0xc9d4ea), color(0xf0c98c), step(float(0.5), hash(seedN, gFloor.mul(0.37)))).mul(gLit);
+    // Where a floor is only a pixel or two tall, the per-window pattern can't be drawn: each pixel lands on a random
+    // window, lit or not, and the skyline crawls like TV static (and its reflection a blocky mosaic, #915). There the
+    // windows give way to a dim average glow in their mean colour.
+    // Floor height on screen only: a facade seen edge-on is squeezed sideways, which this leaves alone.
+    const perPixel = fwidth(height);
+    const blur = smoothstep(float(1.6), float(4.0), perPixel);
 
     // Condos: white balcony slabs every 3.2 m, dark glass behind, a railing, unit walls every 7 m.
     const cFloor = floor(height.div(3.2));
@@ -109,10 +130,15 @@ export class Skyline {
     const cRail = step(fract(height.div(3.2)), float(0.42)).mul(float(1).sub(cSlab));
     const cDivider = step(fract(along.div(7)), float(0.05));
     const condoFrame = palette(tint, [0xeceae3, 0xe4ddd0, 0xdfe5e8, 0xf2efe8]);
-    const condoGlass = mix(color(0x34444a), sky, fresnel.mul(0.25).add(0.05));
+    // Each unit's glass differs (blinds, curtains, open doors): a per-unit shade.
+    const unitShade = float(1).add(hash(floor(along.div(7)), cFloor.add(seedN.add(5))).sub(0.5).mul(0.35).mul(detail));
+    const condoGlass = mix(color(0x34444a), sky, fresnel.mul(0.25).add(0.05)).mul(unitShade);
     const condoCol = mix(mix(condoFrame, mix(condoGlass, condoFrame, 0.55), detail), mix(mix(condoGlass, mix(condoGlass, condoFrame, 0.35), cRail), condoFrame, max(cSlab, cDivider)), detail);
     const cLit = step(float(0.68), hash(floor(along.div(7)), cFloor.add(seedN))).mul(float(1).sub(cSlab)).mul(float(1).sub(cDivider));
     const cGlow = mix(color(0xf2b36a), color(0xf5e2c0), step(float(0.7), hash(cFloor, seedN.add(3)))).mul(cLit);
+    // The averages: a little under the lit share x mean colour, since far windows also lose light into the haze.
+    const gAvg = mix(color(0xc9d4ea), color(0xf0c98c), 0.5).mul(0.1);
+    const cAvg = mix(color(0xf2b36a), color(0xf5e2c0), 0.3).mul(0.11);
 
     // Stucco mid-rises and low-rise shops: punched windows in a pastel wall, a shopfront at street level.
     const sFloor = floor(height.div(3.3));
@@ -120,12 +146,14 @@ export class Skyline {
     const shop = float(1).sub(step(float(3.6), height));
     const stuccoWall = palette(tint, [0xeadfc6, 0xe6b99a, 0xb8d8c4, 0xb5cbe0, 0xe8b8c0, 0xf0ede6]);
     const lowWall = palette(tint, [0xc9bfae, 0xa9a59c, 0xd8d2c4, 0x8e8a82, 0xd9c7a8]);
-    const windowCol = mix(color(0x2e3a42), sky, fresnel.mul(0.35));
+    const winShade = float(1).add(hash(floor(along.div(3.4)), sFloor.add(seedN.add(7))).sub(0.5).mul(0.4).mul(detail));
+    const windowCol = mix(color(0x2e3a42), sky, fresnel.mul(0.35)).mul(winShade);
     const sWall = mix(lowWall, stuccoWall, is(SkyStyle.Stucco));
     const sOpen = max(sWin, shop.mul(step(float(0.8), height)));
     const stuccoCol = mix(sWall, windowCol, sOpen);
     const sLit = sWin.mul(step(float(0.7), hash(floor(along.div(3.4)), sFloor.add(seedN)))).add(shop.mul(0.8));
     const sGlow = color(0xffcf8a).mul(sLit);
+    const sAvg = color(0xffcf8a).mul(float(0.03).add(shop.mul(0.4)));
 
     // Lit crowns: white panels by day, a coloured LED band at night.
     const crownGlow = palette(tint, [0x3c9bff, 0xff3cc8, 0x3cffd2, 0xffffff, 0xa060ff]).mul(wall);
@@ -138,14 +166,45 @@ export class Skyline {
     const gz = positionGeometry.z;
     const street = max(step(fract(gx.div(68)), float(16 / 68)), step(fract(gz.div(68)), float(16 / 68)));
     const lotHash = hash(floor(gx.div(17)), floor(gz.div(19)));
-    const roofscape = mix(palette(lotHash, [0x77797a, 0xb9bab4, 0x8c5a46, 0x55585a, 0x9b968b, 0xa9aba6]), color(0x4a6338), step(float(0.82), lotHash));
-    const town = mix(roofscape, color(0x3b3d40), street);
-    // Wild ground (tint 0): scrub, palms and hammock in patches; towns (tint 1) are the roofscape.
-    const wildHash = hash(floor(gx.div(23)), floor(gz.div(29)));
-    const wild = mix(mix(color(0x4d6b3a), color(0x3a5530), step(float(0.5), wildHash)), color(0x7d8a5a), step(float(0.85), wildHash));
+    // Lots aren't flat paint: each roof is weathered (noise), the terracotta is muted, small yards and street trees
+    // break the grid, and every street has pale sidewalks along its kerbs, so the block grid reads as a town from the air.
+    const lotPaint = palette(lotHash, [0x77797a, 0xb2b3ad, 0x84604f, 0x55585a, 0x96928a, 0xa3a5a0]);
+    const grime = mx_noise_float(vec2(gx, gz).div(3.1)).mul(0.09).add(mx_noise_float(vec2(gx, gz).div(23)).mul(0.07));
+    // Green only where a town has it: park lots (canopy in clumps over lawn) and street trees along the sidewalks.
+    const canopy = mx_noise_float(vec2(gx, gz).div(4.5));
+    const park = step(float(0.82), lotHash);
+    const parkCol = mix(color(0x55703f), color(0x2c4426), smoothstep(float(-0.1), float(0.3), canopy));
+    const roofscape = mix(lotPaint.mul(float(1).add(grime)), parkCol, park);
+    const sx = fract(gx.div(68));
+    const sz = fract(gz.div(68));
+    const edge = (f: Node) => step(float(13.5 / 68), f).mul(step(f, float(16 / 68))).add(step(f, float(2.5 / 68)));
+    const inX = step(sx, float(16 / 68));
+    const inZ = step(sz, float(16 / 68));
+    // A sidewalk along each street, but not across the junctions.
+    const kerb = max(edge(sx).mul(float(1).sub(inZ)), edge(sz).mul(float(1).sub(inX)));
+    const streetTree = kerb.min(1).mul(smoothstep(float(0.2), float(0.4), canopy));
+    const road = mix(mix(color(0x3b3d40), color(0x8d8c87), kerb.min(1)).mul(float(1).add(grime.mul(0.6))), color(0x2c4426), streetTree.mul(0.9));
+    const town = mix(roofscape, road, street);
+    // Wild ground (tint 0): scrub, palms and hammock in soft natural patches (noise, not the square cells that read as
+    // a patchwork quilt from an aircraft), dry grass in the open, and tree clumps as dark specks close enough to see.
+    const p2 = vec2(gx, gz);
+    const broad = mx_noise_float(p2.div(140));
+    const patch = mx_noise_float(p2.div(37).add(broad.mul(0.7)));
+    const clump = mx_noise_float(p2.div(7));
+    const near = float(1).sub(smoothstep(float(600), float(1800), positionGeometry.sub(cameraPosition).length()));
+    const scrub = mix(color(0x3a5530), color(0x4f6d3b), smoothstep(float(-0.35), float(0.35), broad.mul(0.55).add(patch.mul(0.45))));
+    const dry = mix(scrub, color(0x7f8a5c), smoothstep(float(0.3), float(0.6), broad.mul(0.4).add(patch.mul(0.6))).mul(0.8));
+    const wild = mix(dry, color(0x2a4024), smoothstep(float(0.25), float(0.55), clump).mul(0.75).mul(near));
     const ground = mix(wild, town, smoothstep(float(0.15), float(0.45), tint));
     const streetGlow = street.mul(0.025).mul(smoothstep(float(0.15), float(0.45), tint));
-    const roofCol = palette(tint, [0x8a8d90, 0xc9cac6, 0x6f7275, 0xa59d92]);
+    // Roofs: gravel and membrane patches, with mechanical plant (dark boxes) and stains, not one flat grey lid.
+    const roofGravel = mx_noise_float(vec2(gx, gz).div(1.7)).mul(0.07).add(mx_noise_float(vec2(gx, gz).div(9)).mul(0.1));
+    // A few separate units per roof: one box in some 11 m cells, set in from the cell's edges so they stand apart.
+    const px = fract(gx.div(11));
+    const pz = fract(gz.div(13));
+    const plantBox = step(float(0.3), px).mul(step(px, float(0.68))).mul(step(float(0.25), pz)).mul(step(pz, float(0.6)));
+    const plant = step(float(0.62), hash(floor(gx.div(11)), floor(gz.div(13)).add(seedN))).mul(plantBox).mul(detail);
+    const roofCol = mix(palette(tint, [0x8a8d90, 0xc9cac6, 0x6f7275, 0xa59d92]).mul(float(1).add(roofGravel)), color(0x4d5154), plant.mul(0.8));
     let base: ColorNode = ground;
     base = mix(base, color(0xbdb6a8), is(SkyStyle.Promenade));
     base = mix(base, color(0xd9c9a3), is(SkyStyle.Sand));
@@ -167,16 +226,16 @@ export class Skyline {
 
     // Aerial perspective, from the true distance: clear up close, melting into the horizon kilometres off.
     const trueDist = positionGeometry.sub(cameraPosition).length();
-    const far = smoothstep(float(250), float(3000), trueDist);
+    const far = smoothstep(float(AERIAL_NEAR), float(AERIAL_FAR), trueDist);
     const low = float(1).sub(smoothstep(float(0), float(40), positionGeometry.y)).mul(0.08);
-    const amount = float(0.04).add(far.mul(0.62)).add(low).min(0.9);
+    const amount = float(0.04).add(far.mul(AERIAL_MAX)).add(low).min(0.9);
     m.colorNode = mix(base, this.haze, amount);
 
     const n = this.night;
     const glow = vec3(0, 0, 0)
-      .add(gGlow.mul(is(SkyStyle.Glass)).mul(wall).mul(0.95))
-      .add(cGlow.mul(is(SkyStyle.Condo)).mul(wall).mul(0.9))
-      .add(sGlow.mul(max(is(SkyStyle.Stucco), is(SkyStyle.LowRise))).mul(wall).mul(0.85))
+      .add(mix(gGlow, gAvg, blur).mul(is(SkyStyle.Glass)).mul(wall).mul(0.95))
+      .add(mix(cGlow, cAvg, blur).mul(is(SkyStyle.Condo)).mul(wall).mul(0.9))
+      .add(mix(sGlow, sAvg, blur).mul(max(is(SkyStyle.Stucco), is(SkyStyle.LowRise))).mul(wall).mul(0.85))
       .add(crownGlow.mul(is(SkyStyle.Crown)).mul(2.4))
       .add(color(0xffb070).mul(is(SkyStyle.Promenade)).mul(0.35))
       .add(color(0xffa860).mul(is(SkyStyle.Ground)).mul(streetGlow));

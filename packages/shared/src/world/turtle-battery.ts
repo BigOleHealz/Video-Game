@@ -7,7 +7,7 @@ import { BATTERY_FIELD, BATTERY_HEIGHTS, BATTERY_WALLS } from './turtle-battery-
  * and walked into is measured off that model (turtle-battery-data.ts) and placed here.
  *
  * The key's ground is levelled to a pad under it (`batteryCarve`, TURTLE_ROCKS `carve`), walkers stand on its own
- * surfaces through slopeAt (`batteryStand`: the berm, the gun platforms, the stairs, the magazines' roof), and its walls
+ * surfaces through slopeAt (`batteryStand`: the berm, the gun platforms, the stairs, the magazines' roof, the glacis round it), and its walls
  * are box colliders (`batteryWalls`). Pure data and functions: the same in every room and client.
  *
  * Kept free of cays.ts (which takes the carve from here) so the two don't import each other.
@@ -69,9 +69,10 @@ function cell(i: number, j: number): number | undefined {
  * centres, or the nearest cell's where a neighbour has none.
  */
 export function batteryStand(x: number, z: number): number | undefined {
-  if (batteryOutside(x, z) > 0.5) return undefined;
   const l = batteryLocal(x, z);
   const f = BATTERY_FIELD;
+  // (The field reaches past the footprint: the glacis round the earth cover is in it.)
+  if (l.x < f.x0 - 0.5 || l.z < f.z0 - 0.5 || l.x > f.x0 + f.cols * f.cell + 0.5 || l.z > f.z0 + f.rows * f.cell + 0.5) return undefined;
   const u = (l.x - f.x0) / f.cell - 0.5;
   const v = (l.z - f.z0) / f.cell - 0.5;
   const [i, j] = [Math.floor(u), Math.floor(v)];

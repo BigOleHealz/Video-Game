@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOOK, PLAYER_BODIES } from '@game/shared';
-import { bodyOf, clipsOf, loadLook, LOOK_KEY, lookLabel, saveLook, syncAccountLook } from './player-look';
+import { bodyOf, clipsOf, guestLook, loadLook, LOOK_KEY, lookLabel, saveLook, syncAccountLook } from './player-look';
 
 const memory = (): Storage => {
   const m = new Map<string, string>();
@@ -8,9 +8,23 @@ const memory = (): Storage => {
 };
 
 describe('player look', () => {
+  it('gives a new guest a random body from the picker and keeps it (#956)', () => {
+    const s = memory();
+    const first = loadLook('', s, () => 0.99);
+    expect(PLAYER_BODIES[first.body]!.hidden).toBeFalsy();
+    expect(first.body).not.toBe(0);
+    // Saved: the next visit is the same guest whatever the dice say.
+    expect(loadLook('', s, () => 0)).toEqual(first);
+    for (let i = 0; i < 50; i++) {
+      const body = PLAYER_BODIES[guestLook(() => i / 50).body]!;
+      expect(body.hidden).toBeFalsy();
+      expect(body.style).not.toBe('sporty');
+    }
+  });
+
   it('defaults to the first body, and saves and loads', () => {
     const s = memory();
-    expect(loadLook('', s)).toEqual(DEFAULT_LOOK);
+    expect(loadLook('', s, () => 0)).toEqual(DEFAULT_LOOK);
     saveLook({ ...DEFAULT_LOOK, body: 3 }, s);
     expect(s.getItem(LOOK_KEY)).toBe('0300000000000000');
     expect(loadLook('', s).body).toBe(3);

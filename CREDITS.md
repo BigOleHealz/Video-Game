@@ -467,18 +467,6 @@ The game adaptation removes the museum display base, fits the figure to the
 fountain plinth, and adds the Tide Bearer’s gilded palmetto. The close model
 uses reduced bronze color and normal maps. The distant model uses vertex colors.
 
-## tank
-
-Simple Tank by Haider Al_Asady (@haiderhabbeb313)
-https://sketchfab.com/3d-models/simple-tank-db0f1bde8e1648d2963f16b372d069ed
-Creative Commons Attribution 4.0 International
-https://creativecommons.org/licenses/by/4.0/
-
-Goy Theft Auto changes: reduced color maps to 1024 pixels and normal and material
-maps to 512 pixels, separated the turret and cannon for the game's aiming
-controls, added moving links over the source tracks, and fitted the model to
-the existing vehicle scale and collision.
-
 ## Lounge chair
 
 The penthouse lounge chair uses Kuutti Siitonen’s [Mid Century Lounge Chair](https://polyhaven.com/a/mid_century_lounge_chair) under [CC0](https://polyhaven.com/license). This local preview uses 512 px textures from the 1K glTF. The footstool reuses the original seat cushion and metal pedestal. The chair and footstool share one mesh primitive and one material.
@@ -1469,6 +1457,60 @@ Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 
 A stone urn for the casino's garden walks. 4,300 triangles, 1.2 m tall, 512 px textures. Converted by tools/assets/src/import-model.ts.
 
+## airport/atr-72
+
+"ATR 72-600" by Isidor Goo (AirplaneChef)
+https://sketchfab.com/3d-models/atr-72-600-c3be63d009f546b697f542cfc4d6f56b
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The regional airliner parked nose-in at the airport terminal's stand (27.2 m). Converted by tools/assets/src/import-model.ts: cockpit screens, seats and cabin interior dropped, its black-exported "white" materials painted white, every flat-coloured part baked to vertex colours on one material (`--bake-colors`), reduced to 15,000 triangles.
+
+## airport/business-jet
+
+"Miljet" by dannzjs
+https://sketchfab.com/3d-models/miljet-c9c7a5d09850485bbe198c793078c50f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A business jet on the airport's apron (21 m). Converted by tools/assets/src/import-model.ts: cabin interior dropped, reduced to 12,000 triangles.
+
+## airport/cessna-172
+
+"Cessna 172Kr (with cockpit) (ver III)" by TonyWony
+https://sketchfab.com/3d-models/cessna-172kr-with-cockpit-ver-iii-e104f0a64da5499d9b8b9d60dc896cf8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The light planes tied down on the airport's general aviation apron (11 m span). Converted by tools/assets/src/import-model.ts: instruments, seats and cockpit interior dropped, flat-coloured parts baked to vertex colours, textures resized to 512 px.
+
+## airport/baggage-cart
+
+"Airport baggage equipment (cart) lowpoly" by propmaker1
+https://sketchfab.com/3d-models/airport-baggage-equipment-cart-lowpoly-7ae8444bb5044376a04ee7bb0664ff39
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The covered baggage carts on the airport apron (3 m). Converted by tools/assets/src/import-model.ts: scaled and set on the ground.
+
+## airport/aircraft-tug
+
+"Airport Tug" by flightmaster177
+https://sketchfab.com/3d-models/airport-tug-388e668f8143432fb82c1268e1f9ab81
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The baggage tugs on the airport apron (3.3 m). Converted by tools/assets/src/import-model.ts: reduced from 216,000 to 5,000 triangles, texture resized to 512 px.
+
+## airport/fuel-truck
+
+"Airport Fuel Truck" by Nguyentuannghia 64
+https://sketchfab.com/3d-models/airport-fuel-truck-15a96ac34ece464480a9b8620dc3a3d3
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The refueller by the business jets (8.5 m). Converted by tools/assets/src/import-model.ts: scaled and set on the ground.
+
 ## military/control-tower
 
 "Air Traffic Control Tower" by abass20
@@ -1504,6 +1546,15 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's drivable M142 HIMARS rocket truck, 7 m long. Changes: the six wheels and the launcher pod were cut out into their own nodes so they roll, steer and raise; the mesh was decimated; the flat grey colour maps were replaced by olive-drab paint colours.
+
+## military/m1-abrams
+
+"M1 Abrams" by Artem Goyko
+https://sketchfab.com/3d-models/m1-abrams-2577a4eccbc74b2da6dba5bfd09b7511
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's drivable tank, 9.77 m long with its gun. Changes: turned nose to -Z and scaled to the real tank's size; cut into hull, turret and gun on their own pivots so the turret traverses and the gun elevates; the track links drawn cut out instead of blended, and the paint's metal cut to a trace. Nothing was remodelled or repainted.
 
 ## military/fim-92-stinger
 
@@ -1812,6 +1863,15 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The double bed in walk-in homes and flats (packages/client/src/venue-props.ts). Decimated from 29,910 to 9,000 triangles and sized to 2.15 m long with tools/assets/src/import-model.ts (128 px textures).
 
+## props/yard/rib-tender
+
+"Boat Zodiak" by Vladyslav Holhanov (vladicom08)
+https://sketchfab.com/3d-models/boat-zodiak-cf39507764784e89b74cf5e9c438d686
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The inflatable tender up on its cradle in the Lantern Yacht Club service yard (packages/client/src/venue-props.ts). Decimated from 46,008 to 6,000 triangles, turned bow-first and sized to 3.8 m long with tools/assets/src/import-model.ts. Its single untextured grey material was set to a darker tube grey (#5a5f64).
+
 ## props/shop/barber-chair
 
 "Barber Shop Chair 01" from Poly Haven
@@ -2022,6 +2082,33 @@ https://creativecommons.org/licenses/by/4.0/
 
 The airboats at Sawgrass Island's ranger station dock (shared/src/boat.ts AIRBOAT). Turned bow to -Z, scaled to 4.4 m, reduced to about 14,000 triangles and its blended materials cut out instead by tools/assets/src/make-airboat.ts.
 
+## glades/alligator
+
+"Mississippi Alligator (Animated, downloadable)" by Andrey (andrey.)
+https://sketchfab.com/3d-models/mississippi-alligator-animated-downloadable-f0cc55fd5e4448e6bbd2ee65b2f1ea66
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Sawgrass Island's alligators (server/src/gators.ts). Only the animal is kept from the diorama: posed on its own skeleton with the tail laid straight, turned nose to -Z, scaled to 1 m, reduced to about 22,000 triangles and given a small skeleton of its own (neck, jaw, four tail joints) by tools/assets/src/make-alligator.ts.
+
+## glades/egret
+
+"Great egret" by faerbogdan99
+https://sketchfab.com/3d-models/great-egret-90724aa379644f95bc1542b565232fa1
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Sawgrass Island's great egrets (shared/src/birds.ts). Turned bill to -Z, scaled to 0.95 m tall, reduced from 1.2 million to about 2,900 triangles, its colours sampled onto the vertices and its metal taken out by tools/assets/src/make-wading-bird.ts.
+
+## glades/heron
+
+"Great blue heron Чапля північна" by faerbogdan99
+https://sketchfab.com/3d-models/great-blue-heron-52cffc22bf2441468739ac3ba6d599aa
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Sawgrass Island's great blue herons (shared/src/birds.ts). Turned bill to -Z, scaled to 1.15 m tall, reduced to 3,000 triangles and its metal taken out by tools/assets/src/make-wading-bird.ts.
+
 ## cays/scrub-cards
 
 "Shrub 02" from Poly Haven
@@ -2030,6 +2117,15 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The tropical keys' shrub thickets (packages/client/src/cays-flora.ts). Dozens of the shrub's leafy stems are stood together into four dome-shaped thickets, drawn in software from the front, the side and above into one atlas, on two upright crossed cards and a flat top card per thicket, about 12 triangles each (tools/assets/src/make-cay-scrub.ts, from the 1k glTF and its alpha map).
+
+## cays/scrub-near
+
+"Shrub 02" from Poly Haven
+https://polyhaven.com/a/shrub_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The same four thickets as cays/scrub-cards, for close to the camera (packages/client/src/cays-flora.ts): each of a thicket's stems as a pair of crossed cards textured with its own sprig, drawn in software from the front and the side, stood and leaned as when the thicket was baked (tools/assets/src/make-cay-scrub.ts).
 
 ## cays/limestone-boulder
 
@@ -2234,3 +2330,40 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 The same tree's leaves and hanging propagules, drawn from outside the crown onto 96 leaf-cluster cards (a billboard cloud, laid twice so the crown is full), and the whole tree with its built roots drawn from three sides and above for distant trees, in one atlas (tools/assets/src/make-red-mangrove.ts, tools/assets/src/red-mangrove-bake.html).
+
+## props/beach/lifeguard-tower
+
+"Lifeguard Tower" by exiS7-Gs
+https://sketchfab.com/3d-models/lifeguard-tower-8707a73922004d5f8b67088b91a7a393
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. A weathered timber lifeguard stand (hut on stilts, ramp stair, flag) for the Harbor Key beach: 6.4 m to the flag tip, feet on y = 0, decimated to about 13k triangles with 1024 px textures.
+Converted by tools/assets/src/import-model.ts.
+
+## cays/mangrove-oyster
+
+"Bivalves: Crassostrea virginica" by Digital Atlas of Ancient Life
+https://sketchfab.com/3d-models/bivalves-crassostrea-virginica-a57715f2c5de4482955298828328964d
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Clumps of oysters on the red mangroves' prop roots through the tide band on Mangrove Key (packages/client/src/mangrove-creek-life.ts): the scanned clump scaled to 25 cm and decimated to 600 triangles (tools/assets/src/make-creek-life.ts).
+
+## cays/creek-mullet
+
+"CC0 ボラ 🐟 ♂ Flathead Mullet, Mugil cephalus" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-flathead-mullet-mugil-cephalus-5d24b4f1b10c432693d7848aa82766cc
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The striped mullet schooling in Mangrove Key's creek and inlet (packages/client/src/mangrove-creek-life.ts): decimated to 2,000 triangles with a 512 px texture (tools/assets/src/make-creek-life.ts).
+
+## cays/fiddler-crab
+
+"Dancing Crab - Uca Mjoebergi" by Bohdan Lvov (ostapblendercg)
+https://sketchfab.com/3d-models/dancing-crab-uca-mjoebergi-280863886fee409ab3c8168f07caa89f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Fiddler crabs on the mud along Mangrove Key's creeks (packages/client/src/mangrove-creek-life.ts): baked to its rest pose, decimated to 1,400 triangles with 256 px textures, its claw and legs marked in a vertex colour for the game's shader (tools/assets/src/make-creek-life.ts).

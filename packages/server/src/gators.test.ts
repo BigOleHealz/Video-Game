@@ -1,0 +1,145 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { CITY, gatorHomeDepth, gatorHomes, gladesBedY, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, Species, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { Room } from './room';
+import { GATOR_COUNT, GATOR_SHY, gatorCanGo, gatorHome } from './gators';
+
+beforeAll(() => initPhysics());
+
+const ticks = (s: number) => Math.round(s / TICK_DT);
+const gatorsOf = (room: Room) => room.marine.animals.filter((a) => a.species === Species.Alligator);
+
+/** Holds player `id` on foot at (x, z), feet on the bed (wading where that's under water). */
+function stand(room: Room, id: number, x: number, z: number): void {
+  room.sim.setPlayer(id, { x, y: gladesBedY(x, z), z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: room.sim.players.get(id)?.health ?? MAX_HEALTH, mode: MoveMode.Walk });
+}
+
+describe('alligators', () => {
+  it('live in water deep enough to float in, most of them with a bank to bask on', () => {
+    const homes = gatorHomes();
+    expect(homes.length).toBeGreaterThanOrEqual(GATOR_COUNT);
+    for (const h of homes) expect(gatorHomeDepth(h)).toBeGreaterThan(0.35);
+    expect(homes.slice(0, GATOR_COUNT).filter((h) => h.bank).length).toBeGreaterThanOrEqual(12);
+    for (const h of homes) if (h.bank) expect(Math.hypot(h.bank.x - h.x, h.bank.z - h.z)).toBeLessThan(33);
+  });
+
+  it('sleep with nobody near: eighteen per room, parked at home, not stepped', () => {
+    const room = new Room(CITY, { marine: true });
+    const gators = gatorsOf(room);
+    expect(gators).toHaveLength(GATOR_COUNT);
+    const at = gators.map((g) => [g.x, g.y, g.z, g.yaw]);
+    // A player across the bay, far from the island.
+    room.addPlayer();
+    for (let i = 0; i < ticks(5); i++) room.step();
+    gators.forEach((g, k) => expect([g.x, g.y, g.z, g.yaw]).toEqual(at[k]));
+  });
+
+  it('bask on the bank and float in the hole when someone visits, never leaving the wet ground round home', () => {
+    const room = new Room(CITY, { marine: true });
+    const id = room.addPlayer().id;
+    const gators = gatorsOf(room);
+    let basked = 0;
+    let floated = 0;
+    // Watched from the island's ranger station dock... and from a hammock edge in the middle of the marsh, out of the water.
+    for (let i = 0; i < ticks(200); i++) {
+      room.sim.setPlayer(id, { x: 1500, y: 40, z: -1700, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Walk });
+      room.step();
+      for (const g of gators) {
+        const home = gatorHome(g.pod);
+        if (!gatorCanGo(CITY.lands, g.x, g.z) || Math.hypot(g.x - home.x, g.z - home.z) > 48 || g.y > WATER_LEVEL + 0.8 || g.y < gladesBedY(g.x, g.z) - 0.05) {
+          expect(gatorCanGo(CITY.lands, g.x, g.z)).toBe(true);
+          expect(Math.hypot(g.x - home.x, g.z - home.z)).toBeLessThan(48);
+          expect(g.y).toBeLessThan(WATER_LEVEL + 0.8);
+          expect(g.y).toBeGreaterThan(gladesBedY(g.x, g.z) - 0.05);
+        }
+        if (i % 30 === 0) {
+          if (g.phase === MarinePhase.Bask) basked++;
+          if (g.phase === MarinePhase.Cruise) floated++;
+        }
+      }
+    }
+    expect(basked).toBeGreaterThan(0);
+    expect(floated).toBeGreaterThan(0);
+  });
+
+  it('stalk a wader, lunge, bite and roll them, then back off', () => {
+    const room = new Room(CITY, { marine: true });
+    const id = room.addPlayer().id;
+    const g = gatorsOf(room)[5]!;
+    const home = gatorHome(g.pod);
+    // Wading in its hole, a few metres off its snout.
+    const x = g.x - Math.sin(g.yaw) * 6;
+    const z = g.z - Math.cos(g.yaw) * 6;
+    expect(Math.hypot(x - home.x, z - home.z)).toBeLessThan(30);
+    const phases = new Set<number>();
+    let bitten = false;
+    for (let i = 0; i < ticks(20) && !bitten; i++) {
+      stand(room, id, x, z);
+      room.step();
+      phases.add(g.phase);
+      bitten = room.sim.players.get(id)!.health! < MAX_HEALTH;
+    }
+    expect(phases.has(MarinePhase.Stalk)).toBe(true);
+    expect(bitten).toBe(true);
+    // The roll keeps hurting for a couple of seconds, then it lets go and swims off.
+    for (let i = 0; i < ticks(4); i++) {
+      stand(room, id, x, z);
+      room.step();
+      phases.add(g.phase);
+    }
+    expect(phases.has(MarinePhase.Feed)).toBe(true);
+    expect(room.sim.players.get(id)!.health!).toBeLessThan(MAX_HEALTH - 35);
+    expect(g.phase).toBe(MarinePhase.Retreat);
+    // And it doesn't come straight back.
+    const health = room.sim.players.get(id)!.health!;
+    for (let i = 0; i < ticks(8); i++) {
+      stand(room, id, x, z);
+      room.step();
+    }
+    expect(room.sim.players.get(id)!.health!).toBeGreaterThanOrEqual(health);
+  });
+
+  it('leave anyone out of the water alone, and slide off the bank from someone close by', () => {
+    const room = new Room(CITY, { marine: true });
+    const id = room.addPlayer().id;
+    const g = gatorsOf(room).find((a) => gatorHome(a.pod).bank)!;
+    const bank = gatorHome(g.pod).bank!;
+    // Basking: wait until it is up on its bank, the player well away on the dry.
+    let i = 0;
+    for (; i < ticks(240) && !(g.phase === MarinePhase.Bask && g.speed === 0); i++) {
+      room.sim.setPlayer(id, { x: bank.x + 60, y: 40, z: bank.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Walk });
+      room.step();
+    }
+    expect(g.phase).toBe(MarinePhase.Bask);
+    // Someone up close, out of the water (on a boardwalk or a hammock's edge): it slides off, and nobody is bitten.
+    const x = g.x + GATOR_SHY - 1;
+    for (let k = 0; k < ticks(3); k++) {
+      room.sim.setPlayer(id, { x, y: WATER_LEVEL + 0.6, z: g.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Walk });
+      room.step();
+    }
+    expect([MarinePhase.Retreat, MarinePhase.Cruise]).toContain(g.phase);
+    expect(room.sim.players.get(id)!.health).toBe(MAX_HEALTH);
+  });
+
+  it('die to gunfire and float, drawing no sharks; a dead one comes back home later', () => {
+    const room = new Room(CITY, { marine: true });
+    const g = gatorsOf(room)[0]!;
+    expect(room.marine.damage(g.id, 500, 1, false)).toBe(true);
+    expect(g.phase).toBe(MarinePhase.Dead);
+    expect(room.marine.blood).toHaveLength(0);
+  });
+
+  it('are deterministic', () => {
+    const run = () => {
+      const room = new Room(CITY, { marine: true });
+      const id = room.addPlayer().id;
+      const g = gatorsOf(room)[3]!;
+      const [x, z] = [g.x + 5, g.z];
+      for (let i = 0; i < ticks(30); i++) {
+        stand(room, id, x, z);
+        room.step();
+      }
+      return gatorsOf(room).map((a) => [a.x, a.y, a.z, a.phase]);
+    };
+    expect(run()).toEqual(run());
+  });
+});

@@ -105,3 +105,15 @@ export function slideTriangles(pos: Float32Array, slides: readonly { cut: BoxCut
     }
   }
 }
+
+/**
+ * For a model whose gear comes from a finer LOD than its body: strips (in place) every triangle of `labels` that belongs
+ * to the other source. In the body's own LOD the gear and door labels [gearFrom, gearTo) go; in the fine LOD everything
+ * else does.
+ */
+export function splitGearSource(labels: Uint8Array, gearFrom: number, gearTo: number, fine: boolean): void {
+  for (let t = 0; t < labels.length; t++) {
+    const l = labels[t]!;
+    if (l !== STRIPPED && (l >= gearFrom && l < gearTo) !== fine) labels[t] = STRIPPED;
+  }
+}
