@@ -240,7 +240,7 @@ The step-by-step checklist lives in the project files as `feature-requests/SETUP
 
 # Part 2: Upvotes, crowdfunding and automatic builds (FR6 to FR11)
 
-As of 2026-12-04. Spec only; nothing below is built yet. The owner's ask: players can see each other's requests and upvote them, players can chip in money, and when a request gets enough support **it gets implemented automatically**. Part 1 (above, FR1 to FR4) is built and stays the base: the same state machine, triage, tiers, caps, sandboxed builds and refunds. Part 2 adds a public board, votes, pooled money and a path to a build that doesn't wait for the owner to approve the spec.
+As of 2026-12-06. **Built so far: FR6** (board, votes, reports; `FR_BOARD=1`, see "Built: FR6" below). The rest is spec. The owner's ask: players can see each other's requests and upvote them, players can chip in money, and when a request gets enough support **it gets implemented automatically**. Part 1 (above, FR1 to FR4) is built and stays the base: the same state machine, triage, tiers, caps, sandboxed builds and refunds. Part 2 adds a public board, votes, pooled money and a path to a build that doesn't wait for the owner to approve the spec.
 
 ## Honest problems first (Part 2)
 
@@ -411,6 +411,15 @@ fr_settings                                    -- owner toggles that work withou
 | Community budget | `FR_COMMUNITY_BUDGET_CENTS=0` | any | owner's choice |
 | Pledges | `FR_PLEDGES` unset | `FR_PLEDGES=1` with `FR_FAKE_PAYMENTS=1` | only after Stripe's written approval |
 | Previews | no `FR_PREVIEW_DEPLOY_HOOK`: no preview link | fake | Render deploy hook of the preview service |
+
+## Built: FR6 (board and votes)
+
+- Code: `shared/src/feature-requests.ts` (states `voting`, `closed`, board types), `server/src/feature-requests/` (`service.ts` board, vote, report, open-voting, hide, voters, eligibility, auto-publish after triage, close in `sweep()`; `store.ts` and `postgres.ts` votes and reports, migration `FEATURE_BOARD_MIGRATION`), `client/src/feature-board-panel.ts` (the board, lazy-loaded from the account box's **Feature board** link, guests included), `client/src/admin.ts` (Board tab ranked by votes, voters list, Open for voting, Hide).
+- Config (`FR_CONFIG` JSON keys, defaults): `voteMinPlaySeconds` 7200, `voteMinAccountDays` 7, `votesPerAccount` 10, `votingDays` 60. Bans (O4) don't exist yet, so the "not banned" rule waits for O4; an open payment dispute already blocks voting.
+- A requester who still has free (role) requests left goes to the owner's review, not the board, since their request needs no vote to be built.
+- Reports are recorded (one per account) and counted on the owner page; automatic hiding at 3 reports is FR11.
+- The hashed IP uses `AUTH_SECRET` as salt; the install id is a random id the browser keeps in localStorage.
+- Tests: `board.test.ts`, the store contract, `http.test.ts`, `e2e/feature-board.spec.ts`.
 
 ## Phases (Part 2)
 

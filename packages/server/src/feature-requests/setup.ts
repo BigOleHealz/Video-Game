@@ -12,6 +12,7 @@ import { AnthropicTriage, FakeTriage, type Triage } from './triage';
  * - Triage: `ANTHROPIC_API_KEY` (model `FR_TRIAGE_MODEL`, default claude-opus-5-5); `FR_TRIAGE=fake` in dev; else off.
  * - Payments: `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET`; `FR_FAKE_PAYMENTS=1` in dev (refused with GOOGLE_CLIENT_ID); else off.
  * - Builds: GitHub Actions (`FR_GITHUB_TOKEN`, `FR_GITHUB_REPO`, `FR_CALLBACK_SECRET`); `FR_FAKE_BUILDS=1` in dev; else manual.
+ * - Board and votes (Part 2, FR6): `FR_BOARD=1`.
  * - `FR_CONFIG`: JSON overriding any of the limits and prices in DEFAULT_FR_CONFIG (cents).
  */
 export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: AccountService | undefined, log: (message: string) => void = console.log): FeatureRequestService | undefined {
@@ -57,15 +58,16 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
 
   const service = new FeatureRequestService({
     store: accounts.store.featureRequests(),
-    accounts: { account: (id) => accounts.store.account(id) },
-    config: parseConfig(env.FR_CONFIG, log),
+    accounts: { account: (id) => accounts.store.account(id), progress: (id) => accounts.store.progress(id) },
+    config: { ...parseConfig(env.FR_CONFIG, log), ...(env.FR_BOARD === '1' ? { board: true } : {}) },
+    ...(env.AUTH_SECRET?.trim() || env.AUTH_DEV_SECRET?.trim() ? { hashSalt: `fr-vote|${env.AUTH_SECRET?.trim() || env.AUTH_DEV_SECRET?.trim()}` } : {}),
     triage,
     payments,
     builds,
     log,
   });
   accounts.config.featureRequests = service.publicConfig;
-  log(`Feature requests on: triage ${triage?.name ?? 'off'}, payments ${payments?.name ?? 'off'}, builds ${builds?.name ?? 'manual'}`);
+  log(`Feature requests on: triage ${triage?.name ?? 'off'}, payments ${payments?.name ?? 'off'}, builds ${builds?.name ?? 'manual'}, board ${service.config.board ? 'on' : 'off'}`);
   return service;
 }
 
