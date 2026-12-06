@@ -21,6 +21,8 @@ import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X, ISLA_LARGA } from './isla-larga';
 import { CAYS, landingLand } from './cays';
+import { GLADE_MOUND_LAND, GUMBO_LIMBO } from './glades';
+import { GLADE_CREEKS, GLADE_ENTRY } from './glades-data';
 import { buildRoadGraph, type RoadGraph, type RoadLink } from './route';
 
 /** How far apart a ramp's points are kept for the map's route graph (m): enough to follow its curve on screen. */
@@ -166,6 +168,16 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
     for (const s of c.sights) out.push({ id: s.id, kind: s.sea ? PoiKind.Reef : PoiKind.Park, name: s.name, note: s.note, x: s.x, z: s.z, ...(s.sea ? { sea: true } : {}) });
     const j = landingLand(c);
     out.push({ id: `${c.id}-landing`, kind: PoiKind.Jetty, name: c.landing.name, note: 'moor a boat here', x: j.west + 3, z: (j.north + j.south) / 2 });
+  }
+  // Sawgrass Island north of the keys (glades.ts): the swamp, the way in by boat, the creeks and the big hammock.
+  if (lands.includes(GLADE_MOUND_LAND)) {
+    out.push({ id: 'sawgrass-island', kind: PoiKind.Park, name: 'Sawgrass Island', note: 'Everglades swamp: sawgrass, mangrove creeks, cypress domes', x: 1560, z: -1820, sea: true });
+    out.push({ id: 'sawgrass-entry', kind: PoiKind.Jetty, name: 'Entry channel', note: 'follow it by boat to the station basin', x: GLADE_ENTRY.points[0]!, z: GLADE_ENTRY.points[1]!, sea: true });
+    for (const c of GLADE_CREEKS) {
+      const name = c.id === 'mangrove-tunnel' ? 'Mangrove tunnel' : `${c.id.split('-').map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ')} mouth`;
+      out.push({ id: `sawgrass-${c.id}`, kind: PoiKind.Reef, name, note: c.id === 'mangrove-tunnel' ? 'jet skis and swimmers only' : 'a way through the mangroves', x: c.points[0]!, z: c.points[1]!, sea: true });
+    }
+    out.push({ id: 'gumbo-limbo', kind: PoiKind.Park, name: GUMBO_LIMBO.name, note: 'the big tree island in the marsh', x: GUMBO_LIMBO.x, z: GUMBO_LIMBO.z });
   }
   return out;
 }

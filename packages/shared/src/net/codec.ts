@@ -338,6 +338,17 @@ export interface PedSnapshot {
   look: number;
 }
 
+/** A traffic driver just thrown out through a windscreen: the person (a pedestrian id) and the throw's velocity, m/s, for their ragdoll. */
+export interface EjectEvent {
+  id: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+/** id, then vx, vy, vz in cm/s. */
+const EJECT_BYTES = 2 + 2 + 2 + 2;
+export const MAX_EJECTED = 255;
+
 /**
  * A melee swing since the last snapshot. 'swing' is sent as it starts (so others see the wind-up);
  * 'person' and 'vehicle' when it lands, with what it hit. Misses send no second event. 'stomp' starts the head-stomp
@@ -402,6 +413,8 @@ export interface SnapshotMessage {
   squashed?: readonly number[];
   /** People a fall killed since the last snapshot (ids, as `squashed`): the body flattens on impact in a burst of blood and a spreading pool. Left out means none. */
   splatted?: readonly number[];
+  /** Traffic drivers thrown out through a windscreen since the last snapshot (ejections.ts): the person and their launch. Left out means none. */
+  ejected?: readonly EjectEvent[];
   /** Flare salvos still burning (flares.ts): each one's launch, from which everyone works out its flares. Left out means none. */
   flares?: readonly FlareSalvo[];
   /** Vehicles someone's seeker is on, has locked, or a homing missile is tracking (homing.ts Threat). Left out means none. */
@@ -467,6 +480,9 @@ const hasScooter = (p: PlayerSnapshot): boolean => !!p.scooter || p.battery !== 
 const JET_VY_BYTES = 2;
 /** Flying on the pack: MoveMode.Fall (6) with side JET_SIDE. */
 const jetFlying = (p: PlayerSnapshot): boolean => p.mode === 6 && p.side === JET_SIDE && !p.ride;
+/** A plain fall (MoveMode.Fall with no side) carries its vertical speed: set only for a throw through a windscreen (fall.ts isThrown), 0 otherwise. */
+const THROW_VY_BYTES = 2;
+const plainFall = (p: PlayerSnapshot): boolean => p.mode === 6 && !p.side && !p.ride;
 /** Aim pitch on the wire: a signed byte at this many steps per radian (±1.57 rad fits; 1/80 rad is under a degree). */
 const AIM_SCALE = 80;
 const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle', 'stomp'];
@@ -681,7 +697,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.TruckAction || message.type === MessageType.TruckState) size += truckSize(message);
   else if (message.type === MessageType.FishingAction || message.type === MessageType.FishingState || message.type === MessageType.FishingLines) size += fishingSize(message);
   else if (message.type === MessageType.SetLook || message.type === MessageType.Looks || message.type === MessageType.OwnerUnlock) size += lookSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + message.players.filter((p) => p.jetpack).length * JET_FUEL_BYTES + message.players.filter(hasScooter).length * SCOOTER_BYTES + message.players.filter(jetFlying).length * JET_VY_BYTES + message.players.filter(hasWing).length * (WING_BYTES + WING_JET_FLAG_BYTES) + message.players.filter(hasJet).length * WING_JET_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => v.model === VehicleModel.Destroyer).length * MOUNT_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.squashed?.length ?? 0) * 2 + 1 + (message.splatted?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES + droneBytes(message.drones) + magBytes(message.mags);
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + message.players.filter((p) => p.jetpack).length * JET_FUEL_BYTES + message.players.filter(hasScooter).length * SCOOTER_BYTES + message.players.filter(jetFlying).length * JET_VY_BYTES + message.players.filter(plainFall).length * THROW_VY_BYTES + message.players.filter(hasWing).length * (WING_BYTES + WING_JET_FLAG_BYTES) + message.players.filter(hasJet).length * WING_JET_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => v.model === VehicleModel.Destroyer).length * MOUNT_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.squashed?.length ?? 0) * 2 + 1 + (message.splatted?.length ?? 0) * 2 + 1 + (message.ejected?.length ?? 0) * EJECT_BYTES + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES + droneBytes(message.drones) + magBytes(message.mags);
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -811,6 +827,11 @@ export function encode(message: Message): ArrayBuffer {
       }
       if (jetFlying(p)) {
         view.setInt16(o, quantVel(p.vy ?? 0)); o += 2;
+      }
+      if (plainFall(p)) {
+        // A throw's vy is never exactly 0 on the wire's grid while it flies (0 means "no throw"): nudge a crossing of 0.
+        const vy = p.vy === undefined ? 0 : quantVel(p.vy) || -1;
+        view.setInt16(o, vy); o += 2;
       }
       if (hasWing(p)) {
         view.setInt16(o, quantVel(p.vy ?? 0)); o += 2;
@@ -1002,6 +1023,15 @@ export function encode(message: Message): ArrayBuffer {
       for (const id of list) {
         view.setUint16(o, id & 0xffff); o += 2;
       }
+    }
+    const ejected = message.ejected ?? [];
+    if (ejected.length > MAX_EJECTED) throw new ProtocolError('too many ejections in one snapshot');
+    view.setUint8(o++, ejected.length);
+    for (const e of ejected) {
+      view.setUint16(o, e.id & 0xffff); o += 2;
+      view.setInt16(o, quantVel(e.vx)); o += 2;
+      view.setInt16(o, quantVel(e.vy)); o += 2;
+      view.setInt16(o, quantVel(e.vz)); o += 2;
     }
     const salvos = message.flares ?? [];
     if (salvos.length > MAX_SALVOS) throw new ProtocolError('too many flare salvos in one snapshot');
@@ -1206,6 +1236,11 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       }
       if (jetFlying(player)) {
         need(JET_VY_BYTES + (count - 1 - i) * PLAYER_BYTES);
+        const vy = view.getInt16(o) / 100; o += 2;
+        if (vy) player.vy = vy;
+      }
+      if (plainFall(player)) {
+        need(THROW_VY_BYTES + (count - 1 - i) * PLAYER_BYTES);
         const vy = view.getInt16(o) / 100; o += 2;
         if (vy) player.vy = vy;
       }
@@ -1508,6 +1543,17 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
     const squashed = ids();
     const splatted = ids();
     need(1);
+    const ejectCount = view.getUint8(o++);
+    need(ejectCount * EJECT_BYTES);
+    const ejected: EjectEvent[] = [];
+    for (let i = 0; i < ejectCount; i++) {
+      const id = view.getUint16(o); o += 2;
+      const vx = view.getInt16(o) / 100; o += 2;
+      const vy = view.getInt16(o) / 100; o += 2;
+      const vz = view.getInt16(o) / 100; o += 2;
+      ejected.push({ id, vx, vy, vz });
+    }
+    need(1);
     const salvoCount = view.getUint8(o++);
     if (salvoCount > MAX_SALVOS) throw new ProtocolError('too many flare salvos in one snapshot');
     need(salvoCount * SALVO_BYTES);
@@ -1616,7 +1662,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
     } catch (e) {
       throw e instanceof ProtocolError ? e : new ProtocolError(e instanceof Error ? e.message : String(e));
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets, burning, flaming, ...(squashed.length ? { squashed } : {}), ...(splatted.length ? { splatted } : {}), flares, threats, smoke, charges, dogs, thrown: throws.thrown, fires: throws.fires, winding: throws.winding, drones, ...(mags.length ? { mags } : {}) };
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets, burning, flaming, ...(squashed.length ? { squashed } : {}), ...(splatted.length ? { splatted } : {}), ...(ejected.length ? { ejected } : {}), flares, threats, smoke, charges, dogs, thrown: throws.thrown, fires: throws.fires, winding: throws.winding, drones, ...(mags.length ? { mags } : {}) };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {

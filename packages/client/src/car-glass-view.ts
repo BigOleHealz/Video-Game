@@ -458,7 +458,8 @@ export class CarGlassView {
         if (to === SHATTERED) {
           this.dropMarks(car.id, pane);
           if (fresh) {
-            this.spill(car, c, pane);
+            // A windscreen is laminated: it goes as a sheet (pushed out, or torn by a body), not a shower of tempered pebbles.
+            if (pane !== Pane.Windscreen) this.spill(car, c, pane);
             sounds.push({ x: wx, y: wy, z: wz, shattered: true });
           }
           continue;
