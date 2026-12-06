@@ -95,14 +95,15 @@ export const MARINA_BERTHS: Mooring[] = (
 export const DOCKMASTER: Pose = { x: 72, z: -432, yaw: Math.atan2(-10, 19) };
 
 /**
- * The rental dock: two jet skis port side to the jetty head's south face (z -423), south of the rental shack
- * (world/rental-shack.ts), so the rider steps off onto the deck, both bow east. Boarding one pays the hire and a deposit; the
- * deposit comes back when the hirer brings it in to the same berth. The attendant stands in the shack's service
- * window.
+ * The rental dock: two jet skis alongside the jetty head's south face (z -423), south of the rental shack
+ * (world/rental-shack.ts), so the rider steps off onto the deck. The inner one lies alongside, bow west down the jetty;
+ * the outer one sits stern-to the face, bow south into the open water, so each has clear water ahead (both bow east
+ * put the inner one's bow on the outer's stern, and east of the outer one lies the submarine's tail: #957). Boarding one pays the hire and a deposit; the deposit comes back when the hirer brings it in to the same
+ * berth. The attendant stands in the shack's service window.
  */
 export const RENTAL_BERTHS: Mooring[] = [
-  { x: 87.9, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
-  { x: 91.8, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: -Math.PI / 2, model: VehicleModel.JetSki },
+  { x: 87.9, z: -423 + BERTH_GAP + JET_SKI.halfWidth, yaw: Math.PI / 2, model: VehicleModel.JetSki },
+  { x: 92.4, z: -423 + BERTH_GAP + JET_SKI.halfLength, yaw: Math.PI, model: VehicleModel.JetSki },
 ];
 /**
  * The submarine's berth (sub.ts): along the jetty head's east face (x 97.5), port side to it, bow north, so the pilot
