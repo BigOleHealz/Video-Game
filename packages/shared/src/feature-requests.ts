@@ -171,6 +171,8 @@ export interface FrAdminView extends FrPlayerView {
   suspicion: FrSuspicion | null;
   /** On the shared preview now (FR9). */
   preview: FrPreview | null;
+  /** Pledges (FR10), with how many were charged and declined once it shipped. */
+  pledges: (FrPledgeSummary & { chargedCents: number; failedCents: number }) | null;
 }
 
 /** The independent spec check's verdict on an automatic build's spec (FR7). It never sees the player's words. */
@@ -251,6 +253,22 @@ export interface FrBoardItem {
   sponsorCents: number | null;
   /** The playable preview while this request's build is on it (FR9), with players' thumbs; null otherwise. */
   preview: FrPreview | null;
+  /** Pledges toward its price (FR10); null when pledges are off or it has no price yet. */
+  pledges: FrPledgeSummary | null;
+}
+
+/** Pledges on one request (FR10): saved cards, charged only if it ships. */
+export interface FrPledgeSummary {
+  goalCents: number;
+  pledgedCents: number;
+  backers: number;
+  /** Whether a new pledge can be made now (on the board, not yet funded otherwise, under the goal). */
+  open: boolean;
+  /** The smallest pledge, and the most a new one may be (what's left of the goal). */
+  minCents: number;
+  maxCents: number;
+  /** The viewer's own live pledge. */
+  mine: { id: string; amountCents: number; status: 'setup' | 'active' | 'charging' | 'charged' | 'failed'; retryUntil: number | null } | null;
 }
 
 /** A request's build on the shared preview service (FR9). Thumbs are advice for the owner, not a gate. */
@@ -315,7 +333,7 @@ export interface FrSuspicion {
 }
 
 /** What an inbox message is about (FR8). */
-export const FR_INBOX_KINDS = ['on_board', 'threshold_met', 'vetoed', 'building', 'ready', 'shipped', 'failed', 'closed', 'rejected'] as const;
+export const FR_INBOX_KINDS = ['on_board', 'threshold_met', 'vetoed', 'building', 'ready', 'shipped', 'failed', 'closed', 'rejected', 'pledge_charged', 'pledge_failed', 'pledge_released'] as const;
 export type FrInboxKind = (typeof FR_INBOX_KINDS)[number];
 
 /** One inbox message (GET /api/fr/inbox): written by the server from the request's state, never from player text. */

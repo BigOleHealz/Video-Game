@@ -1,6 +1,6 @@
 import postgres from 'postgres';
 import { isRole, type Role } from '@game/shared';
-import { FEATURE_AUTO_MIGRATION, FEATURE_BOARD_MIGRATION, FEATURE_INBOX_MIGRATION, FEATURE_PREVIEW_MIGRATION, FEATURE_REQUESTS_MIGRATION, PostgresFeatureRequestStore } from '../feature-requests/postgres';
+import { FEATURE_AUTO_MIGRATION, FEATURE_BOARD_MIGRATION, FEATURE_INBOX_MIGRATION, FEATURE_PLEDGES_MIGRATION, FEATURE_PREVIEW_MIGRATION, FEATURE_REQUESTS_MIGRATION, PostgresFeatureRequestStore } from '../feature-requests/postgres';
 import type { FeatureRequestStore } from '../feature-requests/store';
 import { EMPTY_PROGRESS, type Account, type BefriendResult, type BlockedAccount, type FriendLink, type Progress, type Store } from './store';
 
@@ -72,6 +72,8 @@ export const MIGRATIONS: readonly string[] = [
   FEATURE_INBOX_MIGRATION,
   // O5 Part 2: the shared preview and players' thumbs on it (FR9).
   FEATURE_PREVIEW_MIGRATION,
+  // O5 Part 2: pledges toward a request's price, charged at ship (FR10).
+  FEATURE_PLEDGES_MIGRATION,
 ];
 
 interface AccountRow {
@@ -221,6 +223,8 @@ export class PostgresStore implements Store {
     await this.sql.begin(async (tx) => {
       // Its votes go with it (cascade); the cached counts on what it voted for are recounted.
       const voted = (await tx<{ request_id: string }[]>`select request_id from feature_votes where account_id = ${id}`).map((r) => r.request_id);
+      // Pledges not yet charged are released, never charged (the link goes with the account: on delete set null).
+      await tx`update feature_pledges set status = 'released', updated_at = now() where account_id = ${id} and status in ('setup', 'active', 'failed')`;
       await tx`delete from accounts where id = ${id}`;
       if (voted.length) await tx`update feature_requests f set vote_count = (select count(*) from feature_votes v where v.request_id = f.id and v.voided_at is null) where f.id = any(${voted}::uuid[])`;
     });

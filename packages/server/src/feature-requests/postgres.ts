@@ -1,6 +1,6 @@
 import type postgres from 'postgres';
 import { FR_CLOSED, FR_NOT_OPEN, isFrStatus, isFrTier, type FrEvent, type FrFunding, type FrInboxKind, type FrReportReason, type FrSpecCheck, type FrStatus, type FrTriage } from '@game/shared';
-import type { FeatureRequestStore, FrEventInput, FrInboxRecord, FrFilter, FrPatch, FrPayment, FrRecord, FrReport, FrVote, FrVoteInput, PaymentPatch, PaymentStatus } from './store';
+import type { FeatureRequestStore, FrEventInput, FrInboxRecord, FrFilter, FrPatch, FrPayment, FrPledge, FrRecord, FrReport, FrVote, PledgePatch, PledgeStatus, FrVoteInput, PaymentPatch, PaymentStatus } from './store';
 
 /** Migration 3 (appended to MIGRATIONS in accounts/postgres-store.ts): feature requests, their log, payments, webhook ids. */
 export const FEATURE_REQUESTS_MIGRATION = `
@@ -138,6 +138,51 @@ export const FEATURE_PREVIEW_MIGRATION = `
   );
   alter table feature_preview_reactions enable row level security;`;
 
+/** Part 2, FR10: pledges. Appended after the preview's migration. */
+export const FEATURE_PLEDGES_MIGRATION = `
+  create table feature_pledges (
+    id uuid primary key default gen_random_uuid(),
+    request_id uuid not null references feature_requests (id) on delete cascade,
+    account_id uuid references accounts (id) on delete set null,
+    provider text not null,
+    amount_cents integer not null check (amount_cents > 0),
+    currency text not null,
+    status text not null,
+    terms_version text not null,
+    session_id text unique,
+    customer_id text,
+    payment_method text,
+    payment_intent text unique,
+    fail_reason text,
+    retry_until timestamptz,
+    created_at timestamptz not null,
+    updated_at timestamptz not null,
+    charged_at timestamptz
+  );
+  create index feature_pledges_request on feature_pledges (request_id);
+  create index feature_pledges_account on feature_pledges (account_id);
+  alter table feature_pledges enable row level security;`;
+
+interface PledgeRow {
+  id: string;
+  request_id: string;
+  account_id: string | null;
+  provider: string;
+  amount_cents: number;
+  currency: string;
+  status: string;
+  terms_version: string;
+  session_id: string | null;
+  customer_id: string | null;
+  payment_method: string | null;
+  payment_intent: string | null;
+  fail_reason: string | null;
+  retry_until: Date | null;
+  created_at: Date;
+  updated_at: Date;
+  charged_at: Date | null;
+}
+
 interface RequestRow {
   id: string;
   number: number;
@@ -205,6 +250,12 @@ const toRecord = (r: RequestRow): FrRecord => ({
   publicTitle: r.public_title, publicSummary: r.public_summary, votingOpenedAt: ms(r.voting_opened_at), votingClosesAt: ms(r.voting_closes_at), voteCount: r.vote_count,
   funding: (r.funding as FrFunding | null) ?? null, thresholdMetAt: ms(r.threshold_met_at), vetoUntil: ms(r.veto_until), auto: r.auto, specCheck: r.spec_check,
   previewUrl: r.preview_url, previewAt: ms(r.preview_at),
+});
+
+const toPledge = (p: PledgeRow): FrPledge => ({
+  id: p.id, requestId: p.request_id, accountId: p.account_id, provider: p.provider, amountCents: p.amount_cents, currency: p.currency,
+  status: p.status as PledgeStatus, termsVersion: p.terms_version, sessionId: p.session_id, customerId: p.customer_id, paymentMethod: p.payment_method,
+  paymentIntent: p.payment_intent, failReason: p.fail_reason, retryUntil: ms(p.retry_until), createdAt: p.created_at.getTime(), updatedAt: p.updated_at.getTime(), chargedAt: ms(p.charged_at),
 });
 
 const toPayment = (p: PaymentRow): FrPayment => ({
@@ -472,6 +523,52 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
       if (rows.length) await this.recount(tx, requestId);
       return rows.length;
     }) as Promise<number>;
+  }
+
+  async createPledge(input: Pick<FrPledge, 'requestId' | 'accountId' | 'provider' | 'amountCents' | 'currency' | 'termsVersion'> & { now: number }): Promise<FrPledge> {
+    const at = new Date(input.now);
+    const [row] = await this.sql<PledgeRow[]>`
+      insert into feature_pledges (request_id, account_id, provider, amount_cents, currency, status, terms_version, created_at, updated_at)
+      values (${input.requestId}, ${input.accountId}, ${input.provider}, ${input.amountCents}, ${input.currency}, 'setup', ${input.termsVersion}, ${at}, ${at}) returning *`;
+    return toPledge(row!);
+  }
+
+  async pledge(id: string): Promise<FrPledge | null> {
+    if (!UUID.test(id)) return null;
+    const [row] = await this.sql<PledgeRow[]>`select * from feature_pledges where id = ${id}`;
+    return row ? toPledge(row) : null;
+  }
+
+  async pledgeBySession(sessionId: string): Promise<FrPledge | null> {
+    const [row] = await this.sql<PledgeRow[]>`select * from feature_pledges where session_id = ${sessionId}`;
+    return row ? toPledge(row) : null;
+  }
+
+  async pledgeByIntent(paymentIntent: string): Promise<FrPledge | null> {
+    const [row] = await this.sql<PledgeRow[]>`select * from feature_pledges where payment_intent = ${paymentIntent}`;
+    return row ? toPledge(row) : null;
+  }
+
+  async pledgesFor(requestId: string): Promise<FrPledge[]> {
+    if (!UUID.test(requestId)) return [];
+    return (await this.sql<PledgeRow[]>`select * from feature_pledges where request_id = ${requestId} order by created_at, id`).map(toPledge);
+  }
+
+  async pledgesBy(accountId: string): Promise<FrPledge[]> {
+    if (!UUID.test(accountId)) return [];
+    return (await this.sql<PledgeRow[]>`select * from feature_pledges where account_id = ${accountId} order by created_at desc, id`).map(toPledge);
+  }
+
+  async updatePledge(id: string, expected: PledgeStatus, patch: PledgePatch, now: number): Promise<FrPledge | null> {
+    if (!UUID.test(id)) return null;
+    const cols: Record<string, unknown> = { updated_at: new Date(now) };
+    const map: Record<keyof PledgePatch, string> = { status: 'status', sessionId: 'session_id', customerId: 'customer_id', paymentMethod: 'payment_method', paymentIntent: 'payment_intent', failReason: 'fail_reason', retryUntil: 'retry_until', chargedAt: 'charged_at' };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) continue;
+      cols[map[k as keyof PledgePatch]] = k === 'retryUntil' || k === 'chargedAt' ? date(v as number | null) : v;
+    }
+    const [row] = await this.sql<PledgeRow[]>`update feature_pledges set ${this.sql(cols, ...Object.keys(cols))} where id = ${id} and status = ${expected} returning *`;
+    return row ? toPledge(row) : null;
   }
 
   async setReaction(requestId: string, accountId: string, up: boolean | null, now: number): Promise<void> {

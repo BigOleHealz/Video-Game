@@ -76,7 +76,7 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
   const service = new FeatureRequestService({
     store: accounts.store.featureRequests(),
     accounts: { account: (id) => accounts.store.account(id), progress: (id) => accounts.store.progress(id), activePlayers: (since, min, before) => accounts.store.activePlayers(since, min, before) },
-    config: { ...parseConfig(env.FR_CONFIG, log), ...(env.FR_BOARD === '1' ? { board: true } : {}), ...(env.FR_AUTO_BUILD === '1' ? { autoBuild: true } : {}), ...reportHide(env.FR_REPORT_HIDE) },
+    config: { ...parseConfig(env.FR_CONFIG, log), ...(env.FR_BOARD === '1' ? { board: true } : {}), ...(env.FR_AUTO_BUILD === '1' ? { autoBuild: true } : {}), ...reportHide(env.FR_REPORT_HIDE), ...(env.FR_PLEDGES === '1' ? { pledges: true } : {}) },
     specCheck,
     alerts,
     ...(env.AUTH_SECRET?.trim() || env.AUTH_DEV_SECRET?.trim() ? { hashSalt: `fr-vote|${env.AUTH_SECRET?.trim() || env.AUTH_DEV_SECRET?.trim()}` } : {}),
@@ -86,8 +86,12 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
     previewUrl,
     log,
   });
+  if (service.config.pledges && !(payments?.createPledgeSetup && payments.chargePledge)) {
+    // Stripe pledges wait for Stripe's written approval of crowdfunding (FR12); only the fake provider takes them now.
+    log(`FR_PLEDGES is set but the ${payments?.name ?? 'missing'} payment provider can't take pledges: pledges stay off`);
+  }
   accounts.config.featureRequests = service.publicConfig;
-  log(`Feature requests on: triage ${triage?.name ?? 'off'}, payments ${payments?.name ?? 'off'}, builds ${builds?.name ?? 'manual'}, board ${service.config.board ? 'on' : 'off'}, preview ${previewUrl ? 'on' : 'off'}, automatic builds ${service.config.autoBuild ? `on (spec check ${specCheck?.name ?? 'none'})` : 'off'}`);
+  log(`Feature requests on: triage ${triage?.name ?? 'off'}, payments ${payments?.name ?? 'off'}, builds ${builds?.name ?? 'manual'}, board ${service.config.board ? 'on' : 'off'}, preview ${previewUrl ? 'on' : 'off'}, pledges ${service.config.pledges ? 'on' : 'off'}, automatic builds ${service.config.autoBuild ? `on (spec check ${specCheck?.name ?? 'none'})` : 'off'}`);
   return service;
 }
 

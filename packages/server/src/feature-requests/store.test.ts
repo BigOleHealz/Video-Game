@@ -172,6 +172,28 @@ describe.each(stores)('%s feature-request store', (_name, open) => {
     expect(await fr.reactions(r.id)).toEqual({ up: 0, down: 0 });
   });
 
+  it('keeps pledges: create, find by session and intent, compare-and-set, released when the account goes', async () => {
+    const { store, fr, account } = await fresh();
+    const [a, b] = [await account(), await account()];
+    const r = await fr.create({ accountId: a, title: 'One', body: 'Body text here', location: '', now: 1_800_000_000_000 });
+    const p = await fr.createPledge({ requestId: r.id, accountId: a, provider: 'fake', amountCents: 300, currency: 'usd', termsVersion: 'v1', now: 1_800_000_000_000 });
+    expect(p).toMatchObject({ status: 'setup', amountCents: 300, sessionId: null, customerId: null, retryUntil: null, chargedAt: null });
+    const session = `cs_${randomUUID()}`;
+    expect(await fr.updatePledge(p.id, 'setup', { sessionId: session }, 1_800_000_000_100)).toMatchObject({ sessionId: session, updatedAt: 1_800_000_000_100 });
+    expect((await fr.pledgeBySession(session))?.id).toBe(p.id);
+    expect(await fr.updatePledge(p.id, 'active', { status: 'charged' }, 1)).toBeNull();
+    const intent = `pi_${randomUUID()}`;
+    await fr.updatePledge(p.id, 'setup', { status: 'failed', paymentIntent: intent, failReason: 'Declined', retryUntil: 1_800_000_900_000 }, 2);
+    expect(await fr.pledgeByIntent(intent)).toMatchObject({ id: p.id, status: 'failed', failReason: 'Declined', retryUntil: 1_800_000_900_000 });
+    const q = await fr.createPledge({ requestId: r.id, accountId: b, provider: 'fake', amountCents: 200, currency: 'usd', termsVersion: 'v1', now: 1_800_000_000_500 });
+    await fr.updatePledge(q.id, 'setup', { status: 'active' }, 3);
+    expect((await fr.pledgesFor(r.id)).map((x) => x.id)).toEqual([p.id, q.id]);
+    expect((await fr.pledgesBy(b)).map((x) => x.id)).toEqual([q.id]);
+    await store.deleteAccount(b);
+    expect(await fr.pledge(q.id)).toMatchObject({ accountId: null, status: 'released' });
+    expect(await fr.pledge(randomUUID())).toBeNull();
+  });
+
   it('keeps an inbox per account: newest first, unread count, read up to an id, gone with the account', async () => {
     const { store, fr, account } = await fresh();
     const a = await account();

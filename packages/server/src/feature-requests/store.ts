@@ -88,6 +88,33 @@ export interface FrVoteInput {
 
 export type PaymentStatus = 'open' | 'paid' | 'refunded' | 'disputed' | 'expired';
 
+/** A pledge's life (FR10): card being saved, saved and waiting, being charged, charged, declined, released (never charged). */
+export type PledgeStatus = 'setup' | 'active' | 'charging' | 'charged' | 'failed' | 'released';
+
+/** One player's pledge toward a request's price (docs/FEATURE-REQUESTS.md, Part 2 "Who pays"). Charged only if it ships. */
+export interface FrPledge {
+  id: string;
+  requestId: string;
+  accountId: string | null;
+  provider: string;
+  amountCents: number;
+  currency: string;
+  status: PledgeStatus;
+  termsVersion: string;
+  sessionId: string | null;
+  customerId: string | null;
+  paymentMethod: string | null;
+  paymentIntent: string | null;
+  failReason: string | null;
+  /** A declined charge's retry link works until then. */
+  retryUntil: number | null;
+  createdAt: number;
+  updatedAt: number;
+  chargedAt: number | null;
+}
+
+export type PledgePatch = Partial<Pick<FrPledge, 'status' | 'sessionId' | 'customerId' | 'paymentMethod' | 'paymentIntent' | 'failReason' | 'retryUntil' | 'chargedAt'>>;
+
 export interface FrPayment {
   id: string;
   requestId: string;
@@ -178,6 +205,16 @@ export interface FeatureRequestStore {
   reportsFor(requestId: string): Promise<FrReport[]>;
   /** Voids the given accounts' live votes on a request and recounts; how many it voided (FR11). */
   voidVotes(requestId: string, accountIds: string[], by: string, now: number): Promise<number>;
+  createPledge(input: Pick<FrPledge, 'requestId' | 'accountId' | 'provider' | 'amountCents' | 'currency' | 'termsVersion'> & { now: number }): Promise<FrPledge>;
+  pledge(id: string): Promise<FrPledge | null>;
+  pledgeBySession(sessionId: string): Promise<FrPledge | null>;
+  pledgeByIntent(paymentIntent: string): Promise<FrPledge | null>;
+  /** Oldest first. */
+  pledgesFor(requestId: string): Promise<FrPledge[]>;
+  /** Newest first. */
+  pledgesBy(accountId: string): Promise<FrPledge[]>;
+  /** Compare and set on status, like update(). */
+  updatePledge(id: string, expected: PledgeStatus, patch: PledgePatch, now: number): Promise<FrPledge | null>;
   /** A player's thumbs up (true), down (false) or neither (null) on a request's preview (FR9). */
   setReaction(requestId: string, accountId: string, up: boolean | null, now: number): Promise<void>;
   reactions(requestId: string): Promise<{ up: number; down: number }>;
@@ -203,6 +240,7 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
   /** Votes and reports keyed "requestId|accountId". */
   private readonly votes = new Map<string, FrVote>();
   private readonly previewReactions = new Map<string, boolean>();
+  private readonly pledges = new Map<string, FrPledge>();
   private readonly reports = new Map<string, { requestId: string; accountId: string; reason: FrReportReason; at: number }>();
   private readonly settings = new Map<string, unknown>();
   private readonly inboxRows: FrInboxRecord[] = [];
@@ -382,6 +420,48 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
     return n;
   }
 
+  async createPledge(input: Pick<FrPledge, 'requestId' | 'accountId' | 'provider' | 'amountCents' | 'currency' | 'termsVersion'> & { now: number }): Promise<FrPledge> {
+    if (!this.requests.has(input.requestId)) throw new Error('no such request');
+    const p: FrPledge = {
+      id: randomUUID(), requestId: input.requestId, accountId: input.accountId, provider: input.provider, amountCents: input.amountCents, currency: input.currency,
+      status: 'setup', termsVersion: input.termsVersion, sessionId: null, customerId: null, paymentMethod: null, paymentIntent: null, failReason: null, retryUntil: null,
+      createdAt: input.now, updatedAt: input.now, chargedAt: null,
+    };
+    this.pledges.set(p.id, p);
+    return { ...p };
+  }
+
+  async pledge(id: string): Promise<FrPledge | null> {
+    const p = this.pledges.get(id);
+    return p ? { ...p } : null;
+  }
+
+  async pledgeBySession(sessionId: string): Promise<FrPledge | null> {
+    for (const p of this.pledges.values()) if (p.sessionId === sessionId) return { ...p };
+    return null;
+  }
+
+  async pledgeByIntent(paymentIntent: string): Promise<FrPledge | null> {
+    for (const p of this.pledges.values()) if (p.paymentIntent === paymentIntent) return { ...p };
+    return null;
+  }
+
+  async pledgesFor(requestId: string): Promise<FrPledge[]> {
+    return [...this.pledges.values()].filter((p) => p.requestId === requestId).sort((a, b) => a.createdAt - b.createdAt).map((p) => ({ ...p }));
+  }
+
+  async pledgesBy(accountId: string): Promise<FrPledge[]> {
+    return [...this.pledges.values()].filter((p) => p.accountId === accountId).sort((a, b) => b.createdAt - a.createdAt).map((p) => ({ ...p }));
+  }
+
+  async updatePledge(id: string, expected: PledgeStatus, patch: PledgePatch, now: number): Promise<FrPledge | null> {
+    const p = this.pledges.get(id);
+    if (!p || p.status !== expected) return null;
+    for (const [k, v] of Object.entries(patch)) if (v !== undefined) (p as unknown as Record<string, unknown>)[k] = v;
+    p.updatedAt = now;
+    return { ...p };
+  }
+
   async setReaction(requestId: string, accountId: string, up: boolean | null): Promise<void> {
     const key = `${requestId}|${accountId}`;
     if (up === null) this.previewReactions.delete(key);
@@ -443,6 +523,8 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
     for (const [key, v] of this.votes) if (v.accountId === accountId) { this.votes.delete(key); const r = this.requests.get(v.requestId); if (r) r.voteCount = this.liveVotes(r.id); }
     for (const [key, r] of this.reports) if (r.accountId === accountId) this.reports.delete(key);
     for (const key of [...this.previewReactions.keys()]) if (key.endsWith(`|${accountId}`)) this.previewReactions.delete(key);
+    // Its pledges lose the link; any not yet charged are released, never charged.
+    for (const p of this.pledges.values()) if (p.accountId === accountId) { p.accountId = null; if (p.status === 'setup' || p.status === 'active' || p.status === 'failed') p.status = 'released'; }
     for (let i = this.inboxRows.length - 1; i >= 0; i--) if (this.inboxRows[i]!.accountId === accountId) this.inboxRows.splice(i, 1);
   }
 }

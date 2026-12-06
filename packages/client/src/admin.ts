@@ -126,6 +126,10 @@ function main(): void {
     const pills = el('span', {}, verdict, ' ', el('span', { className: 'adm-pill', textContent: FR_STATUS_LABEL[r.status] }));
     if (r.votes || r.status === 'voting') pills.append(' ', el('span', { className: 'adm-pill ok adm-votes', textContent: `${r.votes} ${r.votes === 1 ? 'vote' : 'votes'}` }));
     if (r.funding) pills.append(' ', el('span', { className: 'adm-pill', textContent: r.funding === 'community' ? 'community budget' : r.funding }));
+    if (r.pledges && (r.pledges.pledgedCents || r.pledges.chargedCents || r.pledges.failedCents)) {
+      const p = r.pledges;
+      pills.append(' ', el('span', { className: `adm-pill ${p.failedCents ? 'warn' : 'ok'} adm-pledges`, textContent: `pledged ${frPrice(p.pledgedCents)} of ${frPrice(p.goalCents)}${p.chargedCents ? ` · charged ${frPrice(p.chargedCents)}` : ''}${p.failedCents ? ` · declined ${frPrice(p.failedCents)}` : ''}` }));
+    }
     if (r.auto) pills.append(' ', el('span', { className: 'adm-pill warn', textContent: 'automatic build' }));
     if (r.reports) pills.append(' ', el('span', { className: 'adm-pill warn', textContent: `${r.reports} ${r.reports === 1 ? 'report' : 'reports'}` }));
     if (r.suspicion?.hold || r.suspicion?.clusters.length) pills.append(' ', el('span', { className: 'adm-pill warn adm-suspect', textContent: 'suspicious votes' }));
