@@ -102,7 +102,10 @@ describe('wading birds', () => {
     const birds = new Birds();
     const tick = 600 * TICK_HZ;
     const b = at(tick);
-    birds.disturb([{ x: b.x + 25, z: b.z, vehicle: 0 }], tick);
+    // 25 m off, out from the flock's middle (so no other bird of it is nearer).
+    const [ox, oz] = [b.x - flock.x, b.z - flock.z];
+    const len = Math.hypot(ox, oz) || 1;
+    birds.disturb([{ x: b.x + (ox / len) * 25, z: b.z + (oz / len) * 25, vehicle: 0 }], tick);
     expect(birds.state().scares[f]).toBeNull();
     birds.disturb([{ x: b.x + 8, z: b.z, vehicle: 0 }], tick);
     expect(birds.state().scares[f]).toMatchObject({ tick, x: b.x + 8, z: b.z });
