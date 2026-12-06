@@ -185,6 +185,30 @@ describe('game server', () => {
     expect(await closed).toBe(1002);
   });
 
+  it('survives a truncated OwnerUnlock that used to throw a RangeError and exit the process', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1' });
+    const a = connect(server.url);
+    const b = connect(server.url);
+    await Promise.all([a.opened, b.opened]);
+    const closed = new Promise<number>((resolve) => a.ws.once('close', (code) => resolve(code)));
+    // OwnerUnlock (31) claiming a 5-byte code with only 4 bytes after it.
+    a.ws.send(new Uint8Array([PROTOCOL_VERSION, 31, 5, 65, 65, 65, 65]));
+    expect(await closed).toBe(1002);
+    // The other player is still being served.
+    const before = b.messages.length;
+    await waitFor(() => b.messages.length > before + 2);
+    expect(b.ws.readyState).toBe(WebSocket.OPEN);
+    b.ws.close();
+  });
+
+  it('closes a pre-join socket whose first message is malformed instead of crashing', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1' });
+    const ws = new WebSocket(`${server.url.replace('http', 'ws')}/ws?v=${PROTOCOL_VERSION}`);
+    const closed = new Promise<number>((resolve) => ws.once('close', (code) => resolve(code)));
+    ws.on('open', () => ws.send(new Uint8Array([PROTOCOL_VERSION, 31, 5, 65, 65, 65, 65])));
+    expect(await closed).toBe(1002);
+  });
+
   it('rejects other origins when an allow-list is set', async () => {
     server = await startGameServer({ port: 0, host: '127.0.0.1', allowedOrigins: ['https://game.example'] });
     const bad = connect(server.url, 'https://evil.example');

@@ -247,11 +247,27 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
   };
 
+  let tickErrors = 0;
+  let handlerErrors = 0;
+  /** A malformed message closes its socket (1002); a handler that throws closes it too (1011) and is logged. */
+  const dropOnError = (ws: WebSocket, error: unknown): void => {
+    if (error instanceof ProtocolError) return ws.close(1002, error.message.slice(0, 100));
+    handlerErrors++;
+    if (handlerErrors <= 5 || handlerErrors % 1000 === 0) console.error(`message handler failed (${handlerErrors} so far)`, error);
+    ws.close(1011, 'server error');
+  };
+
   const loop = new FixedLoop(TICK_DT * 1000, () => {
     for (const slot of rooms.slots.values()) {
       if (slot.room.players.size === 0) continue;
       const started = clock.now();
-      slot.room.step();
+      try {
+        slot.room.step();
+      } catch (error) {
+        // A bug in one room's tick mustn't take every other room (and the process) down with it.
+        tickErrors++;
+        if (tickErrors <= 5 || tickErrors % 1000 === 0) console.error(`room ${slot.id} tick failed (${tickErrors} so far)`, error);
+      }
       const net = netOf(slot);
       net.meanTickMs += (clock.now() - started - net.meanTickMs) * 0.02;
     }
@@ -386,8 +402,8 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         else if (message.type === MessageType.OwnerUnlock) room.looks.unlock(id, message.code, options.ownerCode);
         else if (message.type === MessageType.SetLook) room.looks.set(id, message.look, room.tick);
       } catch (error) {
-        if (error instanceof ProtocolError) ws.close(1002, error.message.slice(0, 100));
-        else throw error;
+        // Never rethrow from a socket listener: an uncaught error here exits the process and every room with it.
+        dropOnError(ws, error);
       }
     });
     ws.on('close', (code: number) => {
@@ -571,8 +587,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
           if (message?.type !== MessageType.Join) return ws.close(1002, 'expected join');
           join(ws, message);
         } catch (error) {
-          if (error instanceof ProtocolError) ws.close(1002, error.message.slice(0, 100));
-          else throw error;
+          dropOnError(ws, error);
         }
       });
     });
