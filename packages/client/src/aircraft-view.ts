@@ -5,7 +5,7 @@ import { gearPhase, labelTriangles, slideTriangles, splitGearSource, STRIPPED, t
 import { toFloat } from './heli-view';
 import { JetExhaust, type Exhaust } from './jet-exhaust';
 import { launchPiece, newFlight, stepPiece, sunk, flatAttitude, type PieceFlight, type StepEvent } from './aircraft-breakup';
-import { AircraftLights, f35Material, rotorDiscMaterial, ROTOR_BLADES_UNTIL, ROTOR_DISC_FROM } from './aircraft-look';
+import { AircraftLights, blackHawkMaterial, f35Material, rotorDiscMaterial, ROTOR_BLADES_UNTIL, ROTOR_DISC_FROM } from './aircraft-look';
 import { NavLightKit } from './warship-lights';
 import { DoorGunKit, type DoorGunAim, type DoorGunParts } from './door-gun-view';
 
@@ -780,12 +780,16 @@ export class AircraftView {
     return out;
   }
 
-  /** A model's material as restyled for the game (aircraft-look.ts: the F-35's paint, canopy and lamps), one copy each. */
+  /**
+   * A model's material as restyled for the game (aircraft-look.ts: the F-35's paint, canopy and lamps, the Black Hawk's
+   * olive drab), one copy each.
+   */
   private restyle(frame: Airframe, m: THREE.Material): THREE.Material {
-    if (frame !== AIRFRAMES[VehicleModel.F35B]) return m;
+    const look = frame === AIRFRAMES[VehicleModel.F35B] ? f35Material : frame === AIRFRAMES[VehicleModel.BlackHawk] ? blackHawkMaterial : null;
+    if (!look) return m;
     let out = this.restyled.get(m);
     if (!out) {
-      out = f35Material(m) ?? m;
+      out = look(m) ?? m;
       this.restyled.set(m, out);
     }
     return out;

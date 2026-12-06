@@ -18,6 +18,8 @@ import { newMount, type Mount } from '../speargun';
 export const SHARK_MODEL = 'great-white-shark';
 export const DOLPHIN_MODEL = 'common-dolphin';
 export const HAMMERHEAD_MODEL = 'hammerhead-shark';
+/** Sawgrass Island's alligator (tools/assets/src/make-alligator.ts): 1 m long, nose to -Z, centred, with its own small skeleton. */
+export const ALLIGATOR_MODEL = 'glades/alligator';
 
 interface Look {
   model: string;
@@ -34,6 +36,7 @@ interface Look {
   loop?: { from: number; to: number; fps: number };
 }
 
+// (Not the alligator: it lives far up at Sawgrass Island and warms when one is first in range, like the rest.)
 const ALL_SPECIES: readonly Species[] = [Species.Shark, Species.Dolphin, Species.Manatee, Species.ManateeCalf, Species.Hammerhead];
 
 const LOOKS: Partial<Record<Species, Look>> = {
@@ -43,7 +46,16 @@ const LOOKS: Partial<Record<Species, Look>> = {
   [Species.Dolphin]: { model: DOLPHIN_MODEL, length: 11.97, yaw: Math.PI / 2, lift: -4.15, swim: 'dolphinRig|Take 001|BaseLayer', pace: 3.2 },
   // Nose at +X in the file. Its 40 s swim is a steady 1.8 s tail beat: 22 beats loop clean.
   [Species.Hammerhead]: { model: HAMMERHEAD_MODEL, length: 11.33, yaw: Math.PI / 2, lift: -3.0, swim: 'Swim', pace: 1.2, loop: { from: 0, to: 990, fps: 25 } },
+  // No clips: its tail, jaw and neck are posed here from what it's doing (poseGator).
+  [Species.Alligator]: { model: ALLIGATOR_MODEL, length: 1, yaw: 0, lift: 0, swim: '', pace: 1.2 },
 };
+
+/** An alligator's bones, posed in code. */
+interface GatorBones {
+  jaw: THREE.Object3D | null;
+  neck: THREE.Object3D | null;
+  tail: THREE.Object3D[];
+}
 
 export interface SeaLifeOptions {
   /** Most animals drawn at once (manatees aside), and how far from the camera (m). */
@@ -102,6 +114,8 @@ interface View {
   gape: boolean;
   /** Seconds since a shark started tearing at a body (big while it isn't). */
   tear: number;
+  /** An alligator's bones, once its model is in. */
+  gator: GatorBones | null;
 }
 
 /** A chunk torn off a floating body, for the effects (sea-gore drawTear). */
@@ -158,6 +172,8 @@ export class SeaLife {
   onBite?: (x: number, y: number, z: number, amount: number) => void;
   /** A manatee's nostrils broke the surface for a breath (for a splash and a puff). */
   onBreath?: (x: number, z: number, size: number) => void;
+  /** An alligator's call: a growl as it lunges or starts its death roll, a hiss as it slides off its bank. */
+  onGatorCall?: (at: { x: number; y: number; z: number }, kind: 'growl' | 'hiss') => void;
   /** A frenzied shark thrashing at the surface: white water at (x, z), `size` its scale. */
   onChurn?: (x: number, z: number, size: number) => void;
   /** A frenzied shark's jaws snapping through the blood (it takes what floats there). */
@@ -255,7 +271,7 @@ export class SeaLife {
   }
 
   private lod(look: Look): number {
-    return look.model === DOLPHIN_MODEL ? this.options.lod : 0;
+    return look.model === DOLPHIN_MODEL || look.model === ALLIGATOR_MODEL ? this.options.lod : 0;
   }
 
   private animations(id: string, lod: number): Promise<THREE.AnimationClip[]> {
@@ -283,7 +299,7 @@ export class SeaLife {
     root.add(body);
     root.rotation.order = 'YXZ';
     this.group.add(root);
-    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false, lunging: false, churn: 0, bleed: -1, bleedNext: 0, flinch: 99, mount: newMount(), bites: -1, lengthK: 1, girthK: 1, gape: false, tear: 99 };
+    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false, lunging: false, churn: 0, bleed: -1, bleedNext: 0, flinch: 99, mount: newMount(), bites: -1, lengthK: 1, girthK: 1, gape: false, tear: 99, gator: null };
     this.views.set(a.id, view);
     const length = SPECIES[a.species].length * marineScale(a.id);
     const look = LOOKS[a.species];
@@ -312,6 +328,10 @@ export class SeaLife {
           o.frustumCulled = false;
         });
         body.add(model);
+        if (a.species === Species.Alligator) {
+          view.gator = { jaw: model.getObjectByName('jaw') ?? null, neck: model.getObjectByName('neck') ?? null, tail: [1, 2, 3, 4].map((k) => model.getObjectByName(`tail${k}`)).filter((b): b is THREE.Object3D => !!b) };
+          return;
+        }
         view.mixer = new THREE.AnimationMixer(model);
         let swim = clips.find((c) => c.name === look.swim) ?? clips[0];
         if (swim && look.loop) swim = this.looped(swim, look.loop);
@@ -396,6 +416,10 @@ export class SeaLife {
     } else v.last = p.clone();
     // Blood in the water: a bite, and more when it kills and holds on.
     if (a.phase !== v.phase) {
+      if (a.species === Species.Alligator) {
+        if (a.phase === MarinePhase.Charge || a.phase === MarinePhase.Feed) this.onGatorCall?.(a, 'growl');
+        else if (a.phase === MarinePhase.Retreat && v.phase === MarinePhase.Bask) this.onGatorCall?.(a, 'hiss');
+      }
       // A bite, and a bigger bloom when it kills and holds on (a kill's Bite may pass between two frames: then Feed makes both).
       if (a.phase === MarinePhase.Bite) this.bite(a, 1);
       if (a.phase === MarinePhase.Feed) this.bite(a, v.phase === MarinePhase.Bite ? 3 : 4);
@@ -441,8 +465,9 @@ export class SeaLife {
     v.roll += ((dead ? Math.PI : 0) - v.roll) * Math.min(1, dt * (dead ? 0.6 : 3));
     // Body: heading, nose up or down, a little bank into turns (from the yaw rate), belly up when dead.
     v.root.rotation.set(a.pitch * (dead ? 0 : 1), a.yaw, v.roll, 'YXZ');
-    // A shark that has a kill shakes it hard side to side (the body in its jaws goes with the head).
-    if (a.phase === MarinePhase.Feed) {
+    // A shark that has a kill shakes it hard side to side (the body in its jaws goes with the head); an alligator rolls.
+    if (a.phase === MarinePhase.Feed && a.species === Species.Alligator) v.root.rotation.z += this.time * 7.5;
+    else if (a.phase === MarinePhase.Feed) {
       v.root.rotation.y += Math.sin(this.time * 13 + a.id) * 0.38;
       v.root.rotation.z += Math.sin(this.time * 9.5 + a.id) * 0.22;
     }
@@ -478,7 +503,8 @@ export class SeaLife {
     const effort = Math.max(0, Math.min(1, v.speed / (pace * 2)));
     const feeding = a.phase === MarinePhase.Feed || a.phase === MarinePhase.Tear || v.lunging;
     const flinching = a.phase === MarinePhase.Flinch;
-    if (v.mixer) {
+    if (v.gator) this.poseGator(v, v.gator, a, dt, effort);
+    else if (v.mixer) {
       if (v.swim) {
         // Strokes follow speed; a feeding shark thrashes; a leaping dolphin glides; the dead are still.
         const rate = dead ? 0 : feeding || flinching || a.phase === MarinePhase.Frenzy ? 2.6 : a.phase === MarinePhase.Leap ? 0.35 : Math.max(0.5, Math.min(2.6, v.speed / pace));
@@ -494,6 +520,34 @@ export class SeaLife {
       }
       v.mixer.update(dt);
     } else if (v.herd) this.drawHerd(v, a, dt, seconds, effort);
+  }
+
+  /**
+   * An alligator's tail, jaw and neck from what it's doing: a slow sweep of the tail as it drifts, harder the faster it
+   * goes and hardest in a lunge; still on the bank, mouth agape in the sun; jaws wide through the lunge and clamped
+   * through the bite and the roll; the tail lifted to the surface while it floats.
+   */
+  private poseGator(v: View, bones: GatorBones, a: MarineSnapshot, dt: number, effort: number): void {
+    const dead = a.phase === MarinePhase.Dead;
+    const basking = a.phase === MarinePhase.Bask;
+    const lunging = a.phase === MarinePhase.Charge;
+    const rolling = a.phase === MarinePhase.Feed || a.phase === MarinePhase.Bite;
+    const afloat = !basking && a.y > WATER_LEVEL - 0.4;
+    const sweep = dead || rolling ? 0 : basking ? 0.015 : lunging ? 0.42 : 0.06 + 0.3 * effort;
+    v.stroke += dt * (dead ? 0 : basking ? 0.4 : lunging ? 9 : 1.4 + 3.5 * effort);
+    bones.tail.forEach((b, k) => {
+      b.rotation.y = sweep * Math.sin(v.stroke - k * 0.95) * (0.6 + k * 0.25);
+      // Floating, the tail rides up to lie along the surface; on the mud it rests as modelled.
+      b.rotation.x += ((afloat ? -0.05 : 0) - b.rotation.x) * Math.min(1, dt * 3);
+    });
+    const gape = lunging ? 0.95 : rolling ? 0.08 : basking ? 0.32 + 0.04 * Math.sin(this.time * 0.3 + a.id) : 0;
+    v.jaw += (gape - v.jaw) * Math.min(1, dt * (lunging ? 14 : 3));
+    if (bones.jaw) bones.jaw.rotation.x = -v.jaw;
+    // The head swings a little against the tail's sweep, and is thrown up as it lunges.
+    if (bones.neck) {
+      bones.neck.rotation.y = -sweep * 0.35 * Math.sin(v.stroke + 0.6);
+      bones.neck.rotation.x += ((lunging ? 0.18 : 0) - bones.neck.rotation.x) * Math.min(1, dt * 8);
+    }
   }
 
   /** A manatee (or stand-in) into the herd: its tail stroke, head dip and body frame, and a splash when it breathes. */

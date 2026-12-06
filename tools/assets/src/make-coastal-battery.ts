@@ -26,6 +26,8 @@ import { NodeIO, type Document, type Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { prune, weld } from '@gltf-transform/functions';
 import sharp from 'sharp';
+import { cayGround, cayInland, TURTLE_ROCKS } from '../../../packages/shared/src/world/cays';
+import { BATTERY_BASE_Y, batteryToWorld, TURTLE_BATTERY } from '../../../packages/shared/src/world/turtle-battery';
 import { importModel } from './import-model';
 
 const [batteryIn, gunIn] = process.argv.slice(2);
@@ -37,6 +39,12 @@ const CELL = 0.5;
 const SUB = 3;
 /** A step up taller than this is a wall (m): a stair's tread is under it. */
 const WALL_STEP = 0.55;
+/** The glacis round the earth cover (addGlacis): how steeply it falls (rise over run: about 32 degrees, a grassed earth bank's), how far under the cover's
+ * edge it starts, and how far past the scan it may reach (m). */
+const GLACIS_SLOPE = 0.62;
+const GLACIS_TUCK = -0.02;
+const GLACIS_LEVEL = 0.75;
+const GLACIS_MARGIN = 12;
 /** How long the gun is muzzle to breech once scaled (m): a 3-inch quick-firer's 4 m barrel and its breech. */
 const GUN_LENGTH = 5.6;
 /** The gun's trunnions (where the barrel elevates about), and the box its barrel and cradle are cut out by (m). */
@@ -327,11 +335,182 @@ for (let i = walls.length - 1; i >= 0; i--) if (walls[i]!.hy < 0.38 && !nearPit(
 // by its colour (COLOR_0 alpha: 1 earth, 0 concrete), and the earth smoothed into a bank. The client paints the
 // concrete with the tiled concrete set and the earth with the grass set, tinted by the baked colour, so close up the
 // walls are crisp and the stains still the real battery's.
-await bakeAndWeld(bdoc);
+const turf = await bakeAndWeld(bdoc);
+const glacis = addGlacis(bdoc, turf);
+await bdoc.transform(prune());
 writeFileSync(resolve(repo, 'assets/models/cays/coastal-battery.glb'), await io.writeBinary(bdoc));
 
 
-async function bakeAndWeld(doc: Document): Promise<void> {
+/** Smooth value noise in [0, 1] (seeded by position only: the same every build). */
+function vnoise(x: number, z: number): number {
+  const h = (a: number, b: number) => {
+    const t = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return t - Math.floor(t);
+  };
+  const [i, j] = [Math.floor(x), Math.floor(z)];
+  const [u, v] = [x - i, z - j].map((t) => t * t * (3 - 2 * t)) as [number, number];
+  return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
+}
+function smooth01(t: number): number {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * The scan stops where its photographer did: the earth cover ends in a sheer cut 1.5 to 4 m tall on the battery's front
+ * and both ends, a dark face standing over the key's ground (issue #968). A real battery's cover runs on down to the
+ * ground as a glacis, so one is laid round it: from every cell on the cover's edge (higher than the rear apron) the
+ * ground falls away at GLACIS_SLOPE, and wherever that stands over the key's own ground (cays.ts, levelled round the
+ * battery) it is earth, its foot tucked under the ground. It goes into the battery's mesh (one primitive, its colour the
+ * turf's) and into the height field, so it's walked on like the cover.
+ *
+ * Returns the height field grown by GLACIS_MARGIN on every side with the glacis in it.
+ */
+function addGlacis(doc: Document, turf: [number, number, number]): { field: Int16Array; x0: number; z0: number; cols: number; rows: number } {
+  const MC = Math.round(GLACIS_MARGIN / CELL);
+  const [ecols, erows] = [cols + MC * 2, rows + MC * 2];
+  const [ex0, ez0] = [x0 - MC * CELL, z0 - MC * CELL];
+  const padY = TURTLE_BATTERY.pad - BATTERY_BASE_Y;
+  // The cover's edge: cells with a side open to the ground, standing well over the pad (so not the rear apron's).
+  const rims: [number, number, number][] = [];
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      const v = h(i, j);
+      if (v === undefined || v < padY + 0.5) continue;
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => h(i + a!, j + b!) === undefined)) rims.push([x0 + (i + 0.5) * CELL, z0 + (j + 0.5) * CELL, v]);
+    }
+  const ground = (x: number, z: number) => {
+    const w = batteryToWorld(x, z);
+    return cayGround(TURTLE_ROCKS, w.x, w.z, cayInland(TURTLE_ROCKS, w.x, w.z)) - BATTERY_BASE_Y;
+  };
+  const inland = (x: number, z: number) => {
+    const w = batteryToWorld(x, z);
+    return cayInland(TURTLE_ROCKS, w.x, w.z);
+  };
+  // Each open cell's glacis height and whether it shows (0 none, 1 the foot under the ground, 2 over it).
+  const ey = new Float32Array(ecols * erows).fill(NaN);
+  const kind = new Uint8Array(ecols * erows);
+  const orig = (I: number, J: number) => h(I - MC, J - MC);
+  let wet = 0;
+  const raw = new Float32Array(ecols * erows).fill(NaN);
+  const rimDist = (x: number, z: number) => {
+    let d = Infinity;
+    for (const [rx, rz] of rims) d = Math.min(d, Math.hypot(x - rx, z - rz));
+    return d;
+  };
+  for (let J = 0; J < erows; J++)
+    for (let I = 0; I < ecols; I++) {
+      if (orig(I, J) !== undefined) continue;
+      const [x, z] = [ex0 + (I + 0.5) * CELL, ez0 + (J + 0.5) * CELL];
+      // (Level for its first stretch, so it meets the cover's lip and not the cut face under it.)
+      let s = -Infinity;
+      for (const [rx, rz, rh] of rims) s = Math.max(s, rh - GLACIS_TUCK - GLACIS_SLOPE * Math.max(0, Math.hypot(x - rx, z - rz) - GLACIS_LEVEL));
+      raw[J * ecols + I] = s;
+    }
+  // The cones from each edge cell meet in creases: smoothed into one bank, then given the turf's lumps (low where it
+  // starts under the lip and where it runs into the ground).
+  for (let pass = 0; pass < 24; pass++) {
+    const next = raw.slice();
+    for (let J = 1; J + 1 < erows; J++)
+      for (let I = 1; I + 1 < ecols; I++) {
+        const k = J * ecols + I;
+        if (!Number.isFinite(raw[k]!)) continue;
+        let [sum, n] = [0, 0];
+        for (const o of [k - 1, k + 1, k - ecols, k + ecols]) if (Number.isFinite(raw[o]!)) [sum, n] = [sum + raw[o]!, n + 1];
+        if (n === 4) next[k] = raw[k]! * 0.5 + (sum / 4) * 0.5;
+      }
+    raw.set(next);
+  }
+  for (let J = 0; J < erows; J++)
+    for (let I = 0; I < ecols; I++) {
+      const k = J * ecols + I;
+      if (!Number.isFinite(raw[k]!)) continue;
+      const [x, z] = [ex0 + (I + 0.5) * CELL, ez0 + (J + 0.5) * CELL];
+      const g = ground(x, z);
+      // (It comes down to the ground before any tide pool's rock shelf, cays.ts.)
+      let clear = Infinity;
+      for (const p of TURTLE_ROCKS.pools) {
+        const w = batteryToWorld(x, z);
+        clear = Math.min(clear, Math.hypot(w.x - p.x, w.z - p.z) - p.r * 1.1);
+      }
+      raw[k] = Math.min(raw[k]!, g - 0.3 + clear);
+      const lumps = (vnoise(x / 5 + 11, z / 5) - 0.5) * 0.5 + (vnoise(x / 2.2, z / 2.2) - 0.5) * 0.35 + (vnoise(x / 0.8 + 7, z / 0.8) - 0.5) * 0.12;
+      const s = raw[k]! + lumps * smooth01((raw[k]! - g) / 0.8) * smooth01((rimDist(x, z) - 0.6) / 1.5);
+      if (s > g + 0.05) {
+        ey[J * ecols + I] = s;
+        kind[J * ecols + I] = 2;
+        if (inland(x, z) < 1.5) wet++;
+      } else ey[J * ecols + I] = Math.min(s, g - 0.3);
+    }
+  // The foot: the open cells beside the glacis, held under the ground.
+  for (let J = 0; J < erows; J++)
+    for (let I = 0; I < ecols; I++) {
+      if (kind[J * ecols + I] || orig(I, J) !== undefined) continue;
+      let near = false;
+      for (let a = -1; a <= 1 && !near; a++) for (let b = -1; b <= 1 && !near; b++) near = kind[(J + b) * ecols + I + a] === 2;
+      if (near) kind[J * ecols + I] = 1;
+    }
+  // Vertices: the glacis's cells, and the cover's edge cells a hand under their surface so the glacis starts under the lip.
+  const rimAt = new Set(rims.map(([x, z]) => `${Math.round((x - ex0) / CELL - 0.5)},${Math.round((z - ez0) / CELL - 0.5)}`));
+  const vid = new Int32Array(ecols * erows).fill(-1);
+  const P: number[] = [];
+  const Cl: number[] = [];
+  const hash = (a: number, b: number) => {
+    const t = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return t - Math.floor(t);
+  };
+  for (let J = 0; J < erows; J++)
+    for (let I = 0; I < ecols; I++) {
+      const k = J * ecols + I;
+      let y: number;
+      if (kind[k]) y = ey[k]!;
+      else if (rimAt.has(`${I},${J}`)) y = orig(I, J)! + 0.02;
+      else continue;
+      vid[k] = P.length / 3;
+      P.push(ex0 + (I + 0.5) * CELL, y, ez0 + (J + 0.5) * CELL);
+      // Its colour the turf's, patchy like the scan's (darker clumps, paler dry patches).
+      const [x, z] = [ex0 + (I + 0.5) * CELL, ez0 + (J + 0.5) * CELL];
+      // (The client reads the baked colour's lightness, between about 0.07 and 0.15, as the turf's shade.)
+      const f = 0.48 + vnoise(x / 3.5 + 3, z / 3.5) * 0.4 + vnoise(x / 1.2, z / 1.2 + 5) * 0.2 + (hash(I, J) - 0.5) * 0.1;
+      Cl.push(turf[0] * f, turf[1] * f, turf[2] * f, 1);
+    }
+  const T: number[] = [];
+  for (let J = 0; J + 1 < erows; J++)
+    for (let I = 0; I + 1 < ecols; I++) {
+      const q = [J * ecols + I, J * ecols + I + 1, (J + 1) * ecols + I, (J + 1) * ecols + I + 1];
+      if (!q.some((k) => kind[k])) continue;
+      const [a, b, c, d] = q.map((k) => vid[k]!);
+      // Facing up: (a, c, b) and (b, c, d) with a at (I, J), b (I+1, J), c (I, J+1), d (I+1, J+1).
+      if (a! >= 0 && b! >= 0 && c! >= 0 && d! >= 0) T.push(a!, c!, b!, b!, c!, d!);
+      else if (a! >= 0 && b! >= 0 && c! >= 0) T.push(a!, c!, b!);
+      else if (b! >= 0 && c! >= 0 && d! >= 0) T.push(b!, c!, d!);
+      else if (a! >= 0 && c! >= 0 && d! >= 0) T.push(a!, c!, d!);
+      else if (a! >= 0 && b! >= 0 && d! >= 0) T.push(a!, d!, b!);
+    }
+  // Into the battery's one primitive.
+  const prim = doc.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+  const pos = prim.getAttribute('POSITION')!;
+  const col = prim.getAttribute('COLOR_0')!;
+  const idx = prim.getIndices()!;
+  const base = pos.getCount();
+  pos.setArray(Float32Array.from([...(pos.getArray() as Float32Array), ...P]));
+  col.setArray(Float32Array.from([...(col.getArray() as Float32Array), ...Cl]));
+  idx.setArray(Uint32Array.from([...(idx.getArray() as Uint32Array), ...T.map((t) => t + base)]));
+  prim.setAttribute('NORMAL', null);
+  smoothNormals(doc);
+  console.error(`battery: glacis ${rims.length} edge cells, ${P.length / 3} vertices, ${T.length / 3} triangles, ${wet} cells near the water`);
+  // The height field, grown, with the glacis where it shows.
+  const out = new Int16Array(ecols * erows).fill(NONE);
+  for (let J = 0; J < erows; J++)
+    for (let I = 0; I < ecols; I++) {
+      const v = orig(I, J);
+      if (v !== undefined) out[J * ecols + I] = field[(J - MC) * cols + I - MC]!;
+      else if (kind[J * ecols + I] === 2) out[J * ecols + I] = Math.round(ey[J * ecols + I]! * 100);
+    }
+  return { field: out, x0: ex0, z0: ez0, cols: ecols, rows: erows };
+}
+
+async function bakeAndWeld(doc: Document): Promise<[number, number, number]> {
   const prim = doc.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
   const material = prim.getMaterial()!;
   const tex = material.getBaseColorTexture()!;
@@ -493,6 +672,15 @@ async function bakeAndWeld(doc: Document): Promise<void> {
   await doc.transform(prune());
   smoothNormals(doc);
   console.error(`battery: welded ${n} -> ${groups} vertices, ${tri.length / 3} triangles, ${free.reduce((a, b) => a + b, 0)} earth vertices smoothed`);
+  // The turf's own colour, for the glacis laid round it (addGlacis).
+  const mean = [0, 0, 0];
+  let m = 0;
+  for (let g = 0; g < groups; g++)
+    if (earth[g]! > 0.9) {
+      for (let c = 0; c < 3; c++) mean[c]! += C[g * 3 + c]!;
+      m++;
+    }
+  return [mean[0]! / m, mean[1]! / m, mean[2]! / m];
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -567,16 +755,17 @@ async function writeGun(doc: Document): Promise<void> {
 // ---------------------------------------------------------------------------------------------------------------
 // The data file
 
-const rowsText = Array.from({ length: rows }, (_, j) => '    ' + Array.from(field.subarray(j * cols, (j + 1) * cols)).join(',')).join(',\n');
+const G = glacis;
+const rowsText = Array.from({ length: G.rows }, (_, j) => '    ' + Array.from(G.field.subarray(j * G.cols, (j + 1) * G.cols)).join(',')).join(',\n');
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const src = `// Generated by tools/assets/src/make-coastal-battery.ts from assets/models/cays/coastal-battery.glb: do not edit.
 
 /**
  * The battery's top surfaces in its own frame (x along its length, its parapet to -z, y up from its lowest point): a
- * height field of ${cols} x ${rows} cells of ${CELL} m from (${r2(x0)}, ${r2(z0)}), heights in cm (row by row, each
- * along x; ${NONE} where the model has no surface).
+ * height field of ${G.cols} x ${G.rows} cells of ${CELL} m from (${r2(G.x0)}, ${r2(G.z0)}), heights in cm (row by row, each
+ * along x; ${NONE} where the model has no surface). It takes in the glacis laid round the scan's earth cover.
  */
-export const BATTERY_FIELD = { x0: ${r2(x0)}, z0: ${r2(z0)}, cell: ${CELL}, cols: ${cols}, rows: ${rows}, none: ${NONE} } as const;
+export const BATTERY_FIELD = { x0: ${r2(G.x0)}, z0: ${r2(G.z0)}, cell: ${CELL}, cols: ${G.cols}, rows: ${G.rows}, none: ${NONE} } as const;
 export const BATTERY_HEIGHTS: readonly number[] = [
 ${rowsText},
 ];
@@ -587,7 +776,7 @@ ${walls.map((w) => `  [${[w.x, w.y, w.z, w.hx, w.hy, w.hz].map(r2).join(', ')}],
 ];
 `;
 writeFileSync(resolve(repo, 'packages/shared/src/world/turtle-battery-data.ts'), src);
-console.error(`battery ${cols}x${rows} cells, ${walls.length} walls; bounds x ${minX.toFixed(2)}..${maxX.toFixed(2)} z ${minZ.toFixed(2)}..${maxZ.toFixed(2)}`);
+console.error(`battery ${G.cols}x${G.rows} cells (${cols}x${rows} scanned), ${walls.length} walls; bounds x ${minX.toFixed(2)}..${maxX.toFixed(2)} z ${minZ.toFixed(2)}..${maxZ.toFixed(2)}`);
 
 // A picture of the field for checking (not committed).
 const img = Buffer.alloc(cols * rows * 3);
