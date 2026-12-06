@@ -13,9 +13,10 @@ import { fishGeometry } from '../reef/ambient-fish';
  * vertex colours. Without the asset build a lofted stand-in of the same proportions is used, with the mouth and gill
  * slits painted on.
  *
- * Its skin is shaded from body coordinates: slate blue-grey above with the checkerboard of pale spots and thin pale
- * stripes that every whale shark carries (each one's own), smaller and denser spots on the head, a white belly, and
- * dark eyes.
+ * Its skin is shaded from body coordinates: dark grey above with the checkerboard of pale spots and broken pale bars
+ * that every whale shark carries (each one's own), pale lines along the three raised ridges down each side, smaller and
+ * denser spots on the head, a dull grey-white belly, five gill slits ahead of the pectorals, and dark eyes. A shoal of
+ * young golden trevally swims at its mouth and remoras ride its belly (`Escorts`).
  *
  * One mesh, 1 unit long nose (-Z) to tail; the vertex stage swims it: a wave of sideways bend running back along the
  * body, growing towards the tail, and the pectorals rising and falling a little.
@@ -446,7 +447,7 @@ export class Escorts {
       let x: number;
       let y: number;
       let z: number;
-      let yaw = 0;
+      let yaw: number;
       let roll = 0;
       let size: number;
       if (i < TREVALLY) {
