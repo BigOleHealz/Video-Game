@@ -36,7 +36,35 @@ export const PED_CAST: readonly { model: string; clips: 'rocketbox/female' | 'ro
   { model: 'characters/civilian-16', clips: 'rocketbox/female' },
   { model: 'characters/civilian-17', clips: 'rocketbox/male' },
   { model: 'characters/civilian-18', clips: 'rocketbox/male' },
+  // Added 2026-12-06 for a crowd that looks like Miami's: more men, and more than one darker skin tone.
+  { model: 'characters/civilian-36', clips: 'rocketbox/female' }, // 15
+  { model: 'characters/civilian-37', clips: 'rocketbox/male' }, // 16
+  { model: 'characters/civilian-38', clips: 'rocketbox/male' }, // 17
+  { model: 'characters/civilian-39', clips: 'rocketbox/male' }, // 18
+  { model: 'characters/civilian-31', clips: 'rocketbox/male' }, // 19
+  { model: 'characters/civilian-30', clips: 'rocketbox/male' }, // 20
+  { model: 'characters/civilian-27', clips: 'rocketbox/female' }, // 21
+  { model: 'characters/civilian-28', clips: 'rocketbox/female' }, // 22
+  { model: 'characters/civilian-29', clips: 'rocketbox/female' }, // 23
+  { model: 'characters/civilian-32', clips: 'rocketbox/male' }, // 24
 ];
+
+/**
+ * The order tiers take bodies from PED_CAST: a tier holding `n` bodies holds the first `n` of these, so Low (5) and
+ * Medium (10) each get an even mix of women and men and of skin tones, and leave out civilian-1 (every new player's
+ * default body, so a passer-by is never taken for a player). Append-only like PED_CAST.
+ */
+export const CAST_ORDER: readonly number[] = [15, 16, 4, 17, 2, 1, 6, 18, 8, 5, 0, 3, 7, 9, 10, 11, 12, 13, 14, 19, 20, 21, 22, 23, 24];
+
+/** The street body a tier holding `size` bodies draws for `look`: that look's own body if the tier holds it, else one it does. */
+export function streetCast(look: number, size: number): (typeof PED_CAST)[number] {
+  const n = Math.max(1, Math.min(CAST_ORDER.length, size));
+  const at = CAST_ORDER.indexOf(look % PED_CAST.length);
+  return PED_CAST[at >= 0 && at < n ? CAST_ORDER[at]! : CAST_ORDER[look % n]!]!;
+}
+
+/** The bodies a tier holding `size` bodies loads. */
+export const tierCast = (size: number): (typeof PED_CAST)[number][] => CAST_ORDER.slice(0, Math.max(1, size)).map((i) => PED_CAST[i]!);
 
 /** Officers: the patrol and security scans. The server's officer `look` (from POLICE_LOOK up) indexes this; keep its length in step with POLICE_LOOKS on the server. */
 export const POLICE_CAST: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[] = [
@@ -108,7 +136,7 @@ interface View {
  * nearest `limit` within `range` are drawn (a quality setting); the rest are dropped, freeing their
  * mixers. The dead and knocked down go limp as ragdolls (when `ragdolls` is set).
  *
- * Lower tiers use the first `castSize` bodies of the cast at a lower LOD, so a phone holds fewer
+ * Lower tiers use the first `castSize` bodies of CAST_ORDER at a lower LOD, so a phone holds fewer
  * scans (a person may wear a different body there than on a desktop: cosmetic only). `warm()` loads
  * and compiles that whole cast up front, so a new person walking into view never stalls a frame on a
  * download or a shader, and GPU memory stays flat while people come and go.
@@ -185,7 +213,7 @@ export class PedestrianView {
   async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, hurry: Hurry = (draw) => draw(), only?: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[]): Promise<void> {
     const assets = this.assets;
     if (!assets) return;
-    const cast = (only ?? [...PED_CAST.slice(0, this.castSize), ...POLICE_CAST]).filter((c) => assets.has(c.model));
+    const cast = (only ?? [...tierCast(this.castSize), ...POLICE_CAST]).filter((c) => assets.has(c.model));
     const holder = new THREE.Group();
     const models = await Promise.all(cast.map((c) => assets.instantiate(c.model, this.lod).catch(() => null)));
     await Promise.all([...new Set(cast.map((c) => c.clips))].map((id) => this.clips(id)));
@@ -241,8 +269,8 @@ export class PedestrianView {
     // The infected wear the body the server names (the bitten person's own: a street body, or an officer's), sickly and tinted.
     const body = isInfected(look) ? zombieBody(look) : -1;
     const cast = isInfected(look)
-      ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : PED_CAST[body % this.castSize]!
-      : isOfficer(look) ? officerCast(look) : isClubLook(look) ? clubCast(look) : PED_CAST[look % this.castSize]!;
+      ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : streetCast(body, this.castSize)
+      : isOfficer(look) ? officerCast(look) : isClubLook(look) ? clubCast(look) : streetCast(look, this.castSize);
     const view: View = { root, loco: null, look, loading: true, clips: cast.clips, casters: [] };
     this.views.set(id, view);
     this.group.add(root);

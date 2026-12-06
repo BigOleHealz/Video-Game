@@ -172,7 +172,7 @@ import { CameraCollision, HIDE_BODY_WITHIN, seabedClearance, withCaveStone, type
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, policeFleetIndex, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
-import { GUARD_CAST, PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
+import { GUARD_CAST, POLICE_CAST, PedestrianView, tierCast, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { AircraftPanel, type AircraftKind } from './aircraft-controls';
@@ -1465,7 +1465,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
   /** People's LOD: Low draws the one with half-size textures (the same mesh as Medium's). */
   const personLod = profile.tier === 'high' ? 0 : profile.tier === 'low' ? 2 : 1;
-  const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
+  const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 25 : 10;
   // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
   const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
   const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low', profile.cardShadows);
@@ -3382,7 +3382,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     trafficWorst: () => {
       if (!Number.isFinite(profile.maxCars) || !haveAssets) return Infinity;
       const heaviest = (models: string[], lod: number) => Math.max(0, ...models.map((m) => assets.triangles(m, lod)));
-      const people = [...PED_CAST.slice(0, pedCast), ...POLICE_CAST].map((c) => c.model);
+      const people = [...tierCast(pedCast), ...POLICE_CAST].map((c) => c.model);
       const characterLod = personLod;
       const cars = profile.maxCars * heaviest(stylesFor(profile.carStyles).map((st) => st.model), profile.carLod) * 2;
       return cars + pedLimit * heaviest(people, characterLod) * 2 + driverLimit * heaviest(people, characterLod);
