@@ -109,6 +109,25 @@ export function spurGroundGeometry(lands: readonly Land[], fields: readonly Isle
   const reef = new Float32Array(ni * nj * 3);
   const reach = Math.max(1, Math.round(1 / cell));
   const yAt = (i: number, j: number) => pos[(Math.min(ni - 1, Math.max(0, i)) * nj + Math.min(nj - 1, Math.max(0, j))) * 3 + 1]!;
+  // The tallest spur within a few metres of each point (a square max filter, one axis then the other): the grooves
+  // between spurs are strewn with the rubble broken off them, the open sand away from the reef isn't.
+  const spread = Math.max(1, Math.round(2.6 / cell));
+  const rows = new Float32Array(ni * nj);
+  const near = new Float32Array(ni * nj);
+  for (let i = 0; i < ni; i++) {
+    for (let j = 0; j < nj; j++) {
+      let m = 0;
+      for (let d = Math.max(0, j - spread); d <= Math.min(nj - 1, j + spread); d++) m = Math.max(m, relief[i * nj + d]!);
+      rows[i * nj + j] = m;
+    }
+  }
+  for (let i = 0; i < ni; i++) {
+    for (let j = 0; j < nj; j++) {
+      let m = 0;
+      for (let d = Math.max(0, i - spread); d <= Math.min(ni - 1, i + spread); d++) m = Math.max(m, rows[d * nj + j]!);
+      near[i * nj + j] = m;
+    }
+  }
   for (let i = 0; i < ni; i++) {
     for (let j = 0; j < nj; j++) {
       const k = i * nj + j;
@@ -117,7 +136,7 @@ export function spurGroundGeometry(lands: readonly Land[], fields: readonly Isle
       const hollow = Math.min(1, Math.max(0, (around - pos[k * 3 + 1]!) * 1.6));
       reef[k * 3] = smooth(0.12, 0.5, h);
       reef[k * 3 + 1] = hollow * smooth(0.02, 0.15, h);
-      reef[k * 3 + 2] = smooth(0.01, 0.1, h) * (1 - smooth(0.12, 0.5, h));
+      reef[k * 3 + 2] = Math.max(smooth(0.01, 0.1, h), 0.45 * smooth(0.4, 1.1, near[k]!)) * (1 - smooth(0.12, 0.5, h));
     }
   }
   const index: number[] = [];
@@ -187,9 +206,9 @@ function spurMaterial(sand: THREE.MeshStandardNodeMaterial, maps: RockMaps): THR
   // pink coralline crust and pale patches of bare, grazed rock.
   const patch = mx_noise_float(vec2(p.x.mul(0.8), p.z.mul(0.8)).add(p.y.mul(0.8)).add(3));
   const speck = mx_noise_float(vec2(p.x.mul(4), p.z.mul(4)).add(p.y.mul(4)));
-  const turf = mix(vec3(0.82, 0.62, 0.38), vec3(1.0, 0.7, 0.45), smoothstep(-0.2, 0.3, patch)).mul(speck.mul(0.3).add(0.8));
+  const turf = mix(vec3(0.9, 0.62, 0.36), vec3(1.05, 0.68, 0.42), smoothstep(-0.2, 0.3, patch)).mul(speck.mul(0.35).add(0.78));
   const pink = smoothstep(0.42, 0.62, patch).mul(0.7);
-  const bare = smoothstep(0.45, 0.6, mx_noise_float(vec2(p.x.mul(0.35), p.z.mul(0.35)).add(17))).mul(0.5);
+  const bare = smoothstep(0.35, 0.55, mx_noise_float(vec2(p.x.mul(0.35), p.z.mul(0.35)).add(17))).mul(0.55);
   const tint = mix(mix(turf, vec3(1.15, 0.72, 0.8), pink), vec3(1.05, 1.02, 0.95), bare);
   const rockCol = v3(m.colorNode).mul(tint);
   const rockEm = v3(m.emissiveNode).mul(tint);

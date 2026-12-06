@@ -214,7 +214,7 @@ function planReefStones(): Stone[] {
       const roll = rng.next();
       // Never the jagged beach rock (its sharp facets read as low-poly under water).
       const kind = roll < 0.45 ? StoneKind.Boulder : roll < 0.75 ? StoneKind.Pitted : StoneKind.Blocks;
-      const scale = kind === StoneKind.Blocks ? 0.7 + rng.next() * 0.4 : 1.1 + rng.next() * 0.9;
+      const scale = kind === StoneKind.Blocks ? 0.6 + rng.next() * 0.35 : 0.9 + rng.next() * 0.6;
       const h = STONE_SIZE[kind]!.h * scale;
       // Half buried: a third to two thirds of it under the sand.
       out.push({ kind, x, z, y: cayBankY(x, z) - h * (0.35 + rng.next() * 0.3), yaw: rng.next() * Math.PI * 2, scale, shore: false });

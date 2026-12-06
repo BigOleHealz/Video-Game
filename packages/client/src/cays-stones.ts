@@ -62,7 +62,7 @@ function reefStoneMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardN
   const lum = tex.dot(vec3(0.3, 0.55, 0.15)).mul(1.8).clamp(0.3, 1.4);
   const n = mx_noise_float(vec2(p.x.mul(1.3).add(p.y), p.z.mul(1.3)));
   const fine = mx_noise_float(vec2(p.x.mul(6.5), p.z.mul(6.5).add(p.y.mul(6.5))));
-  const turf = mix(vec3(0.24, 0.23, 0.12), vec3(0.4, 0.32, 0.17), smoothstep(-0.3, 0.4, n));
+  const turf = mix(vec3(0.34, 0.31, 0.17), vec3(0.52, 0.42, 0.24), smoothstep(-0.3, 0.4, n));
   const coralline = vec3(0.56, 0.33, 0.35);
   let col = mix(turf, coralline, smoothstep(0.45, 0.7, n).mul(0.75));
   col = col.mul(lum).mul(fine.mul(0.2).add(1));
