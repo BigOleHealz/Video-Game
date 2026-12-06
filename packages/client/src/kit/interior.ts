@@ -174,6 +174,8 @@ export interface Modelled {
   guns?: boolean;
   /** The garage's cars (the traffic sedan model on the lift and in the bay; the lift itself stays in the soup). */
   cars?: boolean;
+  /** The boat yard's tender on its cradle (a model; the cradle stays in the soup). */
+  boats?: boolean;
   /** Low tier: lean foliage (the lobby plant wall in two-triangle leaves, about a fifth of the triangles). */
   lean?: boolean;
   /** Homes', flats' and lobbies' sofas, armchairs, coffee tables, floor plants and double beds as real models (venue-props.ts). */
@@ -277,6 +279,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const pool = modelled.pool && !!venue;
     const guns = modelled.guns === true && !!venue;
     const cars = modelled.cars === true && !!venue;
+    const boats = modelled.boats === true && !!venue;
     plan.furniture.forEach((f, i) => {
       if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
       if (pool && f.storey === 0 && f.kind === 'pool-table') return;
@@ -288,7 +291,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
       const split: Split = {};
       if (f.kind === 'lining') split.patches = wallPatches(f, mine);
       if (f.kind === 'string-lights') split.ceiling = (x, z) => ceilingOver(mine, f.storey, x, z);
-      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split, modelled.lean === true, guns && f.storey === 0, !(cars && f.storey === 0));
+      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split, modelled.lean === true, guns && f.storey === 0, !(f.storey === 0 && ((cars && f.kind === 'car-lift') || (boats && f.kind === 'rib-boat'))));
       soup.prefix = '';
     });
   }
@@ -1462,6 +1465,8 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         for (const sx of [-1, 1]) box('metal', sx * w * 0.55 - 0.05, 0.08, sz * d * 0.45 - 0.05, sx * w * 0.55 + 0.05, 0.62, sz * d * 0.45 + 0.05, lin(0x3d7dd9), 'ny');
         box('paint', -0.15, 0, sz * d * 0.3 - 0.15, 0.15, 0.55, sz * d * 0.3 + 0.15, lin(0x6e5038), 'ny');
       }
+      // With the boat model (venue-props.ts) only the cradle is drawn here.
+      if (!car) break;
       // The hull: a white block from the transom, narrowing in two steps to the bow; the grey tube a U round it.
       const tube = lin(0x4a4f55);
       const bow = d * 0.45;
