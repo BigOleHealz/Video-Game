@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_RUNWAY, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { apronConcrete, variedGrass } from './ground-variation';
+import { laneAttribute, roadWearMaterial } from './road-wear';
 import { isleParts, sandParts, shoreMaterial } from './beach-shore';
 
 
@@ -219,19 +220,23 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   if (shore) add([...sandParts(layout.lands), ...isleGround.flatMap((g) => g.sand)], shore, 'sand');
   const wild = [...isleGround.flatMap((g) => g.grass), ...(airport ? airportGrass().map(([w, e, n, so]) => rect(w, e, n, so, 0.01)) : [])];
   if (wild.length) add(wild, grass, 'island-grass');
+  // Straight runs carry their lane coordinates for the wear (road-wear.ts); fills, circles and aprons don't.
+  const asphalt = roadWearMaterial(materials.asphalt);
   add([
     // A cul-de-sac's straight part stops at its circle's centre, so its corners don't poke out past the circle.
     ...layout.roads.map((r) => {
       const from = r.culDeSac === 'from' ? r.from + CUL_DE_SAC_RADIUS : r.from;
       const to = r.culDeSac === 'to' ? r.to - CUL_DE_SAC_RADIUS : r.to;
-      return r.axis === 'ns' ? rect(r.at - r.width / 2, r.at + r.width / 2, from, to, 0.02) : rect(from, to, r.at - r.width / 2, r.at + r.width / 2, 0.021);
+      return laneAttribute(r.axis === 'ns' ? rect(r.at - r.width / 2, r.at + r.width / 2, from, to, 0.02) : rect(from, to, r.at - r.width / 2, r.at + r.width / 2, 0.021), r);
     }),
-    ...layout.roads.flatMap((r) => (r.culDeSac ? [turningCircle(r)] : [])),
-    ...cornerFills(streets, layout.lands.filter((l) => l.kind === 'bridge')),
-    ...(airport ? airportPavement().map(([w, e, n, s]) => rect(w, e, n, s, 0.022)) : []),
-    // A highway's run on land, up to the seawall mouth where its viaduct (highway-view.ts) takes over.
-    ...mouths.map((h) => rect(h.from, h.to, h.at - h.width / 2, h.at + h.width / 2, 0.021)),
-  ], materials.asphalt, 'roads');
+    ...[
+      ...layout.roads.flatMap((r) => (r.culDeSac ? [turningCircle(r)] : [])),
+      ...cornerFills(streets, layout.lands.filter((l) => l.kind === 'bridge')),
+      ...(airport ? airportPavement().map(([w, e, n, s]) => rect(w, e, n, s, 0.022)) : []),
+      // A highway's run on land, up to the seawall mouth where its viaduct (highway-view.ts) takes over.
+      ...mouths.map((h) => rect(h.from, h.to, h.at - h.width / 2, h.at + h.width / 2, 0.021)),
+    ].map((g) => laneAttribute(g, null)),
+  ], asphalt, 'roads');
   // Lawns on the open ground (ground-zones.ts), a few centimetres proud of the paving, inside a low concrete edging.
   const lawns = lawnRects(layout);
   if (lawns.length) add(lawns.map(([w, n, e, so]) => rect(w, e, n, so, LAWN_TOP)), grass, 'lawns');
@@ -339,6 +344,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     dispose() {
       for (const g of geometries) g.dispose();
       paintMaterial.dispose();
+      asphalt.dispose();
       grass.dispose();
       apron?.dispose();
       shore?.dispose();
