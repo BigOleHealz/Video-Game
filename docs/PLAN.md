@@ -2154,11 +2154,17 @@ The owner asked on 2026-12-05: "if I run into something really hard, I get throw
 - A car hit nose to nose by another (`sim.onBump`) now throws its own unbelted people too, players included. They carry the speed their car was going before the hit (`ejection(..., struckDv)`, at least `EJECT_STRUCK_MIN` 4 m/s), so a parked car's driver tips out over the bonnet.
 - No heat for these crash deaths yet. The spec only charged a player who caused the crash, and police are always belted, so they never go through the glass.
 
+**Built in phase 3 (branch `windscreen-hole`).** The windscreen a body went through.
+
+- When the windscreen goes to shattered, `CarGlassView.tear` swaps the web for a torn sheet that stays in the frame: a generated canvas texture (`tornTexture`) with wandering cracks, rings, a crushed zone and a ragged hole cut clean through, masked to the screen's trapezoid. It's fitted to each car's pane from its `CarCabin` and centred on the driver's side (`TORN_HOLE_U`), mirrored for right-hand-drive cars.
+- Blood (four splashes) goes on the torn rim only when a body went through: not when the screen was shot out or blown in with other panes.
+- No crunch sound yet; the thrown occupant still uses the existing glass break.
+
 **Not built yet:**
 
 - A dead driver (`corpse`) thrown out.
 - The camera FOV punch.
-- The torn windscreen hole decal, blood on the glass, and the crunch sound (phase 3).
+- The windscreen crunch sound (phase 3).
 - The belt strap and airbags.
 - `pnpm perf:server` was not run before and after. The added per-tick work is one belt entry per seated player.
 
