@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { cabinHead, CABINS, Pane, paneAt, POLICE_CABIN, withPane } from '@game/shared';
+import { cabinHead, CABINS, Pane, paneAt, POLICE_CABIN, SHATTERED, withPane } from '@game/shared';
 import { CAR_GLASS_FX, CarGlassView, glassChanges, panePoint, pebbleGeometry, splatShape } from './car-glass-view';
 import { withPanes } from './car-fleet';
 import { cabinFor, POLICE_STYLE, STYLES } from './car-styles';
@@ -130,5 +130,45 @@ describe('blood on the glass behind someone shot at the wheel (#783)', () => {
     expect(exit.length).toBeGreaterThanOrEqual(3);
     expect(Math.max(...exit.map((m) => m.stretch ?? 1))).toBeGreaterThan(1.05);
     expect(blood.some((m) => m.pane === Pane.FrontLeft || m.pane === Pane.RearLeft)).toBe(true);
+  });
+
+  it('keeps a windscreen a body went through in its frame, torn round a hole on the driver\'s side with blood on the rim', () => {
+    const c = CABINS[1]!;
+    const view = new CarGlassView('high', (_car, out) => out.identity(), () => c) as unknown as {
+      sync(cars: unknown[], shots: unknown[], fresh: boolean): unknown;
+      marks: { pane: number; blood: boolean; torn?: boolean; p: [number, number, number] }[];
+    };
+    const car = { id: 4, x: 0, y: 0, z: 0, yaw: 0, glass: 0 };
+    view.sync([car], [], true);
+    view.sync([{ ...car, glass: withPane(0, Pane.Windscreen, SHATTERED) }], [], true);
+    const torn = view.marks.filter((m) => m.torn);
+    expect(torn).toHaveLength(1);
+    const blood = view.marks.filter((m) => m.blood);
+    expect(blood.length).toBeGreaterThanOrEqual(2);
+    // On the driver's side of the car, all of it on the windscreen.
+    for (const m of blood) {
+      expect(m.pane).toBe(Pane.Windscreen);
+      expect(Math.sign(m.p[0])).toBe(Math.sign(c.seat[0]));
+    }
+  });
+
+  it('tears a windscreen shot out or blown in too, but with no blood on it', () => {
+    const c = CABINS[1]!;
+    const view = new CarGlassView('high', (_car, out) => out.identity(), () => c) as unknown as {
+      sync(cars: unknown[], shots: unknown[], fresh: boolean): unknown;
+      marks: { blood: boolean; torn?: boolean }[];
+    };
+    const car = { id: 5, x: 0, y: 0, z: 0, yaw: 0, glass: 0 };
+    view.sync([car], [], true);
+    let all = 0;
+    for (let pane = 0; pane < 6; pane++) all = withPane(all, pane, SHATTERED);
+    view.sync([{ ...car, glass: all }], [], true);
+    expect(view.marks.filter((m) => m.torn)).toHaveLength(1);
+    expect(view.marks.filter((m) => m.blood)).toHaveLength(0);
+    // Seen already broken (joining after the crash): torn, nothing on it.
+    const late = new CarGlassView('high', (_car, out) => out.identity(), () => c) as unknown as typeof view;
+    late.sync([{ ...car, glass: withPane(0, Pane.Windscreen, SHATTERED) }], [], true);
+    expect(late.marks.filter((m) => m.torn)).toHaveLength(1);
+    expect(late.marks.filter((m) => m.blood)).toHaveLength(0);
   });
 });
