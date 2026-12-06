@@ -196,6 +196,13 @@ export class PhysicsWorld {
   private boxes = new Map<number, Box>();
   private boxByHandle = new Map<number, number>();
   /**
+   * Ships' walkable decks (addDeck), by vehicle id: a height field carried with the box, its centre `cx, cz` in the
+   * hull frame and its base at `y`. Its handle is in boxByHandle (a shot or a sweep meets the ship) and in deckOwner
+   * (the ship's own sweeps pass it).
+   */
+  private decks = new Map<number, { collider: RAPIER.Collider; cx: number; cz: number; y: number }>();
+  private deckOwner = new Map<number, number>();
+  /**
    * Aircraft bodies: a compound of convex hulls fitted to the model (aircraft-hulls.ts), by vehicle id, with the half
    * extents of the box around them. People, cars, shots and the aircraft's own flight all meet this one shape: under the
    * wings and between the gear legs is open. `boxes` keeps a bounding cuboid for each (disabled: never in a query).
@@ -722,7 +729,7 @@ export class PhysicsWorld {
     // The feeler's bottom sits where the character's does, CONTROLLER_OFFSET above the feet: the gap to the ground is
     // the sweep's distance less that.
     const at = { x: t.x, y: t.y - (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
-    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: -1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.thickets.has(c.handle));
+    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: -1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.vehicleNotDeck(c.handle) && !this.thickets.has(c.handle));
     if (!hit) return null;
     return Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET);
   }
@@ -735,7 +742,7 @@ export class PhysicsWorld {
     this.flush();
     const t = this.character(id);
     const at = { x: t.x, y: t.y + (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
-    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: 1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.thickets.has(c.handle));
+    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: 1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.vehicleNotDeck(c.handle) && !this.thickets.has(c.handle));
     if (!hit) return null;
     return Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET);
   }
@@ -747,7 +754,7 @@ export class PhysicsWorld {
   moveAirborne(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
     const t0 = this.character(id);
     const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
-    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle));
+    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.vehicleNotDeck(other.handle));
     const next = centre(at.x + move.x, y, at.z + move.z);
     this.characters.set(id, next);
     return { x: next.x, z: next.z };
@@ -1168,6 +1175,46 @@ export class PhysicsWorld {
       collider.setTranslation({ x, y, z });
       collider.setRotation(q);
     }
+    this.placeDeck(id, x, z, q);
+  }
+
+  /** A vehicle's collider other than a ship's deck: walkers in the air pass vehicles but land on a deck. */
+  private vehicleNotDeck(handle: number): boolean {
+    return this.boxByHandle.has(handle) && !this.deckOwner.has(handle);
+  }
+
+  /** A ship's deck where its box stands at (x, z) turned by `q` (a yaw: ships' boxes turn about Y only). */
+  private placeDeck(id: number, x: number, z: number, q: Quat): void {
+    const deck = this.decks.get(id);
+    if (!deck) return;
+    // The deck's centre, turned by the yaw in q: cos and sin of the yaw from the half-angle's w and y.
+    const c = q.w * q.w - q.y * q.y;
+    const s = 2 * q.w * q.y;
+    deck.collider.setTranslation({ x: x + deck.cx * c + deck.cz * s, y: deck.y, z: z - deck.cx * s + deck.cz * c });
+    deck.collider.setRotation(q);
+  }
+
+  /**
+   * Gives ship `id` a walkable deck (destroyer-deck.ts): a height field of `columns` (x, to starboard) by `rows` (z, aft)
+   * samples `cell` metres apart, `heights[row * columns + column]` over `y`, centred at (cx, cz) in the hull frame. It
+   * rides with the box, turns with it, and goes in and out of collision with it. Walkers stand on it, aircraft land on
+   * it, and shots and other hulls meet it as the ship; the ship's own sweeps pass it.
+   */
+  addDeck(id: number, deck: { columns: number; rows: number; cell: number; heights: Float32Array; cx: number; cz: number; y: number }): void {
+    const { columns, rows } = deck;
+    // Rapier's height field is column-major, rows along z and columns along x, centred on its origin.
+    const field = new Float32Array(columns * rows);
+    for (let c = 0; c < columns; c++) for (let r = 0; r < rows; r++) field[c * rows + r] = deck.heights[r * columns + c]!;
+    const collider = this.world.createCollider(RAPIER.ColliderDesc.heightfield(rows - 1, columns - 1, field, { x: (columns - 1) * deck.cell, y: 1, z: (rows - 1) * deck.cell }));
+    this.decks.set(id, { collider, cx: deck.cx, cz: deck.cz, y: deck.y });
+    this.deckOwner.set(collider.handle, id);
+    this.boxByHandle.set(collider.handle, id);
+    const box = this.boxes.get(id);
+    if (box) {
+      collider.setEnabled(box.collider.isEnabled() || box.held);
+      this.placeDeck(id, box.x, box.z, box.q);
+    }
+    this.dirty = true;
   }
 
   /**
@@ -1195,6 +1242,7 @@ export class PhysicsWorld {
       box.collider.setTranslation({ x: box.x, y: box.y, z: box.z });
       box.collider.setRotation(box.q);
     }
+    this.placeDeck(id, box.x, box.z, box.q);
     this.dirty = true;
   }
 
@@ -1263,6 +1311,13 @@ export class PhysicsWorld {
       this.world.removeCollider(hull.collider, false);
       this.hulls.delete(id);
     }
+    const deck = this.decks.get(id);
+    if (deck) {
+      this.boxByHandle.delete(deck.collider.handle);
+      this.deckOwner.delete(deck.collider.handle);
+      this.world.removeCollider(deck.collider, false);
+      this.decks.delete(id);
+    }
     this.flat.delete(box.collider.handle);
     this.rollers.delete(id);
     this.world.removeCollider(box.collider, false);
@@ -1292,6 +1347,7 @@ export class PhysicsWorld {
     // Back in collision where it stands now (moves while it was out were held back: pose).
     if (enabled) this.unhold(id);
     collider.setEnabled(enabled);
+    this.decks.get(id)?.collider.setEnabled(enabled);
     this.dirty = true;
   }
 
@@ -1346,6 +1402,9 @@ export class PhysicsWorld {
     const n = hit.normal;
     const length = Math.hypot(n.x, n.y, n.z) || 1;
     const out: { fraction: number; nx: number; ny: number; nz: number; vehicle?: number; chunk?: number } = { fraction: Math.max(0, hit.time_of_impact), nx: n.x / length, ny: n.y / length, nz: n.z / length };
+    // Coming down onto a ship's deck (addDeck): the floor check takes it as it takes the ground, so it lands. A sweep
+    // that stopped it on the deck's face left it a hair over the deck, bounced up a little every tick, never landed.
+    if (out.ny > 0.7 && dy <= 0 && this.deckOwner.has(hit.collider.handle)) return null;
     const vehicle = this.boxByHandle.get(hit.collider.handle);
     if (vehicle !== undefined) out.vehicle = vehicle;
     const chunk = this.chunkByHandle.get(hit.collider.handle);
@@ -1439,7 +1498,7 @@ export class PhysicsWorld {
         undefined,
         own,
         undefined,
-        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)),
+        (other) => other.handle !== own.handle && this.deckOwner.get(other.handle) !== id && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)),
       );
       if (!hit) return null;
       // World.castShape gives normal1 on the hit collider, in world space: it faces back at us.
@@ -1487,7 +1546,7 @@ export class PhysicsWorld {
       const lz = b * e.z;
       const px = x + lx * c + lz * s;
       const pz = z - lx * s + lz * c;
-      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)));
+      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && this.deckOwner.get(other.handle) !== id && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)));
       if (!hit || !hit.isInside) continue;
       const dx = hit.point.x - px;
       const dz = hit.point.z - pz;
@@ -1521,7 +1580,7 @@ export class PhysicsWorld {
       undefined,
       own,
       undefined,
-      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)),
+      (other) => other.handle !== own.handle && this.deckOwner.get(other.handle) !== id && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)),
     );
     return found !== null;
   }
@@ -1561,14 +1620,15 @@ export class PhysicsWorld {
    * camera pumping in every time a lamp post passes behind is worse than one that slips past it). The third-person camera rides on it, so it stops
    * short of a wall instead of seeing through it. A ball that starts in something can still move out of it.
    */
-  sphereCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, radius: number): number {
+  /** `decks`: ships' decks stop it too (a walker's camera on the destroyer; her stations' cameras pass through her). */
+  sphereCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, radius: number, decks = false): number {
     this.flush();
     if (nearArches(ox, oz, ARCH_REACH)) this.ensureArches();
     if (nearCaves(ox, oz, ARCH_REACH)) this.ensureCaves();
     this.ensureSunbreak(ox, oz);
     let ball = this.balls.get(radius);
     if (!ball) this.balls.set(radius, (ball = new RAPIER.Ball(radius)));
-    const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !this.thickets.has(c.handle) && !thin(c));
+    const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !(decks ? this.vehicleNotDeck(c.handle) : this.boxByHandle.has(c.handle)) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !this.thickets.has(c.handle) && !thin(c));
     return hit ? Math.max(0, Math.min(max, hit.time_of_impact)) : max;
   }
 

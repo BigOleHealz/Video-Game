@@ -110,6 +110,19 @@ export const SOUNDS: Record<string, SoundSource> = {
   /** Steel folding and scraping under the tank, layered over it (mixed from Freesound recordings, see CREDITS.md). */
   'car-crush-metal': { files: ['vehicles/car-crush-metal'], gain: 1.6 },
   'boat-wash': { files: ['vehicles/wake'], gain: 1.4 },
+  /** The destroyer's engines: a diesel's drone slowed and low-passed for a big ship (FillSoko, CC0), and her horn (tierrafilm, CC0). The Sawgrass airboat: a propeller aircraft's drone over an unmuffled engine (77Pacer and Mozfoo, CC0). See CREDITS.md. */
+  'engine-ship': { files: ['vehicles/ship-engine'], gain: 2 },
+  'engine-airboat': { files: ['vehicles/airboat-run'], gain: 2 },
+  'ship-horn': { files: ['vehicles/ship-horn'], gain: 1.5 },
+  /** The destroyer's 5-inch Mk 45 (howitzer recordings by qubodup and a big-reverb gun, CC0), the Phalanx's Gatling burst (mikewest, CC0) and a vertical-launch missile's ignition (qubodup, CC0). */
+  'naval-gun': { files: n('weapons', 'naval-gun', 3), gain: 1.5 },
+  'naval-gun-far': { files: n('weapons', 'naval-gun-far', 1), gain: 1.4 },
+  phalanx: { files: ['weapons/phalanx'], gain: 1.4 },
+  'phalanx-tail': { files: ['weapons/phalanx-tail'], gain: 1.4 },
+  'vls-launch': { files: ['weapons/vls-launch'], gain: 1.5 },
+  /** Alligators (craigsmith and Tmd17, CC0): bellowing growls, and a hiss for a warning. Fetched the first time one is heard. */
+  'gator-growl': { files: n('animals', 'gator-growl', 3), gain: 1.4 },
+  'gator-hiss': { files: n('animals', 'gator-hiss', 1), gain: 1.4 },
   'step/concrete': { files: n('footsteps', 'concrete', 8) },
   'amb/neighborhood': { files: ['ambience/neighborhood'] },
   fire: { files: ['ambience/fire'], gain: 3 },

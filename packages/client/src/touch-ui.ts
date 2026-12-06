@@ -30,12 +30,13 @@ const CSS = `
 html body .mm{left:calc(env(safe-area-inset-left,0px) * .25 + 4px)}
 html body .snd{top:calc(env(safe-area-inset-top,0px) + 54px);right:calc(env(safe-area-inset-right,0px) + 6px)}
 html body .snd.radio{top:calc(env(safe-area-inset-top,0px) + 84px)}
-.tc-panel{position:absolute;left:calc(var(--sl) + 112px);right:calc(var(--sr) + 24px);bottom:calc(var(--sb) + 58px);display:none;flex-direction:column;gap:6px;padding:8px;border-radius:14px;background:rgba(10,14,18,.82);border:1px solid rgba(255,255,255,.25);max-height:calc(100vh - 190px);overflow:hidden}
+.tc-panel{position:absolute;left:calc(var(--sl) + 112px);right:calc(var(--sr) + 24px);bottom:calc(var(--sb) + 58px);display:none;flex-direction:column;gap:6px;padding:8px;border-radius:14px;background:rgba(10,14,18,.82);border:1px solid rgba(255,255,255,.25);max-height:calc(100vh - 120px);overflow-y:auto;overscroll-behavior:contain}
 .tc-panel.open{display:flex}
 .tc-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;touch-action:none}
 .tc-row:empty{display:none}
 .tc-chip{min-width:56px;height:44px;padding:0 8px;border-radius:10px;border:2px solid rgba(255,255,255,.4);background:rgba(20,24,30,.6);color:#fff;font:600 10px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:none;line-height:1.15}
 .tc-chip small{font-size:9px;opacity:.7}
+.tc-chip small:empty{display:none}
 .tc-chip.on{background:rgba(255,255,255,.85);color:#111}
 .tc-chip.on small{opacity:.6}
 .tc-rotate{position:fixed;inset:0;z-index:20;background:#0b0d10;color:#fff;font:600 18px system-ui,sans-serif;display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
@@ -248,18 +249,18 @@ export function mountTouchControls(state: TouchState): () => void {
     parent.append(c);
   };
   actions.replaceChildren();
-  chip(actions, 'CONTROLS', '?', () => requestControls());
-  chip(actions, 'GRENADE', 'F', () => state.taps.push('KeyF'));
-  chip(actions, 'DRONE', 'J', () => state.taps.push('KeyJ'));
-  chip(actions, 'BOMB DRONE', 'K', () => state.taps.push('KeyK'));
-  chip(actions, 'ROBOT DOG', 'L', () => state.taps.push('KeyL'));
+  chip(actions, 'CONTROLS', '', () => requestControls());
+  chip(actions, 'GRENADE', '', () => state.taps.push('KeyF'));
+  chip(actions, 'DRONE', '', () => state.taps.push('KeyJ'));
+  chip(actions, 'BOMB DRONE', '', () => state.taps.push('KeyK'));
+  chip(actions, 'ROBOT DOG', '', () => state.taps.push('KeyL'));
   let slotKey = '';
   const renderSlots = (): void => {
     const key = state.slots.map((x) => `${x.slot}${x.on ? '*' : ''}`).join(',');
     if (key === slotKey) return;
     slotKey = key;
     slotRow.replaceChildren();
-    for (const x of state.slots.filter((x) => !x.extra)) chip(slotRow, x.name.toUpperCase(), x.key, () => { state.pick = x.slot; }, x.on);
+    for (const x of state.slots.filter((x) => !x.extra && x.name.toUpperCase() !== 'ROBOT DOG')) chip(slotRow, x.name.toUpperCase(), '', () => { state.pick = x.slot; }, x.on);
   };
   on(more, 'pointerdown', (e: PointerEvent) => {
     e.stopPropagation();
@@ -323,6 +324,9 @@ export function mountTouchControls(state: TouchState): () => void {
     if (gas.textContent !== ahead) gas.textContent = ahead;
     const astern = state.driving && state.ship ? 'ASTERN' : 'BRAKE';
     if (brake.textContent !== astern) brake.textContent = astern;
+    // At the destroyer's helm the handbrake button sounds her horn.
+    const blast = state.driving && state.ship ? 'HORN' : 'DRIFT';
+    if (drift.textContent !== blast) drift.textContent = blast;
     use.textContent = state.drone ? 'EXIT' : state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const scopeLabel = state.driving && state.tank ? 'MG' : state.driving && state.himars ? 'LAY' : 'AIM';
     if (scope.textContent !== scopeLabel) scope.textContent = scopeLabel;
