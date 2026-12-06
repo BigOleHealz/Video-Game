@@ -1,6 +1,7 @@
 import { TICK_HZ } from './constants';
 import { SEAWALL_THICKNESS, SEAWALL_TOP, WATER_LEVEL } from './water';
 import { GLADE_BIRD_SPOTS } from './world/glades-birds';
+import { MANGROVE_BIRD_SPOTS } from './world/mangrove-birds';
 
 /**
  * Birds: flocks of gulls over the bay, the beach and the docks. Like the reef fish, a bird is never simulated
@@ -12,7 +13,7 @@ import { GLADE_BIRD_SPOTS } from './world/glades-birds';
  * flock scares it: every bird bursts up and away from the shot, wheels, and settles back into its routine.
  * A shot bird bursts in a puff of feathers; it is gone until the flock restocks it.
  *
- * Sawgrass Island's wading birds (great egrets and great blue herons) keep the same rules on a slower clock: they stand
+ * Sawgrass Island's and Mangrove Key's wading birds (great egrets and great blue herons) keep the same rules on a slower clock: they stand
  * in the shallows at their spots, stalking a step at a time, and only now and then fly a low loop to another spot. A
  * shot, or anyone coming close (Birds.disturb on the server), flushes them: they fly to the spot farthest from it, stand
  * there a while, and come back.
@@ -81,7 +82,17 @@ const WADING_FLOCKS: Flock[] = GLADE_BIRD_SPOTS.map((spots, k) => {
     perches: spots.map(([x, z, y]) => ({ x, z, y })),
   };
 });
-export const FLOCKS: readonly Flock[] = [...GULL_FLOCKS, ...WADING_FLOCKS];
+/** Mangrove Key's (world/mangrove-birds.ts), after Sawgrass's so their birds keep their keys: the same, a heron alone. */
+const KEY_WADING_FLOCKS: Flock[] = MANGROVE_BIRD_SPOTS.map(({ heron, spots }, k) => ({
+  kind: heron ? BirdKind.Heron : BirdKind.Egret,
+  x: spots.reduce((s, p) => s + p[0], 0) / spots.length,
+  z: spots.reduce((s, p) => s + p[1], 0) / spots.length,
+  count: heron ? 1 : 3 + (k % 2),
+  radius: [12, 24],
+  height: [3, 7],
+  perches: spots.map(([x, z, y]) => ({ x, z, y })),
+}));
+export const FLOCKS: readonly Flock[] = [...GULL_FLOCKS, ...WADING_FLOCKS, ...KEY_WADING_FLOCKS];
 
 export const BIRD_TOTAL = FLOCKS.reduce((n, f) => n + f.count, 0);
 const FLOCK_START = FLOCKS.map((_, i) => FLOCKS.slice(0, i).reduce((n, f) => n + f.count, 0));

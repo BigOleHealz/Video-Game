@@ -53,6 +53,7 @@ export * from './world/turtle-rocks';
 export * from './world/turtle-battery';
 export * from './world/mangrove-key';
 export * from './world/mangrove-gators';
+export * from './world/mangrove-birds';
 export * from './world/palm-cay-hammock';
 export * from './world/isla-highway';
 export * from './world/airport-interchange';
