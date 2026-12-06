@@ -378,13 +378,14 @@ export function shoreMaterial(sand: THREE.Material): THREE.MeshStandardNodeMater
   const { sheet, foam, wet, wrack, wrackTone } = swashNodes();
   const dry = materialColor.rgb.mul(vertexColor().rgb);
   const damp = mix(dry, dry.mul(vec3(0.55, 0.53, 0.5)), wet);
-  // A film of water a few millimetres deep: the sand shows through darker and a touch green-blue.
-  const film = mix(mix(damp, wrackTone, wrack.mul(0.85)), dry.mul(vec3(0.42, 0.5, 0.52)), sheet);
+  // A film of water a few millimetres deep: the sand shows through saturated and dark, a touch green; the sky's sheen
+  // on it comes from the mirror-smooth surface, not a paler colour (a pale film read as milky plastic).
+  const film = mix(mix(damp, wrackTone, wrack.mul(0.85)), dry.mul(vec3(0.4, 0.39, 0.35)), sheet);
   m.colorNode = mix(film, vec3(0.86, 0.87, 0.85), foam);
   // The film smooths the sand's grain: a mirror-flat sheet, not glossy ripples.
   m.normalNode = mix(materialNormal, normalViewGeometry, sheet).normalize();
   const baseRough = mix(float(1), float(0.3), attribute<'float'>('wet', 'float'));
-  m.roughnessNode = mix(mix(baseRough.min(mix(float(1), float(0.28), wet.mul(wet))), float(0.05), sheet), float(0.8), foam);
+  m.roughnessNode = mix(mix(baseRough.min(mix(float(1), float(0.28), wet.mul(wet))), float(0.07), sheet), float(0.8), foam);
   m.name = 'shore-sand';
   return m;
 }
