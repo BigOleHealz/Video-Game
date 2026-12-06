@@ -21,7 +21,8 @@ export interface Bank {
 }
 
 /** Width of a fun box's side slopes. */
-const SIDE = 0.63;
+export const PARK_SIDE = 0.63;
+const SIDE = PARK_SIDE;
 
 export const PARK_BANKS: readonly Bank[] = [
   { x: 43.98, w: 3.4, profile: [[-178.4, 0], [-175.8, 0.72], [-172.2, 0.72], [-169.5, 0]] },
