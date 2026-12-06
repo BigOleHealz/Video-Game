@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraFar, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
 import {
-  GLADE_BOX, GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL, openSeabedY,
+  moundPathDistance, GLADE_BOX, GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL, openSeabedY,
   type IsleField, type Land,
 } from '@game/shared';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
@@ -283,11 +283,18 @@ function landColour(mound: boolean, x: number, z: number, h: number, out: [numbe
   const n1 = noise2(x / 6, z / 6);
   const n2 = noise2(x / 1.9, z / 1.9);
   if (mound) {
-    // Weathered shell: grey-white, with grass and weeds over the slopes.
-    const weeds = smooth(-0.2, 0.5, n1) * smooth(3.3, 1.5, h);
-    out[0] = 0.42 + (0.11 - 0.42) * weeds + 0.05 * n2;
-    out[1] = 0.4 + (0.13 - 0.4) * weeds + 0.05 * n2;
-    out[2] = 0.34 + (0.06 - 0.34) * weeds + 0.04 * n2;
+    // Mown grass over the shell, rough and weedy down the slopes, the shell showing through where it's worn: along the
+    // footpaths (dock to porch, round to the boardwalk, out to the helipad) and in patches on the steep sides.
+    const rough = smooth(3.2, 1.2, h);
+    const path = smooth(1.4, 0.7, moundPathDistance(x, z));
+    const scuff = smooth(0.35, 0.75, n1) * smooth(0.4, 1.4, h) * smooth(3.3, 2.6, h);
+    const shell = Math.min(1, path + scuff * 0.8);
+    const gr = 0.125 + 0.04 * rough + 0.025 * n2;
+    const gg = 0.12 + 0.02 * rough + 0.025 * n2;
+    const gb = 0.03 + 0.01 * rough + 0.008 * n2;
+    out[0] = gr + (0.38 + 0.04 * n2 - gr) * shell;
+    out[1] = gg + (0.33 + 0.04 * n2 - gg) * shell;
+    out[2] = gb + (0.24 + 0.03 * n2 - gb) * shell;
     return;
   }
   // Leaf litter and black humus over limestone, ferns and saw palmetto green in patches, wet near the water.

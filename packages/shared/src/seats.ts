@@ -59,8 +59,14 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
   [VehicleModel.Destroyer]: [
     { kind: 'stand', at: DESTROYER_HELM },
     { kind: 'stand', at: [1.6, DESTROYER_HELM[1], DESTROYER_HELM[2] + 2.5] },
+    // The Phalanx is worked from inside the hangar under armour; the 25 mm gunners stand at their mounts in the open.
+    { kind: 'stand', at: [0, 8, 24] },
+    { kind: 'stand', at: [-5.6, 8.1, 5.4] },
+    { kind: 'stand', at: [5.6, 8.1, 5.4] },
     { kind: 'stand', at: [-9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
     { kind: 'stand', at: [9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
+    // The missile station (warship-missiles.ts): the combat information centre under the bridge, under armour.
+    { kind: 'stand', at: [-1.6, DESTROYER_HELM[1], DESTROYER_HELM[2] + 2.5] },
   ],
   [VehicleModel.Rib]: [
     { kind: 'stand', at: [0, -0.1, 1.45] },
@@ -108,8 +114,8 @@ if (BLACK_HAWK_SEAT_NAMES.length !== BLACK_HAWK_SEATS.length) throw new Error('a
  */
 export const seatKeys = (v: Pick<VehicleState, 'id' | 'model' | 'police'>): boolean => (isAircraft(v) || v.model === VehicleModel.Destroyer) && seatCount(v) > 1;
 
-/** The destroyer's stations, by seat (warship-guns.ts DESTROYER_GUN_SEAT). */
-const DESTROYER_SEAT_NAMES = ['Helm', '5-inch gun', 'Port wing', 'Starboard wing'];
+/** The destroyer's stations, by seat (warship-guns.ts DESTROYER_GUN_SEAT, warship-mounts.ts). */
+const DESTROYER_SEAT_NAMES = ['Helm', '5-inch gun', 'Phalanx', '25 mm port', '25 mm starboard', 'Port wing', 'Starboard wing', 'Missiles'];
 
 /** A seat's name on the seat panel ('Pilot', 'Left gunner', 'Cabin'...). */
 export function seatName(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat: number): string {

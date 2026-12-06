@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ammoLine, crosshairShown, depthLabel, flightLines, fuelLabel, helmLabel } from './hud';
+import { ammoLine, crosshairShown, depthLabel, flightLines, fuelLabel, helmLabel, missileReadout, mountLine } from './hud';
 
 describe('submarine depth gauge', () => {
   it('reads SURFACED afloat and whole metres under', () => {
@@ -69,5 +69,24 @@ describe('helmLabel', () => {
     expect(helmLabel({ notch: 1, speed: 4, rudder: 0, keel: 2.4 })).toMatchObject({ level: 'low', text: expect.stringContaining('2.4 M UNDER KEEL') as string });
     expect(helmLabel({ notch: 1, speed: 4, rudder: 0, keel: 0.6 }).level).toBe('empty');
     expect(helmLabel({ notch: 1, speed: 4, rudder: 0, keel: -1 }).text).toContain('0.0 M UNDER KEEL');
+  });
+});
+
+describe('mountLine', () => {
+  it("reads the Phalanx's heat, its lock-out, and a 25 mm's name", () => {
+    expect(mountLine({ name: 'Phalanx', heat: 0.4, locked: false })).toBe('PHALANX · HEAT 40%');
+    expect(mountLine({ name: 'Phalanx', heat: 0.9, locked: true })).toBe('PHALANX OVERHEATED');
+    expect(mountLine({ name: '25 mm port' })).toBe('25 MM PORT');
+  });
+});
+
+describe('missileReadout', () => {
+  it('reads out the mode, its rounds and what it needs', () => {
+    expect(missileReadout({ mode: 0, rounds: 4, rearm: 0, range: 1840 }).line).toBe('LAND ATTACK 4 · 1.8 KM');
+    expect(missileReadout({ mode: 0, rounds: 3, rearm: 0 }).line).toBe('LAND ATTACK 3 · OUT OF RANGE');
+    expect(missileReadout({ mode: 1, rounds: 8, rearm: 0, lock: 0.5 }).line).toBe('ANTI-AIR 8 · LOCKING 50%');
+    expect(missileReadout({ mode: 1, rounds: 8, rearm: 0, lock: 1 }).line).toBe('ANTI-AIR 8 · LOCKED');
+    expect(missileReadout({ mode: 2, rounds: 0, rearm: 0.25 }).line).toBe('TORPEDO 0 · EMPTY: RE-ARM AT THE BUOY · RE-ARMING 25%');
+    expect(missileReadout({ mode: 2, rounds: 6, rearm: 0, touch: true }).hint).toBe('FIRE: TORPEDO · RELOAD: MODE');
   });
 });

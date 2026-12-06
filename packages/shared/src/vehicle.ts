@@ -178,12 +178,16 @@ export interface VehicleState {
    */
   turret?: number;
   gun?: number;
+  /** The destroyer's Phalanx: traverse from the bow (positive to port, as `turret`) and elevation, rad (warship-mounts.ts). Sent for model 12. */
+  mounts?: number[];
+  /** The destroyer's missile magazine (warship-missiles.ts): land attack, anti-air and torpedo rounds left, then re-arming 0..1. Sent for model 12. */
+  magazine?: number[];
   /** An aircraft's countermeasure flares left (flares.ts), filled on the ground. Sent for aircraft. */
   flares?: number;
 }
 
 /** Every VehicleState field, in one order: the simulation's vehicles start from this so they share one shape (shape.ts). */
-export const VEHICLE_FIELDS: Fields<VehicleState> = { id: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: undefined, wrecked: undefined, crushed: undefined, crush: undefined, dents: undefined, wheelspin: undefined, flats: undefined, fuel: undefined, sinking: undefined, vy: undefined, ai: undefined, model: undefined, occupant: undefined, police: undefined, siren: undefined, horn: undefined, glass: undefined, slumped: undefined, corpse: undefined, turret: undefined, gun: undefined, flares: undefined };
+export const VEHICLE_FIELDS: Fields<VehicleState> = { id: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: undefined, wrecked: undefined, crushed: undefined, crush: undefined, dents: undefined, wheelspin: undefined, flats: undefined, fuel: undefined, sinking: undefined, vy: undefined, ai: undefined, model: undefined, occupant: undefined, police: undefined, siren: undefined, horn: undefined, glass: undefined, slumped: undefined, corpse: undefined, turret: undefined, gun: undefined, mounts: undefined, magazine: undefined, flares: undefined };
 
 export const VEHICLE_HEALTH = 250;
 /** Below this the engine smokes (client only). */

@@ -22,7 +22,8 @@ import { RENTAL_DESK } from './city';
 import { GUN_STORE_BUILDING, GUN_STORE_NAME } from '../gun-store';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X, ISLA_LARGA } from './isla-larga';
 import { CAYS, landingLand } from './cays';
-import { GLADE_MOUND_LAND, GUMBO_LIMBO } from './glades';
+import { GLADE_DOCK, GLADE_MOUND_LAND, GUMBO_LIMBO } from './glades';
+import { BOARDWALK, boardwalkPoints, STATION, TOWER } from './glades-station';
 import { GLADE_CREEKS, GLADE_ENTRY } from './glades-data';
 import { buildRoadGraph, type RoadGraph, type RoadLink } from './route';
 
@@ -182,6 +183,11 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
       const name = c.id === 'mangrove-tunnel' ? 'Mangrove tunnel' : `${c.id.split('-').map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ')} mouth`;
       out.push({ id: `sawgrass-${c.id}`, kind: PoiKind.Reef, name, note: c.id === 'mangrove-tunnel' ? 'jet skis and swimmers only' : 'a way through the mangroves', x: c.points[0]!, z: c.points[1]!, sea: true });
     }
+    out.push({ id: 'sawgrass-station', kind: PoiKind.Park, name: 'Ranger Station', note: 'on the shell mound, its dock at the channel\'s head', x: STATION.x, z: STATION.z });
+    if (lands.includes(GLADE_DOCK)) out.push({ id: 'sawgrass-dock', kind: PoiKind.Jetty, name: 'Ranger Station dock', note: 'moor a boat here', x: (GLADE_DOCK.west + GLADE_DOCK.east) / 2, z: GLADE_DOCK.south - 2 });
+    const [bx, bz] = boardwalkPoints()[1]!;
+    out.push({ id: 'sawgrass-boardwalk', kind: PoiKind.Park, name: 'Sawgrass Boardwalk', note: `a ${Math.round(BOARDWALK.width * 10) / 10} m timber walk out over the prairie`, x: bx, z: bz, sea: true });
+    out.push({ id: 'sawgrass-tower', kind: PoiKind.Park, name: 'Observation tower', note: 'climb it for the view over the swamp', x: TOWER.x, z: TOWER.z, sea: true });
     out.push({ id: 'gumbo-limbo', kind: PoiKind.Park, name: GUMBO_LIMBO.name, note: 'the big tree island in the marsh', x: GUMBO_LIMBO.x, z: GUMBO_LIMBO.z });
   }
   return out;

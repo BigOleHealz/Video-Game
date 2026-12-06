@@ -200,14 +200,11 @@ test('a player shoots another: the target loses health and both see the shots', 
     const oz = me.z - Math.sin(yaw) * 0.55;
     const pitch = Math.atan2(1.0 - 1.5, Math.hypot(them.x - ox, them.z - oz));
     await a.evaluate(([y, p]) => {
-      const g = (window as unknown as { __game: { setYaw(v: number): void; setPitch(v: number): void; weapon: number; press(code: string, down: boolean): void } }).__game;
+      const g = (window as unknown as { __game: { setYaw(v: number): void; setPitch(v: number): void; weapon: number; drawWeapon(w: number): void } }).__game;
       g.setYaw(y!);
       g.setPitch(p!);
-      // The carbine (1), in case A walked over a weapon pickup on the way.
-      if (g.weapon !== 0) {
-        g.press('Digit1', true);
-        g.press('Digit1', false);
-      }
+      // The carbine, in case A walked over a weapon pickup on the way.
+      if (g.weapon !== 0) g.drawWeapon(0);
     }, [yaw, pitch]);
   };
   // Hold the trigger until the server has spent a few rounds; CI renders at a frame or two a second,
@@ -459,11 +456,8 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
     lastLook[0] = await a.evaluate((id) => {
       const g = (window as unknown as { __game: Debug }).__game;
       const me = g.self!;
-      // The carbine (1), in case anything else is in A's hands.
-      if ((g as unknown as { weapon: number }).weapon !== 0) {
-        g.press('Digit1', true);
-        g.press('Digit1', false);
-      }
+      // The carbine, in case anything else is in A's hands.
+      if ((g as unknown as { weapon: number }).weapon !== 0) (g as unknown as { drawWeapon(w: number): void }).drawWeapon(0);
       const prey = g.peds.find((q) => q.id === id);
       // Fire only with a clear line: someone walking past in between waits until they've gone.
       const clear = !!prey && prey.health > 0 && g.aim(prey.x, 1.2, prey.z);
