@@ -1542,6 +1542,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // The base's aircraft and vehicles download their models only once the camera comes near them (BASE_MODEL_RANGE).
   const nearCamera = (x: number, z: number): boolean => Math.hypot(x - camera.position.x, z - camera.position.z) < BASE_MODEL_RANGE;
   aircraftView.near = nearCamera;
+  // A stand-in model swapped for the full one is already on screen: its shaders build at once, or it would blink out
+  // while they waited in the background queue (deferred-builds.ts, #930).
+  aircraftView.onRebuilt = (root) => shaderBuilds.urgent(root);
   /** The broken-off pieces of wrecks, gathered each frame for their fire. */
   const wreckPieces: WreckPiece[] = [];
   /** An aircraft going up: an aircraft-sized fireball all along the airframe (the jet's bigger), on top of the server's blast. */
@@ -6308,6 +6311,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     dogView.group.visible = !hideTraffic;
     // The aircraft first: their pilots are carried with them. Wrecks' broken-off pieces burn where they fly and lie.
     aircraftView.update(aircraftPoses, frameDt * debug.fxSpeed);
+    // The aircraft we're in is in front of the camera: never left undrawn while its shaders wait their turn (#930).
+    const ownAircraft = inside ? aircraftView.root(inside) : null;
+    if (ownAircraft) shaderBuilds.urgent(ownAircraft);
     for (const piece of aircraftView.pieces(wreckPieces)) fx.burningPiece(piece, frameDt * debug.fxSpeed);
     // Players at the controls: carried with the car body or the hull as drawn this frame, hands on the wheel or bars.
     for (const [id, st] of seatings) {
