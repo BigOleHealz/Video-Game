@@ -309,6 +309,8 @@ export class Room {
   private toppleAt: { building: string; dir: 0 | 1 | 2 | 3; tick: number } | null;
   /** Local testing (server env SHIP_HITS): this many rockets on the first warship's hull at this tick. */
   private shipHits: { count: number; tick: number } | null;
+  /** Where each warship was last tick (Simulation.carryOnDecks). */
+  private readonly deckPoses = new Map<number, { x: number; z: number; yaw: number }>();
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
@@ -336,6 +338,11 @@ export class Room {
       // Someone sat at its wheel (for screenshots and e2e of shooting through the glass): 1 + a street-cast look.
       if (options.carAt.driver) v.occupant = options.carAt.driver;
       if (options.carAt.police) v.police = true;
+      // An aircraft stands on whatever is under it: a roof, or the destroyer's flight deck (local testing).
+      if (isAircraft(v)) {
+        const hit = this.sim.physics.raycast(v.x, 80, v.z, 0, -1, 0, 120, v.id, true);
+        if (hit && 80 - hit.t > WATER_LEVEL) this.sim.setVehicle({ ...v, y: Math.fround(80 - hit.t) });
+      }
     }
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0, options.police ? BEAT_SHARE : 0);
     this.peds.populate();
@@ -1026,6 +1033,8 @@ export class Room {
     this.ejections.flush(this.tick);
     // Everyone riding along goes where their vehicle went.
     this.sim.carryPassengers();
+    // A helicopter on a destroyer's deck rides with her; anyone walking it is put in a rider's place (warship-deck.ts).
+    this.sim.carryOnDecks(this.deckPoses);
     this.ejections.step(this.tick);
     this.traffic.step(this.tick);
     this.bailOut();
