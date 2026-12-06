@@ -51,6 +51,9 @@ describe('Sawgrass Island plants', () => {
       expect(reach.getX(v)).toBeCloseTo(shellReach('low').grass, 3);
     }
     expect(grass).toBeGreaterThan(100);
+    // No corner the shell reaches is drawn right at the camera: a bare corner touching the plants only across a
+    // diagonal used to keep reach 0, and its quad showed as a grey slab over open water beside the viewer.
+    for (let v = 0; v < reach.count; v++) expect(reach.getX(v)).toBeGreaterThan(0);
     // Within WebGPU's eight vertex buffers.
     expect(Object.keys(g.attributes).length).toBeLessThanOrEqual(8);
   });

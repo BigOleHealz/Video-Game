@@ -47,9 +47,17 @@ export const LOD_RATIOS: Readonly<Record<string, readonly number[]>> = {
  */
 export const LOCK_BORDERS: ReadonlySet<string> = new Set(['characters/civilian-6']);
 
+/**
+ * Models whose middle LOD needs a tighter error than the default (0.01 of the mesh's size). The Low tier draws the
+ * military base's helicopters and the tank at their middle LOD right up close, where a hundredth of a 20 m helicopter
+ * (20 cm) folded the Black Hawk's cockpit frames into shards and its wheels into polygons, and a hundredth of the tank
+ * (with its long gun) shredded its fenders and engine grille.
+ */
+export const NEAR_LOD_ERRORS: Readonly<Record<string, number>> = { 'military/uh-60-black-hawk': 0.002, 'military/ah-64-apache': 0.002, 'simple-tank': 0.003 };
+
 /** The simplifier's error bound for a model's regular LOD: tight near, loose on the last (seen from far away). */
 export function lodError(id: string, lod: number): number {
-  return lod >= 2 ? (LOD_ERRORS[id] ?? 0.2) : 0.01;
+  return lod >= 2 ? (LOD_ERRORS[id] ?? 0.2) : (NEAR_LOD_ERRORS[id] ?? 0.01);
 }
 
 /** The street furniture's Low LOD, as a fraction of its triangles. */
