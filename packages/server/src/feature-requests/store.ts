@@ -97,6 +97,8 @@ export interface FeatureRequestStore {
   createPayment(input: Omit<FrPayment, 'id' | 'paymentIntent' | 'paidAt' | 'refundedAt' | 'refundId'>): Promise<FrPayment>;
   payment(id: string): Promise<FrPayment | null>;
   paymentBySession(sessionId: string): Promise<FrPayment | null>;
+  /** The payment a refund or dispute names, however old. */
+  paymentByIntent(paymentIntent: string): Promise<FrPayment | null>;
   /** Newest first. */
   paymentsFor(requestId: string): Promise<FrPayment[]>;
   /** Compare and set on status, like update(). */
@@ -187,6 +189,11 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
 
   async paymentBySession(sessionId: string): Promise<FrPayment | null> {
     for (const p of this.payments.values()) if (p.sessionId === sessionId) return { ...p };
+    return null;
+  }
+
+  async paymentByIntent(paymentIntent: string): Promise<FrPayment | null> {
+    for (const p of this.payments.values()) if (p.paymentIntent === paymentIntent) return { ...p };
     return null;
   }
 

@@ -33,6 +33,7 @@ import {
   viewportSharedTexture,
 } from 'three/tsl';
 import { isScreenOnly } from '../screen-only';
+import { SHADOW_ONLY_LAYER } from '../shadow-casters';
 import { sceneViewZ } from '../scene-depth';
 import type { WaterQuality } from '../quality';
 import { BEACH_WATERLINE, GLADE_BOX, GLADE_STEP, gladeField, GladeZone, SHELF_BOUNDS } from '@game/shared';
@@ -636,6 +637,9 @@ export function reflects(object: THREE.Object3D): boolean {
   if ((object as THREE.Light).isLight) return object.layers.isEnabled(0);
   // A mesh that reads the frame (heat shimmer) mustn't draw in the reflection pass: see screen-only.ts.
   if (isScreenOnly(object)) return false;
+  // A shadow-only proxy (shadow-casters.ts: a position-only merged copy for the sun's shadow pass, plain white) is never
+  // seen by the view camera; drawn in the reflection it put a white sheet of the destroyer's hull on the night water.
+  if (object.layers.isEnabled(SHADOW_ONLY_LAYER) && !object.layers.isEnabled(0)) return false;
   const mesh = object as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingBox?: THREE.Box3 | null; computeBoundingBox?: () => void };
   if (!mesh.isMesh || mesh.isSkinnedMesh) return false;
   if (mesh.isInstancedMesh) {
