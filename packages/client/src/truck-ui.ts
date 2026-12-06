@@ -21,7 +21,7 @@ const CSS = `
 .tk.touch .tk-prompt{bottom:calc(env(safe-area-inset-bottom) + 110px)}
 .tk-bar{width:180px;height:5px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;display:none}
 .tk-bar i{display:block;height:100%;background:#f2b84b;width:0}
-.tk-chip{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 112px);background:rgba(16,13,8,.72);border-radius:10px;padding:6px 10px;display:none;font-size:12px;text-align:right;max-width:calc(100vw - 200px)}
+.tk-chip{position:absolute;right:calc(env(safe-area-inset-right) + 190px);top:calc(env(safe-area-inset-top) + 98px);background:rgba(16,13,8,.72);border-radius:10px;padding:6px 10px;display:none;font-size:12px;text-align:right;max-width:calc(100vw - 200px)}
 .tk-chip b{color:#f2b84b;font-weight:700}
 /* A phone: a slim pill top centre, clear of the minimap and room pill on the left and the cash and sound on the right. */
 @media (pointer:coarse){.tk-chip{right:auto;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 6px);font-size:11px;padding:3px 9px;white-space:nowrap;max-width:calc(100vw - 340px);overflow:hidden;text-overflow:ellipsis}}

@@ -47,14 +47,36 @@ const CSS = `
 .race-hud{position:fixed;top:calc(env(safe-area-inset-top) + 56px);left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;text-align:center;font:600 13px system-ui,sans-serif;color:#f4efe2;text-shadow:0 1px 2px rgba(0,0,0,.7);background:rgba(16,22,30,.68);border:1px solid rgba(255,214,90,.6);border-radius:10px;padding:6px 12px;display:none;max-width:calc(100vw - 24px)}
 .race-hud b{display:block;font-size:17px;color:#ffe08a}
 .race-hud span{display:block;opacity:.9;font-size:12px}
-.race-btns{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 124px);z-index:21;display:none;gap:8px}
-.race-btns button{font:600 13px system-ui,sans-serif;color:#1c1608;background:#ffe08a;border:0;border-radius:8px;padding:8px 14px;min-height:44px;touch-action:manipulation;cursor:pointer;opacity:.92}
+.race-hud.touch{display:none;align-items:center;text-align:left;top:calc(env(safe-area-inset-top) + 6px);left:calc(50% + 66px);padding:2px 3px 2px 8px;gap:6px;min-width:max-content}
+.race-hud.touch b{font-size:12px;white-space:nowrap}
+.race-hud.touch span{font-size:11px}
+.race-hud.touch .race-btns{gap:4px}
+.race-hud.touch .race-btns button{min-height:36px;padding:3px 7px;font-size:11px}
+.race-hud i{display:block;font-style:normal;font-size:11px;opacity:.7;margin-top:2px}
+.race-btns{display:none;gap:6px;pointer-events:auto}
+.race-btns button{font:600 12px system-ui,sans-serif;color:#1c1608;background:#ffe08a;border:0;border-radius:7px;padding:6px 10px;min-height:40px;touch-action:manipulation;cursor:pointer;opacity:.92}
 `;
 
-/** The race overlay: lobby and countdown, the clock, place and gate while racing, the results, and RESET / QUIT. Plain DOM. */
+/**
+ * The keyboard line under the race panel ("Reset (T) · Quit (Backspace)"), or null on touch, where RESET and QUIT are
+ * buttons inside the panel. Desktop gets no buttons: with the pointer locked they can't be clicked, and big buttons in
+ * the middle of the view hid the next gate (#960). Pure, for tests.
+ */
+export function raceKeysLine(hud: RaceHud | null, phase: number | undefined, touch: boolean): string | null {
+  if (touch || !hud || phase === RacePhase.Done) return null;
+  const reset = hud.canReset && phase === RacePhase.Running;
+  return `${reset ? `Reset${keyTag('T', false)} · ` : ''}Quit${keyTag('Backspace', false)}`;
+}
+
+/**
+ * The race overlay: lobby and countdown, the clock, place and gate while racing, the results, and how to reset or quit.
+ * One compact panel at the top centre, clear of the road ahead: a key line on desktop, small RESET / QUIT buttons
+ * beside the text on touch. Plain DOM.
+ */
 export class RaceUi {
   private readonly style = document.createElement('style');
   private readonly root = document.createElement('div');
+  private readonly text = document.createElement('div');
   private readonly buttons = document.createElement('div');
   private readonly reset = document.createElement('button');
   private readonly quit = document.createElement('button');
@@ -69,14 +91,16 @@ export class RaceUi {
   ) {
     this.style.textContent = CSS;
     document.head.appendChild(this.style);
-    this.root.className = 'race-hud';
+    this.root.className = touch ? 'race-hud touch' : 'race-hud';
     this.buttons.className = 'race-btns';
-    this.reset.textContent = `RESET${keyTag('T', touch)}`;
-    this.quit.textContent = `QUIT${keyTag('Backspace', touch)}`;
+    this.reset.textContent = 'RESET';
+    this.quit.textContent = 'QUIT';
     this.reset.addEventListener('click', () => this.act(RaceActionCode.Reset));
     this.quit.addEventListener('click', () => this.act(RaceActionCode.Quit));
     this.buttons.append(this.reset, this.quit);
-    document.body.append(this.root, this.buttons);
+    this.root.append(this.text);
+    if (touch) this.root.append(this.buttons);
+    document.body.append(this.root);
     window.addEventListener('keydown', this.onKey);
   }
 
@@ -100,19 +124,25 @@ export class RaceUi {
     const text = hud ? `${hud.title}\n${hud.lines.join('\n')}\n${hud.canReset}` : '';
     if (text === this.shown) return;
     this.shown = text;
-    this.root.style.display = hud ? 'block' : 'none';
-    this.root.replaceChildren();
+    this.root.style.display = hud ? (this.touch ? 'flex' : 'block') : 'none';
+    this.text.replaceChildren();
     const racing = !!hud && this.state?.phase !== RacePhase.Done;
     this.buttons.style.display = racing ? 'flex' : 'none';
     this.reset.style.display = hud?.canReset && this.state?.phase === RacePhase.Running ? '' : 'none';
     if (!hud) return;
     const title = document.createElement('b');
     title.textContent = hud.title;
-    this.root.append(title);
+    this.text.append(title);
     for (const line of hud.lines) {
       const el = document.createElement('span');
       el.textContent = line;
-      this.root.append(el);
+      this.text.append(el);
+    }
+    const keys = raceKeysLine(hud, this.state?.phase, this.touch);
+    if (keys) {
+      const el = document.createElement('i');
+      el.textContent = keys;
+      this.text.append(el);
     }
   }
 
@@ -130,7 +160,6 @@ export class RaceUi {
   dispose(): void {
     window.removeEventListener('keydown', this.onKey);
     this.root.remove();
-    this.buttons.remove();
     this.style.remove();
   }
 }
