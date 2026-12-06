@@ -225,9 +225,11 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
     const yaw = Math.atan2(-side.dz, side.dx);
     const n = Math.max(1, Math.round(side.length / MODULE));
     const sx = side.length / n / MODULE;
-    const at = (along: number, y: number) => ({ x: side.ox + side.dx * along, y, z: side.oz + side.dz * along });
-    const put = (piece: string, i: number, y: number, sy: number, extra: Partial<Placement> = {}, along = i * MODULE * sx) => {
-      out.push({ piece, ...at(along, y), yaw, sx, sy, sz: 1, u: i * MODULE, v: y, tint, accent, lit: 0, ...extra });
+    const put = (piece: string, i: number, y: number, sy: number, extra?: Partial<Placement>, along = i * MODULE * sx) => {
+      // Built whole, then `extra` laid over it: the same keys in the same order as spreading, without the spreads' cost.
+      const p: Placement = { piece, x: side.ox + side.dx * along, y, z: side.oz + side.dz * along, yaw, sx, sy, sz: 1, u: i * MODULE, v: y, tint, accent, lit: 0 };
+      if (extra) Object.assign(p, extra);
+      out.push(p);
     };
     const mid = Math.floor(n / 2);
 
@@ -296,7 +298,8 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
         shade = undefined;
       }
       const closed = venue?.closed?.find((c) => FACING_SIDE[c.side] === sideIndex);
-      if (closed) piece = closed.as === 'wall' ? 'ground-wall' : 'ground-storefront';
+      // A closed back wall still faces a street: punched windows between plain bays, like a side street's, not a blank slab.
+      if (closed) piece = closed.as === 'glass' ? 'ground-storefront' : i % 2 ? 'ground-window' : 'ground-wall';
       put(piece, i, 0, gsy, { lit: piece === 'ground-wall' || piece === 'ground-garage-door' ? 0 : lit() });
       if (shade === 'awning' && piece.startsWith('ground-storefront')) put('awning', i, 3.45 * gsy, 1);
       if (shade === 'canopy') put('canopy', i, 3.3 * gsy, 1);

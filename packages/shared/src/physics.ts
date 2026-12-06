@@ -21,6 +21,7 @@ import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
 import { beachClubFloor, CLUB_DECK_SLABS, CLUB_PIT, CLUB_POOL_FLOORS, CLUB_STATICS, type Pit } from './leisure/beach-club';
 import { SKATE_STATICS } from './leisure/skate-park';
+import { LIFEGUARD_STATICS } from './leisure/beach';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { PARK_STATICS } from './world/lantern-park';
@@ -38,6 +39,7 @@ import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakStand, s
 import { FLOOD_FLOOR, inSunbreakFlood, nearSunbreakFlood } from './world/sunbreak-flood';
 import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
+import { airportStatics, hasAirport } from './world/airport';
 import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
@@ -459,7 +461,7 @@ export class PhysicsWorld {
       ring(POCKET_ZONE, -1);
     }
     for (const b of layout.buildings) {
-      if (b.open || b.kind === 'base') continue; // walk-in (below), or the base's own solids (BASE_STATICS)
+      if (b.open || b.kind === 'base' || b.kind === 'airport') continue; // walk-in (below), or the base's and airport's own solids
       // A destructible building is built from chunks by addChunk.
       if (b.destructible) continue;
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
@@ -543,6 +545,8 @@ export class PhysicsWorld {
       for (const b of CLUB_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
       // And the skate park's rails.
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
+      // And the lifeguard stands' stilts.
+      for (const b of LIFEGUARD_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     }
     // The military base's fence, watchtowers, booth, tanks, masts and barriers, where the layout has the island.
     if (hasBase(layout)) {
@@ -559,6 +563,14 @@ export class PhysicsWorld {
       }
       // Round tanks get round colliders, so no invisible box corner stands out past the steel.
       for (const t of FUEL_TANKS) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.x, t.h / 2, t.z));
+    }
+    // The airport's buildings, fence, masts and what stands parked on its apron, where the layout has the island.
+    if (hasAirport(layout)) {
+      for (const b of airportStatics()) {
+        const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
+        if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
+        this.world.createCollider(desc);
+      }
     }
     const d = VAULT_DOOR_BOX;
     this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));

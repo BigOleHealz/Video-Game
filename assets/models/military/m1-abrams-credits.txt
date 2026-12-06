@@ -1,0 +1,9 @@
+"M1 Abrams" by Artem Goyko
+https://sketchfab.com/3d-models/m1-abrams-2577a4eccbc74b2da6dba5bfd09b7511
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. Prepared with:
+  tsx src/import-model.ts <download.glb> m1-test.glb --tris 60000 --tex 1024 --length 9.77 --ry -90 --ground
+  tsx src/split-tank.ts m1-test.glb m1-abrams.glb --ring-y 1.545 --ring-z 0.955 --plan 1.85,-1.7,4.0 --gun-box 0.45,1.6,-0.2 --trunnion 1.874,-0.55 --track-material Material_002 --centre-z 0.955
+(nose on -Z, real size, the hull's middle on the origin; nodes Hull, Turret at the ring, Gun at the trunnions.)
