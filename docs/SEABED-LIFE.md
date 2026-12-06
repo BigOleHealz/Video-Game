@@ -45,6 +45,18 @@ One whale shark (12 m, a big adult) cruising a long ellipse through the deep wat
 - **Escorts:** `Escorts` in the same file, one instanced draw of the reef fish body: 16 young golden trevally in a loose shoal at its mouth and three remoras riding upside down on its belly and flank (seated on the sculpt's skin by raycast when it loads, carried by the body's bend, `bendAt`).
 - **Debug:** `__game.whaleShark` (`drawn`, `where`, `freeze(t)`).
 
+## Whales and the giant squid
+
+Tickets #793 and #794. Two humpbacks, a bull sperm whale and a giant squid, all pure functions of the room's clock (`shared/src/whales.ts`, seconds = server tick x `TICK_DT`): the server simulates and sends nothing, and every client in a room sees the same blow, breach and fight.
+
+- **Humpbacks** (14 m and 11.5 m) circle the deep strip east of the plateau (`HUMPBACK_ROUTE`, x 455..665, z -630..-130). A 330 s cycle: 70 s at the surface blowing every 17 s, a fluke-up dive, about 4 minutes at ~20 m, a slow rise. 40% of the leader's surface spells end in a breach (`humpbackBreach`, seeded by cycle).
+- **Sperm whale** (15.5 m) circles open water south-east of the keys (`SPERM_ROUTE`). A 14-minute cycle: logging at the surface with his low forward-left blow every 13 s, then about 10 minutes at ~38 m.
+- **Giant squid** (8 m with its arms): only about for 9 minutes before each fight, hovering ~34 m deep near `fightSite()` (about x 1434, z 166).
+- **The fight**: one sperm cycle in four (`FIGHT_EVERY`), so about once every 56 minutes of room time, 80 s long, at `fightSite()` ~24 m deep. He comes down on the squid, it grips his head with its mantle along his flank, he rolls and twists, it inks at 14, 27, 39 and 50 s. Then either it escapes in a big ink cloud and jets away (`fightOutcome` 'escape') or he carries it down ('eaten').
+- **Client**: `client/src/sea-life/whales.ts`. One instanced draw per species, bodies lazy-loaded from `assets/models/{humpback,sperm-whale,giant-squid}.glb` (built by `tools/assets/src/make-whale.ts` from CC BY sculpts; ~0.03-0.08 MB each, off the first download). Skins are shaded in TSL from the baked AO and body coordinates. Whales flex up and down; the squid's mantle pulses and its arms writhe harder in a fight. Spouts are `fx.spout`; breach splashes, ink and bubbles reuse existing effects. Drawn within `whaleQuality(tier)` (80 to 150 m under water, 260 to 600 m from above for anything near the surface).
+- **Testing**: `?whalefight` brings the next fight on 10 s after joining (a local clock shift, only for that browser) and watches it with a camera orbiting the sperm whale underwater, until a key press or tap hands the camera back. `__game.whales`: `site`, `where` (poses: humpbacks, sperm whale, squid), `fightIn(seconds)`, `freeze(t)`, `spout(x, z, h)`. With fxSpeed slowed (`__game.fxSpeed = 0.15`) spouts and ink hold still enough to screenshot.
+- **Not done yet**: they can't be hit (no bleed puff; nothing is server side), boats and subs pass through them, and there is no audio (song, clicks, blows).
+
 ## Octopuses
 
 - **Placement:** `packages/shared/src/octopuses.ts`. `octopuses(lands)`: one or two on each living reef's sand (clear of coral heads, on near-level sand) and three on the wreck (level deck or tank top with room for the arms, or the sand round the hull). Each has two or three spots 5-12 m apart that it jets between.

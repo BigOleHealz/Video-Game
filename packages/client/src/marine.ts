@@ -6,6 +6,7 @@ import { carveParts, DESTROYER_PARTS, MK38_PORT_MODEL_TRAVERSE, MK38_STARBOARD_M
 import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-casters';
 import { riddenFootprint, type HullFootprint } from './water/hull-mask';
 import { SubBeams } from './sub-beams';
+import { NavLightKit, type ShipNavLights } from './warship-lights';
 import { disposeSubParts, fitSub, spinSubProps, subProps, type SubProps } from './sub-parts';
 import { chop, chopReach, hopPitch, newHop, stepHop, type Hop } from './jetski-hop';
 import { launchPiece, newFlight, stepPiece, sunk, type PieceFlight, type StepEvent } from './aircraft-breakup';
@@ -590,6 +591,8 @@ interface BoatView {
   bow: THREE.Mesh;
   /** A submarine's floodlight beams (sub-beams.ts), shown while it's manned under the water. */
   beams: THREE.Group | null;
+  /** The destroyer's navigation lights (warship-lights.ts), glowing at night. */
+  navLights: ShipNavLights | null;
   /** A submarine's propeller and thrusters on its drawn model (sub-parts.ts), to spin. */
   props: SubProps | null;
   /** Client clock when it was first seen wrecked. */
@@ -635,6 +638,8 @@ export class Marine {
   private boats = new Map<number, BoatView>();
   /** The submarines' floodlight beams, made the first time a sub is drawn. */
   private subBeams: SubBeams | null = null;
+  /** The destroyer's navigation lights' materials and night uniform (warship-lights.ts). */
+  private readonly navKit = new NavLightKit();
   /** Each hull's loaded model, fetched the first time a boat of that kind is seen; null while it loads or if it failed. */
   private models = new Map<number, THREE.Object3D | null>();
   /**
@@ -979,8 +984,10 @@ export class Marine {
       beams = this.subBeams.mesh();
       root.add(beams);
     }
+    const navLights = isDestroyer(v) ? this.navKit.lights() : null;
+    if (navLights) root.add(navLights.group);
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, parts: null, flood: undefined, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
+    b = { root, hull, wake, bow, beams, navLights, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, parts: null, flood: undefined, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -1129,6 +1136,8 @@ export class Marine {
       const pace = Math.max(0, Math.min(1, v.speed / spec.ahead));
       b.bow.visible = near && !under && pace > 0.08 && !sink;
       if (b.beams) b.beams.visible = under && !v.wrecked && !!v.driver && b.root.visible;
+      // Her navigation lights at night, while she's afloat and whole (a wreck's power is gone).
+      b.navLights?.update(this.navKit.night > 0.05 && b.root.visible && !v.wrecked, v, eye);
       if (b.props && b.root.visible && far < WAKE_RANGE) spinSubProps(b.props, v.speed, spec.ahead, v.spin, v.pitchRate, !v.wrecked && !!v.driver, dt);
       b.bow.position.set(0, 0.04 - sw.heave * calm * 0.5, -spec.halfLength * 0.92);
       b.bow.scale.set(spec.halfWidth * (0.9 + pace), 1, 1.4 + pace * 3.2);
@@ -1305,6 +1314,11 @@ export class Marine {
     return !!b && b.wreckedAt !== null && b.drop < 0.6;
   }
 
+  /** How dark it is (0 day, 1 night): the destroyer's navigation lights glow with it. */
+  setNight(night: number): void {
+    this.navKit.setNight(night);
+  }
+
   /** A drawn boat's frame (the waterline amidships, bow along -Z) as of the last update, or identity if it isn't drawn. */
   matrixOf(id: number, out: THREE.Matrix4): THREE.Matrix4 {
     const b = this.boats.get(id);
@@ -1323,6 +1337,7 @@ export class Marine {
     this.group.clear();
     this.subBeams?.dispose();
     this.subBeams = null;
+    this.navKit.dispose();
     this.foam.dispose();
     this.warm?.geometry.dispose();
     this.wreckMaterial.dispose();

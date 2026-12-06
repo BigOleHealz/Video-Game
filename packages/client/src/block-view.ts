@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_RUNWAY, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
+import { apronConcrete, variedGrass } from './ground-variation';
 import { isleParts, sandParts, shoreMaterial } from './beach-shore';
 
 
@@ -203,9 +204,11 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   const isles = layout.lands.filter((l) => l.outline && !l.relief);
   const airport = layout.lands.includes(AIRPORT_ISLAND);
   const paved = layout.lands.filter((l) => l.kind !== 'sand' && !l.outline && l !== AIRPORT_ISLAND && !DOCK_LANDS.includes(l));
+  const grass = variedGrass(materials.grass);
+  const apron = airport ? apronConcrete(materials.concrete) : null;
+  if (apron) add(airportApron().map(([w, e, n, s]) => rect(w, e, n, s, 0.01)), apron, 'airport-apron');
   add([
     ...paved.flatMap(paving).map(([w, e, n, s]) => rect(w, e, n, s, 0.01)),
-    ...(airport ? airportApron().map(([w, e, n, s]) => rect(w, e, n, s, 0.01)) : []),
     // Isla Larga's sidewalks: a strip each side of its streets, over the grass.
     ...(isles.length ? ISLA_ROADS.flatMap((r) => islaSidewalks(r).map(([w, e, n, s]) => rect(w, e, n, s, 0.018))) : []),
   ], materials.sidewalk, 'sidewalk');
@@ -215,7 +218,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   const shore = sands.length || isles.length ? shoreMaterial(materials.sand) : null;
   if (shore) add([...sandParts(layout.lands), ...isleGround.flatMap((g) => g.sand)], shore, 'sand');
   const wild = [...isleGround.flatMap((g) => g.grass), ...(airport ? airportGrass().map(([w, e, n, so]) => rect(w, e, n, so, 0.01)) : [])];
-  if (wild.length) add(wild, materials.grass, 'island-grass');
+  if (wild.length) add(wild, grass, 'island-grass');
   add([
     // A cul-de-sac's straight part stops at its circle's centre, so its corners don't poke out past the circle.
     ...layout.roads.map((r) => {
@@ -231,7 +234,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   ], materials.asphalt, 'roads');
   // Lawns on the open ground (ground-zones.ts), a few centimetres proud of the paving, inside a low concrete edging.
   const lawns = lawnRects(layout);
-  if (lawns.length) add(lawns.map(([w, n, e, so]) => rect(w, e, n, so, LAWN_TOP)), materials.grass, 'lawns');
+  if (lawns.length) add(lawns.map(([w, n, e, so]) => rect(w, e, n, so, LAWN_TOP)), grass, 'lawns');
   const edging = lawnEdges(layout).map((e) =>
     e.z0 === e.z1 ? slab(e.x0 - EDGING / 2, e.x1 + EDGING / 2, e.z0 - EDGING / 2, e.z0 + EDGING / 2, -0.02, LAWN_TOP + 0.04) : slab(e.x0 - EDGING / 2, e.x0 + EDGING / 2, e.z0 - EDGING / 2, e.z1 + EDGING / 2, -0.02, LAWN_TOP + 0.04),
   );
@@ -336,6 +339,8 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     dispose() {
       for (const g of geometries) g.dispose();
       paintMaterial.dispose();
+      grass.dispose();
+      apron?.dispose();
       shore?.dispose();
     },
   };

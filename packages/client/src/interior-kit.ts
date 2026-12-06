@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { abs, float, floor, fract, fwidth, max, mod, normalMap, sin, smoothstep, texture, uniform, uv, vec2 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AssetLibrary } from './assets';
 import type { KeyedRuns } from './keyed-mesh';
@@ -22,6 +23,39 @@ export interface SurfaceOptions {
   reliefOnly?: boolean;
   /** Let the colour map glow too, as backlit stone does (with `emissive` as the light behind it). */
   backlit?: boolean;
+  /**
+   * Lay the stone as cladding panels this size (m, width by height) in a running bond, each cut from a different part
+   * of the slab, with fine joints between. One continuous texture over a whole wall read as plywood, its veins running
+   * unbroken for metres.
+   */
+  panels?: readonly [number, number];
+}
+
+/** A panel's pseudo-random 0..1 from its integer cell (the sine hash: TSL's hash barely varies over small integers). */
+const cellHash = (c: THREE.Node<'vec2'>, k: number): THREE.Node<'float'> => fract(sin(c.x.mul(127.1 + k).add(c.y.mul(311.7 - k))).mul(43758.5453));
+
+/** Joint width (m) between cladding panels. */
+const PANEL_JOINT = 0.006;
+
+/** The colour, normal and joint of a texture set laid as panels (see SurfaceOptions.panels), its UVs in metres. */
+function panelled(m: THREE.MeshStandardNodeMaterial, set: TextureSet, tile: number, [pw, ph]: readonly [number, number], normalScale: number): void {
+  const at = uv();
+  const row = floor(at.y.div(ph));
+  // Running bond: every other course shifted half a panel.
+  const shifted = vec2(at.x.add(mod(row, 2).mul(pw / 2)), at.y);
+  const cell = floor(shifted.div(vec2(pw, ph)));
+  // Each panel samples its own patch of the slab (and some are turned end for end, as a mason flips them).
+  const flip = cellHash(cell, 3).greaterThan(0.5);
+  const local = shifted.sub(cell.mul(vec2(pw, ph)));
+  const turned = vec2(flip.select(float(pw).sub(local.x), local.x), local.y);
+  const sample = turned.add(vec2(cellHash(cell, 1), cellHash(cell, 2)).mul(tile * 7)).div(tile);
+  const toJoint = abs(fract(shifted.div(vec2(pw, ph)).sub(0.5)).sub(0.5)).mul(vec2(pw, ph));
+  const fw = max(fwidth(at.x), fwidth(at.y));
+  const joint = float(1).sub(smoothstep(PANEL_JOINT, fw.add(PANEL_JOINT), toJoint.x.min(toJoint.y))).mul(smoothstep(0.03, 0.006, fw));
+  // A touch of tone per panel, as cut slabs differ.
+  const tone = cellHash(cell, 5).sub(0.5).mul(0.08).add(1);
+  if (set.map) m.colorNode = texture(set.map, sample).rgb.mul(uniform(m.color)).mul(tone.mul(float(1).sub(joint.mul(0.35))));
+  if (set.normal) m.normalNode = normalMap(texture(set.normal, sample), vec2(normalScale, normalScale));
 }
 
 interface TextureSet {
@@ -114,6 +148,7 @@ export class InteriorMaterials {
         m.color.set(o.color ?? 0xffffff);
       }
       if (o.backlit) m.emissiveMap = set.map;
+      if (o.panels && !o.reliefOnly) panelled(m, set, this.assets?.material(name)?.tile ?? 1, o.panels, o.normalScale ?? 1);
       m.needsUpdate = true;
     });
   }

@@ -18,6 +18,7 @@ import {
   positionView,
   positionWorld,
   pow,
+  reflect,
   reflector,
   screenUV,
   select,
@@ -33,6 +34,7 @@ import {
   viewportSharedTexture,
 } from 'three/tsl';
 import { isScreenOnly } from '../screen-only';
+import { SHADOW_ONLY_LAYER } from '../shadow-casters';
 import { sceneViewZ } from '../scene-depth';
 import type { WaterQuality } from '../quality';
 import { BEACH_WATERLINE, GLADE_BOX, GLADE_STEP, gladeField, GladeZone, SHELF_BOUNDS } from '@game/shared';
@@ -71,6 +73,8 @@ const BASE_ROUGHNESS = 0.035;
 /** Water body colour (diffuse albedo of the light scattered back up out of the water), near shore and out in the bay. */
 const BODY_SHORE = new THREE.Color().setRGB(0.032, 0.07, 0.058);
 const BODY_DEEP = new THREE.Color().setRGB(0.008, 0.036, 0.046);
+/** What a creek walled in by mangroves mirrors low over its horizon, as a share of the sky there: sunlit and shaded leaves. */
+const SHELTER_SKY = new THREE.Color().setRGB(0.07, 0.085, 0.05);
 /** Absorption per metre: Biscayne-like murk, a metre or two of visibility; red goes first, then blue. */
 const ABSORPTION = new THREE.Vector3(0.75, 0.34, 0.4);
 /** Over the clear northern reefs (shared waterClarity 1): the reds still go, but the bottom shows through 8 m of water. */
@@ -97,6 +101,8 @@ export interface BayWaterOptions {
   quality: WaterQuality;
   /** Sawgrass Island is in the world: tint the water over its marsh, creeks and flats (gladeTint). */
   glade?: boolean;
+  /** Mangroves standing in the water elsewhere (Mangrove Key): tea-stain and calm the creeks between them (mangroveTint). */
+  mangroves?: readonly { x: number; z: number }[];
 }
 
 /** Texels per side of the glade's tint map (m per texel). */
@@ -107,7 +113,17 @@ const GLADE_TEXEL = 8;
  * the flats a metre or two), G how tea-stained the water is (the creeks, the mangroves and cypress), B inside the coast
  * (calm, no surf). Its edge texels are open sea (all zero), so clamping to the edge needs no bounds test.
  */
-export function gladeTint(): { data: Uint8Array; width: number; height: number } {
+export interface WaterTint {
+  data: Uint8Array;
+  width: number;
+  height: number;
+  /** The map's north-west corner (m) and its texel size (m). */
+  west: number;
+  north: number;
+  texel: number;
+}
+
+export function gladeTint(): WaterTint {
   const f = gladeField();
   const width = Math.floor((GLADE_BOX.east - GLADE_BOX.west) / GLADE_TEXEL);
   const height = Math.floor((GLADE_BOX.south - GLADE_BOX.north) / GLADE_TEXEL);
@@ -138,7 +154,66 @@ export function gladeTint(): { data: Uint8Array; width: number; height: number }
       data[o + 3] = 255;
     }
   }
-  return { data, width, height };
+  return { data, width, height, west: GLADE_BOX.west, north: GLADE_BOX.north, texel: GLADE_TEXEL };
+}
+
+/** Texels per side of a mangrove tint map (m per texel): the keys' creeks are 10 to 20 m wide. */
+const MANGROVE_TEXEL = 4;
+/** How far past the last trees a mangrove tint map reaches (m). */
+const MANGROVE_MARGIN = 28;
+
+/**
+ * The same kind of map as gladeTint over a stand of mangroves out in the bay (Mangrove Key): tea-stained (G) and calm
+ * (B) among and close by the trees, open water further out. Nothing for the bed (R): the cay bank is sand, seen through
+ * the bay's own water. Its edge texels are zero, so it clamps to open sea.
+ */
+export function mangroveTint(trees: readonly { x: number; z: number }[]): WaterTint | null {
+  if (!trees.length) return null;
+  let [west, east, north, south] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const t of trees) {
+    west = Math.min(west, t.x);
+    east = Math.max(east, t.x);
+    north = Math.min(north, t.z);
+    south = Math.max(south, t.z);
+  }
+  west = Math.floor((west - MANGROVE_MARGIN) / MANGROVE_TEXEL) * MANGROVE_TEXEL;
+  north = Math.floor((north - MANGROVE_MARGIN) / MANGROVE_TEXEL) * MANGROVE_TEXEL;
+  const width = Math.ceil((east + MANGROVE_MARGIN - west) / MANGROVE_TEXEL);
+  const height = Math.ceil((south + MANGROVE_MARGIN - north) / MANGROVE_TEXEL);
+  // Nearest tree by a coarse grid.
+  const cell = 8;
+  const grid = new Map<number, { x: number; z: number }[]>();
+  const key = (i: number, j: number) => i * 65536 + j;
+  for (const t of trees) {
+    const k = key(Math.floor((t.x - west) / cell), Math.floor((t.z - north) / cell));
+    const list = grid.get(k);
+    if (list) list.push(t);
+    else grid.set(k, [t]);
+  }
+  const reach = Math.ceil(24 / cell);
+  const data = new Uint8Array(width * height * 4);
+  const smooth = (a: number, b: number, v: number) => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let ty = 1; ty < height - 1; ty++) {
+    for (let tx = 1; tx < width - 1; tx++) {
+      const x = west + (tx + 0.5) * MANGROVE_TEXEL;
+      const z = north + (ty + 0.5) * MANGROVE_TEXEL;
+      const [ci, cj] = [Math.floor((x - west) / cell), Math.floor((z - north) / cell)];
+      let near = Infinity;
+      for (let dj = -reach; dj <= reach; dj++) {
+        for (let di = -reach; di <= reach; di++) {
+          for (const t of grid.get(key(ci + di, cj + dj)) ?? []) near = Math.min(near, Math.hypot(t.x - x, t.z - z));
+        }
+      }
+      const o = (ty * width + tx) * 4;
+      data[o + 1] = Math.round((1 - smooth(5, 20, near)) * 255);
+      data[o + 2] = Math.round((1 - smooth(8, 24, near)) * 255);
+      data[o + 3] = 255;
+    }
+  }
+  return { data, width, height, west, north, texel: MANGROVE_TEXEL };
 }
 
 /**
@@ -147,15 +222,17 @@ export function gladeTint(): { data: Uint8Array; width: number; height: number }
  * way as everything else, and the reflection goes through the same Fresnel and energy terms.
  */
 class PlanarEnvironmentNode extends THREE.EnvironmentNode {
-  constructor(envNode: THREE.Node, private readonly planar: Vec3Node, private readonly trust: FloatNode) {
+  constructor(envNode: THREE.Node, private readonly planar: Vec3Node | null, private readonly trust: FloatNode, private readonly skyShade: Vec3Node | null) {
     super(envNode);
   }
 
   override setup(builder: THREE.NodeBuilder): THREE.Node | null | undefined {
     super.setup(builder);
-    // The sky's image lighting is in radiance now; the planar reflection takes over from it as far as it is trusted.
+    // The sky's image lighting is in radiance now: shaded where something stands between the water and the sky, then
+    // the planar reflection takes over from it as far as it is trusted.
     const radiance = (builder.context as { radiance: Vec3Node & { assign(v: Vec3Node): void } }).radiance;
-    radiance.assign(mix(radiance, this.planar, this.trust));
+    if (this.skyShade) radiance.assign(radiance.mul(this.skyShade));
+    if (this.planar) radiance.assign(mix(radiance, this.planar, this.trust));
     return undefined;
   }
 }
@@ -164,11 +241,13 @@ class WaterMaterial extends THREE.MeshPhysicalNodeMaterial {
   planarRadiance: Vec3Node | null = null;
   /** How far the planar reflection replaces the sky's image lighting (1 = all of it). */
   planarTrust: FloatNode = float(1);
+  /** What reaches the water of the sky's image lighting, per channel (null = all of it). */
+  skyShade: Vec3Node | null = null;
 
   override setupEnvironment(builder: THREE.NodeBuilder): THREE.EnvironmentNode | null {
     const env = super.setupEnvironment(builder);
-    if (!env || !this.planarRadiance) return env;
-    return new PlanarEnvironmentNode(env.envNode!, this.planarRadiance, this.planarTrust);
+    if (!env || (!this.planarRadiance && !this.skyShade)) return env;
+    return new PlanarEnvironmentNode(env.envNode!, this.planarRadiance, this.planarTrust, this.skyShade);
   }
 }
 
@@ -367,16 +446,19 @@ export class BayWater {
       if (i < 2) crest = crest.add(sample.z.mul(i === 0 ? 0.6 : 0.4));
     });
     // Sawgrass Island: the bed showing through its shallows, tea-stained creeks and swamps, no surf behind the mangroves.
+    // Mangrove Key's creeks too: the same tint, from a map round its trees. The maps don't overlap and clamp to zero.
     let glade: THREE.Node<'vec4'> | null = null;
-    if (options.glade) {
-      const tint = gladeTint();
+    const tints = [options.glade ? gladeTint() : null, options.mangroves?.length ? mangroveTint(options.mangroves) : null];
+    for (const tint of tints) {
+      if (!tint) continue;
       const tintTex = new THREE.DataTexture(tint.data, tint.width, tint.height, THREE.RGBAFormat, THREE.UnsignedByteType);
       tintTex.minFilter = tintTex.magFilter = THREE.LinearFilter;
       tintTex.wrapS = tintTex.wrapT = THREE.ClampToEdgeWrapping;
       tintTex.needsUpdate = true;
       this.disposables.push(tintTex);
-      const size = vec2(tint.width * GLADE_TEXEL, tint.height * GLADE_TEXEL);
-      glade = texture(tintTex, p.xz.sub(vec2(GLADE_BOX.west, GLADE_BOX.north)).div(size));
+      const size = vec2(tint.width * tint.texel, tint.height * tint.texel);
+      const sample = texture(tintTex, p.xz.sub(vec2(tint.west, tint.north)).div(size));
+      glade = glade ? glade.add(sample) : sample;
     }
     // Sheltered by the mangroves and sawgrass, the marsh's water lies nearly still.
     if (glade) slope = slope.mul(float(1).sub(glade.z.mul(0.8)));
@@ -411,6 +493,14 @@ export class BayWater {
     }
 
     const fresnel = pow(float(1).sub(max(dot(normal, view), 0)), 5).mul(0.98).add(0.02);
+    if (glade) {
+      // A creek between mangroves (or a swamp under cypress) mirrors the trees walling it in, not the sky: a ray off the
+      // water low over the horizon meets leaves. Only the open sky overhead reaches it. Without this, calm creek water
+      // at a low angle turned the sky's near-white.
+      const up = reflect(view.negate(), normal).y;
+      const walled = float(1).sub(smoothstep(0.05, 0.5, up)).mul(glade.y.min(1));
+      material.skyShade = mix(vec3(1), vec3(SHELTER_SKY.r, SHELTER_SKY.g, SHELTER_SKY.b), walled);
+    }
     if (quality.refraction) {
       // Look through the surface: offset the screen lookup by the normal (less with distance), but
       // never onto something in front of the water. Then absorb along the path through the water.
@@ -479,7 +569,9 @@ export class BayWater {
     if (quality.reflection > 0) {
       const mirror = reflector({ resolutionScale: quality.reflection, bounces: false, generateMipmaps: true });
       // Blur the reflection where the chop is too fine to draw, matching the rougher glitter.
-      const blur = (glade ? lost.sqrt().mul(14).add(glade.x.mul(2.2)) : lost.sqrt().mul(14)).clamp(0, 3);
+      // The marsh's and creeks' still water would mirror the low-resolution reflection texel for texel, as blocks: a
+      // touch of blur there.
+      const blur = (glade ? lost.sqrt().mul(14).add(glade.x.mul(2.2)).add(glade.z.min(1).mul(2.4)) : lost.sqrt().mul(14)).clamp(0, 3);
       // The mirror plane faces up at the water level.
       mirror.target.rotation.x = -Math.PI / 2;
       mirror.target.position.y = level;
@@ -636,6 +728,9 @@ export function reflects(object: THREE.Object3D): boolean {
   if ((object as THREE.Light).isLight) return object.layers.isEnabled(0);
   // A mesh that reads the frame (heat shimmer) mustn't draw in the reflection pass: see screen-only.ts.
   if (isScreenOnly(object)) return false;
+  // A shadow-only proxy (shadow-casters.ts: a position-only merged copy for the sun's shadow pass, plain white) is never
+  // seen by the view camera; drawn in the reflection it put a white sheet of the destroyer's hull on the night water.
+  if (object.layers.isEnabled(SHADOW_ONLY_LAYER) && !object.layers.isEnabled(0)) return false;
   const mesh = object as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingBox?: THREE.Box3 | null; computeBoundingBox?: () => void };
   if (!mesh.isMesh || mesh.isSkinnedMesh) return false;
   if (mesh.isInstancedMesh) {

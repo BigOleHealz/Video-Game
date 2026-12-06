@@ -84,6 +84,11 @@ describe.each(stores)('%s feature-request store', (_name, open) => {
     const evt = `evt_${randomUUID()}`;
     expect(await fr.claimWebhookEvent(evt, 1)).toBe(true);
     expect(await fr.claimWebhookEvent(evt, 2)).toBe(false);
+    // A shared test database keeps earlier runs' 'pi_1': give this one an intent of its own.
+    const intent = `pi_${randomUUID()}`;
+    await fr.updatePayment(p.id, 'paid', { paymentIntent: intent });
+    expect(await fr.paymentByIntent(intent)).toMatchObject({ id: p.id, status: 'paid' });
+    expect(await fr.paymentByIntent(`pi_${randomUUID()}`)).toBeNull();
     // Released after a failed delivery: the retry claims it again.
     await fr.releaseWebhookEvent(evt);
     expect(await fr.claimWebhookEvent(evt, 3)).toBe(true);

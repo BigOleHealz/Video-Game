@@ -4,6 +4,9 @@ import {
   boatSpec,
   createBoat,
   createRng,
+  DESTROYER_EXPOSED_SEATS,
+  destroyerCrewPoint,
+  isDestroyer,
   inWater,
   poolSurfaceAt,
   isBoat,
@@ -235,6 +238,10 @@ export class PatrolBoats {
 
     v.siren = true;
     const boat = p!.vehicle ? this.sim.vehicles.get(p!.vehicle) : undefined;
+    if (boat && isDestroyer(boat)) {
+      this.chaseShip(b, v, p!.seat ?? 0, boat, stars, tick);
+      return;
+    }
     const tx = boat ? boat.x : p!.x;
     const tz = boat ? boat.z : p!.z;
     const ty = boat ? WATER_LEVEL + 1 : p!.y;
@@ -270,6 +277,54 @@ export class PatrolBoats {
       const from: [number, number, number] = [v.x, WATER_LEVEL + DECK_EYE, v.z];
       const to: [number, number, number] = [tx, ty + CHEST, tz];
       this.police.shoot?.(v.id, b.target, { shooter: v.id, from, to, target: p!.vehicle ? 0 : b.target, head: false }, officerShotDamage(stars), tick);
+    }
+  }
+
+  /**
+   * After someone aboard the destroyer: she's 154 m of steel, so no ramming and no holding station at her middle (inside
+   * her hull). The boat stands off her side abreast of the suspect's station, or shadows her from astern while she
+   * steams, and the gunner fires only at crew out in the open (the 25 mm mounts, the bridge wings) in clear view; a
+   * pistol round does nothing to her hull, and the bridge, the gunhouse, the hangar and the combat centre are armoured.
+   */
+  private chaseShip(b: PatrolBoat, v: VehicleState, seat: number, ship: VehicleState, stars: number, tick: number): void {
+    const spec = boatSpec(ship);
+    const crew = destroyerCrewPoint(ship, seat);
+    const exposed = DESTROYER_EXPOSED_SEATS.includes(seat);
+    // She's always in sight (the police know where a destroyer is); the crew only out in the open and unblocked.
+    if (tick >= b.nextSight) {
+      b.nextSight = tick + SIGHT_TICKS;
+      const d = Math.hypot(crew.x - v.x, crew.z - v.z);
+      b.seen = exposed && d < PATROL_SIGHT && this.clearLine(v.x, WATER_LEVEL + DECK_EYE, v.z, crew.x, crew.y, crew.z, 0.5);
+      this.police.spot(b.target, ship.x, ship.z, tick);
+    }
+    const [fx, fz] = forward(ship.yaw);
+    // Her starboard (cos yaw, -sin yaw); the boat keeps to whichever side it's on.
+    const sx = Math.cos(ship.yaw);
+    const sz = -Math.sin(ship.yaw);
+    const side = (v.x - ship.x) * sx + (v.z - ship.z) * sz >= 0 ? 1 : -1;
+    let ax: number;
+    let az: number;
+    let want = PALOMA.ahead;
+    if (Math.abs(ship.speed) > 2) {
+      // Steaming: shadow her off the quarter, clear of her wake and screws.
+      const back = spec.halfLength + FOLLOW_GAP;
+      ax = ship.x - fx * back + sx * side * (spec.halfWidth + HOLD_RANGE);
+      az = ship.z - fz * back + sz * side * (spec.halfWidth + HOLD_RANGE);
+      const d = Math.hypot(ax - v.x, az - v.z);
+      if (d < FOLLOW_GAP * 2) want = Math.max(0, Math.abs(ship.speed) + d * 0.5);
+    } else {
+      // Lying stopped: abreast of the suspect's station, off her side.
+      const along = (crew.x - ship.x) * fx + (crew.z - ship.z) * fz;
+      const off = spec.halfWidth + HOLD_RANGE;
+      ax = ship.x + fx * along + sx * side * off;
+      az = ship.z + fz * along + sz * side * off;
+      want = Math.max(0, Math.min(want, Math.hypot(ax - v.x, az - v.z) * 0.6));
+    }
+    this.steerTo(b, v, ax, az, want);
+    if (b.crew.length >= 2 && b.seen && Math.hypot(crew.x - v.x, crew.z - v.z) <= PATROL_FIRE_RANGE && tick >= b.nextShot) {
+      b.nextShot = tick + Math.round(officerShotCooldown(stars) * SHOT_SLOWDOWN);
+      const from: [number, number, number] = [v.x, WATER_LEVEL + DECK_EYE, v.z];
+      this.police.shoot?.(v.id, b.target, { shooter: v.id, from, to: [crew.x, crew.y, crew.z], target: b.target, head: false }, officerShotDamage(stars), tick);
     }
   }
 

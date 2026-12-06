@@ -34,6 +34,13 @@ describe('static client', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('sends nosniff, same-origin framing and a referrer policy with every file', async () => {
+    const r = await fetch(base + '/plain.js');
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(r.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(r.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+  });
+
   it('serves the web manifest and favicon with their own content types', async () => {
     const manifest = await fetch(base + '/manifest.webmanifest');
     expect(manifest.headers.get('content-type')).toBe('application/manifest+json');

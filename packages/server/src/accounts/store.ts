@@ -20,6 +20,8 @@ export interface Account {
   /** Per-account override of the role's monthly free feature requests (O5); null uses the role's default. */
   freeRequestsPerMonth: number | null;
   createdAt: number;
+  /** Session tokens issued before this (ms) are refused ("sign out everywhere"). Unset or null: none are. */
+  sessionsValidAfter?: number | null;
 }
 
 /** What a session saves. Not saved: position, health, heat, weapons (the room resets them). */
@@ -83,6 +85,8 @@ export interface Store {
    * another save got there first (nothing is written then).
    */
   saveProgress(id: string, progress: Progress, now: number): Promise<number | null>;
+  /** Refuses every session token issued before `at` (ms): signs the account out on every device. */
+  endSessions(id: string, at: number): Promise<void>;
   /** Removes the account, its progress, its username, friends and blocks for good. The audit log keeps only ids. */
   deleteAccount(id: string): Promise<void>;
   /** Every friend and pending request involving `id`, with the other account's username. */
@@ -172,6 +176,11 @@ export class MemoryStore implements Store {
     const version = stored + 1;
     this.saves.set(id, { ...progress, unlocks: [...progress.unlocks].sort(), version });
     return version;
+  }
+
+  async endSessions(id: string, at: number): Promise<void> {
+    const account = this.accounts.get(id);
+    if (account) account.sessionsValidAfter = at;
   }
 
   async deleteAccount(id: string): Promise<void> {
