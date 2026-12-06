@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildLanes, CITY, CITY_WITH_BASE, CROSSING_Z, HIGHWAY_PROFILE, initPhysics, ISLA_BUILDINGS, ISLA_PARKING, ISLA_ROADS, onFarIsland } from '@game/shared';
+import { buildLanes, CITY, isCoastalGun, CITY_WITH_BASE, CROSSING_Z, HIGHWAY_PROFILE, initPhysics, ISLA_BUILDINGS, ISLA_PARKING, ISLA_ROADS, onFarIsland } from '@game/shared';
 import { Room } from './room';
 import { ISLE_CAR_FORGET, ISLE_CARS, TRAFFIC_COUNT } from './traffic';
 import { ISLE_FORGET, ISLE_PEDS, PED_COUNT } from './pedestrians';
@@ -13,8 +13,8 @@ const run = (room: Room, ticks: number, each?: () => void) => {
   }
 };
 
-/** Vehicles standing on a far island (traffic, parked or otherwise). */
-const carsOnIsla = (room: Room) => [...room.sim.vehicles.values()].filter((v) => onFarIsland(CITY, v.x, v.z));
+/** Cars standing on a far island (traffic, parked or otherwise); Turtle Rocks' emplaced guns (#949) are fixtures, not street life. */
+const carsOnIsla = (room: Room) => [...room.sim.vehicles.values()].filter((v) => !isCoastalGun(v) && onFarIsland(CITY, v.x, v.z));
 const islePeds = (room: Room) => room.peds.isleIds([]).map((id) => room.peds.peds.get(id)!);
 
 describe("Isla Larga's street life (#914)", () => {
