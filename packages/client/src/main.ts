@@ -3996,6 +3996,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get seaWarm() { return !haveAssets || seaLife.allWarm; },
     /** Warms sea life up now (tests that count GPU resources), resolving once it's done. */
     warmSea: () => warmSea(),
+    /** Where each sea-life warm-up's time went (load, compile, herd), for the perf soak's log. */
+    get seaWarmTimes() { return seaLife.warmTimes; },
     /** Loads the cash truck guards' bodies onto the GPU (done when the first truck sets out; the soak does it up front). */
     warmGuards: () => warmGuards(),
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
