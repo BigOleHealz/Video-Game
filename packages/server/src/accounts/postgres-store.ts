@@ -64,6 +64,8 @@ export const MIGRATIONS: readonly string[] = [
   FEATURE_REQUESTS_MIGRATION,
   // Character customization: the look, as 16 hex characters (shared/look.ts).
   `alter table progress add column look text`,
+  // Sign out everywhere: session tokens issued before this are refused.
+  `alter table accounts add column sessions_valid_after timestamptz`,
   // O5 Part 2: the public board, votes and reports (docs/FEATURE-REQUESTS.md, FR6).
   FEATURE_BOARD_MIGRATION,
   // O5 Part 2: the automatic build queue, funding and owner toggles (FR7).
@@ -84,6 +86,7 @@ interface AccountRow {
   role: string;
   free_requests_per_month: number | null;
   created_at: Date;
+  sessions_valid_after: Date | null;
 }
 
 const toAccount = (row: AccountRow): Account => ({
@@ -94,6 +97,7 @@ const toAccount = (row: AccountRow): Account => ({
   role: isRole(row.role) ? row.role : 'player',
   freeRequestsPerMonth: row.free_requests_per_month,
   createdAt: row.created_at.getTime(),
+  sessionsValidAfter: row.sessions_valid_after ? row.sessions_valid_after.getTime() : null,
 });
 
 /** A Postgres error code for a unique-index clash. */
@@ -216,6 +220,11 @@ export class PostgresStore implements Store {
       select count(*)::int as n from progress p join accounts a on a.id = p.account_id
       where p.updated_at >= ${new Date(since)} and p.seconds_played >= ${minSeconds} and a.created_at <= ${new Date(createdBefore)}`;
     return row?.n ?? 0;
+  }
+
+  async endSessions(id: string, at: number): Promise<void> {
+    if (!UUID.test(id)) return;
+    await this.sql`update accounts set sessions_valid_after = ${new Date(at)} where id = ${id}`;
   }
 
   async deleteAccount(id: string): Promise<void> {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOOK, PLAYER_BODIES, type Look, type LooksMessage } from '@game/shared';
-import { LOOK_CHANGE_TICKS, Looks } from './looks';
+import { LOOK_CHANGE_TICKS, Looks, MAX_UNLOCK_TRIES } from './looks';
 
 const look = (body: number): Look => ({ ...DEFAULT_LOOK, body });
 
@@ -69,6 +69,19 @@ describe('owner unlock', () => {
     // Player 2 never unlocked: the same body falls back to the default.
     looks.set(2, hidden(HIDDEN), 100);
     expect(looks.get(2)).toEqual(DEFAULT_LOOK);
+  });
+
+  it('stops checking the owner code after a few wrong tries, so it can\u2019t be guessed over a socket', () => {
+    const looks = new Looks();
+    looks.join(1);
+    for (let i = 0; i < MAX_UNLOCK_TRIES; i++) expect(looks.unlock(1, `guess-${i}`, 'open-sesame')).toBe(false);
+    expect(looks.unlock(1, 'open-sesame', 'open-sesame')).toBe(false);
+    // A player who unlocked on their first try keeps it through later sends (a reconnect sends the code again).
+    looks.join(2);
+    expect(looks.unlock(2, 'open-sesame', 'open-sesame')).toBe(true);
+    for (let i = 0; i < 5; i++) looks.unlock(2, 'open-sesame', 'open-sesame');
+    looks.set(2, hidden(HIDDEN), 100);
+    expect(looks.get(2)).toEqual(hidden(HIDDEN));
   });
 
   it('drops the unlock when the player leaves', () => {

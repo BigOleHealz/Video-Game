@@ -1,5 +1,5 @@
 import { lookFromHex, lookToHex, USERNAME_CHANGE_DAYS, type Role } from '@game/shared';
-import type { GoogleIdentity, SessionTokens } from './auth';
+import { MAX_SIGN_IN_DAYS, type GoogleIdentity, type SessionTokens } from './auth';
 import { usernameProblem } from './names';
 import type { Account, Progress, Store } from './store';
 import { signTicket } from './tickets';
@@ -130,7 +130,15 @@ export class AccountService {
     const session = token ? await this.options.sessions.check(token) : null;
     const account = session ? await this.store.account(session.account) : null;
     if (!session || !account) throw new AccountError(401, 'Sign in again');
-    return this.now() - session.issuedAt > DAY_MS ? { account, refreshed: await this.options.sessions.issue(account.id) } : { account };
+    // Signed out everywhere after this token was issued. Tokens carry whole seconds, so compare on seconds.
+    if (account.sessionsValidAfter && session.issuedAt < Math.floor(account.sessionsValidAfter / 1000) * 1000) throw new AccountError(401, 'Sign in again');
+    const refresh = this.now() - session.issuedAt > DAY_MS && this.now() - session.signedInAt < MAX_SIGN_IN_DAYS * DAY_MS;
+    return refresh ? { account, refreshed: await this.options.sessions.issue(account.id, session.signedInAt) } : { account };
+  }
+
+  /** Signs the account out on every device, this one included: every token issued until now is refused. */
+  async signOutEverywhere(account: Account): Promise<void> {
+    await this.store.endSessions(account.id, this.now());
   }
 
   effectiveRole(account: Account): Role {
