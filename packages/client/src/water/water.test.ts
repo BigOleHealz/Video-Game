@@ -109,3 +109,13 @@ describe('water quality', () => {
     expect(PROFILES.medium.water.refraction && PROFILES.high.water.refraction).toBe(true);
   });
 });
+
+describe('far reflections', () => {
+  it('streak taps keep the reflection energy (weights sum to 1)', async () => {
+    const { STREAK_WEIGHTS } = await import('./water');
+    const sum = STREAK_WEIGHTS.reduce((s, w, i) => s + (i === 0 ? w : 2 * w), 0);
+    expect(sum).toBeCloseTo(1, 6);
+    // Each pair further out weighs less: a streak fades towards its ends instead of ghosting a copy.
+    for (let i = 1; i < STREAK_WEIGHTS.length; i++) expect(STREAK_WEIGHTS[i]!).toBeLessThan(STREAK_WEIGHTS[i - 1]!);
+  });
+});
