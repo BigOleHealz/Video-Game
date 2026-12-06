@@ -475,7 +475,7 @@ export class GameAudio {
     this.ambience = { src, gain };
   }
 
-  /** Cross-fades the town's hum and the marsh's insects and frogs as the listener heads out (the marsh loads on the way). */
+  /** Cross-fades the town's hum and the marsh's insects and birds as the listener heads out (the marsh loads on the way). */
   private blendWild(wild: number): void {
     const ctx = this.ctx;
     if (!ctx || !this.bank || !this.master) return;

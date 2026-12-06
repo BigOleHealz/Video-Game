@@ -6201,7 +6201,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       drones: dronesView.sounding(droneNow?.id, droneSignalNow),
       plane: smuggleView.planePose,
       wind: windOf(self),
-      // Out on Sawgrass Island the town's hum gives way to insects and frogs, fading in from 120 m off its coast.
+      // Out on Sawgrass Island the town's hum gives way to insects and birds, fading in from 120 m off its coast.
       wild: Math.min(1, Math.max(0, (gladeInland(target.x, target.z) + 120) / 160)),
       scooter: self?.scooter ? { motor: !!self.motor, speed: Math.hypot(self.vx, self.vz), under: swimDepth(self) > 0.5 } : null,
       jetWings: jetWingSounds,
