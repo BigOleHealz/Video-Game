@@ -1,0 +1,22 @@
+# TEMPORARY (flaky-test-hardening): samples runner speed vs server tick to pick the perf gate's reference runner. Removed before merge.
+name: Perf runner sample
+on:
+  pull_request:
+jobs:
+  sample:
+    if: github.head_ref == 'flaky-test-hardening'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: nproc; grep -m1 "model name" /proc/cpuinfo
+      - run: pnpm perf:server || true
