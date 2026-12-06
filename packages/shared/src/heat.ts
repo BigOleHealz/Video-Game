@@ -35,6 +35,8 @@ export const HEAT_POINTS = {
   truckHit: 3,
   /** Blowing the cash truck's doors: on top of the attack, four stars (roadblocks). */
   truckBreach: 7,
+  /** A warship's shell landing ashore (warship-guns.ts): four stars at once, whatever the heat was. */
+  navalStrike: 10,
 } as const;
 export type Crime = keyof typeof HEAT_POINTS;
 

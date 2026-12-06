@@ -174,6 +174,17 @@ import {
   isHimarsRocket,
   isDestroyer,
   isDestroyerGunner,
+  shipMount,
+  mountAim,
+  mountRay,
+  newPhalanxHeat,
+  phalanxTick,
+  PHALANX,
+  rayMiss,
+  INTERCEPT_RADIUS,
+  INTERCEPT_CHANCE,
+  type PhalanxHeat,
+  type ShipMount,
   destroyerHullDistance,
   floodAfterHit,
   isNavalShell,
@@ -403,6 +414,10 @@ import { Topples, type ToppleSpot } from './topples';
 import { Charges, type ChargePerson } from './charges';
 import { Drones } from './drones';
 import { WarshipWrecks } from './warship-wrecks';
+
+/** A 25 mm round's burst on a boat or aircraft: a fraction of a rocket's power, and of its reach. */
+const CHAIN_GUN_BLAST_POWER = 0.12;
+const CHAIN_GUN_BLAST_REACH = 0.3;
 import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, pastWindows, type Glass } from './glass';
 
 /** How long a sunk car with nobody aboard stays on the seabed before it's cleared (30 Hz ticks): 20 s. */
@@ -748,6 +763,15 @@ export class Combat {
       arms.sights = false;
       arms.lock = null;
       if (!p.down && !flying.wrecked && input.buttons & Buttons.Fire) this.navalGun(id, flying, tick);
+      return;
+    }
+    // At the Phalanx or a 25 mm mount the trigger is that gun (warship-mounts.ts).
+    const mount = flying ? shipMount(flying, p.seat) : null;
+    if (flying && mount) {
+      arms.driveBy = false;
+      arms.sights = false;
+      arms.lock = null;
+      if (!p.down && !flying.wrecked) this.mountFire(id, flying, mount, input, tick, arms);
       return;
     }
     // Flying a wingsuit: both arms are holding the wings out, so no weapon comes out or fires.
@@ -1858,6 +1882,67 @@ export class Combat {
     this.birds?.alarm(m.x, m.z, tick);
   }
 
+  /** Each destroyer's Phalanx barrels' heat, by ship id (warship-mounts.ts). */
+  private readonly phalanxHeat = new Map<number, PhalanxHeat>();
+
+  /**
+   * A destroyer's close-in gun on its gunner's trigger: the Phalanx's stream (one round a tick until its barrels
+   * overheat, along the mount's own aim, and it can burst a rocket crossing it) or a 25 mm's slower, heavier rounds
+   * (where the gunner looks, inside the mount's arc, with a small burst on a boat or aircraft they hit).
+   */
+  private mountFire(id: number, ship: VehicleState, m: ShipMount, input: InputCommand, tick: number, arms: Arms): void {
+    const firing = (input.buttons & Buttons.Fire) !== 0;
+    let ray: Ray;
+    if (m === PHALANX) {
+      let heat = this.phalanxHeat.get(ship.id);
+      if (!heat) this.phalanxHeat.set(ship.id, (heat = newPhalanxHeat()));
+      if (!firing || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) {
+        phalanxTick(heat, false);
+        return;
+      }
+      if (!phalanxTick(heat, true)) return;
+      cool(arms, m.weapon.interval, tick);
+      const [traverse, elevation] = ship.mounts ?? [PHALANX.centre, 0];
+      // A Gatling's spread: a seeded scatter, the same for a given ship and tick.
+      const a = Math.sin(tick * 12.9898 + ship.id * 78.233) * 43758.5453;
+      const b = Math.sin(tick * 39.346 + ship.id * 11.135) * 24634.6345;
+      ray = mountRay(ship, m, traverse! + ((a - Math.floor(a)) * 2 - 1) * 0.004, elevation! + ((b - Math.floor(b)) * 2 - 1) * 0.004);
+    } else {
+      if (!firing || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
+      cool(arms, m.weapon.interval, tick);
+      const aim = mountAim(m, ship.yaw, input.yaw, input.pitch ?? 0);
+      ray = mountRay(ship, m, aim.traverse, aim.elevation);
+    }
+    const round = this.round(id, input, tick, m.weapon, ray, ship.id, true);
+    if (m === PHALANX) this.intercept(ray, Math.min(round.t + 2, m.weapon.range), ship, tick);
+    else this.chainGunBurst(round.shot.to, ship, tick, id);
+  }
+
+  /** Rockets and missiles crossing the Phalanx's stream (not her own shells): each has a chance per round of bursting early. */
+  private intercept(ray: Ray, length: number, ship: VehicleState, tick: number): void {
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i]!;
+      if (r.vehicle === ship.id || this.sim.players.get(r.shooter)?.vehicle === ship.id) continue;
+      const at = rocketAt(r, tick);
+      if (rayMiss(ray, length, at.x, at.y, at.z).miss > INTERCEPT_RADIUS) continue;
+      const roll = Math.sin(r.id * 91.17 + tick * 3.731) * 15731.743;
+      if (roll - Math.floor(roll) >= INTERCEPT_CHANCE) continue;
+      this.rockets.splice(i, 1);
+      this.burst(r, tick, at);
+    }
+  }
+
+  /** A 25 mm round that struck a boat or an aircraft goes off on it: a small burst (bullets otherwise, no building damage). */
+  private chainGunBurst(to: readonly [number, number, number], ship: VehicleState, tick: number, attacker: number): void {
+    for (const v of this.sim.vehicles.values()) {
+      if (v.id === ship.id || v.wrecked || !(isBoat(v) || isAircraft(v))) continue;
+      const reach = (isAircraft(v) ? aircraftSpec(v).halfLength : boatSpec(v).halfLength) + 1.5;
+      if (Math.hypot(v.x - to[0], v.y - to[1], v.z - to[2]) > reach) continue;
+      this.blast(to[0], to[1], to[2], tick, ship.id, attacker, CHAIN_GUN_BLAST_POWER, CHAIN_GUN_BLAST_REACH);
+      return;
+    }
+  }
+
   /** Rounds left in a destroyer's 5-inch drum, and whether it's refilling (the gunner's HUD; null for a ship that hasn't fired). */
   mk45State(ship: number, tick: number): { rounds: number; refill: number } | null {
     const l = this.mk45.get(ship);
@@ -2055,6 +2140,8 @@ export class Combat {
   }
 
   private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
+    // A warship's shell landing ashore brings the police at four stars (heat.ts); one into the open sea doesn't.
+    if (isNavalShell(r.kind) && this.sim.players.has(r.shooter) && this.sim.physics.carGround(at.x, at.z).y > WATER_LEVEL + 0.2) this.onCrime?.(r.shooter, 'navalStrike', tick);
     if (isHimarsRocket(r.kind)) this.himarsBurst(at, tick, this.sim.players.has(r.shooter) ? r.shooter : 0);
     else this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isNavalShell(r.kind) ? SHELL_POWER * NAVAL_SHELL_POWER_SCALE : isMortar(r.kind) ? MORTAR_POWER : 1);
   }

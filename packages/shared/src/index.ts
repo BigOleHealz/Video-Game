@@ -157,3 +157,4 @@ export * from './whale-shark';
 export * from './warship';
 export * from './warship-guns';
 export * from './warship-damage';
+export * from './warship-mounts';

@@ -23,10 +23,16 @@ const lift = (p: readonly [number, number, number]): [number, number, number] =>
 /** The destroyer's Mk 45: the gunhouse on its traverse, and the barrel on its trunnions (warship-guns.ts). */
 export const MK45_MOUNT_PART = 'mk45';
 export const MK45_BARREL_PART = 'mk45-barrel';
+export const PHALANX_PART = 'phalanx';
+/** The Phalanx's base on the hangar roof (hull frame), and the traverse its model was built at (its barrels aft). */
+const PHALANX_BASE: readonly [number, number, number] = [0.45, 10.2, 27.4];
+export const PHALANX_MODEL_TRAVERSE = Math.PI;
 export const DESTROYER_PARTS: readonly CarvedPart[] = [
   // The barrel first: its root sits inside the gunhouse's box.
   { name: MK45_BARREL_PART, parent: MK45_MOUNT_PART, min: [-0.75, 9.0 + KEEL, -53.6], max: [0.05, 10.8 + KEEL, -47.8], pivot: lift(MK45_TRUNNION) },
   { name: MK45_MOUNT_PART, min: [-2.0, 7.25 + KEEL, -48.1], max: [1.3, 10.6 + KEEL, -44.0], pivot: lift(MK45_MOUNT) },
+  // The Phalanx on the hangar roof, whole (its own material in the model), turning on its base.
+  { name: PHALANX_PART, min: [-0.75, 10.1 + KEEL, 26.1], max: [1.65, 13.9 + KEEL, 30.0], pivot: lift(PHALANX_BASE) },
 ];
 
 const inside = (p: THREE.Vector3, part: CarvedPart): boolean =>
@@ -133,10 +139,11 @@ export function carveParts(root: THREE.Object3D, parts: readonly CarvedPart[]): 
 export interface ShipParts {
   mount: THREE.Object3D | null;
   barrel: THREE.Object3D | null;
+  phalanx: THREE.Object3D | null;
 }
 
 export function shipParts(clone: THREE.Object3D): ShipParts {
-  return { mount: clone.getObjectByName(MK45_MOUNT_PART) ?? null, barrel: clone.getObjectByName(MK45_BARREL_PART) ?? null };
+  return { mount: clone.getObjectByName(MK45_MOUNT_PART) ?? null, barrel: clone.getObjectByName(MK45_BARREL_PART) ?? null, phalanx: clone.getObjectByName(PHALANX_PART) ?? null };
 }
 
 /** A fire on her deck: metres aft of her middle (negative forward), across from the centreline, and how hard it burns. */

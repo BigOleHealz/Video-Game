@@ -75,3 +75,4 @@ export const SHIP_ORBIT_LIFT = 16;
 
 /** At the destroyer's 5-inch, the orbit's point rides this far over the gun mount's deck (m). */
 export const NAVAL_EYE = 5;
+
