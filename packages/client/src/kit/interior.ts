@@ -156,6 +156,8 @@ export interface Modelled {
   chairs: boolean;
   tills: boolean;
   pool: boolean;
+  /** The gun store's long guns on its wall and the guns in its display cases (real weapon models, not tiers that keep boxes). */
+  guns?: boolean;
   /** Low tier: lean foliage (the lobby plant wall in two-triangle leaves, about a fifth of the triangles). */
   lean?: boolean;
 }
@@ -222,6 +224,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const chairs = modelled.chairs && !!venue;
     const tills = modelled.tills && !!venue;
     const pool = modelled.pool && !!venue;
+    const guns = modelled.guns === true && !!venue;
     plan.furniture.forEach((f, i) => {
       if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
       if (pool && f.storey === 0 && f.kind === 'pool-table') return;
@@ -230,7 +233,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
       const split: Split = {};
       if (f.kind === 'lining') split.patches = wallPatches(f, mine);
       if (f.kind === 'string-lights') split.ceiling = (x, z) => ceilingOver(mine, f.storey, x, z);
-      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split, modelled.lean === true);
+      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split, modelled.lean === true, guns && f.storey === 0);
     });
   }
   return soup.build();
@@ -430,7 +433,7 @@ interface Split {
   ceiling?: (x: number, z: number) => number;
 }
 
-function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false, split: Split = {}, lean = false): void {
+function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false, split: Split = {}, lean = false, guns = false): void {
   const fr = new Frame(f.x, f.y, f.z, f.yaw);
   const [w, d, h] = [f.w / 2, f.d / 2, f.h];
   const tint = lin(f.tint);
@@ -979,7 +982,8 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       box('paint', -w, h - 0.3, d - 0.32, w, h, d - 0.2, lin(0x9a2a22), 'ny');
       const gun = lin(0x1d1e20);
       const stock = lin(0x5a3a22);
-      for (const y of [1.25, 1.8]) {
+      // With the weapon models (venue-props.ts) the long guns on the wall are real ones; the pistol boxes stay.
+      for (const y of guns ? [] : [1.25, 1.8]) {
         for (let x = -w + 0.25; x < w - 0.2; x += 0.32) {
           const wood = rng.next() < 0.4;
           box('paint', x - 0.03, y - 0.42, d - 0.3, x + 0.03, y - 0.1, d - 0.25, wood ? stock : gun, 'nzny');
@@ -996,7 +1000,7 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       const frame = lin(0x2f3336);
       for (const sz of [-1, 1]) box('paint', -w, h - 0.03, sz > 0 ? d - 0.025 : -d, w, h, sz > 0 ? d : -d + 0.025, frame);
       for (const sx of [-1, 1]) box('paint', sx > 0 ? w - 0.025 : -w, 0.7, -d, sx > 0 ? w : -w + 0.025, h, d, frame, 'ny');
-      for (let x = -w + 0.25; x < w - 0.2; x += 0.35) box('paint', x - 0.09, 0.72, -0.1, x + 0.09, 0.75, 0.04, lin(0x1d1e20), 'ny');
+      if (!guns) for (let x = -w + 0.25; x < w - 0.2; x += 0.35) box('paint', x - 0.09, 0.72, -0.1, x + 0.09, 0.75, 0.04, lin(0x1d1e20), 'ny');
       break;
     }
     case 'range-booth': {

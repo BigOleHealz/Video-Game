@@ -339,6 +339,9 @@ export class MergeBuilder {
   }
 }
 
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+
 export interface Placement {
   x: number;
   y?: number;
@@ -349,6 +352,8 @@ export interface Placement {
   scale?: number;
   /** Stretch along the model's own x and z (before the yaw), height unchanged: a longer, wider table at the same height. */
   stretch?: { x: number; z: number };
+  /** Turn about the fitted model's own x axis (before the yaw), radians: a gun laid on its side in a display case. */
+  roll?: number;
 }
 
 /**
@@ -386,7 +391,9 @@ export async function instanceModel(
     const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, placements.length);
     placements.forEach((p, i) => {
       const s = p.scale ?? 1;
-      place.compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw ?? 0), new THREE.Vector3(s * (p.stretch?.x ?? 1), s, s * (p.stretch?.z ?? 1)));
+      const turn = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, p.yaw ?? 0);
+      if (p.roll) turn.multiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, p.roll));
+      place.compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), turn, new THREE.Vector3(s * (p.stretch?.x ?? 1), s, s * (p.stretch?.z ?? 1)));
       tmp.copy(place).multiply(base).multiply(mesh.matrixWorld);
       inst.setMatrixAt(i, tmp);
     });
