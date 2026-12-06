@@ -6,7 +6,7 @@ const prices = [{ tier: 'small' as const, priceCents: 500 }, { tier: 'medium' as
 
 const request = (over: Partial<FrPlayerView>): FrPlayerView => ({
   id: 'r1', number: 1, title: 'Jukebox', body: 'A jukebox in the bar that plays radio stations', location: '', status: 'review',
-  summary: null, tier: null, priceCents: null, free: false, rejectReason: null, refunded: false, paid: false, createdAt: 0, updatedAt: 0, ...over,
+  summary: null, tier: null, priceCents: null, free: false, rejectReason: null, refunded: false, paid: false, votes: 0, createdAt: 0, updatedAt: 0, ...over,
 });
 
 describe('feature request panel text', () => {
@@ -25,5 +25,7 @@ describe('feature request panel text', () => {
     expect(statusDetail(request({ status: 'failed', refunded: true }), true)).toMatch(/refunded/);
     expect(statusDetail(request({ status: 'failed' }), true)).not.toMatch(/refunded/);
     expect(statusDetail(request({ status: 'rejected', rejectReason: 'Real brand' }), true)).toBe('');
+    expect(statusDetail(request({ status: 'voting', votes: 1 }), true)).toMatch(/^On the feature board with 1 vote\./);
+    expect(statusDetail(request({ status: 'closed', votes: 3 }), true)).toMatch(/closed with 3 votes/);
   });
 });

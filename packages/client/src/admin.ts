@@ -1,5 +1,6 @@
 import {
-  FR_SPEC_MAX, FR_STATUS_LABEL, FR_TIERS, frPrice, isFrTier, type FrAdminList, type FrAdminView, type FrStatus, type FrTier,
+  FR_PUBLIC_SUMMARY_MAX, FR_PUBLIC_TITLE_MAX, FR_SPEC_MAX, FR_STATUS_LABEL, FR_TIERS, frPrice, isFrTier, type FrAdminList, type FrAdminView, type FrStatus,
+  type FrTier, type FrVoter,
 } from '@game/shared';
 import { serverOrigin } from './server-origin';
 
@@ -45,10 +46,16 @@ const CSS = `.adm{max-width:960px;margin:0 auto;padding:24px 16px 48px}
 .adm details{margin-top:10px;font-size:13px;opacity:.85}
 .adm a{color:#ffd27a}
 .adm-empty{opacity:.65}
-.adm-gate{max-width:480px;margin:80px auto;padding:0 16px;text-align:center}`;
+.adm-gate{max-width:480px;margin:80px auto;padding:0 16px;text-align:center}
+.adm-pub{display:grid;gap:6px;margin:10px 0 0}
+.adm-pub input{width:100%;box-sizing:border-box}
+.adm-pub textarea{min-height:70px;font:14px/1.45 system-ui,sans-serif}
+.adm-voters{font-size:13px}
+.adm-voters li.new{color:#ffb3a8}`;
 
 const TABS: { label: string; statuses: FrStatus[] | null }[] = [
   { label: 'Review', statuses: ['review', 'submitted', 'triaging'] },
+  { label: 'Board', statuses: ['voting'] },
   { label: 'Awaiting payment', statuses: ['awaiting_payment'] },
   { label: 'Building', statuses: ['queued', 'building'] },
   { label: 'Built', statuses: ['built'] },
@@ -66,7 +73,7 @@ const token = (): string | null => {
   try { return localStorage.getItem('session-token'); } catch { return null; }
 };
 
-async function api<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function api<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${serverOrigin()}${path}`, {
     method,
     cache: 'no-store',
@@ -88,7 +95,10 @@ function main(): void {
   let data: FrAdminList | null = null;
   const msgs = new Map<string, { text: string; kind: 'ok' | 'bad' }>();
   /** Unsaved edits per request, so a refresh doesn't wipe what the owner is typing. */
-  const edits = new Map<string, { spec: string; tier: FrTier; price: string; reason: string; pr: string }>();
+  const edits = new Map<string, { spec: string; tier: FrTier; price: string; reason: string; pr: string; pubTitle: string; pubSummary: string }>();
+  /** Voters loaded for a request's open "Voters" list. */
+  const voters = new Map<string, FrVoter[] | string>();
+  const openVoters = new Set<string>();
 
   const gate = (text: string): void => {
     host.replaceChildren(el('div', { className: 'adm-gate' }, el('h1', { textContent: 'Feature requests' }), el('p', { textContent: text }), el('p', {}, el('a', { href: '/', textContent: 'Go to the home screen' }))));
@@ -106,10 +116,13 @@ function main(): void {
   };
 
   const card = (r: FrAdminView, owner: boolean): HTMLElement => {
-    const e = edits.get(r.id) ?? { spec: r.spec ?? r.triage?.spec ?? '', tier: r.tier ?? r.triage?.tier ?? 'small', price: r.priceCents !== null ? String(r.priceCents / 100) : '', reason: '', pr: '' };
+    const e = edits.get(r.id) ?? { spec: r.spec ?? r.triage?.spec ?? '', tier: r.tier ?? r.triage?.tier ?? 'small', price: r.priceCents !== null ? String(r.priceCents / 100) : '', reason: '', pr: '', pubTitle: r.publicTitle ?? r.triage?.publicTitle ?? '', pubSummary: r.publicSummary ?? r.triage?.publicSummary ?? '' };
     edits.set(r.id, e);
     const verdict = r.triage ? el('span', { className: `adm-pill ${r.triage.verdict === 'ok' ? 'ok' : 'warn'}`, textContent: `triage: ${r.triage.verdict}` }) : el('span', { className: 'adm-pill', textContent: 'no triage' });
-    const top = el('div', { className: 'adm-top' }, el('h2', { textContent: `#${r.number} ${r.title}` }), el('span', {}, verdict, ' ', el('span', { className: 'adm-pill', textContent: FR_STATUS_LABEL[r.status] })));
+    const pills = el('span', {}, verdict, ' ', el('span', { className: 'adm-pill', textContent: FR_STATUS_LABEL[r.status] }));
+    if (r.votes || r.status === 'voting') pills.append(' ', el('span', { className: 'adm-pill ok adm-votes', textContent: `${r.votes} ${r.votes === 1 ? 'vote' : 'votes'}` }));
+    if (r.reports) pills.append(' ', el('span', { className: 'adm-pill warn', textContent: `${r.reports} ${r.reports === 1 ? 'report' : 'reports'}` }));
+    const top = el('div', { className: 'adm-top' }, el('h2', { textContent: `#${r.number} ${r.title}` }), pills);
     const who = r.account.username
       ? `${r.account.username} · ${r.account.role ?? 'player'} · account ${r.account.createdAt ? days(r.account.createdAt) : '?'} old · ${r.account.requests} requests, ${r.account.rejected} rejected · sent ${when(r.createdAt)}`
       : `deleted account · sent ${when(r.createdAt)}`;
@@ -122,7 +135,7 @@ function main(): void {
       if (r.triage.riskNotes.length) left.append(el('h3', { textContent: 'Risk notes' }), el('ul', { className: 'adm-risk' }, ...r.triage.riskNotes.map((x) => el('li', { textContent: x }))));
     }
     const right = el('div', {});
-    const editable = r.status === 'review';
+    const editable = r.status === 'review' || r.status === 'voting';
     const spec = el('textarea', { value: e.spec, maxLength: FR_SPEC_MAX, readOnly: !editable, className: 'adm-spec' });
     spec.addEventListener('input', () => { e.spec = spec.value; });
     right.append(el('h3', { textContent: editable ? 'Spec for the build (edit before approving)' : 'Approved spec' }), spec);
@@ -145,11 +158,28 @@ function main(): void {
     if (r.prNumber) links.append(r.prUrl ? el('a', { href: r.prUrl, target: '_blank', rel: 'noopener', textContent: `PR #${r.prNumber}` }) : el('span', { textContent: `PR #${r.prNumber}` }));
     if (r.buildUrl) links.append(el('a', { href: r.buildUrl, target: '_blank', rel: 'noopener', textContent: 'Build runs' }));
     if (links.childElementCount) right.append(links);
+    if (r.status === 'voting') {
+      right.append(el('h3', { textContent: 'On the board as' }), el('p', { className: 'adm-raw', textContent: `${r.publicTitle ?? ''}\n\n${r.publicSummary ?? ''}` }));
+      if (r.votingClosesAt) right.append(el('p', { className: 'adm-raw-note', textContent: `Voting closes ${when(r.votingClosesAt)}` }));
+    } else if (r.status === 'review' && data?.board && owner) {
+      const t = el('input', { type: 'text', maxLength: FR_PUBLIC_TITLE_MAX, value: e.pubTitle, placeholder: 'Public title', className: 'adm-pub-title' });
+      t.addEventListener('input', () => { e.pubTitle = t.value; });
+      const sm = el('textarea', { maxLength: FR_PUBLIC_SUMMARY_MAX, value: e.pubSummary, placeholder: 'Public summary (players see this, never the request)', className: 'adm-pub-summary' });
+      sm.addEventListener('input', () => { e.pubSummary = sm.value; });
+      const open = el('button', { type: 'button', className: 'go adm-open-voting', textContent: 'Open for voting' });
+      open.addEventListener('click', () => act(r, 'open-voting', { publicTitle: e.pubTitle, publicSummary: e.pubSummary }, 'On the board'));
+      right.append(el('h3', { textContent: 'Public board text' }), el('div', { className: 'adm-pub' }, t, sm, el('div', {}, open)));
+    }
 
     const reason = el('input', { type: 'text', placeholder: 'Reason the player will see', value: e.reason, className: 'reason adm-reason' });
     reason.addEventListener('input', () => { e.reason = reason.value; });
     const row = el('div', { className: 'adm-row' });
-    if (['review', 'submitted', 'triaging', 'awaiting_payment'].includes(r.status)) {
+    if (r.status === 'voting') {
+      const hide = el('button', { type: 'button', className: 'adm-hide', textContent: 'Hide from board' });
+      hide.addEventListener('click', () => act(r, 'hide', { reason: e.reason }, 'Hidden: back in review'));
+      row.append(hide);
+    }
+    if (['review', 'submitted', 'triaging', 'voting', 'awaiting_payment'].includes(r.status)) {
       const reject = el('button', { type: 'button', className: 'no adm-reject', textContent: 'Reject' });
       reject.addEventListener('click', () => act(r, 'reject', { reason: e.reason }, 'Rejected'));
       row.append(reason, reject);
@@ -184,7 +214,29 @@ function main(): void {
     node.dataset.id = r.id;
     if (row.childElementCount) node.append(row);
     node.append(el('div', { className: `adm-msg ${m?.kind ?? ''}`, textContent: m?.text ?? '' }), log);
+    if (r.votes > 0) node.append(voterList(r));
     return node;
+  };
+
+  /** Who voted, with account age and play time; accounts under 14 days old stand out (a cluster of them is suspicious). */
+  const voterList = (r: FrAdminView): HTMLElement => {
+    const d = el('details', { className: 'adm-voters' }, el('summary', { textContent: `Voters (${r.votes})` }));
+    d.open = openVoters.has(r.id);
+    const got = voters.get(r.id);
+    if (typeof got === 'string') d.append(el('p', { textContent: got }));
+    else if (got) d.append(el('ul', {}, ...got.map((v) => el('li', {
+      className: v.createdAt !== null && Date.now() - v.createdAt < 14 * 86_400_000 ? 'new' : '',
+      textContent: `${v.username ?? 'deleted account'} · account ${v.createdAt ? days(v.createdAt) : '?'} old · ${Math.floor(v.secondsPlayed / 3600)} h ${Math.floor((v.secondsPlayed % 3600) / 60)} min played · voted ${when(v.votedAt)}${v.voided ? ' · voided' : ''}`,
+    }))));
+    d.addEventListener('toggle', () => {
+      // Closing forgets the list, so opening it again fetches fresh votes; a redraw re-opening it doesn't refetch.
+      if (!d.open) { openVoters.delete(r.id); voters.delete(r.id); return; }
+      openVoters.add(r.id);
+      if (voters.has(r.id)) return;
+      voters.set(r.id, 'Loading…');
+      api<{ voters: FrVoter[] }>('GET', `/api/fr/admin/votes/${r.id}`).then((x) => { voters.set(r.id, x.voters); render(); }, (error: Error) => { voters.set(r.id, error.message); render(); });
+    });
+    return d;
   };
 
   const roles = (): HTMLElement => {
@@ -205,6 +257,8 @@ function main(): void {
     if (!data) return;
     const statuses = TABS[tab]!.statuses;
     const shown = data.requests.filter((r) => !statuses || statuses.includes(r.status));
+    // The board ranks the owner's queue: most votes first.
+    if (statuses?.includes('voting')) shown.sort((a, b) => b.votes - a.votes || a.createdAt - b.createdAt);
     const bar = el('div', { className: 'adm-bar' }, ...TABS.map((t, i) => {
       const count = data!.requests.filter((r) => !t.statuses || t.statuses.includes(r.status)).length;
       const b = el('button', { type: 'button', textContent: `${t.label} (${count})` });

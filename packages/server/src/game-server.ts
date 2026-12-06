@@ -520,10 +520,10 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   };
 
   const accountRoutes = createAccountRoutes(service ?? null, cors);
-  const featureRoutes = options.featureRequests && service ? createFeatureRequestRoutes(options.featureRequests, service, cors, options.allowedOrigins ?? []) : null;
+  const addressOf = (req: IncomingMessage): string => clientAddress(req, options.trustProxyHops);
+  const featureRoutes = options.featureRequests && service ? createFeatureRequestRoutes(options.featureRequests, service, cors, options.allowedOrigins ?? [], addressOf) : null;
   options.featureRequests?.start();
   const gate = createAccessGate(options.accessCode);
-  const addressOf = (req: IncomingMessage): string => clientAddress(req, options.trustProxyHops);
   const perAddress = new AddressCounter(options.socketsPerAddress ?? Number.POSITIVE_INFINITY);
   const limited = (req: IncomingMessage, address: string): boolean => req.headers['x-forwarded-for'] !== undefined || !LOOPBACK.has(address);
   /**
