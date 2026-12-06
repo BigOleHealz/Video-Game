@@ -126,7 +126,7 @@ export const SOUNDS: Record<string, SoundSource> = {
   'step/concrete': { files: n('footsteps', 'concrete', 8) },
   'amb/neighborhood': { files: ['ambience/neighborhood'] },
   /** Sawgrass Island by day (kvgarlic's swamp soundscape, CC0): insects, songbirds and a woodpecker, in place of the town's hum out on the marsh. Fetched on the way there. */
-  'amb/marsh': { files: ['ambience/marsh-day'], gain: 2 },
+  'amb/marsh': { files: ['ambience/marsh-day'], gain: 3.5 },
   fire: { files: ['ambience/fire'], gain: 3 },
   /** The police helicopter's main rotor, a seamless loop. */
   rotor: { files: ['vehicles/rotor'], gain: 1.4 },
