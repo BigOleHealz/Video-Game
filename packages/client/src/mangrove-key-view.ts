@@ -22,7 +22,7 @@ export const MANGROVE_MODEL = 'cays/red-mangrove';
 export const MANGROVE_CROWN_MODEL = 'cays/red-mangrove-crown';
 
 /** Bark LOD0 and the crown within `near` (m); bark LOD1 and the crown within `mid`; past it the far cards. */
-export const MANGROVE_LOD = { low: { near: 14, mid: 34 }, medium: { near: 22, mid: 44 }, high: { near: 40, mid: 90 } } as const;
+export const MANGROVE_LOD = { low: { near: 10, mid: 32 }, medium: { near: 22, mid: 44 }, high: { near: 40, mid: 90 } } as const;
 
 /** Each tree is drawn a little wider and lower than the model (a fringe mangrove's crown spreads over the water). */
 const SPREAD = { across: 1.08, up: 0.9 } as const;
@@ -93,17 +93,21 @@ export function barkMaterial(src: THREE.MeshStandardMaterial | undefined): THREE
     // Mud up the last stretch into the ground, wet and darker at the very foot (the roots' vertex colour: 1 clean,
     // 0.3 at the mud; tools/assets/src/mangrove-roots.ts).
     const mud = float(1).sub(attribute<'vec3'>('color', 'vec3').x).div(0.7).clamp(0, 1);
-    bark = mix(bark, vec3(0.075, 0.062, 0.05), mud.mul(0.85));
-    rough = mix(rough, float(0.62), mud) as F;
+    // (Matte: glossy, the dark mud mirrors the sky and reads pale grey.)
+    bark = mix(bark, vec3(0.05, 0.038, 0.026), mud.mul(0.8));
+    rough = mix(rough, float(0.95), mud) as F;
+    // Under the canopy and down among the roots the open sky's fill doesn't reach (it lit the feet a pale sky-grey).
+    m.aoNode = mix(float(0.75), float(0.4), mud);
     // Barnacles and oyster spat: pale crusted specks in a band just over the tide line.
     const band = smoothstep(WATER_LEVEL - 0.1, WATER_LEVEL + 0.08, y).mul(smoothstep(WATER_LEVEL + 0.55, WATER_LEVEL + 0.2, y));
-    const speck = smoothstep(0.18, 0.42, mx_noise_float(positionWorld.mul(34)));
-    bark = mix(bark, vec3(0.42, 0.4, 0.36), band.mul(speck).mul(0.85));
+    const speck = smoothstep(0.3, 0.55, mx_noise_float(positionWorld.mul(34)));
+    bark = mix(bark, vec3(0.3, 0.28, 0.25), band.mul(speck).mul(0.6));
   }
   // Wet, algae-dark below the tide line, a muddy stain fading out above it.
   const tide = smoothstep(WATER_LEVEL + 0.55, WATER_LEVEL + 0.05, y);
   m.colorNode = mix(bark, bark.mul(vec3(0.3, 0.32, 0.24)), tide);
   m.roughnessNode = mix(rough, float(0.4), tide);
+  if (!roots) m.aoNode = float(0.85);
   m.name = roots ? 'mangrove-roots' : 'mangrove-bark';
   return m;
 }
@@ -382,10 +386,12 @@ export function seedlingGeometry(seed = 0x7a3c): THREE.BufferGeometry {
 function pneumatophoreMaterial(): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   const up = uv().y;
-  const col = mix(vec3(0.045, 0.036, 0.025), vec3(0.15, 0.13, 0.1), smoothstep(0.15, 0.9, up));
+  const col = mix(vec3(0.04, 0.03, 0.02), vec3(0.11, 0.085, 0.058), smoothstep(0.15, 0.9, up));
+  // Knee-high among the roots, the open sky's fill barely reaches.
+  m.aoNode = mix(float(0.4), float(0.8), up);
   const tide = smoothstep(WATER_LEVEL + 0.35, WATER_LEVEL + 0.02, positionWorld.y);
   m.colorNode = mix(col, col.mul(vec3(0.4, 0.42, 0.3)), tide);
-  m.roughnessNode = mix(float(0.6), float(0.95), up);
+  m.roughnessNode = float(0.95);
   m.name = 'mangrove-pneumatophores';
   return m;
 }
@@ -396,7 +402,8 @@ function seedlingMaterial(): THREE.MeshStandardNodeMaterial {
   const stem = mix(vec3(0.05, 0.035, 0.02), vec3(0.11, 0.12, 0.04), smoothstep(0.1, 0.8, uv().y));
   const leaf = mix(vec3(0.022, 0.06, 0.018), vec3(0.045, 0.1, 0.028), uv().y);
   m.colorNode = mix(stem, leaf, uv().x);
-  m.roughnessNode = mix(float(0.75), float(0.38), uv().x);
+  m.roughnessNode = mix(float(0.75), float(0.55), uv().x);
+  m.aoNode = float(0.7);
   m.name = 'mangrove-seedlings';
   return m;
 }
