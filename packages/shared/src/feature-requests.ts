@@ -9,6 +9,7 @@ export const FR_STATUSES = [
   'triaging',
   'review',
   'voting',
+  'pending_veto',
   'closed',
   'rejected',
   'awaiting_payment',
@@ -57,6 +58,7 @@ export const FR_STATUS_LABEL: Readonly<Record<FrStatus, string>> = {
   triaging: 'Being read',
   review: 'Waiting for review',
   voting: 'On the board',
+  pending_veto: 'Won the vote: starting soon',
   closed: 'Closed (not enough votes)',
   rejected: 'Not accepted',
   awaiting_payment: 'Approved: ready to pay',
@@ -159,6 +161,35 @@ export interface FrAdminView extends FrPlayerView {
   votes: number;
   reports: number;
   votingClosesAt: number | null;
+  funding: FrFunding | null;
+  /** Built from the triage spec without the owner approving it (FR7). */
+  auto: boolean;
+  vetoUntil: number | null;
+  thresholdMetAt: number | null;
+  specCheck: FrSpecCheck | null;
+}
+
+/** The independent spec check's verdict on an automatic build's spec (FR7). It never sees the player's words. */
+export interface FrSpecCheck {
+  verdict: 'pass' | 'fail';
+  reasons: string[];
+  model: string;
+  costCents: number;
+}
+
+/** The automatic queue as the owner sees it (FR7). */
+export interface FrAutoStatus {
+  /** FR_AUTO_BUILD on the server. */
+  enabled: boolean;
+  /** The owner's pause toggle (stored, works without a redeploy). */
+  paused: boolean;
+  threshold: number;
+  activeVoters: number;
+  communityBudgetCents: number;
+  communitySpentCents: number;
+  autoBuildsThisWeek: number;
+  autoBuildsPerWeek: number;
+  vetoHours: number;
 }
 
 export interface FrAdminList {
@@ -172,6 +203,7 @@ export interface FrAdminList {
   owner: boolean;
   /** Whether the public board is on. */
   board: boolean;
+  auto: FrAutoStatus | null;
 }
 
 /** Longest public title and summary on the board. */
@@ -207,7 +239,16 @@ export interface FrBoardItem {
   /** When it went on the board and when voting closes (ms since the epoch). */
   openedAt: number | null;
   closesAt: number | null;
+  /** How it's paid for once it wins (FR7): a sponsor paid, the community budget, or null (not yet). */
+  funding: FrFunding | null;
+  /** While it waits out the owner's veto window: when the build may start. */
+  vetoUntil: number | null;
+  /** What a single sponsor would pay to fund it now, or null when sponsoring isn't open. */
+  sponsorCents: number | null;
 }
+
+/** Who pays for a request's build (docs/FEATURE-REQUESTS.md, Part 2 "Who pays"). */
+export type FrFunding = 'sponsor' | 'community' | 'pledge' | 'free';
 
 /** GET /api/fr/board. */
 export interface FrBoard {
@@ -220,6 +261,8 @@ export interface FrBoard {
   votesLeft: number;
   votesPerAccount: number;
   signedIn: boolean;
+  /** Votes a request needs to build automatically, or null when automatic builds are off (votes only rank). */
+  threshold: number | null;
 }
 
 /** One voter on a request (owner page). */
@@ -230,6 +273,28 @@ export interface FrVoter {
   secondsPlayed: number;
   votedAt: number;
   voided: boolean;
+}
+
+/** What an inbox message is about (FR8). */
+export const FR_INBOX_KINDS = ['on_board', 'threshold_met', 'vetoed', 'building', 'ready', 'shipped', 'failed', 'closed', 'rejected'] as const;
+export type FrInboxKind = (typeof FR_INBOX_KINDS)[number];
+
+/** One inbox message (GET /api/fr/inbox): written by the server from the request's state, never from player text. */
+export interface FrInboxItem {
+  id: number;
+  requestId: string;
+  number: number;
+  kind: FrInboxKind;
+  text: string;
+  at: number;
+  read: boolean;
+  /** The player sent this request (open it in their own requests, not on the board). */
+  mine: boolean;
+}
+
+export interface FrInbox {
+  items: FrInboxItem[];
+  unread: number;
 }
 
 /** The first paragraph of a spec, for the player's view. */

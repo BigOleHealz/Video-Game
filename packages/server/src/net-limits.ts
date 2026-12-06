@@ -66,6 +66,11 @@ export class MessageBudget {
     this.tokens -= 1;
     return true;
   }
+
+  /** Whether the bank has refilled to `burst` by `now`. */
+  full(now: number): boolean {
+    return this.tokens + ((now - this.last) / 1000) * this.rate >= this.burst;
+  }
 }
 
 /** Messages a second per socket, and the burst banked. About three times what the client sends. */
@@ -75,3 +80,43 @@ export const MESSAGE_BURST = 300;
 export const DEFAULT_SOCKETS_PER_ADDRESS = 8;
 /** Bytes queued to a socket that isn't reading before it is cut off (a snapshot is a few KB; the client skips sends past 256 KB). */
 export const MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
+
+/**
+ * A `MessageBudget` per address, for the HTTP API: each address may make `rate` requests a second, banked up to
+ * `burst`. Addresses whose bank has refilled are forgotten once the table grows past `maxTracked`, so a stream of
+ * one-off addresses can't grow it without bound.
+ */
+export class AddressBudget {
+  private readonly budgets = new Map<string, MessageBudget>();
+
+  constructor(private readonly rate: number, private readonly burst: number, private readonly maxTracked = 10_000) {}
+
+  /** Spends one request for `address`; false once its bank is empty. */
+  spend(address: string, now: number): boolean {
+    let budget = this.budgets.get(address);
+    if (!budget) {
+      if (this.budgets.size >= this.maxTracked) this.prune(now);
+      // Still full after pruning: every tracked address is mid-burst. Drop the oldest rather than grow.
+      if (this.budgets.size >= this.maxTracked) this.budgets.delete(this.budgets.keys().next().value!);
+      budget = new MessageBudget(this.rate, this.burst, now);
+      this.budgets.set(address, budget);
+    }
+    return budget.spend(now);
+  }
+
+  /** Forgets addresses whose bank is full again (they'd start a fresh one with the same allowance). */
+  prune(now: number): void {
+    for (const [address, budget] of this.budgets) if (budget.full(now)) this.budgets.delete(address);
+  }
+
+  get size(): number {
+    return this.budgets.size;
+  }
+}
+
+/**
+ * HTTP API requests a second per address, and the burst banked. The home screen polls rooms and friends every few
+ * seconds and a sign-in is a handful of calls, so a household of players behind one address stays far under it.
+ */
+export const API_RATE = 5;
+export const API_BURST = 60;

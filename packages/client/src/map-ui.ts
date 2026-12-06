@@ -1,6 +1,6 @@
-import { CHANNEL, mapPois, mapRoadGraph, routeTo, type BlockLayout, type MapPoi, type Route } from '@game/shared';
+import { CHANNEL, POCKET_ZONE, mapPois, mapRoadGraph, routeTo, type BlockLayout, type MapPoi, type Route } from '@game/shared';
 import { bakeMap, disposeBake, MAP_COLOURS, type BakedMap } from './map-bake';
-import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapRadius, poiStyle, screenToWorld, worldToScreen, zoomAt, type MapView } from './map-math';
+import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapShown, minimapRadius, poiStyle, screenToWorld, worldToScreen, zoomAt, type MapView } from './map-math';
 
 const CSS = `
 .mm{position:fixed;left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 12px);z-index:11;font:600 11px system-ui,sans-serif;color:#fff;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35);transition:opacity .2s;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
@@ -404,9 +404,8 @@ export class MapUi {
   update(frame: MapFrame | null, dt: number): void {
     this.frame = frame;
     const f = frame;
-    // Indoors (the casino, the bank and tower rooms sit off the map) there is nothing to draw.
-    const b = this.layout.bounds;
-    const inside = !!f && f.x > b.west - 6 && f.x < b.east + 6 && f.z > b.north - 6 && f.z < b.south + 6;
+    // In the pocket rooms (the casino and the towers' floors stand off the map) there is nothing to draw.
+    const inside = !!f && minimapShown(f.x, f.z, POCKET_ZONE);
     this.mini.classList.toggle('off', !inside);
     if (f) this.speed = f.speed;
 

@@ -12,6 +12,8 @@ export interface BuildJob {
   timeoutMinutes: number;
   /** For the PR's credit line. */
   username: string | null;
+  /** Built from the triage spec after a community vote, without the owner approving it (FR7): the prompt and PR say so. */
+  auto?: boolean;
 }
 
 /** What a finished build reported (the signed callback, or the fake's timer). */

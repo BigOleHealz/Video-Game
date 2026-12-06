@@ -19,6 +19,21 @@ export interface PedStyle {
 /** Where the person is when first drawn: under a roof (no sunglasses or hats), on the beach front, or on the street. */
 export type PedSetting = 'indoors' | 'beach' | 'street';
 
+/**
+ * Someone at work: bank tellers, the manager and shop clerks are `staff` (office or work clothes: a suit on a suited
+ * scan, else a plain shirt over dark trousers, never a hat or sunglasses).
+ */
+export type PedRole = 'staff';
+
+/** Work clothes for a staff member on a casual scan: main and second garment, by outfit (sRGB). */
+export const STAFF_OUTFITS: readonly { first: string; second: string }[] = [
+  { first: '#f2f0ea', second: '#23262c' }, // white shirt, charcoal trousers
+  { first: '#c9d6e8', second: '#2c3a52' }, // pale blue shirt, navy trousers
+  { first: '#1d2433', second: '#3b3a36' }, // navy polo, dark khaki
+  { first: '#2b2b2d', second: '#1c1c1e' }, // black, black
+];
+
+
 /** Everyday clothes: whites, greys, denim, navy, earth tones and a few washed-out colours (sRGB). */
 export const CASUAL_COLOURS: readonly string[] = [
   '#e9e6df', '#d8d2c4', '#8a8c8f', '#3a3b3e', '#1c1c1e', '#1f2a44', '#3d5a80', '#8fb3d9', '#55603a', '#a89a74',
@@ -68,8 +83,9 @@ function outfitOf(model: string, palette: readonly string[], n: number): { dye: 
 }
 
 /** The style of street-cast person `id` wearing `model`, first drawn in `setting`. */
-export function pedStyle(id: number, model: string, female: boolean, setting: PedSetting): PedStyle {
+export function pedStyle(id: number, model: string, female: boolean, setting: PedSetting, role: PedRole | null = null): PedStyle {
   const suited = SUITED.has(model);
+  if (role === 'staff') return workStyle(id, model, suited);
   const outside = setting !== 'indoors';
   const palette = suited ? SUIT_COLOURS : setting === 'beach' ? BEACH_COLOURS : CASUAL_COLOURS;
   // Colours come in a few outfits per body and setting, not one per person: each outfit is a set of dyed materials
@@ -97,4 +113,14 @@ export function pedStyle(id: number, model: string, female: boolean, setting: Pe
   if (roll(id, 11) < (suited ? 0.7 : 0.35)) extras |= 2; // watch
   if (!female && !suited && roll(id, 12) < 0.08) extras |= 1; // gold chain
   return { dye: { first, second, hair, hat: hat ? 'hat' : null }, hat, eyes, extras };
+}
+
+/** What someone at work wears (see PedRole): a few outfits per role, so the dyed materials stay bounded too. */
+function workStyle(id: number, model: string, suited: boolean): PedStyle {
+  let extras = roll(id, 11) < 0.6 ? 2 : 0; // watch
+  const outfit = Math.floor(roll(id, 2) * STAFF_OUTFITS.length);
+  const dye = suited ? outfitOf(model, SUIT_COLOURS, 1 + outfit).dye : STAFF_OUTFITS[outfit]!;
+  if (suited) extras |= 2;
+  const eyes = roll(id, 9) < 0.15 ? eyesIndex(roll(id, 10) < 0.5 ? 'round' : 'tortoise') : 0;
+  return { dye: { first: dye.first, second: dye.second, hair: null, hat: null }, hat: 0, eyes, extras };
 }
