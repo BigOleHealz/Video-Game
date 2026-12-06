@@ -131,5 +131,15 @@ describe('polygonDistance on a long coast', () => {
       expect(polygonDistance(big, x, z)).toBe(brute(big, x, z));
     }
     for (let x = 900; x <= 1100; x += 4) for (let z = -400; z <= -200; z += 4) expect(polygonDistance(big, x, z)).toBe(brute(big, x, z));
+    // polygonInside is the sign of the distance (the boundary itself counts as outside), on short and long coasts.
+    const { polygonInside } = await import('./block');
+    const square: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    for (const poly of [big, square, cayOutline(CAYS[0]!)])
+      for (let k = 0; k < 3000; k++) {
+        const xs = poly.map((p) => p[0]);
+        const zs = poly.map((p) => p[1]);
+        const [x, z] = [Math.min(...xs) - 50 + rand() * (Math.max(...xs) - Math.min(...xs) + 100), Math.min(...zs) - 50 + rand() * (Math.max(...zs) - Math.min(...zs) + 100)];
+        expect(polygonInside(poly, x, z)).toBe(polygonDistance(poly, x, z) < 0);
+      }
   });
 });
