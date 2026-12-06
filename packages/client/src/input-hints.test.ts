@@ -70,7 +70,7 @@ describe('input hints', () => {
     const lines = [
       droneHint(DroneKind.Camera, true), droneHint(DroneKind.Bomb, true), droneHint(DroneKind.Robot, true),
       counterPrompt(true, false), rigLabel(CastMode.Mid, true), rigLabel(CastMode.Bottom, true),
-      ...[FishingPhase.Idle, FishingPhase.Waiting, FishingPhase.Strike, FishingPhase.Fight].map((phase) => fishingPrompt({ phase, mode: CastMode.Bottom } as never, true)),
+      ...[FishingPhase.Idle, FishingPhase.Out, FishingPhase.Strike, FishingPhase.Fight].map((phase) => fishingPrompt({ phase, mode: CastMode.Bottom } as never, true)),
     ];
     for (const l of lines) expect(l, l).not.toMatch(/\b(Press|Space|Tab|Shift|Esc|Click|click|mouse|[JKL]:)\b|\b[JKL]:|\([A-Z]\)/);
     expect(droneHint(DroneKind.Bomb, false)).toContain('K or Esc');
