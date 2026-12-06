@@ -26,6 +26,7 @@ const PROTECTED = [
   'e2e/accounts.spec.ts',
   'e2e/feature-requests.spec.ts',
   'e2e/feature-board.spec.ts',
+  'e2e/feature-auto-build.spec.ts',
   'e2e/fixtures.ts',
   'playwright.config.ts',
   // The server's entry, HTTP surface and abuse limits (CORS, static files, the invite gate, rate limits).

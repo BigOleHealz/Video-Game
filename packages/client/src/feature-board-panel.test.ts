@@ -15,3 +15,14 @@ describe('feature board text', () => {
     expect(voteLine({ canVote: false, whyNot: 'Sign in to vote', votesLeft: 0, votesPerAccount: 10 })).toBe('Sign in to vote');
   });
 });
+
+describe('veto window text', () => {
+  it('says when an automatic build starts', async () => {
+    const { startsIn } = await import('./feature-board-panel');
+    const now = Date.UTC(2026, 11, 6);
+    expect(startsIn(null, now)).toBe('');
+    expect(startsIn(now - 1, now)).toBe('Starting soon');
+    expect(startsIn(now + 3_600_000, now)).toBe('Build starts within the hour unless the owner stops it');
+    expect(startsIn(now + 5.5 * 3_600_000, now)).toBe('Build starts in 6 h unless the owner stops it');
+  });
+});
