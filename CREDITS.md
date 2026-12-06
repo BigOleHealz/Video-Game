@@ -2118,6 +2118,42 @@ https://creativecommons.org/licenses/by/4.0/
 
 Sawgrass Island's great blue herons (shared/src/birds.ts). Turned bill to -Z, scaled to 1.15 m tall, reduced to 3,000 triangles and its metal taken out by tools/assets/src/make-wading-bird.ts.
 
+## glades/stilt-house
+
+"Rustic Stilt House 3d model free" by iGauravRajput
+https://sketchfab.com/3d-models/rustic-stilt-house-3d-model-free-83591383b9fb4286aeb2d288c94df6ad
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The smuggler's camp shack on Sawgrass Island's Gumbo Limbo Hammock (shared/src/world/glades-camp.ts). Its unused UV sets dropped and its metal taken out by tools/assets/src/make-stilt-house.ts; its walls are measured off it for the colliders.
+
+## glades/barrel
+
+"Rusty and Oil Stained Oil Barrel" by sunboxgames
+https://sketchfab.com/3d-models/rusty-and-oil-stained-oil-barrel-c879b42696634752892c7f5e747c4ae4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The fuel drums at the smuggler's camp on Sawgrass Island (client glades-camp-view.ts). Its unused UV sets dropped by tools/assets/src/make-camp-props.ts.
+
+## glades/footlocker
+
+"Old Foot Locker/Trunk" by shadersingh
+https://sketchfab.com/3d-models/old-foot-lockertrunk-ddbfa8424d3b439e9eb545dd15b814fa
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The stash at the smuggler's camp (shared glades-camp.ts CAMP_STASH). Its hardware given one plain brass material, joined and reduced to about 3,300 triangles, textures halved, by tools/assets/src/make-camp-props.ts.
+
+## glades/no-trespassing
+
+"No Tresspassing Sign" by PolyDavid
+https://sketchfab.com/3d-models/no-tresspassing-sign-51d09abbc7b841c49febbb7262d59eb4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Nailed to a post at the head of the smuggler's camp's dock (client glades-camp-view.ts).
+
 ## cays/scrub-cards
 
 "Shrub 02" from Poly Haven
@@ -2314,6 +2350,15 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Small pitted stones inland and round the tide pools on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF scaled to 1 m and decimated to about 800 triangles by tools/assets/src/import-model.ts.
+
+## birds/gull
+
+"seagull v1" by Julian Johnson-Mortimer (FreddyFoxFreddy)
+https://sketchfab.com/3d-models/seagull-v1-f3fa166ff6bd4ffe8133f6f6eed74d64
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The gulls over the bay on Medium and High (packages/client/src/birds-view.ts): the body, head and back simplified to 900 triangles and coloured from the model's textures; the wings and their feather cards drawn from above and below onto a flat card that the game beats about the shoulder (tools/assets/src/make-gull.ts, tools/assets/src/gull-bake.html). The feet are left out.
 
 ## cays/red-mangrove
 

@@ -5,7 +5,7 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
-import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountAim, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
+import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { gladeInland } from '@game/shared';
@@ -65,8 +65,10 @@ import { HighwayView, NEAR_RANGE } from './highway-view';
 import { CaysView } from './cays-view';
 import { GladesView } from './glades-view';
 import { GladesFlora, shellReach } from './glades-flora';
+import { GladesCampView } from './glades-camp-view';
 import { GladePads } from './glades-pads';
 import { GladesWorksView } from './glades-works-view';
+import { HouseRoofs } from './house-roofs';
 import { buildBlockGreybox, buildStreets, SEAWALL_FOOT, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { MarineGrowth } from './water/marine-growth';
@@ -107,7 +109,7 @@ import { cayNaturalHeight, inSunbreak, nearSunbreak, PALM_CAY, sunbreakColumn, s
 const palmGround = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
 import { SmuggleView } from './smuggle-view';
 import { alertVisible } from './alerts';
-import { POLICE_HELD_NOTE, REFUSED_NOTE, smuggleNotes, sold, soldNote } from './smuggle-hud';
+import { POLICE_HELD_NOTE, REFUSED_NOTE, smuggleNotes, sold, soldNote, stashPrompt } from './smuggle-hud';
 import { DockUi, rentalBerths } from './dock-ui';
 import { CHUTE_LOOK } from './chute-prompt';
 import { jumpInPrompt } from './jump-prompt';
@@ -675,10 +677,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let islaDressingView: IslaDressingView | null = null;
   let gladePads: GladePads | null = null;
   let gladesWorks: GladesWorksView | null = null;
+  let gladesCamp: GladesCampView | null = null;
   let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   let baseView: BaseView | null = null;
   let airportView: AirportView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
+  let houseRoofs: HouseRoofs | null = null;
   let dockWake: { decks: readonly { west: number; east: number; north: number; south: number }[]; wake: () => void } | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
   const lod = { distance: profile.lodDistance };
@@ -902,6 +906,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         works.group.add(dock.group);
         jetties.push(dock);
       }
+      // The smuggler's camp on Gumbo Limbo Hammock: its shack, dock, stash, drums and the plane wreck, built when near.
+      const camp = new GladesCampView(haveAssets ? assets : null, dockMaterials, profile.tier === 'low' ? 320 : 520, profile.tier === 'low' ? 1 : 0, profile.tier !== 'low');
+      gladesCamp = camp;
+      world.scene.add(camp.group);
+      disposers.push(() => camp.dispose());
       disposers.push(() => glades?.dispose(), () => gladesFlora?.dispose(), () => gladePads?.dispose(), () => gladesWorks?.dispose());
     }
     // Isla Larga's beach, park, lots, gardens and planting (shared world/isla-dressing.ts): built and downloaded only once
@@ -938,6 +947,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       world.scene.add(venueProps.group);
     }
     const shopProps = venueProps;
+    // The houses' hipped tile roofs: off while a house is damaged (its roof or walls down), back on with the rebuild.
+    const roofs = new HouseRoofs(layout.buildings.filter((b) => b.kind === 'house'), haveAssets ? assets : null, profile.tier !== 'low');
+    houseRoofs = roofs;
+    world.scene.add(roofs.group);
+    disposers.push(() => roofs.dispose());
+    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) if (b.footprint.kind === 'house') roofs.setHeld(b.id, sim.destruction.downIn(b) === 0); } });
     destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) { signed.setHidden(b.id, !signHeld(b)); shopProps?.setHidden(b.id, !b.plan.tower && sim.destruction.downIn(b) > 0); } shopProps?.refresh(); } });
     resortLights = new ResortLights();
     world.scene.add(resortLights.group);
@@ -1745,7 +1760,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const had = prev?.carriers.find((c) => c.id === playerId)?.count ?? 0;
     const has = message.carriers.find((c) => c.id === playerId)?.count ?? 0;
     const buyer = smuggleView.buyer;
-    for (const note of smuggleNotes(prev, message, playerId, nearZone(message.zone.x, message.zone.z), buyer?.name ?? null)) {
+    for (const note of smuggleNotes(prev, message, playerId, nearZone(message.zone.x, message.zone.z), buyer?.name ?? null, !!smuggleView.spots[message.buyer]?.swamp)) {
       // The drop warning is local to the zone: a player across the map isn't told (#787).
       if (note.alert && !alertVisible(note.alert, predictor?.state ?? null, !!predictor?.state?.vehicle)) continue;
       hud.say(note.text, note.ms);
@@ -1964,6 +1979,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Picking up, throwing and putting down a dog. */
   const dogLine = new PromptLine();
   disposers.push(() => dogLine.dispose());
+  /** The smuggler's camp's footlocker: take the stash, or how long until it's full again. */
+  const stashLine = new PromptLine();
+  disposers.push(() => stashLine.dispose());
   /** The head-stomp finisher (X on foot at a dog): who is stomping and how far in; our own press holds us still until the server confirms. */
   const stomps = new StompDirector();
   disposers.push(() => stomps.clear());
@@ -2082,7 +2100,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const ship = vid && who?.seat ? boatPoses.find((b) => b.id === vid && isDestroyer(b)) : undefined;
     const shipGunMount = ship ? shipMount(ship, who!.seat) : null;
     if (ship && shipGunMount) {
-      const r = mountRay(ship, shipGunMount, shipGunMount === PHALANX ? (ship.mounts?.[0] ?? PHALANX.centre) : shipGunMount.centre, shipGunMount === PHALANX ? (ship.mounts?.[1] ?? 0) : 0);
+      const aim = mountPose(ship.mounts, shipGunMount);
+      const r = mountRay(ship, shipGunMount, aim.traverse, aim.elevation);
       return { muzzle: [r.ox, r.oy, r.oz], interval: shipGunMount.weapon.interval };
     }
     const pose = vid ? aircraftPoses.find((a) => a.id === vid) : undefined;
@@ -2443,6 +2462,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Gulls over the water: posed from the tick; the server says which were shot (they burst in feathers) and when a flock is scared.
   const birds = new BirdsView(profile.tier === 'low' ? 110 : 170, profile.tier !== 'low', (x, y, z) => fx.spatter(x, y, z));
   birds.onCall = (x, y, z, alarm) => audio.gull({ x, y, z }, alarm);
+  if (profile.tier !== 'low') void birds.useModel(assets);
   world.scene.add(birds.group);
   // Sawgrass Island's egrets and herons (shared/birds.ts wader flocks): loaded once the camera nears the island.
   const waders = new WadersView(haveAssets ? assets : null, profile.tier === 'low' ? 140 : 220, profile.tier === 'low' ? 1 : 0, profile.tier !== 'low');
@@ -3681,6 +3701,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return { drawn: jetWingView.wearers, sounding: jetWingSounds.length, own: me && isJetWing(me) ? { y: me.y, vy: me.vy ?? 0, speed: Math.hypot(me.vx, me.vz), throttle: me.wingThrottle ?? 0, fuel: me.wingFuel ?? 0 } : null };
     },
     get dogPrompt() { return dogLine.text; },
+    get stashPrompt() { return stashLine.text; },
+    /** The smuggler's camp's models placed so far. */
+    get camp() { return { placed: gladesCamp?.placed.slice() ?? [], shown: !!gladesCamp?.group.visible }; },
     /** Holds every stomp at this many seconds in (null lets them run): for frame-by-frame screenshots. */
     stompHold: (t: number | null) => { stomps.hold = t; },
     /** The head-stomp finisher: stomps under way (player, dog, seconds in), started and landed since the page loaded, and our hold. */
@@ -3986,6 +4009,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get seaWarm() { return !haveAssets || seaLife.allWarm; },
     /** Warms sea life up now (tests that count GPU resources), resolving once it's done. */
     warmSea: () => warmSea(),
+    /** Where each sea-life warm-up's time went (load, compile, herd), for the perf soak's log. */
+    get seaWarmTimes() { return seaLife.warmTimes; },
     /** Loads the cash truck guards' bodies onto the GPU (done when the first truck sets out; the soak does it up front). */
     warmGuards: () => warmGuards(),
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
@@ -5655,6 +5680,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.follow(debug.view ? viewTarget.fromArray(debug.view, 3) : target, camera);
     const cx = camera.position.x;
     const cz = camera.position.z;
+    houseRoofs?.update(camera.position);
     if (dockWake && dockWake.decks.some((d) => Math.hypot(Math.max(d.west - cx, 0, cx - d.east), Math.max(d.north - cz, 0, cz - d.south)) < profile.drawDistance)) {
       dockWake.wake();
       dockWake = null;
@@ -6333,7 +6359,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // At a close-in mount: the pipper where its rounds would hit, and its readout.
     const mountGun = shipNow && !navalNow && !shipNow.wrecked && (selfSnap?.health ?? 0) > 0 ? shipMount(shipNow, gunnerNow?.seat) : null;
     if (shipNow && mountGun) {
-      const aim = mountGun === PHALANX ? { traverse: shipNow.mounts?.[0] ?? PHALANX.centre, elevation: shipNow.mounts?.[1] ?? 0 } : mountAim(mountGun, shipNow.yaw, input.yaw, input.pitch);
+      const aim = mountPose(shipNow.mounts, mountGun);
       const r = mountRay(shipNow, mountGun, aim.traverse, aim.elevation);
       const t = sim.physics.raycast(r.ox, r.oy, r.oz, r.dx, r.dy, r.dz, mountGun.weapon.range, shipNow.id)?.t ?? Math.min(300, mountGun.weapon.range);
       gunPoint.set(r.ox + r.dx * t, r.oy + r.dy * t, r.oz + r.dz * t).project(camera);
@@ -6394,6 +6420,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       chuteLine.show(me ? chutePrompt(me, clearance, touchUi) : null);
       // Not while dead or knocked down (the snapshot knows; the predicted state doesn't).
       dogLine.show(dive || !selfSnap || selfSnap.health <= 0 || selfSnap.down ? null : dogPrompt(me, debug.dogs, playerId, touchUi));
+      stashLine.show(!selfSnap || selfSnap.health <= 0 || selfSnap.down ? null : stashPrompt(me ?? null, smuggleView.state, estimatedTick, touchUi));
       jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !inside, touchUi, layout.lands, beenInWater) : null);
       {
         const alive = !!selfSnap && selfSnap.health > 0 && !selfSnap.down;
@@ -6709,6 +6736,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     islaDressingView?.update(camera);
     gladePads?.update(camera);
     gladesWorks?.update(camera.position.x, camera.position.z, camera.far);
+    gladesCamp?.frame(camera.position);
     gladesWorks?.setNight(world.night);
     glades?.setNight(world.night);
     cays?.setNight(world.night);
@@ -6768,7 +6796,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const dive = divePromptLine.text ? (me.mode ? 'JUMP' : 'CLIMB') : '';
       // The ENTER button shows only with something to use in reach: a car to get into, or one of the prompts that ends in E.
-      input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting?.action || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
+      input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting?.action || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || stashLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       const charge = !car && selfSnap?.weapon === Weapon.C4 ? 'THROW' : !car && selfSnap?.weapon === Weapon.Mine ? 'LAY' : '';
       // On the basketball court: SHOOT and PASS with the ball, CALL for it off the ball, STEAL and BLOCK on defence.

@@ -25,6 +25,7 @@ import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X, ISLA_LARGA } from './i
 import { CAYS, landingLand, TURTLE_ROCKS } from './cays';
 import { TURTLE_BATTERY } from './turtle-battery';
 import { GLADE_DOCK, GLADE_MOUND_LAND, GUMBO_LIMBO } from './glades';
+import { CAMP_SHACK } from './glades-camp';
 import { BOARDWALK, boardwalkPoints, STATION, TOWER } from './glades-station';
 import { GLADE_CREEKS, GLADE_ENTRY } from './glades-data';
 import { buildRoadGraph, type RoadGraph, type RoadLink } from './route';
@@ -197,6 +198,7 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
     out.push({ id: 'sawgrass-boardwalk', kind: PoiKind.Park, name: 'Sawgrass Boardwalk', note: `a ${Math.round(BOARDWALK.width * 10) / 10} m timber walk out over the prairie`, x: bx, z: bz, sea: true });
     out.push({ id: 'sawgrass-tower', kind: PoiKind.Park, name: 'Observation tower', note: 'climb it for the view over the swamp', x: TOWER.x, z: TOWER.z, sea: true });
     out.push({ id: 'gumbo-limbo', kind: PoiKind.Park, name: GUMBO_LIMBO.name, note: 'the big tree island in the marsh', x: GUMBO_LIMBO.x, z: GUMBO_LIMBO.z });
+    out.push({ id: 'smuggler-camp', kind: PoiKind.Bank, name: "Smuggler's camp", note: 'a stash in the shack; the buyer waits at its dock for the swamp drops', x: CAMP_SHACK.x, z: CAMP_SHACK.z });
   }
   return out;
 }

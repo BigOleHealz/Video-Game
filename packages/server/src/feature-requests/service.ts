@@ -3,14 +3,14 @@ import {
   FR_BODY_MAX, FR_BODY_MIN, FR_CLOSED, FR_LOCATION_MAX, FR_PUBLIC_SUMMARY_MAX, FR_PUBLIC_TITLE_MAX, FR_REASON_MAX, FR_SPEC_MAX, FR_TERMS_VERSION, FR_TIERS,
   FR_TITLE_MAX, FR_TITLE_MIN, frSummary, isFrBoardSort, isFrReportReason, isFrStatus, isFrTier, type FrAdminList, type FrAdminView, type FrBoard,
   type FrAutoStatus, type FrBoardItem, type FrInbox, type FrInboxKind, type FrBoardSort, type FrFunding, type FrPlayerList, type FrPlayerView, type FrSpecCheck, type FrStatus, type FrTier,
-  type FrVoter, type Role,
+  type FrPledgeSummary, type FrPreview, type FrSuspicion, type FrVoteCluster, type FrVoter, type Role,
 } from '@game/shared';
 import type { Account } from '../accounts/store';
 import { AccountError } from '../accounts/errors';
 import type { BuildResult, BuildRunner } from './builds';
-import type { PaymentEvent, Payments } from './payments';
+import type { PaymentEvent, Payments, PledgeCharge } from './payments';
 import { nextState, type FrAction } from './state';
-import type { FeatureRequestStore, FrPatch, FrPayment, FrRecord } from './store';
+import type { FeatureRequestStore, FrPatch, FrPayment, FrPledge, FrRecord, FrVote } from './store';
 import type { Triage } from './triage';
 import { scopeCheck, type SpecCheck } from './spec-check';
 import type { OwnerAlertKind, OwnerAlerts } from './alerts';
@@ -64,6 +64,20 @@ export interface FrConfig {
   communityBudgetCents: number;
   /** How often the sweep runs (expiry, voting, the veto window, dispatch). */
   sweepMs: number;
+  /** Anti-abuse (FR11): a winner is held when more than half its live votes came from accounts younger than this at vote time... */
+  freshAccountDays: number;
+  /** ...or when more than half came within one window of this many minutes. 0 turns either check off. */
+  burstMinutes: number;
+  /** Accounts sharing one hashed IP / one install id before the owner page calls it a cluster. */
+  clusterMinIp: number;
+  clusterMinInstall: number;
+  /** Reports from vote-eligible accounts since it went on the board that hide a request until staff look. 0 is off. */
+  reportHide: number;
+  /** Pledges (FR10, FR_PLEDGES=1): smallest pledge; a shortfall from declined cards the owner absorbs without an alert; retry window. */
+  pledges: boolean;
+  pledgeMinCents: number;
+  pledgeShortfallPct: number;
+  pledgeRetryDays: number;
 }
 
 export const DEFAULT_FR_CONFIG: Readonly<FrConfig> = Object.freeze({
@@ -95,6 +109,15 @@ export const DEFAULT_FR_CONFIG: Readonly<FrConfig> = Object.freeze({
   vetoHours: 24,
   communityBudgetCents: 0,
   sweepMs: 30_000,
+  freshAccountDays: 14,
+  burstMinutes: 60,
+  clusterMinIp: 3,
+  clusterMinInstall: 2,
+  reportHide: 3,
+  pledges: false,
+  pledgeMinCents: 300,
+  pledgeShortfallPct: 10,
+  pledgeRetryDays: 7,
 });
 
 const TIER_RANK: Record<FrTier, number> = { small: 0, medium: 1, large: 2 };
@@ -134,6 +157,8 @@ export interface FeatureRequestServiceOptions {
   log?: (message: string) => void;
   /** Secret mixed into the IP hash at vote time (AUTH_SECRET in production); random per process when unset. */
   hashSalt?: string;
+  /** The shared preview service's public URL (FR9, FR_PREVIEW_URL). null: builds don't get a preview. */
+  previewUrl?: string | null;
 }
 
 /** One HTTP request's context the service needs for checkout URLs. */
@@ -176,6 +201,7 @@ export class FeatureRequestService {
   private triageDay = { day: -1, count: 0 };
   private sweeping = false;
   private readonly hashSalt: string;
+  private readonly previewUrl: string | null;
   private dispatching: Promise<void> | null = null;
   private dispatchAgain = false;
 
@@ -191,6 +217,7 @@ export class FeatureRequestService {
     this.now = options.now ?? Date.now;
     this.log = options.log ?? ((m) => console.log(m));
     this.hashSalt = options.hashSalt ?? randomBytes(16).toString('hex');
+    this.previewUrl = options.previewUrl ?? null;
     const fake = this.builds as { onResult?: (r: BuildResult) => void } | null;
     if (fake && 'onResult' in fake) fake.onResult = (r) => void this.track(this.applyBuildResult(r).catch((e: unknown) => this.log(`feature request build result failed: ${String(e)}`)));
   }
@@ -364,7 +391,39 @@ export class FeatureRequestService {
       openedAt: r.votingOpenedAt, closesAt: r.status === 'voting' ? r.votingClosesAt : null,
       funding: r.funding, vetoUntil: r.status === 'pending_veto' ? r.vetoUntil : null,
       sponsorCents: r.status === 'voting' && this.payments && r.tier && r.funding === null ? this.config.prices[r.tier] : null,
+      preview: null,
+      pledges: null,
     };
+  }
+
+  /** The preview block for a request on the shared preview, with the viewer's thumb. */
+  private async preview(r: FrRecord, viewer: string | null): Promise<FrPreview | null> {
+    if (!r.previewUrl || r.status !== 'built') return null;
+    const counts = await this.store.reactions(r.id);
+    return { url: r.previewUrl, at: r.previewAt ?? r.updatedAt, ...counts, mine: viewer ? await this.store.reactionOf(r.id, viewer) : null };
+  }
+
+  /** POST /api/fr/:id/preview {up: true|false|null}: a thumb on the preview from a vote-eligible player. */
+  async react(account: Account, id: string, up: unknown): Promise<FrPreview> {
+    this.boardOn();
+    if (up !== true && up !== false && up !== null) throw new AccountError(400, 'up must be true, false or null');
+    const r = await this.store.get(id);
+    if (!r || !r.publicTitle) throw new AccountError(404, 'No such request on the board');
+    if (!r.previewUrl || r.status !== 'built') throw new AccountError(409, 'There’s no preview of this request to react to');
+    const block = await this.voteBlock(account);
+    if (block) throw new AccountError(403, block);
+    await this.store.setReaction(r.id, account.id, up, this.now());
+    return (await this.preview(r, account.id))!;
+  }
+
+  /** Puts a just-built request on the shared preview: the one before it comes off (one preview at a time). */
+  private async takePreview(r: FrRecord): Promise<void> {
+    if (!this.previewUrl) return;
+    for (const other of await this.store.list({ statuses: ['built'], limit: 200 })) {
+      if (other.id !== r.id && other.previewUrl) await this.store.update(other.id, other.status, { previewUrl: null, previewAt: null }, { actor: 'builds', note: `Off the preview: #${r.number} took it`, at: this.now() });
+    }
+    const fresh = await this.store.get(r.id);
+    if (fresh) await this.store.update(r.id, fresh.status, { previewUrl: this.previewUrl, previewAt: this.now() }, { actor: 'builds', note: 'On the preview for players to try', at: this.now() });
   }
 
   /** The public board: requests on it now, building, or shipped, by their triage-written text only. */
@@ -384,8 +443,13 @@ export class FeatureRequestService {
     const reported = new Set(account ? await this.store.reportedBy(account.id) : []);
     const whyNot = account ? await this.voteBlock(account) : 'Sign in to vote';
     const open = account ? await this.store.openVotes(account.id) : 0;
+    const items = records.slice(0, 100).map((r) => this.boardItem(r, { voted, reported, id: account?.id ?? null }));
+    for (const [i, r] of records.slice(0, 100).entries()) {
+      if (r.previewUrl) items[i]!.preview = await this.preview(r, account?.id ?? null);
+      items[i]!.pledges = await this.pledgeSummary(r, account?.id ?? null);
+    }
     return {
-      sort, items: records.slice(0, 100).map((r) => this.boardItem(r, { voted, reported, id: account?.id ?? null })),
+      sort, items,
       canVote: whyNot === null, whyNot, votesLeft: Math.max(0, this.config.votesPerAccount - open), votesPerAccount: this.config.votesPerAccount, signedIn: account !== null,
       threshold: this.config.autoBuild ? await this.threshold() : null,
     };
@@ -433,8 +497,311 @@ export class FeatureRequestService {
     const r = await this.onBoard(id);
     if (await this.store.report(r.id, account.id, reason, this.now())) {
       await this.store.update(r.id, r.status, {}, { actor: account.id, note: `Reported: ${reason}`, at: this.now() });
+      await this.reportHide(r.id);
     }
     return { reported: true };
+  }
+
+  /**
+   * FR11: enough reports from vote-eligible accounts since it last went on the board hide a request until staff look
+   * (reopening it starts the count again).
+   */
+  private async reportHide(id: string): Promise<void> {
+    if (this.config.reportHide <= 0) return;
+    const r = await this.store.get(id);
+    if (!r || (r.status !== 'voting' && r.status !== 'pending_veto')) return;
+    const since = r.votingOpenedAt ?? 0;
+    let eligible = 0;
+    for (const rep of await this.store.reportsFor(r.id)) {
+      if (rep.at < since) continue;
+      const who = await this.accounts.account(rep.accountId);
+      if (who && !(await this.voteBlock(who))) eligible++;
+    }
+    if (eligible < this.config.reportHide) return;
+    const moved = await this.move(r, 'hide', 'system', `Hidden after ${eligible} reports: waiting for staff to look`, {});
+    if (moved) this.alerts?.send({ kind: 'reported', number: r.number, publicTitle: r.publicTitle });
+  }
+
+  // ---------- anti-abuse (Part 2, FR11) ----------
+
+  /** A short, stable label for a cluster: a hash prefix, so the owner page never shows an IP or an install id. */
+  private clusterKey(kind: 'ip' | 'install', value: string): string {
+    return kind === 'ip' ? value.slice(0, 8) : createHash('sha256').update(`${this.hashSalt}|install|${value}`).digest('hex').slice(0, 8);
+  }
+
+  /** Groups a request's live votes by hashed IP and by install id, keeping groups at or over the cluster sizes. */
+  private clusters(votes: FrVote[]): { clusters: FrVoteCluster[]; members: Map<string, string[]> } {
+    const groups = new Map<string, { kind: 'ip' | 'install'; key: string; ids: string[] }>();
+    for (const v of votes) {
+      if (v.voidedAt !== null) continue;
+      for (const [kind, value] of [['ip', v.ipHash], ['install', v.installId]] as const) {
+        if (!value) continue;
+        const key = this.clusterKey(kind, value);
+        const g = groups.get(`${kind}:${key}`) ?? { kind, key, ids: [] };
+        g.ids.push(v.accountId);
+        groups.set(`${kind}:${key}`, g);
+      }
+    }
+    const clusters: FrVoteCluster[] = [];
+    const members = new Map<string, string[]>();
+    for (const g of groups.values()) {
+      if (g.ids.length < (g.kind === 'ip' ? this.config.clusterMinIp : this.config.clusterMinInstall)) continue;
+      clusters.push({ kind: g.kind, key: g.key, accounts: g.ids.length });
+      members.set(`${g.kind}:${g.key}`, g.ids);
+    }
+    clusters.sort((a, b) => b.accounts - a.accounts || a.kind.localeCompare(b.kind) || a.key.localeCompare(b.key));
+    return { clusters, members };
+  }
+
+  /** The velocity checks and clusters for a request's votes. */
+  async suspicion(r: FrRecord): Promise<FrSuspicion | null> {
+    const votes = await this.store.votesFor(r.id);
+    const live = votes.filter((v) => v.voidedAt === null);
+    if (!votes.length) return null;
+    let fresh = 0;
+    for (const v of live) {
+      const who = await this.accounts.account(v.accountId);
+      if (who && v.createdAt - who.createdAt < this.config.freshAccountDays * DAY_MS) fresh++;
+    }
+    // The most votes inside any one window (live votes are sorted by time).
+    const window = this.config.burstMinutes * 60_000;
+    let burst = 0;
+    for (let i = 0, j = 0; j < live.length; j++) {
+      while (live[j]!.createdAt - live[i]!.createdAt > window) i++;
+      burst = Math.max(burst, j - i + 1);
+    }
+    const n = live.length;
+    const hold = n === 0 ? null
+      : this.config.freshAccountDays > 0 && fresh * 2 > n ? `${fresh} of ${n} votes are from accounts under ${this.config.freshAccountDays} days old`
+      : this.config.burstMinutes > 0 && burst * 2 > n ? `${burst} of ${n} votes came within ${this.config.burstMinutes} minutes`
+      : null;
+    return { live: n, fresh, burst, hold, clusters: this.clusters(votes).clusters };
+  }
+
+  /**
+   * Staff void votes on a request: a cluster's (`{kind, key}`) or named accounts'. Logged in the event log. Voided votes
+   * stay voted (the account can't vote for it again) and stop counting.
+   */
+  async voidVotes(account: Account, id: string, input: { kind?: unknown; key?: unknown; accountIds?: unknown; reason?: unknown }): Promise<FrAdminView> {
+    this.staff(account);
+    const r = await this.any(id);
+    const votes = await this.store.votesFor(r.id);
+    let ids: string[];
+    let what: string;
+    if (input.kind === 'ip' || input.kind === 'install') {
+      const key = typeof input.key === 'string' ? input.key : '';
+      const members = this.clusters(votes).members.get(`${input.kind}:${key}`);
+      if (!members) throw new AccountError(404, 'No such cluster');
+      ids = members;
+      what = `${input.kind === 'ip' ? 'IP' : 'install'} cluster ${key}`;
+    } else if (Array.isArray(input.accountIds) && input.accountIds.length && input.accountIds.length <= 500 && input.accountIds.every((a) => typeof a === 'string')) {
+      ids = input.accountIds as string[];
+      what = ids.length === 1 ? '1 account' : `${ids.length} accounts`;
+    } else throw new AccountError(400, 'Say which votes to void');
+    const n = await this.store.voidVotes(r.id, ids, account.id, this.now());
+    const note = clean(input.reason, FR_REASON_MAX);
+    const after = (await this.store.get(r.id)) ?? r;
+    await this.store.update(r.id, after.status, {}, { actor: account.id, note: `Voided ${n} ${n === 1 ? 'vote' : 'votes'} (${what})${note ? `: ${note}` : ''}`, at: this.now() });
+    return this.adminView((await this.store.get(r.id)) ?? after);
+  }
+
+  /**
+   * A banned or muted account (O4) loses its open votes, and its pledges not yet charged are released. Not wired yet:
+   * O4's ban calls it.
+   */
+  async voidAccountVotes(accountId: string, actor: string, why: string): Promise<number> {
+    for (const p of await this.store.pledgesBy(accountId)) {
+      if (p.status === 'active' || p.status === 'setup' || p.status === 'failed') await this.store.updatePledge(p.id, p.status, { status: 'released' }, this.now());
+    }
+    const touched = await this.store.voidAccountVotes(accountId, actor, this.now());
+    for (const id of touched) {
+      const r = await this.store.get(id);
+      if (r) await this.store.update(id, r.status, {}, { actor, note: `Voided 1 vote: ${why}`, at: this.now() });
+    }
+    return touched.length;
+  }
+
+  // ---------- pledges (Part 2, FR10) ----------
+
+  private pledgesOn(): boolean {
+    return this.config.board && this.config.pledges && typeof this.payments?.createPledgeSetup === 'function' && typeof this.payments.chargePledge === 'function';
+  }
+
+  /** Live pledges (card saved or being saved, not released): what counts toward the goal. */
+  private livePledges(pledges: FrPledge[]): FrPledge[] {
+    return pledges.filter((p) => p.status === 'active' || p.status === 'charging' || p.status === 'charged');
+  }
+
+  private async pledgesCover(r: FrRecord): Promise<boolean> {
+    if (!this.pledgesOn() || !r.tier) return false;
+    const sum = this.livePledges(await this.store.pledgesFor(r.id)).reduce((n, p) => n + p.amountCents, 0);
+    return sum >= this.config.prices[r.tier];
+  }
+
+  private async pledgeSummary(r: FrRecord, viewer: string | null): Promise<FrPledgeSummary | null> {
+    if (!this.pledgesOn() || !r.tier) return null;
+    const all = await this.store.pledgesFor(r.id);
+    const live = this.livePledges(all);
+    const goalCents = this.config.prices[r.tier];
+    const pledgedCents = live.reduce((n, p) => n + p.amountCents, 0);
+    const mine = viewer ? all.filter((p) => p.accountId === viewer && p.status !== 'released').at(-1) ?? null : null;
+    if (!live.length && r.status !== 'voting' && !mine) return null;
+    const left = Math.max(0, goalCents - pledgedCents);
+    return {
+      goalCents, pledgedCents, backers: new Set(live.map((p) => p.accountId ?? p.id)).size,
+      open: r.status === 'voting' && r.funding === null && left > 0,
+      minCents: Math.min(this.config.pledgeMinCents, left), maxCents: left,
+      mine: mine ? { id: mine.id, amountCents: mine.amountCents, status: mine.status as 'setup' | 'active' | 'charging' | 'charged' | 'failed', retryUntil: mine.retryUntil } : null,
+    };
+  }
+
+  private async adminPledges(r: FrRecord): Promise<FrAdminView['pledges']> {
+    const base = await this.pledgeSummary(r, null);
+    if (!base) return null;
+    const all = await this.store.pledgesFor(r.id);
+    const sum = (status: string) => all.filter((p) => p.status === status).reduce((n, p) => n + p.amountCents, 0);
+    return { ...base, chargedCents: sum('charged'), failedCents: sum('failed') };
+  }
+
+  /**
+   * POST /api/fr/:id/pledge: save a card toward a board request's price. Nothing is charged unless it ships. One live
+   * pledge per account per request; pledges count toward the 30-day spending limit.
+   */
+  async pledge(account: Account, id: string, input: { amountCents?: unknown; acceptTerms?: unknown }, context: CheckoutContext): Promise<{ url: string }> {
+    this.boardOn();
+    if (!this.pledgesOn()) throw new AccountError(404, 'Pledges aren’t open');
+    if (!account.username) throw new AccountError(403, 'Pick a username first');
+    const r = await this.onBoard(id);
+    const summary = await this.pledgeSummary(r, account.id);
+    if (!summary?.open) throw new AccountError(409, 'This request isn’t taking pledges');
+    if (summary.mine && summary.mine.status !== 'setup') throw new AccountError(409, 'You already pledged to this. Withdraw it first to change the amount.');
+    const amount = Number(input.amountCents);
+    if (!Number.isSafeInteger(amount) || amount < summary.minCents || amount > summary.maxCents) throw new AccountError(400, `Pledge between ${formatCents(summary.minCents)} and ${formatCents(summary.maxCents)}`);
+    if (input.acceptTerms !== true) throw new AccountError(400, 'Please accept the terms of sale first');
+    if (await this.disputed(account.id)) throw new AccountError(403, 'Payments are paused on this account. Contact the owner.');
+    const mine = await this.store.pledgesBy(account.id);
+    const open = mine.filter((p) => p.status === 'active' || p.status === 'charging' || p.status === 'failed').reduce((n, p) => n + p.amountCents, 0);
+    const spent = await this.store.spentSince(account.id, this.now() - 30 * DAY_MS);
+    if (spent + open + amount > this.config.spendCap30dCents) throw new AccountError(429, `That would pass the ${formatCents(this.config.spendCap30dCents)} limit for 30 days (open pledges count)`);
+    // An unfinished card-saving checkout on this request is replaced.
+    for (const p of mine) if (p.requestId === r.id && p.status === 'setup') await this.store.updatePledge(p.id, 'setup', { status: 'released' }, this.now());
+    const pledge = await this.store.createPledge({ requestId: r.id, accountId: account.id, provider: this.payments!.name, amountCents: amount, currency: this.config.currency, termsVersion: FR_TERMS_VERSION, now: this.now() });
+    return this.pledgeCheckout(account, r, pledge, mine.find((p) => p.customerId)?.customerId ?? null, context);
+  }
+
+  private async pledgeCheckout(account: Account, r: FrRecord, pledge: FrPledge, customerId: string | null, context: CheckoutContext): Promise<{ url: string }> {
+    const back = `${context.returnTo.replace(/\/$/, '')}/?board=${r.id}`;
+    const session = await this.payments!.createPledgeSetup!({
+      pledgeId: pledge.id, requestId: r.id, requestNumber: r.number, accountId: account.id, title: r.publicTitle ?? `Request #${r.number}`, amountCents: pledge.amountCents,
+      currency: pledge.currency, customerId, successUrl: back, cancelUrl: back, serverBase: context.serverBase,
+    });
+    await this.store.updatePledge(pledge.id, 'setup', { sessionId: session.sessionId }, this.now());
+    return { url: session.url };
+  }
+
+  /** DELETE /api/fr/:id/pledge: withdraw before the request wins (never charged). */
+  async unpledge(account: Account, id: string): Promise<{ released: boolean }> {
+    this.boardOn();
+    const r = await this.any(id);
+    if (r.status !== 'voting') throw new AccountError(409, 'Pledges can only be withdrawn while it’s on the board');
+    let released = false;
+    for (const p of await this.store.pledgesBy(account.id)) {
+      if (p.requestId !== r.id || (p.status !== 'active' && p.status !== 'setup')) continue;
+      if (await this.store.updatePledge(p.id, p.status, { status: 'released' }, this.now())) released = true;
+    }
+    if (!released) throw new AccountError(409, 'You have no pledge on this');
+    await this.store.update(r.id, r.status, {}, { actor: account.id, note: 'A pledge was withdrawn', at: this.now() });
+    return { released };
+  }
+
+  /** POST /api/fr/pledges/:id/retry: a declined pledge gets a new card-saving checkout, charged as soon as it's saved. */
+  async retryPledge(account: Account, pledgeId: string, context: CheckoutContext): Promise<{ url: string }> {
+    if (!this.pledgesOn()) throw new AccountError(404, 'Pledges aren’t open');
+    const p = await this.store.pledge(pledgeId);
+    if (!p || p.accountId !== account.id) throw new AccountError(404, 'No such pledge');
+    if (p.status !== 'failed' || p.retryUntil === null || p.retryUntil < this.now()) throw new AccountError(409, 'This pledge can’t be retried');
+    const r = await this.any(p.requestId);
+    const back = await this.store.updatePledge(p.id, 'failed', { status: 'setup', failReason: null }, this.now());
+    if (!back) throw new AccountError(409, 'This pledge can’t be retried');
+    return this.pledgeCheckout(account, r, back, p.customerId, context);
+  }
+
+  /** What a request's move means for its pledges: charged at ship, released when it won't ship as a pledge drive. */
+  private async pledgesAfterMove(r: FrRecord, action: FrAction): Promise<void> {
+    if (r.status === 'shipped') return this.chargePledges(r);
+    const release = r.status === 'closed' || r.status === 'rejected' || r.status === 'failed' || r.status === 'cancelled' || action === 'sponsored';
+    if (!release) return;
+    const released: string[] = [];
+    for (const p of await this.store.pledgesFor(r.id)) {
+      if (p.status !== 'active' && p.status !== 'setup') continue;
+      if ((await this.store.updatePledge(p.id, p.status, { status: 'released' }, this.now())) && p.status === 'active' && p.accountId) released.push(p.accountId);
+    }
+    if (!released.length) return;
+    await this.store.update(r.id, r.status, {}, { actor: 'payments', note: `Released ${released.length} ${released.length === 1 ? 'pledge' : 'pledges'} (never charged)`, at: this.now() });
+    await this.store.addInbox([...new Set(released)].map((accountId) => ({ accountId, requestId: r.id, kind: 'pledge_released' as const, at: this.now() })));
+  }
+
+  /** Ship: charges every saved card off-session. Declines get a retry link; a shortfall past the allowance alerts the owner. */
+  private async chargePledges(r: FrRecord): Promise<void> {
+    if (!this.payments?.chargePledge) return;
+    let charged = 0;
+    let failed = 0;
+    for (const p of await this.store.pledgesFor(r.id)) {
+      if (p.status !== 'active') continue;
+      const claimed = await this.store.updatePledge(p.id, 'active', { status: 'charging' }, this.now());
+      if (!claimed) continue;
+      let result: PledgeCharge;
+      try {
+        result = await this.payments.chargePledge(claimed);
+      } catch (error) {
+        result = { status: 'failed', paymentIntent: null, reason: error instanceof Error ? error.message.slice(0, 200) : 'The charge failed' };
+      }
+      if (result.status === 'charged') charged += (await this.pledgeCharged(claimed, result.paymentIntent)) ? p.amountCents : 0;
+      else if (result.status === 'failed') failed += (await this.pledgeFailed(claimed, result.paymentIntent, result.reason)) ? p.amountCents : 0;
+      else await this.store.updatePledge(claimed.id, 'charging', { paymentIntent: result.paymentIntent }, this.now());
+    }
+    if (!charged && !failed) return;
+    const goal = r.tier ? this.config.prices[r.tier] : 0;
+    const fresh = (await this.store.get(r.id)) ?? r;
+    await this.store.update(r.id, fresh.status, {}, { actor: 'payments', note: `Pledges charged: ${formatCents(charged)}${failed ? `, ${formatCents(failed)} declined (retry links sent)` : ''}`, at: this.now() });
+    if (failed && goal && failed * 100 > goal * this.config.pledgeShortfallPct) this.alerts?.send({ kind: 'shortfall', number: r.number, publicTitle: r.publicTitle });
+  }
+
+  private async pledgeCharged(p: FrPledge, paymentIntent: string | null): Promise<boolean> {
+    const done = await this.store.updatePledge(p.id, 'charging', { status: 'charged', chargedAt: this.now(), ...(paymentIntent ? { paymentIntent } : {}) }, this.now());
+    if (done?.accountId) await this.store.addInbox([{ accountId: done.accountId, requestId: p.requestId, kind: 'pledge_charged', at: this.now() }]);
+    return done !== null;
+  }
+
+  private async pledgeFailed(p: FrPledge, paymentIntent: string | null, reason: string): Promise<boolean> {
+    const done = await this.store.updatePledge(p.id, 'charging', { status: 'failed', failReason: clean(reason, 200) || 'Declined', retryUntil: this.now() + this.config.pledgeRetryDays * DAY_MS, ...(paymentIntent ? { paymentIntent } : {}) }, this.now());
+    if (done?.accountId) await this.store.addInbox([{ accountId: done.accountId, requestId: p.requestId, kind: 'pledge_failed', at: this.now() }]);
+    return done !== null;
+  }
+
+  /** Webhook events for pledges: a card saved, a charge succeeded or failed. Idempotent through claimWebhookEvent. */
+  private async applyPledgeEvent(event: Extract<PaymentEvent, { type: 'pledge_saved' | 'pledge_charged' | 'pledge_failed' }>): Promise<void> {
+    if (event.type === 'pledge_saved') {
+      const p = await this.store.pledgeBySession(event.sessionId);
+      if (!p) return void this.log(`pledge webhook for an unknown session ${event.sessionId}`);
+      const saved = await this.store.updatePledge(p.id, 'setup', { status: 'active', customerId: event.customerId, paymentMethod: event.paymentMethod }, this.now());
+      if (!saved) return;
+      const r = await this.store.get(p.requestId);
+      if (!r) return;
+      // A retried card for a request that already shipped is charged now; one for a request that stopped is released.
+      if (r.status === 'shipped') return this.chargePledges(r);
+      if (r.status === 'closed' || r.status === 'rejected' || r.status === 'failed' || r.status === 'cancelled') {
+        await this.store.updatePledge(p.id, 'active', { status: 'released' }, this.now());
+        return;
+      }
+      await this.store.update(r.id, r.status, {}, { actor: 'payments', note: `Pledge saved (${formatCents(saved.amountCents)})`, at: this.now() });
+      if (this.config.autoBuild) void this.track(this.autoQueue().catch((e: unknown) => this.log(`automatic queue failed: ${String(e)}`)));
+      return;
+    }
+    const p = (event.pledgeId ? await this.store.pledge(event.pledgeId) : null) ?? (await this.store.pledgeByIntent(event.paymentIntent));
+    if (!p || p.status !== 'charging') return;
+    if (event.type === 'pledge_charged') await this.pledgeCharged(p, event.paymentIntent);
+    else await this.pledgeFailed(p, event.paymentIntent, event.reason);
   }
 
   // ---------- automatic queue (Part 2, FR7) ----------
@@ -530,11 +897,18 @@ export class FeatureRequestService {
     for (const r of candidates) {
       if (week >= this.config.autoBuildsPerWeek) break;
       const cap = r.tier ? this.config.buildCaps[r.tier] : 0;
-      if (community + cap > this.config.communityBudgetCents) {
+      const pledged = await this.pledgesCover(r);
+      if (!pledged && community + cap > this.config.communityBudgetCents) {
         await this.budgetAlert(r);
         continue;
       }
       if (committed + cap > this.config.monthlyBuildBudgetCents) continue;
+      const hold = (await this.suspicion(r))?.hold ?? null;
+      if (hold) {
+        const held = await this.move(r, 'gate_fail', 'system', `Won the vote (${r.voteCount}) but held for suspicious votes: ${hold}`, { thresholdMetAt: now });
+        if (held) this.alerts?.send({ kind: 'suspicious', number: r.number, publicTitle: r.publicTitle });
+        continue;
+      }
       const { failed, specCheck } = await this.contentGates(r);
       const fresh = await this.store.get(r.id);
       if (!fresh || fresh.status !== 'voting' || fresh.funding !== null) continue;
@@ -542,8 +916,9 @@ export class FeatureRequestService {
         await this.move(fresh, 'gate_fail', 'system', `Won the vote (${fresh.voteCount}) but held for the owner: ${failed}`, { thresholdMetAt: now, specCheck });
         continue;
       }
-      const moved = await this.move(fresh, 'threshold_met', 'system', `Won the vote (${fresh.voteCount} of ${need}), community budget: ${this.config.vetoHours} h veto window`, this.vetoPatch('community', specCheck));
-      if (moved) { week++; community += cap; committed += cap; }
+      const funding: FrFunding = pledged ? 'pledge' : 'community';
+      const moved = await this.move(fresh, 'threshold_met', 'system', `Won the vote (${fresh.voteCount} of ${need}), ${pledged ? 'pledges at the goal' : 'community budget'}: ${this.config.vetoHours} h veto window`, this.vetoPatch(funding, specCheck));
+      if (moved) { week++; committed += cap; if (!pledged) community += cap; }
     }
   }
 
@@ -714,6 +1089,9 @@ export class FeatureRequestService {
       payment: latest ? { status: latest.status, amountCents: latest.amountCents, sessionId: latest.sessionId } : null,
       publicTitle: r.publicTitle, publicSummary: r.publicSummary, votes: r.voteCount, reports: await this.store.reportCount(r.id), votingClosesAt: r.votingClosesAt,
       funding: r.funding, auto: r.auto, vetoUntil: r.vetoUntil, thresholdMetAt: r.thresholdMetAt, specCheck: r.specCheck,
+      suspicion: r.voteCount > 0 || r.publicTitle ? await this.suspicion(r) : null,
+      preview: await this.preview(r, null),
+      pledges: await this.adminPledges(r),
     };
   }
 
@@ -762,9 +1140,18 @@ export class FeatureRequestService {
     this.staff(account);
     const r = await this.any(id);
     const votes = await this.store.votesFor(r.id);
+    const { members } = this.clusters(votes);
+    const inCluster = (kind: 'ip' | 'install', value: string | null, accountId: string): string | null => {
+      if (!value) return null;
+      const key = this.clusterKey(kind, value);
+      return members.get(`${kind}:${key}`)?.includes(accountId) ? key : null;
+    };
     return Promise.all(votes.map(async (v) => {
       const [who, progress] = await Promise.all([this.accounts.account(v.accountId), this.accounts.progress?.(v.accountId)]);
-      return { accountId: v.accountId, username: who?.username ?? null, createdAt: who?.createdAt ?? null, secondsPlayed: progress?.secondsPlayed ?? 0, votedAt: v.createdAt, voided: v.voidedAt !== null };
+      return {
+        accountId: v.accountId, username: who?.username ?? null, createdAt: who?.createdAt ?? null, secondsPlayed: progress?.secondsPlayed ?? 0, votedAt: v.createdAt, voided: v.voidedAt !== null,
+        ipCluster: inCluster('ip', v.ipHash, v.accountId), installCluster: inCluster('install', v.installId, v.accountId),
+      };
     }));
   }
 
@@ -851,7 +1238,7 @@ export class FeatureRequestService {
   async ship(account: Account, id: string): Promise<FrAdminView> {
     this.owner(account);
     const r = await this.any(id);
-    const moved = await this.move(r, 'ship', account.id, r.prNumber ? `Merged PR #${r.prNumber}` : 'Shipped', { shippedAt: this.now() });
+    const moved = await this.move(r, 'ship', account.id, r.prNumber ? `Merged PR #${r.prNumber}` : 'Shipped', { shippedAt: this.now(), previewUrl: null, previewAt: null });
     if (!moved) throw new AccountError(409, 'Only built requests can ship');
     return this.adminView(moved);
   }
@@ -861,7 +1248,7 @@ export class FeatureRequestService {
     const text = clean(reason, FR_REASON_MAX);
     if (text.length < 3) throw new AccountError(400, 'Give the player a reason');
     const r = await this.any(id);
-    const moved = await this.move(r, 'reject_result', account.id, text, { rejectReason: text });
+    const moved = await this.move(r, 'reject_result', account.id, text, { rejectReason: text, previewUrl: null, previewAt: null });
     if (!moved) throw new AccountError(409, 'Only built requests can be rejected');
     await this.refundPaid(moved, account.id);
     return this.adminView(moved);
@@ -883,6 +1270,7 @@ export class FeatureRequestService {
     if (!to) return null;
     const moved = await this.store.update(r.id, r.status, { ...patch, status: to }, { actor, note, at: this.now() });
     if (moved) void this.track(this.notify(moved, action).catch((e: unknown) => this.log(`feature request #${r.number} notify failed: ${String(e)}`)));
+    if (moved) await this.pledgesAfterMove(moved, action);
     return moved;
   }
 
@@ -916,6 +1304,7 @@ export class FeatureRequestService {
     if (step.who === 'backers') {
       for (const v of await this.store.votesFor(r.id)) if (v.voidedAt === null) to.add(v.accountId);
       for (const p of await this.store.paymentsFor(r.id)) if (p.accountId && p.status !== 'open' && p.status !== 'expired') to.add(p.accountId);
+      for (const p of await this.store.pledgesFor(r.id)) if (p.accountId && p.status !== 'setup' && p.status !== 'released') to.add(p.accountId);
     }
     const at = this.now();
     await this.store.addInbox([...to].map((accountId) => ({ accountId, requestId: r.id, kind: step.kind!, at })));
@@ -932,10 +1321,13 @@ export class FeatureRequestService {
       case 'threshold_met': return `${yours} won its vote. It builds in ${this.config.vetoHours} h unless the owner stops it.`;
       case 'vetoed': return `${yours} was stopped by the owner: ${r.rejectReason ?? 'no reason given'}. Anyone who paid is refunded.`;
       case 'building': return `${yours} is being built now.`;
-      case 'ready': return `${yours} is built. The owner is checking it before it goes live.`;
+      case 'ready': return `${yours} is built. The owner is checking it before it goes live.${r?.previewUrl && r.status === 'built' ? ' You can try it now from the feature board.' : ''}`;
       case 'shipped': return `${yours} is live in the game.`;
       case 'failed': return `${yours} couldn’t be built this time. Anyone who paid is refunded.`;
       case 'closed': return `${yours} closed with ${r.voteCount} ${r.voteCount === 1 ? 'vote' : 'votes'}. You can send it again.`;
+      case 'pledge_charged': return `Your pledge to ${it} was charged now that it’s live. Thanks for backing it.`;
+      case 'pledge_failed': return `Your pledge to ${it} was declined. Update your card from the feature board within ${this.config.pledgeRetryDays} days.`;
+      case 'pledge_released': return `${it} didn’t go ahead as a pledge drive, so your pledge was released. You weren’t charged.`;
       case 'rejected': return mine ? `${yours} wasn’t accepted: ${r.rejectReason ?? 'no reason given'}` : `${it} wasn’t accepted. Anyone who paid is refunded.`;
     }
   }
@@ -1002,6 +1394,7 @@ export class FeatureRequestService {
   }
 
   private async applyClaimedEvent(event: Exclude<PaymentEvent, { type: 'ignored' }>): Promise<void> {
+    if (event.type === 'pledge_saved' || event.type === 'pledge_charged' || event.type === 'pledge_failed') return this.applyPledgeEvent(event);
     if (event.type === 'paid') {
       const payment = await this.store.paymentBySession(event.sessionId);
       if (!payment) return void this.log(`payment webhook for an unknown session ${event.sessionId}`);
@@ -1047,7 +1440,8 @@ export class FeatureRequestService {
     if (!r || r.status !== 'building' || r.buildRun !== result.runId) return;
     const cost = Math.max(0, Math.round(result.costCents));
     if (result.ok && result.prNumber) {
-      await this.move(r, 'build_ok', 'builds', `PR #${result.prNumber} opened (${formatCents(cost)} compute)`, { prNumber: result.prNumber, buildCostCents: cost });
+      const built = await this.move(r, 'build_ok', 'builds', `PR #${result.prNumber} opened (${formatCents(cost)} compute)`, { prNumber: result.prNumber, buildCostCents: cost });
+      if (built && result.preview) await this.takePreview(built);
     } else {
       const moved = await this.move(r, 'build_fail', 'builds', `Build failed: ${clean(result.reason, 300) || 'no reason given'}`, { buildCostCents: cost, rejectReason: 'The build didn’t pass its checks. Any payment has been refunded.' });
       if (moved) await this.refundPaid(moved, 'system');

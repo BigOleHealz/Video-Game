@@ -90,6 +90,7 @@ export class GitHubBuilds implements BuildRunner {
       prNumber: Number.isInteger(pr) && pr > 0 ? pr : null,
       costCents: Number.isFinite(cost) && cost > 0 ? Math.ceil(cost * 100) : 0,
       reason: typeof body.reason === 'string' ? body.reason.slice(0, 300) : '',
+      preview: body.preview === true,
     };
   }
 

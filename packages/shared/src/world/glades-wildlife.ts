@@ -1,4 +1,4 @@
-import { GLADE_DOMES, GLADE_PONDS } from './glades-data';
+import { GLADE_DOMES, GLADE_PONDS, GLADE_WRECK_HOLE } from './glades-data';
 import { gladesBedY, gladeZoneAt, GladeZone } from './glades-bank';
 import { WATER_LEVEL } from '../water';
 
@@ -77,3 +77,14 @@ export function gatorHomes(): readonly GatorHome[] {
 export function gatorHomeDepth(h: GatorHome): number {
   return WATER_LEVEL - gladesBedY(h.x, h.z);
 }
+
+let wreck: GatorHome | null = null;
+
+/** The wreck's gator hole by the smuggler's camp (glades-camp.ts): home to CAMP_GATORS of them, the camp's danger. */
+export function wreckGatorHome(): GatorHome {
+  const [x, z, r] = GLADE_WRECK_HOLE;
+  return (wreck ??= { x, z, radius: r * 0.6, bank: bankNear(x, z) });
+}
+
+/** How many alligators keep to the wreck's hole, on top of one at each of the first island homes. */
+export const CAMP_GATORS = 3;

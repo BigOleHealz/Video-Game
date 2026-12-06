@@ -12,6 +12,13 @@ import {
   encode,
   FALL_TICKS,
   goodDropSpot,
+  gladeDropSpot,
+  gladesBedY,
+  GLADE_DROP_EVERY,
+  CAMP_STASH,
+  CAMP_DOCK,
+  CAMP_SHACK,
+  inGladeBox,
   initPhysics,
   MAX_HEALTH,
   MessageType,
@@ -114,8 +121,11 @@ describe('drop planning', () => {
 
   it('has a buyer off East Quay’s jetty and below Sunset Overlook, in open water', () => {
     const spots = buyerSpots(CITY.lands);
-    expect(spots.map((s) => s.name)).toEqual(['East Quay Jetty', 'Sunset Overlook']);
-    for (const s of spots) expect(seabedY(CITY.lands, s.x, s.z)).toBeLessThan(WATER_LEVEL - 1);
+    expect(spots.map((s) => s.name)).toEqual(['East Quay Jetty', 'Sunset Overlook', "the smuggler's camp"]);
+    for (const s of spots.filter((s) => !s.swamp)) expect(seabedY(CITY.lands, s.x, s.z)).toBeLessThan(WATER_LEVEL - 1);
+    // The camp's airboat floats at its dock.
+    const camp = spots.find((s) => s.swamp)!;
+    expect(gladesBedY(camp.x, camp.z)).toBeLessThan(WATER_LEVEL - 0.5);
   });
 
   it('moors the buyer’s speedboat clear of every moored boat and of the land', () => {
@@ -131,10 +141,14 @@ describe('drop planning', () => {
         return Math.max(...pa) > Math.min(...pb) && Math.max(...pb) > Math.min(...pa);
       });
     const speed = boatSpec({ model: VehicleModel.Speedboat });
+    const air = boatSpec({ model: VehicleModel.Airboat });
     for (const s of buyerSpots(CITY.lands)) {
-      // Half a metre of water all round, so even a bobbing hull never touches.
-      const mine = hull(s.x, s.z, s.yaw, speed.halfWidth + 0.25, speed.halfLength + 0.25);
-      for (const c of mine) expect(seabedY(CITY.lands, c[0], c[1]), `${s.name} corner on land`).toBeLessThan(WATER_LEVEL - 1);
+      // Half a metre of water all round, so even a bobbing hull never touches (the camp's airboat glides on a hand's depth).
+      const spec = s.swamp ? air : speed;
+      const mine = hull(s.x, s.z, s.yaw, spec.halfWidth + 0.25, spec.halfLength + 0.25);
+      for (const c of mine) expect(seabedY(CITY.lands, c[0], c[1]), `${s.name} corner on land`).toBeLessThan(WATER_LEVEL - (s.swamp ? 0.4 : 1));
+      // And clear of the camp's dock.
+      if (s.swamp) for (const c of mine) expect(Math.abs(c[1] - CAMP_DOCK.z), `${s.name} corner on the dock`).toBeGreaterThan(CAMP_DOCK.half);
       for (const m of CITY.boats ?? []) {
         const spec = boatSpec({ model: m.model ?? VehicleModel.Paloma });
         expect(overlap(mine, hull(m.x, m.z, m.yaw, spec.halfWidth + 0.25, spec.halfLength + 0.25)), `${s.name} overlaps the boat at ${m.x}, ${m.z}`).toBe(false);
@@ -388,5 +402,86 @@ describe('smuggling run', () => {
     room.step();
     expect(run.holdsPolice(id)).toBe(true);
     expect(room.police.sessions.get(id)!.enabled).toBe(true);
+  });
+});
+
+describe('swamp drops and the smuggler\'s camp', () => {
+  /** A room whose run plans drops (none come on their own for a long while). */
+  function live(players = 1) {
+    const room = new Room(CITY, { police: true, policeOn: false, traffic: 0, peds: 0 });
+    const ids = Array.from({ length: players }, () => room.addPlayer().id);
+    for (const id of ids) room.sim.setPlayer(id, { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    return { room, ids, run: room.smuggling };
+  }
+
+  it('brings every third drop in over the swamp, with the buyer at the camp, and only then', () => {
+    const { run } = live();
+    const camp = buyerSpots(CITY.lands).findIndex((s) => s.swamp);
+    const swamp: boolean[] = [];
+    for (let k = 0; k < 2 * GLADE_DROP_EVERY; k++) {
+      expect(run.start(k * 100000)).toBe(true);
+      swamp.push(run.overSwamp);
+      const m = run.stateMessage();
+      expect(m.buyer === camp).toBe(run.overSwamp);
+      expect(inGladeBox(m.zone.x, m.zone.z)).toBe(run.overSwamp);
+    }
+    expect(swamp).toEqual([false, false, true, false, false, true]);
+  });
+
+  it('lands the swamp\'s packages on the marsh: floaters at the surface, sinkers on the bed of deep water', () => {
+    const { run } = live();
+    expect(run.start(0, undefined, true)).toBe(true);
+    const packages = run.list();
+    expect(packages).toHaveLength(SMUGGLE_PACKAGES);
+    for (const p of packages) {
+      expect(gladeDropSpot(CITY.lands, p.x, p.z)).toBe(true);
+      if (p.sinker) {
+        expect(p.y).toBeCloseTo(gladesBedY(p.x, p.z) + 0.2, 5);
+        expect(WATER_LEVEL - gladesBedY(p.x, p.z)).toBeGreaterThanOrEqual(0.9);
+      } else expect(p.y).toBe(WATER_LEVEL);
+    }
+  });
+
+  it('sends no police boats to a swamp drop: they can\'t follow into the flats', () => {
+    const { room, ids, run } = live();
+    const guarded: number[] = [];
+    (run as unknown as { hooks: { guard: (...a: number[]) => void } }).hooks.guard = (x) => guarded.push(x);
+    expect(run.start(0, undefined, true)).toBe(true);
+    const p = run.list()[0]!;
+    Object.assign(room.sim.players.get(ids[0]!)!, { x: 0, z: 0 });
+    for (let t = 0; t <= p.land + POLICE_DELAY_TICKS + 10; t += 15) run.step(t);
+    expect(guarded).toEqual([]);
+  });
+
+  it('pays the stash at once from the footlocker, then it\'s empty for twenty minutes', () => {
+    const { room, ids, run } = live(2);
+    const [a, b] = ids as [number, number];
+    const at = { x: CAMP_STASH.x + 0.7, y: CAMP_SHACK.floor, z: CAMP_STASH.z };
+    // Not from across the shack.
+    room.sim.setPlayer(a, { ...at, x: at.x + 4, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    expect(run.use(a, 10)).toBe(false);
+    room.sim.setPlayer(a, { ...at, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    expect(run.use(a, 10)).toBe(true);
+    expect(room.economy.cash(a)).toBe(CAMP_STASH.cash);
+    expect(run.stateMessage().stash).toBe(10 + CAMP_STASH.refillSeconds * TICK_HZ);
+    // Holding the key, or the next player in, finds it empty.
+    expect(run.use(a, 11)).toBe(false);
+    room.sim.setPlayer(b, { ...at, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    expect(run.use(b, 12)).toBe(false);
+    const full = 10 + CAMP_STASH.refillSeconds * TICK_HZ;
+    run.step(full);
+    expect(run.stateMessage().stash).toBe(0);
+    expect(run.use(b, full + 1)).toBe(true);
+    expect(room.economy.cash(b)).toBe(CAMP_STASH.cash);
+    // It round-trips the wire.
+    const back = decode(encode(run.stateMessage())) as SmuggleStateMessage;
+    expect(back.stash).toBe(run.stateMessage().stash);
+  });
+
+  it('has no stash or drops in zombie rooms', () => {
+    const room = new Room(CITY, { mode: 'zombies', traffic: 0, peds: 0 });
+    const id = room.addPlayer().id;
+    room.sim.setPlayer(id, { x: CAMP_STASH.x + 0.7, y: CAMP_SHACK.floor, z: CAMP_STASH.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    expect(room.smuggling.use(id, 10)).toBe(false);
   });
 });
