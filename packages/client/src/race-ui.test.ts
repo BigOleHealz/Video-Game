@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RACE_ROUTES, RacePhase, type RaceStateMessage } from '@game/shared';
-import { raceHud } from './race-ui';
+import { raceHud, raceKeysLine } from './race-ui';
 import { raceDraws } from './races-view';
 
 const base: RaceStateMessage = { type: 52, route: 0, phase: RacePhase.Running, wait: 0, goTick: 100, gate: 2, lap: 1, place: 2, racers: 4, penalty: 0, finish: 0, cash: 0, best: 0, results: [] };
@@ -30,6 +30,15 @@ describe('race overlay', () => {
     expect(h.lines).toContain('Paid $500');
     expect(h.lines).toContain('2. You  1:00.0');
     expect(h.lines).toContain('3. Player 2  DNF');
+  });
+  it('names the keys on desktop and leaves them to the panel buttons on touch (#960)', () => {
+    const running = raceHud(base, 200, 1);
+    expect(raceKeysLine(running, RacePhase.Running, false)).toBe('Reset (T) · Quit (Backspace)');
+    expect(raceKeysLine(running, RacePhase.Running, true)).toBeNull();
+    const lobby = raceHud({ ...base, phase: RacePhase.Lobby, wait: 300 }, 0, 1);
+    expect(raceKeysLine(lobby, RacePhase.Lobby, false)).toBe('Quit (Backspace)');
+    expect(raceKeysLine(raceHud({ ...base, phase: RacePhase.Done }, 0, 1), RacePhase.Done, false)).toBeNull();
+    expect(raceKeysLine(null, undefined, false)).toBeNull();
   });
 });
 

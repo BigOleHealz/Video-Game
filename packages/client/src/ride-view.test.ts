@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { RideKind } from '@game/shared';
-import { RidesView, type RidePose } from './ride-view';
+import { PARK_BANKS, RideKind, skateParkFloor } from '@game/shared';
+import { bankGeometry, RidesView, type RidePose } from './ride-view';
 
 const ride = (id: number, kind: number, x: number, speed = 0): RidePose => ({ id, kind, x, y: 0, z: 0, yaw: 0, speed });
 
@@ -25,5 +25,27 @@ describe('rides view', () => {
     view.group.traverse((o) => { if (o.castShadow) shadows++; });
     expect(shadows).toBe(0);
     view.dispose();
+  });
+});
+
+describe('skate park surfaces (#922)', () => {
+  it('builds each fun box as flat faces whose corners sit on the shared floor, with crisp lips', () => {
+    for (const b of PARK_BANKS) {
+      const g = bankGeometry(b);
+      const pos = g.getAttribute('position');
+      let top = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+        const want = Math.abs(Math.abs(x - b.x) - b.w / 2) < 1e-6 ? 0 : (skateParkFloor(x, z) ?? 0);
+        expect(pos.getY(i) - 0.014).toBeCloseTo(want, 3);
+        top = Math.max(top, pos.getY(i));
+      }
+      // Its full height is reached (a lip, not a rounded mound).
+      expect(top - 0.014).toBeCloseTo(Math.max(...b.profile.map(([, r]) => r)), 3);
+      // A handful of faces, not a dense grid.
+      expect(pos.count / 3).toBeLessThan(40);
+      g.dispose();
+    }
   });
 });
