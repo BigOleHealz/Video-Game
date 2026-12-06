@@ -2,7 +2,7 @@ import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelin
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { CAY_LANDINGS, CAYS, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountAim, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
+import { CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountAim, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
@@ -802,7 +802,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The tropical keys' coasts (cays.ts) foam at their beaches' waterline from a field of their own.
     // (Not Sawgrass Island's hammocks: they stand in a calm marsh behind the mangroves, with no surf.)
     const coasts = layout.lands.filter((l) => l.relief && l.outline && !GLADES_LANDS.includes(l)).map((l) => l.outline!);
-    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water, glade: layout.lands.includes(GLADE_MOUND_LAND) });
+    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water, glade: layout.lands.includes(GLADE_MOUND_LAND), mangroves: layout.lands.some((l) => cayOf(l)?.fringe === 'mangrove') ? CAYS.flatMap((c) => mangroveStands(c)) : [] });
     world.scene.add(bay.group);
     disposers.push(() => bay?.dispose());
     causeway = new Causeway({ concrete: growth.material(kit.material('concrete'), 'concrete', BayWater.seabedFloor(WATER_LEVEL)), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
@@ -881,11 +881,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     };
     // The shops' real props (barber chairs, tills), near the camera only.
     if (VenueProps.available(assets)) {
-      venueProps = new VenueProps(assets, sim.destruction.buildings, INTERIOR_RANGE[profile.tier], profile.tier === 'low' ? 1 : 0, VenueProps.models(assets, profile.tier));
+      venueProps = new VenueProps(assets, sim.destruction.buildings, INTERIOR_RANGE[profile.tier], profile.tier === 'low' ? 1 : 0, VenueProps.models(assets, profile.tier), sim.destruction.chunks, (id) => sim.destruction.isAlive(id));
       world.scene.add(venueProps.group);
     }
     const shopProps = venueProps;
-    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) { signed.setHidden(b.id, !signHeld(b)); shopProps?.setHidden(b.id, !b.plan.tower && sim.destruction.downIn(b) > 0); } } });
+    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) { signed.setHidden(b.id, !signHeld(b)); shopProps?.setHidden(b.id, !b.plan.tower && sim.destruction.downIn(b) > 0); } shopProps?.refresh(); } });
     resortLights = new ResortLights();
     world.scene.add(resortLights.group);
     resortTower = new ResortTower();
@@ -1315,7 +1315,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
-  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low'));
+  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low', profile.tier !== 'low'));
   for (const fleet of fleets) fleet.buildsPending = () => shaderBuilds.pending;
   const fleet = fleets[0]!;
   /** The patrol sedan's fleet (after the traffic styles): police cruisers ride in it, and the light bar sits on its roof. */
@@ -3479,6 +3479,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The key of the tower room being drawn ("maravela:18"), or null. */
     get towerRoom() { return towerRoom?.room.key ?? null; },
     /** The estate house the local player stands in, the interiors built, the doors' openness, the safes as last sent, and the prompt showing. */
+    /** How far inside a walk-in building the camera is (0..1) and the light levels it gives (World.setRoomShade). */
+    get roomShade() { return { shade: world.roomShadeLevel, ...world.lightLevels }; },
     get estateRoom() { return predictor?.state ? (houseAt(predictor.state.x, predictor.state.z, predictor.state.y)?.house.id ?? null) : null; },
     get estateInteriors() { return estateHouses.builtInteriors; },
     /** The mansions as destructible buildings: chunks down, and the share of each house's own meshes still drawn. */
@@ -3920,6 +3922,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The walk-in buildings: where they stand, their doors, rooms and how much of each is down. */
     get walkIns() { return sim.destruction.buildings.map((b) => ({ id: b.id, index: b.index, x: b.footprint.x, z: b.footprint.z, w: b.footprint.w, d: b.footprint.d, h: b.footprint.h, doors: b.plan.doors, rooms: b.plan.rooms.length, furniture: b.plan.furniture.length, chunks: b.count, down: sim.destruction.downIn(b) })); },
     get skins() { return skins.size; },
+    get homeModels() { return venueProps ? [...venueProps.homesShown] : null; },
     /** The towers (destructible upper floors): how much of each is down, and whether its cell draws it chunked. */
     get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms, skins: skinStore ? { ...skinStore.counts, ...skinStore.cached } : null }; },
     breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); refreshDoorGlass(); return ids.length; },
@@ -4203,6 +4206,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let swimBase = 0;
   /** The walk-in buildings' storeys as the camera sees them (as the bank's): closer in, and under the ceiling. */
   const walkInPlans = sim.destruction.buildings.map((b) => b.plan);
+  /** How far inside a walk-in building the camera is, eased (World.setRoomShade). */
+  let roomShade = 0;
   const walkInIndoors = (x: number, z: number, y: number): { room: { ceiling: number } } | null => {
     const room = walkInRoomAt(walkInPlans, x, z, y);
     return room ? { room } : null;
@@ -5401,6 +5406,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const sunbreakDim = nearSunbreak(cam.x, cam.z) && inSunbreak(cam.x, cam.y, cam.z, palmGround) ? sunbreakDark(cam.x, cam.z, palmGround) : 0;
     world.setCaveDark(Math.max(underwater.caveDark, sunbreakDim));
     {
+      // In a walk-in building (shop, home, office, the bank, a mansion) the room stands in its own bounced light, not the
+      // open sky's (World.setRoomShade); eased over about a third of a second through the door.
+      const bank = bankRoomAt(cam.x, cam.z);
+      const inRoom = !!walkInRoomAt(walkInPlans, cam.x, cam.z, cam.y) || !!houseAt(cam.x, cam.z, cam.y) || (!!bank && cam.y < bank.ceiling);
+      roomShade += Math.sign((inRoom ? 1 : 0) - roomShade) * Math.min(Math.abs((inRoom ? 1 : 0) - roomShade), frameDt * 3);
+      world.setRoomShade(roomShade);
+    }
+    {
       // Dive lights: mine points where the camera looks; others' where they face. On by themselves in the caves and deep.
       const head = (p: { x: number; y: number; z: number }) => ({ x: p.x, y: p.y + SWIM_DRAFT + 0.35, z: p.z });
       let mine: (Diver & { reach: number }) | null = null;
@@ -5497,7 +5510,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else if (mortarAimer.laid) streamer?.update((target.x + mortarAimer.spot.x) / 2, (target.z + mortarAimer.spot.z) / 2);
     else streamer?.update(target.x, target.z);
     for (const s of skins) s.view(camera.position.x, camera.position.y, camera.position.z);
-    venueProps?.view(camera.position.x, camera.position.z);
+    venueProps?.view(camera.position.x, camera.position.y, camera.position.z);
+    // Home furniture models in place hide their box versions in the room skins.
+    if (venueProps) for (const s of skins) s.setHomeModels(venueProps.homesShown);
     {
       nearWalkIns.clear();
       for (const s of skins) s.nearIds(nearWalkIns);

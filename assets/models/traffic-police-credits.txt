@@ -1,12 +1,15 @@
-"Fairheaven LT '80 Cop Cruiser - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/61766c1e6e1e4b2b803c174f33433a74
+"2001 Crown Victoria Police Interceptor Game Prop" by 8sianDude (haoliu95)
+https://sketchfab.com/3d-models/9f30d360cee343efb5a441978ddb57bd
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 61766c1e6e1e4b2b803c174f33433a74)
+Downloaded from Sketchfab's download API.
 
-A 1980s American patrol sedan in its black-and-white livery, drawn as the police cruiser. Converted by tools/assets/src/import-model.ts --car: turned to
-face -Z, mirrored to left-hand drive (its text and decals read the right way round; the final left-hand-drive flip is tools/assets/src/mirror-model.ts), and fitted to the car collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges, the antenna) dropped, the model's own roof bar dropped (the game draws its own flashing bar), reduced to about 9,000 triangles, and colour
-maps only (512 px WebP) with plain material factors.
+A full-size 2000s American patrol sedan with a modelled interior, drawn as the police cruiser. The wheels were cut out
+of the shared wheel mesh by tools/assets/src/split-wheels.ts, then prepared by tools/assets/src/prep-car.ts with
+tools/assets/cars/cvpi-police.json: the model's roof light bar dropped (the game draws its own flashing bar), the
+maker's oval badges on the boot and grille painted out, the lamp lenses split off the window glass, its materials folded
+into body, glass, lenses, interior, cabin, plate and wheels, and ambient occlusion baked into the colour maps. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.39 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 24,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).

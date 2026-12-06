@@ -88,6 +88,55 @@ describe('car fleet', () => {
     expect(casts('Cheetah_Shadow')).toEqual([false]);
   });
 
+  it('lights cabins as if under the roof and keeps the sun\'s shadow off glass and cabins', () => {
+    // Regression: the soft shadow's texels broke up into dots on the panes and the seats behind them.
+    const model = new THREE.Group();
+    model.add(quantizedBox('Cheetah_Body', 4.4, 1.1, 1.9, new THREE.Vector3(0, 0.75, 0)));
+    model.add(quantizedBox('Cheetah_Glass', 1.6, 0.4, 1.7, new THREE.Vector3(0, 1.3, 0)));
+    model.add(quantizedBox('Sedan_Interior', 1.4, 0.5, 1.5, new THREE.Vector3(0, 0.9, 0)));
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(model);
+    const part = (name: string) => fleet.group.children.find((c) => c.name === `body:${name}`) as THREE.Mesh;
+    expect(part('Cheetah_Body').receiveShadow).toBe(true);
+    expect(part('Cheetah_Glass').receiveShadow).toBe(false);
+    expect(part('Sedan_Interior').receiveShadow).toBe(false);
+    expect(part('Sedan_Interior').castShadow).toBe(false);
+    expect((part('Sedan_Interior').material as THREE.MeshStandardMaterial).color.r).toBeLessThan(0.7);
+    fleet.dispose();
+  });
+
+  it('rounds the pane tag and the broken-glass mask before testing a pane\'s bit', () => {
+    // Regression: both reach the fragment interpolated (63.99999, 3.00001), and the bit test read a neighbouring bit on
+    // scattered pixels: whole windows drew a grid of holes, the dark cabin showing through as dots.
+    const model = new THREE.Group();
+    model.add(quantizedBox('Cheetah_Body', 4.4, 1.1, 1.9, new THREE.Vector3(0, 0.75, 0)));
+    model.add(quantizedBox('Cheetah_Glass', 1.6, 0.4, 1.7, new THREE.Vector3(0, 1.3, 0)));
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    fleet.setModel(model);
+    const glass = fleet.group.children.find((c) => c.name === 'body:Cheetah_Glass') as THREE.Mesh;
+    const opacity = (glass.material as unknown as { opacityNode: unknown }).opacityNode;
+    expect(opacity).toBeTruthy();
+    // Every exp2 and division in the bit test takes rounded inputs: floor(x + 0.5) on the attribute and the buffer.
+    type N = { isNode?: boolean; method?: string; op?: string; aNode?: N; bNode?: N; cNode?: N; value?: unknown; nodeType?: string };
+    const rounded = (n: N | undefined): boolean => n?.method === 'floor' && n.aNode?.op === '+' && (n.aNode.bNode as N | undefined)?.value === 0.5;
+    const found: N[] = [];
+    const walk = (n: unknown, seen = new Set<unknown>()) => {
+      if (!n || typeof n !== 'object' || seen.has(n)) return;
+      seen.add(n);
+      const node = n as N;
+      if (node.isNode && (node.method === 'exp2' || node.op === '/')) found.push(node);
+      for (const v of Object.values(n)) walk(v, seen);
+    };
+    walk(opacity);
+    const exp = found.find((n) => n.method === 'exp2')!;
+    const div = found.find((n) => n.op === '/')!;
+    expect(exp && div).toBeTruthy();
+    // exp2(max(pane, 0)): the pane under the max is rounded; the mask divided is rounded.
+    expect(rounded(exp.aNode?.aNode)).toBe(true);
+    expect(rounded(div.aNode)).toBe(true);
+    fleet.dispose();
+  });
+
   it('keeps warming while shader builds wait in the background, since a queued part is not drawn', () => {
     const model = new THREE.Group();
     model.add(quantizedBox('Cheetah_Body', 4.4, 1.1, 1.9, new THREE.Vector3(0, 0.75, 0)));
