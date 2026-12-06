@@ -25,7 +25,7 @@ export const isDestroyerGunner = (v: Pick<VehicleState, 'model'> | undefined, se
 export const MK45_MOUNT: readonly [number, number, number] = [-0.3, 7.53, -46.6];
 export const MK45_TRUNNION: readonly [number, number, number] = [-0.37, 9.3, -48.3];
 /** Trunnions to muzzle (m), and the elevation the model's barrel was built at (rad). */
-export const MK45_BARREL = 6.4;
+export const MK45_BARREL = 5.2;
 export const MK45_MODEL_ELEVATION = 0.19;
 /** Traverse either side of the bow, and elevation limits (rad): the real mount's -15° to +65°. */
 export const MK45_ARC = (150 * Math.PI) / 180;

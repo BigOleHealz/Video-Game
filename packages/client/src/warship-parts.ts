@@ -25,8 +25,8 @@ export const MK45_MOUNT_PART = 'mk45';
 export const MK45_BARREL_PART = 'mk45-barrel';
 export const DESTROYER_PARTS: readonly CarvedPart[] = [
   // The barrel first: its root sits inside the gunhouse's box.
-  { name: MK45_BARREL_PART, parent: MK45_MOUNT_PART, min: [-0.9, 8.9 + KEEL, -55.2], max: [0.3, 10.9 + KEEL, -48.4], pivot: lift(MK45_TRUNNION) },
-  { name: MK45_MOUNT_PART, min: [-1.95, 7.6 + KEEL, -48.9], max: [1.4, 10.9 + KEEL, -44.2], pivot: lift(MK45_MOUNT) },
+  { name: MK45_BARREL_PART, parent: MK45_MOUNT_PART, min: [-0.75, 9.0 + KEEL, -53.6], max: [0.05, 10.8 + KEEL, -47.8], pivot: lift(MK45_TRUNNION) },
+  { name: MK45_MOUNT_PART, min: [-2.0, 7.25 + KEEL, -48.1], max: [1.3, 10.6 + KEEL, -44.0], pivot: lift(MK45_MOUNT) },
 ];
 
 const inside = (p: THREE.Vector3, part: CarvedPart): boolean =>

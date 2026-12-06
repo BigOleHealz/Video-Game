@@ -163,7 +163,7 @@ import { MaulDirector } from './dog-maul';
 import { drawBurst, drawTear, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { castCharacterShadows, ViewShadowTest } from './shadow-casters';
-import { insideBoxFraction, MIN_DISTANCE, NAVAL_EYE, orbitPosition, SHIP_ORBIT_LIFT } from './orbit-camera';
+import { DESTROYER_SUPERSTRUCTURE, enterBoxFraction, insideBoxFraction, MIN_DISTANCE, NAVAL_EYE, orbitPosition, SHIP_ORBIT_LIFT } from './orbit-camera';
 import { CameraCollision, HIDE_BODY_WITHIN, seabedClearance, withCaveStone, type SphereCast } from './camera-collision';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, policeFleetIndex, styleFor, stylesFor, styleIndexFor } from './car-styles';
@@ -4974,6 +4974,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const from = AircraftView.modelDirection(cabin, gunnerFrom.copy(target).sub(AircraftView.modelPoint(cabin, 0, 0, 0, gunnerOrigin)));
       const t = Math.max(MIN_DISTANCE / Math.max(distance, MIN_DISTANCE), insideBoxFraction(from, offset, GUNNER_CABIN.min, GUNNER_CABIN.max));
       camera.position.set(target.x + (orbit.x - target.x) * t, target.y + (orbit.y - target.y) * t, target.z + (orbit.z - target.z) * t);
+    }
+    // At the 5-inch the camera stops short of the superstructure behind the gun (the bridge is 18 m aft of the mount).
+    const gunShip = navalGunner ? boatPoses.find((b) => b.id === riding && isDestroyer(b)) : undefined;
+    if (gunShip) {
+      const c = Math.cos(gunShip.yaw);
+      const s = Math.sin(gunShip.yaw);
+      const hull = (x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 => out.set(x * c - z * s, y, x * s + z * c);
+      const from = hull(camTarget.x - gunShip.x, camTarget.y - (gunShip.y ?? WATER_LEVEL), camTarget.z - gunShip.z, gunnerFrom);
+      const offset = hull(camera.position.x - camTarget.x, camera.position.y - camTarget.y, camera.position.z - camTarget.z, gunnerOffset);
+      const length = offset.length();
+      const t = enterBoxFraction(from, offset, DESTROYER_SUPERSTRUCTURE.min, DESTROYER_SUPERSTRUCTURE.max);
+      if (t < 1 && length > 0) camera.position.lerpVectors(camTarget, camera.position, Math.max(MIN_DISTANCE / length, t - 0.8 / length));
     }
     if (!onFootCam && (flying || zoomedOut)) {
       // Pull in along the same line to just short of the first wall, glass or piece of furniture behind.
