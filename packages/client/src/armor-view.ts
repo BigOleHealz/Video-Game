@@ -1,18 +1,18 @@
 import * as THREE from 'three/webgpu';
+import { uniform } from 'three/tsl';
 import { isHimars, isTank, POD_HINGE, POD_TURNTABLE_Z, TURRET_RING_BACK, TURRET_RING_HEIGHT, TRUNNION_AHEAD, TRUNNION_UP } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { toFloat } from './heli-view';
-import { bakePaintFrame, humveeMaterial, tankMaterial, weatheredPaint } from './armor-look';
+import { bakePaintFrame, bakeWheelHubs, humveeMaterial, tankMaterial, WHEEL_HUB, weatheredPaint, wheelSpin } from './armor-look';
 
 /**
  * The military base's Humvees, tank and HIMARS, one drawn copy each (there are five in a room, so plain meshes beat
  * instancing).
  *
  * The Humvee is the M998 model with its wheels on hub pivots (tools/assets split-wheels): the fronts steer to the
- * physics' wheel angle and all four roll with its speed. The tank is the old game's Simple Tank model, cut up the way
- * its tank-view.js did: the turret, its fittings and the gun come off the hull onto their own pivots (the turret
- * traverses, the gun elevates), and the track belts split left and right so their texture runs with each track's
- * speed, opposite ways in a pivot turn. The HIMARS is the M142 model with its six wheels on hub pivots and its launcher
+ * physics' wheel angle and all four roll with its speed. The tank is the M1 Abrams model, cut at build time
+ * (tools/assets split-tank) into its hull, its turret on a node at the ring and its gun on a node at the trunnions:
+ * the turret traverses and the gun elevates about them (shared tank.ts holds the same pivots for the muzzle). The HIMARS is the M142 model with its six wheels on hub pivots and its launcher
  * pod on a hinge at its rear bottom edge (tools/assets split-wheels --box): the pod hangs from a turntable that
  * traverses it, and raises its front about the hinge (shared himars.ts). Wrecks are drawn charred: each copy has its
  * own materials for that.
@@ -20,19 +20,9 @@ import { bakePaintFrame, humveeMaterial, tankMaterial, weatheredPaint } from './
 
 const HUMVEE_MODEL = 'military/humvee-m998';
 const HIMARS_MODEL = 'military/m142-himars';
-const TANK_MODEL = 'simple-tank';
-/** The tank model is in centimetres with its nose on +Z: scaled and turned to metres, nose -Z, the hull centred. */
-const TANK_SCALE = 0.00875;
-const TANK_CENTRE_Z = -91;
-/** Where the turret ring and the trunnions are in the model's own units (the old tank-view's pivots). */
-const RING = new THREE.Vector3(0, 155, -100);
-const TRUNNION = new THREE.Vector3(0, 198, 68);
-/** Applique and glass hold both hull and turret pieces: a connected piece whose top is over this height (model units) is turret. */
-const TURRET_DETAIL_CUTOFF = 181.5;
-/** One run round the track loop, m: the texture's V travels once in this distance (tank-model-rig.js). */
-const TRACK_LOOP = 16;
-/** Half the distance between the track centres, m: a pivot turn runs each track at the turn rate times this. */
-const TRACK_HALF = 1.35;
+const TANK_MODEL = 'military/m1-abrams';
+/** Half the distance between the M1's track centres, m: a pivot turn runs each track at the turn rate times this. */
+const TRACK_HALF = 1.42;
 /** The Humvee's tyre radius, m (the model's 0.465 m tyres), and the HIMARS's (0.542 m). */
 const TYRE = 0.465;
 const HIMARS_TYRE = 0.542;
@@ -66,10 +56,11 @@ interface Drawn {
   /** Tank: the turret frame (ring centre, turning about Y) and the gun frame (trunnions, elevating about X). */
   turret?: THREE.Group;
   barrel?: THREE.Group;
-  belts?: { uv: THREE.BufferAttribute; base: Float32Array; side: 1 | -1; phase: number }[];
   /** Humvee and HIMARS: hub pivots, front first, and their roll. */
   wheels?: { node: THREE.Object3D; front: boolean }[];
   tyre?: number;
+  /** Tank: how far each track has run (m, negative forward), rolling its side's wheels (armor-look wheelSpin). */
+  tracks?: { left: THREE.UniformNode<"float", number>; right: THREE.UniformNode<"float", number> };
   /** HIMARS: the pod's turntable (traverses about Y) and hinge (raises about X). */
   turntable?: THREE.Object3D;
   pod?: THREE.Object3D;
@@ -84,67 +75,6 @@ interface TankParts {
   hull: { geometry: THREE.BufferGeometry; material: THREE.Material }[];
   turret: { geometry: THREE.BufferGeometry; material: THREE.Material }[];
   barrel: { geometry: THREE.BufferGeometry; material: THREE.Material }[];
-  belts: { geometry: THREE.BufferGeometry; material: THREE.Material; side: 1 | -1 }[];
-}
-
-/** A copy of a geometry with only the triangles `keep` says (by triangle index). */
-function pick(geometry: THREE.BufferGeometry, keep: (t: number) => boolean): THREE.BufferGeometry | null {
-  const index = geometry.getIndex();
-  const tris = index ? index.count / 3 : geometry.getAttribute('position').count / 3;
-  const out: number[] = [];
-  for (let t = 0; t < tris; t++) {
-    if (!keep(t)) continue;
-    for (let k = 0; k < 3; k++) out.push(index ? index.getX(t * 3 + k) : t * 3 + k);
-  }
-  if (!out.length) return null;
-  const g = geometry.clone();
-  g.setIndex(out);
-  return g;
-}
-
-/** Triangle t's vertex k. */
-const vert = (g: THREE.BufferGeometry, t: number, k: number): number => (g.index ? g.index.getX(t * 3 + k) : t * 3 + k);
-
-/**
- * Splits a model-unit geometry into hull and turret pieces: connected pieces (by shared vertices) whose top is over
- * `cutoff` go with the turret. Pure, for tests.
- */
-export function splitDetail(g: THREE.BufferGeometry, cutoff = TURRET_DETAIL_CUTOFF): { fixed: THREE.BufferGeometry | null; moving: THREE.BufferGeometry | null } {
-  const pos = g.getAttribute('position');
-  const parent = Int32Array.from({ length: pos.count }, (_, i) => i);
-  const find = (i: number): number => {
-    while (parent[i] !== i) {
-      parent[i] = parent[parent[i]!]!;
-      i = parent[i]!;
-    }
-    return i;
-  };
-  const tris = (g.index ? g.index.count : pos.count) / 3;
-  for (let t = 0; t < tris; t++) {
-    const a = find(vert(g, t, 0));
-    parent[a] = find(vert(g, t, 1));
-    parent[find(vert(g, t, 1))] = find(vert(g, t, 2));
-  }
-  const top = new Float32Array(pos.count).fill(-Infinity);
-  for (let i = 0; i < pos.count; i++) {
-    const r = find(i);
-    top[r] = Math.max(top[r]!, pos.getY(i));
-  }
-  const up = (t: number): boolean => top[find(vert(g, t, 0))]! > cutoff;
-  return { fixed: pick(g, (t) => !up(t)), moving: pick(g, up) };
-}
-
-/** Splits the track belts' mesh (model units) into the two sides by the sign of x. Model +x is the tank's left once turned nose -Z. */
-export function splitBelts(g: THREE.BufferGeometry): { left: THREE.BufferGeometry | null; right: THREE.BufferGeometry | null } {
-  const pos = g.getAttribute('position');
-  const side = (t: number): number => pos.getX(vert(g, t, 0)) + pos.getX(vert(g, t, 1)) + pos.getX(vert(g, t, 2));
-  return { left: pick(g, (t) => side(t) >= 0), right: pick(g, (t) => side(t) < 0) };
-}
-
-/** How far a belt's texture moves on (in loops) for a step: its track's speed is the hull's plus or minus the turn. */
-export function beltTravel(speed: number, spin: number, side: 1 | -1, dt: number): number {
-  // Turning right (spin > 0) runs the right track (side 1) slower, or backwards on the spot.
-  return ((speed - side * TRACK_HALF * spin) * dt) / TRACK_LOOP;
 }
 
 export class ArmorView {
@@ -154,7 +84,7 @@ export class ArmorView {
   private humvee: THREE.Object3D | null = null;
   private himars: THREE.Object3D | null = null;
   private loading = new Set<string>();
-  private placeholderGeo = { tank: new THREE.BoxGeometry(3.76, 2.4, 7.56).translate(0, 1.2, 0), humvee: new THREE.BoxGeometry(2.31, 1.9, 4.93).translate(0, 0.95, 0), himars: new THREE.BoxGeometry(2.42, 2.58, 7).translate(0, 1.29, 0) };
+  private placeholderGeo = { tank: new THREE.BoxGeometry(3.66, 2.4, 7.86).translate(0, 1.2, 0), humvee: new THREE.BoxGeometry(2.31, 1.9, 4.93).translate(0, 0.95, 0), himars: new THREE.BoxGeometry(2.42, 2.58, 7).translate(0, 1.29, 0) };
   private e = new THREE.Euler(0, 0, 0, 'YXZ');
   private q = new THREE.Quaternion();
   private up = new THREE.Vector3(0, 1, 0);
@@ -217,15 +147,10 @@ export class ArmorView {
         d.turntable.rotation.y = p.turret ?? 0;
         d.pod.rotation.x = p.gun ?? 0;
       }
-      if (d.belts && !p.wrecked) {
-        for (const b of d.belts) {
-          const travel = beltTravel(p.speed, p.spin, b.side, dt);
-          if (Math.abs(travel) < 1e-7) continue;
-          b.phase = (b.phase - travel) % 1;
-          const arr = b.uv.array as Float32Array;
-          for (let i = 1; i < arr.length; i += 2) arr[i] = b.base[i]! + b.phase;
-          b.uv.needsUpdate = true;
-        }
+      if (d.tracks && !p.wrecked) {
+        // Each track runs at the hull's speed plus or minus the turn: turning right (spin > 0) slows the right one.
+        d.tracks.left.value -= (p.speed + TRACK_HALF * p.spin) * dt;
+        d.tracks.right.value -= (p.speed - TRACK_HALF * p.spin) * dt;
       }
       if (d.wheels) {
         if (!p.wrecked) d.roll -= (p.speed * dt) / (d.tyre ?? TYRE);
@@ -299,43 +224,21 @@ export class ArmorView {
 
   private buildTank(d: Drawn, parts: TankParts): void {
     this.clearPlaceholder(d);
-    // The hull's own parts, in model units: turned nose -Z and scaled to metres, the hull centred on the origin.
-    const hull = new THREE.Group();
-    hull.scale.setScalar(TANK_SCALE);
-    hull.rotation.y = Math.PI;
-    hull.position.z = TANK_CENTRE_Z * TANK_SCALE;
-    d.root.add(hull);
-    // The turret frame at the ring's centre (metres), with the turret's parts placed so the ring lands on it.
+    // Each part's geometry is in its own node's frame (split-tank): the hull's middle, the ring's centre, the trunnions.
     const turret = new THREE.Group();
     turret.position.set(0, TURRET_RING_HEIGHT, TURRET_RING_BACK);
     d.root.add(turret);
-    const turretModel = new THREE.Group();
-    turretModel.scale.setScalar(TANK_SCALE);
-    turretModel.rotation.y = Math.PI;
-    turretModel.position.set(0, -RING.y * TANK_SCALE, RING.z * TANK_SCALE);
-    turret.add(turretModel);
-    // The gun frame at the trunnions.
     const barrel = new THREE.Group();
     barrel.position.set(0, TRUNNION_UP, -TRUNNION_AHEAD);
     turret.add(barrel);
-    const barrelModel = new THREE.Group();
-    barrelModel.scale.setScalar(TANK_SCALE);
-    barrelModel.rotation.y = Math.PI;
-    barrelModel.position.set(0, -TRUNNION.y * TANK_SCALE, TRUNNION.z * TANK_SCALE);
-    barrel.add(barrelModel);
-    for (const p of parts.hull) this.mesh(d, p.geometry, p.material, hull);
-    for (const p of parts.turret) this.mesh(d, p.geometry, p.material, turretModel);
-    for (const p of parts.barrel) this.mesh(d, p.geometry, p.material, barrelModel);
-    d.belts = [];
-    for (const p of parts.belts) {
-      // Each tank runs its own belts: a geometry of its own with a float UV it can move.
-      const g = p.geometry.clone();
-      const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-      const moving = new THREE.BufferAttribute(new Float32Array(uv.array as ArrayLike<number>), 2).setUsage(THREE.DynamicDrawUsage);
-      g.setAttribute('uv', moving);
-      this.mesh(d, g, p.material, hull);
-      d.belts.push({ uv: moving, base: Float32Array.from(moving.array as Float32Array), side: p.side, phase: 0 });
+    d.tracks = { left: uniform(0), right: uniform(0) };
+    for (const p of parts.hull) {
+      const mesh = this.mesh(d, p.geometry, p.material, d.root);
+      // This tank's own copy of the material rolls its wheels by its own tracks.
+      if (p.geometry.getAttribute(WHEEL_HUB)) (mesh.material as THREE.MeshStandardNodeMaterial).positionNode = wheelSpin(d.tracks.left, d.tracks.right);
     }
+    for (const p of parts.turret) this.mesh(d, p.geometry, p.material, turret);
+    for (const p of parts.barrel) this.mesh(d, p.geometry, p.material, barrel);
     d.turret = turret;
     d.barrel = barrel;
     d.built = true;
@@ -379,18 +282,14 @@ export class ArmorView {
 
   private remove(id: number, d: Drawn): void {
     this.group.remove(d.root);
-    // The geometries are shared with the loaded model, except the belts' own copies; materials are per copy.
-    d.root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (mesh.isMesh && d.belts?.some((b) => mesh.geometry.getAttribute('uv') === b.uv)) mesh.geometry.dispose();
-    });
+    // The geometries are shared with the loaded model; materials are per copy.
     for (const { m } of d.materials) m.dispose();
     this.drawn.delete(id);
   }
 
   dispose(): void {
     for (const [id, d] of this.drawn) this.remove(id, d);
-    if (this.tank) for (const list of [this.tank.hull, this.tank.turret, this.tank.barrel, this.tank.belts]) for (const p of list) p.geometry.dispose();
+    if (this.tank) for (const list of [this.tank.hull, this.tank.turret, this.tank.barrel]) for (const p of list) p.geometry.dispose();
     this.placeholderGeo.tank.dispose();
     this.placeholderGeo.humvee.dispose();
     this.placeholderGeo.himars.dispose();
@@ -425,33 +324,39 @@ function himarsMaterial(m: THREE.Material): THREE.Material | null {
   return null;
 }
 
+/** Each tank part's pivot in the model's frame (the hull's middle on the ground, nose -Z). */
+const TANK_PIVOTS = {
+  hull: new THREE.Vector3(),
+  turret: new THREE.Vector3(0, TURRET_RING_HEIGHT, TURRET_RING_BACK),
+  barrel: new THREE.Vector3(0, TURRET_RING_HEIGHT + TRUNNION_UP, TURRET_RING_BACK - TRUNNION_AHEAD),
+};
+
 /**
- * Cuts the tank model (its scene as loaded: ten meshes, one per material, no moving parts) into the hull, the turret,
- * the gun and the two belts, each geometry baked into the model's own units (centimetres, nose +Z).
+ * The tank model's parts (its scene as loaded: nodes Hull, Turret and Gun, from tools/assets split-tank), each
+ * geometry baked into its part's frame (the hull's middle, the ring's centre, the trunnions: the shared tank.ts
+ * pivots), with the tank's materials restyled (armor-look.ts). Baked from the model's own frame, not the nodes': the
+ * pipeline's quantizing folds offsets and scales into the nodes.
  */
 function cutTank(scene: THREE.Object3D, painted: Map<THREE.Material, THREE.Material>): TankParts {
-  const parts: TankParts = { hull: [], turret: [], barrel: [], belts: [] };
+  const parts: TankParts = { hull: [], turret: [], barrel: [] };
   scene.updateMatrixWorld(true);
+  const toModel = new THREE.Matrix4().copy(scene.matrixWorld).invert();
+  const m = new THREE.Matrix4();
   scene.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh || Array.isArray(mesh.material)) return;
-    const name = mesh.material.name;
-    const g = toFloat(mesh.geometry).applyMatrix4(mesh.matrixWorld);
+    // The part is the nearest of its node and its ancestors named for one.
+    let node: THREE.Object3D | null = mesh;
+    while (node && !/^(Hull|Turret|Gun)$/.test(node.name)) node = node.parent;
+    const part = node?.name === 'Gun' ? 'barrel' : node?.name === 'Turret' ? 'turret' : 'hull';
+    const pivot = TANK_PIVOTS[part];
+    m.makeTranslation(-pivot.x, -pivot.y, -pivot.z).multiply(toModel).multiply(mesh.matrixWorld);
+    const geometry = toFloat(mesh.geometry).applyMatrix4(m);
+    if (part === 'hull' && !mesh.material.transparent) bakeWheelHubs(geometry);
     let material = painted.get(mesh.material);
     if (!material) painted.set(mesh.material, (material = tankMaterial(mesh.material)));
-    if (name.startsWith('Tracks')) {
-      const { left, right } = splitBelts(g);
-      if (left) parts.belts.push({ geometry: left, material, side: -1 });
-      if (right) parts.belts.push({ geometry: right, material, side: 1 });
-      g.dispose();
-    } else if (name.startsWith('Applique') || name.startsWith('Glass')) {
-      const { fixed, moving } = splitDetail(g);
-      if (fixed) parts.hull.push({ geometry: fixed, material });
-      if (moving) parts.turret.push({ geometry: moving, material });
-      g.dispose();
-    } else if (name.startsWith('Cannon')) parts.barrel.push({ geometry: g, material });
-    else if (name.startsWith('Turret') || name.startsWith('Gear')) parts.turret.push({ geometry: g, material });
-    else parts.hull.push({ geometry: g, material });
+    parts[part].push({ geometry, material });
   });
   return parts;
 }
+
