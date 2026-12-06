@@ -66,7 +66,7 @@ export const REEF_SITES: readonly ReefSite[] = [
   // Unlike the bay's patch reefs it's spur-and-groove, as a shallow fore-reef off an exposed rock is: limestone spurs
   // running in toward the small lobe's shore, crowned with elkhorn and big heads, sand grooves between them leading
   // a swimmer back to land.
-  { name: 'Turtle Rocks reef', x: TURTLE_REEF.x, z: TURTLE_REEF.z, radius: 24, style: 'reef', pieces: 220, snorkel: true, spurs: TURTLE_REEF.spurs },
+  { name: 'Turtle Rocks reef', x: TURTLE_REEF.x, z: TURTLE_REEF.z, radius: 24, style: 'reef', pieces: 160, snorkel: true, spurs: TURTLE_REEF.spurs },
 ];
 
 /** A wreck on the sand: which model, where, and which way its bow points. */
@@ -95,7 +95,7 @@ export interface ReefPiece {
 /** Odds of each kind on a living reef and on city rubble (weights, by CoralKind). */
 const REEF_MIX: readonly number[] = [10, 9, 9, 8, 0, 6, 18, 20, 12, 8];
 /** A spur-and-groove crest: elkhorn stands and big brain and star heads, with sea fans and rods, a few sponges. */
-const CREST_MIX: readonly number[] = [14, 12, 7, 18, 0, 4, 8, 11, 8, 4];
+const CREST_MIX: readonly number[] = [12, 11, 6, 22, 0, 4, 7, 9, 7, 4];
 
 /** What grows down in a spur-and-groove reef's grooves: a few sponges, rods and small heads on the rubble. */
 const GROOVE_MIX: readonly number[] = [3, 2, 2, 0, 0, 4, 2, 8, 0, 6];
@@ -208,14 +208,12 @@ function spurPieces(lands: readonly Land[], site: ReefSite, s: number, avoid: re
     const groove = rng.next() < 0.14;
     // A spur by its length, and a place along it where it stands (re-picked a few times past its gaps and broken ends).
     let k = 0;
-    let along = 0;
     let sec = spurSection(spurs[0]!, 0);
     for (let tries = 0; tries < 6; tries++) {
       let t = rng.next() * total;
       k = 0;
       while (k < spurs.length - 1 && t > lens[k]!) t -= lens[k++]!;
-      along = rng.next() * lens[k]!;
-      sec = spurSection(spurs[k]!, along);
+      sec = spurSection(spurs[k]!, rng.next() * lens[k]!);
       if (sec.height > SPUR_RISE_GROW) break;
     }
     const sp = spurs[k]!;

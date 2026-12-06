@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { bumpMap, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
-  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, nearSunbreakOpening, sunbreakOpenAt, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
+  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, nearSunbreakOpening, sunbreakOpenAt, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL,
   type CayDef, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';

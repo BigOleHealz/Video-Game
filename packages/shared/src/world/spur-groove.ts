@@ -121,7 +121,7 @@ function crestHeight(i: number, s: number, len: number): number {
   // The ends break up into lower knolls over a few metres, ragged.
   const ends = smooth(-2 + 2.2 * noise(s / 3, i, 46), 5, s) * smooth(len + 1.5 + 2 * noise(s / 3, i, 47), len - 6, s);
   // Gaps: here and there a spur is broken through to the sand (a channel a few metres across).
-  const gap = smooth(-0.72, -0.5, noise(s / 9 + 0.5, i * 13.7, 48));
+  const gap = smooth(-0.84, -0.68, noise(s / 4.5 + 0.5, i * 13.7, 48));
   return h * ends * (0.12 + 0.88 * gap);
 }
 
